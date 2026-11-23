@@ -99,10 +99,12 @@ output files are in the foreman section of
 only into the delegation lane its brief names; with none named, do not
 delegate and say so in your report.
 
-1. **Quota first.** `agy -p '/usage'` in the background (for claude,
+1. **Quota first.** Read the meter of the picked entry's backend: for agy,
+   `agy -p '/usage'` in the background; for claude,
    `python3 -I tools/agents/claude_usage.py`, with `--cwd` a checkout claude
-   trusts; an outer deadline includes lock queue time). Size the job to the
-   pool left; with little
+   trusts (an outer deadline includes lock queue time); the OpenCode Go and
+   Codex meters are read by `pick` and foreman themselves; a local entry
+   has no meter. Size the job to the pool left; with little
    left, choose a small job that is safe to abandon. Foreman repeats the
    check itself and refuses (exit 4, a deferred launch, or 2 with
    `--no-defer`; nothing started, no ledger row) when
@@ -140,8 +142,9 @@ delegate and say so in your report.
    the ENTRY on the first line of
    `bazel run //tools/agents:model_chain -- pick ROLE`, with ROLE `survey`,
    `clerk` or `dcfs-mechanical` as
-   [delegate down](/docs/rules/process/delegate-down.md) says; when `pick`
-   exits 3, stop and report. The first is a write chunk; the second a survey (no
+   [delegate down](/docs/rules/process/delegate-down.md) says. When `pick`
+   exits 3, launch nothing: do the chunk yourself or leave it, and say so
+   in your report. The first is a write chunk; the second a survey (no
    branch; `WORKDIR` is only the working directory). `OUT_DIR` is where the
    results go: put it under your scratchpad. Omit `--single` for a whole
    step with review rounds (`--review-backend claude` for Claude reviews).
@@ -168,7 +171,8 @@ delegate and say so in your report.
 7. **Bounded chunks use `--single`**: no review round. A write chunk still
    gets a throwaway branch; ignore it.
 8. **The ledger row is foreman's.** It adds one row for the run (step as you
-   passed it, `agent=agy` (`claude-cli` for claude), tokens, per-session
+   passed it, `agent=agy` (`claude-cli` for claude, `opencode` for
+   opencode; `foreman.LEDGER_AGENTS`), tokens, per-session
    breakdown in `notes`). `STEP` is the plan step the chunk serves and names the
    output directory; `PARENT_STEP` is your own step, normally equal to `STEP`
    for a subagent delegating from its own step. Pass `--parent PARENT_STEP`
