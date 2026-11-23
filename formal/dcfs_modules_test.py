@@ -1067,6 +1067,38 @@ class TlcTimeoutBudgetTest(unittest.TestCase):
             self.measured().get("merge_queue_two_bad_test"),
         )
 
+    def test_the_slow_short_waiting_set_cells_are_measured(self):
+        """Six waiting-set cells are in tlc_measured.tsv with their runs.
+
+        Each was declared with a 60 s timeout, which
+        admission_waiting_set_turns_exempt_test hit in presubmit, and took
+        10 s or more in one uncached run, one test at a time
+        (--local_test_jobs=1) with --test_timeout=900
+        (docs/plan/notes/f1229-waiting-set-timeouts/captures/), so the
+        table lists them and the budget check holds each timeout at the
+        minimum or above (F1229).
+        """
+        expected = {
+            "admission_waiting_set_exempt2_test": (3260, 30.4, 1),
+            "known_bug_admission_waiting_set_queued_re_rank_test": (
+                3158,
+                21.3,
+                1,
+            ),
+            "admission_waiting_set_turns_exempt_test": (7688, 19.7, 1),
+            "admission_waiting_set_tokens_test": (1152, 15.8, 1),
+            "known_bug_admission_waiting_set_token_no_rejudge_test": (
+                1076,
+                14.0,
+                1,
+            ),
+            "admission_waiting_set_order_test": (674, 10.0, 1),
+        }
+        measured = self.measured()
+        self.assertEqual(
+            expected, {name: measured.get(name) for name in expected}
+        )
+
     def test_the_waiting_set_design_cell_is_measured(self):
         """The waiting set's design cell is in tlc_measured.tsv with its run.
 
