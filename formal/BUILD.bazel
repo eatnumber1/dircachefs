@@ -591,6 +591,41 @@ tlc_test(
     ]
 ]
 
+# The cleanup of a join that gives no answer (F1100): one transaction
+# withdraws the entry unless another process holds its reservation, so a
+# launcher told "refused" never has its job run.
+tlc_test(
+    name = "admission_join_withdraw_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "MC_admission_join_withdraw.cfg",
+    spec = "admission_join_withdraw.tla",
+)
+
+tlc_test(
+    name = "known_bug_admission_join_withdraw_release_first_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_join_withdraw_release_first.cfg",
+    spec = "admission_join_withdraw.tla",
+    expect_violation = "Invariant RefusedNeverServed is violated",
+)
+
+tlc_test(
+    name = "known_bug_admission_join_withdraw_cancel_first_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_join_withdraw_cancel_first.cfg",
+    spec = "admission_join_withdraw.tla",
+    expect_violation = "Invariant RefusedNeverServed is violated",
+)
+
 # The release of a reservation whose holder died (F1202): the holders
 # are read before the running jobs, so a starter that launches its job and
 # exits between the two reads cannot lose the running job's reservation,

@@ -1717,6 +1717,38 @@ class WaitingSetTest(unittest.TestCase):
         self.assertNotIn("head", admission_reservations.read(
             str(path)).waiting())
 
+    def test_cancel_withdraws_a_reservation_no_other_process_holds(self):
+        """formal/admission_join_withdraw.tla:Withdraw.
+
+        A join that gave no answer may have left its entry reserved, with
+        no holder (another join's walk) or held by the caller; one cancel
+        removes either, so no decision can reserve it after."""
+        caller = admission_reservations.process_holder(os.getppid())
+        self.join("free")
+        self.join("mine")
+        self.assertEqual(admission.decide(
+            self.ledger, self.judge, NOW, caller)[0], ["free", "mine"])
+        self.ledger.unclaim("free")
+        self.publish()
+        for key in ("free", "mine"):
+            self.assertEqual(self.command("cancel", key), (0, "", ""), key)
+        self.assertEqual(admission_reservations.read(
+            str(self.root / "ledger.json")).body["reservations"], {})
+
+    def test_cancel_leaves_a_reservation_another_process_holds(self):
+        """formal/admission_join_withdraw.tla:Withdraw.
+
+        Its holder, a starter, starts it: the caller is told it waits."""
+        self.join("theirs")
+        admission.decide(self.ledger, self.judge, NOW,
+                         admission_reservations.process_holder(os.getpid()))
+        self.publish()
+        status, out, err = self.command("cancel", "theirs")
+        self.assertEqual((status, out), (4, ""))
+        self.assertIn("theirs is reserved by another process", err)
+        self.assertIn("theirs", admission_reservations.read(
+            str(self.root / "ledger.json")).body["reservations"])
+
     def test_decide_prints_reserved_ids_once_and_records_event(self):
         """formal/admission_waiting_set.tla:Decide/ServedWhenFits."""
         self.join("a")

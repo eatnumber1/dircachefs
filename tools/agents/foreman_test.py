@@ -28,6 +28,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import admission
+import admission_reservations
 import api_audit
 import api_credit
 import api_route
@@ -2794,6 +2795,48 @@ else:
         self.assertFalse(
             os.path.exists(os.path.join(self.out_dir, "review1.out")))
 
+    def test_a_starters_run_deferred_by_foreman_records_no_reservation(self):
+        # The starter's run is refused by one of foreman's own capacity
+        # checks (the Gemini week) after admission reserved it: the
+        # reservation is released, and the record's re-run must ask
+        # admission again, not run on the released reservation.
+        import deferred_launch
+        deferred = os.path.join(self.root, "deferred")
+        log = os.path.join(self.root, "admission.log")
+        script = os.path.join(self.root, "fake_admission_main.py")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write("import json, sys\n"
+                    "open(%r, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
+                    % log)
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            ret = main_with_model([
+                "25.97", self.lane, "--single", "--reservation-id", "K",
+                "--admission-cmd", shlex.join([sys.executable, script]),
+                "--deferred-dir", deferred,
+                "--min-weekly-pct", "90", "--out", self.out_dir,
+                "--agy-bin", self.fake_agy_path, "br", self.prompt_file,
+                "--dashboard-cmd", write_fake_dashboard(self.root),
+            ], fake_environ())
+
+        self.assertEqual(ret, 4, stderr.getvalue())
+        (rec,) = deferred_launch.load(deferred)
+        self.assertNotIn("--reservation-id", rec["argv"])
+        self.assertNotIn("K", rec["argv"])
+        self.assertTrue(all(not a.startswith("--reservation-id=")
+                            for a in rec["argv"]))
+        with open(log, encoding="utf-8") as f:
+            self.assertEqual([json.loads(line) for line in f],
+                             [["reservation-failed", "--reservation-id", "K"]])
+
+    def test_launch_argv_drops_both_spellings_of_the_reservation(self):
+        self.assertEqual(
+            foreman.launch_argv(["s", "--reservation-id", "K", "--detach",
+                                 "--reservation-id=L", "--detached-run",
+                                 "--model", "m"]),
+            [sys.executable, "-I", os.path.abspath(foreman.__file__), "s",
+             "--model", "m"])
+
     def _stopped_foreman(self, mode):
         """Starts foreman.py for a stopped-foreman test; the fake worker's
         FAKE_AGY_STREAM_MODE is `mode`. Returns the foreman process, the
@@ -3669,6 +3712,22 @@ else:
                     "--deferred-id", rec["id"]])
 
         self.assertEqual(deferred_launch.load(self.dl_dir), [])
+
+    def test_the_starters_reservation_reaches_the_run(self):
+        # --reservation-id reaches run_foreman, which then asks admission
+        # nothing: the starter's decision reserved the job already, and
+        # admission.py:running_models reads the flag in the running
+        # foreman's argv as started work.
+        wake = write_fake_wake(self.root)
+        def run_foreman(**kwargs):
+            kwargs["outcome"].update(verdict="done", summary="summary.md")
+            return 0
+
+        with mock.patch.object(foreman, "run_foreman",
+                               side_effect=run_foreman) as run:
+            self._main_wake(wake, extra=["--reservation-id", "K"])
+
+        self.assertEqual(run.call_args.kwargs["reservation_id"], "K")
 
     def test_a_rerun_refused_before_run_foreman_ends_its_record(self):
         import deferred_launch
@@ -10307,21 +10366,40 @@ class OpencodeBackendTest(unittest.TestCase):
         with open(path, "r", encoding="utf-8") as f:
             return [json.loads(line) for line in f]
 
-    def _reserving_admission(self, acts=None, release=0):
+    def _reserving_admission(self, acts=None, release=0, join="wait",
+                             withdraw=0):
         """An admission command that logs its argv. `check --model NAME`
         reserves under its --reservation-id ID (`key-NAME` without one)
         and then does acts.get(NAME, "admit"): "admit" says `admitted:
         NAME` and `reservation: ID`, as admission.py does; "refuse" exits 1
         having reserved nothing; "crash" exits 3 saying nothing; "hang"
         does not answer; "unsaid" says `reservation: ID` and no `admitted:`.
-        reservation-failed exits `release`, and any other subcommand 0."""
+        `check --join-set` does `join`: "wait" exits 1 saying `waiting as
+        entry ID`, as admission.py does when the decision leaves the job
+        waiting; "admit" says `admitted:` for each --model and
+        `reservation: ID`; "crash" exits 3 saying nothing.
+        reservation-failed exits `release`, cancel exits `withdraw` (4 says
+        another process holds the entry's reservation, as admission.py
+        does), and any other subcommand 0."""
         log = os.path.join(self.root, "admission.log")
         script = os.path.join(self.root, "fake_reserving_admission.py")
         lines = [
             "import json, sys, time",
             "argv = sys.argv[1:]",
             "open(%r, 'a').write(json.dumps(argv) + '\\n')" % log,
-            "if argv[0] == 'check':",
+            "if argv[0] == 'check' and '--join-set' in argv:",
+            "    key = argv[argv.index('--reservation-id') + 1]",
+            "    if %r == 'wait':" % join,
+            "        sys.stderr.write('admission: waiting as entry ' + key",
+            "                         + ': X is full\\n')",
+            "        sys.exit(1)",
+            "    if %r == 'crash':" % join,
+            "        sys.exit(3)",
+            "    for i, arg in enumerate(argv):",
+            "        if arg == '--model':",
+            "            print('admitted: ' + argv[i + 1])",
+            "    print('reservation: ' + key)",
+            "elif argv[0] == 'check':",
             "    name = argv[argv.index('--model') + 1]",
             "    key = (argv[argv.index('--reservation-id') + 1]",
             "           if '--reservation-id' in argv else 'key-' + name)",
@@ -10340,6 +10418,11 @@ class OpencodeBackendTest(unittest.TestCase):
             "    sys.stderr.write('admission: release not recorded '",
             "                     '(OSError: unreadable)\\n')",
             "    sys.exit(%d)" % release,
+            "elif argv[0] == 'cancel' and %d:" % withdraw,
+            "    if %d == 4:" % withdraw,
+            "        sys.stderr.write('admission: entry ' + argv[1] + ' is '",
+            "                         'reserved by another process\\n')",
+            "    sys.exit(%d)" % withdraw,
         ]
         with open(script, "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
@@ -10513,18 +10596,210 @@ class OpencodeBackendTest(unittest.TestCase):
             notify_cmd=["wake", "STATE"], **kwargs)
         return code, stderr.getvalue(), deferred_launch.load(self.deferred_dir)
 
-    def test_a_capacity_refusal_defers_with_exit_4_when_it_may(self):
+    def _joins(self):
+        """The admission calls that join the waiting set."""
+        return [call for call in self._admission_calls()
+                if call[0] == "check" and "--join-set" in call]
+
+    @staticmethod
+    def _flag(call, name):
+        return call[call.index(name) + 1]
+
+    def test_admissions_refusal_waits_in_the_set_and_leaves_no_record(self):
+        # Admission's refusal makes the job one entry of the waiting set,
+        # joined once, where decisions judge it with the rest, and leaves
+        # no deferred record; exit 4 says the entry.
         code, err, records = self._deferring(
             reserve_entry(10.0),
-            admission_cmd=self._admission(1, "admission: pool X is full\n"))
+            admission_cmd=self._reserving_admission({GO_HAIKU: "refuse"}))
 
         self.assertEqual(code, 4)
         self.assertEqual(self._calls(), [], "nothing started")
-        (rec,) = records
-        self.assertIn("pool X is full", rec["reason"])
-        self.assertEqual(rec["argv"], ["foreman.py", "--model", "m"])
-        self.assertEqual(rec["notify"], ["wake", "STATE"])
-        self.assertIn(rec["id"], err)
+        self.assertEqual(records, [])
+        join, = self._joins()
+        key = self._flag(join, "--reservation-id")
+        self.assertRegex(key, r"^foreman-[0-9a-f]{16}$")
+        self.assertIn(f"foreman: waiting as entry {key}: ", err)
+        self.assertIn("X is full", err)
+        # The waiting entry is the job's place: nothing fails it.
+        self.assertEqual(self._released(), [])
+
+    def test_the_join_asks_what_the_check_asked_with_the_launch(self):
+        # The stored check is what a decision judges the entry by
+        # (admission.py:_waiting_argv), and the launch is what its starter
+        # starts (admission_reservations.check_launch).
+        state = "/state/foreman-9.session.json"
+        self._deferring(
+            reserve_entry(10.0), step="F972", parent="F1100",
+            admission_cmd=self._reserving_admission({GO_HAIKU: "refuse"}),
+            env={"DCFS_DISPATCHER_STATE": state, "DCFS_NOT_KEPT": "x"})
+
+        check, join = [call for call in self._admission_calls()
+                       if call[0] == "check"]
+        self.assertIn("--join-set", join)
+        launch = json.loads(self._flag(join, "--launch"))
+        rest = [arg for arg in join if arg != "--join-set"]
+        del rest[rest.index("--launch"):rest.index("--launch") + 2]
+        del rest[rest.index("--reservation-id") + 1]
+        del check[check.index("--reservation-id") + 1]
+        self.assertEqual(rest, check)
+        admission_reservations.check_launch(launch)
+        self.assertEqual(launch["argv"], ["foreman.py", "--model", "m"])
+        self.assertEqual(launch["cwd"], os.getcwd())
+        self.assertEqual(launch["notify"], ["wake", "STATE"])
+        self.assertEqual(launch["env"], {"DCFS_DISPATCHER_STATE": state})
+        self.assertEqual((launch["step"], launch["parent"]),
+                         ("F972", "F1100"))
+
+    def test_a_job_of_two_models_joins_once_with_both(self):
+        # One entry per job, carrying every model of the job (F1100's
+        # ruling): the worker's check admitted and the review's refused,
+        # so the worker's reservation is failed and the job joins whole.
+        code, _, records = self._deferring(
+            reserve_entry(10.0), single=False, review_model=FREE_MODEL,
+            admission_cmd=self._reserving_admission({FREE_MODEL: "refuse"}))
+
+        self.assertEqual((code, records), (4, []))
+        worker, review = self._check_ids()[:2]
+        self.assertEqual(self._released(), [[worker]])
+        join, = self._joins()
+        self.assertEqual([arg for i, arg in enumerate(join)
+                          if i and join[i - 1] == "--model"],
+                         [GO_HAIKU, FREE_MODEL])
+        self.assertEqual([call[0] for call in self._admission_calls()],
+                         ["check", "check", "reservation-failed", "check"])
+        self.assertNotIn(self._flag(join, "--reservation-id"),
+                         (worker, review))
+
+    def test_a_join_the_decision_admits_starts_the_job_on_its_reservation(
+            self):
+        code, err, records = self._deferring(
+            reserve_entry(10.0), admission_cmd=self._reserving_admission(
+                {GO_HAIKU: "refuse"}, join="admit"))
+
+        self.assertEqual((code, records), (0, []))
+        self.assertNotEqual(self._calls(), [], "the job started")
+        self.assertEqual(self._released(), [])
+        self.assertNotIn("not starting", err)
+
+    def _after_join(self):
+        """The admission calls after the join."""
+        calls = self._admission_calls()
+        return calls[calls.index(self._joins()[0]) + 1:]
+
+    def test_a_join_that_gives_no_answer_is_withdrawn_and_refused(self):
+        code, err, records = self._deferring(
+            reserve_entry(10.0), admission_cmd=self._reserving_admission(
+                {GO_HAIKU: "refuse"}, join="crash"))
+
+        self.assertEqual((code, records), (2, []))
+        self.assertEqual(self._calls(), [], "nothing started")
+        # A join that wrote and then gave no answer may have left the job
+        # reserved or waiting. One cancel withdraws both, so no decision
+        # can reserve the entry between two steps
+        # (formal/admission_join_withdraw.tla:Withdraw), and nothing is
+        # released after it: a release would fail a reservation another
+        # process holds and starts.
+        join, = self._joins()
+        key = self._flag(join, "--reservation-id")
+        self.assertEqual(self._after_join(), [["cancel", key]])
+        self.assertIn("not starting", err)
+
+    def test_a_join_whose_entry_another_process_holds_waits(self):
+        # The cancel leaves an entry whose reservation a starter holds: the
+        # starter starts it, so the job waits, and nothing releases it.
+        code, err, records = self._deferring(
+            reserve_entry(10.0), admission_cmd=self._reserving_admission(
+                {GO_HAIKU: "refuse"}, join="crash", withdraw=4))
+
+        self.assertEqual((code, records), (4, []))
+        self.assertEqual(self._calls(), [], "nothing started")
+        key = self._flag(self._joins()[0], "--reservation-id")
+        self.assertEqual(self._after_join(), [["cancel", key]])
+        self.assertIn(f"foreman: waiting as entry {key}: ", err)
+
+    def test_a_join_whose_withdraw_gives_no_answer_exits_3(self):
+        # The cancel may or may not have committed: the launcher is told
+        # neither "refused" nor "waiting", and how to look.
+        code, err, records = self._deferring(
+            reserve_entry(10.0), admission_cmd=self._reserving_admission(
+                {GO_HAIKU: "refuse"}, join="crash", withdraw=3))
+
+        self.assertEqual((code, records), (3, []))
+        self.assertEqual(self._calls(), [], "nothing started")
+        key = self._flag(self._joins()[0], "--reservation-id")
+        self.assertEqual(self._after_join(), [["cancel", key]])
+        self.assertIn(f"entry {key} may still be served", err)
+        self.assertIn("admission.py waiting", err)
+
+    def test_an_exception_in_the_join_withdraws_the_entry(self):
+        # An exception may come after the join's transaction committed:
+        # the entry is withdrawn before it goes on, and nothing released.
+        real = foreman.run_external
+
+        def run_external(cmd, *args, **kwargs):
+            if "--join-set" in cmd:
+                real(cmd, *args, **kwargs)
+                raise RuntimeError("lost after the join")
+            return real(cmd, *args, **kwargs)
+
+        with mock.patch.object(foreman, "run_external", run_external), \
+                self.assertRaises(RuntimeError):
+            self._deferring(
+                reserve_entry(10.0), admission_cmd=self._reserving_admission(
+                    {GO_HAIKU: "refuse"}))
+
+        key = self._flag(self._joins()[0], "--reservation-id")
+        self.assertEqual(self._after_join(), [["cancel", key]])
+
+    def test_a_full_pool_leaves_a_waiting_entry_with_its_launch(self):
+        # The real admission.py: the pool's one seat is taken, so the job
+        # waits as an entry of the set, which keeps its launch.
+        cmd, env = self._real_admission(self.ONE_AT_A_TIME)
+        # The join's holder is admission's parent, this process: its stat
+        # gives the start time the reservation is held under
+        # (admission_reservations.process_holder).
+        # Its own directory: _gated rebuilds _proc's.
+        me = str(os.getpid())
+        proc = os.path.join(self.root, "proc-with-holder")
+        for pid, name, data in (("1000", "cmdline",
+                                 ("\0".join(RUNNING_GO) + "\0").encode()),
+                                (me, "stat", None)):
+            os.makedirs(os.path.join(proc, pid))
+            if data is None:
+                shutil.copyfile(f"/proc/{me}/stat",
+                                os.path.join(proc, pid, name))
+            else:
+                with open(os.path.join(proc, pid, name), "wb") as f:
+                    f.write(data)
+
+        code, err, records = self._deferring(
+            reserve_entry(10.0), admission_cmd=cmd, env=env, proc_root=proc)
+
+        self.assertEqual((code, records), (4, []), err)
+        ledger = admission_reservations.read(os.path.join(
+            self.root, ".cache", "dcfs", "admission_reservations.json"))
+        (key, entry), = ledger.waiting().items()
+        self.assertIn(f"foreman: waiting as entry {key}: ", err)
+        self.assertEqual(entry["launch"]["argv"],
+                         ["foreman.py", "--model", "m"])
+
+    def test_a_run_the_starter_started_asks_admission_nothing(self):
+        # The starter's decision reserved the job before it ran foreman
+        # with --reservation-id, so the run is admitted already.
+        code = self._gated(reserve_entry(10.0), reservation_id="K",
+                           admission_cmd=self._reserving_admission())
+
+        self.assertEqual(code, 0)
+        self.assertEqual(self._admission_calls(), [])
+
+    def test_a_later_refusal_releases_the_starters_reservation(self):
+        # A refusal after the start of a job the starter started is a start
+        # that fails: formal/admission_waiting_set.tla:Fail, as an event.
+        self._gate_refused(reserve_entry(80.0), reservation_id="K",
+                           admission_cmd=self._reserving_admission())
+
+        self.assertEqual(self._released(), [["K"]])
 
     def test_a_capacity_refusal_exits_2_when_it_may_not_defer(self):
         self._gate_refused(
@@ -10544,10 +10819,13 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(records, [])
 
     def test_a_deferred_launch_run_again_updates_its_record(self):
+        # The record is of one of foreman's own capacity refusals (the Go
+        # job cap). A sweep's run of it that admission refuses keeps the
+        # record, with the new reason, and joins no set: the record is
+        # the launch's one place to wait.
         import deferred_launch
         _, _, (first,) = self._deferring(
-            reserve_entry(10.0),
-            admission_cmd=self._admission(1, "admission: pool X is full\n"))
+            reserve_entry(10.0), running=[RUNNING_GO, RUNNING_GO])
 
         code, _, (rec,) = self._deferring(
             reserve_entry(10.0), deferred_id=first["id"],
@@ -10557,11 +10835,11 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(rec["id"], first["id"])
         self.assertIn("pool Y", rec["reason"])
         self.assertEqual(len(deferred_launch.load(self.deferred_dir)), 1)
+        self.assertEqual(self._joins(), [])
 
     def test_a_deferred_launch_that_passes_removes_its_record(self):
         _, _, (first,) = self._deferring(
-            reserve_entry(10.0),
-            admission_cmd=self._admission(1, "admission: pool X is full\n"))
+            reserve_entry(10.0), running=[RUNNING_GO, RUNNING_GO])
 
         code, _, records = self._deferring(
             reserve_entry(10.0), deferred_id=first["id"],
@@ -10733,9 +11011,9 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(json.loads(asked), claims)
 
     def test_a_rerun_whose_record_is_gone_is_cancelled_not_recreated(self):
+        # A record is one of foreman's own capacity refusals: the Go job cap.
         _, _, (first,) = self._deferring(
-            reserve_entry(10.0),
-            admission_cmd=self._admission(1, "admission: pool X is full\n"))
+            reserve_entry(10.0), running=[RUNNING_GO, RUNNING_GO])
         import deferred_launch
         deferred_launch.remove(self.deferred_dir, first["id"])
 
@@ -10794,9 +11072,9 @@ class OpencodeBackendTest(unittest.TestCase):
                 self.assertEqual(records, [])
 
     def test_the_launcher_environment_is_kept_in_the_record(self):
+        # A record is one of foreman's own capacity refusals: the Go job cap.
         _, _, (rec,) = self._deferring(
-            reserve_entry(10.0),
-            admission_cmd=self._admission(1, "admission: pool X is full\n"),
+            reserve_entry(10.0), running=[RUNNING_GO, RUNNING_GO],
             env={"DCFS_DISPATCHER_STATE": "/state/foreman-9.session.json"})
 
         self.assertEqual(rec["env"],
