@@ -1144,6 +1144,36 @@ tlc_test(
     ],
 )
 
+# F1213: the gate judged on each pool alone, for a launch that draws a week
+# pool and the API credit; and an outage's entry, which the gate never holds.
+tlc_test(
+    name = "admission_waiting_set_gate_two_pools_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_admission_waiting_set_gate_two_pools.cfg",
+    spec = "MC_admission_waiting_set_gate.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+)
+
+tlc_test(
+    name = "admission_waiting_set_gate_outage_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_admission_waiting_set_gate_outage.cfg",
+    spec = "MC_admission_waiting_set_gate.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+)
+
 # F1213: known bugs of the walk's class gate: a turn passed at any class off
 # the credit, and the other pools' gate on the credit.
 tlc_test(
