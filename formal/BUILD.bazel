@@ -1086,6 +1086,96 @@ tlc_test(
     ],
 )
 
+# F1213: the code's class gate in the waiting set's walk, off the API credit
+# and on it (docs/plan/notes/f1100-waiting-set.md, "The code's class gate").
+tlc_test(
+    name = "admission_waiting_set_gate_week_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_admission_waiting_set_gate_week.cfg",
+    spec = "MC_admission_waiting_set_gate.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+)
+
+tlc_test(
+    name = "admission_waiting_set_gate_week_classes_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_admission_waiting_set_gate_week_classes.cfg",
+    spec = "MC_admission_waiting_set_gate.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+)
+
+tlc_test(
+    name = "admission_waiting_set_gate_credit_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_admission_waiting_set_gate_credit.cfg",
+    spec = "MC_admission_waiting_set_gate.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+)
+
+tlc_test(
+    name = "admission_waiting_set_gate_credit_classless_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_admission_waiting_set_gate_credit_classless.cfg",
+    spec = "MC_admission_waiting_set_gate.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+)
+
+# F1213: known bugs of the walk's class gate: a turn passed at any class off
+# the credit, and the other pools' gate on the credit.
+tlc_test(
+    name = "known_bug_admission_waiting_set_gate_turns_passed_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_waiting_set_gate_turns_passed.cfg",
+    spec = "MC_admission_waiting_set_gate.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+    expect_violation = "Action property SetWeekGateHeld is violated",
+)
+
+tlc_test(
+    name = "known_bug_admission_waiting_set_gate_week_on_credit_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_waiting_set_gate_week_on_credit.cfg",
+    spec = "MC_admission_waiting_set_gate.tla",
+    srcs = [
+        "admission_combined.tla",
+        "admission_reservation_release.tla",
+        "admission_waiting_set.tla",
+    ],
+    expect_violation = "Action property SetCreditGateHeld is violated",
+)
+
 tlc_test(
     name = "known_bug_admission_waiting_set_exempt_by_arrival_test",
     resources = "small",
