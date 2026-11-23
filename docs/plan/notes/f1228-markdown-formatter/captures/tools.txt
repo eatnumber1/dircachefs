@@ -1,0 +1,6 @@
+command: bash -o pipefail -c 'command -v cmark pandoc'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
+code: 8b88be824, clean tree
+exit: 1
+date: 2026-11-22T22:06:41-08:00
+---

@@ -1,14 +1,15 @@
 command: bash -o pipefail -c 'cat mangle.sh'
 cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
-code: 322c5b224, clean tree
-script: sha256 3534486700a307fb7b8919dafbfa808fdce297c741e8f06ea8d77adc38527451
+code: 8b88be824, clean tree
+script: sha256 4b277b012aeb189e8c2f38314b64cee7dd10940fbf207c8b57f22b69e04ad9cd
 exit: 0
-date: 2026-11-22T21:59:51-08:00
+date: 2026-11-22T22:06:41-08:00
 ---
-# mangle.sh: the render check's known-bad inputs, which it must fail. A clone
-# of base/ with the spaces of one line of an indented code block collapsed
-# (the words unchanged), and own/ as the prototype before its indented-code
-# fix left it; render_check.py is then run on both.
+# mangle.sh: a known-bad input the render check must fail. A fresh clone of
+# base/ (run.sh's archive of main) in which the runs of spaces after the
+# first non-space character of line 24 of one file, a line of an indented
+# code block, are collapsed to one, its indent and words unchanged; the line
+# is printed before and after, and render_check.py is run on the clone.
 set -euo pipefail
 S=$(cd "$(dirname "$0")" && pwd)
 cd "$S"
@@ -17,4 +18,4 @@ F=tools/kernel_bugs/ext4_casefold_tune/README.md
 sed -n 24p "mangled/$F"
 sed -i '24s/\([^ ]\)  */\1 /g' "mangled/$F"
 sed -n 24p "mangled/$F"
-py/venv/bin/python -I render_check.py mangled own
+py/venv/bin/python -I render_check.py mangled

@@ -1,23 +1,12 @@
 command: bash -o pipefail -c 'bash mangle.sh'
 cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
-code: 322c5b224, clean tree
-script: sha256 3534486700a307fb7b8919dafbfa808fdce297c741e8f06ea8d77adc38527451
+code: 8b88be824, clean tree
+script: sha256 4b277b012aeb189e8c2f38314b64cee7dd10940fbf207c8b57f22b69e04ad9cd
 exit: 0
-date: 2026-11-22T21:48:17-08:00
+date: 2026-11-22T22:06:41-08:00
 ---
     ./reproduce.sh /dev/vdb            # or a file: ./reproduce.sh disk.img
     ./reproduce.sh /dev/vdb # or a file: ./reproduce.sh disk.img
 mangled: changed 1, front matter changed 0, rendered HTML differs 1, code blocks differ 1
   HTML: tools/kernel_bugs/ext4_casefold_tune/README.md
   code: tools/kernel_bugs/ext4_casefold_tune/README.md
-own: changed 729, front matter changed 0, rendered HTML differs 8, code blocks differ 8
-  HTML: docs/plan/notes/coverage-fork-artifacts-2026-10-09.md
-  HTML: docs/plan/notes/dashboard-two-views-2026-11-01.md
-  HTML: docs/plan/notes/kernel-bugs-2026-10-09.md
-  HTML: docs/plan/notes/load-agnostic-tests-2026-10-17.md
-  HTML: docs/rules/process/review-seat-scheduling.md
-  code: docs/plan/notes/coverage-fork-artifacts-2026-10-09.md
-  code: docs/plan/notes/dashboard-two-views-2026-11-01.md
-  code: docs/plan/notes/kernel-bugs-2026-10-09.md
-  code: docs/plan/notes/load-agnostic-tests-2026-10-17.md
-  code: docs/rules/process/review-seat-scheduling.md

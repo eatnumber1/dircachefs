@@ -123,7 +123,8 @@ on is captured:
     [freeze Python](/docs/rules/style/freeze-python.md) refuses: "a new
     `py_binary` or `py_library` fails".
 
-cmark and pandoc were not measured: neither is installed here.
+cmark and pandoc were not measured: neither is installed here
+(`captures/tools.txt`: `command -v cmark pandoc` prints nothing and exits 1).
 
 ## The tool
 
@@ -131,49 +132,64 @@ It refills paragraph text greedily to 80 columns and copies everything else as
 it is: front matter, fenced and indented code, tables, HTML blocks, headings,
 link definitions, thematic breaks, GitHub alert markers (`> [!NOTE]`). A
 paragraph is a run of prose lines under one container (a list item's hanging
-indent or a quote's `>`). It does not parse blocks as CommonMark does; what
-the measured prototype does is this.
+indent or a quote's `>`). It does not parse blocks as CommonMark does. What
+follows is the C++ tool's specification; the measured prototype
+(`captures/fill-script.txt`) does it all except where a point says otherwise.
+Those differences are cases this tree does not exercise (the run changes no
+rendered page and no code block, below), so the prototype's figures hold for
+this tree, and each such case is one of the C++ tool's first tests.
 
 - **What ends a paragraph.** A blank line; a line without the paragraph's
   container prefix (for a quote, its `>`; otherwise its indent), or indented
   more than the paragraph's lines; and a line whose text after the prefix
-  starts, after any spaces, with any of: an ATX heading (`#` to `######` then a
-  space or the end), a `|` (a table row), a link reference definition
-  (`[label]: `), a thematic break or setext underline (three or more `*`, `-`
-  or `_`, or a run of `=`), `$$`, an alert marker (`[!WORD]` alone), the start
-  of an HTML block of types 1 to 6, a fence (three or more backticks or
-  tildes), a list marker of any number (`-`, `+`, `*`, or up to nine digits
-  and `.` or `)`, then a space), or a `>`. That is more than CommonMark lets
+  starts, after up to three spaces, with any of: an ATX heading (`#` to
+  `######` then a space or the end); a `|` (a table row); a table's delimiter
+  row (cells of `-` with optional `:`, split by `|`), the line above it being
+  the table's header and so not filled; a link reference definition
+  (`[label]: `); a thematic break (three or more `*`, `-` or `_`, spaces
+  allowed); a setext underline (a line of one or more `=`, or of one or more
+  `-`, trailing spaces allowed); `$$`; an alert marker (`[!WORD]` alone); the
+  start of an HTML block of types 1 to 6; a fence (three or more backticks or
+  tildes); a list marker of any number (`-`, `+`, `*`, or up to nine digits
+  and `.` or `)`, then a space); or a `>`. That is more than CommonMark lets
   interrupt a paragraph (there, `12.` does not, and a link definition, `$$`
   and an alert marker do not); ending a paragraph early leaves its two parts
-  filled apart, which changed no rendered page on the tree. A table whose rows
-  do not start with `|` is not recognized: its header row and delimiter row
-  would be filled into the paragraph above. The tree has none that the run
-  changed, and the C++ tool ends a paragraph at a delimiter row, its line above
-  being the table's header.
+  filled apart, which changed no rendered page on the tree. The prototype
+  differs in two places: its setext `-` underline is three or more `-`, and it
+  does not know a table whose rows do not start with `|`.
+- **Carried down.** No filled line may start with any of the line starts
+  above: a word that would begin a line with one takes the word before it down
+  to the next line, so that a second run finds the same paragraph and changes
+  nothing. The prototype carries down only list markers, `#`, `>`, `|`, runs of
+  `=` or `-` and a `<`; not `$$`, `[label]:`, `[!WORD]`, `***`, `___` or a
+  fence.
 - **Kept whole.** A code span, a link of every form (inline `[t](u)`, reference
   `[t][l]`, collapsed `[t][]`, shortcut `[t]`, an image, link text holding a
-  bracket) and an autolink are each one token, never split across lines. A
-  token that would open a block at the start of a line (a list marker such as
-  `12.`, a `#`, a `>`, a `|`) takes the word before it down to the next line.
+  bracket) and an autolink are each one token, never split across lines.
 - **Copied as written, not filled.** A paragraph with a `<` followed by a
-  letter outside its code spans and autolinks (inline HTML); the lines of a
-  paragraph up to and including one that ends in a hard break; and a run of
-  lines indented four or more (or by a tab) after a blank line, with every
-  following line that is blank or so indented, which is an indented code block
-  or a list item's indented content (the prototype does not tell them apart,
-  and copies both). On the tree that is 39 and 3 paragraphs of 18768, and 26
-  such runs (`captures/run.txt`).
+  letter, digit or `_` outside its code spans and autolinks (inline HTML; the
+  prototype's test is `<\w`, though its docstring says a letter); the lines of
+  a paragraph up to and including one that ends in a hard break; and a line
+  indented four or more (or by a tab) that does not continue a paragraph, with
+  every following line that is blank or so indented, which is an indented code
+  block or a list item's indented content (the tool does not tell them apart,
+  and copies both). The prototype copies such lines only after a blank line,
+  not directly after a heading, a closing fence, a thematic break or a table.
+  On the tree that is 39 and 3 paragraphs of 18768, and 26 runs of indented
+  lines (`captures/run.txt`).
 
 Its tests start from these cases, one test each before the code: each link
-form above kept whole, a code span kept whole, a block opener carried down with
-the word before it, a `> [!NOTE]` marker not merged into its text, a line
-starting `<always|` that is not an HTML block and does not end the paragraph,
-an empty `>` line that ends a quote's paragraph, an indented code block of
-three or more lines (spaces inside them, and a line starting with `+` or `#`)
-copied byte for byte, a table without leading pipes not filled into the
-paragraph above, each kind of paragraph copied as written, and a second run
-that changes nothing.
+form above kept whole, a code span kept whole; each line start that ends a
+paragraph, carried down with the word before it, and a second run that then
+changes nothing; `Title` over `-`, and over `--`, left a heading; a table
+without leading pipes not filled into the paragraph above; a `> [!NOTE]` marker
+not merged into its text; a line starting `<always|` that is not an HTML block
+and does not end the paragraph; a paragraph with `<1` and one with `<_`, copied
+as written; an empty `>` line that ends a quote's paragraph; an indented code
+block of three or more lines (spaces inside them, and a line starting with `+`
+or `#`) copied byte for byte, after a blank line, directly under a heading and
+directly after a closing fence; each kind of paragraph copied as written; and a
+second run over the whole of each test's text that changes nothing.
 
 On the tree, the prototype changes 729 files, no rendered page and no code
 block, and of the links and code spans that ran over a line break before, 155
@@ -218,7 +234,8 @@ less the 23 generated pages (those with rules_gen's marker) and `captures/`
 files, runs each candidate in its own clone, and counts with `measure.py`,
 `render_check.py`, `split_check.py` and `indented.py` (each quoted beside it;
 every script-run capture's header names its script's sha256). Every capture
-was made with the lane at 322c5b224, which its header names. The texts
+was made with the lane at 322c5b224, but `red.txt`, `mangle-script.txt` and
+`tools.txt` at 8b88be824; each header names its commit. The texts
 measured are not the branch's (`run.sh` reads main at b41ac30b0, `gate.sh` the
 two land ranges below); `split_check.py` imports `tools/repo_shape.py` from the
 lane, which this branch does not change. "Lines" is lines added plus lines
@@ -232,16 +249,14 @@ inside it; "code blocks" compares each indented and fenced block's info string
 and content, byte for byte; `htmldiff.py` shows a file's differences.
 
 The render check fails on what it guards. `captures/red.txt` (from `mangle.sh`,
-`captures/mangle-script.txt`) runs it on two known-bad inputs: a clone of the
-base with the spaces inside one line of an indented code block collapsed, its
-words unchanged, and the prototype's output before it kept an indented code
-block's lines after the first, which refilled them:
+`captures/mangle-script.txt`, run after `run.sh`, whose `base/` it clones)
+runs it on a known-bad input: the base with the runs of spaces inside one line
+of an indented code block collapsed, its indent and words unchanged:
 
 ```capture=docs/plan/notes/f1228-markdown-formatter/captures/red.txt
 mangled: changed 1, front matter changed 0, rendered HTML differs 1, code blocks differ 1
   HTML: tools/kernel_bugs/ext4_casefold_tune/README.md
   code: tools/kernel_bugs/ext4_casefold_tune/README.md
-own: changed 729, front matter changed 0, rendered HTML differs 8, code blocks differ 8
 ```
 
 The `-keep` runs are the same tool with filling off:
@@ -322,8 +337,9 @@ cores 8
    off, and the rule text in
    [Markdown style](/docs/rules/style/markdown-style.md): the formatter's
    output is the fill, never judged by eye, and it leaves as written a
-   paragraph with inline HTML, the lines up to a hard break, and lines
-   indented four or more after a blank line.
+   paragraph with inline HTML, the lines up to a hard break, and a line
+   indented four or more that does not continue a paragraph, with the blank
+   or so indented lines after it.
 2. **The first run lands at a quiet moment**: Main picks a time with few open
    branches, and the run is one commit of its own, with the `style:` prefix
    ([reformat commits](/docs/rules/style/reformat-commit.md)), the 729 files
@@ -334,10 +350,18 @@ cores 8
    any other, names that commit in `.git-blame-ignore-revs` (read by
    `git blame --ignore-revs-file`) and switches the gate on.
 3. **Every open branch reruns the tool on its side.** Main tells every
-   foreman, through its inbox, before the first run lands: on its next rebase
-   a branch takes its own side of each conflicting Markdown file and runs
-   `bazel run //tools:md_fill` over the files it changes. The gate refuses a
-   branch that did not, so none lands unformatted.
+   foreman, through its inbox, before the first run lands, to rebase each
+   open branch in three steps (or a script that does the same):
+   1. onto the style commit's parent, as any rebase;
+   2. onto the style commit, taking the branch's side of each conflicting
+      Markdown file and then running `bazel run //tools:md_fill` over the
+      Markdown files the branch changes, committed;
+   3. onto current main, as any rebase.
+
+   Taking the branch's side is safe only in step 2, where the style commit is
+   the one change between the two sides; in a rebase straight onto a later
+   main it would drop other lands' edits to the same file. The gate refuses a
+   branch that skipped the rerun, so none lands unformatted.
 
 ## What russ decides
 
