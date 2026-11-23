@@ -2872,6 +2872,23 @@ Not modeled, and what each would add:
     reserved in the decision's transaction, so it cannot be started
     twice and is never re-asked; a refused one is asked again only by
     an event.
+
+  The records' retry has a head-of-line limit that the set must not
+  inherit. A sweep tries at most one record per bucket (how it chooses
+  is `tools/agents/deferred_launch.py:sweep` and its docstring), so
+  while other jobs change the pool's view between sweeps the same head
+  is tried every time, whatever refused it, and the records behind it
+  that share a bucket with it are not tried. A head refused for a
+  reason of its own (its points, its model) then holds back every
+  record behind it on its pools. The set's walk judges every waiting
+  entry at each decision (`WalkStep`). A hopeless entry blocks no pool
+  (`Blocks`) and is served at the reset (`PassedServedAtReset`), and an
+  entry the walk leaves waiting is refused itself or behind a blocker
+  that still waits and that it does not pass (`ServedWhenFits`). An
+  entry that can still fit before the reset does hold its pools for the
+  entries after it: that is the order, which keeps a large job from
+  being passed for ever, and it does not depend on how often the pool
+  changes.
 - `STATE.deferred` as a separate queue, in plan item 4: a drainer's
   refused turn is an entry of kind `turn`, and
   `tools/agents/dashboard_lanes.py:sweep_deferred`'s wake-up of every
