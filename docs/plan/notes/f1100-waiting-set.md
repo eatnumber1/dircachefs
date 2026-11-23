@@ -952,6 +952,125 @@ with `admission_test`, `foreman_test` and `deferred_launch_test`:
 Executed 4 out of 4 tests: 4 tests pass.
 ```
 
+A waiting launch keeps its launch object since plan item 3's slice A2:
+`check --join-set --launch JSON` stores, on the waiting entry and beside
+its argv, not in it (in either form, `--launch JSON` or `--launch=JSON`),
+what a `deferred_launch.py` record holds that the ledger does not (argv,
+cwd, notify, env, step, parent and sources), and the reservation that
+admits the entry keeps it, for the starter of "What deferred_launch.py
+becomes" below. A `--launch` without `--join-set`, or one that is no
+launch object (`null` included), exits 3 and writes nothing.
+`tools/agents/admission_reservations.py:check_launch` refuses any other
+shape, on the entry and on the reservation, and only a launch may carry
+one. The env may name only `LAUNCH_ENV`, the five names of
+`deferred_launch.py`'s `LAUNCHER_ENV`: they are repeated, since
+`deferred_launch.py` imports `admission_reservations.py`, and a test pins
+the two equal and none of them a credential's. `DCFS_DISPATCHER_STATE`
+must be an absolute path and `DCFS_WORK_CLAIMS` JSON, since the started
+run reads them. The session UUID in `DCFS_DISPATCHER` may be kept there:
+it grants nothing by itself, it is already kept under `~/.cache`, and the
+ledger is a local file on the same machine (Main's, 2026-11-22, row
+F1100, not russ's words). `formal/admission_waiting_set.tla:Request`
+joins only an absent entry, so the model has no rejoin of a launch; the
+code refuses one that would drop its launch object (exit 3, naming the
+entry), a turn's join under a waiting launch's id included, so code and
+model agree (Main's, 2026-11-22, row F1100, not russ's words).
+`admission_reservations_test.py:LaunchTest` pins each of these. Its red
+is at the tests commit a9874df1c (kept as
+`refs/keep/f1100-a2-tests-a9874df1c`), where `Ledger.join` takes no
+launch and `check` no `--launch`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/a2_red.log
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/a2_red.log
+    names = admission_reservations.LAUNCH_ENV
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission_reservations' has no attribute 'LAUNCH_ENV'
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/a2_red.log
+FAILED (errors=38)
+```
+
+The tests on the fix with fourteen of its branches reverted, at 671aa463f
+(kept as `refs/keep/f1100-a2-mutants-671aa463f`), fail on each: a
+reservation that does not copy the entry's launch has none, and a
+stored check that keeps `--launch=JSON` carries it in its argv;
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/a2_mutant_red.log
+ERROR: test_a_joined_launch_is_kept_on_its_entry_and_its_reservation (__main__.LaunchTest.test_a_joined_launch_is_kept_on_its_entry_and_its_reservation) (sources={'pa/worker': 'chain'})
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/a2_mutant_red.log
+FAIL: test_a_check_joins_its_launch_and_does_not_store_it_in_argv (__main__.LaunchTest.test_a_check_joins_its_launch_and_does_not_store_it_in_argv) (flags='--launch=')
+```
+
+without the kind checks a turn's entry, a turn's reservation and a
+reservation of no kind keep a launch; without the rejoin refusal a rejoin
+drops it;
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/a2_mutant_red.log
+FAIL: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused)
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/a2_mutant_red.log
+FAIL: test_a_reservation_with_an_invalid_launch_is_refused (__main__.LaunchTest.test_a_reservation_with_an_invalid_launch_is_refused) (spoil='turn')
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/a2_mutant_red.log
+FAIL: test_a_reservation_with_an_invalid_launch_is_refused (__main__.LaunchTest.test_a_reservation_with_an_invalid_launch_is_refused) (spoil='no_kind')
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/a2_mutant_red.log
+FAIL: test_a_rejoin_never_drops_a_launch (__main__.LaunchTest.test_a_rejoin_never_drops_a_launch) (kind='launch')
+```
+
+a cwd that is no string, an env that is no object and sources that are
+a string crash instead of being refused, and null sources crash too;
+an env name outside the five, a relative or empty state path and work
+claims that are not JSON are kept;
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/a2_mutant_red.log
+ERROR: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='a cwd of a number')
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/a2_mutant_red.log
+ERROR: test_a_joined_launch_is_kept_on_its_entry_and_its_reservation (__main__.LaunchTest.test_a_joined_launch_is_kept_on_its_entry_and_its_reservation) (sources=None)
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/a2_mutant_red.log
+FAIL: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='an env name outside the five')
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/a2_mutant_red.log
+FAIL: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='work claims that are not JSON')
+```
+
+and a `--launch` without `--join-set` joins, and `--launch null` joins
+with no launch:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/a2_mutant_red.log
+FAIL: test_a_launch_needs_a_join (__main__.LaunchTest.test_a_launch_needs_a_join)
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/a2_mutant_red.log
+FAIL: test_a_launch_that_is_not_a_launch_object_is_no_answer (__main__.LaunchTest.test_a_launch_that_is_not_a_launch_object_is_no_answer) (join=('--join-set',), case='null')
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/a2_mutant_red.log
+FAILED (failures=15, errors=6)
+```
+
+Its green is at 979051182 (kept as `refs/keep/f1100-a2-fix-979051182`),
+with `admission_test`, `deferred_launch_test` and `foreman_test`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/a2_green.log
+Executed 4 out of 4 tests: 4 tests pass.
+```
+
 | Property | Says |
 |---|---|
 | `NoOverAdmission` | on every pool, what admission has let in (decided, reserved or running) never passes the slots, the screen rule or the pool's own limit, never below its target (`formal/admission_combined.tla:ExemptCeiling`), counting the reading and the held charges; also between a decision and its start; a free pool's slots only |

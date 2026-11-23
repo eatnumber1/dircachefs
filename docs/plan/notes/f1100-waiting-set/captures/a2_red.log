@@ -1,0 +1,584 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --ui_event_filters=+info //tools/agents:admission_reservations_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: a9874df1c, tree 206ad96d0cdf
+exit: 3
+date: 2026-11-23T07:23:37Z
+---
+INFO: Invocation ID: d12af980-a017-4cf4-93f2-1943c59c59d9
+INFO: Analyzed target //tools/agents:admission_reservations_test (0 packages loaded, 0 targets configured).
+FAIL: //tools/agents:admission_reservations_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log)
+INFO: From Testing //tools/agents:admission_reservations_test:
+==================== Test output for //tools/agents:admission_reservations_test:
+.........usage: admission_reservations_test.py [-h]
+                                      {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-report,measure}
+                                      ...
+admission_reservations_test.py: error: unrecognized arguments: --launch {"argv": ["python3", "-I", "tools/agents/foreman.py", "F1", "29", "branch", "prompt.md"], "cwd": "/lanes/lane-29", "notify": ["tell", "Main"], "env": {"DCFS_COORDINATOR": "Erlang", "DCFS_DISPATCHER": "0f8c2d4e-session", "DCFS_DISPATCHER_STATE": "/state/dispatcher.json", "DCFS_WORK_CLAIMS": "[{\"owner\": \"F1\", \"priority\": 1}]"}, "step": "F1", "parent": null, "sources": {"pa/worker": "chain"}}
+Eusage: admission_reservations_test.py [-h]
+                                      {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-report,measure}
+                                      ...
+admission_reservations_test.py: error: unrecognized arguments: --launch={"argv": ["python3", "-I", "tools/agents/foreman.py", "F1", "29", "branch", "prompt.md"], "cwd": "/lanes/lane-29", "notify": ["tell", "Main"], "env": {"DCFS_COORDINATOR": "Erlang", "DCFS_DISPATCHER": "0f8c2d4e-session", "DCFS_DISPATCHER_STATE": "/state/dispatcher.json", "DCFS_WORK_CLAIMS": "[{\"owner\": \"F1\", \"priority\": 1}]"}, "step": "F1", "parent": null, "sources": {"pa/worker": "chain"}}
+Eusage: admission_reservations_test.py [-h]
+                                      {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-report,measure}
+                                      ...
+admission_reservations_test.py: error: unrecognized arguments: --launch {"argv": ["python3", "-I", "tools/agents/foreman.py", "F1", "29", "branch", "prompt.md"], "cwd": "/lanes/lane-29", "notify": ["tell", "Main"], "env": {"DCFS_COORDINATOR": "Erlang", "DCFS_DISPATCHER": "0f8c2d4e-session", "DCFS_DISPATCHER_STATE": "/state/dispatcher.json", "DCFS_WORK_CLAIMS": "[{\"owner\": \"F1\", \"priority\": 1}]"}, "step": "F1", "parent": null, "sources": {"pa/worker": "chain"}}
+EEEusage: admission_reservations_test.py [-h]
+                                      {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-report,measure}
+                                      ...
+admission_reservations_test.py: error: unrecognized arguments: --launch {"argv": ["python3", "-I", "tools/agents/foreman.py", "F1", "29", "branch", "prompt.md"], "cwd": "/lanes/lane-29", "notify": ["tell", "Main"], "env": {"DCFS_COORDINATOR": "Erlang", "DCFS_DISPATCHER": "0f8c2d4e-session", "DCFS_DISPATCHER_STATE": "/state/dispatcher.json", "DCFS_WORK_CLAIMS": "[{\"owner\": \"F1\", \"priority\": 1}]"}, "step": "F1", "parent": null, "sources": {"pa/worker": "chain"}}
+Eusage: admission_reservations_test.py [-h]
+                                      {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-report,measure}
+                                      ...
+admission_reservations_test.py: error: unrecognized arguments: --launch {not json
+Eusage: admission_reservations_test.py [-h]
+                                      {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-report,measure}
+                                      ...
+admission_reservations_test.py: error: unrecognized arguments: --launch null
+Eusage: admission_reservations_test.py [-h]
+                                      {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-report,measure}
+                                      ...
+admission_reservations_test.py: error: unrecognized arguments: --launch {"argv": ["python3", "-I", "tools/agents/foreman.py", "F1", "29", "branch", "prompt.md"], "cwd": "x", "notify": ["tell", "Main"], "env": {"DCFS_COORDINATOR": "Erlang", "DCFS_DISPATCHER": "0f8c2d4e-session", "DCFS_DISPATCHER_STATE": "/state/dispatcher.json", "DCFS_WORK_CLAIMS": "[{\"owner\": \"F1\", \"priority\": 1}]"}, "step": "F1", "parent": null, "sources": {"pa/worker": "chain"}}
+Eusage: admission_reservations_test.py [-h]
+                                      {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-report,measure}
+                                      ...
+admission_reservations_test.py: error: unrecognized arguments: --launch {not json
+Eusage: admission_reservations_test.py [-h]
+                                      {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-report,measure}
+                                      ...
+admission_reservations_test.py: error: unrecognized arguments: --launch null
+Eusage: admission_reservations_test.py [-h]
+                                      {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-report,measure}
+                                      ...
+admission_reservations_test.py: error: unrecognized arguments: --launch {"argv": ["python3", "-I", "tools/agents/foreman.py", "F1", "29", "branch", "prompt.md"], "cwd": "x", "notify": ["tell", "Main"], "env": {"DCFS_COORDINATOR": "Erlang", "DCFS_DISPATCHER": "0f8c2d4e-session", "DCFS_DISPATCHER_STATE": "/state/dispatcher.json", "DCFS_WORK_CLAIMS": "[{\"owner\": \"F1\", \"priority\": 1}]"}, "step": "F1", "parent": null, "sources": {"pa/worker": "chain"}}
+EEEEEEEEEEEEEEEEEEEEEEEEEEE..................................................................................................................
+======================================================================
+ERROR: test_a_check_joins_its_launch_and_does_not_store_it_in_argv (__main__.LaunchTest.test_a_check_joins_its_launch_and_does_not_store_it_in_argv) (flags='--launch')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1785, in test_a_check_joins_its_launch_and_does_not_store_it_in_argv
+    status, _, err = self.check(
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1463, in check
+    status = admission.main(argv, out, err)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission.py", line 2225, in main
+    args = _parse(argv)
+           ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission.py", line 2793, in _parse
+    args = _parser().parse_args(argv)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1908, in parse_args
+    self.error(msg)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2650, in error
+    self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2637, in exit
+    _sys.exit(status)
+SystemExit: 2
+
+======================================================================
+ERROR: test_a_check_joins_its_launch_and_does_not_store_it_in_argv (__main__.LaunchTest.test_a_check_joins_its_launch_and_does_not_store_it_in_argv) (flags='--launch=')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1785, in test_a_check_joins_its_launch_and_does_not_store_it_in_argv
+    status, _, err = self.check(
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1463, in check
+    status = admission.main(argv, out, err)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission.py", line 2225, in main
+    args = _parse(argv)
+           ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission.py", line 2793, in _parse
+    args = _parser().parse_args(argv)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1908, in parse_args
+    self.error(msg)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2650, in error
+    self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2637, in exit
+    _sys.exit(status)
+SystemExit: 2
+
+======================================================================
+ERROR: test_a_check_that_rejoins_without_its_launch_is_no_answer (__main__.LaunchTest.test_a_check_that_rejoins_without_its_launch_is_no_answer)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1807, in test_a_check_that_rejoins_without_its_launch_is_no_answer
+    status, _, err = self.check(
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1463, in check
+    status = admission.main(argv, out, err)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission.py", line 2225, in main
+    args = _parse(argv)
+           ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission.py", line 2793, in _parse
+    args = _parser().parse_args(argv)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1908, in parse_args
+    self.error(msg)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2650, in error
+    self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2637, in exit
+    _sys.exit(status)
+SystemExit: 2
+
+======================================================================
+ERROR: test_a_joined_launch_is_kept_on_its_entry_and_its_reservation (__main__.LaunchTest.test_a_joined_launch_is_kept_on_its_entry_and_its_reservation) (sources={'pa/worker': 'chain'})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1672, in test_a_joined_launch_is_kept_on_its_entry_and_its_reservation
+    self.join(ledger, launch=launch)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_a_joined_launch_is_kept_on_its_entry_and_its_reservation (__main__.LaunchTest.test_a_joined_launch_is_kept_on_its_entry_and_its_reservation) (sources=None)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1672, in test_a_joined_launch_is_kept_on_its_entry_and_its_reservation
+    self.join(ledger, launch=launch)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_a_launch_needs_a_join (__main__.LaunchTest.test_a_launch_needs_a_join)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1833, in test_a_launch_needs_a_join
+    status, out, err = self.check(
+                       ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1463, in check
+    status = admission.main(argv, out, err)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission.py", line 2225, in main
+    args = _parse(argv)
+           ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission.py", line 2793, in _parse
+    args = _parser().parse_args(argv)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1908, in parse_args
+    self.error(msg)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2650, in error
+    self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2637, in exit
+    _sys.exit(status)
+SystemExit: 2
+
+======================================================================
+ERROR: test_a_launch_that_is_not_a_launch_object_is_no_answer (__main__.LaunchTest.test_a_launch_that_is_not_a_launch_object_is_no_answer) (join=(), case='not JSON')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1825, in test_a_launch_that_is_not_a_launch_object_is_no_answer
+    status, out, err = self.check(
+                       ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1463, in check
+    status = admission.main(argv, out, err)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission.py", line 2225, in main
+    args = _parse(argv)
+           ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission.py", line 2793, in _parse
+    args = _parser().parse_args(argv)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1908, in parse_args
+    self.error(msg)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2650, in error
+    self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2637, in exit
+    _sys.exit(status)
+SystemExit: 2
+
+======================================================================
+ERROR: test_a_launch_that_is_not_a_launch_object_is_no_answer (__main__.LaunchTest.test_a_launch_that_is_not_a_launch_object_is_no_answer) (join=(), case='null')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1825, in test_a_launch_that_is_not_a_launch_object_is_no_answer
+    status, out, err = self.check(
+                       ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1463, in check
+    status = admission.main(argv, out, err)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission.py", line 2225, in main
+    args = _parse(argv)
+           ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission.py", line 2793, in _parse
+    args = _parser().parse_args(argv)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1908, in parse_args
+    self.error(msg)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2650, in error
+    self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2637, in exit
+    _sys.exit(status)
+SystemExit: 2
+
+======================================================================
+ERROR: test_a_launch_that_is_not_a_launch_object_is_no_answer (__main__.LaunchTest.test_a_launch_that_is_not_a_launch_object_is_no_answer) (join=(), case='an invalid object')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1825, in test_a_launch_that_is_not_a_launch_object_is_no_answer
+    status, out, err = self.check(
+                       ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1463, in check
+    status = admission.main(argv, out, err)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission.py", line 2225, in main
+    args = _parse(argv)
+           ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission.py", line 2793, in _parse
+    args = _parser().parse_args(argv)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1908, in parse_args
+    self.error(msg)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2650, in error
+    self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2637, in exit
+    _sys.exit(status)
+SystemExit: 2
+
+======================================================================
+ERROR: test_a_launch_that_is_not_a_launch_object_is_no_answer (__main__.LaunchTest.test_a_launch_that_is_not_a_launch_object_is_no_answer) (join=('--join-set',), case='not JSON')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1825, in test_a_launch_that_is_not_a_launch_object_is_no_answer
+    status, out, err = self.check(
+                       ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1463, in check
+    status = admission.main(argv, out, err)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission.py", line 2225, in main
+    args = _parse(argv)
+           ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission.py", line 2793, in _parse
+    args = _parser().parse_args(argv)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1908, in parse_args
+    self.error(msg)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2650, in error
+    self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2637, in exit
+    _sys.exit(status)
+SystemExit: 2
+
+======================================================================
+ERROR: test_a_launch_that_is_not_a_launch_object_is_no_answer (__main__.LaunchTest.test_a_launch_that_is_not_a_launch_object_is_no_answer) (join=('--join-set',), case='null')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1825, in test_a_launch_that_is_not_a_launch_object_is_no_answer
+    status, out, err = self.check(
+                       ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1463, in check
+    status = admission.main(argv, out, err)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission.py", line 2225, in main
+    args = _parse(argv)
+           ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission.py", line 2793, in _parse
+    args = _parser().parse_args(argv)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1908, in parse_args
+    self.error(msg)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2650, in error
+    self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2637, in exit
+    _sys.exit(status)
+SystemExit: 2
+
+======================================================================
+ERROR: test_a_launch_that_is_not_a_launch_object_is_no_answer (__main__.LaunchTest.test_a_launch_that_is_not_a_launch_object_is_no_answer) (join=('--join-set',), case='an invalid object')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1825, in test_a_launch_that_is_not_a_launch_object_is_no_answer
+    status, out, err = self.check(
+                       ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1463, in check
+    status = admission.main(argv, out, err)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission.py", line 2225, in main
+    args = _parse(argv)
+           ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission.py", line 2793, in _parse
+    args = _parser().parse_args(argv)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1908, in parse_args
+    self.error(msg)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2650, in error
+    self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2637, in exit
+    _sys.exit(status)
+SystemExit: 2
+
+======================================================================
+ERROR: test_a_rejoin_never_drops_a_launch (__main__.LaunchTest.test_a_rejoin_never_drops_a_launch) (kind='launch')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1754, in test_a_rejoin_never_drops_a_launch
+    self.join(ledger, launch=LAUNCH)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_a_rejoin_never_drops_a_launch (__main__.LaunchTest.test_a_rejoin_never_drops_a_launch) (kind='turn')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1754, in test_a_rejoin_never_drops_a_launch
+    self.join(ledger, launch=LAUNCH)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_a_rejoin_never_drops_a_launch (__main__.LaunchTest.test_a_rejoin_never_drops_a_launch)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1759, in test_a_rejoin_never_drops_a_launch
+    self.join(ledger, launch=LAUNCH)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_a_reservation_with_an_invalid_launch_is_refused (__main__.LaunchTest.test_a_reservation_with_an_invalid_launch_is_refused) (spoil='bad_env')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1741, in test_a_reservation_with_an_invalid_launch_is_refused
+    self.join(ledger, launch=LAUNCH)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_a_reservation_with_an_invalid_launch_is_refused (__main__.LaunchTest.test_a_reservation_with_an_invalid_launch_is_refused) (spoil='turn')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1741, in test_a_reservation_with_an_invalid_launch_is_refused
+    self.join(ledger, launch=LAUNCH)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_a_reservation_with_an_invalid_launch_is_refused (__main__.LaunchTest.test_a_reservation_with_an_invalid_launch_is_refused) (spoil='no_kind')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1741, in test_a_reservation_with_an_invalid_launch_is_refused
+    self.join(ledger, launch=LAUNCH)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='not an object')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1713, in test_an_invalid_launch_is_refused
+    self.join(self.empty(), launch=launch)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='a field missing')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1713, in test_an_invalid_launch_is_refused
+    self.join(self.empty(), launch=launch)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='an unknown field')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1713, in test_an_invalid_launch_is_refused
+    self.join(self.empty(), launch=launch)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='an empty argv')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1713, in test_an_invalid_launch_is_refused
+    self.join(self.empty(), launch=launch)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='an argv of a number')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1713, in test_an_invalid_launch_is_refused
+    self.join(self.empty(), launch=launch)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='a cwd of a number')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1713, in test_an_invalid_launch_is_refused
+    self.join(self.empty(), launch=launch)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='a relative cwd')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1713, in test_an_invalid_launch_is_refused
+    self.join(self.empty(), launch=launch)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='a notify of a string')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1713, in test_an_invalid_launch_is_refused
+    self.join(self.empty(), launch=launch)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='an env of a list')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1713, in test_an_invalid_launch_is_refused
+    self.join(self.empty(), launch=launch)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='an env name outside the five')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1713, in test_an_invalid_launch_is_refused
+    self.join(self.empty(), launch=launch)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='an env value of a number')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1713, in test_an_invalid_launch_is_refused
+    self.join(self.empty(), launch=launch)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='a relative dispatcher state')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1713, in test_an_invalid_launch_is_refused
+    self.join(self.empty(), launch=launch)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='an empty dispatcher state')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1713, in test_an_invalid_launch_is_refused
+    self.join(self.empty(), launch=launch)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='work claims that are not JSON')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1713, in test_an_invalid_launch_is_refused
+    self.join(self.empty(), launch=launch)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='a step of a number')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1713, in test_an_invalid_launch_is_refused
+    self.join(self.empty(), launch=launch)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='a parent of a list')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1713, in test_an_invalid_launch_is_refused
+    self.join(self.empty(), launch=launch)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='sources of a string')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1713, in test_an_invalid_launch_is_refused
+    self.join(self.empty(), launch=launch)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='an unknown source')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1713, in test_an_invalid_launch_is_refused
+    self.join(self.empty(), launch=launch)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1720, in test_an_invalid_launch_is_refused
+    self.join(self.empty(), kind="turn", launch=LAUNCH)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+TypeError: Ledger.join() got an unexpected keyword argument 'launch'
+
+======================================================================
+ERROR: test_the_launch_env_is_the_launchers_five_names_and_no_secret (__main__.LaunchTest.test_the_launch_env_is_the_launchers_five_names_and_no_secret)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2075/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1768, in test_the_launch_env_is_the_launchers_five_names_and_no_secret
+    names = admission_reservations.LAUNCH_ENV
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission_reservations' has no attribute 'LAUNCH_ENV'
+
+----------------------------------------------------------------------
+Ran 132 tests in 1.956s
+
+FAILED (errors=38)
+================================================================================
+INFO: Found 1 test target...
+INFO: Elapsed time: 2.986s, Critical Path: 2.59s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:admission_reservations_test                               FAILED in 2.4s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

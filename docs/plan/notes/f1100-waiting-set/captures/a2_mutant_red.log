@@ -1,0 +1,274 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --ui_event_filters=+info //tools/agents:admission_reservations_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: 671aa463f, tree 9c8783b5397a
+exit: 3
+date: 2026-11-23T07:23:44Z
+---
+INFO: Invocation ID: 659b39ae-2672-4fcf-8d54-231c2d76b029
+INFO: Analyzed target //tools/agents:admission_reservations_test (0 packages loaded, 0 targets configured).
+FAIL: //tools/agents:admission_reservations_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log)
+INFO: From Testing //tools/agents:admission_reservations_test:
+==================== Test output for //tools/agents:admission_reservations_test:
+.........EFFEEFFFFFFFFEEFFFFEF...................................................................................................................
+======================================================================
+ERROR: test_a_check_joins_its_launch_and_does_not_store_it_in_argv (__main__.LaunchTest.test_a_check_joins_its_launch_and_does_not_store_it_in_argv) (flags='--launch')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1802, in test_a_check_joins_its_launch_and_does_not_store_it_in_argv
+    self.assertEqual(body["reservations"]["job"]["launch"],
+                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^
+KeyError: 'launch'
+
+======================================================================
+ERROR: test_a_joined_launch_is_kept_on_its_entry_and_its_reservation (__main__.LaunchTest.test_a_joined_launch_is_kept_on_its_entry_and_its_reservation) (sources={'pa/worker': 'chain'})
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1680, in test_a_joined_launch_is_kept_on_its_entry_and_its_reservation
+    self.assertEqual(body["reservations"]["a"]["launch"], launch)
+                     ~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^
+KeyError: 'launch'
+
+======================================================================
+ERROR: test_a_joined_launch_is_kept_on_its_entry_and_its_reservation (__main__.LaunchTest.test_a_joined_launch_is_kept_on_its_entry_and_its_reservation) (sources=None)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1672, in test_a_joined_launch_is_kept_on_its_entry_and_its_reservation
+    self.join(ledger, launch=launch)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations.py", line 425, in join
+    _waiting_entry(key, entry, max(arrival, self.body.get("arrivals", 0)))
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations.py", line 701, in _waiting_entry
+    check_launch(entry["launch"])
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations.py", line 730, in check_launch
+    for source in launch["sources"].values())):
+                  ^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'NoneType' object has no attribute 'values'
+
+======================================================================
+ERROR: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='a cwd of a number')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1713, in test_an_invalid_launch_is_refused
+    self.join(self.empty(), launch=launch)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations.py", line 425, in join
+    _waiting_entry(key, entry, max(arrival, self.body.get("arrivals", 0)))
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations.py", line 701, in _waiting_entry
+    check_launch(entry["launch"])
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations.py", line 722, in check_launch
+    or not os.path.isabs(launch["cwd"])
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<frozen posixpath>", line 62, in isabs
+TypeError: expected str, bytes or os.PathLike object, not int
+
+======================================================================
+ERROR: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='an env of a list')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1713, in test_an_invalid_launch_is_refused
+    self.join(self.empty(), launch=launch)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations.py", line 425, in join
+    _waiting_entry(key, entry, max(arrival, self.body.get("arrivals", 0)))
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations.py", line 701, in _waiting_entry
+    check_launch(entry["launch"])
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations.py", line 725, in check_launch
+    for value in launch["env"].values())
+                 ^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'list' object has no attribute 'values'
+
+======================================================================
+ERROR: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='sources of a string')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1713, in test_an_invalid_launch_is_refused
+    self.join(self.empty(), launch=launch)
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1660, in join
+    ledger.join("a", "owner", kind, ["one"],
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations.py", line 425, in join
+    _waiting_entry(key, entry, max(arrival, self.body.get("arrivals", 0)))
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations.py", line 701, in _waiting_entry
+    check_launch(entry["launch"])
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations.py", line 730, in check_launch
+    for source in launch["sources"].values())):
+                  ^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'str' object has no attribute 'values'
+
+======================================================================
+FAIL: test_a_check_joins_its_launch_and_does_not_store_it_in_argv (__main__.LaunchTest.test_a_check_joins_its_launch_and_does_not_store_it_in_argv) (flags='--launch=')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1791, in test_a_check_joins_its_launch_and_does_not_store_it_in_argv
+    self.assertFalse(
+AssertionError: ['--launch={"argv": ["python3", "-I", "tools/agents/foreman.py", "F1", "29", "branch", "prompt.md"], "cwd": "/lanes/lane-29", "notify": ["tell", "Main"], "env": {"DCFS_COORDINATOR": "Erlang", "DCFS_DISPATCHER": "0f8c2d4e-session", "DCFS_DISPATCHER_STATE": "/state/dispatcher.json", "DCFS_WORK_CLAIMS": "[{\\"owner\\": \\"F1\\", \\"priority\\": 1}]"}, "step": "F1", "parent": null, "sources": {"pa/worker": "chain"}}'] is not false : ['check', '--priority', '1', '--pools', '/home/russ/Sources/dircachefs/lanes/lane-29/.review/tmp/tmpnc60d59w/pools.toml', '--history', '/home/russ/Sources/dircachefs/lanes/lane-29/.review/tmp/tmpnc60d59w/history.json', '--reservations', '/home/russ/Sources/dircachefs/lanes/lane-29/.review/tmp/tmpnc60d59w/reservations.json', '--availability', '/home/russ/Sources/dircachefs/lanes/lane-29/.review/tmp/tmpnc60d59w/marks.json', '--api-ledger', '/home/russ/Sources/dircachefs/lanes/lane-29/.review/tmp/tmpnc60d59w/api-ledger.json', '--launch={"argv": ["python3", "-I", "tools/agents/foreman.py", "F1", "29", "branch", "prompt.md"], "cwd": "/lanes/lane-29", "notify": ["tell", "Main"], "env": {"DCFS_COORDINATOR": "Erlang", "DCFS_DISPATCHER": "0f8c2d4e-session", "DCFS_DISPATCHER_STATE": "/state/dispatcher.json", "DCFS_WORK_CLAIMS": "[{\\"owner\\": \\"F1\\", \\"priority\\": 1}]"}, "step": "F1", "parent": null, "sources": {"pa/worker": "chain"}}', '--model', 'pa/worker', '--reservation-id=job']
+
+======================================================================
+FAIL: test_a_check_that_rejoins_without_its_launch_is_no_answer (__main__.LaunchTest.test_a_check_that_rejoins_without_its_launch_is_no_answer)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1811, in test_a_check_that_rejoins_without_its_launch_is_no_answer
+    self.assertEqual((status, out), (admission.NOT_CAPACITY, ""))
+AssertionError: Tuples differ: (1, '') != (3, '')
+
+First differing element 0:
+1
+3
+
+- (1, '')
+?  ^
+
++ (3, '')
+?  ^
+
+
+======================================================================
+FAIL: test_a_launch_needs_a_join (__main__.LaunchTest.test_a_launch_needs_a_join)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1835, in test_a_launch_needs_a_join
+    self.assertEqual((status, out), (admission.NOT_CAPACITY, ""))
+AssertionError: Tuples differ: (0, 'admitted: pa/worker\nreservation: job\n') != (3, '')
+
+First differing element 0:
+0
+3
+
+- (0, 'admitted: pa/worker\nreservation: job\n')
++ (3, '')
+
+======================================================================
+FAIL: test_a_launch_that_is_not_a_launch_object_is_no_answer (__main__.LaunchTest.test_a_launch_that_is_not_a_launch_object_is_no_answer) (join=(), case='null')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1827, in test_a_launch_that_is_not_a_launch_object_is_no_answer
+    self.assertEqual((status, out),
+AssertionError: Tuples differ: (0, 'admitted: pa/worker\nreservation: job\n') != (3, '')
+
+First differing element 0:
+0
+3
+
+- (0, 'admitted: pa/worker\nreservation: job\n')
++ (3, '')
+
+======================================================================
+FAIL: test_a_launch_that_is_not_a_launch_object_is_no_answer (__main__.LaunchTest.test_a_launch_that_is_not_a_launch_object_is_no_answer) (join=('--join-set',), case='null')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1827, in test_a_launch_that_is_not_a_launch_object_is_no_answer
+    self.assertEqual((status, out),
+AssertionError: Tuples differ: (0, 'admitted: pa/worker\nreservation: job\n') != (3, '')
+
+First differing element 0:
+0
+3
+
+- (0, 'admitted: pa/worker\nreservation: job\n')
++ (3, '')
+
+======================================================================
+FAIL: test_a_rejoin_never_drops_a_launch (__main__.LaunchTest.test_a_rejoin_never_drops_a_launch) (kind='launch')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1755, in test_a_rejoin_never_drops_a_launch
+    with self.assertRaisesRegex(ValueError, "drop the launch"):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_a_rejoin_never_drops_a_launch (__main__.LaunchTest.test_a_rejoin_never_drops_a_launch) (kind='turn')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1755, in test_a_rejoin_never_drops_a_launch
+    with self.assertRaisesRegex(ValueError, "drop the launch"):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_a_reservation_with_an_invalid_launch_is_refused (__main__.LaunchTest.test_a_reservation_with_an_invalid_launch_is_refused) (spoil='bad_env')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1744, in test_a_reservation_with_an_invalid_launch_is_refused
+    with self.assertRaisesRegex(ValueError, "invalid launch"):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_a_reservation_with_an_invalid_launch_is_refused (__main__.LaunchTest.test_a_reservation_with_an_invalid_launch_is_refused) (spoil='turn')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1744, in test_a_reservation_with_an_invalid_launch_is_refused
+    with self.assertRaisesRegex(ValueError, "invalid launch"):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_a_reservation_with_an_invalid_launch_is_refused (__main__.LaunchTest.test_a_reservation_with_an_invalid_launch_is_refused) (spoil='no_kind')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1744, in test_a_reservation_with_an_invalid_launch_is_refused
+    with self.assertRaisesRegex(ValueError, "invalid launch"):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='an env name outside the five')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1712, in test_an_invalid_launch_is_refused
+    with self.assertRaisesRegex(ValueError, "invalid launch"):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='a relative dispatcher state')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1712, in test_an_invalid_launch_is_refused
+    with self.assertRaisesRegex(ValueError, "invalid launch"):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='an empty dispatcher state')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1712, in test_an_invalid_launch_is_refused
+    with self.assertRaisesRegex(ValueError, "invalid launch"):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused) (case='work claims that are not JSON')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1712, in test_an_invalid_launch_is_refused
+    with self.assertRaisesRegex(ValueError, "invalid launch"):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_an_invalid_launch_is_refused (__main__.LaunchTest.test_an_invalid_launch_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/2077/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1719, in test_an_invalid_launch_is_refused
+    with self.assertRaisesRegex(ValueError, "invalid launch"):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 132 tests in 1.966s
+
+FAILED (failures=15, errors=6)
+================================================================================
+INFO: Found 1 test target...
+INFO: Elapsed time: 3.019s, Critical Path: 2.62s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:admission_reservations_test                               FAILED in 2.5s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
