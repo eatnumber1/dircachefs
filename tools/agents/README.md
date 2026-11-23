@@ -1421,10 +1421,31 @@ whatever its models, leaving out `--exclude-pid` (foreman passes its own pid
 and its parent's). foreman.py refuses when admission refuses (exit 1: a pool
 is full), does not answer within 90 s (F485), exits 0 without the line
 `admitted: ENTRY` or exits 3 (`NOT_CAPACITY`: a file it cannot read, a
-poisoned ledger, an `api/` model of no pool, an unknown pool): with exit 4 and
-a deferred launch (below) for the first, exit 2 for the rest and under
-`--no-defer`. Foreman names each check's reservation (`--reservation-id`)
-before it asks. When a run ends before its job starts, by a refusal (a later
+poisoned ledger, an `api/` model of no pool, an unknown pool): exit 2 for the
+rest and under `--no-defer`. On the first (F1100), a run that is not a
+sweep's joins admission's waiting set once for the job: one
+`check --join-set` of every model of the job, asked as the checks are, with
+`--launch`, the record a deferred launch would keep less its id, reason,
+entries, pools and times (`deferred_launch.launch_object`). It exits 4 printing
+`foreman: waiting as entry ID: REASON` and writes no deferred record; the
+job starts when a decision admits the entry. A join whose decision admits
+the job goes on with its reservation. A join that gives no answer, or
+raises, is withdrawn by one `admission.py cancel ID`, which removes the
+entry whether it waits or is reserved for nobody or for this run, and
+nothing is released after it
+(`formal/admission_join_withdraw.tla:Withdraw`): the run is refused, exit
+2. When a starter holds the entry's reservation, the cancel leaves it
+(exit 4) and the run exits 4 waiting as the entry; when the cancel gives no
+answer, the run exits 3, saying that the entry may still be served and
+that `admission.py waiting` lists it. A sweep's run of a record
+(`--deferred-id`) still rewrites its record (below). A run the starter
+started on an admitted entry carries `--reservation-id ID`: it asks
+admission nothing, and the reservation is released, as a failed start, on
+every way out before the job starts. A record such a run leaves on one of
+foreman's own refusals has no `--reservation-id`, so its re-run asks
+admission again. Foreman names each check's reservation
+(`--reservation-id`) before it asks. When a run ends before its job
+starts, by a refusal (a later
 model's check, the meters, the Go reserve, a cancelled deferred launch, a
 branch that holds commits), by a check that gave no answer or by an
 exception, foreman passes the keys of every check that did not refuse (exit
@@ -1458,7 +1479,9 @@ the walk (`formal/admission_waiting_set.tla:Fail`).
 `waiting` reads the ledger without a lock or write, printing entries in
 walk order with refusal reasons, blocking ids, or `fits now` for work a
 decision would reserve. `cancel ID` removes waiting work under the lock,
-exiting 1 when it is absent; a caller can then ask `decide --event cancel`.
+or its open reservation when no process or the caller holds it, exiting 1
+when there is neither and 4, leaving it, when another process holds the
+reservation; a caller can then ask `decide --event cancel`.
 All use the same `--reservations` file as `check`. `--now` is a replay time
 that names its timezone, not a timestamp retained in a waiting request.
 

@@ -432,6 +432,24 @@ class Ledger:
         """Cancel waiting work without reusing its arrival number."""
         return self.body.get("waiting", {}).pop(key, None) is not None
 
+    def withdraw(self, key, holder):
+        """Cancel `key`, waiting or reserved for nobody or for `holder`
+        (formal/admission_join_withdraw.tla:Withdraw): "removed", "held"
+        when another process holds its open reservation and starts it,
+        or "none". A join that gave no answer may have left its entry
+        either way, and one transaction takes both, so no decision can
+        reserve the entry between a cancel and a release."""
+        if self.remove(key):
+            return "removed"
+        entry = self.body["reservations"].get(key)
+        if (entry is None or "slot_pools" not in entry
+                or entry.get("completed_at")):
+            return "none"
+        if entry.get("holder") not in (None, holder):
+            return "held"
+        del self.body["reservations"][key]
+        return "removed"
+
     def complete(self, key, now):
         entry = self.body["reservations"].get(key)
         if entry is not None:

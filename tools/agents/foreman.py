@@ -1879,37 +1879,47 @@ def admission_refusal(admission_cmd, entries, priority, proc_root, environ,
     return why
 
 
+def _check_command(admission_cmd, names, priority, proc_root, environ,
+                   deciding, step, parent):
+    """admission.py's `check` of the job's models `names`, without its
+    --reservation-id."""
+    cmd = list(admission_cmd) + ["check"]
+    for name in names:
+        cmd += ["--model", name]
+    cmd += ["--priority", str(priority), "--running-from-proc", proc_root,
+            "--exclude-pid", str(os.getpid()),
+            "--exclude-pid", str(os.getppid())]
+    if deciding:
+        cmd.append("--deciding")
+    claims = admission_policy.run_work_claims(
+        step, parent, environ.get("DCFS_WORK_CLAIMS"))
+    if claims:
+        cmd += ["--work-claims", claims]
+    state = environ.get("DCFS_DISPATCHER_STATE")
+    if state:
+        # The class of the coordinator that launched the job is its
+        # fallback priority (F833); a job nobody launched has none.
+        # The turn that started it may run as another coordinator, one
+        # whose deciding message it answers (DCFS_COORDINATOR).
+        cmd += ["--coordinator", environ.get("DCFS_COORDINATOR")
+                or tell.coordinator_name(state)
+                or tell.UNKNOWN_COORDINATOR]
+        # Quota held for coordinator chains (Main 393), funded at the
+        # seats the launcher's neighbouring session files hold now.
+        cmd += ["--chain-from", os.path.dirname(state),
+                "--cost-measurements", COST_MEASUREMENTS]
+    return cmd
+
+
 def _admission_checks(admission_cmd, entries, priority, proc_root, environ,
                       deciding, step, parent, taken):
     """admission_refusal's checks, the keys of their reservations in
     `taken`."""
-    claims = admission_policy.run_work_claims(
-        step, parent, environ.get("DCFS_WORK_CLAIMS"))
     job = "foreman-" + secrets.token_hex(8)
     for index, name in enumerate(dict.fromkeys(e for e in entries if e)):
         key = f"{job}-{index}"
-        cmd = list(admission_cmd) + [
-            "check", "--model", name, "--priority", str(priority),
-            "--running-from-proc", proc_root,
-            "--exclude-pid", str(os.getpid()),
-            "--exclude-pid", str(os.getppid())]
-        if deciding:
-            cmd.append("--deciding")
-        if claims:
-            cmd += ["--work-claims", claims]
-        state = environ.get("DCFS_DISPATCHER_STATE")
-        if state:
-            # The class of the coordinator that launched the job is its
-            # fallback priority (F833); a job nobody launched has none.
-            # The turn that started it may run as another coordinator, one
-            # whose deciding message it answers (DCFS_COORDINATOR).
-            cmd += ["--coordinator", environ.get("DCFS_COORDINATOR")
-                    or tell.coordinator_name(state)
-                    or tell.UNKNOWN_COORDINATOR]
-            # Quota held for coordinator chains (Main 393), funded at the
-            # seats the launcher's neighbouring session files hold now.
-            cmd += ["--chain-from", os.path.dirname(state),
-                    "--cost-measurements", COST_MEASUREMENTS]
+        cmd = _check_command(admission_cmd, [name], priority, proc_root,
+                             environ, deciding, step, parent)
         cmd += ["--reservation-id", key]
         # Taken before the check runs: one that reserves and then fails or
         # does not answer in time is released as well.
@@ -1929,6 +1939,101 @@ def _admission_checks(admission_cmd, entries, priority, proc_root, environ,
         if why:
             return why
     return None
+
+
+class Waiting(str):
+    """admission's reason for a job that waits as an entry of its waiting
+    set (a join's exit 1), as opposed to a refusal."""
+
+
+class Unknown(str):
+    """Why a run cannot tell its launcher whether its job will run: the
+    withdraw of a join that gave no answer gave none either. The run exits
+    3, which is neither a refusal nor a wait."""
+
+
+# The exit of a run whose job may or may not run (Unknown).
+EXIT_UNKNOWN = 3
+
+
+def admission_join(admission_cmd, entries, priority, proc_root, environ,
+                   launch, *, held, deciding=False, step=None, parent=None):
+    """Join admission's waiting set with the job admission refused (F1100),
+    so that the job waits there with the rest of the set, judged by each
+    decision, instead of as a record of its own: one `check --join-set` of
+    every model of the job (`entries`), asked as admission_refusal's
+    checks are, with `launch`, what the job's starter starts it from
+    (admission_reservations.check_launch). The join and the decision of
+    the whole set are one transaction (admission.py:_join_check).
+
+    Returns (key, why), `key` the entry's id. `why` is None when the
+    decision admitted the job at once: its reservation is handed to `held`,
+    the caller's Unstarted. It is a Waiting reason when the job waits as
+    entry `key`, which then needs nothing from this run. Else the join gave
+    no answer, or raised, and whatever it may have written is withdrawn
+    (_withdraw), before anything else and before an exception goes on:
+    `why` is then that no answer, Waiting when another process holds the
+    entry's reservation, or Unknown when the withdraw gave no answer."""
+    names = list(dict.fromkeys(e for e in entries if e))
+    key = "foreman-" + secrets.token_hex(8)
+    cmd = _check_command(admission_cmd, names, priority, proc_root,
+                         environ, deciding, step, parent)
+    cmd += ["--reservation-id", key, "--join-set",
+            "--launch", json.dumps(launch, sort_keys=True)]
+    try:
+        res, why = run_external(cmd, environ, "admission's join")
+        if not why and res.returncode == 1:
+            said = res.stderr.strip()
+            return key, Waiting(
+                said.removeprefix(f"admission: waiting as entry {key}: ")
+                or "admission exited 1 without a reason")
+        if not why and res.returncode != 0:
+            why = (res.stderr.strip() or
+                   f"admission exited {res.returncode} without a reason")
+        elif not why:
+            said = res.stdout.splitlines()
+            for name in names:
+                if f"admitted: {name}" not in said:
+                    why = (f"admission exited 0 without saying "
+                           f"'admitted: {name}', which is no answer")
+                    break
+    except BaseException as error:
+        _withdraw(admission_cmd, environ, key,
+                  f"{type(error).__name__}: {error}")
+        raise
+    if why is None:
+        held.take([key])
+        return key, None
+    return key, _withdraw(admission_cmd, environ, key, why)
+
+
+def _withdraw(admission_cmd, environ, key, why):
+    """Withdraw entry `key` of a join that gave no answer (`why`): one
+    `admission.py cancel`, which removes the entry waiting, or reserved
+    for nobody or for this run, in one transaction
+    (formal/admission_join_withdraw.tla:Withdraw). A release after it
+    would fail a reservation another process holds and starts, and a
+    release before it would let a decision reserve the entry between the
+    two, so nothing is released. Returns `why` when the entry is gone
+    (exit 0, or 1 when the join wrote none), Waiting when another process
+    holds it (exit 4), and Unknown when the cancel gave no answer; each
+    but the first is said on stderr."""
+    res, said = run_external(list(admission_cmd) + ["cancel", key], environ,
+                             "admission's cancel")
+    if not said and res.returncode in (0, 1):
+        return why
+    if not said and res.returncode == 4:
+        print(f"foreman: the job's entry {key} is held by a starter, which "
+              f"starts it: {res.stderr.strip()}", file=sys.stderr)
+        return Waiting(f"its join gave no answer ({why}), and a starter "
+                       f"holds its reservation")
+    said = said or res.stderr.strip() or f"exit {res.returncode}"
+    unknown = Unknown(
+        f"its join gave no answer ({why}), and so did its withdraw "
+        f"({said}): entry {key} may still be served; `admission.py "
+        f"waiting` lists it while it waits")
+    print(f"foreman: {unknown}", file=sys.stderr)
+    return unknown
 
 
 class Unstarted:
@@ -4610,6 +4715,7 @@ def run_foreman(
     deferred_id=None,
     launch_argv=None,
     notify_cmd=None,
+    reservation_id=None,
 ):
     """Runs one queued step end to end on Gemini, Claude or OpenCode.
 
@@ -4710,6 +4816,18 @@ def run_foreman(
     forwarder lives for the run, and the cost in tokens.json is the ledger's
     (api_route.SOURCE). api_options overrides ApiRoute's arguments (ledger,
     key_file, upstream, now), for tests. Its reviews are not on the API.
+
+    With deferred_dir, admission's refusal of a run that is not a sweep's
+    (no deferred_id) joins admission's waiting set (admission_join, F1100:
+    the set's decisions judge every waiting job together) with the launch
+    its starter starts it from (launch_argv, the cwd, notify_cmd, the
+    launcher's environment, step and parent): the run exits 4 saying the
+    entry and writes no deferred record, or goes on when the join's
+    decision admits it, or exits 3 when it cannot tell whether the job
+    will run (Unknown). reservation_id is the reservation of a job the
+    starter started on such an entry: the run asks admission nothing, and
+    the reservation is released, as a failed start, on every way out
+    before the job starts.
     """
     backend = choose_backend(backend, model)
     api = None
@@ -4979,14 +5097,40 @@ def run_foreman(
     # The reservations of admission's checks are failed on every way out
     # of this block before the job starts (held.start(); F1226).
     with Unstarted(admission_cmd, environ) as held:
-        if admission_cmd:
+        if admission_cmd and reservation_id:
+            # The starter's decision admitted the job and reserved it under
+            # this id before it started the run (F1100): asking admission
+            # again would charge the job twice.
+            held.take([reservation_id])
+        elif admission_cmd:
             entries = [route_entry(route_name, model)]
             if mode == "orchestrator":
                 entries.append(route_entry(review_backend, review_model))
-            why = admission_refusal(admission_cmd, entries,
-                                    1 if deciding_review else 3, proc_root,
-                                    environ, deciding=deciding_review,
+            priority = 1 if deciding_review else 3
+            why = admission_refusal(admission_cmd, entries, priority,
+                                    proc_root, environ,
+                                    deciding=deciding_review,
                                     step=step, parent=parent, held=held)
+            if (isinstance(why, CapacityRefusal) and deferred_dir is not None
+                    and not deferred_id):
+                # The job waits in admission's set, not as a record.
+                launch = deferred_launch.launch_object(
+                    launch_argv or [], os.getcwd(),
+                    [e for e in entries if e], notify_cmd, environ=environ,
+                    step=step, parent=parent)
+                key, why = admission_join(
+                    admission_cmd, entries, priority, proc_root, environ,
+                    launch, held=held, deciding=deciding_review, step=step,
+                    parent=parent)
+                if isinstance(why, Waiting):
+                    print(f"foreman: waiting as entry {key}: {why}",
+                          file=sys.stderr)
+                    # "deferred:", as a deferral's verdict reads
+                    # (screen_driver.DEFERRAL_WAKE).
+                    return end(deferred_launch.EXIT_DEFERRED,
+                               f"deferred: waiting as entry {key}: {why}")
+                if isinstance(why, Unknown):
+                    return end(EXIT_UNKNOWN, f"no answer: {why}")
             if why:
                 print(f"foreman: {why}; not starting.", file=sys.stderr)
                 return refuse_capacity(why, entries,
@@ -5663,6 +5807,25 @@ def whole_percent(text):
     return value
 
 
+def launch_argv(argv):
+    """The command a deferred launch or a waiting entry starts again:
+    foreman.py with this run's `argv`, less --detach and --detached-run,
+    which its starter adds as it needs, and less --reservation-id (either
+    spelling). That reservation is released when the run is refused, so a
+    re-run carrying it would run on a released reservation without asking
+    admission."""
+    kept, skip = [], False
+    for arg in argv:
+        if skip:
+            skip = False
+        elif arg == "--reservation-id":
+            skip = True
+        elif (arg not in ("--detach", "--detached-run")
+              and not arg.startswith("--reservation-id=")):
+            kept.append(arg)
+    return [sys.executable, "-I", os.path.abspath(__file__)] + kept
+
+
 def deferred_dir_of(args, environ):
     """Where this run keeps deferred launches, or None under --no-defer."""
     if args.no_defer:
@@ -5920,6 +6083,13 @@ def main(argv, environ=os.environ):
         "removes when it passes every capacity check",
     )
     parser.add_argument(
+        "--reservation-id",
+        default=None,
+        help="Set by the starter: the reservation its decision made for "
+        "this job, a waiting entry of admission's set; the run asks "
+        "admission nothing and releases it if the job does not start",
+    )
+    parser.add_argument(
         "--notify",
         default=None,
         help="Command that takes a message and tells the launcher when a "
@@ -6143,10 +6313,8 @@ def main(argv, environ=os.environ):
             continue_branch=args.continue_branch,
             deferred_dir=deferred_dir_of(args, environ),
             deferred_id=args.deferred_id,
-            launch_argv=[sys.executable, "-I",
-                         os.path.abspath(__file__)] + [
-                             a for a in argv
-                             if a not in ("--detach", "--detached-run")],
+            reservation_id=args.reservation_id,
+            launch_argv=launch_argv(argv),
             notify_cmd=(shlex.split(args.notify) if args.notify
                         else shlex.split(args.wake_cmd) if args.wake_cmd
                         else default_wake_cmd(environ)),

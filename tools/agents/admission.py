@@ -49,6 +49,12 @@ Exit 0 and "admitted" when the job may start; exit 1 and the reason on
 stderr when not. Nothing running is ever stopped: the check is made at
 dispatch only.
 
+cancel ID removes the waiting entry ID, or its open reservation when no
+process or the caller holds it (a join that gave no answer may have left
+either), and exits 0; it exits 1 when there is neither, and 4 when
+another process holds the reservation, which that process starts
+(formal/admission_join_withdraw.tla:Withdraw).
+
 Main 370/379: otherwise-fit work starts unless a checked preferred-work
 schedule demonstrates quota or single-slot service displacement before expiry.
 Burn, pace, class shares and queue age do not prove that displacement.
@@ -2202,8 +2208,16 @@ def _set_command(args, stdout, stderr, replay):
     try:
         path = expand(args.reservations)
         if args.command == "cancel":
+            # The caller (foreman, withdrawing its join) is this process's
+            # parent, as a check's holder is.
+            holder = admission_reservations.process_holder(os.getppid())
             with admission_reservations.transaction(path) as ledger:
-                return 0 if ledger.remove(args.id) else 1
+                done = ledger.withdraw(args.id, holder)
+            if done == "held":
+                print("admission: entry %s is reserved by another process, "
+                      "which starts it" % args.id, file=stderr)
+                return HELD
+            return 0 if done == "removed" else 1
 
         def judge(key, entry, now):
             return _waiting_context(
@@ -2359,6 +2373,11 @@ def reservation_report(path, now, stdout, stderr):
 # launch on exit 1 (capacity) and refuses it on this one.
 NOT_CAPACITY = 3
 
+# cancel's exit when another process holds the entry's open reservation and
+# starts it: the entry is left, and the caller's job waits (exit 4, as
+# foreman.py's own waiting entry).
+HELD = 4
+
 
 def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     args = _parse(argv)
@@ -2430,7 +2449,9 @@ def _parser():
     waiting = sub.add_parser("waiting", help="read-only waiting-set view")
     waiting.add_argument("--running-from-proc", default=None, metavar="ROOT",
                          help="process holders and running jobs")
-    cancel = sub.add_parser("cancel", help="remove waiting work")
+    cancel = sub.add_parser(
+        "cancel", help="remove waiting work, or its reservation no other "
+        "process holds")
     cancel.add_argument("id")
     for command in (decide_command, waiting, cancel):
         command.add_argument("--reservations", default=DEFAULT_RESERVATIONS)

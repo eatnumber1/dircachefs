@@ -190,6 +190,25 @@ def defer(dir_, argv, cwd, entries, reason, notify, now, not_before=None,
     keeps no sources, and the sweep treats every entry as a chain entry.
     """
     ident = "dl-%d-%s" % (now, os.urandom(3).hex())
+    record = launch_object(argv, cwd, entries, notify, environ=environ,
+                           entry_gone=entry_gone, err=err, step=step,
+                           parent=parent)
+    record.update({
+        "id": ident, "entries": list(entries),
+        "pools": providers_of(entries), "reason": reason, "since": now,
+        "not_before": not_before})
+    write(dir_, record)
+    return ident
+
+
+def launch_object(argv, cwd, entries, notify, environ=None, entry_gone=None,
+                  err=None, step=None, parent=None):
+    """What a refused launch's starter starts it from: a record's fields
+    less its id, reason, entries, pools and times, the launch object a
+    waiting entry of admission's set keeps
+    (admission_reservations.check_launch; F1100), since the set's starter
+    starts the job with no record to read. defer's docstring says what
+    `step`, `parent`, `environ` and each entry's source are kept for."""
     sources = None
     try:
         gone = entry_gone or chain_entry_gone(None, environ)
@@ -197,15 +216,10 @@ def defer(dir_, argv, cwd, entries, reason, notify, now, not_before=None,
     except model_chain.ChainError as e:
         print("deferred_launch: no entry sources: %s" % e,
               file=err or sys.stderr)
-    write(dir_, {
-        "id": ident, "argv": list(argv), "cwd": cwd,
-        "entries": list(entries), "pools": providers_of(entries),
-        "reason": reason, "since": now, "not_before": not_before,
-        "notify": list(notify or []), "sources": sources,
-        "step": step, "parent": parent,
-        "env": {k: v for k, v in (environ or {}).items()
-                if k in LAUNCHER_ENV}})
-    return ident
+    return {"argv": list(argv), "cwd": cwd, "notify": list(notify or []),
+            "sources": sources, "step": step, "parent": parent,
+            "env": {k: v for k, v in (environ or {}).items()
+                    if k in LAUNCHER_ENV}}
 
 
 def load(dir_):
