@@ -2909,14 +2909,14 @@ reading. Not for writing code, nor for subtle protocol judgement.
    `merge_lane`, which needs a clean main checkout). The delegating agent
    reads the pool of the picked entry's backend first, where it has one,
    reviews the result before using it, and records a ledger row naming its
-   parent step. The step report of an implementer,
-   mechanical, investigator or protocol agent carries a `Delegated:` line
-   (`none` if nothing was); a reviewer adds one only if it delegated. The
-   delegating agent passes `--parent` its own step and a
-   `--min-weekly-pct` sized to the job; where the model's backend has a
-   metered pool, foreman refuses to start on an empty or unreadable one,
-   and `dashboard_lanes.py ledger by-parent` totals a step's own tokens
-   against its delegated ones (25.49).
+   parent step. The step report of an implementer, mechanical,
+   investigator or protocol agent carries a `Delegated:` line (`none` if
+   nothing was); a reviewer adds one only if it delegated. The delegating
+   agent passes `--parent` its own step and a `--min-weekly-pct` sized to
+   the job; where the model's backend has a metered pool, foreman refuses
+   to start on an empty or unreadable one, and
+   `dashboard_lanes.py ledger by-parent` totals a step's own tokens against
+   its delegated ones (25.49).
 
 ## Scheduling principles
 
