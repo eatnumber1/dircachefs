@@ -1,0 +1,30 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --ui_event_filters=+info //formal:admission_waiting_set_gate_week_test //formal:admission_waiting_set_gate_week_classes_test //formal:admission_waiting_set_gate_credit_test //formal:admission_waiting_set_gate_credit_classless_test //formal:known_bug_admission_waiting_set_gate_turns_passed_test //formal:known_bug_admission_waiting_set_gate_week_on_credit_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: c8799e351, tree 6904cb7747f6
+exit: 1
+date: 2026-11-23T12:49:58Z
+---
+INFO: Invocation ID: 35783ebd-8b32-4f8d-9837-173a12e9a285
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 6 targets (1 packages loaded, 0 targets configured)
+Analyzing: 6 targets (1 packages loaded, 0 targets configured)
+
+ERROR: /home/russ/Sources/dircachefs/lanes/lane-180/formal/BUILD.bazel:1119:9: RunfilesTree formal/admission_waiting_set_gate_credit_test.sh.runfiles failed: missing input file '//formal:MC_admission_waiting_set_gate.tla'
+ERROR: /home/russ/Sources/dircachefs/lanes/lane-180/formal/BUILD.bazel:1133:9: RunfilesTree formal/admission_waiting_set_gate_credit_classless_test.sh.runfiles failed: missing input file '//formal:MC_admission_waiting_set_gate.tla'
+ERROR: /home/russ/Sources/dircachefs/lanes/lane-180/formal/BUILD.bazel:1133:9: RunfilesTree formal/admission_waiting_set_gate_credit_classless_test.sh.runfiles failed: 1 input file(s) do not exist
+ERROR: /home/russ/Sources/dircachefs/lanes/lane-180/formal/BUILD.bazel:1119:9: RunfilesTree formal/admission_waiting_set_gate_credit_test.sh.runfiles failed: 1 input file(s) do not exist
+Use --verbose_failures to see the command lines of failed build steps.
+ERROR: /home/russ/Sources/dircachefs/lanes/lane-180/formal/BUILD.bazel:1119:9 RunfilesTree formal/admission_waiting_set_gate_credit_test.sh.runfiles failed: 1 input file(s) do not exist
+INFO: Elapsed time: 0.489s, Critical Path: 0.00s
+INFO: 1 process: 12 action cache hit, 1 internal.
+ERROR: Build did NOT complete successfully
+//formal:admission_waiting_set_gate_credit_classless_test             NO STATUS
+//formal:admission_waiting_set_gate_week_classes_test                 NO STATUS
+//formal:admission_waiting_set_gate_week_test                         NO STATUS
+//formal:known_bug_admission_waiting_set_gate_turns_passed_test       NO STATUS
+//formal:known_bug_admission_waiting_set_gate_week_on_credit_test     NO STATUS
+//formal:admission_waiting_set_gate_credit_test                 FAILED TO BUILD
+
+Executed 0 out of 6 tests: 1 fails to build and 5 were skipped.

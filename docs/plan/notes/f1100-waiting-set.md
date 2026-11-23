@@ -256,9 +256,9 @@ exempt entry may take the room they were pacing toward.
 since a turn and a launch of one item are exempt alike.
 `paceBlocksExempt` is the walk without it, and breaks `ExemptAdmitted`.
 
-`formal/admission_combined.tla:Paced`, as this model instantiates it
-(`PaceGate` `"deciding"`), exempts a deciding claim of every class from
-pacing. The code has the same rule except for turns,
+`formal/admission_combined.tla:Paced`, as this model's design cells
+instantiate it (`SetPaceGate` `"deciding"`), exempts a deciding claim of
+every class from pacing. The code has the same rule except for turns,
 whose deciding claim keeps the class gate (see
 `tools/agents/admission.py:week_pace_exempt`), and on the API credit,
 whose pace line keeps the class gate for every job (`pace_exempt`).
@@ -274,9 +274,10 @@ and `test_ordinary_work_waits_behind_a_paced_hold_on_unchained_credit`).
 The cells have deciding claims of a worse rank: in the first cell l1
 serves iL, reviewed from the start and of rank 3
 (`formal/MC_admission_waiting_set.tla:CellReviewed`, `CellBaseRank`), so
-`ClaimFor` gives it "deciding". The model checks the design's
-exemption, a change's path to landing at any rank (Main 871), and not
-the class gate the code keeps for turns and on the API credit.
+`ClaimFor` gives it "deciding". These cells check the design's
+exemption, a change's path to landing at any rank (Main's, 2026-11-20,
+row F1213, not russ's words); the gate cells check the class gate the
+code keeps for turns and on the API credit ("The walk's arm").
 
 **The code's class gate** (row F1213). The design exempts a change's
 path to landing at any rank; the code keeps a class gate on that
@@ -295,49 +296,21 @@ asks `claim_pace_exempt` (`credit_pace_refusal`, through
 (`pace_refusal`, through `week_pace_exempt`), and the walk does the
 same (`_passes_pace_hold`).
 
-The grant-pace model checks the gate on the credit, and the combined
-model on one pool of either kind (below); this model's instance of the
-combined model keeps the design's gate, and its `Exempt` the path at any
-rank, as it does an outage's work.
-This model has no credit pool
-either: no constant in its `CONSTANTS` says which pool is the API
-credit, and `Exempt(e)` judges the entry alone, not the entry on a
-pool.
+Three models check the gate (F1213), each in an arm below: the
+grant-pace model on the credit ("The credit's arm"), whose cells
+`tools/agents/admission_test.py`'s `CreditPaceTest` names; the combined
+model on one pool of either kind ("The combined model's arm"); and this
+model in its walk, in gate cells of their own ("The walk's arm"). This
+model's other cells keep the design's gate, and its `Exempt` the path
+at any rank, as it does an outage's work.
 
-To check it, a variant of this model (as `claimExempt` and
-`launcherClass` model today's code) judges the path entry per pool. An
-entry an outage serves stays exempt on every pool, as `Exempt` has it
-now (`Served(e) \cap eff`) and as `_passes_pace_hold` passes an outage's
-job before it asks a gate; the gate applies only to the path to landing.
-A constant set of credit pools, a subset of `Pools`, says which pools
-are the API credit. The entry's class is its owner's
-(`NameClass(Owner[e])`, where the model's `DefaultClass` stands for
-`UNKNOWN_CLASS`) when the entry names a coordinator, and none when it
-does not, as a constant subset of `Entries` says. On a credit pool the
-gate passes a path entry of class 1 or of no class; on any other pool,
-also a path entry that is not a turn (`Kind[e]`). The walk's pace bar
-takes `pblk` only on the pools whose gate the entry fails, and the
-entry's own pace line (the combined model's, which `AllowedBy`
-instantiates on each pool) asks the same gate. Two properties hold in
-the variant's cells: on a pool that is not a credit pool, a deciding
-turn of class 2 or worse is held by a paced entry's line while a
-deciding launch of any class passes it; on a credit pool, a deciding
-entry of class 2 or worse is held while one of class 1 or of no class
-passes. Each arm has a known-bug cell with its own gate dropped: the
-other pools' gate on a credit pool breaks the second property, and a
-turn passed at any class breaks the first. The arms in the pool's own
-models are done (F1213): the grant-pace model's ("The credit's arm"
-below), whose cells `tools/agents/admission_test.py`'s `CreditPaceTest`
-names, and the combined model's ("The combined model's arm" below),
-whose `Paced` has the class, the kind and the credit pool, with the same
-properties. The variant of this model remains.
-
-The variant models the stopgap, not the goal (Main 1001): the code's
-gate converges to the design's `Exempt` or is deleted with pacing under
-F985, and the variant goes with it. The design's cells keep exempting
-the path at any rank beside it, so the variant's cells show where the
-code departs from the design. If F985 removes the week pools' pacing
-first, the other pools' arm goes with it.
+The gate cells model the stopgap, not the goal (Main's, 2026-11-22, row
+F1213, not russ's words): the code's gate converges to the design's
+`Exempt` or is deleted with pacing under F985, and the gate cells go
+with it. The design's cells keep exempting
+the path at any rank beside them, so the gate cells show where the code
+departs from the design. If F985 removes the week pools' pacing first,
+the other pools' arm goes with it.
 
 **The credit's arm** (F1213). `formal/admission_grant_pace.tla`, the
 credit's pace line, gains the gate as `PaceGate`: `"deciding"`, the
@@ -416,7 +389,8 @@ one pool's model, gains the gate as `PaceGate`, with the sets
 `ClassOne`, `Classless` and `Launches` of coordinators (a coordinator's
 jobs are of one class and one kind) and `CreditPool`, whether its pool
 is the API credit. `"deciding"`, the design's, passes every deciding
-claim, as the existing cells and the waiting-set model's instance keep;
+claim, as the existing cells and the waiting-set model's design cells
+keep;
 `"code"`, the code's, passes a deciding claim of class 1 or of no class
 on the credit (`tools/agents/admission.py:claim_pace_exempt`) and also a
 deciding launch of any class elsewhere (`claim_week_pace_exempt`).
@@ -521,8 +495,8 @@ turn of the combined model carries a deciding claim, and the gate's
 properties, which judge one as a predicate, are checked only with the
 code's gate or a known bug's, so no combined property states the
 design's arm. The waiting-set cells check it, through `ExemptAdmitted`:
-the waiting-set model's instance sets the class sets empty, so the
-mutant paces every deciding entry there:
+the design cells keep the class sets empty, so the mutant paced every
+deciding entry there:
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_combined_mutant_design_gate.log
 Error: Action property ExemptAdmitted is violated.
@@ -535,6 +509,199 @@ Executed 59 out of 59 tests: 53 tests pass and 6 fail locally.
 `OrdinaryUnderTargetAndPace` asks for the pace line only where `Paced`
 holds, so it cannot catch a mistake in `Paced`; `UndecidedHeld` states
 the line without it.
+
+**The walk's arm** (F1213). This model takes the gate from three
+definitions a configuration may override, as `formal/gate.tla` takes its
+knobs (`formal/admission_waiting_set.tla:SetPaceGate`, `CreditPools`,
+`NoCoordinator`). Their defaults are the design's, so every other cell
+is unchanged. `SetPaceGate` is the gate as the combined model's
+`PassesGate` takes it; `CreditPools` are the pools that are the API
+credit; `NoCoordinator` are the entries whose check names no
+coordinator, so they have no class. Every other entry has its
+launcher's class (`NameClass(Owner[e])`, where `DefaultClass` stands for
+`UNKNOWN_CLASS`). The instance of the combined model takes the gate on
+each pool, so an entry's own pace line asks it. The walk's bar takes
+`pblk` only on the pools the entry is not exempt on (`ExemptOn`): an
+entry an outage serves is exempt on every pool, as `_passes_pace_hold`
+passes an outage's job before it asks a gate, and a path entry where the
+pool's gate passes its deciding claim.
+
+Five properties state the code's gate from the entry's class, kind and
+pool, not through `SetPaceGate` or `ExemptOn`: `SetWeekGateHeld` and
+`SetCreditGateHeld`, a deciding entry the gate fails on a pool that a
+paced entry before it holds (`pblk`) waits; `SetWeekGatePasses` and
+`SetCreditGatePasses`, one the gate passes on every pool it draws is
+admitted where nothing holds it hard and the predicate with pacing off
+admits it; `SetGatePerPool`, the gate judged on each pool alone, as
+`_passes_pace_hold` asks one pool's rule: a deciding entry the gate
+passes on every pool in `pblk` it draws is admitted where nothing holds
+it hard and the predicate admits it, whatever the gate says of its
+other pools. Only the outage cell checks `ExemptAdmitted`, which is the
+design's: in the others the code's gate holds a path entry the design
+passes.
+
+Four cells share one shape in `formal/MC_admission_waiting_set_gate.tla`:
+p1, ordinary, of rank 1 and cost 2, and e1 and e2, on their paths to
+landing, of rank 2 and cost 1, on one chained pool, pX, with a target of
+2. The pace line holds p1 at both ticks. At tick 1 the line alone would
+let e1 or e2 in, so only p1's hold on the walk keeps one the gate fails
+waiting. Each configuration picks the rest:
+
+| Cell | Credit | e1 | e2 |
+|---|---|---|---|
+| `MC_admission_waiting_set_gate_week.cfg` | no | turn, class 2, waits | launch, class 2, passes |
+| `MC_admission_waiting_set_gate_week_classes.cfg` | no | turn, class 1, passes | turn, no class, passes |
+| `MC_admission_waiting_set_gate_credit.cfg` | yes | launch, class 2, waits | turn, class 1, passes |
+| `MC_admission_waiting_set_gate_credit_classless.cfg` | yes | turn, class 2, waits | launch, no class, passes |
+
+Two more cells of the module reach the branches these four cannot. In
+`MC_admission_waiting_set_gate_two_pools.cfg` p1 draws pW, a chained
+week pool, and e1, a deciding launch of class 2, draws pW and pC, the
+API credit, which no chain draws: the gate passes e1 on pW and fails it
+on pC, where nothing holds it, so e1 is admitted (`SetGatePerPool`); e2,
+a deciding turn of class 2 on pW, waits. In
+`MC_admission_waiting_set_gate_outage.cfg`, on pX as the credit, an
+open outage covers i1. p1, a turn that dispatches workers for i1
+(`UnlocksOf`), ranks 0 with it but is not exempt, so the pace line holds
+it; e1, a turn of class 2 that serves i1, is the outage's, and passes
+p1's hold though the gate would fail it as a deciding claim
+(`ExemptAdmitted`); e2, a deciding turn of class 1, passes too.
+
+The known bug `gate_turns_passed`, the week cell with `SetPaceGate`
+`"turnsPassed"`, breaks `SetWeekGateHeld`; `gate_week_on_credit`, the
+credit cell with `"week"`, breaks `SetCreditGateHeld`.
+
+The four cells and the known bugs came first; the module of the cells'
+values (`formal/MC_admission_waiting_set_gate.tla`) came with the model,
+as `test_first` counts only a model's `.cfg` files as tests, so their
+red is a build that misses that module. The red is at c8799e351
+(`refs/keep/f1213-walk-tests-c8799e351`), in
+`captures/f1213_walk_red.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_walk_red.log
+ERROR: /home/russ/Sources/dircachefs/lanes/lane-180/formal/BUILD.bazel:1119:9: RunfilesTree formal/admission_waiting_set_gate_credit_test.sh.runfiles failed: missing input file '//formal:MC_admission_waiting_set_gate.tla'
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_walk_red.log
+Executed 0 out of 6 tests: 1 fails to build and 5 were skipped.
+```
+
+At the model, 3090270a3, all 65 targets that then existed pass, run at
+e93faf5f3 (`refs/keep/f1213-walk-model-e93faf5f3`), whose tree,
+fc792e88e7ec, is 3090270a3's, in `captures/f1213_walk_green_arm.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_walk_green_arm.log
+Executed 65 out of 65 tests: 65 tests pass.
+```
+
+The two-pool and outage cells came after the model, at 25356a00b
+(`refs/keep/f1213-walk-tests2-25356a00b`): their values were not there
+yet, so TLC refused both on the undefined identifiers, in
+`captures/f1213_walk_red_cells.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_walk_red_cells.log
+Error: The configuration file substitutes for Kind with the undefined identifier CellKindOutage.
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_walk_red_cells.log
+Error: The configuration file substitutes for ConcOf with the undefined identifier CellConcTwo.
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_walk_red_cells.log
+Executed 2 out of 2 tests: 2 fail locally.
+```
+
+At aeeab48b0 (`refs/keep/f1213-walk-header-aeeab48b0`), after the
+model and the module's header, every combined and waiting-set cell and
+known bug passes, the design's cells with the design's gate, in
+`captures/f1213_walk_green.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_walk_green.log
+//formal:admission_waiting_set_gate_credit_classless_test                PASSED in 6.7s
+//formal:admission_waiting_set_gate_credit_test                          PASSED in 9.0s
+//formal:admission_waiting_set_gate_outage_test                          PASSED in 4.8s
+//formal:admission_waiting_set_gate_two_pools_test                       PASSED in 6.8s
+//formal:admission_waiting_set_gate_week_classes_test                    PASSED in 5.4s
+//formal:admission_waiting_set_gate_week_test                            PASSED in 6.8s
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_walk_green.log
+Executed 67 out of 67 tests: 67 tests pass.
+```
+
+Each branch the walk adds has a mutant that a gate cell catches,
+captured in `captures/f1213_walk_mutant_NAME.log`. The first six sit on
+5a982ab00 (`refs/keep/f1213-walk-model-5a982ab00`), an earlier commit
+of the model whose tree, fc792e88e7ec, is 3090270a3's, and ran over the
+four cells; the last two sit on e4bda1998
+(`refs/keep/f1213-walk-model2-e4bda1998`), whose tree, 18a9774ce166,
+is 1567d8b3e's, and ran over all six. The two
+gate selectors that are not the code's, `"turnsPassed"` and `"week"` in
+`PassesGate`, are covered by the two known bugs above, not by mutants:
+
+| NAME | Kept as | The mutant | Caught by |
+|---|---|---|---|
+| `bar_ignores_gate` | `refs/keep/f1213-walk-mutant-f8fb9703b` | `ExemptOn` is `Exempt`: the bar passes every path entry | `SetWeekGateHeld`, `SetCreditGateHeld` |
+| `bar_holds_path` | `refs/keep/f1213-walk-mutant-def4031e3` | `ExemptOn` holds every path entry | `SetWeekGatePasses`, `SetCreditGatePasses` |
+| `no_launches` | `refs/keep/f1213-walk-mutant-ed0a6f715` | the instance's `Launches` is empty | `SetWeekGatePasses` |
+| `no_class_one` | `refs/keep/f1213-walk-mutant-7e3aa3a7d` | the instance's `ClassOne` is empty | `SetWeekGatePasses`, `SetCreditGatePasses` |
+| `no_classless` | `refs/keep/f1213-walk-mutant-3f472c2f5` | the instance's `Classless` is empty | `SetWeekGatePasses`, `SetCreditGatePasses` |
+| `no_credit` | `refs/keep/f1213-walk-mutant-0951688ce` | the instance's `CreditPool` is `FALSE` | `SetCreditGateHeld` |
+| `bar_all_pools` | `refs/keep/f1213-walk-mutant-01a1b78eb` | the bar takes all of `pblk` unless `ExemptOn` holds on every pool the entry draws | `SetGatePerPool` (two_pools) |
+| `no_outage_clause` | `refs/keep/f1213-walk-mutant-c1fb4823c` | `ExemptOn` without `ClaimFor(e) # "deciding"`: an outage's entry only where the gate passes it | `ExemptAdmitted` (outage) |
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_walk_mutant_bar_ignores_gate.log
+Error: Action property SetWeekGateHeld is violated.
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_walk_mutant_bar_holds_path.log
+Error: Action property SetWeekGatePasses is violated.
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_walk_mutant_no_launches.log
+Error: Action property SetWeekGatePasses is violated.
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_walk_mutant_no_class_one.log
+Error: Action property SetCreditGatePasses is violated.
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_walk_mutant_no_classless.log
+Error: Action property SetCreditGatePasses is violated.
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_walk_mutant_no_credit.log
+Error: Action property SetCreditGateHeld is violated.
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_walk_mutant_bar_all_pools.log
+Error: Action property SetGatePerPool is violated.
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_walk_mutant_no_outage_clause.log
+Error: Action property ExemptAdmitted is violated.
+```
+
+The four one-pool cells reach neither of the last two branches. Each
+entry there draws one pool, so judging it on all its pools is judging it
+on that one. And `ExemptOn`'s inner disjunct,
+`ClaimFor(e) # "deciding"`, which keeps an outage's entry exempt on
+every pool, matters
+only where an outage's entry walks after a paced entry: an outage's
+entry ranks 0, so a pool reaches `pblk` before it only through a paced
+entry of rank 0 that is not exempt, one that unblocks the outage's item
+(`UnlocksOf`) or quota-control work (`QuotaControl`). In the four cells
+`Covers` (so `eff`), `CellUnlocks`, `CellQuotaControl` and
+`CellEmergency` are empty; the outage cell sets `Covers` and `UnlocksOf`.
+With the design's gate the disjunct changes nothing either, so the same
+mutant on e93faf5f3 (`refs/keep/f1213-walk-model-e93faf5f3`, of
+3090270a3's tree), kept as `refs/keep/f1213-walk-mutant-67c1e3566`,
+passes every target there was before the outage cell, in
+`captures/f1213_walk_mutant_no_outage_clause_before.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_walk_mutant_no_outage_clause_before.log
+Executed 65 out of 65 tests: 65 tests pass.
+```
 
 The reservation is made before the start. An admitted job that has not
 started yet already holds its charge and its slot, so the next walk
@@ -743,8 +910,9 @@ reasons below:
   coordinator queued and by the `launcherClass` control.
 
 F1100 leaves `formal/admission_combined.tla` unchanged; F1213 later gives
-it `PaceGate` and its sets, which this model's instance sets to the
-design's gate ("The combined model's arm").
+it `PaceGate` and its sets, which this model's instance takes from
+definitions a configuration may override, the design's gate unless a
+gate cell sets another ("The walk's arm").
 
 The walk is one ledger transaction. The model takes it one entry per
 step (`WalkStep`) and lets no other action in until it ends, which is

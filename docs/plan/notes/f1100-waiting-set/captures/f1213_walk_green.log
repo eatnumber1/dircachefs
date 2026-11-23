@@ -1,0 +1,198 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --nocache_test_results //formal:admission_combined_class_gate_credit_test //formal:admission_combined_class_gate_test //formal:admission_combined_over_test //formal:admission_combined_screen_test //formal:admission_combined_test //formal:admission_combined_witness_double_test //formal:admission_combined_witness_held_test //formal:admission_combined_witness_one_reading_test //formal:admission_combined_witness_ordinary_test //formal:admission_waiting_set_emergency_test //formal:admission_waiting_set_exempt2_cost_two_test //formal:admission_waiting_set_exempt2_test //formal:admission_waiting_set_gate_credit_classless_test //formal:admission_waiting_set_gate_credit_test //formal:admission_waiting_set_gate_week_classes_test //formal:admission_waiting_set_gate_week_test //formal:admission_waiting_set_order_test //formal:admission_waiting_set_repeat_test //formal:admission_waiting_set_test //formal:admission_waiting_set_tokens_cost_by_pool_test //formal:admission_waiting_set_tokens_test //formal:admission_waiting_set_turns_exempt_test //formal:admission_waiting_set_turns_rerank_test //formal:admission_waiting_set_turns_test //formal:admission_waiting_set_unexempt_test //formal:known_bug_admission_combined_before_live_test //formal:known_bug_admission_combined_before_test //formal:known_bug_admission_combined_deciding_unheld_test //formal:known_bug_admission_combined_nolimit_test //formal:known_bug_admission_combined_outage100_target_test //formal:known_bug_admission_combined_outage100_test //formal:known_bug_admission_combined_outage_leak_test //formal:known_bug_admission_combined_turns_passed_test //formal:known_bug_admission_combined_unheld_test //formal:known_bug_admission_combined_unlimited_test //formal:known_bug_admission_combined_unpaced_test //formal:known_bug_admission_combined_unplanned_test //formal:known_bug_admission_combined_unscreened_test //formal:known_bug_admission_combined_week_on_credit_test //formal:known_bug_admission_waiting_set_claim_exempt_test //formal:known_bug_admission_waiting_set_deadlocked_no_bypass_test //formal:known_bug_admission_waiting_set_drop_hopeless_test //formal:known_bug_admission_waiting_set_exempt_by_arrival_test //formal:known_bug_admission_waiting_set_gate_turns_passed_test //formal:known_bug_admission_waiting_set_gate_week_on_credit_test //formal:known_bug_admission_waiting_set_global_test //formal:known_bug_admission_waiting_set_hopeless_blocks_test //formal:known_bug_admission_waiting_set_hopeless_held_test //formal:known_bug_admission_waiting_set_hopeless_now_blocks_test //formal:known_bug_admission_waiting_set_hopeless_now_test //formal:known_bug_admission_waiting_set_keep_class_test //formal:known_bug_admission_waiting_set_launcher_class_test //formal:known_bug_admission_waiting_set_meter_drop_test //formal:known_bug_admission_waiting_set_meter_drop_waiting_test //formal:known_bug_admission_waiting_set_no_inherit_test //formal:known_bug_admission_waiting_set_one_exempt_per_pool_test //formal:known_bug_admission_waiting_set_one_price_test //formal:known_bug_admission_waiting_set_own_launch_first_test //formal:known_bug_admission_waiting_set_pace_blocks_exempt_test //formal:known_bug_admission_waiting_set_queued_re_rank_test //formal:known_bug_admission_waiting_set_skip_test //formal:known_bug_admission_waiting_set_start_before_reserve_test //formal:known_bug_admission_waiting_set_token_no_rejudge_test //formal:known_bug_admission_waiting_set_turn_dispatches_test //formal:known_bug_admission_waiting_set_unclassed_test //formal:admission_waiting_set_gate_two_pools_test //formal:admission_waiting_set_gate_outage_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: aeeab48b0, tree d19ffd366640
+exit: 0
+date: 2026-11-23T13:44:21Z
+---
+INFO: Invocation ID: 6d5e7f40-fdd8-4631-b19b-7ef4f3d16ff6
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 67 targets (0 packages loaded, 0 targets configured)
+Analyzing: 67 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 67 targets (0 packages loaded, 67 targets configured).
+[157 / 193] Testing //formal:admission_combined_screen_test; 1s linux-sandbox ... (4 actions, 2 running)
+[157 / 193] Testing //formal:admission_combined_screen_test; 11s linux-sandbox ... (4 actions, 2 running)
+[157 / 193] Testing //formal:admission_combined_screen_test; 16s linux-sandbox ... (4 actions, 3 running)
+[240 / 293] 2 / 67 tests; Testing //formal:known_bug_admission_combined_unheld_test; 1s linux-sandbox ... (4 actions, 2 running)
+[274 / 332] 4 / 67 tests; Testing //formal:admission_combined_over_test; 1s linux-sandbox ... (4 actions, 2 running)
+[274 / 332] 4 / 67 tests; Testing //formal:admission_combined_over_test; 2s linux-sandbox ... (4 actions, 3 running)
+[275 / 332] 5 / 67 tests; Testing //formal:admission_combined_over_test; 4s linux-sandbox ... (4 actions, 2 running)
+[275 / 332] 5 / 67 tests; Testing //formal:admission_combined_over_test; 11s linux-sandbox ... (4 actions, 3 running)
+[276 / 332] 6 / 67 tests; Testing //formal:admission_combined_over_test; 12s linux-sandbox ... (4 actions, 2 running)
+[276 / 332] 6 / 67 tests; Testing //formal:admission_combined_over_test; 23s linux-sandbox ... (4 actions, 2 running)
+[277 / 332] 7 / 67 tests; Testing //formal:admission_combined_witness_ordinary_test; 14s linux-sandbox ... (4 actions, 3 running)
+[278 / 332] 8 / 67 tests; Testing //formal:admission_combined_witness_ordinary_test; 15s linux-sandbox ... (4 actions, 2 running)
+[279 / 332] 9 / 67 tests; Testing //formal:admission_combined_witness_ordinary_test; 17s linux-sandbox ... (4 actions, 2 running)
+[279 / 332] 9 / 67 tests; Testing //formal:admission_combined_witness_ordinary_test; 25s linux-sandbox ... (4 actions, 3 running)
+[281 / 332] 11 / 67 tests; Testing //formal:known_bug_admission_combined_turns_passed_test; 1s linux-sandbox ... (4 actions, 2 running)
+[283 / 332] 13 / 67 tests; Testing //formal:known_bug_admission_combined_unscreened_test; 1s linux-sandbox ... (4 actions, 2 running)
+[283 / 332] 13 / 67 tests; Testing //formal:known_bug_admission_combined_unscreened_test; 2s linux-sandbox, disk-cache ... (4 actions, 3 running)
+[307 / 359] 15 / 67 tests; Testing //formal:known_bug_admission_combined_deciding_unheld_test; 2s linux-sandbox ... (4 actions, 2 running)
+[309 / 359] 17 / 67 tests; Testing //formal:known_bug_admission_combined_unlimited_test; 0s linux-sandbox ... (4 actions, 2 running)
+[309 / 359] 17 / 67 tests; Testing //formal:known_bug_admission_combined_unlimited_test; 1s linux-sandbox, disk-cache ... (4 actions, 2 running)
+[310 / 359] 18 / 67 tests; Testing //formal:known_bug_admission_combined_outage100_test; 2s linux-sandbox ... (4 actions, 3 running)
+[311 / 359] 19 / 67 tests; Testing //formal:admission_combined_witness_one_reading_test; 2s linux-sandbox ... (4 actions, 2 running)
+[356 / 403] 20 / 67 tests; Testing //formal:admission_combined_class_gate_test; 3s linux-sandbox ... (4 actions, 2 running)
+[357 / 403] 21 / 67 tests; Testing //formal:admission_combined_class_gate_test; 5s linux-sandbox ... (4 actions, 2 running)
+[358 / 403] 22 / 67 tests; Testing //formal:admission_combined_class_gate_test; 7s linux-sandbox ... (4 actions, 2 running)
+[359 / 403] 23 / 67 tests; Testing //formal:admission_combined_class_gate_test; 8s linux-sandbox ... (4 actions, 2 running)
+[359 / 403] 23 / 67 tests; Testing //formal:admission_combined_class_gate_test; 17s linux-sandbox ... (4 actions, 3 running)
+[360 / 403] 24 / 67 tests; Testing //formal:admission_combined_class_gate_test; 18s linux-sandbox ... (4 actions, 2 running)
+[360 / 403] 24 / 67 tests; Testing //formal:admission_combined_class_gate_test; 23s linux-sandbox ... (4 actions, 3 running)
+[361 / 403] 25 / 67 tests; Testing //formal:admission_combined_class_gate_test; 24s linux-sandbox ... (4 actions, 2 running)
+[361 / 403] 25 / 67 tests; Testing //formal:admission_combined_class_gate_test; 25s linux-sandbox ... (4 actions, 3 running)
+[362 / 403] 26 / 67 tests; Testing //formal:admission_combined_class_gate_test; 27s linux-sandbox ... (4 actions, 2 running)
+[362 / 403] 26 / 67 tests; Testing //formal:admission_combined_class_gate_test; 36s linux-sandbox ... (4 actions, 2 running)
+[362 / 403] 26 / 67 tests; Testing //formal:admission_combined_class_gate_test; 39s linux-sandbox ... (4 actions, 3 running)
+[363 / 403] 27 / 67 tests; Testing //formal:admission_waiting_set_unexempt_test; 15s linux-sandbox ... (4 actions, 3 running)
+[364 / 403] 28 / 67 tests; Testing //formal:admission_waiting_set_unexempt_test; 17s linux-sandbox ... (4 actions, 2 running)
+[365 / 403] 29 / 67 tests; Testing //formal:admission_waiting_set_unexempt_test; 19s linux-sandbox ... (4 actions, 2 running)
+[365 / 403] 29 / 67 tests; Testing //formal:admission_waiting_set_unexempt_test; 29s linux-sandbox ... (4 actions, 2 running)
+[365 / 403] 29 / 67 tests; Testing //formal:admission_waiting_set_unexempt_test; 59s linux-sandbox ... (4 actions, 2 running)
+[365 / 403] 29 / 67 tests; Testing //formal:admission_waiting_set_unexempt_test; 119s linux-sandbox ... (4 actions, 2 running)
+[365 / 403] 29 / 67 tests; Testing //formal:admission_waiting_set_unexempt_test; 179s linux-sandbox ... (4 actions, 2 running)
+[365 / 403] 29 / 67 tests; Testing //formal:admission_waiting_set_unexempt_test; 239s linux-sandbox ... (4 actions, 2 running)
+[365 / 403] 29 / 67 tests; Testing //formal:admission_waiting_set_unexempt_test; 259s linux-sandbox ... (4 actions, 3 running)
+[366 / 403] 30 / 67 tests; Testing //formal:admission_waiting_set_test; 243s linux-sandbox ... (4 actions, 2 running)
+[366 / 403] 30 / 67 tests; Testing //formal:admission_waiting_set_test; 253s linux-sandbox ... (4 actions, 2 running)
+[366 / 403] 30 / 67 tests; Testing //formal:admission_waiting_set_test; 283s linux-sandbox ... (4 actions, 2 running)
+[366 / 403] 30 / 67 tests; Testing //formal:admission_waiting_set_test; 328s linux-sandbox ... (4 actions, 3 running)
+[367 / 403] 31 / 67 tests; Testing //formal:admission_waiting_set_test; 330s linux-sandbox ... (4 actions, 2 running)
+[367 / 403] 31 / 67 tests; Testing //formal:admission_waiting_set_test; 335s linux-sandbox ... (4 actions, 3 running)
+[368 / 403] 32 / 67 tests; Testing //formal:admission_waiting_set_test; 337s linux-sandbox ... (4 actions, 2 running)
+[368 / 403] 32 / 67 tests; Testing //formal:admission_waiting_set_test; 347s linux-sandbox ... (4 actions, 2 running)
+[368 / 403] 32 / 67 tests; Testing //formal:admission_waiting_set_test; 377s linux-sandbox ... (4 actions, 2 running)
+[368 / 403] 32 / 67 tests; Testing //formal:admission_waiting_set_test; 403s linux-sandbox ... (4 actions, 3 running)
+[369 / 403] 33 / 67 tests; Testing //formal:admission_waiting_set_test; 404s linux-sandbox ... (4 actions, 2 running)
+[369 / 403] 33 / 67 tests; Testing //formal:admission_waiting_set_test; 409s linux-sandbox ... (4 actions, 3 running)
+[370 / 403] 34 / 67 tests; Testing //formal:admission_waiting_set_test; 411s linux-sandbox ... (4 actions, 2 running)
+[370 / 403] 34 / 67 tests; Testing //formal:admission_waiting_set_test; 416s linux-sandbox ... (4 actions, 3 running)
+[371 / 403] 35 / 67 tests; Testing //formal:admission_waiting_set_test; 418s linux-sandbox ... (4 actions, 2 running)
+[372 / 403] 36 / 67 tests; Testing //formal:admission_waiting_set_test; 420s linux-sandbox ... (4 actions, 2 running)
+[373 / 403] 37 / 67 tests; Testing //formal:admission_waiting_set_test; 422s linux-sandbox ... (4 actions, 2 running)
+[374 / 403] 38 / 67 tests; Testing //formal:admission_waiting_set_test; 424s linux-sandbox ... (4 actions, 2 running)
+[375 / 403] 39 / 67 tests; Testing //formal:admission_waiting_set_test; 425s linux-sandbox ... (4 actions, 2 running)
+[375 / 403] 39 / 67 tests; Testing //formal:admission_waiting_set_test; 426s linux-sandbox ... (4 actions, 3 running)
+[376 / 403] 40 / 67 tests; Testing //formal:admission_waiting_set_test; 428s linux-sandbox ... (4 actions, 3 running)
+[377 / 403] 41 / 67 tests; Testing //formal:admission_waiting_set_test; 429s linux-sandbox ... (4 actions, 2 running)
+[378 / 403] 42 / 67 tests; Testing //formal:admission_waiting_set_test; 431s linux-sandbox ... (4 actions, 2 running)
+[378 / 403] 43 / 67 tests; Testing //formal:admission_waiting_set_test; 432s linux-sandbox ... (4 actions, 3 running)
+[379 / 403] 43 / 67 tests; Testing //formal:admission_waiting_set_test; 434s linux-sandbox ... (4 actions, 2 running)
+[380 / 403] 44 / 67 tests; Testing //formal:admission_waiting_set_test; 435s linux-sandbox ... (4 actions, 2 running)
+[380 / 403] 44 / 67 tests; Testing //formal:admission_waiting_set_test; 446s linux-sandbox ... (4 actions, 2 running)
+[380 / 403] 44 / 67 tests; Testing //formal:admission_waiting_set_test; 476s linux-sandbox ... (4 actions, 2 running)
+[380 / 403] 44 / 67 tests; Testing //formal:admission_waiting_set_test; 536s linux-sandbox ... (4 actions, 2 running)
+[380 / 403] 44 / 67 tests; Testing //formal:admission_waiting_set_test; 559s linux-sandbox ... (4 actions, 3 running)
+[381 / 403] 45 / 67 tests; Testing //formal:admission_waiting_set_test; 560s linux-sandbox ... (4 actions, 2 running)
+[381 / 403] 45 / 67 tests; Testing //formal:admission_waiting_set_test; 563s linux-sandbox ... (4 actions, 3 running)
+[382 / 403] 46 / 67 tests; Testing //formal:admission_waiting_set_test; 565s linux-sandbox ... (4 actions, 2 running)
+[382 / 403] 46 / 67 tests; Testing //formal:admission_waiting_set_test; 568s linux-sandbox ... (4 actions, 3 running)
+[384 / 403] 48 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 1s linux-sandbox ... (4 actions, 2 running)
+[384 / 403] 49 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 2s linux-sandbox ... (4 actions, 3 running)
+[385 / 403] 49 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 4s linux-sandbox ... (4 actions, 2 running)
+[385 / 403] 49 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 6s linux-sandbox ... (4 actions, 3 running)
+[386 / 403] 50 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 7s linux-sandbox ... (4 actions, 2 running)
+[386 / 403] 50 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 10s linux-sandbox ... (4 actions, 3 running)
+[387 / 403] 51 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 11s linux-sandbox ... (4 actions, 2 running)
+[387 / 403] 51 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 13s linux-sandbox ... (4 actions, 3 running)
+[388 / 403] 52 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 14s linux-sandbox ... (4 actions, 2 running)
+[388 / 403] 52 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 18s linux-sandbox ... (4 actions, 3 running)
+[389 / 403] 53 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 20s linux-sandbox ... (4 actions, 2 running)
+[390 / 403] 54 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 22s linux-sandbox ... (4 actions, 2 running)
+[391 / 403] 55 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 23s linux-sandbox ... (4 actions, 2 running)
+[391 / 403] 55 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 24s linux-sandbox ... (4 actions, 3 running)
+[392 / 403] 56 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 26s linux-sandbox ... (4 actions, 2 running)
+[392 / 403] 56 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 30s linux-sandbox ... (4 actions, 3 running)
+[393 / 403] 57 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 32s linux-sandbox ... (4 actions, 3 running)
+[394 / 403] 58 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 33s linux-sandbox ... (4 actions, 2 running)
+[394 / 403] 58 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 37s linux-sandbox ... (4 actions, 3 running)
+[395 / 403] 59 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 38s linux-sandbox ... (4 actions, 2 running)
+[395 / 403] 59 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 48s linux-sandbox ... (4 actions, 2 running)
+[395 / 403] 59 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 55s linux-sandbox ... (4 actions, 3 running)
+[396 / 403] 60 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 56s linux-sandbox ... (4 actions, 2 running)
+[397 / 403] 61 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 58s linux-sandbox ... (4 actions, 3 running)
+[398 / 403] 62 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 59s linux-sandbox ... (4 actions, 2 running)
+[399 / 403] 63 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 61s linux-sandbox ... (4 actions, 2 running)
+[400 / 403] 64 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 63s linux-sandbox ... (3 actions, 2 running)
+[401 / 403] 65 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 64s linux-sandbox ... (2 actions running)
+[401 / 403] 65 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 69s linux-sandbox ... (2 actions running)
+[402 / 403] 66 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 70s linux-sandbox
+[402 / 403] 66 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 80s linux-sandbox
+[402 / 403] 66 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 110s linux-sandbox
+[402 / 403] 66 / 67 tests; Testing //formal:known_bug_admission_waiting_set_hopeless_blocks_test; 165s linux-sandbox, disk-cache
+INFO: Found 67 test targets...
+INFO: Elapsed time: 842.601s, Critical Path: 572.63s
+INFO: 76 processes: 327 action cache hit, 9 internal, 134 linux-sandbox.
+INFO: Build completed successfully, 76 total actions
+//formal:admission_combined_class_gate_credit_test                       PASSED in 8.5s
+//formal:admission_combined_class_gate_test                              PASSED in 39.8s
+//formal:admission_combined_over_test                                    PASSED in 23.6s
+//formal:admission_combined_screen_test                                  PASSED in 16.4s
+//formal:admission_combined_test                                         PASSED in 16.5s
+//formal:admission_combined_witness_double_test                          PASSED in 1.6s
+//formal:admission_combined_witness_held_test                            PASSED in 2.0s
+//formal:admission_combined_witness_one_reading_test                     PASSED in 3.0s
+//formal:admission_combined_witness_ordinary_test                        PASSED in 25.1s
+//formal:admission_waiting_set_emergency_test                            PASSED in 2.0s
+//formal:admission_waiting_set_exempt2_cost_two_test                     PASSED in 4.9s
+//formal:admission_waiting_set_exempt2_test                              PASSED in 5.9s
+//formal:admission_waiting_set_gate_credit_classless_test                PASSED in 6.7s
+//formal:admission_waiting_set_gate_credit_test                          PASSED in 9.0s
+//formal:admission_waiting_set_gate_outage_test                          PASSED in 4.8s
+//formal:admission_waiting_set_gate_two_pools_test                       PASSED in 6.8s
+//formal:admission_waiting_set_gate_week_classes_test                    PASSED in 5.4s
+//formal:admission_waiting_set_gate_week_test                            PASSED in 6.8s
+//formal:admission_waiting_set_order_test                                PASSED in 3.5s
+//formal:admission_waiting_set_repeat_test                               PASSED in 2.7s
+//formal:admission_waiting_set_test                                      PASSED in 568.9s
+//formal:admission_waiting_set_tokens_cost_by_pool_test                  PASSED in 4.1s
+//formal:admission_waiting_set_tokens_test                               PASSED in 5.4s
+//formal:admission_waiting_set_turns_exempt_test                         PASSED in 17.9s
+//formal:admission_waiting_set_turns_rerank_test                         PASSED in 124.5s
+//formal:admission_waiting_set_turns_test                                PASSED in 87.0s
+//formal:admission_waiting_set_unexempt_test                             PASSED in 259.7s
+//formal:known_bug_admission_combined_before_live_test                   PASSED in 9.6s
+//formal:known_bug_admission_combined_before_test                        PASSED in 2.0s
+//formal:known_bug_admission_combined_deciding_unheld_test               PASSED in 2.1s
+//formal:known_bug_admission_combined_nolimit_test                       PASSED in 2.6s
+//formal:known_bug_admission_combined_outage100_target_test              PASSED in 2.2s
+//formal:known_bug_admission_combined_outage100_test                     PASSED in 2.8s
+//formal:known_bug_admission_combined_outage_leak_test                   PASSED in 1.9s
+//formal:known_bug_admission_combined_turns_passed_test                  PASSED in 1.8s
+//formal:known_bug_admission_combined_unheld_test                        PASSED in 2.1s
+//formal:known_bug_admission_combined_unlimited_test                     PASSED in 2.0s
+//formal:known_bug_admission_combined_unpaced_test                       PASSED in 1.9s
+//formal:known_bug_admission_combined_unplanned_test                     PASSED in 2.5s
+//formal:known_bug_admission_combined_unscreened_test                    PASSED in 2.2s
+//formal:known_bug_admission_combined_week_on_credit_test                PASSED in 1.6s
+//formal:known_bug_admission_waiting_set_claim_exempt_test               PASSED in 1.8s
+//formal:known_bug_admission_waiting_set_deadlocked_no_bypass_test       PASSED in 2.1s
+//formal:known_bug_admission_waiting_set_drop_hopeless_test              PASSED in 67.3s
+//formal:known_bug_admission_waiting_set_exempt_by_arrival_test          PASSED in 5.4s
+//formal:known_bug_admission_waiting_set_gate_turns_passed_test          PASSED in 1.7s
+//formal:known_bug_admission_waiting_set_gate_week_on_credit_test        PASSED in 1.9s
+//formal:known_bug_admission_waiting_set_global_test                     PASSED in 1.9s
+//formal:known_bug_admission_waiting_set_hopeless_blocks_test            PASSED in 165.7s
+//formal:known_bug_admission_waiting_set_hopeless_held_test              PASSED in 2.1s
+//formal:known_bug_admission_waiting_set_hopeless_now_blocks_test        PASSED in 2.6s
+//formal:known_bug_admission_waiting_set_hopeless_now_test               PASSED in 1.6s
+//formal:known_bug_admission_waiting_set_keep_class_test                 PASSED in 1.8s
+//formal:known_bug_admission_waiting_set_launcher_class_test             PASSED in 1.7s
+//formal:known_bug_admission_waiting_set_meter_drop_test                 PASSED in 2.1s
+//formal:known_bug_admission_waiting_set_meter_drop_waiting_test         PASSED in 2.3s
+//formal:known_bug_admission_waiting_set_no_inherit_test                 PASSED in 1.5s
+//formal:known_bug_admission_waiting_set_one_exempt_per_pool_test        PASSED in 2.4s
+//formal:known_bug_admission_waiting_set_one_price_test                  PASSED in 1.8s
+//formal:known_bug_admission_waiting_set_own_launch_first_test           PASSED in 2.2s
+//formal:known_bug_admission_waiting_set_pace_blocks_exempt_test         PASSED in 1.8s
+//formal:known_bug_admission_waiting_set_queued_re_rank_test             PASSED in 4.9s
+//formal:known_bug_admission_waiting_set_skip_test                       PASSED in 1.8s
+//formal:known_bug_admission_waiting_set_start_before_reserve_test       PASSED in 1.9s
+//formal:known_bug_admission_waiting_set_token_no_rejudge_test           PASSED in 3.3s
+//formal:known_bug_admission_waiting_set_turn_dispatches_test            PASSED in 1.8s
+//formal:known_bug_admission_waiting_set_unclassed_test                  PASSED in 2.0s
+
+Executed 67 out of 67 tests: 67 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

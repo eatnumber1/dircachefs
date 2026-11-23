@@ -1,0 +1,171 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --nocache_test_results --keep_going //formal:admission_waiting_set_gate_week_test //formal:admission_waiting_set_gate_week_classes_test //formal:admission_waiting_set_gate_credit_test //formal:admission_waiting_set_gate_credit_classless_test //formal:admission_waiting_set_gate_two_pools_test //formal:admission_waiting_set_gate_outage_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: c1fb4823c, tree 41a0e954baf5
+exit: 3
+date: 2026-11-23T13:06:33Z
+---
+INFO: Invocation ID: 72ce9e07-9a7f-40f2-b379-d320c86299d5
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 6 targets (0 packages loaded, 0 targets configured)
+Analyzing: 6 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 6 targets (0 packages loaded, 0 targets configured).
+[6 / 11] Testing //formal:admission_waiting_set_gate_week_test; 1s linux-sandbox ... (4 actions, 2 running)
+[6 / 11] Testing //formal:admission_waiting_set_gate_week_test; 6s linux-sandbox ... (4 actions, 3 running)
+[9 / 13] 2 / 6 tests; Testing //formal:admission_waiting_set_gate_credit_test; 1s linux-sandbox ... (4 actions, 2 running)
+[9 / 13] 2 / 6 tests; Testing //formal:admission_waiting_set_gate_credit_test; 7s linux-sandbox ... (4 actions, 3 running)
+[10 / 13] 3 / 6 tests; Testing //formal:admission_waiting_set_gate_two_pools_test; 7s linux-sandbox ... (3 actions running)
+[11 / 13] 4 / 6 tests; Testing //formal:admission_waiting_set_gate_outage_test; 2s linux-sandbox, disk-cache ... (2 actions running)
+FAIL: //formal:admission_waiting_set_gate_outage_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_waiting_set_gate_outage_test/test.log)
+INFO: From Testing //formal:admission_waiting_set_gate_outage_test:
+==================== Test output for //formal:admission_waiting_set_gate_outage_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 109 and seed 3256325230764584592 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 32] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/5067/execroot/_main/_tmp/f8ddd68a3e65e265ff5a60274ffda5d4/tlc/MC_admission_waiting_set_gate.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/5067/execroot/_main/_tmp/f8ddd68a3e65e265ff5a60274ffda5d4/tlc/admission_waiting_set.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/5067/execroot/_main/_tmp/f8ddd68a3e65e265ff5a60274ffda5d4/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/5067/execroot/_main/_tmp/f8ddd68a3e65e265ff5a60274ffda5d4/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/5067/execroot/_main/_tmp/f8ddd68a3e65e265ff5a60274ffda5d4/tmp/Sequences.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/5067/execroot/_main/_tmp/f8ddd68a3e65e265ff5a60274ffda5d4/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/5067/execroot/_main/_tmp/f8ddd68a3e65e265ff5a60274ffda5d4/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/5067/execroot/_main/_tmp/f8ddd68a3e65e265ff5a60274ffda5d4/tmp/Integers.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_combined
+Semantic processing of module admission_waiting_set
+Semantic processing of module MC_admission_waiting_set_gate
+Starting... (2026-11-23 13:06:26)
+Implied-temporal checking--satisfiability problem has 3 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-23 13:06:27.
+Error: Action property ExemptAdmitted is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ meter = [pX |-> 0]
+/\ rev = {"i1", "i2"}
+/\ tick = 0
+/\ arr = [p1 |-> 0, e1 |-> 0, e2 |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {"i1"}
+/\ todo = <<>>
+/\ status = [p1 |-> "absent", e1 |-> "absent", e2 |-> "absent"]
+/\ sent = [p1 |-> {}, e1 |-> {}, e2 |-> {}]
+/\ ws = {}
+/\ top = {"i1"}
+/\ tokens = 0
+
+State 2: <Next line 618, col 12 to line 618, col 43 of module admission_waiting_set>
+/\ meter = [pX |-> 0]
+/\ rev = {"i1", "i2"}
+/\ tick = 0
+/\ arr = [p1 |-> 1, e1 |-> 0, e2 |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {"i1"}
+/\ todo = <<"p1">>
+/\ status = [p1 |-> "waiting", e1 |-> "absent", e2 |-> "absent"]
+/\ sent = [p1 |-> {}, e1 |-> {}, e2 |-> {}]
+/\ ws = {"p1"}
+/\ top = {"i1"}
+/\ tokens = 0
+
+State 3: <Next line 618, col 12 to line 618, col 43 of module admission_waiting_set>
+/\ meter = [pX |-> 0]
+/\ rev = {"i1", "i2"}
+/\ tick = 0
+/\ arr = [p1 |-> 1, e1 |-> 0, e2 |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {"i1"}
+/\ todo = <<>>
+/\ status = [p1 |-> "waiting", e1 |-> "absent", e2 |-> "absent"]
+/\ sent = [p1 |-> {}, e1 |-> {}, e2 |-> {}]
+/\ ws = {}
+/\ top = {"i1"}
+/\ tokens = 0
+
+State 4: <Next line 618, col 12 to line 618, col 43 of module admission_waiting_set>
+/\ meter = [pX |-> 0]
+/\ rev = {"i1", "i2"}
+/\ tick = 0
+/\ arr = [p1 |-> 1, e1 |-> 2, e2 |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {"i1"}
+/\ todo = <<"p1", "e1">>
+/\ status = [p1 |-> "waiting", e1 |-> "waiting", e2 |-> "absent"]
+/\ sent = [p1 |-> {}, e1 |-> {}, e2 |-> {}]
+/\ ws = {"p1", "e1"}
+/\ top = {"i1"}
+/\ tokens = 0
+
+State 5: <Next line 618, col 12 to line 618, col 43 of module admission_waiting_set>
+/\ meter = [pX |-> 0]
+/\ rev = {"i1", "i2"}
+/\ tick = 0
+/\ arr = [p1 |-> 1, e1 |-> 2, e2 |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = FALSE
+/\ pblk = {"pX"}
+/\ eff = {"i1"}
+/\ todo = <<"e1">>
+/\ status = [p1 |-> "waiting", e1 |-> "waiting", e2 |-> "absent"]
+/\ sent = [p1 |-> {}, e1 |-> {}, e2 |-> {}]
+/\ ws = {"p1", "e1"}
+/\ top = {"i1"}
+/\ tokens = 0
+
+State 6: <Next line 618, col 12 to line 618, col 43 of module admission_waiting_set>
+/\ meter = [pX |-> 0]
+/\ rev = {"i1", "i2"}
+/\ tick = 0
+/\ arr = [p1 |-> 1, e1 |-> 2, e2 |-> 0]
+/\ blk = {}
+/\ window = 1
+/\ pending = FALSE
+/\ pblk = {}
+/\ eff = {"i1"}
+/\ todo = <<>>
+/\ status = [p1 |-> "waiting", e1 |-> "waiting", e2 |-> "absent"]
+/\ sent = [p1 |-> {}, e1 |-> {}, e2 |-> {}]
+/\ ws = {}
+/\ top = {"i1"}
+/\ tokens = 0
+
+159 states generated, 114 distinct states found, 58 states left on queue.
+The depth of the complete state graph search is 6.
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 5 and the 95th percentile is 5).
+Finished in 01s at (2026-11-23 13:06:27)
+tlc_test: TLC exited with status 13
+tlc_test: FAIL: expected TLC to find no error
+================================================================================
+[12 / 13] 5 / 6 tests, 1 failed; Testing //formal:admission_waiting_set_gate_credit_classless_test; 2s linux-sandbox
+[12 / 13] 5 / 6 tests, 1 failed; Testing //formal:admission_waiting_set_gate_credit_classless_test; 6s linux-sandbox, disk-cache
+INFO: Found 6 test targets...
+INFO: Elapsed time: 21.075s, Critical Path: 14.69s
+INFO: 13 processes: 7 internal, 12 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 13 total actions
+//formal:admission_waiting_set_gate_credit_classless_test                PASSED in 6.1s
+//formal:admission_waiting_set_gate_credit_test                          PASSED in 7.3s
+//formal:admission_waiting_set_gate_two_pools_test                       PASSED in 7.5s
+//formal:admission_waiting_set_gate_week_classes_test                    PASSED in 6.3s
+//formal:admission_waiting_set_gate_week_test                            PASSED in 7.2s
+//formal:admission_waiting_set_gate_outage_test                          FAILED in 2.3s
+  /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_waiting_set_gate_outage_test/test.log
+
+Executed 6 out of 6 tests: 5 tests pass and 1 fails locally.
