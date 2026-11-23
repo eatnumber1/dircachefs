@@ -900,7 +900,9 @@ launch its job and exit between the two reads. The waiting-set model has no
 processes, so `formal/admission_holder_release.tla` models one reservation,
 its starter, its job and one releaser, with the two reads as separate steps
 and the launch as two, a fork and the child's exec: the scan sees the job
-only after its exec of `foreman.py --reservation-id K`.
+only after its exec, once it is a `foreman.py` process whose argv carries
+`--reservation-id K`, as `tools/agents/admission.py:running_models` reads
+it.
 
 Variant `holdersFirst`, the design, reads the holders, then the running
 jobs, and relies on one obligation of the starter: it does not exit between
