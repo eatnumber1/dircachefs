@@ -124,6 +124,9 @@ To reach a foreman that is not interactive, run
    (`deferred_launch.py list`, `cancel ID`; `tools/agents/README.md`,
    "deferred_launch.py"); do not rerun it, the sweep starts it and your
    launcher is woken when it ends.
+   An exit 3 is no answer: its join of admission's waiting set gave
+   none, and the job may still run; `admission.py waiting` lists it
+   while it waits. Do not launch it again until you have looked.
 2. **Lane and branch.** Use the lane your brief names and a new branch
    name, such as `delegate-STEP-WHAT`. A `--read-only` survey needs no
    branch and changes nothing in the lane.
