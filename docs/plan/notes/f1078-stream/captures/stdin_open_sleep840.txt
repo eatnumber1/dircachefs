@@ -1,5 +1,6 @@
 # date: 2026-11-23T14:17:45-08:00
 # cwd: /tmp
+# the run was at 08:23-08:37 UTC on 2026-11-23; this table was made from its log afterwards
 # run: foreman_session.py (this branch's code, copied to /tmp/f1078-code, so that main's copy was not loaded), model claude-haiku-5-5, lane-100, the F1078 outage claim, DCFS_ADMISSION_CMD set to main's admission.py
 # prompt: run 'sleep 840' in the background, reply 'waiting', end the turn
 # the last column is the drainer's own time stamp, on its start and end lines only
