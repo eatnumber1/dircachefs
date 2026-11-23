@@ -34,6 +34,31 @@ CellOwnerCredit == Of("c1", "c2", "c1")
 (* passed.                                                                *)
 CellKindCreditClassless == Of("launch", "turn", "launch")
 CellOwnerCreditClassless == Of("c1", "c2", "c3")
+(* Two pools: pW, chained, off the credit, and pC, the API credit, which  *)
+(* no chain draws. p1 draws pW; e1, a launch of class 2, draws both; e2,  *)
+(* a turn of class 2, draws pW. The gate passes e1 on pW and fails it on  *)
+(* pC, where nothing holds it.                                            *)
+CellPoolsTwo == {"pW", "pC"}
+CellKindTwo == Of("launch", "launch", "turn")
+CellOwnerTwo == Of("c1", "c2", "c2")
+CellPoolsOfTwo == Of({"pW"}, {"pW", "pC"}, {"pW"})
+CellCostTwo == [e \in CellEntries |->
+    [p \in CellPoolsTwo |-> IF e = "p1" THEN 2 ELSE 1]]
+CellCapTwo == [p \in CellPoolsTwo |-> 3]
+CellTargetTwo == [p \in CellPoolsTwo |-> 2]
+CellConcTwo == [p \in CellPoolsTwo |-> 3]
+CellChainedTwo == [p \in CellPoolsTwo |-> p = "pW"]
+CellFreeTwo == [p \in CellPoolsTwo |-> FALSE]
+CellCreditTwo == {"pC"}
+(* An outage on the credit: an open outage covers i1. p1, a turn that     *)
+(* dispatches workers for i1 (UnlocksOf), ranks with it but is not        *)
+(* exempt; e1, a turn of class 2 that serves i1, is the outage's, which   *)
+(* the gate would fail as a deciding claim; e2, a turn of class 1, is     *)
+(* deciding and passed.                                                   *)
+CellKindOutage == Of("turn", "turn", "turn")
+CellOwnerOutage == Of("c1", "c2", "c1")
+CellCoversOutage == {"i1"}
+CellUnlocksOutage == Of({"i1"}, {}, {})
 CellCredit == {"pX"}
 CellE2 == {"e2"}
 CellCodeGate == "code"

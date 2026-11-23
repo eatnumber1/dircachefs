@@ -800,6 +800,18 @@ SetCreditGateHeld ==
 SetCreditGatePasses ==
     [][Walking => (GatePassesIn(Head(todo), CreditPools)
                    => status'[Head(todo)] = Admits)]_vars
+(* The gate is judged on each pool alone (_passes_pace_hold asks one      *)
+(* pool's rule): a deciding entry the gate passes on every pool a paced   *)
+(* entry before it holds is admitted where nothing holds it hard and the  *)
+(* predicate admits it, whatever the gate says of the pools no paced      *)
+(* entry holds.                                                           *)
+GatePerPool(e) ==
+    /\ WorkClaimFor(e) = "deciding"
+    /\ \A p \in PoolsOf[e] \cap pblk : CodePasses(e, p)
+    /\ PoolsOf[e] \cap blk = {} /\ WorkAllowedIn(e, status)
+SetGatePerPool ==
+    [][Walking => (GatePerPool(Head(todo))
+                   => status'[Head(todo)] = Admits)]_vars
 (* Why judging Hopeless on this window's reading is sound: an entry once  *)
 (* hopeless stays hopeless until a reset, so no release before that reset *)
 (* could serve it (the reading only grows until a reset, the window's or  *)
