@@ -892,9 +892,10 @@ class WaitingSetTest(unittest.TestCase):
         the holder would then read dead and head be lost; decide reads the
         holders first, while the starter is alive, so head is kept. The
         launch is one step here: the starter waits for its job's exec
-        before it may exit (formal/admission_holder_release.tla, the
-        fork-before-exec obligation), so no window between fork and exec is
-        left to test.
+        before it may exit (the obligation of
+        formal/admission_holder_release.tla:Exit: the starter does not exit
+        between Fork and Exec), so no window between fork and exec is left
+        to test.
         """
         self.started_head(
             SESSION_POOL + 'providers = ["test"]\nconcurrency = 1\n',

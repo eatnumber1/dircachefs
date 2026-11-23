@@ -440,8 +440,10 @@ class Ledger:
         (formal/admission_holder_release.tla:RunningKept): a holder read as
         dead launches nothing after, so a job it launched is in the scan,
         provided the holder did not exit between its job's fork and the
-        job's exec of foreman.py --reservation-id K (the model's obligation;
-        subprocess.Popen returns only after the exec).
+        job's exec, after which the job is a foreman.py process whose argv
+        carries --reservation-id K, as admission.py:running_models reads it
+        (the model's obligation; subprocess.Popen returns only after the
+        exec).
         """
         dead = [key for key, entry in self.body["reservations"].items()
                 if entry.get("holder") is not None
