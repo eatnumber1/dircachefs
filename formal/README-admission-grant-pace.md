@@ -11,10 +11,11 @@ deliberately"). It reuses the turns, charges and meter readings of
 The line runs from the first reading at the meter's current level to the
 pool's target at the expiry. Until the meter moves, the unspent share of
 the time since that reading accrues; when it moves, the line starts again
-from the new reading. A deciding turn is not paced, as
-`admission.credit_pace_refusal` does not pace a deciding review of
-class 1 (see Gaps), so the meter can stand above a line drawn from the
-window's start.
+from the new reading. A deciding turn the pace gate passes is not
+paced, so the meter can stand above a line drawn from the window's start.
+The design's gate (`PaceGate = "deciding"`) passes every deciding turn;
+the code's (`"credit"`, F1213) only a deciding claim of class 1 or of no
+class, as `admission.credit_pace_refusal` asks `admission.pace_exempt`.
 
 ## Source map
 
@@ -25,16 +26,19 @@ window's start.
 | `Allowed` | `budget_refusal` (the target) and `credit_pace_refusal` |
 | `WindowLine` (variant `window`) | `pace_line`, the line from the window's start |
 | `Paced` | `pace_exempt`, the deciding exemption of `credit_pace_refusal` (`pace_refusal` widens it by `week_pace_exempt`, a stopgap until F985) |
+| `PassesGate` (`PaceGate = "credit"`) | `claim_pace_exempt`: a deciding claim of class 1 (`ClassOne`) or of no class (`Classless`) |
+| `PassesGate` (`PaceGate = "week"`) | `claim_week_pace_exempt`, which also passes a deciding launch (`Launches`) of any class |
 
 ## What is checked
 
 `MC_admission_grant_pace.cfg` (two coordinators, two turns each, c1's
-deciding; a target of 8, four ticks) checks that every turn that is not
-deciding is admitted only under the line from the last reading
-(`GrantPaced`), that a turn that fits under the target and that line is
-admitted whatever a line from the window's start says
-(`NotHeldByWindowLine`), and that a waiting turn is admitted unless the spend
-leaves it no room under the target (`GrantTurnAdmitted`, under fairness).
+deciding; a target of 8, four ticks, under the design's gate
+`"deciding"`) checks that every paced turn, here one that is not deciding,
+is admitted only under the line from the last reading (`GrantPaced`), that
+a turn that fits under the target and that line is admitted whatever a line
+from the window's start says (`NotHeldByWindowLine`), and that a waiting turn
+is admitted unless the spend leaves it no room under the target
+(`GrantTurnAdmitted`, under fairness).
 
 Two known bugs are main's code before F1152:
 
@@ -47,6 +51,22 @@ Two known bugs are main's code before F1152:
   as `pace_refusal` exempted a pool whose `providers` list `api`, taking it
   for a bought credit (`GrantPaced`).
 
+`MC_admission_grant_pace_class_gate.cfg` (F1213) checks the code's class
+gate: three deciding coordinators of two turns each, c1's launches of
+class 2, c2's launches of no class and c3's turns of class 1. A claim of
+class 2 or worse is admitted only under the line from the last reading
+(`CreditClassHeld`), and a deciding claim of class 1 or of no class that
+fits under the target is admitted (`CreditClassPasses`), besides the three
+properties above. It is the largest cell here (250,038 distinct states,
+recorded in `tlc_measured.tsv`). Two known bugs break the gate:
+
+- `known_bugs/admission_grant_pace_week_gate.cfg`: the week pools' gate on
+  the credit, which passes c1's deciding launch of class 2 at tick 0, above
+  the line (`CreditClassHeld`).
+- `known_bugs/admission_grant_pace_class_one_only.cfg`: a gate that paces
+  the no-class case, which holds c2's deciding launch under the line
+  (`CreditClassPasses`).
+
 ## Gaps
 
 The model has one pool and no reset: the grant ends at `Ticks` and the
@@ -57,12 +77,7 @@ bounds how old the anchor can be, is not modelled: an older anchor than the
 history holds is taken as its oldest reading at that level, which accrues
 less, not more.
 
-The model exempts every deciding turn from the line
-(`Paced(c) == c \notin Deciding`), while the code exempts only a deciding
-review of class 1 or of no class (`admission.pace_exempt`, which
-`credit_pace_refusal` calls): a deciding review of class 2 or more is paced
-there. The model has no classes: such a review stands for one of its turns
-outside `Deciding`, which `GrantPaced` checks under the line, and that the
-code draws the exemption by class is checked by
-`admission_test.CreditPaceTest.test_a_deciding_review_of_class_1_is_not_paced`,
-not by the model.
+The class gate models the code's stopgap, not the goal: it converges to
+the design's exemption or goes with pacing under F985, and the class-gate
+cell and its known bugs go with it. A pool no chain draws, which
+`pace_exempt` also exempts, is not modelled: the credit here is chained.

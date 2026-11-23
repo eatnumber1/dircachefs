@@ -408,6 +408,10 @@ tlc_test(
 
 # F1213: the class gate the code keeps on the credit's pace line
 # (docs/plan/notes/f1100-waiting-set.md, "The code's class gate").
+# 250,038 distinct states, 818 s with one worker (tlc_measured.tsv), so
+# workers = 1, the count it was measured at; size "large", the tier of a
+# run between 300 and 900 s (docs/rules/style/test-tiers.md); timeout
+# "eternal", since "long" (900 s) is too close to 818 s.
 tlc_test(
     name = "admission_grant_pace_class_gate_test",
     resources = "small",
