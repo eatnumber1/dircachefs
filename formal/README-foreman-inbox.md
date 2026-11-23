@@ -498,8 +498,8 @@ controls do not pass for want of those paths.
   task whose end the stream announces and that no turn follows, on a CLI that
   stays up. It is not modelled (`Wake` is the list going empty with no end
   announced), and the code keeps stdin open, since an announced end waits for
-  a turn (`LiveFeed.tasks_changed`). Of the 2,412 ends recorded, 94 had no
-  turn after them: in 93 the CLI exited and in one the drainer began a new
+  a turn (`LiveFeed.tasks_changed`). Of the 2,412 ends recorded, 95 had no
+  turn after them: in 94 the CLI exited and in one the drainer began a new
   turn. The old drainer had already ended stdin in all of them, so they do
   not show what a CLI with stdin open does. One run did (CLI 2.1.325, a
   14-minute background task, stdin open throughout): no ceiling message, no

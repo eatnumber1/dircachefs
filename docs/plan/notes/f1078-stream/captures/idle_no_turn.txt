@@ -1,11 +1,8 @@
-# date: 2026-11-23T00:21:26-08:00
-# command:
-#   cd ~/.cache/dcfs
-#   for f in foreman-17 foreman-25; do
-#     echo "== $f.session.json.turns.jsonl"
-#     echo "ceiling messages: $(grep -c "Background tasks still running" "$f.session.json.turns.jsonl")"
-#     tail -n 4 "$f.session.json.turns.jsonl" | cut -c1-230
-#   done
+command: cd ~/.cache/dcfs; for f in foreman-17 foreman-25; do echo "== $f.session.json.turns.jsonl"; echo "ceiling messages: $(grep -c "Background tasks still running" "$f.session.json.turns.jsonl")"; tail -n 4 "$f.session.json.turns.jsonl" | cut -c1-230; done
+cwd: /home/russ/.cache/dcfs
+exit: 0
+date: 2026-11-23T00:21:26-08:00
+---
 == foreman-17.session.json.turns.jsonl
 ceiling messages: 16
 {"type":"system","subtype":"task_notification","task_id":"btxduo854","run_id":"0mwo5h27y-86959471","tool_use_id":"toolu_015YujCmT9VvhE6knsjuGTNZ","status":"stopped","output_file":"/home/russ/Sources/dircachefs/lanes/lane-11/.revie
@@ -18,4 +15,3 @@ ceiling messages: 6
 {"type":"system","subtype":"background_tasks_changed","tasks":[],"uuid":"aee5b847-cf82-49d4-85c8-4278c19d5483","session_id":"3c6a6884-7728-4925-92bb-8a7fe3eac4f2"}
 {"type": "dcfs_turn", "event": "end", "timestamp": 1795151508418, "returncode": 0, "reservation": "15b843e98fb8646d453f2f3504588e19", "coordinator": "ritchie", "coordinator_state": "/home/russ/.cache/dcfs/foreman-25.session.json",
 Background tasks still running 10m after the last turn (monitor "K2d land, third attempt"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.
-# exit: 0

@@ -25,10 +25,13 @@ The rows of the capture:
 - `the CLI exited (dcfs_turn end), no turn`: the drainer's own record that
   the CLI's process ended came next.
 - `next event D start`: the drainer began a new turn (`dcfs_turn` start).
-- `ceiling message`: the CLI's message "Background tasks still running 10m
-  after the last turn (...); stopping them. Set
-  CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely." was in the
-  window.
+- `ceiling message`: the CLI's message that background tasks still running
+  10 minutes after the last turn are being stopped (one line, below) was in
+  the window.
+
+```capture=docs/plan/notes/f1078-stream/captures/idle_no_turn.txt
+Background tasks still running 10m after the last turn (monitor "D3 land.py progress and result"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.
+```
 
 Counts of the 2,412 ends of the last run: a turn followed in 2,317 (the
 CLI's own in 2,244, a streamed batch's in 73); the CLI exited in 94 (92
@@ -40,8 +43,9 @@ notification and the list, so no order is claimed for them.
 
 Every one of those ends was recorded under the old drainer, which ended the
 CLI's stdin at a result unless a wakeup was held. The 94 exits therefore
-show what a CLI does with its stdin already ended: it winds down after the
-10-minute wait and exits. They say nothing about a CLI whose stdin stays
+show what a CLI does with its stdin already ended: in 92 of the 94 the
+10-minute ceiling message came before the exit, and in 2 there was none in
+the window. They say nothing about a CLI whose stdin stays
 open, which is the case the limit in `formal/README-foreman-inbox.md`,
 "A CLI that is never ended", is about.
 
@@ -74,11 +78,6 @@ Two ends with stdin open, `completed` and `failed`, were each followed by
 a turn, and none ended without one: the stated limit stands, on evidence from
 the new drainer, not only from the old one's recordings.
 
-Not done: a task end with no turn after it, with stdin open, was not
-provoked: both ends the runs produced were followed by a turn. A killed task
-was tried and not run: the guard refused the `kill` of the task's process
-(rule-kill-only-your-own), and refused the task's own `kill -9 $$` in the
-coordinator's Bash. An empty list with no end announced was not provoked
-either. An earlier try was refused by admission because its claim was
-row-scoped: a drainer turn needs a claim of scope `coordinator`, which the
-later runs carried and admission admitted.
+Not done: a killed task, and an empty list with no end announced, were not
+provoked. The kill guard (`docs/rules/process/kill-only-your-own.md`) is why
+the killed one was not run.
