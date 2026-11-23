@@ -316,22 +316,15 @@ message numbers left in older sentences name a message in one inbox only.
     (Lamport) is the launch side, a launch by role that the starter
     places; row F1177 (Knuth) is the hang guard. None of it is built yet.
     No check of 12 is planned. Until F1204's starter lands, a foreman (a
-    coordinating session; a worker's delegation follows
-    [delegate down](/docs/rules/process/delegate-down.md) until row F1223
-    lands) launches mechanical, clerk and survey chunks by their chain
-    role, not by naming a model: it launches with the foreman flags that
-    `bazel run //tools/agents:model_chain -- foreman-args ENTRY` prints
-    for the ENTRY that `bazel run //tools/agents:model_chain -- pick ROLE`
-    prints on its first line, with ROLE `dcfs-mechanical`, `clerk` or
-    `survey` (`model_chain.ROLES`), so that the chain's pick, not the
-    foreman, chooses the model; when `pick` exits 3 the chain is
-    exhausted, and the foreman stops and reports instead of naming a
-    model. Launches of other roles are unchanged, and the change that
-    lands F1204's starter ends this interim (Main's interim, 2026-11-21,
-    row F1203, not russ's words). The chain's pick decides the model;
-    [delegate down](/docs/rules/process/delegate-down.md) decides what
-    goes through foreman, and row F1223 aligns its "to Gemini" with the
-    chains.
+    coordinating session), like every agent that delegates, launches
+    mechanical, clerk and survey chunks by their chain role, not by
+    naming a model, through the chain's `pick` as
+    [delegate down](/docs/rules/process/delegate-down.md) says, and stops
+    and reports when the chain is exhausted. Launches of other roles are
+    unchanged, and the change that lands F1204's starter ends this interim
+    (Main's interim, 2026-11-21, row F1203, not russ's words). The chain's
+    pick decides the model; delegate down decides what goes through
+    foreman.
 
 **Pacing gets no new knob beyond `pace_week_pools`** (russ, 2026-11-20,
 relayed in Main 826: "I don't need a knob like this"). [Pace week

@@ -10,7 +10,7 @@ layout: block
 title: Delegate down
 index: process
 index_order: 620
-index_text: Delegate menial chunks to Gemini through foreman, by the `dcfs-foreman` skill, not a bare `agy -p` (russ, 2026-10-19: "Make use of foreman a skill and put it in AGENTS.md."; "Use the foreman script instead of calling agy directly.").
+index_text: Delegate menial chunks through foreman, by the `dcfs-foreman` skill, on the model the role chain's `pick` gives, never a bare `agy -p` (russ, 2026-10-19: "Make use of foreman a skill and put it in AGENTS.md."; "Use the foreman script instead of calling agy directly.").
 ---
 
 12. **Delegate menial chunks down** (russ, 2026-10-19: "Make use of foreman a
@@ -27,26 +27,37 @@ index_text: Delegate menial chunks to Gemini through foreman, by the `dcfs-forem
    `--read-only` adds plan mode and no branch) for bounded chunks.
    Every agent hands a bounded chunk that needs labour rather than judgement
    (surveys, greps across trees, doc passes, test boilerplate, warning-fix
-   batches) to Gemini through `tools/agents/foreman.py`, by the
-   `dcfs-foreman` skill (`.claude/skills/dcfs-foreman/SKILL.md`); rule 9
-   (routing) decides what may go, and rule 6 only the model and effort. It
-   reconciles rule 10: every agy job goes through foreman, not a bare
-   `agy -p`. A Claude subagent cannot spawn another Claude subagent, so
-   foreman is how it delegates down, and the Claude quota it would have spent
-   stays for judgement work. A subagent delegates only into a lane its brief
-   names as its delegation lane; with none named it does not delegate and
-   says so in its report. The reviewers (`dcfs-reviewer`,
+   batches) down through `tools/agents/foreman.py`, by the `dcfs-foreman`
+   skill (`.claude/skills/dcfs-foreman/SKILL.md`); rule 9 (routing) decides
+   what may go. This rule decides what goes through foreman, and the role
+   chains of `tools/agents/config/model_chains.toml` decide the model, not
+   the delegating agent (Main, 2026-11-22, row F1223, not russ's words):
+   the agent launches with the foreman flags that
+   `bazel run //tools/agents:model_chain -- foreman-args ENTRY` prints for
+   the ENTRY that `bazel run //tools/agents:model_chain -- pick ROLE` prints
+   on its first line, with ROLE `survey` for a read-only survey, `clerk` for
+   bookkeeping and `dcfs-mechanical` for any other chunk
+   (`model_chain.ROLES`); when `pick` exits 3 the chain is exhausted, and
+   the agent stops and reports instead of naming a model. It reconciles
+   rule 10: every agy job goes through foreman, not a bare `agy -p`. A
+   Claude subagent cannot spawn another Claude subagent, so foreman is how
+   it delegates down, and the chunk runs on the model the chain picks for
+   its role, not on the delegating agent's. A subagent delegates only into
+   a lane its brief names as its delegation lane; with none named it does
+   not delegate and says so in its report. The reviewers (`dcfs-reviewer`,
    `dcfs-style-reviewer`) delegate only read-only surveys
    (`--single --read-only`). A foreman run writes only its --out directory
    and the dispatch ledger in the dashboard directory
-   (`~/.cache/dcfs-dashboard/dispatch_ledger.tsv`), never a file of the main
-   checkout (russ, 2026-10-30: every foreman merges its own work with
+   (`~/.cache/dcfs-dashboard/dispatch_ledger.tsv`), never a file of the
+   main checkout (russ, 2026-10-30: every foreman merges its own work with
    `merge_lane`, which needs a clean main checkout). The delegating agent
    reads the pool first, reviews the result before using it, and records a
-   ledger row naming its parent step. The step report of an
-   implementer, mechanical, investigator or protocol agent carries a
-   `Delegated:` line (`none` if nothing was); a reviewer adds one only if it
-   delegated. The delegating agent passes `--parent` its own step and a
-   `--min-weekly-pct` sized to the job; foreman refuses to start on an empty
-   or unreadable Gemini weekly pool, and `dashboard_lanes.py ledger by-parent`
-   totals a step's own tokens against its delegated ones (25.49).
+   ledger row naming its parent step. The step report of an implementer,
+   mechanical, investigator or protocol agent carries a `Delegated:` line
+   (`none` if nothing was); a reviewer adds one only if it delegated. The
+   delegating agent passes `--parent` its own step and a
+   `--min-weekly-pct` sized to the job; where the model's backend has a
+   metered pool, foreman refuses to start on an empty or unreadable one,
+   and
+   `dashboard_lanes.py ledger by-parent` totals a step's own tokens against
+   its delegated ones (25.49).
