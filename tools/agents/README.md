@@ -1374,7 +1374,7 @@ boolean and lists a foreman whose `escalate` is true among the escalations.
 ## admission
 
 ```
-python3 -I tools/agents/admission.py check (--pool NAME | --model MODEL) --priority N \
+python3 -I tools/agents/admission.py check (--pool NAME | --model MODEL ...) --priority N \
     [--turn cold|warm] [--queued-at WHEN] [--running PROVIDER_OR_MODEL ...] \
     [--running-from-proc ROOT [--exclude-pid PID ...]] [--queued JSON] \
     [--pools FILE] [--history FILE] [--now WHEN] [--availability FILE] \
@@ -1406,7 +1406,13 @@ exit 1 and the reason on stderr. It decides at dispatch and never stops a
 running job. `foreman.py` asks it once per model_chain entry of a run
 (`--admission-cmd`; the worker's, and the review's when the run reviews:
 `max/NAME` for the claude backend, `agy/NAME` for agy, `provider/model` for
-opencode); `--model` checks every pool the entry's provider is in;
+opencode); `--model` checks every pool the entry's provider is in.
+`--model` may be repeated: a job of several models is one entry and one
+reservation, each model judged by its marks (a no-answer of any model is
+judged first, and a mark does not hide it), drawing every pool any of them
+draws and charged on a pool once per model that draws it, except that
+`--cost-bound-points` is the whole job's bound, charged once on every pool;
+a model named twice is one model; it says `admitted: MODEL` for each;
 `--running-from-proc` counts the running foreman processes, one job each
 whatever its models, leaving out `--exclude-pid` (foreman passes its own pid
 and its parent's). foreman.py refuses when admission refuses (exit 1: a pool

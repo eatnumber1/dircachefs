@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Whether a foreman job may start now (F430, F494, F941).
 
-    admission.py check (--pool NAME | --model MODEL) --priority N
+    admission.py check (--pool NAME | --model MODEL ...) --priority N
         [--turn cold|warm] [--queued-at WHEN]
         [--running PROVIDER_OR_MODEL ...]
         [--running-from-proc ROOT [--exclude-pid PID ...]] [--queued JSON]
@@ -32,6 +32,15 @@ With --model, a live model_chain mark on the model's provider, on the model
 or on its variant refuses the job, named or picked; the provider's
 `@non-deciding` mark refuses it unless --deciding. An `api/MODEL` job is
 refused on a poisoned --api-ledger and when no pool paces it.
+
+A job of several models (--model repeated, such as a worker's model and a
+review's) is one entry and one reservation: each model is judged as
+above, every model's no-answer refusal before any model's mark, and the job
+draws every pool any of them draws, priced on a pool at the sum of its
+models' bounds there (formal/admission_waiting_set.tla, CostOf), except
+that --cost-bound-points is the whole job's bound, charged once on every
+pool. A model named twice is one model. It prints an `admitted:` line per
+model.
 
 Exit 0 and "admitted" when the job may start; exit 1 and the reason on
 stderr when not. Nothing running is ever stopped: the check is made at
@@ -1524,6 +1533,9 @@ def _price_pool(ledger, pool, history, job, now, key, owner, provider,
     if latest and latest.get("resets"):
         ledger.observe(name, latest)
     job_kind = job.get("job_kind", DEFAULT_JOB_KIND)
+    # A pool that k of the job's models draw is charged k models' bounds;
+    # --cost-bound-points is the whole job's already.
+    draws = job.get("draws", {}).get(name, 1)
     bound = (supplied_bound if supplied_bound is not None
              else pool.get("job_cost_bound_points"))
     if bound is not None and not admission_reservations.points(bound):
@@ -1538,15 +1550,21 @@ def _price_pool(ledger, pool, history, job, now, key, owner, provider,
         if existing is not None:
             bound, source = existing["points"], existing
         elif sample is not None:
-            bound = sample["points"]
-            source = dict(sample, kind="measured maximum")
+            bound = sample["points"] * draws
+            source = dict(sample, kind="measured maximum", points=bound)
+            if draws > 1:
+                source["models"] = draws
     else:
+        if supplied_bound is None:
+            bound *= draws
         source = {
             "kind": "explicit envelope", "points": bound,
             "job_kind": job_kind,
             "source": ("--cost-bound-points" if supplied_bound is not None
                        else "pool job_cost_bound_points"),
         }
+        if draws > 1 and supplied_bound is None:
+            source["models"] = draws
     charge = None
     if latest and latest.get("resets") and bound is not None:
         end = now.isoformat() if window_seconds == 0 else latest["resets"]
@@ -1958,7 +1976,7 @@ def _hopeless(ledger, key, context, now):
 def _waiting_context(key, entry, now, stderr, proc_root=None, exclude_pids=()):
     """Re-read a stored check at event time, not at its original --now."""
     try:
-        args = _parser().parse_args(entry["argv"])
+        args = _parse(entry["argv"])
     except SystemExit as error:
         raise ValueError("invalid stored check arguments") from error
     pools = read_pools(args.pools)
@@ -1978,10 +1996,10 @@ def _waiting_context(key, entry, now, stderr, proc_root=None, exclude_pids=()):
     status, selected, label, provider = _judged_pools(
         args, pools, now, diagnostics)
     if selected is None:
-        selected = (pools_of(args.model, pools) if args.model else
-                    [pool for pool in pools if pool["name"] == args.pool])
-        label = args.model or args.pool
-        provider = provider_of(label)
+        selected, label, provider = (
+            _model_job(args.model, pools) if args.model else
+            ([pool for pool in pools if pool["name"] == args.pool],
+             args.pool, provider_of(args.pool)))
     return {"job": job, "pools": selected, "history": history,
             "running": running, "queued": queued,
             "owner": args.reservation_owner or args.coordinator or label,
@@ -2029,10 +2047,14 @@ def _refusal_detail(text):
     """A refusal _judged_pools printed, as an entry's reason.
 
     _judge_entry says "no answer: " before a refusal, so the detail drops
-    the refusal's own "admission: " and ", which is no answer: refused".
+    each refusal's own "admission: " and ", which is no answer: refused".
+    A job of several models may print a reason for each; they are joined
+    with "; " into one line.
     """
-    return text.strip().removeprefix("admission: ").removesuffix(
-        ", which is no answer: refused")
+    return "; ".join(
+        line.strip().removeprefix("admission: ").removesuffix(
+            ", which is no answer: refused")
+        for line in text.strip().splitlines())
 
 
 def _set_command(args, stdout, stderr, replay):
@@ -2151,7 +2173,6 @@ def _join_check(args, argv, stdout, stderr, replay):
                 os.getppid(), proc_root)
             context = _judge_waiting(judge, key, {"argv": stored}, now)
             _prepare_join(ledger, key, context, now, holder, proc_root)
-            label = args.model or args.pool
             kind = "turn" if args.turn else "launch"
             ledger.join(key, args.coordinator or context["owner"], kind,
                         [pool["name"] for pool in context["pools"]],
@@ -2162,7 +2183,8 @@ def _join_check(args, argv, stdout, stderr, replay):
             print("admission: waiting as entry %s: %s" % (
                 key, reasons[key]), file=stderr)
             return 1
-        print("admitted: " + label, file=stdout)
+        for line in _admitted_lines(args):
+            print(line, file=stdout)
         print("reservation: " + key, file=stdout)
         return 0
     except _JoinRefused as refusal:
@@ -2198,7 +2220,7 @@ NOT_CAPACITY = 3
 
 
 def main(argv, stdout=sys.stdout, stderr=sys.stderr):
-    args = _parser().parse_args(argv)
+    args = _parse(argv)
     try:
         replay = parse_time(args.now) if args.now is not None else None
     except ValueError as error:
@@ -2286,8 +2308,11 @@ def _parser():
 def _check_flags(check):
     which = check.add_mutually_exclusive_group(required=True)
     which.add_argument("--pool", help="the pool to judge the job by")
-    which.add_argument("--model", help="the job's model; its provider's "
-                       "pools judge it")
+    which.add_argument("--model", action="append",
+                       help="the job's model; its provider's pools judge "
+                       "it; repeatable: a job of several models is one "
+                       "entry, charged on each pool once per model drawing "
+                       "it")
     check.add_argument("--priority", type=int, required=True)
     check.add_argument("--queued-at", default="")
     check.add_argument("--running", action="append", default=[],
@@ -2555,7 +2580,8 @@ def _check(args, stdout, stderr, replay):
     if not decision.admitted:
         print("admission: %s" % decision.reason, file=stderr)
         return 1
-    print("admitted: %s" % label, file=stdout)
+    for line in _admitted_lines(args):
+        print(line, file=stdout)
     print("reservation: %s" % key, file=stdout)
     return 0
 
@@ -2575,6 +2601,7 @@ def _check_job(args, pools, cls, now):
         job["outage"] = outage
     job["job_kind"] = args.job_kind or (
         TURN_KIND_PREFIX + args.turn if args.turn else DEFAULT_JOB_KIND)
+    job["draws"] = _draws(args.model, pools)
     if args.cost_measurements:
         try:
             job["cost_measurements"] = read_json(
@@ -2626,29 +2653,10 @@ def _judged_pools(args, pools, now, stderr):
     """(status, pools, label, provider) of the job: the status is the exit
     of a refusal before any pool is judged, else None."""
     if args.model:
-        try:
-            why = mark_refusal(
-                args.model,
-                model_chain.state_path(args.availability, os.environ),
-                args.deciding, now)
-        except model_chain.ChainError as error:
-            print("admission: cannot read the marks (%s), which is no "
-                  "answer: refused" % error, file=stderr)
-            return NOT_CAPACITY, None, None, None
-        # The API refusals are no answer, which a mark does not hide.
-        refusal = ledger_refusal(args.model, expand(args.api_ledger))
-        if not refusal and provider_of(args.model) == API_PROVIDER and not (
-                pools_of(args.model, pools)):
-            refusal = ("%s matches no pool, so nothing paces it: refused"
-                       % args.model)
-        if refusal:
-            print("admission: %s" % refusal, file=stderr)
-            return NOT_CAPACITY, None, None, None
-        if why:
-            print("admission: %s" % why, file=stderr)
-            return 1, None, None, None
-        return None, pools_of(args.model, pools), args.model, provider_of(
-            args.model)
+        status = _model_refusals(args, pools, now, stderr)
+        if status is not None:
+            return status, None, None, None
+        return (None, *_model_job(args.model, pools))
     pool = next((p for p in pools if p.get("name") == args.pool), None)
     if pool is None:
         print("admission: no pool named %s, which is no answer: refused"
@@ -2663,6 +2671,95 @@ def _judged_pools(args, pools, now, stderr):
     provider = ("/".join(pool.get("providers", ()))
                 or pool.get("meter") or args.pool)
     return None, [pool], args.pool, provider
+
+
+def _model_refusals(args, pools, now, stderr):
+    """The exit of a refusal of the job's models before any pool is judged,
+    else None. Every model's no-answer refusals are judged first, then
+    every model's marks, and every reason is printed: a no-answer (an API
+    refusal, an api/ model of no pool, marks that cannot be read) exits
+    NOT_CAPACITY, which a mark on any model does not hide; else a mark
+    exits 1."""
+    no_answers, marks = [], []
+    for model in args.model:
+        refusal = ledger_refusal(model, expand(args.api_ledger))
+        if not refusal and provider_of(model) == API_PROVIDER and not (
+                pools_of(model, pools)):
+            refusal = ("%s matches no pool, so nothing paces it: refused"
+                       % model)
+        if refusal:
+            no_answers.append(refusal)
+    availability = model_chain.state_path(args.availability, os.environ)
+    for model in args.model:
+        try:
+            why = mark_refusal(model, availability, args.deciding, now)
+        except model_chain.ChainError as error:
+            no_answers.append("cannot read the marks (%s), which is no "
+                              "answer: refused" % error)
+            break
+        if why:
+            marks.append(why)
+    for reason in no_answers + marks:
+        print("admission: %s" % reason, file=stderr)
+    if no_answers:
+        return NOT_CAPACITY
+    return 1 if marks else None
+
+
+def _model_pools(models, pools):
+    """The pools any of `models` draws, each once, in the order drawn."""
+    drawn = {}
+    for model in models:
+        for pool in pools_of(model, pools):
+            drawn.setdefault(pool["name"], pool)
+    return list(drawn.values())
+
+
+def _draws(models, pools):
+    """How many of `models` draw each pool, by pool name
+    (formal/admission_waiting_set.tla, CostOf: a job's cost on a pool is
+    the sum of its models' bounds there)."""
+    draws = {}
+    for model in models or ():
+        for pool in pools_of(model, pools):
+            draws[pool["name"]] = draws.get(pool["name"], 0) + 1
+    return draws
+
+
+def _model_job(models, pools):
+    """(pools, label, provider) of a job of `models`: the pools any of them
+    draws (_model_pools), its default owner (_label) and its provider
+    identity (_provider)."""
+    return _model_pools(models, pools), _label(models), _provider(models)
+
+
+def _label(models):
+    """The default owner of a job of `models`: its models, sorted and
+    comma-separated, so their order on the command line is not part of
+    the work's identity (Ledger.existing_cost, check_identity)."""
+    return ",".join(sorted(models))
+
+
+def _provider(models):
+    """The job's provider identity in the ledger: the sorted set of its
+    models' providers, comma-separated. The ledger compares it whole
+    (Ledger.existing_cost, check_identity) and copies it into its breach
+    records; nothing parses it as one provider's name."""
+    return ",".join(sorted({provider_of(model) for model in models}))
+
+
+def _admitted_lines(args):
+    """The `admitted:` line for each of the job's models, or its pool."""
+    return ["admitted: " + name for name in (args.model or [args.pool])]
+
+
+def _parse(argv):
+    """admission.py's arguments; a model named more than once is one model
+    of the job, as foreman.py:admission_refusal asks once per entry."""
+    args = _parser().parse_args(argv)
+    if getattr(args, "model", None):
+        args.model = list(dict.fromkeys(args.model))
+    return args
 
 
 if __name__ == "__main__":
