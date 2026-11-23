@@ -27,6 +27,13 @@ TURN_KIND_PREFIX = "turn/"
 # measure samples logged turns as: a turn that waits in an inbox resumes
 # cold.
 WAITING_TURN_KIND = TURN_KIND_PREFIX + "cold"
+# The launcher environment a waiting launch keeps for its start, so that
+# its end wakes its launcher: deferred_launch.py's LAUNCHER_ENV, which
+# imports this module, so the names are repeated here and a test pins the
+# two equal. None of them is a credential.
+LAUNCH_ENV = ("DCFS_DISPATCHER_STATE", "DCFS_DISPATCHER",
+              "DCFS_COORDINATOR", "DCFS_WORK_CLAIMS", "DCFS_TURN_RESERVATION")
+LAUNCH_FIELDS = ("argv", "cwd", "notify", "env", "step", "parent", "sources")
 
 
 def points(value):
@@ -346,6 +353,10 @@ class Ledger:
                 raise ValueError("set reservation has no holder")
             if "kind" in entry and entry["kind"] not in ("launch", "turn"):
                 raise ValueError("invalid reservation kind")
+            if "launch" in entry:
+                if entry.get("kind") != "launch":
+                    raise ValueError("invalid launch: only a launch has one")
+                check_launch(entry["launch"])
             instant(entry["created_at"])
             if ("completed_at" in entry
                     and instant(entry["completed_at"]) < instant(
@@ -389,21 +400,30 @@ class Ledger:
         """The waiting entries; old ledgers need no schema rewrite to read."""
         return self.body.get("waiting", {})
 
-    def join(self, key, owner, kind, pools, argv, now):
+    def join(self, key, owner, kind, pools, argv, now, launch=None):
         """Join or update work, retaining its first arrival and creation time.
 
         formal/admission_waiting_set.tla:Request and Message keep a busy
         coordinator from losing its place when its waiting work changes.
+        A launch may carry `launch`, what its starter needs to start it
+        (check_launch); its reservation keeps it. A rejoin without one may
+        not drop the one it has: Request joins only an absent entry, so the
+        model has no such rejoin.
         """
         if key in self.body["reservations"]:
             raise ValueError("waiting id already reserved")
         previous = self.waiting().get(key)
+        if previous and "launch" in previous and launch is None:
+            raise ValueError("a rejoin of %s would drop the launch it waits "
+                             "with" % key)
         arrival = (previous["arrival"] if previous else
                    self.body.get("arrivals", 0) + 1)
         entry = {"owner": owner, "kind": kind, "pools": list(pools),
                  "argv": list(argv), "arrival": arrival,
                  "created_at": (previous["created_at"] if previous else
                                 now.isoformat())}
+        if launch is not None:
+            entry["launch"] = launch
         _waiting_entry(key, entry, max(arrival, self.body.get("arrivals", 0)))
         self.body["arrivals"] = max(arrival, self.body.get("arrivals", 0))
         self.body.setdefault("waiting", {})[key] = entry
@@ -634,6 +654,9 @@ class Ledger:
                 self.body["reservations"][key]["slot_pools"] = (
                     waiting["pools"] if slot_pools is None else slot_pools)
                 self.body["reservations"][key]["kind"] = waiting["kind"]
+                if "launch" in waiting:
+                    self.body["reservations"][key]["launch"] = (
+                        waiting["launch"])
                 self.body["reservations"][key]["holder"] = (
                     process_holder(os.getppid()) if holder is None
                     else dict(holder))
@@ -679,6 +702,54 @@ def _waiting_entry(key, entry, arrivals):
                 argv[index + 1] if index + 1 < len(argv) else None))
     if argv[0] != "check" or ids != [key]:
         raise ValueError("waiting check has no matching reservation id")
+    if "launch" in entry:
+        if entry["kind"] != "launch":
+            raise ValueError("invalid launch: only a launch has one")
+        check_launch(entry["launch"])
+
+
+def _strings(value):
+    return isinstance(value, list) and all(
+        isinstance(item, str) for item in value)
+
+
+def check_launch(launch):
+    """Refuse a launch object its starter could not start from.
+
+    The object is deferred_launch.py's record less what the ledger already
+    holds (the entries, pools and times): the argv and cwd foreman is
+    started with, whom its end notifies, the launcher's LAUNCH_ENV, the
+    step and parent it serves and each entry's source, or null where the
+    launcher's chains could not be read. The started run reads the state
+    file and the work claims of its env, so they must be an absolute path
+    and JSON.
+    """
+    if (not isinstance(launch, dict) or set(launch) != set(LAUNCH_FIELDS)
+            or not _strings(launch["argv"]) or not launch["argv"]
+            or not isinstance(launch["cwd"], str)
+            or not os.path.isabs(launch["cwd"])
+            or not _strings(launch["notify"])
+            or not isinstance(launch["env"], dict)
+            or not set(launch["env"]) <= set(LAUNCH_ENV)
+            or not all(isinstance(value, str)
+                       for value in launch["env"].values())
+            or not all(launch[field] is None or isinstance(launch[field], str)
+                       for field in ("step", "parent"))
+            or not (launch["sources"] is None or (
+                isinstance(launch["sources"], dict) and all(
+                    source in ("chain", "explicit")
+                    for source in launch["sources"].values())))):
+        raise ValueError("invalid launch")
+    env = launch["env"]
+    if not os.path.isabs(env.get("DCFS_DISPATCHER_STATE", "/")):
+        raise ValueError("invalid launch: DCFS_DISPATCHER_STATE is not an "
+                         "absolute path")
+    if "DCFS_WORK_CLAIMS" in env:
+        try:
+            json.loads(env["DCFS_WORK_CLAIMS"])
+        except ValueError as error:
+            raise ValueError("invalid launch: DCFS_WORK_CLAIMS is not JSON "
+                             "(%s)" % error) from error
 
 
 def write(path, body):

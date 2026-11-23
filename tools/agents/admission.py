@@ -9,7 +9,8 @@
         [--chains FILE] [--deciding] [--api-ledger FILE]
         [--coordinator NAME [--classes FILE]]
         [--cost-bound-points P] [--reservations FILE]
-        [--reservation-id ID] [--reservation-owner OWNER] [--join-set]
+        [--reservation-id ID] [--reservation-owner OWNER]
+        [--join-set [--launch JSON]]
         [--job-kind KIND] [--cost-measurements FILE]
         [--work-priority N] [--work-expiry WHEN] [--service-seconds S]
         [--work-claims JSON] [--queued-from-sessions DIR]
@@ -2119,7 +2120,10 @@ def _list_waiting(path, judge, now, proc_root, stdout):
 
 
 def _waiting_argv(argv, key):
-    """Store re-judgeable check flags, never a frozen time or recursive join."""
+    """Store re-judgeable check flags, never a frozen time or recursive join.
+
+    The launch object is kept beside them, on the entry, not in them.
+    """
     result = []
     skip = False
     for arg in argv:
@@ -2127,7 +2131,7 @@ def _waiting_argv(argv, key):
             skip = False
             continue
         name, equals, _ = arg.partition("=")
-        if name in ("--now", "--reservation-id", "--exclude-pid"):
+        if name in ("--now", "--reservation-id", "--exclude-pid", "--launch"):
             skip = not equals
         elif name != "--join-set":
             result.append(arg)
@@ -2157,8 +2161,11 @@ def _prepare_join(ledger, key, context, now, holder, proc_root):
         raise _JoinRefused(judgement.reason)
 
 
-def _join_check(args, argv, stdout, stderr, replay):
-    """Make Request's join and full-set decision one ledger transaction."""
+def _join_check(args, argv, stdout, stderr, replay, launch=None):
+    """Make Request's join and full-set decision one ledger transaction.
+
+    `launch` is the launch object of --launch, already checked.
+    """
     key = args.reservation_id or str(uuid.uuid4())
     stored = _waiting_argv(argv, key)
     proc_root = args.running_from_proc or "/proc"
@@ -2178,7 +2185,7 @@ def _join_check(args, argv, stdout, stderr, replay):
             kind = "turn" if args.turn else "launch"
             ledger.join(key, args.coordinator or context["owner"], kind,
                         [pool["name"] for pool in context["pools"]],
-                        stored, now)
+                        stored, now, launch=launch)
             reserved, reasons = decide(ledger, judge, now, holder, proc_root,
                                        joined_key=key)
         if key not in reserved:
@@ -2231,6 +2238,18 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
         return NOT_CAPACITY
     if args.command in ("decide", "waiting", "cancel"):
         return _set_command(args, stdout, stderr, replay)
+    if args.command == "check" and args.launch is not None:
+        if not args.join_set:
+            print("admission: --launch needs --join-set", file=stderr)
+            return NOT_CAPACITY
+        try:
+            launch = json.loads(args.launch)
+            admission_reservations.check_launch(launch)
+        except ValueError as error:
+            print("admission: --launch is no launch object (%s)" % error,
+                  file=stderr)
+            return NOT_CAPACITY
+        return _join_check(args, argv, stdout, stderr, replay, launch)
     if args.command == "check" and args.join_set:
         return _join_check(args, argv, stdout, stderr, replay)
     if args.command == "reservation-complete":
@@ -2263,6 +2282,10 @@ def _parser():
     _check_flags(check)
     check.add_argument("--join-set", action="store_true",
                        help="join and decide the waiting set atomically")
+    check.add_argument("--launch", default=None, metavar="JSON",
+                       help="with --join-set, what the launch's starter "
+                       "needs to start it "
+                       "(admission_reservations.check_launch)")
     decide_command = sub.add_parser("decide", help="reserve fit waiting work")
     decide_command.add_argument(
         "--event", choices=("reading", "run-end", "cancel", "start-failed",

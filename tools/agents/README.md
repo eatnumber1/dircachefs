@@ -1380,7 +1380,8 @@ python3 -I tools/agents/admission.py check (--pool NAME | --model MODEL ...) --p
     [--pools FILE] [--history FILE] [--now WHEN] [--availability FILE] \
     [--deciding] [--api-ledger FILE] [--coordinator NAME [--classes FILE]] \
     [--cost-bound-points P] [--reservations FILE] \
-    [--reservation-id ID] [--reservation-owner OWNER] [--join-set] \
+    [--reservation-id ID] [--reservation-owner OWNER] \
+    [--join-set [--launch JSON]] \
     [--job-kind KIND] [--cost-measurements FILE] \
     [--work-priority N] [--work-expiry WHEN] [--service-seconds S] \
     [--work-claims JSON] [--queued-from-sessions DIR] \
@@ -1466,8 +1467,22 @@ The optional ledger keys are `waiting` (entry id to entry) and `arrivals`
 empty set with counter zero. Each entry has `owner` (the coordinator name,
 else reservation owner), `kind` (`turn` with `--turn`, else `launch`),
 immutable `arrival`, `created_at`, `pools`, and `argv` (check arguments
-with `--now` and `--join-set` removed and `--reservation-id ID` present).
-Rejoining an id updates its work but keeps its arrival and creation time.
+with `--now`, `--join-set` and `--launch` removed and `--reservation-id ID`
+present). A launch joined with `--launch JSON` also has `launch`, what its
+starter needs to start it, and its reservation keeps it: `argv` and `cwd`
+(foreman's command line and its absolute working directory), `notify`,
+`env`, `step`, `parent` and `sources` (entry to `chain` or `explicit`, or
+null), as in a `deferred_launch.py` record. `env` holds only names of the
+five in `deferred_launch.py`'s `LAUNCHER_ENV`, none a credential, with
+`DCFS_DISPATCHER_STATE` an absolute path and `DCFS_WORK_CLAIMS` JSON. The
+session UUID in `DCFS_DISPATCHER` grants nothing by itself, it is already
+kept under `~/.cache`, and the ledger is a local file on the same machine.
+A launch object on a turn or on a reservation of no `launch` kind, or of
+any other shape, is refused, and so is a `--launch` that is no launch
+object (`null` included): exit 3, nothing written.
+Rejoining an id updates its work but keeps its arrival and creation time;
+a rejoin without a launch object of an entry that has one is refused
+(exit 3), since it would drop it.
 Reserving it removes it in that same transaction. Set reservations also
 retain `slot_pools` and `kind`, so pending work holds a slot even on a
 zero-window pool; completion frees its slot, independently of meter
