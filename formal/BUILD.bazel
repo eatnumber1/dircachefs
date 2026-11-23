@@ -406,6 +406,19 @@ tlc_test(
     srcs = ["admission_reservation_release.tla"],
 )
 
+# F1213: the class gate the code keeps on the credit's pace line
+# (docs/plan/notes/f1100-waiting-set.md, "The code's class gate").
+tlc_test(
+    name = "admission_grant_pace_class_gate_test",
+    resources = "small",
+    workers = 1,
+    size = "large",
+    timeout = "eternal",
+    config = "MC_admission_grant_pace_class_gate.cfg",
+    spec = "admission_grant_pace.tla",
+    srcs = ["admission_reservation_release.tla"],
+)
+
 [
     tlc_test(
         name = "known_bug_admission_grant_pace_%s_test" % mutation,
@@ -422,6 +435,30 @@ tlc_test(
         ("unpaced", "Invariant GrantPaced is violated"),
     ]
 ]
+
+# F1213: known bugs of the credit's class gate: the week pools' gate on the
+# credit, and a gate that paces the no-class case.
+tlc_test(
+    name = "known_bug_admission_grant_pace_week_gate_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_grant_pace_week_gate.cfg",
+    spec = "admission_grant_pace.tla",
+    srcs = ["admission_reservation_release.tla"],
+    expect_violation = "Invariant CreditClassHeld is violated",
+)
+
+tlc_test(
+    name = "known_bug_admission_grant_pace_class_one_only_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_grant_pace_class_one_only.cfg",
+    spec = "admission_grant_pace.tla",
+    srcs = ["admission_reservation_release.tla"],
+    expect_violation = "Invariant CreditClassPasses is violated",
+)
 
 # F972: the message path to Main's session (docs/plan/notes/f972-main-inbox.md).
 # Medium: with a crash at every step, the hang cfg alone took 42 s of the
