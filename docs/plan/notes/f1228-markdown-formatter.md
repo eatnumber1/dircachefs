@@ -198,9 +198,9 @@ and names its cause, `resolve_reference_link_definitions` in `src/blocks.c`,
 which drops the definitions from the paragraph's content and leaves its start
 as it was. At the pinned tag 0.29.0.gfm.14 that is still so
 (`captures/cmark-src.txt`, from `occurs.py`, `captures/occurs-script.txt`):
-the function ends in `cmark_strbuf_drop(node_content, ...)` and sets no
-position, `make_block` is the one place in `blocks.c` that sets a block's
-`start_line`, and `cmark_parse_inlines` numbers the inline lines from
+the function drops the content with `cmark_strbuf_drop(node_content, ...)`,
+the search for `start_line =` finds one assignment in `blocks.c`, in
+`make_block`, and `cmark_parse_inlines` numbers the inline lines from
 `parent->start_line`. In github/cmark-gfm#400, with "A header row that
 interrupts a paragraph", a table header directly under a paragraph line, the
 paragraph left above it "has no position".
@@ -229,15 +229,18 @@ tag (`captures/cmark-src.txt`): the library and its tests under "Copyright
 (c) 2014, John MacFarlane", "Redistribution and use in source and binary
 forms" (BSD-2-Clause); four parts under "Permission is hereby granted" (MIT:
 houdini, buffer, utf8, and code of Karl Dubost's); and the spec text,
-`test/spec.txt`, under CC-BY-SA 4.0, which is not built.
-`tools/licenses_allowed.txt` lists BSD-2-Clause and MIT. It is pinned unmodified, by
-[third-party by Bazel](/docs/rules/style/third-party-by-bazel.md), as
-`MODULE.bazel` pins `sqlite_src` and `tcl`: an `http_archive` of the release
-tag's tarball with its sha256 and a BUILD overlay, with a
-`third_party/cmark_gfm/README.md` holding the pin; `docs/licenses.md` gets its
-row. Hopper does that part before the tool's change: the pin, the overlay,
-and the headers CMake would generate (`config.h`, the export header, and any
-other the tag's CMake files name), written as our own files beside the
+`test/spec.txt`, under CC-BY-SA 4.0, which is not built; `docs/licenses.md`
+gets its row. It is pinned as
+[third-party by Bazel](/docs/rules/style/third-party-by-bazel.md) requires,
+the way `MODULE.bazel` pins `sqlite_src` and `tcl`: fetched by Bazel with an
+`http_archive` of the release tag's tarball and its sha256, and
+`third_party/cmark_gfm/` holding only what we write for the pin (the BUILD
+overlay and config) and a `README.md` with a "Pin" section and an "Updating
+the pin" procedure; the code itself is left unmodified
+([third-party unmodified](/docs/rules/style/third-party-unmodified.md)).
+Hopper does that part before the tool's change: the pin, the overlay, and the
+headers CMake would generate (`config.h`, the export header, and any other
+the tag's CMake files name), written as our own config files beside the
 overlay. When a release fixes #400 (pull request #401 proposes a fix; the
 note captures neither its page nor its state), the pin moves to it, and the
 table test below then expects the paragraph filled.
