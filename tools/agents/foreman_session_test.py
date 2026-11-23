@@ -860,7 +860,15 @@ class InboxTest(unittest.TestCase):
         stream(feed, self.tasks_event("b2"))
         stream(feed, self.result_event())
         self.assertIsNotNone(feed.stdin)
+        # The last task ends during a turn that a message started: the
+        # list alone ends nothing, the turn's result does.
+        foreman_session.queue(files, "more")
+        self.assertTrue(feed.deliver())
+        text = json.loads(os.read(read, 1 << 16).decode("utf-8"))[
+            "message"]["content"]
+        stream(feed, self.echo(text))
         stream(feed, self.tasks_event())
+        self.assertIsNotNone(feed.stdin)
         stream(feed, self.result_event())
         self.assertIsNone(feed.stdin)
 
@@ -877,6 +885,132 @@ class InboxTest(unittest.TestCase):
         stream(feed, self.echo(text))
         stream(feed, self.result_event())
         self.assertIsNone(feed.stdin)
+
+    def idle_with_task(self, held=False):
+        """A feed whose last turn ended while the stream listed task b1."""
+        feed, files, read = self.streaming_feed("late")
+        stream = foreman_session.Turn.stream_event
+        stream(feed, self.tasks_event("b1"))
+        if held:
+            feed.timer()
+        stream(feed, self.result_event())
+        text = json.loads(os.read(read, 1 << 16).decode("utf-8"))[
+            "message"]["content"]
+        stream(feed, self.echo(text))
+        stream(feed, self.result_event())
+        self.assertIsNotNone(feed.stdin)
+        return feed
+
+    def test_stdin_ends_when_the_list_empties_between_turns(self):
+        # A list that goes empty with no end announced (the model's Wake):
+        # no turn and no result follow it, so the drainer would hold stdin
+        # open for ever (the model's IdleEnds).
+        feed = self.idle_with_task()
+        foreman_session.Turn.stream_event(feed, self.tasks_event())
+        self.assertIsNone(feed.stdin)
+
+    def test_stdin_stays_open_when_the_list_empties_during_a_turn(self):
+        # The turn's own result ends stdin: the turn is still running.
+        feed, files, read = self.streaming_feed("late")
+        stream = foreman_session.Turn.stream_event
+        stream(feed, self.tasks_event("b1"))
+        stream(feed, self.tasks_event())
+        self.assertIsNotNone(feed.stdin)
+
+    # A task that ends while the CLI is idle is followed by a turn: the
+    # CLI's own, from the notification, or one a batch the drainer streamed
+    # started. In the recorded streams (CLI 2.1.309 to 2.1.325,
+    # docs/plan/notes/f1078-stream/captures/idle_order.txt) the events run:
+    # result, task_updated (patch.status completed, killed or failed),
+    # task_notification and the empty list (in either order), then an init,
+    # the turn's start, and its result. Ending stdin at the empty list
+    # would cut that turn's start off its input.
+    @staticmethod
+    def system_event(subtype, **fields):
+        return dict(fields, type="system", subtype=subtype)
+
+    def task_ends(self, feed, status="completed", notified_first=True):
+        """The events of a task ending while the CLI is idle."""
+        stream = foreman_session.Turn.stream_event
+        stream(feed, self.system_event(
+            "task_updated", task_id="b1", patch={"status": status}))
+        if notified_first:
+            stream(feed, self.system_event(
+                "task_notification", task_id="b1", status=status))
+        stream(feed, self.tasks_event())
+        if not notified_first:
+            stream(feed, self.system_event(
+                "task_notification", task_id="b1", status=status))
+
+    def stdin_stays_for_the_turn(self, status, notified_first):
+        feed = self.idle_with_task()
+        self.task_ends(feed, status, notified_first)
+        self.assertIsNotNone(feed.stdin)
+        # The turn starts, and its result ends stdin.
+        stream = foreman_session.Turn.stream_event
+        stream(feed, self.system_event("init"))
+        self.assertIsNotNone(feed.stdin)
+        stream(feed, self.result_event())
+        self.assertIsNone(feed.stdin)
+
+    def test_stdin_stays_open_for_the_turn_a_completed_task_starts(self):
+        self.stdin_stays_for_the_turn("completed", True)
+
+    def test_stdin_stays_open_when_the_list_precedes_the_notification(self):
+        self.stdin_stays_for_the_turn("completed", False)
+
+    def test_stdin_stays_open_for_the_turn_a_killed_task_starts(self):
+        self.stdin_stays_for_the_turn("killed", True)
+
+    def test_stdin_stays_open_for_the_turn_a_failed_task_starts(self):
+        self.stdin_stays_for_the_turn("failed", False)
+
+    def test_a_turn_the_cli_starts_is_a_turn_in_flight(self):
+        # No batch was written, so only its init tells that it runs.
+        feed = self.idle_with_task()
+        stream = foreman_session.Turn.stream_event
+        stream(feed, self.system_event("init"))
+        stream(feed, self.tasks_event())
+        self.assertIsNotNone(feed.stdin)
+        stream(feed, self.result_event())
+        self.assertIsNone(feed.stdin)
+
+    def test_a_task_update_that_ends_nothing_announces_no_turn(self):
+        feed = self.idle_with_task()
+        foreman_session.Turn.stream_event(feed, self.system_event(
+            "task_updated", task_id="b1", patch={"is_backgrounded": True}))
+        foreman_session.Turn.stream_event(feed, self.tasks_event())
+        self.assertIsNone(feed.stdin)
+
+    def test_stdin_stays_open_when_the_list_empties_over_a_wakeup(self):
+        feed = self.idle_with_task(held=True)
+        foreman_session.Turn.stream_event(feed, self.tasks_event())
+        self.assertIsNotNone(feed.stdin)
+
+    def test_the_list_empties_while_a_message_waits_on_its_echo(self):
+        feed, files, read = self.streaming_feed("late")
+        stream = foreman_session.Turn.stream_event
+        stream(feed, self.tasks_event("b1"))
+        stream(feed, self.result_event())
+        self.assertIsNotNone(feed.pending)
+        stream(feed, self.tasks_event())
+        self.assertIsNotNone(feed.stdin)
+
+    def test_a_task_entry_with_no_string_id_is_no_task(self):
+        feed, files, read = self.streaming_feed("late")
+        stream = foreman_session.Turn.stream_event
+        stream(feed, {"type": "system", "subtype": "background_tasks_changed",
+                      "tasks": [{"run_id": "r1"}, {"task_id": ["b0"]}, 5,
+                                {"task_id": "b1"}]})
+        self.assertEqual(feed.tasks, frozenset(["b1"]))
+
+    def test_a_task_list_that_is_no_list_lists_no_task(self):
+        feed, files, read = self.streaming_feed("late")
+        stream = foreman_session.Turn.stream_event
+        stream(feed, self.tasks_event("b1"))
+        stream(feed, {"type": "system", "subtype": "background_tasks_changed",
+                      "tasks": "b1"})
+        self.assertEqual(feed.tasks, frozenset())
 
     @staticmethod
     def refusal_result(tool_use_id="t1", text=None):

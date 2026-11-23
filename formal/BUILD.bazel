@@ -6369,6 +6369,34 @@ tlc_test(
 )
 
 tlc_test(
+    name = "known_bug_foreman_inbox_taskEndKeeps_test",
+    # The timeout is a hang guard, at least moderate (300 s), and one
+    # worker is named (F1143).
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "moderate",
+    config = "known_bugs/foreman_inbox_taskEndKeeps.cfg",
+    expect_violation = "Temporal properties were violated",
+    spec = "MCforemanInbox.tla",
+    srcs = ["foreman_inbox.tla"],
+)
+
+tlc_test(
+    name = "known_bug_foreman_inbox_closeBeforeTurn_test",
+    # The timeout is a hang guard, at least moderate (300 s), and one
+    # worker is named (F1143).
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "moderate",
+    config = "known_bugs/foreman_inbox_closeBeforeTurn.cfg",
+    expect_violation = "Invariant TurnNotCut is violated",
+    spec = "MCforemanInbox.tla",
+    srcs = ["foreman_inbox.tla"],
+)
+
+tlc_test(
     name = "known_bug_foreman_inbox_closeIdle_view_test",
     # 16,201 distinct states, 21.2 s, one uncached run with the view
     # docs/plan/notes/f1146-view/captures/known_bug_foreman_inbox_closeIdle_view_test.txt
