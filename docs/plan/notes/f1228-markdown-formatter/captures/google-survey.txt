@@ -1,0 +1,34 @@
+command: bash -o pipefail -c 'iconv -f utf-8 -t ascii//TRANSLIT foreman-google/report.md'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-24/.review/f1228
+code: 19a1f65c0, clean tree
+exit: 0
+date: 2026-11-22T20:42:06-08:00
+---
+# Report: Does Google publish an open-source Markdown formatter?
+
+## 1. Source table
+
+| Source URL | Loaded | Exact quote (<=2 sentences) | What it says about a Markdown formatter |
+|---|---|---|---|
+| https://google.github.io/styleguide/docguide/style.html | yes | "Markdown content follows the residual convention of an 80-character line limit." / "This is no longer applicable now that the auto-formatter can keep the real numbers up to date." | Confirms an 80-char wrap rule and references an unnamed "auto-formatter"; no tool name, URL, or link is given. |
+| https://google.github.io/styleguide/docguide/best_practices.html | yes | "Change your documentation in the same CL as the code change." | No mention of any formatter, "mdformat", "format", or wrapping tool. |
+| https://github.com/google/styleguide/tree/gh-pages/docguide | yes | Directory lists only: README.md, READMEs.md, best_practices.md, philosophy.md, style.md. | The docguide directory contains only prose files; no formatter tool or code is published there. |
+| https://github.com/google/mdformat | no (HTTP 404) | -- | Repository does not exist under the google org. |
+| https://github.com/google/markdown | no (HTTP 404) | -- | Repository does not exist under the google org. |
+| https://github.com/bazelbuild/bazel/tree/master/site | no (HTTP 404) | -- | `site/` no longer exists on master; docs moved to `docs/` (per the pages below). |
+| https://bazel.build/contribute/docs | yes | "Bazel documentation lives in two repositories: bazelbuild/bazel -- all doc content in the docs/ folder." / "This documentation is built and hosted on Mintlify." | Docs are MDX hosted on Mintlify; no formatter is named. |
+| https://bazel.build/contribute/docs-contribution-workflow | yes | "CI runs a docs validation check." | Mentions a CI validation check and style rules, but names no Markdown formatter. |
+| https://github.com/google/yamlfmt | yes | "yamlfmt is an extensible command line tool or library to format yaml files." / "This tool is not yet officially supported by Google. It is currently maintained solely by @braydonk." | YAML only; does not format Markdown. |
+| https://github.com/bazelbuild/buildtools (redirects to bazel-contrib/buildtools) | yes | "buildifier -- For formatting BUILD, BUILD.bazel and BUCK files in a standard way." | Formats Bazel BUILD files, not Markdown. |
+| https://github.com/hukkin/mdformat | yes | "Mdformat is an opinionated Markdown formatter that can be used to enforce a consistent style in Markdown files." / "I made it myself!" (about the logo, i.e., by the repo owner hukkin). | A real Markdown formatter, but owned by individual developer "hukkin"; no Google affiliation is stated anywhere in the README. |
+| websearch "google markdown formatter open source g3doc" | yes (search) | Top hits: a third-party "g3doc-formatter" agent skill (avnit/ce-skills) and g3doc docs in webrtc. | No Google-org formatter surfaced; the g3doc "formatter" hits are third-party scripts, and g3doc itself is internal. |
+| websearch "site:github.com/google markdown formatter" | yes (search) | Top hits: google/keep-sorted ("language-agnostic formatter that sorts lines"), google/vim-codefmt ("Markdown (prettier)"). | No Google-authored Markdown formatter; google/vim-codefmt delegates Markdown formatting to Prettier (not a Google tool). |
+
+## 2. Google Markdown formatter found
+
+None. No tool under `github.com/google` that formats/rewraps Markdown files was found. (Closest Google-org items: `google/vim-codefmt`, which formats Markdown via third-party Prettier, and `google-java-format`, which formats Java source including embedded Javadoc Markdown -- neither is a Markdown-file formatter.)
+
+## 3. Conclusion
+
+Based on the official sources loaded, **no public Google Markdown formatter exists or is referenced**. `github.com/google/mdformat` and `github.com/google/markdown` both 404, the docguide repository contains only prose, and web searches surface no Google-org Markdown formatter. The Google Markdown style guide does prescribe an 80-character wrap and alludes to an unnamed "auto-formatter" that maintains list numbering (style.html), which strongly implies an internal Google tool -- but its name, license, and availability are not published, so its public status is **unknown**. Bazel's docs use MDX on Mintlify with only an unnamed "docs validation check" in CI; `google/yamlfmt` (YAML only, explicitly "not yet officially supported by Google") and `bazel-contrib/buildtools`/buildifier (BUILD files only) do not format Markdown. `hukkin/mdformat` is a real, MIT-licensed, actively maintained Markdown formatter with `--wrap {keep,no,INTEGER}` options, but it is an independent community project with no stated Google affiliation. Pages that failed to load (flagged, not guessed): `github.com/google/mdformat`, `github.com/google/markdown`, `github.com/bazelbuild/bazel/tree/master/site` (all HTTP 404).
+

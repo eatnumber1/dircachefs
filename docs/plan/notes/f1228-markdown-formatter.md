@@ -1,74 +1,133 @@
-# F1228: a Markdown formatter that fills paragraphs
+# F1228: a Markdown formatter, required to land
 
 Row F1228's proposal, by Church with Hopper (tooling). russ answered the row's
 question, 2026-11-22, asked by Main: "Yes, with a formatter", the option "Church
 and Hopper propose a formatter that fills paragraphs mechanically, keeping code
 spans and links whole, with its cost: the tool, the first-run diff across the
 tree, and where it runs (repo_shape, land, or an author command). You decide
-after seeing the cost." This note is that proposal; no rule text comes before
-russ decides on it.
+after seeing the cost." On the first version of this note he decided,
+2026-11-22, asked by Main: "Does Google have a formatter? I want to use their
+tech whenever possible. It should be compatible with our style rules. If the
+formatter changes other things that's ok since it will be consistent. Run it
+across all files and require it to land".
 
-Today [Markdown style](/docs/rules/style/markdown-style.md) sets an 80-column
-maximum and no fill. A fill rule says more: each paragraph's lines are as full
-as the maximum allows, so a line that could take the next word is wrong. Judged
-by eye, that cost row F1223's rounds 3 and 4 and row F1222's round 13 seat
-findings measured at 75, 78 and 80 columns (Main's ruling, 2026-11-22, refuted
-them; the records are under `docs/plan/review-findings/`). A formatter makes the
-fill a property of the tool's output instead of a reviewer's count.
+Main's plan for that answer (2026-11-22, not russ's words): use Google's
+formatter if it is compatible with
+[Markdown style](/docs/rules/style/markdown-style.md), listing any conflict for
+russ; else the best compatible formatter that breaks no content, with our own
+C++ tool as the fallback. Changes of syntax are fine when they are consistent;
+a change of what a page says or shows is breakage. The formatter runs across
+all files once, at a quiet moment, every open branch rerunning it on its side,
+and from then on a `merge_lane` gate requires it on every land, its per-land
+cost measured.
 
-## The choice
+Today Markdown style sets an 80-column maximum and no fill. A fill rule says
+more: each paragraph's lines are as full as the maximum allows. Judged by eye,
+that cost row F1223's rounds 3 and 4 and row F1222's round 13 seat findings
+measured at 75, 78 and 80 columns (Main's ruling, 2026-11-22, refuted them; the
+records are under `docs/plan/review-findings/`). A formatter makes the fill a
+property of the tool's output instead of a reviewer's count.
 
-| Candidate | First-run diff (files, lines) | Other syntax changed | Rendered HTML changed | How it gets into the build |
-|---|---|---|---|---|
-| Our own fill-only tool, in C++ | 724, 126669 | none | 0 files | a `cc_binary` |
-| dprint with its Markdown plugin | 736, 128755 | 48 files | 5 files | a pinned binary and plugin |
-| Prettier | 818, 145572 | 245 files | 5 files | Node.js and npm |
-| mdformat | 976, 135640 | 488 files | 0 files | a new `py_binary` (refused) |
+## The answer
 
-The proposal is our own tool. It is the only candidate whose first run changes
-nothing but line breaks, and the only one that keeps every rendered page and
-every quoted capture as it is. The rest of this note is the measurement behind
-the table, what each candidate does to the parts of a file that must stay whole,
-where the tool runs and what it costs.
+Google publishes no Markdown formatter. Of the formatters that exist, Prettier
+and dprint change what pages say, and mdformat, which changes none, conflicts
+with two of our rules. So the formatter is our own fill-only tool in C++, the
+fallback, which has no conflict with our rules and changes no rendered page.
+
+| Candidate | First-run diff (files, lines) | Rendered HTML changed | Breaks content | Conflicts with our rules | How it gets into the build |
+|---|---|---|---|---|---|
+| A Google formatter | none published | | | | |
+| Our own fill-only tool, in C++ | 724, 126669 | 0 files | no | none | a `cc_binary` |
+| mdformat | 976, 135640 | 0 files | no | two, below | a new `py_binary` |
+| Prettier | 818, 145572 | 5 files | yes | | Node.js and npm |
+| dprint with its Markdown plugin | 736, 128755 | 5 files | yes | | a pinned binary and plugin |
+
+## Does Google publish a Markdown formatter?
+
+No. A web fetch of my own was refused on 2026-11-22 by agent_guard's
+admission (the Claude week ahead of its pace line), so the reading went
+through foreman to the survey role's pick (OpenCode, `yubaba/qwen3.8-27b`,
+read-only, with web tools). Its report, transliterated to ASCII, is
+`captures/google-survey.txt`; each
+quote below was checked against the text its fetches returned
+(`worker.jsonl` of the run), not taken from the report alone.
+
+- [Google's Markdown style guide](https://google.github.io/styleguide/docguide/style.html)
+  says "Markdown content follows the residual convention of an 80-character
+  line limit." and, of list numbering, "This is no longer applicable now that
+  the auto-formatter can keep the real numbers up to date." The auto-formatter
+  is named nowhere, and no link leads to it: it is Google's internal tool, and
+  whether it is published is not settled by any page read.
+- The [docguide directory](https://github.com/google/styleguide/tree/gh-pages/docguide)
+  holds prose only (`README.md`, `READMEs.md`, `best_practices.md`,
+  `philosophy.md`, `style.md`), and
+  [best practices](https://google.github.io/styleguide/docguide/best_practices.html)
+  names no formatter.
+- `github.com/google/mdformat` and `github.com/google/markdown` returned 404.
+- A search of `github.com/google` for a Markdown formatter found
+  [vim-codefmt](https://github.com/google/vim-codefmt), whose Markdown
+  formatter is "Markdown (prettier)", that is Prettier, not a Google tool, and
+  [keep-sorted](https://github.com/google/keep-sorted), which sorts lines.
+- Bazel's docs ([contributing](https://bazel.build/contribute/docs)) are MDX
+  "built and hosted on Mintlify"; the contribution workflow says only "CI runs
+  a docs validation check." `github.com/bazelbuild/bazel/tree/master/site`
+  returned 404.
+- [yamlfmt](https://github.com/google/yamlfmt) formats YAML ("This tool is not
+  yet officially supported by Google.") and
+  [buildtools](https://github.com/bazelbuild/buildtools)' buildifier formats
+  BUILD files; neither formats Markdown.
+- [mdformat](https://github.com/hukkin/mdformat) is hukkin's, "an opinionated
+  Markdown formatter"; its page states no Google affiliation.
+
+Not read: the three pages that returned 404, and g3doc's own tooling, which is
+internal to Google.
 
 ## The candidates
 
-The external candidates' docs were read from the packages themselves: a web
-fetch was refused on 2026-11-22 by agent_guard's admission (the Claude week
-ahead of its pace line), so each tool's `--help` and the configuration it
-resolves stand in for its web pages.
+The external candidates' options were read from the packages themselves, by
+the same refusal: each tool's `--help` and the configuration it resolves stand
+in for its web pages.
 
 - **Prettier** 3.10.1 (npm). `prettier --help`:
   "`--prose-wrap <always|never|preserve>` How to wrap prose. Defaults to
   preserve." and "`--print-width <int>` The line length where Prettier will try
-  wrap." With `--prose-wrap always` it also reformats YAML front matter, folding
-  each long `index_text:` into a multi-line YAML value, which rules_gen does not
-  read; `--embedded-language-formatting off` keeps front matter as it is, and
-  the table uses that run. Its other changes cannot be turned off: tables padded
-  to aligned columns, `*emphasis*` rewritten as `_emphasis_` and quote and list
-  markers re-spaced.
-- **mdformat** 1.0.0 with mdformat-gfm 1.0.0 and mdformat_frontmatter 2.2.0
-  (pip). `mdformat --help`: "`--wrap {keep,no,INTEGER}` paragraph word wrap mode
-  (default: keep)", "`--number` apply consecutive numbering to ordered lists"
-  and "`--compact-tables` do not add padding to table cells". It validates that
-  its output renders the same HTML (its `--no-validate` turns that off), and its
-  runs changed no rendered page, but it rewrites syntax in 488 files even with
-  those options: thematic breaks become a row of 70 underscores, link
-  definitions move, and indented code blocks become fences with no language,
-  which `markdown_form` refuses. Wiring it in means a `py_binary`, which
-  [freeze Python](/docs/rules/style/freeze-python.md) refuses.
+  wrap." With `--prose-wrap always` it also folds each long `index_text:` of a
+  rule's front matter into a multi-line YAML value;
+  `--embedded-language-formatting off` keeps front matter as it is, and the
+  table uses that run. It breaks content in 5 files, with filling off as well
+  (`captures/prettier-html.txt`): it rewrites the `*` of `*emphasis*` as `_`,
+  so where a line's two `*` were wildcards that CommonMark took for emphasis
+  (`MS_*, ... XATTR_*` in `docs/plan/phases/25-style-convergence.md`) the
+  source becomes `MS__, ... XATTR__`, and it splits a `$$` display block of
+  `docs/plan/notes/routing-survey-2026-10-24.md` into two paragraphs.
 - **dprint** 0.65.0 with `@dprint/markdown` 0.29.0 (a single binary that loads
   the plugin as WebAssembly). `dprint output-resolved-config` lists every
   option; the runs set `"textWrap": "always"`, `"lineWidth": 80`,
   `"wrapCodeSpans": false`, asterisk emphasis and strong, dash bullets, and
-  `"table.skipFormat"`, `"codeBlock.skipFormat"` and `"html.skipFormat"` true,
-  and it has ignore comments (`"ignoreDirective": "dprint-ignore"`). Even so it
-  changes rendered HTML in 5 files: in a LaTeX block of
+  `"table.skipFormat"`, `"codeBlock.skipFormat"` and `"html.skipFormat"` true.
+  It breaks content in 5 files: in a LaTeX block of
   `docs/plan/notes/routing-survey-2026-10-24.md` it reads `_M` as emphasis and
   writes `*M`, and in the other four it strips the indentation that all of a
   fenced block's lines share, which shifts the diagram of
   `docs/rules/design/write-through-phases.md` and changes a quoted capture in
   `docs/plan/notes/alpine-mirror-drops-2026-11-16.md`.
+- **mdformat** 1.0.0 with mdformat-gfm 1.0.0 and mdformat_frontmatter 2.2.0
+  (pip). `mdformat --help`: "`--wrap {keep,no,INTEGER}` paragraph word wrap mode
+  (default: keep)", "`--number` apply consecutive numbering to ordered lists"
+  and "`--compact-tables` do not add padding to table cells". It validates that
+  its output renders the same HTML, and no rendered page changed; it keeps code
+  spans and links whole. Its other changes are consistent (thematic breaks
+  become a row of 70 underscores, link definitions move to the end), which
+  russ's answer allows. It conflicts with two rules:
+  - It turns the tree's 44 indented code blocks into fences with no language,
+    which [Markdown style](/docs/rules/style/markdown-style.md) refuses ("fenced
+    code blocks with the language declared", checked by `markdown_form`).
+    Fencing those 44 blocks first, each with its language, would remove this
+    conflict without changing the rule.
+  - It is Python, so wiring it in means a `py_binary`, which
+    [freeze Python](/docs/rules/style/freeze-python.md) refuses: "a new
+    `py_binary` or `py_library` fails". This one only russ can lift.
 - **Our own tool**, measured through a prototype of its algorithm
   (`captures/fill-script.txt`; a one-off script is quoted, not checked in, as
   freeze Python says). It refills only paragraph text, greedily to 80 columns,
@@ -87,7 +146,9 @@ resolves stand in for its web pages.
   starting `<always|` for an HTML block, leaving a paragraph of this note
   unfilled with a code span split across two lines, which repo_shape's
   split-span check caught. The quoted prototype fixes all three, and the C++
-  tool's tests start from them.
+  tool's tests start from them. It changes nothing but line breaks, so it
+  conflicts with no rule; what it leaves (a long link, a long code span) is
+  what `long_lines` already lists.
 
 cmark and pandoc were not measured: neither is installed here and their docs
 could not be fetched, so what their wrapping keeps is open; either would be a
@@ -104,7 +165,8 @@ its script's sha256). "Lines" is lines added plus lines deleted, as
 `git diff --numstat` counts them. "Wrap-only" files are those whose words,
 whitespace collapsed, did not change. "Rendered HTML" is markdown-it-py's
 CommonMark renderer with tables and strikethrough, front matter cut off,
-whitespace collapsed. The `-keep` runs are the same tool with filling off, so
+whitespace collapsed; `htmldiff.py` (`captures/htmldiff-script.txt`) shows a
+file's differences. The `-keep` runs are the same tool with filling off, so
 they show the tool's syntax changes alone:
 
 ```capture=docs/plan/notes/f1228-markdown-formatter/captures/run.txt
@@ -139,42 +201,47 @@ So the first run of our own tool is 724 source files and 13 generated pages,
 which `rules_gen --write` regenerates from the filled sources. A second run
 changes nothing. To repeat the measurement, install the versions named in
 `captures/run.txt` under `.review/f1228/` (`py/venv` and `npm/node_modules`),
-copy the four quoted scripts there without their headers (every line through the
+copy the quoted scripts there without their headers (every line through the
 first `---`), and run the header's command.
 
-## What the first run costs beyond its lines
+## The gate
 
-- **Open branches.** Every branch that touches one of the 724 files conflicts
-  with the first run. Since the tool is deterministic, a branch resolves by
-  taking its own side and running the tool again, but that is still one rebase
-  per open branch, so the first run lands when few branches are open, and on its
-  own commit.
-- **Review.** A fill-only diff needs no reading line by line: the rendered HTML
-  of every file is the same, which the landing change checks mechanically, as
-  `render_check.py` does here.
-- **History.** `git blame` across those paragraphs points at the formatting
-  commit; `.git-blame-ignore-revs` (read by `git blame --ignore-revs-file`) can
-  name it.
+From the first run on, `merge_lane` refuses a land whose range leaves a
+Markdown file unformatted, the way it refuses a bad commit subject today
+(`gates` in `tools/agents/merge_lane.py`, beside `commit_subjects.sh`):
 
-## Where it runs, and its cost per land
+- **What it checks.** The Markdown files that `old..tip` adds or modifies, as
+  `tip` holds them, less generated pages (rules_gen writes those from the
+  formatted sources) and `captures/` files (byte-exact by rule). It runs the
+  tool's check mode on them and refuses with the list of files the tool would
+  change. A range that changes no Markdown runs nothing.
+- **What the author runs.** `bazel run //tools:md_fill -- FILE...` writes the
+  filled text; a branch that the gate refuses runs it and commits.
+- **The build.** A `cc_binary` with no new dependency, its tests first, from
+  the prototype's cases. How `merge_lane` gets the built binary (built by the
+  presubmit run that the premerge record already requires, or by its own
+  `bazel run` from the main checkout) is Hopper's to settle before the tool's
+  change; the note does not decide it.
 
-(Hopper's part: the build, the gate and the per-land cost; to be confirmed by
-Hopper before this note lands.)
+**Per land.** `captures/gate.txt` (from `gate.sh`, quoted in
+`captures/gate-script.txt`) times the check over the Markdown of the last two
+lands, F1223 (5e6e0f9b..74be4dfa) and F1222 (74be4dfa..9b926294), process
+start included, under whatever load the machine had. It is reported and not
+deciding, by [deciding measures](/docs/rules/style/deciding-measures.md):
 
-- **An author command**, `bazel run //tools:md_fill -- FILE...`, writes the
-  filled text; authors and agents run it before they commit.
-- **A repo_shape check** fails on a Markdown file in scope that the tool would
-  change, the way `long_lines` fails today, with the same per-file list of known
-  cases if the first run is staged. repo_shape already runs in land's presubmit,
-  so this adds no new gate.
-- **The build**: a `cc_binary` with no new dependency. dprint would be a pinned
-  binary and a pinned plugin; Prettier needs a Node.js toolchain in Bazel;
-  mdformat a `py_binary`.
+```capture=docs/plan/notes/f1228-markdown-formatter/captures/gate.txt
+5e6e0f9b..74be4dfa, 8 files: own prototype .054609603 s
+5e6e0f9b..74be4dfa, 8 files: mdformat --check .560193974 s
+74be4dfa..9b926294, 1 files: own prototype .044684986 s
+74be4dfa..9b926294, 1 files: mdformat --check .378387388 s
+cores 8
+```
 
-**Per land.** The wall time of each candidate over all 1011 files on this
-machine, under whatever load it had, is in `captures/times.txt` (from
-`times.sh`, quoted in `captures/times-script.txt`), reported and not deciding,
-by [deciding measures](/docs/rules/style/deciding-measures.md):
+Under 0.1 s per land for the prototype, against presubmits of 147.5 s (F1222)
+and 541.0 s (F1223) in those lands; a C++ tool is no slower. A `bazel run` to
+get the binary, if the gate needs one, adds Bazel's own start, which is not
+measured here. Over the whole tree, for scale (`captures/times.txt`, from
+`times.sh`, quoted in `captures/times-script.txt`):
 
 ```capture=docs/plan/notes/f1228-markdown-formatter/captures/times.txt
 own prototype (writes) 4.420636266 s
@@ -184,13 +251,30 @@ mdformat --check 102.478064117 s
 cores 8
 ```
 
-A C++ tool reading only the files a range changes adds a fraction of the
-prototype's time to a presubmit that took 147.5 s (F1222) and 541.0 s (F1223) in
-their lands on 2026-11-22.
+## The rollout
+
+1. **The tool lands first**, with its tests and the rule text (the fill in
+   [Markdown style](/docs/rules/style/markdown-style.md), "the formatter's
+   output is the fill", never judged by eye) and the gate in `merge_lane`,
+   switched off.
+2. **The first run lands at a quiet moment**: Main picks a time with few open
+   branches, and the run is one commit of its own, the 724 files filled and
+   the 13 generated pages regenerated, reviewed by a render check that
+   rendered HTML is unchanged in every file, as `render_check.py` checked
+   here. The next land, before any other, names it in `.git-blame-ignore-revs`, which
+   `git blame --ignore-revs-file` reads, so blame skips it, and switches the
+   gate on.
+3. **Every open branch reruns the tool on its side.** Main tells every
+   foreman, through its inbox, before the first run lands: on its next rebase
+   a branch takes its own side of each conflicting Markdown file and runs
+   `bazel run //tools:md_fill` over the files it changes. The gate refuses a
+   branch that did not, so none lands unformatted.
 
 ## What russ decides
 
-Whether to build our own fill-only tool, with the first run above (724 source
-files and 13 generated pages, 126669 lines added plus deleted, no rendered page
-changed) and a repo_shape check from then on. If yes, the rule text and the tool
-come as one change, with the tool's tests first.
+Nothing, unless russ wants an external formatter over our own. The pick, our
+own tool, conflicts with no rule. The one external formatter that breaks no
+content, mdformat, needs an exception to
+[freeze Python](/docs/rules/style/freeze-python.md) to come in as a pinned
+third-party `py_binary`; its other conflict, fences with no language, goes away
+by fencing the tree's 44 indented code blocks first.
