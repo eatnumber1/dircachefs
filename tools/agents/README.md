@@ -1914,11 +1914,10 @@ The sweep is run by
 `dashboard_lanes.py sweep-deferred`, which the `ExecStartPost` of
 `dcfs-dashboard-refresh.service` calls (F653), when a record is left or
 admission's ledger holds a waiting entry or a launch's unclaimed
-reservation (one it cannot read is said on stderr); the foreman exit does
-not trigger it yet. That unit is a oneshot with `KillMode=control-group`,
-which kills what is left in its cgroup when it ends, and
-`start_new_session` stays in the cgroup. Under a unit (systemd sets
-`INVOCATION_ID`) the sweeps start
+reservation (one it cannot read is said on stderr). That unit is a oneshot
+with `KillMode=control-group`, which
+kills what is left in its cgroup when it ends, and `start_new_session` stays
+in the cgroup. Under a unit (systemd sets `INVOCATION_ID`) the sweeps start
 through `systemd-run --user --collect --no-block` with `KillMode=process`
 (`outliving_command`, `start_sweep`): a unit of their own whose end leaves
 the detached runs and drainers the sweep started. The unit gets the user
@@ -1932,7 +1931,13 @@ reads or passes to the sandbox). A `--scope` was tried and
 lost the race with the unit's end. `sweep_unit_acceptance.py` is the host
 acceptance check (docs/rules/process/host-acceptance-check.md) that a
 detached grandchild outlives a oneshot unit; until F824 landed neither a
-deferred launch nor a deferred coordinator was woken from the timer.
+deferred launch nor a deferred coordinator was woken from the timer. A
+foreman run's end starts one too (`--sweep-cmd`), and two sweeps can
+overlap: each holds the lock in the deferred folder for the whole sweep,
+the idle telling and the walk, so no record is claimed twice
+(`deferred_launch_test.py:test_two_sweeps_over_one_record_start_it_once`)
+and no idle episode told twice
+(`deferred_launch_test.py:test_a_sweep_holds_the_folders_lock_while_it_tells`).
 `not_before`
 holds a record until a time and is set by no caller yet.
 
@@ -3688,6 +3693,15 @@ add `--role ROLE` or `--pin-model REASON` ("Claude backend", below).
   `~/.config/dcfs/wake-orchestrator.sh`, see "Waking the orchestrator",
   below). It is split like a shell command line and takes the message as its
   last argument.
+- `--sweep-cmd CMD`: the command that starts the deferred launches a run's end
+  may have made startable (F1029). Default: `deferred_launch.py sweep` over the
+  deferred directory, when it exists. foreman starts it detached, after the
+  wake, when a run that started ends (finished, failed, crashed or refused
+  after it started), and on a refusal before the run starts when the run is a
+  sweep's re-run (`--deferred-id`), whose bucket's turn must not be wasted;
+  not on a deferral or an interrupt. foreman does not wait for the sweep: the
+  sweep waits for this run to exit (`foreman.py`'s `_SWEEP_SCRIPT`). An
+  explicit `--sweep-cmd` is the caller's own command, like `--wake-cmd`.
 - `--detach`: the whole run starts in its own session and process group
   (`setsid`, through `subprocess`'s `start_new_session`; its standard
   descriptors are `/dev/null` and `run.log`), `run.pid` and `run.log` go in

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Tests for deferred_launch.py: records, the sweep, cancel."""
 
+import fcntl
 import io
 import json
 import os
@@ -53,6 +54,18 @@ def blocked_child(directory):
     return argv, release
 
 
+def chains_file(home, entries):
+    """The chains file in `home` that lists `entries` under dcfs-mechanical,
+    over the seed (the seed's chains list none of the tests' entries); empty
+    when there is nothing to list, so that the seed stands."""
+    path = os.path.join(home, "chains.toml")
+    with open(path, "w", encoding="utf-8") as f:
+        if entries:
+            f.write("[dcfs-mechanical]\nmodels = [%s]\n" % ", ".join(
+                '"%s"' % entry for entry in sorted(entries)))
+    return path
+
+
 class DeferredLaunchTest(unittest.TestCase):
 
     def setUp(self):
@@ -69,9 +82,127 @@ class DeferredLaunchTest(unittest.TestCase):
             "pool over its line", ["wake", "STATE"], at, **kwargs)
 
     def sweep(self, now=NOW + 10, gone=()):
-        return deferred_launch.sweep(
-            self.dir, now, lambda e: e in gone, self.started.append,
-            lambda rec, message: self.told.append((rec["id"], message)))
+        # The sweep runs through main, the production path: its chains file
+        # lists the entries that are not gone (the seed's chains list none
+        # of the tests'). The waiting set's starter is stubbed: it is
+        # start_admitted's own path (F1100), which its tests cover, and the
+        # real one would read the host's /proc (admission decide) here.
+        entries = {e for rec in deferred_launch.load(self.dir)
+                   for e in rec.get("entries", ())}
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"HOME": home.name}):
+            status = deferred_launch.main(
+                ["--dir", self.dir, "--chains",
+                 chains_file(home.name, entries - set(gone)), "sweep"],
+                out=out, err=io.StringIO(), clock=lambda: now,
+                start=self.started.append,
+                tell=lambda rec, message: self.told.append(
+                    (rec["id"], message)),
+                proc_root=NO_PROC, admit=lambda err: [])
+        self.assertEqual(status, 0)
+        return [tuple(line.split("\t", 1))
+                for line in out.getvalue().splitlines()]
+
+    def test_a_sweep_holds_the_folders_lock_while_it_starts_a_job(self):
+        # Two sweeps (every run's end starts one, beside the refresh unit's)
+        # must not both read a record before either claims it. The sweep
+        # runs through main, the production path.
+        self.defer(entry_gone=lambda e: True)
+        held = []
+
+        def start(rec):
+            with open(os.path.join(self.dir, deferred_launch.LOCK),
+                      "w") as other:
+                try:
+                    fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    held.append(rec["id"])
+
+        with tempfile.TemporaryDirectory() as home:
+            with mock.patch.dict(os.environ, {"HOME": home}):
+                status = deferred_launch.main(
+                    ["--dir", self.dir, "sweep"], out=io.StringIO(),
+                    err=io.StringIO(), clock=lambda: NOW + 10, start=start,
+                    proc_root=NO_PROC, admit=lambda err: [])
+        self.assertEqual(status, 0)
+        self.assertEqual(len(held), 1)
+
+    def test_a_cancel_holds_the_folders_lock_while_it_tells(self):
+        # A cancel removes a record and tells its launcher; the folder's lock
+        # must be held while it does (deferred_launch.main holds it across
+        # the load, the removal and the tell), so a sweep cannot load and
+        # claim the record in between.
+        ident = self.defer()
+        held = []
+
+        def tell(rec, message):
+            with open(os.path.join(self.dir, deferred_launch.LOCK),
+                      "w") as other:
+                try:
+                    fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    held.append(rec["id"])
+
+        status = deferred_launch.main(
+            ["--dir", self.dir, "cancel", ident], out=io.StringIO(),
+            err=io.StringIO(), tell=tell)
+        self.assertEqual(status, 0)
+        self.assertEqual(held, [ident])
+
+    def test_two_sweeps_over_one_record_start_it_once(self):
+        # The sweeps run through main, the production path; HOME is patched
+        # once around both threads, as patch.dict is not thread-safe.
+        ident = self.defer(entry_gone=lambda e: True)
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        started = []
+        results = []
+
+        def run():
+            out = io.StringIO()
+            status = deferred_launch.main(
+                ["--dir", self.dir, "sweep"], out=out, err=io.StringIO(),
+                clock=lambda: NOW + 10, start=started.append,
+                proc_root=NO_PROC, admit=lambda err: [])
+            results.append((status, out.getvalue()))
+
+        with mock.patch.dict(os.environ, {"HOME": home.name}):
+            threads = [threading.Thread(target=run) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+
+        for status, _ in results:
+            self.assertEqual(status, 0)
+        self.assertEqual(len(started), 1)
+        # Each sweep said of the record: one started it, the other saw it
+        # claimed.
+        whats = []
+        for _, out in results:
+            for line in out.splitlines():
+                record, what = line.split("\t", 1)
+                if record == ident:
+                    whats.append(what)
+        self.assertEqual(sorted(whats), ["claimed", "tried"])
+
+    def test_a_sweep_of_a_missing_folder_starts_nothing(self):
+        # The sweep runs through main, the production path: with no record
+        # and no running job it tells of nothing and starts nothing, and
+        # the folder's lock tolerates a missing folder (nothing is locked
+        # then), so the sweep does not make one.
+        with tempfile.TemporaryDirectory() as home:
+            with mock.patch.dict(os.environ, {"HOME": home}):
+                status = deferred_launch.main(
+                    ["--dir", self.dir, "sweep"], out=io.StringIO(),
+                    err=io.StringIO(), clock=lambda: NOW + 10,
+                    start=self.started.append, proc_root=NO_PROC,
+                    admit=lambda err: [])
+        self.assertEqual(status, 0)
+        self.assertEqual(self.started, [])
+        self.assertFalse(os.path.exists(self.dir))
 
     def test_a_deferred_launch_is_recorded_whole(self):
         ident = self.defer()
@@ -419,6 +550,7 @@ class DeferredLaunchTest(unittest.TestCase):
         self.assertEqual(calls[0]["env"], {"HOME": "/h"})
 
     def test_a_start_that_cannot_run_ends_the_record_and_tells(self):
+        # The sweep runs through main, the production path.
         first = self.defer(entries=("agy/gemini-3",))
         second = self.defer(entries=("opencode-go/glm",), at=NOW + 1)
 
@@ -427,10 +559,22 @@ class DeferredLaunchTest(unittest.TestCase):
                 raise FileNotFoundError("lane gone")
             self.started.append(rec)
 
-        result = deferred_launch.sweep(
-            self.dir, NOW + 10, lambda e: False, start,
-            lambda rec, message: self.told.append((rec["id"], message)))
-
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"HOME": home.name}):
+            status = deferred_launch.main(
+                ["--dir", self.dir, "--chains",
+                 chains_file(home.name, ("agy/gemini-3", "opencode-go/glm")),
+                 "sweep"],
+                out=out, err=io.StringIO(), clock=lambda: NOW + 10,
+                start=start,
+                tell=lambda rec, message: self.told.append(
+                    (rec["id"], message)),
+                proc_root=NO_PROC, admit=lambda err: [])
+        self.assertEqual(status, 0)
+        result = [tuple(line.split("\t", 1))
+                  for line in out.getvalue().splitlines()]
         self.assertEqual(result, [(first, "failed"), (second, "tried")])
         self.assertEqual([r["id"] for r in deferred_launch.load(self.dir)],
                          [second])
@@ -607,9 +751,45 @@ class BucketTest(unittest.TestCase):
             keys, AGY_POOLS, self.history, self.ledger, now)
 
     def sweep(self, now=BNOW + 10):
-        return deferred_launch.sweep(
-            self.dir, now, lambda e: False, self.started.append,
-            lambda rec, message: None, pools=AGY_POOLS, state=self.state)
+        # The sweep runs through main, the production path: admission's
+        # pools file (DCFS_POOLS) and its history and ledger under HOME.
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        entries = {e for rec in deferred_launch.load(self.dir)
+                   for e in rec.get("entries", ())}
+        pools = os.path.join(home.name, "pools.toml")
+        with open(pools, "w", encoding="utf-8") as f:
+            for pool in AGY_POOLS:
+                f.write("[[pool]]\n")
+                for key, value in pool.items():
+                    if isinstance(value, list):
+                        f.write("%s = [%s]\n" % (key, ", ".join(
+                            '"%s"' % item for item in value)))
+                    else:
+                        f.write('%s = "%s"\n' % (key, value))
+        history = os.path.join(home.name, ".cache", "dcfs-dashboard",
+                               "pools_history.json")
+        os.makedirs(os.path.dirname(history))
+        with open(history, "w", encoding="utf-8") as f:
+            json.dump(self.history, f)
+        ledger = os.path.join(home.name, ".cache", "dcfs",
+                              "admission_reservations.json")
+        os.makedirs(os.path.dirname(ledger))
+        with open(ledger, "w", encoding="utf-8") as f:
+            json.dump(self.ledger, f)
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {
+                "HOME": home.name, "DCFS_POOLS": pools}):
+            status = deferred_launch.main(
+                ["--dir", self.dir, "--chains",
+                 chains_file(home.name, entries), "sweep"],
+                out=out, err=io.StringIO(), clock=lambda: now,
+                start=self.started.append,
+                tell=lambda rec, message: None, proc_root=NO_PROC,
+                admit=lambda err: [])
+        self.assertEqual(status, 0)
+        return [tuple(line.split("\t", 1))
+                for line in out.getvalue().splitlines()]
 
     def refuse(self, ident, now):
         deferred_launch.update_reason(
@@ -1138,15 +1318,16 @@ class IdlePoolTest(unittest.TestCase):
         with open(os.path.join(inbox, name), encoding="utf-8") as f:
             self.assertEqual(f.read(), "deferred sweep to Main: pool X idle")
 
-    def timer_idle(self, jobs=(), to_main=None, admit=lambda err: [],
-                   homeless=False):
+    def timer_idle(self, jobs=(), to_main=None, tell=None,
+                   admit=lambda err: [], homeless=False):
         """(status, out, err, told) of the timer's sweep.
 
         Yubaba is in its pools file and the foreman `jobs` (argvs) in its
         /proc, the first pid 100 and each with its pid as its start time
         (the identity a reservation's holder names); `admit` stands for
         admission's starter, given the HOME it runs in. With `homeless`
-        the sweep runs with no HOME."""
+        the sweep runs with no HOME. `tell` is called, beside the record
+        id's being kept, as the sweep's tell."""
         with tempfile.TemporaryDirectory() as home:
             proc = os.path.join(home, "proc")
             os.makedirs(proc)
@@ -1167,6 +1348,12 @@ class IdlePoolTest(unittest.TestCase):
             with open(history, "w", encoding="utf-8") as f:
                 f.write("[]")
             out, err, told = io.StringIO(), io.StringIO(), []
+
+            def _tell(rec, message):
+                told.append(rec["id"])
+                if tell:
+                    tell(rec, message)
+
             with mock.patch.dict(os.environ, {
                     "HOME": home, "DCFS_POOLS": pools}):
                 if homeless:
@@ -1174,7 +1361,7 @@ class IdlePoolTest(unittest.TestCase):
                 status = deferred_launch.main(
                     ["--dir", self.dir, "sweep"], out=out, err=err,
                     clock=lambda: BNOW + 10, start=lambda rec: None,
-                    tell=lambda rec, msg: told.append(rec["id"]),
+                    tell=_tell,
                     proc_root=proc, to_main=to_main or (lambda msg: False),
                     admit=lambda err: admit(home))
         return status, out.getvalue(), err.getvalue(), told
@@ -1371,6 +1558,29 @@ class IdlePoolTest(unittest.TestCase):
         self.assertEqual(self.idle(now=BNOW + 600, running=two), [])
         self.assertEqual(len(self.idle(now=BNOW + 900, running=one)), 1)
         self.assertEqual(len(self.told), 2)
+
+    def test_a_sweep_holds_the_folders_lock_while_it_tells(self):
+        # A run's end and the refresh unit sweep at once (F1029): the idle
+        # telling must be under the folder's lock, or both read the idle
+        # memory before either writes it back and the owner is told twice.
+        # A second sweep is not certain to start while the first holds the
+        # lock, so the first tell probes it instead: a non-blocking take
+        # must fail while the sweep tells.
+        ident = self.defer()
+        held = []
+
+        def tell(rec, message):
+            with open(os.path.join(self.dir, deferred_launch.LOCK),
+                      "w") as other:
+                try:
+                    fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    held.append(rec["id"])
+
+        status, _, _, told = self.timer_idle(tell=tell)
+        self.assertEqual(status, 0)
+        self.assertEqual(told, [ident])
+        self.assertEqual(held, [ident])
 
 
 # The admission command the starter's tests give: any call that starts

@@ -21,14 +21,16 @@ is refused for good, crashes or cannot start.
   deferred_launch.py [--dir DIR] sweep
 
 `sweep` is run by `dashboard_lanes.py sweep-deferred` (the refresh unit's
-ExecStartPost); a foreman run's end does not run it yet. It walks the records
-oldest first and, per quota bucket (the pools admission charges the entry to,
-F974), starts at most one: the job's
+ExecStartPost) and at a foreman run's end (foreman.sweep_at_run_end), so two
+sweeps can overlap: each holds the folder's lock (LOCK) for the whole sweep,
+the idle telling and the walk. It walks the records oldest first and,
+per quota bucket (the pools admission charges the entry to, F974), starts at
+most one: the job's
 foreman.py argv again with `--detach` and `--deferred-id ID`, in the
 launcher's DCFS_DISPATCHER* environment, so that foreman.py itself removes the
 record when it passes every check and rewrites the reason when it is refused
-again. A record just tried is left alone for
-CLAIM_SECONDS, the time its admission may take.
+again. A record just tried is left alone for CLAIM_SECONDS, the time its
+admission may take.
 
 The sweep is also the starter of admission's waiting set (F1100,
 start_admitted): before the records, it runs admission's decide and starts
@@ -41,7 +43,9 @@ refused work waits for while no job holds it.
 """
 
 import argparse
+import contextlib
 import datetime
+import fcntl
 import json
 import os
 import subprocess
@@ -66,6 +70,12 @@ EXIT_DEFERRED = 4
 CLAIM_SECONDS = 600
 # The idle episodes already told of, by record (idle_pools).
 IDLE_TOLD = ".idle-told.json"
+# The lock a sweep holds for the whole sweep, the idle telling and the walk:
+# the load of a record, the claim (`tried_at`) and the start must not
+# interleave with another sweep's, or the job runs twice or a claim is lost,
+# and two sweeps must not both tell of one idle episode (flock(2): a blocking
+# LOCK_EX waits for the holder, and the kernel drops it when the holder dies).
+LOCK = ".sweep.lock"
 # The environment of the launcher that a re-run needs, so that its end wakes
 # the launcher and not the sweep's own unit.
 LAUNCHER_ENV = ("DCFS_DISPATCHER_STATE", "DCFS_DISPATCHER",
@@ -202,6 +212,8 @@ def defer(dir_, argv, cwd, entries, reason, notify, now, not_before=None,
     a positional of the argv, which only foreman's parser can find there.
 
     `environ` is the launcher's: its LAUNCHER_ENV is kept for the re-run.
+    It takes no lock: the record is written whole under an id no other
+    actor can know, so there is nothing to interleave with a sweep's.
     Each entry's source is kept too: "chain" when a role's chain lists it
     now (`entry_gone`, default chain_entry_gone of the launcher's chain
     file), else "explicit" (a screen's Cloudflare or :free model). Only a
@@ -339,7 +351,39 @@ def launcher_class(rec):
     return priority_class.UNKNOWN_CLASS
 
 
-def sweep(dir_, now, entry_gone, start, tell, pools=None, state=None):
+@contextlib.contextmanager
+def _folder_lock(dir_):
+    """Holds the folder's LOCK exclusively. A deleted folder is not made
+    again: nothing is locked then."""
+    try:
+        lock = open(os.path.join(dir_, LOCK), "a", encoding="utf-8")
+    except FileNotFoundError:
+        yield
+        return
+    with lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def sweep(dir_, now, entry_gone, start, tell, pools, state, running=(),
+          err=None, to_main=None):
+    """Tells of the idle pools and walks the records, with the folder's lock
+    (LOCK) held over both: two overlapping sweeps (the refresh unit and a
+    run's end) must not both tell of one idle episode or start a record
+    twice. Returns the lines: "ID\tidle POOL" for each idle pool told
+    (idle_pools), then "ID\twhat" for each record (_sweep)."""
+    with _folder_lock(dir_):
+        lines = ["%s\tidle %s" % (ident, name)
+                 for ident, name, _ in idle_pools(dir_, now, pools, state,
+                                                  tell, running, err=err,
+                                                  to_main=to_main)]
+        lines += ["%s\t%s" % (ident, what)
+                  for ident, what in _sweep(dir_, now, entry_gone, start,
+                                            tell, pools, state)]
+        return lines
+
+
+def _sweep(dir_, now, entry_gone, start, tell, pools=None, state=None):
     """Walks the records by class, then oldest first, and returns [(id, what)]:
     a class 1 launch takes its bucket's turn before an older one of class 3
     (Main, 2026-11-09, msg 265), with no aging (priority_class).
@@ -813,12 +857,16 @@ def main(argv=None, out=sys.stdout, err=sys.stderr, clock=time.time,
                                   rec.get("reason", "")), file=out)
         return 0
     if args.cmd == "cancel":
-        for rec in load(dir_):
-            if rec["id"] == args.id:
-                remove(dir_, args.id)
-                (tell or tell_launcher)(
-                    rec, "deferred launch %s cancelled" % args.id)
-                return 0
+        # Hold the folder's lock (LOCK) across the load, the removal and
+        # the tell: a sweep walking the same folder must not see a record
+        # half-removed, or tell of one that a sweep already ended.
+        with _folder_lock(dir_):
+            for rec in load(dir_):
+                if rec["id"] == args.id:
+                    remove(dir_, args.id)
+                    (tell or tell_launcher)(
+                        rec, "deferred launch %s cancelled" % args.id)
+                    return 0
         print("no deferred launch %s" % args.id, file=err)
         return 1
     pools = admission_pools(err)
@@ -830,14 +878,10 @@ def main(argv=None, out=sys.stdout, err=sys.stderr, clock=time.time,
     state = sweep_state(pools, err)
     told = tell or tell_launcher
     running = admitted_running(proc_root)
-    for ident, name, _ in idle_pools(dir_, clock(), pools, state, told,
-                                     running, err=err,
-                                     to_main=to_main or tell_main):
-        print("%s\tidle %s" % (ident, name), file=out)
-    for ident, what in sweep(dir_, clock(), chain_entry_gone(args.chains),
-                             start or start_again, told,
-                             pools=pools, state=state):
-        print("%s\t%s" % (ident, what), file=out)
+    for line in sweep(dir_, clock(), chain_entry_gone(args.chains),
+                      start or start_again, told, pools, state,
+                      running=running, err=err, to_main=to_main or tell_main):
+        print(line, file=out)
     return 0
 
 

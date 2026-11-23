@@ -2201,7 +2201,8 @@ def launch_route(args, argv, environ):
 
 def early_refusal(args, environ, message):
     """Exit 2 for a refusal before the run starts. A run a sweep started
-    ends its record and wakes the launcher once: nothing retries it."""
+    ends its record and wakes the launcher once, and starts a sweep: its
+    bucket's turn must not be wasted. Nothing retries it."""
     print(f"foreman: {message}", file=sys.stderr)
     if args.deferred_id:
         drop_deferred_record(args, environ)
@@ -2211,6 +2212,7 @@ def early_refusal(args, environ, message):
                 args.out or default_out_dir(args.step, environ=environ),
                 "summary.md"),
         }, environ)
+        sweep_at_run_end(args, environ)
     return 2
 
 
@@ -6409,6 +6411,74 @@ def finish(args, outcome, environ):
         args.step, outcome, environ)
 
 
+def sweep_command(args, environ):
+    """The command that starts the deferred launches a run's end may have
+    made startable, or None when there is nothing to sweep: --sweep-cmd as
+    given, else `deferred_launch.py sweep` over the deferred directory when
+    it exists."""
+    if args.sweep_cmd:
+        return shlex.split(args.sweep_cmd)
+    directory = deferred_dir_of(args, environ)
+    if not directory or not os.path.isdir(directory):
+        return None
+    return [sys.executable, "-I",
+            os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "deferred_launch.py"),
+            "--dir", directory, "sweep"]
+
+
+# What the detached sweep runs (F1029): `cat` reads the pipe until its write
+# end closes, then the shell execs the command. The foreman holds the write
+# end open and the kernel closes it when the foreman exits, a zombie
+# included (pipe(7): a reader sees end of file once every write end is
+# closed), so the wait is an event of the kernel with no timer, no poll
+# interval and no PID to reuse. The command gets no standard input.
+_SWEEP_SCRIPT = 'cat >/dev/null; exec "$@" </dev/null'
+
+
+def start_sweep(command, environ):
+    """Starts `command` detached and returns at once: it does not wait.
+    The detached sweep waits for this process to exit (_SWEEP_SCRIPT), and
+    then runs `command`: the ending foreman.py still counts as a running job
+    in admission's /proc view until it exits, so a sweep that ran at once
+    could refuse a launch for the slot this run is about to free.
+
+    Returns the write end of the pipe: a raw descriptor nothing closes, so
+    the fd stays open until the process exits, which releases the sweep
+    (it is not inheritable, and Popen closes it in every child), or None
+    when the sweep cannot start, which is only reported."""
+    read_end, write_end = os.pipe()
+    try:
+        subprocess.Popen(
+            ["sh", "-c", _SWEEP_SCRIPT, "sh"] + command, env=environ,
+            stdin=read_end,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True)
+    except OSError as e:
+        os.close(write_end)
+        print(f"foreman: sweep: {e}", file=sys.stderr)
+        return None
+    finally:
+        os.close(read_end)
+    return write_end
+
+
+def sweep_at_run_end(args, environ):
+    """A run's end frees quota the deferred launches wait for (F1029): start
+    a sweep, which start_sweep leaves waiting for this process to exit. An
+    event, not a timer; the sweep starts at most one launch per bucket, and a
+    launch it starts that is deferred again ends without a sweep (the
+    function main).
+
+    Returns start_sweep's write end (None when there is no sweep): a raw
+    descriptor this function never closes, so the fd stays open until the
+    process exits, which releases the sweep."""
+    command = sweep_command(args, environ)
+    if command:
+        return start_sweep(command, environ)
+    return None
+
+
 def launch_detached(command, out_dir, environ, **kwargs):
     """Starts a run owner independent of the dispatcher's terminal and pipes.
 
@@ -6634,6 +6704,17 @@ def main(argv, environ=os.environ, reexec=os.execvpe):
         help="Command that takes `refresh` and rewrites the Mission Control "
         "page, run once when the run ends (default: python3 -I dashboard.py "
         "beside this file)",
+    )
+    parser.add_argument(
+        "--sweep-cmd",
+        default=None,
+        help="Command that starts the deferred launches a run's end may have "
+        "made startable, run detached once this run has exited, after the "
+        "wake, when a run that started ends: finished, failed, crashed or "
+        "refused after it started, and on a refusal before it starts when "
+        "the run is a sweep's re-run (--deferred-id), but not on a deferral "
+        "or an interrupt (default: python3 -I deferred_launch.py sweep "
+        "beside this file, when the deferred directory exists)",
     )
     parser.add_argument(
         "--wake-cmd",
@@ -6885,6 +6966,10 @@ def main(argv, environ=os.environ, reexec=os.execvpe):
                     "verdict": f"refused: {e}",
                     "summary": os.path.join(out_dir, "summary.md"),
                 }, environ)
+                if args.deferred_id:
+                    # A refusal before the run starts: the bucket's turn
+                    # must not be wasted.
+                    sweep_at_run_end(args, environ)
                 return 2
         if args.reservation_id:
             why = hold_reservation(
@@ -6976,6 +7061,7 @@ def main(argv, environ=os.environ, reexec=os.execvpe):
             "summary.md")
         drop_deferred_record(args, environ)
         finish(args, outcome, environ)
+        sweep_at_run_end(args, environ)
         raise
     # A sweep's re-run that is deferred again has nothing new to say: the
     # launcher heard of the first deferral. Nor has the starter's run of an
@@ -6985,6 +7071,7 @@ def main(argv, environ=os.environ, reexec=os.execvpe):
     if code != deferred_launch.EXIT_DEFERRED:
         drop_deferred_record(args, environ)
         finish(args, outcome, environ)
+        sweep_at_run_end(args, environ)
     elif not (args.deferred_id or args.reservation_id):
         finish(args, outcome, environ)
     return code

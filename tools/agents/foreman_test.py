@@ -38,6 +38,7 @@ import cloudflare_meter
 import codex_meter
 import cost_reserve
 import dashboard_lanes
+import deferred_launch
 import foreman
 import model_chain
 import opencode_go
@@ -99,6 +100,20 @@ def wake_messages(wake_path):
             return f.read().splitlines()
     except FileNotFoundError:
         return []
+
+
+# The real start_sweep, kept before any setUp replaces it: the sweep tests
+# of ForemanTest that test start_sweep itself call it.
+REAL_START_SWEEP = foreman.start_sweep
+
+
+def no_real_sweep(test):
+    """Replaces foreman.start_sweep for `test`: a run's end must not start a
+    real detached sweep, which would outlive the test and read the host's
+    state (F1029). Every setUp of a class that calls main does this."""
+    patcher = mock.patch.object(foreman, "start_sweep")
+    patcher.start()
+    test.addCleanup(patcher.stop)
 
 
 _HOME = tempfile.TemporaryDirectory()
@@ -696,6 +711,8 @@ class ForemanTest(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
         self.root = self.temp_dir.name
+        # The sweep tests patch it again.
+        no_real_sweep(self)
 
         # Set up fake agy script
         self.fake_agy_path = os.path.join(self.root, "fake_agy.py")
@@ -3673,10 +3690,316 @@ else:
             message, "^25.96 finished: failed: .+; summary "
             + re.escape(self._summary_path()) + "$")
 
+    def _sweeps_started(self, wake, extra=(), env=None, read_only=True):
+        """(exit status, the commands a run's end started as sweeps)."""
+        started = []
+        with mock.patch.object(
+                foreman, "start_sweep",
+                lambda command, environ: started.append(command)):
+            ret, _ = self._main_wake(
+                wake, extra=list(extra), env=env, read_only=read_only)
+        return ret, started
+
+    def test_a_finished_run_starts_a_sweep_once(self):
+        # F1029: a run's end frees quota the deferred launches wait for; the
+        # sweep that starts them is an event, not a timer.
+        sweep = os.path.join(self.root, "sweep.sh")
+        ret, started = self._sweeps_started(
+            write_fake_wake(self.root), extra=["--sweep-cmd", sweep],
+            read_only=False)
+        self.assertEqual((ret, started), (0, [[sweep]]))
+
+    def test_a_failed_run_starts_a_sweep_too(self):
+        sweep = os.path.join(self.root, "sweep.sh")
+        ret, started = self._sweeps_started(
+            write_fake_wake(self.root), extra=["--sweep-cmd", sweep],
+            env={"FAKE_AGY_STREAM_MODE": "exit_early"})
+        self.assertEqual((ret, started), (1, [[sweep]]))
+
+    def test_a_crashed_run_starts_a_sweep_too(self):
+        # F1029: a crash is a run end too (the README and the --sweep-cmd
+        # help promise "finished, failed or crashed"); main re-raises, but
+        # not before it starts the sweep.
+        sweep = os.path.join(self.root, "sweep.sh")
+        started = []
+        with mock.patch.object(
+                foreman, "start_sweep",
+                lambda command, environ: started.append(command)), \
+                mock.patch.object(
+                    foreman, "run_foreman",
+                    side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                self._main_wake(
+                    write_fake_wake(self.root),
+                    extra=["--sweep-cmd", sweep])
+        self.assertEqual(started, [[sweep]])
+
+    def test_a_refused_run_starts_a_sweep_too(self):
+        # F1029: a refusal that foreman's own checks make after the run has
+        # started (paid_api_refusal, exit 2) is a run end: it starts a sweep.
+        # A refusal of an early check starts one only for a sweep's re-run
+        # (--deferred-id), whose bucket's turn must not be wasted.
+        sweep = os.path.join(self.root, "sweep.sh")
+        ret, started = self._sweeps_started(
+            write_fake_wake(self.root), read_only=False,
+            extra=["--sweep-cmd", sweep, "--single", "--backend", "opencode",
+                   "--model", "anthropic/claude-haiku-5-5"])
+        self.assertEqual((ret, started), (2, [[sweep]]))
+
+    def test_a_rerun_refused_by_an_early_check_starts_a_sweep(self):
+        # F1029: a run a sweep started (--deferred-id) that is refused before
+        # it runs took its bucket's one turn in the sweep's walk; the refusal
+        # must start a sweep, or the pool it refused sits idle until the
+        # refresh unit's next sweep. main is called without --model, so the
+        # no-model early check refuses it.
+        sweep = os.path.join(self.root, "sweep.sh")
+        wake = write_fake_wake(self.root)
+        ret, (rec,) = self._deferral_cycle(wake)
+        self.assertEqual(ret, 4)
+        argv = ["25.96", self.lane, self.prompt_file, "--single",
+                "--read-only", "--out", self.out_dir,
+                "--dashboard-cmd", write_fake_dashboard(self.root),
+                "--wake-cmd", wake, "--deferred-dir", self.dl_dir,
+                "--deferred-id", rec["id"], "--sweep-cmd", sweep,
+                "--lane-sandbox", "off"]
+        started = []
+        with mock.patch.object(
+                foreman, "start_sweep",
+                lambda command, environ: started.append(command)):
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                ret = foreman.main(argv, fake_environ(
+                    DCFS_MAIN_REPO=self.main_repo,
+                    DCFS_DASHBOARD_DIR=self.dashboard))
+        self.assertEqual((ret, started), (2, [[sweep]]))
+        self.assertEqual(deferred_launch.load(self.dl_dir), [])
+
+    def test_a_rerun_refused_for_a_branch_with_commits_starts_a_sweep(self):
+        # F1029: as the early-check refusal, a sweep's re-run refused for a
+        # branch that already has commits took its bucket's turn: the
+        # refusal starts a sweep.
+        sweep = os.path.join(self.root, "sweep.sh")
+        wake = write_fake_wake(self.root)
+        ret, (rec,) = self._deferral_cycle(wake)
+        self.assertEqual(ret, 4)
+        self._git(self.lane, ["fetch", "-q", self.main_repo, "main"])
+        self._git(self.lane, ["checkout", "-q", "-B", "step-9", "FETCH_HEAD"])
+        with open(os.path.join(self.lane, "mine.txt"), "w",
+                  encoding="utf-8") as f:
+            f.write("work\n")
+        self._git(self.lane, ["add", "mine.txt"])
+        self._git(self.lane, ["commit", "-q", "-m", "work main lacks"])
+        self._git(self.lane, ["checkout", "-q", "--detach", "HEAD~1"])
+        argv = ["25.96", self.lane, "step-9", self.prompt_file, "--single",
+                "--detach", "--out", self.out_dir,
+                "--dashboard-cmd", write_fake_dashboard(self.root),
+                "--wake-cmd", wake, "--deferred-dir", self.dl_dir,
+                "--deferred-id", rec["id"], "--sweep-cmd", sweep]
+        started = []
+        with mock.patch.object(foreman, "launch_detached",
+                               lambda *a, **k: 4242), \
+                mock.patch.object(
+                    foreman, "start_sweep",
+                    lambda command, environ: started.append(command)):
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                ret = main_with_model(argv, fake_environ(
+                    DCFS_MAIN_REPO=self.main_repo,
+                    DCFS_DASHBOARD_DIR=self.dashboard))
+        self.assertEqual((ret, started), (2, [[sweep]]))
+        self.assertEqual(deferred_launch.load(self.dl_dir), [])
+
+    def test_the_same_refusals_without_deferred_id_start_no_sweep(self):
+        # The sweep on a pre-run refusal is the re-run's: the same refusals
+        # without --deferred-id took no bucket's turn, so they start none.
+        sweep = os.path.join(self.root, "sweep.sh")
+        wake = write_fake_wake(self.root)
+        argv = ["25.96", self.lane, self.prompt_file, "--single",
+                "--read-only", "--out", self.out_dir,
+                "--dashboard-cmd", write_fake_dashboard(self.root),
+                "--wake-cmd", wake, "--sweep-cmd", sweep,
+                "--lane-sandbox", "off"]
+        started = []
+        with mock.patch.object(
+                foreman, "start_sweep",
+                lambda command, environ: started.append(command)):
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                ret = foreman.main(argv, fake_environ(
+                    DCFS_MAIN_REPO=self.main_repo,
+                    DCFS_DASHBOARD_DIR=self.dashboard))
+        self.assertEqual((ret, started), (2, []))
+
+        self._git(self.lane, ["fetch", "-q", self.main_repo, "main"])
+        self._git(self.lane, ["checkout", "-q", "-B", "step-9", "FETCH_HEAD"])
+        with open(os.path.join(self.lane, "mine.txt"), "w",
+                  encoding="utf-8") as f:
+            f.write("work\n")
+        self._git(self.lane, ["add", "mine.txt"])
+        self._git(self.lane, ["commit", "-q", "-m", "work main lacks"])
+        self._git(self.lane, ["checkout", "-q", "--detach", "HEAD~1"])
+        argv = ["25.96", self.lane, "step-9", self.prompt_file, "--single",
+                "--detach", "--out", self.out_dir,
+                "--dashboard-cmd", write_fake_dashboard(self.root),
+                "--wake-cmd", wake, "--sweep-cmd", sweep]
+        with mock.patch.object(foreman, "launch_detached",
+                               lambda *a, **k: 4242), \
+                mock.patch.object(
+                    foreman, "start_sweep",
+                    lambda command, environ: started.append(command)):
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                ret = main_with_model(argv, fake_environ(
+                    DCFS_MAIN_REPO=self.main_repo,
+                    DCFS_DASHBOARD_DIR=self.dashboard))
+        self.assertEqual((ret, started), (2, []))
+
+    def test_a_deferral_starts_no_sweep(self):
+        # A deferred run frees nothing: it is not a run end.
+        sweep = os.path.join(self.root, "sweep.sh")
+        ret, started = self._sweeps_started(
+            write_fake_wake(self.root), extra=[
+                "--sweep-cmd", sweep, "--min-weekly-pct", "90",
+                "--deferred-dir", os.path.join(self.root, "dl")])
+        self.assertEqual((ret, started), (4, []))
+
+    def test_without_deferred_launches_no_sweep_starts(self):
+        # The default sweep needs the deferred directory to exist, so a run
+        # of a test, or of a host that never deferred, starts nothing.
+        ret, started = self._sweeps_started(
+            write_fake_wake(self.root), read_only=False,
+            extra=["--deferred-dir", os.path.join(self.root, "none")])
+        self.assertEqual((ret, started), (0, []))
+
+    def test_the_default_sweep_is_deferred_launch_sweep_on_the_directory(self):
+        dl = os.path.join(self.root, "dl")
+        os.makedirs(dl)
+        ret, started = self._sweeps_started(
+            write_fake_wake(self.root), read_only=False,
+            extra=["--deferred-dir", dl])
+        self.assertEqual(ret, 0)
+        (command,) = started
+        self.assertEqual(
+            [os.path.basename(a) for a in command[1:3]],
+            ["-I", "deferred_launch.py"])
+        self.assertEqual(command[3:], ["--dir", dl, "sweep"])
+
+    def test_a_sweep_that_cannot_start_does_not_fail_the_run(self):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr), mock.patch.object(
+                foreman.subprocess, "Popen", side_effect=OSError("no sh")):
+            REAL_START_SWEEP(["sweep"], fake_environ())
+        self.assertIn("foreman: sweep:", stderr.getvalue())
+
+    def _gated_sweep(self):
+        """(the write end that gates a real sweep, the fifo it reports on,
+        the marker file the sweep checks, the file the sweep touches when it
+        runs): the sweep command writes `ok` to the fifo when the marker
+        exists, `early` when it does not."""
+        fifo = os.path.join(self.root, "reported")
+        marker = os.path.join(self.root, "released")
+        ran = os.path.join(self.root, "ran")
+        os.mkfifo(fifo)
+        gate = REAL_START_SWEEP(
+            ["sh", "-c",
+             'touch "$2"; if [ -e "$1" ]; then r=ok; else r=early; fi; '
+             'echo "$r" >"$0"',
+             fifo, marker, ran], fake_environ())
+        self.assertIsInstance(gate, int)
+        return gate, fifo, marker, ran
+
+    def _reported(self, fifo):
+        """What the sweep wrote: a bounded read (a reader thread, joined
+        with a 30 s timeout), so a sweep that never runs fails the test
+        instead of hanging: never released, nothing writes the fifo and
+        nothing closes the gate, so the read cannot signal. 30 s is under
+        the 300 s Bazel gives a medium test (bazel.build/reference/
+        test-encyclopedia, "Test sizes"), and the real sweep, a local sh
+        script, reports in milliseconds."""
+        reported = []
+
+        def read():
+            with open(fifo, encoding="utf-8") as f:
+                reported.append(f.read())
+
+        reader = threading.Thread(target=read, daemon=True)
+        reader.start()
+        reader.join(timeout=30)
+        if reader.is_alive():
+            self.fail("the sweep never reported")
+        return reported[0]
+
+    def test_an_exited_unreaped_run_releases_the_sweep(self):
+        # The pipe closes when the process exits, not when it is reaped
+        # (kill(pid, 0) succeeds on a zombie). The report comes before
+        # holder.wait (the cleanup): the sweep ran, so the holder had
+        # exited, and nothing has reaped it since, so it is a zombie.
+        gate, fifo, marker, _ = self._gated_sweep()
+        open(marker, "w", encoding="utf-8").close()
+        holder = subprocess.Popen([sys.executable, "-c", "pass"],
+                                  pass_fds=(gate,))
+        self.addCleanup(holder.wait)
+        os.close(gate)
+
+        self.assertEqual(self._reported(fifo), "ok\n")
+        with open("/proc/%d/stat" % holder.pid, encoding="utf-8") as f:
+            self.assertEqual(f.read().rsplit(")", 1)[1].split()[0], "Z")
+
+    def test_the_sweep_does_not_run_while_the_write_end_is_open(self):
+        gate, fifo, marker, ran = self._gated_sweep()
+        # A new interpreter's start and exit: an event that a sweep that
+        # did not wait would have run before.
+        subprocess.run([sys.executable, "-c", "pass"], check=True)
+        open(marker, "w", encoding="utf-8").close()
+        # The write end is still open: the sweep command never ran.
+        self.assertFalse(os.path.exists(ran))
+
+        os.close(gate)
+
+        self.assertEqual(self._reported(fifo), "ok\n")
+
+    def test_the_sweeps_write_end_is_not_inherited(self):
+        gate, fifo, marker, _ = self._gated_sweep()
+        self.assertFalse(os.get_inheritable(gate))
+        # A child of the run must not keep the sweep waiting after the run.
+        child = subprocess.run(
+            [sys.executable, "-c",
+             "import os, sys\n"
+             "try:\n    os.fstat(int(sys.argv[1]))\n"
+             "except OSError:\n    print('closed')\n"
+             "else:\n    print('open')\n", str(gate)],
+            capture_output=True, text=True, check=True)
+        self.assertEqual(child.stdout, "closed\n")
+        open(marker, "w", encoding="utf-8").close()
+
+        # The sweep runs when the last write end closes; wait for its report
+        # so it is gone before the test's directory is.
+        os.close(gate)
+        self.assertEqual(self._reported(fifo), "ok\n")
+
+    def test_every_class_that_runs_main_replaces_start_sweep_in_setup(self):
+        # The classes that run main are exactly these six; each replaces
+        # start_sweep in its own setUp (no_real_sweep), so a detached sweep
+        # cannot outlive a test and read the host's state (F1029).
+        classes = [
+            c for c in globals().values()
+            if isinstance(c, type) and issubclass(c, unittest.TestCase)
+            and re.search(r"main_with_model\(|foreman\.main\(",
+                          inspect.getsource(c))]
+        self.assertEqual(
+            sorted(c.__name__ for c in classes),
+            ["ChainRoutingTest", "ClaudeBackendTest", "DecidingGuardTest",
+             "ForemanTest", "LaneSandboxTest", "OpencodeBackendTest"])
+        self.assertEqual(
+            [c.__name__ for c in classes
+             if "setUp" not in c.__dict__
+             or "no_real_sweep(self)" not in inspect.getsource(
+                 c.__dict__["setUp"])],
+            [])
+
     def _deferral_cycle(self, wake):
         """A quota refusal through main with a deferred dir of its own:
         (exit status, the one record)."""
-        import deferred_launch
         self.dl_dir = os.path.join(self.root, "dl")
         ret, _ = self._main_wake(wake, extra=[
             "--min-weekly-pct", "90", "--deferred-dir", self.dl_dir])
@@ -3688,7 +4011,6 @@ else:
             "--min-weekly-pct", "90", "--deferred-dir",
             os.path.join(self.root, "dl"), "--detached-run"])
 
-        import deferred_launch
         (rec,) = deferred_launch.load(os.path.join(self.root, "dl"))
         self.assertNotIn("--detached-run", rec["argv"])
         self.assertNotIn("--detach", rec["argv"])
@@ -3721,7 +4043,6 @@ else:
         self.assertEqual(wake_messages(wake), [])
 
     def test_a_rerun_that_is_finally_refused_ends_its_record_and_wakes(self):
-        import deferred_launch
         wake = write_fake_wake(self.root)
         _, (rec,) = self._deferral_cycle(wake)
 
@@ -3734,7 +4055,6 @@ else:
         self.assertEqual(len(wake_messages(wake)), 2)
 
     def test_a_rerun_that_crashes_ends_its_record(self):
-        import deferred_launch
         wake = write_fake_wake(self.root)
         _, (rec,) = self._deferral_cycle(wake)
 
@@ -3765,7 +4085,6 @@ else:
         self.assertEqual(run.call_args.kwargs["reservation_id"], "K")
 
     def test_a_rerun_refused_before_run_foreman_ends_its_record(self):
-        import deferred_launch
         wake = write_fake_wake(self.root)
         _, (rec,) = self._deferral_cycle(wake)
         not_a_toplevel = os.path.join(self.root, "not-a-lane")
@@ -4469,6 +4788,7 @@ class MainCheckoutContainmentTest(unittest.TestCase):
     _runs = itertools.count()
 
     def setUp(self):
+        no_real_sweep(self)
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
         self.root = self.temp_dir.name
@@ -5044,16 +5364,20 @@ class LaneSandboxTest(unittest.TestCase):
 
     def test_every_cli_child_is_started_by_start_child(self):
         # start_child is where the wrap is, so a CLI started by another Popen
-        # would run outside the sandbox. The two Popen calls of foreman.py are
-        # start_child's own and launch_detached's, which starts foreman
-        # itself (whose children are wrapped in turn).
+        # would run outside the sandbox. The three Popen calls of foreman.py are
+        # start_child's own, start_sweep's and launch_detached's. The
+        # default sweep runs only deferred_launch.py, which starts foreman
+        # itself (whose children are wrapped in turn); an explicit
+        # --sweep-cmd is the caller's own command, like --wake-cmd.
+        # launch_detached starts foreman itself too.
         source = inspect.getsource(foreman)
         popens = [m.start() for m in re.finditer(r"subprocess\.Popen\(",
                                                  source)]
         owners = []
         for at in popens:
             owners.append(re.findall(r"\ndef (\w+)\(", source[:at])[-1])
-        self.assertEqual(owners, ["start_child", "launch_detached"])
+        self.assertEqual(
+            owners, ["start_child", "start_sweep", "launch_detached"])
 
     @staticmethod
     def _unwrapped_agent_queries(source):
@@ -5613,6 +5937,7 @@ class ClaudeBackendTest(unittest.TestCase):
         commit_gate(cls._git, main_repo)
 
     def setUp(self):
+        no_real_sweep(self)
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
         # The API credit's settle time is measured, for these tests (the
@@ -9284,6 +9609,7 @@ class OpencodeBackendTest(unittest.TestCase):
         commit_gate(cls._git, main_repo)
 
     def setUp(self):
+        no_real_sweep(self)
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
         self.root = self.temp_dir.name
@@ -10913,7 +11239,6 @@ class OpencodeBackendTest(unittest.TestCase):
 
     def _deferring(self, entry=None, **kwargs):
         """A run that may defer: (exit code, stderr, the records)."""
-        import deferred_launch
         self.deferred_dir = os.path.join(self.root, "deferred")
         stderr = io.StringIO()
         code = self._gated(
@@ -11369,7 +11694,6 @@ class OpencodeBackendTest(unittest.TestCase):
         # job cap). A sweep's run of it that admission refuses keeps the
         # record, with the new reason, and joins no set: the record is
         # the launch's one place to wait.
-        import deferred_launch
         _, _, (first,) = self._deferring(
             reserve_entry(10.0), **self._go_jobs())
 
@@ -11441,7 +11765,6 @@ class OpencodeBackendTest(unittest.TestCase):
 
     def _deferred_run(self, **kwargs):
         """(exit code, the deferred launches) of a run that may defer."""
-        import deferred_launch
         self.deferred_dir = os.path.join(
             self.root, "deferred-%d" % next(self._branches))
         code = self._run(deferred_dir=self.deferred_dir,
@@ -11606,7 +11929,6 @@ class OpencodeBackendTest(unittest.TestCase):
         # A record is one of foreman's own capacity refusals: the Go job cap.
         _, _, (first,) = self._deferring(
             reserve_entry(10.0), **self._go_jobs())
-        import deferred_launch
         deferred_launch.remove(self.deferred_dir, first["id"])
 
         code, err, records = self._deferring(
@@ -12563,6 +12885,7 @@ models = ["opencode-go/implementer-only"]
 """
 
     def setUp(self):
+        no_real_sweep(self)
         self.root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.root)
         seed = os.path.join(self.root, "seed.toml")
@@ -12743,6 +13066,7 @@ models = ["max/claude-opus-5-5#high"]
 """
 
     def setUp(self):
+        no_real_sweep(self)
         self.root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.root)
         seed = os.path.join(self.root, "seed.toml")
