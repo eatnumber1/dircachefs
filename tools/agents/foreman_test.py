@@ -10307,6 +10307,193 @@ class OpencodeBackendTest(unittest.TestCase):
         with open(path, "r", encoding="utf-8") as f:
             return [json.loads(line) for line in f]
 
+    def _reserving_admission(self, acts=None, release=0):
+        """An admission command that logs its argv. `check --model NAME`
+        reserves under its --reservation-id ID (`key-NAME` without one)
+        and then does acts.get(NAME, "admit"): "admit" says `admitted:
+        NAME` and `reservation: ID`, as admission.py does; "refuse" exits 1
+        having reserved nothing; "crash" exits 3 saying nothing; "hang"
+        does not answer; "unsaid" says `reservation: ID` and no `admitted:`.
+        reservation-failed exits `release`, and any other subcommand 0."""
+        log = os.path.join(self.root, "admission.log")
+        script = os.path.join(self.root, "fake_reserving_admission.py")
+        lines = [
+            "import json, sys, time",
+            "argv = sys.argv[1:]",
+            "open(%r, 'a').write(json.dumps(argv) + '\\n')" % log,
+            "if argv[0] == 'check':",
+            "    name = argv[argv.index('--model') + 1]",
+            "    key = (argv[argv.index('--reservation-id') + 1]",
+            "           if '--reservation-id' in argv else 'key-' + name)",
+            "    act = %r.get(name, 'admit')" % dict(acts or {}),
+            "    if act == 'refuse':",
+            "        sys.stderr.write('admission: X is full\\n')",
+            "        sys.exit(1)",
+            "    if act == 'crash':",
+            "        sys.exit(3)",
+            "    if act == 'hang':",
+            "        time.sleep(60)",
+            "    if act != 'unsaid':",
+            "        print('admitted: ' + name)",
+            "    print('reservation: ' + key)",
+            "elif argv[0] == 'reservation-failed' and %d:" % release,
+            "    sys.stderr.write('admission: release not recorded '",
+            "                     '(OSError: unreadable)\\n')",
+            "    sys.exit(%d)" % release,
+        ]
+        with open(script, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+        return [sys.executable, script]
+
+    def _released(self):
+        """The keys of the admission calls that fail reservations."""
+        return [call[call.index("--reservation-id"):][1::2]
+                for call in self._admission_calls()
+                if call[0] == "reservation-failed"]
+
+    def _forget_admission_calls(self):
+        path = os.path.join(self.root, "admission.log")
+        if os.path.exists(path):
+            os.remove(path)
+
+    def _check_ids(self):
+        """The --reservation-id each check was given, None where none."""
+        return [call[call.index("--reservation-id") + 1]
+                if "--reservation-id" in call else None
+                for call in self._admission_calls() if call[0] == "check"]
+
+    def _refusal_with_held(self, cmd, entries):
+        """admission_refusal of `entries` with its own Unstarted, as
+        run_foreman's; (why, the keys the Unstarted was handed)."""
+        held = foreman.Unstarted(cmd, {})
+        why = foreman.admission_refusal(cmd, entries, 3, self.proc_root, {},
+                                        held=held)
+        keys, held.keys = held.keys, []
+        return why, keys
+
+    def test_a_refusal_after_admission_releases_its_reservations(self):
+        # F1226: the Go reserve refuses after admission's check took a
+        # reservation; foreman fails it (formal/admission_waiting_set.tla:
+        # Fail) rather than leave the charge held to its window's end.
+        err = self._gate_refused(reserve_entry(80.0),
+                                 admission_cmd=self._reserving_admission())
+        self.assertIn("reserved for deciding reviews", err)
+        ids = self._check_ids()
+        self.assertNotIn(None, ids)
+        self.assertEqual(self._released(), [ids])
+
+    def test_an_exception_after_admission_releases_its_reservations(self):
+        # F1226: an exception between the check and the start is the same
+        # leak as a refusal, so the release is the cleanup of every way
+        # out before the start, an exit or an interrupt included. Each is
+        # injected at the last step before the start, the lane's branch.
+        for raised in (RuntimeError("injected"), SystemExit(143),
+                       KeyboardInterrupt()):
+            with self.subTest(raised=type(raised).__name__):
+                self._forget_admission_calls()
+                with mock.patch.object(foreman, "setup_git_branch",
+                                       side_effect=raised), \
+                        self.assertRaises(type(raised)):
+                    self._gated(reserve_entry(10.0),
+                                admission_cmd=self._reserving_admission())
+                ids = self._check_ids()
+                self.assertNotIn(None, ids)
+                self.assertEqual(self._released(), [ids])
+
+    def test_a_release_that_raises_does_not_hide_the_exception(self):
+        # The release runs while the injected exception is unwound; one it
+        # raises is said, and the injected exception still propagates.
+        real = foreman.run_external
+
+        def release_raises(cmd, *args, **kwargs):
+            if "reservation-failed" in cmd:
+                raise ValueError("release broke")
+            return real(cmd, *args, **kwargs)
+
+        for raised in (RuntimeError("injected"), KeyboardInterrupt()):
+            with self.subTest(raised=type(raised).__name__):
+                self._forget_admission_calls()
+                err = io.StringIO()
+                with mock.patch.object(foreman, "setup_git_branch",
+                                       side_effect=raised), \
+                        mock.patch.object(foreman, "run_external",
+                                          side_effect=release_raises), \
+                        self.assertRaises(type(raised)) as caught:
+                    self._gated(reserve_entry(10.0), stderr=err,
+                                admission_cmd=self._reserving_admission())
+                self.assertIs(caught.exception, raised)
+                self.assertIn("foreman: the job's reservations were not "
+                              "released: ValueError: release broke",
+                              err.getvalue())
+
+    def test_a_job_that_starts_keeps_its_reservations(self):
+        self.assertEqual(self._gated(
+            reserve_entry(10.0), admission_cmd=self._reserving_admission()),
+            0)
+        self.assertEqual(self._released(), [])
+
+    def test_an_exception_after_the_start_keeps_its_reservations(self):
+        # Once the job starts its reservations are its own: an exception
+        # in the rounds (RunJournal.acting_as is their first step) ends a
+        # started job, whose run-end completes them, and fails none.
+        with mock.patch.object(foreman.RunJournal, "acting_as",
+                               side_effect=RuntimeError("injected")), \
+                self.assertRaisesRegex(RuntimeError, "injected"):
+            self._gated(reserve_entry(10.0),
+                        admission_cmd=self._reserving_admission())
+        self.assertEqual(len(self._check_ids()), 1)
+        self.assertEqual(self._released(), [])
+
+    def test_a_later_check_refused_releases_the_earlier_ones(self):
+        # F1226: one model of an orchestrator job admitted and the next
+        # refused; the first model's reservation is failed, and only it,
+        # since the refused check reserved nothing: the release is an
+        # event and runs no walk.
+        cmd = self._reserving_admission({"second": "refuse"})
+        why, held = self._refusal_with_held(cmd, ["first", "second"])
+        self.assertIsInstance(why, foreman.CapacityRefusal)
+        self.assertEqual(held, [])
+        first, second = self._check_ids()
+        self.assertNotIn(None, (first, second))
+        self.assertNotEqual(first, second)
+        self.assertEqual(self._released(), [[first]])
+        self.assertEqual([call[0] for call in self._admission_calls()],
+                         ["check", "check", "reservation-failed"])
+
+    def test_a_check_that_reserves_and_does_not_answer_releases(self):
+        # Foreman names the reservation before it asks, so a check that
+        # reserved and then failed, timed out or said no `admitted:` still
+        # has its key released.
+        for act in ("crash", "hang", "unsaid"):
+            with self.subTest(act=act), \
+                    mock.patch.object(foreman, "EXTERNAL_TIMEOUT_S", 1):
+                self._forget_admission_calls()
+                cmd = self._reserving_admission({"first": act})
+                why, held = self._refusal_with_held(cmd, ["first"])
+                self.assertTrue(why)
+                self.assertNotIsInstance(why, foreman.CapacityRefusal)
+                self.assertEqual(held, [])
+                ids = self._check_ids()
+                self.assertNotIn(None, ids)
+                self.assertEqual(self._released(), [ids])
+
+    def test_a_release_that_fails_is_said(self):
+        # A release that fails is said on stderr and not retried, whether
+        # admission refuses it or cannot run.
+        missing = os.path.join(self.root, "no-such-admission")
+        cases = (("refused", self._reserving_admission(release=3),
+                  "admission: release not recorded (OSError: unreadable)"),
+                 ("unrunnable", [missing], "cannot run admission's release"))
+        for case, cmd, said in cases:
+            with self.subTest(case=case):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    with foreman.Unstarted(cmd, {}) as held:
+                        held.take(["k"])
+                self.assertIn("foreman: the job's reservations were not "
+                              "released: " + said, err.getvalue())
+                self.assertEqual(held.keys, [])
+
     def test_a_job_admission_refuses_is_not_started(self):
         err = self._gate_refused(
             reserve_entry(10.0),
@@ -10628,9 +10815,14 @@ class OpencodeBackendTest(unittest.TestCase):
                                     "--priority", "3"])
         self.assertEqual(call[5:7], ["--running-from-proc", proc])
         # Neither this process nor its parent is a running job.
-        self.assertEqual(call[7:], [
+        self.assertEqual(call[7:11], [
             "--exclude-pid", str(os.getpid()),
             "--exclude-pid", str(os.getppid())])
+        # Foreman names the reservation, so it can release it whatever
+        # the answer (F1226).
+        self.assertEqual(call[11], "--reservation-id")
+        self.assertRegex(call[12], r"^foreman-[0-9a-f]{16}-0$")
+        self.assertEqual(len(call), 13)
 
     def test_a_deciding_review_asks_admission_at_the_first_priority(self):
         self._gated(reserve_entry(10.0), deciding_review=True, single=True,

@@ -2469,10 +2469,12 @@ class PriorityClassTest(unittest.TestCase):
             # module's run_external itself.
             with mock.patch.object(foreman, "run_external", launch_runner):
                 self.assertIsNone(foreman.admission_refusal(
-                    ["admission"], ["claude"], 1, tmp, environ))
+                    ["admission"], ["claude"], 1, tmp, environ,
+                    held=foreman.Unstarted(["admission"], environ)))
                 del environ["DCFS_COORDINATOR"]  # a run started outside one
                 self.assertIsNone(foreman.admission_refusal(
-                    ["admission"], ["claude"], 1, tmp, environ))
+                    ["admission"], ["claude"], 1, tmp, environ,
+                    held=foreman.Unstarted(["admission"], environ)))
         turn, launch, bare = [argv[argv.index("--coordinator") + 1]
                               for argv in argvs]
         table = admission.read_classes(admission.DEFAULT_CLASSES)

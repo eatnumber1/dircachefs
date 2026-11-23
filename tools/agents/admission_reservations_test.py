@@ -156,6 +156,65 @@ class ReservationTest(unittest.TestCase):
         ledger.release_dead(os.path.join(self.root, "proc"), launch_and_exit)
         self.assertIn("head", ledger.body["reservations"])
 
+    def test_reservation_failed_releases_and_claims_nothing(self):
+        """formal/admission_waiting_set.tla:Fail is a release only (F1226).
+
+        Foreman fails the reservations its admitted checks took when a later
+        refusal stops its job. The release frees capacity and claims nothing:
+        unclaimed set work stays unclaimed and the waiting set is untouched,
+        for the starter's Decide to walk with the right holder. Completed
+        work keeps its charge, and an unknown key is no error.
+        """
+        self.meter(90)
+        for key in ("mine", "other", "done"):
+            self.assertEqual(self.check(key, "1")[0], 0)
+        self.complete("done", NOW + datetime.timedelta(seconds=10))
+        argv = ["check", "--pool", "one", "--priority", "3",
+                "--reservation-id", "queued"]
+        with admission_reservations.transaction(self.ledger) as ledger:
+            ledger.body["reservations"]["set"] = {
+                "owner": "o", "provider": "test",
+                "created_at": NOW.isoformat(), "charges": {},
+                "slot_pools": ["one"], "kind": "launch", "holder": None}
+            ledger.join("queued", "owner", "turn", ["one"], argv, NOW)
+            waiting = json.loads(json.dumps(ledger.waiting()))
+        out, err = io.StringIO(), io.StringIO()
+        status = admission.main([
+            "reservation-failed", "--reservation-id", "mine",
+            "--reservation-id", "other", "--reservation-id", "done",
+            "--reservation-id", "gone", "--reservations", self.ledger,
+            "--now", (NOW + datetime.timedelta(seconds=20)).isoformat()],
+            out, err)
+        self.assertEqual((status, out.getvalue(), err.getvalue()), (0, "", ""))
+        ledger = admission_reservations.read(self.ledger)
+        self.assertEqual(set(ledger.body["reservations"]), {"done", "set"})
+        self.assertIsNone(ledger.body["reservations"]["set"]["holder"])
+        self.assertEqual(ledger.waiting(), waiting)
+
+    def test_reservation_failed_without_a_ledger_is_no_answer(self):
+        """A release whose ledger cannot be read or named records nothing,
+        exits admission.NOT_CAPACITY and says why, as check does."""
+        directory = os.path.join(self.root, "a-directory")
+        os.mkdir(directory)
+        cases = (
+            ("unreadable", directory, {"HOME": self.root},
+             "admission: release not recorded (IsADirectoryError: "),
+            ("unnamed", "~/ledger.json", {},
+             "admission: release not recorded (ValueError: no reservation "
+             "ledger path)\n"),
+        )
+        for case, path, environ, said in cases:
+            with self.subTest(case=case), \
+                    mock.patch.dict(os.environ, environ, clear=True):
+                out, err = io.StringIO(), io.StringIO()
+                status = admission.main([
+                    "reservation-failed", "--reservation-id", "mine",
+                    "--reservations", path], out, err)
+                self.assertEqual((status, out.getvalue()),
+                                 (admission.NOT_CAPACITY, ""))
+                self.assertTrue(err.getvalue().startswith(said),
+                                err.getvalue())
+
     def test_old_ledgers_have_an_empty_waiting_set(self):
         """formal/admission_waiting_set.tla:Init, existing ledger schema."""
         ledger = admission_reservations.Ledger({
