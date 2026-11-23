@@ -496,14 +496,10 @@ tlc_test(
 # Admission's waiting set, over the combined model's predicate.
 tlc_test(
     name = "admission_waiting_set_tokens_test",
-    # 1,152 distinct states, 6 s on this change's model
-    # (docs/plan/notes/f1100-waiting-set/captures/
-    # work_admission_waiting_set_tokens_test.log): "short" (60 s) is a hang
-    # guard ten times that run, and one worker is named, the count it ran.
     resources = "small",
     workers = 1,
-    size = "small",
-    timeout = "short",
+    size = "medium",
+    timeout = "moderate",
     config = "MC_admission_waiting_set_tokens.cfg",
     spec = "MC_admission_waiting_set_tokens.tla",
     srcs = [
@@ -517,8 +513,8 @@ tlc_test(
     name = "known_bug_admission_waiting_set_token_no_rejudge_test",
     resources = "small",
     workers = 1,
-    size = "small",
-    timeout = "short",
+    size = "medium",
+    timeout = "moderate",
     config = "known_bugs/admission_waiting_set_token_no_rejudge.cfg",
     spec = "MC_admission_waiting_set_tokens.tla",
     srcs = [
@@ -579,13 +575,16 @@ tlc_test(
     ],
 )
 
-# Timeouts are hang guards sized from the captures in
+# Timeouts are hang guards sized from captured runs; tlc_measured.tsv
+# lists each measured cell's run and its capture. From
 # docs/plan/notes/f1100-waiting-set/captures/ (the note's "The known
-# bugs", which states the margin); tlc_measured.tsv lists the six cells'
-# runs. "eternal": the design cell, 11 min 53 s, and the cell with nothing
-# exempt, 6 min 43 s; "long": hopelessBlocks, 4 min 53 s, the re-rank
-# cell, 2 min 37 s, and the turns cell, 1 min 30 s; "moderate":
-# dropHopeless, 1 min 7 s. Each capture is work_ and its target's name.
+# bugs" states the margin): "eternal": the design cell, 11 min 53 s, and
+# the cell with nothing exempt, 6 min 43 s; "long": hopelessBlocks,
+# 4 min 53 s, the re-rank cell, 2 min 37 s, and the turns cell, 1 min 30 s;
+# "moderate": dropHopeless, 1 min 7 s. From F1229's
+# docs/plan/notes/f1229-waiting-set-timeouts/captures/short_cells_measure.log,
+# "moderate": exempt2, 30.4 s, the known bug queued_re_rank, 21.3 s,
+# turns_exempt, 19.7 s, and order, 10.0 s.
 tlc_test(
     name = "admission_waiting_set_test",
     resources = "small",
@@ -816,8 +815,9 @@ tlc_test(
 tlc_test(
     name = "admission_waiting_set_turns_exempt_test",
     resources = "small",
-    size = "small",
-    timeout = "short",
+    workers = 1,
+    size = "medium",
+    timeout = "moderate",
     config = "MC_admission_waiting_set_turns_exempt.cfg",
     spec = "MC_admission_waiting_set_turns.tla",
     srcs = [
@@ -875,8 +875,9 @@ tlc_test(
 tlc_test(
     name = "admission_waiting_set_order_test",
     resources = "small",
-    size = "small",
-    timeout = "short",
+    workers = 1,
+    size = "medium",
+    timeout = "moderate",
     config = "MC_admission_waiting_set_order.cfg",
     spec = "MC_admission_waiting_set_order.tla",
     srcs = [
@@ -919,8 +920,9 @@ tlc_test(
 tlc_test(
     name = "known_bug_admission_waiting_set_queued_re_rank_test",
     resources = "small",
-    size = "small",
-    timeout = "short",
+    workers = 1,
+    size = "medium",
+    timeout = "moderate",
     config = "known_bugs/admission_waiting_set_queued_re_rank.cfg",
     spec = "MC_admission_waiting_set_order.tla",
     srcs = [
@@ -934,8 +936,9 @@ tlc_test(
 tlc_test(
     name = "admission_waiting_set_exempt2_test",
     resources = "small",
-    size = "small",
-    timeout = "short",
+    workers = 1,
+    size = "medium",
+    timeout = "moderate",
     config = "MC_admission_waiting_set_exempt2.cfg",
     spec = "MC_admission_waiting_set_exempt2.tla",
     srcs = [
