@@ -1,0 +1,63 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --nocache_test_results //formal:admission_combined_class_gate_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: 98a0a5a63, tree 8e8fc2cb3e36
+exit: 3
+date: 2026-11-23T10:17:55Z
+---
+INFO: Invocation ID: 98b8efd1-c45b-4e68-ad2d-21d3a1023b14
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //formal:admission_combined_class_gate_test (0 packages loaded, 0 targets configured)
+Analyzing: target //formal:admission_combined_class_gate_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //formal:admission_combined_class_gate_test (0 packages loaded, 0 targets configured).
+[2 / 3] Testing //formal:admission_combined_class_gate_test; 1s linux-sandbox, disk-cache
+FAIL: //formal:admission_combined_class_gate_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_combined_class_gate_test/test.log)
+INFO: From Testing //formal:admission_combined_class_gate_test:
+==================== Test output for //formal:admission_combined_class_gate_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 37 and seed 949851430260808003 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/3775/execroot/_main/_tmp/3c5bebe861964fa5829ed46ea38e4ee5/tlc/admission_combined.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/3775/execroot/_main/_tmp/3c5bebe861964fa5829ed46ea38e4ee5/tlc/admission_reservation_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/3775/execroot/_main/_tmp/3c5bebe861964fa5829ed46ea38e4ee5/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/3775/execroot/_main/_tmp/3c5bebe861964fa5829ed46ea38e4ee5/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/3775/execroot/_main/_tmp/3c5bebe861964fa5829ed46ea38e4ee5/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/3775/execroot/_main/_tmp/3c5bebe861964fa5829ed46ea38e4ee5/tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_reservation_release
+Semantic processing of module Integers
+Semantic processing of module admission_combined
+Starting... (2026-11-23 10:17:54)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Error: Invariant WeekGatePasses is violated by the initial state:
+/\ phase = (c1 :> "idle" @@ c2 :> "idle" @@ c3 :> "idle" @@ c4 :> "idle")
+/\ done = (c1 :> 0 @@ c2 :> 0 @@ c3 :> 0 @@ c4 :> 0)
+/\ meter = 0
+/\ chainHold = 0
+/\ tick = 0
+/\ planned = 0
+/\ claim = (c1 :> "none" @@ c2 :> "none" @@ c3 :> "none" @@ c4 :> "none")
+/\ spent = 0
+/\ readSince = (c1 :> FALSE @@ c2 :> FALSE @@ c3 :> FALSE @@ c4 :> FALSE)
+/\ aged = {}
+/\ held = {}
+/\ ended = {}
+
+Finished in 00s at (2026-11-23 10:17:55)
+tlc_test: TLC exited with status 12
+tlc_test: FAIL: expected TLC to find no error
+================================================================================
+INFO: Found 1 test target...
+Target //formal:admission_combined_class_gate_test up-to-date:
+  bazel-bin/formal/admission_combined_class_gate_test.sh
+INFO: Elapsed time: 1.777s, Critical Path: 1.46s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//formal:admission_combined_class_gate_test                              FAILED in 1.4s
+  /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_combined_class_gate_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

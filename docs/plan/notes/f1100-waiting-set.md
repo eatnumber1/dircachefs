@@ -256,8 +256,9 @@ exempt entry may take the room they were pacing toward.
 since a turn and a launch of one item are exempt alike.
 `paceBlocksExempt` is the walk without it, and breaks `ExemptAdmitted`.
 
-`formal/admission_combined.tla:Paced` exempts a deciding claim of every
-class from pacing. The code has the same rule except for turns,
+`formal/admission_combined.tla:Paced`, as this model instantiates it
+(`PaceGate` `"deciding"`), exempts a deciding claim of every class from
+pacing. The code has the same rule except for turns,
 whose deciding claim keeps the class gate (see
 `tools/agents/admission.py:week_pace_exempt`), and on the API credit,
 whose pace line keeps the class gate for every job (`pace_exempt`).
@@ -294,9 +295,10 @@ asks `claim_pace_exempt` (`credit_pace_refusal`, through
 (`pace_refusal`, through `week_pace_exempt`), and the walk does the
 same (`_passes_pace_hold`).
 
-Only the grant-pace model checks the gate, on the credit (below).
-`formal/admission_combined.tla:Paced` exempts every deciding claim, and
-this model's `Exempt` the path at any rank, as it does an outage's work.
+The grant-pace model checks the gate on the credit, and the combined
+model on one pool of either kind (below); this model's instance of the
+combined model keeps the design's gate, and its `Exempt` the path at any
+rank, as it does an outage's work.
 This model has no credit pool
 either: no constant in its `CONSTANTS` says which pool is the API
 credit, and `Exempt(e)` judges the entry alone, not the entry on a
@@ -323,11 +325,12 @@ deciding launch of any class passes it; on a credit pool, a deciding
 entry of class 2 or worse is held while one of class 1 or of no class
 passes. Each arm has a known-bug cell with its own gate dropped: the
 other pools' gate on a credit pool breaks the second property, and a
-turn passed at any class breaks the first. The grant-pace arm is done
-(F1213, "The credit's arm" below): that model's `Paced` has the class,
-and `tools/agents/admission_test.py`'s `CreditPaceTest` names its cells.
-Only the combined model's `Paced` still lacks the class, the turn and
-the credit pool; it gains them with the same properties.
+turn passed at any class breaks the first. The arms in the pool's own
+models are done (F1213): the grant-pace model's ("The credit's arm"
+below), whose cells `tools/agents/admission_test.py`'s `CreditPaceTest`
+names, and the combined model's ("The combined model's arm" below),
+whose `Paced` has the class, the kind and the credit pool, with the same
+properties. The variant of this model remains.
 
 The variant models the stopgap, not the goal (Main 1001): the code's
 gate converges to the design's `Exempt` or is deleted with pacing under
@@ -407,6 +410,112 @@ Executed 6 out of 6 tests: 6 tests pass.
 in the code: `test_a_deciding_review_of_class_1_is_not_paced` matches the
 cell, and `test_the_week_pools_stopgap_leaves_the_credit_line`
 `week_gate`.
+
+**The combined model's arm** (F1213). `formal/admission_combined.tla`,
+one pool's model, gains the gate as `PaceGate`, with the sets
+`ClassOne`, `Classless` and `Launches` of coordinators (a coordinator's
+jobs are of one class and one kind) and `CreditPool`, whether its pool
+is the API credit. `"deciding"`, the design's, passes every deciding
+claim, as the existing cells and the waiting-set model's instance keep;
+`"code"`, the code's, passes a deciding claim of class 1 or of no class
+on the credit (`tools/agents/admission.py:claim_pace_exempt`) and also a
+deciding launch of any class elsewhere (`claim_week_pace_exempt`).
+`Paced` asks it of a deciding claim only. No turn of this model carries
+a deciding claim, so the properties judge the gate as predicates, for
+every coordinator: `WeekGateHeld` and `CreditGateHeld`, a deciding claim
+the pool's gate does not pass is admitted only under the pace line;
+`WeekGatePasses` and `CreditGatePasses`, one it passes is admitted where
+every other term admits it; `UndecidedHeld`, on either pool, a claim
+that does not decide is admitted only under the pace line.
+
+`formal/MC_admission_combined_class_gate.cfg`, off the credit, has four
+coordinators of one turn each: c1's turns of class 2, c2's launches of
+class 2, c3's turns of class 1 and c4's turns of no class.
+`formal/MC_admission_combined_class_gate_credit.cfg`, on the credit, has
+three: c1's launches of class 2, c2's turns of no class and c3's turns
+of class 1. Each holds the base cell's other properties too. The known bug
+`turns_passed` passes a turn of any class off the credit and breaks
+`WeekGateHeld`; `week_on_credit` puts the other pools' gate on the credit
+and breaks `CreditGateHeld`.
+
+The cells and the known bugs came first, naming the properties before
+the model commit defined them, so their red is TLC's exit status 151.
+The red is at d99c732f5 (`refs/keep/f1213-combined-tests-d99c732f5`), in
+`captures/f1213_combined_red.log`; the base cell passes there:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_combined_red.log
+Error: The invariant WeekGateHeld specified in the configuration file
+is not defined in the specification.
+Finished in 00s at (2026-11-23 10:17:33)
+tlc_test: TLC exited with status 151
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_combined_red.log
+Executed 4 out of 5 tests: 1 test passes and 4 fail locally.
+```
+
+At ef1a3cec2 (`refs/keep/f1213-combined-model-ef1a3cec2`), every
+combined and waiting-set cell and known bug passes, in
+`captures/f1213_combined_green.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_combined_green.log
+//formal:admission_combined_class_gate_credit_test                       PASSED in 8.5s
+//formal:admission_combined_class_gate_test                              PASSED in 31.7s
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_combined_green.log
+Executed 59 out of 59 tests: 59 tests pass.
+```
+
+Each branch of the gate has a mutant on ef1a3cec2 that a cell catches,
+each captured in `captures/f1213_combined_mutant_NAME.log`:
+
+| NAME | Kept as | The mutant | Caught by |
+|---|---|---|---|
+| `turns_passed_gated` | `refs/keep/f1213-combined-mutant-5c8bc2e67` | `"turnsPassed"` off the credit keeps the gate | `turns_passed` finds no violation |
+| `credit_passes_launches` | `refs/keep/f1213-combined-mutant-6d7cd2b5c` | the credit's gate passes a launch of class 2 | `CreditGateHeld` |
+| `credit_drops_classless` | `refs/keep/f1213-combined-mutant-f233b8999` | the credit's gate paces a job of no class | `CreditGatePasses` |
+| `credit_drops_class_one` | `refs/keep/f1213-combined-mutant-37dfb6f3e` | the credit's gate paces a job of class 1 | `CreditGatePasses` |
+| `week_drops_launches` | `refs/keep/f1213-combined-mutant-f28d35a98` | the other pools' gate paces a launch of class 2 | `WeekGatePasses` |
+| `week_drops_class_one` | `refs/keep/f1213-combined-mutant-72cd9facc` | the other pools' gate paces a turn of class 1 | `WeekGatePasses` |
+| `week_drops_classless` | `refs/keep/f1213-combined-mutant-98a0a5a63` | the other pools' gate paces a turn of no class | `WeekGatePasses` |
+| `gate_any_kind` | `refs/keep/f1213-combined-mutant-0d7009945` | `Paced` asks the gate of a claim that does not decide | `UndecidedHeld`, in both cells |
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_combined_mutant_turns_passed_gated.log
+tlc_test: FAIL: expected TLC to report a violation (exit status 12 or 13), got 0
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_combined_mutant_credit_passes_launches.log
+Error: Invariant CreditGateHeld is violated by the initial state:
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_combined_mutant_credit_drops_classless.log
+Error: Invariant CreditGatePasses is violated by the initial state:
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_combined_mutant_credit_drops_class_one.log
+Error: Invariant CreditGatePasses is violated by the initial state:
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_combined_mutant_week_drops_launches.log
+Error: Invariant WeekGatePasses is violated by the initial state:
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_combined_mutant_week_drops_class_one.log
+Error: Invariant WeekGatePasses is violated by the initial state:
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_combined_mutant_week_drops_classless.log
+Error: Invariant WeekGatePasses is violated by the initial state:
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1213_combined_mutant_gate_any_kind.log
+Error: Invariant UndecidedHeld is violated by the initial state:
+```
+
+`OrdinaryUnderTargetAndPace` asks for the pace line only where `Paced`
+holds, so it cannot catch a mistake in `Paced`; `UndecidedHeld` states
+the line without it.
 
 The reservation is made before the start. An admitted job that has not
 started yet already holds its charge and its slot, so the next walk
