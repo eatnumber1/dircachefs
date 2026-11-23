@@ -1,0 +1,1 @@
+2026-11-23	F1213-combined	2	dcfs-reviewer/claude-opus-5-5/default	blocker	contract-claim	-	docs/plan/notes/f1100-waiting-set.md:517	the reason no combined cell catches the design-arm mutant is incomplete: the gate's properties judge it as a predicate but are checked only with the code's gate or a known bug's	no	fixed dd048eb47

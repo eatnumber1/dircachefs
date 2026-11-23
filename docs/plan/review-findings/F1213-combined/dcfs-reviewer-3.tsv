@@ -1,0 +1,1 @@
+2026-11-23	F1213-combined	3	dcfs-reviewer/claude-opus-5-5/default	blocker	contract-claim	-	docs/plan/notes/f1100-waiting-set.md:745	the note says formal/admission_combined.tla is unchanged, but this branch adds PaceGate and its sets, edits every combined cfg and adds four targets	no	fixed dd048eb47

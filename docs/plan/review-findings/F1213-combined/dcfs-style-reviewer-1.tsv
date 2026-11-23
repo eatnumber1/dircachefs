@@ -1,0 +1,1 @@
+2026-11-23	F1213-combined	1	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	style-other	-	formal/admission_combined.tla:63	two boxed comment lines (63 and 109) are 77 columns where every other box line in the module is 76	could	fixed ab8fd97ae

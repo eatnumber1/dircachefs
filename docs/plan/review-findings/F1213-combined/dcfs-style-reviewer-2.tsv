@@ -1,0 +1,1 @@
+2026-11-23	F1213-combined	2	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	contract-claim	-	docs/plan/notes/f1100-waiting-set.md:470	the mutant table's lead says every branch has a mutant on ef1a3cec2 that a cell catches, but no combined cell catches the design-arm row	no	fixed dd048eb47
