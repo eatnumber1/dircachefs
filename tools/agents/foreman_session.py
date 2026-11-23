@@ -595,6 +595,10 @@ def batch(files, reported):
 # (docs/plan/notes/foreman-session-design-2026-11-01.md, tests t1 and t2).
 TIMER_TOOLS = ("ScheduleWakeup", "CronCreate")
 
+# The statuses with which a background task's task_updated event says it
+# ended (docs/plan/notes/f1078-stream/captures/idle_order.txt).
+TASK_ENDS = ("completed", "failed", "killed", "stopped")
+
 
 class LiveFeed:
     """Messages written to a running claude CLI's stdin: the model's Relist,
@@ -646,6 +650,12 @@ class LiveFeed:
         self.held = False
         # The ids of the background tasks the stream last listed as running.
         self.tasks = frozenset()
+        # A turn runs: from the first batch, and from each batch written,
+        # to its result.
+        self.turn = True
+        # A task ended since the last result or init: the CLI starts a turn
+        # of its own from the notification.
+        self.ended = False
         self.waited = 0
         self.writing = threading.Event()
         self.writes = 0
@@ -737,6 +747,7 @@ class LiveFeed:
             line = foreman.claude_user_line(prompt)
             stdin = self.stdin
             self.pending = (names, legacy, prompt)
+            self.turn = True
             self.waited = 0
             self.writes += 1
             self.writing.set()
@@ -786,15 +797,49 @@ class LiveFeed:
         with self.lock:
             self.scheduled = True
 
+    def turn_started(self):
+        """The CLI started a turn (an init event), whether a batch written
+        to it or a task's notification started it."""
+        with self.lock:
+            self.turn = True
+            self.ended = False
+
+    def task_ended(self):
+        """A background task ended (a task_updated event with an end status,
+        a task_notification). A turn follows in 2,314 of the 2,408 ends
+        recorded while the CLI was idle (docs/plan/notes/f1078-stream/
+        captures/idle_order.txt): the CLI's own from the notification in
+        2,240, one that a batch the drainer streamed started in 74. That
+        turn's result ends stdin. In 93 of the other 94 the CLI exited;
+        formal/README-foreman-inbox.md, "A CLI that is never ended", states
+        the limit that leaves."""
+        with self.lock:
+            self.ended = True
+
     def tasks_changed(self, tasks):
         """The stream listed the background tasks now running (a `system`
         event, background_tasks_changed: a list of {"task_id": ...}, empty
-        once none is). The turn that a task's notification starts ends in a
-        result, which finds none left."""
-        ids = frozenset(task.get("task_id") for task in tasks
-                        if isinstance(task, dict))
+        once none is). An entry with no string task_id is no task.
+
+        A list that goes empty while the CLI is idle and no task ended (no
+        turn follows, so no result) ends stdin here, if nothing is held and
+        no message is outstanding (the model's IdleEnds). An announced end
+        with no turn after it, on a CLI that stays up, keeps stdin open: a
+        stated limit (formal/README-foreman-inbox.md, "A CLI that is never
+        ended"). One that follows an end waits for the turn a notification
+        or a streamed batch starts: the
+        stream names that end before or after the empty list, and ending
+        stdin first would cut the turn off its input (the model's
+        TurnNotCut)."""
+        ids = frozenset(task["task_id"] for task in tasks
+                        if isinstance(task, dict)
+                        and isinstance(task.get("task_id"), str))
         with self.lock:
             self.tasks = ids
+            if (not ids and not self.turn and not self.ended
+                    and not self.held and self.pending is None
+                    and not self.writes):
+                self.close()
 
     def result(self, failed):
         """A turn ended. With nothing outstanding or waiting and nothing
@@ -807,12 +852,19 @@ class LiveFeed:
         task, a recurring timer fires again, and a second timer may still
         be held. A background task is held while the stream's last
         background_tasks_changed lists it (F1078): the CLI takes a turn
-        from its notification, and the result of that turn is the one that
-        finds the list empty. A drainer that ends stdin with a
-        ScheduleWakeup or a task held leaves the CLI in its loop, or its
-        later messages unread, for ever (closeIdle of the model); one that
-        never ends stdin loses no message, since streaming goes on."""
+        from its notification, and the result of the turn that follows the
+        end of the last running task is the one that finds the list empty
+        (in the recorded streams the end, the empty list and the turn's init
+        come in that order, docs/plan/notes/f1078-stream/captures/
+        idle_order.txt; `ended` and `turn` keep it). A drainer that ends
+        stdin with a ScheduleWakeup or a task held leaves the CLI running
+        in its loop and writes none of the messages that land after: they
+        stay in the inbox, unread, until the CLI is ended (closeIdle of the
+        model); one that never ends stdin loses no message, since streaming
+        goes on."""
         with self.lock:
+            self.turn = False
+            self.ended = False
             if self.scheduled:
                 self.held = True
             self.scheduled = False
@@ -1427,15 +1479,31 @@ class Turn:
                    if isinstance(block, dict)
                    and block.get("type") == "tool_use"):
                 feed.timer()
-        elif (event.get("type") == "system"
-              and event.get("subtype") == "background_tasks_changed"):
-            tasks = event.get("tasks")
-            feed.tasks_changed(tasks if isinstance(tasks, list) else [])
+        elif event.get("type") == "system":
+            Turn.system_event(feed, event)
         elif event.get("type") == "result":
             # claude_turn_error counts a refused tool call as a failed turn,
             # except a comply refusal of bash_guard.
             feed.result(bool(event.get("is_error")
                              or foreman.hard_denials(event, feed.comply)))
+
+    @staticmethod
+    def system_event(feed, event):
+        """A `system` event: the CLI starts a turn (init), a background
+        task ends (task_updated with an end status, task_notification) or
+        the list of running tasks changes."""
+        subtype = event.get("subtype")
+        if subtype == "init":
+            feed.turn_started()
+        elif subtype == "task_notification":
+            feed.task_ended()
+        elif subtype == "task_updated":
+            patch = event.get("patch")
+            if isinstance(patch, dict) and patch.get("status") in TASK_ENDS:
+                feed.task_ended()
+        elif subtype == "background_tasks_changed":
+            tasks = event.get("tasks")
+            feed.tasks_changed(tasks if isinstance(tasks, list) else [])
 
     @staticmethod
     def acknowledge(result, on_read, feed=None):

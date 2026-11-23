@@ -1,0 +1,14 @@
+# date: 2026-11-23T00:05:37-08:00
+# command:
+#   cd ~/.cache/dcfs
+#   for f in foreman-*.session.json.turns.jsonl; do
+#     jq -R -r 'fromjson? | select(.subtype == "init") | .claude_code_version' "$f"
+#   done | sort | uniq -c
+    798 2.1.309
+    809 2.1.316
+    385 2.1.317
+   1359 2.1.318
+   5826 2.1.319
+   3267 2.1.322
+   6259 2.1.325
+# exit: 0

@@ -1,0 +1,41 @@
+# date: 2026-11-23T00:03:00-08:00
+# command:
+#   cd ~/.cache/dcfs
+#   for f in foreman-17 foreman-25; do
+#     echo "== $f.session.json.turns.jsonl"
+#     grep -n "Background tasks still running" "$f.session.json.turns.jsonl" | cut -c1-200
+#     tail -n 4 "$f.session.json.turns.jsonl" | cut -c1-230
+#   done
+== foreman-17.session.json.turns.jsonl
+5912:Background tasks still running 10m after the last turn (subagent "D4 btrfs lookup-read-error"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.
+6308:Background tasks still running 10m after the last turn (shell "cd /home/russ/Sources/dircachefs/lanes/lane-17 || exit 1; gi", monitor "6.18 run of step-D4 fault_backing tests"); stopping them. Se
+8102:Background tasks still running 10m after the last turn (subagent "D4 btrfs lookup-read-error (relaunch)"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.
+8268:Background tasks still running 10m after the last turn (monitor "wait for guest run result"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.
+8314:Background tasks still running 10m after the last turn (monitor "wait for //tools/... run"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.
+8407:Background tasks still running 10m after the last turn (monitor "wait for the three kernel_facts variants"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.
+8444:Background tasks still running 10m after the last turn (monitor "wait for //tools/... after folds"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.
+8559:Background tasks still running 10m after the last turn (monitor "wait for format and repo_shape"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.
+8655:Background tasks still running 10m after the last turn (monitor "wait for repo_shape d3-rs5", monitor "wait for repo_shape d3-rs5"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to w
+9448:Background tasks still running 10m after the last turn (subagent "25.28g code: h_p_c_lc atime", subagent "D4 btrfs lookup-read-error (relaunch)", shell "Wait for the TLC targets to finish"); stop
+9877:Background tasks still running 10m after the last turn (subagent "25.28g code: h_p_c_lc atime", subagent "D4 btrfs lookup-read-error (relaunch)", shell "while kill -0 2759399 2>/dev/null; do slee
+9998:Background tasks still running 10m after the last turn (subagent "25.28g code: h_p_c_lc atime", monitor "wait for repo_shape after folds"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS
+10172:Background tasks still running 10m after the last turn (subagent "D4 btrfs lookup-read-error (relaunch)", shell "Wait in background for both red runs to end", shell "Wait for the queued TLC run 
+10240:Background tasks still running 10m after the last turn (monitor "lane-90 red3 run ends"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.
+10915:Background tasks still running 10m after the last turn (subagent "25.28g code: h_p_c_lc atime"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.
+11192:Background tasks still running 10m after the last turn (monitor "D3 land.py progress and result"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.
+{"type":"system","subtype":"task_notification","task_id":"btxduo854","run_id":"0mwo5h27y-86959471","tool_use_id":"toolu_015YujCmT9VvhE6knsjuGTNZ","status":"stopped","output_file":"/home/russ/Sources/dircachefs/lanes/lane-11/.revie
+{"type":"system","subtype":"background_tasks_changed","tasks":[],"uuid":"1e8add53-7cdf-469d-9c1c-00c28c180020","session_id":"7d6ae769-6e0e-4d4a-a1fd-8eb328683bf3"}
+{"type": "dcfs_turn", "event": "end", "timestamp": 1795129629638, "returncode": 0, "reservation": "cee34bbc84fd588c280fe8d2afa54454", "coordinator": "gray", "coordinator_state": "/home/russ/.cache/dcfs/foreman-17.session.json", "m
+Background tasks still running 10m after the last turn (monitor "D3 land.py progress and result"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.
+== foreman-25.session.json.turns.jsonl
+9542:Background tasks still running 10m after the last turn (monitor "Formal piece of round 5"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.
+9605:Background tasks still running 10m after the last turn (monitor "Default-count formal piece"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.
+9689:Background tasks still running 10m after the last turn (monitor "Gate queue under 8 tickets"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.
+9719:Background tasks still running 10m after the last turn (monitor "Round-5 trace, tools and K2d checks"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.
+10064:Background tasks still running 10m after the last turn (monitor "K2d land"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.
+10175:Background tasks still running 10m after the last turn (monitor "K2d land, third attempt"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.
+{"type":"system","subtype":"task_notification","task_id":"b0uoreuuk","run_id":"0mwoii05p-75c2901e","tool_use_id":"toolu_015pbMbskiwZhJ2GpHqzf35i","status":"stopped","output_file":"/home/russ/Sources/dircachefs/lanes/lane-1/.review
+{"type":"system","subtype":"background_tasks_changed","tasks":[],"uuid":"aee5b847-cf82-49d4-85c8-4278c19d5483","session_id":"3c6a6884-7728-4925-92bb-8a7fe3eac4f2"}
+{"type": "dcfs_turn", "event": "end", "timestamp": 1795151508418, "returncode": 0, "reservation": "15b843e98fb8646d453f2f3504588e19", "coordinator": "ritchie", "coordinator_state": "/home/russ/.cache/dcfs/foreman-25.session.json",
+Background tasks still running 10m after the last turn (monitor "K2d land, third attempt"); stopping them. Set CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0 to wait indefinitely.
+# exit: 0

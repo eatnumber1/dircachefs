@@ -87,7 +87,7 @@ CONSTANTS
                  \* "lockPassed", "lockNotInherited", "noMark",
                  \* "renameOverwrites", "noSeqLock", "linkAfterUnlock",
                  \* "wakeNoLock", "noStream", "closeIdle",
-                 \* "noReadingWake"
+                 \* "noReadingWake", "taskEndKeeps", "closeBeforeTurn"
 
 Senders == DOMAIN Count
 Msgs == UNION {{<<s, i>> : i \in 1..Count[s]} : s \in Senders}
@@ -116,7 +116,12 @@ VARIABLES
     ai,         \* how many of its batch it has deleted
     live,       \* its CLI turn runs, holding the turn lock
     closed,     \* its stdin has ended (CloseStdin); the CLI may still run
-    timer,      \* its CLI holds a wakeup (Schedule) until it fires (Wake)
+    timer,      \* "none"; "held": its CLI holds a wakeup or a background
+                \* task (Schedule) until it fires or ends (Wake, WakeTurn);
+                \* "due": it ended and the CLI's own turn, from the
+                \* notification, has not yet ended (TurnResult); "spent"
+                \* (taskEndKeeps only): it ended, no turn follows and the
+                \* drainer, which looks only at a result, never ends stdin
     orphans,    \* turns still running whose drainer died, each holding the
                 \* turn lock until its kill lands (OrphanEnd)
     stray,      \* lockPassed: a process a turn started holds the lock
@@ -169,7 +174,7 @@ Init ==
     /\ dpc = [d \in Slots |-> "off"] /\ batch = [d \in Slots |-> <<>>]
     /\ tags = [d \in Slots |-> {}] /\ ai = [d \in Slots |-> 0]
     /\ live = [d \in Slots |-> FALSE] /\ orphans = 0 /\ stray = FALSE
-    /\ closed = [d \in Slots |-> FALSE] /\ timer = [d \in Slots |-> FALSE]
+    /\ closed = [d \in Slots |-> FALSE] /\ timer = [d \in Slots |-> "none"]
     /\ rechecks = 0 /\ retries = 0
     /\ deferred = FALSE /\ woken = FALSE /\ defers = 0
     /\ sendHold = {} /\ drainHold = {} /\ wakeHold = "idle" /\ crashes = 0
@@ -398,7 +403,7 @@ Read(d) ==
                            batch[d][i][1] \in tags[d] /\ Bug # "noMark">>]
     /\ live' = [live EXCEPT ![d] = TRUE]
     /\ closed' = [closed EXCEPT ![d] = Bug \in {"noStream", "ackFirst"}]
-    /\ timer' = [timer EXCEPT ![d] = FALSE]
+    /\ timer' = [timer EXCEPT ![d] = "none"]
     /\ dpc' = [dpc EXCEPT ![d] = IF Bug = "ackFirst" THEN "wait" ELSE "ack"]
     /\ UNCHANGED <<releasedVars, inbox, mark, orphans, crashes, senderVars,
                    batch, tags, ai, lockVars, ghostVars>>
@@ -462,7 +467,7 @@ CliExit(d) ==
     /\ live[d]
     /\ live' = [live EXCEPT ![d] = FALSE]
     /\ closed' = [closed EXCEPT ![d] = FALSE]
-    /\ timer' = [timer EXCEPT ![d] = FALSE]
+    /\ timer' = [timer EXCEPT ![d] = "none"]
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
                    senderVars, dpc, batch, tags, ai, lockVars, ghostVars>>
 
@@ -511,10 +516,24 @@ Wait(d) ==
 \* child of the CLI that is no listed task (a stdio MCP server) holds nothing.
 \* Ending stdin over either is closeIdle: it stranded the queues of Church (12
 \* messages) and Fagan (1), 2026-11-18 (docs/plan/followups/F1078.tsv).
+\* A task that ends while the CLI is idle is followed by a turn (WakeTurn:
+\* timer "due" until that turn's result, TurnResult): in 2,314 of the 2,408
+\* ends recorded, the CLI's own from the notification in 2,240 and one that
+\* a batch the drainer streamed started in 74
+\* (docs/plan/notes/f1078-stream/captures/idle_order.txt). Or none follows
+\* (Wake: the list goes empty and the code is told of no end). stdin ends
+\* at the result of a turn, or at the empty list when no turn follows; never
+\* before that turn (TurnNotCut). closeBeforeTurn: it ends at the empty list
+\* that follows an end, cutting that turn off its input. taskEndKeeps: it
+\* ends stdin at a result only, so after a Wake that no turn follows nothing
+\* ends it (IdleEnds). An announced end with no turn after it, on a CLI that
+\* stays up, is not modelled (formal/README-foreman-inbox.md, "A CLI that is
+\* never ended").
 CloseStdin(d) ==
     /\ live[d] /\ ~closed[d]
     /\ (dpc[d] = "wait" /\ inbox = {}) \/ dpc[d] = "echo"
-    /\ Bug = "closeIdle" \/ ~timer[d]
+    /\ \/ Bug = "closeIdle" \/ timer[d] = "none"
+       \/ Bug = "closeBeforeTurn" /\ timer[d] = "due"
     /\ closed' = [closed EXCEPT ![d] = TRUE]
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
                    senderVars, dpc, batch, tags, ai, live, timer, lockVars,
@@ -525,16 +544,34 @@ CloseStdin(d) ==
 \* emitted its result and runs no more turns, except in the old code
 \* (noStream), where stdin was a file at EOF and the loop ran on.
 Schedule(d) ==
-    /\ Timers /\ live[d] /\ ~timer[d]
+    /\ Timers /\ live[d] /\ timer[d] = "none"
     /\ ~closed[d] \/ Bug = "noStream"
-    /\ timer' = [timer EXCEPT ![d] = TRUE]
+    /\ timer' = [timer EXCEPT ![d] = "held"]
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
                    senderVars, dpc, batch, tags, ai, live, closed, lockVars,
                    ghostVars>>
 
 Wake(d) ==
-    /\ live[d] /\ timer[d]
-    /\ timer' = [timer EXCEPT ![d] = FALSE]
+    /\ live[d] /\ timer[d] = "held"
+    /\ timer' = [timer EXCEPT ![d] = IF Bug = "taskEndKeeps"
+                                     THEN "spent" ELSE "none"]
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
+                   senderVars, dpc, batch, tags, ai, live, closed, lockVars,
+                   ghostVars>>
+
+\* What was held ends and the CLI starts a turn of its own from the
+\* notification: stdin stays open until that turn's result.
+WakeTurn(d) ==
+    /\ live[d] /\ timer[d] = "held"
+    /\ timer' = [timer EXCEPT ![d] = "due"]
+    /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
+                   senderVars, dpc, batch, tags, ai, live, closed, lockVars,
+                   ghostVars>>
+
+\* The result of the turn the notification started.
+TurnResult(d) ==
+    /\ live[d] /\ timer[d] = "due"
+    /\ timer' = [timer EXCEPT ![d] = "none"]
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
                    senderVars, dpc, batch, tags, ai, live, closed, lockVars,
                    ghostVars>>
@@ -542,7 +579,7 @@ Wake(d) ==
 \* The CLI's turn ends (whether it succeeded is outside the model): stdin
 \* has ended and no wakeup is held.
 TurnEnd(d) ==
-    /\ live[d] /\ closed[d] /\ ~timer[d]
+    /\ live[d] /\ closed[d] /\ timer[d] # "held"
     /\ live' = [live EXCEPT ![d] = FALSE]
     /\ closed' = [closed EXCEPT ![d] = FALSE]
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
@@ -594,7 +631,7 @@ CrashDrainer(d) ==
     /\ orphans' = orphans + (IF live[d] THEN 1 ELSE 0)
     /\ live' = [live EXCEPT ![d] = FALSE]
     /\ closed' = [closed EXCEPT ![d] = FALSE]
-    /\ timer' = [timer EXCEPT ![d] = FALSE]
+    /\ timer' = [timer EXCEPT ![d] = "none"]
     /\ batch' = [batch EXCEPT ![d] = <<>>]
     /\ tags' = [tags EXCEPT ![d] = {}]
     /\ ai' = [ai EXCEPT ![d] = 0]
@@ -662,7 +699,8 @@ DrainerStep(d) ==
 Next ==
     \/ \E s \in Senders : SenderStep(s) \/ CrashSender(s)
     \/ \E d \in Slots : DrainerStep(d) \/ TurnEnd(d) \/ CrashDrainer(d)
-                         \/ Schedule(d) \/ Wake(d) \/ CliExit(d)
+                         \/ Schedule(d) \/ Wake(d) \/ WakeTurn(d)
+                         \/ TurnResult(d) \/ CliExit(d)
     \/ Recheck \/ Retry \/ CrashReleased \/ OrphanEnd \/ RedriveStep
     \/ WakeStart \/ WakeEnd \/ Reading \/ WakeDeferred
 Spec == Init /\ [][Next]_vars
@@ -674,6 +712,7 @@ FairSpec ==
     /\ Spec
     /\ \A s \in Senders : WF_vars(SenderStep(s))
     /\ \A d \in Slots : WF_vars(DrainerStep(d)) /\ WF_vars(TurnEnd(d))
+                        /\ WF_vars(TurnResult(d))
     /\ WF_vars(Recheck) /\ WF_vars(Retry)
     /\ Bug # "noKill" => WF_vars(OrphanEnd)
     /\ WF_vars(RedriveStep) /\ WF_vars(WakeEnd)
@@ -703,7 +742,8 @@ TypeOK ==
     /\ \A d \in Slots : batch[d] \in Seq(Names \X Msgs)
     /\ tags \in [Slots -> SUBSET Names]
     /\ ai \in [Slots -> 0..Cardinality(Msgs)]
-    /\ closed \in [Slots -> BOOLEAN] /\ timer \in [Slots -> BOOLEAN]
+    /\ closed \in [Slots -> BOOLEAN]
+    /\ timer \in [Slots -> {"none", "held", "due", "spent"}]
     /\ live \in [Slots -> BOOLEAN] /\ orphans \in 0..MaxCrashes
     /\ stray \in BOOLEAN
     /\ rechecks \in Nat /\ retries \in Nat
@@ -753,6 +793,18 @@ Quiet == /\ \A s \in Senders : spc[s] \in {"idle", "clash", "dead"}
          /\ \A d \in Slots : dpc[d] = "off" /\ wakeHold # "live"
          /\ rechecks = 0 /\ retries = 0
 NothingStranded == crashes = 0 /\ Quiet => inbox = {} \/ deferred
+\* A task that ended with no turn after it leaves no CLI with its stdin open
+\* and no way to end it: a drainer that stays idle for ever with nothing held
+\* ends its CLI (F1078). A property, not an invariant: a live CLI whose
+\* stdin is open, with nothing to read and nothing held, does not stay so for
+\* ever (the fair CloseStdin ends it). "spent" is the wakeup the old code
+\* never saw end.
+IdleEnds == \A d \in Slots :
+    ~<>[](live[d] /\ ~closed[d] /\ dpc[d] = "wait" /\ inbox = {}
+          /\ timer[d] \in {"none", "spent"})
+\* The turn a task's notification starts is not cut off its input: stdin is
+\* not ended while that turn is due (closeBeforeTurn).
+TurnNotCut == \A d \in Slots : ~(closed[d] /\ timer[d] = "due")
 \* A refused batch is not stranded: a reading sweeps it.
 DeferredIsWoken == deferred ~> ~deferred
 EveryMessageRead == \A m \in Msgs : m \in published ~> m \in ReadMsgs

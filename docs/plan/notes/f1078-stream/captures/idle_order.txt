@@ -1,0 +1,56 @@
+# date: 2026-11-23T00:04:31-08:00
+# cwd: ~/.cache/dcfs (the command cds there)
+# input: foreman-*.session.json.turns.jsonl, 24 files
+# columns: count, statuses that ended the task | what followed the empty list
+# command:
+#   cd ~/.cache/dcfs
+#   for f in foreman-*.session.json.turns.jsonl; do
+#     jq -R -r 'fromjson? | if .type == "result" then "R"
+#       elif .type == "user" then (if .isReplay then "U1" else "U0" end)
+#       elif .type == "assistant" then "A"
+#       elif .type == "dcfs_turn" then "D " + (.event // "")
+#       elif .subtype == "init" then "I"
+#       elif .subtype == "task_updated" and ((.patch.status? // "")
+#            | IN("completed", "failed", "killed", "stopped"))
+#         then "E " + .patch.status
+#       elif .subtype == "task_notification" then "N " + (.status // "")
+#       elif .subtype == "background_tasks_changed"
+#         then (if (.tasks | type) == "array" and (.tasks | length) > 0
+#               then "L1" else "L0" end)
+#       else empty end' "$f" |
+#     gawk '{ tok[NR] = $0 }
+#       END {
+#         for (i = 1; i <= NR; i++) {
+#           if (tok[i] == "R") { idle = 1; delete ends }
+#           else if (tok[i] == "I") idle = 0
+#           else if (idle && tok[i] ~ /^[EN] /) ends[substr(tok[i], 3)] = 1
+#           else if (idle && tok[i] == "L0" && length(ends) > 0) {
+#             n = 0; delete later
+#             for (j = i + 1; j <= i + 7 && j <= NR; j++)
+#               if (tok[j] ~ /^(I|U|A|R|D)/) later[++n] = tok[j]
+#             out = "no turn within 7 events"
+#             if (n > 0 && later[1] == "I") {
+#               out = "init, then the CLI own turn"
+#               for (k = 2; k <= 4 && k <= n; k++)
+#                 if (later[k] ~ /^[UA]/) {
+#                   if (later[k] == "U1") out = "init, then a replayed message"
+#                   break
+#                 }
+#             } else if (n > 0 && later[1] == "D end")
+#               out = "the CLI exited (dcfs_turn end), no turn"
+#             else if (n > 0) out = "next event " later[1]
+#             m = asorti(ends, keys); s = ""
+#             for (q = 1; q <= m; q++) s = s (q > 1 ? "+" : "") keys[q]
+#             print s " | " out
+#           }
+#         }
+#       }'
+#   done | sort | uniq -c | sort -rn
+   2029 completed | init, then the CLI own turn
+    177 killed+stopped | init, then the CLI own turn
+     92 killed+stopped | the CLI exited (dcfs_turn end), no turn
+     74 killed+stopped | init, then a replayed message
+     34 failed | init, then the CLI own turn
+      1 killed+stopped | next event D start
+      1 completed+killed+stopped | the CLI exited (dcfs_turn end), no turn
+# exit: 0

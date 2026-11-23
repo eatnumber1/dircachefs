@@ -270,6 +270,8 @@ second listing are enough.
 | `NothingStranded` | with no crash, no message waits once no send and no drainer runs | all |
 | `OneMessagePerName`, `TypeOK` | the shapes | all |
 | `DeferredIsWoken` | a batch admission refused (`Defer`: the messages stay queued, the drainer ends) is drained again once a Claude reading has come (`Reading`, then `WakeDeferred`); `NothingStranded` lets a deferred inbox stand | `MC_foreman_inbox.cfg`, `MC_foreman_inbox_crash_live.cfg`, `MC_foreman_inbox_view.cfg` |
+| `IdleEnds` | a live CLI with stdin open, nothing to read and nothing held does not stay so for ever: the drainer ends it | `MC_foreman_inbox_stream.cfg` |
+| `TurnNotCut` | stdin is not ended while a turn the CLI starts from a task's notification is due | `MC_foreman_inbox_stream.cfg` |
 | `EveryMessageRead` | every linked message is read, if every process runs and, after a crash, a later call tries the lock; with `Timers` also while a turn never ends (a wakeup the CLI keeps) | `MC_foreman_inbox.cfg`, `MC_foreman_inbox_crash_live.cfg`, `MC_foreman_inbox_stream.cfg`, `MC_foreman_inbox_view.cfg`, `MC_foreman_inbox_stream_view.cfg` |
 
 In the table, "all" means the three configurations `MC_foreman_inbox.cfg`,
@@ -352,9 +354,14 @@ From TLC, 2026-11-01:
   (`Relist`, `Stream`); the CLI echoes it (`Echo`) or exits before
   (`EchoLost`: the batch stays in the mark and is read again as one that may
   repeat); the drainer ends stdin (`CloseStdin`) only with nothing waiting
-  and no wakeup held, and the CLI exits when stdin has ended and no wakeup is
-  held (`TurnEnd`). F534: every message is read although the turn never
-  ends.
+  and nothing held (no wakeup, no listed task, no turn due from a task's
+  notification), and the CLI exits when stdin has ended and nothing is held
+  (`TurnEnd`). A held thing ends in `Wake` (no turn follows), or in
+  `WakeTurn` and the `TurnResult` of the turn the CLI starts itself. `timer`
+  is `none`, `held`, `due` or, for the old code, `spent`. F534: every message
+  is read although the turn never ends. F1078: an idle CLI that holds nothing
+  ends (`IdleEnds`), and the turn a task's end starts is not cut off its
+  input (`TurnNotCut`).
 
 Each known bug has the configuration of the same constants as its control.
 With `MC_foreman_inbox.cfg`:
@@ -365,7 +372,21 @@ With `MC_foreman_inbox.cfg`:
 - `closeIdle` (control `MC_foreman_inbox_stream.cfg`): the drainer ends stdin
   at an idle result although the turn left a wakeup (review finding F1 of
   F534). The CLI lives on with stdin closed, and a message that lands after
-  is never read: `EveryMessageRead` fails.
+  is never read: `EveryMessageRead` fails. The same cut applies to a task
+  that ends: the drainer ended stdin over a background task the stream
+  listed, and a message that landed after the task's notification was never
+  read.
+- `taskEndKeeps` (control `MC_foreman_inbox_stream.cfg`): the drainer ends
+  stdin at a result only. A task ends and no turn follows (the list goes
+  empty with no end announced: `Wake`), so no result comes, nothing ends the
+  idle CLI, and it holds the session lock for ever: `IdleEnds` fails.
+- `closeBeforeTurn` (control `MC_foreman_inbox_stream.cfg`): the drainer ends
+  stdin at the empty list that follows a task's end. A turn follows
+  (2,314 of the 2,408 ends recorded in
+  `docs/plan/notes/f1078-stream/captures/idle_order.txt`: the CLI's own from
+  the notification in 2,240, one a batch the drainer streamed started in
+  74), and that turn is cut off its input: `TurnNotCut` fails (`WakeTurn`,
+  `TurnResult`).
 
 - `noReadingWake` (control `MC_foreman_inbox.cfg`): admission refused a batch
   and a new Claude reading (`dashboard_lanes.py quota`, then the timer's
@@ -459,14 +480,28 @@ controls do not pass for want of those paths.
   drainer holding the session lock. The design has no timer to notice; who
   sees a hung turn is the Python step's question.
 - **A CLI that is never ended.** `CloseStdin` is fair and guards the real
-  `timer`; the code cannot see the timer. Once a turn has called
-  `ScheduleWakeup` or `CronCreate` it never ends stdin, because no turn
-  shows that the wakeup fired and left none (a finished background task, a
-  recurring timer, a second timer). The model's `Wake` clears the timer, so
-  the model ends such a CLI and the code does not: a drainer with a held
-  wakeup lives as long as its CLI. Nothing is lost (streaming goes on); ending
-  the CLI is a kill by the pid that F_GETLK on STATE.turn names. An end
-  condition for a coordinator's wakeups is open.
+  `timer`. Two things keep a CLI alive with its stdin ended. A wakeup
+  (`ScheduleWakeup`, `CronCreate`): the code does not see it fire, so once a
+  turn has called one stdin stays open, because no turn shows that the wakeup
+  fired and left none (a recurring timer, a second timer). The model's `Wake`
+  clears the timer, so the model ends such a CLI and the code does not: a
+  drainer with a held wakeup lives as long as its CLI. A background task (a
+  command run in the background, a Monitor): the code sees it begin and end,
+  since the stream lists the running tasks (`background_tasks_changed`) and
+  announces each end, so it is a timer whose end the code knows (`Schedule`
+  is the announcement, `Wake` or `WakeTurn` the end). Nothing is lost
+  (streaming goes on); ending a CLI held by a wakeup is a kill by the pid
+  that F_GETLK on STATE.turn names. An end condition for a coordinator's
+  wakeups is open.
+
+  A stated limit, Main's ruling, 2026-11-22, row F1078, not russ's words: a
+  task whose end the stream announces and that no turn follows, on a CLI that
+  stays up. It is not modelled (`Wake` is the list going empty with no end
+  announced), and the code keeps stdin open, since an announced end waits for
+  a turn (`LiveFeed.tasks_changed`). Of the 2,408 ends recorded, 94 had no
+  turn after them: in 93 the CLI exited by itself, and in one the drainer
+  began a new turn (`docs/plan/notes/f1078-stream/README.md`), so nothing
+  waited on stdin.
 - **What the turn does.** Its success, its output and its failure after the
   read are outside the model. Under read is ack, a failed turn's messages are
   not read again.

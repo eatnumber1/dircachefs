@@ -21,7 +21,7 @@ E == Events[l]
 \* A recorded turn_end covers the end of stdin that precedes it, which the
 \* recorder does not see: CloseStdin and TurnEnd as one step.
 TurnEndTrace(d) ==
-    /\ live[d] /\ ~timer[d]
+    /\ live[d] /\ timer[d] # "held"
     /\ live' = [live EXCEPT ![d] = FALSE]
     /\ closed' = [closed EXCEPT ![d] = FALSE]
     /\ UNCHANGED <<releasedVars, inbox, mark, got, orphans, stray, crashes,
