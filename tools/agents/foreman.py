@@ -1881,8 +1881,9 @@ def admission_refusal(admission_cmd, entries, priority, proc_root, environ,
 
 def _check_command(admission_cmd, names, priority, proc_root, environ,
                    deciding, step, parent):
-    """admission.py's `check` of the job's models `names`, without its
-    --reservation-id."""
+    """admission.py's `check` of the job's models `names`.
+
+    The command has no --reservation-id; the caller adds its own."""
     cmd = list(admission_cmd) + ["check"]
     for name in names:
         cmd += ["--model", name]
@@ -1958,8 +1959,9 @@ EXIT_UNKNOWN = 3
 
 def admission_join(admission_cmd, entries, priority, proc_root, environ,
                    launch, *, held, deciding=False, step=None, parent=None):
-    """Join admission's waiting set with the job admission refused (F1100),
-    so that the job waits there with the rest of the set, judged by each
+    """Join admission's waiting set with the job admission refused.
+
+    The job waits there with the rest of the set (F1100), judged by each
     decision, instead of as a record of its own: one `check --join-set` of
     every model of the job (`entries`), asked as admission_refusal's
     checks are, with `launch`, what the job's starter starts it from
@@ -2017,8 +2019,9 @@ def admission_join(admission_cmd, entries, priority, proc_root, environ,
 
 
 def _withdraw(admission_cmd, environ, key, why, proc_root):
-    """Withdraw entry `key` of a join that gave no answer (`why`): one
-    `admission.py cancel`, which removes the entry waiting, or reserved
+    """Withdraw entry `key` of a join that gave no answer (`why`).
+
+    One `admission.py cancel` removes the entry waiting, or reserved
     for nobody or for this run (its caller, read under `proc_root` as the
     checks read it), in one transaction
     (formal/admission_join_withdraw.tla:Withdraw, Variant "tombstone"). A
@@ -5826,8 +5829,9 @@ def whole_percent(text):
 
 
 def launch_argv(argv):
-    """The command a deferred launch or a waiting entry starts again:
-    foreman.py with this run's `argv`, less --detach and --detached-run,
+    """The command a deferred launch or a waiting entry starts again.
+
+    It is foreman.py with this run's `argv`, less --detach and --detached-run,
     which its starter adds as it needs, and less --reservation-id (either
     spelling). That reservation is released when the run is refused, so a
     re-run carrying it would run on a released reservation without asking
