@@ -10379,8 +10379,9 @@ class OpencodeBackendTest(unittest.TestCase):
         waiting; "admit" says `admitted:` for each --model and
         `reservation: ID`; "crash" exits 3 saying nothing.
         reservation-failed exits `release`, cancel exits `withdraw` (4 says
-        another process holds the entry's reservation, as admission.py
-        does), and any other subcommand 0."""
+        another process holds the entry's reservation, and 5 that a
+        decision served the entry, as admission.py does), and any other
+        subcommand 0."""
         log = os.path.join(self.root, "admission.log")
         script = os.path.join(self.root, "fake_reserving_admission.py")
         lines = [
@@ -10422,6 +10423,9 @@ class OpencodeBackendTest(unittest.TestCase):
             "    if %d == 4:" % withdraw,
             "        sys.stderr.write('admission: entry ' + argv[1] + ' is '",
             "                         'reserved by another process\\n')",
+            "    if %d == 5:" % withdraw,
+            "        sys.stderr.write('admission: entry ' + argv[1] + ' was '",
+            "                         'served by a decision\\n')",
             "    sys.exit(%d)" % withdraw,
         ]
         with open(script, "w", encoding="utf-8") as f:
@@ -10687,6 +10691,14 @@ class OpencodeBackendTest(unittest.TestCase):
         calls = self._admission_calls()
         return calls[calls.index(self._joins()[0]) + 1:]
 
+    def _withdraws(self):
+        """The join's key, and the one call that withdraws it: a cancel
+        that reads the caller from the /proc the join's check read."""
+        join, = self._joins()
+        key = self._flag(join, "--reservation-id")
+        return key, [["cancel", key, "--running-from-proc",
+                      self._flag(join, "--running-from-proc")]]
+
     def test_a_join_that_gives_no_answer_is_withdrawn_and_refused(self):
         code, err, records = self._deferring(
             reserve_entry(10.0), admission_cmd=self._reserving_admission(
@@ -10700,9 +10712,8 @@ class OpencodeBackendTest(unittest.TestCase):
         # (formal/admission_join_withdraw.tla:Withdraw), and nothing is
         # released after it: a release would fail a reservation another
         # process holds and starts.
-        join, = self._joins()
-        key = self._flag(join, "--reservation-id")
-        self.assertEqual(self._after_join(), [["cancel", key]])
+        _, withdraw = self._withdraws()
+        self.assertEqual(self._after_join(), withdraw)
         self.assertIn("not starting", err)
 
     def test_a_join_whose_entry_another_process_holds_waits(self):
@@ -10714,9 +10725,26 @@ class OpencodeBackendTest(unittest.TestCase):
 
         self.assertEqual((code, records), (4, []))
         self.assertEqual(self._calls(), [], "nothing started")
-        key = self._flag(self._joins()[0], "--reservation-id")
-        self.assertEqual(self._after_join(), [["cancel", key]])
+        key, withdraw = self._withdraws()
+        self.assertEqual(self._after_join(), withdraw)
         self.assertIn(f"foreman: waiting as entry {key}: ", err)
+
+    def test_a_join_whose_entry_was_served_waits(self):
+        # A decision reserved the entry and its reservation is gone (a
+        # failed start, its holder's end, or done): the job started or
+        # waits as a record, and the launcher is never told "refused"
+        # (formal/admission_join_withdraw.tla, Variant "tombstone").
+        code, err, records = self._deferring(
+            reserve_entry(10.0), admission_cmd=self._reserving_admission(
+                {GO_HAIKU: "refuse"}, join="crash", withdraw=5))
+
+        self.assertEqual((code, records), (4, []))
+        self.assertEqual(self._calls(), [], "nothing started")
+        key, withdraw = self._withdraws()
+        self.assertEqual(self._after_join(), withdraw)
+        self.assertIn(f"foreman: waiting as entry {key}: ", err)
+        self.assertIn("served", err)
+        self.assertNotIn("not starting", err)
 
     def test_a_join_whose_withdraw_gives_no_answer_exits_3(self):
         # The cancel may or may not have committed: the launcher is told
@@ -10727,8 +10755,8 @@ class OpencodeBackendTest(unittest.TestCase):
 
         self.assertEqual((code, records), (3, []))
         self.assertEqual(self._calls(), [], "nothing started")
-        key = self._flag(self._joins()[0], "--reservation-id")
-        self.assertEqual(self._after_join(), [["cancel", key]])
+        key, withdraw = self._withdraws()
+        self.assertEqual(self._after_join(), withdraw)
         self.assertIn(f"entry {key} may still be served", err)
         self.assertIn("admission.py waiting", err)
 
@@ -10749,8 +10777,35 @@ class OpencodeBackendTest(unittest.TestCase):
                 reserve_entry(10.0), admission_cmd=self._reserving_admission(
                     {GO_HAIKU: "refuse"}))
 
-        key = self._flag(self._joins()[0], "--reservation-id")
-        self.assertEqual(self._after_join(), [["cancel", key]])
+        _, withdraw = self._withdraws()
+        self.assertEqual(self._after_join(), withdraw)
+
+    def test_a_withdraw_that_raises_keeps_the_joins_error(self):
+        # The withdraw in the join's cleanup raising does not mask the
+        # join's own error, and the launcher is told how to look.
+        real = foreman.run_external
+
+        def run_external(cmd, *args, **kwargs):
+            if "--join-set" in cmd:
+                real(cmd, *args, **kwargs)
+                raise RuntimeError("lost after the join")
+            if "cancel" in cmd:
+                raise OSError("lost in the withdraw")
+            return real(cmd, *args, **kwargs)
+
+        err = io.StringIO()
+        with mock.patch.object(foreman, "run_external", run_external), \
+                self.assertRaisesRegex(RuntimeError, "lost after the join"):
+            self._gated(
+                reserve_entry(10.0), stderr=err,
+                deferred_dir=os.path.join(self.root, "deferred"),
+                launch_argv=["foreman.py", "--model", "m"],
+                notify_cmd=["wake", "STATE"],
+                admission_cmd=self._reserving_admission({GO_HAIKU: "refuse"}))
+
+        key, _ = self._withdraws()
+        self.assertIn(f"entry {key} may still be served", err.getvalue())
+        self.assertIn("lost in the withdraw", err.getvalue())
 
     def test_a_full_pool_leaves_a_waiting_entry_with_its_launch(self):
         # The real admission.py: the pool's one seat is taken, so the job

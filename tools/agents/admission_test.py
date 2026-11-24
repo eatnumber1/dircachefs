@@ -1749,6 +1749,71 @@ class WaitingSetTest(unittest.TestCase):
         self.assertIn("theirs", admission_reservations.read(
             str(self.root / "ledger.json")).body["reservations"])
 
+    def test_cancel_answers_served_for_a_reservation_that_went(self):
+        """formal/admission_join_withdraw.tla, Variant "tombstone".
+
+        A decision marks each key it reserves, and the mark outlives the
+        reservation: a cancel after the start failed, or after the job
+        ended, says the entry was served, never that it is gone."""
+        for end in ("fail", "complete"):
+            with self.subTest(end=end):
+                self.ledger = admission_reservations.Ledger({
+                    "version": 1, "reservations": {}, "breaches": {}})
+                self.join("k")
+                admission.decide(
+                    self.ledger, self.judge, NOW,
+                    admission_reservations.process_holder(os.getpid()))
+                if end == "fail":
+                    self.ledger.fail("k")
+                else:
+                    self.ledger.complete("k", NOW)
+                self.publish()
+                status, out, err = self.command("cancel", "k")
+                self.assertEqual((status, out), (5, ""))
+                self.assertIn("entry k was served", err)
+
+    def test_cancel_of_a_reservation_it_withdraws_drops_its_mark(self):
+        """A key cancel withdraws was never served: no mark is left."""
+        self.join("k")
+        admission.decide(self.ledger, self.judge, NOW,
+                         admission_reservations.process_holder(os.getppid()))
+        self.publish()
+        self.assertEqual(self.command("cancel", "k"), (0, "", ""))
+        self.assertEqual(self.command("cancel", "k")[0], 1)
+
+    def test_a_served_mark_ends_after_its_retention(self):
+        """The mark is kept until the latest window end of its charges and
+        at least EVENT_RETENTION after the decision, then dropped."""
+        self.join("k")
+        admission.decide(self.ledger, self.judge, NOW,
+                         admission_reservations.process_holder(os.getpid()))
+        self.ledger.fail("k")
+        self.ledger.reconcile(NOW + admission_reservations.EVENT_RETENTION
+                              - datetime.timedelta(seconds=1))
+        self.assertIn("k", self.ledger.body["served"])
+        self.ledger.reconcile(NOW + datetime.timedelta(days=30))
+        self.assertNotIn("k", self.ledger.body["served"])
+
+    def test_a_ledger_with_a_bad_served_mark_is_refused(self):
+        for served in ([], {"k": "not a time"}, {"": NOW.isoformat()}):
+            with self.subTest(served=served), self.assertRaises(ValueError):
+                admission_reservations.Ledger({
+                    "version": 1, "reservations": {}, "breaches": {},
+                    "served": served})
+
+    def test_cancel_whose_caller_has_gone_still_withdraws(self):
+        """The caller is read from --running-from-proc, as decide's is. A
+        caller that has gone holds nothing: cancel still removes an entry
+        that waits."""
+        self.join("k")
+        self.publish()
+        empty = self.root / "proc"
+        empty.mkdir()
+        self.assertEqual(self.command(
+            "cancel", "k", "--running-from-proc", str(empty)), (0, "", ""))
+        self.assertEqual(admission_reservations.read(
+            str(self.root / "ledger.json")).waiting(), {})
+
     def test_decide_prints_reserved_ids_once_and_records_event(self):
         """formal/admission_waiting_set.tla:Decide/ServedWhenFits."""
         self.join("a")
