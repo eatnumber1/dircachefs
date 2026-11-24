@@ -696,8 +696,12 @@ class Ledger:
                     else dict(holder))
                 # The mark that a decision served `key` (Ledger.withdraw),
                 # which outlives the reservation: past the latest window
-                # end of its charges, and at least EVENT_RETENTION, far
-                # past a joiner's withdraw (foreman.EXTERNAL_TIMEOUT_S).
+                # end of its charges, and never before EVENT_RETENTION.
+                # The floor is not a chosen wait: a window may end inside
+                # the join's own no-answer window (up to
+                # foreman.EXTERNAL_TIMEOUT_S before its withdraw), and a
+                # mark dropped there would bring back the false refusal.
+                # EVENT_RETENTION is an existing bound far past it.
                 ends = [instant(charge["window_end"])
                         for charge in live.values()]
                 self.body.setdefault("served", {})[key] = max(

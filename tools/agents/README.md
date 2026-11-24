@@ -1502,7 +1502,8 @@ the time its mark ends): a decision that reserves an entry marks it served
 in the same transaction, and the mark outlives the reservation, until the
 latest window end of its charges and at least seven days
 (`EVENT_RETENTION`), so that a cancel after the reservation went answers
-exit 5, not 1. Old ledgers read as an
+exit 5, not 1. The floor is there because a window may end inside the
+join's own no-answer window, before its withdraw. Old ledgers read as an
 empty set with counter zero. Each entry has `owner` (the coordinator name,
 else reservation owner), `kind` (`turn` with `--turn`, else `launch`),
 immutable `arrival`, `created_at`, `pools`, and `argv` (check arguments
