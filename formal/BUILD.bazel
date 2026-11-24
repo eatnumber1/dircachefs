@@ -592,8 +592,9 @@ tlc_test(
 ]
 
 # The cleanup of a join that gives no answer (F1100): one transaction
-# withdraws the entry unless another process holds its reservation, so a
-# launcher told "refused" never has its job run.
+# withdraws the entry unless another process holds its reservation, or a
+# decision's mark says it was served, so a launcher told "refused" never
+# has its job run.
 tlc_test(
     name = "admission_join_withdraw_test",
     resources = "small",
@@ -622,6 +623,17 @@ tlc_test(
     size = "small",
     timeout = "short",
     config = "known_bugs/admission_join_withdraw_cancel_first.cfg",
+    spec = "admission_join_withdraw.tla",
+    expect_violation = "Invariant RefusedNeverServed is violated",
+)
+
+tlc_test(
+    name = "known_bug_admission_join_withdraw_no_mark_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_join_withdraw_no_mark.cfg",
     spec = "admission_join_withdraw.tla",
     expect_violation = "Invariant RefusedNeverServed is violated",
 )
