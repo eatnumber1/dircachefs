@@ -3549,20 +3549,21 @@ it as a failed start; main's rows before `run_foreman` exit 2 and leave
 the release to the starter, which sees the exit. A record such a row
 leaves has no `--reservation-id`
 (`tools/agents/foreman.py:launch_argv`), so its re-run asks admission
-again rather than run on the released reservation (Hamming's A3 review,
-relayed in Main's message 1099). The starter itself is slice B, and A3
-lands with it (Main's ruling of 2026-11-23, row F1100, not russ's
-words): without it nothing starts an admitted entry.
+again rather than run on the released reservation (Main's, 2026-11-23,
+row F1100, not russ's words). The starter itself is
+slice B, and A3 lands with it (Main's ruling of 2026-11-23, row F1100,
+not russ's words): without it nothing starts an admitted entry.
 
 **A join that gives no answer.** Its transaction may have committed: the
 entry may wait, or be reserved for the joiner, and the launcher must not
-be told "refused" of a job that will run (Hamming's A3 review, Main's
-message 1099). Releasing and then cancelling lets a decision reserve the
-entry between the two; cancelling and then releasing lets a starter
+be told "refused" of a job that will run (Main's, 2026-11-23, row F1100,
+not russ's words). Releasing and then cancelling
+lets a decision reserve the entry between the two; cancelling and then
+releasing lets a starter
 reserve it before the cancel, which misses it, and start it after the
 release, which fails a reservation the starter holds.
 `formal/admission_join_withdraw.tla` has both as known bugs and the
-design, `Withdraw`, as one transaction (Main's message 1100, row F1100,
+design, `Withdraw`, as one transaction (Main's, 2026-11-23, row F1100,
 not russ's words): `admission.py cancel ID` removes the entry when it
 waits or is reserved with no holder or with the caller as holder
 (`tools/agents/admission_reservations.py:Ledger.withdraw`), and exits 4,
@@ -3621,6 +3622,116 @@ The captures name 43b776446, 1d53d5e61 and 481441562, kept as
 and `refs/keep/f1100-a3-fix-481441562`: the branch's e62c873c5,
 cc49116c7 and 91f8edef1 have their trees, with messages that quote
 these captures.
+
+**A served entry.** That model left out the ways the starter's
+reservation goes after the start: a start that fails is released (the
+start-failed event, or the run's own release when a later check refuses
+it, and the job waits as a deferred record), the holder's end releases it
+(`tools/agents/admission_reservations.py:Ledger.release_dead`), or it
+completes. A withdraw after that found nothing, and foreman told the
+launcher "refused" of a job that ran. Main's choice, 2026-11-23, row
+F1100, not russ's words: the ledger marks every key a decision
+reserves, and the withdraw answers "served" from that mark in its own
+transaction, so the common true refusal, a join that never committed,
+stays exact. The model gains `End` and the mark: Variant "withdraw",
+with no mark, is now a known bug, and Variant "tombstone" is the design.
+A decision's `Ledger.reserve`
+writes the mark (`served`, the key to the time it ends), kept to the
+latest window end of the key's charges and at least `EVENT_RETENTION`.
+The floor is not a chosen wait: a charge's window may end inside the
+join's own no-answer window (up to `foreman.EXTERNAL_TIMEOUT_S` before
+its withdraw), and a mark dropped there would bring back the false
+refusal; `EVENT_RETENTION`, an existing bound, is far past it (Main's,
+2026-11-23, row F1100, not russ's words). `Ledger.withdraw` answers
+"served" for a marked key with no open reservation, and
+`admission.py cancel` exits 5 (`SERVED`), on which foreman exits 4,
+waiting. Cancel reads its caller under
+`--running-from-proc`, which foreman passes as its checks do, and a
+caller that has gone holds nothing; a withdraw that raises in the join's
+cleanup is said on stderr, and the join's own error goes on. The
+earlier checks of a job whose join is made hold nothing then: a later
+check's refusal ends `admission_refusal`'s `Unstarted`, which releases
+them before the join (`foreman_test.py`,
+`test_a_job_of_two_models_joins_once_with_both`: check, check,
+reservation-failed, then the join).
+
+A withdraw that removes K drops its mark, as `Ledger.withdraw` does, and
+one that leaves K keeps it. The arms of the model's `Withdraw` are
+disjoint: the mark answers only for a K that is gone or completed
+(`Ended`), never for one the withdraw can remove.
+
+The model's tests fail first, at 2a599b7f2, in
+`captures/f1100_a3_served_model_red.log`: the no-mark cell finds no
+violation, and the design's cell names a variant the spec does not have:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_served_model_red.log
+tlc_test: FAIL: expected TLC to report a violation (exit status 12 or 13), got 0
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_served_model_red.log
+Error: Assumption line 36, col 8 to line 36, col 62 of module admission_join_withdraw is false.
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_served_model_red.log
+Executed 4 out of 4 tests: 2 tests pass and 2 fail locally.
+```
+
+At a719b4cd8, in `captures/f1100_a3_served_model_green.log`, the design
+holds:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_served_model_green.log
+38 states generated, 24 distinct states found, 0 states left on queue.
+```
+
+and the withdraw with no mark tells "refused" of a job that ran and
+completed:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_served_model_green.log
+State 5: <End line 104, col 8 to line 107, col 55 of module admission_join_withdraw>
+/\ jpc = "lost"
+/\ spc = "done"
+/\ started = TRUE
+/\ told = "none"
+/\ k = "completed"
+/\ marked = TRUE
+
+State 6: <Withdraw line 114, col 13 to line 125, col 41 of module admission_join_withdraw>
+/\ jpc = "done"
+/\ spc = "done"
+/\ started = TRUE
+/\ told = "refused"
+/\ k = "completed"
+/\ marked = TRUE
+```
+
+The code's tests fail first, at d40340363, in
+`captures/f1100_a3_served_red.log`: cancel of a served key exits 1, and
+foreman exits 3 on the fake's exit 5:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_served_red.log
+AssertionError: Tuples differ: (1, '') != (5, '')
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_served_red.log
+AssertionError: Tuples differ: (3, []) != (4, [])
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_served_red.log
+Executed 2 out of 2 tests: 2 fail locally.
+```
+
+With the code, at 47847ccbf, in `captures/f1100_a3_served_green.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_served_green.log
+Executed 2 out of 2 tests: 2 tests pass.
+```
+
+These captures name 2a599b7f2, a719b4cd8, d40340363 and 47847ccbf, kept
+as `refs/keep/f1100-a3-cap-2a599b7f2`, `refs/keep/f1100-a3-cap-a719b4cd8`,
+`refs/keep/f1100-a3-cap-d40340363` and
+`refs/keep/f1100-a3-cap-47847ccbf`: the branch's model tests, model, code
+tests and code commits have their trees, with messages that quote these
+captures.
 
 **Which events run Decide:**
 

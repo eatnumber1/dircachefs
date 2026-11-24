@@ -1,0 +1,57 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //formal:admission_join_withdraw_test //formal:known_bug_admission_join_withdraw_no_mark_test //formal:known_bug_admission_join_withdraw_release_first_test //formal:known_bug_admission_join_withdraw_cancel_first_test --test_output=errors --ui_event_filters=+info --keep_going
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: 2a599b7f2, tree 6ca5845a27de
+exit: 3
+date: 2026-11-24T00:25:18Z
+---
+INFO: Invocation ID: 9134d876-4661-4d89-8ba6-6abb1817ef69
+INFO: Analyzed 4 targets (1 packages loaded, 9 targets configured).
+FAIL: //formal:known_bug_admission_join_withdraw_no_mark_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_join_withdraw_no_mark_test/test.log)
+INFO: From Testing //formal:known_bug_admission_join_withdraw_no_mark_test:
+==================== Test output for //formal:known_bug_admission_join_withdraw_no_mark_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 130 and seed -5317332947560797209 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/578/execroot/_main/_tmp/def5aab00ca0e3d19bca0eeb637375db/tlc/admission_join_withdraw.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/578/execroot/_main/_tmp/def5aab00ca0e3d19bca0eeb637375db/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_join_withdraw
+Starting... (2026-11-24 00:25:15)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-24 00:25:15.
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 9.8E-18
+28 states generated, 18 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 5.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 5 and the 95th percentile is 5).
+Finished in 01s at (2026-11-24 00:25:15)
+tlc_test: TLC exited with status 0
+tlc_test: FAIL: expected TLC to report a violation (exit status 12 or 13), got 0
+================================================================================
+FAIL: //formal:admission_join_withdraw_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_join_withdraw_test/test.log)
+INFO: From Testing //formal:admission_join_withdraw_test:
+==================== Test output for //formal:admission_join_withdraw_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 55 and seed -201766807747158037 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/579/execroot/_main/_tmp/287c33802e27468ae44c0f87b86cc267/tlc/admission_join_withdraw.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/579/execroot/_main/_tmp/287c33802e27468ae44c0f87b86cc267/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_join_withdraw
+Starting... (2026-11-24 00:25:17)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Error: Assumption line 36, col 8 to line 36, col 62 of module admission_join_withdraw is false.
+Finished in 01s at (2026-11-24 00:25:17)
+tlc_test: TLC exited with status 10
+tlc_test: FAIL: expected TLC to find no error
+================================================================================
+INFO: Found 4 test targets...
+INFO: Elapsed time: 5.286s, Critical Path: 4.56s
+INFO: 9 processes: 16 action cache hit, 5 internal, 8 linux-sandbox.
+INFO: Build completed, 2 tests FAILED, 9 total actions
+//formal:admission_join_withdraw_test                                    FAILED in 2.0s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_join_withdraw_test/test.log
+//formal:known_bug_admission_join_withdraw_no_mark_test                  FAILED in 2.3s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_join_withdraw_no_mark_test/test.log
+
+Executed 4 out of 4 tests: 2 tests pass and 2 fail locally.

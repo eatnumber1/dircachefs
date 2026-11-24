@@ -1,0 +1,259 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //formal:admission_join_withdraw_test //formal:known_bug_admission_join_withdraw_no_mark_test //formal:known_bug_admission_join_withdraw_release_first_test //formal:known_bug_admission_join_withdraw_cancel_first_test --test_output=all --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: a719b4cd8, tree ce0fecf8b935
+exit: 0
+date: 2026-11-24T00:25:28Z
+---
+INFO: Invocation ID: df121426-564c-453a-8572-7c9fc8040d35
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 4 targets (1 packages loaded)
+Analyzing: 4 targets (1 packages loaded, 0 targets configured)
+Analyzing: 4 targets (1 packages loaded, 0 targets configured)
+
+INFO: Analyzed 4 targets (1 packages loaded, 9 targets configured).
+[21 / 25] Testing //formal:known_bug_admission_join_withdraw_no_mark_test; 0s linux-sandbox ... (4 actions, 2 running)
+[21 / 25] Testing //formal:known_bug_admission_join_withdraw_no_mark_test; 3s linux-sandbox ... (4 actions, 3 running)
+INFO: From Testing //formal:known_bug_admission_join_withdraw_no_mark_test:
+==================== Test output for //formal:known_bug_admission_join_withdraw_no_mark_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 17 and seed -1267356822359659866 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/155/execroot/_main/_tmp/def5aab00ca0e3d19bca0eeb637375db/tlc/admission_join_withdraw.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/155/execroot/_main/_tmp/def5aab00ca0e3d19bca0eeb637375db/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_join_withdraw
+Starting... (2026-11-24 00:25:23)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-24 00:25:24.
+Error: Invariant RefusedNeverServed is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ jpc = "join"
+/\ spc = "idle"
+/\ started = FALSE
+/\ told = "none"
+/\ k = "absent"
+/\ marked = FALSE
+
+State 2: <Join line 75, col 9 to line 79, col 43 of module admission_join_withdraw>
+/\ jpc = "lost"
+/\ spc = "idle"
+/\ started = FALSE
+/\ told = "none"
+/\ k = "waiting"
+/\ marked = FALSE
+
+State 3: <Decide line 89, col 11 to line 94, col 45 of module admission_join_withdraw>
+/\ jpc = "lost"
+/\ spc = "starting"
+/\ started = FALSE
+/\ told = "none"
+/\ k = "theirs"
+/\ marked = TRUE
+
+State 4: <Start line 97, col 10 to line 100, col 46 of module admission_join_withdraw>
+/\ jpc = "lost"
+/\ spc = "done"
+/\ started = TRUE
+/\ told = "none"
+/\ k = "theirs"
+/\ marked = TRUE
+
+State 5: <End line 104, col 8 to line 107, col 55 of module admission_join_withdraw>
+/\ jpc = "lost"
+/\ spc = "done"
+/\ started = TRUE
+/\ told = "none"
+/\ k = "completed"
+/\ marked = TRUE
+
+State 6: <Withdraw line 114, col 13 to line 125, col 41 of module admission_join_withdraw>
+/\ jpc = "done"
+/\ spc = "done"
+/\ started = TRUE
+/\ told = "refused"
+/\ k = "completed"
+/\ marked = TRUE
+
+31 states generated, 21 distinct states found, 3 states left on queue.
+The depth of the complete state graph search is 6.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 5 and the 95th percentile is 5).
+Finished in 02s at (2026-11-24 00:25:24)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant RefusedNeverServed is violated
+================================================================================
+INFO: From Testing //formal:known_bug_admission_join_withdraw_cancel_first_test:
+==================== Test output for //formal:known_bug_admission_join_withdraw_cancel_first_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 62 and seed -6072675161900238913 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/156/execroot/_main/_tmp/702d403355386e9247b39bf9dea33557/tlc/admission_join_withdraw.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/156/execroot/_main/_tmp/702d403355386e9247b39bf9dea33557/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_join_withdraw
+Starting... (2026-11-24 00:25:23)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-24 00:25:24.
+Error: Invariant RefusedNeverServed is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ jpc = "join"
+/\ spc = "idle"
+/\ started = FALSE
+/\ told = "none"
+/\ k = "absent"
+/\ marked = FALSE
+
+State 2: <Join line 75, col 9 to line 79, col 43 of module admission_join_withdraw>
+/\ jpc = "lost"
+/\ spc = "idle"
+/\ started = FALSE
+/\ told = "none"
+/\ k = "waiting"
+/\ marked = FALSE
+
+State 3: <Decide line 89, col 11 to line 94, col 45 of module admission_join_withdraw>
+/\ jpc = "lost"
+/\ spc = "starting"
+/\ started = FALSE
+/\ told = "none"
+/\ k = "theirs"
+/\ marked = TRUE
+
+State 4: <Start line 97, col 10 to line 100, col 46 of module admission_join_withdraw>
+/\ jpc = "lost"
+/\ spc = "done"
+/\ started = TRUE
+/\ told = "none"
+/\ k = "theirs"
+/\ marked = TRUE
+
+State 5: <Cancel line 137, col 11 to line 142, col 47 of module admission_join_withdraw>
+/\ jpc = "cancelled"
+/\ spc = "done"
+/\ started = TRUE
+/\ told = "none"
+/\ k = "theirs"
+/\ marked = TRUE
+
+State 6: <Release line 146, col 12 to line 151, col 48 of module admission_join_withdraw>
+/\ jpc = "done"
+/\ spc = "done"
+/\ started = TRUE
+/\ told = "refused"
+/\ k = "gone"
+/\ marked = TRUE
+
+28 states generated, 22 distinct states found, 3 states left on queue.
+The depth of the complete state graph search is 6.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 3 and the 95th percentile is 3).
+Finished in 03s at (2026-11-24 00:25:24)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant RefusedNeverServed is violated
+================================================================================
+[23 / 25] 2 / 4 tests; Testing //formal:admission_join_withdraw_test; 1s linux-sandbox ... (2 actions running)
+[23 / 25] 2 / 4 tests; Testing //formal:admission_join_withdraw_test; 3s linux-sandbox, disk-cache ... (2 actions running)
+INFO: From Testing //formal:admission_join_withdraw_test:
+==================== Test output for //formal:admission_join_withdraw_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 16 and seed -7110196508855983259 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/157/execroot/_main/_tmp/287c33802e27468ae44c0f87b86cc267/tlc/admission_join_withdraw.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/157/execroot/_main/_tmp/287c33802e27468ae44c0f87b86cc267/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_join_withdraw
+Starting... (2026-11-24 00:25:26)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-24 00:25:27.
+Progress(6) at 2026-11-24 00:25:27: 38 states generated, 24 distinct states found, 0 states left on queue.
+Checking temporal properties for the complete state space with 24 total distinct states at (2026-11-24 00:25:27)
+Finished checking temporal properties in 00s at 2026-11-24 00:25:27
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 1.8E-17
+38 states generated, 24 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 6.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 5 and the 95th percentile is 4).
+Finished in 02s at (2026-11-24 00:25:27)
+tlc_test: TLC exited with status 0
+tlc_test: PASS: no error found
+================================================================================
+INFO: From Testing //formal:known_bug_admission_join_withdraw_release_first_test:
+==================== Test output for //formal:known_bug_admission_join_withdraw_release_first_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 32 and seed 3580101904363051873 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/158/execroot/_main/_tmp/fdf8cb010c100cedca7e9216c7ed9042/tlc/admission_join_withdraw.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/158/execroot/_main/_tmp/fdf8cb010c100cedca7e9216c7ed9042/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_join_withdraw
+Starting... (2026-11-24 00:25:26)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-24 00:25:27.
+Error: Invariant RefusedNeverServed is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ jpc = "join"
+/\ spc = "idle"
+/\ started = FALSE
+/\ told = "none"
+/\ k = "absent"
+/\ marked = FALSE
+
+State 2: <Join line 75, col 9 to line 79, col 43 of module admission_join_withdraw>
+/\ jpc = "lost"
+/\ spc = "idle"
+/\ started = FALSE
+/\ told = "none"
+/\ k = "waiting"
+/\ marked = FALSE
+
+State 3: <Decide line 89, col 11 to line 94, col 45 of module admission_join_withdraw>
+/\ jpc = "lost"
+/\ spc = "starting"
+/\ started = FALSE
+/\ told = "none"
+/\ k = "theirs"
+/\ marked = TRUE
+
+State 4: <Start line 97, col 10 to line 100, col 46 of module admission_join_withdraw>
+/\ jpc = "lost"
+/\ spc = "done"
+/\ started = TRUE
+/\ told = "none"
+/\ k = "theirs"
+/\ marked = TRUE
+
+State 5: <Release line 146, col 12 to line 151, col 48 of module admission_join_withdraw>
+/\ jpc = "released"
+/\ spc = "done"
+/\ started = TRUE
+/\ told = "none"
+/\ k = "gone"
+/\ marked = TRUE
+
+State 6: <Cancel line 137, col 11 to line 142, col 47 of module admission_join_withdraw>
+/\ jpc = "done"
+/\ spc = "done"
+/\ started = TRUE
+/\ told = "refused"
+/\ k = "gone"
+/\ marked = TRUE
+
+30 states generated, 25 distinct states found, 5 states left on queue.
+The depth of the complete state graph search is 6.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 3 and the 95th percentile is 3).
+Finished in 02s at (2026-11-24 00:25:27)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant RefusedNeverServed is violated
+================================================================================
+INFO: Found 4 test targets...
+INFO: Elapsed time: 9.440s, Critical Path: 6.79s
+INFO: 9 processes: 16 action cache hit, 5 internal, 8 linux-sandbox.
+INFO: Build completed successfully, 9 total actions
+//formal:admission_join_withdraw_test                                    PASSED in 3.0s
+//formal:known_bug_admission_join_withdraw_cancel_first_test             PASSED in 4.0s
+//formal:known_bug_admission_join_withdraw_no_mark_test                  PASSED in 3.6s
+//formal:known_bug_admission_join_withdraw_release_first_test            PASSED in 2.7s
+
+Executed 4 out of 4 tests: 4 tests pass.
