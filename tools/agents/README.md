@@ -1443,7 +1443,10 @@ started on an admitted entry carries `--reservation-id ID`: it asks
 admission nothing, and the reservation is released, as a failed start, on
 every way out before the job starts. A record such a run leaves on one of
 foreman's own refusals has no `--reservation-id`, so its re-run asks
-admission again. Foreman names each check's reservation
+admission again. An abbreviation of the flag (`--reservation`) is not
+removed from the record; row F1029 is to close that, by setting
+`allow_abbrev=False` on foreman's parser.
+Foreman names each check's reservation
 (`--reservation-id`) before it asks. When a run ends before its job
 starts, by a refusal (a later
 model's check, the meters, the Go reserve, a cancelled deferred launch, a
