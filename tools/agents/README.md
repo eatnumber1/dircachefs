@@ -1398,7 +1398,8 @@ python3 -I tools/agents/admission.py decide \
     [--reservations FILE] [--now WHEN]
 python3 -I tools/agents/admission.py waiting [--running-from-proc ROOT] \
     [--reservations FILE] [--now WHEN]
-python3 -I tools/agents/admission.py cancel ID [--reservations FILE] [--now WHEN]
+python3 -I tools/agents/admission.py cancel ID [--running-from-proc ROOT] \
+    [--reservations FILE] [--now WHEN]
 python3 -I tools/agents/admission.py measure [--sessions DIR] \
     [--main-transcripts DIR] [--runs DIR] [--pools FILE] [--history FILE] \
     [--out FILE] [--coverage-measurements FILE] [--now WHEN]
@@ -1430,14 +1431,18 @@ entries, pools and times (`deferred_launch.launch_object`). It exits 4 printing
 `foreman: waiting as entry ID: REASON` and writes no deferred record; the
 job starts when a decision admits the entry. A join whose decision admits
 the job goes on with its reservation. A join that gives no answer, or
-raises, is withdrawn by one `admission.py cancel ID`, which removes the
-entry whether it waits or is reserved for nobody or for this run, and
-nothing is released after it
-(`formal/admission_join_withdraw.tla:Withdraw`): the run is refused, exit
-2. When a starter holds the entry's reservation, the cancel leaves it
-(exit 4) and the run exits 4 waiting as the entry; when the cancel gives no
-answer, the run exits 3, saying that the entry may still be served and
-that `admission.py waiting` lists it. A sweep's run of a record
+raises, is withdrawn by one `admission.py cancel ID`, with the
+`--running-from-proc` the checks read, which removes the entry whether it
+waits or is reserved for nobody or for this run, and nothing is released
+after it (`formal/admission_join_withdraw.tla:Withdraw`, Variant
+"tombstone"): the run is refused, exit 2. When a starter holds the entry's
+reservation, the cancel leaves it (exit 4), and when a decision served the
+entry and its reservation has gone since (exit 5: a failed start, its
+holder's end or completion), the job started or waits as a deferred
+record; either way the run exits 4 waiting as the entry. When the cancel
+gives no answer, or raises, the run exits 3 (a raise goes on as the join's
+own error), saying that the entry may still be served and that
+`admission.py waiting` lists it. A sweep's run of a record
 (`--deferred-id`) still rewrites its record (below). A run the starter
 started on an admitted entry carries `--reservation-id ID`: it asks
 admission nothing, and the reservation is released, as a failed start, on
@@ -1483,13 +1488,21 @@ the walk (`formal/admission_waiting_set.tla:Fail`).
 walk order with refusal reasons, blocking ids, or `fits now` for work a
 decision would reserve. `cancel ID` removes waiting work under the lock,
 or its open reservation when no process or the caller holds it, exiting 1
-when there is neither and 4, leaving it, when another process holds the
-reservation; a caller can then ask `decide --event cancel`.
+when there is neither, 4, leaving it, when another process holds the
+reservation, and 5 when a decision served the entry and the reservation
+has gone since; a caller can then ask `decide --event cancel`. The caller
+is cancel's parent process, read under `--running-from-proc`; one that
+has gone holds nothing, and cancel still removes what no process holds.
 All use the same `--reservations` file as `check`. `--now` is a replay time
 that names its timezone, not a timestamp retained in a waiting request.
 
-The optional ledger keys are `waiting` (entry id to entry) and `arrivals`
-(the nonnegative integer last arrival assigned). Old ledgers read as an
+The optional ledger keys are `waiting` (entry id to entry), `arrivals`
+(the nonnegative integer last arrival assigned) and `served` (entry id to
+the time its mark ends): a decision that reserves an entry marks it served
+in the same transaction, and the mark outlives the reservation, until the
+latest window end of its charges and at least seven days
+(`EVENT_RETENTION`), so that a cancel after the reservation went answers
+exit 5, not 1. Old ledgers read as an
 empty set with counter zero. Each entry has `owner` (the coordinator name,
 else reservation owner), `kind` (`turn` with `--turn`, else `launch`),
 immutable `arrival`, `created_at`, `pools`, and `argv` (check arguments

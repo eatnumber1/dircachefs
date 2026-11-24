@@ -322,6 +322,13 @@ class Ledger:
             seen.add(entry["arrival"])
         if not isinstance(body.get("meters", {}), dict):
             raise ValueError("invalid reservation meters")
+        served = body.get("served", {})
+        if not isinstance(served, dict) or not all(
+                isinstance(key, str) and key and isinstance(until, str)
+                for key, until in served.items()):
+            raise ValueError("invalid served marks")
+        for until in served.values():
+            instant(until)
         for key, entry in body["reservations"].items():
             if (not isinstance(key, str) or not key
                     or not isinstance(entry, dict)
@@ -433,22 +440,28 @@ class Ledger:
         return self.body.get("waiting", {}).pop(key, None) is not None
 
     def withdraw(self, key, holder):
-        """Cancel `key`, waiting or reserved for nobody or for `holder`
-        (formal/admission_join_withdraw.tla:Withdraw): "removed", "held"
-        when another process holds its open reservation and starts it,
-        or "none". A join that gave no answer may have left its entry
-        either way, and one transaction takes both, so no decision can
-        reserve the entry between a cancel and a release."""
+        """Cancel `key`: waiting, or reserved for nobody or for `holder`.
+
+        formal/admission_join_withdraw.tla:Withdraw, Variant "tombstone".
+        Returns "removed"; "held" when another process holds its open
+        reservation and starts it; "served" when a decision reserved it
+        (its mark, Ledger.reserve) and the reservation has gone since, by
+        a failed start, its holder's end or completion; or "none". A join
+        that gave no answer may have left its entry either way, and one
+        transaction takes them all, so no decision can reserve the entry
+        between a cancel and a release. `holder` None is a caller that
+        has gone, which holds nothing."""
         if self.remove(key):
             return "removed"
         entry = self.body["reservations"].get(key)
-        if (entry is None or "slot_pools" not in entry
-                or entry.get("completed_at")):
-            return "none"
-        if entry.get("holder") not in (None, holder):
-            return "held"
-        del self.body["reservations"][key]
-        return "removed"
+        if (entry is not None and "slot_pools" in entry
+                and not entry.get("completed_at")):
+            if entry.get("holder") not in (None, holder):
+                return "held"
+            del self.body["reservations"][key]
+            self.body.get("served", {}).pop(key, None)
+            return "removed"
+        return "served" if key in self.body.get("served", {}) else "none"
 
     def complete(self, key, now):
         entry = self.body["reservations"].get(key)
@@ -564,6 +577,9 @@ class Ledger:
             if not entry["charges"] and (
                     not entry.get("slot_pools") or entry.get("completed_at")):
                 del self.body["reservations"][key]
+        for key, until in list(self.body.get("served", {}).items()):
+            if now >= instant(until):
+                del self.body["served"][key]
         for event_key, event in list(self.body["breaches"].items()):
             if event["reservation"] in held:
                 event["seen"] = now.isoformat()
@@ -678,6 +694,14 @@ class Ledger:
                 self.body["reservations"][key]["holder"] = (
                     process_holder(os.getppid()) if holder is None
                     else dict(holder))
+                # The mark that a decision served `key` (Ledger.withdraw),
+                # which outlives the reservation: past the latest window
+                # end of its charges, and at least EVENT_RETENTION, far
+                # past a joiner's withdraw (foreman.EXTERNAL_TIMEOUT_S).
+                ends = [instant(charge["window_end"])
+                        for charge in live.values()]
+                self.body.setdefault("served", {})[key] = max(
+                    ends + [now + EVENT_RETENTION]).isoformat()
         self.reconcile(now)
         self.remove(key)
 

@@ -27,6 +27,7 @@
     admission.py waiting [--reservations FILE] [--now WHEN]
         [--running-from-proc ROOT]
     admission.py cancel ID [--reservations FILE] [--now WHEN]
+        [--running-from-proc ROOT]
     admission.py measure [--sessions DIR] [--main-transcripts DIR]
         [--runs DIR] [--pools FILE] [--history FILE] [--out FILE]
         [--coverage-measurements FILE] [--now WHEN]
@@ -51,9 +52,13 @@ dispatch only.
 
 cancel ID removes the waiting entry ID, or its open reservation when no
 process or the caller holds it (a join that gave no answer may have left
-either), and exits 0; it exits 1 when there is neither, and 4 when
-another process holds the reservation, which that process starts
-(formal/admission_join_withdraw.tla:Withdraw).
+either), and exits 0; it exits 1 when there is neither, 4 when another
+process holds the reservation, which that process starts, and 5 when a
+decision reserved the entry and the reservation has gone since: the job
+started or waits as a deferred record (formal/admission_join_withdraw.tla,
+Variant "tombstone"). The caller, the holder it may remove, is its parent
+process, read under --running-from-proc; a caller that has gone holds
+nothing.
 
 Main 370/379: otherwise-fit work starts unless a checked preferred-work
 schedule demonstrates quota or single-slot service displacement before expiry.
@@ -2209,14 +2214,24 @@ def _set_command(args, stdout, stderr, replay):
         path = expand(args.reservations)
         if args.command == "cancel":
             # The caller (foreman, withdrawing its join) is this process's
-            # parent, as a check's holder is.
-            holder = admission_reservations.process_holder(os.getppid())
+            # parent, as a check's holder is. One that has gone holds
+            # nothing (Ledger.withdraw).
+            caller = os.getppid()
+            started = admission_reservations.process_start_time(
+                caller, args.running_from_proc or "/proc")
+            holder = (None if started is None else
+                      {"pid": caller, "start_time": started})
             with admission_reservations.transaction(path) as ledger:
                 done = ledger.withdraw(args.id, holder)
             if done == "held":
                 print("admission: entry %s is reserved by another process, "
                       "which starts it" % args.id, file=stderr)
                 return HELD
+            if done == "served":
+                print("admission: entry %s was served by a decision: its "
+                      "job started, or waits as a deferred record"
+                      % args.id, file=stderr)
+                return SERVED
             return 0 if done == "removed" else 1
 
         def judge(key, entry, now):
@@ -2378,6 +2393,12 @@ NOT_CAPACITY = 3
 # foreman.py's own waiting entry).
 HELD = 4
 
+# cancel's exit when a decision reserved the entry and its reservation has
+# gone since (a failed start, its holder's end, completion): the job started
+# or waits as a deferred record, and the caller's job is not refused
+# (formal/admission_join_withdraw.tla, Variant "tombstone").
+SERVED = 5
+
 
 def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     args = _parse(argv)
@@ -2453,6 +2474,8 @@ def _parser():
         "cancel", help="remove waiting work, or its reservation no other "
         "process holds")
     cancel.add_argument("id")
+    cancel.add_argument("--running-from-proc", default=None, metavar="ROOT",
+                        help="the caller's process")
     for command in (decide_command, waiting, cancel):
         command.add_argument("--reservations", default=DEFAULT_RESERVATIONS)
         command.add_argument("--now", default=None)

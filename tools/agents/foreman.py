@@ -1973,7 +1973,9 @@ def admission_join(admission_cmd, entries, priority, proc_root, environ,
     no answer, or raised, and whatever it may have written is withdrawn
     (_withdraw), before anything else and before an exception goes on:
     `why` is then that no answer, Waiting when another process holds the
-    entry's reservation, or Unknown when the withdraw gave no answer."""
+    entry's reservation or a decision served it, or Unknown when the
+    withdraw gave no answer. A withdraw that raises is said on stderr, and
+    the error being unwound goes on."""
     names = list(dict.fromkeys(e for e in entries if e))
     key = "foreman-" + secrets.token_hex(8)
     cmd = _check_command(admission_cmd, names, priority, proc_root,
@@ -1998,28 +2000,38 @@ def admission_join(admission_cmd, entries, priority, proc_root, environ,
                            f"'admitted: {name}', which is no answer")
                     break
     except BaseException as error:
-        _withdraw(admission_cmd, environ, key,
-                  f"{type(error).__name__}: {error}")
+        try:
+            _withdraw(admission_cmd, environ, key,
+                      f"{type(error).__name__}: {error}", proc_root)
+        except Exception as lost:
+            # Raised here, it would replace the join's own error.
+            print(f"foreman: the withdraw of entry {key} raised "
+                  f"({type(lost).__name__}: {lost}): entry {key} may still "
+                  f"be served; `admission.py waiting` lists it while it "
+                  f"waits", file=sys.stderr)
         raise
     if why is None:
         held.take([key])
         return key, None
-    return key, _withdraw(admission_cmd, environ, key, why)
+    return key, _withdraw(admission_cmd, environ, key, why, proc_root)
 
 
-def _withdraw(admission_cmd, environ, key, why):
+def _withdraw(admission_cmd, environ, key, why, proc_root):
     """Withdraw entry `key` of a join that gave no answer (`why`): one
     `admission.py cancel`, which removes the entry waiting, or reserved
-    for nobody or for this run, in one transaction
-    (formal/admission_join_withdraw.tla:Withdraw). A release after it
-    would fail a reservation another process holds and starts, and a
-    release before it would let a decision reserve the entry between the
-    two, so nothing is released. Returns `why` when the entry is gone
-    (exit 0, or 1 when the join wrote none), Waiting when another process
-    holds it (exit 4), and Unknown when the cancel gave no answer; each
-    but the first is said on stderr."""
-    res, said = run_external(list(admission_cmd) + ["cancel", key], environ,
-                             "admission's cancel")
+    for nobody or for this run (its caller, read under `proc_root` as the
+    checks read it), in one transaction
+    (formal/admission_join_withdraw.tla:Withdraw, Variant "tombstone"). A
+    release after it would fail a reservation another process holds and
+    starts, and a release before it would let a decision reserve the entry
+    between the two, so nothing is released. Returns `why` when the entry
+    is gone (exit 0, or 1 when the join wrote none); Waiting when another
+    process holds it (exit 4) or a decision served it (exit 5: the job
+    started or waits as a deferred record); and Unknown when the cancel
+    gave no answer. Each but the first is said on stderr."""
+    res, said = run_external(
+        list(admission_cmd) + ["cancel", key, "--running-from-proc",
+                               proc_root], environ, "admission's cancel")
     if not said and res.returncode in (0, 1):
         return why
     if not said and res.returncode == 4:
@@ -2027,6 +2039,12 @@ def _withdraw(admission_cmd, environ, key, why):
               f"starts it: {res.stderr.strip()}", file=sys.stderr)
         return Waiting(f"its join gave no answer ({why}), and a starter "
                        f"holds its reservation")
+    if not said and res.returncode == 5:
+        print(f"foreman: the job's entry {key} was served by a decision: "
+              f"{res.stderr.strip()}", file=sys.stderr)
+        return Waiting(f"its join gave no answer ({why}), and a decision "
+                       f"served its entry: the job started or waits as a "
+                       f"deferred record")
     said = said or res.stderr.strip() or f"exit {res.returncode}"
     unknown = Unknown(
         f"its join gave no answer ({why}), and so did its withdraw "
