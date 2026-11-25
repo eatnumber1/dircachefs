@@ -93,6 +93,7 @@ import time
 import tomllib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import admission  # noqa: E402
 import admission_policy  # noqa: E402
 import dashboard_lanes  # noqa: E402
 import foreman  # noqa: E402
@@ -983,12 +984,65 @@ def turn_coordinator(files, names):
     return best
 
 
+def session_foreman_name(files):
+    """The session's own foreman name, foreman-N, read from the state file's
+    basename (foreman-N.session.json), or None when the basename is not of
+    that form. A follow-up row is the session's own when the leading token of
+    its owner cell is this name or the session's roster name (F1233)."""
+    number = tell.foreman_number(files.state)
+    return "foreman-" + number if number is not None else None
+
+
+def _owner_token(owner):
+    """The owner of a follow-up row (F1233): the leading token of its owner
+    cell, lower-cased, a foreman-N or a roster name. What follows it
+    (parentheses, a filer, a sub-foreman's parent, a former number) names
+    no owner, and a token matches whole, never as a substring ("dijk" is
+    not "dijkstra")."""
+    tokens = re.findall(r"[0-9A-Za-z-]+", owner)
+    return tokens[0].lower() if tokens else ""
+
+
+def owner_outage_claims(files):
+    """The outage claims the session's own foreman owns (F1233): one per open
+    OUTAGE follow-up row at the tip of main (admission.outage_rows) whose
+    owner cell's leading token (_owner_token) is the session's foreman name
+    (session_foreman_name, foreman-N) or the roster name the efforts table
+    gives foreman N (coordinator_name). Owners are written as names
+    ("Dijkstra (containment)"), so the roster name is the match that
+    reaches them. The rows are read at turn time, so the claims are an
+    admission input, not part of the inbox model (formal/foreman_inbox.tla).
+    A session whose state file names no foreman, or whose rows cannot be
+    listed or read, contributes no claim: fail closed, no exception; a
+    roster that cannot be read or names no foreman N falls back to the
+    foreman-N match alone."""
+    name = session_foreman_name(files)
+    if name is None:
+        return []
+    roster = coordinator_name(files.state)
+    try:
+        rows = admission.outage_rows(admission.TOOLS)
+    except OSError:
+        return []
+    if rows is None:
+        return []
+    claims = []
+    for row, parsed in rows:
+        owner = _owner_token(parsed["owner"])
+        if owner == name or (roster is not None and roster == owner):
+            claims.append({"owner": "outage:" + row, "priority": 1,
+                           "outage": row})
+    return claims
+
+
 def turn_claims(files, names):
     """The work claims the deciding messages among `names` donate to their
     turn (admission.py check --work-claims): those recorded on each file
-    (CLAIMS_ATTR), else a claim at the class of its recorded sender. A
-    message that is not deciding donates only its outage claims, which
-    need no --deciding (F998); each claim appears once."""
+    (CLAIMS_ATTR), else a claim at the class of its recorded sender; and, for
+    the session's own foreman, one outage claim per open OUTAGE follow-up row
+    whose owner names it (owner_outage_claims, F1233), read from the tip of
+    main at turn time. A message that is not deciding donates only its outage
+    claims, which need no --deciding (F998); each claim appears once."""
     result = []
     for name in names:
         path = os.path.join(files.inbox, name)
@@ -1015,15 +1069,20 @@ def turn_claims(files, names):
         for claim in admission_policy.read_claims(text):
             if claim not in result:
                 result.append(claim)
+    for claim in owner_outage_claims(files):
+        if claim not in result:
+            result.append(claim)
     return result
 
 
-def admission_refusal(files, state, names, environ):
+def admission_refusal(files, state, names, environ, *, claims):
     """Why admission does not admit the turn that reads `names`, or None:
     `admission.py check --model M --priority 3`, with --deciding when a
     message is deciding (is_deciding). A model of no pool is admitted. A command
     that cannot run, does not answer in time or exits 0 without
-    `admitted: M` is no answer, and refuses (the drainer fails closed)."""
+    `admitted: M` is no answer, and refuses (the drainer fails closed).
+    `claims` is the turn's already-computed work claims.
+    """
     deciding = deciding_by_role(files.state)
     queued_at = None
     for name in names:
@@ -1040,7 +1099,7 @@ def admission_refusal(files, state, names, environ):
     cmd = shlex.split(environ.get("DCFS_ADMISSION_CMD") or DEFAULT_ADMISSION)
     cmd += ["check", "--model", model, "--priority", "3", "--coordinator",
             turn_coordinator(files, names)]
-    cmd += ["--work-claims", json.dumps(turn_claims(files, names))]
+    cmd += ["--work-claims", json.dumps(claims)]
     if environ.get("DCFS_TURN_RESERVATION"):
         cmd += ["--reservation-id", environ["DCFS_TURN_RESERVATION"]]
     # The turns waiting in the other sessions' inboxes are the queued work
@@ -1153,7 +1212,10 @@ def drain_held(files, environ, bins, unread, reported):
             return
         turn_env = dict(environ, DCFS_TURN_RESERVATION=os.urandom(16).hex())
         with open(files.state, encoding="utf-8") as f:
-            reason = admission_refusal(files, json.load(f), names, turn_env)
+            state = json.load(f)
+        claims = turn_claims(files, names)
+        reason = admission_refusal(files, state, names, turn_env,
+                                   claims=claims)
         if reason:
             defer(files, reason, keys, unread, reported)
             return
@@ -1175,7 +1237,8 @@ def drain_held(files, environ, bins, unread, reported):
                 complete_reservation(turn_env)
 
         if not run_batch(files, turn_env, bins, names, legacy,
-                         keys & old_mark, unread, reported, complete_once):
+                         keys & old_mark, unread, reported, complete_once,
+                         claims=claims):
             unread |= keys
         complete_once()
         liveness_scan.after_event(files.directory, environ)
@@ -1207,10 +1270,11 @@ def ack(files, names, legacy):
 
 
 def run_batch(files, environ, bins, names, legacy, repeated, unread,
-              reported, on_end=None):
+              reported, on_end=None, *, claims):
     """One turn with every listed message; returns whether it read them.
     A claude turn calls on_end at each result (Turn.run); the other CLIs
-    exit at their turn's end, after which the caller completes it."""
+    exit at their turn's end, after which the caller completes it. `claims`
+    is the turn's already-computed work claims."""
     ids = [f"pending-{i}" for i in range(1, len(legacy or ()) + 1)]
     ids += [str(int(name)) for name in names]
 
@@ -1225,7 +1289,7 @@ def run_batch(files, environ, bins, names, legacy, repeated, unread,
     # The runs the turn starts ask admission as the coordinator it runs as.
     turn = Turn(files, state, dict(
         environ, DCFS_COORDINATOR=turn_coordinator(files, names),
-        DCFS_WORK_CLAIMS=json.dumps(turn_claims(files, names)),
+        DCFS_WORK_CLAIMS=json.dumps(claims),
         DCFS_TURN_ORIGINS=json.dumps(turn_origins(files, names))), bins)
     if "session" not in state:
         # The first turn only learns the session ID: the messages run after

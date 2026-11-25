@@ -867,23 +867,32 @@ REPOSITORY_GIT_VARIABLES = frozenset((
     "GIT_PREFIX", "GIT_SHALLOW_FILE", "GIT_COMMON_DIR", "GIT_NAMESPACE"))
 
 
-def row_line(row, tools=TOOLS):
-    """The first line of follow-up row `row`'s file at the tip of main, or
-    None when it cannot be read (no repository, no such row, git's failure).
-    Main is the checkout above lanes/ for the tools of a lane
-    (<main>/lanes/lane-N/tools/agents), else the checkout that holds
-    `tools` (main's own: <main>/tools/agents, which the drainer runs): not
-    the lane's own files, so a job launched with a lane's older tools still
-    sees an outage opened on main since. OSError when git cannot run."""
+def main_checkout_env(tools):
+    """(main, env) for a git command that reads the tip of main: main is the
+    checkout above lanes/ for the tools of a lane (<main>/lanes/lane-N/tools/
+    agents), else the checkout that holds `tools` (main's own:
+    <main>/tools/agents, which the drainer runs): not the lane's own files, so
+    a job launched with a lane's older tools still sees an outage opened on
+    main since. env is the caller's with the variables that select a
+    repository, its objects or its refs (REPOSITORY_GIT_VARIABLES) stripped,
+    and GIT_CEILING_DIRECTORIES set so git finds main's own repository,
+    nowhere else: not above main (a plain directory below a home directory of
+    dotfiles), not the one the caller's environment names."""
     checkout = os.path.dirname(os.path.dirname(tools))
     main = os.path.realpath(
         admission_policy.main_checkout_of(checkout) or checkout)
-    # git must find main's own repository, nowhere else: not above main (a
-    # plain directory below a home directory of dotfiles), not the one the
-    # caller's environment names (REPOSITORY_GIT_VARIABLES).
     env = {name: value for name, value in os.environ.items()
            if name not in REPOSITORY_GIT_VARIABLES}
     env["GIT_CEILING_DIRECTORIES"] = os.path.dirname(main)
+    return main, env
+
+
+def row_line(row, tools=TOOLS):
+    """The first line of follow-up row `row`'s file at the tip of main, or
+    None when it cannot be read (no repository, no such row, git's failure).
+    Main and the environment are main_checkout_env's. OSError when git cannot
+    run."""
+    main, env = main_checkout_env(tools)
     shown = subprocess.run(
         ["git", "-C", main, "show",
          "refs/heads/main:" + followups.row_file(row)],
@@ -893,24 +902,98 @@ def row_line(row, tools=TOOLS):
     return shown.stdout.split("\n")[0]
 
 
+def _row_line_parsed(line):
+    """The row line as followups.COLUMNS, or None if absent or not six."""
+    if line is None:
+        return None
+    fields = line.split("\t")
+    if len(fields) != len(followups.COLUMNS):
+        return None
+    return dict(zip(followups.COLUMNS, fields))
+
+
+def _open_outage(parsed):
+    """The parsed row while it is an open OUTAGE, else None."""
+    if parsed is None:
+        return None
+    if not (parsed["trigger"].strip().startswith("OUTAGE")
+            and followups.is_open(parsed)):
+        return None
+    return parsed
+
+
 def row_is_open_outage(row, tools=TOOLS):
-    """Whether follow-up row `row` (row_line) is an open outage: followups
-    reads it as open (is_open) and its trigger starts with "OUTAGE". A row
-    that cannot be read is not one: no answer is no exemption."""
+    """Whether the first line of follow-up row `row` is an open outage.
+
+    A row that cannot be read is not one: no answer is no exemption.
+    """
     try:
-        line = row_line(row, tools)
+        return _open_outage(
+            _row_line_parsed(row_line(row, tools))) is not None
     except (OSError, ValueError):
         # OSError: git cannot run; ValueError: its output is not UTF-8
         # (UnicodeDecodeError, text=True).
         return False
-    if line is None:
-        return False
-    fields = line.split("\t")
-    if len(fields) < len(followups.COLUMNS):
-        return False
-    parsed = dict(zip(followups.COLUMNS, fields))
-    return (parsed["trigger"].strip().startswith("OUTAGE")
-            and followups.is_open(parsed))
+
+
+def _outage_record(record, prefix):
+    """The (id, parsed row) of a line-1 git grep record, else None. The
+    grep reads refs/heads/main over the followups directory alone, so each
+    record's path carries `prefix`. The record is the path, the line number
+    and the line, split on the first two NULs only (-n -z): -I skips files
+    git judges binary, but git looks only at the start of a file, so a
+    later NUL stays in the line, where the six-column check rejects it."""
+    raw_path, number, raw_line = record.split(b"\0", 2)
+    if number != b"1":
+        return None
+    try:
+        path = raw_path.decode("utf-8")
+        line = raw_line.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    row = followups.id_of(path[len(prefix):])
+    if row is None:
+        return None
+    parsed = _open_outage(_row_line_parsed(line))
+    if parsed is None or parsed["id"] != row:
+        return None
+    return row, parsed
+
+
+def outage_rows(tools=TOOLS):
+    """The open OUTAGE rows at the tip of main, as (id, parsed row) pairs in
+    followups.number_order, from one git grep that matches every line that
+    contains OUTAGE, of which only each file's first line is kept. A
+    malformed or non-UTF-8 row is skipped. None means the rows cannot be read
+    (no repository or git failure); no matches is []. OSError when git cannot
+    run."""
+    main, env = main_checkout_env(tools)
+    # git grep's usage (read 2026-11-25): -n shows line numbers, -I skips
+    # binary files and -z prints NUL after filenames. The -n -z record is
+    # path, line number and contents, NUL-separated. Bytes keep one row's
+    # encoding from hiding the rest; _outage_record takes only line 1.
+    # --no-color: main's .git/config may set color.grep (or color.ui) to
+    # always, which wraps each match in ANSI escapes even into a pipe and
+    # would hide the OUTAGE text and the line number from the checks.
+    found = subprocess.run(
+        ["git", "-C", main, "grep", "--no-color", "-n", "-z", "-I",
+         "-e", "OUTAGE", "refs/heads/main", "--",
+         followups.FOLLOWUPS_DIR_PATH + "/"],
+        capture_output=True, check=False, env=env)
+    if found.returncode == 1:
+        return []
+    if found.returncode != 0:
+        return None
+    prefix = "refs/heads/main:" + followups.FOLLOWUPS_DIR_PATH + "/"
+    rows = []
+    for record in found.stdout.split(b"\n"):
+        if not record:
+            continue
+        row = _outage_record(record, prefix)
+        if row is not None:
+            rows.append(row)
+    rows.sort(key=lambda item: followups.number_order(item[0]))
+    return rows
 
 
 def outage_row(job, now, tools=TOOLS):

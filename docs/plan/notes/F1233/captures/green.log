@@ -1,0 +1,31 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --nocache_test_results //tools/agents:admission_test //tools/agents:foreman_session_test //tools/agents:tell_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-151
+code: the code commit tree, with the fixed admission.py and foreman_session.py
+date: 2026-11-25T11:41:00-08:00
+---
+INFO: Invocation ID: 8bfb45ea-604a-4f10-888f-37dcbaf9134b
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 3 targets (0 packages loaded, 0 targets configured)
+Analyzing: 3 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 3 targets (2 packages loaded, 226 targets configured).
+[19 / 21] Testing //tools/agents:admission_test; 1s linux-sandbox ... (2 actions running)
+[292 / 294] 1 / 3 tests; Testing //tools/agents:admission_test; 2s linux-sandbox ... (2 actions, 1 running)
+[293 / 295] 1 / 3 tests; Testing //tools/agents:admission_test; 4s linux-sandbox ... (2 actions running)
+[293 / 295] 1 / 3 tests; Testing //tools/agents:admission_test; 13s linux-sandbox ... (2 actions running)
+[293 / 295] 1 / 3 tests; Testing //tools/agents:admission_test; 17s disk-cache, linux-sandbox ... (2 actions running)
+[294 / 295] 2 / 3 tests; Testing //tools/agents:foreman_session_test; 16s linux-sandbox
+[294 / 295] 2 / 3 tests; Testing //tools/agents:foreman_session_test; 26s linux-sandbox
+[294 / 295] 2 / 3 tests; Testing //tools/agents:foreman_session_test; 47s disk-cache, linux-sandbox
+INFO: Found 3 test targets...
+INFO: Elapsed time: 51.078s, Critical Path: 47.58s
+INFO: 7 processes: 288 action cache hit, 4 internal, 6 linux-sandbox.
+INFO: Build completed successfully, 7 total actions
+//tools/agents:admission_test                                            PASSED in 17.7s
+//tools/agents:foreman_session_test                                      PASSED in 47.4s
+//tools/agents:tell_test                                                 PASSED in 1.3s
+
+Executed 3 out of 3 tests: 3 tests pass.
+exit: 0

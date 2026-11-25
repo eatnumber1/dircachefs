@@ -66,21 +66,27 @@ def foremen(text):
 UNKNOWN_COORDINATOR = "unknown"
 
 
+def foreman_number(state_path):
+    """The decimal N of a foreman-N session file's basename, else None."""
+    match = re.match(r"foreman-(\d+)\.", os.path.basename(state_path))
+    return match.group(1) if match else None
+
+
 def coordinator_name(state_path, efforts=None):
     """The lower-case name the efforts roster gives the coordinator whose
     session file is `state_path` (foreman-N.session.json), or None: a file
     with no foreman number, a roster that cannot be read or one with no row
     for N."""
-    match = re.match(r"foreman-(\d+)\.", os.path.basename(state_path))
-    if not match:
+    number = foreman_number(state_path)
+    if number is None:
         return None
     try:
         with open(efforts or DEFAULT_EFFORTS, encoding="utf-8") as f:
             names = foremen(f.read())
     except (OSError, ValueError, AttributeError, TypeError):
         return None
-    return next((name for name, number in names.items()
-                 if number == int(match.group(1))), None)
+    return next((name for name, foreman in names.items()
+                 if foreman == int(number)), None)
 
 
 MAIN = "main"
@@ -95,7 +101,7 @@ def sender_label(environ, efforts=None):
     name = coordinator_name(state, efforts) if state else None
     if not name:
         return UNKNOWN_COORDINATOR
-    number = re.match(r"foreman-(\d+)\.", os.path.basename(state)).group(1)
+    number = foreman_number(state)
     return "%s (foreman-%s)" % (name.capitalize(), number)
 
 

@@ -1,0 +1,743 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --nocache_test_results //tools/agents:admission_test //tools/agents:foreman_session_test //tools/agents:tell_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-151
+code: the base's admission.py, foreman_session.py and tell.py (00f6f65fc) under the tests commit's tests
+date: 2026-11-25T10:55:27-08:00
+---
+INFO: Invocation ID: 1f91ba13-ad11-4621-9f7a-e43b0adcad76
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 3 targets (0 packages loaded, 0 targets configured)
+Analyzing: 3 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 3 targets (0 packages loaded, 14 targets configured).
+[292 / 295] Testing //tools/agents:admission_test; 1s linux-sandbox ... (2 actions running)
+FAIL: //tools/agents:tell_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/tell_test/test.log)
+INFO: From Testing //tools/agents:tell_test:
+==================== Test output for //tools/agents:tell_test:
+E..E.......................
+======================================================================
+ERROR: test_a_basename_without_a_foreman_number_gives_none (__main__.TellTest.test_a_basename_without_a_foreman_number_gives_none)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/545/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 149, in test_a_basename_without_a_foreman_number_gives_none
+    self.assertIsNone(tell.foreman_number("the-session.json"))
+                      ^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tell' has no attribute 'foreman_number'
+
+======================================================================
+ERROR: test_a_foreman_session_basename_gives_its_foreman_number (__main__.TellTest.test_a_foreman_session_basename_gives_its_foreman_number)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/545/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 145, in test_a_foreman_session_basename_gives_its_foreman_number
+    self.assertEqual(tell.foreman_number("foreman-11.session.json"),
+                     ^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tell' has no attribute 'foreman_number'
+
+----------------------------------------------------------------------
+Ran 27 tests in 0.535s
+
+FAILED (errors=2)
+================================================================================
+[293 / 295] 1 / 3 tests, 1 failed; Testing //tools/agents:admission_test; 2s linux-sandbox ... (2 actions running)
+[293 / 295] 1 / 3 tests, 1 failed; Testing //tools/agents:admission_test; 10s disk-cache, linux-sandbox ... (2 actions running)
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+INFO: From Testing //tools/agents:admission_test:
+==================== Test output for //tools/agents:admission_test:
+................................................................................................................................E.EF.E.EE.EEEEE...........................................................E...............................................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --join
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --no 2026-11-04T12:00:00+00:00
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --no x
+.........usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --parent F158
+.............................................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+........
+======================================================================
+ERROR: test_a_row_file_whose_first_line_names_another_id_is_no_row (__main__.OutageMainTest.test_a_row_file_whose_first_line_names_another_id_is_no_row)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/544/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 4031, in test_a_row_file_whose_first_line_names_another_id_is_no_row
+    self.assertEqual(admission.outage_rows(self.tools), [])
+                     ^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'outage_rows'. Did you mean: 'outage_row'?
+
+======================================================================
+ERROR: test_a_row_line_that_is_not_six_columns_is_skipped (__main__.OutageMainTest.test_a_row_line_that_is_not_six_columns_is_skipped)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/544/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 4021, in test_a_row_line_that_is_not_six_columns_is_skipped
+    self.assertEqual(admission.outage_rows(self.tools),
+                     ^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'outage_rows'. Did you mean: 'outage_row'?
+
+======================================================================
+ERROR: test_a_row_that_is_not_utf8_is_skipped_not_fatal (__main__.OutageMainTest.test_a_row_that_is_not_utf8_is_skipped_not_fatal)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/544/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 4015, in test_a_row_that_is_not_utf8_is_skipped_not_fatal
+    self.assertEqual(admission.outage_rows(self.tools),
+                     ^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'outage_rows'. Did you mean: 'outage_row'?
+
+======================================================================
+ERROR: test_coloured_git_grep_output_does_not_hide_open_outages (__main__.OutageMainTest.test_coloured_git_grep_output_does_not_hide_open_outages)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/544/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 3991, in test_coloured_git_grep_output_does_not_hide_open_outages
+    self.assertEqual(admission.outage_rows(self.tools),
+                     ^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'outage_rows'. Did you mean: 'outage_row'?
+
+======================================================================
+ERROR: test_main_checkout_env_names_main_and_a_repository_of_its_own (__main__.OutageMainTest.test_main_checkout_env_names_main_and_a_repository_of_its_own)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/544/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 3941, in test_main_checkout_env_names_main_and_a_repository_of_its_own
+    main, env = admission.main_checkout_env(self.tools)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'main_checkout_env'
+
+======================================================================
+ERROR: test_only_the_first_line_of_a_row_can_make_it_an_open_outage (__main__.OutageMainTest.test_only_the_first_line_of_a_row_can_make_it_an_open_outage)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/544/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 4003, in test_only_the_first_line_of_a_row_can_make_it_an_open_outage
+    self.assertEqual(admission.outage_rows(self.tools), [])
+                     ^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'outage_rows'. Did you mean: 'outage_row'?
+
+======================================================================
+ERROR: test_outage_rows_are_in_number_order (__main__.OutageMainTest.test_outage_rows_are_in_number_order)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/544/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 4008, in test_outage_rows_are_in_number_order
+    self.assertEqual([row for row, _ in admission.outage_rows(tools)],
+                                        ^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'outage_rows'. Did you mean: 'outage_row'?
+
+======================================================================
+ERROR: test_outage_rows_are_the_open_outages_of_main (__main__.OutageMainTest.test_outage_rows_are_the_open_outages_of_main)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/544/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 3983, in test_outage_rows_are_the_open_outages_of_main
+    self.assertEqual(admission.outage_rows(self.tools),
+                     ^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'outage_rows'. Did you mean: 'outage_row'?
+
+======================================================================
+ERROR: test_outage_rows_of_a_directory_that_is_no_repository_are_none (__main__.OutageMainTest.test_outage_rows_of_a_directory_that_is_no_repository_are_none)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/544/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 4036, in test_outage_rows_of_a_directory_that_is_no_repository_are_none
+    self.assertIsNone(admission.outage_rows(tools))
+                      ^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'outage_rows'. Did you mean: 'outage_row'?
+
+======================================================================
+ERROR: test_outage_rows_of_a_repository_with_no_outage_rows_are_empty (__main__.OutageMainTest.test_outage_rows_of_a_repository_with_no_outage_rows_are_empty)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/544/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 4041, in test_outage_rows_of_a_repository_with_no_outage_rows_are_empty
+    self.assertEqual(admission.outage_rows(tools), [])
+                     ^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'outage_rows'. Did you mean: 'outage_row'?
+
+======================================================================
+ERROR: test_a_coordinator_in_no_list_runs_turns_and_launches_as_one (__main__.PriorityClassTest.test_a_coordinator_in_no_list_runs_turns_and_launches_as_one)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/544/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2462, in test_a_coordinator_in_no_list_runs_turns_and_launches_as_one
+    self.assertIsNone(foreman_session.admission_refusal(
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: admission_refusal() takes 4 positional arguments but 5 were given
+
+======================================================================
+FAIL: test_a_row_line_with_more_than_six_columns_is_not_a_row (__main__.OutageMainTest.test_a_row_line_with_more_than_six_columns_is_not_a_row)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/544/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 3969, in test_a_row_line_with_more_than_six_columns_is_not_a_row
+    self.assertFalse(admission.row_is_open_outage("F1501", self.tools))
+AssertionError: True is not false
+
+----------------------------------------------------------------------
+Ran 312 tests in 9.510s
+
+FAILED (failures=1, errors=11)
+================================================================================
+[294 / 295] 2 / 3 tests, 2 failed; Testing //tools/agents:foreman_session_test; 10s linux-sandbox
+[294 / 295] 2 / 3 tests, 2 failed; Testing //tools/agents:foreman_session_test; 20s linux-sandbox
+[294 / 295] 2 / 3 tests, 2 failed; Testing //tools/agents:foreman_session_test; 37s disk-cache, linux-sandbox
+FAIL: //tools/agents:foreman_session_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/foreman_session_test/test.log)
+INFO: From Testing //tools/agents:foreman_session_test:
+==================== Test output for //tools/agents:foreman_session_test:
+....foreman_session: comply refusal rule-no-direct-test-run, turn continues
+.foreman_session: comply refusal rule-no-direct-test-run, turn continues
+..EEEE.foreman_session: deferred: first; the messages stay queued until admission admits the turn
+foreman_session: deferred: again; the messages stay queued until admission admits the turn
+./home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py:575: ResourceWarning: unclosed file <_io.TextIOWrapper name=5 mode='w' encoding='utf-8'>
+  feed.stdin = Stdin()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.foreman_session: comply refusal rule-no-direct-test-run, turn continues
+.EE...foreman_session: code: 52e5d3818efa 12 /home/russ/Sources/dircachefs/lanes/lane-14/.review/tmp/tmpcrfrksd2/tmpzzb5c9m6/tools/agents/foreman_session.py
+...foreman_session: code: e3b0c44298fc 12 /home/russ/Sources/dircachefs/lanes/lane-14/.review/tmp/tmpnqk65ode/foreman_session.py
+........E..foreman_session: code: e3b0c44298fc 12 /home/russ/Sources/dircachefs/lanes/lane-14/.review/tmp/tmpejurkpug/foreman_session.py
+........E......E.....EEEEEE.foreman_session: deferred: first; the messages stay queued until admission admits the turn
+foreman_session: deferred: second; the messages stay queued until admission admits the turn
+.......EE..........EEEEE.E.....EE.../home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session.py:728: ResourceWarning: unclosed file <_io.TextIOWrapper name=6 mode='w' encoding='utf-8'>
+  return self._deliver()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+...Eforeman_session: ack of a streamed batch failed: disk
+..../home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py:655: ResourceWarning: unclosed file <_io.TextIOWrapper name=6 mode='w' encoding='utf-8'>
+  feed.stdin = None
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.foreman_session: a turn failed while a wakeup is held or background tasks are running: stdin stays open, the CLI is not ended
+.....E.EEEEEEEEEEE...E..EEE.......E.........E.............E..........EEEEEF...E.E
+======================================================================
+ERROR: test_a_coordinator_scoped_claim_reaches_the_launches_unretyped (__main__.InboxTest.test_a_coordinator_scoped_claim_reaches_the_launches_unretyped)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1697, in test_a_coordinator_scoped_claim_reaches_the_launches_unretyped
+    self.assertTrue(foreman_session.run_batch(
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: run_batch() got an unexpected keyword argument 'claims'
+
+======================================================================
+ERROR: test_a_coordinator_that_is_deciding_by_role_asks_as_deciding (__main__.InboxTest.test_a_coordinator_that_is_deciding_by_role_asks_as_deciding)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1390, in test_a_coordinator_that_is_deciding_by_role_asks_as_deciding
+    why = foreman_session.admission_refusal(
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: admission_refusal() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_a_coordinator_that_is_not_claude_is_never_asked_warm (__main__.InboxTest.test_a_coordinator_that_is_not_claude_is_never_asked_warm)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 2305, in test_a_coordinator_that_is_not_claude_is_never_asked_warm
+    why = foreman_session.admission_refusal(
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: admission_refusal() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_a_coordinator_the_roster_cannot_name_asks_as_unknown (__main__.InboxTest.test_a_coordinator_the_roster_cannot_name_asks_as_unknown)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 2157, in test_a_coordinator_the_roster_cannot_name_asks_as_unknown
+    foreman_session.admission_refusal(
+TypeError: admission_refusal() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_a_donated_outage_claim_is_not_doubled_by_the_owner (__main__.InboxTest.test_a_donated_outage_claim_is_not_doubled_by_the_owner)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1935, in test_a_donated_outage_claim_is_not_doubled_by_the_owner
+    with unittest.mock.patch.object(foreman_session.admission, "TOOLS",
+                                    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_a_drained_turn_reads_the_owner_claims_once (__main__.InboxTest.test_a_drained_turn_reads_the_owner_claims_once)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 2066, in test_a_drained_turn_reads_the_owner_claims_once
+    with unittest.mock.patch.object(foreman_session.admission, "TOOLS",
+                                    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_a_gate_request_asks_admission_as_deciding (__main__.InboxTest.test_a_gate_request_asks_admission_as_deciding)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1340, in test_a_gate_request_asks_admission_as_deciding
+    why = foreman_session.admission_refusal(
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: admission_refusal() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_a_no_claim_turn_of_an_outage_owner_carries_its_outage_claim (__main__.InboxTest.test_a_no_claim_turn_of_an_outage_owner_carries_its_outage_claim)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1758, in test_a_no_claim_turn_of_an_outage_owner_carries_its_outage_claim
+    with unittest.mock.patch.object(foreman_session.admission, "TOOLS",
+                                    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_a_refused_turn_starts_no_lease (__main__.InboxTest.test_a_refused_turn_starts_no_lease)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 2319, in test_a_refused_turn_starts_no_lease
+    self.assertIsNotNone(self.ask(files))
+                         ^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 2260, in ask
+    return foreman_session.admission_refusal(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: admission_refusal() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_a_roster_name_in_the_owner_field_carries_the_claim (__main__.InboxTest.test_a_roster_name_in_the_owner_field_carries_the_claim)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1788, in test_a_roster_name_in_the_owner_field_carries_the_claim
+    with unittest.mock.patch.object(foreman_session.admission, "TOOLS",
+                                    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_a_roster_name_that_is_a_near_miss_carries_no_claim (__main__.InboxTest.test_a_roster_name_that_is_a_near_miss_carries_no_claim) (owner='dijkstras')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1825, in test_a_roster_name_that_is_a_near_miss_carries_no_claim
+    foreman_session.admission, "TOOLS", tools):
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_a_roster_name_that_is_a_near_miss_carries_no_claim (__main__.InboxTest.test_a_roster_name_that_is_a_near_miss_carries_no_claim) (owner='dijk')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1825, in test_a_roster_name_that_is_a_near_miss_carries_no_claim
+    foreman_session.admission, "TOOLS", tools):
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_a_roster_that_cannot_be_read_falls_back_to_the_foreman_number (__main__.InboxTest.test_a_roster_that_cannot_be_read_falls_back_to_the_foreman_number)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1896, in test_a_roster_that_cannot_be_read_falls_back_to_the_foreman_number
+    unittest.mock.patch.object(foreman_session.admission,
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_a_row_owned_by_another_foreman_carries_no_claim (__main__.InboxTest.test_a_row_owned_by_another_foreman_carries_no_claim)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1773, in test_a_row_owned_by_another_foreman_carries_no_claim
+    with unittest.mock.patch.object(foreman_session.admission, "TOOLS",
+                                    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_a_row_owned_by_another_foremans_roster_name_carries_no_claim (__main__.InboxTest.test_a_row_owned_by_another_foremans_roster_name_carries_no_claim)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1807, in test_a_row_owned_by_another_foremans_roster_name_carries_no_claim
+    with unittest.mock.patch.object(foreman_session.admission, "TOOLS",
+                                    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_a_state_file_with_no_foreman_number_is_not_deciding_by_role (__main__.InboxTest.test_a_state_file_with_no_foreman_number_is_not_deciding_by_role)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 2197, in test_a_state_file_with_no_foreman_number_is_not_deciding_by_role
+    foreman_session.admission_refusal(
+TypeError: admission_refusal() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_a_state_that_names_no_foreman_carries_no_owner_claim (__main__.InboxTest.test_a_state_that_names_no_foreman_carries_no_owner_claim)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1997, in test_a_state_that_names_no_foreman_carries_no_owner_claim
+    with unittest.mock.patch.object(foreman_session.admission, "TOOLS",
+                                    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_a_turn_after_the_lease_is_cold_and_starts_a_new_one (__main__.InboxTest.test_a_turn_after_the_lease_is_cold_and_starts_a_new_one)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 2291, in test_a_turn_after_the_lease_is_cold_and_starts_a_new_one
+    self.assertIsNone(self.ask(files))
+                      ^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 2260, in ask
+    return foreman_session.admission_refusal(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: admission_refusal() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_a_turn_asks_admission_as_the_coordinator_the_roster_names (__main__.InboxTest.test_a_turn_asks_admission_as_the_coordinator_the_roster_names)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1410, in test_a_turn_asks_admission_as_the_coordinator_the_roster_names
+    foreman_session.admission_refusal(
+TypeError: admission_refusal() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_a_turn_asks_admission_with_the_chains_of_the_live_seats (__main__.InboxTest.test_a_turn_asks_admission_with_the_chains_of_the_live_seats)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1444, in test_a_turn_asks_admission_with_the_chains_of_the_live_seats
+    foreman_session.admission_refusal(
+TypeError: admission_refusal() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_a_turn_asks_admission_with_the_other_sessions_queued_turns (__main__.InboxTest.test_a_turn_asks_admission_with_the_other_sessions_queued_turns)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1423, in test_a_turn_asks_admission_with_the_other_sessions_queued_turns
+    foreman_session.admission_refusal(
+TypeError: admission_refusal() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_a_turn_inside_the_lease_is_asked_warm_and_keeps_it (__main__.InboxTest.test_a_turn_inside_the_lease_is_asked_warm_and_keeps_it)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 2280, in test_a_turn_inside_the_lease_is_asked_warm_and_keeps_it
+    self.assertIsNone(self.ask(files))
+                      ^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 2260, in ask
+    return foreman_session.admission_refusal(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: admission_refusal() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_a_turn_of_no_message_carries_the_owner_claims (__main__.InboxTest.test_a_turn_of_no_message_carries_the_owner_claims)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 2010, in test_a_turn_of_no_message_carries_the_owner_claims
+    with unittest.mock.patch.object(foreman_session.admission, "TOOLS",
+                                    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_a_turn_with_no_lease_is_asked_cold_and_starts_a_lease (__main__.InboxTest.test_a_turn_with_no_lease_is_asked_cold_and_starts_a_lease)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 2267, in test_a_turn_with_no_lease_is_asked_cold_and_starts_a_lease
+    self.assertIsNone(self.ask(files))
+                      ^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 2260, in ask
+    return foreman_session.admission_refusal(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: admission_refusal() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_a_turns_age_is_its_oldest_message_not_its_last_deferral (__main__.InboxTest.test_a_turns_age_is_its_oldest_message_not_its_last_deferral)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 2087, in test_a_turns_age_is_its_oldest_message_not_its_last_deferral
+    foreman_session.admission_refusal(
+TypeError: admission_refusal() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_admission_and_completion_name_the_same_turn_reservation (__main__.InboxTest.test_admission_and_completion_name_the_same_turn_reservation)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1456, in test_admission_and_completion_name_the_same_turn_reservation
+    self.assertIsNone(foreman_session.admission_refusal(
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: admission_refusal() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_an_opencode_turn_uses_the_producers_turn_cost_kind (__main__.InboxTest.test_an_opencode_turn_uses_the_producers_turn_cost_kind)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1469, in test_an_opencode_turn_uses_the_producers_turn_cost_kind
+    self.assertIsNone(foreman_session.admission_refusal(
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: admission_refusal() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_an_owner_cell_names_its_leading_token_only (__main__.InboxTest.test_an_owner_cell_names_its_leading_token_only) (owner='Lamport (delivery); filed by Erlang (foreman-20)', state='foreman-11.session.json')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1877, in test_an_owner_cell_names_its_leading_token_only
+    self.claims_of(owner, state, self.OWNER_ROSTER), want)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1839, in claims_of
+    foreman_session.admission, "TOOLS", tools):
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_an_owner_cell_names_its_leading_token_only (__main__.InboxTest.test_an_owner_cell_names_its_leading_token_only) (owner='Lamport (delivery); filed by Erlang (foreman-20)', state='foreman-20.session.json')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1877, in test_an_owner_cell_names_its_leading_token_only
+    self.claims_of(owner, state, self.OWNER_ROSTER), want)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1839, in claims_of
+    foreman_session.admission, "TOOLS", tools):
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_an_owner_cell_names_its_leading_token_only (__main__.InboxTest.test_an_owner_cell_names_its_leading_token_only) (owner='Toueg (foreman-22; sub-foreman of Hopper (foreman-5))', state='foreman-22.session.json')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1877, in test_an_owner_cell_names_its_leading_token_only
+    self.claims_of(owner, state, self.OWNER_ROSTER), want)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1839, in claims_of
+    foreman_session.admission, "TOOLS", tools):
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_an_owner_cell_names_its_leading_token_only (__main__.InboxTest.test_an_owner_cell_names_its_leading_token_only) (owner='Toueg (foreman-22; sub-foreman of Hopper (foreman-5))', state='foreman-5.session.json')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1877, in test_an_owner_cell_names_its_leading_token_only
+    self.claims_of(owner, state, self.OWNER_ROSTER), want)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1839, in claims_of
+    foreman_session.admission, "TOOLS", tools):
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_an_owner_cell_names_its_leading_token_only (__main__.InboxTest.test_an_owner_cell_names_its_leading_token_only) (owner='Hopper (was foreman-11)', state='foreman-11.session.json')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1877, in test_an_owner_cell_names_its_leading_token_only
+    self.claims_of(owner, state, self.OWNER_ROSTER), want)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1839, in claims_of
+    foreman_session.admission, "TOOLS", tools):
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_an_owner_cell_names_its_leading_token_only (__main__.InboxTest.test_an_owner_cell_names_its_leading_token_only) (owner='Hopper (was foreman-11)', state='foreman-5.session.json')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1877, in test_an_owner_cell_names_its_leading_token_only
+    self.claims_of(owner, state, self.OWNER_ROSTER), want)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1839, in claims_of
+    foreman_session.admission, "TOOLS", tools):
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_an_owner_cell_names_its_leading_token_only (__main__.InboxTest.test_an_owner_cell_names_its_leading_token_only) (owner='Dijkstra (containment)', state='foreman-9.session.json')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1877, in test_an_owner_cell_names_its_leading_token_only
+    self.claims_of(owner, state, self.OWNER_ROSTER), want)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1839, in claims_of
+    foreman_session.admission, "TOOLS", tools):
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_an_owner_cell_names_its_leading_token_only (__main__.InboxTest.test_an_owner_cell_names_its_leading_token_only) (owner='foreman-9, lane-3', state='foreman-9.session.json')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1877, in test_an_owner_cell_names_its_leading_token_only
+    self.claims_of(owner, state, self.OWNER_ROSTER), want)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1839, in claims_of
+    foreman_session.admission, "TOOLS", tools):
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_an_owner_cell_names_its_leading_token_only (__main__.InboxTest.test_an_owner_cell_names_its_leading_token_only) (owner='foreman-9, lane-3', state='foreman-5.session.json')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1877, in test_an_owner_cell_names_its_leading_token_only
+    self.claims_of(owner, state, self.OWNER_ROSTER), want)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1839, in claims_of
+    foreman_session.admission, "TOOLS", tools):
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_an_owner_cell_names_its_leading_token_only (__main__.InboxTest.test_an_owner_cell_names_its_leading_token_only) (owner='orchestrator', state='foreman-11.session.json')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1877, in test_an_owner_cell_names_its_leading_token_only
+    self.claims_of(owner, state, self.OWNER_ROSTER), want)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1839, in claims_of
+    foreman_session.admission, "TOOLS", tools):
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_an_owner_cell_names_its_leading_token_only (__main__.InboxTest.test_an_owner_cell_names_its_leading_token_only) (owner='product backlog (a, foreman-11)', state='foreman-11.session.json')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1877, in test_an_owner_cell_names_its_leading_token_only
+    self.claims_of(owner, state, self.OWNER_ROSTER), want)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1839, in claims_of
+    foreman_session.admission, "TOOLS", tools):
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_an_unreadable_roles_table_is_not_deciding_by_role (__main__.InboxTest.test_an_unreadable_roles_table_is_not_deciding_by_role)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 2207, in test_an_unreadable_roles_table_is_not_deciding_by_role
+    foreman_session.admission_refusal(
+TypeError: admission_refusal() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_an_uppercase_owner_names_the_foreman_too (__main__.InboxTest.test_an_uppercase_owner_names_the_foreman_too) (owner='FOREMAN-11')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1983, in test_an_uppercase_owner_names_the_foreman_too
+    foreman_session.admission, "TOOLS", tools):
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_an_uppercase_owner_names_the_foreman_too (__main__.InboxTest.test_an_uppercase_owner_names_the_foreman_too) (owner='LAMPORT (delivery)')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1983, in test_an_uppercase_owner_names_the_foreman_too
+    foreman_session.admission, "TOOLS", tools):
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_another_coordinator_does_not_ask_as_deciding (__main__.InboxTest.test_another_coordinator_does_not_ask_as_deciding)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1400, in test_another_coordinator_does_not_ask_as_deciding
+    foreman_session.admission_refusal(
+TypeError: admission_refusal() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_inheritance_survives_ack_before_a_turn_sends_its_next_gate (__main__.InboxTest.test_inheritance_survives_ack_before_a_turn_sends_its_next_gate)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1618, in test_inheritance_survives_ack_before_a_turn_sends_its_next_gate
+    read = foreman_session.run_batch(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: run_batch() got an unexpected keyword argument 'claims'
+
+======================================================================
+ERROR: test_rows_of_a_directory_that_is_no_repository_carry_no_claim (__main__.InboxTest.test_rows_of_a_directory_that_is_no_repository_carry_no_claim)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1966, in test_rows_of_a_directory_that_is_no_repository_carry_no_claim
+    with unittest.mock.patch.object(foreman_session.admission, "TOOLS",
+                                    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_the_admission_ask_names_the_inherited_coordinator (__main__.InboxTest.test_the_admission_ask_names_the_inherited_coordinator)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 2147, in test_the_admission_ask_names_the_inherited_coordinator
+    foreman_session.admission_refusal(
+TypeError: admission_refusal() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_the_owner_match_is_a_whole_token_not_a_substring (__main__.InboxTest.test_the_owner_match_is_a_whole_token_not_a_substring) (state='foreman-1.session.json')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1921, in test_the_owner_match_is_a_whole_token_not_a_substring
+    foreman_session.admission, "TOOLS", tools):
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_the_owner_match_is_a_whole_token_not_a_substring (__main__.InboxTest.test_the_owner_match_is_a_whole_token_not_a_substring) (state='foreman-110.session.json')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1921, in test_the_owner_match_is_a_whole_token_not_a_substring
+    foreman_session.admission, "TOOLS", tools):
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_the_owner_match_is_a_whole_token_not_a_substring (__main__.InboxTest.test_the_owner_match_is_a_whole_token_not_a_substring) (state='foreman-11.session.json')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1921, in test_the_owner_match_is_a_whole_token_not_a_substring
+    foreman_session.admission, "TOOLS", tools):
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_the_owner_rows_are_read_in_a_constant_number_of_git_calls (__main__.InboxTest.test_the_owner_rows_are_read_in_a_constant_number_of_git_calls) (rows=3)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 2035, in test_the_owner_rows_are_read_in_a_constant_number_of_git_calls
+    foreman_session.admission, "TOOLS", tools), \
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_the_owner_rows_are_read_in_a_constant_number_of_git_calls (__main__.InboxTest.test_the_owner_rows_are_read_in_a_constant_number_of_git_calls) (rows=30)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 2035, in test_the_owner_rows_are_read_in_a_constant_number_of_git_calls
+    foreman_session.admission, "TOOLS", tools), \
+    ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_unreadable_rows_carry_no_claim_and_raise_nothing (__main__.InboxTest.test_unreadable_rows_carry_no_claim_and_raise_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1953, in test_unreadable_rows_carry_no_claim_and_raise_nothing
+    unittest.mock.patch.object(foreman_session.admission,
+                               ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'foreman_session' has no attribute 'admission'
+
+======================================================================
+ERROR: test_work_claims_survive_ack_and_the_next_blocking_hop (__main__.InboxTest.test_work_claims_survive_ack_and_the_next_blocking_hop)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1651, in test_work_claims_survive_ack_and_the_next_blocking_hop
+    self.assertTrue(foreman_session.run_batch(
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: run_batch() got an unexpected keyword argument 'claims'
+
+======================================================================
+FAIL: test_the_owner_rows_are_read_in_a_constant_number_of_git_calls (__main__.InboxTest.test_the_owner_rows_are_read_in_a_constant_number_of_git_calls)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/547/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 2042, in test_the_owner_rows_are_read_in_a_constant_number_of_git_calls
+    self.assertEqual(counts, {3: 1, 30: 1})
+AssertionError: {} != {3: 1, 30: 1}
+- {}
++ {3: 1, 30: 1}
+
+----------------------------------------------------------------------
+Ran 172 tests in 36.066s
+
+FAILED (failures=1, errors=52)
+================================================================================
+INFO: Found 3 test targets...
+INFO: Elapsed time: 38.940s, Critical Path: 37.19s
+INFO: 7 processes: 28 action cache hit, 4 internal, 6 linux-sandbox.
+INFO: Build completed, 3 tests FAILED, 7 total actions
+//tools/agents:admission_test                                            FAILED in 10.2s
+  /home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+//tools/agents:foreman_session_test                                      FAILED in 37.1s
+  /home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/foreman_session_test/test.log
+//tools/agents:tell_test                                                 FAILED in 1.1s
+  /home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/tell_test/test.log
+
+Executed 3 out of 3 tests: 3 fail locally.
+exit: 3

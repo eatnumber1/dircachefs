@@ -212,8 +212,9 @@ py_library(
     ],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    # foreman_session.py imports tell.py (the roster's names) and reads
-    # config/coordinator_roles.toml (who is deciding by role).
+    # foreman_session.py imports admission.py (the open outage rows) and
+    # tell.py (the roster's names) and reads config/coordinator_roles.toml
+    # (who is deciding by role).
     deps = [
         ":deferred_launch_lib",
         ":tell_lib",

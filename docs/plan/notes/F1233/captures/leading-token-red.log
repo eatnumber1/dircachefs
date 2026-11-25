@@ -1,0 +1,79 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --test_arg=InboxTest.test_an_owner_cell_names_its_leading_token_only //tools/agents:foreman_session_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-151
+code: foreman_session.py matching every foreman-N of the owner cell
+date: 2026-11-25T10:37:20-08:00
+---
+INFO: Invocation ID: bb7826ad-c8dd-4df9-80a1-6b4772210a8b
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:foreman_session_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:foreman_session_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:foreman_session_test (0 packages loaded, 0 targets configured).
+[2 / 3] Testing //tools/agents:foreman_session_test; 1s disk-cache, linux-sandbox
+FAIL: //tools/agents:foreman_session_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/foreman_session_test/test.log)
+INFO: From Testing //tools/agents:foreman_session_test:
+==================== Test output for //tools/agents:foreman_session_test:
+FFF
+======================================================================
+FAIL: test_an_owner_cell_names_its_leading_token_only (__main__.InboxTest.test_an_owner_cell_names_its_leading_token_only) (owner='Lamport (delivery); filed by Erlang (foreman-20)', state='foreman-20.session.json')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/302/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1874, in test_an_owner_cell_names_its_leading_token_only
+    self.assertEqual(
+AssertionError: Lists differ: [{'owner': 'outage:F1500', 'priority': 1, 'outage': 'F1500'}] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+{'owner': 'outage:F1500', 'priority': 1, 'outage': 'F1500'}
+
+- [{'outage': 'F1500', 'owner': 'outage:F1500', 'priority': 1}]
++ []
+
+======================================================================
+FAIL: test_an_owner_cell_names_its_leading_token_only (__main__.InboxTest.test_an_owner_cell_names_its_leading_token_only) (owner='Toueg (foreman-22; sub-foreman of Hopper (foreman-5))', state='foreman-5.session.json')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/302/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1874, in test_an_owner_cell_names_its_leading_token_only
+    self.assertEqual(
+AssertionError: Lists differ: [{'owner': 'outage:F1500', 'priority': 1, 'outage': 'F1500'}] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+{'owner': 'outage:F1500', 'priority': 1, 'outage': 'F1500'}
+
+- [{'outage': 'F1500', 'owner': 'outage:F1500', 'priority': 1}]
++ []
+
+======================================================================
+FAIL: test_an_owner_cell_names_its_leading_token_only (__main__.InboxTest.test_an_owner_cell_names_its_leading_token_only) (owner='product backlog (a, foreman-11)', state='foreman-11.session.json')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/302/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1874, in test_an_owner_cell_names_its_leading_token_only
+    self.assertEqual(
+AssertionError: Lists differ: [{'owner': 'outage:F1500', 'priority': 1, 'outage': 'F1500'}] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+{'owner': 'outage:F1500', 'priority': 1, 'outage': 'F1500'}
+
+- [{'outage': 'F1500', 'owner': 'outage:F1500', 'priority': 1}]
++ []
+
+----------------------------------------------------------------------
+Ran 1 test in 0.339s
+
+FAILED (failures=3)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:foreman_session_test up-to-date:
+  bazel-bin/tools/agents/foreman_session_test
+INFO: Elapsed time: 1.775s, Critical Path: 1.45s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:foreman_session_test                                      FAILED in 1.3s
+  /home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/foreman_session_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
+exit: 3

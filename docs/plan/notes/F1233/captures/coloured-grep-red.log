@@ -1,0 +1,55 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --test_arg=OutageMainTest.test_coloured_git_grep_output_does_not_hide_open_outages //tools/agents:admission_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-151
+code: admission.py without --no-color
+exit: 3
+date: 2026-11-25T09:17:02-0800
+---
+INFO: Invocation ID: 0cefa7a8-bd73-41d9-bde3-2e788a353a28
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:admission_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:admission_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:admission_test (0 packages loaded, 8 targets configured).
+[10 / 11] Testing //tools/agents:admission_test; 0s disk-cache, linux-sandbox
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+INFO: From Testing //tools/agents:admission_test:
+==================== Test output for //tools/agents:admission_test:
+F
+======================================================================
+FAIL: test_coloured_git_grep_output_does_not_hide_open_outages (__main__.OutageMainTest.test_coloured_git_grep_output_does_not_hide_open_outages)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/sandbox/linux-sandbox/13/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 3991, in test_coloured_git_grep_output_does_not_hide_open_outages
+    self.assertEqual(admission.outage_rows(self.tools),
+AssertionError: Lists differ: [] != [('F1500', {'id': 'F1500', 'date': '2026-1[93 chars]n'})]
+
+Second list contains 1 additional elements.
+First extra element 0:
+('F1500', {'id': 'F1500', 'date': '2026-11-19', 'owner': 'Erlang', 'trigger': 'OUTAGE: an outage', 'what': 'an outage', 'status': 'open'})
+
+- []
++ [('F1500',
++   {'date': '2026-11-19',
++    'id': 'F1500',
++    'owner': 'Erlang',
++    'status': 'open',
++    'trigger': 'OUTAGE: an outage',
++    'what': 'an outage'})]
+
+----------------------------------------------------------------------
+Ran 1 test in 0.029s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:admission_test up-to-date:
+  bazel-bin/tools/agents/admission_test
+INFO: Elapsed time: 1.702s, Critical Path: 0.95s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:admission_test                                            FAILED in 0.8s
+  /home/russ/.cache/bazel/_bazel_russ/06726635ee26903e6fe833a505f199f3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
