@@ -102,6 +102,16 @@ class InboxTest(unittest.TestCase):
         fixture.save_state(state, self.lane, kind, session=session)
         return state, fake
 
+    def test_configure_resolves_padded_models_as_unpadded_models(self):
+        for index, model in enumerate(("opus", "gemini-4-argon-medium",
+                                       "opencode-go/claude-haiku-5-5")):
+            files = foreman_session.Files(
+                os.path.join(self.root, f"padded-{index}.json"))
+            got = foreman_session.configure(
+                files, self.lane, " " + model + " ", "auto")
+            self.assertEqual(got["backend"],
+                             foreman.choose_backend("auto", model))
+
     def start_send(self, state, fake, text):
         send = subprocess.Popen(fixture.session_argv(state, fake, text),
                                 env=self.environ)

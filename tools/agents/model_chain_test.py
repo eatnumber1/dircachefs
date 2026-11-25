@@ -73,6 +73,14 @@ def read_testdata(name):
 
 class RoutingConfigTest(unittest.TestCase):
 
+    def test_flag_values_stops_at_the_first_separator(self):
+        self.assertEqual(model_chain.flag_values(
+            ["--model", "real/m", "--model=other/m", "--",
+             "--model", "positional/m", "--", "--model=last/m"],
+            ("--model",)), ["real/m", "other/m"])
+        self.assertEqual(model_chain.flag_values(
+            ["--model", "--", "positional/m"], ("--model",)), [])
+
     def test_the_seed_rules_chain_is_opus(self):
         chains = model_chain.load_chains(
             model_chain.config_seed("model_chains.toml"))
@@ -1088,6 +1096,38 @@ class ModelChainTest(unittest.TestCase):
             (code, out),
             (0, "--backend api\n--model api/claude-opus-5-5\n"),
         )
+
+    def test_foreman_args_role_adds_the_role_flag(self):
+        # F1029: `foreman.py ... $(model_chain.py foreman-args ENTRY --role
+        # ROLE)` names the role, so foreman routes through its chain.
+        code, out, err = self.run_tool(
+            "foreman-args", "max/claude-haiku-5-5#low",
+            "--role", "dcfs-mechanical"
+        )
+        self.assertEqual(
+            (code, out, err),
+            (0, "--backend claude\n--model claude-haiku-5-5\n"
+                "--effort low\n--role dcfs-mechanical\n", ""),
+        )
+
+    def test_foreman_args_role_must_be_a_known_role(self):
+        code, out, err = self.run_tool(
+            "foreman-args", "max/sonnet", "--role", "no-such-role"
+        )
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("no-such-role", err)
+        self.assertIn("dcfs-implementer", err)
+
+    def test_foreman_args_role_must_not_be_empty(self):
+        # "" is a role the caller named: the README's exit-2 line covers an
+        # empty --role as it does an unknown one, and the flags must not
+        # launch foreman as if no role had been said.
+        code, out, err = self.run_tool(
+            "foreman-args", "max/sonnet", "--role", ""
+        )
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("unknown role ''", err)
+        self.assertIn("dcfs-implementer", err)
 
     def test_foreman_args_for_agy(self):
         code, out, err = self.run_tool(
@@ -2483,8 +2523,10 @@ class ForemanInteropTest(unittest.TestCase):
 
     def parsed(self, entry):
         """Returns the run_foreman keywords foreman.main reads from entry."""
+        # A Claude entry is refused without a role or a pin (F1029): the
+        # pin keeps what these tests assert, the flags foreman-args prints.
         argv = ["step", "/lane", "branch", "/prompt", "--lane-sandbox", "off",
-                *self.flags(entry)]
+                "--pin-model", "interop test", *self.flags(entry)]
         with mock.patch.object(
             foreman, "run_foreman", return_value=0
         ) as run, mock.patch.object(
@@ -2532,7 +2574,7 @@ class ForemanInteropTest(unittest.TestCase):
         )
         self.assertEqual(code, 0)
         argv = ["step", "/lane", "branch", "/prompt", "--lane-sandbox", "off",
-                *out.getvalue().split()]
+                "--pin-model", "interop test", *out.getvalue().split()]
         with mock.patch.object(
             foreman, "run_foreman", return_value=0
         ) as run, mock.patch.object(

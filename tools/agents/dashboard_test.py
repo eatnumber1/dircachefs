@@ -1498,6 +1498,34 @@ class LoadGoPoolsTest(Fixture):
 
 class ForemanArgvTest(unittest.TestCase):
 
+    def test_value_flags_before_positionals_do_not_become_the_step(self):
+        flags = (
+            "--role", "--pin-model", "--review-backend", "--compact-above",
+            "--opencode-bin", "--model-chain-cmd", "--reserve-cmd",
+            "--admission-cmd", "--cloudflare-cmd", "--dashboard-cmd",
+            "--wake-cmd", "--deferred-dir", "--deferred-id", "--notify",
+            "--lane-sandbox", "--lane-sandbox-launcher",
+        )
+        for flag in flags:
+            for option in ([flag, "value"], [flag + "=value"]):
+                with self.subTest(option=option):
+                    got = dashboard.parse_foreman_argv(
+                        ["python3", "foreman.py", *option,
+                         "step", "lane", "branch", "prompt"])
+                    self.assertEqual(got["step"], "step")
+                    self.assertEqual(got["lane"], "lane")
+                    self.assertEqual(got["branch"], "branch")
+
+    def test_double_dash_leaves_only_positionals(self):
+        got = dashboard.parse_foreman_argv(
+            ["python3", "foreman.py", "--model=actual", "--",
+             "--read-only", "--model=positional", "--single", "prompt"])
+        self.assertEqual(got["step"], "--read-only")
+        self.assertEqual(got["lane"], "--model=positional")
+        self.assertEqual(got["branch"], "--single")
+        self.assertEqual(got["mode"], "orchestrator")
+        self.assertEqual(got["model"], "actual")
+
     def test_the_recorded_single_claude_run(self):
         argv = ("python3 -I tools/agents/foreman.py 25.94 "
                 "/home/russ/Sources/dircachefs/lanes/lane-5 step-25.94a "

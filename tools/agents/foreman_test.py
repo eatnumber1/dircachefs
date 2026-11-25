@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Unit tests for foreman.py (Gemini lane foreman)."""
 
+import argparse
 import ast
 import contextlib
 import datetime
@@ -203,18 +204,24 @@ def run_foreman_with_model(*args, **kwargs):
     return foreman.run_foreman(*args, **kwargs)
 
 
-def main_with_model(argv, environ=os.environ):
-    """foreman.main with --model TEST_MODEL unless argv names a model: the
-    tests of everything else than the model default need one, since foreman
-    has none."""
+def main_with_model(argv, environ=os.environ, reexec=None):
+    """foreman.main with --model TEST_MODEL unless argv names a model or a
+    --role (whose chain picks the model): the tests of everything else than
+    the model default need one, since foreman has none. `reexec`, when named,
+    stands in for os.execvpe on a routed run's re-exec (the tests simulate
+    the exec in-process, not a new process); unnamed, foreman.main's own
+    os.execvpe is used."""
     if (not any(a == "--model" or a.startswith("--model=") for a in argv)
-            and "--deciding-review" not in argv):
+            and "--deciding-review" not in argv
+            and not any(a == "--role" or a.startswith("--role=")
+                        for a in argv)):
         argv = list(argv) + ["--model", TEST_MODEL]
     # The sandbox is on by default and needs a built launcher: the tests of
     # everything else run unwrapped, and the ones of the wrap name the flag.
     if not any(a.startswith("--lane-sandbox") for a in argv):
         argv = list(argv) + ["--lane-sandbox", "off"]
-    return foreman.main(argv, environ)
+    kwargs = {} if reexec is None else {"reexec": reexec}
+    return foreman.main(argv, environ, **kwargs)
 
 REVIEWER_CHECKLIST = (
     "# Reviewer checklist\n\n"
@@ -3540,8 +3547,8 @@ else:
 
     def _assert_no_model_refused(self, model_flags):
         # No silent default: Flash, the old default, dropped half a task
-        # twice without saying so. foreman has no task-class or role flag
-        # whose chain could pick a model, so --model is the missing flag.
+        # twice without saying so. This launch names no role whose chain
+        # could pick a model, so --model is the missing flag.
         stderr = io.StringIO()
         with contextlib.redirect_stderr(stderr):
             ret = foreman.main([
@@ -6110,6 +6117,61 @@ class ClaudeBackendTest(unittest.TestCase):
             stderr.getvalue(),
         )
 
+    # F1029: what a pin or a route records.
+
+    def test_a_pin_is_in_stdout_the_summary_and_the_ledger_notes(self):
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            code = self._run(
+                routing=foreman.Routing(pinned="needs the 1M window"))
+        self.assertEqual(code, 0)
+        self.assertIn("pinned: haiku (needs the 1M window)",
+                      stdout.getvalue())
+        self.assertIn("pinned: haiku (needs the 1M window)",
+                      self._out("summary.md"))
+        notes = self._ledger_rows()[0]["notes"]
+        self.assertIn("requested=haiku; pinned=needs the 1M window", notes)
+
+    def test_a_route_is_in_stdout_the_summary_and_the_ledger_notes(self):
+        routing = foreman.Routing(role="dcfs-mechanical",
+                                  routed="max/claude-haiku-5-5#low")
+        line = "routed: max/claude-haiku-5-5#low (role dcfs-mechanical)"
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            code = self._run(routing=routing)
+        self.assertEqual(code, 0)
+        self.assertIn(line, stdout.getvalue())
+        self.assertIn(line, self._out("summary.md"))
+        notes = self._ledger_rows()[0]["notes"]
+        self.assertIn(
+            "requested=haiku; routed=max/claude-haiku-5-5#low; "
+            "role=dcfs-mechanical", notes)
+
+    def test_a_route_on_haiku_records_the_role_and_requested_model(self):
+        # This fixture runs haiku; a route also records the role, even when
+        # --role supplied the resolved model rather than a typed --model.
+        routing = foreman.Routing(role="survey",
+                                  routed="agy/gemini-3.8-flash-high")
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            code = self._run(routing=routing)
+        self.assertEqual(code, 0)
+        self.assertIn("routed: agy/gemini-3.8-flash-high (role survey)",
+                      stdout.getvalue())
+        self.assertIn("routed: agy/gemini-3.8-flash-high (role survey)",
+                      self._out("summary.md"))
+        notes = self._ledger_rows()[0]["notes"]
+        self.assertIn("routed=agy/gemini-3.8-flash-high; role=survey", notes)
+        self.assertIn("requested=haiku", notes)
+
+    def test_without_routing_the_ledger_notes_neither_pin_nor_route(self):
+        self.assertEqual(self._run(), 0)
+        notes = self._ledger_rows()[0]["notes"]
+        self.assertNotIn("pinned", notes)
+        self.assertNotIn("routed", notes)
+        self.assertNotIn("role=", notes)
+        self.assertNotIn("routing", self._out("summary.md"))
+
     def test_ledger_row_has_cost_and_cache_creation(self):
         self.assertEqual(self._run(effort="low", parent="25.49"), 0)
         rows = self._ledger_rows()
@@ -6249,7 +6311,8 @@ class ClaudeBackendTest(unittest.TestCase):
     def test_main_takes_backend_flags(self):
         ret = main_with_model([
             "25.94", self.lane, "br", self.prompt_file, "--single",
-            "--model", "haiku", "--effort", "low", "--min-weekly-pct", "90",
+            "--model", "haiku",
+            "--pin-model", "test", "--effort", "low", "--min-weekly-pct", "90",
             "--out", self.out_dir, "--claude-bin", self.fake_claude,
             "--claude-usage-cmd", self.fake_usage,
             "--dashboard-cmd", write_fake_dashboard(self.root),
@@ -7490,15 +7553,15 @@ class ClaudeBackendTest(unittest.TestCase):
         """Runs foreman.main on the fake claude, with the fakes' environ."""
         return main_with_model([
             "25.108", self.lane, "br", self.prompt_file,
-            "--model", "haiku", "--out", self.out_dir,
+            "--model", "haiku", "--pin-model", "test", "--out", self.out_dir,
             "--claude-bin", self.fake_claude,
             "--claude-usage-cmd", self.fake_usage,
             "--dashboard-cmd", write_fake_dashboard(self.root),
         ] + argv, fake_environ(DCFS_MAIN_REPO=self.main_repo,
-                               DCFS_DASHBOARD_DIR=self.dashboard,
-                               FAKE_CLAUDE_LOG=self.log_file,
-                               FAKE_CLAUDE_MESSAGES=self.messages_file,
-                               **env))
+                              DCFS_DASHBOARD_DIR=self.dashboard,
+                              FAKE_CLAUDE_LOG=self.log_file,
+                              FAKE_CLAUDE_MESSAGES=self.messages_file,
+                              **env))
 
     def test_the_auto_compact_window_is_a_percent_of_a_one_million_window(self):
         window = foreman.auto_compact_window
@@ -7560,6 +7623,7 @@ class ClaudeBackendTest(unittest.TestCase):
     def test_no_compact_and_compact_above_exclude_each_other(self):
         err = self._parse_error([
             "s", self.lane, "b", self.prompt_file, "--model", "haiku",
+            "--pin-model", "test",
             "--no-compact", "--compact-above", "50"])
         self.assertIn("--no-compact excludes --compact-above", err)
 
@@ -7581,7 +7645,8 @@ class ClaudeBackendTest(unittest.TestCase):
     def test_main_runs_claude_in_orchestrator_mode(self):
         ret = main_with_model([
             "25.93", self.lane, "br", self.prompt_file,
-            "--model", "sonnet", "--review-backend", "claude",
+            "--model", "sonnet",
+            "--pin-model", "test", "--review-backend", "claude",
             "--review-model", "haiku", "--compact-above", "50",
             "--out", self.out_dir, "--claude-bin", self.fake_claude,
             "--claude-usage-cmd", self.fake_usage, "--no-history-check",
@@ -7600,14 +7665,13 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertIn("--review-backend has no effect with --single", err)
 
     def test_compact_above_needs_the_claude_backend(self):
-        err = self._parse_error([
-            "s", self.lane, "b", self.prompt_file, "--backend", "agy",
-            "--compact-above", "50"])
-        self.assertIn("--compact-above needs the claude backend", err)
-        err = self._parse_error([
-            "s", self.lane, "b", self.prompt_file, "--backend", "agy",
-            "--no-compact"])
-        self.assertIn("--no-compact needs the claude backend", err)
+        for flags in (["--compact-above", "50"], ["--no-compact"]):
+            with self.subTest(flags=flags):
+                err = self._parse_error([
+                    "s", self.lane, "br", self.prompt_file, "--single",
+                    "--backend", "agy", "--model", "test-model",
+                    *flags])
+                self.assertIn(flags[0] + " needs the claude backend", err)
 
     def test_the_percent_parser_does_not_share_a_name_with_a_parameter(self):
         self.assertEqual(foreman.whole_percent("50"), 50)
@@ -7632,6 +7696,7 @@ class ClaudeBackendTest(unittest.TestCase):
         for bad in ("0", "101", "-1", "x"):
             err = self._parse_error([
                 "s", self.lane, "b", self.prompt_file, "--backend", "claude",
+                "--pin-model", "test",
                 "--compact-above", bad])
             self.assertIn("--compact-above", err, bad)
 
@@ -7969,7 +8034,8 @@ class ClaudeBackendTest(unittest.TestCase):
             env={"FAKE_GATE_REFUSES": "1"})
 
     def test_main_takes_no_history_check(self):
-        argv = ["25.95", self.lane, "br", self.prompt_file, "--model", "haiku"]
+        argv = ["25.95", self.lane, "br", self.prompt_file, "--model", "haiku",
+                "--pin-model", "test"]
         with mock.patch.object(foreman, "run_foreman",
                                return_value=0) as run, \
                 mock.patch.object(foreman, "wake_orchestrator"):
@@ -7982,7 +8048,7 @@ class ClaudeBackendTest(unittest.TestCase):
     def test_no_history_check_has_no_effect_with_single(self):
         err = self._parse_error([
             "s", self.lane, "b", self.prompt_file, "--single",
-            "--model", "haiku", "--no-history-check"])
+            "--model", "haiku", "--pin-model", "test", "--no-history-check"])
         self.assertIn("--no-history-check has no effect with --single", err)
 
     # The gate checkout is persistent: a lane keeps one Bazel output base warm
@@ -8746,6 +8812,28 @@ class OpencodeBackendTest(unittest.TestCase):
                     openrouter_models=lambda: {'test/model': float(price)}), 2)
                 self.assertFalse(self._calls())
                 self.assertTrue(self._chain_calls())
+
+    def test_padded_openrouter_worker_and_review_hit_each_money_guard(self):
+        cases = [(9.99, 0, 0), (20, 5.01, 0), (20, 0, 0.00000201)]
+        for review in (False, True):
+            for balance, daily, price in cases:
+                with self.subTest(review=review, balance=balance,
+                                  daily=daily, price=price):
+                    models = dict(model=" openrouter/test/model ")
+                    if review:
+                        models = dict(model=FREE_MODEL,
+                                      single=False,
+                                      review_backend="opencode",
+                                      review_model=" openrouter/test/model ")
+                    err = io.StringIO()
+                    self.assertEqual(self._run(
+                        **models, stderr=err,
+                        openrouter_meter=lambda: dict(
+                            balance=balance, usage_daily=daily,
+                            balance_source="key limit"),
+                        openrouter_models=lambda: {"test/model": price}), 2)
+                    self.assertIn("OpenRouter", err.getvalue())
+                    self.assertFalse(self._calls())
 
     def test_openrouter_ledger_uses_provider_balance_not_export(self):
         readings = iter([dict(balance=90, usage_daily=1,
@@ -11214,6 +11302,51 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(records, [])
 
+    def test_an_orchestrator_redeferral_keeps_its_review_demand(self):
+        import deferred_launch
+        _, _, (first,) = self._deferring(
+            reserve_entry(10.0), single=False,
+            review_model="nvidia/reviewer",
+            admission_cmd=self._admission(1, "admission: full\n"))
+        first["tried_state"] = {"old": "reading"}
+        deferred_launch.write(self.deferred_dir, first)
+        code, _, (rec,) = self._deferring(
+            reserve_entry(10.0), single=False,
+            review_model="nvidia/reviewer", deferred_id=first["id"],
+            admission_cmd=self._admission(0),
+            go_meter=self._meter(go_status(five_hour=100)))
+        self.assertEqual(code, 4)
+        self.assertEqual(rec["entries"], first["entries"])
+        self.assertEqual(rec["pools"], first["pools"])
+        self.assertEqual(rec["sources"], first["sources"])
+        self.assertEqual(rec.get("tried_state"), first["tried_state"])
+
+    def test_a_repicked_deferred_role_updates_its_demand(self):
+        import deferred_launch
+        directory = os.path.join(self.root, "deferred")
+        argv = ["foreman.py", "--role", "dcfs-mechanical", "--single"]
+        old = "agy/gemini-3.8-flash-high"
+        ident = deferred_launch.defer(
+            directory, argv, self.lane, [old], "full", [], 1,
+            entry_gone=lambda e: False)
+        (rec,) = deferred_launch.load(directory)
+        rec.update(tried_at=2, tried_state={"old": "reading"})
+        deferred_launch.write(directory, rec)
+        code = self._gated(
+            reserve_entry(10.0), deferred_dir=directory, deferred_id=ident,
+            launch_argv=argv,
+            admission_cmd=self._admission(1, "admission: pool X is full\n"))
+        self.assertEqual(code, 4)
+        (rec,) = deferred_launch.load(directory)
+        self.assertEqual(
+            rec["entries"], ["opencode-go/" + GO_HAIKU.split("/", 1)[1]])
+        self.assertEqual(rec["pools"], ["opencode-go"])
+        self.assertEqual(rec["sources"], {
+            rec["entries"][0]: "chain"})
+        self.assertNotIn("tried_state", rec)
+        self.assertNotIn("tried_at", rec)
+        self.assertEqual(rec["argv"], argv)
+
     def _deferred_run(self, **kwargs):
         """(exit code, the deferred launches) of a run that may defer."""
         import deferred_launch
@@ -11581,6 +11714,8 @@ class OpencodeBackendTest(unittest.TestCase):
 
     def test_the_model_is_asked_by_its_route_entry(self):
         self.assertEqual(foreman.route_entry("claude", "opus"), "max/opus")
+        self.assertEqual(foreman.route_entry("claude", " opus[1m] "),
+                         "max/opus")
         self.assertEqual(foreman.route_entry("agy", "gemini-x"),
                          "agy/gemini-x")
         self.assertEqual(foreman.route_entry("opencode", "a/b"), "a/b")
@@ -11590,8 +11725,7 @@ class OpencodeBackendTest(unittest.TestCase):
                          "max/opus")
 
     def test_admission_resolves_backends_as_foreman_does(self):
-        # admission.py keeps its own copy (it runs without foreman.py); this
-        # is the one place the two are compared.
+        # Both public entry points retain the shared resolver's contract.
         self.assertEqual(admission.CLAUDE_ALIASES,
                          foreman.CLAUDE_MODEL_ALIASES)
         models = ["a/b", "a/b[1m]", "gemini-x", "claude-opus-4", "gpt-5",
@@ -12300,10 +12434,19 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertIn("--model PROVIDER/MODEL", err)
 
     def test_the_opencode_review_backend_needs_a_review_model(self):
-        err = self._parse_error([
-            "s", self.lane, "b", self.prompt_file, "--model", "haiku",
-            "--review-backend", "opencode"])
-        self.assertIn("--review-backend opencode needs --review-model", err)
+        # Not a parser.error: the same refusal is what ends a deferred
+        # re-run's record (a sweep's re-run of a role-only --review-backend
+        # opencode launch whose chain has since picked another worker), and
+        # one form serves both. Main returns 2 with the reason on stderr.
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = main_with_model([
+                "s", self.lane, "b", self.prompt_file, "--model", "haiku",
+                "--pin-model", "test",
+                "--review-backend", "opencode"])
+        self.assertEqual(code, 2)
+        self.assertIn("--review-backend opencode needs --review-model",
+                      stderr.getvalue())
 
 
 class DecidingGuardTest(unittest.TestCase):
@@ -12481,6 +12624,915 @@ models = ["opencode-go/implementer-only"]
         code, err, _ = self._main("--model", "opencode-go/kimi-k2.7-code")
         self.assertEqual(code, 2)
         self.assertIn("cannot read chain file", err)
+
+
+class ChainRoutingTest(unittest.TestCase):
+    """F1029, F1227: the chain decides the model. A job launched with
+    --role runs the model its role's chain picks now; an explicit --model
+    that is not the pick is refused (exit 2, naming both), never swapped
+    silently. A job that names a Claude model with neither --role nor
+    --pin-model is refused."""
+
+    CHAINS = """
+[dcfs-mechanical]
+models = ["agy/gemini-3.8-flash-high", "max/claude-haiku-5-5#low"]
+
+[dcfs-implementer]
+models = ["max/claude-sonnet-5-5#medium"]
+
+[dcfs-protocol]
+models = ["max/claude-opus-5-5#high"]
+
+[dcfs-researcher]
+models = ["agy/gemini-3.8-pro-high"]
+
+[dcfs-reviewer]
+models = ["max/claude-opus-5-5#high"]
+"""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root)
+        seed = os.path.join(self.root, "seed.toml")
+        with open(seed, "w", encoding="utf-8") as f:
+            f.write("")
+        patch = mock.patch.object(foreman.model_chain, "config_seed",
+                                  return_value=seed)
+        patch.start()
+        self.addCleanup(patch.stop)
+        subprocess.run(["git", "init", "-q", self.root], check=True)
+        self.chains = os.path.join(self.root, "model_chains.toml")
+        with open(self.chains, "w", encoding="utf-8") as f:
+            f.write(self.CHAINS)
+        self.deferred = os.path.join(self.root, "deferred")
+        # A main repository the detached tests' git fetch reads (a detached
+        # write run checks its branch against main before it launches).
+        self.main_repo = os.path.join(self.root, "main")
+        subprocess.run(["git", "init", "-q", "-b", "main", self.main_repo],
+                       check=True)
+        with open(os.path.join(self.main_repo, "readme"), "w",
+                  encoding="utf-8") as f:
+            f.write("")
+        subprocess.run(["git", "-C", self.main_repo, "add", "readme"],
+                       check=True)
+        subprocess.run(
+            ["git", "-C", self.main_repo, "-c", "user.email=t@t",
+             "-c", "user.name=t", "commit", "-qm", "main"], check=True)
+        self.environ = fake_environ(
+            DCFS_MODEL_CHAINS=self.chains,
+            DCFS_MODEL_AVAILABILITY=os.path.join(self.root, "marks.json"),
+            DCFS_MAIN_REPO=self.main_repo)
+
+    def _main(self, *flags, deciding=False, argv=None):
+        """Returns (exit code, stderr, run_foreman mock, stdout).
+
+        A routed run re-execs (os.execvpe) with the resolved argv; the
+        fake `reexec` records that argv (self.reexecs) and simulates the
+        exec in-process (foreman.main on argv[3:]). launch_detached is
+        mocked (self.launch): a --detach run never spawns a real child.
+        `argv`, when named, replaces the base argv (step, lane, prompt.md,
+        --single, --read-only, then flags): a test that places a `--`
+        among the arguments needs the exact order."""
+        if argv is None:
+            argv = ["s", self.root, "prompt.md", "--single", "--read-only",
+                    *flags]
+        if deciding:
+            argv.append("--deciding-review")
+        self.reexecs = []
+
+        def fake_reexec(program, command, env):
+            self.reexecs.append(list(command))
+            return foreman.main(command[3:], env, reexec=fake_reexec)
+
+        stderr, stdout = io.StringIO(), io.StringIO()
+        with mock.patch.object(foreman, "run_foreman",
+                               return_value=0) as run, \
+                mock.patch.object(foreman, "refresh_dashboard") as refresh, \
+                mock.patch.object(foreman, "wake_orchestrator") as wake, \
+                mock.patch.object(foreman, "launch_detached",
+                                  return_value=1234) as launch, \
+                contextlib.redirect_stderr(stderr), \
+                contextlib.redirect_stdout(stdout):
+            try:
+                code = main_with_model(argv, self.environ,
+                                       reexec=fake_reexec)
+            except SystemExit as e:
+                # A parser.error exits the process instead of returning:
+                # the tests read its code and stderr like main's own.
+                code = e.code if isinstance(e.code, int) else 2
+        self.launch = launch
+        # The fake wake and refresh stand in for finish: a real one would
+        # run the dashboard and foreman_session against this host.
+        self.wakes = wake
+        if code == 2 and "--deferred-id" not in argv:
+            run.assert_not_called()
+            refresh.assert_not_called()
+            wake.assert_not_called()
+        return code, stderr.getvalue(), run, stdout.getvalue()
+
+    def _deferred(self, argv):
+        """The id of a real deferred record for `argv`, in the fake
+        directory --deferred-dir names: what a sweep's --deferred-id run
+        ends when its launch is refused for good."""
+        return foreman.deferred_launch.defer(
+            self.deferred, argv, self.root, [], "test pool", [], 1,
+            environ=self.environ, step="s")
+
+    def test_a_claude_model_with_neither_flag_is_refused(self):
+        for flags in (("--model", "haiku"),
+                      ("--model", "claude-opus-5-5"),
+                      ("--model", "opus[1m]"),
+                      ("--model", "api/claude-opus-5-5"),
+                      ("--model", "max/claude-opus-5-5"),
+                      ("--model", " max/claude-opus-5-5 "),
+                      ("--model", " opus[1m] "),
+                      ("--backend", "claude", "--model", "anything")):
+            code, err, _, _ = self._main(*flags)
+            self.assertEqual(code, 2, (flags, err))
+            self.assertIn("--role", err, flags)
+            self.assertIn("--pin-model", err, flags)
+
+    def test_go_haiku_is_not_a_claude_subscription_launch(self):
+        self.assertFalse(foreman.names_claude_model("opencode", GO_HAIKU))
+        code, err, run, _ = self._main(
+            "--backend", "opencode", "--model", GO_HAIKU)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(run.call_args.kwargs["model"], GO_HAIKU)
+
+    def test_an_empty_pin_reason_is_refused(self):
+        for reason in ("", "   "):
+            code, err, _, _ = self._main(
+                "--model", "haiku", "--pin-model", reason)
+            self.assertEqual(code, 2, reason)
+            self.assertIn(
+                "--pin-model needs a reason (not empty): --pin-model REASON",
+                err)
+
+    def test_an_empty_pin_reason_is_refused_for_any_model(self):
+        code, err, _, _ = self._main(
+            "--model", "gemini-3.8-flash-high", "--pin-model", " ")
+        self.assertEqual(code, 2)
+        self.assertIn("--pin-model", err)
+
+    def test_a_pin_keeps_the_named_model_and_records_the_reason(self):
+        code, err, run, _ = self._main(
+            "--model", "haiku", "--pin-model", "russ asked for haiku")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(run.call_args.kwargs["model"], "haiku")
+        self.assertEqual(run.call_args.kwargs["backend"], "claude")
+        self.assertEqual(run.call_args.kwargs["routing"],
+                         foreman.Routing(pinned="russ asked for haiku"))
+
+    def test_a_role_with_a_model_that_is_not_the_pick_is_refused(self):
+        # F1227: the chain decides the model. The refusal names both the
+        # --model and the pick, so the caller can re-read foreman-args.
+        for flags in (("--model", "opus"),
+                      ("--model", "haiku"),
+                      ("--backend", "claude", "--model", "claude-opus-5-5")):
+            code, err, _, _ = self._main(
+                *flags, "--role", "dcfs-mechanical")
+            self.assertEqual(code, 2, (flags, err))
+            self.assertIn("dcfs-mechanical", err, flags)
+            self.assertIn("agy/gemini-3.8-flash-high", err, flags)
+
+    def test_a_role_with_a_non_claude_model_that_is_not_the_pick_is_refused(
+            self):
+        # The same refusal: under --role the pick runs, whatever family the
+        # named model is of.
+        code, err, _, _ = self._main(
+            "--model", "gemini-3.8-pro-high", "--role", "dcfs-mechanical")
+        self.assertEqual(code, 2, err)
+        self.assertIn("gemini-3.8-pro-high", err)
+        self.assertIn("agy/gemini-3.8-flash-high", err)
+
+    def test_cross_backend_models_are_named_without_inventing_a_backend(self):
+        cases = [("dcfs-mechanical", "agy/gemini-3.8-flash-high", model)
+                 for model in ("opus", "haiku", "claude-opus-5-5")]
+        cases.append(("dcfs-protocol", "max/claude-opus-5-5#high",
+                      "agy/gemini-3.8-flash-high"))
+        for role, pick, model in cases:
+            with self.subTest(role=role, model=model):
+                code, err, _, _ = self._main(
+                    "--role", role, "--model", model)
+                self.assertEqual(code, 2, err)
+                self.assertIn(f"--model {model} would run ", err)
+                self.assertIn(f"not the pick {pick}", err)
+                self.assertNotIn("drop --backend", err)
+
+    def test_raw_chain_names_misrouted_to_opencode_name_the_actual_route(self):
+        for pick in ("max/claude-opus-5-5#high",
+                     "agy/gemini-3.8-flash-high"):
+            with self.subTest(pick=pick):
+                args = argparse.Namespace(
+                    backend="opencode", model=pick, effort=None)
+                why = foreman.role_pick_problem(
+                    args, model_chain.parse_entry(pick), pick)
+                self.assertIn(f"--model {pick} would run ", why)
+                self.assertIn(f"not the pick {pick}", why)
+                self.assertNotIn(
+                    f"would run {pick}, not the pick {pick}", why)
+
+    def test_a_padded_worker_model_under_a_role_is_normalized(self):
+        code, err, run, _ = self._main(
+            "--role", "dcfs-protocol", "--model", " claude-opus-5-5 ",
+            "--effort", "high")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(run.call_args.kwargs["model"], "claude-opus-5-5")
+
+    def test_a_padded_review_model_under_a_role_is_normalized(self):
+        argv = ["s", self.root, "branch", "prompt.md",
+                "--role", "dcfs-mechanical",
+                "--model", "gemini-3.8-flash-high", "--review-backend",
+                "opencode", "--review-model", " openrouter/test/model "]
+        code, err, run, _ = self._main(argv=argv)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(run.call_args.kwargs["model"],
+                         "gemini-3.8-flash-high")
+        self.assertEqual(run.call_args.kwargs["review_model"],
+                         "openrouter/test/model")
+
+    def test_a_deferred_restart_preserves_positionals_after_the_separator(self):
+        argv = ["foreman.py", "s", self.root, "--role", "dcfs-mechanical",
+                "--single", "--lane-sandbox", "off", "--", "--model",
+                "prompt.md"]
+        ident = self._deferred(argv)
+        (rec,) = foreman.deferred_launch.load(self.deferred)
+        calls = []
+        foreman.deferred_launch.start_again(
+            rec, popen=lambda command, **kw: calls.append(command),
+            environ=self.environ)
+        code, err, run, _ = self._main(argv=calls[0][1:])
+        self.assertEqual(code, 0, err)
+        run.assert_not_called()
+        command = self.launch.call_args.args[0]
+        self.assertLess(command.index("--deferred-id"), command.index("--"))
+        self.assertEqual(command[command.index("--deferred-id") + 1], ident)
+        self.assertEqual(command[command.index("--") + 1:],
+                         ["--model", "prompt.md"])
+
+    def test_an_empty_model_is_refused(self):
+        # --model "" is a typed model, not a missing one: the chain's pick
+        # does not run under a --model that names nothing.
+        code, err, _, _ = self._main(
+            "--role", "dcfs-mechanical", "--model", "")
+        self.assertEqual(code, 2, err)
+        self.assertIn("--model", err)
+
+    def test_a_role_refuses_a_conflicting_backend_or_effort(self):
+        # A model-less --role run takes the pick's backend and effort: an
+        # explicit --backend or --effort that is not the pick's is refused,
+        # not silently overwritten.
+        for flags in (("--backend", "claude"), ("--effort", "high")):
+            code, err, _, _ = self._main(
+                *flags, "--role", "dcfs-mechanical")
+            self.assertEqual(code, 2, (flags, err))
+            self.assertIn("agy/gemini-3.8-flash-high", err, flags)
+            if flags[0] == "--effort":
+                self.assertIn(
+                    "--effort high cannot run the pick "
+                    "agy/gemini-3.8-flash-high: its agy backend takes no "
+                    "--effort. Drop --effort to run the pick.", err)
+
+    def test_all_api_model_refusals_use_the_same_constant(self):
+        message = foreman.API_MODEL_REQUIRED
+        self.assertEqual(message,
+                         "--backend api needs --model api/MODEL[#EFFORT]")
+        args = argparse.Namespace(
+            backend="api", model="bare", effort=None, pin_model="test",
+            routed_from=False, role=None, deferred_id=None)
+        entry = model_chain.parse_entry("api/claude-opus-5-5")
+        self.assertEqual(foreman.role_pick_problem(args, entry, "pick"),
+                         message)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            plan = foreman.route_launch(args, [], self.environ, None)
+        self.assertEqual(plan.code, 2)
+        self.assertEqual(err.getvalue(), f"foreman: {message}\n")
+        code, err, _, _ = self._main(
+            "--backend", "api", "--model", "bare", "--pin-model", "test")
+        self.assertEqual(code, 2)
+        self.assertIn(message, err)
+
+    def test_role_pick_returns_named_fields_for_success_and_refusal(self):
+        pick = foreman.pick_for_role("dcfs-mechanical", self.environ)
+        self.assertEqual(pick.text, "agy/gemini-3.8-flash-high")
+        self.assertEqual(pick.entry, model_chain.parse_entry(pick.text))
+        self.assertIsNone(pick.refusal)
+        refused = foreman.pick_for_role("absent", self.environ)
+        self.assertIsNone(refused.text)
+        self.assertIsNone(refused.entry)
+        self.assertIn("absent", refused.refusal)
+
+    def test_routed_child_returns_named_fields_for_success_and_refusal(self):
+        args = argparse.Namespace(
+            role="dcfs-mechanical", model="gemini-3.8-flash-high",
+            backend="auto", effort=None)
+        original = ["s", self.root, "prompt.md", "--role", "dcfs-mechanical"]
+        child = foreman.routed_child(
+            args, dict(self.environ, DCFS_ORIGINAL_ARGV=json.dumps(original)))
+        self.assertEqual(child.launch_argv, original)
+        self.assertEqual(child.routing.role, "dcfs-mechanical")
+        self.assertIsNone(child.refusal)
+        refused = foreman.routed_child(args, {})
+        self.assertIsNone(refused.routing)
+        self.assertIsNone(refused.launch_argv)
+        self.assertIn("DCFS_ORIGINAL_ARGV", refused.refusal)
+
+    def _protocol_pick(self, *entries):
+        """Writes `entries` as the models of the dcfs-protocol chain, the
+        chain the tests' --role dcfs-protocol runs."""
+        models = ", ".join('"%s"' % entry for entry in entries)
+        with open(self.chains, "w", encoding="utf-8") as f:
+            f.write(self.CHAINS.replace(
+                '[dcfs-protocol]\nmodels = ["max/claude-opus-5-5#high"]',
+                "[dcfs-protocol]\nmodels = [%s]" % models))
+
+    def test_an_inline_api_effort_cannot_hide_a_conflicting_flag(self):
+        self._protocol_pick("api/claude-opus-5-5#high")
+        for mode in ((), ("--detach",)):
+            code, err, _, _ = self._main(
+                "--model", "api/claude-opus-5-5#high", "--effort", "low",
+                "--role", "dcfs-protocol", *mode)
+            self.assertEqual(code, 2, err)
+            self.assertIn("--effort", err)
+            self.launch.assert_not_called()
+
+    def test_an_api_pick_cannot_hide_a_conflicting_backend(self):
+        self._protocol_pick("api/claude-opus-5-5#high")
+        for mode in ((), ("--detach",)):
+            code, err, _, _ = self._main(
+                "--backend", "opencode", "--model",
+                "api/claude-opus-5-5#high", "--role", "dcfs-protocol", *mode)
+            self.assertEqual(code, 2, err)
+            self.assertIn("backend", err)
+            self.launch.assert_not_called()
+
+    def test_an_opencode_variant_is_not_a_separate_effort_flag(self):
+        self._protocol_pick("opencode-go/m#high")
+        for mode in ((), ("--detach",)):
+            code, err, _, _ = self._main(
+                "--model", "opencode-go/m", "--effort", "high",
+                "--role", "dcfs-protocol", *mode)
+            self.assertEqual(code, 2, err)
+            self.assertIn("--effort", err)
+            # The refusal must not say the typed model would run something
+            # else: the variant is part of --model.
+            self.assertNotIn("would run", err)
+            self.launch.assert_not_called()
+
+    def test_an_effort_flag_cannot_reach_a_pick_without_one(self):
+        # The effort flag is the claude CLI's: a pick on a backend that
+        # takes none (an agy level is in the model name, an OpenCode
+        # #variant is part of --model) is refused with --effort named,
+        # whether or not the typed model carries a variant.
+        self._protocol_pick("opencode-go/kimi-k3")
+        for model in ("opencode-go/kimi-k3", "opencode-go/kimi-k3#high"):
+            code, err, _, _ = self._main(
+                "--model", model, "--effort", "high",
+                "--role", "dcfs-protocol")
+            self.assertEqual(code, 2, (model, err))
+            self.assertIn("--effort high", err)
+            self.assertNotIn("would run", err)
+        code, err, _, _ = self._main(
+            "--model", "gemini-3.8-flash-high", "--effort", "high",
+            "--role", "dcfs-mechanical")
+        self.assertEqual(code, 2, err)
+        self.assertIn("--effort high", err)
+        # The pick itself, named without an effort, runs.
+        code, err, run, _ = self._main(
+            "--model", "opencode-go/kimi-k3", "--role", "dcfs-protocol")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(run.call_args.kwargs["model"],
+                         "opencode-go/kimi-k3")
+
+    def test_an_api_backend_without_a_model_resolves_the_role_first(self):
+        self._protocol_pick("api/claude-opus-5-5#high")
+        code, err, run, _ = self._main(
+            "--backend", "api", "--role", "dcfs-protocol")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(run.call_args.kwargs["model"],
+                         "api/claude-opus-5-5")
+
+    def test_a_claude_or_api_pick_without_effort_names_no_effort(self):
+        for entry in ("max/claude-opus-5-5", "api/claude-opus-5-5"):
+            with self.subTest(entry=entry):
+                self._protocol_pick(entry)
+                code, err, _, _ = self._main(
+                    "--role", "dcfs-protocol", "--effort", "high")
+                self.assertEqual(code, 2, err)
+                self.assertIn(f"the pick {entry} names no effort", err)
+                self.assertNotIn("backend takes no --effort", err)
+
+    def test_a_typed_model_pick_without_effort_names_no_effort(self):
+        for entry, model in (("max/claude-opus-5-5", "claude-opus-5-5"),
+                             ("api/claude-opus-5-5", "api/claude-opus-5-5")):
+            with self.subTest(entry=entry):
+                self._protocol_pick(entry)
+                code, err, _, _ = self._main(
+                    "--role", "dcfs-protocol", "--model", model,
+                    "--effort", "high")
+                self.assertEqual(code, 2, err)
+                self.assertIn(f"the pick {entry} names no effort", err)
+
+    def test_a_different_model_with_effort_names_the_model_mismatch(self):
+        for entry in ("max/claude-opus-5-5", "api/claude-opus-5-5"):
+            with self.subTest(entry=entry):
+                self._protocol_pick(entry)
+                model = ("haiku" if entry.startswith("max/")
+                         else "api/haiku")
+                code, err, _, _ = self._main(
+                    "--role", "dcfs-protocol", "--model", model,
+                    "--effort", "low")
+                self.assertEqual(code, 2, err)
+                given = ("max/haiku#low" if model == "haiku"
+                         else "api/haiku#low")
+                self.assertIn(
+                    f"--model {model} would run {given}, not the pick "
+                    f"{entry}", err)
+                self.assertNotIn("drop --effort", err)
+
+    def test_an_inline_api_effort_names_the_model_mismatch(self):
+        self._protocol_pick("api/claude-opus-5-5")
+        model = "api/claude-opus-5-5#high"
+        for flags in ((), ("--effort", "high")):
+            with self.subTest(flags=flags):
+                code, err, _, _ = self._main(
+                    "--role", "dcfs-protocol", "--model", model, *flags)
+                self.assertEqual(code, 2, err)
+                self.assertIn(
+                    f"--model {model} would run {model}, not the pick "
+                    "api/claude-opus-5-5:", err)
+                self.assertNotIn("drop --effort", err)
+
+    def test_an_invalid_api_backend_ends_the_deferred_record(self):
+        # The refusal of a sweep's re-run ends its record and wakes the
+        # launcher. The record is real (deferred_launch's own state in the
+        # fake --deferred-dir); the wake is _main's fake, which keeps the
+        # dashboard and foreman_session off this host.
+        ident = self._deferred(["foreman.py", "s", self.root, "prompt.md"])
+        code, err, _, _ = self._main(
+            "--backend", "api", "--role", "dcfs-mechanical",
+            "--deferred-dir", self.deferred, "--deferred-id", ident)
+        self.assertEqual(code, 2, err)
+        self.assertIn("--backend", err)
+        self.assertEqual(foreman.deferred_launch.load(self.deferred), [])
+        self.wakes.assert_called_once()
+
+    def test_a_review_backend_the_pick_lacks_ends_the_deferred_record(self):
+        # A sweep re-runs a deferred, role-only --review-backend opencode
+        # launch whose chain has since picked a worker that is not
+        # opencode: the routed child is refused. The refusal must end the
+        # record and wake the launcher; a parser.error would raise past
+        # both and leave the record for every later sweep to retry.
+        original = ["foreman.py", "s", self.root, "prompt.md", "--role",
+                    "dcfs-mechanical", "--review-backend", "opencode",
+                    "--detach"]
+        self.environ["DCFS_ORIGINAL_ARGV"] = json.dumps(original)
+        ident = self._deferred(original)
+        code, err, _, _ = self._main(argv=[
+            "s", self.root, "step-branch", "prompt.md",
+            "--routed-from", "--role", "dcfs-mechanical",
+            "--backend", "agy", "--model", "gemini-3.8-flash-high",
+            "--review-backend", "opencode", "--detached-run",
+            "--deferred-dir", self.deferred, "--deferred-id", ident])
+        self.assertEqual(code, 2, err)
+        self.assertIn("--review-backend opencode", err)
+        self.assertIn("--review-model", err)
+        self.assertEqual(foreman.deferred_launch.load(self.deferred), [])
+        self.wakes.assert_called_once()
+
+    def test_the_printed_api_launch_form_runs_the_pick(self):
+        self._protocol_pick("api/claude-opus-5-5#high")
+        code, err, run, _ = self._main(
+            "--backend", "api", "--model", "api/claude-opus-5-5",
+            "--effort", "high", "--role", "dcfs-protocol")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(run.call_args.kwargs["effort"], "high")
+
+    def test_typed_compact_flags_need_claude_without_a_role(self):
+        for flags in (("--compact-above", "50"), ("--no-compact",)):
+            code, err, _, _ = self._main(
+                "--model", "opencode-go/m", *flags)
+            self.assertEqual(code, 2, err)
+            self.assertIn(flags[0] + " needs the claude backend", err)
+
+    def test_rerouting_keeps_flag_like_positionals_after_the_separator(self):
+        for token in ("--backend", "--model", "--effort",
+                      "--backend=prompt.md", "--model=prompt.md",
+                      "--effort=prompt.md"):
+            argv = ["s", self.root, "--role", "dcfs-mechanical",
+                    "--lane-sandbox", "off", "--single",
+                    "--", token, "prompt.md"]
+            code, err, run, _ = self._main(argv=argv)
+            self.assertEqual(code, 0, (token, err))
+            self.assertEqual(run.call_args.kwargs["branch"], token)
+            self.assertEqual(run.call_args.kwargs["prompt_file"], "prompt.md")
+        # A detached run keeps them too: --detached-run goes before the
+        # separator, where the child's parser reads it as a flag, and a
+        # --detach after the separator stays the branch it is typed as.
+        argv = ["s", self.root, "--role", "dcfs-mechanical", "--detach",
+                "--lane-sandbox", "off", "--single",
+                "--", "--detach", "prompt.md"]
+        code, err, run, _ = self._main(argv=argv)
+        self.assertEqual(code, 0, err)
+        run.assert_not_called()
+        command = self.launch.call_args.args[0]
+        self.assertIn("--detached-run", command)
+        self.assertLess(command.index("--detached-run"),
+                        command.index("--"))
+        self.assertEqual(command[command.index("--") + 1:],
+                         ["--detach", "prompt.md"])
+        self.assertNotIn(
+            "--detach", command[:command.index("--detached-run")])
+
+    def test_a_routed_child_without_a_model_is_an_early_refusal(self):
+        self.environ["DCFS_ORIGINAL_ARGV"] = "[]"
+        ident = self._deferred(["foreman.py", "s", self.root, "prompt.md"])
+        code, err, _, _ = self._main(
+            "--routed-from", "--role", "dcfs-protocol",
+            "--deferred-dir", self.deferred, "--deferred-id", ident)
+        self.assertEqual(code, 2, err)
+        self.assertIn("--model", err)
+        self.assertEqual(foreman.deferred_launch.load(self.deferred), [])
+        self.wakes.assert_called_once()
+
+    def test_a_routed_child_with_bad_original_argv_is_an_early_refusal(self):
+        for value in ("{", "{}", '"argv"', '[1]', '[null]'):
+            self.environ["DCFS_ORIGINAL_ARGV"] = value
+            ident = self._deferred(
+                ["foreman.py", "s", self.root, "prompt.md"])
+            code, err, _, _ = self._main(
+                "--routed-from", "--role", "dcfs-protocol", "--model",
+                "claude-opus-5-5", "--deferred-dir", self.deferred,
+                "--deferred-id", ident)
+            self.assertEqual(code, 2, (value, err))
+            self.assertIn("DCFS_ORIGINAL_ARGV", err)
+            self.assertEqual(
+                foreman.deferred_launch.load(self.deferred), [])
+            self.wakes.assert_called_once()
+
+    def test_the_launch_form_runs_the_pick(self):
+        # The form `model_chain.py foreman-args PICK --role ROLE` prints:
+        # the pick's flags with --role. The model named is the pick, so the
+        # run starts, and the ledger's routing names the role and the pick.
+        code, err, run, _ = self._main(
+            "--backend", "agy", "--model", "gemini-3.8-flash-high",
+            "--role", "dcfs-mechanical")
+        self.assertEqual(code, 0, err)
+        kwargs = run.call_args.kwargs
+        self.assertEqual((kwargs["backend"], kwargs["model"],
+                          kwargs["effort"]),
+                         ("agy", "gemini-3.8-flash-high", None))
+        self.assertEqual(kwargs["routing"], foreman.Routing(
+            role="dcfs-mechanical", routed="agy/gemini-3.8-flash-high"))
+
+    def test_the_launch_form_of_a_claude_pick_runs_as_named(self):
+        code, err, run, _ = self._main(
+            "--backend", "claude", "--model", "claude-opus-5-5",
+            "--effort", "high", "--role", "dcfs-protocol")
+        self.assertEqual(code, 0, err)
+        kwargs = run.call_args.kwargs
+        self.assertEqual((kwargs["backend"], kwargs["model"],
+                          kwargs["effort"]),
+                         ("claude", "claude-opus-5-5", "high"))
+        self.assertEqual(kwargs["routing"], foreman.Routing(
+            role="dcfs-protocol", routed="max/claude-opus-5-5#high"))
+
+    def test_a_role_drops_claude_only_flags_of_a_pick_that_is_not_claude(self):
+        # A pick-only launch carries the caller's Claude flags to the child,
+        # which drops them for a pick that is not Claude's.
+        code, err, run, _ = self._main(
+            "--role", "dcfs-mechanical", "--compact-above", "50")
+        self.assertEqual(code, 0, err)
+        self.assertIsNone(run.call_args.kwargs["compact_above"])
+
+    def test_a_role_with_an_api_pick_keeps_the_compact_flags(self):
+        # The api route runs the claude CLI: a pick from the api family
+        # keeps the caller's compact flags, which the api run reads.
+        self._protocol_pick("api/claude-opus-5-5#high")
+        code, err, run, _ = self._main(
+            "--role", "dcfs-protocol", "--compact-above", "50")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(run.call_args.kwargs["compact_above"], 50)
+
+    def test_contradicting_compact_flags_are_refused_before_the_pick(self):
+        # --no-compact and --compact-above contradict: the refusal is
+        # backend-independent, so it ends the run before the chain is asked
+        # or the routed re-exec happens.
+        with mock.patch.object(foreman.model_chain, "main",
+                               wraps=foreman.model_chain.main) as chain:
+            code, err, _, _ = self._main(
+                "--role", "dcfs-mechanical", "--no-compact",
+                "--compact-above", "50")
+        self.assertEqual(code, 2, err)
+        self.assertIn("--no-compact excludes --compact-above", err)
+        self.assertEqual(self.reexecs, [])
+        self.assertEqual(chain.call_count, 0)
+
+    def test_a_role_without_a_model_runs_the_pick(self):
+        # foreman resolves the model itself: the pick of --role, recorded
+        # with the role for the ledger.
+        for flags in (("--role", "dcfs-mechanical"),
+                      ("--role=dcfs-mechanical",)):
+            with self.subTest(flags=flags):
+                code, err, run, _ = self._main(*flags)
+                self.assertEqual(code, 0, err)
+                kwargs = run.call_args.kwargs
+                self.assertEqual((kwargs["backend"], kwargs["model"],
+                                  kwargs["effort"]),
+                                 ("agy", "gemini-3.8-flash-high", None))
+                self.assertEqual(kwargs["routing"], foreman.Routing(
+                    role="dcfs-mechanical",
+                    routed="agy/gemini-3.8-flash-high"))
+
+    def test_a_route_is_not_asked_twice(self):
+        # The launch form asks the chain once: the pick is verified, and no
+        # second pick replaces it.
+        with mock.patch.object(foreman.model_chain, "main",
+                               wraps=foreman.model_chain.main) as chain:
+            code, err, _, _ = self._main(
+                "--backend", "claude", "--model", "claude-opus-5-5",
+                "--effort", "high", "--role", "dcfs-protocol")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(chain.call_count, 1)
+
+    def test_an_unknown_role_is_refused_naming_the_known_ones(self):
+        code, err, _, _ = self._main("--model", "haiku", "--role", "bogus")
+        self.assertEqual(code, 2)
+        self.assertIn("bogus", err)
+        self.assertIn("dcfs-implementer", err)
+        self.assertIn("dcfs-mechanical", err)
+
+    def test_a_role_and_a_pin_contradict(self):
+        code, err, _, _ = self._main(
+            "--model", "haiku", "--role", "dcfs-mechanical",
+            "--pin-model", "why")
+        self.assertEqual(code, 2)
+        self.assertIn("--role", err)
+        self.assertIn("--pin-model", err)
+
+    def test_an_exhausted_chain_refuses_instead_of_falling_back(self):
+        marks = {"marks": {"agy/gemini-3.8-pro-high": {
+            "until": "2999-01-01T00:00:00Z", "reason": "test"}}}
+        with open(os.path.join(self.root, "marks.json"), "w",
+                  encoding="utf-8") as f:
+            json.dump(marks, f)
+        code, err, _, _ = self._main(
+            "--model", "haiku", "--role", "dcfs-researcher")
+        self.assertEqual(code, 2)
+        self.assertIn("exhausted", err)
+
+    def test_a_deciding_review_is_exempt(self):
+        code, err, run, _ = self._main(
+            "--backend", "claude", "--model", "claude-opus-5-5",
+            deciding=True)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(run.call_args.kwargs["model"], "claude-opus-5-5")
+        self.assertIsNone(run.call_args.kwargs["routing"])
+
+    def test_a_model_that_is_not_claude_is_unaffected(self):
+        for model, backend in (("gemini-3.8-flash-high", "agy"),
+                               ("opencode-go/kimi-k3", "opencode")):
+            code, err, run, _ = self._main("--model", model)
+            self.assertEqual(code, 0, (model, err))
+            self.assertEqual(run.call_args.kwargs["model"], model)
+            self.assertEqual(run.call_args.kwargs["backend"], backend)
+            self.assertIsNone(run.call_args.kwargs["routing"])
+
+    def test_a_role_with_a_non_claude_model_that_is_the_pick_runs(self):
+        # A non-Claude model under --role runs only when it is the pick:
+        # the chain decides either way.
+        code, err, run, _ = self._main(
+            "--model", "gemini-3.8-pro-high", "--role", "dcfs-researcher")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(run.call_args.kwargs["model"], "gemini-3.8-pro-high")
+        self.assertEqual(run.call_args.kwargs["routing"], foreman.Routing(
+            role="dcfs-researcher", routed="agy/gemini-3.8-pro-high"))
+
+    def test_a_role_with_an_api_pick_named_as_typed_runs(self):
+        # A hand-typed api --model may carry #effort; foreman-args instead
+        # prints --model api/M --effort E from Entry.effort.
+        self._protocol_pick("api/claude-opus-5-5#high")
+        code, err, run, _ = self._main(
+            "--backend", "api", "--model", "api/claude-opus-5-5#high",
+            "--effort", "high", "--role", "dcfs-protocol")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(run.call_args.kwargs["routing"], foreman.Routing(
+            role="dcfs-protocol", routed="api/claude-opus-5-5#high"))
+
+    def test_a_refusal_names_the_given_entry_not_the_raw_model(self):
+        # The refusal names the --model as the entry it would run (family
+        # and effort resolved), so the caller sees what was typed.
+        code, err, _, _ = self._main(
+            "--model", "claude-sonnet-5-5", "--effort", "high",
+            "--role", "dcfs-implementer")
+        self.assertEqual(code, 2, err)
+        self.assertIn("max/claude-sonnet-5-5#high", err)
+        self.assertIn("max/claude-sonnet-5-5#medium", err)
+
+    def test_a_pin_on_a_model_that_is_not_claude_is_recorded(self):
+        code, err, run, _ = self._main(
+            "--model", "gemini-3.8-pro-high", "--pin-model", "screen")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(run.call_args.kwargs["routing"],
+                         foreman.Routing(pinned="screen"))
+
+    def test_the_saved_argv_of_a_deferred_launch_carries_the_flags(self):
+        flags = ("--backend", "claude", "--model", "claude-opus-5-5",
+                 "--effort", "high", "--role", "dcfs-protocol")
+        _, _, run, _ = self._main(*flags)
+        argv = run.call_args.kwargs["launch_argv"]
+        self.assertEqual(argv[argv.index("--role") + 1], "dcfs-protocol")
+        self.assertEqual(argv[argv.index("--model") + 1], "claude-opus-5-5")
+        _, _, run, _ = self._main("--model", "haiku", "--pin-model", "why")
+        argv = run.call_args.kwargs["launch_argv"]
+        self.assertEqual(argv[argv.index("--pin-model") + 1], "why")
+
+    def test_the_routed_argv_names_the_model_that_runs(self):
+        # A --role run with no --model re-execs with the pick's flags, so
+        # the running process's argv (/proc/PID/cmdline) names what runs:
+        # admission.job_entries reads it.
+        code, err, _, _ = self._main("--role", "dcfs-mechanical")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(self.reexecs), 1)
+        argv = self.reexecs[0]
+        self.assertIn("--routed-from", argv)
+        self.assertEqual(admission.job_entries(argv),
+                         ["agy/gemini-3.8-flash-high"])
+        self.assertEqual(admission.job_entries(
+            [*argv, "--", "--model", "prompt.md"]),
+            ["agy/gemini-3.8-flash-high"])
+        self.assertEqual(admission.job_entries([
+            "foreman.py", "--model", "worker", "--review-model", "review",
+            "--", "--single", "--read-only"]),
+            ["agy/worker", "agy/review"])
+
+    def test_the_routed_flags_reach_the_child_before_the_separator(self):
+        # A -- before the positionals ends the flags: the routed flags the
+        # child parses must stand before it, not after it (where they would
+        # be positionals the child refuses).
+        code, err, run, _ = self._main(argv=[
+            "s", self.root, "--role", "dcfs-mechanical", "--lane-sandbox",
+            "off", "--single", "--read-only", "--", "prompt.md"])
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(self.reexecs), 1)
+        argv = self.reexecs[0]
+        self.assertLess(argv.index("--model"), argv.index("--"))
+        self.assertEqual(run.call_args.kwargs["model"],
+                         "gemini-3.8-flash-high")
+
+    def test_a_bad_rest_is_refused_before_the_chain_is_asked(self):
+        # The rest (branch and prompt) is checked before the chain is asked
+        # or the routed re-exec happens: a bad launch is refused without a
+        # pick or a child.
+        with mock.patch.object(foreman.model_chain, "main",
+                               wraps=foreman.model_chain.main) as chain:
+            code, err, _, _ = self._main(argv=[
+                "s", self.root, "prompt.md", "extra", "--single",
+                "--read-only", "--role", "dcfs-mechanical"])
+        self.assertEqual(code, 2, err)
+        self.assertIn("--read-only takes no branch", err)
+        self.assertEqual(self.reexecs, [])
+        self.assertEqual(chain.call_count, 0)
+
+    def test_a_job_routed_to_go_is_counted_by_running_go_jobs(self):
+        # A job routed to opencode-go is counted by running_go_jobs, which
+        # reads /proc/PID/cmdline (the re-exec'd argv names the Go model).
+        self._protocol_pick("max/claude-opus-5-5#high", "opencode-go/kimi-k3")
+        marks = {"marks": {"max/claude-opus-5-5#high": {
+            "until": "2999-01-01T00:00:00Z", "reason": "test"}}}
+        with open(os.path.join(self.root, "marks.json"), "w",
+                  encoding="utf-8") as f:
+            json.dump(marks, f)
+        code, err, _, _ = self._main("--role", "dcfs-protocol")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(self.reexecs), 1)
+        argv = self.reexecs[0]
+        proc = os.path.join(self.root, "proc")
+        os.makedirs(os.path.join(proc, "1000"))
+        with open(os.path.join(proc, "1000", "cmdline"), "wb") as f:
+            f.write(("\0".join(argv) + "\0").encode())
+        self.assertEqual(foreman.running_go_jobs(proc, os.getpid()), 1)
+
+    def test_running_go_jobs_ignores_flag_like_positionals(self):
+        proc = os.path.join(self.root, "proc")
+        os.makedirs(os.path.join(proc, "1000"))
+        argv = ["python3", "foreman.py", "--model", "agy-model", "--",
+                "--model", "opencode-go/prompt.md"]
+        with open(os.path.join(proc, "1000", "cmdline"), "wb") as f:
+            f.write(("\0".join(argv) + "\0").encode())
+        self.assertEqual(foreman.running_go_jobs(proc, os.getpid()), 0)
+
+    def test_import_and_go_accounting_do_not_load_admission(self):
+        # scheduling-principles.md principle 11: break-glass must still
+        # load foreman and count Go jobs when admission itself is broken.
+        proc = os.path.join(self.root, "proc")
+        os.makedirs(os.path.join(proc, "1000"))
+        argv = ["python3", "foreman.py", "--model", "opencode-go/kimi-k3"]
+        with open(os.path.join(proc, "1000", "cmdline"), "wb") as f:
+            f.write(("\0".join(argv) + "\0").encode())
+        result = subprocess.run(
+            [sys.executable, "-I", "-c", "\n".join((
+                "import sys",
+                "sys.path.insert(0, sys.argv[1])",
+                "sys.modules['admission'] = None",
+                "import foreman",
+                "assert foreman.running_go_jobs(sys.argv[2], 0) == 1",
+                "assert sys.modules['admission'] is None",
+            )), os.path.dirname(foreman.__file__), proc],
+            capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_detached_route_is_not_asked_twice(self):
+        # A detached run picks once (the parent), and the child (launched
+        # with the routed argv, --routed-from) skips re-picking.
+        with mock.patch.object(foreman.model_chain, "main",
+                               wraps=foreman.model_chain.main) as chain:
+            code, err, _, _ = self._main(
+                "--role", "dcfs-protocol", "--detach")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(chain.call_count, 1)
+        command = self.launch.call_args.args[0]
+        self.assertIn("--routed-from", command)
+        self.assertIn("--model", command)
+        self.assertEqual(
+            command[command.index("--model") + 1], "claude-opus-5-5")
+
+    def test_a_detached_route_of_a_named_pick_carries_the_routed_argv(self):
+        # A detached run of a named pick hands the child the routed argv
+        # (the pick, plus --routed-from), not the typed argv: the child does
+        # not ask the chain again, and cannot refuse after the parent has
+        # said "launched".
+        with mock.patch.object(foreman.model_chain, "main",
+                               wraps=foreman.model_chain.main) as chain:
+            code, err, _, _ = self._main(
+                "--backend", "claude", "--model", "claude-opus-5-5",
+                "--effort", "high", "--role", "dcfs-protocol", "--detach")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(chain.call_count, 1)
+        command = self.launch.call_args.args[0]
+        self.assertIn("--routed-from", command)
+        self.assertEqual(
+            command[command.index("--model") + 1], "claude-opus-5-5")
+
+    def test_an_abbreviated_flag_spelling_is_refused(self):
+        # While the parser allowed abbreviations, --eff reached the routed
+        # child (reroute_argv strips the exact spellings) and the child died
+        # with "--effort needs the claude backend" after the parent had used
+        # its pick. The parser takes the exact spellings only, so the
+        # misspelling is refused before anything runs.
+        code, err, _, _ = self._main(
+            "--model", "haiku", "--eff", "high", "--role", "dcfs-mechanical")
+        self.assertEqual(code, 2, err)
+        self.assertEqual(self.reexecs, [])
+
+    def test_a_routed_from_without_a_role_is_refused(self):
+        # A run that carries only --routed-from would record role None and
+        # skip the Claude refusal; --routed-from is a child of a routed
+        # launch and always names the role.
+        self.environ["DCFS_ORIGINAL_ARGV"] = json.dumps(
+            ["foreman.py", "s", "lane", "prompt.md"])
+        code, err, _, _ = self._main("--routed-from")
+        self.assertEqual(code, 2, err)
+        self.assertIn("--routed-from", err)
+        self.assertIn("--role", err)
+
+    def test_a_routed_from_without_the_original_argv_is_refused(self):
+        # Without DCFS_ORIGINAL_ARGV the launch argv of a deferred record
+        # could not be built; the refusal ends the run's record, not a
+        # KeyError outside the try.
+        code, err, _, _ = self._main(
+            "--routed-from", "--role", "dcfs-protocol")
+        self.assertEqual(code, 2, err)
+        self.assertIn("DCFS_ORIGINAL_ARGV", err)
+
+    def test_the_original_argv_does_not_reach_the_run(self):
+        # A re-exec'd child removes DCFS_ORIGINAL_ARGV from a copy, so
+        # the worker sessions it starts never see the launch argv of the
+        # parent (a worker's own foreman calls would inherit it).
+        original = ["s", self.root, "prompt.md", "--role", "dcfs-mechanical"]
+        self.environ["DCFS_ORIGINAL_ARGV"] = json.dumps(original)
+        before = dict(self.environ)
+        code, err, run, _ = self._main(
+            "--role", "dcfs-mechanical", "--routed-from",
+            "--backend", "agy", "--model", "gemini-3.8-flash-high")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("DCFS_ORIGINAL_ARGV",
+                         run.call_args.kwargs["environ"])
+        self.assertEqual(self.environ, before)
+        self.assertEqual(run.call_args.kwargs["launch_argv"][3:], original)
+
+    # --role with --deciding-review is refused.
+
+    def test_a_role_with_a_deciding_review_is_refused(self):
+        # --role would route the model through a chain, which a deciding
+        # review does not do (it names its own deciding entry).
+        code, err, _, _ = self._main(
+            "--backend", "claude", "--model", "claude-opus-5-5",
+            "--role", "dcfs-protocol", deciding=True)
+        self.assertEqual(code, 2, err)
+        self.assertIn("--role", err)
+        self.assertIn("--deciding-review", err)
 
 
 class BuildTokensTest(unittest.TestCase):

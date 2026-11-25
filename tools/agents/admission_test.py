@@ -203,6 +203,32 @@ class WaitingSetTest(unittest.TestCase):
         admission_reservations.write(str(self.root / "ledger.json"),
                                      self.ledger.body)
 
+    def test_job_entries_ignores_flags_after_the_separator(self):
+        worker = ["--model", "worker/m", "--review-backend", "opencode",
+                  "--review-model", "review/m"]
+        for positional in (["--single"], ["--read-only"],
+                           ["--model=wrong/m", "--backend", "claude",
+                            "--review-model=wrong/review"]):
+            with self.subTest(positional=positional):
+                self.assertEqual(admission.job_entries(
+                    worker + ["--"] + positional), ["worker/m", "review/m"])
+        self.assertEqual(admission.job_entries(
+            ["--", "--model", "positional/m"]), [])
+
+    def test_a_whitespace_only_job_model_has_no_entries(self):
+        self.assertEqual(admission.job_entries(["--model", "   "]), [])
+
+    def test_api_jobs_use_the_shared_backend_resolver(self):
+        for model in ("api/claude-opus-5-5", " api/claude-opus-5-5 "):
+            with self.subTest(model=model):
+                entries = admission.job_entries(
+                    ["--model", model, "--single"])
+                self.assertEqual(len(entries), 1)
+                self.assertEqual(model_chain.parse_entry(entries[0]).backend,
+                                 "api")
+                self.assertEqual(admission.choose_backend("auto", model),
+                                 "api")
+
     def test_rank_precedes_arrival(self):
         """formal/admission_waiting_set.tla:PriorityOrder."""
         self.join("old", **{"class": 3})
@@ -5527,6 +5553,22 @@ class FundingMeasurementTest(unittest.TestCase):
             "short": {"points_per_read": 0.01},
             "long": {"points_per_read": 0.02}}
         return admission.funding.measure(episodes, workers, rates, NOW)
+
+    def test_a_model_less_deferred_role_has_chain_funding_demand(self):
+        with tempfile.TemporaryDirectory() as directory:
+            admission.deferred_launch.defer(
+                directory, ["s", "lane", "--role", "dcfs-protocol",
+                            "--", "--model", "prompt.md"],
+                directory, ["api/claude-opus-5-5#high"], "full", [], 123,
+                environ={"DCFS_DISPATCHER_STATE": "/sessions/one"},
+                entry_gone=lambda entry: False)
+            with mock.patch.object(admission.tell, "coordinator_name",
+                                   return_value="owner"):
+                demand, order = admission._chain_demand({
+                    "deferred": directory, "efforts": "unused"})
+            key = ("owner", "api/claude-opus-5-5#high")
+            self.assertEqual(demand, {key: 1})
+            self.assertEqual(order[key][1], 123)
 
     def test_coordinator_cost_is_divided_by_its_joint_worker_spend(self):
         body = self.measure([self.episode()], [self.worker(), self.worker(300)])

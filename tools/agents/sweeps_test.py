@@ -13,7 +13,6 @@ import unittest
 
 import dashboard_lanes
 import lane_fixture
-import model_chain
 import sweeps
 
 # Every Bazel the sweeps run goes through this checkout's gate
@@ -39,8 +38,12 @@ class FakeHost:
         self.test = test
         self.calls = []
         self.processes_ = []
-        self.pick_result = (0, "yubaba/qwen3.8-27b#medium\n", "")
+        # What the fake foreman prints for the job it ran: the routed line
+        # of the pick its --role survey resolved (foreman prints one for
+        # every routed run), or "" when it names none.
+        self.foreman_routed = "routed: yubaba/qwen3.8-27b#medium (role survey)"
         self.foreman_rc = 0
+        self.foreman_err = "foreman said no"
         self.reads_facts = True  # the worker echoes its prompt's Facts id
         self.reports = dict(SEEDED)
         self.shutdown_rc = 0
@@ -71,18 +74,14 @@ class FakeHost:
         if argv == GATED_BAZEL + ["info", "output_base"]:
             return 0, self.output_base + "\n", ""
         if any(a.endswith("model_chain.py") for a in argv):
-            if argv[-2:] == ["pick", "survey"]:
-                return self.pick_result
-            entry = argv[-1]
-            try:
-                parsed = model_chain.parse_entry(entry)
-            except model_chain.EntryError as error:
-                return 2, "", "foreman-args: %r %s\n" % (entry, error)
-            return 0, model_chain.foreman_flags(parsed), ""
+            # The sweeps ask the chain nothing themselves: foreman resolves
+            # the pick from --role. A call here is a failure of that.
+            raise AssertionError("unexpected model_chain.py call: %r" % (argv,))
         if any(a.endswith("foreman.py") for a in argv):
             step = argv[3]
             out = argv[argv.index("--out") + 1]
             os.makedirs(out, exist_ok=True)
+            stdout = ""
             if self.foreman_rc == 0:
                 with open(argv[5], encoding="utf-8") as f:
                     prompt = f.read()
@@ -95,8 +94,10 @@ class FakeHost:
                         lane_fixture.write(
                             os.path.join(out, "report.md"),
                             "%snotes\n%s\nJOB-COMPLETE\n" % (proof, text))
-            err = "foreman said no" if self.foreman_rc else ""
-            return self.foreman_rc, "", err
+                if self.foreman_routed:
+                    stdout = "foreman: %s\n" % self.foreman_routed
+            return self.foreman_rc, stdout, (
+                self.foreman_err if self.foreman_rc else "")
         return 0, "", ""
 
     def commands(self, word):
@@ -277,65 +278,61 @@ class SweepsTest(lane_fixture.LaneFixture):
         self.assertIn("foreman_session.py", wake)
         self.assertIn("foreman-11.session.json", wake)
 
-    def test_foreman_runs_the_route_the_pick_names(self):
-        self.host.pick_result = (0, "yubaba/qwen3.8-27b#medium\n", "")
-
+    def test_foreman_is_left_the_whole_route(self):
+        # The chain is asked once per job, by foreman: the sweep passes
+        # --role survey and no model of its own, so the summary cannot name
+        # a model that did not run (the sweep's pick and foreman's could
+        # differ, availability marks change between them).
         self.sweep("daily")
 
-        pick = self.host.commands("model_chain.py")[0][0]
-        self.assertEqual(pick[-2:], ["pick", "survey"])
         argv = self.foremen()[0][0]
-        # The route is what model_chain.py foreman-args prints for the pick:
-        # the opencode backend takes the entry whole, #variant included.
-        self.assertEqual(argv[argv.index("--backend") + 1], "opencode")
-        self.assertEqual(argv[argv.index("--model") + 1],
-                         "yubaba/qwen3.8-27b#medium")
-        self.assertNotIn("--effort", argv)
+        self.assertEqual(argv[argv.index("--role") + 1], "survey")
+        self.assertNotIn("--model", argv)
+        self.assertNotIn("--backend", argv)
+        self.assertNotIn("--pin-model", argv)
+        self.assertEqual(self.host.commands("model_chain.py"), [])
         self.assertEqual(argv[argv.index("--min-weekly-pct") + 1], "5")
-        self.assertIn("yubaba/qwen3.8-27b#medium", self.summary("daily"))
 
-    def test_the_pick_is_passed_to_foreman_on_its_own_route(self):
-        routes = (
-            ("max/claude-sonnet-5-5#high", "claude", "claude-sonnet-5-5",
-             "high"),
-            ("agy/gemini-3.8-flash", "agy", "gemini-3.8-flash", None),
-            ("yubaba/qwen3.8-27b#medium", "opencode",
-             "yubaba/qwen3.8-27b#medium", None))
-        for picked, backend, model, effort in routes:
-            with self.subTest(picked=picked):
-                self.host.calls.clear()
-                self.host.pick_result = (0, picked + "\n", "")
+    def test_the_summary_records_the_routed_line_of_the_job(self):
+        self.assertEqual(sweeps.routed_line(
+            "noise\nforeman: routed: api/model#high (role survey)\n"),
+            "api/model#high (role survey)")
+        for routed in ("max/claude-sonnet-5-5#high (role survey)",
+                       "agy/gemini-3.8-flash (role survey)",
+                       "yubaba/qwen3.8-27b#medium (role survey)"):
+            with self.subTest(routed=routed):
+                self.host.foreman_routed = "routed: " + routed
 
                 self.sweep("daily")
 
-                argv = self.foremen()[0][0]
-                self.assertEqual(argv[argv.index("--backend") + 1], backend)
-                self.assertEqual(argv[argv.index("--model") + 1], model)
-                if effort:
-                    self.assertEqual(argv[argv.index("--effort") + 1],
-                                     effort)
-                else:
-                    self.assertNotIn("--effort", argv)
-                self.assertIn(picked, self.summary("daily"))
+                self.assertIn("Routed: " + routed,
+                              self.summary("daily"))
 
-    def test_a_failed_pick_fails_each_job_and_says_so(self):
-        self.host.pick_result = (3, "", "chain exhausted")
+    def test_a_refused_role_fails_each_job_and_says_so(self):
+        # foreman refuses the job when the chain is exhausted (the sweep's
+        # own pick is gone, so there is no "no route" of the sweep's to
+        # record): every job fails, and the reason is in the summary.
+        self.host.foreman_rc = 2
+        self.host.foreman_err = "foreman: --role survey: chain exhausted"
 
         self.sweep("weekly")
 
-        self.assertEqual(self.foremen(), [])
-        self.assertIn("chain exhausted", self.summary("weekly"))
-        self.assertEqual(self.summary("weekly").count("Job: no route:"), 4)
+        self.assertEqual(len(self.foremen()), 4)
+        text = self.summary("weekly")
+        self.assertIn("chain exhausted", text)
+        self.assertEqual(text.count("Job: foreman exited 2"), 4)
 
-    def test_a_pick_that_foreman_args_rejects_fails_each_job_and_says_so(self):
-        self.host.pick_result = (0, "not a spec\n", "")
+    def test_a_job_whose_foreman_names_no_route_fails(self):
+        # The summary must name what ran: a foreman that printed no routed
+        # line has not said what model the job used, so the job is not
+        # taken (the FACTS-READ rule of F866).
+        self.host.foreman_routed = ""
 
         self.sweep("daily")
 
-        self.assertEqual(self.foremen(), [])
-        text = self.summary("daily")
-        self.assertIn("foreman-args", text)
-        self.assertIn("Job: no route:", text)
+        self.assertIn("Job: foreman printed no routed line",
+                      self.summary("daily"))
+        self.assertNotIn("Routed:", self.summary("daily"))
 
     def test_foreman_runs_in_the_sweeps_lane_not_the_main_checkout(self):
         self.sweep("daily")
@@ -435,15 +432,27 @@ class SweepsTest(lane_fixture.LaneFixture):
         self.assertIn("stale-state", " ".join(queued[0][0]))
         self.assertIn("FINDING: main checkout:step-9.9", self.summary("daily"))
 
-    def test_the_scripts_own_findings_are_queued_when_no_pool_is_picked(self):
-        self.host.pick_result = (3, "", "chain exhausted")
+    def test_the_scripts_own_findings_are_queued_when_the_chain_is_exhausted(
+            self):
+        # The chain is exhausted: foreman refuses the job (exit 2, the
+        # reason in its stderr), and the script's own finding is still
+        # queued, the refusal and the finding both in the summary.
+        self.host.foreman_rc = 2
+        self.host.foreman_err = "foreman: --role survey: chain exhausted"
         lane_fixture.git(self.main, "checkout", "-q", "-b", "step-9.9")
         lane_fixture.commit(self.main, "9.9: work")
         lane_fixture.git(self.main, "checkout", "-q", "main")
 
         self.sweep("daily")
 
-        self.assertEqual(len(self.host.commands("clerk-queue")), 1)
+        queued = self.host.commands("clerk-queue")
+        self.assertEqual(len(queued), 1)
+        self.assertIn("stale-state", " ".join(queued[0][0]))
+        text = self.summary("daily")
+        self.assertIn(
+            "Job: foreman exited 2: foreman: --role survey: chain exhausted",
+            text)
+        self.assertIn("FINDING: main checkout:step-9.9", text)
 
     def test_what_is_left_only_because_it_is_busy_is_not_a_finding(self):
         self.merged_lane_branch()

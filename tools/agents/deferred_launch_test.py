@@ -100,6 +100,44 @@ class DeferredLaunchTest(unittest.TestCase):
         self.assertEqual(len(self.started), 1)
         self.assertEqual(len(deferred_launch.load(self.dir)), 1)
 
+    def test_a_model_less_role_can_repick_after_its_worker_leaves(self):
+        for role_flag in (["--role", "dcfs-mechanical"],
+                          ["--role=dcfs-mechanical"]):
+            with self.subTest(role_flag=role_flag):
+                worker, reviewer = "agy/old", "max/reviewer"
+                ident = deferred_launch.defer(
+                    self.dir, ["foreman.py", *role_flag], "/lane",
+                    [worker, reviewer], "full", [], NOW,
+                    entry_gone=lambda e: False)
+                self.assertEqual(self.sweep(gone=[worker]), [(ident, "tried")])
+                self.assertEqual(self.told, [])
+                deferred_launch.remove(self.dir, ident)
+
+    def test_a_model_less_orchestrator_repicks_its_default_reviewer(self):
+        worker = "agy/old"
+        ident = deferred_launch.defer(
+            self.dir, ["foreman.py", "--role", "dcfs-mechanical"], "/lane",
+            [worker, worker], "full", [], NOW, entry_gone=lambda e: False)
+        self.assertEqual(self.sweep(gone=[worker]), [(ident, "tried")])
+        self.assertEqual(self.told, [])
+        self.assertEqual([r["id"] for r in self.started], [ident])
+
+    def test_an_explicit_reviewer_matching_the_worker_still_must_be_listed(
+            self):
+        worker = "agy/old"
+        ident = deferred_launch.defer(
+            self.dir, ["foreman.py", "--role", "dcfs-mechanical",
+                       "--review-model=" + worker], "/lane",
+            [worker, worker], "full", [], NOW, entry_gone=lambda e: False)
+        self.assertEqual(self.sweep(gone=[worker]), [(ident, "ended")])
+
+    def test_a_model_less_role_still_requires_its_explicit_reviewer(self):
+        ident = deferred_launch.defer(
+            self.dir, ["foreman.py", "--role", "dcfs-mechanical"], "/lane",
+            ["agy/old", "max/reviewer"], "full", [], NOW,
+            entry_gone=lambda e: False)
+        self.assertEqual(self.sweep(gone=["max/reviewer"]), [(ident, "ended")])
+
     def test_the_oldest_record_of_a_pool_starts_first_and_one_per_sweep(self):
         late = self.defer(at=NOW + 5)
         early = self.defer(at=NOW)
@@ -346,6 +384,17 @@ class DeferredLaunchTest(unittest.TestCase):
                                          "DCFS_DISPATCHER_STATE": "/state"})
         self.assertEqual(kwargs["cwd"], "/lane")
 
+    def test_restart_flags_precede_the_saved_separator_and_positionals(self):
+        calls = []
+        argv = ["foreman.py", "s", "/lane", "--role", "dcfs-mechanical",
+                "--", "--model", "prompt.md"]
+        rec = {"id": "dl-1", "argv": argv}
+        deferred_launch.start_again(
+            rec, popen=lambda command, **kw: calls.append(command), environ={})
+        self.assertEqual(calls, [argv[:-3] + ["--detach", "--deferred-id",
+                                             "dl-1"] + argv[-3:]])
+        self.assertEqual(rec["argv"], argv)
+
     def test_the_sweeps_own_launcher_environment_does_not_leak_in(self):
         calls = []
         rec = {"id": "dl-1", "argv": ["foreman.py"], "env": {}}
@@ -444,6 +493,49 @@ class DeferredLaunchTest(unittest.TestCase):
             self.dir, ident, "x", NOW))
         self.assertFalse(deferred_launch.update_reason(
             self.dir, "dl-none", "x", NOW))
+
+    def test_update_reason_keeps_chain_sources_after_removal(self):
+        entry = "agy/gemini-3"
+        ident = self.defer([entry])
+        with mock.patch.object(deferred_launch, "chain_entry_gone",
+                               return_value=lambda e: True):
+            deferred_launch.update_reason(
+                self.dir, ident, "full", NOW + 1, entries=[entry])
+        (rec,) = deferred_launch.load(self.dir)
+        self.assertEqual(rec["sources"], {entry: "chain"})
+        self.assertEqual(self.sweep(gone=[entry]), [(ident, "ended")])
+
+    def test_update_reason_keeps_explicit_sources_when_chains_unreadable(self):
+        entry = "nvidia/explicit"
+        ident = self.defer([entry], entry_gone=lambda e: True)
+        with mock.patch.object(
+                deferred_launch, "chain_entry_gone",
+                side_effect=deferred_launch.model_chain.ChainError("bad")):
+            deferred_launch.update_reason(
+                self.dir, ident, "full", NOW + 1, entries=[entry])
+        (rec,) = deferred_launch.load(self.dir)
+        self.assertEqual(rec["sources"], {entry: "explicit"})
+        self.assertEqual(self.sweep(gone=[entry]), [(ident, "tried")])
+
+    def test_update_reason_keeps_unknown_sources_without_new_entries(self):
+        ident = self.defer()
+        (rec,) = deferred_launch.load(self.dir)
+        rec["sources"] = None
+        deferred_launch.write(self.dir, rec)
+        deferred_launch.update_reason(
+            self.dir, ident, "full", NOW + 1, entries=rec["entries"])
+        (rec,) = deferred_launch.load(self.dir)
+        self.assertIsNone(rec["sources"])
+
+    def test_update_reason_reads_only_new_entry_sources(self):
+        old, new = "nvidia/explicit", "agy/new"
+        ident = self.defer([old], entry_gone=lambda e: True)
+        with mock.patch.object(deferred_launch, "chain_entry_gone",
+                               return_value=lambda e: False):
+            deferred_launch.update_reason(
+                self.dir, ident, "full", NOW + 1, entries=[new, old])
+        (rec,) = deferred_launch.load(self.dir)
+        self.assertEqual(rec["sources"], {new: "chain", old: "explicit"})
 
     def test_update_reason_keeps_the_record(self):
         ident = self.defer()

@@ -1004,6 +1004,12 @@ class LauncherTest(unittest.TestCase):
         self.assertNotIn("--min-weekly-pct", args)
         self.assertIn("launched", launch_log)
 
+    def test_the_screen_pins_the_model_it_screens(self):
+        # F1029: a screen measures one named model, so it is a pin.
+        args, _ = self.launch("max/claude-haiku-5-5")
+        self.assertEqual(args[args.index("--pin-model") + 1],
+                         "screen of max/claude-haiku-5-5")
+
     def test_a_foreman_that_launched_nothing_says_so(self):
         _, launch_log = self.launch("nvidia/m", BROKEN_FOREMAN)
         self.assertFalse(self.started)
@@ -1835,6 +1841,26 @@ class RouteGuardTest(unittest.TestCase):
         self.assertEqual(screen_driver.opencode_model(
             ["--backend=opencode", "--model=cloudflare-workers-ai/@cf/z"]),
             "cloudflare-workers-ai/@cf/z")
+
+    def test_pin_reason_is_not_a_model_flag(self):
+        for reason in ("keep this model", "--model=decoy",
+                       "--backend=claude"):
+            for pin in (["--pin-model", reason],
+                        ["--pin-model=" + reason]):
+                with self.subTest(pin=pin):
+                    self.assertEqual(screen_driver.opencode_model(
+                        [*pin, "--backend=opencode", "--model=real/model"]),
+                        "real/model")
+                    self.assertIsNone(screen_driver.opencode_model(
+                        [*pin, "--backend=opencode"]))
+
+    def test_model_and_backend_after_double_dash_are_not_flags(self):
+        self.assertIsNone(screen_driver.opencode_model(
+            ["--pin-model", "reason", "--", "--backend=opencode",
+             "--model=positional/model"]))
+        self.assertEqual(screen_driver.opencode_model(
+            ["--backend=opencode", "--model=real/model", "--",
+             "--model=positional/model"]), "real/model")
 
     def test_a_configured_local_model_with_an_effort_passes(self):
         # opencode_model's docstring says why. c3-qwen3.8-27b s03 was
