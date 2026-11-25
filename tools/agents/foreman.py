@@ -76,6 +76,7 @@ import contextlib
 import dataclasses
 import datetime
 import hashlib
+import io
 import json
 import os
 import re
@@ -135,7 +136,7 @@ DEFAULT_FOREMAN_BASE = (
 
 # Model names that select the Claude backend under --backend auto: the CLI's
 # aliases, and full names, which start with claude-.
-CLAUDE_MODEL_ALIASES = ("haiku", "sonnet", "opus", "fable", "opusplan")
+CLAUDE_MODEL_ALIASES = model_chain.CLAUDE_MODEL_ALIASES
 # What a job may do, by role: the one table both backends' permission lists
 # derive from, so they cannot drift (the claude lists gained WebFetch and
 # WebSearch on 2026-10-24 and OpenCode's list stayed behind; the C++ copy is
@@ -374,24 +375,7 @@ def parse_stream_usage(jsonl_path):
     return usage
 
 
-def choose_backend(backend, model):
-    """Returns "agy", "claude", "opencode" or "api": backend as given, or
-    by model.
-
-    A provider/model name is opencode's; the others have no slash. The one
-    exception is api/MODEL (api_route.py), the claude backend on the
-    Anthropic API: it is reached by that prefix alone.
-    """
-    if backend != "auto":
-        return backend
-    if api_route.model_of(model):
-        return "api"
-    name = model.split("[")[0]
-    if "/" in name:
-        return "opencode"
-    if name in CLAUDE_MODEL_ALIASES or name.startswith("claude-"):
-        return "claude"
-    return "agy"
+choose_backend = model_chain.choose_backend
 
 
 def deciding_entries(chains):
@@ -450,6 +434,102 @@ def deciding_refusal(backend, model, environ):
                 why = f"is non_deciding in the {role} chain"
     return (f"--deciding-review: {resolved} model {model} {why}, so it is not "
             f"a deciding reviewer; the deciding entries in {path}: {names}")
+
+
+def names_claude_model(backend, model):
+    """Whether the job names a Claude model: the claude backend, an api/
+    route, a max/ route, or a model that choose_backend reads as claude.
+
+    opencode-go/claude-haiku-5-5 on the opencode backend uses the Go plan,
+    not the Claude subscription, and is not refused by this predicate.
+    """
+    model = model.strip()
+    resolved = choose_backend(backend, model)
+    return (resolved in ("claude", "api")
+            or model.split("[")[0].startswith("max/"))
+
+
+def clean_reason(reason):
+    """`reason` on one line with no `;`, as a ledger note holds it."""
+    return " ".join(reason.replace(";", ",").split())
+
+
+@dataclasses.dataclass(frozen=True)
+class RolePick:
+    """A chain pick, or the reason the role has no available entry."""
+
+    text: str | None = None
+    entry: model_chain.Entry | None = None
+    refusal: str | None = None
+
+
+def pick_for_role(role, environ):
+    """The role's current pick, using model_chain's availability state."""
+    out, err = io.StringIO(), io.StringIO()
+    code = model_chain.main(["pick", role], stdout=out, stderr=err,
+                            environ=environ)
+    lines = out.getvalue().splitlines()
+    if code != model_chain.EXIT_OK:
+        why = " ".join(err.getvalue().split()) or f"exit {code}"
+        return RolePick(refusal=why)
+    try:
+        return RolePick(text=lines[0], entry=model_chain.parse_entry(lines[0]))
+    except model_chain.EntryError as e:
+        return RolePick(refusal=f"{lines[0]!r} {e}")
+
+
+@dataclasses.dataclass(frozen=True)
+class Routing:
+    """How this run got its model, for run.log, summary.md and the ledger.
+
+    `pinned` records --pin-model. For --role, `routed` is the pick and
+    `role` is the chain asked. Neither is set for a model typed without a
+    role. `model` is what answers. run_foreman fills it in with the pick
+    for a --role run.
+    """
+
+    pinned: str | None = None
+    routed: str | None = None
+    role: str | None = None
+    model: str | None = None
+
+
+@dataclasses.dataclass(frozen=True)
+class RouteResult:
+    """A resolved launch, or the reason it cannot start."""
+
+    routing: Routing | None = None
+    resolved: model_chain.Entry | None = None
+    routed_argv: list[str] | None = None
+    launch_argv: list[str] | None = None
+    refusal: str | None = None
+
+
+@dataclasses.dataclass(frozen=True)
+class LaunchPlan:
+    """A launch to continue, or the exit code of one that ended here."""
+
+    routing: Routing | None = None
+    resolved: model_chain.Entry | None = None
+    routed_argv: list[str] | None = None
+    launch_argv: list[str] | None = None
+    code: int | None = None
+
+
+def routing_lines(routing):
+    """The lines run.log and summary.md carry for a pin or a route.
+
+    routing always names the model (run_foreman fills Routing.model in,
+    and a --role run's model is the pick), so a pin line always names it;
+    a route line names the pick with the role it was picked for."""
+    if routing is None:
+        return []
+    lines = []
+    if routing.pinned:
+        lines.append(f"pinned: {routing.model} ({routing.pinned})")
+    if routing.routed:
+        lines.append(f"routed: {routing.routed} (role {routing.role})")
+    return lines
 
 
 def describe_denial(denial):
@@ -1270,6 +1350,7 @@ def record_ledger_row(
     deciding_review=False,
     cost_source=None,
     unwrapped=False,
+    routing: Routing | None = None,
 ):
     """Adds this run's dispatch-ledger row through dashboard_lanes.py.
 
@@ -1283,6 +1364,9 @@ def record_ledger_row(
     backend is "agy", "claude" or "opencode"; the last two have a cost and a
     cache-creation count, and requested is what --model asked for.
     deciding_review is noted for cost_data, which counts the row as a review.
+    routing records a pin (--pin-model: pinned=REASON) or a route (--role:
+    routed=PICK and role=ROLE). A counted backend with a requested model
+    records requested=MODEL, including a model resolved from --role.
     """
     counted = backend != "agy"
     total = tokens["total"]
@@ -1312,7 +1396,15 @@ def record_ledger_row(
         notes += f"; cost_usd={'unknown' if cost is None else round(cost, 4)}"
         if cost_source:
             notes += "; cost_source=" + cost_source
+    if counted and requested:
         notes += f"; requested={requested}"
+    if routing is not None:
+        if routing.pinned:
+            notes += f"; pinned={clean_reason(routing.pinned)}"
+        if routing.routed:
+            notes += f"; routed={routing.routed}"
+        if routing.role:
+            notes += f"; role={routing.role}"
     if error:
         notes += "; failed"
     cmd = [
@@ -1758,18 +1850,6 @@ class ReserveError(Exception):
     """The Go reserve could not be read; the message is ready to print."""
 
 
-def flag_values(argv, names):
-    """The values of the flags `names` in a command line, in either of the
-    spellings `--flag value` and `--flag=value`."""
-    values = []
-    for index, arg in enumerate(argv):
-        name, equals, value = arg.partition("=")
-        if name in names:
-            values.append(value if equals else (
-                argv[index + 1] if index + 1 < len(argv) else ""))
-    return values
-
-
 def ledger_reservations(home):
     """The reservations of admission's ledger under `home`, or None.
 
@@ -1805,7 +1885,7 @@ def _go_foremen(proc_root, own_pid):
                 and any(os.path.basename(a) == "foreman.py"
                         for a in argv[1:4])):
             continue
-        models = flag_values(argv, ("--model", "--review-model"))
+        models = model_chain.flag_values(argv, ("--model", "--review-model"))
         if any(provider_of(m).strip().lower() == model_chain.GO_PROVIDER
                for m in models):
             yield int(pid), argv
@@ -1858,7 +1938,7 @@ def _reserved_before(reservations, pid, argv, proc_root, position):
     (admission_reservations.reserved_positions).
     """
     started = admission_reservations.reserved_positions(
-        reservations, flag_values(argv, ("--reservation-id",)),
+        reservations, model_chain.flag_values(argv, ("--reservation-id",)),
         _holder(pid, proc_root))
     return bool(started) and started[0] < position
 
@@ -1873,14 +1953,292 @@ def _reserved_before(reservations, pid, argv, proc_root, position):
 EXTERNAL_TIMEOUT_S = 90
 
 
+def entry_text_of(backend, model, effort):
+    """`model` as the model_chain entry its backend runs, with the effort:
+    `max/NAME[#E]` for the claude backend, `api/NAME[#E]` for the API route
+    (the model already carries the `api/` prefix), `agy/NAME` for agy, the
+    whole `provider/model` for opencode. Only the claude and api backends
+    take an effort flag (agy's level is in the model name, an OpenCode
+    #variant is part of --model), so only those append one."""
+    if backend == "claude":
+        text = "max/" + model
+    elif backend == "agy":
+        text = "agy/" + model
+    else:
+        text = model
+    # Entry.effort is separate from an API model. A hand-typed api/M#E
+    # already has its suffix in the model text.
+    if effort and backend in ("claude", "api") and "#" not in model:
+        text += f"#{effort}"
+    return text
+
+
 def route_entry(backend, model):
-    """`model` as the model_chain entry its backend runs: `max/NAME` for the
-    claude backend, `api/NAME` for the API route, `agy/NAME` for agy, the
-    whole `provider/model` for opencode. The marks and the pools of
-    admission.py are keyed by it."""
-    prefix = {"claude": "max/", "agy": "agy/", "api": "api/"}.get(
-        backend, "")
-    return prefix + model.strip().split("[")[0]
+    """`model` as the entry text without the effort, with a claude model's
+    `[1m]` window mark stripped: the route key the marks and pools of
+    admission.py are keyed by (`max/NAME`, `api/NAME`, `agy/NAME`, the
+    whole `provider/model`). entry_text_of is the same key with the
+    effort, for the entry text a launch records. The api backend's model
+    arrives without its api/ prefix; route_entry adds it."""
+    model = model.strip()
+    if backend == "api":
+        model = "api/" + model
+    return entry_text_of(backend, model, None).split("[")[0]
+
+
+def reroute_argv(argv, backend, model, effort):
+    """`argv` with --backend/--model/--effort (space and = forms) replaced by
+    the resolved `backend`/`model`/`effort` and --routed-from added: the argv
+    the re-exec'd (or detached) process runs, which names what runs
+    (/proc/PID/cmdline) and skips re-picking (--routed-from). The routed flags
+    go before any `--`, where argparse still reads them as flags, not rest."""
+    routed = ["--backend", backend, "--model", model]
+    if effort:
+        routed += ["--effort", effort]
+    routed += ["--routed-from"]
+    out = []
+    skip = False
+    inserted = False
+    for arg in argv:
+        if skip:
+            skip = False
+            continue
+        if not inserted and arg in ("--model", "--effort", "--backend"):
+            skip = True
+            continue
+        if not inserted and arg.startswith(
+                ("--model=", "--effort=", "--backend=")):
+            continue
+        if arg == "--" and not inserted:
+            out += routed
+            inserted = True
+        out.append(arg)
+    if not inserted:
+        out += routed
+    return out
+
+
+head_and_rest = model_chain.head_and_rest
+
+
+def without_detached(source):
+    """`source` with --detach and --detached-run removed before its first
+    `--` (head_and_rest); the rest stays: a flag-like token after `--` is
+    the child's positional, and the saved launch argv of a deferred run
+    must re-run as it was typed."""
+    head, rest = head_and_rest(source)
+    return ([a for a in head if a not in ("--detach", "--detached-run")]
+            + list(rest))
+
+
+@dataclasses.dataclass(frozen=True)
+class RoutedChild:
+    """A routed child's saved launch, or its malformed-input refusal."""
+
+    routing: Routing | None = None
+    launch_argv: list[str] | None = None
+    refusal: str | None = None
+
+
+def routed_child(args, environ):
+    """The routed child's routing, saved launch argv, or refusal.
+
+    The launch argv is the caller's parsed DCFS_ORIGINAL_ARGV. A deferred
+    re-run re-runs it. --routed-from never leaks into a saved launch argv.
+
+    This checks the child form, not its provenance. A caller that supplies
+    both --routed-from and DCFS_ORIGINAL_ARGV can bypass the pick check.
+    """
+    form = "--routed-from needs DCFS_ORIGINAL_ARGV as a JSON list of str"
+    if args.role is None:
+        return RoutedChild(
+            refusal="--routed-from needs --role: a routed run records its role")
+    if "DCFS_ORIGINAL_ARGV" not in environ:
+        return RoutedChild(
+            refusal="--routed-from needs DCFS_ORIGINAL_ARGV: the launch argv")
+    if not args.model:
+        return RoutedChild(
+            refusal="--routed-from needs --model: the resolved launch model")
+    try:
+        original = json.loads(environ["DCFS_ORIGINAL_ARGV"])
+    except (ValueError, TypeError):
+        return RoutedChild(refusal=form)
+    if not isinstance(original, list) or not all(
+            isinstance(arg, str) for arg in original):
+        return RoutedChild(refusal=form)
+    routing = Routing(
+        role=args.role,
+        routed=entry_text_of(choose_backend(args.backend, args.model),
+                             args.model, args.effort))
+    return RoutedChild(routing=routing, launch_argv=original)
+
+
+def backend_not_pick(backend, pick_text, entry):
+    """Why a typed --backend would not run the pick."""
+    return (f"--backend {backend} is not the pick {pick_text}'s "
+            f"backend {entry.backend}: drop --backend to run the pick")
+
+
+def effort_not_taken(effort, pick_text, backend):
+    """Why a typed --effort cannot reach a pick whose backend has no
+    effort flag: the effort is the claude CLI's, agy's level is in the
+    model name and an OpenCode #variant is part of --model."""
+    return (f"--effort {effort} cannot run the pick {pick_text}: its "
+            f"{backend} backend takes no --effort. Drop --effort to run "
+            "the pick.")
+
+
+API_MODEL_REQUIRED = "--backend api needs --model api/MODEL[#EFFORT]"
+
+
+def pick_names_no_effort(pick_text):
+    """Why a typed --effort cannot run an effort-less pick."""
+    return (f"the pick {pick_text} names no effort: "
+            "drop --effort to run the pick")
+
+
+def role_pick_problem(args, entry, pick_text):
+    """Why the typed flags would not run the pick, or None."""
+    if not args.model:
+        return model_less_pick_problem(args, entry, pick_text)
+    return typed_model_pick_problem(args, entry, pick_text)
+
+
+def model_less_pick_problem(args, entry, pick_text):
+    """Why flags without a model would not run the pick, or None."""
+    if args.backend not in ("auto", entry.backend):
+        return backend_not_pick(args.backend, pick_text, entry)
+    if args.effort is not None and args.effort != entry.effort:
+        if entry.effort is None:
+            if entry.backend not in ("claude", "api"):
+                return effort_not_taken(args.effort, pick_text, entry.backend)
+            return pick_names_no_effort(pick_text)
+        return (f"--effort {args.effort} is not the pick {pick_text}'s "
+                f"effort {entry.effort}: drop --effort to run the pick")
+    return None
+
+
+def typed_model_pick_problem(args, entry, pick_text):
+    """Why flags with a normalized model would not run the pick, or None."""
+    if args.backend == "api" and api_route.model_of(args.model) is None:
+        return API_MODEL_REQUIRED
+    backend = choose_backend(args.backend, args.model)
+    if (args.backend not in ("auto", entry.backend)
+            and choose_backend("auto", args.model) == entry.backend):
+        return backend_not_pick(args.backend, pick_text, entry)
+    model, effort = args.model, args.effort
+    if backend == "api":
+        why = api_route.conflict(model, effort)
+        if why:
+            return why
+        effort = effort or api_route.effort_of(model)
+        model = "api/" + api_route.model_of(model)
+    elif (backend == entry.backend and backend != "claude"
+          and effort is not None):
+        return effort_not_taken(effort, pick_text, backend)
+    if (model == entry.model and entry.effort is None
+            and args.effort is not None
+            and (backend != "api"
+                 or api_route.effort_of(args.model) is None)):
+        return pick_names_no_effort(pick_text)
+    if (backend, model, effort) != (entry.backend, entry.model, entry.effort):
+        given = entry_text_of(backend, model, effort)
+        if backend == "opencode" and model.startswith(("max/", "agy/")):
+            given = f"{given} through opencode"
+        return (f"--model {args.model} would run {given}, not the pick "
+                f"{pick_text}: run the flags `model_chain.py foreman-args "
+                "PICK --role ROLE` prints for the pick, or drop --model "
+                "to run the pick")
+    return None
+
+
+def launch_route(args, argv, environ):
+    """The route of this launch, without changing args or environ.
+
+    routing: the recorded pin or role, otherwise None.
+    resolved: the role's picked Entry, for the caller to assign.
+    routed_argv: the argv a model-less role re-execs or detaches with.
+    launch_argv: the child's saved DCFS_ORIGINAL_ARGV, otherwise argv.
+    refusal: why the launch may not start.
+    """
+    if args.routed_from:
+        child = routed_child(args, environ)
+        return RouteResult(routing=child.routing,
+                           launch_argv=child.launch_argv,
+                           refusal=child.refusal)
+    if args.pin_model is not None:
+        return RouteResult(routing=Routing(pinned=args.pin_model),
+                           launch_argv=argv)
+    if args.role is not None:
+        # F1029, F1227: refuse a conflicting model; never silently swap it.
+        pick = pick_for_role(args.role, environ)
+        why = pick.refusal
+        if not why:
+            why = role_pick_problem(args, pick.entry, pick.text)
+        if why:
+            return RouteResult(launch_argv=argv,
+                               refusal=f"--role {args.role}: {why}")
+        return RouteResult(
+            routing=Routing(role=args.role, routed=pick.text),
+            resolved=pick.entry,
+            routed_argv=reroute_argv(
+                argv, pick.entry.backend, pick.entry.model, pick.entry.effort),
+            launch_argv=argv)
+    if (not args.deciding_review
+            and names_claude_model(args.backend, args.model)):
+        return RouteResult(launch_argv=argv, refusal=(
+            f"{args.model} is a Claude model, so the job must say how it "
+            "reaches it: --role ROLE (the model the role's chain picks "
+            "now runs, free pools first; `model_chain.py foreman-args "
+            "ENTRY --role ROLE` prints the flags) or --pin-model REASON "
+            "(keep this model, and say why)"))
+    return RouteResult(launch_argv=argv)
+
+
+def early_refusal(args, environ, message):
+    """Exit 2 for a refusal before the run starts. A run a sweep started
+    ends its record and wakes the launcher once: nothing retries it."""
+    print(f"foreman: {message}", file=sys.stderr)
+    if args.deferred_id:
+        drop_deferred_record(args, environ)
+        finish(args, {
+            "verdict": " ".join(f"refused: {message}".split()),
+            "summary": os.path.join(
+                args.out or default_out_dir(args.step, environ=environ),
+                "summary.md"),
+        }, environ)
+    return 2
+
+
+def route_launch(args, argv, environ, reexec):
+    """The launch's routing, from the route to its start.
+
+    routing: the recorded pin or role.
+    resolved: the role's picked Entry, for the caller to assign.
+    routed_argv: the resolved argv for a detached child.
+    launch_argv: the original argv for a deferred re-run.
+    code: the terminal refusal or re-exec result, for the caller to return.
+    """
+    model_less = args.model is None
+    route = launch_route(args, argv, environ)
+    if route.refusal:
+        return LaunchPlan(code=early_refusal(args, environ, route.refusal))
+    backend, model, _ = route.resolved or (
+        args.backend, args.model, args.effort)
+    if backend == "api" and api_route.model_of(model) is None:
+        return LaunchPlan(code=early_refusal(
+            args, environ, API_MODEL_REQUIRED))
+    if model_less and route.routed_argv is not None and not args.detach:
+        # Admission reads /proc/PID/cmdline: name the resolved model there.
+        code = reexec(
+            sys.executable,
+            [sys.executable, "-I", os.path.abspath(__file__)]
+            + route.routed_argv,
+            dict(environ, DCFS_ORIGINAL_ARGV=json.dumps(argv)))
+        return LaunchPlan(code=code)
+    return LaunchPlan(routing=route.routing, resolved=route.resolved,
+                      routed_argv=route.routed_argv,
+                      launch_argv=route.launch_argv)
 
 
 def run_external(cmd, environ, what):
@@ -4730,6 +5088,7 @@ def build_fix_prompt(branch, review_output, worker_prompt, continued=False):
 def generate_summary(
     out_dir, step, lane, branch, base, git_bin="git", error_msg=None,
     tokens=None, single=False, read_only=False, history=None,
+    routing: Routing | None = None,
 ):
     """Generates summary.md matching run.sh formatting.
 
@@ -4741,6 +5100,11 @@ def generate_summary(
         lines = [f"# {step}", "", f"read-only run in {lane}"]
     else:
         lines = [f"# {step}", "", f"branch {branch} in {lane}, base {base}"]
+
+    route_lines = routing_lines(routing)
+    if route_lines:
+        lines.extend(["", "## routing"])
+        lines.extend(f"- {line}" for line in route_lines)
 
     if error_msg:
         lines.extend(["", "## error", error_msg])
@@ -4866,6 +5230,7 @@ def run_foreman(
     launch_argv=None,
     notify_cmd=None,
     reservation_id=None,
+    routing: Routing | None = None,
 ):
     """Runs one queued step end to end on Gemini, Claude or OpenCode.
 
@@ -4983,6 +5348,12 @@ def run_foreman(
     way out before the job starts. A job that starts completes each of its
     reservations at its end (Unstarted).
     """
+    # routing: what main recorded of a pin (--pin-model) or a route (--role);
+    # the pin line names the model as given, before the api/ rewrite below.
+    run_routing = (
+        dataclasses.replace(routing, model=model) if routing else None)
+    for line in routing_lines(run_routing):
+        print(f"foreman: {line}", flush=True)
     # The run's reservations, the starter's (reservation_id) and those of
     # admission's checks, are failed on every way out before the job
     # starts (held.start(); F1226), the refusals before admission's
@@ -4999,9 +5370,7 @@ def run_foreman(
             # A chain entry's api/MODEL#EFFORT is the CLI's effort, as
             # max/MODEL#EFFORT is (F1152); --effort may only repeat it.
             suffix = api_route.effort_of(model)
-            if suffix and effort and effort != suffix:
-                api_conflict = (f"{model.strip()} names effort {suffix} and "
-                                f"--effort names {effort}")
+            api_conflict = api_route.conflict(model, effort)
             effort = effort or suffix
             api = api_route.ApiRoute(
                 api_route.model_of(model),
@@ -5034,7 +5403,8 @@ def run_foreman(
                 return end(2, f"refused: {why}")
             if deferred_id:
                 if not deferred_launch.update_reason(
-                        deferred_dir, deferred_id, why, int(clock())):
+                        deferred_dir, deferred_id, why, int(clock()),
+                        entries=[e for e in entries if e], environ=environ):
                     # Cancelled (or ended) while this re-run was starting.
                     why = f"the deferred launch {deferred_id} was cancelled"
                     print(f"foreman: {why}; not starting.", file=sys.stderr)
@@ -5085,6 +5455,9 @@ def run_foreman(
                 review_model = model
         if opencode_reviews:
             review_model = review_model.strip()
+        entries = [route_entry(route_name, model)]
+        if mode == "orchestrator":
+            entries.append(route_entry(review_backend, review_model))
         if not out_dir:
             out_dir = default_out_dir(step, environ=environ)
 
@@ -5171,7 +5544,7 @@ def run_foreman(
             sys.executable, "-I", os.path.join(agents_dir, "model_chain.py")]
 
         router_models = [m for m in opencode_models
-                         if provider_of(m).lower() == "openrouter"]
+                         if provider_of(m).strip().lower() == "openrouter"]
         router_read = openrouter_meter or (lambda: router.read_status(
             router.db_path(environ.get("HOME", "/"))))
         router_before = None
@@ -5211,8 +5584,7 @@ def run_foreman(
             if why:
                 print("foreman: %s; not starting." % why, file=sys.stderr)
                 mark_unavailable(chain_cmd, target, until, why, environ=environ)
-                return refuse_capacity(why, [route_entry(route_name, model)],
-                                       router_full)
+                return refuse_capacity(why, entries, router_full)
 
         # DeepSeek's own prepaid balance (openrouter_meter.py): the job is
         # refused when the balance cannot cover the most such a job has cost.
@@ -5255,8 +5627,7 @@ def run_foreman(
                 print("foreman: %s; not starting." % why, file=sys.stderr)
                 mark_unavailable(chain_cmd, "deepseek", "cleared", why,
                                  environ=environ)
-                return refuse_capacity(why, [route_entry(route_name, model)],
-                                       deepseek_full)
+                return refuse_capacity(why, entries, deepseek_full)
 
         # The one call into admission.py (F430, F494, F941): the ceilings of
         # the model's pools, their concurrency and reservations, judged there
@@ -5265,9 +5636,6 @@ def run_foreman(
         # A run the starter started makes no check: checking again would
         # charge the job twice. Its --detach parent only held its key.
         if admission_cmd and not reservation_id:
-            entries = [route_entry(route_name, model)]
-            if mode == "orchestrator":
-                entries.append(route_entry(review_backend, review_model))
             priority = 1 if deciding_review else 3
             if deferred_dir is None or deferred_id:
                 # A run that may not wait, or a deferred record's, asks
@@ -5313,7 +5681,7 @@ def run_foreman(
                 environ)
             if why:
                 print(f"foreman: {why}; not starting.", file=sys.stderr)
-                return refuse_capacity(why, [route_entry(route_name, model)])
+                return refuse_capacity(why, entries)
 
         # The cap needs no meter, so it comes first.
         running = (running_go_jobs(
@@ -5326,7 +5694,7 @@ def run_foreman(
             for name in dict.fromkeys(m.strip() for m in go_models):
                 mark_unavailable(chain_cmd, name, GO_CAP_MARK_UNTIL, why,
                                  environ=environ)
-            return refuse_capacity(why, [route_entry(route_name, model)])
+            return refuse_capacity(why, entries)
 
         def read_go_meter():
             """Returns (text, why not to start) for the Go plan's windows."""
@@ -5418,7 +5786,7 @@ def run_foreman(
                 environ=environ)
         if refusal:
             print(f"foreman: {refusal}", file=sys.stderr)
-            return refuse_capacity(refusal, [route_entry(route_name, model)])
+            return refuse_capacity(refusal, entries)
         if go_models and min_weekly_pct > 0:
             reserve_cmd = reserve_cmd or [
                 sys.executable, "-I", os.path.join(agents_dir, "cost_model.py")]
@@ -5428,7 +5796,7 @@ def run_foreman(
             if reserve:
                 return refuse_capacity(
                     reserve if isinstance(reserve, str) else "the Go reserve",
-                    [route_entry(route_name, model)])
+                    entries)
         if deferred_id and deferred_dir is not None:
             # Every capacity check has passed: the launch is no longer deferred.
             # A record already gone was cancelled while the checks ran.
@@ -5505,7 +5873,7 @@ def run_foreman(
             ua = "".join(meters[:3]) + meters[4]
             router_sessions = [
                 s for s in sessions
-                if provider_of(s.get("requested_model", "")).lower()
+                if provider_of(s.get("requested_model", "")).strip().lower()
                 == "openrouter"]
             if router_before is not None:
                 try:
@@ -5554,7 +5922,7 @@ def run_foreman(
                     f.write("\n")
                 deepseek_sessions = [
                     s for s in sessions
-                    if provider_of(s.get("requested_model", "")).lower()
+                    if provider_of(s.get("requested_model", "")).strip().lower()
                     == "deepseek"]
                 for i, session in enumerate(deepseek_sessions):
                     session["cost_usd"] = deepseek_cost if i == 0 else 0.0
@@ -5573,7 +5941,7 @@ def run_foreman(
                 out_dir, step, lane, branch, base, git_bin=git_bin,
                 error_msg=error, tokens=tokens, single=single,
                 read_only=read_only,
-                history=history,
+                history=history, routing=run_routing,
             )
             # Group by requested model, not just backend: otherwise
             # a Claude worker's model hides the CLI-reported review model.
@@ -5601,6 +5969,7 @@ def run_foreman(
                     requested=row_requested,
                     deciding_review=deciding_review,
                     unwrapped=unwrapped_reason is not None,
+                    routing=run_routing if worker_side else None,
                     cost_source=("openrouter balance delta; overlapping "
                                  "runs include shared spending"
                                  if router_group
@@ -6044,10 +6413,17 @@ def launch_detached(command, out_dir, environ, **kwargs):
     return proc.pid
 
 
-def main(argv, environ=os.environ):
+def main(argv, environ=os.environ, reexec=os.execvpe):
+    """Runs one foreman job. `reexec` is the injected exec the routed
+    re-exec goes through, os.execvpe by default: the call replaces the
+    running process with the routed argv."""
     parser = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
+        # The exact spellings only: an abbreviation of --effort would reach
+        # a routed child (reroute_argv strips the exact ones) and die there,
+        # after the parent has used its pick.
+        allow_abbrev=False,
     )
     parser.add_argument("step", help="Step name (e.g. 25.33)")
     parser.add_argument(
@@ -6074,8 +6450,8 @@ def main(argv, environ=os.environ):
         "--model",
         default=None,
         help="Model for worker/fix sessions "
-        "(required: there is no default model; with --deciding-review it "
-        "must be a deciding entry)",
+        "(required unless --role: there is no default model; with "
+        "--deciding-review it must be a deciding entry)",
     )
     parser.add_argument(
         "--review-model",
@@ -6198,6 +6574,28 @@ def main(argv, environ=os.environ):
         "beside this file)",
     )
     parser.add_argument(
+        "--role", default=None, metavar="ROLE",
+        help="The role of this job, a chain of the chains file model_chain.py "
+        "reads (dcfs-implementer, dcfs-mechanical, clerk, ...). The model "
+        "that chain picks now runs, free pools first, logged as `routed: "
+        "PICK (role ROLE)`; with --model, the model named must be the pick "
+        "(the flags `model_chain.py foreman-args PICK --role ROLE` prints), "
+        "and one that is not is refused (exit 2, naming both). With --role "
+        "the model may be left to the chain. Excludes --pin-model",
+    )
+    parser.add_argument(
+        "--pin-model", default=None, metavar="REASON",
+        help="Keep the model named, though it is Claude's, for this REASON "
+        "(required, not empty); recorded in run.log, summary.md and the "
+        "ledger note `pinned=REASON`. A job that is not a deciding review and "
+        "names a Claude model with neither --role nor --pin-model is "
+        "refused (exit 2). Excludes --role",
+    )
+    parser.add_argument(
+        "--routed-from",
+        action="store_true",
+        help=argparse.SUPPRESS)
+    parser.add_argument(
         "--deciding-review",
         action="store_true",
         help="The job is a deciding review (read-only only). It is refused "
@@ -6318,30 +6716,16 @@ def main(argv, environ=os.environ):
         "refused; needed with --lane-sandbox on outside a sandbox",
     )
     args = parser.parse_args(argv)
-    if args.backend == "api" and api_route.model_of(args.model) is None:
-        # Every reader of an api run's model (same_reviewer, run_foreman)
-        # takes it through api_route.model_of.
-        parser.error("--backend api needs --model api/MODEL[#EFFORT]")
-
-    def early_refusal(message):
-        """Exit 2 for a refusal before the run starts. A run a sweep started
-        ends its record and wakes the launcher once: nothing retries it."""
-        print(f"foreman: {message}", file=sys.stderr)
-        if args.deferred_id:
-            drop_deferred_record(args, environ)
-            finish(args, {
-                "verdict": " ".join(f"refused: {message}".split()),
-                "summary": os.path.join(
-                    args.out or default_out_dir(args.step, environ=environ),
-                    "summary.md"),
-            }, environ)
-        return 2
+    if args.model is not None:
+        args.model = args.model.strip()
+    if args.review_model is not None:
+        args.review_model = args.review_model.strip()
 
     problem = lane_argument_problem(args.lane)
     if problem:
         # Before anything else: every use of the lane, git calls included,
         # comes after this check.
-        return early_refusal(problem)
+        return early_refusal(args, environ, problem)
     launcher = None
     unwrapped_reason = None
     in_sandbox = environ.get(IN_LANE_SANDBOX) == "1"
@@ -6356,18 +6740,80 @@ def main(argv, environ=os.environ):
             parser.error(f"--lane-sandbox on needs a launcher to trust: {why}")
     if args.deciding_review and not args.read_only:
         parser.error("--deciding-review needs --read-only")
+    if args.deciding_review and args.role is not None:
+        # A deciding review names its own deciding entry; --role would route
+        # it through a chain, which it does not do.
+        return early_refusal(
+            args, environ,
+            "--role and --deciding-review contradict: a deciding review "
+            "names its own deciding entry, --role would route it through a "
+            "chain")
+    if (args.role is None and args.backend == "api"
+            and api_route.model_of(args.model) is None):
+        message = API_MODEL_REQUIRED
+        if args.deferred_id:
+            return early_refusal(args, environ, message)
+        parser.error(message)
     if args.deciding_review:
         refusal = deciding_refusal(args.backend, args.model, environ)
         if refusal:
-            return early_refusal(refusal)
-    elif not args.model:
+            return early_refusal(args, environ, refusal)
+    elif args.role is None and not args.model:
         # No silent default: a run that took Flash unasked twice dropped
-        # half its task without saying so. foreman has no task-class or role
-        # flag whose chain could pick a model.
-        return early_refusal("no default model: pass --model")
+        # half its task without saying so. --role is the one launch without
+        # a model: the chain decides, which is not a default but the pick.
+        return early_refusal(
+            args, environ,
+            "no default model: pass --model, or --role ROLE to run the "
+            "model its chain picks")
     problem = f_number_problem(args.step, environ)
     if problem:
-        return early_refusal(f"step {args.step}: {problem}")
+        return early_refusal(args, environ, f"step {args.step}: {problem}")
+    if args.role is not None and args.role not in model_chain.ROLES:
+        return early_refusal(
+            args, environ,
+            f"unknown --role {args.role!r}; the roles are "
+            + ", ".join(model_chain.ROLES))
+    if args.pin_model is not None and not args.pin_model.strip():
+        return early_refusal(
+            args, environ,
+            "--pin-model needs a reason (not empty): --pin-model REASON")
+    if args.model is not None and not args.model.strip():
+        # argparse's truthiness would let --model "" through as "no model",
+        # and the run would take the pick or a default unasked.
+        return early_refusal(
+            args, environ, "--model names an empty model; name one")
+    if args.role is not None and args.pin_model is not None:
+        return early_refusal(
+            args, environ,
+            "--role and --pin-model contradict: --role runs the model the "
+            "role's chain picks, --pin-model keeps the model named")
+    # The checks that do not depend on the resolved backend run before the
+    # chain is asked or the routed re-exec happens: a bad launch is refused
+    # without a pick or a child.
+    if args.no_compact and args.compact_above:
+        parser.error("--no-compact excludes --compact-above")
+    if args.read_only and not args.single:
+        parser.error("--read-only requires --single")
+    if args.single and args.review_model:
+        parser.error("--review-model has no effect with --single")
+    if args.single and args.review_backend:
+        parser.error("--review-backend has no effect with --single")
+    if args.no_history_check and args.single:
+        parser.error("--no-history-check has no effect with --single")
+    if args.read_only:
+        if len(args.rest) != 1:
+            parser.error("--read-only takes no branch: step lane prompt_file")
+        branch, prompt_file = None, args.rest[0]
+    else:
+        if len(args.rest) != 2:
+            parser.error("expected branch and prompt_file after the lane")
+        branch, prompt_file = args.rest
+    launch = route_launch(args, argv, environ, reexec)
+    if launch.code is not None:
+        return launch.code
+    if launch.resolved is not None:
+        args.backend, args.model, args.effort = launch.resolved
     backend = choose_backend(args.backend, args.model)
     # The API route is the claude backend (run_foreman).
     claude_cli = backend in ("claude", "api")
@@ -6378,33 +6824,21 @@ def main(argv, environ=os.environ):
                      "example opencode-go/claude-haiku-5-5")
     if (args.review_backend == "opencode" and backend != "opencode"
             and not args.review_model and not args.single):
-        parser.error("--review-backend opencode needs --review-model "
-                     "PROVIDER/MODEL when the worker is not opencode")
-    if args.read_only and not args.single:
-        parser.error("--read-only requires --single")
-    if args.single and args.review_model:
-        parser.error("--review-model has no effect with --single")
-    if args.single and args.review_backend:
-        parser.error("--review-backend has no effect with --single")
-    if args.no_history_check and args.single:
-        parser.error("--no-history-check has no effect with --single")
-    if args.compact_above and not claude_cli:
-        parser.error("--compact-above needs the claude backend")
-    if args.no_compact and not claude_cli:
-        parser.error("--no-compact needs the claude backend")
-    if args.no_compact and args.compact_above:
-        parser.error("--no-compact excludes --compact-above")
+        # early_refusal, not parser.error: a re-run a sweep started has a
+        # deferred record to end and a launcher to wake (as run_foreman's
+        # refusal of the same launch has).
+        return early_refusal(
+            args, environ,
+            "--review-backend opencode needs --review-model "
+            "PROVIDER/MODEL when the worker is not opencode")
+    if not claude_cli and args.role is None:
+        if args.compact_above:
+            parser.error("--compact-above needs the claude backend")
+        if args.no_compact:
+            parser.error("--no-compact needs the claude backend")
     compact_above = None
     if claude_cli and not args.no_compact:
         compact_above = args.compact_above or DEFAULT_COMPACT_ABOVE
-    if args.read_only:
-        if len(args.rest) != 1:
-            parser.error("--read-only takes no branch: step lane prompt_file")
-        branch, prompt_file = None, args.rest[0]
-    else:
-        if len(args.rest) != 2:
-            parser.error("expected branch and prompt_file after the lane")
-        branch, prompt_file = args.rest
 
     if environ.get("DCFS_DISPATCHER_STATE") and not (
             args.detach or args.detached_run):
@@ -6448,15 +6882,28 @@ def main(argv, environ=os.environ):
                     "summary": os.path.join(out_dir, "summary.md"),
                 }, environ)
                 return 2
-        command = [sys.executable, "-I", os.path.abspath(__file__)]
-        command += [arg for arg in argv if arg != "--detach"]
-        command.append("--detached-run")
-        pid = launch_detached(command, out_dir, environ)
+        # A routed run hands the child the resolved argv (the pick, plus
+        # --routed-from), so it does not ask the chain again; the child's
+        # launch_argv (a deferred re-run) comes from DCFS_ORIGINAL_ARGV, the
+        # argv the caller typed.
+        source = launch.routed_argv if launch.routed_argv is not None else argv
+        head, rest = head_and_rest(source)
+        command = ([sys.executable, "-I", os.path.abspath(__file__)]
+                   + [arg for arg in head if arg != "--detach"]
+                   + ["--detached-run"] + list(rest))
+        child_environ = (dict(environ, DCFS_ORIGINAL_ARGV=json.dumps(argv))
+                         if launch.routed_argv is not None else environ)
+        pid = launch_detached(command, out_dir, child_environ)
         print(f"foreman: launched {pid}; results {out_dir}")
         return 0
 
+    # Workers must not inherit this launch's argv into their own foreman calls.
+    run_environ = {key: value for key, value in environ.items()
+                   if key != "DCFS_ORIGINAL_ARGV"}
     outcome = {}
     try:
+        launch_argv = [sys.executable, "-I", os.path.abspath(__file__),
+                       *without_detached(launch.launch_argv)]
         code = run_foreman(
             step=args.step,
             lane=args.lane,
@@ -6497,11 +6944,12 @@ def main(argv, environ=os.environ):
             deferred_dir=deferred_dir_of(args, environ),
             deferred_id=args.deferred_id,
             reservation_id=args.reservation_id,
-            launch_argv=restart_argv(argv),
+            launch_argv=launch_argv,
             notify_cmd=(shlex.split(args.notify) if args.notify
                         else shlex.split(args.wake_cmd) if args.wake_cmd
                         else default_wake_cmd(environ)),
-            environ=environ,
+            routing=launch.routing,
+            environ=run_environ,
             lane_sandbox_launcher=launcher,
             unwrapped_reason=unwrapped_reason,
         )

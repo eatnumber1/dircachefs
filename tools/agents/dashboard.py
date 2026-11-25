@@ -143,6 +143,11 @@ FOREMAN_VALUE_FLAGS = {
     "--model", "--review-model", "--out", "--agy-bin", "--git-bin",
     "--backend", "--effort", "--claude-bin", "--claude-usage-cmd", "--parent",
     "--min-weekly-pct", "--reservation-id",
+    "--role", "--pin-model", "--review-backend",
+    "--compact-above", "--opencode-bin", "--model-chain-cmd", "--reserve-cmd",
+    "--admission-cmd", "--cloudflare-cmd", "--dashboard-cmd", "--wake-cmd",
+    "--deferred-dir", "--deferred-id", "--notify", "--lane-sandbox",
+    "--lane-sandbox-launcher",
 }
 
 
@@ -1181,6 +1186,9 @@ def parse_foreman_argv(argv):
     flags = set()
     rest = iter(argv[index + 1:])
     for arg in rest:
+        if arg == "--":
+            positional.extend(rest)
+            break
         if not arg.startswith("--"):
             positional.append(arg)
             continue

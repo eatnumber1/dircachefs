@@ -76,6 +76,15 @@ def effort_of(name):
     return name.strip().partition("#")[2] or None
 
 
+def conflict(name, effort):
+    """Why an inline API effort contradicts --effort, or None."""
+    suffix = effort_of(name)
+    if suffix and effort and effort != suffix:
+        return (f"{name.strip()} names effort {suffix} and "
+                f"--effort names {effort}")
+    return None
+
+
 class ApiRoute:
     """One run's use of the API: refusal() before the run, start() and
     stop() around it, env() for the CLI, cost() after stop()."""

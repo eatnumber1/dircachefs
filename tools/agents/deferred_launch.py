@@ -180,6 +180,17 @@ def bucket_state(keys, pools, history, ledger, now):
     return json.loads(json.dumps(state, sort_keys=True, default=str))
 
 
+def entry_sources(entries, environ=None, entry_gone=None, err=None):
+    """The current source of each entry, or None if chains cannot be read."""
+    try:
+        gone = entry_gone or chain_entry_gone(None, environ)
+        return {e: "explicit" if gone(e) else "chain" for e in entries}
+    except model_chain.ChainError as e:
+        print("deferred_launch: no entry sources: %s" % e,
+              file=err or sys.stderr)
+        return None
+
+
 def defer(dir_, argv, cwd, entries, reason, notify, now, not_before=None,
           environ=None, entry_gone=None, err=None, step=None, parent=None):
     """Records a deferred launch and returns its id.
@@ -217,13 +228,7 @@ def launch_object(argv, cwd, entries, notify, environ=None, entry_gone=None,
     times (admission_reservations.check_launch checks them). defer's
     docstring says what `step`, `parent`, `environ` and each entry's
     source are kept for."""
-    sources = None
-    try:
-        gone = entry_gone or chain_entry_gone(None, environ)
-        sources = {e: "explicit" if gone(e) else "chain" for e in entries}
-    except model_chain.ChainError as e:
-        print("deferred_launch: no entry sources: %s" % e,
-              file=err or sys.stderr)
+    sources = entry_sources(entries, environ, entry_gone, err)
     return {"argv": list(argv), "cwd": cwd, "notify": list(notify or []),
             "sources": sources, "step": step, "parent": parent,
             "env": {k: v for k, v in (environ or {}).items()
@@ -259,16 +264,46 @@ def remove(dir_, ident):
     return True
 
 
-def update_reason(dir_, ident, reason, now):
-    """Whether record `ident` existed (and now says `reason`)."""
+def update_reason(dir_, ident, reason, now, entries=None, environ=None):
+    """Whether record `ident` existed; refresh its reason and resolved demand.
+
+    A re-picked role may draw different pools. Its previous tried_state
+    describes the old demand and must not suppress the new pick's turn.
+    entries=None leaves demand unchanged. environ=None uses entry_sources'
+    default environment when classifying newly added entries.
+    """
     for rec in load(dir_):
         if rec["id"] == ident:
+            if entries is not None:
+                old_entries = rec.get("entries", [])
+                old_sources = rec.get("sources")
+                added = [e for e in entries if e not in old_entries]
+                if old_entries != list(entries):
+                    rec.pop("tried_state", None)
+                rec["entries"] = list(entries)
+                rec["pools"] = providers_of(entries)
+                if added or isinstance(old_sources, dict):
+                    sources = entry_sources(added, environ) if added else {}
+                    rec["sources"] = {}
+                    for entry in entries:
+                        origin = (old_sources if entry in old_entries
+                                  else sources)
+                        rec["sources"][entry] = (origin or {}).get(
+                            entry, "chain")
             rec["reason"] = reason
             rec["checked"] = now
             rec.pop("tried_at", None)
             write(dir_, rec)
             return True
     return False
+
+
+def model_less_role(rec):
+    """Whether the saved launch asks foreman to re-pick its worker role."""
+    argv = rec["argv"]
+    values = model_chain.flag_values
+    return (bool(values(argv, ("--role",)))
+            and not values(argv, ("--model",)))
 
 
 def launcher_class(rec):
@@ -314,7 +349,17 @@ def sweep(dir_, now, entry_gone, start, tell, pools=None, state=None):
     for rec in sorted(load(dir_), key=lambda r: (
             launcher_class(r), r["since"], r["id"])):
         sources = rec.get("sources") or {}
-        gone = [e for e in rec.get("entries", ())
+        # A model-less role re-picks its worker and the default reviewer.
+        # An explicit reviewer, even one matching the worker, stays pinned.
+        entries = rec.get("entries", ())
+        required = entries
+        if model_less_role(rec):
+            reviews = entries[1:]
+            explicit_review = model_chain.flag_values(
+                rec["argv"], ("--review-model",))
+            required = (reviews if explicit_review
+                        or list(reviews) != list(entries[:1]) else ())
+        gone = [e for e in required
                 if sources.get(e, "chain") == "chain" and entry_gone(e)]
         if gone:
             remove(dir_, rec["id"])
@@ -530,7 +575,8 @@ def start_detached(obj, args, environ, call, **kwargs):
     """
     env = {k: v for k, v in environ.items() if k not in LAUNCHER_ENV}
     env.update(obj.get("env") or {})
-    return call(list(obj["argv"]) + list(args), cwd=obj.get("cwd") or None,
+    head, rest = model_chain.head_and_rest(obj["argv"])
+    return call(list(head) + list(args) + list(rest), cwd=obj.get("cwd") or None,
                 env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, **kwargs)
 

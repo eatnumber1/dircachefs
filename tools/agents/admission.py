@@ -160,9 +160,9 @@ TURN_KIND_PREFIX = admission_reservations.TURN_KIND_PREFIX
 DEFAULT_JOB_KIND = "job"
 PACED_KINDS = ("weekly", "monthly", "daily")
 DEFAULT_TARGET = 95
-# The names the claude backend takes besides claude-* ids (foreman.py,
+# The names the claude backend takes besides claude-* ids (model_chain.py,
 # CLAUDE_MODEL_ALIASES).
-CLAUDE_ALIASES = ("haiku", "sonnet", "opus", "fable", "opusplan")
+CLAUDE_ALIASES = model_chain.CLAUDE_MODEL_ALIASES
 # A weekly pool's length, over which a reserve shrinks to nothing.
 WEEK_HOURS = 168.0
 # F976: the kinds paced to a line, the pools with a window of a week or
@@ -269,7 +269,7 @@ SCREEN_PARENT = "F158"
 def is_screen(argv):
     """Whether foreman's `argv` is a unit of Knuth's screens: its last
     --parent, as argparse reads it, is SCREEN_PARENT."""
-    return flag_values(argv, ("--parent",))[-1:] == [SCREEN_PARENT]
+    return model_chain.flag_values(argv, ("--parent",))[-1:] == [SCREEN_PARENT]
 
 
 def running_models(proc_root, exclude, started=None, holders=None):
@@ -309,7 +309,7 @@ def running_models(proc_root, exclude, started=None, holders=None):
             # however many of its reservations match it.
             run = StartedJob(entries, is_screen(argv))
             if started is not None:
-                for key in flag_values(argv, ("--reservation-id",)):
+                for key in model_chain.flag_values(argv, ("--reservation-id",)):
                     started[key] = run
             if holders is not None:
                 try:
@@ -355,24 +355,13 @@ def reserved_running(reservations, proc_root, exclude):
     return runs
 
 
-def choose_backend(backend, model):
-    """foreman.py's choose_backend: the backend as given, or by the model
-    (a slash is opencode's, a Claude name the claude backend's, any other
-    name agy's)."""
-    if backend != "auto":
-        return backend
-    name = model.split("[")[0]
-    if "/" in name:
-        return "opencode"
-    if name in CLAUDE_ALIASES or name.startswith("claude-"):
-        return "claude"
-    return "agy"
+choose_backend = model_chain.choose_backend
 
 
 def backend_entry(backend, model):
     """`model` as the entry of `backend`'s route."""
     return ({"claude": "max/", "agy": "agy/"}.get(backend, "")
-            + model.split("[")[0])
+            + model.strip().split("[")[0])
 
 
 def job_entries(argv):
@@ -380,16 +369,19 @@ def job_entries(argv):
     resolves its backends: the worker's, and unless the run is --single or
     --read-only the review's (the backend defaults to agy; the model to
     haiku for claude, else the worker's, and an agy review of a worker that
-    is not agy's has none, which foreman refuses)."""
-    values = {name: (flag_values(argv, (name,)) or [None])[-1]
+    is not agy's has none, which foreman refuses). Slice at `--` here too:
+    the --single and --read-only checks read argv directly, not flag_values.
+    """
+    head, _ = model_chain.head_and_rest(argv)
+    values = {name: (model_chain.flag_values(head, (name,)) or [None])[-1]
               for name in ("--model", "--backend", "--review-model",
                            "--review-backend")}
     model = values["--model"]
-    if not model:
+    if not model or not model.strip():
         return []
     backend = choose_backend(values["--backend"] or "auto", model)
     entries = [backend_entry(backend, model)]
-    if "--single" in argv or "--read-only" in argv:
+    if "--single" in head or "--read-only" in head:
         return entries
     review_backend = values["--review-backend"] or "agy"
     review_model = values["--review-model"]
@@ -401,19 +393,6 @@ def job_entries(argv):
     if review_model:
         entries.append(backend_entry(review_backend, review_model))
     return entries
-
-
-def flag_values(argv, names):
-    """The values of the flags `names` in `argv`, `--flag V` or `--flag=V`."""
-    values = []
-    for index, arg in enumerate(argv):
-        name, equals, value = arg.partition("=")
-        if name in names:
-            value = value if equals else (
-                argv[index + 1] if index + 1 < len(argv) else "")
-            if value:
-                values.append(value)
-    return values
 
 
 def pool_target(pool, resets, now):
@@ -1595,7 +1574,12 @@ def _chain_demand(inputs):
     order = {}
     for record in deferred_launch.load(inputs["deferred"]):
         state = (record.get("env") or {}).get("DCFS_DISPATCHER_STATE")
-        model = (flag_values(record["argv"], ("--model",)) or [None])[-1]
+        model = (model_chain.flag_values(record["argv"], ("--model",))
+                 or [None])[-1]
+        if model is None:
+            # A model-less --role re-picks when retried, but its current
+            # resolved entry still needs coordinator funding (F941).
+            model = next(iter(record.get("entries", [])), None)
         leaf = (tell.coordinator_name(state, inputs["efforts"])
                 if isinstance(state, str) else None)
         if leaf and model:

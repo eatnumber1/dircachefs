@@ -1183,9 +1183,11 @@ def foreman_launcher(tools, entry, tag, flags):
     extra = ["--min-weekly-pct", "0"] if entry.startswith("agy/") else []
 
     def launch(unit, tree, out, prompt):
+        # A screen measures this entry, not whichever model a role picks.
         res = subprocess.run(
             [sys.executable, "-I", foreman, unit_step(tag, unit), tree,
              prompt, "--single", "--read-only", *flags, *extra,
+             "--pin-model", f"screen of {entry}",
              "--parent", admission.SCREEN_PARENT, "--out", out, "--detach",
              "--wake-cmd", "/bin/true"],
             stdin=subprocess.DEVNULL, capture_output=True, text=True,
@@ -1230,8 +1232,10 @@ def chain_launcher(tools, entry, tag, flags, wake_cmd, deferred_dir=None):
     def launch(unit, tree, out, prompt, defer=None, until=None):
         """`defer`: why the unit waits; it is deferred without foreman,
         not before `until`, the end of its hold, if it has one."""
+        # A screen measures this entry, not whichever model a role picks.
         argv = [sys.executable, "-I", foreman, unit_step(tag, unit), tree,
                 prompt, "--single", "--read-only", *flags, *extra,
+                "--pin-model", f"screen of {entry}",
                 "--parent", admission.SCREEN_PARENT, "--out", out,
                 "--wake-cmd", shlex.join(wake_cmd)]
         # The sweep's key (F974): the quota buckets of admission's pools,
@@ -1384,14 +1388,17 @@ def opencode_model(flags):
     (a yubaba chain's units ran with one, by their tokens.json, F842), but
     `opencode models` lists PROVIDER/ID alone.
     """
-    flags = [part for flag in flags
-             for part in (flag.split("=", 1) if flag.startswith("--")
-                          else [flag])]
-    if "--model" not in flags[:-1] or "--backend" not in flags[:-1]:
+    values = {}
+    rest = iter(flags)
+    for flag in rest:
+        if flag == "--":
+            break
+        name, equals, value = flag.partition("=")
+        if name in ("--model", "--backend", "--pin-model"):
+            values[name] = value if equals else next(rest, "")
+    if values.get("--backend") != "opencode" or not values.get("--model"):
         return None
-    if flags[flags.index("--backend") + 1] != "opencode":
-        return None
-    return flags[flags.index("--model") + 1].split("#", 1)[0]
+    return values["--model"].split("#", 1)[0]
 
 
 def route_guard(read_models, model):

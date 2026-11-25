@@ -15,9 +15,11 @@ claude's effort, and without it claude's default applies). `api/MODEL[#EFFORT]`
 is foreman's `api` route, the claude CLI on the Anthropic API credit
 (api_route.py), whose variant is claude's effort as on `max` (F1152). Any
 other provider is an OpenCode provider and runs on foreman's `opencode`
-backend. The command `foreman-args ENTRY [--review ROLE]` prints the foreman
-flags for an entry, and with --review the review flags of the reviewer
-`pick ROLE` chooses, passing over an `api/` entry (review_skip).
+backend. The command `foreman-args ENTRY [--role ROLE] [--review ROLE]` prints
+the foreman flags for an entry; with --role ROLE it also prints --role
+ROLE, so foreman runs the pick of that chain and refuses a --model that
+isn't the pick (F1029, F1227); with --review the review flags of the
+reviewer `pick ROLE` chooses, passing over an `api/` entry (review_skip).
 
 A chain entry of the `opencode-go` provider is also skipped by `pick` while a
 window of the Go plan (five-hour, week, month) is used up, read from OpenCode's
@@ -69,6 +71,61 @@ import cloudflare_meter as neuron_meter  # noqa: E402
 import codex_meter as plus_meter  # noqa: E402
 import opencode_go  # noqa: E402
 import pick_cost  # noqa: E402
+
+
+# Claude CLI aliases accepted by foreman's automatic backend selection.
+CLAUDE_MODEL_ALIASES = ("haiku", "sonnet", "opus", "fable", "opusplan")
+
+
+def choose_backend(backend, model):
+    """The explicit backend, or the backend of the stripped model name.
+
+    api/MODEL selects the Claude CLI on API credit; other provider/model
+    names select OpenCode. Bare Claude names select the subscription CLI,
+    and other bare names select agy.
+    """
+    model = model.strip()
+    if backend != "auto":
+        return backend
+    if api_route.model_of(model):
+        return "api"
+    name = model.split("[")[0]
+    if "/" in name:
+        return "opencode"
+    if name in CLAUDE_MODEL_ALIASES or name.startswith("claude-"):
+        return "claude"
+    return "agy"
+
+
+def head_and_rest(source):
+    """Split at the first `--`, keeping the separator with positionals.
+
+    Only the head holds flags; launch flags must be inserted before rest.
+    """
+    if "--" in source:
+        cut = source.index("--")
+        return source[:cut], source[cut:]
+    return list(source), []
+
+
+def flag_values(argv, names):
+    """The values of the flags `names` in `argv`, `--flag V` or `--flag=V`.
+
+    Stops at the first `--`; a token after it is a positional.
+    """
+    values = []
+    for index, arg in enumerate(argv):
+        if arg == "--":
+            break
+        name, equals, value = arg.partition("=")
+        if name in names:
+            value = value if equals else (
+                argv[index + 1] if index + 1 < len(argv)
+                and argv[index + 1] != "--" else "")
+            if value:
+                values.append(value)
+    return values
+
 
 ROLES = (
     "dcfs-mechanical",
@@ -1360,7 +1417,9 @@ def review_skip(entry):
 
 
 def cmd_foreman_args(args, out, err, review_pick=None):
-    """Prints the flags for a worker entry; with --review ROLE also the
+    """Prints the flags for a worker entry; with --role ROLE also `--role
+    ROLE`, so foreman runs the pick of that chain and refuses a --model
+    that isn't the pick (F1029, F1227); with --review ROLE also the
     review flags of the reviewer `review_pick(role, out, skip)` picks.
 
     foreman refuses an agy review of a claude or opencode worker with no
@@ -1373,6 +1432,12 @@ def cmd_foreman_args(args, out, err, review_pick=None):
     except EntryError as e:
         err.write(f"foreman-args: {args.entry!r} {e}\n")
         return EXIT_ERROR
+    if args.role is not None and args.role not in ROLES:
+        # "" is a named role too: printing no --role line for it would
+        # launch foreman as if no role had been said.
+        err.write(f"foreman-args: unknown role {args.role!r}; roles are "
+                  f"{', '.join(ROLES)}\n")
+        return EXIT_ERROR
     review = ""
     if args.review is not None:
         picked = io.StringIO()
@@ -1382,7 +1447,8 @@ def cmd_foreman_args(args, out, err, review_pick=None):
         reviewer = parse_entry(picked.getvalue().splitlines()[0])
         review = (f"--review-backend {reviewer.backend}\n"
                   f"--review-model {reviewer.model}\n")
-    out.write(foreman_flags(entry) + review)
+    role = f"--role {args.role}\n" if args.role is not None else ""
+    out.write(foreman_flags(entry) + role + review)
     return EXIT_OK
 
 
@@ -1688,6 +1754,12 @@ def build_parser():
         "foreman-args", help="print the foreman flags for a chain entry"
     )
     foreman_args.add_argument("entry", help="PROVIDER/MODEL[#VARIANT]")
+    foreman_args.add_argument(
+        "--role",
+        metavar="ROLE",
+        help="also print --role ROLE, so foreman runs the pick of that "
+        "chain and refuses a --model that isn't the pick",
+    )
     foreman_args.add_argument(
         "--review",
         metavar="ROLE",

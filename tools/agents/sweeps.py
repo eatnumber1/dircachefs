@@ -15,10 +15,12 @@
   stale-state       merged lane branches, idle Bazel servers, finished
                     /tmp/opencode clones, old foreman runs, the dead scratchpad
 
-Each is a `foreman --single --read-only` job on the route
-`model_chain.py pick survey` chooses: foreman gets the flags
-`model_chain.py foreman-args` prints for the pick, and a pick that fails
-runs no job. The jobs run in the sweeps' own warm lane, lanes/lane-sweeps,
+Each is a `foreman --single --read-only` job on the model the survey chain
+picks: the job is launched with `--role survey` and no model, and foreman
+resolves the pick itself (and refuses, exit 2, when the chain is
+exhausted), so the chain is asked once per job and the summary records the
+`routed:` line foreman printed, never a pick of the sweep's own. The jobs
+run in the sweeps' own warm lane, lanes/lane-sweeps,
 warmed by setup_lane.py to main's tip, never in the main checkout; a lane
 setup_lane refuses is reported as skipped jobs, not a fallback. The jobs
 only read and report. This script itself, not a
@@ -647,34 +649,14 @@ def write_file(path, text):
         f.write(text)
 
 
-def pick_route(host):
-    """The route a sweep runs on: what `model_chain.py pick survey` picks.
-
-    Returns (route, pool, error): the foreman flags
-    `model_chain.py foreman-args` prints for the pick, as a flat token list,
-    the pick as `provider/model#variant`, and "" or why no route exists (the
-    pick failed, or foreman-args rejected it). There is no fallback: a sweep
-    runs the pick's route or not at all.
-    """
-    rc, out, err = host.run(
-        ["python3", "-I", os.path.join(HERE, "model_chain.py"), "pick",
-         "survey"])
-    if rc != 0:
-        return [], "", ("model_chain.py pick survey exited %d: %s"
-                        % (rc, err.strip()))
-    lines = [line for line in out.splitlines() if line.strip()]
-    if not lines:
-        return [], "", "model_chain.py pick survey printed no entry"
-    pool = lines[0]
-    rc, flags, err = host.run(
-        ["python3", "-I", os.path.join(HERE, "model_chain.py"),
-         "foreman-args", pool])
-    if rc != 0:
-        return [], pool, ("model_chain.py foreman-args %s exited %d: %s"
-                          % (pool, rc, err.strip()))
-    route = [token for line in flags.splitlines() if line.strip()
-             for token in line.split()]
-    return route, pool, ""
+def routed_line(stdout):
+    """The route foreman printed on `stdout`, without its
+    `foreman: routed: ` prefix, or "": foreman prints one for every routed
+    run (a --role job), naming the model that runs and the role."""
+    for line in stdout.splitlines():
+        if line.startswith("foreman: routed: "):
+            return line.removeprefix("foreman: routed: ")
+    return ""
 
 
 def warm_lane(config):
@@ -693,11 +675,25 @@ def warm_lane(config):
     return lane, ""
 
 
-def run_foreman(config, host, run_dir, name, facts, route, lane):
-    """Runs one sweep's job in the sweeps' own lane; returns (job failed,
-    status line, findings). `facts` is the text of the facts file, in the
-    prompt: the worker's sandbox binds its out dir and not the sweeps dir,
-    so a path to the file was "missing" to it (2026-11-08)."""
+@dataclasses.dataclass(frozen=True)
+class JobResult:
+    """One sweep job's outcome, the four things run_set reports: whether
+    the job failed, its status line, the findings its report made, and the
+    routed line foreman printed ("" when it named none)."""
+
+    failed: bool
+    status: str
+    findings: list[str]
+    routed: str
+
+
+def run_foreman(config, host, run_dir, name, facts, lane):
+    """Runs one sweep's job in the sweeps' own lane; returns its JobResult.
+    `facts` is the text of the facts file, in the prompt: the worker's
+    sandbox binds its out dir and not the sweeps dir, so a path to the file
+    was "missing" to it (2026-11-08). The job names no model: the
+    survey chain's pick runs (foreman resolves it from --role survey), so
+    the chain is asked once, by foreman."""
     facts_id = hashlib.sha256(facts.encode("utf-8")).hexdigest()[:12]
     prompt = PREAMBLE.format(repo=config.repo) + TASKS[name].format(
         facts=facts, facts_id=facts_id)
@@ -706,7 +702,8 @@ def run_foreman(config, host, run_dir, name, facts, route, lane):
     write_file(prompt_path, prompt)
     argv = ["python3", "-I", os.path.join(HERE, "foreman.py"),
             "%s-%s" % (STEP, name), lane, prompt_path, "--single",
-            "--read-only", *route, "--out", out_dir,
+            "--read-only", "--role", "survey",
+            "--out", out_dir,
             "--min-weekly-pct", MIN_WEEKLY_PCT,
             # The job's end notice (foreman sends one for a success and a
             # failure alike, and says "done" before the proof is looked for)
@@ -716,24 +713,32 @@ def run_foreman(config, host, run_dir, name, facts, route, lane):
             "--wake-cmd", shlex.join([
                 "python3", "-I", os.path.join(HERE, "foreman_session.py"),
                 config.lamport_state])]
-    rc, _, err = host.run(argv, cwd=lane)
+    rc, out, err = host.run(argv, cwd=lane)
+    routed = routed_line(out)
     if rc != 0:
-        return True, "foreman exited %d: %s" % (rc, err.strip()[-300:]), []
+        return JobResult(
+            True, "foreman exited %d: %s" % (rc, err.strip()[-300:]), [], "")
+    if not routed:
+        # The summary must name what ran: a job whose foreman said nothing
+        # about its route is not taken, as with unread facts (F866).
+        return JobResult(True, "foreman printed no routed line", [], "")
     report = os.path.join(out_dir, "report.md")
     if name in PROOF_JOBS and not has_line(
             report, "FACTS-READ: " + facts_id):
         # The worker judged input it could not read (F866): its findings
         # are about nothing, and a quiet "ok" hid that for days.
-        return True, ("the worker did not read its facts (no FACTS-READ: "
-                      "%s line in %s): its report is not taken" % (
-                          facts_id, report)), []
-    return False, "ok (%s)" % out_dir, findings_of(report)
+        return JobResult(
+            True,
+            "the worker did not read its facts (no FACTS-READ: "
+            "%s line in %s): its report is not taken" % (facts_id, report),
+            [], routed)
+    return JobResult(False, "ok (%s)" % out_dir, findings_of(report), routed)
 
 
 def dry_run_listing(names, plan, out):
     for name in names:
-        out.write("would run foreman job %s-%s (read-only; pool from "
-                  "model_chain.py pick survey)\n" % (STEP, name))
+        out.write("would run foreman job %s-%s (read-only; the model its "
+                  "survey chain picks, --role survey)\n" % (STEP, name))
     for description, _ in plan.actions:
         out.write("would %s\n" % description)
     for what, why, _ in plan.left:
@@ -757,9 +762,7 @@ def run_set(config, host, which, dry_run, out):
         else:
             done.append(description)
     run_dir = os.path.join(config.out_root, "%s-%s" % (config.today, which))
-    route, pool, no_route = pick_route(host)
     lane, no_lane = warm_lane(config)
-    pool_line = pool if not no_route else "no route: " + no_route
     # Busy items are routine and only listed; the rest someone must decide.
     busy = ["%s: %s" % (what, why) for what, why, routine in plan.left
             if routine]
@@ -772,34 +775,33 @@ def run_set(config, host, which, dry_run, out):
     # For a person; the worker reads the same text in its prompt.
     write_file(os.path.join(run_dir, "stale-state-facts.md"), facts)
 
-    lines = ["# Sweeps %s %s" % (which, config.today), "",
-             "Pool: " + pool_line, ""]
+    lines = ["# Sweeps %s %s" % (which, config.today), ""]
     total = 0
     failures = 0
     for name in names:
         lines.append("## " + name)
         if no_lane:
-            failed, status, found = True, "skipped: " + no_lane, []
-        elif no_route:
-            failed, status, found = True, "no route: " + no_route, []
+            result = JobResult(True, "skipped: " + no_lane, [], "")
         else:
-            failed, status, found = run_foreman(
-                config, host, run_dir, name, facts, route, lane)
+            result = run_foreman(config, host, run_dir, name, facts, lane)
         mine = []
         if name == "stale-state":
             mine = own
             lines += (["Did:"] + ["- " + d for d in done] + [""]
                       + ["Left because busy (the next sweep looks again):"]
                       + ["- " + b for b in busy] + [""])
-        lines += ["Job: " + status, ""] + found + mine + [""]
-        failures += bool(failed)
-        total += len(found) + len(mine)
+        lines += ["Job: " + result.status]
+        if result.routed:
+            lines.append("Routed: " + result.routed)
+        lines += [""] + result.findings + mine + [""]
+        failures += bool(result.failed)
+        total += len(result.findings) + len(mine)
         # The script's own findings do not depend on the job having run.
-        if found or mine:
+        if result.findings or mine:
             host.run(["python3", "-I", os.path.join(HERE, "dashboard_lanes.py"),
                       "clerk-queue", "add",
                       "sweeps: %s: %d findings, see %s/summary.md" % (
-                          name, len(found) + len(mine), run_dir)])
+                          name, len(result.findings) + len(mine), run_dir)])
     summary = os.path.join(run_dir, "summary.md")
     write_file(summary, "\n".join(lines))
     out.write("summary: %s\n" % summary)
