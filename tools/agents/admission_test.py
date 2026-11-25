@@ -21,6 +21,7 @@ import admission_reservations
 import foreman
 import foreman_session
 import model_chain
+import outage_fixture
 import pick_cost
 
 NOW = datetime.datetime(2026, 11, 4, 12, 0, 0, tzinfo=datetime.timezone.utc)
@@ -2460,7 +2461,7 @@ class PriorityClassTest(unittest.TestCase):
             with mock.patch.object(subprocess, "run", turn_runner):
                 self.assertIsNone(foreman_session.admission_refusal(
                     files, {"backend": "opencode", "model": "m"}, [],
-                    {"DCFS_ADMISSION_CMD": "admission"}))
+                    {"DCFS_ADMISSION_CMD": "admission"}, claims=[]))
             # The environment run_batch gives the runs a turn starts.
             environ = {"DCFS_DISPATCHER_STATE": files.state,
                        "DCFS_COORDINATOR":
@@ -3814,38 +3815,6 @@ class MarkTest(unittest.TestCase):
         self.assertIn("no answer", err)
 
 
-def git(repo, *args):
-    subprocess.run(["git", "-C", repo, *args], check=True,
-                   capture_output=True, text=True)
-
-
-def main_repo(root, rows, layout=("lanes", "lane-1"), triggers=None):
-    """A git repo <root>/main with `rows` (id, status) committed on its
-    branch main, and the tools directory of a checkout at `layout` in it
-    (empty: main itself); returns (main, tools)."""
-    main = os.path.join(root, "main")
-    tools = os.path.join(main, *layout, "tools", "agents")
-    os.makedirs(tools)
-    directory = os.path.join(main, "docs", "plan", "followups")
-    os.makedirs(directory)
-    git(main, "init", "-q", "-b", "main")
-    git(main, "config", "user.email", "t@example.com")
-    git(main, "config", "user.name", "T")
-    git(main, "config", "commit.gpgsign", "false")
-    # The fourth column marks an outage row: it starts with "OUTAGE". Every
-    # row has one unless `triggers` (row -> text) names another.
-    triggers = triggers or {}
-    for row, status in rows:
-        with open(os.path.join(directory, row + ".tsv"), "w",
-                  encoding="utf-8") as f:
-            f.write("\t".join([row, "2026-11-19", "Erlang",
-                               triggers.get(row, "OUTAGE: an outage"),
-                               "an outage", status]) + "\n")
-    git(main, "add", "docs")
-    git(main, "commit", "-q", "-m", "rows")
-    return main, tools
-
-
 def outage_of(row, tools):
     claim = {"owner": "outage:" + row, "priority": 1, "outage": row}
     return admission.outage_row({"work_claims": [claim]}, NOW, tools)
@@ -3861,12 +3830,17 @@ class OutageMainTest(unittest.TestCase):
     <main>/tools/agents/admission.py)."""
 
     ROWS = (("F1500", "open"), ("F1501", "done: abc"))
+    OPEN_ROW = {
+        "id": "F1500", "date": "2026-11-19", "owner": "Erlang",
+        "trigger": "OUTAGE: an outage", "what": "an outage",
+        "status": "open",
+    }
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = tmp.name
-        self.main, self.tools = main_repo(self.root, self.ROWS)
+        self.main, self.tools = outage_fixture.main_repo(self.root, self.ROWS)
 
     def test_a_row_only_main_has_is_honoured_from_a_lane_without_it(self):
         self.assertFalse(os.path.exists(os.path.join(
@@ -3874,7 +3848,8 @@ class OutageMainTest(unittest.TestCase):
         self.assertEqual(outage_of("F1500", self.tools), "F1500")
 
     def test_the_tools_of_main_itself_read_main(self):
-        _, tools = main_repo(os.path.join(self.root, "again"), self.ROWS, ())
+        _, tools = outage_fixture.main_repo(
+            os.path.join(self.root, "again"), self.ROWS, ())
         self.assertEqual(outage_of("F1500", tools), "F1500")
         self.assertIsNone(outage_of("F1501", tools))
 
@@ -3915,8 +3890,8 @@ class OutageMainTest(unittest.TestCase):
         self.assertIsNone(admission.row_line("F1500", tools))
 
     def test_the_callers_git_environment_does_not_pick_the_repository(self):
-        other, _ = main_repo(os.path.join(self.root, "other"),
-                             (("F1500", "done: abc"),))
+        other, _ = outage_fixture.main_repo(
+            os.path.join(self.root, "other"), (("F1500", "done: abc"),))
         with mock.patch.dict(os.environ, {
                 "GIT_DIR": os.path.join(other, ".git"),
                 "GIT_WORK_TREE": other,
@@ -3926,8 +3901,8 @@ class OutageMainTest(unittest.TestCase):
     def test_no_repository_selecting_git_variable_picks_the_repository(self):
         # Every variable `git rev-parse --local-env-vars` lists, and
         # GIT_NAMESPACE (refs/heads/main is read under it), is dropped.
-        other, _ = main_repo(os.path.join(self.root, "other"),
-                             (("F1500", "done: abc"),))
+        other, _ = outage_fixture.main_repo(
+            os.path.join(self.root, "other"), (("F1500", "done: abc"),))
         for name, value in (
                 ("GIT_COMMON_DIR", os.path.join(other, ".git")),
                 ("GIT_OBJECT_DIRECTORY",
@@ -3938,10 +3913,10 @@ class OutageMainTest(unittest.TestCase):
                 self.assertEqual(outage_of("F1500", self.tools), "F1500")
 
     def test_a_tag_named_main_does_not_win_over_the_branch(self):
-        git(self.main, "tag", "main")
-        git(self.main, "rm", "-q", os.path.join(
+        outage_fixture.git(self.main, "tag", "main")
+        outage_fixture.git(self.main, "rm", "-q", os.path.join(
             "docs", "plan", "followups", "F1500.tsv"))
-        git(self.main, "commit", "-q", "-m", "row gone")
+        outage_fixture.git(self.main, "commit", "-q", "-m", "row gone")
         self.assertIsNone(outage_of("F1500", self.tools))
 
     def test_a_failing_git_is_no_exemption(self):
@@ -3956,6 +3931,127 @@ class OutageMainTest(unittest.TestCase):
             "F1500\t"))
         self.assertIsNone(admission.row_line("F1502", self.tools))
 
+    def rewrite_row(self, row, line):
+        # Replace row's file in main's working tree and commit it.
+        outage_fixture.write_row(self.main, row, line)
+        outage_fixture.git(self.main, "add", "docs")
+        outage_fixture.git(self.main, "commit", "-q", "-m", "row " + row)
+
+    def test_main_checkout_env_names_main_and_a_repository_of_its_own(self):
+        main, env = admission.main_checkout_env(self.tools)
+        self.assertEqual(main, os.path.realpath(self.main))
+        self.assertEqual(env["GIT_CEILING_DIRECTORIES"], os.path.dirname(main))
+        for name in admission.REPOSITORY_GIT_VARIABLES:
+            self.assertNotIn(name, env)
+        with mock.patch.dict(os.environ, {
+                "GIT_DIR": os.path.join(self.main, ".git"),
+                "GIT_WORK_TREE": self.main,
+                "GIT_NAMESPACE": "elsewhere"}):
+            main, env = admission.main_checkout_env(self.tools)
+            self.assertEqual(main, os.path.realpath(self.main))
+            for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_NAMESPACE"):
+                self.assertNotIn(name, env)
+        _, tools = outage_fixture.main_repo(
+            os.path.join(self.root, "own"), self.ROWS, ())
+        main, _ = admission.main_checkout_env(tools)
+        self.assertEqual(main, os.path.realpath(
+            os.path.join(self.root, "own", "main")))
+
+    def test_row_is_open_outage_accepts_an_open_outage(self):
+        self.assertTrue(admission.row_is_open_outage("F1500", self.tools))
+
+    def test_a_row_line_with_more_than_six_columns_is_not_a_row(self):
+        # A closed OUTAGE row with a stray tab in its what field has seven
+        # columns. Truncating to six could read the empty sixth as open.
+        self.rewrite_row("F1501",
+                         "F1501\t2026-11-19\tErlang\tOUTAGE: an "
+                         "outage\tan outage\t\tdone: abc")
+        self.assertFalse(admission.row_is_open_outage("F1501", self.tools))
+        self.assertEqual(admission.outage_rows(self.tools),
+                         [("F1500", self.OPEN_ROW)])
+
+    def test_row_is_open_outage_rejects_closed_missing_and_non_outage_rows(
+            self):
+        self.assertFalse(admission.row_is_open_outage("F1501", self.tools))
+        self.assertFalse(admission.row_is_open_outage("F1502", self.tools))
+        _, tools = outage_fixture.main_repo(
+            os.path.join(self.root, "t"), (("F1504", "open"),),
+            triggers={"F1504": "merged: abc"})
+        self.assertFalse(admission.row_is_open_outage("F1504", tools))
+
+    def test_outage_rows_are_the_open_outages_of_main(self):
+        self.assertEqual(admission.outage_rows(self.tools),
+                         [("F1500", self.OPEN_ROW)])
+
+    def test_coloured_git_grep_output_does_not_hide_open_outages(self):
+        # color.grep=always wraps each match in ANSI escapes, even when
+        # git's output is a pipe. The row read must see the row's text, so
+        # the escapes never reach the OUTAGE and line-number checks.
+        outage_fixture.git(self.main, "config", "color.grep", "always")
+        self.assertEqual(admission.outage_rows(self.tools),
+                         [("F1500", self.OPEN_ROW)])
+
+    def test_only_the_first_line_of_a_row_can_make_it_an_open_outage(self):
+        # The first line is the row. An OUTAGE-looking later line cannot
+        # reopen the closed row that the first line records.
+        self.rewrite_row(
+            "F1500",
+            "F1500\t2026-11-19\tErlang\tOUTAGE: an outage\tan outage\t"
+            "done: abc\n"
+            "F1500\t2026-11-19\tErlang\tOUTAGE: an outage\tan outage\topen")
+        self.assertFalse(admission.row_is_open_outage("F1500", self.tools))
+        self.assertEqual(admission.outage_rows(self.tools), [])
+
+    def test_outage_rows_are_in_number_order(self):
+        _, tools = outage_fixture.main_repo(
+            os.path.join(self.root, "order"), (("F2", "open"), ("F10", "open")))
+        self.assertEqual([row for row, _ in admission.outage_rows(tools)],
+                         ["F2", "F10"])
+
+    def test_a_row_that_is_not_utf8_is_skipped_not_fatal(self):
+        self.rewrite_row("F1501",
+                         b"F1501\t2026-11-19\tErlang\tOUTAGE: an "
+                         b"outage\t\xff\xfe\topen")
+        self.assertEqual(admission.outage_rows(self.tools),
+                         [("F1500", self.OPEN_ROW)])
+
+    def test_a_nul_past_git_binary_check_prefix_is_no_open_row(self):
+        # git grep -I looks only at the start of a file for a NUL, so a NUL
+        # on line 1 past that prefix stays in the grep's output. The line is
+        # the whole text after the line number, NUL included, so a closed
+        # seven-column row whose NUL follows "open" is not cut to a
+        # six-column open one.
+        self.rewrite_row("F1501",
+                         b"F1501\t2026-11-19\tErlang\tOUTAGE: an outage\t"
+                         + b"a" * 9000 + b"\topen\0\tdone: abc")
+        self.assertEqual(admission.outage_rows(self.tools),
+                         [("F1500", self.OPEN_ROW)])
+
+    def test_a_row_line_that_is_not_six_columns_is_skipped(self):
+        self.rewrite_row("F1501",
+                         "F1501\t2026-11-19\tErlang\tOUTAGE: broken")
+        self.assertEqual(admission.outage_rows(self.tools),
+                         [("F1500", self.OPEN_ROW)])
+
+    def test_a_row_file_whose_first_line_names_another_id_is_no_row(self):
+        # The grep record's path names the row, and the first line must be
+        # that row's own: a file F1500.tsv carrying F1499's line is a
+        # displaced row, an open outage of neither id.
+        self.rewrite_row("F1500",
+                         "F1499\t2026-11-19\tErlang\tOUTAGE: an outage\t"
+                         "an outage\topen")
+        self.assertEqual(admission.outage_rows(self.tools), [])
+
+    def test_outage_rows_of_a_directory_that_is_no_repository_are_none(self):
+        tools = os.path.join(self.root, "runfiles", "tools", "agents")
+        os.makedirs(tools)
+        self.assertIsNone(admission.outage_rows(tools))
+
+    def test_outage_rows_of_a_repository_with_no_outage_rows_are_empty(self):
+        _, tools = outage_fixture.main_repo(
+            os.path.join(self.root, "done"), (("F1505", "done: abc"),))
+        self.assertEqual(admission.outage_rows(tools), [])
+
 
 class OutageTest(unittest.TestCase):
     """F998: work for an outage is exempt from the quota burn controls
@@ -3969,9 +4065,9 @@ class OutageTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = tmp.name
-        _, self.tools = main_repo(os.path.join(self.root, "r"),
-                                  (("F995", "open"),
-                                   ("F996", "done: abc123")))
+        _, self.tools = outage_fixture.main_repo(
+            os.path.join(self.root, "r"),
+            (("F995", "open"), ("F996", "done: abc123")))
 
     def claim(self, row, **extra):
         return dict({"owner": "outage:" + row, "priority": 1,
@@ -3980,10 +4076,10 @@ class OutageTest(unittest.TestCase):
     def test_a_claim_on_an_open_row_that_is_no_outage_exempts_nothing(self):
         # A row that stopped being an outage stays open as ordinary work: a
         # claim still naming it must not pass the pace line.
-        _, tools = main_repo(os.path.join(self.root, "n1"),
-                             (("F1029", "open"), ("F995", "open"),
-                              ("F996", "done: abc123")),
-                             triggers={"F1029": "a trigger"})
+        _, tools = outage_fixture.main_repo(
+            os.path.join(self.root, "n1"),
+            (("F1029", "open"), ("F995", "open"), ("F996", "done: abc123")),
+            triggers={"F1029": "a trigger"})
         self.assertIsNone(outage_of("F1029", tools))
         self.assertEqual(outage_of("F995", tools), "F995")
         self.assertIsNone(outage_of("F996", tools))

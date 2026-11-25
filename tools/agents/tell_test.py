@@ -141,6 +141,13 @@ class TellTest(unittest.TestCase):
             tell.foremen(README),
             {"hopper": 5, "lamport": 11, "milner": 12, "erlang": 20})
 
+    def test_a_foreman_session_basename_gives_its_foreman_number(self):
+        self.assertEqual(tell.foreman_number("foreman-11.session.json"),
+                         "11")
+
+    def test_a_basename_without_a_foreman_number_gives_none(self):
+        self.assertIsNone(tell.foreman_number("the-session.json"))
+
     def test_a_name_queues_the_message_in_that_foremans_session(self):
         code, out, err = self.tell("Lamport", "please look at F430")
 

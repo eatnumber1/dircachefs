@@ -28,6 +28,7 @@ import foreman
 import foreman_session
 import inbox
 import liveness_scan
+import outage_fixture
 import session_fixture as fixture
 import wake_orchestrator
 
@@ -1337,7 +1338,7 @@ class InboxTest(unittest.TestCase):
         name = foreman_session.queue(files, "GATE: bazel-test lane-3 abc1")
 
         why = foreman_session.admission_refusal(
-            files, {"backend": "claude"}, [name], self.environ)
+            files, {"backend": "claude"}, [name], self.environ, claims=[])
 
         self.assertIsNone(why)
         self.assertIn("--deciding", self.asked()[0])
@@ -1358,19 +1359,22 @@ class InboxTest(unittest.TestCase):
                      "we are ready for review (Hoare)"):
             self.assertFalse(foreman_session.is_deciding(text), text)
 
-    def role_environment(self, name="foreman-26.session.json"):
+    def role_environment(self, name="foreman-26.session.json", roster=None):
         """A state file named `name` (foreman 26's, Hamming's, by default), a
-        roster naming Church, Hamming and Kleinrock (foreman 14, 26 and 23) and
-        a roles table that lists Hamming as deciding."""
-        roster = os.path.join(self.root, "efforts.md")
-        with open(roster, "w", encoding="utf-8") as f:
-            f.write("| rules | Church (foreman-14; split out) |\n"
-                    "| lands | Hamming (foreman-26; reviews) |\n"
-                    "| models | Kleinrock (foreman-23; models) |\n")
+        roster naming Church, Hamming and Kleinrock (foreman 14, 26 and 23)
+        unless `roster` holds the table's text, and a roles table that lists
+        Hamming as deciding."""
+        roster_path = os.path.join(self.root, "efforts.md")
+        if roster is None:
+            roster = ("| rules | Church (foreman-14; split out) |\n"
+                      "| lands | Hamming (foreman-26; reviews) |\n"
+                      "| models | Kleinrock (foreman-23; models) |\n")
+        with open(roster_path, "w", encoding="utf-8") as f:
+            f.write(roster)
         roles = os.path.join(self.root, "roles.toml")
         with open(roles, "w", encoding="utf-8") as f:
             f.write('deciding = ["Hamming"]\n')
-        for attr, path in (("DEFAULT_EFFORTS", roster),
+        for attr, path in (("DEFAULT_EFFORTS", roster_path),
                            ("DEFAULT_ROLES", roles)):
             patcher = unittest.mock.patch.object(foreman_session, attr, path)
             patcher.start()
@@ -1384,7 +1388,7 @@ class InboxTest(unittest.TestCase):
         name = foreman_session.queue(files, "status of lane-3")
 
         why = foreman_session.admission_refusal(
-            files, {"backend": "claude"}, [name], self.environ)
+            files, {"backend": "claude"}, [name], self.environ, claims=[])
 
         self.assertIsNone(why)
         self.assertIn("--deciding", self.asked()[0])
@@ -1394,7 +1398,7 @@ class InboxTest(unittest.TestCase):
         name = foreman_session.queue(files, "status of lane-3")
 
         foreman_session.admission_refusal(
-            files, {"backend": "claude"}, [name], self.environ)
+            files, {"backend": "claude"}, [name], self.environ, claims=[])
 
         self.assertNotIn("--deciding", self.asked()[0])
 
@@ -1404,7 +1408,7 @@ class InboxTest(unittest.TestCase):
             files = self.role_environment(state_name)
             name = foreman_session.queue(files, "status of lane-3")
             foreman_session.admission_refusal(
-                files, {"backend": "claude"}, [name], self.environ)
+                files, {"backend": "claude"}, [name], self.environ, claims=[])
 
             asked = self.asked()[-1]
 
@@ -1417,7 +1421,7 @@ class InboxTest(unittest.TestCase):
         files = self.role_environment("foreman-26.session.json")
         name = foreman_session.queue(files, "status of lane-3")
         foreman_session.admission_refusal(
-            files, {"backend": "claude"}, [name], self.environ)
+            files, {"backend": "claude"}, [name], self.environ, claims=[])
 
         asked = self.asked()[-1]
 
@@ -1438,7 +1442,7 @@ class InboxTest(unittest.TestCase):
         files = self.role_environment("foreman-26.session.json")
         name = foreman_session.queue(files, "status of lane-3")
         foreman_session.admission_refusal(
-            files, {"backend": "claude"}, [name], self.environ)
+            files, {"backend": "claude"}, [name], self.environ, claims=[])
 
         asked = self.asked()[-1]
 
@@ -1450,7 +1454,7 @@ class InboxTest(unittest.TestCase):
         name = foreman_session.queue(files, "GATE: queued work")
         environ = dict(self.environ, DCFS_TURN_RESERVATION="turn-identity")
         self.assertIsNone(foreman_session.admission_refusal(
-            files, {"backend": "claude"}, [name], environ))
+            files, {"backend": "claude"}, [name], environ, claims=[]))
         foreman_session.complete_reservation(environ)
         check, complete = self.asked()[-2:]
         self.assertEqual(check[check.index("--reservation-id") + 1],
@@ -1464,7 +1468,7 @@ class InboxTest(unittest.TestCase):
         name = foreman_session.queue(files, "GATE: queued work")
         self.assertIsNone(foreman_session.admission_refusal(
             files, {"backend": "opencode", "model": "test/model"},
-            [name], self.environ))
+            [name], self.environ, claims=[]))
         asked = self.asked()[-1]
         self.assertEqual(asked[asked.index("--job-kind") + 1], "turn/cold")
 
@@ -1612,7 +1616,8 @@ class InboxTest(unittest.TestCase):
 
         with unittest.mock.patch.object(foreman_session.Turn, "run", run):
             read = foreman_session.run_batch(
-                files, self.environ, {}, names, None, set(), set(), set())
+                files, self.environ, {}, names, None, set(), set(), set(),
+                claims=[])
 
         self.assertTrue(read)
         self.assertEqual(observed, ["gray"])
@@ -1644,7 +1649,8 @@ class InboxTest(unittest.TestCase):
 
         with unittest.mock.patch.object(foreman_session.Turn, "run", run):
             self.assertTrue(foreman_session.run_batch(
-                files, self.environ, {}, [name], None, set(), set(), set()))
+                files, self.environ, {}, [name], None, set(), set(), set(),
+                claims=claims))
         self.assertEqual(observed, claims)
 
     def test_unrelated_or_text_only_messages_do_not_donate_work_claims(self):
@@ -1689,7 +1695,8 @@ class InboxTest(unittest.TestCase):
 
         with unittest.mock.patch.object(foreman_session.Turn, "run", run):
             self.assertTrue(foreman_session.run_batch(
-                files, self.environ, {}, [name], None, set(), set(), set()))
+                files, self.environ, {}, [name], None, set(), set(), set(),
+                claims=[outage]))
         self.assertEqual(len(launched), 1)
         for step in ("F972", "25.118"):
             with self.subTest(step=step):
@@ -1737,6 +1744,340 @@ class InboxTest(unittest.TestCase):
                   "outage": "F1107", "scope": "coordinator"}
         self.assertEqual(self.send_claims([outage], []), [outage])
 
+    def test_a_no_claim_turn_of_an_outage_owner_carries_its_outage_claim(self):
+        # The row's leading owner token, Lamport, is the roster name of the
+        # session's foreman; a turn whose messages donate no claim still
+        # carries the owner's outage claim, read from the tip of main at
+        # turn time.
+        files = self.role_environment("foreman-11.session.json",
+                                      roster=self.OWNER_ROSTER)
+        rows = [("F1500", outage_fixture.row_tsv(
+            "F1500", "Lamport (foreman-11)", "OUTAGE: an outage", "open"))]
+        tools = outage_fixture.rows_repo(self.root, rows)
+        name = foreman_session.queue(files, "status update")
+        with unittest.mock.patch.object(foreman_session.admission, "TOOLS",
+                                        tools):
+            self.assertEqual(foreman_session.turn_claims(files, [name]),
+                             [{"owner": "outage:F1500", "priority": 1,
+                               "outage": "F1500"}])
+
+    def test_a_row_owned_by_another_foreman_carries_no_claim(self):
+        # A row whose owner cell leads with another foreman's number
+        # carries no claim for this session.
+        files = self.role_environment("foreman-11.session.json",
+                                      roster=self.OWNER_ROSTER)
+        rows = [("F1503", outage_fixture.row_tsv(
+            "F1503", "foreman-2", "OUTAGE: an outage", "open"))]
+        tools = outage_fixture.rows_repo(self.root, rows)
+        name = foreman_session.queue(files, "status update")
+        with unittest.mock.patch.object(foreman_session.admission, "TOOLS",
+                                        tools):
+            self.assertEqual(foreman_session.turn_claims(files, [name]), [])
+
+    def test_a_roster_name_in_the_owner_field_carries_the_claim(self):
+        # Owners are written as names, not foreman numbers: the row owned by
+        # "Dijkstra (containment)" is foreman-9's own when the roster names
+        # Dijkstra as foreman-9, so the session's turn carries its claim.
+        files = self.role_environment(
+            "foreman-9.session.json",
+            roster="| containment | Dijkstra (was foreman-9) |\n")
+        rows = [("F1084", outage_fixture.row_tsv(
+            "F1084", "Dijkstra (containment)", "OUTAGE: an outage", "open"))]
+        tools = outage_fixture.rows_repo(self.root, rows)
+        name = foreman_session.queue(files, "status update")
+        with unittest.mock.patch.object(foreman_session.admission, "TOOLS",
+                                        tools):
+            self.assertEqual(foreman_session.turn_claims(files, [name]),
+                             [{"owner": "outage:F1084", "priority": 1,
+                               "outage": "F1084"}])
+
+    def test_a_row_owned_by_another_foremans_roster_name_carries_no_claim(
+            self):
+        # The roster names Dijkstra as foreman-9 and Hopper as foreman-5; a
+        # row owned by Hopper is Hopper's, so Dijkstra's turn carries no
+        # claim for it.
+        files = self.role_environment(
+            "foreman-9.session.json",
+            roster=("| containment | Dijkstra (was foreman-9) |\n"
+                    "| lands | Hopper (was foreman-5) |\n"))
+        rows = [("F1500", outage_fixture.row_tsv(
+            "F1500", "Hopper (lands)", "OUTAGE: an outage", "open"))]
+        tools = outage_fixture.rows_repo(self.root, rows)
+        name = foreman_session.queue(files, "status update")
+        with unittest.mock.patch.object(foreman_session.admission, "TOOLS",
+                                        tools):
+            self.assertEqual(foreman_session.turn_claims(files, [name]), [])
+
+    def test_a_roster_name_that_is_a_near_miss_carries_no_claim(self):
+        # The match is a whole token: "dijkstras" and "dijk" are not
+        # "dijkstra", so neither owner names foreman-9's session.
+        files = self.role_environment(
+            "foreman-9.session.json",
+            roster="| containment | Dijkstra (was foreman-9) |\n")
+        name = foreman_session.queue(files, "status update")
+        for owner in ("dijkstras", "dijk"):
+            with self.subTest(owner=owner):
+                rows = [("F1500", outage_fixture.row_tsv(
+                    "F1500", owner, "OUTAGE: an outage", "open"))]
+                tools = outage_fixture.rows_repo(
+                    os.path.join(self.root, owner), rows)
+                with unittest.mock.patch.object(
+                        foreman_session.admission, "TOOLS", tools):
+                    self.assertEqual(
+                        foreman_session.turn_claims(files, [name]), [])
+
+    def claims_of(self, owner, state, roster):
+        """The claims `state`'s turn carries for an open OUTAGE row F1500
+        whose owner cell is `owner`, under the roster table `roster`."""
+        rows = [("F1500", outage_fixture.row_tsv(
+            "F1500", owner, "OUTAGE: an outage", "open"))]
+        tools = outage_fixture.rows_repo(
+            os.path.join(self.root, "rows-" + state), rows)
+        files = self.role_environment(state, roster=roster)
+        name = foreman_session.queue(files, "status update")
+        with unittest.mock.patch.object(
+                foreman_session.admission, "TOOLS", tools):
+            return foreman_session.turn_claims(files, [name])
+
+    OWNED = [{"owner": "outage:F1500", "priority": 1, "outage": "F1500"}]
+    OWNER_ROSTER = "\n".join((
+        "| delivery | Lamport (foreman-11) |",
+        "| tooling | Hopper (foreman-5) |",
+        "| owner | Erlang (foreman-20) |",
+        "| failure | Toueg (foreman-22) |",
+        "| containment | Dijkstra (foreman-9) |")) + "\n"
+
+    def test_an_owner_cell_names_its_leading_token_only(self):
+        # The owner is the cell's leading token: a name resolves through
+        # the roster to its foreman number, a foreman-N is that session.
+        # Whatever follows the leading token (a filer, a sub-foreman's
+        # parent, a former number) owns nothing.
+        for owner, state, want in (
+                ("Lamport (delivery); filed by Erlang (foreman-20)",
+                 "foreman-11.session.json", self.OWNED),
+                ("Lamport (delivery); filed by Erlang (foreman-20)",
+                 "foreman-20.session.json", []),
+                ("Toueg (foreman-22; sub-foreman of Hopper (foreman-5))",
+                 "foreman-22.session.json", self.OWNED),
+                ("Toueg (foreman-22; sub-foreman of Hopper (foreman-5))",
+                 "foreman-5.session.json", []),
+                ("Hopper (was foreman-11)",
+                 "foreman-11.session.json", []),
+                ("Hopper (was foreman-11)",
+                 "foreman-5.session.json", self.OWNED),
+                ("Dijkstra (containment)",
+                 "foreman-9.session.json", self.OWNED),
+                ("foreman-9, lane-3", "foreman-9.session.json", self.OWNED),
+                ("foreman-9, lane-3", "foreman-5.session.json", []),
+                ("orchestrator", "foreman-11.session.json", []),
+                ("product backlog (a, foreman-11)",
+                 "foreman-11.session.json", [])):
+            with self.subTest(owner=owner, state=state):
+                self.assertEqual(
+                    self.claims_of(owner, state, self.OWNER_ROSTER), want)
+
+    def test_a_roster_that_cannot_be_read_falls_back_to_the_foreman_number(
+            self):
+        # A roster that cannot be read names no foreman, so the match is the
+        # foreman number alone: the row owned by "foreman-9" still claims,
+        # the row owned by "Dijkstra (containment)" does not, and the turn
+        # raises nothing.
+        files = self.role_environment("foreman-9.session.json")
+        rows = [("F1084", outage_fixture.row_tsv(
+            "F1084", "foreman-9", "OUTAGE: an outage", "open")),
+                ("F1500", outage_fixture.row_tsv(
+                    "F1500", "Dijkstra (containment)", "OUTAGE: an outage",
+                    "open"))]
+        tools = outage_fixture.rows_repo(self.root, rows)
+        name = foreman_session.queue(files, "status update")
+        with unittest.mock.patch.object(
+                foreman_session, "DEFAULT_EFFORTS",
+                os.path.join(self.root, "no-roster.md")), \
+                unittest.mock.patch.object(foreman_session.admission,
+                                           "TOOLS", tools):
+            self.assertEqual(foreman_session.turn_claims(files, [name]),
+                             [{"owner": "outage:F1084", "priority": 1,
+                               "outage": "F1084"}])
+
+    def test_the_owner_match_is_a_whole_token_not_a_substring(self):
+        # The owner cell's leading token is foreman-11. foreman-1 and
+        # foreman-110 are near misses that share a prefix with it, and only
+        # foreman-11's turn carries the claim: the match is a whole token,
+        # never a substring.
+        rows = [("F1500", outage_fixture.row_tsv(
+            "F1500", "foreman-11", "OUTAGE: an outage", "open"))]
+        tools = outage_fixture.rows_repo(self.root, rows)
+        for state, want in (
+                ("foreman-1.session.json", []),
+                ("foreman-110.session.json", []),
+                ("foreman-11.session.json",
+                 [{"owner": "outage:F1500", "priority": 1,
+                   "outage": "F1500"}])):
+            with self.subTest(state=state):
+                files = self.role_environment(
+                    state, roster=self.OWNER_ROSTER)
+                name = foreman_session.queue(files, "status update")
+                with unittest.mock.patch.object(
+                        foreman_session.admission, "TOOLS", tools):
+                    self.assertEqual(
+                        foreman_session.turn_claims(files, [name]), want)
+
+    def test_a_donated_outage_claim_is_not_doubled_by_the_owner(self):
+        # A message that already donated the owner's outage claim does not
+        # carry it twice.
+        files = self.role_environment("foreman-11.session.json",
+                                      roster=self.OWNER_ROSTER)
+        rows = [("F1500", outage_fixture.row_tsv(
+            "F1500", "Lamport (foreman-11)", "OUTAGE: an outage", "open"))]
+        tools = outage_fixture.rows_repo(self.root, rows)
+        outage = {"owner": "outage:F1500", "priority": 1, "outage": "F1500"}
+        name = foreman_session.queue(files, "fix the outage", claims=[outage])
+        with unittest.mock.patch.object(foreman_session.admission, "TOOLS",
+                                        tools):
+            self.assertEqual(foreman_session.turn_claims(files, [name]),
+                             [outage])
+
+    def test_unreadable_rows_carry_no_claim_and_raise_nothing(self):
+        # Rows that cannot be read (git cannot run) carry no claim and raise
+        # nothing: the turn fails closed.
+        files = self.role_environment("foreman-11.session.json",
+                                      roster=self.OWNER_ROSTER)
+        rows = [("F1500", outage_fixture.row_tsv(
+            "F1500", "Lamport (foreman-11)", "OUTAGE: an outage", "open"))]
+        tools = outage_fixture.rows_repo(self.root, rows)
+        name = foreman_session.queue(files, "status update")
+        # git cannot run at all: subprocess.run raises an OSError, which
+        # owner_outage_claims catches, so no row carries a claim.
+        with unittest.mock.patch.object(subprocess, "run",
+                                        side_effect=FileNotFoundError), \
+                unittest.mock.patch.object(foreman_session.admission,
+                                           "TOOLS", tools):
+            self.assertEqual(foreman_session.turn_claims(files, [name]), [])
+
+    def test_rows_of_a_directory_that_is_no_repository_carry_no_claim(self):
+        # The tools can sit outside any repository (Bazel's runfiles), where
+        # outage_rows answers None: the owner carries no claim and nothing
+        # raises -- the turn fails closed.
+        files = self.role_environment("foreman-11.session.json",
+                                      roster=self.OWNER_ROSTER)
+        tools = os.path.join(self.root, "runfiles", "tools", "agents")
+        os.makedirs(tools)
+        name = foreman_session.queue(files, "status update")
+        with unittest.mock.patch.object(foreman_session.admission, "TOOLS",
+                                        tools):
+            self.assertEqual(foreman_session.turn_claims(files, [name]), [])
+
+    def test_an_uppercase_owner_names_the_foreman_too(self):
+        # The owner cell's leading token is lower-cased before the match, so
+        # an owner written FOREMAN-11 or LAMPORT claims for foreman-11.
+        files = self.role_environment("foreman-11.session.json",
+                                      roster=self.OWNER_ROSTER)
+        name = foreman_session.queue(files, "status update")
+        for owner in ("FOREMAN-11", "LAMPORT (delivery)"):
+            with self.subTest(owner=owner):
+                rows = [("F1500", outage_fixture.row_tsv(
+                    "F1500", owner, "OUTAGE: an outage", "open"))]
+                tools = outage_fixture.rows_repo(
+                    os.path.join(self.root, "rows-" + owner[:3]), rows)
+                with unittest.mock.patch.object(
+                        foreman_session.admission, "TOOLS", tools):
+                    self.assertEqual(
+                        foreman_session.turn_claims(files, [name]),
+                        self.OWNED)
+
+    def test_a_state_that_names_no_foreman_carries_no_owner_claim(self):
+        # A session whose state file is not named
+        # foreman-N.session.json names no foreman, so no row is its own: no
+        # owner claim, whatever main holds.
+        files = self.role_environment("the-session.json")
+        rows = [("F1500", outage_fixture.row_tsv(
+            "F1500", "Lamport (foreman-11)", "OUTAGE: an outage", "open"))]
+        tools = outage_fixture.rows_repo(self.root, rows)
+        name = foreman_session.queue(files, "status update")
+        with unittest.mock.patch.object(foreman_session.admission, "TOOLS",
+                                        tools):
+            self.assertEqual(foreman_session.turn_claims(files, [name]), [])
+
+    def test_a_turn_of_no_message_carries_the_owner_claims(self):
+        # A turn whose batch is empty (names=[]) still carries the owner's
+        # outage claims: the claims are the turn's admission input, not a
+        # property of its messages.
+        files = self.role_environment("foreman-11.session.json",
+                                      roster=self.OWNER_ROSTER)
+        rows = [("F1500", outage_fixture.row_tsv(
+            "F1500", "Lamport (foreman-11)", "OUTAGE: an outage", "open"))]
+        tools = outage_fixture.rows_repo(self.root, rows)
+        with unittest.mock.patch.object(foreman_session.admission, "TOOLS",
+                                        tools):
+            self.assertEqual(foreman_session.turn_claims(files, []),
+                             [{"owner": "outage:F1500", "priority": 1,
+                               "outage": "F1500"}])
+
+    def test_the_owner_rows_are_read_in_a_constant_number_of_git_calls(self):
+        # One git grep reads the owner's rows at the tip of main. The call
+        # count stays constant as the number of rows grows.
+        files = self.role_environment("foreman-11.session.json",
+                                      roster=self.OWNER_ROSTER)
+        name = foreman_session.queue(files, "status update")
+        counts = {}
+        for rows in (3, 30):
+            with self.subTest(rows=rows):
+                lines = [
+                    ("F15%02d" % n, outage_fixture.row_tsv(
+                        "F15%02d" % n, "Lamport (foreman-11)",
+                        "OUTAGE: an outage", "open"))
+                    for n in range(rows)
+                ]
+                tools = outage_fixture.rows_repo(
+                    os.path.join(self.root, "rows%d" % rows), lines)
+                calls = []
+                with unittest.mock.patch.object(
+                        foreman_session.admission, "TOOLS", tools), \
+                        unittest.mock.patch.object(
+                            subprocess, "run",
+                            outage_fixture.counting_run(calls)):
+                    claims = foreman_session.turn_claims(files, [name])
+                counts[rows] = len([c for c in calls if c[0] == "git"])
+                self.assertEqual(len(claims), rows)
+        self.assertEqual(counts, {3: 1, 30: 1})
+
+    def test_a_drained_turn_reads_the_owner_claims_once(self):
+        # A drained turn reads the owner's outage claims of main once. The
+        # admission ask and the environment of the runs it starts share that
+        # one result instead of scanning the rows separately.
+        files = self.role_environment("foreman-11.session.json",
+                                      roster=self.OWNER_ROSTER)
+        rows = [("F1500", outage_fixture.row_tsv(
+            "F1500", "Lamport (foreman-11)", "OUTAGE: an outage", "open"))]
+        tools = outage_fixture.rows_repo(self.root, rows)
+        name = foreman_session.queue(files, "status update")
+        calls = []
+
+        def run(turn, prompt, session, on_read, feed=None, on_end=None):
+            self.assertEqual(
+                json.loads(turn.env["DCFS_WORK_CLAIMS"]),
+                [{"owner": "outage:F1500", "priority": 1,
+                  "outage": "F1500"}])
+            on_read()
+            result = foreman_session.Outcome()
+            result.read = True
+            return result
+
+        with unittest.mock.patch.object(foreman_session.admission, "TOOLS",
+                                        tools), \
+                unittest.mock.patch.object(foreman_session.Turn, "run",
+                                           run), \
+                unittest.mock.patch.object(
+                    subprocess, "run", outage_fixture.counting_run(calls)):
+            foreman_session.drain_held(files, self.environ, {}, set(), set())
+
+        self.assertEqual(len([c for c in calls if c[0] == "git"]), 1)
+        # asked()[0] is the check; the last is the reservation's completion.
+        asked = self.asked()[0]
+        self.assertEqual(
+            json.loads(asked[asked.index("--work-claims") + 1]),
+            [{"owner": "outage:F1500", "priority": 1, "outage": "F1500"}])
+
     def test_a_turns_age_is_its_oldest_message_not_its_last_deferral(self):
         files = self.role_environment("foreman-23.session.json")
         names = self.queue_as(files, ("watch queued work", None))
@@ -1744,7 +2085,7 @@ class InboxTest(unittest.TestCase):
         os.utime(os.path.join(files.inbox, names[0]), (queued_at, queued_at))
 
         foreman_session.admission_refusal(
-            files, {"backend": "claude"}, names, self.environ)
+            files, {"backend": "claude"}, names, self.environ, claims=[])
 
         asked = self.asked()[-1]
         self.assertIn("--queued-at", asked)
@@ -1804,7 +2145,7 @@ class InboxTest(unittest.TestCase):
             files, ("[deciding] Gray (durability): GATE for lane-3", "gray"))
 
         foreman_session.admission_refusal(
-            files, {"backend": "claude"}, names, self.environ)
+            files, {"backend": "claude"}, names, self.environ, claims=[])
 
         asked = self.asked()[-1]
         self.assertEqual(asked[asked.index("--coordinator") + 1], "gray")
@@ -1814,7 +2155,7 @@ class InboxTest(unittest.TestCase):
         name = foreman_session.queue(files, "status of lane-3")
 
         foreman_session.admission_refusal(
-            files, {"backend": "claude"}, [name], self.environ)
+            files, {"backend": "claude"}, [name], self.environ, claims=[])
 
         asked = self.asked()[0]
         self.assertEqual(asked[asked.index("--coordinator") + 1], "unknown")
@@ -1854,7 +2195,7 @@ class InboxTest(unittest.TestCase):
         name = foreman_session.queue(files, "status of lane-3")
 
         foreman_session.admission_refusal(
-            files, {"backend": "claude"}, [name], self.environ)
+            files, {"backend": "claude"}, [name], self.environ, claims=[])
 
         self.assertNotIn("--deciding", self.asked()[0])
 
@@ -1864,7 +2205,7 @@ class InboxTest(unittest.TestCase):
         name = foreman_session.queue(files, "status of lane-3")
 
         foreman_session.admission_refusal(
-            files, {"backend": "claude"}, [name], self.environ)
+            files, {"backend": "claude"}, [name], self.environ, claims=[])
 
         self.assertNotIn("--deciding", self.asked()[0])
 
@@ -1917,7 +2258,7 @@ class InboxTest(unittest.TestCase):
     def ask(self, files):
         name = foreman_session.queue(files, "status of lane-3")
         return foreman_session.admission_refusal(
-            files, {"backend": "claude"}, [name], self.environ)
+            files, {"backend": "claude"}, [name], self.environ, claims=[])
 
     def test_a_turn_with_no_lease_is_asked_cold_and_starts_a_lease(self):
         state, _ = self.coordinator()
@@ -1963,7 +2304,7 @@ class InboxTest(unittest.TestCase):
 
         why = foreman_session.admission_refusal(
             files, {"backend": "agy", "model": "gemini-3"}, [name],
-            self.environ)
+            self.environ, claims=[])
 
         self.assertIsNone(why)
         self.assertNotIn("--turn", self.asked()[0])

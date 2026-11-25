@@ -321,12 +321,20 @@ py_test(
     name = "foreman_session_test",
     size = "small",
     timeout = "moderate",
-    srcs = ["foreman_session_test.py"],
+    srcs = [
+        "foreman_session_test.py",
+        # Row repositories and subprocess instrumentation for the outage-row
+        # tests, shared with admission_test; no new library, as Python is
+        # frozen (docs/rules/style/freeze-python.md).
+        "testonly/outage_fixture.py",
+    ],
+    main = "foreman_session_test.py",
     data = [
         "//:docs/plan/efforts/README.md",
         "config/coordinator_roles.toml",
         "testdata/claude_stream_replay.jsonl",
     ],
+    imports = ["testonly"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":foreman_lib",
@@ -1796,9 +1804,16 @@ py_test(
     name = "admission_test",
     size = "small",
     timeout = "short",
-    srcs = ["admission_test.py"],
+    srcs = [
+        "admission_test.py",
+        # The outage-row fixture, shared with foreman_session_test; no new
+        # library, as Python is frozen (docs/rules/style/freeze-python.md).
+        "testonly/outage_fixture.py",
+    ],
+    main = "admission_test.py",
     # The class table names every foreman of the efforts roster.
     data = ["//:docs/plan/efforts/README.md"],
+    imports = ["testonly"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":admission_lib",
