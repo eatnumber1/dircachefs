@@ -1,0 +1,208 @@
+# Chain routing: F1029 and F1227
+
+The role's pick owns backend, model and effort. A job launched with
+`--role ROLE` runs the model that role's chain picks now; an explicit
+`--model` that is not that pick is refused (exit 2, naming both), never
+swapped silently; a job that names a Claude model with neither `--role`
+nor `--pin-model` is refused. Comparing backend, model and effort
+separately is what makes that checkable: an API route and an OpenCode
+route can render the same text, and an OpenCode variant is not Claude's
+separate effort flag.
+
+## Inputs checked
+
+`foreman_test.py:ChainRoutingTest` runs these inputs against local
+chains, attached and detached for the conflicting-model cases, each
+refused or run as named:
+
+- API pick `api/claude-opus-5-5#high` behind a typed model that names
+  `#high` and `--effort low`: refused before launch
+  (test_an_inline_api_effort_cannot_hide_a_conflicting_flag). The same
+  pick behind `--backend opencode`: refused
+  (test_an_api_pick_cannot_hide_a_conflicting_backend).
+- Pick `opencode-go/m#high` behind `--model opencode-go/m` and
+  `--effort high`: refused, naming `--effort`; an OpenCode variant is
+  part of `--model`, not Claude's effort flag
+  (test_an_opencode_variant_is_not_a_separate_effort_flag).
+- A pick of a backend that takes no effort at all, behind any typed
+  `--effort` (`opencode-go/kimi-k3`, with and without a `#variant`;
+  `agy/gemini-3.8-flash-high`): refused, naming `--effort`; the pick
+  named without an effort runs
+  (test_an_effort_flag_cannot_reach_a_pick_without_one).
+- `--backend api --role dcfs-protocol` with no model: resolves and runs
+  (test_an_api_backend_without_a_model_resolves_the_role_first); a
+  model-less launch whose backend is not the pick's also ends its
+  deferred record (test_an_invalid_api_backend_ends_the_deferred_record).
+- A deferred, role-only `--review-backend opencode` launch whose chain
+  has since picked a worker of another backend: the routed child is
+  refused, the record ends and the launcher wakes
+  (test_a_review_backend_the_pick_lacks_ends_the_deferred_record).
+- A `--` followed by `--backend`, `--model`, `--effort` or their `=`
+  forms as the branch name: kept, with the prompt positional, attached
+  and detached; detached, `--detached-run` stands before the separator
+  and a `--detach` after it stays the branch
+  (test_rerouting_keeps_flag_like_positionals_after_the_separator).
+- `--routed-from` with original argv `[]` and no model: refused, and
+  the record ends
+  (test_a_routed_child_without_a_model_is_an_early_refusal). Malformed
+  JSON, an object, a string and lists holding non-strings: refused the
+  same way
+  (test_a_routed_child_with_bad_original_argv_is_an_early_refusal).
+- Typed `--compact-above 50` or `--no-compact` on a non-Claude model:
+  refused without a role
+  (test_typed_compact_flags_need_claude_without_a_role); a routed
+  non-Claude pick drops them, an API pick keeps them
+  (test_a_role_drops_claude_only_flags_of_a_pick_that_is_not_claude,
+  test_a_role_with_an_api_pick_keeps_the_compact_flags).
+- The printed API form `--model api/claude-opus-5-5 --effort high`
+  with `--role dcfs-protocol`: runs as named
+  (test_the_printed_api_launch_form_runs_the_pick).
+- A routed child with `DCFS_ORIGINAL_ARGV`: the caller's environment
+  stays unchanged, the worker's copy omits that variable, and deferred
+  launch argv retains the validated original
+  (test_the_original_argv_does_not_reach_the_run).
+- A padded Claude model ` opus[1m] `: admission gets `max/opus`
+  (`foreman_test.py:OpencodeBackendTest.`
+  `test_the_model_is_asked_by_its_route_entry`).
+- A model-less pick with no effort behind `--effort high`: the refusal
+  names the backend that takes no effort flag, not an effort of None
+  (test_a_role_refuses_a_conflicting_backend_or_effort).
+
+`foreman.py:RouteResult` and `LaunchPlan` name the routing, resolved
+`model_chain.Entry` and both argv forms instead of padding a positional
+tuple with None. The former carries a refusal; the latter carries the exit code
+when routing ends the launch. `main` uses the returned launch argv,
+without parsing the child's original argv again.
+
+`foreman.py:RolePick` and `RoutedChild` likewise use frozen named fields
+for successful and refused results, checked by
+`foreman_test.py:ChainRoutingTest` in
+`test_role_pick_returns_named_fields_for_success_and_refusal`
+and `test_routed_child_returns_named_fields_for_success_and_refusal`.
+
+`model_chain.py foreman-args` prints `--role ROLE` for a known role and
+refuses an unknown or empty one
+(test_foreman_args_role_adds_the_role_flag,
+test_foreman_args_role_must_be_a_known_role,
+test_foreman_args_role_must_not_be_empty).
+
+`admission_test.py:FundingMeasurementTest` in
+`test_a_model_less_deferred_role_has_chain_funding_demand`
+checks that the coordinator is funded for a model-less deferred role.
+Its record has no model option before `--`, flag-like positionals after
+it, and an API entry in `entries`.
+
+`foreman_test.py:ChainRoutingTest` in
+`test_a_claude_or_api_pick_without_effort_names_no_effort`
+and
+`test_a_typed_model_pick_without_effort_names_no_effort`
+check that an effort-less Claude or API pick refuses a typed effort
+without claiming the backend cannot take it. The padded Claude models in
+`ChainRoutingTest.test_a_claude_model_with_neither_flag_is_refused`
+still require a role or pin.
+
+`foreman_test.py:ChainRoutingTest` in
+`test_a_different_model_with_effort_names_the_model_mismatch`
+and `test_an_inline_api_effort_names_the_model_mismatch` require the
+typed route refusal when dropping `--effort` would not run the pick.
+Only a matching model with a separate effort flag gets that advice.
+
+`model_chain.py:flag_values` is the shared separator-aware parser for
+admission demand, deferred roles and Go process accounting. It lives
+outside admission so broken admission cannot prevent foreman from
+loading or counting Go jobs, as checked by
+`foreman_test.py:ChainRoutingTest` in
+`test_import_and_go_accounting_do_not_load_admission`.
+
+`admission_test.py:WaitingSetTest` in
+`test_job_entries_ignores_flags_after_the_separator`
+checks demand directly, including positional `--single` and `--read-only`.
+`model_chain_test.py:RoutingConfigTest` in
+`test_flag_values_stops_at_the_first_separator`
+also checks a missing flag value immediately before `--`.
+
+`foreman_test.py:OpencodeBackendTest` in
+`test_a_repicked_deferred_role_updates_its_demand`
+checks that a new pick replaces entries and pools, records the new entry's
+source and clears the old tried state. The saved model-less argv can
+re-pick next time.
+`OpencodeBackendTest.test_an_orchestrator_redeferral_keeps_its_review_demand`
+checks that a later capacity gate retains the review entry and its pool.
+`deferred_launch_test.py:DeferredLaunchTest` checks that re-deferral keeps
+existing sources through chain removal and unreadable chains, including
+unknown sources, and reads sources only for newly introduced entries.
+`deferred_launch_test.py:DeferredLaunchTest` in
+`test_a_model_less_role_can_repick_after_its_worker_leaves`
+checks that removing that resolved worker from the chains does not cancel
+the role's deferred record; explicit reviewers still must remain listed.
+
+## Launch consumers
+
+`foreman.py:role_pick_problem` names the typed model and the picked route
+when they differ across backends, rather than blaming an untyped backend
+flag. `foreman_test.py:ChainRoutingTest` covers this in
+`test_cross_backend_models_are_named_without_inventing_a_backend` and
+`test_raw_chain_names_misrouted_to_opencode_name_the_actual_route`.
+The same fixture checks padded worker and review models; `main` strips
+both before routing, and `admission.py:job_entries` ignores a model made
+only of whitespace
+(`WaitingSetTest.test_a_whitespace_only_job_model_has_no_entries`
+in `admission_test.py`). `foreman_test.py:OpencodeBackendTest` checks each
+money guard for padded worker and review models in
+`test_padded_openrouter_worker_and_review_hit_each_money_guard`.
+
+`model_chain.py:head_and_rest` supplies the shared argv split to foreman
+and `deferred_launch.py:start_again`. Restart flags stand before `--`,
+leaving its positional tail unchanged, as checked by
+`deferred_launch_test.py:DeferredLaunchTest` in
+`test_restart_flags_precede_the_saved_separator_and_positionals` and by
+`foreman_test.py:ChainRoutingTest` in
+`test_a_deferred_restart_preserves_positionals_after_the_separator`.
+The deferred fixture's
+`test_a_model_less_orchestrator_repicks_its_default_reviewer` requires
+both copies of default worker demand to re-pick after chain removal;
+`test_an_explicit_reviewer_matching_the_worker_still_must_be_listed`
+keeps an explicit review pin binding even when its entry is identical.
+
+`model_chain.py:choose_backend` is the single resolver used by foreman
+and admission, with the API prefix checked before other provider names.
+Deferred-launch process accounting reaches it through
+`admission.py:job_entries`; no deferred-launch backend copy is needed.
+`admission_test.py:WaitingSetTest.test_api_jobs_use_the_shared_backend_resolver`
+checks API entries, including padded names. Coordinator configuration
+keeps its public foreman resolver alias, checked by
+`foreman_session_test.py:InboxTest` in
+`test_configure_resolves_padded_models_as_unpadded_models`.
+
+`dashboard_test.py:ForemanArgvTest` covers every value flag absent from
+the dashboard's set, in both separate and equals forms, and treats all
+arguments after `--` as positional. `screen_driver_test.py:RouteGuardTest`
+checks that pin reasons cannot become model or backend flags and that
+model and backend options after `--` are ignored.
+
+The Go-plan Haiku route is not a Claude-subscription launch, as checked
+by `foreman_test.py:ChainRoutingTest` in
+`test_go_haiku_is_not_a_claude_subscription_launch`.
+The API section of the tools README states the role-or-pin requirement.
+`model_chain.py:cmd_from_error` only prints availability classification
+and marks: it prints no replacement launch, so needs no role-or-pin
+hint. The dated launch records in
+`docs/plan/efforts/tooling/briefs/foreman-5.md` remain historical records,
+not current launch instructions.
+
+## Evidence
+
+Main is `00f6f65fc26dab7e86ea38c10b32c0c07eeaaee5`;
+[captures/README.md](captures/README.md) says which commit each capture
+is of. The [red capture](captures/red.log), taken on the tests commit
+over base production code, records eight failed targets.
+The [green capture](captures/green.log)
+records all ten targets passing on the final production and
+tests tree, including `screen_driver_test`.
+
+The tests commit carries a `Weakens:` trailer for the sweep tests the
+routing replaced and the refusal forms the reworked tests replaced;
+`//tools:weakens_tool` accepts it in the
+[capture](captures/weakens.log) over the final tests and code commits.
+
+Delegated: none; the brief names no delegation lane.

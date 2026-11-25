@@ -3186,21 +3186,36 @@ reading. Not for writing code, nor for subtle protocol judgement.
    Gemini". This rule decides what goes through foreman, and the role chains
    of `tools/agents/config/model_chains.toml` decide the model, not the
    delegating agent (Main, 2026-11-22, row F1223, not russ's words). The agent
-   runs `bazel run //tools/agents:model_chain -- pick ROLE`, with ROLE
+   launches foreman with `--role ROLE`, with ROLE
    `survey` for a read-only survey, `clerk` for bookkeeping and
-   `dcfs-mechanical` for any other chunk (`model_chain.ROLES`), and launches
-   foreman with the flags that the same binary's `foreman-args ENTRY` prints
-   for the ENTRY on `pick`'s first line. When `pick` exits 3 the chain is
-   exhausted, and the agent names no model of its own choosing: it does the
+   `dcfs-mechanical` for any other chunk (`model_chain.ROLES`). It passes
+   either no `--model` (foreman runs the pick of that role's chain) or the
+   flags that
+   `bazel run //tools/agents:model_chain -- foreman-args ENTRY --role ROLE`
+   prints for the ENTRY on the first line of `pick ROLE`. When
+   the chain is exhausted (`pick` exits 3, or foreman refuses the role launch
+   saying so), the agent names no model of its own choosing: it does the
    chunk itself or leaves it, and says which in its `Delegated:` line (Main's
    ruling, 2026-11-22, row F1223, not russ's words). A coordinator, whose
    launch is the work, stops and reports instead, by [scheduling
-   principles](/docs/rules/process/scheduling-principles.md) 12. No check
-   enforces the pick yet: row F1227 (Hopper) has foreman resolve it from a
-   `--role` and refuse any other model. It reconciles rule 10: every agy job
-   goes through foreman, not a bare `agy -p`. A Claude subagent cannot spawn
-   another Claude subagent, so foreman is how it delegates down, and the chunk
-   runs on the model the chain picks for its role, not on the delegating
+   principles](/docs/rules/process/scheduling-principles.md) 12.
+   `//tools/agents:foreman_test` checks the launch side: foreman resolves
+   the model from `--role` itself and refuses an explicit `--model` that
+   is not that role's pick (exit 2, naming both). It does not check that
+   the delegating agent passes `--role`. A launch that pins its model
+   (`--pin-model REASON`, which keeps the model named, whether or not a
+   chain would pick it, and records why) and a launch of a non-Claude
+   model with no `--role` are outside it. Row F1239 (Hopper) has foreman
+   refuse a `--parent` launch that
+   names neither `--role` nor `--pin-model`, after confirming which launches
+   pass `--parent`. No check enforces the rule's other clauses (the
+   `Delegated:` line, `--parent`, the ledger row and the pool read), so
+   `mechanized:` stays `none` and the rule stays out of the checked-rules
+   table (Main's ruling, 2026-11-23, row F1227, not russ's words).
+   The rule still reconciles rule 10: every
+   agy job goes through foreman, not a bare `agy -p`. A Claude subagent cannot
+   spawn another Claude subagent, so foreman is how it delegates down, and the
+   chunk runs on the model the chain picks for its role, not on the delegating
    agent's. A subagent delegates only into a lane its brief names as its
    delegation lane; with none named it does not delegate and says so in its
    report. The reviewers (`dcfs-reviewer`, `dcfs-style-reviewer`) delegate
@@ -3506,9 +3521,10 @@ message numbers left in older sentences name a message in one inbox only.
     target, but don't put it in front of F1100"; row F1203). russ asked
     it with free and local pools such as Yubaba idle while paid pools ran
     ahead: "What systematically will fix this problem?" (2026-11-21, row
-    F1203). Today a job runs only where a foreman launches it, on a model
-    the foreman picks, so idle capacity is used only when a foreman
-    happens to launch onto it: F971's idle-pool notice
+    F1203). Today a job runs only where a foreman launches it, on its role
+    chain's pick when launched by --role (row F1029) and otherwise on a model
+    the foreman names, so idle capacity is used only when a foreman happens to
+    launch onto it: F971's idle-pool notice
     (`deferred_launch.idle_pools`) reaches only launches a pool already
     refused, never work no foreman has launched. The target, Main's
     (2026-11-21, row F1203), not russ's words: foremen post role-tagged
@@ -3522,13 +3538,16 @@ message numbers left in older sentences name a message in one inbox only.
     after F1100's own slices, never ahead of them. Row F1204 (Erlang)
     builds the posting and the starter's placing; row F1029's routing
     (Lamport) is the launch side, a launch by role that the starter
-    places; row F1177 (Knuth) is the hang guard. None of it is built yet.
-    No check of 12 is planned. Until F1204's starter lands, a foreman (a
-    coordinating session) launches mechanical, clerk and survey chunks by
-    their chain role, not by naming a model, through the chain's `pick`
-    as [delegate down](/docs/rules/process/delegate-down.md) says for
-    every agent that delegates; unlike a worker, it stops and reports
-    when the chain is exhausted. Launches of other roles are unchanged,
+    places; row F1177 (Knuth) is the hang guard. The launch side is built
+    (row F1029); [delegate down](/docs/rules/process/delegate-down.md)
+    homes its launch rule. Still
+    unbuilt: the posting and the starter's placing (F1204) and the hang
+    guard (F1177). No check of the posting or the starter's placing is
+    planned. Until F1204's starter lands, a foreman (a coordinating session)
+    launches mechanical, clerk and survey chunks by their chain role, as
+    [delegate down](/docs/rules/process/delegate-down.md) says for every
+    agent that delegates; unlike a worker, it stops and reports when the
+    chain is exhausted. Launches of other roles are unchanged,
     and the change that lands F1204's starter ends this interim (Main's
     interim, 2026-11-21, row F1203, not russ's words). The chain's pick
     decides the model; delegate down decides what goes through foreman.
@@ -3571,7 +3590,11 @@ into admission's code, and row F948 makes the priority follow the work
 item there, as 2 asks; row F1197 (Hopper) builds 10, and rows F1198
 (Fagan) and F1199 (Hopper) build 11, whose liveness holds outside
 admission. The model's TLC tests check 1 to 3 and the liveness of 9 and
-11 against the model, not the code, so `mechanized:` stays `none`.
+11 against the model, not the code.
+Row F1029 adds `//tools/agents:foreman_test` for 12's launch side (a
+`--role` launch runs its chain's pick or refuses a non-pick explicit
+`--model`, exit 2, naming both; pins and non-Claude launches without a
+role are outside the check). `mechanized:` stays `none`.
 
 When one of those rows, one of rows F1204, F1029 and F1177 (12), or row
 F985 (the pace line's deletion), lands, the same change makes this rule

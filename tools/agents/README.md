@@ -1007,12 +1007,12 @@ report lines start with `FINDING:`: `doc-drift` (design.md, testing.md and
 the READMEs against the code), `unenforced-rules` (rules with no check, each
 with a proposed one), `plan-hygiene` (done steps not on main, follow-ups
 whose trigger fired, review-findings rows open after their step merged) and
-`stale-state`. The pool is `model_chain.py pick survey`; it prints
-`provider/model#variant`, which foreman's `--model` (a bare agy model name)
-cannot take, so the pick only gates the sweep and foreman runs the sweeps'
-named Gemini Flash, never Claude Max; the summary says so. A pick that fails
-(exit 3, chain exhausted) skips the jobs and says so. Foreman's own
-`--min-weekly-pct 5` check refuses a job when the Gemini week is nearly spent.
+`stale-state`. Each job passes `--role survey` to foreman, which resolves
+the chain's pick and runs its backend, model and effort. The summary's
+`Routed:` line records foreman's route, not a separate pick by sweeps.py.
+A refusal (including an exhausted chain) counts as a failed job and says
+why. Foreman's `--min-weekly-pct 5` gates the Claude week, the agy pools
+its sessions use, and the Go and ChatGPT Plus windows.
 The `stale-state` job reads its facts from its prompt (its sandbox binds only
 its out dir) and proves it: the prompt carries a `Facts id`, and a `report.md`
 without a `FACTS-READ: ID` line (the worker puts it in its final message,
@@ -3806,20 +3806,24 @@ symlink to a clone is accepted, since its realpath is the toplevel.
 Usage:
 
 ```bash
-python3 -I tools/agents/foreman.py STEP LANE BRANCH PROMPT_FILE --model M [--review-model M] [--out DIR] \
+python3 -I tools/agents/foreman.py STEP LANE BRANCH PROMPT_FILE {--model M | --role ROLE} [--pin-model REASON] [--review-model M] [--out DIR] \
     [--parent S] [--min-weekly-pct N]
-python3 -I tools/agents/foreman.py STEP LANE BRANCH PROMPT_FILE --model sonnet [--effort E] \
+python3 -I tools/agents/foreman.py STEP LANE BRANCH PROMPT_FILE {--model M | --role ROLE} [--pin-model REASON] [--effort E] \
     [--review-backend claude] [--review-model M] [--compact-above PERCENT] \
     [--no-compact] [--no-history-check] [--min-weekly-pct N]
 ```
 
-The second form is orchestrator mode on a Claude model ("Claude backend",
-below).
+A model that is Claude's (the claude backend, `api/` or `max/` routes,
+`haiku`/`sonnet`/`opus`/`claude-*`) needs exactly one of `--role ROLE`
+(run the model ROLE's chain picks now) and `--pin-model REASON` (keep the
+model named, and say why); the usage forms show `--model M | --role ROLE`
+because one of the two is always how the model is chosen. A model that is
+not Claude's needs neither. See "Claude backend", below.
 
 Or via Bazel:
 
 ```bash
-bazel run //tools/agents:foreman -- STEP LANE BRANCH PROMPT_FILE --model M [--review-model M] [--out DIR] \
+bazel run //tools/agents:foreman -- STEP LANE BRANCH PROMPT_FILE {--model M | --role ROLE} [--pin-model REASON] [--review-model M] [--out DIR] \
     [--parent S] [--min-weekly-pct N]
 ```
 
@@ -3827,15 +3831,16 @@ Single mode and read-only mode:
 
 ```bash
 python3 -I tools/agents/foreman.py STEP LANE BRANCH PROMPT_FILE --single \
-    --model M [--out DIR] [--parent S] [--min-weekly-pct N]
+    {--model M | --role ROLE} [--pin-model REASON] [--out DIR] [--parent S] [--min-weekly-pct N]
 python3 -I tools/agents/foreman.py STEP DIR PROMPT_FILE --single --read-only \
-    --model M [--out DIR] [--parent S] [--min-weekly-pct N]
+    {--model M | --role ROLE} [--pin-model REASON] [--out DIR] [--parent S] [--min-weekly-pct N]
 python3 -I tools/agents/foreman.py STEP LANE BRANCH PROMPT_FILE --single \
-    --model sonnet [--effort E] [--compact-above PERCENT | --no-compact] \
+    {--model M | --role ROLE} [--effort E] [--compact-above PERCENT | --no-compact] \
     [--parent S] [--min-weekly-pct N]
 ```
 
-The last form runs on the Claude Code CLI ("Claude backend", below).
+The last form also accepts a role-only launch; with a typed Claude model,
+add `--role ROLE` or `--pin-model REASON` ("Claude backend", below).
 
 - `STEP` (required): name of the step (e.g. `25.33`).
 - `LANE` (required): lane repository directory (with `--read-only`, `DIR`: only
@@ -3843,9 +3848,30 @@ The last form runs on the Claude Code CLI ("Claude backend", below).
 - `BRANCH` (required except with `--read-only`): branch name to check out from
   `FETCH_HEAD` of main.
 - `PROMPT_FILE` (required): path to the worker's initial prompt file.
-- `--model M`: model for worker and fix sessions. Required: there is no
-  default model, and a run without it is refused with exit 2 (a silent Flash
-  default dropped half a task twice).
+- `--model M`: model for worker and fix sessions. Required unless --role:
+  there is no default model, and a run without it (and without --role) is
+  refused with exit 2 (a silent Flash default dropped half a task twice).
+- `--role ROLE` and `--pin-model REASON` (F1029, F1227): a job that is not a
+  deciding review and names a Claude model (the claude backend, `api/` or
+  `max/` routes, `haiku`/`sonnet`/`opus`/`claude-*`) must carry exactly one,
+  or it is refused with exit 2, nothing started. `--role ROLE` (a chain of
+  the chains file `model_chain.py` reads, such as `dcfs-implementer`; an
+  unknown role is refused naming the known ones) asks the chain
+  (`model_chain.py pick ROLE`, with its availability and dashboard state) and
+  runs the pick's backend, model and effort: with `--model` the model named
+  must be that pick (the flags `model_chain.py foreman-args PICK --role ROLE`
+  prints), and one that is not is refused with exit 2 naming both, never
+  swapped silently; without `--model` the pick runs as it is. It logs
+  `routed: PICK (role ROLE)` in run.log and summary.md and notes
+  `routed=PICK; role=ROLE` in the ledger row. `--pin-model REASON` keeps the
+  model named; REASON (not empty) is in run.log, summary.md and the ledger
+  note `pinned=REASON`. The two are exclusive. A deferred launch saves the
+  flags as typed and asks the chain again when it re-runs: with `--role`
+  alone the pick of the re-run runs; with a typed `--model` that is no
+  longer the pick the re-run is refused with exit 2 and the deferred record
+  is dropped (early_refusal -> drop_deferred_record).
+  `model_chain.py foreman-args ENTRY --role ROLE` prints `--role ROLE` with
+  the entry's flags.
 - `--review-model M`: model for review sessions (default: same as `--model`
   when both are agy's; `haiku` with `--review-backend claude`; required for
   agy reviews of a claude or opencode worker, which are refused without it).
@@ -3855,11 +3881,13 @@ The last form runs on the Claude Code CLI ("Claude backend", below).
   read-only `opencode run` ("OpenCode backend", below). Refused with
   `--single`.
 - `--compact-above PERCENT` (1 to 100; default 20): claude worker only
-  (refused for another backend). In orchestrator mode foreman sends
+  (API included). Without `--role`, refused for another backend; a routed
+  run drops it when its pick is not Claude. In orchestrator mode foreman sends
   `/compact` at the pause points; with `--single` it starts the CLI with the
   matching auto-compact window. See "Compaction", below.
 - `--no-compact`: claude worker only; no compaction by foreman, so the CLI's
-  own default applies. Refused with `--compact-above`.
+  own default applies. Refused with `--compact-above`; without `--role`,
+  refused for another backend, and otherwise dropped for a non-Claude pick.
 - `--no-history-check`: orchestrator mode only (refused with `--single`): turns
   off the history checks, for jobs that are not plan steps. See "History
   check", below.
@@ -3923,6 +3951,20 @@ The last form runs on the Claude Code CLI ("Claude backend", below).
   that main lacks. Without it foreman refuses (exit 2, nothing started) rather
   than `checkout -B` it back to main and orphan them (F111). The dirty-lane
   half of F111 (a lane with uncommitted changes) is not checked.
+
+Role routing, under the flags: a `--role` launch without `--model` asks the
+chain first, so the process that starts does not pick its own model. Foreman
+resolves the pick and re-executes itself (`os.execvpe`) with the pick's
+`--backend`, `--model` and `--effort` and the hidden `--routed-from` (the
+routed flags stand before any `--`, where argparse still reads them as
+flags), and saves the argv the caller typed in `DCFS_ORIGINAL_ARGV`: that
+saved argv, not the routed one, is what a deferred record keeps, so a re-run
+asks the chain again. A `--detach` launch does not re-execute: the detached
+child is started on the resolved argv, marked by the hidden `--detached-run`,
+and skips re-picking because `--routed-from` is set. Tokens after a `--` are
+positionals of the child and are passed on untouched. The parser takes the
+exact spellings only (`allow_abbrev=False`): an abbreviated spelling would
+reach the routed child past the flags `reroute_argv` strips and die there.
 
 ### Waking the orchestrator
 
@@ -4471,6 +4513,9 @@ against the Anthropic API instead of the subscription (plan step F633,
 `api/` entry); `--backend api` with a `--model` that is not
 `api/MODEL[#EFFORT]` is a usage error, exit 2. The route is on no
 `model_chain` default chain.
+Like other Claude launches, a `--model api/...` launch needs `--role ROLE`
+or `--pin-model REASON`, unless it is a deciding review; otherwise it is
+refused before starting (`foreman_test.py:ChainRoutingTest`).
 `--model api/MODEL#EFFORT`, the form of a chain entry, runs at the CLI's
 `--effort EFFORT`, as `max/MODEL#EFFORT` does, and the forwarder prices
 MODEL; a `--effort` that names another effort is a refusal, exit 2 (F1152).
@@ -6121,7 +6166,8 @@ Commands:
   (below) at the first such entry; its stderr line is
   `pick: cannot read the ChatGPT Plus meter, not checking its windows: REASON`.
   See "ChatGPT Plus guard" below.
-- `foreman-args ENTRY`: prints the foreman flags for a chain entry, one flag
+- `foreman-args ENTRY [--role ROLE] [--review ROLE]`: prints the foreman
+  flags for a chain entry, one flag
   and its value per line, so a dispatcher passes them as they are
   (`$(... foreman-args ENTRY)` splits them into words). `max/M#E` gives
   `--backend claude`, `--model M`, `--effort E` (no `--effort` line without
@@ -6131,7 +6177,10 @@ Commands:
   `--model provider/model#variant`, the whole entry, as foreman's opencode
   backend passes `--model` to `opencode run` unchanged and takes a variant in
   the model name (foreman, "OpenCode backend"). It reads neither the chain
-  file nor the state, unless `--review ROLE` is given: foreman refuses an agy
+  file nor the state (`--role ROLE`, a known role, adds `--role ROLE`
+  before any review flags: foreman then routes the job through that chain
+  and refuses a `--model` that is not its pick, F1029),
+  unless `--review ROLE` is given: foreman refuses an agy
   review of a claude or opencode worker with no `--review-model`, so
   `--review ROLE` also prints `--review-backend` and `--review-model` of the
   reviewer `pick ROLE` chooses (a `max` reviewer's effort is dropped, foreman
@@ -6141,7 +6190,8 @@ Commands:
   on the API (F1163 is to add an api review backend). The pick's exit codes
   and stderr are otherwise `pick`'s (3: the chain is exhausted or its
   `models` are all `api/` entries, even beside a `non_deciding` entry that
-  is not, nothing on stdout; 2: an unknown or empty role, a role with no
+  is not, nothing on stdout; 2: an unknown or empty `--role` or `--review`
+  role, a role with no
   chain, an unreadable chain or state file). An entry that is not
   `provider/model[#variant]`, an `agy` entry with a variant, a `max` or
   `api` entry with an unknown effort or a reserved name in another case

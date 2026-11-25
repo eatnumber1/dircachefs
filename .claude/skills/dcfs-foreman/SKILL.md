@@ -147,19 +147,23 @@ To reach a foreman that is not interactive, run
    ```
 
    `FLAGS` are the model flags that
-   `bazel run //tools/agents:model_chain -- foreman-args ENTRY` prints for
-   the ENTRY on the first line of
+   `bazel run //tools/agents:model_chain -- foreman-args ENTRY --role ROLE`
+   prints for the ENTRY on the first line of
    `bazel run //tools/agents:model_chain -- pick ROLE`, with ROLE `survey`,
    `clerk` or `dcfs-mechanical` as
    [delegate down](/docs/rules/process/delegate-down.md) says. When `pick`
-   exits 3, launch nothing: do the chunk yourself or leave it, and say
+   exits 3, or foreman refuses a role-only launch because the chain is
+   exhausted, launch nothing: do the chunk yourself or leave it, and say
    which in your `Delegated:` line (step 9); a coordinator, a foreman
    session, stops and reports instead, as
    [delegate down](/docs/rules/process/delegate-down.md) says. The first is
    a write chunk; the second a survey (no branch; `WORKDIR` is only the
    working directory). `OUT_DIR` is where the results go: put it under your
    scratchpad. Omit `--single` for a whole step with review rounds
-   (`--review-backend claude` for Claude reviews).
+   (`--review-backend claude` for Claude reviews). A job whose model is
+   Claude's says how it reaches it, as the paragraph below describes.
+   A delegated chunk reaches it by `--role`, as
+   [delegate down](/docs/rules/process/delegate-down.md) says.
    **A foreman session (a coordinator that dispatches runs) starts every run
    with `--detach`** and does not wait: `foreman.py ... --detach` puts the run
    in its own session and returns, so your turn ending, a crash or a login
@@ -169,6 +173,26 @@ To reach a foreman that is not interactive, run
    coordinator as a persistent session with `foreman_session.py` (README,
    "Foreman sessions"). A branch that holds commits main lacks is not reset:
    pass `--continue-branch` to carry on from it.
+
+   **A job whose `--model` (or `--backend claude`) names a Claude model**
+   (`haiku`, `sonnet`, `opus`, `claude-*`, `max/*`, `api/*`) **must also say
+   `--role ROLE`**, the chain it belongs to (`dcfs-implementer`,
+   `dcfs-mechanical`, `clerk`, ...; `tools/agents/model_chain.py` lists
+   them). Foreman runs the model that chain picks now, free pools first,
+   and logs `routed: PICK (role ROLE)`. The model the launch names must be
+   that pick (the flags `foreman-args ENTRY --role ROLE` prints, from the
+   same binary as `pick`); foreman refuses one that is not (exit 2, naming
+   both), and one that says neither `--role` nor `--pin-model`, or both.
+   A deferred launch re-runs the typed flags: a role-only launch re-picks;
+   a typed `--model` that is no longer the pick is refused and the deferred
+   record is dropped (`foreman.py:main`).
+   `--model` may be left out under `--role`: the launch then asks the
+   chain and runs the pick as it is. `--pin-model REASON` instead keeps
+   the model you named and records why.
+   A delegated chunk does not pin, because its role chain decides its model
+   ([delegate down](/docs/rules/process/delegate-down.md)).
+   A deciding review (`--deciding-review`) and a job whose model is not
+   Claude's are not asked for either flag.
 5. **Read the result.** Under `--out`: `worker.out` (the worker's text); in
    read-only mode also `report.md` (that text minus the `JOB-COMPLETE`
    line); `review*.out`, `summary.md` (with a token table), `tokens.json`

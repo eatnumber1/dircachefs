@@ -1,0 +1,23 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --test_summary=short --test_timeout=2700 --ui_event_filters=+info,+stdout,+stderr --nocache_test_results //tools/agents:foreman_test //tools/agents:model_chain_test //tools/agents:sweeps_test //tools/agents:screen_driver_test //tools/agents:admission_test //tools/agents:deferred_launch_test //tools/agents:direct_invocation_test //tools/agents:premerge_set_test //tools/agents:dashboard_test //tools/agents:foreman_session_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-17
+exit: 0
+date: 2026-11-27T16:04:53.314440+00:00
+---
+INFO: Invocation ID: 0a8e41f9-beaf-4283-9313-4bb68bfd6cdb
+INFO: Analyzed 10 targets (0 packages loaded, 0 targets configured).
+INFO: Found 10 test targets...
+INFO: Elapsed time: 217.483s, Critical Path: 208.19s
+INFO: 20 processes: 10 internal, 20 linux-sandbox.
+INFO: Build completed successfully, 20 total actions
+//tools/agents:admission_test                                            PASSED in 9.1s
+//tools/agents:dashboard_test                                            PASSED in 3.1s
+//tools/agents:deferred_launch_test                                      PASSED in 1.2s
+//tools/agents:direct_invocation_test                                    PASSED in 4.9s
+//tools/agents:foreman_session_test                                      PASSED in 38.5s
+//tools/agents:foreman_test                                              PASSED in 208.1s
+//tools/agents:model_chain_test                                          PASSED in 1.6s
+//tools/agents:premerge_set_test                                         PASSED in 2.8s
+//tools/agents:screen_driver_test                                        PASSED in 11.1s
+//tools/agents:sweeps_test                                               PASSED in 8.9s
+
+Executed 10 out of 10 tests: 10 tests pass.

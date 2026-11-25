@@ -1,0 +1,76 @@
+command: python3 -I tools/agents/bazel_gate.py bazel run //tools:weakens_tool -- --workspace=/home/russ/Sources/dircachefs/lanes/lane-17 --first=0f59a8f51803772741ecaa986c0c8437d186d408 --last=HEAD
+cwd: /home/russ/Sources/dircachefs/lanes/lane-17
+exit: 0
+date: 2026-11-27T16:05:00.185652+00:00
+---
+weakens: ACCEPTED
+slice: 0f59a8f51803..8255e8c2e1e0
+commit 0f59a8f51803:
+  changed expected value at tools/agents/foreman_test.py:206
+    -     """foreman.main with --model TEST_MODEL unless argv names a model: the
+    +     """foreman.main with --model TEST_MODEL unless argv names a model or a
+  changed expected value at tools/agents/foreman_test.py:6119
+    -             "--model", "haiku", "--effort", "low", "--min-weekly-pct", "90",
+    +             "--pin-model", "test", "--effort", "low", "--min-weekly-pct", "90",
+  changed expected value at tools/agents/foreman_test.py:7451
+    -             "--model", "sonnet", "--review-backend", "claude",
+    +             "--pin-model", "test", "--review-backend", "claude",
+  changed expected value at tools/agents/foreman_test.py:7471
+    -             "s", self.lane, "b", self.prompt_file, "--backend", "agy",
+    +                 "s", self.lane, "b", self.prompt_file, "--model", "haiku",
+  changed expected value at tools/agents/foreman_test.py:7472
+    -             "--compact-above", "50"])
+    +                 "--review-backend", "opencode"])
+  changed expected value at tools/agents/foreman_test.py:7473
+    -         self.assertIn("--compact-above needs the claude backend", err)
+    +         self.assertIn("--pin-model", err)
+  changed expected value at tools/agents/foreman_test.py:7475
+    -             "s", self.lane, "b", self.prompt_file, "--backend", "agy",
+    +                 "s", self.lane, "b", self.prompt_file, "--model", "haiku",
+  changed expected value at tools/agents/foreman_test.py:7477
+    -         self.assertIn("--no-compact needs the claude backend", err)
+    +         self.assertIn("--pin-model", err)
+  changed expected value at tools/agents/foreman_test.py:7852
+    -             "--model", "haiku", "--no-history-check"])
+    +                 "--read-only", "--role", "dcfs-mechanical"])
+  changed expected value at tools/agents/foreman_test.py:11504
+    -         self.assertIn("--review-backend opencode needs --review-model", err)
+    +         self.assertIn("--pin-model", err)
+  deleted test case: test_foreman_runs_the_route_the_pick_names at tools/agents/sweeps_test.py:280
+    -     def test_foreman_runs_the_route_the_pick_names(self):
+  deleted test case: test_the_pick_is_passed_to_foreman_on_its_own_route at tools/agents/sweeps_test.py:297
+    -     def test_the_pick_is_passed_to_foreman_on_its_own_route(self):
+  deleted test case: test_a_failed_pick_fails_each_job_and_says_so at tools/agents/sweeps_test.py:321
+    -     def test_a_failed_pick_fails_each_job_and_says_so(self):
+  deleted test case: test_a_pick_that_foreman_args_rejects_fails_each_job_and_says_so at tools/agents/sweeps_test.py:330
+    -     def test_a_pick_that_foreman_args_rejects_fails_each_job_and_says_so(self):
+  deleted test case: test_the_scripts_own_findings_are_queued_when_no_pool_is_picked at tools/agents/sweeps_test.py:438
+    -     def test_the_scripts_own_findings_are_queued_when_no_pool_is_picked(self):
+  changed expected value at tools/agents/sweeps_test.py:290
+    -         self.assertEqual(argv[argv.index("--backend") + 1], "opencode")
+    +         self.assertEqual(argv[argv.index("--role") + 1], "survey")
+  changed expected value at tools/agents/sweeps_test.py:292
+    -                          "yubaba/qwen3.8-27b#medium")
+    +             "api/model#high (role survey)")
+  changed expected value at tools/agents/sweeps_test.py:293
+    -         self.assertNotIn("--effort", argv)
+    +         self.assertNotIn("--model", argv)
+  changed expected value at tools/agents/sweeps_test.py:295
+    -         self.assertIn("yubaba/qwen3.8-27b#medium", self.summary("daily"))
+    +         self.assertNotIn("Routed:", self.summary("daily"))
+  changed expected value at tools/agents/sweeps_test.py:300
+    -              "high"),
+    +             "noise\nforeman: routed: api/model#high (role survey)\n"),
+  changed expected value at tools/agents/sweeps_test.py:318
+    -                     self.assertNotIn("--effort", argv)
+    +         self.assertNotIn("--model", argv)
+  changed expected value at tools/agents/sweeps_test.py:327
+    -         self.assertIn("chain exhausted", self.summary("weekly"))
+    +         self.assertNotIn("Routed:", self.summary("daily"))
+  changed expected value at tools/agents/sweeps_test.py:337
+    -         self.assertIn("foreman-args", text)
+    +         self.assertIn("chain exhausted", text)
+  changed expected value at tools/agents/sweeps_test.py:338
+    -         self.assertIn("Job: no route:", text)
+    +         self.assertIn("chain exhausted", text)
+  Weakens: Replace sweep-owned picks because foreman owns role routing.

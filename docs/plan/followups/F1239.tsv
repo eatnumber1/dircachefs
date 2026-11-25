@@ -1,0 +1,1 @@
+F1239	2026-11-25	Hopper (tooling)	Hamming round 7, 2026-11-25	Have foreman refuse a --parent launch naming neither --role nor --pin-model, test first, after confirming which launches pass --parent.	open

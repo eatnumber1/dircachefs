@@ -372,7 +372,23 @@ it by hand: `exhausted max --until WHEN --reason TEXT`.
 
 To dispatch through foreman, pass the output of
 `python3 -I tools/agents/model_chain.py foreman-args ENTRY` (one flag and
-its value per line) instead of translating the entry by hand:
+its value per line) instead of translating the entry by hand. A Claude entry
+(`max/` or `api/`) names a Claude model, which foreman refuses without
+`--role` or `--pin-model` (F1029), except in a deciding review
+(`--deciding-review`): that needs neither flag and refuses `--role`, so pass
+its entry's flags as they are. For any other Claude entry pass
+`foreman-args ENTRY --role ROLE`, which adds `--role ROLE`: foreman runs the
+pick of that role's chain and refuses an explicit `--model` that is not that
+pick at launch
+time (exit 2, naming both), so launch only on a fresh `pick`. Or pass
+`--role ROLE` without `--model`: the launch asks the chain and runs the
+pick as it is. Use `--single` for a worker-only job. In orchestrator mode,
+also pass review flags, such as those printed by
+`foreman-args ENTRY --role ROLE --review dcfs-reviewer`: the default agy
+review needs `--review-model` for a claude, api or opencode worker, including
+in a detached child. A deferred role-only launch re-picks; a deferred launch
+with a typed `--model` is refused if it is no longer the pick, and its record
+is dropped (`foreman.py:main`). The entry's flags:
 
 - `max/M#E` gives `--backend claude`, `--model M` and `--effort E`;
 - `api/M#E` gives `--backend api`, `--model api/M` and `--effort E`;
@@ -385,9 +401,10 @@ Add `--review ROLE` (usually `dcfs-reviewer`) to print also
 chooses: foreman refuses an agy review of a claude or opencode worker with no
 `--review-model`. The pick passes over an `api/` entry of the reviewer chain,
 with a line on stderr, since foreman runs no review on the API (until F1163
-adds an api review backend). Exit 2 means the entry is not valid (with
-`--review`, also an unknown role, a role with no chain or an unreadable chain
-file); with `--review`, exit 3 means the reviewer chain is exhausted, or its
+adds an api review backend). Exit 2 means the entry is not valid, an unknown
+`--role` was named, or, with `--review`, an unknown role, a role with no chain
+or an unreadable chain file; with `--review`, exit 3 means the reviewer
+chain is exhausted, or its
 `models` are all `api/` entries, even beside a `non_deciding` entry that is
 not.
 

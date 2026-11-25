@@ -34,21 +34,36 @@ index_text: Delegate menial chunks through foreman, by the `dcfs-foreman` skill,
    Gemini". This rule decides what goes through foreman, and the role chains
    of `tools/agents/config/model_chains.toml` decide the model, not the
    delegating agent (Main, 2026-11-22, row F1223, not russ's words). The agent
-   runs `bazel run //tools/agents:model_chain -- pick ROLE`, with ROLE
+   launches foreman with `--role ROLE`, with ROLE
    `survey` for a read-only survey, `clerk` for bookkeeping and
-   `dcfs-mechanical` for any other chunk (`model_chain.ROLES`), and launches
-   foreman with the flags that the same binary's `foreman-args ENTRY` prints
-   for the ENTRY on `pick`'s first line. When `pick` exits 3 the chain is
-   exhausted, and the agent names no model of its own choosing: it does the
+   `dcfs-mechanical` for any other chunk (`model_chain.ROLES`). It passes
+   either no `--model` (foreman runs the pick of that role's chain) or the
+   flags that
+   `bazel run //tools/agents:model_chain -- foreman-args ENTRY --role ROLE`
+   prints for the ENTRY on the first line of `pick ROLE`. When
+   the chain is exhausted (`pick` exits 3, or foreman refuses the role launch
+   saying so), the agent names no model of its own choosing: it does the
    chunk itself or leaves it, and says which in its `Delegated:` line (Main's
    ruling, 2026-11-22, row F1223, not russ's words). A coordinator, whose
    launch is the work, stops and reports instead, by [scheduling
-   principles](/docs/rules/process/scheduling-principles.md) 12. No check
-   enforces the pick yet: row F1227 (Hopper) has foreman resolve it from a
-   `--role` and refuse any other model. It reconciles rule 10: every agy job
-   goes through foreman, not a bare `agy -p`. A Claude subagent cannot spawn
-   another Claude subagent, so foreman is how it delegates down, and the chunk
-   runs on the model the chain picks for its role, not on the delegating
+   principles](/docs/rules/process/scheduling-principles.md) 12.
+   `//tools/agents:foreman_test` checks the launch side: foreman resolves
+   the model from `--role` itself and refuses an explicit `--model` that
+   is not that role's pick (exit 2, naming both). It does not check that
+   the delegating agent passes `--role`. A launch that pins its model
+   (`--pin-model REASON`, which keeps the model named, whether or not a
+   chain would pick it, and records why) and a launch of a non-Claude
+   model with no `--role` are outside it. Row F1239 (Hopper) has foreman
+   refuse a `--parent` launch that
+   names neither `--role` nor `--pin-model`, after confirming which launches
+   pass `--parent`. No check enforces the rule's other clauses (the
+   `Delegated:` line, `--parent`, the ledger row and the pool read), so
+   `mechanized:` stays `none` and the rule stays out of the checked-rules
+   table (Main's ruling, 2026-11-23, row F1227, not russ's words).
+   The rule still reconciles rule 10: every
+   agy job goes through foreman, not a bare `agy -p`. A Claude subagent cannot
+   spawn another Claude subagent, so foreman is how it delegates down, and the
+   chunk runs on the model the chain picks for its role, not on the delegating
    agent's. A subagent delegates only into a lane its brief names as its
    delegation lane; with none named it does not delegate and says so in its
    report. The reviewers (`dcfs-reviewer`, `dcfs-style-reviewer`) delegate

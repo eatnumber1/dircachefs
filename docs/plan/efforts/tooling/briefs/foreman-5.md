@@ -571,3 +571,10 @@ ROUTING (Main 2026-11-01): read-only work (doc/source reads before a slice, surv
 
 CORRECTION (Main 2026-11-01): foreman.py has NO --role flag. Route by chain: `python3 -I tools/agents/model_chain.py pick CHAIN` (survey, dcfs-researcher, dcfs-fact-checker, dcfs-mechanical) prints the model; `python3 -I tools/agents/model_chain.py foreman-args ENTRY` prints foreman.py flags for an entry (e.g. agy/gemini-3.8-flash-high, yubaba/qwen3.8-27b#medium). foreman-11 owns the chains. (My earlier "--role survey" note above is wrong.)
 ```
+
+CORRECTION (F1029, tested 2026-11-25): foreman.py now HAS a --role flag (and
+--pin-model REASON): a job that names a Claude model runs the model
+the role's chain picks (--role ROLE) or is pinned (--pin-model
+REASON); with neither it is refused (exit 2), and so is an explicit
+--model that is not the pick (F1227: the chain decides, nothing is
+swapped silently). The "NO --role flag" note above is superseded.
