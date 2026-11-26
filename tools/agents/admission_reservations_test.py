@@ -1143,6 +1143,51 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual(status, admission.NOT_CAPACITY)
         self.assertIn("expired quota window for gone", why)
 
+    def test_a_meter_read_only_with_a_corrupt_row_is_not_live(self):
+        # The meter's other pool is read as admission reads any pool
+        # (readings_at): a row whose use is not points, a valid row beside a
+        # corrupt one, and a history element that is no reading leave no
+        # reading of it, so the unbegun window is no answer. The last
+        # makes the whole history no answer.
+        def no_use(rows):
+            del rows[0]["used_pct"]
+
+        def use(value):
+            def corrupt(rows):
+                rows[0]["used_pct"] = value
+            return corrupt
+
+        def beside_an_older_valid_row(rows):
+            older = dict(rows[0], when=(
+                NOW - datetime.timedelta(hours=1)).isoformat())
+            rows[0]["used_pct"] = "10"
+            rows.insert(0, older)
+
+        def not_a_reading(rows):
+            rows.append("not a reading")
+
+        expired = "expired quota window for gone"
+        cases = {"no used_pct": (no_use, expired),
+                 "used_pct '10'": (use("10"), expired),
+                 "used_pct -1": (use(-1), expired),
+                 "used_pct true": (use(True), expired),
+                 "beside an older valid row": (beside_an_older_valid_row,
+                                               expired),
+                 "an element that is no reading": (
+                     not_a_reading, "cannot read the history")}
+        for number, (name, (corrupt, reason)) in enumerate(cases.items()):
+            with self.subTest(name):
+                self.go_pools(["test"], NOW - datetime.timedelta(days=2),
+                              NOW, week_providers=["opencode-go"])
+                with open(self.history, encoding="utf-8") as stream:
+                    rows = json.load(stream)
+                corrupt(rows)
+                with open(self.history, "w", encoding="utf-8") as stream:
+                    json.dump(rows, stream)
+                status, _, why = self.check("job%d" % number)
+                self.assertEqual(status, admission.NOT_CAPACITY)
+                self.assertIn(reason, why)
+
     def test_an_expired_go_week_is_a_stale_meter(self):
         # Only the five-hour window is begun by a request; Go's week
         # always has a reset and a row, so a week reset a week ago is a
