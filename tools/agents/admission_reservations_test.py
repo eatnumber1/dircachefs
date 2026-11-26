@@ -1051,17 +1051,17 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual(status, admission.NOT_CAPACITY)
         self.assertIn("expired quota window for gone", why)
 
-    def test_an_unstarted_go_window_is_not_retired(self):
-        # The OpenCode Go meter reports a five-hour window not begun with
-        # no reset, and the dashboard keeps no history row of it: its
-        # absence is not a meter that stopped reporting the window
-        # (Hamming, F966 B4). It stays no answer, never uncharged.
+    def unbegun_go_window(self, go_providers):
+        """Pool `one` (weekly, read now) for the job's provider, and pool
+        `gone`, OpenCode Go's five-hour window of `go_providers`, which
+        ended two days ago with no request since to begin the next."""
         with open(self.pools, "w", encoding="utf-8") as stream:
             stream.write(
                 '[[pool]]\nname = "one"\nkind = "weekly"\n'
                 'meter = "opencode_go"\nproviders = ["test"]\ntarget = 95\n'
                 '[[pool]]\nname = "gone"\nkind = "session"\n'
-                'meter = "opencode_go"\nproviders = ["test"]\n')
+                'meter = "opencode_go"\nproviders = %s\n'
+                % json.dumps(go_providers))
         ended = NOW - datetime.timedelta(days=2)
         with open(self.history, "w", encoding="utf-8") as stream:
             json.dump([{"pool": "gone",
@@ -1071,9 +1071,31 @@ class ReservationTest(unittest.TestCase):
                        {"pool": "one", "when": NOW.isoformat(),
                         "resets": RESET.isoformat(), "used_pct": 10}],
                       stream)
+
+    def test_an_unbegun_go_window_is_known_at_zero(self):
+        # The OpenCode Go meter reports a five-hour window not begun with
+        # no reset, and the dashboard keeps no history row of it: its
+        # absence is not a meter that stopped reporting the window
+        # (Hamming, F966 B4), and the window is no stale meter either
+        # (F1242, formal/admission_reservation_ledger.tla:UnbegunIsKnown):
+        # its use is zero until a request begins it, so the job is admitted
+        # and charged on a window that ends five hours after it begins.
+        self.unbegun_go_window(["test"])
         status, _, why = self.check("job")
-        self.assertEqual(status, admission.NOT_CAPACITY)
-        self.assertIn("expired quota window for gone", why)
+        self.assertEqual(status, 0, why)
+        charge = self.report()["reservations"]["job"]["charges"]["gone"]
+        self.assertEqual(
+            admission_reservations.instant(charge["window_end"]),
+            NOW + datetime.timedelta(hours=5))
+
+    def test_an_unbegun_go_window_does_not_stop_other_pools(self):
+        # F1242: a job that does not draw on Go is admitted while Go's
+        # window is expired and unbegun.
+        self.unbegun_go_window(["opencode-go"])
+        status, _, why = self.check("job")
+        self.assertEqual(status, 0, why)
+        charges = self.report()["reservations"]["job"]["charges"]
+        self.assertEqual(set(charges), {"one"})
 
     def test_a_reset_of_a_window_of_unknown_length_is_no_answer(self):
         with open(self.pools, "w", encoding="utf-8") as stream:
