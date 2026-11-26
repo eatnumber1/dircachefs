@@ -163,7 +163,10 @@ KIND_WINDOWS = {"session": datetime.timedelta(hours=5),
 # The meters that report a window not begun without a reset, of which the
 # dashboard records no row (dashboard.py, the opencode_go reading): the
 # absence of such a window's row is no sign its meter stopped reporting it,
-# so retired_pools retires none of their pools (Hamming, F966 B4).
+# so retired_pools retires none of their pools (Hamming, F966 B4), and
+# new_window_readings reads such a window at zero (F1242). Only Go's meter
+# reports one (docs/plan/notes/f1242-unbegun-window.md, "The meters"); F1243
+# keys this on a reading with a null reset and deletes this set.
 UNRECORDED_UNSTARTED_METERS = frozenset({"opencode_go"})
 
 Decision = collections.namedtuple("Decision", "admitted reason")
