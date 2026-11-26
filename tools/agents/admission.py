@@ -441,17 +441,17 @@ def _meter_read_within(pools, history, pool, now, length):
     """Whether another of `pools` with `pool`'s meter has a reading taken
     at or before `now` and less than `length` ago whose reset is after it:
     the meter is live, so its silence about `pool` is a window not begun.
-    A row that cannot be read is no reading."""
-    names = {other["name"] for other in pools
-             if other is not pool and other.get("meter") == pool.get("meter")}
-    for row in history:
+    Each pool is read as admission reads any (readings_at): one that cannot
+    be read has no reading."""
+    for other in pools:
+        if other is pool or other.get("meter") != pool.get("meter"):
+            continue
         try:
-            if row["pool"] not in names:
-                continue
-            when = parse_time(row["when"])
-            if when <= now < when + length and parse_time(
-                    row["resets"]) > when:
-                return True
+            for row in readings_at(history, other["name"], now):
+                when = parse_time(row["when"])
+                if (now < when + length and row.get("resets") is not None
+                        and parse_time(row["resets"]) > when):
+                    return True
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
     return False
