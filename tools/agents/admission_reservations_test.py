@@ -1051,26 +1051,34 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual(status, admission.NOT_CAPACITY)
         self.assertIn("expired quota window for gone", why)
 
-    def unbegun_go_window(self, go_providers):
-        """Pool `one` (weekly, read now) for the job's provider, and pool
-        `gone`, OpenCode Go's five-hour window of `go_providers`, which
-        ended two days ago with no request since to begin the next."""
+    def go_pools(self, go_providers, five_reset, week_when,
+                 week_providers=("test",)):
+        """Pool `one`, OpenCode Go's week of `week_providers` (the job's
+        provider), read at `week_when`, and pool `gone`, Go's five-hour
+        window of `go_providers`, whose last row resets at `five_reset`
+        (None: no row, as before the window's first request)."""
         with open(self.pools, "w", encoding="utf-8") as stream:
             stream.write(
                 '[[pool]]\nname = "one"\nkind = "weekly"\n'
-                'meter = "opencode_go"\nproviders = ["test"]\ntarget = 95\n'
+                'meter = "opencode_go"\nwindow = "week"\n'
+                'providers = %s\ntarget = 95\n'
                 '[[pool]]\nname = "gone"\nkind = "session"\n'
-                'meter = "opencode_go"\nproviders = %s\n'
-                % json.dumps(go_providers))
-        ended = NOW - datetime.timedelta(days=2)
+                'meter = "opencode_go"\nwindow = "fiveHour"\n'
+                'providers = %s\n' % (json.dumps(list(week_providers)),
+                                      json.dumps(go_providers)))
+        rows = [{"pool": "one", "when": week_when.isoformat(),
+                 "resets": RESET.isoformat(), "used_pct": 10}]
+        if five_reset is not None:
+            rows.append({"pool": "gone", "when": (
+                five_reset - datetime.timedelta(hours=1)).isoformat(),
+                "resets": five_reset.isoformat(), "used_pct": 27})
         with open(self.history, "w", encoding="utf-8") as stream:
-            json.dump([{"pool": "gone",
-                        "when": (ended - datetime.timedelta(hours=1))
-                        .isoformat(),
-                        "resets": ended.isoformat(), "used_pct": 27},
-                       {"pool": "one", "when": NOW.isoformat(),
-                        "resets": RESET.isoformat(), "used_pct": 10}],
-                      stream)
+            json.dump(rows, stream)
+
+    def unbegun_go_window(self, go_providers):
+        """go_pools with the week read now and the five-hour window ended
+        two days ago, with no request since to begin the next."""
+        self.go_pools(go_providers, NOW - datetime.timedelta(days=2), NOW)
 
     def test_an_unbegun_go_window_is_known_at_zero(self):
         # The OpenCode Go meter reports a five-hour window not begun with
@@ -1096,6 +1104,77 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual(status, 0, why)
         charges = self.report()["reservations"]["job"]["charges"]
         self.assertEqual(set(charges), {"one"})
+
+    def test_a_go_window_never_begun_is_known_at_zero(self):
+        # The history keeps a week of rows, and the dashboard records none
+        # of an unbegun window: before the first request, or after a week
+        # idle, the five-hour pool has no row while its meter reads the
+        # week.
+        self.go_pools(["test"], None, NOW)
+        status, _, why = self.check("job")
+        self.assertEqual(status, 0, why)
+        charge = self.report()["reservations"]["job"]["charges"]["gone"]
+        self.assertEqual(
+            admission_reservations.instant(charge["window_end"]),
+            NOW + datetime.timedelta(hours=5))
+
+    def test_an_unbegun_go_window_of_an_unread_meter_is_stale(self):
+        # A five-hour window is known at zero only while its meter reads
+        # its other windows: a meter that has read nothing for five hours
+        # (a dead poller, a failing credential) is no answer, as a stale
+        # meter is.
+        self.go_pools(["test"], NOW - datetime.timedelta(days=2),
+                      NOW - datetime.timedelta(hours=6))
+        status, _, why = self.check("job")
+        self.assertEqual(status, admission.NOT_CAPACITY)
+        self.assertIn("expired quota window for gone", why)
+
+    def test_an_unreadable_row_of_the_meter_is_no_reading(self):
+        # The week's only row cannot be read, so the meter is not known to
+        # be live; the job draws only the five-hour pool.
+        self.go_pools(["test"], NOW - datetime.timedelta(days=2), NOW,
+                      week_providers=["opencode-go"])
+        with open(self.history, encoding="utf-8") as stream:
+            rows = json.load(stream)
+        rows[0]["when"] = "not a time"
+        with open(self.history, "w", encoding="utf-8") as stream:
+            json.dump(rows, stream)
+        status, _, why = self.check("job")
+        self.assertEqual(status, admission.NOT_CAPACITY)
+        self.assertIn("expired quota window for gone", why)
+
+    def test_an_expired_go_week_is_a_stale_meter(self):
+        # Only the five-hour window is begun by a request; Go's week
+        # always has a reset and a row, so a week reset a week ago is a
+        # stale meter.
+        with open(self.pools, "w", encoding="utf-8") as stream:
+            stream.write('[[pool]]\nname = "one"\nkind = "weekly"\n'
+                         'meter = "opencode_go"\nwindow = "week"\n'
+                         'providers = ["test"]\ntarget = 95\n')
+        week = datetime.timedelta(days=7)
+        self.meter(0, reset=NOW - week, when=NOW - week)
+        status, _, why = self.check("expired")
+        self.assertEqual(status, admission.NOT_CAPACITY)
+        self.assertIn("expired quota window for one", why)
+
+    def test_a_go_window_begun_late_holds_its_charge_to_its_end(self):
+        # A request ten minutes before the last window's reset begins a
+        # window five hours from that request, not one ending at the
+        # reset: its charge still holds a minute after the reset, before
+        # any row of the new window.
+        minute = datetime.timedelta(minutes=1)
+        self.go_pools(["test"], NOW - datetime.timedelta(hours=5),
+                      NOW - 20 * minute, week_providers=["opencode-go"])
+        first = NOW - 10 * minute
+        self.assertEqual(self.check("first", bound="60", now=first)[0], 0)
+        charge = self.report(first)["reservations"]["first"]["charges"][
+            "gone"]
+        self.assertEqual(
+            admission_reservations.instant(charge["window_end"]),
+            first + datetime.timedelta(hours=5))
+        status, _, why = self.check("second", bound="60", now=NOW + minute)
+        self.assertEqual(status, 1, why)
+        self.assertIn("gone shared reservations", why)
 
     def test_a_reset_of_a_window_of_unknown_length_is_no_answer(self):
         with open(self.pools, "w", encoding="utf-8") as stream:
