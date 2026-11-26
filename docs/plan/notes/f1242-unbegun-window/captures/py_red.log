@@ -1,0 +1,34 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --ui_event_filters=+info //tools/agents:admission_reservations_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: 76d4f5f18, tree b9229dabb3db
+exit: 3
+date: 2026-11-26T03:31:21Z
+---
+INFO: Invocation ID: 8aa27dbb-3cfb-40a7-b0ce-3ba4c7e0e68d
+INFO: Analyzed target //tools/agents:admission_reservations_test (25 packages loaded, 5349 targets configured).
+FAIL: //tools/agents:admission_reservations_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log)
+INFO: From Testing //tools/agents:admission_reservations_test:
+==================== Test output for //tools/agents:admission_reservations_test:
+...............................................................................F.....................................................
+======================================================================
+FAIL: test_an_unbegun_go_window_is_known_at_zero (__main__.ReservationTest.test_an_unbegun_go_window_is_known_at_zero)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/45/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1085, in test_an_unbegun_go_window_is_known_at_zero
+    self.assertEqual(status, 0, why)
+AssertionError: 3 != 0 : admission: reservation accounting gave no answer (ValueError: expired quota window for gone): refused
+
+
+----------------------------------------------------------------------
+Ran 133 tests in 3.190s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 1 test target...
+INFO: Elapsed time: 10.226s, Critical Path: 4.22s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:admission_reservations_test                               FAILED in 3.8s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
