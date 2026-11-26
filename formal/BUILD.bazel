@@ -215,6 +215,29 @@ tlc_test(
     for suffix in ["", "_zero", "_unit", "_unknown", "_unknown_zero"]
 ]
 
+# F1242: a window begun by its first request (OpenCode Go's five-hour
+# window); once ended with no request since, its use is known, not stale.
+tlc_test(
+    name = "admission_reservation_ledger_lazy_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_admission_reservation_ledger_lazy.cfg",
+    spec = "MC_admission_reservation_ledger.tla",
+    srcs = ["admission_reservation_ledger.tla"],
+)
+
+tlc_test(
+    name = "known_bug_admission_reservation_unbegun_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_reservation_unbegun.cfg",
+    spec = "MC_admission_reservation_ledger.tla",
+    srcs = ["admission_reservation_ledger.tla"],
+    expect_violation = "Invariant UnbegunIsKnown is violated",
+)
+
 # F983 (Main 491): completed charges released after the meter's lag, and
 # coordinators whose own turns go through admission.
 [
