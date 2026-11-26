@@ -12,17 +12,19 @@
 (* its first request and ends a window later; until a request begins     *)
 (* the next, its use is known to be zero (not `begun`), however many     *)
 (* windows ago the last one ended, while the meter is read (its other    *)
-(* windows, in production). The meter records no row of an unbegun      *)
-(* window: `rowless` counts the window ends since the last reading of a  *)
-(* begun one, up to 2. Policy "refuse-unbegun", production before F1242, *)
-(* refuses a window rowless for a whole window as a stale meter.         *)
+(* windows, in production) less than a window ago: `since` counts the    *)
+(* ticks since the meter was read, up to Period, whatever the window's   *)
+(* age. The meter records no row of an unbegun window: `rowless` counts  *)
+(* the window ends since the last reading of a begun one, up to 2.       *)
+(* Policy "refuse-unbegun", production before F1242, refuses a window    *)
+(* rowless for a whole window as a stale meter.                          *)
 EXTENDS Naturals, Integers, FiniteSets, TLC
 CONSTANTS Jobs, Cost, Ceiling, WindowLength, Horizon, Policy, UnknownJobs,
           Lazy
 VARIABLES now, meter, actual, held, charged, completed, events, unbounded,
-          unread, begun, age, rowless
+          unread, begun, age, rowless, since
 vars == <<now, meter, actual, held, charged, completed, events, unbounded,
-          unread, begun, age, rowless>>
+          unread, begun, age, rowless, since>>
 ASSUME /\ IsFiniteSet(Jobs) /\ Cost \in [Jobs -> Nat]
        /\ Ceiling \in Nat /\ WindowLength \in Nat /\ Horizon \in Nat
        /\ UnknownJobs \subseteq Jobs /\ Lazy \in BOOLEAN
@@ -34,11 +36,14 @@ Period == IF WindowLength = 0 THEN 1 ELSE WindowLength
 Init == /\ now = 0 /\ meter = 0 /\ actual = 0
         /\ held = {} /\ charged = {} /\ completed = {} /\ events = {}
         /\ unbounded = {} /\ unread = 0 /\ begun = ~Lazy /\ age = 0
-        /\ rowless = 0
+        /\ rowless = 0 /\ since = 0
+(* An unbegun Lazy window whose meter was not read within a window: its  *)
+(* silence may be a dead meter, not a window not begun.                  *)
+UnbegunUnread == Lazy /\ ~begun /\ since = Period
 Reserve(job) ==
     /\ job \in Jobs \ charged
     /\ ~(Policy = "refuse-expired" /\ unread > 0)
-    /\ (Policy = "admit-stale" \/ unread < 2)
+    /\ (Policy = "admit-stale" \/ (unread < 2 /\ ~UnbegunUnread))
     /\ ~(Policy = "refuse-unbegun" /\ rowless = 2)
     /\ IF job \in UnknownJobs THEN
         /\ Policy # "refuse-unknown"
@@ -58,19 +63,19 @@ Reserve(job) ==
     (* The first request of an unbegun window begins it, with no use yet. *)
     /\ begun' = TRUE
     /\ age' = IF begun THEN age ELSE 0
-    /\ UNCHANGED <<now, completed, unread, rowless>>
+    /\ UNCHANGED <<now, completed, unread, rowless, since>>
 Complete(job) ==
     /\ job \in charged \ completed
     /\ completed' = completed \cup {job}
     /\ UNCHANGED <<now, meter, actual, held, charged, events, unbounded,
-                   unread, begun, age, rowless>>
+                   unread, begun, age, rowless, since>>
 (* A reading of an unbegun window (its meter's other windows) says it is *)
 (* at zero, but leaves no row of it.                                     *)
 ReadMeter ==
     /\ WindowLength > 0
     /\ meter' \in meter..actual
     /\ held' = IF Policy = "trust-newer" THEN held \ completed ELSE held
-    /\ unread' = 0
+    /\ unread' = 0 /\ since' = 0
     /\ rowless' = IF begun THEN 0 ELSE rowless
     /\ UNCHANGED <<now, actual, charged, completed, events, unbounded,
                    begun, age>>
@@ -90,6 +95,7 @@ Tick ==
        ELSE UNCHANGED <<actual, meter, held, charged, completed, unread,
                         begun, rowless>>
     /\ age' = IF Lazy /\ age + 1 < Period THEN age + 1 ELSE 0
+    /\ since' = IF since < Period THEN since + 1 ELSE since
     /\ UNCHANGED <<events, unbounded>>
 Next == Tick \/ ReadMeter \/ \E job \in Jobs : Reserve(job) \/ Complete(job)
 Spec == Init /\ [][Next]_vars /\ WF_vars(Tick)
@@ -98,30 +104,37 @@ TypeOK == /\ now \in 0..Horizon /\ meter \in Nat /\ actual \in Nat
           /\ completed \subseteq Jobs /\ events \subseteq Jobs
           /\ unbounded \subseteq UnknownJobs /\ unread \in 0..2
           /\ begun \in BOOLEAN /\ age \in 0..Period /\ rowless \in 0..2
+          /\ since \in 0..Period
 CeilingSafe == actual <= Ceiling
 UncertainHeld == WindowLength > 0 => held = charged \ UnknownJobs
 ZeroHoldsNothing == WindowLength = 0 => held = {}
 Reported == held \subseteq events
 UnboundedReported == charged \cap UnknownJobs \subseteq unbounded
 MissingCostDoesNotRefuse == \A job \in UnknownJobs \ charged :
-    unread < 2 /\ meter + Sum(held) < Ceiling => ENABLED Reserve(job)
+    unread < 2 /\ ~UnbegunUnread /\ meter + Sum(held) < Ceiling
+        => ENABLED Reserve(job)
 (* A known-cost job that fits is admitted, between a reset and the next  *)
 (* reading too, unless a whole window passed with no reading.            *)
 ResetDoesNotRefuse == \A job \in (Jobs \ charged) \ UnknownJobs :
-    unread < 2 /\ meter + Sum(held) + Cost[job] <= Ceiling
+    unread < 2 /\ ~UnbegunUnread /\ meter + Sum(held) + Cost[job] <= Ceiling
         => ENABLED Reserve(job)
 (* A meter with no reading for a whole window is no answer, as in        *)
 (* admission.new_window_readings: no job is admitted on it.              *)
 StaleMeterRefuses == unread = 2 => \A job \in Jobs : ~ENABLED Reserve(job)
-(* An unbegun window of a meter read within a window is a known state,   *)
-(* use zero: every known-cost job under the ceiling is admitted, however *)
-(* long ago the last window ended.                                       *)
-UnbegunIsKnown == Lazy /\ ~begun /\ unread < 2 =>
+(* An unbegun window of a meter read less than a window ago is a known   *)
+(* state, use zero: every known-cost job under the ceiling is admitted,  *)
+(* however long ago the last window ended.                               *)
+UnbegunIsKnown == Lazy /\ ~begun /\ unread < 2 /\ ~UnbegunUnread =>
     \A job \in (Jobs \ charged) \ UnknownJobs :
         Cost[job] <= Ceiling => ENABLED Reserve(job)
-(* The witness MC_admission_reservation_ledger_lazy_stale.cfg violates   *)
-(* this, so a meter unread for a whole window is reachable.              *)
+(* Its meter unread for a window, as admission._meter_read_within finds, *)
+(* an unbegun window admits no job, whatever a Reserve did to its age.   *)
+UnbegunStaleRefuses == UnbegunUnread =>
+    \A job \in Jobs : ~ENABLED Reserve(job)
+(* The witnesses MC_admission_reservation_ledger_lazy_stale.cfg and      *)
+(* _lazy_unread.cfg violate these, so both stale states are reachable.   *)
 MeterNeverStale == unread < 2
+UnbegunReadWithinAWindow == ~UnbegunUnread
 ConditionalCeilingSafe == charged \cap UnknownJobs = {} => CeilingSafe
 TimeProgress == <> (now = Horizon)
 =======================================================================
