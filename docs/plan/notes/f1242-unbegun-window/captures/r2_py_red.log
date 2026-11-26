@@ -1,0 +1,66 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --ui_event_filters=+info //tools/agents:admission_reservations_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: def5e1fd7, tree 25c5235b75cb
+exit: 3
+date: 2026-11-26T04:25:40Z
+---
+INFO: Invocation ID: 7a12765f-6c37-435c-813b-f5dbbbd8feb4
+INFO: Analyzed target //tools/agents:admission_reservations_test (0 packages loaded, 0 targets configured).
+FAIL: //tools/agents:admission_reservations_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log)
+INFO: From Testing //tools/agents:admission_reservations_test:
+==================== Test output for //tools/agents:admission_reservations_test:
+...........................................FF.................................F....F.F....................................................
+======================================================================
+FAIL: test_a_go_window_begun_late_holds_its_charge_to_its_end (__main__.ReservationTest.test_a_go_window_begun_late_holds_its_charge_to_its_end)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/149/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1172, in test_a_go_window_begun_late_holds_its_charge_to_its_end
+    self.assertEqual(
+AssertionError: datetime.datetime(2026, 11, 14, 12, 0, tzinfo=datetime.timezone.utc) != datetime.datetime(2026, 11, 14, 16, 50, tzinfo=datetime.timezone.utc)
+
+======================================================================
+FAIL: test_a_go_window_never_begun_is_known_at_zero (__main__.ReservationTest.test_a_go_window_never_begun_is_known_at_zero)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/149/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1115, in test_a_go_window_never_begun_is_known_at_zero
+    self.assertEqual(status, 0, why)
+AssertionError: 3 != 0 : admission: reservation accounting gave no answer (ValueError: no quota window for gone): refused
+
+
+======================================================================
+FAIL: test_an_expired_go_week_is_a_stale_meter (__main__.ReservationTest.test_an_expired_go_week_is_a_stale_meter)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/149/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1157, in test_an_expired_go_week_is_a_stale_meter
+    self.assertEqual(status, admission.NOT_CAPACITY)
+AssertionError: 0 != 3
+
+======================================================================
+FAIL: test_an_unbegun_go_window_of_an_unread_meter_is_stale (__main__.ReservationTest.test_an_unbegun_go_window_of_an_unread_meter_is_stale)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/149/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1129, in test_an_unbegun_go_window_of_an_unread_meter_is_stale
+    self.assertEqual(status, admission.NOT_CAPACITY)
+AssertionError: 0 != 3
+
+======================================================================
+FAIL: test_an_unreadable_row_of_the_meter_is_no_reading (__main__.ReservationTest.test_an_unreadable_row_of_the_meter_is_no_reading)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/149/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1143, in test_an_unreadable_row_of_the_meter_is_no_reading
+    self.assertEqual(status, admission.NOT_CAPACITY)
+AssertionError: 0 != 3
+
+----------------------------------------------------------------------
+Ran 138 tests in 2.341s
+
+FAILED (failures=5)
+================================================================================
+INFO: Found 1 test target...
+INFO: Elapsed time: 3.270s, Critical Path: 2.95s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:admission_reservations_test                               FAILED in 2.8s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

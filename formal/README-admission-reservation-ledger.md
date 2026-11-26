@@ -104,6 +104,33 @@ B2), whose boolean `expired` admitted across any number of unread resets
 Error: Invariant StaleMeterRefuses is violated.
 ```
 
+## A window begun by its first request (F1242)
+
+OpenCode Go's five-hour window begins at its first request and ends five
+hours later; until a request begins the next, the meter reports it not
+begun, and the dashboard records no row of it. With `Lazy = TRUE` a
+window is `begun` by a `Reserve`, ends `WindowLength` ticks later (`age`),
+and is then unbegun, at zero, until the next `Reserve`. `ReadMeter` reads
+it begun or not (production reads the meter's other windows), so `unread`
+counts the window ends since the meter was read at all, and
+`StaleMeterRefuses` holds of lazy windows as of any other: a meter unread
+for a whole window is no answer, begun or not, as a dead poller or a
+failing credential must be. `rowless` counts the window ends since a
+reading of a begun window, the last row production keeps.
+
+`UnbegunIsKnown` checks that, while the meter was read within a window,
+an unbegun window admits every known-cost job under the ceiling, however
+long ago the last window ended; `admission.new_window_readings` reads it
+at zero, resetting a window from now. The cell is
+`MC_admission_reservation_ledger_lazy.cfg`; the witness
+`MC_admission_reservation_ledger_lazy_stale.cfg` violates `MeterNeverStale`,
+so the cell reaches a stale meter and its `StaleMeterRefuses` is not
+vacuous. Policy `refuse-unbegun`, production before F1242, refuses a
+window rowless for a whole window, read or not
+(`known_bugs/admission_reservation_unbegun.cfg`, which violates
+`UnbegunIsKnown`). The other cells set `Lazy = FALSE`, where `begun` is
+always true and `rowless` is `unread`.
+
 ## Missing-cost conservation correction
 
 `UnknownJobs` explicitly names jobs without a usable cost envelope. Their
