@@ -163,11 +163,13 @@ KIND_WINDOWS = {"session": datetime.timedelta(hours=5),
 # The meters that report a window not begun without a reset, of which the
 # dashboard records no row (dashboard.py, the opencode_go reading): the
 # absence of such a window's row is no sign its meter stopped reporting it,
-# so retired_pools retires none of their pools (Hamming, F966 B4), and
-# new_window_readings reads such a window at zero (F1242). Only Go's meter
-# reports one (docs/plan/notes/f1242-unbegun-window.md, "The meters"); F1243
-# keys this on a reading with a null reset and deletes this set.
+# so retired_pools retires none of their pools (Hamming, F966 B4).
 UNRECORDED_UNSTARTED_METERS = frozenset({"opencode_go"})
+# The (meter, window) begun by a request, which new_window_readings reads
+# at zero while unbegun (F1242): only Go's five-hour window
+# (docs/plan/notes/f1242-unbegun-window.md, "The meters"). F1243 keys this
+# on a reading with a null reset and deletes both sets.
+LAZY_WINDOWS = frozenset({("opencode_go", "fiveHour")})
 
 Decision = collections.namedtuple("Decision", "admitted reason")
 # A running foreman that carries a --reservation-id: its route-qualified
@@ -400,12 +402,13 @@ def new_window_readings(pools, history, now):
     length is unknown: both are left as they are, no answer. A row that
     cannot be read is left for the readers that refuse it.
 
-    A meter of UNRECORDED_UNSTARTED_METERS begins a window at its first
-    request, and the dashboard records no row of a window not begun: a
-    reset a whole window ago or more with no row since is such a window,
-    at zero until a request begins it, so its reading resets a window
-    from `now` (F1242, formal/admission_reservation_ledger.tla:
-    UnbegunIsKnown).
+    A window of LAZY_WINDOWS begins at its first request, and the dashboard
+    records no row of it until then: with no row, or a reset at or before
+    `now`, it is at zero until a request begins it, a window from that
+    request, so its reading resets a window from `now`. It is known only
+    while another pool of its meter was read within a window
+    (_meter_read_within); else it is left, no answer (F1242,
+    formal/admission_reservation_ledger.tla:UnbegunIsKnown).
     """
     added = []
     for pool in pools:
@@ -418,19 +421,40 @@ def new_window_readings(pools, history, now):
             reset = parse_time(rows[-1]["resets"]) if rows else None
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
-        if reset is None or now < reset:
+        if (pool.get("meter"), pool.get("window")) in LAZY_WINDOWS:
+            if ((reset is None or reset <= now)
+                    and _meter_read_within(pools, history, pool, now, length)):
+                added.append({"pool": pool["name"], "when": now.isoformat(),
+                              "used_pct": 0,
+                              "resets": (now + length).isoformat(),
+                              "source": "window not begun"})
             continue
-        if now < reset + length:
+        if reset is not None and reset <= now < reset + length:
             added.append({"pool": pool["name"], "when": now.isoformat(),
                           "used_pct": 0,
                           "resets": (reset + length).isoformat(),
                           "source": "new window after the reset"})
-        elif pool.get("meter") in UNRECORDED_UNSTARTED_METERS:
-            added.append({"pool": pool["name"], "when": now.isoformat(),
-                          "used_pct": 0,
-                          "resets": (now + length).isoformat(),
-                          "source": "window not begun since the reset"})
     return history + added
+
+
+def _meter_read_within(pools, history, pool, now, length):
+    """Whether another of `pools` with `pool`'s meter has a reading taken
+    at or before `now` and less than `length` ago whose reset is after it:
+    the meter is live, so its silence about `pool` is a window not begun.
+    A row that cannot be read is no reading."""
+    names = {other["name"] for other in pools
+             if other is not pool and other.get("meter") == pool.get("meter")}
+    for row in history:
+        try:
+            if row["pool"] not in names:
+                continue
+            when = parse_time(row["when"])
+            if when <= now < when + length and parse_time(
+                    row["resets"]) > when:
+                return True
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+    return False
 
 
 def retired_pools(pools, history, now):
