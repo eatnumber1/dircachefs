@@ -1,0 +1,65 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --ui_event_filters=+info //tools/agents:admission_reservations_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: 7b162e0c5, tree 9dafab023ef2
+exit: 3
+date: 2026-11-26T05:06:38Z
+---
+INFO: Invocation ID: d1f1bc4d-1f63-4d62-9166-676e746a2499
+INFO: Analyzed target //tools/agents:admission_reservations_test (0 packages loaded, 0 targets configured).
+FAIL: //tools/agents:admission_reservations_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log)
+INFO: From Testing //tools/agents:admission_reservations_test:
+==================== Test output for //tools/agents:admission_reservations_test:
+................................................FFFFF..........................................................................................
+======================================================================
+FAIL: test_a_meter_read_only_with_a_corrupt_row_is_not_live (__main__.ReservationTest.test_a_meter_read_only_with_a_corrupt_row_is_not_live) [no used_pct]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/241/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1188, in test_a_meter_read_only_with_a_corrupt_row_is_not_live
+    self.assertEqual(status, admission.NOT_CAPACITY)
+AssertionError: 0 != 3
+
+======================================================================
+FAIL: test_a_meter_read_only_with_a_corrupt_row_is_not_live (__main__.ReservationTest.test_a_meter_read_only_with_a_corrupt_row_is_not_live) [used_pct '10']
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/241/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1188, in test_a_meter_read_only_with_a_corrupt_row_is_not_live
+    self.assertEqual(status, admission.NOT_CAPACITY)
+AssertionError: 0 != 3
+
+======================================================================
+FAIL: test_a_meter_read_only_with_a_corrupt_row_is_not_live (__main__.ReservationTest.test_a_meter_read_only_with_a_corrupt_row_is_not_live) [used_pct -1]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/241/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1188, in test_a_meter_read_only_with_a_corrupt_row_is_not_live
+    self.assertEqual(status, admission.NOT_CAPACITY)
+AssertionError: 0 != 3
+
+======================================================================
+FAIL: test_a_meter_read_only_with_a_corrupt_row_is_not_live (__main__.ReservationTest.test_a_meter_read_only_with_a_corrupt_row_is_not_live) [used_pct true]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/241/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1188, in test_a_meter_read_only_with_a_corrupt_row_is_not_live
+    self.assertEqual(status, admission.NOT_CAPACITY)
+AssertionError: 0 != 3
+
+======================================================================
+FAIL: test_a_meter_read_only_with_a_corrupt_row_is_not_live (__main__.ReservationTest.test_a_meter_read_only_with_a_corrupt_row_is_not_live) [beside an older valid row]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/241/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 1188, in test_a_meter_read_only_with_a_corrupt_row_is_not_live
+    self.assertEqual(status, admission.NOT_CAPACITY)
+AssertionError: 0 != 3
+
+----------------------------------------------------------------------
+Ran 139 tests in 1.888s
+
+FAILED (failures=5)
+================================================================================
+INFO: Found 1 test target...
+INFO: Elapsed time: 2.680s, Critical Path: 2.42s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:admission_reservations_test                               FAILED in 2.3s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

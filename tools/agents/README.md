@@ -1644,8 +1644,9 @@ its first request, of which the dashboard records no row until then
 (`admission.LAZY_WINDOWS`: only OpenCode Go's five-hour window, F1242).
 With no row, or a reset at or before now, it is at zero until a request
 begins it, and a job is reserved to a window from now, while another pool
-of its meter was read less than a window ago; with no such reading the
-meter may be dead, and it is no answer. A pool whose meter stopped reporting
+of its meter, every row of it readable, was read less than a window ago;
+with no such reading the meter may be dead, and it is no answer. A pool
+whose meter stopped reporting
 its window is gone, not stale (F966, Main 449): when its last reading's
 window has ended and a pool of the same `meter` was read after that,
 admission leaves it out, so it neither refuses nor is charged (Claude Code's
