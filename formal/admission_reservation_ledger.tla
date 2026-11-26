@@ -11,15 +11,18 @@
 (* A Lazy window (F1242), as OpenCode Go's five-hour one, is begun by    *)
 (* its first request and ends a window later; until a request begins     *)
 (* the next, its use is known to be zero (not `begun`), however many     *)
-(* windows ago the last one ended. Policy "refuse-unbegun", production   *)
-(* before F1242, refuses an unbegun window as a stale meter.             *)
+(* windows ago the last one ended, while the meter is read (its other    *)
+(* windows, in production). The meter records no row of an unbegun      *)
+(* window: `rowless` counts the window ends since the last reading of a  *)
+(* begun one, up to 2. Policy "refuse-unbegun", production before F1242, *)
+(* refuses a window rowless for a whole window as a stale meter.         *)
 EXTENDS Naturals, Integers, FiniteSets, TLC
 CONSTANTS Jobs, Cost, Ceiling, WindowLength, Horizon, Policy, UnknownJobs,
           Lazy
 VARIABLES now, meter, actual, held, charged, completed, events, unbounded,
-          unread, begun, age
+          unread, begun, age, rowless
 vars == <<now, meter, actual, held, charged, completed, events, unbounded,
-          unread, begun, age>>
+          unread, begun, age, rowless>>
 ASSUME /\ IsFiniteSet(Jobs) /\ Cost \in [Jobs -> Nat]
        /\ Ceiling \in Nat /\ WindowLength \in Nat /\ Horizon \in Nat
        /\ UnknownJobs \subseteq Jobs /\ Lazy \in BOOLEAN
@@ -31,13 +34,12 @@ Period == IF WindowLength = 0 THEN 1 ELSE WindowLength
 Init == /\ now = 0 /\ meter = 0 /\ actual = 0
         /\ held = {} /\ charged = {} /\ completed = {} /\ events = {}
         /\ unbounded = {} /\ unread = 0 /\ begun = ~Lazy /\ age = 0
-(* An unbegun window's use is known, whatever the meter last said.       *)
-Known == Lazy /\ ~begun /\ Policy # "refuse-unbegun"
+        /\ rowless = 0
 Reserve(job) ==
     /\ job \in Jobs \ charged
-    /\ \/ Known
-       \/ /\ ~(Policy = "refuse-expired" /\ unread > 0)
-          /\ (Policy = "admit-stale" \/ unread < 2)
+    /\ ~(Policy = "refuse-expired" /\ unread > 0)
+    /\ (Policy = "admit-stale" \/ unread < 2)
+    /\ ~(Policy = "refuse-unbegun" /\ rowless = 2)
     /\ IF job \in UnknownJobs THEN
         /\ Policy # "refuse-unknown"
         /\ meter + Sum(held) < Ceiling
@@ -56,19 +58,20 @@ Reserve(job) ==
     (* The first request of an unbegun window begins it, with no use yet. *)
     /\ begun' = TRUE
     /\ age' = IF begun THEN age ELSE 0
-    /\ unread' = IF begun THEN unread ELSE 0
-    /\ UNCHANGED <<now, completed>>
+    /\ UNCHANGED <<now, completed, unread, rowless>>
 Complete(job) ==
     /\ job \in charged \ completed
     /\ completed' = completed \cup {job}
     /\ UNCHANGED <<now, meter, actual, held, charged, events, unbounded,
-                   unread, begun, age>>
-(* The meter records no reading of a window no request has begun.        *)
+                   unread, begun, age, rowless>>
+(* A reading of an unbegun window (its meter's other windows) says it is *)
+(* at zero, but leaves no row of it.                                     *)
 ReadMeter ==
-    /\ WindowLength > 0 /\ begun
+    /\ WindowLength > 0
     /\ meter' \in meter..actual
     /\ held' = IF Policy = "trust-newer" THEN held \ completed ELSE held
     /\ unread' = 0
+    /\ rowless' = IF begun THEN 0 ELSE rowless
     /\ UNCHANGED <<now, actual, charged, completed, events, unbounded,
                    begun, age>>
 (* A Lazy window ends Period ticks after it began (or, unbegun, after    *)
@@ -81,9 +84,11 @@ Tick ==
         /\ charged' = {} /\ completed' = {}
         /\ unread' = IF WindowLength > 0 /\ unread < 2 THEN unread + 1
                       ELSE unread
+        /\ rowless' = IF WindowLength > 0 /\ rowless < 2 THEN rowless + 1
+                       ELSE rowless
         /\ begun' = ~Lazy
        ELSE UNCHANGED <<actual, meter, held, charged, completed, unread,
-                        begun>>
+                        begun, rowless>>
     /\ age' = IF Lazy /\ age + 1 < Period THEN age + 1 ELSE 0
     /\ UNCHANGED <<events, unbounded>>
 Next == Tick \/ ReadMeter \/ \E job \in Jobs : Reserve(job) \/ Complete(job)
@@ -92,7 +97,7 @@ TypeOK == /\ now \in 0..Horizon /\ meter \in Nat /\ actual \in Nat
           /\ held \subseteq Jobs /\ charged \subseteq Jobs
           /\ completed \subseteq Jobs /\ events \subseteq Jobs
           /\ unbounded \subseteq UnknownJobs /\ unread \in 0..2
-          /\ begun \in BOOLEAN /\ age \in 0..Period
+          /\ begun \in BOOLEAN /\ age \in 0..Period /\ rowless \in 0..2
 CeilingSafe == actual <= Ceiling
 UncertainHeld == WindowLength > 0 => held = charged \ UnknownJobs
 ZeroHoldsNothing == WindowLength = 0 => held = {}
@@ -107,14 +112,16 @@ ResetDoesNotRefuse == \A job \in (Jobs \ charged) \ UnknownJobs :
         => ENABLED Reserve(job)
 (* A meter with no reading for a whole window is no answer, as in        *)
 (* admission.new_window_readings: no job is admitted on it.              *)
-(* A Lazy window no request has begun is not stale (F1242).              *)
-StaleMeterRefuses == unread = 2 /\ begun =>
-    \A job \in Jobs : ~ENABLED Reserve(job)
-(* An unbegun window is a known state, use zero: every known-cost job    *)
-(* under the ceiling is admitted, however long ago the last one ended.   *)
-UnbegunIsKnown == Lazy /\ ~begun =>
+StaleMeterRefuses == unread = 2 => \A job \in Jobs : ~ENABLED Reserve(job)
+(* An unbegun window of a meter read within a window is a known state,   *)
+(* use zero: every known-cost job under the ceiling is admitted, however *)
+(* long ago the last window ended.                                       *)
+UnbegunIsKnown == Lazy /\ ~begun /\ unread < 2 =>
     \A job \in (Jobs \ charged) \ UnknownJobs :
         Cost[job] <= Ceiling => ENABLED Reserve(job)
+(* The witness MC_admission_reservation_ledger_lazy_stale.cfg violates   *)
+(* this, so a meter unread for a whole window is reachable.              *)
+MeterNeverStale == unread < 2
 ConditionalCeilingSafe == charged \cap UnknownJobs = {} => CeilingSafe
 TimeProgress == <> (now = Horizon)
 =======================================================================
