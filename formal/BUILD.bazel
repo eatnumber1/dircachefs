@@ -251,6 +251,19 @@ tlc_test(
     expect_violation = "Invariant MeterNeverStale is violated",
 )
 
+# The lazy cell reaches an unbegun window whose meter went unread for a
+# whole window, so its UnbegunStaleRefuses is not vacuous.
+tlc_test(
+    name = "admission_reservation_ledger_lazy_unread_witness_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_admission_reservation_ledger_lazy_unread.cfg",
+    spec = "MC_admission_reservation_ledger.tla",
+    srcs = ["admission_reservation_ledger.tla"],
+    expect_violation = "Invariant UnbegunReadWithinAWindow is violated",
+)
+
 # F983 (Main 491): completed charges released after the meter's lag, and
 # coordinators whose own turns go through admission.
 [
