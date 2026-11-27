@@ -383,15 +383,19 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       measurement from the dispatch ledger, 2026-11-27): review seats on the
       nine changes then in flight cost about 7 to 11 million tokens per
       round each between 00:00 PST and the time of the measurement on
-      2026-11-27, most of it spent on commit messages, notes and captures
-      made again: rebuilt histories (stale hashes, bodies that lost their
-      why) and a capture per round.
+      2026-11-27, and each round found more in commit messages, notes and
+      captures, much of it made again: rebuilt histories (stale hashes,
+      bodies that lost their why) and a capture per round.
       The rest of 3a is not russ's words. Its timing (each change from its
-      next round, changes already in review included; past rounds stand)
-      and the reword exception are Main's ruling of 2026-11-27, recorded in
-      row F1250. The bullets on test first, a rebase and the squash at land
-      are the author's reading (Church's, 2026-11-27), which Main asked the
-      rule to give.
+      next round, changes already in review included; past rounds stand),
+      the reword exception, the rebase that keeps the patch (Main's "keeps
+      every patch", read as the change's whole patch, which `--rebased-from`
+      compares) and the squash at land are Main's rulings of 2026-11-27,
+      recorded in row F1250, the reword's second case in Main's message of
+      that day. The test-first bullet, the keep refs under
+      `refs/keep/<branch>/`, the hashes of commits a reword rebuilds and the
+      bullet on a message found false are the author's reading (Church's,
+      2026-11-27), which Main asked the rule to give.
       - Test first is met by the first round's history, the one judged:
         its slice's tests-only first commit is what `test_first_tool` and
         4a read, and fixes on top do not move it. A fix that needs a new
@@ -418,6 +422,11 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
         reworded commit or of any commit it rebuilds, and the rebuilt
         commits' old hashes are kept under `refs/keep/<branch>/`. The trees
         are the same, so the by-tree verdicts carry.
+      - A finding that an earlier commit's message is false, where no
+        history check demands a reword and no rebase made it false, is
+        fixed on top: the next fix commit's body names the commit by its
+        subject and states the correction, and the squash at land (4a)
+        carries the true text.
       - The squash at land (4a) is not a rewrite of the reviewed branch:
         it is made after review, and the branch keeps its commits.
       A check that each round's tip descends from the last recorded tip (or
@@ -1401,13 +1410,17 @@ quotes its capture or names its path, and pastes nothing from memory.
   change"; row F1250; Church's reading, 2026-11-27, not russ's words, from
   Main's statement of the proposal). A change commits at most one
   failing-first capture per tests-only commit and one passing run at the
-  tip that lands, not a capture per review round: a change has one
-  tests-only first commit, and one more for each failing test a fix round
-  adds on top ([reviewed slices](/docs/rules/process/reviewed-slices.md)
-  3a). A change that quotes no test output commits none. A passing capture
-  made at an earlier tip may be deleted rather than requoted; a block that
-  quoted it is deleted with it, since a marker must name a committed
-  capture. Why: reviewed slices 3a.
+  tip that lands, not a capture per review round: each slice has a
+  tests-only first commit ([reviewed
+  slices](/docs/rules/process/reviewed-slices.md) 5a.1), and each fix round
+  that needs a new failing test adds one more on top (3a). A change that
+  quotes no test output commits none. A passing capture made at an earlier
+  tip may be deleted rather than requoted; a block that quoted it is
+  deleted with it, since a marker must name a committed capture. Why:
+  reviewed slices 3a. A check that counts the test captures a change adds,
+  by their headers' exit status, against its tests-only commits and one
+  passing run, is row F1252 of `docs/plan/followups/`; until it lands,
+  reviewers enforce it.
 
 Why: Brooks's S1 worker retyped command output into its report. A quoted
 diff was not the patch it applied and named a symbol that does not exist; a
@@ -1415,7 +1428,8 @@ traceback named another lane's output base; cached test results were shown
 as fresh runs. A capture taken by a tool and quoted by marker can be
 checked, and retyped text cannot. `evidence_from_captures` in
 `tools/repo_shape.py` compares each marked block with the body of its
-capture; reviewers enforce the rest, the unmarked-output clause above.
+capture; reviewers enforce the rest: the unmarked-output clause and the
+one-capture clause above.
 
 - Leave the lane's Bazel server running at the end of a step; the next step
   reuses it (servers started in temporary worktrees are shut down: see

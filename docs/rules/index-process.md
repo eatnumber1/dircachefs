@@ -62,10 +62,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   main."); once review starts, fixes go on top as new commits and history is not
   rewritten (russ, 2026-11-27: "No rewriting history once review starts: fixes
   go on top as new commits"), save a message reword a history check demands or a
-  conflict-resolving rebase made necessary by making the message false (Main's
-  ruling, 2026-11-27, F1250); a rebase that keeps the patch and the squash at
-  land are not rewrites (Church's reading).
-  [process](/docs/rules/process/reviewed-slices.md)
+  conflict-resolving rebase made necessary by making the message false ; a
+  rebase that keeps the patch and the squash at land are not rewrites (Main's
+  rulings, 2026-11-27, F1250). [process](/docs/rules/process/reviewed-slices.md)
 - No change introduces a file that independent changes routinely all edit (russ,
   2026-11-20, relayed in Main 835: "I'd also like a rule and a mechanical
   heuristic that prevents us introducing such confict-files."; the rule is
@@ -99,10 +98,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - Command output quoted in a committed document is a byte-exact excerpt of a
   capture file committed beside it, in a fence whose info string is
   capture=PATH, never retyped; a Bazel capture records whether each test ran or
-  was cached (Main, 2026-11-06, F597); a change commits at most one
-  failing-first test capture per tests-only commit and one passing capture at
-  its landing tip, not one per round (russ, 2026-11-27: "One test capture per
-  change"). [process](/docs/rules/process/evidence-from-captures.md)
+  was cached (Main, 2026-11-06, F597); russ, 2026-11-27: "One test capture per
+  change" (Church's reading: at most one failing-first capture per tests-only
+  commit and one passing capture at the landing tip).
+  [process](/docs/rules/process/evidence-from-captures.md)
 - A coordinator claims a lane in `~/.cache/dcfs/lane-owners.md` before using it
   and records its return; a lane with an open claim is never taken without its
   owner's or Main's word (russ, 2026-11-18: "Remind foremen to use the lane

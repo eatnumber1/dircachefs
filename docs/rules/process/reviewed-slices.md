@@ -10,7 +10,7 @@ layout: block
 title: Reviewed slices
 index: process
 index_order: 100
-index_text: A step is a series of reviewed slices (about 800 changed lines or one subsystem each, three review passes per slice), merged once (russ, 2026-10-19: "I agree, however this means we need to allow a coding agent to make multiple commits, with a review for each commit, before eventually asking for a PR into main."); once review starts, fixes go on top as new commits and history is not rewritten (russ, 2026-11-27: "No rewriting history once review starts: fixes go on top as new commits"), save a message reword a history check demands or a conflict-resolving rebase made necessary by making the message false (Main's ruling, 2026-11-27, F1250); a rebase that keeps the patch and the squash at land are not rewrites (Church's reading).
+index_text: A step is a series of reviewed slices (about 800 changed lines or one subsystem each, three review passes per slice), merged once (russ, 2026-10-19: "I agree, however this means we need to allow a coding agent to make multiple commits, with a review for each commit, before eventually asking for a PR into main."); once review starts, fixes go on top as new commits and history is not rewritten (russ, 2026-11-27: "No rewriting history once review starts: fixes go on top as new commits"), save a message reword a history check demands or a conflict-resolving rebase made necessary by making the message false ; a rebase that keeps the patch and the squash at land are not rewrites (Main's rulings, 2026-11-27, F1250).
 ---
 
 5a. **A step is a series of reviewed slices, merged once** (russ,
@@ -78,15 +78,19 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       measurement from the dispatch ledger, 2026-11-27): review seats on the
       nine changes then in flight cost about 7 to 11 million tokens per
       round each between 00:00 PST and the time of the measurement on
-      2026-11-27, most of it spent on commit messages, notes and captures
-      made again: rebuilt histories (stale hashes, bodies that lost their
-      why) and a capture per round.
+      2026-11-27, and each round found more in commit messages, notes and
+      captures, much of it made again: rebuilt histories (stale hashes,
+      bodies that lost their why) and a capture per round.
       The rest of 3a is not russ's words. Its timing (each change from its
-      next round, changes already in review included; past rounds stand)
-      and the reword exception are Main's ruling of 2026-11-27, recorded in
-      row F1250. The bullets on test first, a rebase and the squash at land
-      are the author's reading (Church's, 2026-11-27), which Main asked the
-      rule to give.
+      next round, changes already in review included; past rounds stand),
+      the reword exception, the rebase that keeps the patch (Main's "keeps
+      every patch", read as the change's whole patch, which `--rebased-from`
+      compares) and the squash at land are Main's rulings of 2026-11-27,
+      recorded in row F1250, the reword's second case in Main's message of
+      that day. The test-first bullet, the keep refs under
+      `refs/keep/<branch>/`, the hashes of commits a reword rebuilds and the
+      bullet on a message found false are the author's reading (Church's,
+      2026-11-27), which Main asked the rule to give.
       - Test first is met by the first round's history, the one judged:
         its slice's tests-only first commit is what `test_first_tool` and
         4a read, and fixes on top do not move it. A fix that needs a new
@@ -113,6 +117,11 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
         reworded commit or of any commit it rebuilds, and the rebuilt
         commits' old hashes are kept under `refs/keep/<branch>/`. The trees
         are the same, so the by-tree verdicts carry.
+      - A finding that an earlier commit's message is false, where no
+        history check demands a reword and no rebase made it false, is
+        fixed on top: the next fix commit's body names the commit by its
+        subject and states the correction, and the squash at land (4a)
+        carries the true text.
       - The squash at land (4a) is not a rewrite of the reviewed branch:
         it is made after review, and the branch keeps its commits.
       A check that each round's tip descends from the last recorded tip (or

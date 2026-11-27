@@ -58,13 +58,17 @@ quotes its capture or names its path, and pastes nothing from memory.
   change"; row F1250; Church's reading, 2026-11-27, not russ's words, from
   Main's statement of the proposal). A change commits at most one
   failing-first capture per tests-only commit and one passing run at the
-  tip that lands, not a capture per review round: a change has one
-  tests-only first commit, and one more for each failing test a fix round
-  adds on top ([reviewed slices](/docs/rules/process/reviewed-slices.md)
-  3a). A change that quotes no test output commits none. A passing capture
-  made at an earlier tip may be deleted rather than requoted; a block that
-  quoted it is deleted with it, since a marker must name a committed
-  capture. Why: reviewed slices 3a.
+  tip that lands, not a capture per review round: each slice has a
+  tests-only first commit ([reviewed
+  slices](/docs/rules/process/reviewed-slices.md) 5a.1), and each fix round
+  that needs a new failing test adds one more on top (3a). A change that
+  quotes no test output commits none. A passing capture made at an earlier
+  tip may be deleted rather than requoted; a block that quoted it is
+  deleted with it, since a marker must name a committed capture. Why:
+  reviewed slices 3a. A check that counts the test captures a change adds,
+  by their headers' exit status, against its tests-only commits and one
+  passing run, is row F1252 of `docs/plan/followups/`; until it lands,
+  reviewers enforce it.
 
 Why: Brooks's S1 worker retyped command output into its report. A quoted
 diff was not the patch it applied and named a symbol that does not exist; a
@@ -72,7 +76,8 @@ traceback named another lane's output base; cached test results were shown
 as fresh runs. A capture taken by a tool and quoted by marker can be
 checked, and retyped text cannot. `evidence_from_captures` in
 `tools/repo_shape.py` compares each marked block with the body of its
-capture; reviewers enforce the rest, the unmarked-output clause above.
+capture; reviewers enforce the rest: the unmarked-output clause and the
+one-capture clause above.
 
 ### No review-round narration (`rule-no-round-narration`)
 
