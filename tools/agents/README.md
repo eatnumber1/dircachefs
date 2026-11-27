@@ -1952,12 +1952,18 @@ argv with `--detach --reservation-id KEY`, in the launch's `cwd` and its
 `env` over the sweep's own environment. It waits for that foreman to
 exit, so the reservation's holder outlives it
 (`formal/admission_holder_release.tla`, Variant "relay"), and prints
-`KEY\tstarted`. A start that exits nonzero or cannot run is
+`KEY\tstarted`. A start that exits nonzero or cannot run, and a launch's
+reservation that keeps no launch, is
 `decide --event start-failed --reservation-id KEY`, which releases the
-reservation and decides again (what it reserves is started in turn), and
-the launcher is told through the launch's notify command. A reservation
-with no launch (a turn's) is not started, and a decide with no answer
-starts nothing and is said on stderr.
+reservation and decides again (what it reserves is started in turn); then
+the launcher is told, through the launch's notify command, whether the
+reservation was released or that decide gave no answer. A notify command
+that cannot run is said on stderr. A turn's reservation is its drainer's:
+decide leaves it with no holder, and the sweep does not start it. A decide
+with no answer starts nothing and is said on stderr. If the sweep unwinds
+(an interrupt, an error), the reservations it has not started are released
+(`admission.py reservation-failed`). The sweep reads admission's ledger
+for the records after this decision, which writes it.
 
 A record's buckets (F974) are the pools admission charges its entries to
 (`admission.pools_of` over admission's pools file, `DCFS_POOLS`), so pools
@@ -2013,10 +2019,12 @@ keeps and no one reads, only when it could not be queued. The model is
 The sweep is run by
 `dashboard_lanes.py sweep-deferred`, which the `ExecStartPost` of
 `dcfs-dashboard-refresh.service` calls (F653), when a record is left or
-admission's ledger holds a waiting entry or an unclaimed reservation; the
-foreman exit does not trigger it yet. That unit is a oneshot with `KillMode=control-group`, which
-kills what is left in its cgroup when it ends, and `start_new_session` stays
-in the cgroup. Under a unit (systemd sets `INVOCATION_ID`) the sweeps start
+admission's ledger holds a waiting entry or a launch's unclaimed
+reservation (one it cannot read is said on stderr); the foreman exit does
+not trigger it yet. That unit is a oneshot with `KillMode=control-group`,
+which kills what is left in its cgroup when it ends, and
+`start_new_session` stays in the cgroup. Under a unit (systemd sets
+`INVOCATION_ID`) the sweeps start
 through `systemd-run --user --collect --no-block` with `KillMode=process`
 (`outliving_command`, `start_sweep`): a unit of their own whose end leaves
 the detached runs and drainers the sweep started. The unit gets the user

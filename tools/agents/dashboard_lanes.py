@@ -1481,7 +1481,7 @@ def sweep_deferred_launches(env):
         return
     path = os.path.join(env.state_dir, "deferred-launches")
     if not (glob.glob(os.path.join(path, "dl-*.json"))
-            or admission_waits(env.state_dir)):
+            or admission_waits(env)):
         return
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                           "deferred_launch.py")
@@ -1493,23 +1493,38 @@ def sweep_deferred_launches(env):
                          "%r\n" % (e,))
 
 
-def admission_waits(state_dir):
-    """Whether admission's ledger in `state_dir` (admission.py's
-    DEFAULT_RESERVATIONS) holds an entry of the waiting set, or a
-    reservation a join's walk left with no holder for the next decision's
-    caller, which admission_reservations.Ledger.claim stamps (F1100):
-    either is the starter's to decide. The ledger is only read here, and
-    one that cannot be read starts nothing."""
+def admission_waits(env):
+    """Whether admission's ledger in `env.state_dir` (admission.py's
+    DEFAULT_RESERVATIONS) holds an entry of the waiting set, or a launch's
+    reservation with no holder: a join's walk leaves one so, and its
+    holder is null until the next decision's caller claims it
+    (admission_reservations.Ledger.claim). Either is the starter's to
+    decide (F1100); a turn's is its drainer's. The ledger is only read
+    here. With none there is no work; one that cannot be read is said on
+    `env.stderr` and starts nothing."""
+    path = os.path.join(env.state_dir, "admission_reservations.json")
     try:
-        with open(os.path.join(state_dir, "admission_reservations.json"),
-                  encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             body = json.load(f)
-        return bool(body.get("waiting")) or any(
-            "holder" in entry and entry["holder"] is None
-            and not entry.get("completed_at")
-            for entry in body.get("reservations", {}).values())
-    except (OSError, ValueError, AttributeError):
+    except FileNotFoundError:
         return False
+    except (OSError, ValueError) as e:
+        env.stderr.write("dashboard_lanes: cannot read admission's ledger: "
+                         "%s\n" % e)
+        return False
+    if (not isinstance(body, dict)
+            or not isinstance(body.get("waiting", {}), dict)
+            or not isinstance(body.get("reservations", {}), dict)
+            or not all(isinstance(entry, dict)
+                       for entry in body.get("reservations", {}).values())):
+        env.stderr.write("dashboard_lanes: admission's ledger %s holds no "
+                         "object of waiting entries and reservations\n"
+                         % path)
+        return False
+    return bool(body.get("waiting")) or any(
+        "holder" in entry and entry["holder"] is None
+        and entry.get("kind") != "turn" and not entry.get("completed_at")
+        for entry in body.get("reservations", {}).values())
 
 
 def sweep_main_inbox(env):

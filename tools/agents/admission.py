@@ -1847,8 +1847,9 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None,
     order. With `joined_key`, a join's key, only that entry keeps
     `holder`; the others the walk reserves are left unclaimed
     (Ledger.unclaim), for the next decide's caller to claim and start
-    (F1202). Until then they hold their slots and charges, which no
-    holder check releases.
+    (F1202). A turn's reservation is left unclaimed too, but for a join
+    of the turn itself: its drainer starts it (F1100). Until then they
+    hold their slots and charges, which no holder check releases.
 
     Returns (reserved ids, ordered mapping of waiting ids to reasons).
     """
@@ -1879,10 +1880,12 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None,
         reasons[key] = judgement.reason
         _block_waiting(key, judgement.hard, blk)
         _block_waiting(key, judgement.paced, pblk)
-    if joined_key is not None:
-        for key in reserved:
-            if key != joined_key:
-                ledger.unclaim(key)
+    for key in reserved:
+        # A model of no pool is admitted, its reservation dropped.
+        entry = ledger.body["reservations"].get(key, {})
+        if key != joined_key and (
+                joined_key is not None or entry.get("kind") == "turn"):
+            ledger.unclaim(key)
     return reserved, reasons
 
 

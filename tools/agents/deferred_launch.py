@@ -521,15 +521,23 @@ def tell_main(message, runner=subprocess.run):
     return done.returncode == 0
 
 
+def start_detached(obj, args, environ, call, **kwargs):
+    """`call` of the argv of `obj` (a deferred record or a launch object)
+    and `args`, in its cwd, with no stdio, in `environ` without the
+    launcher's own variables (LAUNCHER_ENV) and under its env: how both
+    starters start foreman.py."""
+    env = {k: v for k, v in environ.items() if k not in LAUNCHER_ENV}
+    env.update(obj.get("env") or {})
+    return call(list(obj["argv"]) + list(args), cwd=obj.get("cwd") or None,
+                env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, **kwargs)
+
+
 def start_again(rec, popen=subprocess.Popen, environ=None):
     """foreman.py again for the deferred job: `--detach`, so that it has its
     run.log and run.pid, in the launcher's environment."""
-    env = {k: v for k, v in (os.environ if environ is None
-                             else environ).items() if k not in LAUNCHER_ENV}
-    env.update(rec.get("env") or {})
-    popen(list(rec["argv"]) + ["--detach", "--deferred-id", rec["id"]],
-          cwd=rec.get("cwd") or None, env=env, stdin=subprocess.DEVNULL,
-          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    start_detached(rec, ["--detach", "--deferred-id", rec["id"]],
+                   os.environ if environ is None else environ, popen)
 
 
 def start_admitted(admission_cmd, ledger_path, environ=None,
@@ -541,62 +549,113 @@ def start_admitted(admission_cmd, ledger_path, environ=None,
     --reservation-id KEY`. The starter waits for that foreman to exit, so
     the reservation's holder outlives the foreman, which hands it on to its
     run (formal/admission_holder_release.tla, Variant "relay"). A start
-    that fails is the start-failed event: it releases the reservation and
-    decides again, and its launcher is told. Returns (key, what happened)
-    for each key a decision reserved; a decision with no answer is said on
-    `err` and starts nothing."""
+    that fails, or a launch's reservation that keeps none, is the
+    start-failed event: it releases the reservation and decides again, and
+    then its launcher is told whether it was released. A turn's
+    reservation is its drainer's to start. If the starter unwinds, the
+    reservations it has not started are released (reservation-failed).
+    Returns (key, what happened) for each key a decision reserved; a
+    decision with no answer is said on `err` and starts nothing."""
     environ = os.environ if environ is None else environ
     results = []
-    queue = _decide(admission_cmd, [], run, err)
-    while queue:
-        key = queue.pop(0)
-        launch = None
-        try:
-            launch = admission_reservations.read(ledger_path).body[
-                "reservations"][key].get("launch")
-            if launch is None:
-                # A turn's reservation is its drainer's to start.
-                results.append((key, "no launch"))
+    queue = _decide(admission_cmd, [], run, err) or []
+    try:
+        while queue:
+            key = queue[0]
+            launch, why = _start_reserved(key, ledger_path, environ, run)
+            if why is None:
+                results.append((key, "started" if launch else "no launch"))
+                queue.pop(0)
                 continue
-            env = {k: v for k, v in environ.items() if k not in LAUNCHER_ENV}
-            env.update(launch.get("env") or {})
-            done = run(list(launch["argv"]) + [
-                "--detach", "--reservation-id", key],
-                cwd=launch.get("cwd") or None, env=env,
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, check=False)
-            why = None if done.returncode == 0 else "exit %d" % (
-                done.returncode)
-        except (OSError, ValueError, KeyError, TypeError,
-                AttributeError) as e:
-            why = str(e)
-        if why is None:
-            results.append((key, "started"))
-            continue
-        results.append((key, "start failed: " + why))
-        tell(launch or {}, "admission's entry %s did not start (%s); its "
-             "reservation is released" % (key, why))
-        queue.extend(_decide(admission_cmd, [
-            "--event", "start-failed", "--reservation-id", key], run, err))
+            results.append((key, "start failed: " + why))
+            again = _decide(admission_cmd, [
+                "--event", "start-failed", "--reservation-id", key], run, err)
+            queue.pop(0)
+            queue.extend(again or [])
+            _tell_failed(tell, launch or {}, key, why, again is not None, err)
+    except BaseException:
+        _release(admission_cmd, queue, run, err)
+        raise
     return results
 
 
-def _decide(admission_cmd, event, run, err):
-    """The keys `admission_cmd decide` reserved, or none when it gives no
-    answer, which is said on `err`."""
+def _start_reserved(key, ledger_path, environ, run):
+    """(launch, why) for the reservation `key`: the launch it keeps and why
+    its start failed, None once foreman.py has exited 0; (None, None) for
+    a turn's."""
     try:
-        done = run(list(admission_cmd) + ["decide"] + event,
+        entry = admission_reservations.read(ledger_path).body[
+            "reservations"].get(key)
+    except (OSError, ValueError) as e:
+        return None, "admission's ledger cannot be read: %s" % e
+    if entry is None:
+        return None, "its reservation is gone"
+    if entry.get("kind") == "turn":
+        return None, None
+    launch = entry.get("launch")
+    if launch is None:
+        return None, "no launch kept"
+    try:
+        done = start_detached(launch, ["--detach", "--reservation-id", key],
+                              environ, run, check=False)
+    except OSError as e:
+        return launch, str(e)
+    return launch, (None if done.returncode == 0
+                    else "exit %d" % done.returncode)
+
+
+def _tell_failed(tell, launch, key, why, released, err):
+    """Tells the launcher of `launch` that entry `key` did not start, and
+    whether its reservation was `released`; a notify command that cannot
+    run is said on `err`."""
+    message = "admission's entry %s did not start (%s); %s" % (
+        key, why, "its reservation is released" if released else
+        "admission's decide gave no answer, so its reservation may be held")
+    try:
+        tell(launch, message)
+    except OSError as e:
+        print("deferred_launch: the launcher of entry %s was not told: %s"
+              % (key, e), file=err)
+
+
+def _release(admission_cmd, keys, run, err):
+    """`admission_cmd reservation-failed` for `keys`, as the starter
+    unwinds; a failure is said on `err` and raises nothing."""
+    if not keys:
+        return
+    cmd = list(admission_cmd) + ["reservation-failed"]
+    for key in keys:
+        cmd += ["--reservation-id", key]
+    try:
+        done = run(cmd, stdin=subprocess.DEVNULL, capture_output=True,
+                   text=True, check=False)
+        why = None if done.returncode == 0 else (
+            (done.stderr or "").strip() or "exit %d" % done.returncode)
+    except Exception as e:
+        # Raised here, it would replace the exception being unwound.
+        why = "%s: %s" % (type(e).__name__, e)
+    if why:
+        print("deferred_launch: the reservations %s were not released: %s"
+              % (", ".join(keys), why), file=err)
+
+
+def _decide(admission_cmd, event_args, run, err):
+    """The keys `admission_cmd decide` reserved, given `event_args` ([] or
+    the event's flags), or None when it gives no answer, which is said on
+    `err`."""
+    try:
+        done = run(list(admission_cmd) + ["decide"] + event_args,
                    stdin=subprocess.DEVNULL, capture_output=True, text=True,
                    check=False)
     except OSError as e:
         print("deferred_launch: admission's decide gave no answer: %s" % e,
               file=err)
-        return []
+        return None
     if done.returncode != 0:
         print("deferred_launch: admission's decide gave no answer (exit "
               "%d): %s" % (done.returncode, (done.stderr or "").strip()),
               file=err)
-        return []
+        return None
     return [line[len("reserved: "):] for line in done.stdout.splitlines()
             if line.startswith("reserved: ")]
 
@@ -654,12 +713,13 @@ def main(argv=None, out=sys.stdout, err=sys.stderr, clock=time.time,
                 return 0
         print("no deferred launch %s" % args.id, file=err)
         return 1
-    inputs = sweep_inputs(err)
-    if inputs is None:
+    pools = admission_pools(err)
+    if pools is None:
         return 1
-    pools, state = inputs
     for key, what in (admit or admit_waiting)(err):
         print("%s\t%s" % (key, what), file=out)
+    # Read after the starter's decision, which writes the ledger.
+    state = sweep_state(pools, err)
     told = tell or tell_launcher
     running = _admission().running_models(proc_root, {os.getpid()})
     for ident, name, _ in idle_pools(dir_, clock(), pools, state, told,
@@ -688,16 +748,12 @@ def admission_pools(err):
         return None
 
 
-def sweep_inputs(err):
-    """(pools tables, state) for sweep from admission's own inputs: its
-    pools file (DCFS_POOLS), its pools history and its reservation ledger;
-    None without the pools (admission_pools). Without the history or the
-    ledger there is no state, and every record is tried in its turn. Each
+def sweep_state(pools, err):
+    """The state for sweep, over the `pools` tables (admission_pools), from
+    admission's pools history and its reservation ledger. Without either
+    there is no state (None), and every record is tried in its turn; the
     gap is said on `err`."""
     admission = _admission()
-    pools = admission_pools(err)
-    if pools is None:
-        return None
     try:
         history = admission.read_history(admission.DEFAULT_HISTORY)
         path = admission.expand(admission.DEFAULT_RESERVATIONS)
@@ -713,9 +769,8 @@ def sweep_inputs(err):
     except (admission.InputError, OSError, TypeError, ValueError) as e:
         print("deferred_launch: no admission state, refused launches are "
               "retried in turn: %s" % e, file=err)
-        return pools, None
-    return pools, lambda keys, now: bucket_state(
-        keys, pools, history, ledger, now)
+        return None
+    return lambda keys, now: bucket_state(keys, pools, history, ledger, now)
 
 
 if __name__ == "__main__":

@@ -519,11 +519,14 @@ class Ledger:
                     self.fail(key)
 
     def claim(self, holder):
-        """Stamp `holder` on each open unclaimed reservation; return their
-        keys, oldest first (F1202: the caller starts them)."""
+        """Stamp `holder` on each open unclaimed launch's reservation;
+        return their keys, oldest first (F1202: the caller starts them). A
+        turn's stays unclaimed: its drainer starts it, and a caller that
+        exits first would leave it to release_dead (F1100)."""
         keys = sorted(
             (key for key, entry in self.body["reservations"].items()
              if "holder" in entry and entry["holder"] is None
+             and entry.get("kind") != "turn"
              and not entry.get("completed_at")),
             key=lambda key: (self.body["reservations"][key]["created_at"],
                              key))
