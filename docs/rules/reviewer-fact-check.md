@@ -14,7 +14,7 @@ the guide. A rule a check enforces is in
 
 ## Rules for every agent
 
-- [russ's pronouns](/docs/rules/process/russ-pronouns.md)
+- [Pronouns](/docs/rules/process/russ-pronouns.md)
 
 ## How the orchestrator works with russ
 

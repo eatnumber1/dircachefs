@@ -289,7 +289,8 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   Main's reading, row F1142).
   [process](/docs/rules/process/edit-tool-not-scripts.md)
 - russ's pronouns are he/him (russ, 2026-11-20: "My pronouns are he/him"); "he"
-  for russ is stated, not guessed.
+  for russ is stated, not guessed; and a pronoun guessed from a name is not a
+  finding (russ, 2026-11-27: "Pronouns guessed from names are acceptable.").
   [process](/docs/rules/process/russ-pronouns.md)
 - Propose formal-methods work unprompted (russ, 2026-10-09).
   [process](/docs/rules/process/formal-methods-proposals.md)

@@ -1609,6 +1609,12 @@ puts the rule's one sentence (`RULE_SUMMARY`) in every worker prompt.
   he/him"). "He", "him" and "his" for russ are his stated pronouns, so a
   reviewer does not flag them as a guess.
 
+  **A pronoun guessed from a name is not a finding** (russ, 2026-11-27:
+  "Pronouns guessed from names are acceptable."). "He" for a foreman named
+  Dijkstra, say, is acceptable, and a reviewer does not raise it. Why (the
+  author's reading, row F1233, not russ's words): the paragraph above concerns
+  russ's stated pronouns and is not a ban on any other pronoun.
+
 ## The orchestrator's context is the expensive one (russ, 2026-10-17)
 
 Every orchestrator tool call re-sends its whole conversation. So: the
@@ -3626,7 +3632,14 @@ first.
   is the check of `foreman-15.session.json`'s mode), never `SendMessage` to a
   headless foreman, which is Main's, and never by asking Main to
   relay (Main, 2026-11-05, after four relays: Dijkstra, Hoare twice, Floyd, who
-  tried `SendMessage`, could not see an idle foreman and gave up). Send what you
+  tried `SendMessage`, could not see an idle foreman and gave up). So tell.py
+  reaches every foreman of the table that is not interactive, by name, a
+  coordinator running in the background included, though `ListAgents` does
+  not list it (`tools/agents/README.md`, "tell", which also gives the
+  `--outage` options) (Main, 2026-11-24, row F1233: "The one-liner (that
+  tell.py reaches every foreman by name) goes to Church through the rules
+  seat"; the prompt, in the author's account: Dijkstra believed he could not
+  reach Hamming or Erlang, since `ListAgents` did not show them). Send what you
   hold in one message, with the facts and the decision you need, and send
   nothing when you hold nothing.
 

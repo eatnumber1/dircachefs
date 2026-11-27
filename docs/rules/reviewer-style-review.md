@@ -313,7 +313,7 @@ the guide. A rule a check enforces is in
 - [Quoted evidence comes from a committed
   capture](/docs/rules/process/evidence-from-captures.md)
 - [Worker-readable scratch](/docs/rules/process/worker-readable-scratch.md)
-- [russ's pronouns](/docs/rules/process/russ-pronouns.md)
+- [Pronouns](/docs/rules/process/russ-pronouns.md)
 
 ## How the orchestrator works with russ
 

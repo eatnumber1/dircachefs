@@ -10,7 +10,7 @@ layout: bullet
 title: Escalate to Main
 index: foreman
 index_order: 10
-index_text: Main hears only decisions needed, priority conflicts, russ-only items, restarts, ownerless failures and answers to Main's own questions, plus the observability foreman's exceptions-only digest; never an acknowledgement or progress; find the owner and the rule first; foremen reach each other with `python3 -I tools/agents/tell.py NAME MESSAGE`, never through Main; a refusal whose fix is to comply with its rule is the foreman's to settle (Main, 2026-11-02, 2026-11-03, 2026-11-05 and 2026-11-06; russ, 2026-11-06).
+index_text: Main hears only decisions needed, priority conflicts, russ-only items, restarts, ownerless failures and answers to Main's own questions, plus the observability foreman's exceptions-only digest; never an acknowledgement or progress; find the owner and the rule first; foremen reach each other with `python3 -I tools/agents/tell.py NAME MESSAGE`, never through Main; tell.py reaches, by name, every foreman that is not interactive, a background coordinator included, though `ListAgents` does not list it; a refusal whose fix is to comply with its rule is the foreman's to settle (Main, 2026-11-02, 2026-11-03, 2026-11-05, 2026-11-06 and 2026-11-24; russ, 2026-11-06).
 ---
 
 **Main hears only decisions needed, priority conflicts, russ-only items,
@@ -47,7 +47,14 @@ reached so; the table has its row and tell.py matches it, and the refusal
 is the check of `foreman-15.session.json`'s mode), never `SendMessage` to a
 headless foreman, which is Main's, and never by asking Main to
 relay (Main, 2026-11-05, after four relays: Dijkstra, Hoare twice, Floyd, who
-tried `SendMessage`, could not see an idle foreman and gave up). Send what you
+tried `SendMessage`, could not see an idle foreman and gave up). So tell.py
+reaches every foreman of the table that is not interactive, by name, a
+coordinator running in the background included, though `ListAgents` does
+not list it (`tools/agents/README.md`, "tell", which also gives the
+`--outage` options) (Main, 2026-11-24, row F1233: "The one-liner (that
+tell.py reaches every foreman by name) goes to Church through the rules
+seat"; the prompt, in the author's account: Dijkstra believed he could not
+reach Hamming or Erlang, since `ListAgents` did not show them). Send what you
 hold in one message, with the facts and the decision you need, and send
 nothing when you hold nothing.
 

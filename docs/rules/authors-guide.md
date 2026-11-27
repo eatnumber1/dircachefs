@@ -491,7 +491,7 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Foreground commands](/docs/rules/process/foreground-commands.md)
 - [Quiet output](/docs/rules/process/quiet-output.md)
 - [Edit tool not scripts](/docs/rules/process/edit-tool-not-scripts.md)
-- [russ's pronouns](/docs/rules/process/russ-pronouns.md)
+- [Pronouns](/docs/rules/process/russ-pronouns.md)
 
 ## The foreman is frozen (russ, 2026-10-28)
 
