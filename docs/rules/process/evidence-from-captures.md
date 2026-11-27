@@ -11,7 +11,7 @@ slice: [evidence]
 title: Quoted evidence comes from a committed capture
 index: process
 index_order: 145
-index_text: Command output quoted in a committed document is a byte-exact excerpt of a capture file committed beside it, in a fence whose info string is capture=PATH, never retyped; a Bazel capture records whether each test ran or was cached (Main, 2026-11-06, F597); a change keeps one failing-first capture and one passing capture at its landing tip, not one per round (russ, 2026-11-27: "One test capture per change").
+index_text: Command output quoted in a committed document is a byte-exact excerpt of a capture file committed beside it, in a fence whose info string is capture=PATH, never retyped; a Bazel capture records whether each test ran or was cached (Main, 2026-11-06, F597); a change commits at most one failing-first test capture per tests-only commit and one passing capture at its landing tip, not one per round (russ, 2026-11-27: "One test capture per change").
 ---
 
 **Command output quoted in a committed document is copied, byte for byte,
@@ -38,13 +38,16 @@ quotes its capture or names its path, and pastes nothing from memory.
   check reads only marked blocks, so it needs no baseline for older
   documents.
 - **One test capture per change** (russ, 2026-11-27: "One test capture per
-  change"; row F1250; the reading below is the author's, from Main's
-  statement of the proposal). A change keeps the capture of its
-  failing-first run and one passing run at the tip that lands, not a
-  capture per review round. An earlier capture may be deleted rather than
-  requoted; a block that quoted it is deleted with it, since a marker must
-  name a committed capture. Why: [reviewed
-  slices](/docs/rules/process/reviewed-slices.md) 3a.
+  change"; row F1250; Church's reading, 2026-11-27, not russ's words, from
+  Main's statement of the proposal). A change commits at most one
+  failing-first capture per tests-only commit and one passing run at the
+  tip that lands, not a capture per review round: a change has one
+  tests-only first commit, and one more for each failing test a fix round
+  adds on top ([reviewed slices](/docs/rules/process/reviewed-slices.md)
+  3a). A change that quotes no test output commits none. A passing capture
+  made at an earlier tip may be deleted rather than requoted; a block that
+  quoted it is deleted with it, since a marker must name a committed
+  capture. Why: reviewed slices 3a.
 
 Why: Brooks's S1 worker retyped command output into its report. A quoted
 diff was not the patch it applied and named a symbol that does not exist; a

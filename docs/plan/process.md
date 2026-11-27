@@ -371,42 +371,56 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
    3a. **Once review starts, history is not rewritten: fixes go on top**
       (russ, 2026-11-27: "I agree with: * No rewriting history once review
       starts: fixes go on top as new commits * One test capture per change";
-      he declined a third proposal, to stop reviewing fix commits' messages,
-      because their truth matters; row F1250). From the start of a change's
-      first review round, no commit of the change is amended, squashed,
-      reordered or rebuilt (no `git commit --amend`, `git rebase -i`, reset
-      and recommit). Each round's fixes are new commits on top, and each fix
-      commit's message says briefly what it fixes and why. Why (Main's
+      he declined a third proposal, to stop reviewing fix commits' messages
+      (Main's account: because their truth matters); row F1250). From the
+      start of a change's first review round, no commit of the change is
+      amended, squashed, reordered or rebuilt (no `git commit --amend`,
+      `git rebase -i`, reset and recommit). Each round's fixes are new
+      commits on top, each with a body that says what it changes and why,
+      like any other commit ([commit
+      subject](/docs/rules/style/commit-subject.md), [no round
+      narration](/docs/rules/style/no-round-narration.md)). Why (Main's
       measurement from the dispatch ledger, 2026-11-27): review seats on the
       nine changes then in flight cost about 7 to 11 million tokens per
-      round each, and that week's rounds turned mostly on commit messages,
-      notes and captures, most of it from rebuilt histories (stale hashes,
-      round narration, bodies that lost their why) and from recapturing
-      every round.
-      The rest of 3a is Main's ruling of 2026-11-27, not russ's words, and
-      binds each change from its next round, changes already in review
-      included; past rounds stand.
+      round each between 00:00 PST and the time of the measurement on
+      2026-11-27, most of it spent on commit messages, notes and captures
+      made again: rebuilt histories (stale hashes, bodies that lost their
+      why) and a capture per round.
+      The rest of 3a is not russ's words. Its timing (each change from its
+      next round, changes already in review included; past rounds stand)
+      and the reword exception are Main's ruling of 2026-11-27, quoted in
+      row F1250. The bullets on test first, a rebase and the squash at land
+      are the author's reading (Church's, 2026-11-27), which Main asked the
+      rule to give.
       - Test first is met by the first round's history, the one judged:
         its slice's tests-only first commit is what `test_first_tool` and
         4a read, and fixes on top do not move it. A fix that needs a new
         failing test adds a tests-only commit and then the fix commit, both
         on top, and the fix commit's message quotes the failure, as [test
-        first](/docs/rules/style/test-first.md) asks.
-      - A rebase onto a newer `main` that keeps every commit's patch is not
-        a rewrite: the change's own commits are unchanged, and
-        `review_verdict.py record --rebased-from` carries their verdicts,
-        checked by `git patch-id` (`tools/agents/README.md`,
-        "review_verdict"). A rebase that has to change a patch (a conflict
-        resolved) is allowed, since the merge needs it, and its new tree is
-        reviewed.
+        first](/docs/rules/style/test-first.md) asks; its capture is the
+        one [evidence from
+        captures](/docs/rules/process/evidence-from-captures.md) allows for
+        that tests-only commit.
+      - A rebase onto a newer `main` that keeps the change's patch is not a
+        rewrite: the patch is unchanged, and
+        `review_verdict.py record --rebased-from` carries the old tip's
+        verdicts to the new tip, checked by `git patch-id --verbatim` of the
+        two changes (`tools/agents/README.md`, "review_verdict"). A rebase
+        that has to change the patch (a conflict resolved) is allowed, since
+        the merge needs it, and its new tree is reviewed.
       - One rewrite is allowed: a reword of a commit message with the tree
-        unchanged, and only when a history check (`commit_subjects.sh`,
-        `weakens_tool` or `test_first_tool`) demands it. No tracked text
-        cites the hash of a reworded commit or of any commit it rebuilds,
-        and the rebuilt commits' old hashes are kept in a ref. The trees
+        unchanged, and only when a history check
+        (`.github/ci/commit_subjects.sh`, `weakens_tool` or
+        `test_first_tool`) demands it. No tracked text cites the hash of a
+        reworded commit or of any commit it rebuilds, and the rebuilt
+        commits' old hashes are kept under `refs/keep/<branch>/`. The trees
         are the same, so the by-tree verdicts carry.
       - The squash at land (4a) is not a rewrite of the reviewed branch:
         it is made after review, and the branch keeps its commits.
+      A check that each round's tip descends from the last recorded tip (or
+      carries by `--rebased-from`, or rewords with the tree unchanged and the
+      old commit under `refs/keep/<branch>/`) is row F1251 of
+      `docs/plan/followups/`; until it lands, reviewers enforce 3a.
    4. One merge to main at the end, after a cheap whole-branch check: all
       gates, the full test tier and a short integration read for
       cross-slice issues, not a second full review. Main is updated by
@@ -1381,13 +1395,16 @@ quotes its capture or names its path, and pastes nothing from memory.
   check reads only marked blocks, so it needs no baseline for older
   documents.
 - **One test capture per change** (russ, 2026-11-27: "One test capture per
-  change"; row F1250; the reading below is the author's, from Main's
-  statement of the proposal). A change keeps the capture of its
-  failing-first run and one passing run at the tip that lands, not a
-  capture per review round. An earlier capture may be deleted rather than
-  requoted; a block that quoted it is deleted with it, since a marker must
-  name a committed capture. Why: [reviewed
-  slices](/docs/rules/process/reviewed-slices.md) 3a.
+  change"; row F1250; Church's reading, 2026-11-27, not russ's words, from
+  Main's statement of the proposal). A change commits at most one
+  failing-first capture per tests-only commit and one passing run at the
+  tip that lands, not a capture per review round: a change has one
+  tests-only first commit, and one more for each failing test a fix round
+  adds on top ([reviewed slices](/docs/rules/process/reviewed-slices.md)
+  3a). A change that quotes no test output commits none. A passing capture
+  made at an earlier tip may be deleted rather than requoted; a block that
+  quoted it is deleted with it, since a marker must name a committed
+  capture. Why: reviewed slices 3a.
 
 Why: Brooks's S1 worker retyped command output into its report. A quoted
 diff was not the patch it applied and named a symbol that does not exist; a
