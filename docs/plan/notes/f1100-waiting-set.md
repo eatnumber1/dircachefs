@@ -1645,9 +1645,13 @@ records after the starter's decision, which writes it: read before, a
 pool that decision reserved was told idle.
 `tools/agents/dashboard_lanes.py:admission_waits` runs the sweep when the
 ledger holds a waiting entry or a launch's open reservation with a null
-holder, not only when a record is left. A ledger it cannot read, or one
-of no objects, is said on stderr and starts nothing, rather than reading
-as no work.
+holder (`Ledger.unclaimed_launches`, what `Ledger.claim` stamps), not
+only when a record is left. It reads the ledger through admission's own
+reader, `admission_reservations.read`, so a ledger that cannot be read,
+or that the reader's checks refuse, is said on stderr and starts nothing,
+rather than reading as no work. `admission_reservations.is_turn` is the
+one test of a turn's entry, for the claim, the decision, the starter and
+the dashboard alike.
 
 The tests fail first, at ede410fd7, in `captures/f1100_b_starter_red.log`:
 the starter does not exist, and the dashboard does not start the sweep
@@ -1711,6 +1715,31 @@ They are kept as `refs/keep/f1100-b-cap-960191031` and
 `refs/keep/f1100-b-cap-34116ee84`, the trees of the branch's tests and
 code commits but for the note and its captures, which are no input of
 the runs.
+
+The tests of the dashboard's read through admission's reader, of
+`Ledger.unclaimed_launches` and of `is_turn` fail first, at b95839df3, in
+`captures/f1100_b_reader_red.log`. The dashboard started the sweep for a
+ledger whose unclaimed reservation or waiting entry is not whole:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_reader_red.log
+AttributeError: 'Ledger' object has no attribute 'unclaimed_launches'
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_reader_red.log
+Executed 3 out of 3 tests: 1 test passes and 2 fail locally.
+```
+
+With the code, at 5d6b64439, they pass with admission's and foreman's
+tests, in `captures/f1100_b_reader_green.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_reader_green.log
+Executed 5 out of 5 tests: 5 tests pass.
+```
+
+They are kept as `refs/keep/f1100-b-cap-b95839df3` and
+`refs/keep/f1100-b-cap-5d6b64439`, the trees of the branch's tests and
+code commits for the reader but for the note and its captures, which
+are no input of the runs.
 
 ## The known bugs
 
@@ -4248,7 +4277,10 @@ Weakens-judged: 9449ed499 (Main, 2026-11-27: accepted: the sleep becomes
 a FIFO the test releases; the marker assertion is kept, and a
 reaped-child assertion is added)
 
-The judgment holds for that reason whatever the commit's hash.
+The judgment holds for that reason whatever the commit's hash. The
+commit Main judged is kept as `refs/keep/f1100-b-judged-9449ed499`; the
+branch's commit has its tree and its `Weakens:` reason, on A3's later
+tip.
 
 **Which events run Decide:**
 

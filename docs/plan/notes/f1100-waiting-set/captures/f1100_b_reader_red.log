@@ -1,0 +1,98 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_output=errors --ui_event_filters=+info --keep_going --test_summary=short //tools/agents:admission_reservations_test //tools/agents:dashboard_lanes_test //tools/agents:deferred_launch_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: b95839df3, tree 2430d00b7ab6
+exit: 3
+date: 2026-11-27T12:45:09Z
+---
+INFO: Invocation ID: 09a31577-7e3c-4078-a02f-93efef693995
+INFO: Analyzed 3 targets (0 packages loaded, 10 targets configured).
+FAIL: //tools/agents:admission_reservations_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log)
+INFO: From Testing //tools/agents:admission_reservations_test:
+==================== Test output for //tools/agents:admission_reservations_test:
+................................................................................................E...................E..................
+======================================================================
+ERROR: test_is_turn_names_a_turns_entry (__main__.ReservationTest.test_is_turn_names_a_turns_entry)
+A reservation or a waiting entry is a turn's by its kind alone.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/229/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 140, in test_is_turn_names_a_turns_entry
+    self.assertTrue(admission_reservations.is_turn({"kind": "turn"}))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission_reservations' has no attribute 'is_turn'
+
+======================================================================
+ERROR: test_unclaimed_launches_are_what_claim_stamps (__main__.ReservationTest.test_unclaimed_launches_are_what_claim_stamps)
+unclaimed_launches names, oldest first, what claim would stamp,
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/229/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_reservations_test.runfiles/_main/tools/agents/admission_reservations_test.py", line 134, in test_unclaimed_launches_are_what_claim_stamps
+    self.assertEqual(ledger.unclaimed_launches(), ["a", "b"])
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'Ledger' object has no attribute 'unclaimed_launches'
+
+----------------------------------------------------------------------
+Ran 135 tests in 3.807s
+
+FAILED (errors=2)
+================================================================================
+FAIL: //tools/agents:dashboard_lanes_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log)
+INFO: From Testing //tools/agents:dashboard_lanes_test:
+==================== Test output for //tools/agents:dashboard_lanes_test:
+..................................................................................................................................................................................................................................................dashboard_lanes: python3 -I tools/agents/claude_usage.py timed out after 90s
+............FF.................................................................................
+======================================================================
+FAIL: test_an_unreadable_admission_ledger_is_said_and_starts_nothing (__main__.QuotaCommandTest.test_an_unreadable_admission_ledger_is_said_and_starts_nothing) (text='{"version": 1, "breaches": {}, "reservations": {"k1": {"holder": null}}}\n')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/230/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2274, in test_an_unreadable_admission_ledger_is_said_and_starts_nothing
+    self.assertEqual(launched, [])
+AssertionError: Lists differ: [['/home/russ/.cache/bazel/_bazel_russ/198[498 chars]ep']] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+['/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/230/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/bin/python3', '-I', '/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/230/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/deferred_launch.py', '--dir', '/tmp/tmps6v0gh98/states/deferred-launches', 'sweep']
+
++ []
+- [['/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/230/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/bin/python3',
+-   '-I',
+-   '/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/230/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/deferred_launch.py',
+-   '--dir',
+-   '/tmp/tmps6v0gh98/states/deferred-launches',
+-   'sweep']]
+
+======================================================================
+FAIL: test_an_unreadable_admission_ledger_is_said_and_starts_nothing (__main__.QuotaCommandTest.test_an_unreadable_admission_ledger_is_said_and_starts_nothing) (text='{"version": 1, "breaches": {}, "reservations": {}, "waiting": {"k1": {}}}\n')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/230/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2274, in test_an_unreadable_admission_ledger_is_said_and_starts_nothing
+    self.assertEqual(launched, [])
+AssertionError: Lists differ: [['/home/russ/.cache/bazel/_bazel_russ/198[498 chars]ep']] != []
+
+First list contains 1 additional elements.
+First extra element 0:
+['/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/230/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/bin/python3', '-I', '/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/230/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/deferred_launch.py', '--dir', '/tmp/tmps6v0gh98/states/deferred-launches', 'sweep']
+
++ []
+- [['/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/230/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/bin/python3',
+-   '-I',
+-   '/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/230/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/deferred_launch.py',
+-   '--dir',
+-   '/tmp/tmps6v0gh98/states/deferred-launches',
+-   'sweep']]
+
+----------------------------------------------------------------------
+Ran 336 tests in 11.252s
+
+FAILED (failures=2)
+================================================================================
+INFO: Found 3 test targets...
+INFO: Elapsed time: 13.771s, Critical Path: 12.03s
+INFO: 7 processes: 24 action cache hit, 4 internal, 6 linux-sandbox.
+INFO: Build completed, 2 tests FAILED, 7 total actions
+//tools/agents:deferred_launch_test                                      PASSED in 4.5s
+//tools/agents:admission_reservations_test                               FAILED in 4.5s
+  /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_reservations_test/test.log
+//tools/agents:dashboard_lanes_test                                      FAILED in 11.8s
+  /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log
+
+Executed 3 out of 3 tests: 1 test passes and 2 fail locally.
