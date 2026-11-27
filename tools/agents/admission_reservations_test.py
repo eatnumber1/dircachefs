@@ -33,11 +33,29 @@ def _set_use(value):
     return corrupt
 
 
+def _drop_reset(rows):
+    """Corrupts the first history row: it has no resets."""
+    del rows[0]["resets"]
+
+
+def _null_reset(rows):
+    """Corrupts the first history row: its resets is null."""
+    rows[0]["resets"] = None
+
+
 def _beside_an_older_valid_row(rows):
     """Corrupts the first history row's used_pct, after a valid copy of it
     read an hour before now."""
     older = dict(rows[0], when=(NOW - datetime.timedelta(hours=1)).isoformat())
     rows[0]["used_pct"] = "10"
+    rows.insert(0, older)
+
+
+def _reset_less_beside_an_older_valid_row(rows):
+    """Drops the first history row's resets, after a valid copy of it read
+    an hour before now."""
+    older = dict(rows[0], when=(NOW - datetime.timedelta(hours=1)).isoformat())
+    del rows[0]["resets"]
     rows.insert(0, older)
 
 
@@ -1184,15 +1202,20 @@ class ReservationTest(unittest.TestCase):
 
     def test_a_meter_read_only_with_a_corrupt_row_is_not_live(self):
         # The meter's other pool is read as admission reads any pool
-        # (readings_at): a row whose use is not points, a valid row beside a
-        # corrupt one, and a history element that is no reading leave no
-        # reading of it, so the unbegun window is no answer (F1242). The
-        # last makes the whole history no answer.
+        # (readings_at, _reset_readings): a row whose use is not points or
+        # with no reset, a valid row beside a corrupt one, and a history
+        # element that is no reading leave no reading of it, so the unbegun
+        # window is no answer (F1242). The last makes the whole history no
+        # answer.
         expired = "expired quota window for gone"
         cases = {"no used_pct": (_drop_use, expired),
                  "used_pct '10'": (_set_use("10"), expired),
                  "used_pct -1": (_set_use(-1), expired),
                  "used_pct true": (_set_use(True), expired),
+                 "no resets": (_drop_reset, expired),
+                 "resets null": (_null_reset, expired),
+                 "no resets beside an older valid row": (
+                     _reset_less_beside_an_older_valid_row, expired),
                  "beside an older valid row": (_beside_an_older_valid_row,
                                                expired),
                  "an element that is no reading": (
