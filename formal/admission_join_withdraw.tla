@@ -1,15 +1,13 @@
 \* SPDX-License-Identifier: MIT
 -------------------- MODULE admission_join_withdraw --------------------
 (* F1100: the cleanup of a join to admission's waiting set that gave no  *)
-(* answer, having written nothing, the entry K, or K's reservation held  *)
-(* by the joiner (tools/agents/foreman.py:admission_join). A launcher    *)
-(* told "refused" (exit 2) must never have K served: it may launch the   *)
-(* job again. Another join may reserve K with no holder, and a starter   *)
-(* may reserve and start it, while the joiner withdraws. Variant         *)
-(* "tombstone" is the design: a decision that reserves K marks it        *)
-(* served, and one withdraw transaction (`admission.py cancel K`) reads  *)
-(* the mark. The other variants are known bugs. The argument and the     *)
-(* variants: README-admission-join-withdraw.md.                          *)
+(* answer (tools/agents/foreman.py:admission_join), which leaves no      *)
+(* entry K, K waiting, or K reserved with the joiner as holder. A        *)
+(* launcher told "refused" (exit 2) must never have K served: it may     *)
+(* launch the job again. Variant "tombstone" is the design: a decision   *)
+(* that reserves K marks it served, and one withdraw transaction         *)
+(* (`admission.py cancel K`) reads the mark. The other variants are      *)
+(* known bugs. The argument: README-admission-join-withdraw.md.          *)
 EXTENDS Naturals
 CONSTANTS Variant
 VARIABLES k, marked, started, told, jpc, spc

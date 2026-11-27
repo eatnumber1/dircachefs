@@ -1,11 +1,13 @@
 # Withdrawing a join that gave no answer
 
 `admission_join_withdraw.tla` (F1100) checks the cleanup of a join that
-gave no answer. A job admission refuses joins its waiting set as entry K,
-in one transaction with the decision of the whole set
-(`tools/agents/foreman.py:admission_join`). A join that gives no answer
-may still have written nothing, the entry K, or K's reservation held by
-the joining foreman. Its launcher is told something, and a launcher told
+gave no answer. When admission refuses a job, foreman joins the job to
+admission's waiting set as entry K, in one transaction with the decision
+of the whole set (`tools/agents/foreman.py:admission_join`). When that
+join gives no answer, its transaction may have committed or not, so the
+ledger holds one of three states: no entry K, K waiting, or K reserved
+with the joining foreman as its holder. Its launcher is told something,
+and a launcher told
 "refused" (exit 2) must never have K served, since it may launch the job
 again.
 
@@ -58,6 +60,7 @@ as it loses any entry it reserved; `WF_vars(Start)` assumes it does not.
 
 ## Invariants
 
-`RefusedNeverServed`: a launcher told "refused" never has its job run.
-`RefusedWithdrawn`: nor does it leave K waiting or reserved.
-`WaitingStarts`: a launcher told K waits has it started.
+- `RefusedNeverServed`: a launcher told "refused" never has its job run.
+- `RefusedWithdrawn`: a launcher told "refused" leaves K neither waiting
+  nor reserved.
+- `WaitingStarts`: a launcher told K waits has it started.
