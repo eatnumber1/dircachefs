@@ -3544,8 +3544,10 @@ the decision admitting the job at once, hands the reservation to the
 run's `Unstarted` and the run goes on. A sweep's run of a record keeps
 the record path (`refuse_capacity`) until plan item 5. A run the starter
 started carries `--reservation-id`, asks admission nothing, and holds
-the reservation in its `Unstarted`, so every row after the call releases
-it as a failed start; main's rows before `run_foreman` exit 2 and leave
+the reservation in an `Unstarted` opened when `run_foreman` starts, so
+every way out of `run_foreman` before the job starts, a refusal before
+admission's call or after it, or an exception, releases it as a failed
+start; main's rows before `run_foreman` exit 2 and leave
 the release to the starter, which sees the exit. A record such a row
 leaves has no `--reservation-id`
 (`tools/agents/foreman.py:restart_argv`), so its re-run asks admission
@@ -3810,6 +3812,41 @@ Bazel's line for each target, as do `captures/f1100_a3_green.log` and
 `refs/keep/f1100-a3-cap-27917db7d`, `refs/keep/f1100-a3-cap-9d7d70bb8`
 and `refs/keep/f1100-a3-cap-9ea423ea4`: the branch's tests, README and
 code commits have their trees, with messages that quote these captures.
+
+**A reservation of no pool, and the starter's from the run's start.** A
+model of no pool is admitted with no slot and no charge, and
+`Ledger.reconcile` dropped such an open set reservation in the decision's
+own transaction, with its launch and holder: a withdraw then answered
+"served" for a job nothing would start, and no starter could claim it.
+It now keeps every open set reservation until a withdraw, a failure,
+`release_dead` or completion ends it. A run the starter started held its
+reservation only from admission's block, so a refusal or an exception
+before it left the reservation held to its window's end; `run_foreman`
+now takes it when it starts. The tests fail first, at 43ee182e3, in
+`captures/f1100_a3_held_red.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_held_red.log
+AssertionError: Tuples differ: (5, '', 'admission: entry mine was served [44 chars]e\n') != (0, '', '')
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_held_red.log
+AssertionError: Lists differ: [] != [['K']]
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_held_red.log
+Executed 3 out of 3 tests: 3 fail locally.
+```
+
+With the code, at 27c392299, they pass with the cells and the deferred
+launch's and dashboard's tests, in `captures/f1100_a3_held_green.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_held_green.log
+Executed 9 out of 9 tests: 9 tests pass.
+```
+
+They are kept as `refs/keep/f1100-a3-cap-43ee182e3` and
+`refs/keep/f1100-a3-cap-27c392299`, the trees of the branch's tests and
+code commits for them.
 
 **The join's Weakens judgments.** russ judged the two `Weakens:` reasons
 of the join's commits on 2026-11-27: "Accept both" (relayed by Main).
