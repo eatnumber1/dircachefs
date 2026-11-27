@@ -1,0 +1,63 @@
+# Withdrawing a join that gave no answer
+
+`admission_join_withdraw.tla` (F1100) checks the cleanup of a join that
+gave no answer. A job admission refuses joins its waiting set as entry K,
+in one transaction with the decision of the whole set
+(`tools/agents/foreman.py:admission_join`). A join that gives no answer
+may still have written nothing, the entry K, or K's reservation held by
+the joining foreman. Its launcher is told something, and a launcher told
+"refused" (exit 2) must never have K served, since it may launch the job
+again.
+
+## Other callers
+
+While the joiner cleans up, other callers decide. Another join's walk may
+reserve K for others: a reservation with no holder
+(`tools/agents/admission_reservations.py:Ledger.unclaim`). The starter's
+decide reserves K, or claims that reservation, for itself in its own
+transaction (`admission.py`'s decide). The starter then starts the job
+from what its decision gave it, and reads the ledger no more. After the
+start, K's reservation may go in three ways:
+
+- a start that fails releases it: the start-failed event, or the run's own
+  release when a later check refuses it, and the job waits as a deferred
+  record;
+- the holder's end releases it (`Ledger.release_dead`);
+- it completes.
+
+## The variants
+
+`Variant` selects the cleanup. One entry and one starter are enough for
+all of them.
+
+- `"tombstone"` is the design. Each decision that reserves K marks it
+  served in the same transaction (`Ledger.reserve`), and the mark outlives
+  the reservation. One transaction (`admission.py cancel K`) removes K
+  when it waits, or is reserved with no holder or with the joiner as
+  holder, and the launcher is told "refused". It leaves a K another
+  process holds, which that process starts, or a K the mark says was
+  served, and the launcher is told K waits (exit 4). A withdraw that
+  gives no answer may or may not have committed, and the launcher is told
+  no answer (exit 3), which claims nothing either way.
+- `"withdraw"` is the same withdraw with no mark: it finds a served K gone
+  and tells "refused" (`known_bugs/admission_join_withdraw_no_mark.cfg`).
+- `"releaseFirst"` releases K's reservation
+  (`admission.py reservation-failed`, which fails it whoever holds it)
+  and then cancels
+  the waiting entry: the starter reserves K between the two.
+- `"cancelFirst"` cancels and then releases: the starter reserves K before
+  the cancel, which then misses it, and starts it after the release.
+
+## What the model leaves out
+
+The mark is kept past any withdraw: until the latest window end of K's
+charges, and at least `EVENT_RETENTION` (seven days) after the decision,
+while the withdraw follows the join within `foreman.EXTERNAL_TIMEOUT_S`.
+The model never drops it. A starter that dies before it starts K loses it
+as it loses any entry it reserved; `WF_vars(Start)` assumes it does not.
+
+## Invariants
+
+`RefusedNeverServed`: a launcher told "refused" never has its job run.
+`RefusedWithdrawn`: nor does it leave K waiting or reserved.
+`WaitingStarts`: a launcher told K waits has it started.

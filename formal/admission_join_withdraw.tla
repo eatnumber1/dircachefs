@@ -1,48 +1,15 @@
 \* SPDX-License-Identifier: MIT
 -------------------- MODULE admission_join_withdraw --------------------
-(* F1100: a job admission refuses joins its waiting set as entry K, in   *)
-(* one transaction with the decision of the whole set                    *)
-(* (tools/agents/foreman.py:admission_join). A join that gives no answer *)
-(* may still have written: nothing, the entry K, or K's reservation held *)
-(* by the joining foreman. Its launcher is told something, and a         *)
-(* launcher told "refused" (exit 2) must never have K served: it may    *)
-(* launch the job again.                                                 *)
-(*                                                                       *)
-(* While the joiner cleans up, other callers decide. Another join's walk *)
-(* may reserve K for others (a reservation with no holder,               *)
-(* tools/agents/admission_reservations.py:Ledger.unclaim), and the       *)
-(* starter's decide reserves K, or claims that reservation, for itself  *)
-(* in its own transaction (admission.py's decide). The starter then     *)
-(* starts the job from what its decision gave it, and reads the ledger  *)
-(* no more. After the start, K's reservation may go: a start that fails *)
-(* releases it (the start-failed event, or the run's own release when a *)
-(* later check refuses it, and the job waits as a deferred record), the *)
-(* holder's end releases it (Ledger.release_dead), or it completes.      *)
-(*                                                                       *)
-(* Variant "tombstone" is the design: each decision that reserves K      *)
-(* marks it served in the same transaction (Ledger.reserve), and the     *)
-(* mark outlives the reservation. One transaction (`admission.py cancel  *)
-(* K`) removes K when it waits, or is reserved with no holder or with    *)
-(* the joiner as holder, and the launcher is told "refused"; it leaves a *)
-(* K another process holds, which that process starts, or a K the mark  *)
-(* says was served, and the launcher is told K waits (exit 4). A        *)
-(* withdraw that gives no answer may or may not have committed, and the  *)
-(* launcher is told no answer (exit 3), which claims nothing either way. *)
-(* "withdraw" is the same withdraw with no mark: it finds a served K     *)
-(* gone and tells "refused". "releaseFirst" releases K's reservation     *)
-(* (`admission.py reservation-failed`, which fails it whoever holds it)  *)
-(* and then cancels the waiting entry: the starter reserves K between   *)
-(* the two. "cancelFirst" cancels and then releases: the starter        *)
-(* reserves K before the cancel, which then misses it, and starts it    *)
-(* after the release. One entry and one starter are enough for all of   *)
-(* them.                                                                 *)
-(*                                                                       *)
-(* The mark is kept past any withdraw: until the latest window end of   *)
-(* K's charges, and at least EVENT_RETENTION (seven days) after the      *)
-(* decision, while the withdraw follows the join within                  *)
-(* foreman.EXTERNAL_TIMEOUT_S; the model never drops it. A starter that *)
-(* dies before it starts K loses it as it loses any entry it reserved   *)
-(* (WF_vars(Start) assumes it does not).                                 *)
+(* F1100: the cleanup of a join to admission's waiting set that gave no  *)
+(* answer, having written nothing, the entry K, or K's reservation held  *)
+(* by the joiner (tools/agents/foreman.py:admission_join). A launcher    *)
+(* told "refused" (exit 2) must never have K served: it may launch the   *)
+(* job again. Another join may reserve K with no holder, and a starter   *)
+(* may reserve and start it, while the joiner withdraws. Variant         *)
+(* "tombstone" is the design: a decision that reserves K marks it        *)
+(* served, and one withdraw transaction (`admission.py cancel K`) reads  *)
+(* the mark. The other variants are known bugs. The argument and the     *)
+(* variants: README-admission-join-withdraw.md.                          *)
 EXTENDS Naturals
 CONSTANTS Variant
 VARIABLES k, marked, started, told, jpc, spc
@@ -106,11 +73,13 @@ End == /\ spc = "done"
        /\ k' \in {"gone", "completed"}
        /\ UNCHANGED <<marked, started, told, jpc, spc>>
 
-(* What one withdraw transaction does to K.                              *)
+(* K waits, or is reserved with no holder or by the joiner: the withdraw *)
+(* removes it.                                                           *)
 Removable == k \in {"waiting", "free", "mine"}
 (* K is gone or completed; no two arms of Withdraw overlap.              *)
 Ended == k \in {"gone", "completed"}
 
+(* What one withdraw transaction does to K.                              *)
 Withdraw == /\ Variant \in {"tombstone", "withdraw"}
             /\ jpc = "lost"
             /\ CASE k = "theirs" ->
