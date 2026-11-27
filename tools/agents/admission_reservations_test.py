@@ -1109,7 +1109,7 @@ class ReservationTest(unittest.TestCase):
         # The history keeps a week of rows, and the dashboard records none
         # of an unbegun window: before the first request, or after a week
         # idle, the five-hour pool has no row while its meter reads the
-        # week.
+        # week (F1242).
         self.go_pools(["test"], None, NOW)
         status, _, why = self.check("job")
         self.assertEqual(status, 0, why)
@@ -1121,11 +1121,25 @@ class ReservationTest(unittest.TestCase):
     def test_an_unbegun_go_window_of_an_unread_meter_is_stale(self):
         # A five-hour window is known at zero only while its meter reads
         # its other windows: a meter that has read nothing for five hours
-        # (a dead poller, a failing credential) is no answer, as a stale
-        # meter is.
+        # (a dead poller, a failing credential) is no answer (F1242).
         self.go_pools(["test"], NOW - datetime.timedelta(days=2),
                       NOW - datetime.timedelta(hours=6))
         status, _, why = self.check("job")
+        self.assertEqual(status, admission.NOT_CAPACITY)
+        self.assertIn("expired quota window for gone", why)
+
+    def test_a_go_window_begun_since_the_meter_was_read_is_stale(self):
+        # A request began the five-hour window after the meter's last
+        # reading, which rows nothing of it: five hours after that reading
+        # the window reads as unbegun with no live meter, and a second job
+        # is no answer, begun window or not (F1242,
+        # formal/admission_reservation_ledger.tla:LazyUnreadRefuses).
+        hour = datetime.timedelta(hours=1)
+        self.go_pools(["test"], NOW - datetime.timedelta(days=2),
+                      NOW - 6 * hour, week_providers=["opencode-go"])
+        first = NOW - 5.5 * hour
+        self.assertEqual(self.check("first", now=first)[0], 0)
+        status, _, why = self.check("second")
         self.assertEqual(status, admission.NOT_CAPACITY)
         self.assertIn("expired quota window for gone", why)
 
@@ -1147,8 +1161,8 @@ class ReservationTest(unittest.TestCase):
         # The meter's other pool is read as admission reads any pool
         # (readings_at): a row whose use is not points, a valid row beside a
         # corrupt one, and a history element that is no reading leave no
-        # reading of it, so the unbegun window is no answer. The last
-        # makes the whole history no answer.
+        # reading of it, so the unbegun window is no answer (F1242). The
+        # last makes the whole history no answer.
         def no_use(rows):
             del rows[0]["used_pct"]
 
@@ -1191,7 +1205,7 @@ class ReservationTest(unittest.TestCase):
     def test_an_expired_go_week_is_a_stale_meter(self):
         # Only the five-hour window is begun by a request; Go's week
         # always has a reset and a row, so a week reset a week ago is a
-        # stale meter.
+        # stale meter (F1242).
         with open(self.pools, "w", encoding="utf-8") as stream:
             stream.write('[[pool]]\nname = "one"\nkind = "weekly"\n'
                          'meter = "opencode_go"\nwindow = "week"\n'
@@ -1206,7 +1220,7 @@ class ReservationTest(unittest.TestCase):
         # A request ten minutes before the last window's reset begins a
         # window five hours from that request, not one ending at the
         # reset: its charge still holds a minute after the reset, before
-        # any row of the new window.
+        # any row of the new window (F1242).
         minute = datetime.timedelta(minutes=1)
         self.go_pools(["test"], NOW - datetime.timedelta(hours=5),
                       NOW - 20 * minute, week_providers=["opencode-go"])
