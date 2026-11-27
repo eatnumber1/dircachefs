@@ -1990,11 +1990,12 @@ def admission_join(admission_cmd, entries, priority, proc_root, environ,
             "--launch", json.dumps(launch, sort_keys=True)]
     try:
         res, why = run_external(cmd, environ, "admission's join")
-        if not why and res.returncode == 1:
-            said = res.stderr.strip()
-            return key, Waiting(
-                said.removeprefix(f"admission: waiting as entry {key}: ")
-                or "admission exited 1 without a reason")
+        said = res.stderr.strip() if res is not None else ""
+        waits = f"admission: waiting as entry {key}: "
+        # Python exits 1 on an uncaught exception too, maybe before the
+        # join committed: only admission's own line says the job waits.
+        if not why and res.returncode == 1 and said.startswith(waits):
+            return key, Waiting(said.removeprefix(waits))
         if not why and res.returncode != 0:
             why = (res.stderr.strip() or
                    f"admission exited {res.returncode} without a reason")
