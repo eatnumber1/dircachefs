@@ -1,0 +1,13 @@
+diff --git a/tools/agents/admission_reservations.py b/tools/agents/admission_reservations.py
+index fe8a88e4f..2c126db66 100644
+--- a/tools/agents/admission_reservations.py
++++ b/tools/agents/admission_reservations.py
+@@ -704,7 +704,7 @@ class Ledger:
+                 ends = [instant(charge["window_end"])
+                         for charge in live.values()]
+                 self.body.setdefault("served", {})[key] = max(
+-                    ends + [now + EVENT_RETENTION]).isoformat()
++                    [now + EVENT_RETENTION]).isoformat()
+         self.reconcile(now)
+         self.remove(key)
+ 

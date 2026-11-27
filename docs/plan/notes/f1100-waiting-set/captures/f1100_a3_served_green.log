@@ -1,8 +1,10 @@
-command: python3 -I tools/agents/bazel_gate.py bazel test //tools/agents:admission_test //tools/agents:foreman_test --test_output=errors --nocache_test_results
+command: python3 -I tools/agents/bazel_gate.py bazel test //tools/agents:admission_test //tools/agents:foreman_test --test_output=errors --nocache_test_results --test_summary=short
 cwd: /home/russ/Sources/dircachefs/lanes/lane-29
 code: 47847ccbf, tree 811fa1eb6192
 exit: 0
-date: 2026-11-24T00:33:28Z
+date: 2026-11-27T08:44:40Z
 ---
+//tools/agents:admission_test                                            PASSED in 9.0s
+//tools/agents:foreman_test                                              PASSED in 199.4s
 
 Executed 2 out of 2 tests: 2 tests pass.

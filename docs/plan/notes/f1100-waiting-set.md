@@ -3733,6 +3733,53 @@ as `refs/keep/f1100-a3-cap-2a599b7f2`, `refs/keep/f1100-a3-cap-a719b4cd8`,
 tests and code commits have their trees, with messages that quote these
 captures.
 
+**A join that exits 1.** Python exits 1 on an uncaught exception too,
+which may come before the join's transaction commits, so an exit 1 alone
+does not say the job waits. Foreman reads a join as waiting only when
+its stderr starts with admission's own line,
+`admission: waiting as entry KEY: `; any other exit 1 is no answer, and
+the join is withdrawn as on the other no-answer exits. The tests of a
+served mark kept past `EVENT_RETENTION` to its charges' latest window
+end, and of a reservation its holder's end released, pass on the code as
+it was; the test of a join that raises fails first, at b9f488210, in
+`captures/f1100_a3_join_raise_red.log`, where foreman exits 4 (waiting)
+where the entry should be withdrawn and the run refused, exit 2; Bazel
+took admission's test's result from its cache:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_join_raise_red.log
+AssertionError: Tuples differ: (4, []) != (2, [])
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_join_raise_red.log
+Executed 1 out of 2 tests: 1 test passes and 1 fails locally.
+```
+
+With the code, at 27917db7d, the cells, foreman's and admission's tests
+and those of the readers of records and verdicts pass, in
+`captures/f1100_a3_join_raise_green.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_join_raise_green.log
+Executed 10 out of 10 tests: 10 tests pass.
+```
+
+The test of the served mark's window holds the window's end: with
+`Ledger.reserve` changed to keep the mark only to `now + EVENT_RETENTION`
+(the charges' window ends dropped from its `max`,
+`captures/f1100_a3_mark_window_mutant.diff`), the same tree fails it, in
+`captures/f1100_a3_mark_window_mutant.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_mark_window_mutant.log
+AssertionError: 'k' not found in {}
+```
+
+These captures ran with `--test_summary=short`, so their bodies hold
+Bazel's line for each target, as do `captures/f1100_a3_green.log` and
+`captures/f1100_a3_served_green.log`, run again at 481441562 and
+47847ccbf for those lines. They name b9f488210 and 27917db7d, kept as
+`refs/keep/f1100-a3-cap-b9f488210` and
+`refs/keep/f1100-a3-cap-27917db7d`: the branch's tests and README
+commits have their trees, with messages that quote these captures.
+
 **Which events run Decide:**
 
 - the refresh unit's meter reading, which releases the charges whose
