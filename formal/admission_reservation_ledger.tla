@@ -121,8 +121,8 @@ UnbegunIsKnown == Lazy /\ ~begun /\ unread < 2 /\ ~LazyUnread =>
     \A job \in (Jobs \ charged) \ UnknownJobs :
         Cost[job] <= Ceiling => ENABLED Reserve(job)
 (* Its meter unread for a window, as admission._meter_read_within finds, *)
-(* a Lazy window admits no job, begun or not: production sees no request *)
-(* that began it until a reading rows it.                                *)
+(* a Lazy window admits no job, begun or not: the history has no row of  *)
+(* a window a request began until a reading.                             *)
 LazyUnreadRefuses == LazyUnread => \A job \in Jobs : ~ENABLED Reserve(job)
 (* The witnesses MC_admission_reservation_ledger_lazy_stale.cfg,         *)
 (* _lazy_unread.cfg and _lazy_begun.cfg violate these, so each stale     *)

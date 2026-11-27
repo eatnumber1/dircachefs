@@ -115,8 +115,9 @@ it begun or not (production reads the meter's other windows), so `unread`
 counts the window ends since the meter was read at all, and
 `StaleMeterRefuses` holds of lazy windows as of any other: a meter unread
 for a whole window is no answer, begun or not, as a dead poller or a
-failing credential must be. A `Reserve` restarts the window's `age`, and
-so puts off its end and `unread`; `since` counts the ticks since the meter
+failing credential must be. The `Reserve` that begins an unbegun window
+restarts its `age` (a `Reserve` on a begun window leaves it), and so puts
+off its end and `unread`; `since` counts the ticks since the meter
 was read, up to `WindowLength`, and only `ReadMeter` restarts it.
 `rowless` counts the window ends since a reading of a begun window, the
 last row production keeps.
@@ -127,9 +128,9 @@ ceiling, however long ago the last window ended;
 `admission.new_window_readings` reads it at zero, resetting a window from
 now. `LazyUnreadRefuses` checks that a lazy window of a meter unread for a
 window admits nothing, begun or not, as `admission._meter_read_within`
-finds, whatever a `Reserve` did to its age: production sees no row of a
-window a request began until a reading writes one, so to admission such a
-window is unbegun. The cell is `MC_admission_reservation_ledger_lazy.cfg`,
+finds, whatever a `Reserve` did to its age: the history has no row of a
+window a request began until a reading, so to admission such a window is
+unbegun. The cell is `MC_admission_reservation_ledger_lazy.cfg`,
 with a ceiling of 4, so that a second job fits a window a first one began;
 the witnesses `MC_admission_reservation_ledger_lazy_stale.cfg`,
 `MC_admission_reservation_ledger_lazy_unread.cfg` and

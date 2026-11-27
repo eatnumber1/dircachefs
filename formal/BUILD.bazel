@@ -216,7 +216,9 @@ tlc_test(
 ]
 
 # F1242: a window begun by its first request (OpenCode Go's five-hour
-# window); once ended with no request since, its use is known, not stale.
+# window); once ended with no request since, its use is known, not stale,
+# while the meter was read within a window, and once it was not, the
+# window admits nothing, begun or not (LazyUnreadRefuses).
 tlc_test(
     name = "admission_reservation_ledger_lazy_test",
     resources = "small",
