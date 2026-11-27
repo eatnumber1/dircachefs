@@ -718,7 +718,9 @@ and the judge under "Who judges" reads it and confirms the later commit
 undoes the weakening; since the weakening does not land, it needs no
 `Weakens-judged:` record; row F1247's check accepts, with no record, a
 trailer that starts `undone by "` and whose quoted subject is the subject
-of a later commit in the range. From "Once the change's review has
+of a later commit in the range, only when `//tools:weakens_tool` run over
+the range's whole diff (base to HEAD as one patch) reports no finding in
+the files that commit weakened. From "Once the change's review has
 started" to here is Church's reading of reviewed slices 3a (2026-11-27),
 not russ's words. Any other exit is no verdict.
 
