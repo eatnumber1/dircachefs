@@ -4860,280 +4860,288 @@ def run_foreman(
     the reservation is released, as a failed start, on every way out
     before the job starts.
     """
-    backend = choose_backend(backend, model)
-    api = None
-    api_conflict = None
-    if backend == "api":
-        # A chain entry's api/MODEL#EFFORT is the CLI's effort, as
-        # max/MODEL#EFFORT is (F1152); --effort may only repeat it.
-        suffix = api_route.effort_of(model)
-        if suffix and effort and effort != suffix:
-            api_conflict = (f"{model.strip()} names effort {suffix} and "
-                            f"--effort names {effort}")
-        effort = effort or suffix
-        api = api_route.ApiRoute(
-            api_route.model_of(model),
-            f"foreman-{step}-{os.getpid()}-{secrets.token_hex(4)}",
-            os.path.join(out_dir or default_out_dir(step, environ=environ),
-                         "api_proxy.log"),
-            **(api_options or {}))
-        backend, route_name, model = "claude", "api", api.model
-    else:
-        route_name = backend
-    claude = backend == "claude"
-    opencode = backend == "opencode"
-    if opencode:
-        model = model.strip()
-
-    def end(code, verdict):
-        if outcome is not None:
-            outcome["verdict"] = " ".join(verdict.split())
-            outcome["summary"] = os.path.join(
-                out_dir or default_out_dir(step, environ=environ),
-                "summary.md")
-        return code
-
-    def refuse_capacity(why, entries, capacity=True):
-        """A refusal because a pool is full, not because the job is wrong:
-        with `deferred_dir` the launch is recorded and the run exits 4
-        (deferred_launch), else it is refused with exit 2. A run started by
-        a sweep (`deferred_id`) rewrites its record's reason."""
-        if deferred_dir is None or not capacity or is_no_answer(why):
-            return end(2, f"refused: {why}")
-        if deferred_id:
-            if not deferred_launch.update_reason(
-                    deferred_dir, deferred_id, why, int(clock())):
-                # Cancelled (or ended) while this re-run was starting.
-                why = f"the deferred launch {deferred_id} was cancelled"
-                print(f"foreman: {why}; not starting.", file=sys.stderr)
-                return end(2, f"refused: {why}")
-            ident = deferred_id
-        else:
-            ident = deferred_launch.defer(
-                deferred_dir, launch_argv or [], os.getcwd(),
-                [e for e in entries if e], why, notify_cmd, int(clock()),
-                environ=environ, step=step, parent=parent)
-        print(f"foreman: deferred as {ident}: {why}", file=sys.stderr)
-        return end(deferred_launch.EXIT_DEFERRED, f"deferred: {why}")
-
-    if single:
-        mode = "read-only" if read_only else "single"
-    else:
-        mode = "orchestrator"
-    review_backend = review_backend or "agy"
-    # Only a claude session compacts. Orchestrator mode does it at the pause
-    # points; a single session has none, so the CLI gets a window instead.
-    percent = compact_above if claude else None
-    pause_compact_above = percent if mode == "orchestrator" else None
-    auto_compact_tokens = (
-        auto_compact_window(percent)
-        if percent and mode != "orchestrator" else None)
-    claude_reviews = mode == "orchestrator" and review_backend == "claude"
-    agy_reviews = mode == "orchestrator" and review_backend == "agy"
-    opencode_reviews = mode == "orchestrator" and review_backend == "opencode"
-    if not review_model:
-        if review_backend == "claude":
-            review_model = DEFAULT_CLAUDE_REVIEW_MODEL
-        elif review_backend == "opencode" and opencode:
-            review_model = model
-        elif review_backend == "opencode":
-            if opencode_reviews:
-                why = ("--review-backend opencode needs --review-model "
-                       "PROVIDER/MODEL when the worker is not opencode; "
-                       "not starting.")
-                print(f"foreman: {why}", file=sys.stderr)
-                return end(2, f"refused: {why}")
-        elif agy_reviews and backend != "agy":
-            why = ("an agy review of a claude or opencode worker needs "
-                   "--review-model; not starting.")
-            print(f"foreman: {why}", file=sys.stderr)
-            return end(2, f"refused: {why}")
-        else:
-            review_model = model
-    if opencode_reviews:
-        review_model = review_model.strip()
-    if not out_dir:
-        out_dir = default_out_dir(step, environ=environ)
-
-    with open(prompt_file, "r", encoding="utf-8") as f:
-        worker_prompt = f.read()
-
-    # The main checkout is the orchestrator's. Both refusals come
-    # before anything else is touched.
-    main = admission_policy.main_checkout_of(lane)
-    target = None if read_only else brief_main_target(worker_prompt, lane)
-    if target:
-        why = (f"the brief names {target}, a path of the main checkout "
-               f"{main}; a worker edits its lane only; not starting")
-        print(f"foreman: {why}", file=sys.stderr)
-        return end(2, f"refused: {why}")
-    dirt = main_checkout_dirt(main, git_bin) if main else None
-    if dirt:
-        print(f"foreman: {dirt}; not starting.", file=sys.stderr)
-        return end(2, f"refused: {dirt}")
-    # The launcher's only value (lane_sandbox.cc, AppendEnvironment): another
-    # is the host's own variable, and the run is wrapped.
-    inside = environ.get(IN_LANE_SANDBOX) == "1"
-    if inside:
-        why = inside_sandbox_refusal(
-            lane, main, mode, history_check, os.access(lane, os.W_OK))
-        if why:
-            print(f"foreman: {why}; not starting", file=sys.stderr)
-            return end(2, f"refused: {why}")
-    if unwrapped_reason and not inside:
-        print(f"foreman: this run's CLIs are not in the lane sandbox "
-              f"({unwrapped_reason}): the main checkout and the other lanes "
-              "are writable to them; only F293's checks of main before and "
-              "after the run and the CLIs' edit rules guard them",
-              file=sys.stderr)
-    # The main repository the claude review runs in and the sandbox binds
-    # read-only are one value: the lane's own main, else $DCFS_MAIN_REPO. A
-    # cwd the sandbox does not show makes env -C fail with the launcher's
-    # refusal code.
-    sandbox_main = main or default_main_repo(environ)
-    # The sandbox's flags come here, with the refusals above, so that one of
-    # lane_sandbox_flags's refusals is a refusal before setup_git_branch
-    # touches the lane, not a crash after it (deploy note, item 16). The
-    # run's output and the dashboard are made below, before any CLI starts,
-    # so they count as present now.
-    sandbox_flags = None
-    if lane_sandbox_launcher and not inside:
-        dashboard_dir = premerge.dashboard_dir(environ)
-        made = {os.path.normpath(os.path.abspath(path))
-                for path in (out_dir, dashboard_dir)}
-        try:
-            sandbox_flags = lane_sandbox_flags(
-                lane, environ.get("HOME", os.path.expanduser("~")),
-                sandbox_main, [os.path.abspath(out_dir), dashboard_dir],
-                is_dir=lambda path: path in made or os.path.isdir(path))
-        except ValueError as e:
-            why = f"the lane sandbox cannot bind this run: {e}"
-            print(f"foreman: {why}; not starting", file=sys.stderr)
-            return end(2, f"refused: {why}")
-
-    opencode_models = []
-    if opencode:
-        opencode_models.append(model)
-    if opencode_reviews:
-        opencode_models.append(review_model)
-    for name in opencode_models:
-        refusal = paid_api_refusal(name)
-        if refusal:
-            print(f"foreman: {refusal}; not starting.", file=sys.stderr)
-            return end(2, f"refused: {refusal}")
-    go_models = [m for m in opencode_models
-                 if provider_of(m).strip().lower() == model_chain.GO_PROVIDER]
-    plus_models = [m for m in opencode_models
-                   if provider_of(m).strip().lower()
-                   == model_chain.CODEX_PROVIDER]
-    uses_claude = (claude and not api) or claude_reviews
-    why = (api_conflict or api.refusal()) if api else None
-    if why:
-        print(f"foreman: {why}; not starting.", file=sys.stderr)
-        return end(2, f"refused: {why}")
-    uses_agy = backend == "agy" or agy_reviews
-    chain_cmd = model_chain_cmd or [
-        sys.executable, "-I", os.path.join(agents_dir, "model_chain.py")]
-
-    router_models = [m for m in opencode_models
-                     if provider_of(m).lower() == "openrouter"]
-    router_read = openrouter_meter or (lambda: router.read_status(
-        router.db_path(environ.get("HOME", "/"))))
-    router_before = None
-    if router_models:
-        target, until = "openrouter", "cleared"
-        router_full = False
-        try:
-            router_before = router_read()
-            router_before_read_at = utc_iso(clock())
-            if router_before["balance"] < router.BALANCE_FLOOR:
-                why = "OpenRouter balance is below the $10 floor"
-                router_full = True
-            elif router_before["usage_daily"] > router.DAILY_CAP:
-                why = "OpenRouter spent more than $5 today (UTC)"
-                until = "next-utc-midnight"
-                router_full = True
-            else:
-                why = None
-                prices = (openrouter_models or router.read_models)()
-                for name in router_models:
-                    model_id = name.split("/", 1)[1].split("#", 1)[0]
-                    if model_id not in prices:
-                        why = "OpenRouter model has no output price"
-                    elif (prices[model_id] > router.OUTPUT_CAP
-                          and not allow_expensive):
-                        why = ("OpenRouter output price exceeds $2/million; "
-                               "pass --allow-expensive for this job")
-                    if why:
-                        target = name.split("#", 1)[0]
-                        break
-        except router.OpenrouterMeterError as e:
-            why = str(e)
-        except Exception as e:
-            why = ("cannot read OpenRouter meter or prices (%s)"
-                   % type(e).__name__)
-        if why:
-            print("foreman: %s; not starting." % why, file=sys.stderr)
-            mark_unavailable(chain_cmd, target, until, why, environ=environ)
-            return refuse_capacity(why, [route_entry(route_name, model)],
-                                   router_full)
-
-    # DeepSeek's own prepaid balance (openrouter_meter.py): the job is
-    # refused when the balance cannot cover the most such a job has cost.
-    deepseek_jobs = []
-    if opencode and provider_of(model).strip().lower() == "deepseek":
-        deepseek_jobs.append(
-            (router.DEEPSEEK_REVIEW_JOB, router.DEEPSEEK_REVIEW_SECONDS)
-            if read_only else
-            (router.DEEPSEEK_WORKER_JOB, router.DEEPSEEK_WORKER_SECONDS))
-    # The review spends the same balance even when it runs the worker's model.
-    if (opencode_reviews and provider_of(review_model).strip().lower()
-            == "deepseek"):
-        deepseek_jobs.append(
-            (router.DEEPSEEK_REVIEW_JOB, router.DEEPSEEK_REVIEW_SECONDS))
-    deepseek_read = deepseek_meter or (lambda: router.read_deepseek_status(
-        router.db_path(environ.get("HOME", "/"))))
-    deepseek_before = None
-    if deepseek_jobs:
-        deepseek_full = False
-        try:
-            deepseek_before = deepseek_read()
-            deepseek_before_read_at = utc_iso(clock())
-            started = datetime.datetime.fromtimestamp(
-                clock(), datetime.timezone.utc)
-            need = sum(router.deepseek_job_cost(job, started, seconds)
-                       for job, seconds in deepseek_jobs)
-            if deepseek_before["balance"] < need:
-                why = ("DeepSeek balance $%.2f cannot cover this job's "
-                       "expected cost, up to $%.2f"
-                       % (deepseek_before["balance"], need))
-                deepseek_full = True
-            else:
-                why = None
-        except router.OpenrouterMeterError as e:
-            why = str(e)
-        except Exception as e:
-            why = ("cannot read DeepSeek meter (%s)" % type(e).__name__)
-        if why:
-            print("foreman: %s; not starting." % why, file=sys.stderr)
-            mark_unavailable(chain_cmd, "deepseek", "cleared", why,
-                             environ=environ)
-            return refuse_capacity(why, [route_entry(route_name, model)],
-                                   deepseek_full)
-
-    # The one call into admission.py (F430, F494, F941): the ceilings of the
-    # model's pools, their concurrency and reservations, judged there so that
-    # the C++ foreman asks the same thing. A deciding review has the first
-    # priority, a job the third (new authoring).
-    # The reservations of admission's checks are failed on every way out
-    # of this block before the job starts (held.start(); F1226).
+    # The run's reservations, the starter's (reservation_id) and those of
+    # admission's checks, are failed on every way out before the job
+    # starts (held.start(); F1226), the refusals before admission's
+    # block included.
     with Unstarted(admission_cmd, environ) as held:
         if admission_cmd and reservation_id:
             # The starter's decision admitted the job and reserved it under
-            # this id before it started the run (F1100): asking admission
-            # again would charge the job twice.
+            # this id before it started the run (F1100).
             held.take([reservation_id])
-        elif admission_cmd:
+        backend = choose_backend(backend, model)
+        api = None
+        api_conflict = None
+        if backend == "api":
+            # A chain entry's api/MODEL#EFFORT is the CLI's effort, as
+            # max/MODEL#EFFORT is (F1152); --effort may only repeat it.
+            suffix = api_route.effort_of(model)
+            if suffix and effort and effort != suffix:
+                api_conflict = (f"{model.strip()} names effort {suffix} and "
+                                f"--effort names {effort}")
+            effort = effort or suffix
+            api = api_route.ApiRoute(
+                api_route.model_of(model),
+                f"foreman-{step}-{os.getpid()}-{secrets.token_hex(4)}",
+                os.path.join(out_dir or default_out_dir(step, environ=environ),
+                             "api_proxy.log"),
+                **(api_options or {}))
+            backend, route_name, model = "claude", "api", api.model
+        else:
+            route_name = backend
+        claude = backend == "claude"
+        opencode = backend == "opencode"
+        if opencode:
+            model = model.strip()
+
+        def end(code, verdict):
+            if outcome is not None:
+                outcome["verdict"] = " ".join(verdict.split())
+                outcome["summary"] = os.path.join(
+                    out_dir or default_out_dir(step, environ=environ),
+                    "summary.md")
+            return code
+
+        def refuse_capacity(why, entries, capacity=True):
+            """A refusal because a pool is full, not because the job is wrong:
+            with `deferred_dir` the launch is recorded and the run exits 4
+            (deferred_launch), else it is refused with exit 2. A run started by
+            a sweep (`deferred_id`) rewrites its record's reason."""
+            if deferred_dir is None or not capacity or is_no_answer(why):
+                return end(2, f"refused: {why}")
+            if deferred_id:
+                if not deferred_launch.update_reason(
+                        deferred_dir, deferred_id, why, int(clock())):
+                    # Cancelled (or ended) while this re-run was starting.
+                    why = f"the deferred launch {deferred_id} was cancelled"
+                    print(f"foreman: {why}; not starting.", file=sys.stderr)
+                    return end(2, f"refused: {why}")
+                ident = deferred_id
+            else:
+                ident = deferred_launch.defer(
+                    deferred_dir, launch_argv or [], os.getcwd(),
+                    [e for e in entries if e], why, notify_cmd, int(clock()),
+                    environ=environ, step=step, parent=parent)
+            print(f"foreman: deferred as {ident}: {why}", file=sys.stderr)
+            return end(deferred_launch.EXIT_DEFERRED, f"deferred: {why}")
+
+        if single:
+            mode = "read-only" if read_only else "single"
+        else:
+            mode = "orchestrator"
+        review_backend = review_backend or "agy"
+        # Only a claude session compacts. Orchestrator mode does it at the pause
+        # points; a single session has none, so the CLI gets a window instead.
+        percent = compact_above if claude else None
+        pause_compact_above = percent if mode == "orchestrator" else None
+        auto_compact_tokens = (
+            auto_compact_window(percent)
+            if percent and mode != "orchestrator" else None)
+        claude_reviews = mode == "orchestrator" and review_backend == "claude"
+        agy_reviews = mode == "orchestrator" and review_backend == "agy"
+        opencode_reviews = (mode == "orchestrator"
+                            and review_backend == "opencode")
+        if not review_model:
+            if review_backend == "claude":
+                review_model = DEFAULT_CLAUDE_REVIEW_MODEL
+            elif review_backend == "opencode" and opencode:
+                review_model = model
+            elif review_backend == "opencode":
+                if opencode_reviews:
+                    why = ("--review-backend opencode needs --review-model "
+                           "PROVIDER/MODEL when the worker is not opencode; "
+                           "not starting.")
+                    print(f"foreman: {why}", file=sys.stderr)
+                    return end(2, f"refused: {why}")
+            elif agy_reviews and backend != "agy":
+                why = ("an agy review of a claude or opencode worker needs "
+                       "--review-model; not starting.")
+                print(f"foreman: {why}", file=sys.stderr)
+                return end(2, f"refused: {why}")
+            else:
+                review_model = model
+        if opencode_reviews:
+            review_model = review_model.strip()
+        if not out_dir:
+            out_dir = default_out_dir(step, environ=environ)
+
+        with open(prompt_file, "r", encoding="utf-8") as f:
+            worker_prompt = f.read()
+
+        # The main checkout is the orchestrator's. Both refusals come
+        # before anything else is touched.
+        main = admission_policy.main_checkout_of(lane)
+        target = None if read_only else brief_main_target(worker_prompt, lane)
+        if target:
+            why = (f"the brief names {target}, a path of the main checkout "
+                   f"{main}; a worker edits its lane only; not starting")
+            print(f"foreman: {why}", file=sys.stderr)
+            return end(2, f"refused: {why}")
+        dirt = main_checkout_dirt(main, git_bin) if main else None
+        if dirt:
+            print(f"foreman: {dirt}; not starting.", file=sys.stderr)
+            return end(2, f"refused: {dirt}")
+        # The launcher's only value (lane_sandbox.cc, AppendEnvironment):
+        # another is the host's own variable, and the run is wrapped.
+        inside = environ.get(IN_LANE_SANDBOX) == "1"
+        if inside:
+            why = inside_sandbox_refusal(
+                lane, main, mode, history_check, os.access(lane, os.W_OK))
+            if why:
+                print(f"foreman: {why}; not starting", file=sys.stderr)
+                return end(2, f"refused: {why}")
+        if unwrapped_reason and not inside:
+            print(f"foreman: this run's CLIs are not in the lane sandbox "
+                  f"({unwrapped_reason}): the main checkout and the other "
+                  "lanes are writable to them; only F293's checks of main "
+                  "before and after the run and the CLIs' edit rules guard "
+                  "them",
+                  file=sys.stderr)
+        # The main repository the claude review runs in and the sandbox binds
+        # read-only are one value: the lane's own main, else $DCFS_MAIN_REPO. A
+        # cwd the sandbox does not show makes env -C fail with the launcher's
+        # refusal code.
+        sandbox_main = main or default_main_repo(environ)
+        # The sandbox's flags come here, with the refusals above, so that one of
+        # lane_sandbox_flags's refusals is a refusal before setup_git_branch
+        # touches the lane, not a crash after it (deploy note, item 16). The
+        # run's output and the dashboard are made below, before any CLI starts,
+        # so they count as present now.
+        sandbox_flags = None
+        if lane_sandbox_launcher and not inside:
+            dashboard_dir = premerge.dashboard_dir(environ)
+            made = {os.path.normpath(os.path.abspath(path))
+                    for path in (out_dir, dashboard_dir)}
+            try:
+                sandbox_flags = lane_sandbox_flags(
+                    lane, environ.get("HOME", os.path.expanduser("~")),
+                    sandbox_main, [os.path.abspath(out_dir), dashboard_dir],
+                    is_dir=lambda path: path in made or os.path.isdir(path))
+            except ValueError as e:
+                why = f"the lane sandbox cannot bind this run: {e}"
+                print(f"foreman: {why}; not starting", file=sys.stderr)
+                return end(2, f"refused: {why}")
+
+        opencode_models = []
+        if opencode:
+            opencode_models.append(model)
+        if opencode_reviews:
+            opencode_models.append(review_model)
+        for name in opencode_models:
+            refusal = paid_api_refusal(name)
+            if refusal:
+                print(f"foreman: {refusal}; not starting.", file=sys.stderr)
+                return end(2, f"refused: {refusal}")
+        go_models = [m for m in opencode_models
+                     if provider_of(m).strip().lower()
+                     == model_chain.GO_PROVIDER]
+        plus_models = [m for m in opencode_models
+                       if provider_of(m).strip().lower()
+                       == model_chain.CODEX_PROVIDER]
+        uses_claude = (claude and not api) or claude_reviews
+        why = (api_conflict or api.refusal()) if api else None
+        if why:
+            print(f"foreman: {why}; not starting.", file=sys.stderr)
+            return end(2, f"refused: {why}")
+        uses_agy = backend == "agy" or agy_reviews
+        chain_cmd = model_chain_cmd or [
+            sys.executable, "-I", os.path.join(agents_dir, "model_chain.py")]
+
+        router_models = [m for m in opencode_models
+                         if provider_of(m).lower() == "openrouter"]
+        router_read = openrouter_meter or (lambda: router.read_status(
+            router.db_path(environ.get("HOME", "/"))))
+        router_before = None
+        if router_models:
+            target, until = "openrouter", "cleared"
+            router_full = False
+            try:
+                router_before = router_read()
+                router_before_read_at = utc_iso(clock())
+                if router_before["balance"] < router.BALANCE_FLOOR:
+                    why = "OpenRouter balance is below the $10 floor"
+                    router_full = True
+                elif router_before["usage_daily"] > router.DAILY_CAP:
+                    why = "OpenRouter spent more than $5 today (UTC)"
+                    until = "next-utc-midnight"
+                    router_full = True
+                else:
+                    why = None
+                    prices = (openrouter_models or router.read_models)()
+                    for name in router_models:
+                        model_id = name.split("/", 1)[1].split("#", 1)[0]
+                        if model_id not in prices:
+                            why = "OpenRouter model has no output price"
+                        elif (prices[model_id] > router.OUTPUT_CAP
+                              and not allow_expensive):
+                            why = ("OpenRouter output price exceeds "
+                                   "$2/million; pass --allow-expensive for "
+                                   "this job")
+                        if why:
+                            target = name.split("#", 1)[0]
+                            break
+            except router.OpenrouterMeterError as e:
+                why = str(e)
+            except Exception as e:
+                why = ("cannot read OpenRouter meter or prices (%s)"
+                       % type(e).__name__)
+            if why:
+                print("foreman: %s; not starting." % why, file=sys.stderr)
+                mark_unavailable(chain_cmd, target, until, why, environ=environ)
+                return refuse_capacity(why, [route_entry(route_name, model)],
+                                       router_full)
+
+        # DeepSeek's own prepaid balance (openrouter_meter.py): the job is
+        # refused when the balance cannot cover the most such a job has cost.
+        deepseek_jobs = []
+        if opencode and provider_of(model).strip().lower() == "deepseek":
+            deepseek_jobs.append(
+                (router.DEEPSEEK_REVIEW_JOB, router.DEEPSEEK_REVIEW_SECONDS)
+                if read_only else
+                (router.DEEPSEEK_WORKER_JOB, router.DEEPSEEK_WORKER_SECONDS))
+        # The review spends the same balance even when it runs the worker's
+        # model.
+        if (opencode_reviews and provider_of(review_model).strip().lower()
+                == "deepseek"):
+            deepseek_jobs.append(
+                (router.DEEPSEEK_REVIEW_JOB, router.DEEPSEEK_REVIEW_SECONDS))
+        deepseek_read = deepseek_meter or (lambda: router.read_deepseek_status(
+            router.db_path(environ.get("HOME", "/"))))
+        deepseek_before = None
+        if deepseek_jobs:
+            deepseek_full = False
+            try:
+                deepseek_before = deepseek_read()
+                deepseek_before_read_at = utc_iso(clock())
+                started = datetime.datetime.fromtimestamp(
+                    clock(), datetime.timezone.utc)
+                need = sum(router.deepseek_job_cost(job, started, seconds)
+                           for job, seconds in deepseek_jobs)
+                if deepseek_before["balance"] < need:
+                    why = ("DeepSeek balance $%.2f cannot cover this job's "
+                           "expected cost, up to $%.2f"
+                           % (deepseek_before["balance"], need))
+                    deepseek_full = True
+                else:
+                    why = None
+            except router.OpenrouterMeterError as e:
+                why = str(e)
+            except Exception as e:
+                why = ("cannot read DeepSeek meter (%s)" % type(e).__name__)
+            if why:
+                print("foreman: %s; not starting." % why, file=sys.stderr)
+                mark_unavailable(chain_cmd, "deepseek", "cleared", why,
+                                 environ=environ)
+                return refuse_capacity(why, [route_entry(route_name, model)],
+                                       deepseek_full)
+
+        # The one call into admission.py (F430, F494, F941): the ceilings of
+        # the model's pools, their concurrency and reservations, judged there
+        # so that the C++ foreman asks the same thing. A deciding review has
+        # the first priority, a job the third (new authoring).
+        # A run the starter started asks admission nothing: asking again
+        # would charge the job twice.
+        if admission_cmd and not reservation_id:
             entries = [route_entry(route_name, model)]
             if mode == "orchestrator":
                 entries.append(route_entry(review_backend, review_model))

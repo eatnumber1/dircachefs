@@ -582,8 +582,11 @@ class Ledger:
                         "age_seconds": max(0.0, (now - instant(
                             entry["created_at"])).total_seconds()),
                     }
+            # A set reservation keeps its holder and launch while open, even
+            # with no slot (a model of no pool): withdraw, fail or
+            # release_dead end it, or completion here.
             if not entry["charges"] and (
-                    not entry.get("slot_pools") or entry.get("completed_at")):
+                    "slot_pools" not in entry or entry.get("completed_at")):
                 del self.body["reservations"][key]
         for key, until in list(self.body.get("served", {}).items()):
             if now >= instant(until):

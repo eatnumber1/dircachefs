@@ -1457,8 +1457,8 @@ admission nothing, and the reservation is released, as a failed start, on
 every way out before the job starts. A record such a run leaves on one of
 foreman's own refusals has no `--reservation-id`, so its re-run asks
 admission again. An abbreviation of the flag (`--reservation`) is not
-removed from the record; row F1029 is to close that, by setting
-`allow_abbrev=False` on foreman's parser.
+removed from the record; row F1029, part 3 (f1029-chain-routing, not yet on
+main), is to close that, by setting `allow_abbrev=False` on foreman's parser.
 Foreman names each check's reservation
 (`--reservation-id`) before it asks. When a run ends before its job
 starts, by a refusal (a later
@@ -1485,8 +1485,10 @@ is no answer.
 one reservation-ledger transaction. It prints the usual `admitted:` and
 `reservation:` lines and exits 0 if this request is reserved; otherwise it
 exits 1 with `admission: waiting as entry ID: REASON` on stderr. Checks
-without the flag keep the existing behavior. No launcher, drainer or
-dashboard uses the set yet; none of these commands starts a reserved job.
+without the flag keep the existing behavior. foreman.py joins the set on
+admission's refusal (above); none of these commands starts a reserved job:
+the starter, which lands with this (plan item 3, slice B), starts what a
+decision reserves.
 
 `decide` reserves every entry that fits, printing `reserved: ID` per entry
 on stdout and its event kind on stderr. A failed start is released with
