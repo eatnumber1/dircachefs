@@ -10,7 +10,7 @@ layout: block
 title: Reviewed slices
 index: process
 index_order: 100
-index_text: A step is a series of reviewed slices (about 800 changed lines or one subsystem each, three review passes per slice), merged once (russ, 2026-10-19: "I agree, however this means we need to allow a coding agent to make multiple commits, with a review for each commit, before eventually asking for a PR into main."); once review starts, fixes go on top as new commits and history is not rewritten (russ, 2026-11-27: "No rewriting history once review starts: fixes go on top as new commits"), save a message reword a history check demands (Main's ruling, 2026-11-27, F1250); a rebase that keeps the patch and the squash at land are not rewrites (Church's reading).
+index_text: A step is a series of reviewed slices (about 800 changed lines or one subsystem each, three review passes per slice), merged once (russ, 2026-10-19: "I agree, however this means we need to allow a coding agent to make multiple commits, with a review for each commit, before eventually asking for a PR into main."); once review starts, fixes go on top as new commits and history is not rewritten (russ, 2026-11-27: "No rewriting history once review starts: fixes go on top as new commits"), save a message reword a history check demands or a conflict-resolving rebase made necessary by making the message false (Main's ruling, 2026-11-27, F1250); a rebase that keeps the patch and the squash at land are not rewrites (Church's reading).
 ---
 
 5a. **A step is a series of reviewed slices, merged once** (russ,
@@ -104,9 +104,12 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
         that has to change the patch (a conflict resolved) is allowed, since
         the merge needs it, and its new tree is reviewed.
       - One rewrite is allowed: a reword of a commit message with the tree
-        unchanged, and only when a history check
+        unchanged, in two cases only: when a history check
         (`.github/ci/commit_subjects.sh`, `weakens_tool` or
-        `test_first_tool`) demands it. No tracked text cites the hash of a
+        `test_first_tool`) demands it, and when a conflict-resolving rebase
+        has made the message false (Main's ruling of 2026-11-27, which
+        follows russ's reason for keeping fix messages reviewed: their
+        truth matters). No tracked text cites the hash of a
         reworded commit or of any commit it rebuilds, and the rebuilt
         commits' old hashes are kept under `refs/keep/<branch>/`. The trees
         are the same, so the by-tree verdicts carry.

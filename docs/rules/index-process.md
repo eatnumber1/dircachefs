@@ -61,9 +61,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   commits, with a review for each commit, before eventually asking for a PR into
   main."); once review starts, fixes go on top as new commits and history is not
   rewritten (russ, 2026-11-27: "No rewriting history once review starts: fixes
-  go on top as new commits"), save a message reword a history check demands
-  (Main's ruling, 2026-11-27, F1250); a rebase that keeps the patch and the
-  squash at land are not rewrites (Church's reading).
+  go on top as new commits"), save a message reword a history check demands or a
+  conflict-resolving rebase made necessary by making the message false (Main's
+  ruling, 2026-11-27, F1250); a rebase that keeps the patch and the squash at
+  land are not rewrites (Church's reading).
   [process](/docs/rules/process/reviewed-slices.md)
 - No change introduces a file that independent changes routinely all edit (russ,
   2026-11-20, relayed in Main 835: "I'd also like a rule and a mechanical

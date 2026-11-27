@@ -409,9 +409,12 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
         that has to change the patch (a conflict resolved) is allowed, since
         the merge needs it, and its new tree is reviewed.
       - One rewrite is allowed: a reword of a commit message with the tree
-        unchanged, and only when a history check
+        unchanged, in two cases only: when a history check
         (`.github/ci/commit_subjects.sh`, `weakens_tool` or
-        `test_first_tool`) demands it. No tracked text cites the hash of a
+        `test_first_tool`) demands it, and when a conflict-resolving rebase
+        has made the message false (Main's ruling of 2026-11-27, which
+        follows russ's reason for keeping fix messages reviewed: their
+        truth matters). No tracked text cites the hash of a
         reworded commit or of any commit it rebuilds, and the rebuilt
         commits' old hashes are kept under `refs/keep/<branch>/`. The trees
         are the same, so the by-tree verdicts carry.
