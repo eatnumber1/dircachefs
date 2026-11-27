@@ -1112,5 +1112,177 @@ class IdlePoolTest(unittest.TestCase):
         self.assertEqual(len(self.told), 2)
 
 
+# The admission command the starter's tests give: any call that starts
+# with it is admission's.
+ADMISSION = ["admission"]
+
+
+class StarterTest(unittest.TestCase):
+    """The starter of the entries a decision reserved: the relay of
+    formal/admission_holder_release.tla, which waits for the foreman it
+    starts."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = temp.name
+        self.ledger = os.path.join(self.root, "admission_reservations.json")
+        self.reservations = {}
+        self.decisions = []
+        self.calls = []
+        self.exits = {}
+        self.told = []
+        self.err = io.StringIO()
+
+    def reserve(self, key, argv, kind="launch", cwd="/lane", env=None,
+                notify=()):
+        """A reservation `key` in the ledger, of a launch of `argv`."""
+        entry = {"owner": "o", "provider": "agy",
+                 "created_at": "2026-11-23T00:00:00+00:00", "charges": {},
+                 "kind": kind, "holder": {"pid": 1, "start_time": "1"},
+                 "slot_pools": ["agy"]}
+        if kind == "launch":
+            entry["launch"] = deferred_launch.launch_object(
+                argv, cwd, ["agy/m"], list(notify), environ=env or {},
+                entry_gone=lambda e: False)
+        self.reservations[key] = entry
+        with open(self.ledger, "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "reservations": self.reservations,
+                       "breaches": {}}, f)
+
+    def answer(self, cmd, **kwargs):
+        """admission's decide answers the next of `decisions`; a start
+        exits as `exits` says for its argv[0], or raises it."""
+        self.calls.append((list(cmd), kwargs))
+        if cmd[:len(ADMISSION)] == ADMISSION:
+            out, code = self.decisions.pop(0) if self.decisions else ("", 0)
+            return subprocess.CompletedProcess(
+                cmd, code, out, "admission: no answer" if code else "")
+        code = self.exits.get(cmd[0], 0)
+        if isinstance(code, Exception):
+            raise code
+        return subprocess.CompletedProcess(cmd, code)
+
+    def start(self, run=None, environ=None):
+        return deferred_launch.start_admitted(
+            ADMISSION, self.ledger, environ=environ or {"HOME": "/h"},
+            run=run or self.answer, err=self.err,
+            tell=lambda launch, message: self.told.append(
+                (launch["notify"], message)))
+
+    def admission_calls(self):
+        return [cmd for cmd, _ in self.calls if cmd[:1] == ADMISSION]
+
+    def starts(self):
+        return [(cmd, kwargs) for cmd, kwargs in self.calls
+                if cmd[:1] != ADMISSION]
+
+    def test_each_reserved_launch_starts_on_its_reservation(self):
+        self.reserve("k1", ["foreman.py", "a"],
+                     env={"DCFS_DISPATCHER_STATE": "/s"})
+        self.reserve("k2", ["foreman.py", "b"], cwd="/other")
+        self.decisions = [("reserved: k1\nreserved: k2\n", 0)]
+
+        result = self.start()
+
+        self.assertEqual(result, [("k1", "started"), ("k2", "started")])
+        self.assertEqual(self.admission_calls(), [ADMISSION + ["decide"]])
+        (first, one), (second, two) = self.starts()
+        self.assertEqual(first, ["foreman.py", "a", "--detach",
+                                 "--reservation-id", "k1"])
+        self.assertEqual((one["cwd"], one["env"]), (
+            "/lane", {"HOME": "/h", "DCFS_DISPATCHER_STATE": "/s"}))
+        self.assertEqual(second, ["foreman.py", "b", "--detach",
+                                  "--reservation-id", "k2"])
+        self.assertEqual((two["cwd"], two["env"]), ("/other", {"HOME": "/h"}))
+
+    def test_the_starter_waits_for_the_foreman_it_starts(self):
+        # The relay's design (formal/admission_holder_release.tla, Variant
+        # "relay"): the starter, the reservation's holder, outlives the
+        # foreman it starts, which hands the run on before it exits.
+        marker = os.path.join(self.root, "ran")
+        self.reserve("k1", [
+            sys.executable, "-c",
+            "import sys, time; time.sleep(0.5); "
+            "open(sys.argv[1], 'w').write(' '.join(sys.argv[2:]))",
+            marker], cwd=self.root)
+        self.decisions = [("reserved: k1\n", 0)]
+
+        def run(cmd, **kwargs):
+            if cmd[:1] == ADMISSION:
+                return self.answer(cmd, **kwargs)
+            return subprocess.run(cmd, **kwargs)
+
+        result = self.start(run=run, environ={"PATH": os.environ["PATH"]})
+
+        self.assertEqual(result, [("k1", "started")])
+        with open(marker, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "--detach --reservation-id k1")
+
+    def test_a_failed_start_releases_its_reservation_and_tells(self):
+        self.reserve("k1", ["bad"], notify=["wake", "S"])
+        self.reserve("k2", ["foreman.py"])
+        self.exits = {"bad": 2}
+        self.decisions = [("reserved: k1\n", 0), ("reserved: k2\n", 0)]
+
+        result = self.start()
+
+        self.assertEqual(result, [("k1", "start failed: exit 2"),
+                                  ("k2", "started")])
+        self.assertEqual(self.admission_calls(), [
+            ADMISSION + ["decide"],
+            ADMISSION + ["decide", "--event", "start-failed",
+                         "--reservation-id", "k1"]])
+        ((notify, message),) = self.told
+        self.assertEqual(notify, ["wake", "S"])
+        self.assertIn("k1", message)
+        self.assertIn("exit 2", message)
+
+    def test_a_start_that_cannot_run_is_a_failed_start(self):
+        self.reserve("k1", ["gone"])
+        self.exits = {"gone": FileNotFoundError("no such lane")}
+        self.decisions = [("reserved: k1\n", 0)]
+
+        result = self.start()
+
+        self.assertEqual(result, [("k1", "start failed: no such lane")])
+        self.assertEqual(self.admission_calls()[1], ADMISSION + [
+            "decide", "--event", "start-failed", "--reservation-id", "k1"])
+
+    def test_a_decision_with_no_answer_starts_nothing(self):
+        self.reserve("k1", ["foreman.py"])
+        self.decisions = [("", 3)]
+
+        result = self.start()
+
+        self.assertEqual(result, [])
+        self.assertEqual(self.starts(), [])
+        self.assertIn("no answer", self.err.getvalue())
+
+    def test_a_reservation_with_no_launch_is_not_started(self):
+        # A turn's reservation is its drainer's to start (F1100).
+        self.reserve("k1", None, kind="turn")
+        self.decisions = [("reserved: k1\n", 0)]
+
+        result = self.start()
+
+        self.assertEqual(result, [("k1", "no launch")])
+        self.assertEqual(self.starts(), [])
+
+    def test_the_sweep_starts_the_admitted_entries(self):
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(
+                os.environ, {"HOME": home}):
+            out = io.StringIO()
+
+            code = deferred_launch.main(
+                ["--dir", os.path.join(self.root, "deferred"), "sweep"],
+                out=out, err=io.StringIO(), clock=lambda: NOW,
+                start=lambda rec: None, tell=lambda rec, msg: None,
+                proc_root=NO_PROC, admit=lambda err: [("k1", "started")])
+
+        self.assertEqual(code, 0)
+        self.assertIn("k1\tstarted", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

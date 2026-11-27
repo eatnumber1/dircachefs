@@ -2191,6 +2191,38 @@ class QuotaCommandTest(Fixture):
 
         self.assertEqual(launched, [])
 
+    def test_sweep_deferred_runs_the_starter_when_an_entry_waits(self):
+        # Admission's refusal leaves an entry of the set and no record; the
+        # sweep is its starter.
+        self.write(os.path.join(self.env.state_dir,
+                                "admission_reservations.json"),
+                   '{"version": 1, "reservations": {}, "breaches": {}, '
+                   '"waiting": {"k1": {}}}\n')
+        launched = []
+        self.env.launcher = lambda cmd, **kwargs: launched.append(cmd)
+
+        self.run_command("sweep-deferred")
+
+        (cmd,) = launched
+        self.assertEqual(cmd[3:], [
+            "--dir", os.path.join(self.env.state_dir, "deferred-launches"),
+            "sweep"])
+
+    def test_sweep_deferred_runs_the_starter_for_an_unclaimed_reservation(
+            self):
+        # A join's walk may reserve another caller's entry and leave it
+        # unclaimed (holder null) for the next decision's caller.
+        self.write(os.path.join(self.env.state_dir,
+                                "admission_reservations.json"),
+                   '{"version": 1, "breaches": {}, "reservations": '
+                   '{"k1": {"holder": null}}}\n')
+        launched = []
+        self.env.launcher = lambda cmd, **kwargs: launched.append(cmd)
+
+        self.run_command("sweep-deferred")
+
+        self.assertEqual(len(launched), 1)
+
     def test_sweep_deferred_with_no_deferred_launch_runs_no_sweep(self):
         launched = []
         self.env.launcher = lambda cmd, **kwargs: launched.append(cmd)
