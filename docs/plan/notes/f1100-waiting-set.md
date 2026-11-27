@@ -3548,7 +3548,7 @@ the reservation in its `Unstarted`, so every row after the call releases
 it as a failed start; main's rows before `run_foreman` exit 2 and leave
 the release to the starter, which sees the exit. A record such a row
 leaves has no `--reservation-id`
-(`tools/agents/foreman.py:launch_argv`), so its re-run asks admission
+(`tools/agents/foreman.py:restart_argv`), so its re-run asks admission
 again rather than run on the released reservation (Main's, 2026-11-23,
 row F1100, not russ's words). The starter itself is
 slice B, and A3 lands with it (Main's ruling of 2026-11-23, row F1100,
@@ -3619,9 +3619,8 @@ Executed 9 out of 9 tests: 9 tests pass.
 
 The captures name 43b776446, 1d53d5e61 and 481441562, kept as
 `refs/keep/f1100-a3-fix-43b776446`, `refs/keep/f1100-a3-fix-1d53d5e61`
-and `refs/keep/f1100-a3-fix-481441562`: the branch's e62c873c5,
-cc49116c7 and 91f8edef1 have their trees, with messages that quote
-these captures.
+and `refs/keep/f1100-a3-fix-481441562`: the branch's first three
+commits have their trees, with messages that quote these captures.
 
 **A served entry.** That model left out the ways the starter's
 reservation goes after the start: a start that fails is released (the
@@ -3735,10 +3734,14 @@ captures.
 
 **A join that exits 1.** Python exits 1 on an uncaught exception too,
 which may come before the join's transaction commits, so an exit 1 alone
-does not say the job waits. Foreman reads a join as waiting only when
-its stderr starts with admission's own line,
-`admission: waiting as entry KEY: `; any other exit 1 is no answer, and
-the join is withdrawn as on the other no-answer exits. The tests of a
+does not say the job waits (Erlang, 2026-11-27, row F1100). Foreman reads
+a join as waiting only when a line of its stderr starts with admission's
+own `admission: waiting as entry KEY: `, wherever it falls, since the
+decision of the whole set may print a line of its own first
+(`admission._waiting_context`, a chain file it cannot read); any other
+exit 1 is no answer, and the join is withdrawn as on the other no-answer
+exits. A cancel's exit 1 says the entry is gone only with admission's
+line `admission: entry KEY is gone: `, for the same reason. The tests of a
 served mark kept past `EVENT_RETENTION` to its charges' latest window
 end, and of a reservation its holder's end released, pass on the code as
 it was; the test of a join that raises fails first, at b9f488210, in
@@ -3772,13 +3775,87 @@ The test of the served mark's window holds the window's end: with
 AssertionError: 'k' not found in {}
 ```
 
+The tests of a join that says a line before its waiting line, of a cancel
+that exits 1 without admission's line, and of admission's cancel saying an
+entry it finds nowhere is gone fail first, at 9d7d70bb8, in
+`captures/f1100_a3_line_red.log`: the join is refused (exit 2) where it
+should wait (exit 4), the cancel's exit 1 refuses where it is no answer
+(exit 3), and admission's cancel says nothing:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_line_red.log
+AssertionError: Tuples differ: (1, '', '') != (1, '', 'admission: entry k is gone: not waiting, reserved or served\n')
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_line_red.log
+AssertionError: Tuples differ: (2, []) != (3, [])
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_line_red.log
+AssertionError: Tuples differ: (2, []) != (4, [])
+```
+
+With the code, at 9ea423ea4, they pass with the cells, foreman's and
+admission's tests and those of the ledger, the deferred launch and the
+dashboard, in `captures/f1100_a3_line_green.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_line_green.log
+Executed 9 out of 9 tests: 9 tests pass.
+```
+
 These captures ran with `--test_summary=short`, so their bodies hold
 Bazel's line for each target, as do `captures/f1100_a3_green.log` and
 `captures/f1100_a3_served_green.log`, run again at 481441562 and
-47847ccbf for those lines. They name b9f488210 and 27917db7d, kept as
-`refs/keep/f1100-a3-cap-b9f488210` and
-`refs/keep/f1100-a3-cap-27917db7d`: the branch's tests and README
-commits have their trees, with messages that quote these captures.
+47847ccbf for those lines. They name b9f488210, 27917db7d, 9d7d70bb8 and
+9ea423ea4, kept as `refs/keep/f1100-a3-cap-b9f488210`,
+`refs/keep/f1100-a3-cap-27917db7d`, `refs/keep/f1100-a3-cap-9d7d70bb8`
+and `refs/keep/f1100-a3-cap-9ea423ea4`: the branch's tests, README and
+code commits have their trees, with messages that quote these captures.
+
+**The join's Weakens judgments.** russ judged the two `Weakens:` reasons
+of the join's commits on 2026-11-27: "Accept both" (relayed by Main).
+They are the commit that replaces the test of a capacity refusal
+deferred as a record with the waiting set's join and its test, and the
+commit that changes only test docstrings. The judgment holds for those
+reasons whatever the commits' hashes.
+
+Main judged the `Weakens:` reason of the code commit that splits two test
+docstrings, renames a test's call of `launch_argv` to `restart_argv` and
+passes `release_dead` the function `no_running_keys` for `set`:
+
+Weakens-judged: fdeea62b5 (Main, 2026-11-27: accepted: docstring splits
+and renames; no assertion removed or loosened)
+
+The judged commit is kept as `refs/keep/f1100-a3-judged-fdeea62b5`; the
+judgment holds for the same reason whatever the commit's hash. Its
+trailer then also named a reworded citation in a test's comment, two
+lines' indentation and a blank line, and Main added:
+
+Weakens-judged: 573a620a2 (Main, 2026-11-27: accepted: docstring splits,
+renames, a reworded citation, indentation and a blank line; no assertion
+removed or loosened)
+
+The first tests commit's trailer names the deferral test it removes and
+the four tests that take their first record from the Go job cap, and
+Main judged it:
+
+Weakens-judged: ed79589cb (Main, 2026-11-27: accepted: the deferral test
+removed for the join (russ, 2026-11-27, Accept both); four tests take
+their first record from the Go job cap, with their assertions kept and
+one added)
+
+The tests commit for a served mark's window, a holder's end and exit 1
+has a trailer that names each test it touches, and Main judged it:
+
+Weakens-judged: 785edb420 (Main, 2026-11-27: accepted: a case and an
+assertion added; docstrings split or extended; no assertion removed or
+loosened)
+
+Main judged the trailer as rewritten, which 785edb420 rebuilt carries as
+278ca5fca. They are kept as `refs/keep/f1100-a3-judged-573a620a2`,
+`refs/keep/f1100-a3-judged-ed79589cb`,
+`refs/keep/f1100-a3-judged-785edb420` and
+`refs/keep/f1100-a3-judged-278ca5fca`; each judgment holds for its
+reason whatever the commit's hash.
 
 **Which events run Decide:**
 
