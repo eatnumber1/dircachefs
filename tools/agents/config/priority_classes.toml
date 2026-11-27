@@ -21,12 +21,15 @@
 # class 2, Main's word; without a line a name is class 3.
 # Main, 2026-11-18 (F995 merge): McCarthy, the cleaning foreman, to class 2
 # with Weinberg; keep both names in the list.
+# Main, 2026-11-27 (F552): Backus, mechanization, to class 1; class 2 went
+# unserved under pacing, and the mechanization backlog (F552, F553, F554,
+# F764, F906) cuts review rounds.
 
 # Tests and product correctness, and the queue that reviews and lands them.
 class1 = ["Hoare", "McKeeman", "Knuth", "Brooks", "Liskov", "Gray",
-          "Saltzer", "Ritchie", "Hamming"]
+          "Saltzer", "Ritchie", "Hamming", "Backus"]
 # Product tooling and quality machinery.
-class2 = ["Hopper", "Backus", "Church", "Fagan", "Dijkstra", "Floyd",
-          "Milner", "Weinberg", "McCarthy"]
+class2 = ["Hopper", "Church", "Fagan", "Dijkstra", "Floyd", "Milner",
+          "Weinberg", "McCarthy"]
 # Coordination and pools.
 class3 = ["Lamport", "Toueg", "Corbato", "Kleinrock", "Erlang"]
