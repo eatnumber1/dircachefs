@@ -441,10 +441,13 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
         and the squash makes the landed text true), and its message does not
         repeat a statement that a later fix commit corrected; "the reviewer
         of the landing tip checks that" (Main's words, row F1253). The
-        squash is written after review, so that check is part of the
-        whole-branch check of step 4: before it lands the squash, the
-        orchestrator compares its message with each correction a fix commit
-        states (Church's reading, 2026-11-27). A branch that 4a does not
+        squash is written after the slice reviews, so the orchestrator
+        drafts each squash message before step 4's last whole-branch check
+        and gives it to that check's fresh reviewer ([review
+        continuity](/docs/rules/process/review-continuity.md) 4b), who
+        compares it with each correction a fix commit states; the
+        orchestrator lands the message it gave (Church's reading,
+        2026-11-27). A branch that 4a does not
         squash keeps the fix commit on top as the correction on `main`.
       - The squash at land (4a) is not a rewrite of the reviewed branch:
         it is made after review, and the branch keeps its commits.
@@ -455,9 +458,12 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       `main` (its merge base with `main` newer than the last recorded
       tip's, the pre-rebase tip kept under `refs/keep/<branch>/` or passed
       explicitly, as F1251 decides, and each commit's patch unchanged and
-      in its place, save those a resolved conflict changed, which the
-      check names). Until it lands, and for the commits it names, reviewers
-      enforce 3a.
+      in its place: a commit whose patch matches an old commit's in another
+      place is a reorder and is refused, and one whose patch matches no old
+      commit's, as a resolved conflict leaves it, is named). Until it
+      lands, and for the commits it names, reviewers enforce 3a; a reorder
+      that also changes the patches looks like resolved conflicts and is
+      only named.
    4. One merge to main at the end, after a cheap whole-branch check: all
       gates, the full test tier and a short integration read for
       cross-slice issues, not a second full review. Main is updated by
