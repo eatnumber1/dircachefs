@@ -368,6 +368,45 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       consistent with the spirit of our rules." (russ, 2026-11-05). Many
       rounds call for better recall per pass and more precise rules, not
       limits on reviewers (Main's reading).
+   3a. **Once review starts, history is not rewritten: fixes go on top**
+      (russ, 2026-11-27: "I agree with: * No rewriting history once review
+      starts: fixes go on top as new commits * One test capture per change";
+      he declined a third proposal, to stop reviewing fix commits' messages,
+      because their truth matters; row F1250). From the start of a change's
+      first review round, no commit of the change is amended, squashed,
+      reordered or rebuilt (no `git commit --amend`, `git rebase -i`, reset
+      and recommit). Each round's fixes are new commits on top, and each fix
+      commit's message says briefly what it fixes and why. Why (Main's
+      measurement from the dispatch ledger, 2026-11-27): review seats on the
+      nine changes then in flight cost about 7 to 11 million tokens per
+      round each, and that week's rounds turned mostly on commit messages,
+      notes and captures, most of it from rebuilt histories (stale hashes,
+      round narration, bodies that lost their why) and from recapturing
+      every round.
+      The rest of 3a is Main's ruling of 2026-11-27, not russ's words, and
+      binds each change from its next round, changes already in review
+      included; past rounds stand.
+      - Test first is met by the first round's history, the one judged:
+        its slice's tests-only first commit is what `test_first_tool` and
+        4a read, and fixes on top do not move it. A fix that needs a new
+        failing test adds a tests-only commit and then the fix commit, both
+        on top, and the fix commit's message quotes the failure, as [test
+        first](/docs/rules/style/test-first.md) asks.
+      - A rebase onto a newer `main` that keeps every commit's patch is not
+        a rewrite: the change's own commits are unchanged, and
+        `review_verdict.py record --rebased-from` carries their verdicts,
+        checked by `git patch-id` (`tools/agents/README.md`,
+        "review_verdict"). A rebase that has to change a patch (a conflict
+        resolved) is allowed, since the merge needs it, and its new tree is
+        reviewed.
+      - One rewrite is allowed: a reword of a commit message with the tree
+        unchanged, and only when a history check (`commit_subjects.sh`,
+        `weakens_tool` or `test_first_tool`) demands it. No tracked text
+        cites the hash of a reworded commit or of any commit it rebuilds,
+        and the rebuilt commits' old hashes are kept in a ref. The trees
+        are the same, so the by-tree verdicts carry.
+      - The squash at land (4a) is not a rewrite of the reviewed branch:
+        it is made after review, and the branch keeps its commits.
    4. One merge to main at the end, after a cheap whole-branch check: all
       gates, the full test tier and a short integration read for
       cross-slice issues, not a second full review. Main is updated by
@@ -1341,6 +1380,14 @@ quotes its capture or names its path, and pastes nothing from memory.
 - **Unmarked output.** Quoted output with no marker is a review finding. The
   check reads only marked blocks, so it needs no baseline for older
   documents.
+- **One test capture per change** (russ, 2026-11-27: "One test capture per
+  change"; row F1250; the reading below is the author's, from Main's
+  statement of the proposal). A change keeps the capture of its
+  failing-first run and one passing run at the tip that lands, not a
+  capture per review round. An earlier capture may be deleted rather than
+  requoted; a block that quoted it is deleted with it, since a marker must
+  name a committed capture. Why: [reviewed
+  slices](/docs/rules/process/reviewed-slices.md) 3a.
 
 Why: Brooks's S1 worker retyped command output into its report. A quoted
 diff was not the patch it applied and named a symbol that does not exist; a

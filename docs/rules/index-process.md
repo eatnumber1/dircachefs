@@ -59,7 +59,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   subsystem each, three review passes per slice), merged once (russ, 2026-10-19:
   "I agree, however this means we need to allow a coding agent to make multiple
   commits, with a review for each commit, before eventually asking for a PR into
-  main."). [process](/docs/rules/process/reviewed-slices.md)
+  main."); once review starts, fixes go on top as new commits and history is not
+  rewritten, save a message reword a history check demands (russ, 2026-11-27:
+  "No rewriting history once review starts: fixes go on top as new commits").
+  [process](/docs/rules/process/reviewed-slices.md)
 - No change introduces a file that independent changes routinely all edit (russ,
   2026-11-20, relayed in Main 835: "I'd also like a rule and a mechanical
   heuristic that prevents us introducing such confict-files."; the rule is
@@ -93,7 +96,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - Command output quoted in a committed document is a byte-exact excerpt of a
   capture file committed beside it, in a fence whose info string is
   capture=PATH, never retyped; a Bazel capture records whether each test ran or
-  was cached (Main, 2026-11-06, F597).
+  was cached (Main, 2026-11-06, F597); a change keeps one failing-first capture
+  and one passing capture at its landing tip, not one per round (russ,
+  2026-11-27: "One test capture per change").
   [process](/docs/rules/process/evidence-from-captures.md)
 - A coordinator claims a lane in `~/.cache/dcfs/lane-owners.md` before using it
   and records its return; a lane with an open claim is never taken without its
