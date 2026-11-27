@@ -674,8 +674,8 @@ tlc_test(
     expect_violation = "Invariant RunningKept is violated",
 )
 
-# F1100 plan item 3's starter starts a job with --detach, a relay of two
-# processes carrying the key; the starter waits for the first to exit.
+# F1100's starter starts a job with --detach, a relay of two processes
+# carrying the key; the starter waits for the first to exit.
 tlc_test(
     name = "admission_holder_release_relay_test",
     resources = "small",
