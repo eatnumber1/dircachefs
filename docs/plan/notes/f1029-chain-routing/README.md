@@ -22,8 +22,11 @@ refused or run as named:
   (test_an_api_pick_cannot_hide_a_conflicting_backend).
 - Pick `opencode-go/m#high` behind `--model opencode-go/m` and
   `--effort high`: refused, naming `--effort`; an OpenCode variant is
-  part of `--model`, not Claude's effort flag
-  (test_an_opencode_variant_is_not_a_separate_effort_flag).
+  part of `--model`, not Claude's effort flag. Dropping only `--effort`
+  cannot reach this pick; the refusal directs the caller to the printed
+  flags or to dropping both `--model` and `--effort`
+  (test_an_opencode_variant_is_not_a_separate_effort_flag,
+  test_a_variant_mismatch_needs_more_than_dropping_effort).
 - A pick of a backend that takes no effort at all, behind any typed
   `--effort` (`opencode-go/kimi-k3`, with and without a `#variant`;
   `agy/gemini-3.8-flash-high`): refused, naming `--effort`; the pick
@@ -135,6 +138,17 @@ unknown sources, and reads sources only for newly introduced entries.
 `test_a_model_less_role_can_repick_after_its_worker_leaves`
 checks that removing that resolved worker from the chains does not cancel
 the role's deferred record; explicit reviewers still must remain listed.
+`DeferredLaunchTest.`
+`test_a_claude_review_backend_pins_haiku_even_when_worker_matches`
+checks that `--review-backend claude` pins its default `max/haiku`
+reviewer even when the deferred worker was also `max/haiku`.
+
+`admission_test.py:FundingMeasurementTest` in
+`test_deferred_model_whitespace_does_not_split_funding_demand` and
+`test_normalized_deferred_demand_finds_measured_worker_cost` checks that
+padded deferred models share demand and measured worker costs with their
+stripped spelling. A whitespace-only model contributes no demand; it
+does not fall back to the record's resolved entry like an omitted model.
 
 ## Launch consumers
 
@@ -143,6 +157,11 @@ when they differ across backends, rather than blaming an untyped backend
 flag. `foreman_test.py:ChainRoutingTest` covers this in
 `test_cross_backend_models_are_named_without_inventing_a_backend` and
 `test_raw_chain_names_misrouted_to_opencode_name_the_actual_route`.
+`ChainRoutingTest.test_a_wrong_backend_cannot_hide_a_different_typed_model`
+checks that a conflicting backend does not hide a different typed model;
+`test_non_claude_effort_cannot_hide_a_different_model` checks the same
+for unsupported effort on agy and OpenCode routes. Backend-only advice
+is given only when dropping that flag would actually run the pick.
 The same fixture checks padded worker and review models; `main` strips
 both before routing, and `admission.py:job_entries` ignores a model made
 only of whitespace
@@ -150,6 +169,11 @@ only of whitespace
 in `admission_test.py`). `foreman_test.py:OpencodeBackendTest` checks each
 money guard for padded worker and review models in
 `test_padded_openrouter_worker_and_review_hit_each_money_guard`.
+An explicitly empty or whitespace-only `--review-model` is refused
+before launch in both single and orchestrator modes
+(`ChainRoutingTest.test_an_empty_review_model_is_refused_before_launch`);
+admission records no demand for it
+(`admission_test.py:WaitingSetTest.test_an_empty_review_model_has_no_entries`).
 
 `model_chain.py:head_and_rest` supplies the shared argv split to foreman
 and `deferred_launch.py:start_again`. Restart flags stand before `--`,
