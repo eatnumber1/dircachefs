@@ -8,16 +8,9 @@
 (* "refuse-expired", production before F966, refuses from the first. A   *)
 (* reset a whole window ago or more (2) is a stale meter, which every    *)
 (* policy refuses but "admit-stale", F966's model before Hamming's B2.   *)
-(* A Lazy window (F1242), as OpenCode Go's five-hour one, is begun by    *)
-(* its first request and ends a window later; until a request begins     *)
-(* the next, its use is known to be zero (not `begun`), however many     *)
-(* windows ago the last one ended, while the meter is read (its other    *)
-(* windows, in production) less than a window ago: `since` counts the    *)
-(* ticks since the meter was read, up to Period, whatever the window's   *)
-(* age. The meter records no row of an unbegun window: `rowless` counts  *)
-(* the window ends since the last reading of a begun one, up to 2.       *)
-(* Policy "refuse-unbegun", production before F1242, refuses a window    *)
-(* rowless for a whole window as a stale meter.                          *)
+(* A Lazy window (F1242) is begun by its first request: `begun`, `age`,  *)
+(* `since` and `rowless`, in README-admission-reservation-ledger.md, "A  *)
+(* window begun by its first request".                                   *)
 EXTENDS Naturals, Integers, FiniteSets, TLC
 CONSTANTS Jobs, Cost, Ceiling, WindowLength, Horizon, Policy, UnknownJobs,
           Lazy
@@ -37,13 +30,13 @@ Init == /\ now = 0 /\ meter = 0 /\ actual = 0
         /\ held = {} /\ charged = {} /\ completed = {} /\ events = {}
         /\ unbounded = {} /\ unread = 0 /\ begun = ~Lazy /\ age = 0
         /\ rowless = 0 /\ since = 0
-(* An unbegun Lazy window whose meter was not read within a window: its  *)
-(* silence may be a dead meter, not a window not begun.                  *)
-UnbegunUnread == Lazy /\ ~begun /\ since = Period
+(* A Lazy window whose meter was not read within a window: its silence   *)
+(* may be a dead meter, and a request that began it has no row yet.      *)
+LazyUnread == Lazy /\ since = Period
 Reserve(job) ==
     /\ job \in Jobs \ charged
     /\ ~(Policy = "refuse-expired" /\ unread > 0)
-    /\ (Policy = "admit-stale" \/ (unread < 2 /\ ~UnbegunUnread))
+    /\ (Policy = "admit-stale" \/ (unread < 2 /\ ~LazyUnread))
     /\ ~(Policy = "refuse-unbegun" /\ rowless = 2)
     /\ IF job \in UnknownJobs THEN
         /\ Policy # "refuse-unknown"
@@ -111,12 +104,12 @@ ZeroHoldsNothing == WindowLength = 0 => held = {}
 Reported == held \subseteq events
 UnboundedReported == charged \cap UnknownJobs \subseteq unbounded
 MissingCostDoesNotRefuse == \A job \in UnknownJobs \ charged :
-    unread < 2 /\ ~UnbegunUnread /\ meter + Sum(held) < Ceiling
+    unread < 2 /\ ~LazyUnread /\ meter + Sum(held) < Ceiling
         => ENABLED Reserve(job)
 (* A known-cost job that fits is admitted, between a reset and the next  *)
 (* reading too, unless a whole window passed with no reading.            *)
 ResetDoesNotRefuse == \A job \in (Jobs \ charged) \ UnknownJobs :
-    unread < 2 /\ ~UnbegunUnread /\ meter + Sum(held) + Cost[job] <= Ceiling
+    unread < 2 /\ ~LazyUnread /\ meter + Sum(held) + Cost[job] <= Ceiling
         => ENABLED Reserve(job)
 (* A meter with no reading for a whole window is no answer, as in        *)
 (* admission.new_window_readings: no job is admitted on it.              *)
@@ -124,17 +117,20 @@ StaleMeterRefuses == unread = 2 => \A job \in Jobs : ~ENABLED Reserve(job)
 (* An unbegun window of a meter read less than a window ago is a known   *)
 (* state, use zero: every known-cost job under the ceiling is admitted,  *)
 (* however long ago the last window ended.                               *)
-UnbegunIsKnown == Lazy /\ ~begun /\ unread < 2 /\ ~UnbegunUnread =>
+UnbegunIsKnown == Lazy /\ ~begun /\ unread < 2 /\ ~LazyUnread =>
     \A job \in (Jobs \ charged) \ UnknownJobs :
         Cost[job] <= Ceiling => ENABLED Reserve(job)
 (* Its meter unread for a window, as admission._meter_read_within finds, *)
-(* an unbegun window admits no job, whatever a Reserve did to its age.   *)
-UnbegunStaleRefuses == UnbegunUnread =>
-    \A job \in Jobs : ~ENABLED Reserve(job)
-(* The witnesses MC_admission_reservation_ledger_lazy_stale.cfg and      *)
-(* _lazy_unread.cfg violate these, so both stale states are reachable.   *)
+(* a Lazy window admits no job, begun or not: production sees no request *)
+(* that began it until a reading rows it.                                *)
+LazyUnreadRefuses == LazyUnread => \A job \in Jobs : ~ENABLED Reserve(job)
+(* The witnesses MC_admission_reservation_ledger_lazy_stale.cfg,         *)
+(* _lazy_unread.cfg and _lazy_begun.cfg violate these, so each stale     *)
+(* state is reachable.                                                   *)
 MeterNeverStale == unread < 2
-UnbegunReadWithinAWindow == ~UnbegunUnread
+UnbegunReadWithinAWindow == ~(LazyUnread /\ ~begun)
+BegunReadWithinAWindow == ~(LazyUnread /\ begun /\
+    \E job \in Jobs \ charged : meter + Sum(held) + Cost[job] <= Ceiling)
 ConditionalCeilingSafe == charged \cap UnknownJobs = {} => CeilingSafe
 TimeProgress == <> (now = Horizon)
 =======================================================================
