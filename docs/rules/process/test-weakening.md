@@ -15,8 +15,9 @@ index_text: The history check lists every deleted test case and every changed ex
 
 **A commit that deletes a test case or changes an expected value does not
 merge without a `Weakens:` trailer whose reason its judge accepts, unless a
-later commit of the change undoes it (below).** The
-judge is Main, except for a dcfs test, whose judge is russ. The history
+later commit of the change undoes it (below; until row F1254 lands the
+commit carries an `undone by` trailer, Church's reading, 2026-11-27).**
+The judge is Main, except for a dcfs test, whose judge is russ. The history
 check (F282, `docs/plan/followups/`) lists every deleted test case and
 every changed expected value in each commit of the slice and refuses the
 commit unless it carries the trailer.
@@ -29,7 +30,8 @@ dcfs tests which must go to me."; row F1245):
   `undone by` trailer, which goes to no judge (below; Church's reading,
   2026-11-27).
 - Main may send any reason to russ, by Main's own judgment.
-- A weakening of a dcfs test always goes to russ, and russ judges it.
+- A weakening of a dcfs test always goes to russ, and russ judges it,
+  except one a later commit undoes (below; Church's reading, 2026-11-27).
 
 **What a dcfs test is.** russ chose "Tests of the filesystem" (russ,
 2026-11-27, through Main; row F1245 records it), with the text: "Any test
@@ -163,9 +165,9 @@ reword that [reviewed slices](/docs/rules/process/reviewed-slices.md) 3a
 allows when a history check demands it, not an amend of the commit's tree,
 and a weakening the judge rejects is undone in a new commit on top; before
 review starts, the author may amend the commit or drop the weakening from
-it. If the commit that weakened carries no `Weakens:` trailer, or one
-whose reason the judge rejected, and a later commit undoes the weakening,
-the check (or, once it lands, row F1247's) still reads the weakening commit
+it. If the commit that weakened carries no `Weakens:` trailer, or, once
+row F1247's check lands, one whose reason the judge rejected, and a later
+commit undoes the weakening, that check still reads the weakening commit
 alone and refuses the range until row F1254 of `docs/plan/followups/`
 lands. Until then the author sets the trailer by the reword 3a allows to
 `Weakens: undone by "SUBJECT"`, naming the undoing commit by its subject,
