@@ -2223,6 +2223,39 @@ class QuotaCommandTest(Fixture):
 
         self.assertEqual(len(launched), 1)
 
+    def test_an_unclaimed_turn_is_no_work_for_the_starter(self):
+        # A turn's reservation is its drainer's to start, and the starter
+        # leaves it unclaimed.
+        self.write(os.path.join(self.env.state_dir,
+                                "admission_reservations.json"),
+                   '{"version": 1, "breaches": {}, "reservations": '
+                   '{"t1": {"kind": "turn", "holder": null}}}\n')
+        launched = []
+        self.env.launcher = lambda cmd, **kwargs: launched.append(cmd)
+
+        self.run_command("sweep-deferred")
+
+        self.assertEqual(launched, [])
+
+    def test_an_unreadable_admission_ledger_is_said_and_starts_nothing(self):
+        # A ledger that cannot be read is no answer, not an empty set.
+        for text in ('{"version": 1, "reservations": ', '[]\n',
+                     '{"reservations": {"k1": null}}\n',
+                     '{"reservations": {"k1": 3}}\n',
+                     '{"reservations": "k1"}\n',
+                     '{"waiting": "k1"}\n'):
+            with self.subTest(text=text):
+                self.write(os.path.join(self.env.state_dir,
+                                        "admission_reservations.json"), text)
+                launched, err = [], io.StringIO()
+                self.env.launcher = lambda cmd, **kwargs: launched.append(cmd)
+                self.env.stderr = err
+
+                dashboard_lanes.sweep_deferred_launches(self.env)
+
+                self.assertEqual(launched, [])
+                self.assertIn("admission's ledger", err.getvalue())
+
     def test_sweep_deferred_with_no_deferred_launch_runs_no_sweep(self):
         launched = []
         self.env.launcher = lambda cmd, **kwargs: launched.append(cmd)

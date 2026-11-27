@@ -1046,6 +1046,28 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(reservations["other"]["holder"],
                          {"pid": os.getppid(), "start_time": "101"})
 
+    def test_a_turn_a_decide_reserves_outlives_its_caller(self):
+        """A turn reserved by a sweep's decide is left unclaimed.
+
+        The sweep that called decide exits; a turn is its drainer's to
+        start (F1100), so it keeps no holder the next decide would find
+        dead, and that decide keeps it.
+        """
+        self.free_pool()
+        self.join("turn", kind="turn")
+        self.publish()
+        self.assertEqual(
+            self.command("decide", "--running-from-proc", str(self.proc)),
+            (0, "reserved: turn\n", "admission: decide event reading\n"))
+        self.assertIsNone(
+            self.saved().body["reservations"]["turn"]["holder"])
+        self.holder_stat(os.getppid(), start="101")
+        self.assertEqual(
+            self.command("decide", "--running-from-proc", str(self.proc)),
+            (0, "", "admission: decide event reading\n"))
+        self.assertIsNone(
+            self.saved().body["reservations"]["turn"]["holder"])
+
     def test_join_set_reuses_the_id_of_a_dead_holder(self):
         """A rejoin under the id of a dead holder's reservation is admitted.
 

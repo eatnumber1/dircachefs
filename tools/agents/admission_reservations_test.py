@@ -152,6 +152,18 @@ class ReservationTest(unittest.TestCase):
             self.assertEqual(reservations[key]["holder"], holder)
         self.assertIsNone(reservations["d"]["holder"])
 
+    def test_claim_leaves_a_turn_to_its_drainer(self):
+        """A turn's reservation is its drainer's to start, not the caller's.
+
+        Stamped with a caller that exits, it would be failed by the next
+        release_dead; unclaimed, it holds its slot for the drainer.
+        """
+        ledger = self.set_ledger({"launch": None, "turn": None})
+        ledger.body["reservations"]["turn"]["kind"] = "turn"
+        holder = {"pid": 7, "start_time": "100"}
+        self.assertEqual(ledger.claim(holder), ["launch"])
+        self.assertIsNone(ledger.body["reservations"]["turn"]["holder"])
+
     def test_unclaim_leaves_reserved_work_to_the_next_claim(self):
         """unclaim nulls an open set reservation's holder, nothing else."""
         holder = {"pid": 7, "start_time": "100"}

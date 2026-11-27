@@ -8,6 +8,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -1033,9 +1034,10 @@ class IdlePoolTest(unittest.TestCase):
         with open(os.path.join(inbox, name), encoding="utf-8") as f:
             self.assertEqual(f.read(), "deferred sweep to Main: pool X idle")
 
-    def timer_idle(self, jobs=(), to_main=None):
+    def timer_idle(self, jobs=(), to_main=None, admit=lambda err: []):
         """(status, out, err, told) of the timer's sweep with Yubaba in its
-        pools file and the foreman `jobs` (argvs) in its /proc."""
+        pools file and the foreman `jobs` (argvs) in its /proc; `admit`
+        stands for admission's starter, given the HOME it runs in."""
         with tempfile.TemporaryDirectory() as home:
             proc = os.path.join(home, "proc")
             os.makedirs(proc)
@@ -1058,8 +1060,32 @@ class IdlePoolTest(unittest.TestCase):
                     ["--dir", self.dir, "sweep"], out=out, err=err,
                     clock=lambda: BNOW + 10, start=lambda rec: None,
                     tell=lambda rec, msg: told.append(rec["id"]),
-                    proc_root=proc, to_main=to_main or (lambda msg: False))
+                    proc_root=proc, to_main=to_main or (lambda msg: False),
+                    admit=lambda err: admit(home))
         return status, out.getvalue(), err.getvalue(), told
+
+    def test_the_sweep_reads_the_ledger_the_starter_left(self):
+        # The starter's decision may reserve a pool (admission's decide
+        # writes the ledger), so the idle report reads the ledger after it.
+        self.defer()
+
+        def admit(home):
+            ledger = os.path.join(home, ".cache", "dcfs",
+                                  "admission_reservations.json")
+            os.makedirs(os.path.dirname(ledger))
+            with open(ledger, "w", encoding="utf-8") as f:
+                json.dump({"version": 1, "breaches": {}, "reservations": {
+                    "k1": {"charges": {"Yubaba": {
+                        "points": 1,
+                        "window_end": "2100-01-01T00:00:00+00:00"}}}}}, f)
+            return [("k1", "started")]
+
+        status, out, _, told = self.timer_idle(admit=admit)
+
+        self.assertEqual(status, 0)
+        self.assertIn("k1\tstarted\n", out)
+        self.assertNotIn("idle Yubaba", out)
+        self.assertEqual(told, [])
 
     def test_the_timers_sweep_says_the_idle_pool(self):
         owned, unowned = self.defer(), self.defer(notify=())
@@ -1136,12 +1162,13 @@ class StarterTest(unittest.TestCase):
 
     def reserve(self, key, argv, kind="launch", cwd="/lane", env=None,
                 notify=()):
-        """A reservation `key` in the ledger, of a launch of `argv`."""
+        """A reservation `key` in the ledger, of a launch of `argv`; with
+        `argv` None, a reservation that keeps no launch."""
         entry = {"owner": "o", "provider": "agy",
                  "created_at": "2026-11-23T00:00:00+00:00", "charges": {},
                  "kind": kind, "holder": {"pid": 1, "start_time": "1"},
                  "slot_pools": ["agy"]}
-        if kind == "launch":
+        if argv is not None:
             entry["launch"] = deferred_launch.launch_object(
                 argv, cwd, ["agy/m"], list(notify), environ=env or {},
                 entry_gone=lambda e: False)
@@ -1159,23 +1186,25 @@ class StarterTest(unittest.TestCase):
             return subprocess.CompletedProcess(
                 cmd, code, out, "admission: no answer" if code else "")
         code = self.exits.get(cmd[0], 0)
-        if isinstance(code, Exception):
+        if isinstance(code, BaseException):
             raise code
         return subprocess.CompletedProcess(cmd, code)
 
-    def start(self, run=None, environ=None):
+    def tell(self, launch, message):
+        self.calls.append((["tell"], {}))
+        self.told.append((launch.get("notify"), message))
+
+    def start(self, run=None, environ=None, tell=None):
         return deferred_launch.start_admitted(
             ADMISSION, self.ledger, environ=environ or {"HOME": "/h"},
-            run=run or self.answer, err=self.err,
-            tell=lambda launch, message: self.told.append(
-                (launch["notify"], message)))
+            run=run or self.answer, err=self.err, tell=tell or self.tell)
 
     def admission_calls(self):
         return [cmd for cmd, _ in self.calls if cmd[:1] == ADMISSION]
 
     def starts(self):
         return [(cmd, kwargs) for cmd, kwargs in self.calls
-                if cmd[:1] != ADMISSION]
+                if cmd[:1] not in (ADMISSION, ["tell"])]
 
     def test_each_reserved_launch_starts_on_its_reservation(self):
         self.reserve("k1", ["foreman.py", "a"],
@@ -1200,13 +1229,29 @@ class StarterTest(unittest.TestCase):
         # The relay's design (formal/admission_holder_release.tla, Variant
         # "relay"): the starter, the reservation's holder, outlives the
         # foreman it starts, which hands the run on before it exits.
+        # The child says its pid, blocks until the test releases it, then
+        # writes its arguments: a starter that returned without waiting
+        # would leave it running, or exited but not reaped.
         marker = os.path.join(self.root, "ran")
+        blocker, release = blocked_child(os.path.join(self.root, "block"))
         self.reserve("k1", [
             sys.executable, "-c",
-            "import sys, time; time.sleep(0.5); "
-            "open(sys.argv[1], 'w').write(' '.join(sys.argv[2:]))",
-            marker], cwd=self.root)
+            "import os, sys; "
+            "open(sys.argv[1] + '.pid', 'w').write(str(os.getpid())); "
+            "open(sys.argv[2]).read(); "
+            "open(sys.argv[1], 'w').write(' '.join(sys.argv[3:]))",
+            marker, blocker[-1]], cwd=self.root)
         self.decisions = [("reserved: k1\n", 0)]
+        released = threading.Thread(target=release)
+        released.start()
+
+        def unblock():
+            # A starter that never ran the child leaves release waiting
+            # for a reader; a reader's open lets it finish (man 7 fifo).
+            if released.is_alive():
+                os.close(os.open(blocker[-1], os.O_RDONLY | os.O_NONBLOCK))
+            released.join()
+        self.addCleanup(unblock)
 
         def run(cmd, **kwargs):
             if cmd[:1] == ADMISSION:
@@ -1218,6 +1263,10 @@ class StarterTest(unittest.TestCase):
         self.assertEqual(result, [("k1", "started")])
         with open(marker, encoding="utf-8") as f:
             self.assertEqual(f.read(), "--detach --reservation-id k1")
+        with open(marker + ".pid", encoding="utf-8") as f:
+            pid = int(f.read())
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pid, 0)
 
     def test_a_failed_start_releases_its_reservation_and_tells(self):
         self.reserve("k1", ["bad"], notify=["wake", "S"])
@@ -1233,10 +1282,99 @@ class StarterTest(unittest.TestCase):
             ADMISSION + ["decide"],
             ADMISSION + ["decide", "--event", "start-failed",
                          "--reservation-id", "k1"]])
+        # The launcher is told after the release, which it is told of.
+        self.assertEqual([cmd[:2] for cmd, _ in self.calls], [
+            ADMISSION + ["decide"], ["bad", "--detach"],
+            ADMISSION + ["decide"], ["tell"],
+            ["foreman.py", "--detach"]])
         ((notify, message),) = self.told
         self.assertEqual(notify, ["wake", "S"])
         self.assertIn("k1", message)
         self.assertIn("exit 2", message)
+        self.assertIn("its reservation is released", message)
+
+    def test_a_failed_start_whose_release_has_no_answer_says_so(self):
+        self.reserve("k1", ["bad"], notify=["wake", "S"])
+        self.exits = {"bad": 2}
+        self.decisions = [("reserved: k1\n", 0), ("", 3)]
+
+        result = self.start()
+
+        self.assertEqual(result, [("k1", "start failed: exit 2")])
+        ((_, message),) = self.told
+        self.assertNotIn("is released", message)
+        self.assertIn("gave no answer", message)
+        self.assertIn("no answer", self.err.getvalue())
+
+    def test_a_notify_that_cannot_run_is_said_and_the_rest_start(self):
+        self.reserve("k1", ["bad"], notify=["/nonexistent/wake"])
+        self.reserve("k2", ["foreman.py"])
+        self.exits = {"bad": 2}
+        self.decisions = [("reserved: k1\nreserved: k2\n", 0), ("", 0)]
+
+        result = self.start(tell=deferred_launch.tell_launcher)
+
+        self.assertEqual(result, [("k1", "start failed: exit 2"),
+                                  ("k2", "started")])
+        self.assertIn("/nonexistent/wake", self.err.getvalue())
+
+    def test_a_launch_reservation_with_no_launch_is_a_failed_start(self):
+        # No drainer starts a launch: one with nothing to start is released.
+        self.reserve("k1", None)
+        self.decisions = [("reserved: k1\n", 0), ("", 0)]
+
+        result = self.start()
+
+        self.assertEqual(result, [("k1", "start failed: no launch kept")])
+        self.assertEqual(self.starts(), [])
+        self.assertEqual(self.admission_calls()[1], ADMISSION + [
+            "decide", "--event", "start-failed", "--reservation-id", "k1"])
+
+    def test_a_starter_that_unwinds_releases_what_it_did_not_start(self):
+        self.reserve("k1", ["foreman.py", "a"])
+        self.reserve("k2", ["interrupted"])
+        self.reserve("k3", ["foreman.py", "c"])
+        self.exits = {"interrupted": KeyboardInterrupt()}
+        self.decisions = [("reserved: k1\nreserved: k2\nreserved: k3\n", 0)]
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.start()
+
+        self.assertEqual(self.admission_calls()[1:], [ADMISSION + [
+            "reservation-failed", "--reservation-id", "k2",
+            "--reservation-id", "k3"]])
+
+    def test_a_release_on_unwind_that_fails_keeps_the_first_error(self):
+        self.reserve("k1", ["interrupted"])
+        self.exits = {"interrupted": KeyboardInterrupt()}
+        self.decisions = [("reserved: k1\n", 0), ("", 3)]
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.start()
+
+        self.assertIn("not released", self.err.getvalue())
+
+    def test_a_decide_that_cannot_run_starts_nothing(self):
+        def run(cmd, **kwargs):
+            raise FileNotFoundError("no admission")
+
+        self.assertEqual(self.start(run=run), [])
+        self.assertIn("gave no answer: no admission", self.err.getvalue())
+
+    def test_admit_waiting_runs_admission_on_its_own_ledger(self):
+        calls = []
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(
+                os.environ, {"HOME": home}), mock.patch.object(
+                    deferred_launch, "start_admitted",
+                    lambda cmd, ledger, err: calls.append((cmd, ledger))
+                    or [("k1", "started")]):
+            self.assertEqual(deferred_launch.admit_waiting(self.err),
+                             [("k1", "started")])
+            ledger = os.path.join(home, ".cache", "dcfs",
+                                  "admission_reservations.json")
+        script = os.path.join(os.path.dirname(os.path.abspath(
+            deferred_launch.__file__)), "admission.py")
+        self.assertEqual(calls, [([sys.executable, "-I", script], ledger)])
 
     def test_a_start_that_cannot_run_is_a_failed_start(self):
         self.reserve("k1", ["gone"])
