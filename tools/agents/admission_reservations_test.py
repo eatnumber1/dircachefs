@@ -1248,10 +1248,11 @@ class ReservationTest(unittest.TestCase):
         self.assertIn("expired quota window for one", why)
 
     def test_a_go_window_begun_late_holds_its_charge_to_its_end(self):
-        # A request ten minutes before the last window's reset begins a
-        # window five hours from that request, not one ending at the
-        # reset: its charge still holds a minute after the reset, before
-        # any row of the new window (F1242).
+        # A request four hours and fifty minutes after the last window's
+        # reset begins a window five hours from that request, not one
+        # ending five hours after the reset, ten minutes later: its charge
+        # still holds a minute after that, before any row of the new
+        # window (F1242).
         minute = datetime.timedelta(minutes=1)
         self.go_pools(["test"], NOW - datetime.timedelta(hours=5),
                       NOW - 20 * minute, week_providers=["opencode-go"])
