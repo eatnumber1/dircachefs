@@ -150,9 +150,11 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
         states, and the orchestrator lands the messages it gave. A fix
         commit after the drafts extends the last slice: the orchestrator
         gives that slice its evidence again as 4a asks (the tool, where 4a
-        runs it), revises its draft, and the same reviewer checks it again
-        (Church's reading, 2026-11-27). A branch that 4a does not squash
-        keeps the fix commit on top as the correction on `main`.
+        runs it), revises its draft and every other draft that repeats a
+        statement the new commit corrects, and the same reviewer checks the
+        revised drafts again (Church's reading, 2026-11-27). A branch that
+        4a does not squash keeps the fix commit on top as the correction
+        on `main`.
       - The squash at land (4a) is not a rewrite of the reviewed branch:
         it is made after review, and the branch keeps its commits.
       A check is row F1251 of `docs/plan/followups/`: each round's tip

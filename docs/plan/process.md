@@ -455,9 +455,11 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
         states, and the orchestrator lands the messages it gave. A fix
         commit after the drafts extends the last slice: the orchestrator
         gives that slice its evidence again as 4a asks (the tool, where 4a
-        runs it), revises its draft, and the same reviewer checks it again
-        (Church's reading, 2026-11-27). A branch that 4a does not squash
-        keeps the fix commit on top as the correction on `main`.
+        runs it), revises its draft and every other draft that repeats a
+        statement the new commit corrects, and the same reviewer checks the
+        revised drafts again (Church's reading, 2026-11-27). A branch that
+        4a does not squash keeps the fix commit on top as the correction
+        on `main`.
       - The squash at land (4a) is not a rewrite of the reviewed branch:
         it is made after review, and the branch keeps its commits.
       A check is row F1251 of `docs/plan/followups/`: each round's tip
@@ -1469,12 +1471,13 @@ quotes its capture or names its path, and pastes nothing from memory.
   The passing capture is not remade each round: step 4's gates show that
   the tip that lands passes (reviewed slices 5a.4). A later run may
   replace it, but never sits beside it; a block that quoted a replaced
-  capture is deleted with it, since a marker must name a committed
-  capture. Why: reviewed slices 3a. A check that counts the test captures
-  a change adds, by their headers' exit status, is row F1252 of
-  `docs/plan/followups/`, which also refuses a test capture whose path no
-  `capture=` marker, no other line of the tip and no commit message of
-  the change names; reviewers enforce the clause until it lands.
+  capture is requoted from the new capture or deleted, since a marker
+  must name a committed capture. Why: reviewed slices 3a. A check that
+  counts the test captures a change adds, by their headers' exit status,
+  is row F1252 of `docs/plan/followups/`, which also refuses a test
+  capture whose path no `capture=` marker, no other line of the tip and
+  no commit message of the change names; reviewers enforce the clause
+  until it lands.
 
 Why: Brooks's S1 worker retyped command output into its report. A quoted
 diff was not the patch it applied and named a symbol that does not exist; a

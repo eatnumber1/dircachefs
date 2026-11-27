@@ -72,12 +72,13 @@ quotes its capture or names its path, and pastes nothing from memory.
   The passing capture is not remade each round: step 4's gates show that
   the tip that lands passes (reviewed slices 5a.4). A later run may
   replace it, but never sits beside it; a block that quoted a replaced
-  capture is deleted with it, since a marker must name a committed
-  capture. Why: reviewed slices 3a. A check that counts the test captures
-  a change adds, by their headers' exit status, is row F1252 of
-  `docs/plan/followups/`, which also refuses a test capture whose path no
-  `capture=` marker, no other line of the tip and no commit message of
-  the change names; reviewers enforce the clause until it lands.
+  capture is requoted from the new capture or deleted, since a marker
+  must name a committed capture. Why: reviewed slices 3a. A check that
+  counts the test captures a change adds, by their headers' exit status,
+  is row F1252 of `docs/plan/followups/`, which also refuses a test
+  capture whose path no `capture=` marker, no other line of the tip and
+  no commit message of the change names; reviewers enforce the clause
+  until it lands.
 
 Why: Brooks's S1 worker retyped command output into its report. A quoted
 diff was not the patch it applied and named a symbol that does not exist; a
