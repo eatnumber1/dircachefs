@@ -238,45 +238,26 @@ tlc_test(
     expect_violation = "Invariant UnbegunIsKnown is violated",
 )
 
-# The lazy cell reaches a meter unread for a whole window, so its
-# StaleMeterRefuses is not vacuous.
-tlc_test(
-    name = "admission_reservation_ledger_lazy_stale_witness_test",
-    resources = "small",
-    size = "small",
-    timeout = "short",
-    config = "MC_admission_reservation_ledger_lazy_stale.cfg",
-    spec = "MC_admission_reservation_ledger.tla",
-    srcs = ["admission_reservation_ledger.tla"],
-    expect_violation = "Invariant MeterNeverStale is violated",
-)
-
-# The lazy cell reaches an unbegun window whose meter went unread for a
-# whole window, so its UnbegunStaleRefuses is not vacuous.
-tlc_test(
-    name = "admission_reservation_ledger_lazy_unread_witness_test",
-    resources = "small",
-    size = "small",
-    timeout = "short",
-    config = "MC_admission_reservation_ledger_lazy_unread.cfg",
-    spec = "MC_admission_reservation_ledger.tla",
-    srcs = ["admission_reservation_ledger.tla"],
-    expect_violation = "Invariant UnbegunReadWithinAWindow is violated",
-)
-
-# The lazy cell reaches a begun window whose meter went unread for a
-# whole window, with a job that fits, so its LazyUnreadRefuses is not
-# vacuous for a begun window.
-tlc_test(
-    name = "admission_reservation_ledger_lazy_begun_witness_test",
-    resources = "small",
-    size = "small",
-    timeout = "short",
-    config = "MC_admission_reservation_ledger_lazy_begun.cfg",
-    spec = "MC_admission_reservation_ledger.tla",
-    srcs = ["admission_reservation_ledger.tla"],
-    expect_violation = "Invariant BegunReadWithinAWindow is violated",
-)
+# The lazy cell reaches a meter unread for a whole window, and a lazy
+# window, unbegun or begun, whose meter went unread for a window, so its
+# StaleMeterRefuses and LazyUnreadRefuses are not vacuous.
+[
+    tlc_test(
+        name = "admission_reservation_ledger_lazy_%s_witness_test" % witness,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_admission_reservation_ledger_lazy_%s.cfg" % witness,
+        spec = "MC_admission_reservation_ledger.tla",
+        srcs = ["admission_reservation_ledger.tla"],
+        expect_violation = "Invariant %s is violated" % invariant,
+    )
+    for witness, invariant in {
+        "stale": "MeterNeverStale",
+        "unread": "UnbegunReadWithinAWindow",
+        "begun": "BegunReadWithinAWindow",
+    }.items()
+]
 
 # F983 (Main 491): completed charges released after the meter's lag, and
 # coordinators whose own turns go through admission.
