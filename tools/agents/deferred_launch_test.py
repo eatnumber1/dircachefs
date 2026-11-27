@@ -138,6 +138,18 @@ class DeferredLaunchTest(unittest.TestCase):
             entry_gone=lambda e: False)
         self.assertEqual(self.sweep(gone=["max/reviewer"]), [(ident, "ended")])
 
+    def test_a_claude_review_backend_pins_haiku_even_when_worker_matches(self):
+        worker = "max/haiku"
+        ident = deferred_launch.defer(
+            self.dir, ["foreman.py", "--role", "dcfs-protocol",
+                       "--review-backend", "claude"], "/lane",
+            [worker, worker], "full", [], NOW, entry_gone=lambda e: False)
+        self.assertEqual(self.sweep(gone=[worker]), [(ident, "ended")])
+        self.assertEqual(self.started, [])
+        self.assertEqual(deferred_launch.load(self.dir), [])
+        self.assertEqual(len(self.told), 1)
+        self.assertIn(worker, self.told[0][1])
+
     def test_the_oldest_record_of_a_pool_starts_first_and_one_per_sweep(self):
         late = self.defer(at=NOW + 5)
         early = self.defer(at=NOW)

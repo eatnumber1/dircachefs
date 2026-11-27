@@ -218,6 +218,19 @@ class WaitingSetTest(unittest.TestCase):
     def test_a_whitespace_only_job_model_has_no_entries(self):
         self.assertEqual(admission.job_entries(["--model", "   "]), [])
 
+    def test_an_empty_review_model_has_no_entries(self):
+        for backend in ("agy", "claude", "opencode"):
+            for model in ("", "   "):
+                with self.subTest(backend=backend, model=model):
+                    self.assertEqual(admission.job_entries([
+                        "--model", "worker/m", "--review-backend", backend,
+                        "--review-model", model]), [])
+
+    def test_a_padded_review_model_uses_its_normalized_entry(self):
+        self.assertEqual(admission.job_entries([
+            "--model", "worker/m", "--review-backend", "claude",
+            "--review-model", " haiku "]), ["worker/m", "max/haiku"])
+
     def test_api_jobs_use_the_shared_backend_resolver(self):
         for model in ("api/claude-opus-5-5", " api/claude-opus-5-5 "):
             with self.subTest(model=model):
@@ -5533,6 +5546,55 @@ class MainTranscriptTest(unittest.TestCase):
 
 
 class FundingMeasurementTest(unittest.TestCase):
+    def test_deferred_model_whitespace_does_not_split_funding_demand(self):
+        model = "opencode-go/kimi-k3"
+        with tempfile.TemporaryDirectory() as directory:
+            for index, raw in enumerate((model, " " + model + " ", "   ")):
+                admission.deferred_launch.defer(
+                    directory, ["s", "lane", "--model", raw], directory,
+                    [model], "full", [], 123 + index,
+                    environ={"DCFS_DISPATCHER_STATE": "/sessions/one"},
+                    entry_gone=lambda entry: False)
+            with mock.patch.object(admission.tell, "coordinator_name",
+                                   return_value="owner"):
+                demand, order = admission._chain_demand({
+                    "deferred": directory, "efforts": "unused"})
+        self.assertEqual(demand, {("owner", model): 2})
+        self.assertEqual(order[("owner", model)][1], 123)
+
+    def test_normalized_deferred_demand_finds_measured_worker_cost(self):
+        model = "opencode-go/kimi-k3"
+        for raw, count in ((" " + model + " ", 1), ("   ", 0)):
+            with self.subTest(raw=raw), \
+                    tempfile.TemporaryDirectory() as directory:
+                admission.deferred_launch.defer(
+                    directory, ["s", "lane", "--model", raw], directory,
+                    [model], "full", [], 123,
+                    environ={"DCFS_DISPATCHER_STATE": "/sessions/one"},
+                    entry_gone=lambda entry: False)
+                with mock.patch.object(admission.tell, "coordinator_name",
+                                       return_value="owner"):
+                    demand, _ = admission._chain_demand({
+                        "deferred": directory, "efforts": "unused"})
+                context = {
+                    "tree": {}, "remaining": {}, "pools": [],
+                    "ledger": None, "history": [], "now": NOW,
+                    "funding": {"samples": [{"model": model,
+                        "worker_costs": {"worker": 2},
+                        "worker_service_seconds": 6}]}}
+                levels = [{"owner": "owner", "points_per_job": {}}]
+                with mock.patch.object(admission, "_chain_levels",
+                                       return_value=(levels, [NOW])), \
+                        mock.patch.object(admission.dependencies,
+                                          "joint_supply",
+                                          return_value={"units": 10}):
+                    bodies = [admission._fund_chain(leaf, name, jobs, context)
+                              for (leaf, name), jobs in demand.items()]
+                self.assertEqual(len(bodies), count)
+                for body in bodies:
+                    self.assertEqual(body["model"], model)
+                    self.assertEqual(body["uncertain"], [])
+
     def episode(self, **extra):
         return dict({"id": "turn-1", "owner": "owner", "state": "/sessions/one",
             "pools": ["coordinator"], "reads": 20, "service_seconds": 10,

@@ -12878,6 +12878,66 @@ models = ["max/claude-opus-5-5#high"]
         self.assertEqual(code, 2, err)
         self.assertIn("--model", err)
 
+    def test_an_empty_review_model_is_refused_before_launch(self):
+        for model in ("", "   "):
+            for single in (True, False):
+                with self.subTest(model=model, single=single):
+                    argv = ["s", self.root]
+                    argv += (["prompt.md", "--single", "--read-only"]
+                             if single else ["branch", "prompt.md"])
+                    argv += ["--model", "gemini-3.8-flash-high",
+                             "--review-model", model]
+                    code, err, run, _ = self._main(argv=argv)
+                    self.assertEqual(code, 2, err)
+                    self.assertIn(
+                        "--review-model names an empty model; name one", err)
+                    run.assert_not_called()
+                    self.launch.assert_not_called()
+
+    def test_a_wrong_backend_cannot_hide_a_different_typed_model(self):
+        cases = (
+            ("max/claude-opus-5-5#high", "agy", "haiku",
+             "dcfs-protocol"),
+            ("agy/gemini-3.8-flash-high", "claude", "gemini-3.8-pro-high",
+             "dcfs-mechanical"),
+            ("opencode-go/kimi-k3", "claude", "yubaba/qwen3.8-27b",
+             "dcfs-protocol"),
+            ("api/claude-opus-5-5#high", "opencode", "api/claude-haiku-5-5",
+             "dcfs-protocol"))
+        for pick, backend, model, role in cases:
+            with self.subTest(pick=pick):
+                self._protocol_pick(pick)
+                code, err, _, _ = self._main(
+                    "--role", role, "--backend", backend, "--model", model)
+                self.assertEqual(code, 2, err)
+                self.assertIn(f"--model {model} would run", err)
+                self.assertIn(f"not the pick {pick}", err)
+                self.assertNotIn("drop --backend", err)
+
+    def test_non_claude_effort_cannot_hide_a_different_model(self):
+        for pick, model in (
+                ("agy/gemini-3.8-flash-high", "gemini-3.8-pro-high"),
+                ("opencode-go/kimi-k3", "yubaba/qwen3.8-27b")):
+            with self.subTest(pick=pick):
+                self._protocol_pick(pick)
+                code, err, _, _ = self._main(
+                    "--role", "dcfs-protocol", "--model", model,
+                    "--effort", "high")
+                self.assertEqual(code, 2, err)
+                self.assertIn(f"--model {model} would run", err)
+                self.assertIn(f"not the pick {pick}", err)
+                self.assertNotIn("Drop --effort to run the pick", err)
+
+    def test_a_variant_mismatch_needs_more_than_dropping_effort(self):
+        self._protocol_pick("opencode-go/m#high")
+        code, err, _, _ = self._main(
+            "--role", "dcfs-protocol", "--model", "opencode-go/m",
+            "--effort", "high")
+        self.assertEqual(code, 2, err)
+        self.assertIn("--effort high", err)
+        self.assertNotIn("Drop --effort to run the pick", err)
+        self.assertIn("drop --model and --effort", err)
+
     def test_a_role_refuses_a_conflicting_backend_or_effort(self):
         # A model-less --role run takes the pick's backend and effort: an
         # explicit --backend or --effort that is not the pick's is refused,
