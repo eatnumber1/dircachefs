@@ -1473,12 +1473,15 @@ def start_sweep(env, command):
 def sweep_deferred_launches(env):
     """Starts the sweep of the deferred launches (deferred_launch.py) when
     foreman.py has left any in `state_dir`/deferred-launches, where it keeps
-    them by default. It does not wait for a Claude reading: a launch waits
-    for its own pool, and the sweep is what asks again."""
+    them by default, or when admission's waiting set has work for its
+    starter, the sweep (admission_waits). It does not wait for a Claude
+    reading: a launch waits for its own pool, and the sweep is what asks
+    again."""
     if not env.state_dir:
         return
     path = os.path.join(env.state_dir, "deferred-launches")
-    if not glob.glob(os.path.join(path, "dl-*.json")):
+    if not (glob.glob(os.path.join(path, "dl-*.json"))
+            or admission_waits(env.state_dir)):
         return
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                           "deferred_launch.py")
@@ -1488,6 +1491,25 @@ def sweep_deferred_launches(env):
     except (OSError, subprocess.SubprocessError) as e:
         env.stderr.write("dashboard_lanes: sweep of the deferred launches: "
                          "%r\n" % (e,))
+
+
+def admission_waits(state_dir):
+    """Whether admission's ledger in `state_dir` (admission.py's
+    DEFAULT_RESERVATIONS) holds an entry of the waiting set, or a
+    reservation a join's walk left with no holder for the next decision's
+    caller, which admission_reservations.Ledger.claim stamps (F1100):
+    either is the starter's to decide. The ledger is only read here, and
+    one that cannot be read starts nothing."""
+    try:
+        with open(os.path.join(state_dir, "admission_reservations.json"),
+                  encoding="utf-8") as f:
+            body = json.load(f)
+        return bool(body.get("waiting")) or any(
+            "holder" in entry and entry["holder"] is None
+            and not entry.get("completed_at")
+            for entry in body.get("reservations", {}).values())
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def sweep_main_inbox(env):

@@ -1572,9 +1572,9 @@ reservation (`formal/admission_holder_release.tla:RunningKept`),
 provided the starter does not exit between its job's fork and the
 job's exec: a job counts as running only once the scan sees a
 `foreman.py` carrying `--reservation-id`, which is after the exec.
-No launcher starts a job with `--reservation-id` yet (above); the one
-that will, F1100's starter, must start the job through
-`subprocess.Popen` or anything else that waits for the exec. `Popen`
+F1100's starter (`deferred_launch.py sweep`, below) starts the job
+through `subprocess.run`, which waits for the exec and then for the
+foreman's exit; `subprocess.run` starts it with `Popen`, and `Popen`
 returns only after the child's exec (CPython v3.12.3, `Lib/subprocess.py`,
 `Popen._execute_child` for POSIX: "Wait for exec to fail or succeed").
 A shell's `&` followed by the shell's exit does not wait, and loses the
@@ -1944,6 +1944,21 @@ meanwhile is refused (exit 2) and records nothing; a re-run that is refused
 for good or crashes ends its record and wakes the launcher once; a re-run that
 is deferred again does not wake the launcher. `list` prints the records.
 
+Before the records, the sweep is the starter of admission's waiting set
+(F1100, `start_admitted`): it runs `admission.py decide`, which reserves
+the waiting entries that fit with the sweep as their holder, and starts
+each reserved launch from the launch object its reservation keeps: the
+argv with `--detach --reservation-id KEY`, in the launch's `cwd` and its
+`env` over the sweep's own environment. It waits for that foreman to
+exit, so the reservation's holder outlives it
+(`formal/admission_holder_release.tla`, Variant "relay"), and prints
+`KEY\tstarted`. A start that exits nonzero or cannot run is
+`decide --event start-failed --reservation-id KEY`, which releases the
+reservation and decides again (what it reserves is started in turn), and
+the launcher is told through the launch's notify command. A reservation
+with no launch (a turn's) is not started, and a decide with no answer
+starts nothing and is said on stderr.
+
 A record's buckets (F974) are the pools admission charges its entries to
 (`admission.pools_of` over admission's pools file, `DCFS_POOLS`), so pools
 drawn together block together: agy's Flash and Carbon share the Gemini week
@@ -1997,8 +2012,9 @@ keeps and no one reads, only when it could not be queued. The model is
 
 The sweep is run by
 `dashboard_lanes.py sweep-deferred`, which the `ExecStartPost` of
-`dcfs-dashboard-refresh.service` calls (F653); the foreman exit does not
-trigger it yet. That unit is a oneshot with `KillMode=control-group`, which
+`dcfs-dashboard-refresh.service` calls (F653), when a record is left or
+admission's ledger holds a waiting entry or an unclaimed reservation; the
+foreman exit does not trigger it yet. That unit is a oneshot with `KillMode=control-group`, which
 kills what is left in its cgroup when it ends, and `start_new_session` stays
 in the cgroup. Under a unit (systemd sets `INVOCATION_ID`) the sweeps start
 through `systemd-run --user --collect --no-block` with `KillMode=process`

@@ -30,6 +30,11 @@ record when it passes every check and rewrites the reason when it is refused
 again. A record just tried is left alone for
 CLAIM_SECONDS, the time its admission may take.
 
+The sweep is also the starter of admission's waiting set (F1100,
+start_admitted): before the records, it runs admission's decide and starts
+each launch the decision reserved, as foreman.py with `--detach` and
+`--reservation-id KEY`, and waits for that foreman to exit.
+
 Before it tries the records, the sweep tells of idle pools (F971,
 idle_pools): a free pool, or a perishable one in its last ramp, that
 refused work waits for while no job holds it.
@@ -527,6 +532,84 @@ def start_again(rec, popen=subprocess.Popen, environ=None):
           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def start_admitted(admission_cmd, ledger_path, environ=None,
+                   run=subprocess.run, err=sys.stderr, tell=tell_launcher):
+    """The starter of admission's waiting set (F1100): `admission_cmd
+    decide` reserves the waiting entries that fit, with this process as
+    their holder, and each reserved launch starts from the launch object
+    its reservation keeps (launch_object) as foreman.py with `--detach
+    --reservation-id KEY`. The starter waits for that foreman to exit, so
+    the reservation's holder outlives the foreman, which hands it on to its
+    run (formal/admission_holder_release.tla, Variant "relay"). A start
+    that fails is the start-failed event: it releases the reservation and
+    decides again, and its launcher is told. Returns (key, what happened)
+    for each key a decision reserved; a decision with no answer is said on
+    `err` and starts nothing."""
+    environ = os.environ if environ is None else environ
+    results = []
+    queue = _decide(admission_cmd, [], run, err)
+    while queue:
+        key = queue.pop(0)
+        launch = None
+        try:
+            launch = admission_reservations.read(ledger_path).body[
+                "reservations"][key].get("launch")
+            if launch is None:
+                # A turn's reservation is its drainer's to start.
+                results.append((key, "no launch"))
+                continue
+            env = {k: v for k, v in environ.items() if k not in LAUNCHER_ENV}
+            env.update(launch.get("env") or {})
+            done = run(list(launch["argv"]) + [
+                "--detach", "--reservation-id", key],
+                cwd=launch.get("cwd") or None, env=env,
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, check=False)
+            why = None if done.returncode == 0 else "exit %d" % (
+                done.returncode)
+        except (OSError, ValueError, KeyError, TypeError,
+                AttributeError) as e:
+            why = str(e)
+        if why is None:
+            results.append((key, "started"))
+            continue
+        results.append((key, "start failed: " + why))
+        tell(launch or {}, "admission's entry %s did not start (%s); its "
+             "reservation is released" % (key, why))
+        queue.extend(_decide(admission_cmd, [
+            "--event", "start-failed", "--reservation-id", key], run, err))
+    return results
+
+
+def _decide(admission_cmd, event, run, err):
+    """The keys `admission_cmd decide` reserved, or none when it gives no
+    answer, which is said on `err`."""
+    try:
+        done = run(list(admission_cmd) + ["decide"] + event,
+                   stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                   check=False)
+    except OSError as e:
+        print("deferred_launch: admission's decide gave no answer: %s" % e,
+              file=err)
+        return []
+    if done.returncode != 0:
+        print("deferred_launch: admission's decide gave no answer (exit "
+              "%d): %s" % (done.returncode, (done.stderr or "").strip()),
+              file=err)
+        return []
+    return [line[len("reserved: "):] for line in done.stdout.splitlines()
+            if line.startswith("reserved: ")]
+
+
+def admit_waiting(err):
+    """start_admitted with admission.py itself and its own ledger."""
+    admission = _admission()
+    return start_admitted(
+        [sys.executable, "-I", os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "admission.py")],
+        admission.expand(admission.DEFAULT_RESERVATIONS), err=err)
+
+
 def chain_entry_gone(chains_path=None, environ=None):
     """A function: whether an entry is on no role's list of the chains. The
     chains carry `#effort` variants (max/NAME#low) that a run's
@@ -545,7 +628,8 @@ def chain_entry_gone(chains_path=None, environ=None):
 
 
 def main(argv=None, out=sys.stdout, err=sys.stderr, clock=time.time,
-         tell=None, start=None, proc_root="/proc", to_main=None):
+         tell=None, start=None, proc_root="/proc", to_main=None,
+         admit=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--dir", default=None)
     parser.add_argument("--chains", default=None)
@@ -574,6 +658,8 @@ def main(argv=None, out=sys.stdout, err=sys.stderr, clock=time.time,
     if inputs is None:
         return 1
     pools, state = inputs
+    for key, what in (admit or admit_waiting)(err):
+        print("%s\t%s" % (key, what), file=out)
     told = tell or tell_launcher
     running = _admission().running_models(proc_root, {os.getpid()})
     for ident, name, _ in idle_pools(dir_, clock(), pools, state, told,
