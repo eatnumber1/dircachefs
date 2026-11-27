@@ -1,0 +1,2 @@
+2026-11-27	F1250	8	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	contract-claim	docs/rules/process/rules-review.md	docs/rules/process/reviewed-slices.md:142	3a ran test_first_tool on every slice, though 4a skips refactor and mutation slices	no	fixed 3a9ab7f05
+2026-11-27	F1250	8	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	contract-claim	docs/rules/process/rules-review.md	docs/rules/process/reviewed-slices.md:142	the drafts of those slices had no report to quote	no	fixed 3a9ab7f05

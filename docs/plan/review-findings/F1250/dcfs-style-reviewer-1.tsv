@@ -1,0 +1,4 @@
+2026-11-27	F1250	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	docs	docs/rules/process/cite-relays-by-row.md	docs/rules/process/reviewed-slices.md:13	index_text credited Main's reword exception to russ and omitted the rebase and squash carve-outs	no	fixed 74d50bd95
+2026-11-27	F1250	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	docs	docs/rules/process/cite-relays-by-row.md	docs/rules/process/evidence-from-captures.md:40	'the reading below is the author's' named no author	no	fixed 74d50bd95
+2026-11-27	F1250	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	docs	docs/rules/process/rules-review.md	docs/rules/process/evidence-from-captures.md:40	3a's mid-review failing test had no allowed capture under the one-capture clause	no	fixed 74d50bd95
+2026-11-27	F1250	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	docs	docs/rules/style/no-round-narration.md	docs/rules/process/reviewed-slices.md:74	the Why narrated that week's review rounds	no	fixed 74d50bd95

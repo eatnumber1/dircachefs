@@ -1,0 +1,2 @@
+2026-11-27	F1250	3	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	docs	docs/rules/style/prose-style.md	docs/rules/process/reviewed-slices.md:13	index_text had a stray space before a semicolon and said the rewrite, not the rebase, made the message false	could	fixed 1c7a5f9a9
+2026-11-27	F1250	3	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	docs	docs/rules/process/cite-relays-by-row.md	docs/rules/index-process.md:63	the index line credited to Main parts that 3a calls Church's reading	no	fixed 1c7a5f9a9

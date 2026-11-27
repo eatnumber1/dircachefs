@@ -1,0 +1,3 @@
+2026-11-27	F1250	7	rules-reviewer/claude-opus-5-5/default	blocker	contract-claim	docs/rules/process/rules-review.md	docs/rules/process/reviewed-slices.md:142	4a runs test_first_tool per slice, not at the tip	no	fixed 107d2a853
+2026-11-27	F1250	7	rules-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/process/rules-review.md	docs/rules/process/evidence-from-captures.md:47	'has its one failing capture' read as an obligation under an 'at most' rule	no	fixed 107d2a853
+2026-11-27	F1250	7	rules-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/style/mechanize-rules.md	docs/rules/process/reviewed-slices.md:120	the stale-hash ban had a cheap check and no row named it	could	fixed 107d2a853

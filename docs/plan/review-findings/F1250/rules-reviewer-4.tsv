@@ -1,0 +1,3 @@
+2026-11-27	F1250	4	rules-reviewer/claude-opus-5-5/default	blocker	contract-claim	docs/rules/process/rules-review.md	docs/plan/followups/F1252.tsv:1	test captures were undefined, max(1, N) disagreed with the per-slice count, and the rule contradicted itself	no	fixed 562b33f96
+2026-11-27	F1250	4	rules-reviewer/claude-opus-5-5/default	blocker	contract-claim	docs/rules/process/docs-are-code.md	docs/rules/process/reviewed-slices.md:136	the squash message check was given to a reviewer though no round reads the squash	no	fixed 562b33f96
+2026-11-27	F1250	4	rules-reviewer/claude-opus-5-5/default	blocker	contract-claim	docs/rules/process/docs-are-code.md	docs/rules/process/reviewed-slices.md:137	'a branch that lands by fast-forward' though every branch does	no	fixed 562b33f96

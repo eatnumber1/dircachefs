@@ -1,0 +1,2 @@
+2026-11-27	F1250	10	rules-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/process/rules-review.md	docs/rules/process/evidence-from-captures.md:57	a block quoting a replaced capture had to be deleted, not requoted	no	fixed de8a00183
+2026-11-27	F1250	10	rules-reviewer/claude-opus-5-5/default	blocker	contract-claim	docs/rules/process/rules-review.md	docs/rules/process/reviewed-slices.md:151	a later fix could leave an earlier slice's draft repeating a corrected statement	no	fixed de8a00183

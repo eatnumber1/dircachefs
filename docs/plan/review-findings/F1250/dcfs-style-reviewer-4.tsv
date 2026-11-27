@@ -1,0 +1,2 @@
+2026-11-27	F1250	4	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	naming	docs/rules/process/docs-are-code.md	docs/rules/process/reviewed-slices.md:123	FIXES-APPLIED appears nowhere in tools/agents, whose verdict is NITS-FIXED	could	fixed 562b33f96
+2026-11-27	F1250	4	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/style/commit-body.md	docs/rules/process/reviewed-slices.md:123	1c7a5f9a9's body repeated FIXES-APPLIED	no	fixed 562b33f96

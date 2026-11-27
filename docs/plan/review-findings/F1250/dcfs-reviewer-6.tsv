@@ -1,0 +1,2 @@
+2026-11-27	F1250	6	dcfs-reviewer/max/claude-opus-5-5	blocker	contract-claim	docs/rules/process/rules-review.md	docs/rules/process/reviewed-slices.md:139	the draft given before the check could not hold 4a's test_first_tool report	no	fixed b91e2ab33
+2026-11-27	F1250	6	dcfs-reviewer/max/claude-opus-5-5	blocker	contract-claim	docs/rules/process/rules-review.md	docs/plan/followups/F1251.tsv:1	an empty correction commit had no patch-id, so a patch-keeping rebase would be refused	no	fixed b91e2ab33

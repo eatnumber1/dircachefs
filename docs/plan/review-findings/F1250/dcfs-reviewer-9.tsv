@@ -1,0 +1,2 @@
+2026-11-27	F1250	9	dcfs-reviewer/max/claude-opus-5-5	blocker	contract-claim	docs/rules/process/rules-review.md	docs/plan/followups/F1252.tsv:1	the marker refusal refused captures named in a commit message or by path, which the rule allows	no	fixed 71de26bed
+2026-11-27	F1250	9	dcfs-reviewer/max/claude-opus-5-5	blocker	docs	docs/rules/process/rules-review.md	docs/rules/process/reviewed-slices.md:171	other kept commits were left to reviewers with no criterion	no	fixed 71de26bed
