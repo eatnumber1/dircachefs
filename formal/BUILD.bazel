@@ -674,6 +674,29 @@ tlc_test(
     expect_violation = "Invariant RunningKept is violated",
 )
 
+# F1100 plan item 3's starter starts a job with --detach, a relay of two
+# processes carrying the key; the starter waits for the first to exit.
+tlc_test(
+    name = "admission_holder_release_relay_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "MC_admission_holder_release_relay.cfg",
+    spec = "admission_holder_release.tla",
+)
+
+tlc_test(
+    name = "known_bug_admission_holder_release_relay_no_wait_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_holder_release_relay_no_wait.cfg",
+    spec = "admission_holder_release.tla",
+    expect_violation = "Invariant RunningKept is violated",
+)
+
 # Admission's waiting set, over the combined model's predicate.
 tlc_test(
     name = "admission_waiting_set_tokens_test",
