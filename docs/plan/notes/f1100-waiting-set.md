@@ -1599,8 +1599,9 @@ the relay's design cell:
 445 states generated, 238 distinct states found, 0 states left on queue.
 ```
 
-and the end of `relayNoWait`'s counterexample, the first foreman gone
-and the detached run running with its reservation failed:
+and the first five variables of the last state of `relayNoWait`'s
+counterexample, the first foreman gone and the detached run running with
+its reservation failed:
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_relay_green.log
 /\ seenStarted = FALSE
@@ -1623,15 +1624,30 @@ the decision reserved from the launch object its reservation keeps, as
 `ARGV --detach --reservation-id KEY` in the launch's `cwd`, its `env`
 over the sweep's own (less `LAUNCHER_ENV`). It waits for that foreman to
 exit (`subprocess.run`), the relay's obligation above. A start that exits
-nonzero, or cannot run, is the start-failed event
-(`decide --event start-failed --reservation-id KEY`): the reservation
-is released, the launcher is told through the launch's notify command,
-and what that decision reserves is started in turn. A reservation with
-no launch, a turn's, is left to its drainer, and a decide with no answer
-starts nothing and is said on stderr.
+nonzero, or cannot run, and a launch's reservation that keeps no launch,
+is the start-failed event
+(`decide --event start-failed --reservation-id KEY`): the reservation is
+released, and what that decision reserves is started in turn. Only then
+is the launcher told, through the launch's notify command, whether the
+reservation was released or decide gave no answer, since a message sent
+first would say what had not happened yet; a notify command that cannot
+run is said on stderr and the queue goes on. If the starter unwinds, the
+reservations it has not started are released (`reservation-failed`, as
+`foreman.py:Unstarted` does), and the exception it unwinds is kept. A
+decide with no answer starts nothing and is said on stderr.
+
+A turn's reservation is its drainer's to start. Stamped with the sweep as
+holder, it would be failed by the next decide's `release_dead` once the
+sweep exited, so `Ledger.claim` leaves a turn's reservation unclaimed and
+`decide` unclaims the turns it reserves, but for a join of the turn
+itself, whose joiner holds it. The sweep reads admission's ledger for its
+records after the starter's decision, which writes it: read before, a
+pool that decision reserved was told idle.
 `tools/agents/dashboard_lanes.py:admission_waits` runs the sweep when the
-ledger holds a waiting entry or an open reservation with a null holder
-(the test `Ledger.claim` stamps), not only when a record is left.
+ledger holds a waiting entry or a launch's open reservation with a null
+holder, not only when a record is left. A ledger it cannot read, or one
+of no objects, is said on stderr and starts nothing, rather than reading
+as no work.
 
 The tests fail first, at ede410fd7, in `captures/f1100_b_starter_red.log`:
 the starter does not exist, and the dashboard does not start the sweep
@@ -1658,10 +1674,43 @@ Executed 2 out of 2 tests: 2 tests pass.
 The captures name c722a04e0, d6f5390aa, ede410fd7 and 24aecc880, kept
 as `refs/keep/f1100-b-cap-c722a04e0`, `refs/keep/f1100-b-cap-d6f5390aa`,
 `refs/keep/f1100-b-cap-ede410fd7` and `refs/keep/f1100-b-cap-24aecc880`:
-the branch's model tests, model, tests and code commits have their trees,
-with messages that quote these captures. They ran with
-`--test_summary=short`, so their bodies hold Bazel's line for each
-target.
+the branch's model tests, model, tests and code commits have their
+trees. They ran with `--test_summary=short`, so their bodies hold
+Bazel's line for each target.
+
+The tests of the release before the launcher is told, of a release on
+unwind, of a launch reservation with no launch, of a turn left unclaimed,
+of the ledger read after the decision and of an unreadable ledger fail
+first, at 960191031, in `captures/f1100_b_release_red.log`. Among them:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_release_red.log
+AssertionError: Lists differ: [('k1', 'no launch')] != [('k1', 'start failed: no launch kept')]
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_release_red.log
+AssertionError: {'pid': 2, 'start_time': '100'} is not None
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_release_red.log
+AssertionError: Lists differ: ['launch', 'turn'] != ['launch']
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_release_red.log
+Executed 4 out of 4 tests: 4 fail locally.
+```
+
+With the code, at 34116ee84, they pass with foreman's tests and the
+holder release's five cells, in
+`captures/f1100_b_release_green.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_release_green.log
+Executed 10 out of 10 tests: 10 tests pass.
+```
+
+They are kept as `refs/keep/f1100-b-cap-960191031` and
+`refs/keep/f1100-b-cap-34116ee84`, the trees of the branch's tests and
+code commits but for the note and its captures, which are no input of
+the runs.
 
 ## The known bugs
 
@@ -4190,6 +4239,16 @@ passes with the repository's shape and style checks, in
 ```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_slice8_green.log
 Executed 13 out of 13 tests: 13 tests pass.
 ```
+
+**The starter's Weakens judgment.** The starter's tests commit has one
+`Weakens:` reason, for the test that the starter waits for the foreman
+it starts. It is not a dcfs test, so Main judged it:
+
+Weakens-judged: 9449ed499 (Main, 2026-11-27: accepted: the sleep becomes
+a FIFO the test releases; the marker assertion is kept, and a
+reaped-child assertion is added)
+
+The judgment holds for that reason whatever the commit's hash.
 
 **Which events run Decide:**
 

@@ -1,0 +1,18 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_output=errors --nocache_test_results --test_summary=short //tools/agents:deferred_launch_test //tools/agents:admission_test //tools/agents:admission_reservations_test //tools/agents:dashboard_lanes_test //tools/agents:foreman_test //formal:admission_holder_release_test //formal:admission_holder_release_relay_test //formal:known_bug_admission_holder_release_relay_no_wait_test //formal:known_bug_admission_holder_release_scan_first_test //formal:known_bug_admission_holder_release_exit_before_exec_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: 34116ee84, tree f886cabb25e0
+exit: 0
+date: 2026-11-27T12:44:54Z
+---
+//formal:admission_holder_release_relay_test                             PASSED in 2.2s
+//formal:admission_holder_release_test                                   PASSED in 2.2s
+//formal:known_bug_admission_holder_release_exit_before_exec_test        PASSED in 2.5s
+//formal:known_bug_admission_holder_release_relay_no_wait_test           PASSED in 2.1s
+//formal:known_bug_admission_holder_release_scan_first_test              PASSED in 2.0s
+//tools/agents:admission_reservations_test                               PASSED in 3.0s
+//tools/agents:admission_test                                            PASSED in 13.7s
+//tools/agents:dashboard_lanes_test                                      PASSED in 10.7s
+//tools/agents:deferred_launch_test                                      PASSED in 5.7s
+//tools/agents:foreman_test                                              PASSED in 258.2s
+
+Executed 10 out of 10 tests: 10 tests pass.
