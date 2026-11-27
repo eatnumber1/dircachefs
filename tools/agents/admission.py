@@ -160,16 +160,15 @@ STALE = datetime.timedelta(days=1)
 KIND_WINDOWS = {"session": datetime.timedelta(hours=5),
                 "daily": datetime.timedelta(days=1),
                 "weekly": datetime.timedelta(hours=WEEK_HOURS)}
-# The meters that report a window not begun without a reset, of which the
-# dashboard records no row (dashboard.py, the opencode_go reading): the
-# absence of such a window's row is no sign its meter stopped reporting it,
-# so retired_pools retires none of their pools (Hamming, F966 B4).
-UNRECORDED_UNSTARTED_METERS = frozenset({"opencode_go"})
 # The (meter, window) begun by a request, which new_window_readings reads
 # at zero while unbegun (F1242): only Go's five-hour window
 # (docs/plan/notes/f1242-unbegun-window.md, "The meters"). F1243 keys this
 # on a reading with a null reset and deletes both sets.
 LAZY_WINDOWS = frozenset({("opencode_go", "fiveHour")})
+# Their meters, which report such a window not begun without a reset, of
+# which the dashboard records no row: its absence is no sign the meter
+# stopped reporting it, so retired_pools retires none of their pools (F966).
+UNRECORDED_UNSTARTED_METERS = frozenset(meter for meter, _ in LAZY_WINDOWS)
 
 Decision = collections.namedtuple("Decision", "admitted reason")
 # A running foreman that carries a --reservation-id: its route-qualified
@@ -437,23 +436,35 @@ def new_window_readings(pools, history, now):
     return history + added
 
 
+def _reset_readings(history, name, now):
+    """(when, reset) of each reading of pool `name` taken at or before
+    `now` (readings_at), oldest first.
+
+    A row whose reset is not after its own `when` is no reading (the
+    dashboard once rewrote an ended row as fresh). Raises as readings_at
+    does, and TypeError on a row with no reset.
+    """
+    rows = [(parse_time(row["when"]), parse_time(row["resets"]))
+            for row in readings_at(history, name, now)]
+    return [(when, reset) for when, reset in rows if reset > when]
+
+
 def _meter_read_within(pools, history, pool, now, length):
     """Whether another of `pools` with `pool`'s meter has a reading taken
-    at or before `now` and less than `length` ago whose reset is after it:
-    the meter is live, so its silence about `pool` is a window not begun.
-    Each pool is read as admission reads any (readings_at): one that cannot
-    be read has no reading."""
+    at or before `now` and less than `length` ago (_reset_readings).
+
+    The meter is live, so its silence about `pool` is a window not begun.
+    A pool that cannot be read has no reading.
+    """
     for other in pools:
         if other is pool or other.get("meter") != pool.get("meter"):
             continue
         try:
-            for row in readings_at(history, other["name"], now):
-                when = parse_time(row["when"])
-                if (now < when + length and row.get("resets") is not None
-                        and parse_time(row["resets"]) > when):
-                    return True
+            readings = _reset_readings(history, other["name"], now)
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
+        if any(now < when + length for when, _ in readings):
+            return True
     return False
 
 
@@ -461,17 +472,13 @@ def retired_pools(pools, history, now):
     """The names of the pools whose meter stopped reporting their window
     (F966, Main 449): the window of the pool's last reading ended, and a
     pool of the same meter was read after it ended. Such a window is gone,
-    not stale. A row whose reset is not after its reading is no reading
-    (the dashboard once rewrote an ended row as fresh), and a row that
-    cannot be read is left for the readers that refuse it. A meter of
+    not stale. Its readings are _reset_readings, and a pool that cannot be
+    read is left for the readers that refuse it. A meter of
     UNRECORDED_UNSTARTED_METERS retires no pool.
     """
     def readings(name):
         try:
-            return [(parse_time(row["when"]), parse_time(row["resets"]))
-                    for row in pool_readings(history, name)
-                    if parse_time(row["when"]) <= now
-                    and parse_time(row["resets"]) > parse_time(row["when"])]
+            return _reset_readings(history, name, now)
         except (KeyError, TypeError, ValueError, AttributeError):
             return None
     retired = set()
