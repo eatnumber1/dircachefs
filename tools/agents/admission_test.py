@@ -489,9 +489,9 @@ class WaitingSetTest(unittest.TestCase):
         """A model that loses every pool is judged as check judges it.
 
         A model of no pool is admitted, as check admits it (README, "a
-        model of no pool is admitted"): its entry is reserved with no slot
-        and leaves the set, and the work behind it is judged on its own
-        pools, with no KeyError on the dropped reservation.
+        model of no pool is admitted"): its entry is reserved with no slot,
+        its reservation kept for its starter, and leaves the set, and the
+        work behind it is judged on its own pools.
         """
         self.join("head")
         self.join("same")
@@ -505,6 +505,8 @@ class WaitingSetTest(unittest.TestCase):
             (status, out), (0, "reserved: head\nreserved: same\n"
                             "reserved: other\n"), err)
         self.assertEqual(self.saved().waiting(), {})
+        self.assertEqual(set(self.saved().body["reservations"]),
+                         {"head", "same", "other"})
         self.assertNotIn("matches no pool", err)
 
     def test_unreadable_marks_are_no_answer_holding_no_pool(self):
@@ -1737,6 +1739,21 @@ class WaitingSetTest(unittest.TestCase):
         self.publish()
         for key in ("free", "mine"):
             self.assertEqual(self.command("cancel", key), (0, "", ""), key)
+        self.assertEqual(admission_reservations.read(
+            str(self.root / "ledger.json")).body["reservations"], {})
+
+    def test_cancel_withdraws_a_reserved_entry_of_no_pool(self):
+        """An entry of no pool is reserved with no slot and no charge.
+
+        Its reservation stays with its holder, so the caller's cancel
+        withdraws it (exit 0), not "served"."""
+        self.join("mine", pools=())
+        self.assertEqual(admission.decide(
+            self.ledger, self.judge, NOW,
+            admission_reservations.process_holder(os.getppid()))[0],
+            ["mine"])
+        self.publish()
+        self.assertEqual(self.command("cancel", "mine"), (0, "", ""))
         self.assertEqual(admission_reservations.read(
             str(self.root / "ledger.json")).body["reservations"], {})
 

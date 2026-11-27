@@ -10928,6 +10928,32 @@ class OpencodeBackendTest(unittest.TestCase):
 
         self.assertEqual(self._released(), [["K"]])
 
+    def test_a_refusal_before_admission_releases_the_starters_reservation(
+            self):
+        # The run holds the starter's reservation from its start, so a
+        # refusal before admission's checks, here of a dirty main checkout,
+        # is a start that fails too, and so is an exception there.
+        for error in (None, RuntimeError("lost in the checks")):
+            with self.subTest(error=error), mock.patch.object(
+                    foreman.admission_policy, "main_checkout_of",
+                    return_value="/main"
+            ), mock.patch.object(foreman, "main_checkout_dirt",
+                                 return_value="the main checkout is dirty",
+                                 side_effect=error):
+                self._forget_admission_calls()
+                if error is None:
+                    self.assertEqual(self._gated(
+                        reserve_entry(10.0), stderr=io.StringIO(),
+                        reservation_id="K",
+                        admission_cmd=self._reserving_admission()), 2)
+                else:
+                    with self.assertRaises(RuntimeError):
+                        self._gated(reserve_entry(10.0), stderr=io.StringIO(),
+                                    reservation_id="K",
+                                    admission_cmd=self._reserving_admission())
+
+                self.assertEqual(self._released(), [["K"]])
+
     def test_a_capacity_refusal_exits_2_when_it_may_not_defer(self):
         self._gate_refused(
             reserve_entry(10.0),

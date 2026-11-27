@@ -1871,6 +1871,35 @@ class LaunchTest(unittest.TestCase):
                 body = admission_reservations.read(self.ledger).body
                 self.assertEqual(body["reservations"]["a"]["launch"], launch)
 
+    def test_a_reservation_of_no_pool_keeps_its_launch_until_it_ends(self):
+        # A model of no pool is admitted with no slot and no charge, and
+        # its reservation still carries its holder and launch: a starter
+        # claims it, and only a withdraw, a failure or completion ends it.
+        holder = {"pid": 123, "start_time": "100"}
+        for end in ("withdraw", "claim", "fail", "complete"):
+            with self.subTest(end=end):
+                ledger = self.empty()
+                ledger.join("a", "owner", "launch", [],
+                            ["check", "--reservation-id", "a"], NOW,
+                            launch=LAUNCH)
+                ledger.reserve("a", "owner", "test", {}, NOW, holder=holder)
+                entry = ledger.body["reservations"].get("a", {})
+                self.assertEqual(
+                    (entry.get("slot_pools"), entry.get("launch")),
+                    ([], LAUNCH))
+                if end == "withdraw":
+                    self.assertEqual(ledger.withdraw("a", holder), "removed")
+                elif end == "claim":
+                    ledger.unclaim("a")
+                    self.assertEqual(ledger.claim(holder), ["a"])
+                    continue
+                elif end == "fail":
+                    ledger.fail("a")
+                else:
+                    ledger.complete("a", NOW)
+                    ledger.reconcile(NOW)
+                self.assertNotIn("a", ledger.body["reservations"])
+
     def test_an_invalid_launch_is_refused(self):
         env = LAUNCH["env"]
         bad = {
