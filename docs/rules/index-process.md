@@ -61,10 +61,11 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   commits, with a review for each commit, before eventually asking for a PR into
   main."); once review starts, fixes go on top as new commits and history is not
   rewritten (russ, 2026-11-27: "No rewriting history once review starts: fixes
-  go on top as new commits"), save a message reword a history check demands or a
-  conflict-resolving rebase made necessary by making the message false ; a
-  rebase that keeps the patch and the squash at land are not rewrites (Main's
-  rulings, 2026-11-27, F1250). [process](/docs/rules/process/reviewed-slices.md)
+  go on top as new commits"), save a message reword that a history check
+  demands, or that a conflict-resolving rebase has made necessary by making the
+  message false; a rebase that keeps the patch and the squash at land are not
+  rewrites (Main's rulings, 2026-11-27, rows F1250 and F1253; in part Church's
+  reading, see 3a). [process](/docs/rules/process/reviewed-slices.md)
 - No change introduces a file that independent changes routinely all edit (russ,
   2026-11-20, relayed in Main 835: "I'd also like a rule and a mechanical
   heuristic that prevents us introducing such confict-files."; the rule is
@@ -98,9 +99,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - Command output quoted in a committed document is a byte-exact excerpt of a
   capture file committed beside it, in a fence whose info string is
   capture=PATH, never retyped; a Bazel capture records whether each test ran or
-  was cached (Main, 2026-11-06, F597); russ, 2026-11-27: "One test capture per
-  change" (Church's reading: at most one failing-first capture per tests-only
-  commit and one passing capture at the landing tip).
+  was cached (Main, 2026-11-06, F597); russ, 2026-11-27, row F1250: "One test
+  capture per change" (Church's reading: at most one failing capture per slice
+  or test-adding fix round and one passing capture at the landing tip).
   [process](/docs/rules/process/evidence-from-captures.md)
 - A coordinator claims a lane in `~/.cache/dcfs/lane-owners.md` before using it
   and records its return; a lane with an open claim is never taken without its

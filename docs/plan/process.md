@@ -388,13 +388,15 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       bodies that lost their why) and a capture per round.
       The rest of 3a is not russ's words. Its timing (each change from its
       next round, changes already in review included; past rounds stand),
-      the reword exception, the fix on top of a message found false, the
-      rebase that keeps the patch (Main's "keeps every patch", read as the
-      change's whole patch, which `--rebased-from` compares) and the squash
-      at land are Main's rulings of 2026-11-27, recorded in row F1250, the
-      reword's second case and the false-message fix in Main's messages of
-      that day. The test-first bullet, the keep refs under
-      `refs/keep/<branch>/` and the hashes of commits a reword rebuilds are
+      the reword a history check demands, the rebase that keeps the patch
+      (Main's "keeps every patch", read as the change's whole patch, which
+      `--rebased-from` compares) and the squash at land are Main's rulings
+      of 2026-11-27, recorded in row F1250. The reword after a
+      conflict-resolving rebase and the fix on top of a message found false,
+      with its check at land, are Main's rulings of 2026-11-27, recorded in
+      row F1253. The test-first bullet, the keep refs under
+      `refs/keep/<branch>/`, the hashes of commits a reword rebuilds, which
+      verdicts carry, the empty commit and the landing by fast-forward are
       the author's reading (Church's, 2026-11-27), which Main asked the rule
       to give.
       - Test first is met by the first round's history, the one judged:
@@ -407,12 +409,13 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
         captures](/docs/rules/process/evidence-from-captures.md) allows for
         that tests-only commit.
       - A rebase onto a newer `main` that keeps the change's patch is not a
-        rewrite: the patch is unchanged, and
-        `review_verdict.py record --rebased-from` carries the old tip's
-        verdicts to the new tip, checked by `git patch-id --verbatim` of the
-        two changes (`tools/agents/README.md`, "review_verdict"). A rebase
-        that has to change the patch (a conflict resolved) is allowed, since
-        the merge needs it, and its new tree is reviewed.
+        rewrite: the patch is unchanged. Once the old tip's tree may merge,
+        `review_verdict.py record --rebased-from` carries its verdicts to
+        the new tip, checked by `git patch-id --verbatim` of the two changes
+        (`tools/agents/README.md`, "review_verdict"); before then, in the
+        middle of a review, the review continues on the rebased tip. A
+        rebase that has to change the patch (a conflict resolved) is
+        allowed, since the merge needs it, and its new tree is reviewed.
       - One rewrite is allowed: a reword of a commit message with the tree
         unchanged, in two cases only: when a history check
         (`.github/ci/commit_subjects.sh`, `weakens_tool` or
@@ -422,22 +425,31 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
         truth matters). No tracked text cites the hash of a
         reworded commit or of any commit it rebuilds, and the rebuilt
         commits' old hashes are kept under `refs/keep/<branch>/`. The trees
-        are the same, so the by-tree verdicts carry.
+        are the same, so MERGE verdicts, recorded by tree, carry. A standing
+        FIXES-APPLIED does not: its reviewed commit must stay an ancestor of
+        the commit judged (`nits_fixed_problem` in
+        `tools/agents/review_verdict.py`), so after a reword that rebuilds
+        that commit the reviewer of record confirms the fixes again.
       - A finding that an earlier commit's message is false, where no
         history check demands a reword and no rebase made it false, is
         fixed on top: the next fix commit's body names the commit by its
-        subject and states the correction, and the squash at land (4a)
-        carries the true text (Main's ruling of 2026-11-27, not russ's
-        words: it keeps "fixes go on top" without a rebuild, and the squash
-        makes the landed text true). The squash's message does not repeat a
-        statement that a later fix commit corrected; the reviewer of the
-        landing tip checks it.
+        subject and states the correction (an empty commit,
+        `git commit --allow-empty`, when the round has no other fix). When
+        4a squashes the slice at land, the squashed commit carries the true
+        text (Main's ruling: it keeps "fixes go on top" without a rebuild,
+        and the squash makes the landed text true), and its message does not
+        repeat a statement that a later fix commit corrected; the reviewer
+        of the landing tip checks it. A branch that lands by fast-forward,
+        with no 4a squash (a docs, rules or plan change, or a refactor),
+        keeps the fix commit on top as the correction on `main`.
       - The squash at land (4a) is not a rewrite of the reviewed branch:
         it is made after review, and the branch keeps its commits.
-      A check that each round's tip descends from the last recorded tip (or
+      A check that each round's tip descends from the last recorded tip, or
       carries by `--rebased-from`, or rewords with the tree unchanged and the
-      old commit under `refs/keep/<branch>/`) is row F1251 of
-      `docs/plan/followups/`; until it lands, reviewers enforce 3a.
+      old commit under `refs/keep/<branch>/`, or is a rebase onto a newer
+      `main` (its merge base with `main` newer than the last recorded
+      tip's, the pre-rebase tip kept under `refs/keep/<branch>/`), is row
+      F1251 of `docs/plan/followups/`; until it lands, reviewers enforce 3a.
    4. One merge to main at the end, after a cheap whole-branch check: all
       gates, the full test tier and a short integration read for
       cross-slice issues, not a second full review. Main is updated by
@@ -1413,19 +1425,22 @@ quotes its capture or names its path, and pastes nothing from memory.
   documents.
 - **One test capture per change** (russ, 2026-11-27: "One test capture per
   change"; row F1250; Church's reading, 2026-11-27, not russ's words, from
-  Main's statement of the proposal). A change commits at most one
-  failing-first capture per tests-only commit and one passing run at the
-  tip that lands, not a capture per review round: each slice has a
-  tests-only first commit ([reviewed
-  slices](/docs/rules/process/reviewed-slices.md) 5a.1), and each fix round
-  that needs a new failing test adds one more on top (3a). A change that
-  quotes no test output commits none. A passing capture made at an earlier
-  tip may be deleted rather than requoted; a block that quoted it is
-  deleted with it, since a marker must name a committed capture. Why:
-  reviewed slices 3a. A check that counts the test captures a change adds,
-  by their headers' exit status, against its tests-only commits and one
-  passing run, is row F1252 of `docs/plan/followups/`; until it lands,
-  reviewers enforce it.
+  Main's statement of the proposal). A change commits at most one failing
+  capture for each slice and for each fix round that adds a failing test,
+  and at most one passing capture, made at the tip that lands; not a
+  capture per review round. Each slice has a tests-only first commit
+  ([reviewed slices](/docs/rules/process/reviewed-slices.md) 5a.1), and a
+  fix round that needs a new failing test adds one more on top (3a); a
+  slice with no tests-only commit that still quotes a failing run (a test
+  strengthened against a recorded mutation, 4a, or a note that reproduces
+  a failure) has its one failing capture too. A change that quotes no test
+  output commits none. A passing capture made at an earlier tip is deleted,
+  or replaced by the landing tip's run; a block that quoted it is deleted
+  with it, since a marker must name a committed capture. Why: reviewed
+  slices 3a. A check that counts the test captures a change adds, by their
+  headers' exit status, is row F1252 of `docs/plan/followups/`; that the
+  passing run was made at the landing tip is not in the header and stays
+  with reviewers, as does the rest until the check lands.
 
 Why: Brooks's S1 worker retyped command output into its report. A quoted
 diff was not the patch it applied and named a symbol that does not exist; a
