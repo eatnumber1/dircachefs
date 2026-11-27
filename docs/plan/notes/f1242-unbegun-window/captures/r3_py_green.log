@@ -1,8 +1,0 @@
-command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --nocache_test_results //tools/agents:admission_reservations_test //tools/agents:admission_test //tools/agents:foreman_test //tools/agents:dashboard_lanes_test
-cwd: /home/russ/Sources/dircachefs/lanes/lane-29
-code: ca79cbe5f, tree 298f3d7d7f78
-exit: 0
-date: 2026-11-26T05:11:00Z
----
-
-Executed 4 out of 4 tests: 4 tests pass.

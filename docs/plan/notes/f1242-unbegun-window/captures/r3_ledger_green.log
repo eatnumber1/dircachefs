@@ -1,8 +1,0 @@
-command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --nocache_test_results //formal:admission_reservation_ledger_test //formal:admission_reservation_ledger_zero_test //formal:admission_reservation_ledger_unit_test //formal:admission_reservation_ledger_unknown_test //formal:admission_reservation_ledger_unknown_zero_test //formal:admission_reservation_ledger_lazy_test //formal:admission_reservation_ledger_lazy_stale_witness_test //formal:admission_reservation_ledger_lazy_unread_witness_test //formal:known_bug_admission_reservation_unknown_test //formal:known_bug_admission_reservation_expired_test //formal:known_bug_admission_reservation_stale_test //formal:known_bug_admission_reservation_newer_test //formal:known_bug_admission_reservation_unbegun_test
-cwd: /home/russ/Sources/dircachefs/lanes/lane-29
-code: 515413af5, tree 2eeafb92f5d0
-exit: 0
-date: 2026-11-26T05:05:31Z
----
-
-Executed 13 out of 13 tests: 13 tests pass.
