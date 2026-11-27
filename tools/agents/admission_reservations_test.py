@@ -21,6 +21,31 @@ NOW = datetime.datetime(2026, 11, 14, 12, tzinfo=datetime.timezone.utc)
 RESET = NOW + datetime.timedelta(hours=1)
 
 
+def _drop_use(rows):
+    """Corrupts the first history row: it has no used_pct."""
+    del rows[0]["used_pct"]
+
+
+def _set_use(value):
+    """A corruption that sets the first history row's used_pct to `value`."""
+    def corrupt(rows):
+        rows[0]["used_pct"] = value
+    return corrupt
+
+
+def _beside_an_older_valid_row(rows):
+    """Corrupts the first history row's used_pct, after a valid copy of it
+    read an hour before now."""
+    older = dict(rows[0], when=(NOW - datetime.timedelta(hours=1)).isoformat())
+    rows[0]["used_pct"] = "10"
+    rows.insert(0, older)
+
+
+def _append_non_reading(rows):
+    """Adds a history element that is no reading."""
+    rows.append("not a reading")
+
+
 class ReservationTest(unittest.TestCase):
 
     def setUp(self):
@@ -1069,9 +1094,9 @@ class ReservationTest(unittest.TestCase):
         rows = [{"pool": "one", "when": week_when.isoformat(),
                  "resets": RESET.isoformat(), "used_pct": 10}]
         if five_reset is not None:
-            rows.append({"pool": "gone", "when": (
-                five_reset - datetime.timedelta(hours=1)).isoformat(),
-                "resets": five_reset.isoformat(), "used_pct": 27})
+            read_at = five_reset - datetime.timedelta(hours=1)
+            rows.append({"pool": "gone", "when": read_at.isoformat(),
+                         "resets": five_reset.isoformat(), "used_pct": 27})
         with open(self.history, "w", encoding="utf-8") as stream:
             json.dump(rows, stream)
 
@@ -1130,10 +1155,10 @@ class ReservationTest(unittest.TestCase):
 
     def test_a_go_window_begun_since_the_meter_was_read_is_stale(self):
         # A request began the five-hour window after the meter's last
-        # reading, which rows nothing of it: five hours after that reading
-        # the window reads as unbegun with no live meter, and a second job
-        # is no answer, begun window or not (F1242,
-        # formal/admission_reservation_ledger.tla:LazyUnreadRefuses).
+        # reading, so the history has no row of it until the next reading:
+        # five hours after that reading the window reads as unbegun with no
+        # live meter, and a second job is no answer, begun window or not
+        # (F1242, formal/admission_reservation_ledger.tla:LazyUnreadRefuses).
         hour = datetime.timedelta(hours=1)
         self.go_pools(["test"], NOW - datetime.timedelta(days=2),
                       NOW - 6 * hour, week_providers=["opencode-go"])
@@ -1163,32 +1188,15 @@ class ReservationTest(unittest.TestCase):
         # corrupt one, and a history element that is no reading leave no
         # reading of it, so the unbegun window is no answer (F1242). The
         # last makes the whole history no answer.
-        def no_use(rows):
-            del rows[0]["used_pct"]
-
-        def use(value):
-            def corrupt(rows):
-                rows[0]["used_pct"] = value
-            return corrupt
-
-        def beside_an_older_valid_row(rows):
-            older = dict(rows[0], when=(
-                NOW - datetime.timedelta(hours=1)).isoformat())
-            rows[0]["used_pct"] = "10"
-            rows.insert(0, older)
-
-        def not_a_reading(rows):
-            rows.append("not a reading")
-
         expired = "expired quota window for gone"
-        cases = {"no used_pct": (no_use, expired),
-                 "used_pct '10'": (use("10"), expired),
-                 "used_pct -1": (use(-1), expired),
-                 "used_pct true": (use(True), expired),
-                 "beside an older valid row": (beside_an_older_valid_row,
+        cases = {"no used_pct": (_drop_use, expired),
+                 "used_pct '10'": (_set_use("10"), expired),
+                 "used_pct -1": (_set_use(-1), expired),
+                 "used_pct true": (_set_use(True), expired),
+                 "beside an older valid row": (_beside_an_older_valid_row,
                                                expired),
                  "an element that is no reading": (
-                     not_a_reading, "cannot read the history")}
+                     _append_non_reading, "cannot read the history")}
         for number, (name, (corrupt, reason)) in enumerate(cases.items()):
             with self.subTest(name):
                 self.go_pools(["test"], NOW - datetime.timedelta(days=2),
