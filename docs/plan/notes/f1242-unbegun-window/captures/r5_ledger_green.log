@@ -1,0 +1,22 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_output=errors --nocache_test_results --test_summary=short //formal:admission_reservation_ledger_test //formal:admission_reservation_ledger_zero_test //formal:admission_reservation_ledger_unit_test //formal:admission_reservation_ledger_unknown_test //formal:admission_reservation_ledger_unknown_zero_test //formal:admission_reservation_ledger_lazy_test //formal:admission_reservation_ledger_lazy_stale_witness_test //formal:admission_reservation_ledger_lazy_unread_witness_test //formal:admission_reservation_ledger_lazy_begun_witness_test //formal:known_bug_admission_reservation_unknown_test //formal:known_bug_admission_reservation_expired_test //formal:known_bug_admission_reservation_stale_test //formal:known_bug_admission_reservation_newer_test //formal:known_bug_admission_reservation_unbegun_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: 4e4878f74, tree 2222a8778115
+exit: 0
+date: 2026-11-27T09:00:20Z
+---
+//formal:admission_reservation_ledger_lazy_begun_witness_test            PASSED in 1.4s
+//formal:admission_reservation_ledger_lazy_stale_witness_test            PASSED in 1.9s
+//formal:admission_reservation_ledger_lazy_test                          PASSED in 1.8s
+//formal:admission_reservation_ledger_lazy_unread_witness_test           PASSED in 1.4s
+//formal:admission_reservation_ledger_test                               PASSED in 1.7s
+//formal:admission_reservation_ledger_unit_test                          PASSED in 1.6s
+//formal:admission_reservation_ledger_unknown_test                       PASSED in 1.7s
+//formal:admission_reservation_ledger_unknown_zero_test                  PASSED in 1.6s
+//formal:admission_reservation_ledger_zero_test                          PASSED in 1.5s
+//formal:known_bug_admission_reservation_expired_test                    PASSED in 1.4s
+//formal:known_bug_admission_reservation_newer_test                      PASSED in 1.6s
+//formal:known_bug_admission_reservation_stale_test                      PASSED in 1.6s
+//formal:known_bug_admission_reservation_unbegun_test                    PASSED in 2.0s
+//formal:known_bug_admission_reservation_unknown_test                    PASSED in 1.5s
+
+Executed 14 out of 14 tests: 14 tests pass.

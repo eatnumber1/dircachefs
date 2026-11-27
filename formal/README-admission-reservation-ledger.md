@@ -125,15 +125,19 @@ last row production keeps.
 ago (`since`), an unbegun window admits every known-cost job under the
 ceiling, however long ago the last window ended;
 `admission.new_window_readings` reads it at zero, resetting a window from
-now. `UnbegunStaleRefuses` checks that an unbegun window of a meter unread
-for a window admits nothing, as `admission._meter_read_within` finds, whatever
-a `Reserve` did to its age. The cell is
-`MC_admission_reservation_ledger_lazy.cfg`; the witnesses
-`MC_admission_reservation_ledger_lazy_stale.cfg` and
-`MC_admission_reservation_ledger_lazy_unread.cfg` violate `MeterNeverStale`
-and `UnbegunReadWithinAWindow`, so the cell reaches both stale states and
-neither refusal is vacuous. Policy `refuse-unbegun`, production before
-F1242, refuses a window rowless for a whole window, read or not
+now. `LazyUnreadRefuses` checks that a lazy window of a meter unread for a
+window admits nothing, begun or not, as `admission._meter_read_within`
+finds, whatever a `Reserve` did to its age: production sees no row of a
+window a request began until a reading writes one, so to admission such a
+window is unbegun. The cell is `MC_admission_reservation_ledger_lazy.cfg`,
+with a ceiling of 4, so that a second job fits a window a first one began;
+the witnesses `MC_admission_reservation_ledger_lazy_stale.cfg`,
+`MC_admission_reservation_ledger_lazy_unread.cfg` and
+`MC_admission_reservation_ledger_lazy_begun.cfg` violate `MeterNeverStale`,
+`UnbegunReadWithinAWindow` and `BegunReadWithinAWindow`, so the cell
+reaches each stale state and no refusal is vacuous. Policy
+`refuse-unbegun`, production before F1242, refuses a window rowless for a
+whole window, read or not
 (`known_bugs/admission_reservation_unbegun.cfg`, which violates
 `UnbegunIsKnown`). The other cells set `Lazy = FALSE`, where `begun` is
 always true and `rowless` is `unread`.

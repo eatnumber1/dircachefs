@@ -18,8 +18,10 @@ the meter has not reported begun is a known state, use zero until a
 request begins it. Only Go's five-hour window is begun by a request
 (`admission.LAZY_WINDOWS`). It is known only while the meter is live: a
 dead poller or a failing credential writes no row either, so another pool
-of the meter must have been read within the window. Row F1243 keys the rule
-on a reading with a null reset instead of the meter and window's names.
+of the meter must have been read within the window. A request that began
+the window writes no row until a reading either, so a begun window of a
+meter unread for a window is no answer too. Row F1243 keys the rule on a
+reading with a null reset instead of the meter and window's names.
 
 ## The meters
 
@@ -44,75 +46,64 @@ their meter reads another of its windows: admitted and not charged.
 
 ## The model
 
-`formal/admission_reservation_ledger.tla` gains `Lazy` windows, begun by a
+`formal/admission_reservation_ledger.tla` has `Lazy` windows, begun by a
 reservation and ended a window later (`begun`, `age`). `ReadMeter` reads
 the meter begun or not, so `unread` counts the window ends since the meter
 was read, and `StaleMeterRefuses` refuses a meter unread for two window
 ends, lazy or not. A reservation restarts a lazy window's `age`, and so
 puts off `unread`; `since` counts the ticks since the meter was read, and
 only `ReadMeter` restarts it. `UnbegunIsKnown`: while the meter was read
-less than a window ago (`since`), an unbegun window admits a job that
-fits, however many windows ago the last one ended; `UnbegunStaleRefuses`:
-once it was not, an unbegun window admits nothing. `rowless` counts the
-window ends since a reading of a begun window; the policy
-`"refuse-unbegun"`, production before the fix, refuses a window rowless
-for a whole window, the known bug
-`known_bugs/admission_reservation_unbegun.cfg`. The witnesses
-`MC_admission_reservation_ledger_lazy_stale.cfg` and
-`MC_admission_reservation_ledger_lazy_unread.cfg` violate `MeterNeverStale`
-and `UnbegunReadWithinAWindow`, so the lazy cell reaches both stale states.
-`formal/README-admission-reservation-ledger.md` has the rest.
+less than a window ago, an unbegun window admits a job that fits, however
+many windows ago the last one ended. `LazyUnreadRefuses`: once it was not,
+a lazy window admits nothing, begun or not. `rowless` counts the window
+ends since a reading of a begun window; the policy `"refuse-unbegun"`,
+production before the fix, refuses a window rowless for a whole window,
+the known bug `known_bugs/admission_reservation_unbegun.cfg`. The
+witnesses `MC_admission_reservation_ledger_lazy_stale.cfg`,
+`_lazy_unread.cfg` and `_lazy_begun.cfg` violate `MeterNeverStale`,
+`UnbegunReadWithinAWindow` and `BegunReadWithinAWindow`, so the lazy cell
+reaches each stale state. `formal/README-admission-reservation-ledger.md`
+has the rest.
 
-The first form of the model, at 1df35f694 and ff702a7b6, read no unbegun
-window, so its lazy cell never reached a stale meter. Its tests failed
-first, in `captures/ledger_red.log`, since no module defined the invariant:
+The tests commit names `LazyUnreadRefuses` and `BegunReadWithinAWindow`
+before a module defines them, so the lazy cell and the begun witness fail
+first, at b5e06ff7b, in `captures/r5_ledger_red.log` (Bazel ran the two
+whose inputs changed and took the other twelve from its cache):
 
-```capture=docs/plan/notes/f1242-unbegun-window/captures/ledger_red.log
-Error: The invariant UnbegunIsKnown specified in the configuration file
+```capture=docs/plan/notes/f1242-unbegun-window/captures/r5_ledger_red.log
+Executed 2 out of 14 tests: 12 tests pass and 2 fail locally.
 ```
 
-```capture=docs/plan/notes/f1242-unbegun-window/captures/ledger_red.log
-Executed 11 out of 11 tests: 9 tests pass and 2 fail locally.
+With refusal only of an unbegun window, a request after the meter's last
+reading began a window that admitted a second job up to
+2 * WindowLength - 2 ticks after that reading. With the two invariants
+defined but the old guard, the lazy cell's `LazyUnreadRefuses` fails, at
+d7e353a22, in `captures/r4_ledger_red.log`, while the witness of a begun
+window passes:
+
+```capture=docs/plan/notes/f1242-unbegun-window/captures/r4_ledger_red.log
+Error: Invariant LazyUnreadRefuses is violated.
 ```
 
-and passed with that model, in `captures/ledger_green.log`:
-
-```capture=docs/plan/notes/f1242-unbegun-window/captures/ledger_green.log
-Executed 11 out of 11 tests: 11 tests pass.
+```capture=docs/plan/notes/f1242-unbegun-window/captures/r4_ledger_red.log
+//formal:admission_reservation_ledger_lazy_begun_witness_test            PASSED in 1.3s
 ```
 
-The witness fails first, at 5a9c728b7, in `captures/r2_ledger_red.log`:
-
-```capture=docs/plan/notes/f1242-unbegun-window/captures/r2_ledger_red.log
-Error: The invariant MeterNeverStale specified in the configuration file
+```capture=docs/plan/notes/f1242-unbegun-window/captures/r4_ledger_red.log
+Executed 14 out of 14 tests: 13 tests pass and 1 fails locally.
 ```
 
-With the model, at 23277a2c7, every cell, witness and known bug passes, in
-`captures/r2_ledger_green.log`:
+With the model, at 4e4878f74, every cell, witness and known bug passes, in
+`captures/r5_ledger_green.log`, and again at 5f4706e20, where one
+comprehension declares the three witnesses, in
+`captures/r4_ledger_green.log`:
 
-```capture=docs/plan/notes/f1242-unbegun-window/captures/r2_ledger_green.log
-Executed 12 out of 12 tests: 12 tests pass.
+```capture=docs/plan/notes/f1242-unbegun-window/captures/r5_ledger_green.log
+Executed 14 out of 14 tests: 14 tests pass.
 ```
 
-That model let a reservation restart the age that `unread` counted, so an
-unbegun window of a dead meter stayed known for nearly four windows
-(4 * WindowLength - 2 ticks). The
-lazy cell's `UnbegunStaleRefuses` and the witness `_lazy_unread.cfg` fail
-first, at 6728ac0ab, in `captures/r3_ledger_red.log`:
-
-```capture=docs/plan/notes/f1242-unbegun-window/captures/r3_ledger_red.log
-Error: The invariant UnbegunStaleRefuses specified in the configuration file
-```
-
-```capture=docs/plan/notes/f1242-unbegun-window/captures/r3_ledger_red.log
-Executed 2 out of 13 tests: 11 tests pass and 2 fail locally.
-```
-
-With `since`, at 515413af5, every cell, witness and known bug passes, in
-`captures/r3_ledger_green.log`:
-
-```capture=docs/plan/notes/f1242-unbegun-window/captures/r3_ledger_green.log
-Executed 13 out of 13 tests: 13 tests pass.
+```capture=docs/plan/notes/f1242-unbegun-window/captures/r4_ledger_green.log
+Executed 14 out of 14 tests: 14 tests pass.
 ```
 
 ## The code
@@ -127,15 +118,10 @@ AssertionError: 3 != 0 : admission: reservation accounting gave no answer (Value
 
 It replaces F966's `test_an_unstarted_go_window_is_not_retired`, which
 asserted that answer. `test_an_unbegun_go_window_does_not_stop_other_pools`
-passed before the fix too: `check` prices only the pools the job draws.
-The first fix, at 7e45ee091, read every Go pool a window past its reset at
-zero, whether or not the meter was live, and only past a whole window:
+passes without the fix too: `check` prices only the pools the job draws.
 
-```capture=docs/plan/notes/f1242-unbegun-window/captures/py_green.log
-Executed 4 out of 4 tests: 4 tests pass.
-```
-
-Five tests fail on it, at def5e1fd7, in `captures/r2_py_red.log`: a
+Five tests fail at def5e1fd7, in `captures/r2_py_red.log`, on a fix that
+read every Go pool a window past its reset at zero, live meter or not: a
 five-hour pool with no row (the history keeps a week, and an unbegun window
 writes none) is no answer, an expired Go week and a five-hour window of a
 meter read six hours ago or only unreadably are admitted, and a request ten
@@ -150,46 +136,50 @@ AssertionError: 3 != 0 : admission: reservation accounting gave no answer (Value
 Executed 1 out of 1 test: 1 fails locally.
 ```
 
-With the fix, at 63a512bbf, `new_window_readings` reads a window of
-`LAZY_WINDOWS` with no row, or a reset at or before now, at zero, resetting
-a window from now, only while `_meter_read_within` finds another pool of
-its meter read within a window; the admission, foreman and dashboard tests
-pass, in `captures/r2_py_green.log`:
-
-```capture=docs/plan/notes/f1242-unbegun-window/captures/r2_py_green.log
-Executed 4 out of 4 tests: 4 tests pass.
-```
-
-`_meter_read_within` read the history's rows itself, so a row of the
-meter's other pool whose use is not points (missing, `"10"`, -1, `true`),
-or a valid row beside a corrupt one of that pool, made the meter live.
-`test_a_meter_read_only_with_a_corrupt_row_is_not_live` fails first in
-those five cases, at 7b162e0c5, in `captures/r3_py_red.log`; its sixth, a
-history element that is no reading, already refused, since admission
-cannot read such a history at all:
+`test_a_meter_read_only_with_a_corrupt_row_is_not_live` fails at
+7b162e0c5, in `captures/r3_py_red.log`, on a `_meter_read_within` that read
+the history's rows itself: a row of the meter's other pool whose use is not
+points (missing, `"10"`, -1, `true`), or a valid row beside a corrupt one
+of that pool, made the meter live. Its sixth case, a history element that
+is no reading, refuses either way, since admission cannot read such a
+history at all:
 
 ```capture=docs/plan/notes/f1242-unbegun-window/captures/r3_py_red.log
 Executed 1 out of 1 test: 1 fails locally.
 ```
 
-With the fix, at ca79cbe5f, the other pools are read through
-`readings_at`, as admission reads any pool, and a pool that cannot be read
-has no reading, in `captures/r3_py_green.log`:
+`new_window_readings` reads a window of `LAZY_WINDOWS` with no row, or a
+reset at or before now, at zero, resetting a window from now, only while
+`_meter_read_within` finds another pool of its meter read less than a
+window ago, through `readings_at`. The test
+`test_a_go_window_begun_since_the_meter_was_read_is_stale` pins the begun
+window the model refuses: the code reads it as unbegun. At
+`refs/keep/f1242-cap-443d0c7b1` the admission, foreman and dashboard tests
+pass, in `captures/r4_py_green.log`:
 
-```capture=docs/plan/notes/f1242-unbegun-window/captures/r3_py_green.log
+```capture=docs/plan/notes/f1242-unbegun-window/captures/r4_py_green.log
+//tools/agents:admission_reservations_test                               PASSED in 4.0s
+```
+
+```capture=docs/plan/notes/f1242-unbegun-window/captures/r4_py_green.log
 Executed 4 out of 4 tests: 4 tests pass.
 ```
 
-The history checks (`test_first_tool`, `weakens_tool`) are run before
-the branch is sent; their logs are not kept as captures.
+The r4 and r5 captures ran with `--test_summary=short`, so their bodies
+hold Bazel's line for each target. The others ran under the lane's
+`--config=agent`, whose `--test_summary=terse` keeps only the failing
+targets and the "Executed" line. The history checks (`test_first_tool`,
+`weakens_tool`) are run before the branch is sent; their logs are not kept
+as captures.
 
-The captures name 1df35f694, ff702a7b6, 76d4f5f18, 7e45ee091, 5a9c728b7,
-23277a2c7, def5e1fd7, 63a512bbf, 6728ac0ab, 515413af5, 7b162e0c5 and
-ca79cbe5f, kept as
-`refs/keep/f1242-cap-1df35f694`, `refs/keep/f1242-cap-ff702a7b6`,
-`refs/keep/f1242-cap-76d4f5f18`, `refs/keep/f1242-cap-7e45ee091`,
-`refs/keep/f1242-cap-5a9c728b7`, `refs/keep/f1242-cap-23277a2c7`,
-`refs/keep/f1242-cap-def5e1fd7`, `refs/keep/f1242-cap-63a512bbf`,
-`refs/keep/f1242-cap-6728ac0ab`, `refs/keep/f1242-cap-515413af5`,
-`refs/keep/f1242-cap-7b162e0c5` and `refs/keep/f1242-cap-ca79cbe5f`. The
-branch's commits have their trees, with messages that quote them.
+The quoted captures name 76d4f5f18, def5e1fd7, 7b162e0c5, b5e06ff7b,
+d7e353a22, 4e4878f74, 5f4706e20 and 443d0c7b1, kept as
+`refs/keep/f1242-cap-76d4f5f18`, `refs/keep/f1242-cap-def5e1fd7`,
+`refs/keep/f1242-cap-7b162e0c5`, `refs/keep/f1242-cap-b5e06ff7b`,
+`refs/keep/f1242-cap-d7e353a22`, `refs/keep/f1242-cap-4e4878f74`,
+`refs/keep/f1242-cap-5f4706e20` and `refs/keep/f1242-cap-443d0c7b1`. The
+branch's commits have their trees, but for the row
+`docs/plan/followups/F1234.tsv`, which the plan commit that opens F1243
+adds; their messages quote the captures. d7e353a22 is no branch commit:
+it is the old guard with the new invariants and a single comprehension
+for the witnesses, kept to show the fix is needed.

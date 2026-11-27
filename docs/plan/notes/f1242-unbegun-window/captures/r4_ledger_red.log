@@ -1,0 +1,121 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --ui_event_filters=+info --keep_going --test_summary=short //formal:admission_reservation_ledger_test //formal:admission_reservation_ledger_zero_test //formal:admission_reservation_ledger_unit_test //formal:admission_reservation_ledger_unknown_test //formal:admission_reservation_ledger_unknown_zero_test //formal:admission_reservation_ledger_lazy_test //formal:admission_reservation_ledger_lazy_stale_witness_test //formal:admission_reservation_ledger_lazy_unread_witness_test //formal:admission_reservation_ledger_lazy_begun_witness_test //formal:known_bug_admission_reservation_unknown_test //formal:known_bug_admission_reservation_expired_test //formal:known_bug_admission_reservation_stale_test //formal:known_bug_admission_reservation_newer_test //formal:known_bug_admission_reservation_unbegun_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: d7e353a22, tree c57711d02d9f
+exit: 3
+date: 2026-11-27T08:46:21Z
+---
+INFO: Invocation ID: 767407e4-0e78-41a2-b307-269b1f74bed3
+INFO: Analyzed 14 targets (0 packages loaded, 0 targets configured).
+FAIL: //formal:admission_reservation_ledger_lazy_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_reservation_ledger_lazy_test/test.log)
+INFO: From Testing //formal:admission_reservation_ledger_lazy_test:
+==================== Test output for //formal:admission_reservation_ledger_lazy_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 2 and seed 5667327378349910367 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/108/execroot/_main/_tmp/9a045d0b11b710c561acdaf48ca3222f/tlc/MC_admission_reservation_ledger.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/108/execroot/_main/_tmp/9a045d0b11b710c561acdaf48ca3222f/tlc/admission_reservation_ledger.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/108/execroot/_main/_tmp/9a045d0b11b710c561acdaf48ca3222f/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/108/execroot/_main/_tmp/9a045d0b11b710c561acdaf48ca3222f/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/108/execroot/_main/_tmp/9a045d0b11b710c561acdaf48ca3222f/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/108/execroot/_main/_tmp/9a045d0b11b710c561acdaf48ca3222f/tmp/TLC.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/108/execroot/_main/_tmp/9a045d0b11b710c561acdaf48ca3222f/tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module admission_reservation_ledger
+Semantic processing of module MC_admission_reservation_ledger
+Starting... (2026-11-27 08:46:14)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-27 08:46:14.
+Error: Invariant LazyUnreadRefuses is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ completed = {}
+/\ events = {}
+/\ rowless = 0
+/\ now = 0
+/\ meter = 0
+/\ actual = 0
+/\ unread = 0
+/\ unbounded = {}
+/\ held = {}
+/\ begun = FALSE
+/\ since = 0
+/\ charged = {}
+/\ age = 0
+
+State 2: <Tick line 86, col 5 to line 99, col 38 of module admission_reservation_ledger>
+/\ completed = {}
+/\ events = {}
+/\ rowless = 0
+/\ now = 1
+/\ meter = 0
+/\ actual = 0
+/\ unread = 0
+/\ unbounded = {}
+/\ held = {}
+/\ begun = FALSE
+/\ since = 1
+/\ charged = {}
+/\ age = 1
+
+State 3: <Reserve line 44, col 5 to line 66, col 59 of module admission_reservation_ledger>
+/\ completed = {}
+/\ events = {a}
+/\ rowless = 0
+/\ now = 1
+/\ meter = 0
+/\ actual = 2
+/\ unread = 0
+/\ unbounded = {}
+/\ held = {a}
+/\ begun = TRUE
+/\ since = 1
+/\ charged = {a}
+/\ age = 0
+
+State 4: <Tick line 86, col 5 to line 99, col 38 of module admission_reservation_ledger>
+/\ completed = {}
+/\ events = {a}
+/\ rowless = 0
+/\ now = 2
+/\ meter = 0
+/\ actual = 2
+/\ unread = 0
+/\ unbounded = {}
+/\ held = {a}
+/\ begun = TRUE
+/\ since = 2
+/\ charged = {a}
+/\ age = 1
+
+28 states generated, 23 distinct states found, 15 states left on queue.
+The depth of the complete state graph search is 4.
+The average outdegree of the complete state graph is 4 (minimum is 2, the maximum 5 and the 95th percentile is 5).
+Finished in 01s at (2026-11-27 08:46:15)
+tlc_test: TLC exited with status 12
+tlc_test: FAIL: expected TLC to find no error
+================================================================================
+INFO: Found 14 test targets...
+INFO: Elapsed time: 11.327s, Critical Path: 3.53s
+INFO: 29 processes: 15 internal, 28 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 29 total actions
+//formal:admission_reservation_ledger_lazy_begun_witness_test            PASSED in 1.3s
+//formal:admission_reservation_ledger_lazy_stale_witness_test            PASSED in 1.4s
+//formal:admission_reservation_ledger_lazy_unread_witness_test           PASSED in 1.4s
+//formal:admission_reservation_ledger_test                               PASSED in 1.9s
+//formal:admission_reservation_ledger_unit_test                          PASSED in 1.9s
+//formal:admission_reservation_ledger_unknown_test                       PASSED in 1.7s
+//formal:admission_reservation_ledger_unknown_zero_test                  PASSED in 1.5s
+//formal:admission_reservation_ledger_zero_test                          PASSED in 1.5s
+//formal:known_bug_admission_reservation_expired_test                    PASSED in 1.5s
+//formal:known_bug_admission_reservation_newer_test                      PASSED in 1.6s
+//formal:known_bug_admission_reservation_stale_test                      PASSED in 1.4s
+//formal:known_bug_admission_reservation_unbegun_test                    PASSED in 1.4s
+//formal:known_bug_admission_reservation_unknown_test                    PASSED in 1.3s
+//formal:admission_reservation_ledger_lazy_test                          FAILED in 1.5s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_reservation_ledger_lazy_test/test.log
+
+Executed 14 out of 14 tests: 13 tests pass and 1 fails locally.
