@@ -56,22 +56,25 @@ quotes its capture or names its path, and pastes nothing from memory.
   documents.
 - **One test capture per change** (russ, 2026-11-27: "One test capture per
   change"; row F1250; Church's reading, 2026-11-27, not russ's words, from
-  Main's statement of the proposal). A change commits at most one failing
-  capture for each slice and for each fix round that adds a failing test,
-  and at most one passing capture, made at the tip that lands; not a
-  capture per review round. Each slice has a tests-only first commit
-  ([reviewed slices](/docs/rules/process/reviewed-slices.md) 5a.1), and a
-  fix round that needs a new failing test adds one more on top (3a); a
-  slice with no tests-only commit that still quotes a failing run (a test
+  Main's statement of the proposal). A test capture is one whose
+  `command:` runs Bazel tests (`bazel test` or `bazel coverage`, the
+  commands whose captures keep Bazel's per-target lines, above). A change
+  commits at most one failing test capture for each of its tests-only
+  commits (one if it has none), and at most one passing test capture, made
+  at the tip that lands; not a capture per review round. A slice's
+  tests-only first commit
+  ([reviewed slices](/docs/rules/process/reviewed-slices.md) 5a.1) and
+  each one a fix round adds on top (3a) has its one failing capture; a
+  change with no tests-only commit that still quotes a failing run (a test
   strengthened against a recorded mutation, 4a, or a note that reproduces
-  a failure) has its one failing capture too. A change that quotes no test
-  output commits none. A passing capture made at an earlier tip is deleted,
-  or replaced by the landing tip's run; a block that quoted it is deleted
-  with it, since a marker must name a committed capture. Why: reviewed
-  slices 3a. A check that counts the test captures a change adds, by their
-  headers' exit status, is row F1252 of `docs/plan/followups/`; that the
-  passing run was made at the landing tip is not in the header and stays
-  with reviewers, as does the rest until the check lands.
+  a failure) has one. A change that quotes no test output commits none. A
+  passing capture made at an earlier tip is deleted, or replaced by the
+  landing tip's run; a block that quoted it is deleted with it, since a
+  marker must name a committed capture. Why: reviewed slices 3a. A check
+  that counts the test captures a change adds, by their headers' exit
+  status, is row F1252 of `docs/plan/followups/`; that the passing run was
+  made at the landing tip is not in the header and stays with reviewers,
+  as does the rest until the check lands.
 
 Why: Brooks's S1 worker retyped command output into its report. A quoted
 diff was not the patch it applied and named a symbol that does not exist; a

@@ -91,9 +91,9 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       with its check at land, are Main's rulings of 2026-11-27, recorded in
       row F1253. The test-first bullet, the keep refs under
       `refs/keep/<branch>/`, the hashes of commits a reword rebuilds, which
-      verdicts carry, the empty commit and the landing by fast-forward are
-      the author's reading (Church's, 2026-11-27), which Main asked the rule
-      to give.
+      verdicts carry, the empty commit, who checks the squash message and
+      the branch 4a does not squash are the author's reading (Church's,
+      2026-11-27), which Main asked the rule to give.
       - Test first is met by the first round's history, the one judged:
         its slice's tests-only first commit is what `test_first_tool` and
         4a read, and fixes on top do not move it. A fix that needs a new
@@ -121,10 +121,11 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
         reworded commit or of any commit it rebuilds, and the rebuilt
         commits' old hashes are kept under `refs/keep/<branch>/`. The trees
         are the same, so MERGE verdicts, recorded by tree, carry. A standing
-        FIXES-APPLIED does not: its reviewed commit must stay an ancestor of
-        the commit judged (`nits_fixed_problem` in
-        `tools/agents/review_verdict.py`), so after a reword that rebuilds
-        that commit the reviewer of record confirms the fixes again.
+        FIXES-APPLIED, the verdict `tools/agents/review_verdict.py` records
+        as NITS-FIXED, carries while its reviewed commit stays an ancestor
+        of the commit judged (`nits_fixed_problem`); a reword that rebuilds
+        that commit or one of its ancestors ends it, and the reviewer of
+        record confirms the fixes again.
       - A finding that an earlier commit's message is false, where no
         history check demands a reword and no rebase made it false, is
         fixed on top: the next fix commit's body names the commit by its
@@ -133,18 +134,25 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
         4a squashes the slice at land, the squashed commit carries the true
         text (Main's ruling: it keeps "fixes go on top" without a rebuild,
         and the squash makes the landed text true), and its message does not
-        repeat a statement that a later fix commit corrected; the reviewer
-        of the landing tip checks it. A branch that lands by fast-forward,
-        with no 4a squash (a docs, rules or plan change, or a refactor),
-        keeps the fix commit on top as the correction on `main`.
+        repeat a statement that a later fix commit corrected; "the reviewer
+        of the landing tip checks that" (Main's words, row F1253). The
+        squash is written after review, so that check is part of the
+        whole-branch check of step 4: before it lands the squash, the
+        orchestrator compares its message with each correction a fix commit
+        states (Church's reading, 2026-11-27). A branch that 4a does not
+        squash keeps the fix commit on top as the correction on `main`.
       - The squash at land (4a) is not a rewrite of the reviewed branch:
         it is made after review, and the branch keeps its commits.
-      A check that each round's tip descends from the last recorded tip, or
-      carries by `--rebased-from`, or rewords with the tree unchanged and the
-      old commit under `refs/keep/<branch>/`, or is a rebase onto a newer
+      A check is row F1251 of `docs/plan/followups/`: each round's tip
+      descends from the last recorded tip, or carries by `--rebased-from`,
+      or is a reword (each commit's tree unchanged and in its place, the
+      old commits under `refs/keep/<branch>/`), or is a rebase onto a newer
       `main` (its merge base with `main` newer than the last recorded
-      tip's, the pre-rebase tip kept under `refs/keep/<branch>/`), is row
-      F1251 of `docs/plan/followups/`; until it lands, reviewers enforce 3a.
+      tip's, the pre-rebase tip kept under `refs/keep/<branch>/` or passed
+      explicitly, as F1251 decides, and each commit's patch unchanged and
+      in its place, save those a resolved conflict changed, which the
+      check names). Until it lands, and for the commits it names, reviewers
+      enforce 3a.
    4. One merge to main at the end, after a cheap whole-branch check: all
       gates, the full test tier and a short integration read for
       cross-slice issues, not a second full review. Main is updated by
