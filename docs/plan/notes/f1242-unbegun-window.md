@@ -166,34 +166,35 @@ on the code as it was, at 0f1ee3b8f, in
 Executed 1 out of 1 test: 1 test passes.
 ```
 
-At 443d0c7b1 the admission, foreman and dashboard tests pass, in
-`captures/py_green_443d0c7b1.log`:
-
-```capture=docs/plan/notes/f1242-unbegun-window/captures/py_green_443d0c7b1.log
-//tools/agents:admission_reservations_test                               PASSED in 4.0s
-```
-
-```capture=docs/plan/notes/f1242-unbegun-window/captures/py_green_443d0c7b1.log
-Executed 4 out of 4 tests: 4 tests pass.
-```
-
 `_reset_readings` reads the other pool through `readings_at` and raises on
 a row with no reset, so such a row leaves its pool with no reading even
 beside a valid row, which `_meter_read_within` used to read. The
 corrupt-row test's cases with no reset, a null reset, and no reset beside
-a valid row pass at 83e40c1f3, in
-`captures/py_reset_less_green_83e40c1f3.log`:
+a valid row come before it. On the code without it, at e866d2a29, the case
+beside a valid row fails, and only it, in
+`captures/py_reset_less_red_e866d2a29.log`:
 
-```capture=docs/plan/notes/f1242-unbegun-window/captures/py_reset_less_green_83e40c1f3.log
-Executed 1 out of 1 test: 1 test passes.
+```capture=docs/plan/notes/f1242-unbegun-window/captures/py_reset_less_red_e866d2a29.log
+FAIL: test_a_meter_read_only_with_a_corrupt_row_is_not_live (__main__.ReservationTest.test_a_meter_read_only_with_a_corrupt_row_is_not_live) [no resets beside an older valid row]
 ```
 
-With `admission.py` as it was before `_reset_readings`, the same tree
-fails the case beside a valid row, and only it, in
-`captures/py_reset_less_mutant_83e40c1f3.log`:
+```capture=docs/plan/notes/f1242-unbegun-window/captures/py_reset_less_red_e866d2a29.log
+AssertionError: 0 != 3
+```
 
-```capture=docs/plan/notes/f1242-unbegun-window/captures/py_reset_less_mutant_83e40c1f3.log
-FAIL: test_a_meter_read_only_with_a_corrupt_row_is_not_live (__main__.ReservationTest.test_a_meter_read_only_with_a_corrupt_row_is_not_live) [no resets beside an older valid row]
+```capture=docs/plan/notes/f1242-unbegun-window/captures/py_reset_less_red_e866d2a29.log
+Executed 1 out of 1 test: 1 fails locally.
+```
+
+With `_reset_readings`, at e7b963da8, the ledger, admission, foreman and
+dashboard tests pass, in `captures/py_green_e7b963da8.log`:
+
+```capture=docs/plan/notes/f1242-unbegun-window/captures/py_green_e7b963da8.log
+//tools/agents:admission_reservations_test                               PASSED in 11.7s
+```
+
+```capture=docs/plan/notes/f1242-unbegun-window/captures/py_green_e7b963da8.log
+Executed 4 out of 4 tests: 4 tests pass.
 ```
 
 ## The captures
@@ -207,26 +208,23 @@ failing targets and the "Executed" line. The history checks
 their logs are not kept as captures.
 
 The quoted captures name 76d4f5f18, def5e1fd7, 7b162e0c5, b5e06ff7b,
-d7e353a22, 4e4878f74, 5f4706e20, 0f1ee3b8f, 443d0c7b1 and 83e40c1f3, kept
+d7e353a22, 4e4878f74, 5f4706e20, 0f1ee3b8f, e866d2a29 and e7b963da8, kept
 as `refs/keep/f1242-cap-76d4f5f18`, `refs/keep/f1242-cap-def5e1fd7`,
 `refs/keep/f1242-cap-7b162e0c5`, `refs/keep/f1242-cap-b5e06ff7b`,
 `refs/keep/f1242-cap-d7e353a22`, `refs/keep/f1242-cap-4e4878f74`,
 `refs/keep/f1242-cap-5f4706e20`, `refs/keep/f1242-cap-0f1ee3b8f`,
-`refs/keep/f1242-cap-443d0c7b1` and `refs/keep/f1242-cap-83e40c1f3`.
-76d4f5f18 and 83e40c1f3 have their branch commits' exact trees. The
-history dropped comment lines and note text that cited reviews after the
-other runs, so their trees differ from their commits' in those: b5e06ff7b
-and 4e4878f74 in comments and the note, 0f1ee3b8f in the note. Those of
-def5e1fd7 and 7b162e0c5 differ in comments, 5f4706e20's in comments and the
-note, and 443d0c7b1's in the note, and all four lack the row
+`refs/keep/f1242-cap-e866d2a29` and `refs/keep/f1242-cap-e7b963da8`.
+76d4f5f18, e866d2a29 and e7b963da8 have their branch commits' exact trees.
+The history dropped comment lines and note text that cited reviews after
+the other runs, so their trees differ from their commits' in those:
+b5e06ff7b and 4e4878f74 in comments and the note, 0f1ee3b8f in the note.
+Those of def5e1fd7 and 7b162e0c5 differ in comments and 5f4706e20's in
+comments and the note, and all three lack the row
 `docs/plan/followups/F1234.tsv`, which the plan commit that opens F1243
 adds. `git diff` of a keep ref against its commit shows the difference;
 each commit's message names it and quotes the capture. d7e353a22 is no
-branch commit:
-it is the old guard with the new invariants and a single comprehension
-for the witnesses, kept to show the fix is needed. The mutant's diff is
-`git diff` of the commit that added `_reset_readings`, reversed, on
-`admission.py`.
+branch commit: it is the old guard with the new invariants and a single
+comprehension for the witnesses, kept to show the fix is needed.
 
 ## The Weakens judgments
 
