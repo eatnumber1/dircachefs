@@ -1419,12 +1419,14 @@ draws and charged on a pool once per model that draws it, except that
 a model named twice is one model; it says `admitted: MODEL` for each;
 `--running-from-proc` counts the running foreman processes, one job each
 whatever its models, leaving out `--exclude-pid` (foreman passes its own pid
-and its parent's). foreman.py refuses when admission refuses (exit 1: a pool
-is full), does not answer within 90 s (F485), exits 0 without the line
-`admitted: ENTRY` or exits 3 (`NOT_CAPACITY`: a file it cannot read, a
-poisoned ledger, an `api/` model of no pool, an unknown pool): exit 2 for the
-rest and under `--no-defer`. On the first (F1100), a run that is not a
-sweep's joins admission's waiting set once for the job: one
+and its parent's). foreman.py does not start the job when admission
+refuses it. When admission does not answer within 90 s (F485), exits 0
+without the line `admitted: ENTRY`, or exits 3 (`NOT_CAPACITY`: a file it
+cannot read, a poisoned ledger, an `api/` model of no pool, an unknown
+pool), the run is refused, exit 2. When admission exits 1 (a pool is full),
+a run under `--no-defer` is refused, exit 2, and joins nothing; a sweep's
+run of a record (`--deferred-id`) rewrites its record's reason and exits 4;
+and any other run (F1100) joins admission's waiting set once for the job: one
 `check --join-set` of every model of the job, asked as the checks are, with
 `--launch`, the record a deferred launch would keep less its id, reason,
 entries, pools and times (`deferred_launch.launch_object`). It exits 4 printing
