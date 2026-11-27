@@ -1,0 +1,5 @@
+2026-11-27	F1233	3	dcfs-style-reviewer/agy/claude-sonnet-5-5-medium	blocker	style-other	docs/rules/style/prose-style.md	docs/rules/process/russ-pronouns.md:22	the Why credited the author's reasoning to russ	no	fixed b5fe32918
+2026-11-27	F1233	3	dcfs-style-reviewer/agy/claude-sonnet-5-5-medium	blocker	commit-hygiene	docs/rules/style/commit-body.md	.claude/skills/dcfs-foreman/SKILL.md:161	both commit bodies described text outside the diff (tell.py's refusal and SendMessage)	no	fixed b5fe32918, 8c00fc33e
+2026-11-27	F1233	3	dcfs-style-reviewer/agy/claude-sonnet-5-5-medium	blocker	docs	docs/rules/design/reuse-existing-paths.md	.claude/skills/dcfs-foreman/SKILL.md:161	the text sat in step 4 and restated the outage options that tell.py, the README and the rule own	no	fixed 8c00fc33e
+2026-11-27	F1233	3	dcfs-style-reviewer/agy/claude-sonnet-5-5-medium	remark	model-gap			no search outside the exports (F1237) and no delta export after the rebuilt history	no	noted
+2026-11-27	F1233	3	dcfs-style-reviewer/agy/claude-sonnet-5-5-medium	remark	model-gap			tell.py was read in part (lines 1-99 and 201-228 not read) and the tree was not read whole	no	noted

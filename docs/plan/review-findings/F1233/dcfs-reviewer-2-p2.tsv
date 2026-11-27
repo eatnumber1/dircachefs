@@ -1,0 +1,5 @@
+2026-11-27	F1233	2	dcfs-reviewer/agy/gemini-4-carbon-medium	blocker	contract-claim	docs/rules/orchestrator/check-before-claiming.md	docs/rules/process/escalate-to-main.md:54	said --outage-scope coordinator is what makes a turn outage work; --outage alone does, for the row	no	fixed b5fe32918
+2026-11-27	F1233	2	dcfs-reviewer/agy/gemini-4-carbon-medium	blocker	contract-claim	docs/rules/orchestrator/check-before-claiming.md	docs/rules/process/escalate-to-main.md:13	the index line made the same wrong outage claim	no	fixed b5fe32918
+2026-11-27	F1233	2	dcfs-reviewer/agy/gemini-4-carbon-medium	blocker	contract-claim	docs/rules/orchestrator/check-before-claiming.md	.claude/skills/dcfs-foreman/SKILL.md:163	the skill made the same wrong outage claim	no	fixed 8c00fc33e
+2026-11-27	F1233	2	dcfs-reviewer/agy/gemini-4-carbon-medium	blocker	commit-hygiene	docs/rules/style/commit-body.md	.claude/skills/dcfs-foreman/SKILL.md:161	commit 2954a87f6 had no body saying why	no	fixed 8c00fc33e
+2026-11-27	F1233	2	dcfs-reviewer/agy/gemini-4-carbon-medium	remark	model-gap			no search outside the exports (F1237)	no	noted

@@ -1,0 +1,2 @@
+2026-11-27	F1233	3	dcfs-reviewer/agy/gemini-4-carbon-medium	blocker	docs	docs/rules/process/cite-relays-by-row.md	docs/rules/process/escalate-to-main.md:57	cited row F1233, whose file was not in the tip	no	fixed b5fe32918
+2026-11-27	F1233	3	dcfs-reviewer/agy/gemini-4-carbon-medium	remark	model-gap			no search outside the exports (F1237) and no delta export after the rebuilt history	no	noted

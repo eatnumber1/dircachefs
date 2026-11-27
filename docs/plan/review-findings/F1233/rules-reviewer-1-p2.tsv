@@ -1,0 +1,8 @@
+2026-11-27	F1233	1	rules-reviewer/claude-opus-5-5/default	blocker	contract-claim	docs/rules/orchestrator/check-before-claiming.md	docs/rules/process/escalate-to-main.md:51	said tell.py reaches every foreman of the table by name, though it refuses an interactive one	no	fixed b5fe32918
+2026-11-27	F1233	1	rules-reviewer/claude-opus-5-5/default	blocker	contract-claim	docs/rules/orchestrator/check-before-claiming.md	docs/rules/process/escalate-to-main.md:13	the index line made the same over-wide claim of every foreman	no	fixed b5fe32918
+2026-11-27	F1233	1	rules-reviewer/claude-opus-5-5/default	blocker	style-other	docs/rules/process/russ-pronouns.md	docs/rules/process/escalate-to-main.md:56	"Dijkstra believed he" guessed a pronoun from a name	no	declined: russ, 2026-11-27: "Pronouns guessed from names are acceptable."
+2026-11-27	F1233	1	rules-reviewer/claude-opus-5-5/default	blocker	contract-claim	docs/rules/orchestrator/check-before-claiming.md	.claude/skills/dcfs-foreman/SKILL.md:161	the skill said tell.py reaches any other foreman, interactive ones included	no	fixed 8c00fc33e
+2026-11-27	F1233	1	rules-reviewer/claude-opus-5-5/default	remark	model-gap			no search outside the exports (F1237)	no	noted
+2026-11-27	F1233	1	rules-reviewer/claude-opus-5-5/default	remark	model-gap			docs/plan/followups/F1233.tsv was not in the tip tree, so the row could not be read	no	noted
+2026-11-27	F1233	1	rules-reviewer/claude-opus-5-5/default	remark	model-gap			that tell.py reaches a background coordinator was not confirmed from the README	no	noted
+2026-11-27	F1233	1	rules-reviewer/claude-opus-5-5/default	remark	model-gap			the tree and three changed files were read in part	no	noted

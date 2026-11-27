@@ -1,0 +1,4 @@
+2026-11-27	F1233	3	rules-reviewer/claude-opus-5-5/default	blocker	style-other	docs/rules/style/prose-style.md	docs/rules/process/russ-pronouns.md:22	the Why credited the author's reasoning to russ	no	fixed b5fe32918
+2026-11-27	F1233	3	rules-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/style/prose-style.md	docs/rules/process/escalate-to-main.md:13	the index line left its subject hanging and read as "not interactive by name"	no	fixed b5fe32918
+2026-11-27	F1233	3	rules-reviewer/claude-opus-5-5/default	remark	model-gap			no search outside the exports (F1237) and no delta export after the rebuilt history	no	noted
+2026-11-27	F1233	3	rules-reviewer/claude-opus-5-5/default	remark	model-gap			the generated pages were read through their diff hunks only	no	noted

@@ -1,0 +1,2 @@
+2026-11-27	F1233	4	rules-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/agents/rules-homed-once.md	docs/rules/process/escalate-to-main.md:53	the outage-options sentence went beyond row F1233 and restated the README's "tell", missing its expiry and row-scope terms	no	fixed b5fe32918
+2026-11-27	F1233	4	rules-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/process/cite-relays-by-row.md	docs/rules/process/escalate-to-main.md:57	cited row F1233 for the Dijkstra episode, which the row does not record	no	fixed b5fe32918
