@@ -58,6 +58,13 @@ class PriorityClassTest(unittest.TestCase):
 
         self.assertEqual(self.of("/s/foreman-8.session.json"), 3)
 
+    def test_the_checked_in_table_has_backus_in_class_1(self):
+        # Main, 2026-11-27 (F552): mechanization went unserved in class 2
+        # under pacing, and its backlog is what cuts review rounds.
+        table = priority_class.read_classes(priority_class.DEFAULT_CLASSES)
+
+        self.assertEqual(priority_class.class_of("Backus", table), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
