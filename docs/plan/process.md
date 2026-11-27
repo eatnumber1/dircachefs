@@ -673,7 +673,7 @@ Weakens-judged:
     russ, 2026-11-27: "WORDS"
 ```
 
-The path and the reason, not a commit hash, key the record, so an amend or
+The path and the reason, not a commit hash, key the record, so a reword or
 a rebase that keeps the reason leaves it true, and a later weakening of the
 same file with its own `Weakens:` reason needs its own record. (A
 `Russ-approved: PATH` line of
@@ -703,8 +703,15 @@ Exit 0: no findings, or every commit with findings carries a non-empty
 `Weakens: REASON` trailer, and the report names each finding and each
 reason. Exit 3: the report names each finding (commit, file, line, old and
 new text) without a waiver; the author answers the judge's question
-(Main's, or russ's under "Who judges") and amends the commit or its
-reason. Any other exit is no verdict.
+(Main's, or russ's under "Who judges") and puts the reason in that
+commit's message: the reword that
+[reviewed slices](/docs/rules/process/reviewed-slices.md) 3a allows when a
+history check demands it, and not an amend of the commit's tree. A
+weakening the judge rejects is undone in a new commit on top; the check
+still reads the earlier commit alone, so it refuses the range until row
+F1254 of `docs/plan/followups/` lands, and until then Main decides how
+that branch lands (Church's reading, 2026-11-27, not russ's words). Any
+other exit is no verdict.
 
 The trailer is the author's, one per commit, a line of the commit body:
 `Weakens: REASON`. The reason says what is being judged and why the
