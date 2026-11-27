@@ -2213,9 +2213,8 @@ def _set_command(args, stdout, stderr, replay):
     try:
         path = expand(args.reservations)
         if args.command == "cancel":
-            # The caller (foreman, withdrawing its join) is this process's
-            # parent, as a check's holder is. One that has gone holds
-            # nothing (Ledger.withdraw).
+            # The caller is this process's parent, as a check's holder is.
+            # One that has gone holds nothing (Ledger.withdraw).
             caller = os.getppid()
             started = admission_reservations.process_start_time(
                 caller, args.running_from_proc or "/proc")
@@ -2389,8 +2388,7 @@ def reservation_report(path, now, stdout, stderr):
 NOT_CAPACITY = 3
 
 # cancel's exit when another process holds the entry's open reservation and
-# starts it: the entry is left, and the caller's job waits (exit 4, as
-# foreman.py's own waiting entry).
+# starts it: the entry is left, and the caller's job waits.
 HELD = 4
 
 # cancel's exit when a decision reserved the entry and its reservation has

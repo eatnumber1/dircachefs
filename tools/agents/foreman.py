@@ -1943,14 +1943,18 @@ def _admission_checks(admission_cmd, entries, priority, proc_root, environ,
 
 
 class Waiting(str):
-    """admission's reason for a job that waits as an entry of its waiting
-    set (a join's exit 1), as opposed to a refusal."""
+    """admission's reason for a job that waits, not a refusal.
+
+    The job waits as an entry of admission's waiting set (a join's exit 1).
+    """
 
 
 class Unknown(str):
-    """Why a run cannot tell its launcher whether its job will run: the
-    withdraw of a join that gave no answer gave none either. The run exits
-    3, which is neither a refusal nor a wait."""
+    """Why a run cannot tell its launcher whether its job will run.
+
+    The withdraw of a join that gave no answer gave none either. The run
+    exits 3, which is neither a refusal nor a wait.
+    """
 
 
 # The exit of a run whose job may or may not run (Unknown).
@@ -2031,7 +2035,12 @@ def _withdraw(admission_cmd, environ, key, why, proc_root):
     is gone (exit 0, or 1 when the join wrote none); Waiting when another
     process holds it (exit 4) or a decision served it (exit 5: the job
     started or waits as a deferred record); and Unknown when the cancel
-    gave no answer. Each but the first is said on stderr."""
+    gave no answer. Each but the first is said on stderr.
+
+    Exit 4 is the exit of this run's own waiting entry too. The withdraw
+    follows the join within EXTERNAL_TIMEOUT_S, far inside the served
+    mark's floor (admission_reservations.EVENT_RETENTION), so the mark
+    of a decision that served the entry is still there to read."""
     res, said = run_external(
         list(admission_cmd) + ["cancel", key, "--running-from-proc",
                                proc_root], environ, "admission's cancel")
