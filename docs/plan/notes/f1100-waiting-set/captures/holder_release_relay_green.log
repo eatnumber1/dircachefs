@@ -1,0 +1,414 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //formal:admission_holder_release_test //formal:known_bug_admission_holder_release_scan_first_test //formal:known_bug_admission_holder_release_exit_before_exec_test //formal:admission_holder_release_relay_test //formal:known_bug_admission_holder_release_relay_no_wait_test --test_output=all --nocache_test_results --test_summary=short
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: d6f5390aa, tree 942cebfab2c2
+exit: 0
+date: 2026-11-27T12:38:47Z
+---
+INFO: Invocation ID: 9423fb75-6681-4d2f-9605-955a18f771f9
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 5 targets (0 packages loaded, 0 targets configured)
+Analyzing: 5 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 5 targets (0 packages loaded, 8 targets configured).
+[26 / 31] Testing //formal:known_bug_admission_holder_release_scan_first_test; 1s linux-sandbox ... (4 actions, 2 running)
+INFO: From Testing //formal:known_bug_admission_holder_release_scan_first_test:
+==================== Test output for //formal:known_bug_admission_holder_release_scan_first_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 5 and seed 428591244994402347 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/183/execroot/_main/_tmp/af8c54c0d58c95653b94323bb49facb3/tlc/admission_holder_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/183/execroot/_main/_tmp/af8c54c0d58c95653b94323bb49facb3/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_holder_release
+Starting... (2026-11-27 12:38:41)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-27 12:38:42.
+Error: Invariant RunningKept is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ seenStarted = FALSE
+/\ proc = <<"none", "none">>
+/\ alive = TRUE
+/\ listed = {}
+/\ res = "held"
+/\ pc = "idle"
+/\ seenDead = FALSE
+
+State 2: <Fork line 76, col 9 to line 77, col 70 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"forked", "none">>
+/\ alive = TRUE
+/\ listed = {}
+/\ res = "held"
+/\ pc = "idle"
+/\ seenDead = FALSE
+
+State 3: <Step line 118, col 12 to line 124, col 44 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"forked", "none">>
+/\ alive = TRUE
+/\ listed = {1}
+/\ res = "held"
+/\ pc = "list"
+/\ seenDead = FALSE
+
+State 4: <Step line 118, col 12 to line 124, col 44 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"forked", "none">>
+/\ alive = TRUE
+/\ listed = {1}
+/\ res = "held"
+/\ pc = "read1"
+/\ seenDead = FALSE
+
+State 5: <Exec line 78, col 12 to line 80, col 73 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"running", "none">>
+/\ alive = TRUE
+/\ listed = {1}
+/\ res = "held"
+/\ pc = "read1"
+/\ seenDead = FALSE
+
+State 6: <Exit line 93, col 9 to line 97, col 69 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"running", "none">>
+/\ alive = FALSE
+/\ listed = {1}
+/\ res = "held"
+/\ pc = "read1"
+/\ seenDead = FALSE
+
+State 7: <Step line 118, col 12 to line 124, col 44 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"running", "none">>
+/\ alive = FALSE
+/\ listed = {1}
+/\ res = "held"
+/\ pc = "read2"
+/\ seenDead = FALSE
+
+State 8: <Step line 118, col 12 to line 124, col 44 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"running", "none">>
+/\ alive = FALSE
+/\ listed = {1}
+/\ res = "held"
+/\ pc = "holders"
+/\ seenDead = TRUE
+
+State 9: <Release line 125, col 12 to line 128, col 70 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"running", "none">>
+/\ alive = FALSE
+/\ listed = {1}
+/\ res = "failed"
+/\ pc = "idle"
+/\ seenDead = TRUE
+
+156 states generated, 84 distinct states found, 15 states left on queue.
+The depth of the complete state graph search is 9.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 3 and the 95th percentile is 2).
+Finished in 01s at (2026-11-27 12:38:42)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant RunningKept is violated
+================================================================================
+INFO: From Testing //formal:admission_holder_release_relay_test:
+==================== Test output for //formal:admission_holder_release_relay_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 7 and seed -7873156436051661197 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/184/execroot/_main/_tmp/efc5410ed64a72de0e5043b9fb0534b7/tlc/admission_holder_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/184/execroot/_main/_tmp/efc5410ed64a72de0e5043b9fb0534b7/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_holder_release
+Starting... (2026-11-27 12:38:41)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-27 12:38:42.
+Progress(14) at 2026-11-27 12:38:42: 445 states generated, 238 distinct states found, 0 states left on queue.
+Checking temporal properties for the complete state space with 238 total distinct states at (2026-11-27 12:38:42)
+Finished checking temporal properties in 00s at 2026-11-27 12:38:42
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 2.7E-15
+445 states generated, 238 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 14.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 3 and the 95th percentile is 2).
+Finished in 01s at (2026-11-27 12:38:42)
+tlc_test: TLC exited with status 0
+tlc_test: PASS: no error found
+================================================================================
+[28 / 31] 2 / 5 tests; Testing //formal:admission_holder_release_test; 0s linux-sandbox ... (3 actions, 2 running)
+[28 / 31] 2 / 5 tests; Testing //formal:admission_holder_release_test; 2s linux-sandbox ... (3 actions running)
+INFO: From Testing //formal:admission_holder_release_test:
+==================== Test output for //formal:admission_holder_release_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 113 and seed 1043118903739533300 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/185/execroot/_main/_tmp/1761d6c2b23c2fb82010f894c569f7e5/tlc/admission_holder_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/185/execroot/_main/_tmp/1761d6c2b23c2fb82010f894c569f7e5/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_holder_release
+Starting... (2026-11-27 12:38:43)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-27 12:38:44.
+Progress(11) at 2026-11-27 12:38:44: 209 states generated, 106 distinct states found, 0 states left on queue.
+Checking temporal properties for the complete state space with 106 total distinct states at (2026-11-27 12:38:44)
+Finished checking temporal properties in 00s at 2026-11-27 12:38:44
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 5.9E-16
+209 states generated, 106 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 11.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 3 and the 95th percentile is 2).
+Finished in 01s at (2026-11-27 12:38:44)
+tlc_test: TLC exited with status 0
+tlc_test: PASS: no error found
+================================================================================
+INFO: From Testing //formal:known_bug_admission_holder_release_exit_before_exec_test:
+==================== Test output for //formal:known_bug_admission_holder_release_exit_before_exec_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 60 and seed -3454988157275883857 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/186/execroot/_main/_tmp/8fd0c7c425cbf5f2a414df50795002ff/tlc/admission_holder_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/186/execroot/_main/_tmp/8fd0c7c425cbf5f2a414df50795002ff/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_holder_release
+Starting... (2026-11-27 12:38:43)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-27 12:38:44.
+Error: Invariant RunningKept is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ seenStarted = FALSE
+/\ proc = <<"none", "none">>
+/\ alive = TRUE
+/\ listed = {}
+/\ res = "held"
+/\ pc = "idle"
+/\ seenDead = FALSE
+
+State 2: <Fork line 76, col 9 to line 77, col 70 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"forked", "none">>
+/\ alive = TRUE
+/\ listed = {}
+/\ res = "held"
+/\ pc = "idle"
+/\ seenDead = FALSE
+
+State 3: <Exit line 93, col 9 to line 97, col 69 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"forked", "none">>
+/\ alive = FALSE
+/\ listed = {}
+/\ res = "held"
+/\ pc = "idle"
+/\ seenDead = FALSE
+
+State 4: <Step line 118, col 12 to line 124, col 44 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"forked", "none">>
+/\ alive = FALSE
+/\ listed = {}
+/\ res = "held"
+/\ pc = "holders"
+/\ seenDead = TRUE
+
+State 5: <Step line 118, col 12 to line 124, col 44 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"forked", "none">>
+/\ alive = FALSE
+/\ listed = {1}
+/\ res = "held"
+/\ pc = "list"
+/\ seenDead = TRUE
+
+State 6: <Step line 118, col 12 to line 124, col 44 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"forked", "none">>
+/\ alive = FALSE
+/\ listed = {1}
+/\ res = "held"
+/\ pc = "read1"
+/\ seenDead = TRUE
+
+State 7: <Exec line 78, col 12 to line 80, col 73 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"running", "none">>
+/\ alive = FALSE
+/\ listed = {1}
+/\ res = "held"
+/\ pc = "read1"
+/\ seenDead = TRUE
+
+State 8: <Step line 118, col 12 to line 124, col 44 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"running", "none">>
+/\ alive = FALSE
+/\ listed = {1}
+/\ res = "held"
+/\ pc = "read2"
+/\ seenDead = TRUE
+
+State 9: <Release line 125, col 12 to line 128, col 70 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"running", "none">>
+/\ alive = FALSE
+/\ listed = {1}
+/\ res = "failed"
+/\ pc = "idle"
+/\ seenDead = TRUE
+
+227 states generated, 103 distinct states found, 18 states left on queue.
+The depth of the complete state graph search is 9.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 3 and the 95th percentile is 2).
+Finished in 01s at (2026-11-27 12:38:44)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant RunningKept is violated
+================================================================================
+[30 / 31] 4 / 5 tests; Testing //formal:known_bug_admission_holder_release_relay_no_wait_test; 1s linux-sandbox
+INFO: From Testing //formal:known_bug_admission_holder_release_relay_no_wait_test:
+==================== Test output for //formal:known_bug_admission_holder_release_relay_no_wait_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 81 and seed 4592219329867353315 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/188/execroot/_main/_tmp/9bfceac9c779787e63624a0863b20278/tlc/admission_holder_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/188/execroot/_main/_tmp/9bfceac9c779787e63624a0863b20278/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_holder_release
+Starting... (2026-11-27 12:38:45)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-27 12:38:46.
+Error: Invariant RunningKept is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ seenStarted = FALSE
+/\ proc = <<"none", "none">>
+/\ alive = TRUE
+/\ listed = {}
+/\ res = "held"
+/\ pc = "idle"
+/\ seenDead = FALSE
+
+State 2: <Fork line 76, col 9 to line 77, col 70 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"forked", "none">>
+/\ alive = TRUE
+/\ listed = {}
+/\ res = "held"
+/\ pc = "idle"
+/\ seenDead = FALSE
+
+State 3: <Exec line 78, col 12 to line 80, col 73 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"running", "none">>
+/\ alive = TRUE
+/\ listed = {}
+/\ res = "held"
+/\ pc = "idle"
+/\ seenDead = FALSE
+
+State 4: <Exit line 93, col 9 to line 97, col 69 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"running", "none">>
+/\ alive = FALSE
+/\ listed = {}
+/\ res = "held"
+/\ pc = "idle"
+/\ seenDead = FALSE
+
+State 5: <Step line 118, col 12 to line 124, col 44 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"running", "none">>
+/\ alive = FALSE
+/\ listed = {}
+/\ res = "held"
+/\ pc = "holders"
+/\ seenDead = TRUE
+
+State 6: <Step line 118, col 12 to line 124, col 44 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"running", "none">>
+/\ alive = FALSE
+/\ listed = {1}
+/\ res = "held"
+/\ pc = "list"
+/\ seenDead = TRUE
+
+State 7: <Hand line 83, col 9 to line 85, col 70 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"running", "forked">>
+/\ alive = FALSE
+/\ listed = {1}
+/\ res = "held"
+/\ pc = "list"
+/\ seenDead = TRUE
+
+State 8: <Exec line 78, col 12 to line 80, col 73 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"running", "running">>
+/\ alive = FALSE
+/\ listed = {1}
+/\ res = "held"
+/\ pc = "list"
+/\ seenDead = TRUE
+
+State 9: <HandEnd line 86, col 12 to line 88, col 73 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"gone", "running">>
+/\ alive = FALSE
+/\ listed = {1}
+/\ res = "held"
+/\ pc = "list"
+/\ seenDead = TRUE
+
+State 10: <Step line 118, col 12 to line 124, col 44 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"gone", "running">>
+/\ alive = FALSE
+/\ listed = {1}
+/\ res = "held"
+/\ pc = "read1"
+/\ seenDead = TRUE
+
+State 11: <Step line 118, col 12 to line 124, col 44 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"gone", "running">>
+/\ alive = FALSE
+/\ listed = {1}
+/\ res = "held"
+/\ pc = "read2"
+/\ seenDead = TRUE
+
+State 12: <Release line 125, col 12 to line 128, col 70 of module admission_holder_release>
+/\ seenStarted = FALSE
+/\ proc = <<"gone", "running">>
+/\ alive = FALSE
+/\ listed = {1}
+/\ res = "failed"
+/\ pc = "idle"
+/\ seenDead = TRUE
+
+630 states generated, 317 distinct states found, 53 states left on queue.
+The depth of the complete state graph search is 12.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 4 and the 95th percentile is 3).
+Finished in 01s at (2026-11-27 12:38:46)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant RunningKept is violated
+================================================================================
+INFO: Found 5 test targets...
+INFO: Elapsed time: 6.889s, Critical Path: 4.37s
+INFO: 11 processes: 20 action cache hit, 6 internal, 10 linux-sandbox.
+INFO: Build completed successfully, 11 total actions
+//formal:admission_holder_release_relay_test                             PASSED in 2.1s
+//formal:admission_holder_release_test                                   PASSED in 2.1s
+//formal:known_bug_admission_holder_release_exit_before_exec_test        PASSED in 2.1s
+//formal:known_bug_admission_holder_release_relay_no_wait_test           PASSED in 2.3s
+//formal:known_bug_admission_holder_release_scan_first_test              PASSED in 2.0s
+
+Executed 5 out of 5 tests: 5 tests pass.

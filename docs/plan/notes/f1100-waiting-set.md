@@ -1556,6 +1556,113 @@ tlc_test: FAIL: expected TLC to report a violation (exit status 12 or 13), got 1
 Error: Invariant RunningKept is violated.
 ```
 
+**The starter's relay (plan item 3, slice B).** The starter starts an
+admitted launch as `tools/agents/deferred_launch.py:start_again` starts
+a record, with `--detach`, so that the run has its `run.log` and
+`run.pid`. The job is then a relay of two processes, both carrying
+`--reservation-id K`: the foreman the starter starts launches the
+detached run (`tools/agents/foreman.py:launch_detached`, a `Popen`) and
+exits. The model above has a job of one process and a scan that reads
+every process at once, so it did not cover the relay. The scan is not
+one read: `tools/agents/admission.py:started_keys` lists `/proc` and
+then reads each pid's command line, and a process that exits in between
+is not seen. The model now has both: the scan lists the pids, then
+reads each, and a job may be the relay (`Hand`, the detached run's fork,
+then its `Exec`, then `HandEnd`, the first foreman's exit).
+
+The design adds one obligation of the starter, of the same kind as the
+first: it waits for the foreman it started to exit, which also gives it
+that foreman's exit for a failed start. A holder seen dead then has no
+relay in flight, so the job is the detached run, which the scan lists
+or which has ended. Variant `relay` is that design
+(`formal/MC_admission_holder_release_relay.cfg`), and `relayNoWait`
+(`formal/known_bugs/admission_holder_release_relay_no_wait.cfg`) the
+starter that does not wait: the holder is read dead, the scan lists the
+first foreman alone, which hands over and exits before its command line
+is read, and the detached run runs with its reservation failed. Main
+ruled the wait the design and `relayNoWait` its known bug (Main's,
+2026-11-23, row F1100, not russ's words). The variants of one process
+keep their verdicts under the scan of pids.
+
+The cells fail first, at c722a04e0, in
+`captures/holder_release_relay_red.log`, where the old model refuses
+the new variants:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_relay_red.log
+tlc_test: FAIL: expected TLC to report a violation (exit status 12 or 13), got 10
+```
+
+With the model (d6f5390aa), in `captures/holder_release_relay_green.log`,
+the relay's design cell:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_relay_green.log
+445 states generated, 238 distinct states found, 0 states left on queue.
+```
+
+and the end of `relayNoWait`'s counterexample, the first foreman gone
+and the detached run running with its reservation failed:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_relay_green.log
+/\ seenStarted = FALSE
+/\ proc = <<"gone", "running">>
+/\ alive = FALSE
+/\ listed = {1}
+/\ res = "failed"
+```
+
+The five targets of the model pass there:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_relay_green.log
+Executed 5 out of 5 tests: 5 tests pass.
+```
+
+**The starter.** `tools/agents/deferred_launch.py:start_admitted` is the
+starter of the set, run by the sweep before its records: it runs
+`admission.py decide`, whose holder is the sweep, and starts each launch
+the decision reserved from the launch object its reservation keeps, as
+`ARGV --detach --reservation-id KEY` in the launch's `cwd`, its `env`
+over the sweep's own (less `LAUNCHER_ENV`). It waits for that foreman to
+exit (`subprocess.run`), the relay's obligation above. A start that exits
+nonzero, or cannot run, is the start-failed event
+(`decide --event start-failed --reservation-id KEY`): the reservation
+is released, the launcher is told through the launch's notify command,
+and what that decision reserves is started in turn. A reservation with
+no launch, a turn's, is left to its drainer, and a decide with no answer
+starts nothing and is said on stderr.
+`tools/agents/dashboard_lanes.py:admission_waits` runs the sweep when the
+ledger holds a waiting entry or an open reservation with a null holder
+(the test `Ledger.claim` stamps), not only when a record is left.
+
+The tests fail first, at ede410fd7, in `captures/f1100_b_starter_red.log`:
+the starter does not exist, and the dashboard does not start the sweep
+for an unclaimed reservation:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_starter_red.log
+AttributeError: module 'deferred_launch' has no attribute 'start_admitted'
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_starter_red.log
+AssertionError: 0 != 1
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_starter_red.log
+Executed 2 out of 2 tests: 2 fail locally.
+```
+
+With the code (24aecc880), in `captures/f1100_b_starter_green.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_starter_green.log
+Executed 2 out of 2 tests: 2 tests pass.
+```
+
+The captures name c722a04e0, d6f5390aa, ede410fd7 and 24aecc880, kept
+as `refs/keep/f1100-b-cap-c722a04e0`, `refs/keep/f1100-b-cap-d6f5390aa`,
+`refs/keep/f1100-b-cap-ede410fd7` and `refs/keep/f1100-b-cap-24aecc880`:
+the branch's model tests, model, tests and code commits have their trees,
+with messages that quote these captures. They ran with
+`--test_summary=short`, so their bodies hold Bazel's line for each
+target.
+
 ## The known bugs
 
 Each puts one mistake back (`formal/known_bugs/admission_waiting_set_*.cfg`)

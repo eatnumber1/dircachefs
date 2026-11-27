@@ -1,0 +1,57 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //formal:admission_holder_release_relay_test //formal:known_bug_admission_holder_release_relay_no_wait_test --test_output=errors --ui_event_filters=+info --keep_going --test_summary=short
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: c722a04e0, tree 3b0701486ba3
+exit: 3
+date: 2026-11-27T12:38:40Z
+---
+INFO: Invocation ID: 87866301-8171-41aa-b976-c828d2fb2ccb
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 2 targets (1 packages loaded, 0 targets configured)
+Analyzing: 2 targets (1 packages loaded, 0 targets configured)
+
+INFO: Analyzed 2 targets (1 packages loaded, 8 targets configured).
+[11 / 13] Testing //formal:known_bug_admission_holder_release_relay_no_wait_test; 1s disk-cache, linux-sandbox ... (2 actions running)
+FAIL: //formal:known_bug_admission_holder_release_relay_no_wait_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_holder_release_relay_no_wait_test/test.log)
+INFO: From Testing //formal:known_bug_admission_holder_release_relay_no_wait_test:
+==================== Test output for //formal:known_bug_admission_holder_release_relay_no_wait_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 112 and seed 8419761891636230996 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/179/execroot/_main/_tmp/9bfceac9c779787e63624a0863b20278/tlc/admission_holder_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/179/execroot/_main/_tmp/9bfceac9c779787e63624a0863b20278/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_holder_release
+Starting... (2026-11-27 12:38:39)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Error: Assumption line 36, col 8 to line 36, col 66 of module admission_holder_release is false.
+Finished in 01s at (2026-11-27 12:38:39)
+tlc_test: TLC exited with status 10
+tlc_test: FAIL: expected TLC to report a violation (exit status 12 or 13), got 10
+================================================================================
+FAIL: //formal:admission_holder_release_relay_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_holder_release_relay_test/test.log)
+INFO: From Testing //formal:admission_holder_release_relay_test:
+==================== Test output for //formal:admission_holder_release_relay_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 84 and seed 4826254938221265771 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/180/execroot/_main/_tmp/efc5410ed64a72de0e5043b9fb0534b7/tlc/admission_holder_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/180/execroot/_main/_tmp/efc5410ed64a72de0e5043b9fb0534b7/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_holder_release
+Starting... (2026-11-27 12:38:39)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Error: Assumption line 36, col 8 to line 36, col 66 of module admission_holder_release is false.
+Finished in 01s at (2026-11-27 12:38:39)
+tlc_test: TLC exited with status 10
+tlc_test: FAIL: expected TLC to find no error
+================================================================================
+INFO: Found 2 test targets...
+INFO: Elapsed time: 2.661s, Critical Path: 1.80s
+INFO: 5 processes: 8 action cache hit, 3 internal, 4 linux-sandbox.
+INFO: Build completed, 2 tests FAILED, 5 total actions
+//formal:admission_holder_release_relay_test                             FAILED in 1.8s
+  /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/admission_holder_release_relay_test/test.log
+//formal:known_bug_admission_holder_release_relay_no_wait_test           FAILED in 1.7s
+  /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_holder_release_relay_no_wait_test/test.log
+
+Executed 2 out of 2 tests: 2 fail locally.

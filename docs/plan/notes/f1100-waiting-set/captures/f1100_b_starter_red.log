@@ -1,0 +1,145 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //tools/agents:deferred_launch_test //tools/agents:dashboard_lanes_test --test_output=errors --ui_event_filters=+info --keep_going --test_summary=short
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: ede410fd7, tree 1bb8e71042cc
+exit: 3
+date: 2026-11-27T12:39:00Z
+---
+INFO: Invocation ID: 579cb9c2-b66a-4cd7-a12c-3ee3a805cb56
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 2 targets (1 packages loaded, 0 targets configured)
+Analyzing: 2 targets (1 packages loaded, 0 targets configured)
+
+INFO: Analyzed 2 targets (1 packages loaded, 403 targets configured).
+[19 / 21] Testing //tools/agents:deferred_launch_test; 0s disk-cache, linux-sandbox ... (2 actions running)
+[19 / 21] Testing //tools/agents:deferred_launch_test; 2s disk-cache, linux-sandbox ... (2 actions running)
+FAIL: //tools/agents:deferred_launch_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/deferred_launch_test/test.log)
+INFO: From Testing //tools/agents:deferred_launch_test:
+==================== Test output for //tools/agents:deferred_launch_test:
+............................................................................EEEEEEE
+======================================================================
+ERROR: test_a_decision_with_no_answer_starts_nothing (__main__.StarterTest.test_a_decision_with_no_answer_starts_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/193/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1256, in test_a_decision_with_no_answer_starts_nothing
+    result = self.start()
+             ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/193/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1167, in start
+    return deferred_launch.start_admitted(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'deferred_launch' has no attribute 'start_admitted'
+
+======================================================================
+ERROR: test_a_failed_start_releases_its_reservation_and_tells (__main__.StarterTest.test_a_failed_start_releases_its_reservation_and_tells)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/193/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1228, in test_a_failed_start_releases_its_reservation_and_tells
+    result = self.start()
+             ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/193/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1167, in start
+    return deferred_launch.start_admitted(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'deferred_launch' has no attribute 'start_admitted'
+
+======================================================================
+ERROR: test_a_reservation_with_no_launch_is_not_started (__main__.StarterTest.test_a_reservation_with_no_launch_is_not_started)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/193/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1267, in test_a_reservation_with_no_launch_is_not_started
+    result = self.start()
+             ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/193/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1167, in start
+    return deferred_launch.start_admitted(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'deferred_launch' has no attribute 'start_admitted'
+
+======================================================================
+ERROR: test_a_start_that_cannot_run_is_a_failed_start (__main__.StarterTest.test_a_start_that_cannot_run_is_a_failed_start)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/193/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1246, in test_a_start_that_cannot_run_is_a_failed_start
+    result = self.start()
+             ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/193/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1167, in start
+    return deferred_launch.start_admitted(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'deferred_launch' has no attribute 'start_admitted'
+
+======================================================================
+ERROR: test_each_reserved_launch_starts_on_its_reservation (__main__.StarterTest.test_each_reserved_launch_starts_on_its_reservation)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/193/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1186, in test_each_reserved_launch_starts_on_its_reservation
+    result = self.start()
+             ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/193/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1167, in start
+    return deferred_launch.start_admitted(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'deferred_launch' has no attribute 'start_admitted'
+
+======================================================================
+ERROR: test_the_starter_waits_for_the_foreman_it_starts (__main__.StarterTest.test_the_starter_waits_for_the_foreman_it_starts)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/193/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1216, in test_the_starter_waits_for_the_foreman_it_starts
+    result = self.start(run=run, environ={"PATH": os.environ["PATH"]})
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/193/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1167, in start
+    return deferred_launch.start_admitted(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'deferred_launch' has no attribute 'start_admitted'
+
+======================================================================
+ERROR: test_the_sweep_starts_the_admitted_entries (__main__.StarterTest.test_the_sweep_starts_the_admitted_entries)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/193/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1277, in test_the_sweep_starts_the_admitted_entries
+    code = deferred_launch.main(
+           ^^^^^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'admit'
+
+----------------------------------------------------------------------
+Ran 83 tests in 1.711s
+
+FAILED (errors=7)
+================================================================================
+[20 / 21] 1 / 2 tests, 1 failed; Testing //tools/agents:dashboard_lanes_test; 3s disk-cache, linux-sandbox
+[20 / 21] 1 / 2 tests, 1 failed; Testing //tools/agents:dashboard_lanes_test; 11s disk-cache, linux-sandbox
+FAIL: //tools/agents:dashboard_lanes_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log)
+INFO: From Testing //tools/agents:dashboard_lanes_test:
+==================== Test output for //tools/agents:dashboard_lanes_test:
+..................................................................................................................................................................................................................................................dashboard_lanes: python3 -I tools/agents/claude_usage.py timed out after 90s
+.......................................FE...................................................
+======================================================================
+ERROR: test_sweep_deferred_runs_the_starter_when_an_entry_waits (__main__.QuotaCommandTest.test_sweep_deferred_runs_the_starter_when_an_entry_waits)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/194/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2206, in test_sweep_deferred_runs_the_starter_when_an_entry_waits
+    (cmd,) = launched
+    ^^^^^^
+ValueError: not enough values to unpack (expected 1, got 0)
+
+======================================================================
+FAIL: test_sweep_deferred_runs_the_starter_for_an_unclaimed_reservation (__main__.QuotaCommandTest.test_sweep_deferred_runs_the_starter_for_an_unclaimed_reservation)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/194/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2224, in test_sweep_deferred_runs_the_starter_for_an_unclaimed_reservation
+    self.assertEqual(len(launched), 1)
+AssertionError: 0 != 1
+
+----------------------------------------------------------------------
+Ran 334 tests in 10.249s
+
+FAILED (failures=1, errors=1)
+================================================================================
+INFO: Found 2 test targets...
+INFO: Elapsed time: 12.954s, Critical Path: 11.38s
+INFO: 8 processes: 13 action cache hit, 6 internal, 4 linux-sandbox.
+INFO: Build completed, 2 tests FAILED, 8 total actions
+//tools/agents:dashboard_lanes_test                                      FAILED in 11.1s
+  /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log
+//tools/agents:deferred_launch_test                                      FAILED in 2.6s
+  /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/deferred_launch_test/test.log
+
+Executed 2 out of 2 tests: 2 fail locally.
