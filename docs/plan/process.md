@@ -565,23 +565,24 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
 
 **A commit that deletes a test case or changes an expected value does not
 merge without a `Weakens:` trailer whose reason its judge accepts, unless a
-later commit of the change undoes it (below; until row F1254 lands the
-commit carries an `undone by` trailer, Church's reading, 2026-11-27).**
-The judge is Main, except for a dcfs test, whose judge is russ. The history
-check (F282, `docs/plan/followups/`) lists every deleted test case and
-every changed expected value in each commit of the slice and refuses the
-commit unless it carries the trailer.
+later commit of the change undoes it** (that exception is Church's
+reading, 2026-11-27; until row F1254 lands, a weakening commit that a
+check refuses for want of a trailer or a record gets an `undone by`
+trailer, below). The judge is Main, except for a dcfs test, whose judge is
+russ. The history check (F282, `docs/plan/followups/`) lists every deleted
+test case and every changed expected value in each commit of the slice and
+refuses the commit unless it carries the trailer.
 
 **Who judges** (russ, 2026-11-27, to Main: "In the future, test weakening
 must go to you, and _may_ go to me subject to your judgement, *except* for
 dcfs tests which must go to me."; row F1245):
 
-- Main judges every `Weakens:` reason except one for a dcfs test, and an
-  `undone by` trailer, which goes to no judge (below; Church's reading,
-  2026-11-27).
+- Main judges every `Weakens:` reason except one for a dcfs test; a
+  weakening a later commit undoes goes to no judge (below; Church's
+  reading, 2026-11-27).
 - Main may send any reason to russ, by Main's own judgment.
-- A weakening of a dcfs test always goes to russ, and russ judges it,
-  except one a later commit undoes (below; Church's reading, 2026-11-27).
+- A weakening of a dcfs test goes to russ, and russ judges it, except one
+  a later commit undoes (below; Church's reading, 2026-11-27).
 
 **What a dcfs test is.** russ chose "Tests of the filesystem" (russ,
 2026-11-27, through Main; row F1245 records it), with the text: "Any test
@@ -663,8 +664,8 @@ commit that adds it adds it to this list.
 
 **The record** (Main's reading, 2026-11-27, not russ's words): the author
 adds a `plan:` commit to the branch whose body holds, for each weakened test
-file and reason (except an undone-by trailer, below; Church's reading,
-2026-11-27), a line
+file and reason (except a weakening a later commit undoes, below;
+Church's reading, 2026-11-27), a line
 `Weakens-judged:` standing alone, followed by lines indented by four
 spaces: the file's path; `reason: ` and the `Weakens:` reason as the
 trailer gives it; then the judge, the date and the judge's words, quoted,
@@ -715,11 +716,13 @@ reword that [reviewed slices](/docs/rules/process/reviewed-slices.md) 3a
 allows when a history check demands it, not an amend of the commit's tree,
 and a weakening the judge rejects is undone in a new commit on top; before
 review starts, the author may amend the commit or drop the weakening from
-it. If the commit that weakened carries no `Weakens:` trailer, or, once
-row F1247's check lands, one whose reason the judge rejected, and a later
-commit undoes the weakening, that check still reads the weakening commit
-alone and refuses the range until row F1254 of `docs/plan/followups/`
-lands. Until then the author sets the trailer by the reword 3a allows to
+it. If a later commit undoes the weakening, and the commit that weakened
+carries no `Weakens:` trailer (which the weakens check refuses today) or,
+once row F1247's check lands, one with no `Weakens-judged:` record (a
+reason the judge rejected, or one not yet judged, which F1247's check
+refuses), the refusing check still reads the weakening commit alone and
+refuses the range until row F1254 of `docs/plan/followups/` lands. Until
+then the author sets the trailer by the reword 3a allows to
 `Weakens: undone by "SUBJECT"`, naming the undoing commit by its subject,
 and the round's reviewer confirms, from the whole branch diff against
 base, that the later commit undoes the weakening (once row F1247's check
@@ -738,10 +741,10 @@ final paragraph, beside the `Co-Authored-By:` line, the only paragraph the
 check reads (`tools/weakens.cc`): `Weakens: REASON`. The reason says what
 is being judged and why the weakening is right (the test was wrong, the
 behavior it pinned was a bug, the case is covered elsewhere); the judge
-under "Who judges" reads it, and a reason the judge rejects is a finding
-the author fixes. The check cannot
-tell a true reason from an invented one, as the `Russ-approved:` lines
-cannot.
+under "Who judges" reads it, save a weakening a later commit undoes, which
+goes to no judge (above), and a reason the judge rejects is a finding the
+author fixes. The check cannot tell a true reason from an invented one,
+as the `Russ-approved:` lines cannot.
 
 Why: russ asked for the check on 2026-10-29 ("yes") and agreed to reopen it
 on 2026-11-04 ("Yes, I agree") when the 2026-10-30 process cut of the
