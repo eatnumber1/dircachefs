@@ -1,0 +1,5 @@
+2026-11-27	F1245	1	dcfs-style-reviewer/agy/claude-sonnet-5-5-medium	blocker	docs	docs/rules/process/rules-review.md	docs/rules/process/test-weakening.md:29	the dcfs scope 'a test under dcfs/' was narrower than russ's 'dcfs tests'	no	fixed e901948bf, 23ee35a60
+2026-11-27	F1245	1	dcfs-style-reviewer/agy/claude-sonnet-5-5-medium	blocker	contract-claim	docs/rules/process/rules-review.md	docs/rules/process/test-weakening.md:17	the lead said Main judges every reason while the dcfs case goes to russ	no	fixed e901948bf
+2026-11-27	F1245	1	dcfs-style-reviewer/agy/claude-sonnet-5-5-medium	blocker	docs	docs/rules/process/rules-review.md	docs/rules/process/test-weakening.md:26	the rule named a 'merge record' that no procedure defines	no	fixed e901948bf
+2026-11-27	F1245	1	dcfs-style-reviewer/agy/claude-sonnet-5-5-medium	blocker	commit-hygiene	docs/rules/style/commit-subject.md	docs/rules/process/test-weakening.md:1	commit subjects lacked the process: or plan: prefix	could	fixed 23ee35a60, 64f79c3b9, e901948bf
+2026-11-27	F1245	1	dcfs-style-reviewer/agy/claude-sonnet-5-5-medium	remark	model-gap			read tools/agents/README.md only at lines 4825-4850	no	noted

@@ -1,0 +1,8 @@
+2026-11-27	F1245	1	dcfs-reviewer/agy/gemini-4-carbon-medium	blocker	docs	docs/rules/process/rules-review.md	docs/rules/process/test-weakening.md:29	the dcfs scope 'a test under dcfs/' was narrower than russ's 'dcfs tests'	no	fixed e901948bf, 23ee35a60
+2026-11-27	F1245	1	dcfs-reviewer/agy/gemini-4-carbon-medium	blocker	contract-claim	docs/rules/process/rules-review.md	docs/rules/process/test-weakening.md:17	the lead said Main judges every reason while the dcfs case goes to russ	no	fixed e901948bf
+2026-11-27	F1245	1	dcfs-reviewer/agy/gemini-4-carbon-medium	blocker	docs	docs/rules/process/rules-review.md	docs/rules/process/test-weakening.md:26	the rule named a 'merge record' that no procedure defines	no	fixed e901948bf
+2026-11-27	F1245	1	dcfs-reviewer/agy/gemini-4-carbon-medium	blocker	docs	docs/rules/process/cite-relays-by-row.md	docs/rules/process/test-weakening.md:26	the record duty and the path mapping were readings left unmarked under russ's quote	no	fixed e901948bf
+2026-11-27	F1245	1	dcfs-reviewer/agy/gemini-4-carbon-medium	blocker	comment-accuracy	docs/rules/process/docs-are-code.md	tools/weakens.h:5	weakens.h still said the reason is for russ to judge	could	fixed e901948bf
+2026-11-27	F1245	1	dcfs-reviewer/agy/gemini-4-carbon-medium	blocker	docs	docs/rules/process/rules-review.md	docs/plan/followups/F1245.tsv:1	the row stayed open though the change homes all of it	no	fixed 23ee35a60
+2026-11-27	F1245	1	dcfs-reviewer/agy/gemini-4-carbon-medium	blocker	commit-hygiene	docs/rules/style/commit-body.md	docs/plan/followups/F1245.tsv:1	the row's commit had a trailer and no body saying why	no	fixed 23ee35a60
+2026-11-27	F1245	1	dcfs-reviewer/agy/gemini-4-carbon-medium	remark	model-gap			no search of the tree for other stale 'russ judges' text	no	noted

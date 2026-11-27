@@ -1,0 +1,3 @@
+2026-11-27	F1245	5	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	contract-claim	docs/rules/process/rules-review.md	docs/rules/process/test-weakening.md:48	cost_lib.sh and flight_* were excepted by name though the helper rule made them members	no	fixed e901948bf
+2026-11-27	F1245	5	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	docs	docs/rules/process/rules-review.md	docs/rules/process/test-weakening.md:64	the member examples read as complete, and 'any member uses' is no path check	no	fixed e901948bf, 64f79c3b9
+2026-11-27	F1245	5	dcfs-style-reviewer/max/claude-sonnet-5-5	remark	model-gap			read commits.diff lines 1-120 only, and not the formal/ list	no	noted

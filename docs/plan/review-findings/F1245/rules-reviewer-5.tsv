@@ -1,0 +1,2 @@
+2026-11-27	F1245	5	rules-reviewer/claude-opus-5-5/default	blocker	contract-claim	docs/rules/process/rules-review.md	docs/rules/process/test-weakening.md:48	cost_lib.sh and flight_* were excepted by name though the helper rule made them members	no	fixed e901948bf
+2026-11-27	F1245	5	rules-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/process/rules-review.md	docs/rules/process/test-weakening.md:64	the member examples read as complete, and 'any member uses' is no path check	no	fixed e901948bf, 64f79c3b9

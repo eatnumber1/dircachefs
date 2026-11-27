@@ -1,0 +1,1 @@
+2026-11-27	F1245	4	rules-reviewer/claude-opus-5-5/default	blocker	contract-claim	docs/rules/process/rules-review.md	docs/rules/process/test-weakening.md:86	'Any other test is not a dcfs test' contradicted the next sentence and narrowed russ's 'wherever it lives'	no	fixed e901948bf

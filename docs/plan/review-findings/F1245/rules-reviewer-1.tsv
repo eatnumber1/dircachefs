@@ -1,0 +1,6 @@
+2026-11-27	F1245	1	rules-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/process/rules-review.md	docs/rules/process/test-weakening.md:29	the dcfs scope 'a test under dcfs/' was narrower than russ's 'dcfs tests'	no	fixed e901948bf, 23ee35a60
+2026-11-27	F1245	1	rules-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/process/rules-review.md	docs/rules/process/test-weakening.md:26	the rule named a 'merge record' that no procedure defines	no	fixed e901948bf
+2026-11-27	F1245	1	rules-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/agents/rules-homed-once.md	tools/agents/README.md:4839	the README restated who judges, already drifting from the rule	no	fixed e901948bf
+2026-11-27	F1245	1	rules-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/process/rules-review.md	docs/rules/process/test-weakening.md:37	the Church's-reading marker came after the next sentence, and the list duty was in no one's words	no	fixed e901948bf
+2026-11-27	F1245	1	rules-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/style/mechanize-rules.md	docs/rules/process/test-weakening.md:30	no check or row for routing a finding to its judge and its record	no	fixed e901948bf, 64f79c3b9
+2026-11-27	F1245	1	rules-reviewer/claude-opus-5-5/default	remark	model-gap			the tree grep read only the first 40 matches under bench, formal and test	no	noted
