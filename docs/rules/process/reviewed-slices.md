@@ -100,8 +100,8 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
         4a read, and fixes on top do not move it. A fix that needs a new
         failing test adds a tests-only commit and then the fix commit, both
         on top, and the fix commit's message quotes the failure, as [test
-        first](/docs/rules/style/test-first.md) asks; its capture is the
-        one [evidence from
+        first](/docs/rules/style/test-first.md) asks, and names the path of
+        its capture, which is the one [evidence from
         captures](/docs/rules/process/evidence-from-captures.md) allows for
         that tests-only commit.
       - A rebase onto a newer `main` that keeps the change's patch is not a
@@ -168,12 +168,11 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       commit, which has no patch, matches by being empty in its place);
       and no line the change adds cites a hash (seven to forty hex digits)
       of an old commit that a reword the check accepted rebuilt, the old
-      commits it compared in place. Other commits kept under
+      commits it compared in place. Citing other commits kept under
       `refs/keep/<branch>/`, such as a mutant or a red that a note cites,
-      are not refused, and a rebase's old hashes are not checked: they
-      stay with reviewers. Until it lands, and for the commits it names,
-      reviewers enforce 3a; a reorder that also changes the patches looks
-      like resolved conflicts and is only named.
+      or a rebase's old hashes, is allowed. Until it lands, and for the
+      commits it names, reviewers enforce 3a; a reorder that also changes
+      the patches looks like resolved conflicts and is only named.
    4. One merge to main at the end, after a cheap whole-branch check: all
       gates, the full test tier and a short integration read for
       cross-slice issues, not a second full review. Main is updated by

@@ -50,16 +50,17 @@ quotes its capture or names its path, and pastes nothing from memory.
   each one a fix round adds on top (3a) may have its one failing capture;
   a change with no tests-only commit that still quotes a failing run (a
   test strengthened against a recorded mutation, 4a, or a note that
-  reproduces a failure) may have one. A change that quotes no test output
-  commits none.
+  reproduces a failure) may have one. A change whose documents and commit
+  messages neither quote nor name test output commits none.
   The passing capture is not remade each round: step 4's gates show that
   the tip that lands passes (reviewed slices 5a.4). A later run may
   replace it, but never sits beside it; a block that quoted a replaced
   capture is deleted with it, since a marker must name a committed
   capture. Why: reviewed slices 3a. A check that counts the test captures
   a change adds, by their headers' exit status, is row F1252 of
-  `docs/plan/followups/`, which also refuses a test capture no marker
-  names; reviewers enforce the clause until it lands.
+  `docs/plan/followups/`, which also refuses a test capture whose path no
+  `capture=` marker, no other line of the tip and no commit message of
+  the change names; reviewers enforce the clause until it lands.
 
 Why: Brooks's S1 worker retyped command output into its report. A quoted
 diff was not the patch it applied and named a symbol that does not exist; a
