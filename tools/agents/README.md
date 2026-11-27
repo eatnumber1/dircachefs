@@ -1420,18 +1420,24 @@ a model named twice is one model; it says `admitted: MODEL` for each;
 `--running-from-proc` counts the running foreman processes, one job each
 whatever its models, leaving out `--exclude-pid` (foreman passes its own pid
 and its parent's). foreman.py does not start the job when admission
-refuses it. When admission does not answer within 90 s (F485), exits 0
-without the line `admitted: ENTRY`, or exits 3 (`NOT_CAPACITY`: a file it
-cannot read, a poisoned ledger, an `api/` model of no pool, an unknown
-pool), the run is refused, exit 2. When admission exits 1 (a pool is full),
-a run under `--no-defer` is refused, exit 2, and joins nothing; a sweep's
+refuses it. The run is refused, exit 2, when admission does not answer
+within 90 s (F485), when it exits 0 without the line `admitted: ENTRY`, and
+when it exits 3 (`NOT_CAPACITY`: a file it cannot read, a poisoned ledger,
+an `api/` model of no pool, an unknown pool). When admission exits 1 (a
+pool is full), a run under `--no-defer` is refused, exit 2, and joins
+nothing; a sweep's
 run of a record (`--deferred-id`) rewrites its record's reason and exits 4;
 and any other run (F1100) joins admission's waiting set once for the job: one
 `check --join-set` of every model of the job, asked as the checks are, with
 `--launch`, the record a deferred launch would keep less its id, reason,
 entries, pools and times (`deferred_launch.launch_object`). It exits 4 printing
 `foreman: waiting as entry ID: REASON` and writes no deferred record; the
-job starts when a decision admits the entry. A join whose decision admits
+job starts when a decision admits the entry. Python exits 1 on an uncaught
+exception too, so a join's exit 1 waits only with admission's line
+`admission: waiting as entry ID: REASON`, on any line of its stderr, and a
+cancel's exit 1 says the entry is gone only with the line
+`admission: entry ID is gone: ...`; else each is no answer. A join whose
+decision admits
 the job goes on with its reservation. A join that gives no answer, or
 raises, is withdrawn by one `admission.py cancel ID`, with the
 `--running-from-proc` the checks read, which removes the entry whether it
@@ -1498,15 +1504,14 @@ has gone holds nothing, and cancel still removes what no process holds.
 All use the same `--reservations` file as `check`. `--now` is a replay time
 that names its timezone, not a timestamp retained in a waiting request.
 
-The optional ledger keys are `waiting` (entry id to entry), `arrivals`
-(the nonnegative integer last arrival assigned) and `served` (entry id to
-the time its mark ends): a decision that reserves an entry marks it served
-in the same transaction, and the mark outlives the reservation, until the
-latest window end of its charges and at least seven days
-(`EVENT_RETENTION`), so that a cancel after the reservation went answers
-exit 5, not 1. The floor is there because a window may end inside the
-join's own no-answer window, before its withdraw. Old ledgers read as an
-empty set with counter zero. Each entry has `owner` (the coordinator name,
+The optional ledger keys are `waiting` (entry id to entry), `arrivals` (the
+nonnegative integer last arrival assigned) and `served` (entry id to the time
+its mark ends): a decision that reserves an entry marks it served in the same
+transaction, and the mark outlives the reservation, until the latest window
+end of its charges and at least seven days (`EVENT_RETENTION`), so that a
+cancel after the reservation went answers exit 5, not 1. The floor is there
+because a window may end before a cancel. Old ledgers read as an empty set
+with counter zero. Each entry has `owner` (the coordinator name,
 else reservation owner), `kind` (`turn` with `--turn`, else `launch`),
 immutable `arrival`, `created_at`, `pools`, and `argv` (check arguments
 with `--now`, `--join-set` and `--launch` removed and `--reservation-id ID`
@@ -1874,10 +1879,13 @@ The models are `formal/admission_chain_reference.tla` and
 
 ### deferred_launch.py: a full pool defers a launch, it does not refuse it
 
-A capacity refusal says the job is fine and the pool is full: admission's
-exit 1, the weekly or five-hour windows (Gemini, Claude, agy, Go, Plus), the
-Go cap and reserve, the Workers AI day, the OpenRouter balance and day and the
-DeepSeek balance. By default `foreman.py` then exits 4 and leaves a record in
+A capacity refusal says the job is fine and the pool is full: the weekly or
+five-hour windows (Gemini, Claude, agy, Go, Plus), the Go cap and reserve, the
+Workers AI day, the OpenRouter balance and day and the DeepSeek balance.
+Admission's exit 1 is one too, but a run that is not a sweep's joins
+admission's waiting set instead, exits 4 and leaves no record (see
+[admission](#admission)); a sweep's run rewrites its record's reason (below).
+On the other refusals `foreman.py` by default exits 4 and leaves a record in
 `~/.cache/dcfs/deferred-launches/` (`--deferred-dir`): the argv to run again
 (without `--detach`), the model_chain entries and their providers, the reason,
 when it was deferred, the launcher's `DCFS_DISPATCHER*` environment and its

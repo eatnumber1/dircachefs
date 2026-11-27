@@ -172,9 +172,20 @@ def process_holder(pid, proc_root="/proc"):
 
     Raises ValueError when the process is missing.
     """
+    holder = live_holder(pid, proc_root)
+    if holder is None:
+        raise ValueError("reservation holder is gone")
+    return holder
+
+
+def live_holder(pid, proc_root="/proc"):
+    """Return {"pid", "start_time"} of a live process, or None.
+
+    None says the process is missing.
+    """
     started = process_start_time(pid, proc_root)
     if started is None:
-        raise ValueError("reservation holder is gone")
+        return None
     return {"pid": pid, "start_time": started}
 
 
@@ -295,7 +306,8 @@ def turns(events, gap_seconds):
 # An event is kept while its reservation is held and for a week after the
 # last check that saw it held (its `seen`, else its `when`): the week of
 # history the dashboard keeps (dashboard_lanes.WEEK), so the ledger
-# rewritten at every check stays bounded (Hamming 402 and 413).
+# rewritten at every check stays bounded (Hamming 402 and 413). A served
+# mark (Ledger.reserve) is kept at least as long.
 EVENT_RETENTION = datetime.timedelta(days=7)
 
 
@@ -444,13 +456,9 @@ class Ledger:
 
         formal/admission_join_withdraw.tla:Withdraw, Variant "tombstone".
         Returns "removed"; "held" when another process holds its open
-        reservation and starts it; "served" when a decision reserved it
-        (its mark, Ledger.reserve) and the reservation has gone since, by
-        a failed start, its holder's end or completion; or "none". A join
-        that gave no answer may have left its entry either way, and one
-        transaction takes them all, so no decision can reserve the entry
-        between a cancel and a release. `holder` None is a caller that
-        has gone, which holds nothing."""
+        reservation; "served" when a decision reserved it (its mark,
+        Ledger.reserve) and the reservation has gone since; or "none".
+        `holder` None holds nothing."""
         if self.remove(key):
             return "removed"
         entry = self.body["reservations"].get(key)
@@ -694,13 +702,9 @@ class Ledger:
                 self.body["reservations"][key]["holder"] = (
                     process_holder(os.getppid()) if holder is None
                     else dict(holder))
-                # The mark that a decision served `key` (Ledger.withdraw),
-                # which outlives the reservation: past the latest window
-                # end of its charges, and never before EVENT_RETENTION: a
-                # window may end between a join that gave no answer and
-                # its withdraw, and a mark dropped there would refuse a
-                # served entry. A caller withdraws within that floor of
-                # its join.
+                # The mark that a decision served `key` (Ledger.withdraw)
+                # lasts past its charges' latest window end, and at least
+                # EVENT_RETENTION, as a window may end before a withdraw.
                 ends = [instant(charge["window_end"])
                         for charge in live.values()]
                 self.body.setdefault("served", {})[key] = max(

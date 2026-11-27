@@ -203,13 +203,12 @@ def defer(dir_, argv, cwd, entries, reason, notify, now, not_before=None,
 
 def launch_object(argv, cwd, entries, notify, environ=None, entry_gone=None,
                   err=None, step=None, parent=None):
-    """What a refused launch's starter starts it from.
+    """Return the fields that start a launch with no record to read.
 
-    It is a record's fields less its id, reason, entries, pools and times,
-    the launch object a waiting entry of admission's set keeps
-    (admission_reservations.check_launch; F1100), since the set's starter
-    starts the job with no record to read. defer's docstring says what
-    `step`, `parent`, `environ` and each entry's source are kept for."""
+    They are a record's fields less its id, reason, entries, pools and
+    times (admission_reservations.check_launch checks them). defer's
+    docstring says what `step`, `parent`, `environ` and each entry's
+    source are kept for."""
     sources = None
     try:
         gone = entry_gone or chain_entry_gone(None, environ)

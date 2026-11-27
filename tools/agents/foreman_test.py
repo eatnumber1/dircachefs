@@ -2829,11 +2829,11 @@ else:
             self.assertEqual([json.loads(line) for line in f],
                              [["reservation-failed", "--reservation-id", "K"]])
 
-    def test_launch_argv_drops_both_spellings_of_the_reservation(self):
+    def test_restart_argv_drops_both_spellings_of_the_reservation(self):
         self.assertEqual(
-            foreman.launch_argv(["s", "--reservation-id", "K", "--detach",
-                                 "--reservation-id=L", "--detached-run",
-                                 "--model", "m"]),
+            foreman.restart_argv(["s", "--reservation-id", "K", "--detach",
+                                  "--reservation-id=L", "--detached-run",
+                                  "--model", "m"]),
             [sys.executable, "-I", os.path.abspath(foreman.__file__), "s",
              "--model", "m"])
 
@@ -3719,6 +3719,7 @@ else:
         # admission.py:running_models reads the flag in the running
         # foreman's argv as started work.
         wake = write_fake_wake(self.root)
+
         def run_foreman(**kwargs):
             kwargs["outcome"].update(verdict="done", summary="summary.md")
             return 0
@@ -10368,12 +10369,14 @@ class OpencodeBackendTest(unittest.TestCase):
 
     def _reserving_admission(self, acts=None, release=0, join="wait",
                              withdraw=0):
-        """An admission command that logs its argv. `check --model NAME`
-        reserves under its --reservation-id ID (`key-NAME` without one)
-        and then does acts.get(NAME, "admit"): "admit" says `admitted:
-        NAME` and `reservation: ID`, as admission.py does; "refuse" exits 1
-        having reserved nothing; "crash" exits 3 saying nothing; "hang"
-        does not answer; "unsaid" says `reservation: ID` and no `admitted:`.
+        """An admission command that logs its argv.
+
+        `check --model NAME` reserves under its --reservation-id ID
+        (`key-NAME` without one) and then does acts.get(NAME, "admit"):
+        "admit" says `admitted: NAME` and `reservation: ID`, as
+        admission.py does; "refuse" exits 1 having reserved nothing;
+        "crash" exits 3 saying nothing; "hang" does not answer; "unsaid"
+        says `reservation: ID` and no `admitted:`.
         `check --join-set` does `join`: "wait" exits 1 saying `waiting as
         entry ID`, as admission.py does when the decision leaves the job
         waiting; "warn" does too, after another line of admission's own;
@@ -10669,9 +10672,10 @@ class OpencodeBackendTest(unittest.TestCase):
                          ("F972", "F1100"))
 
     def test_a_job_of_two_models_joins_once_with_both(self):
-        # One entry per job, carrying every model of the job (F1100's
-        # ruling): the worker's check admitted and the review's refused,
-        # so the worker's reservation is failed and the job joins whole.
+        # One entry per job, carrying every model of the job (Main's
+        # ruling, row F1100, the note's "A job of two models"): the
+        # worker's check admitted and the review's refused, so the
+        # worker's reservation is failed and the job joins whole.
         code, _, records = self._deferring(
             reserve_entry(10.0), single=False, review_model=FREE_MODEL,
             admission_cmd=self._reserving_admission({FREE_MODEL: "refuse"}))
@@ -10705,8 +10709,10 @@ class OpencodeBackendTest(unittest.TestCase):
         return calls[calls.index(self._joins()[0]) + 1:]
 
     def _withdraws(self):
-        """The join's key, and the one call that withdraws it: a cancel
-        that reads the caller from the /proc the join's check read."""
+        """The join's key, and the one call that withdraws it.
+
+        That is a cancel that reads the caller from the /proc the join's
+        check read."""
         join, = self._joins()
         key = self._flag(join, "--reservation-id")
         return key, [["cancel", key, "--running-from-proc",

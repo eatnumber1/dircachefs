@@ -1931,21 +1931,45 @@ def _admission_checks(admission_cmd, entries, priority, proc_root, environ,
             taken.forget(key)
             why = CapacityRefusal(
                 res.stderr.strip() or "admission exited 1 without a reason")
-        elif not why and res.returncode != 0:
-            why = (res.stderr.strip() or
-                   f"admission exited {res.returncode} without a reason")
-        elif not why and f"admitted: {name}" not in res.stdout.splitlines():
-            why = (f"admission exited 0 without saying "
-                   f"'admitted: {name}', which is no answer")
+        elif not why:
+            why = _not_admitted(res, [name])
         if why:
             return why
+    return None
+
+
+def _not_admitted(res, names):
+    """Why admission's answer `res` did not admit each of `names`, or None.
+
+    An exit other than 0 is its reason; an exit 0 without `admitted: NAME`
+    for a name is no answer."""
+    if res.returncode != 0:
+        return (res.stderr.strip() or
+                f"admission exited {res.returncode} without a reason")
+    lines = res.stdout.splitlines()
+    for name in names:
+        if f"admitted: {name}" not in lines:
+            return (f"admission exited 0 without saying "
+                    f"'admitted: {name}', which is no answer")
+    return None
+
+
+def _said(stream, prefix):
+    """Return the rest of the first line starting with `prefix`, or None.
+
+    The lines are those of `stream`; None says no line starts so.
+    """
+    for line in stream.splitlines():
+        if line.startswith(prefix):
+            return line.removeprefix(prefix)
     return None
 
 
 class Waiting(str):
     """admission's reason for a job that waits, not a refusal.
 
-    The job waits as an entry of admission's waiting set (a join's exit 1).
+    The job waits as an entry of admission's waiting set (a join's exit 1,
+    or a withdraw that leaves the entry: exit 4 or 5).
     """
 
 
@@ -1963,25 +1987,14 @@ EXIT_UNKNOWN = 3
 
 def admission_join(admission_cmd, entries, priority, proc_root, environ,
                    launch, *, held, deciding=False, step=None, parent=None):
-    """Join admission's waiting set with the job admission refused.
+    """Join admission's waiting set with the job admission refused (F1100).
 
-    The job waits there with the rest of the set (F1100), judged by each
-    decision, instead of as a record of its own: one `check --join-set` of
-    every model of the job (`entries`), asked as admission_refusal's
-    checks are, with `launch`, what the job's starter starts it from
-    (admission_reservations.check_launch). The join and the decision of
-    the whole set are one transaction (admission.py:_join_check).
-
-    Returns (key, why), `key` the entry's id. `why` is None when the
-    decision admitted the job at once: its reservation is handed to `held`,
-    the caller's Unstarted. It is a Waiting reason when the job waits as
-    entry `key`, which then needs nothing from this run. Else the join gave
-    no answer, or raised, and whatever it may have written is withdrawn
-    (_withdraw), before anything else and before an exception goes on:
-    `why` is then that no answer, Waiting when another process holds the
-    entry's reservation or a decision served it, or Unknown when the
-    withdraw gave no answer. A withdraw that raises is said on stderr, and
-    the error being unwound goes on."""
+    One `check --join-set` of every model of the job (`entries`), asked as
+    admission_refusal's checks are, with `launch`, what the job is started
+    from. Returns (key, why), `key` the entry's id: `why` is None when the
+    decision admitted the job (its reservation handed to `held`), Waiting
+    when the job waits as entry `key`, and else _withdraw's answer. An
+    exception withdraws the entry before it goes on."""
     names = list(dict.fromkeys(e for e in entries if e))
     key = "foreman-" + secrets.token_hex(8)
     cmd = _check_command(admission_cmd, names, priority, proc_root,
@@ -1990,22 +2003,14 @@ def admission_join(admission_cmd, entries, priority, proc_root, environ,
             "--launch", json.dumps(launch, sort_keys=True)]
     try:
         res, why = run_external(cmd, environ, "admission's join")
-        said = res.stderr.strip() if res is not None else ""
-        waits = f"admission: waiting as entry {key}: "
         # Python exits 1 on an uncaught exception too, maybe before the
         # join committed: only admission's own line says the job waits.
-        if not why and res.returncode == 1 and said.startswith(waits):
-            return key, Waiting(said.removeprefix(waits))
-        if not why and res.returncode != 0:
-            why = (res.stderr.strip() or
-                   f"admission exited {res.returncode} without a reason")
-        elif not why:
-            said = res.stdout.splitlines()
-            for name in names:
-                if f"admitted: {name}" not in said:
-                    why = (f"admission exited 0 without saying "
-                           f"'admitted: {name}', which is no answer")
-                    break
+        waiting = None if why or res.returncode != 1 else _said(
+            res.stderr, f"admission: waiting as entry {key}: ")
+        if waiting is not None:
+            return key, Waiting(waiting)
+        if not why:
+            why = _not_admitted(res, names)
     except BaseException as error:
         try:
             _withdraw(admission_cmd, environ, key,
@@ -2026,42 +2031,37 @@ def admission_join(admission_cmd, entries, priority, proc_root, environ,
 def _withdraw(admission_cmd, environ, key, why, proc_root):
     """Withdraw entry `key` of a join that gave no answer (`why`).
 
-    One `admission.py cancel` removes the entry waiting, or reserved
-    for nobody or for this run (its caller, read under `proc_root` as the
-    checks read it), in one transaction
-    (formal/admission_join_withdraw.tla:Withdraw, Variant "tombstone"). A
-    release after it would fail a reservation another process holds and
-    starts, and a release before it would let a decision reserve the entry
-    between the two, so nothing is released. Returns `why` when the entry
-    is gone (exit 0, or 1 when the join wrote none); Waiting when another
-    process holds it (exit 4) or a decision served it (exit 5: the job
-    started or waits as a deferred record); and Unknown when the cancel
-    gave no answer. Each but the first is said on stderr.
-
-    Exit 4 is the exit of this run's own waiting entry too. The withdraw
-    follows the join within EXTERNAL_TIMEOUT_S, far inside the served
-    mark's floor (admission_reservations.EVENT_RETENTION), so the mark
-    of a decision that served the entry is still there to read."""
-    res, said = run_external(
+    One `admission.py cancel`, and no release, which would fail a
+    reservation another process starts
+    (formal/admission_join_withdraw.tla:Withdraw, Variant "tombstone").
+    Returns `why` when the entry is gone; Waiting when another process
+    holds it (exit 4) or a decision served it (exit 5); and Unknown when
+    the cancel gave no answer. Each but the first is said on stderr. The
+    withdraw follows the join well inside the served mark's floor
+    (admission_reservations.EVENT_RETENTION)."""
+    res, failed = run_external(
         list(admission_cmd) + ["cancel", key, "--running-from-proc",
                                proc_root], environ, "admission's cancel")
-    if not said and res.returncode in (0, 1):
+    # Python exits 1 on an uncaught exception too, maybe after the cancel
+    # committed: only admission's own line says the entry is gone.
+    if not failed and (res.returncode == 0 or (res.returncode == 1 and _said(
+            res.stderr, f"admission: entry {key} is gone: ") is not None)):
         return why
-    if not said and res.returncode == 4:
+    if not failed and res.returncode == 4:
         print(f"foreman: the job's entry {key} is held by a starter, which "
               f"starts it: {res.stderr.strip()}", file=sys.stderr)
         return Waiting(f"its join gave no answer ({why}), and a starter "
                        f"holds its reservation")
-    if not said and res.returncode == 5:
+    if not failed and res.returncode == 5:
         print(f"foreman: the job's entry {key} was served by a decision: "
               f"{res.stderr.strip()}", file=sys.stderr)
         return Waiting(f"its join gave no answer ({why}), and a decision "
                        f"served its entry: the job started or waits as a "
                        f"deferred record")
-    said = said or res.stderr.strip() or f"exit {res.returncode}"
+    detail = failed or res.stderr.strip() or f"exit {res.returncode}"
     unknown = Unknown(
         f"its join gave no answer ({why}), and so did its withdraw "
-        f"({said}): entry {key} may still be served; `admission.py "
+        f"({detail}): entry {key} may still be served; `admission.py "
         f"waiting` lists it while it waits")
     print(f"foreman: {unknown}", file=sys.stderr)
     return unknown
@@ -5838,7 +5838,7 @@ def whole_percent(text):
     return value
 
 
-def launch_argv(argv):
+def restart_argv(argv):
     """The command a deferred launch or a waiting entry starts again.
 
     It is foreman.py with this run's `argv`, less --detach and --detached-run,
@@ -6346,7 +6346,7 @@ def main(argv, environ=os.environ):
             deferred_dir=deferred_dir_of(args, environ),
             deferred_id=args.deferred_id,
             reservation_id=args.reservation_id,
-            launch_argv=launch_argv(argv),
+            launch_argv=restart_argv(argv),
             notify_cmd=(shlex.split(args.notify) if args.notify
                         else shlex.split(args.wake_cmd) if args.wake_cmd
                         else default_wake_cmd(environ)),

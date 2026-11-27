@@ -51,12 +51,12 @@ stderr when not. Nothing running is ever stopped: the check is made at
 dispatch only.
 
 cancel ID removes the waiting entry ID, or its open reservation when no
-process or the caller holds it (a join that gave no answer may have left
-either), and exits 0; it exits 1 when there is neither, 4 when another
-process holds the reservation, which that process starts, and 5 when a
-decision reserved the entry and the reservation has gone since: the job
-started or waits as a deferred record (formal/admission_join_withdraw.tla,
-Variant "tombstone"). The caller, the holder it may remove, is its parent
+process or the caller holds it, and exits 0; it exits 1, saying the entry
+is gone, when there is neither, 4 when another process holds the
+reservation, which that process starts, and 5 when a decision reserved the
+entry and the reservation has gone since: a failed start, its holder's
+end or completion (formal/admission_join_withdraw.tla, Variant
+"tombstone"). The caller, the holder it may remove, is its parent
 process, read under --running-from-proc; a caller that has gone holds
 nothing.
 
@@ -2215,11 +2215,8 @@ def _set_command(args, stdout, stderr, replay):
         if args.command == "cancel":
             # The caller is this process's parent, as a check's holder is.
             # One that has gone holds nothing (Ledger.withdraw).
-            caller = os.getppid()
-            started = admission_reservations.process_start_time(
-                caller, args.running_from_proc or "/proc")
-            holder = (None if started is None else
-                      {"pid": caller, "start_time": started})
+            holder = admission_reservations.live_holder(
+                os.getppid(), args.running_from_proc or "/proc")
             with admission_reservations.transaction(path) as ledger:
                 done = ledger.withdraw(args.id, holder)
             if done == "held":
@@ -2228,10 +2225,13 @@ def _set_command(args, stdout, stderr, replay):
                 return HELD
             if done == "served":
                 print("admission: entry %s was served by a decision: its "
-                      "job started, or waits as a deferred record"
-                      % args.id, file=stderr)
+                      "reservation has gone since" % args.id, file=stderr)
                 return SERVED
-            return 0 if done == "removed" else 1
+            if done == "removed":
+                return 0
+            print("admission: entry %s is gone: not waiting, reserved or "
+                  "served" % args.id, file=stderr)
+            return 1
 
         def judge(key, entry, now):
             return _waiting_context(
@@ -2383,17 +2383,15 @@ def reservation_report(path, now, stdout, stderr):
 
 
 # The exit of a refusal that is not a pool being full: a file that cannot be
-# read, a poisoned ledger, an api/ model of no pool. foreman.py defers a
-# launch on exit 1 (capacity) and refuses it on this one.
+# read, a poisoned ledger, an api/ model of no pool. Exit 1 is a pool full.
 NOT_CAPACITY = 3
 
 # cancel's exit when another process holds the entry's open reservation and
-# starts it: the entry is left, and the caller's job waits.
+# starts it: the entry is left.
 HELD = 4
 
 # cancel's exit when a decision reserved the entry and its reservation has
-# gone since (a failed start, its holder's end, completion): the job started
-# or waits as a deferred record, and the caller's job is not refused
+# gone since (a failed start, its holder's end, completion)
 # (formal/admission_join_withdraw.tla, Variant "tombstone").
 SERVED = 5
 

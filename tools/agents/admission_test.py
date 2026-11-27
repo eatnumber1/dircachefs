@@ -86,6 +86,11 @@ def weekly(name="Claude week", **extra):
     return pool
 
 
+def no_running_keys():
+    """Ledger.release_dead's `started` when no running job carries a key."""
+    return set()
+
+
 CASE_FITS = "fits"
 CASE_WAITS = "waits holding its pools"
 CASE_WAITS_HOLDING_NONE = "waits holding none"
@@ -1771,7 +1776,7 @@ class WaitingSetTest(unittest.TestCase):
                 elif end == "holder's end":
                     # Under an empty /proc the holder has gone, and no
                     # running job carries k.
-                    self.ledger.release_dead(str(empty), set)
+                    self.ledger.release_dead(str(empty), no_running_keys)
                     self.assertNotIn("k", self.ledger.body["reservations"])
                 else:
                     self.ledger.complete("k", NOW)
