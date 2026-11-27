@@ -1789,6 +1789,16 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(self.command("cancel", "k"), (0, "", ""))
         self.assertEqual(self.command("cancel", "k")[0], 1)
 
+    def test_cancel_says_an_entry_it_finds_nowhere_is_gone(self):
+        """cancel's exit 1 is said on stderr.
+
+        Python exits 1 on an uncaught exception too, so a caller reads the
+        entry as gone only from this line (foreman._withdraw)."""
+        self.publish()
+        self.assertEqual(self.command("cancel", "k"), (
+            1, "", "admission: entry k is gone: not waiting, reserved or "
+            "served\n"))
+
     def test_a_served_mark_ends_after_its_retention(self):
         """A served mark is kept at least EVENT_RETENTION, then dropped.
 

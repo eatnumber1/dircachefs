@@ -10376,13 +10376,13 @@ class OpencodeBackendTest(unittest.TestCase):
         does not answer; "unsaid" says `reservation: ID` and no `admitted:`.
         `check --join-set` does `join`: "wait" exits 1 saying `waiting as
         entry ID`, as admission.py does when the decision leaves the job
-        waiting; "admit" says `admitted:` for each --model and
-        `reservation: ID`; "crash" exits 3 saying nothing; "raise" raises,
-        which Python exits 1 with a traceback. reservation-failed exits
-        `release`, cancel exits `withdraw` (4 says another process holds
-        the entry's reservation, and 5 that a decision served the entry,
-        as admission.py does), and any other
-        subcommand 0."""
+        waiting; "warn" does too, after another line of admission's own;
+        "admit" says `admitted:` for each --model and `reservation: ID`;
+        "crash" exits 3 saying nothing; "raise" raises, which Python exits
+        1 with a traceback. reservation-failed exits `release`, cancel
+        exits `withdraw` (1 says the entry is gone, 4 that another process
+        holds its reservation, and 5 that a decision served it, as
+        admission.py does; "raise" raises), and any other subcommand 0."""
         log = os.path.join(self.root, "admission.log")
         script = os.path.join(self.root, "fake_reserving_admission.py")
         lines = [
@@ -10391,7 +10391,11 @@ class OpencodeBackendTest(unittest.TestCase):
             "open(%r, 'a').write(json.dumps(argv) + '\\n')" % log,
             "if argv[0] == 'check' and '--join-set' in argv:",
             "    key = argv[argv.index('--reservation-id') + 1]",
-            "    if %r == 'wait':" % join,
+            "    if %r == 'warn':" % join,
+            "        sys.stderr.write('admission: cannot read the chain file '",
+            "                         '(OSError: gone); every pool is '",
+            "                         'paced\\n')",
+            "    if %r in ('wait', 'warn'):" % join,
             "        sys.stderr.write('admission: waiting as entry ' + key",
             "                         + ': X is full\\n')",
             "        sys.exit(1)",
@@ -10422,14 +10426,20 @@ class OpencodeBackendTest(unittest.TestCase):
             "    sys.stderr.write('admission: release not recorded '",
             "                     '(OSError: unreadable)\\n')",
             "    sys.exit(%d)" % release,
-            "elif argv[0] == 'cancel' and %d:" % withdraw,
-            "    if %d == 4:" % withdraw,
+            "elif argv[0] == 'cancel' and %r:" % (withdraw,),
+            "    if %r == 'raise':" % (withdraw,),
+            "        raise RuntimeError('lost in the cancel')",
+            "    if %r == 1:" % (withdraw,),
+            "        sys.stderr.write('admission: entry ' + argv[1] + ' is '",
+            "                         'gone: not waiting, reserved or '",
+            "                         'served\\n')",
+            "    if %r == 4:" % (withdraw,),
             "        sys.stderr.write('admission: entry ' + argv[1] + ' is '",
             "                         'reserved by another process\\n')",
-            "    if %d == 5:" % withdraw,
+            "    if %r == 5:" % (withdraw,),
             "        sys.stderr.write('admission: entry ' + argv[1] + ' was '",
             "                         'served by a decision\\n')",
-            "    sys.exit(%d)" % withdraw,
+            "    sys.exit(%r)" % (withdraw,),
         ]
         with open(script, "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
@@ -10732,6 +10742,45 @@ class OpencodeBackendTest(unittest.TestCase):
         _, withdraw = self._withdraws()
         self.assertEqual(self._after_join(), withdraw)
         self.assertIn("lost in the join", err)
+
+    def test_a_join_that_says_more_before_its_waiting_line_waits(self):
+        # The decision of the whole set may say a line of its own first
+        # (admission.py:_waiting_context, a chain file it cannot read):
+        # the job waits on the waiting line, whose reason is the one said.
+        code, err, records = self._deferring(
+            reserve_entry(10.0), admission_cmd=self._reserving_admission(
+                {GO_HAIKU: "refuse"}, join="warn"))
+
+        self.assertEqual((code, records), (4, []), err)
+        self.assertEqual(self._after_join(), [], "nothing withdrawn")
+        join, = self._joins()
+        key = self._flag(join, "--reservation-id")
+        self.assertIn(f"foreman: waiting as entry {key}: X is full\n", err)
+
+    def test_a_cancel_that_exits_1_without_saying_so_is_no_answer(self):
+        # Python exits 1 on an uncaught exception too, maybe after the
+        # cancel's transaction committed: only admission's own line says
+        # the entry is gone, so the launcher is told neither "refused" nor
+        # "waiting".
+        code, err, records = self._deferring(
+            reserve_entry(10.0), admission_cmd=self._reserving_admission(
+                {GO_HAIKU: "refuse"}, join="crash", withdraw="raise"))
+
+        self.assertEqual((code, records), (3, []), err)
+        key, withdraw = self._withdraws()
+        self.assertEqual(self._after_join(), withdraw)
+        self.assertIn(f"entry {key} may still be served", err)
+        self.assertIn("lost in the cancel", err)
+
+    def test_a_cancel_that_says_the_entry_is_gone_refuses(self):
+        code, err, records = self._deferring(
+            reserve_entry(10.0), admission_cmd=self._reserving_admission(
+                {GO_HAIKU: "refuse"}, join="crash", withdraw=1))
+
+        self.assertEqual((code, records), (2, []), err)
+        _, withdraw = self._withdraws()
+        self.assertEqual(self._after_join(), withdraw)
+        self.assertIn("not starting", err)
 
     def test_a_join_whose_entry_another_process_holds_waits(self):
         # The cancel leaves an entry whose reservation a starter holds: the
