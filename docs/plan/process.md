@@ -564,7 +564,8 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       C++ without it (`tools/agents/README.md`, "The diff-coverage part").
 
 **A commit that deletes a test case or changes an expected value does not
-merge without a `Weakens:` trailer whose reason its judge accepts.** The
+merge without a `Weakens:` trailer whose reason its judge accepts, unless a
+later commit of the change undoes it (below).** The
 judge is Main, except for a dcfs test, whose judge is russ. The history
 check (F282, `docs/plan/followups/`) lists every deleted test case and
 every changed expected value in each commit of the slice and refuses the
@@ -574,7 +575,9 @@ commit unless it carries the trailer.
 must go to you, and _may_ go to me subject to your judgement, *except* for
 dcfs tests which must go to me."; row F1245):
 
-- Main judges every `Weakens:` reason except one for a dcfs test.
+- Main judges every `Weakens:` reason except one for a dcfs test, and an
+  `undone by` trailer, which goes to no judge (below; Church's reading,
+  2026-11-27).
 - Main may send any reason to russ, by Main's own judgment.
 - A weakening of a dcfs test always goes to russ, and russ judges it.
 
@@ -658,7 +661,8 @@ commit that adds it adds it to this list.
 
 **The record** (Main's reading, 2026-11-27, not russ's words): the author
 adds a `plan:` commit to the branch whose body holds, for each weakened test
-file and reason (except an undone-by trailer, below), a line
+file and reason (except an undone-by trailer, below; Church's reading,
+2026-11-27), a line
 `Weakens-judged:` standing alone, followed by lines indented by four
 spaces: the file's path; `reason: ` and the `Weakens:` reason as the
 trailer gives it; then the judge, the date and the judge's words, quoted,
@@ -709,10 +713,11 @@ reword that [reviewed slices](/docs/rules/process/reviewed-slices.md) 3a
 allows when a history check demands it, not an amend of the commit's tree,
 and a weakening the judge rejects is undone in a new commit on top; before
 review starts, the author may amend the commit or drop the weakening from
-it. If the commit that weakened carries no `Weakens:` trailer and a later
-commit undoes the weakening, the check still reads the weakening commit
+it. If the commit that weakened carries no `Weakens:` trailer, or one
+whose reason the judge rejected, and a later commit undoes the weakening,
+the check (or, once it lands, row F1247's) still reads the weakening commit
 alone and refuses the range until row F1254 of `docs/plan/followups/`
-lands. Until then the author adds the trailer by the reword 3a allows,
+lands. Until then the author sets the trailer by the reword 3a allows to
 `Weakens: undone by "SUBJECT"`, naming the undoing commit by its subject,
 and the round's reviewer confirms, from the whole branch diff against
 base, that the later commit undoes the weakening (once row F1247's check
