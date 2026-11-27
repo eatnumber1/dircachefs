@@ -162,8 +162,10 @@ review starts, the author may amend the commit or drop the weakening from
 it. If the commit that weakened carries no `Weakens:` trailer and a later
 commit undoes the weakening, the check still reads the weakening commit
 alone and refuses the range until row F1254 of `docs/plan/followups/`
-lands, and until then Main decides how that branch lands (Church's
-reading, 2026-11-27, not russ's words). Any other exit is no verdict.
+lands. Until then the author adds the trailer by the reword 3a allows,
+`Weakens: undone by "SUBJECT"`, naming the undoing commit by its subject,
+and the judge under "Who judges" reads it (Church's reading, 2026-11-27,
+not russ's words). Any other exit is no verdict.
 
 The trailer is the author's, one per commit, a line of the commit body:
 `Weakens: REASON`. The reason says what is being judged and why the
