@@ -369,10 +369,11 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       rounds call for better recall per pass and more precise rules, not
       limits on reviewers (Main's reading).
    3a. **Once review starts, history is not rewritten: fixes go on top**
-      (russ, 2026-11-27: "I agree with: * No rewriting history once review
-      starts: fixes go on top as new commits * One test capture per change";
-      he declined a third proposal, to stop reviewing fix commits' messages
-      (Main's account: because their truth matters); row F1250). From the
+      (russ, 2026-11-27: "No rewriting history once review starts: fixes
+      go on top as new commits" and "One test capture per change", agreeing
+      to two of Main's three proposals; he declined the third, to stop
+      reviewing fix commits' messages (Main's account: because their truth
+      matters); row F1250). From the
       start of a change's first review round, no commit of the change is
       amended, squashed, reordered or rebuilt (no `git commit --amend`,
       `git rebase -i`, reset and recommit). Each round's fixes are new
@@ -445,15 +446,18 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
         drafts each squash message before step 4's last whole-branch check
         and gives it to that check's fresh reviewer ([review
         continuity](/docs/rules/process/review-continuity.md) 4b). The
-        orchestrator first runs 4a's `test_first_tool` on each slice, from
-        its first to its last commit as 4a names them, so each draft
-        already quotes its report; the reviewer compares the drafts with
-        each correction a fix commit states, and the orchestrator lands the
-        messages it gave. A fix commit after the drafts extends the last
-        slice: the orchestrator runs the tool again on that slice, revises
-        its draft, and the same reviewer checks it again (Church's reading,
-        2026-11-27). A branch that 4a does not squash keeps the
-        fix commit on top as the correction on `main`.
+        orchestrator first runs 4a's `test_first_tool` on each slice 4a
+        runs it on, from its first to its last commit as 4a names them, so
+        each such draft already quotes its report; the draft for a refactor
+        or a mutation slice quotes what 4a gives that slice instead (the
+        existing tests named, or the recorded mutation's failure). The
+        reviewer compares the drafts with each correction a fix commit
+        states, and the orchestrator lands the messages it gave. A fix
+        commit after the drafts extends the last slice: the orchestrator
+        gives that slice its evidence again as 4a asks (the tool, where 4a
+        runs it), revises its draft, and the same reviewer checks it again
+        (Church's reading, 2026-11-27). A branch that 4a does not squash
+        keeps the fix commit on top as the correction on `main`.
       - The squash at land (4a) is not a rewrite of the reviewed branch:
         it is made after review, and the branch keeps its commits.
       A check is row F1251 of `docs/plan/followups/`: each round's tip
@@ -468,8 +472,11 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       commit's, as a resolved conflict leaves it, is named; an empty
       commit, which has no patch, matches by being empty in its place);
       and no line the change adds cites a hash (seven to forty hex digits)
-      of a commit kept under `refs/keep/<branch>/` that is not an ancestor
-      of the new tip. Until it lands, and for the commits it names,
+      of an old commit that a reword the check accepted rebuilt, the old
+      commits it compared in place. Other commits kept under
+      `refs/keep/<branch>/`, such as a mutant or a red that a note cites,
+      are not refused, and a rebase's old hashes are not checked: they
+      stay with reviewers. Until it lands, and for the commits it names,
       reviewers enforce 3a; a reorder that also changes the patches looks
       like resolved conflicts and is only named.
    4. One merge to main at the end, after a cheap whole-branch check: all
@@ -1466,7 +1473,8 @@ quotes its capture or names its path, and pastes nothing from memory.
   capture is deleted with it, since a marker must name a committed
   capture. Why: reviewed slices 3a. A check that counts the test captures
   a change adds, by their headers' exit status, is row F1252 of
-  `docs/plan/followups/`; reviewers enforce the clause until it lands.
+  `docs/plan/followups/`, which also refuses a test capture no marker
+  names; reviewers enforce the clause until it lands.
 
 Why: Brooks's S1 worker retyped command output into its report. A quoted
 diff was not the patch it applied and named a symbol that does not exist; a

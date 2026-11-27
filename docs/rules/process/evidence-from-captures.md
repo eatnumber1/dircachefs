@@ -58,7 +58,8 @@ quotes its capture or names its path, and pastes nothing from memory.
   capture is deleted with it, since a marker must name a committed
   capture. Why: reviewed slices 3a. A check that counts the test captures
   a change adds, by their headers' exit status, is row F1252 of
-  `docs/plan/followups/`; reviewers enforce the clause until it lands.
+  `docs/plan/followups/`, which also refuses a test capture no marker
+  names; reviewers enforce the clause until it lands.
 
 Why: Brooks's S1 worker retyped command output into its report. A quoted
 diff was not the patch it applied and named a symbol that does not exist; a
