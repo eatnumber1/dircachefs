@@ -442,7 +442,8 @@ def _reset_readings(history, name, now):
 
     A row whose reset is not after its own `when` is no reading (the
     dashboard once rewrote an ended row as fresh). Raises as readings_at
-    does, and TypeError on a row with no reset.
+    does, KeyError on a row with no reset, and ValueError on a null one
+    (parse_time).
     """
     rows = [(parse_time(row["when"]), parse_time(row["resets"]))
             for row in readings_at(history, name, now)]
