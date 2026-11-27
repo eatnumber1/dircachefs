@@ -20,7 +20,6 @@
 | [Week-pool pacing is one tracked setting until it is deleted](/docs/rules/process/pace-week-pools-until-planning.md) | `//tools/agents:admission_test` |
 | [Review seat scheduling](/docs/rules/process/review-seat-scheduling.md) | `//tools/agents:review_verdict_test` |
 | [Slice table](/docs/rules/process/slice-table.md) | `repo_shape:slice_tables` |
-| [Test weakening](/docs/rules/process/test-weakening.md) | `//tools:weakens_tool` |
 | [ASCII only](/docs/rules/style/ascii-only.md) | `repo_shape:ascii_only` |
 | [Banned std names](/docs/rules/style/banned-std-names.md) | `style_matcher:banned_std` |
 | [Minimize shell; new tools are C++](/docs/rules/style/cpp-over-shell.md) | `repo_shape:shell_in_the_tree` |

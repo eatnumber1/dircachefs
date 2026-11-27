@@ -231,6 +231,7 @@ the guide. A rule a check enforces is in
 
 - [Fleet services run from main, changes from their
   lane](/docs/rules/process/fleet-services-run-from-main.md)
+- [Test weakening](/docs/rules/process/test-weakening.md)
 
 ## Docs are code
 

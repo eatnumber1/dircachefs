@@ -1,8 +1,8 @@
 ---
 id: rule-test-weakening
 kind: local
-mechanized: //tools:weakens_tool
-audience: [author]
+mechanized: none
+audience: [author, orchestrator, correctness]
 strength: rule
 section: test-weakening
 order: 10
@@ -10,14 +10,129 @@ layout: block
 title: Test weakening
 index: process
 index_order: 800
-index_text: The history check lists every deleted test case and every changed expected value in a diff and refuses the commit unless it carries a Weakens: trailer with a reason for russ to judge (russ, 2026-10-29: "yes"; reopened 2026-11-04: "Yes, I agree").
+index_text: The history check lists every deleted test case and every changed expected value in a diff and refuses the commit unless it carries a Weakens: trailer with a reason; Main judges every reason except one for a dcfs test, which russ judges, and may send any to russ (russ, 2026-10-29: "yes"; reopened 2026-11-04: "Yes, I agree"; russ, 2026-11-27: "In the future, test weakening must go to you, and _may_ go to me subject to your judgement, *except* for dcfs tests which must go to me.").
 ---
 
 **A commit that deletes a test case or changes an expected value does not
-merge without a `Weakens:` trailer whose reason russ judges.** The history
+merge without a `Weakens:` trailer whose reason its judge accepts.** The
+judge is Main, except for a dcfs test, whose judge is russ. The history
 check (F282, `docs/plan/followups/`) lists every deleted test case and
 every changed expected value in each commit of the slice and refuses the
 commit unless it carries the trailer.
+
+**Who judges** (russ, 2026-11-27, to Main: "In the future, test weakening
+must go to you, and _may_ go to me subject to your judgement, *except* for
+dcfs tests which must go to me."; row F1245):
+
+- Main judges every `Weakens:` reason except one for a dcfs test.
+- Main may send any reason to russ, by Main's own judgment.
+- A weakening of a dcfs test always goes to russ, and russ judges it.
+
+**What a dcfs test is.** russ chose "Tests of the filesystem" (russ,
+2026-11-27, through Main; row F1245 records it), with the text: "Any test
+that checks dcfs the filesystem's behaviour, wherever it lives: dcfs/, the
+guest tests under test/qemu that exercise dcfs (write.sh, fault_power.sh,
+the guest *_test.cc), and the formal models of dcfs's own protocol. Not
+tooling tests (cost attribution, flight decoder) or the agent machinery's
+models (admission), which I judge." ("I" is Main.) So a dcfs test is one
+that mounts dcfs or runs its code and checks what dcfs does, or that models
+or checks dcfs's own protocol, wherever it lives. That sentence and the
+text after it up to "The record" (the member list, the helper paragraph in
+it and the paragraph after the list) are Church's reading, not russ's words
+(row F1245). A check applies that by path, with these members:
+
+- every test file under `dcfs/`;
+- every test under `test/qemu/guest/`, its expected-failure, golden and
+  budget lists included (a budget pins what dcfs costs, so it is dcfs's
+  behaviour), except these, which run benchmarks or measurements, or check
+  the guest, the kernel, a backing file system or a helper of the harness,
+  and check nothing of what dcfs does: `flight_*`, `bench*.sh`, `boot.sh`,
+  `*_selftest.sh`, `ram_disks.sh`, `kernel_bug_repro.sh`,
+  `casefold_tune_oops.sh`, `nfs_backing.sh`,
+  `kernel_facts_test.cc` (the kernel's facts, pinned by
+  [kernel facts weekly](/docs/rules/style/kernel-facts-weekly.md)),
+  `sync_point_cost_test.cc` (an opt-in measurement of the backing file
+  systems, on fresh formats with no dcfs mounted), `cpus_test.cc`,
+  `kvm_boot_test.cc`, `tcg_boot_test.cc`, `scsi_disks_test.cc`, `pmu.sh`,
+  `quiet_kernel.sh`, `noisy_kernel.sh`, and the tests of helpers
+  (`guest_test.cc`, `golden_test.cc`, `sqlite_verdict_test.cc`,
+  `sync_point_counts_test.cc`). These exceptions narrow russ's "the guest
+  *_test.cc" to the ones that exercise dcfs.
+
+  A helper under `test/qemu/guest/` (a file that is no test and no list: a
+  library, a shared script, `init`) takes the class of the tests that use
+  it, since a change to it can weaken them. It is a member unless it is
+  named here as not one: `flight_*` (the flight recorder, which `init`
+  starts and whose failure changes no verdict), and `ram_disks_lib.sh`,
+  `kernel_mode_lib.sh`, `sqlite_verdict.cc`/`.h` (used only by its own
+  test), `sync_point_counts.cc`/`.h` and `tracefs.cc`/`.h`, which no member
+  uses.
+  So `lib.sh`, `init`, `cost_lib.sh` (it measures what the member budgets
+  check), `guest.cc`/`.h`, `golden.cc`/`.h`, `golden_expand.cc`,
+  `ramdisk_lib.sh`, `strace_lib.sh` and every other helper are members. A
+  commit that adds a helper no member uses adds it to that list. A test of a
+  helper is excluded above even when the helper is a member: it checks the
+  harness, and the dcfs tests that use the helper still check dcfs;
+- every file under `formal/` (models, configurations, trace logs,
+  `formal/known_bugs/`, `formal/limitations/`, `formal/coverage/`,
+  `formal/trace_tests/`, `dcfs_modules_test.py`), but its `BUILD.bazel` and
+  `.bzl` files (the next bullet), its `README*.md` and `tlc_measured.tsv`
+  (TLC's run times), except the models of the agent machinery and the
+  tooling: a file whose name, with a leading `MC_`
+  or `MC` dropped and compared without case or underscores, starts with
+  `admission`, `allocator`, `combined`, `flightrecorder`, `foreman`, `gate`,
+  `premisegate`, `land`, `lanecontainment`, `livenessscan`, `maininbox` or
+  `merge` (so `ForemanTrace.tla`, `MC_merge_queue.cfg` and
+  `formal/known_bugs/combined_*` are excluded, and `MC_liveness.cfg`,
+  `MC_lifetime.cfg` and `Trace.tla` are members), and the trees
+  `formal/spec_check/`, `formal/testdata/`, `formal/testonly/` and
+  `formal/trace_tests/testdata/`;
+- in a `BUILD.bazel` or `.bzl` file under `test/qemu/` or `formal/`, a test
+  target is a member when any one of its tests is a member test above: its
+  guest script, the tests in its own `srcs`, its spec, configuration or
+  trace log. A `qemu_cc_test` with empty `srcs` is classified by the `srcs`
+  of the `alwayslink` `cc_library` in its direct `deps` (`:setid_diff_lib_*`
+  and `:removed_test_lib` hold members; `:kernel_facts_lib` and
+  `:tcg_boot_lib` do not). A helper library in `deps`, a file in `data` (a
+  golden or an expected list) and `dcfs = True` classify nothing, so
+  `golden_test` and `guest_test`, whose tests are tests of helpers, are not
+  members. The native runs (`xfstests_*_native_test_*`, `xfstests_native=1`)
+  run no dcfs and are not members. Such a file is a member only through
+  those targets.
+
+Any other path is outside the members (the rest of `test/qemu/`: the
+host-side harness, cost attribution, the flight decoder; and `tools/`), and
+a check treats a test there as no dcfs test. A test outside these members
+that checks dcfs's behaviour is still a dcfs test, and goes to russ; the
+commit that adds it adds it to this list.
+
+**The record** (Main's reading, 2026-11-27, not russ's words): the author
+adds a `plan:` commit to the branch whose body holds, for each weakened test
+file and reason, a line `Weakens-judged:` standing alone, followed by lines
+indented by four spaces: the file's path; `reason: ` and the `Weakens:`
+reason as the trailer gives it; then the judge, the date and the judge's
+words, quoted, which the author copies verbatim from the message that sends
+the judgment. `.github/ci/commit_subjects.sh` exempts lines indented by
+four spaces from the body's 72 columns, so a long path, reason or quote
+needs no wrapping:
+
+```text
+Weakens-judged:
+    test/qemu/guest/write.sh
+    reason: REASON
+    russ, 2026-11-27: "WORDS"
+```
+
+The path and the reason, not a commit hash, key the record, so an amend or
+a rebase that keeps the reason leaves it true, and a later weakening of the
+same file with its own `Weakens:` reason needs its own record. (A
+`Russ-approved: PATH` line of
+[russ-gated files](/docs/rules/process/russ-gated-files.md) approves a whole
+file; this record approves one reason.) Only an accepted reason is
+recorded: a rejected one is a finding the author fixes, and the weakening
+does not merge. Main sends the judgment and does
+not commit on lanes. Which judge a finding goes to, and that its record is
+there, is not yet checked: row F1247.
 
 The check is the `weakens` check of the history check
 (`tools/agents/README.md`, "History check"): main's copy of the gate runs
@@ -37,15 +152,17 @@ The check is the `weakens` check of the history check
 Exit 0: no findings, or every commit with findings carries a non-empty
 `Weakens: REASON` trailer, and the report names each finding and each
 reason. Exit 3: the report names each finding (commit, file, line, old and
-new text) without a waiver; the author answers russ's question and amends
-the commit or its reason. Any other exit is no verdict.
+new text) without a waiver; the author answers the judge's question
+(Main's, or russ's under "Who judges") and amends the commit or its
+reason. Any other exit is no verdict.
 
 The trailer is the author's, one per commit, a line of the commit body:
 `Weakens: REASON`. The reason says what is being judged and why the
 weakening is right (the test was wrong, the behavior it pinned was a bug,
-the case is covered elsewhere); russ reads it, and a reason he rejects is
-a finding the author fixes. The check cannot tell a true reason from an
-invented one, as the `Russ-approved:` lines cannot.
+the case is covered elsewhere); the judge under "Who judges" reads it, and
+a reason the judge rejects is a finding the author fixes. The check cannot
+tell a true reason from an invented one, as the `Russ-approved:` lines
+cannot.
 
 Why: russ asked for the check on 2026-10-29 ("yes") and agreed to reopen it
 on 2026-11-04 ("Yes, I agree") when the 2026-10-30 process cut of the

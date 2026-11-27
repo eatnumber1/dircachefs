@@ -561,8 +561,12 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/guards-for-every-cli.md)
 - The history check lists every deleted test case and every changed expected
   value in a diff and refuses the commit unless it carries a Weakens: trailer
-  with a reason for russ to judge (russ, 2026-10-29: "yes"; reopened 2026-11-04:
-  "Yes, I agree"). [process](/docs/rules/process/test-weakening.md)
+  with a reason; Main judges every reason except one for a dcfs test, which russ
+  judges, and may send any to russ (russ, 2026-10-29: "yes"; reopened
+  2026-11-04: "Yes, I agree"; russ, 2026-11-27: "In the future, test weakening
+  must go to you, and _may_ go to me subject to your judgement, *except* for
+  dcfs tests which must go to me.").
+  [process](/docs/rules/process/test-weakening.md)
 - A rule change goes to a rules reviewer before it lands, who judges whether it
   is overly restrictive and whether it can be made more mechanizable, and
   proposes the adjusted text (russ, 2026-11-05 and 2026-11-06).

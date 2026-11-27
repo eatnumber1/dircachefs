@@ -2,8 +2,9 @@
 // The test-weakening check (followup F282): every commit of a slice lists the
 // test cases it deletes and the expected values it changes, and the slice is
 // refused unless each such commit carries a `Weakens:` trailer with a reason
-// for russ to judge. The logic only; the git processes are run by a
-// test_first::CommandRunner, so the unit tests script them.
+// for its judge (docs/rules/process/test-weakening.md). The logic only; the
+// git processes are run by a test_first::CommandRunner, so the unit tests
+// script them.
 #ifndef DCFS_TOOLS_WEAKENS_H_
 #define DCFS_TOOLS_WEAKENS_H_
 
