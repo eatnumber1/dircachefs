@@ -108,13 +108,13 @@ commit that adds it adds it to this list.
 
 **The record** (Main's reading, 2026-11-27, not russ's words): the author
 adds a `plan:` commit to the branch whose body holds, for each weakened test
-file and reason, a line `Weakens-judged:` standing alone, followed by lines
-indented by four spaces: the file's path; `reason: ` and the `Weakens:`
-reason as the trailer gives it; then the judge, the date and the judge's
-words, quoted, which the author copies verbatim from the message that sends
-the judgment. `.github/ci/commit_subjects.sh` exempts lines indented by
-four spaces from the body's 72 columns, so a long path, reason or quote
-needs no wrapping:
+file and reason (except an undone-by trailer, below), a line
+`Weakens-judged:` standing alone, followed by lines indented by four
+spaces: the file's path; `reason: ` and the `Weakens:` reason as the
+trailer gives it; then the judge, the date and the judge's words, quoted,
+which the author copies verbatim from the message that sends the judgment.
+`.github/ci/commit_subjects.sh` exempts lines indented by four spaces from
+the body's 72 columns, so a long path, reason or quote needs no wrapping:
 
 ```text
 Weakens-judged:
@@ -164,8 +164,10 @@ commit undoes the weakening, the check still reads the weakening commit
 alone and refuses the range until row F1254 of `docs/plan/followups/`
 lands. Until then the author adds the trailer by the reword 3a allows,
 `Weakens: undone by "SUBJECT"`, naming the undoing commit by its subject,
-and the judge under "Who judges" reads it and confirms the later commit
-undoes the weakening; since the weakening does not land, it needs no
+and the round's reviewer confirms, from the whole branch diff against
+base, that the later commit undoes the weakening (once row F1247's check
+lands, that check confirms it instead); since the weakening does not
+land, it goes to no judge under "Who judges" and needs no
 `Weakens-judged:` record; row F1247's check accepts, with no record, a
 trailer that starts `undone by "` and whose quoted subject is the subject
 of a later commit in the range, only when `//tools:weakens_tool` run over
