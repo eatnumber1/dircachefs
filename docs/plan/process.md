@@ -714,14 +714,18 @@ commit undoes the weakening, the check still reads the weakening commit
 alone and refuses the range until row F1254 of `docs/plan/followups/`
 lands. Until then the author adds the trailer by the reword 3a allows,
 `Weakens: undone by "SUBJECT"`, naming the undoing commit by its subject,
-and the judge under "Who judges" reads it (Church's reading, 2026-11-27,
-not russ's words). Any other exit is no verdict.
+and the judge under "Who judges" reads it and confirms the later commit
+undoes the weakening; since the weakening does not land, it needs no
+`Weakens-judged:` record (Church's reading, 2026-11-27, not russ's words).
+Any other exit is no verdict.
 
-The trailer is the author's, one per commit, a line of the commit body:
-`Weakens: REASON`. The reason says what is being judged and why the
-weakening is right (the test was wrong, the behavior it pinned was a bug,
-the case is covered elsewhere); the judge under "Who judges" reads it, and
-a reason the judge rejects is a finding the author fixes. The check cannot
+The trailer is the author's, one per commit, a line of the commit body's
+final paragraph, beside the `Co-Authored-By:` line, the only paragraph the
+check reads (`tools/weakens.cc`): `Weakens: REASON`. The reason says what
+is being judged and why the weakening is right (the test was wrong, the
+behavior it pinned was a bug, the case is covered elsewhere); the judge
+under "Who judges" reads it, and a reason the judge rejects is a finding
+the author fixes. The check cannot
 tell a true reason from an invented one, as the `Russ-approved:` lines
 cannot.
 
