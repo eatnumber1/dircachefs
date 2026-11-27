@@ -388,7 +388,7 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       why) and a capture per round.
       The rest of 3a is not russ's words. Its timing (each change from its
       next round, changes already in review included; past rounds stand)
-      and the reword exception are Main's ruling of 2026-11-27, quoted in
+      and the reword exception are Main's ruling of 2026-11-27, recorded in
       row F1250. The bullets on test first, a rebase and the squash at land
       are the author's reading (Church's, 2026-11-27), which Main asked the
       rule to give.
