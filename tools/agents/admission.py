@@ -385,6 +385,14 @@ def job_entries(argv):
         return entries
     review_backend = values["--review-backend"] or "agy"
     review_model = values["--review-model"]
+    # flag_values omits empty values; a typed empty review is not a default.
+    if review_model is None and any(
+            arg in ("--review-model", "--review-model=") for arg in head):
+        return []
+    if review_model is not None:
+        review_model = review_model.strip()
+        if not review_model:
+            return []
     if not review_model:
         if review_backend == "claude":
             review_model = "haiku"
@@ -1574,12 +1582,14 @@ def _chain_demand(inputs):
     order = {}
     for record in deferred_launch.load(inputs["deferred"]):
         state = (record.get("env") or {}).get("DCFS_DISPATCHER_STATE")
-        model = (model_chain.flag_values(record["argv"], ("--model",))
-                 or [None])[-1]
-        if model is None:
+        raw = (model_chain.flag_values(record["argv"], ("--model",))
+               or [None])[-1]
+        model = raw
+        if raw is None:
             # A model-less --role re-picks when retried, but its current
             # resolved entry still needs coordinator funding (F941).
             model = next(iter(record.get("entries", [])), None)
+        model = model.strip() if isinstance(model, str) else None
         leaf = (tell.coordinator_name(state, inputs["efforts"])
                 if isinstance(state, str) else None)
         if leaf and model:

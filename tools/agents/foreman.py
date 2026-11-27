@@ -2079,13 +2079,15 @@ def backend_not_pick(backend, pick_text, entry):
             f"backend {entry.backend}: drop --backend to run the pick")
 
 
-def effort_not_taken(effort, pick_text, backend):
+def effort_not_taken(effort, pick_text, backend, *, model_matches=True):
     """Why a typed --effort cannot reach a pick whose backend has no
     effort flag: the effort is the claude CLI's, agy's level is in the
     model name and an OpenCode #variant is part of --model."""
+    advice = ("Drop --effort to run the pick." if model_matches else
+              "Run the flags `model_chain.py foreman-args PICK --role ROLE` "
+              "prints for the pick, or drop --model and --effort.")
     return (f"--effort {effort} cannot run the pick {pick_text}: its "
-            f"{backend} backend takes no --effort. Drop --effort to run "
-            "the pick.")
+            f"{backend} backend takes no --effort. {advice}")
 
 
 API_MODEL_REQUIRED = "--backend api needs --model api/MODEL[#EFFORT]"
@@ -2124,7 +2126,9 @@ def typed_model_pick_problem(args, entry, pick_text):
         return API_MODEL_REQUIRED
     backend = choose_backend(args.backend, args.model)
     if (args.backend not in ("auto", entry.backend)
-            and choose_backend("auto", args.model) == entry.backend):
+            and typed_model_pick_problem(
+                argparse.Namespace(**dict(vars(args), backend="auto")), entry,
+                pick_text) is None):
         return backend_not_pick(args.backend, pick_text, entry)
     model, effort = args.model, args.effort
     if backend == "api":
@@ -2134,8 +2138,10 @@ def typed_model_pick_problem(args, entry, pick_text):
         effort = effort or api_route.effort_of(model)
         model = "api/" + api_route.model_of(model)
     elif (backend == entry.backend and backend != "claude"
-          and effort is not None):
-        return effort_not_taken(effort, pick_text, backend)
+          and effort is not None
+          and model.split("#", 1)[0] == entry.model.split("#", 1)[0]):
+        return effort_not_taken(
+            effort, pick_text, backend, model_matches=model == entry.model)
     if (model == entry.model and entry.effort is None
             and args.effort is not None
             and (backend != "api"
@@ -6783,6 +6789,9 @@ def main(argv, environ=os.environ, reexec=os.execvpe):
         # and the run would take the pick or a default unasked.
         return early_refusal(
             args, environ, "--model names an empty model; name one")
+    if args.review_model is not None and not args.review_model:
+        return early_refusal(
+            args, environ, "--review-model names an empty model; name one")
     if args.role is not None and args.pin_model is not None:
         return early_refusal(
             args, environ,

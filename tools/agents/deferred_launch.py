@@ -357,7 +357,10 @@ def sweep(dir_, now, entry_gone, start, tell, pools=None, state=None):
             reviews = entries[1:]
             explicit_review = model_chain.flag_values(
                 rec["argv"], ("--review-model",))
+            review_backend = (model_chain.flag_values(
+                rec["argv"], ("--review-backend",)) or [None])[-1]
             required = (reviews if explicit_review
+                        or review_backend == "claude"
                         or list(reviews) != list(entries[:1]) else ())
         gone = [e for e in required
                 if sources.get(e, "chain") == "chain" and entry_gone(e)]
