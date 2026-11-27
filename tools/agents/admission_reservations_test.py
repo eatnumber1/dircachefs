@@ -164,6 +164,27 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual(ledger.claim(holder), ["launch"])
         self.assertIsNone(ledger.body["reservations"]["turn"]["holder"])
 
+    def test_unclaimed_launches_are_what_claim_stamps(self):
+        """unclaimed_launches names, oldest first, what claim would stamp,
+        and stamps nothing: the dashboard reads it to know whether the
+        starter has work (F1100)."""
+        holder = {"pid": 7, "start_time": "100"}
+        ledger = self.set_ledger({"b": None, "a": None, "turn": None,
+                                  "held": holder, "done": None})
+        reservations = ledger.body["reservations"]
+        reservations["turn"]["kind"] = "turn"
+        reservations["done"]["completed_at"] = NOW.isoformat()
+        self.assertEqual(ledger.unclaimed_launches(), ["a", "b"])
+        self.assertIsNone(reservations["a"]["holder"])
+        self.assertEqual(ledger.claim(holder), ["a", "b"])
+
+    def test_is_turn_names_a_turns_entry(self):
+        """A reservation or a waiting entry is a turn's by its kind alone."""
+        self.assertTrue(admission_reservations.is_turn({"kind": "turn"}))
+        for entry in ({"kind": "launch"}, {}):
+            with self.subTest(entry=entry):
+                self.assertFalse(admission_reservations.is_turn(entry))
+
     def test_unclaim_leaves_reserved_work_to_the_next_claim(self):
         """unclaim nulls an open set reservation's holder, nothing else."""
         holder = {"pid": 7, "start_time": "100"}

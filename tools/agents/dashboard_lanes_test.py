@@ -2191,13 +2191,31 @@ class QuotaCommandTest(Fixture):
 
         self.assertEqual(launched, [])
 
+    def admission_ledger(self, reservations=None, waiting=None):
+        """Write admission's ledger in the state directory: a set
+        reservation, holder null, of each kind in `reservations` (key to
+        kind), and a launch's waiting entry for each key in `waiting`."""
+        created = "2026-11-27T00:00:00+00:00"
+        body = {"version": 1, "breaches": {}, "reservations": {
+            key: {"owner": "o", "provider": "test", "created_at": created,
+                  "charges": {}, "slot_pools": ["one"], "kind": kind,
+                  "holder": None}
+            for key, kind in (reservations or {}).items()}}
+        if waiting:
+            body["arrivals"] = len(waiting)
+            body["waiting"] = {
+                key: {"owner": "o", "kind": "launch", "arrival": arrival,
+                      "pools": ["one"], "created_at": created,
+                      "argv": ["check", "--reservation-id", key]}
+                for arrival, key in enumerate(waiting, 1)}
+        self.write(os.path.join(self.env.state_dir,
+                                "admission_reservations.json"),
+                   json.dumps(body))
+
     def test_sweep_deferred_runs_the_starter_when_an_entry_waits(self):
         # Admission's refusal leaves an entry of the set and no record; the
         # sweep is its starter.
-        self.write(os.path.join(self.env.state_dir,
-                                "admission_reservations.json"),
-                   '{"version": 1, "reservations": {}, "breaches": {}, '
-                   '"waiting": {"k1": {}}}\n')
+        self.admission_ledger(waiting=["k1"])
         launched = []
         self.env.launcher = lambda cmd, **kwargs: launched.append(cmd)
 
@@ -2212,10 +2230,7 @@ class QuotaCommandTest(Fixture):
             self):
         # A join's walk may reserve another caller's entry and leave it
         # unclaimed (holder null) for the next decision's caller.
-        self.write(os.path.join(self.env.state_dir,
-                                "admission_reservations.json"),
-                   '{"version": 1, "breaches": {}, "reservations": '
-                   '{"k1": {"holder": null}}}\n')
+        self.admission_ledger(reservations={"k1": "launch"})
         launched = []
         self.env.launcher = lambda cmd, **kwargs: launched.append(cmd)
 
@@ -2226,10 +2241,7 @@ class QuotaCommandTest(Fixture):
     def test_an_unclaimed_turn_is_no_work_for_the_starter(self):
         # A turn's reservation is its drainer's to start, and the starter
         # leaves it unclaimed.
-        self.write(os.path.join(self.env.state_dir,
-                                "admission_reservations.json"),
-                   '{"version": 1, "breaches": {}, "reservations": '
-                   '{"t1": {"kind": "turn", "holder": null}}}\n')
+        self.admission_ledger(reservations={"t1": "turn"})
         launched = []
         self.env.launcher = lambda cmd, **kwargs: launched.append(cmd)
 
@@ -2238,12 +2250,18 @@ class QuotaCommandTest(Fixture):
         self.assertEqual(launched, [])
 
     def test_an_unreadable_admission_ledger_is_said_and_starts_nothing(self):
-        # A ledger that cannot be read is no answer, not an empty set.
+        # A ledger that cannot be read is no answer, not an empty set; nor
+        # is one that admission's own reader refuses (Ledger's checks), as
+        # an unclaimed reservation or a waiting entry that is not whole.
         for text in ('{"version": 1, "reservations": ', '[]\n',
                      '{"reservations": {"k1": null}}\n',
                      '{"reservations": {"k1": 3}}\n',
                      '{"reservations": "k1"}\n',
-                     '{"waiting": "k1"}\n'):
+                     '{"waiting": "k1"}\n',
+                     '{"version": 1, "breaches": {}, "reservations": '
+                     '{"k1": {"holder": null}}}\n',
+                     '{"version": 1, "breaches": {}, "reservations": {}, '
+                     '"waiting": {"k1": {}}}\n'):
             with self.subTest(text=text):
                 self.write(os.path.join(self.env.state_dir,
                                         "admission_reservations.json"), text)

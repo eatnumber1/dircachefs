@@ -1354,6 +1354,22 @@ class StarterTest(unittest.TestCase):
 
         self.assertIn("not released", self.err.getvalue())
 
+    def test_a_release_on_unwind_that_cannot_run_keeps_the_first_error(self):
+        self.reserve("k1", ["interrupted"])
+        self.exits = {"interrupted": KeyboardInterrupt()}
+        self.decisions = [("reserved: k1\n", 0)]
+
+        def run(cmd, **kwargs):
+            if "reservation-failed" in cmd:
+                raise FileNotFoundError("no admission")
+            return self.answer(cmd, **kwargs)
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.start(run=run)
+
+        self.assertIn("not released: FileNotFoundError: no admission",
+                      self.err.getvalue())
+
     def test_a_decide_that_cannot_run_starts_nothing(self):
         def run(cmd, **kwargs):
             raise FileNotFoundError("no admission")
