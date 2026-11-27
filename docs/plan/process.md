@@ -709,11 +709,11 @@ reword that [reviewed slices](/docs/rules/process/reviewed-slices.md) 3a
 allows when a history check demands it, not an amend of the commit's tree,
 and a weakening the judge rejects is undone in a new commit on top; before
 review starts, the author may amend the commit or drop the weakening from
-it. If a weakening undone on top has a commit that carries no `Weakens:`
-trailer, the check still reads that commit alone and refuses the range
-until row F1254 of `docs/plan/followups/` lands, and until then Main
-decides how that branch lands (Church's reading, 2026-11-27, not russ's
-words). Any other exit is no verdict.
+it. If the commit that weakened carries no `Weakens:` trailer and a later
+commit undoes the weakening, the check still reads the weakening commit
+alone and refuses the range until row F1254 of `docs/plan/followups/`
+lands, and until then Main decides how that branch lands (Church's
+reading, 2026-11-27, not russ's words). Any other exit is no verdict.
 
 The trailer is the author's, one per commit, a line of the commit body:
 `Weakens: REASON`. The reason says what is being judged and why the
