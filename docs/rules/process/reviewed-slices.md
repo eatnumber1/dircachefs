@@ -139,14 +139,15 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
         squash is written after the slice reviews, so the orchestrator
         drafts each squash message before step 4's last whole-branch check
         and gives it to that check's fresh reviewer ([review
-        continuity](/docs/rules/process/review-continuity.md) 4b). It runs
-        4a's `test_first_tool` at the tip under that check first, so the
-        draft already quotes the tool's report; the reviewer compares the
-        draft with each correction a fix commit states, and the
-        orchestrator lands the message it gave. A fix commit after the
-        draft makes a new tip: the orchestrator runs the tool again there,
-        revises the draft, and the same reviewer checks it again (Church's
-        reading, 2026-11-27). A branch that 4a does not squash keeps the
+        continuity](/docs/rules/process/review-continuity.md) 4b). The
+        orchestrator first runs 4a's `test_first_tool` on each slice, from
+        its first to its last commit as 4a names them, so each draft
+        already quotes its report; the reviewer compares the drafts with
+        each correction a fix commit states, and the orchestrator lands the
+        messages it gave. A fix commit after the drafts extends the last
+        slice: the orchestrator runs the tool again on that slice, revises
+        its draft, and the same reviewer checks it again (Church's reading,
+        2026-11-27). A branch that 4a does not squash keeps the
         fix commit on top as the correction on `main`.
       - The squash at land (4a) is not a rewrite of the reviewed branch:
         it is made after review, and the branch keeps its commits.
@@ -160,11 +161,12 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       in its place: a commit whose patch matches an old commit's in another
       place is a reorder and is refused, and one whose patch matches no old
       commit's, as a resolved conflict leaves it, is named; an empty
-      commit, which has no patch, matches by being empty in its place).
-      Until it
-      lands, and for the commits it names, reviewers enforce 3a; a reorder
-      that also changes the patches looks like resolved conflicts and is
-      only named.
+      commit, which has no patch, matches by being empty in its place);
+      and no line the change adds cites a hash (seven to forty hex digits)
+      of a commit kept under `refs/keep/<branch>/` that is not an ancestor
+      of the new tip. Until it lands, and for the commits it names,
+      reviewers enforce 3a; a reorder that also changes the patches looks
+      like resolved conflicts and is only named.
    4. One merge to main at the end, after a cheap whole-branch check: all
       gates, the full test tier and a short integration read for
       cross-slice issues, not a second full review. Main is updated by

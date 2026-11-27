@@ -47,10 +47,11 @@ quotes its capture or names its path, and pastes nothing from memory.
   a capture per review round. A slice's
   tests-only first commit
   ([reviewed slices](/docs/rules/process/reviewed-slices.md) 5a.1) and
-  each one a fix round adds on top (3a) has its one failing capture; a
-  change with no tests-only commit that still quotes a failing run (a test
-  strengthened against a recorded mutation, 4a, or a note that reproduces
-  a failure) has one. A change that quotes no test output commits none.
+  each one a fix round adds on top (3a) may have its one failing capture;
+  a change with no tests-only commit that still quotes a failing run (a
+  test strengthened against a recorded mutation, 4a, or a note that
+  reproduces a failure) may have one. A change that quotes no test output
+  commits none.
   The passing capture is not remade each round: step 4's gates show that
   the tip that lands passes (reviewed slices 5a.4). A later run may
   replace it, but never sits beside it; a block that quoted a replaced
