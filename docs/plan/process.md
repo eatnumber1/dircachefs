@@ -716,8 +716,11 @@ lands. Until then the author adds the trailer by the reword 3a allows,
 `Weakens: undone by "SUBJECT"`, naming the undoing commit by its subject,
 and the judge under "Who judges" reads it and confirms the later commit
 undoes the weakening; since the weakening does not land, it needs no
-`Weakens-judged:` record (Church's reading, 2026-11-27, not russ's words).
-Any other exit is no verdict.
+`Weakens-judged:` record; row F1247's check accepts, with no record, a
+trailer that starts `undone by "` and whose quoted subject is the subject
+of a later commit in the range. From "Once the change's review has
+started" to here is Church's reading of reviewed slices 3a (2026-11-27),
+not russ's words. Any other exit is no verdict.
 
 The trailer is the author's, one per commit, a line of the commit body's
 final paragraph, beside the `Co-Authored-By:` line, the only paragraph the
