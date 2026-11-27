@@ -127,9 +127,10 @@ Five tests fail at def5e1fd7, in
 read every Go pool a window past its reset at zero, live meter or not: a
 five-hour pool with no row (the history keeps a week, and an unbegun window
 writes none) is no answer, an expired Go week and a five-hour window of a
-meter read six hours ago or only unreadably are admitted, and a request ten
-minutes before the reset is charged to the reset, so its hold expires a
-minute after it:
+meter read six hours ago or only unreadably are admitted, and a request four
+hours and fifty minutes after the last window's reset is charged to a window
+ending five hours after that reset, so its hold expires ten minutes later,
+not five hours after the request:
 
 ```capture=docs/plan/notes/f1242-unbegun-window/captures/py_read_meter_red_def5e1fd7.log
 AssertionError: 3 != 0 : admission: reservation accounting gave no answer (ValueError: no quota window for gone): refused
@@ -211,10 +212,17 @@ as `refs/keep/f1242-cap-76d4f5f18`, `refs/keep/f1242-cap-def5e1fd7`,
 `refs/keep/f1242-cap-7b162e0c5`, `refs/keep/f1242-cap-b5e06ff7b`,
 `refs/keep/f1242-cap-d7e353a22`, `refs/keep/f1242-cap-4e4878f74`,
 `refs/keep/f1242-cap-5f4706e20`, `refs/keep/f1242-cap-0f1ee3b8f`,
-`refs/keep/f1242-cap-443d0c7b1` and `refs/keep/f1242-cap-83e40c1f3`. The
-branch's commits have their trees, but for the row
+`refs/keep/f1242-cap-443d0c7b1` and `refs/keep/f1242-cap-83e40c1f3`.
+76d4f5f18 and 83e40c1f3 have their branch commits' exact trees. The
+history dropped comment lines and note text that cited reviews after the
+other runs, so their trees differ from their commits' in those: b5e06ff7b
+and 4e4878f74 in comments and the note, 0f1ee3b8f in the note. Those of
+def5e1fd7 and 7b162e0c5 differ in comments, 5f4706e20's in comments and the
+note, and 443d0c7b1's in the note, and all four lack the row
 `docs/plan/followups/F1234.tsv`, which the plan commit that opens F1243
-adds; their messages quote the captures. d7e353a22 is no branch commit:
+adds. `git diff` of a keep ref against its commit shows the difference;
+each commit's message names it and quotes the capture. d7e353a22 is no
+branch commit:
 it is the old guard with the new invariants and a single comprehension
 for the witnesses, kept to show the fix is needed. The mutant's diff is
 `git diff` of the commit that added `_reset_readings`, reversed, on
