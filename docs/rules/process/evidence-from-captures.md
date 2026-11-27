@@ -11,7 +11,7 @@ slice: [evidence]
 title: Quoted evidence comes from a committed capture
 index: process
 index_order: 145
-index_text: Command output quoted in a committed document is a byte-exact excerpt of a capture file committed beside it, in a fence whose info string is capture=PATH, never retyped; a Bazel capture records whether each test ran or was cached (Main, 2026-11-06, F597); russ, 2026-11-27, row F1250: "One test capture per change" (Church's reading: of the captures that run Bazel tests, at most one failing capture per tests-only commit, one if the change has none, and one passing capture at the landing tip).
+index_text: Command output quoted in a committed document is a byte-exact excerpt of a capture file committed beside it, in a fence whose info string is capture=PATH, never retyped; a Bazel capture records whether each test ran or was cached (Main, 2026-11-06, F597); russ, 2026-11-27, row F1250: "One test capture per change" (Church's reading: of the captures that run Bazel tests, at most one failing capture per tests-only commit, one if the change has none, and one passing capture).
 ---
 
 **Command output quoted in a committed document is copied, byte for byte,
@@ -43,21 +43,21 @@ quotes its capture or names its path, and pastes nothing from memory.
   `command:` runs Bazel tests (`bazel test` or `bazel coverage`, the
   commands whose captures keep Bazel's per-target lines, above). A change
   commits at most one failing test capture for each of its tests-only
-  commits (one if it has none), and at most one passing test capture, made
-  at the tip that lands; not a capture per review round. A slice's
+  commits (one if it has none), and at most one passing test capture; not
+  a capture per review round. A slice's
   tests-only first commit
   ([reviewed slices](/docs/rules/process/reviewed-slices.md) 5a.1) and
   each one a fix round adds on top (3a) has its one failing capture; a
   change with no tests-only commit that still quotes a failing run (a test
   strengthened against a recorded mutation, 4a, or a note that reproduces
-  a failure) has one. A change that quotes no test output commits none. A
-  passing capture made at an earlier tip is deleted, or replaced by the
-  landing tip's run; a block that quoted it is deleted with it, since a
-  marker must name a committed capture. Why: reviewed slices 3a. A check
-  that counts the test captures a change adds, by their headers' exit
-  status, is row F1252 of `docs/plan/followups/`; that the passing run was
-  made at the landing tip is not in the header and stays with reviewers,
-  as does the rest until the check lands.
+  a failure) has one. A change that quotes no test output commits none.
+  The passing capture is not remade each round: step 4's gates show that
+  the tip that lands passes (reviewed slices 5a.4). A later run may
+  replace it, but never sits beside it; a block that quoted a replaced
+  capture is deleted with it, since a marker must name a committed
+  capture. Why: reviewed slices 3a. A check that counts the test captures
+  a change adds, by their headers' exit status, is row F1252 of
+  `docs/plan/followups/`; reviewers enforce the clause until it lands.
 
 Why: Brooks's S1 worker retyped command output into its report. A quoted
 diff was not the patch it applied and named a symbol that does not exist; a

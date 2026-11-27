@@ -444,11 +444,15 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
         squash is written after the slice reviews, so the orchestrator
         drafts each squash message before step 4's last whole-branch check
         and gives it to that check's fresh reviewer ([review
-        continuity](/docs/rules/process/review-continuity.md) 4b), who
-        compares it with each correction a fix commit states; the
-        orchestrator lands the message it gave (Church's reading,
-        2026-11-27). A branch that 4a does not
-        squash keeps the fix commit on top as the correction on `main`.
+        continuity](/docs/rules/process/review-continuity.md) 4b). It runs
+        4a's `test_first_tool` at the tip under that check first, so the
+        draft already quotes the tool's report; the reviewer compares the
+        draft with each correction a fix commit states, and the
+        orchestrator lands the message it gave. A fix commit after the
+        draft makes a new tip: the orchestrator runs the tool again there,
+        revises the draft, and the same reviewer checks it again (Church's
+        reading, 2026-11-27). A branch that 4a does not squash keeps the
+        fix commit on top as the correction on `main`.
       - The squash at land (4a) is not a rewrite of the reviewed branch:
         it is made after review, and the branch keeps its commits.
       A check is row F1251 of `docs/plan/followups/`: each round's tip
@@ -460,7 +464,9 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       explicitly, as F1251 decides, and each commit's patch unchanged and
       in its place: a commit whose patch matches an old commit's in another
       place is a reorder and is refused, and one whose patch matches no old
-      commit's, as a resolved conflict leaves it, is named). Until it
+      commit's, as a resolved conflict leaves it, is named; an empty
+      commit, which has no patch, matches by being empty in its place).
+      Until it
       lands, and for the commits it names, reviewers enforce 3a; a reorder
       that also changes the patches looks like resolved conflicts and is
       only named.
@@ -1443,21 +1449,21 @@ quotes its capture or names its path, and pastes nothing from memory.
   `command:` runs Bazel tests (`bazel test` or `bazel coverage`, the
   commands whose captures keep Bazel's per-target lines, above). A change
   commits at most one failing test capture for each of its tests-only
-  commits (one if it has none), and at most one passing test capture, made
-  at the tip that lands; not a capture per review round. A slice's
+  commits (one if it has none), and at most one passing test capture; not
+  a capture per review round. A slice's
   tests-only first commit
   ([reviewed slices](/docs/rules/process/reviewed-slices.md) 5a.1) and
   each one a fix round adds on top (3a) has its one failing capture; a
   change with no tests-only commit that still quotes a failing run (a test
   strengthened against a recorded mutation, 4a, or a note that reproduces
-  a failure) has one. A change that quotes no test output commits none. A
-  passing capture made at an earlier tip is deleted, or replaced by the
-  landing tip's run; a block that quoted it is deleted with it, since a
-  marker must name a committed capture. Why: reviewed slices 3a. A check
-  that counts the test captures a change adds, by their headers' exit
-  status, is row F1252 of `docs/plan/followups/`; that the passing run was
-  made at the landing tip is not in the header and stays with reviewers,
-  as does the rest until the check lands.
+  a failure) has one. A change that quotes no test output commits none.
+  The passing capture is not remade each round: step 4's gates show that
+  the tip that lands passes (reviewed slices 5a.4). A later run may
+  replace it, but never sits beside it; a block that quoted a replaced
+  capture is deleted with it, since a marker must name a committed
+  capture. Why: reviewed slices 3a. A check that counts the test captures
+  a change adds, by their headers' exit status, is row F1252 of
+  `docs/plan/followups/`; reviewers enforce the clause until it lands.
 
 Why: Brooks's S1 worker retyped command output into its report. A quoted
 diff was not the patch it applied and named a symbol that does not exist; a

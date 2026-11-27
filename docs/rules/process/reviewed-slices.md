@@ -139,11 +139,15 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
         squash is written after the slice reviews, so the orchestrator
         drafts each squash message before step 4's last whole-branch check
         and gives it to that check's fresh reviewer ([review
-        continuity](/docs/rules/process/review-continuity.md) 4b), who
-        compares it with each correction a fix commit states; the
-        orchestrator lands the message it gave (Church's reading,
-        2026-11-27). A branch that 4a does not
-        squash keeps the fix commit on top as the correction on `main`.
+        continuity](/docs/rules/process/review-continuity.md) 4b). It runs
+        4a's `test_first_tool` at the tip under that check first, so the
+        draft already quotes the tool's report; the reviewer compares the
+        draft with each correction a fix commit states, and the
+        orchestrator lands the message it gave. A fix commit after the
+        draft makes a new tip: the orchestrator runs the tool again there,
+        revises the draft, and the same reviewer checks it again (Church's
+        reading, 2026-11-27). A branch that 4a does not squash keeps the
+        fix commit on top as the correction on `main`.
       - The squash at land (4a) is not a rewrite of the reviewed branch:
         it is made after review, and the branch keeps its commits.
       A check is row F1251 of `docs/plan/followups/`: each round's tip
@@ -155,7 +159,9 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       explicitly, as F1251 decides, and each commit's patch unchanged and
       in its place: a commit whose patch matches an old commit's in another
       place is a reorder and is refused, and one whose patch matches no old
-      commit's, as a resolved conflict leaves it, is named). Until it
+      commit's, as a resolved conflict leaves it, is named; an empty
+      commit, which has no patch, matches by being empty in its place).
+      Until it
       lands, and for the commits it names, reviewers enforce 3a; a reorder
       that also changes the patches looks like resolved conflicts and is
       only named.

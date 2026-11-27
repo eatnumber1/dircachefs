@@ -102,7 +102,7 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   was cached (Main, 2026-11-06, F597); russ, 2026-11-27, row F1250: "One test
   capture per change" (Church's reading: of the captures that run Bazel tests,
   at most one failing capture per tests-only commit, one if the change has none,
-  and one passing capture at the landing tip).
+  and one passing capture).
   [process](/docs/rules/process/evidence-from-captures.md)
 - A coordinator claims a lane in `~/.cache/dcfs/lane-owners.md` before using it
   and records its return; a lane with an open claim is never taken without its
