@@ -1,0 +1,2 @@
+2026-11-27	F1029	10	dcfs-rules-reviewer/max/claude-opus-5-5#medium	blocker	docs		.claude/skills/dcfs-foreman/SKILL.md:144	the skill presents itself as the home of a rule and has drifted from delegate-down: it offers --pin-model as an equal alternative for any Claude job and omits the role-only exhausted-chain refusal	no	open
+2026-11-27	F1029	10	dcfs-rules-reviewer/max/claude-opus-5-5#medium	remark	model-gap		rules seat	read diff hunks only for _sections.md, process.md, orchestrator.md and tools/agents/README.md, not the other changed files in full	no	noted
