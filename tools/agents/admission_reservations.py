@@ -34,6 +34,16 @@ WAITING_TURN_KIND = TURN_KIND_PREFIX + "cold"
 LAUNCH_ENV = ("DCFS_DISPATCHER_STATE", "DCFS_DISPATCHER",
               "DCFS_COORDINATOR", "DCFS_WORK_CLAIMS", "DCFS_TURN_RESERVATION")
 LAUNCH_FIELDS = ("argv", "cwd", "notify", "env", "step", "parent", "sources")
+# The ledger's file name in the state directory, ~/.cache/dcfs:
+# admission.py's DEFAULT_RESERVATIONS, and the dashboard's sweep, which
+# reads it under its own state directory.
+FILE_NAME = "admission_reservations.json"
+
+
+def is_turn(entry):
+    """Whether the reservation or waiting entry `entry` is a coordinator
+    turn's, which its drainer starts, rather than a launch's."""
+    return entry.get("kind") == "turn"
 
 
 def points(value):
@@ -518,18 +528,22 @@ class Ledger:
                 if key not in running:
                     self.fail(key)
 
-    def claim(self, holder):
-        """Stamp `holder` on each open unclaimed launch's reservation;
-        return their keys, oldest first (F1202: the caller starts them). A
-        turn's stays unclaimed: its drainer starts it, and a caller that
-        exits first would leave it to release_dead (F1100)."""
-        keys = sorted(
+    def unclaimed_launches(self):
+        """The keys of the open unclaimed launches' reservations, oldest
+        first: what claim stamps (F1202: the caller starts them). A turn's
+        is not one: its drainer starts it, and a caller that exits first
+        would leave it to release_dead (F1100)."""
+        return sorted(
             (key for key, entry in self.body["reservations"].items()
              if "holder" in entry and entry["holder"] is None
-             and entry.get("kind") != "turn"
-             and not entry.get("completed_at")),
+             and not is_turn(entry) and not entry.get("completed_at")),
             key=lambda key: (self.body["reservations"][key]["created_at"],
                              key))
+
+    def claim(self, holder):
+        """Stamp `holder` on each of unclaimed_launches; return their
+        keys."""
+        keys = self.unclaimed_launches()
         for key in keys:
             self.body["reservations"][key]["holder"] = dict(holder)
         return keys

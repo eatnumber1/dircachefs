@@ -61,6 +61,7 @@ import zoneinfo
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import admission_reservations  # noqa: E402
 import followups  # noqa: E402
 import main_inbox  # noqa: E402
 import priority_class  # noqa: E402
@@ -1498,33 +1499,21 @@ def admission_waits(env):
     DEFAULT_RESERVATIONS) holds an entry of the waiting set, or a launch's
     reservation with no holder: a join's walk leaves one so, and its
     holder is null until the next decision's caller claims it
-    (admission_reservations.Ledger.claim). Either is the starter's to
-    decide (F1100); a turn's is its drainer's. The ledger is only read
-    here. With none there is no work; one that cannot be read is said on
-    `env.stderr` and starts nothing."""
-    path = os.path.join(env.state_dir, "admission_reservations.json")
+    (admission_reservations.Ledger.unclaimed_launches, what claim stamps).
+    Either is the starter's to decide (F1100); a turn's is its drainer's.
+    The ledger is read through admission's own reader, which takes no lock,
+    and only read here. With none there is no work; one that cannot be read,
+    or that the reader refuses, is said on `env.stderr` and starts
+    nothing."""
+    path = os.path.join(env.state_dir, admission_reservations.FILE_NAME)
     try:
-        with open(path, encoding="utf-8") as f:
-            body = json.load(f)
-    except FileNotFoundError:
-        return False
+        ledger = admission_reservations.read(path)
     except (OSError, ValueError) as e:
-        env.stderr.write("dashboard_lanes: cannot read admission's ledger: "
-                         "%s\n" % e)
+        env.stderr.write("dashboard_lanes: cannot read admission's ledger "
+                         "%s: %s\n" % (path, e))
         return False
-    if (not isinstance(body, dict)
-            or not isinstance(body.get("waiting", {}), dict)
-            or not isinstance(body.get("reservations", {}), dict)
-            or not all(isinstance(entry, dict)
-                       for entry in body.get("reservations", {}).values())):
-        env.stderr.write("dashboard_lanes: admission's ledger %s holds no "
-                         "object of waiting entries and reservations\n"
-                         % path)
-        return False
-    return bool(body.get("waiting")) or any(
-        "holder" in entry and entry["holder"] is None
-        and entry.get("kind") != "turn" and not entry.get("completed_at")
-        for entry in body.get("reservations", {}).values())
+    return (bool(ledger.body.get("waiting"))
+            or bool(ledger.unclaimed_launches()))
 
 
 def sweep_main_inbox(env):

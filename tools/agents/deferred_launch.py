@@ -590,7 +590,7 @@ def _start_reserved(key, ledger_path, environ, run):
         return None, "admission's ledger cannot be read: %s" % e
     if entry is None:
         return None, "its reservation is gone"
-    if entry.get("kind") == "turn":
+    if admission_reservations.is_turn(entry):
         return None, None
     launch = entry.get("launch")
     if launch is None:
@@ -620,7 +620,7 @@ def _tell_failed(tell, launch, key, why, released, err):
 
 def _release(admission_cmd, keys, run, err):
     """`admission_cmd reservation-failed` for `keys`, as the starter
-    unwinds; a failure is said on `err` and raises nothing."""
+    unwinds; a release that cannot run or fails is said on `err`."""
     if not keys:
         return
     cmd = list(admission_cmd) + ["reservation-failed"]
@@ -631,8 +631,11 @@ def _release(admission_cmd, keys, run, err):
                    text=True, check=False)
         why = None if done.returncode == 0 else (
             (done.stderr or "").strip() or "exit %d" % done.returncode)
-    except Exception as e:
-        # Raised here, it would replace the exception being unwound.
+    except OSError as e:
+        # The run's one failure, as in _decide: admission.py cannot be
+        # executed. Raised here, it would replace the exception being
+        # unwound. Any other is a bug, raised with the unwound one as its
+        # context.
         why = "%s: %s" % (type(e).__name__, e)
     if why:
         print("deferred_launch: the reservations %s were not released: %s"

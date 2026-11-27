@@ -125,7 +125,7 @@ DEFAULT_CLASSES = priority_class.DEFAULT_CLASSES
 class_of = priority_class.class_of
 DEFAULT_RUNS = "~/.cache/dcfs/foreman-runs"
 DEFAULT_HISTORY = "~/.cache/dcfs-dashboard/pools_history.json"
-DEFAULT_RESERVATIONS = "~/.cache/dcfs/admission_reservations.json"
+DEFAULT_RESERVATIONS = "~/.cache/dcfs/" + admission_reservations.FILE_NAME
 DEFAULT_SESSIONS = "~/.cache/dcfs"
 DEFAULT_MEASUREMENTS = "~/.cache/dcfs-dashboard/cost_measurements.json"
 DEFAULT_COVERAGE = os.path.join(os.path.dirname(__file__), "config",
@@ -1884,7 +1884,8 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None,
         # A model of no pool is admitted, its reservation dropped.
         entry = ledger.body["reservations"].get(key, {})
         if key != joined_key and (
-                joined_key is not None or entry.get("kind") == "turn"):
+                joined_key is not None
+                or admission_reservations.is_turn(entry)):
             ledger.unclaim(key)
     return reserved, reasons
 

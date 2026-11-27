@@ -119,8 +119,10 @@ py_library(
     srcs = ["dashboard_lanes.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    # sweep-deferred sweeps Main's inbox (F972).
+    # sweep-deferred sweeps Main's inbox (F972), and reads admission's
+    # ledger for the starter's work (F1100).
     deps = [
+        ":admission_reservations_lib",
         ":followups_lib",
         ":priority_class_lib",
         ":tell_lib",
@@ -133,6 +135,7 @@ py_binary(
     main = "dashboard_lanes.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":admission_reservations_lib",
         ":followups_lib",
         ":priority_class_lib",
         ":tell_lib",
