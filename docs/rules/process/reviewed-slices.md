@@ -83,14 +83,15 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       bodies that lost their why) and a capture per round.
       The rest of 3a is not russ's words. Its timing (each change from its
       next round, changes already in review included; past rounds stand),
-      the reword exception, the rebase that keeps the patch (Main's "keeps
-      every patch", read as the change's whole patch, which `--rebased-from`
-      compares) and the squash at land are Main's rulings of 2026-11-27,
-      recorded in row F1250, the reword's second case in Main's message of
+      the reword exception, the fix on top of a message found false, the
+      rebase that keeps the patch (Main's "keeps every patch", read as the
+      change's whole patch, which `--rebased-from` compares) and the squash
+      at land are Main's rulings of 2026-11-27, recorded in row F1250, the
+      reword's second case and the false-message fix in Main's messages of
       that day. The test-first bullet, the keep refs under
-      `refs/keep/<branch>/`, the hashes of commits a reword rebuilds and the
-      bullet on a message found false are the author's reading (Church's,
-      2026-11-27), which Main asked the rule to give.
+      `refs/keep/<branch>/` and the hashes of commits a reword rebuilds are
+      the author's reading (Church's, 2026-11-27), which Main asked the rule
+      to give.
       - Test first is met by the first round's history, the one judged:
         its slice's tests-only first commit is what `test_first_tool` and
         4a read, and fixes on top do not move it. A fix that needs a new
@@ -121,7 +122,11 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
         history check demands a reword and no rebase made it false, is
         fixed on top: the next fix commit's body names the commit by its
         subject and states the correction, and the squash at land (4a)
-        carries the true text.
+        carries the true text (Main's ruling of 2026-11-27, not russ's
+        words: it keeps "fixes go on top" without a rebuild, and the squash
+        makes the landed text true). The squash's message does not repeat a
+        statement that a later fix commit corrected; the reviewer of the
+        landing tip checks it.
       - The squash at land (4a) is not a rewrite of the reviewed branch:
         it is made after review, and the branch keeps its commits.
       A check that each round's tip descends from the last recorded tip (or
