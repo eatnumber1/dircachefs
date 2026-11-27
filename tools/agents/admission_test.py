@@ -1753,9 +1753,12 @@ class WaitingSetTest(unittest.TestCase):
         """formal/admission_join_withdraw.tla, Variant "tombstone".
 
         A decision marks each key it reserves, and the mark outlives the
-        reservation: a cancel after the start failed, or after the job
-        ended, says the entry was served, never that it is gone."""
-        for end in ("fail", "complete"):
+        reservation: a cancel after the start failed, after its holder's
+        end (Ledger.release_dead), or after the job ended, says the entry
+        was served, never that it is gone."""
+        empty = self.root / "proc"
+        empty.mkdir()
+        for end in ("fail", "holder's end", "complete"):
             with self.subTest(end=end):
                 self.ledger = admission_reservations.Ledger({
                     "version": 1, "reservations": {}, "breaches": {}})
@@ -1765,6 +1768,11 @@ class WaitingSetTest(unittest.TestCase):
                     admission_reservations.process_holder(os.getpid()))
                 if end == "fail":
                     self.ledger.fail("k")
+                elif end == "holder's end":
+                    # Under an empty /proc the holder has gone, and no
+                    # running job carries k.
+                    self.ledger.release_dead(str(empty), set)
+                    self.assertNotIn("k", self.ledger.body["reservations"])
                 else:
                     self.ledger.complete("k", NOW)
                 self.publish()
@@ -1782,8 +1790,11 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(self.command("cancel", "k")[0], 1)
 
     def test_a_served_mark_ends_after_its_retention(self):
-        """The mark is kept until the latest window end of its charges and
-        at least EVENT_RETENTION after the decision, then dropped."""
+        """A served mark is kept at least EVENT_RETENTION, then dropped.
+
+        Its charge's window ends 48 hours after the decision, inside
+        EVENT_RETENTION, so the retention is what keeps it.
+        """
         self.join("k")
         admission.decide(self.ledger, self.judge, NOW,
                          admission_reservations.process_holder(os.getpid()))
@@ -1794,6 +1805,26 @@ class WaitingSetTest(unittest.TestCase):
         self.ledger.reconcile(NOW + datetime.timedelta(days=30))
         self.assertNotIn("k", self.ledger.body["served"])
 
+    def test_a_served_mark_lasts_to_its_latest_window_end(self):
+        """A served mark is kept to its charges' latest window end.
+
+        A charge whose window ends 20 days after the decision, past
+        EVENT_RETENTION, keeps the mark a day past the retention, until
+        that end. At 0% used, the job fits the pool's pace line so early in
+        a window that long.
+        """
+        self.join("k")
+        self.contexts["k"]["history"] = [
+            reading("one", 0, 0, resets="2026-11-24T12:00:00Z")]
+        admission.decide(self.ledger, self.judge, NOW,
+                         admission_reservations.process_holder(os.getpid()))
+        self.ledger.fail("k")
+        self.ledger.reconcile(NOW + admission_reservations.EVENT_RETENTION
+                              + datetime.timedelta(days=1))
+        self.assertIn("k", self.ledger.body["served"])
+        self.ledger.reconcile(NOW + datetime.timedelta(days=21))
+        self.assertNotIn("k", self.ledger.body["served"])
+
     def test_a_ledger_with_a_bad_served_mark_is_refused(self):
         for served in ([], {"k": "not a time"}, {"": NOW.isoformat()}):
             with self.subTest(served=served), self.assertRaises(ValueError):
@@ -1802,9 +1833,11 @@ class WaitingSetTest(unittest.TestCase):
                     "served": served})
 
     def test_cancel_whose_caller_has_gone_still_withdraws(self):
-        """The caller is read from --running-from-proc, as decide's is. A
-        caller that has gone holds nothing: cancel still removes an entry
-        that waits."""
+        """A cancel whose caller has gone still removes a waiting entry.
+
+        The caller is read from --running-from-proc, as decide's is, and a
+        caller that has gone holds nothing.
+        """
         self.join("k")
         self.publish()
         empty = self.root / "proc"

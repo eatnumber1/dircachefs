@@ -10377,10 +10377,11 @@ class OpencodeBackendTest(unittest.TestCase):
         `check --join-set` does `join`: "wait" exits 1 saying `waiting as
         entry ID`, as admission.py does when the decision leaves the job
         waiting; "admit" says `admitted:` for each --model and
-        `reservation: ID`; "crash" exits 3 saying nothing.
-        reservation-failed exits `release`, cancel exits `withdraw` (4 says
-        another process holds the entry's reservation, and 5 that a
-        decision served the entry, as admission.py does), and any other
+        `reservation: ID`; "crash" exits 3 saying nothing; "raise" raises,
+        which Python exits 1 with a traceback. reservation-failed exits
+        `release`, cancel exits `withdraw` (4 says another process holds
+        the entry's reservation, and 5 that a decision served the entry,
+        as admission.py does), and any other
         subcommand 0."""
         log = os.path.join(self.root, "admission.log")
         script = os.path.join(self.root, "fake_reserving_admission.py")
@@ -10396,6 +10397,8 @@ class OpencodeBackendTest(unittest.TestCase):
             "        sys.exit(1)",
             "    if %r == 'crash':" % join,
             "        sys.exit(3)",
+            "    if %r == 'raise':" % join,
+            "        raise RuntimeError('lost in the join')",
             "    for i, arg in enumerate(argv):",
             "        if arg == '--model':",
             "            print('admitted: ' + argv[i + 1])",
@@ -10715,6 +10718,20 @@ class OpencodeBackendTest(unittest.TestCase):
         _, withdraw = self._withdraws()
         self.assertEqual(self._after_join(), withdraw)
         self.assertIn("not starting", err)
+
+    def test_a_join_that_exits_1_without_saying_it_waits_is_no_answer(self):
+        # Python exits 1 on an uncaught exception, which may come before
+        # the join's transaction commits: only admission's own line says
+        # the job waits, so the entry is withdrawn and the run refused.
+        code, err, records = self._deferring(
+            reserve_entry(10.0), admission_cmd=self._reserving_admission(
+                {GO_HAIKU: "refuse"}, join="raise"))
+
+        self.assertEqual((code, records), (2, []), err)
+        self.assertEqual(self._calls(), [], "nothing started")
+        _, withdraw = self._withdraws()
+        self.assertEqual(self._after_join(), withdraw)
+        self.assertIn("lost in the join", err)
 
     def test_a_join_whose_entry_another_process_holds_waits(self):
         # The cancel leaves an entry whose reservation a starter holds: the
