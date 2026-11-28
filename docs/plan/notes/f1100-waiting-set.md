@@ -1633,20 +1633,27 @@ is the launcher told, through the launch's notify command, whether the
 reservation was released or decide gave no answer, since a message sent
 first would say what had not happened yet; a notify command that cannot
 run is said on stderr and the queue goes on. If the starter unwinds,
-every queued reservation but the start in flight's is released
+the reservations not yet started, or whose start failed, are released
 (`reservation-failed`, as `foreman.py:Unstarted` does), and the exception
-it unwinds is kept: `start_admitted` names the key in flight only while
-`_start_reserved` runs, so an unwind elsewhere, as in the start-failed
-decide, releases the failed key with the rest. A decide with no answer
-starts nothing and is said on stderr.
+it unwinds is kept. `start_admitted` keeps each key's state, queued, in
+flight, started or failed, and one store changes it, so an interrupt at
+any line finds the key in the state before the store or after it: an
+unwind in the start-failed decide releases the failed key with the
+rest, and one just after a start succeeded keeps the started key. A
+decide with no answer starts nothing and is said on stderr.
 
-The start in flight is not released on the unwind: its foreman may have
-started the detached run, which holds the reservation from then on, and
-`reservation-failed` fails a reservation whoever holds it, so it would
-drop the slot and charge of a running job, against `RunningKept`. The
-key is left to the holder release (`Ledger.release_dead`), which keeps
-it while a foreman.py process carrying it runs and fails it once none
-does and its holder has gone.
+The start in flight, and a start that succeeded, are not released on
+the unwind: the foreman may have started the detached run, which holds
+the reservation from then on, and `reservation-failed` fails a
+reservation whoever holds it, so it would drop the slot and charge of a
+running job, against `RunningKept`. The key is left to the holder
+release (`Ledger.release_dead`), which keeps it while a foreman.py
+process carrying it runs and fails it once none does and its holder has
+gone. The model's starter never fails its own key in the design
+(`unwindRelease` is the known bug that does); a test interrupts
+`start_admitted` at every line after a start succeeds and checks that
+the code does not either (`deferred_launch_test.py`,
+`test_a_started_key_is_released_by_no_unwind`).
 
 The unwind is not the relay's `Exit` after a wait: `subprocess.run`
 sends its child SIGKILL before it re-raises ("except:  # Including
