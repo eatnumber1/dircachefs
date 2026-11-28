@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
+// include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
+#include <bits/types/struct_iovec.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
-#include <sys/uio.h>
 
 #include <cerrno>
 #include <cstdint>
