@@ -1463,8 +1463,10 @@ own error), saying that the entry may still be served and that
 `admission.py waiting` lists it. A sweep's run of a record
 (`--deferred-id`) still rewrites its record (below). A run the starter
 started on an admitted entry carries `--reservation-id ID`: it asks
-admission nothing, and the reservation is released, as a failed start, on
-every way out before the job starts. Once a job starts, its end, whatever
+admission no check (with `--detach` it asks once, to hold its
+reservation, `admission.py reservation-hold`), and the reservation is
+released, as a failed start, on every way out before the job starts.
+Once a job starts, its end, whatever
 it is, completes each reservation it holds
 (`admission.py reservation-complete`, `formal/admission_waiting_set.tla:End`):
 its charges stay until a reading covers its spend, where a reservation left
