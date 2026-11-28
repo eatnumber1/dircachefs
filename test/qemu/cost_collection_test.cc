@@ -320,7 +320,10 @@ void ExpectBallastRows(const std::string &report,
 // missing or inlined vfs_readv/vfs_writev return probe.
 void ExpectHeaderAtLeast(const std::string &report, int reads, int read_bytes,
                          int writes, int write_bytes) {
-  int r = 0, rb = 0, w = 0, wb = 0;
+  int got_reads = 0;
+  int got_read_bytes = 0;
+  int got_writes = 0;
+  int got_write_bytes = 0;
   for (std::string_view line : absl::StrSplit(report, '\n')) {
     if (!absl::StartsWith(line, "vfs_reads=")) continue;
     for (std::string_view kv : absl::StrSplit(line, ' ')) {
@@ -330,20 +333,20 @@ void ExpectHeaderAtLeast(const std::string &report, int reads, int read_bytes,
       if (!absl::SimpleAtoi(kv.substr(eq + 1), &n)) continue;
       std::string_view key = kv.substr(0, eq);
       if (key == "vfs_reads")
-        r = n;
+        got_reads = n;
       else if (key == "vfs_read_bytes")
-        rb = n;
+        got_read_bytes = n;
       else if (key == "vfs_writes")
-        w = n;
+        got_writes = n;
       else if (key == "vfs_write_bytes")
-        wb = n;
+        got_write_bytes = n;
     }
   }
   EXPECT_THAT(report, HasSubstr("vfs_reads=")) << report;
-  EXPECT_GE(r, reads) << report;
-  EXPECT_GE(rb, read_bytes) << report;
-  EXPECT_GE(w, writes) << report;
-  EXPECT_GE(wb, write_bytes) << report;
+  EXPECT_GE(got_reads, reads) << report;
+  EXPECT_GE(got_read_bytes, read_bytes) << report;
+  EXPECT_GE(got_writes, writes) << report;
+  EXPECT_GE(got_write_bytes, write_bytes) << report;
 }
 
 TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
