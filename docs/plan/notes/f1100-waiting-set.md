@@ -4057,6 +4057,17 @@ above still passes, in `captures/f1100_a3_slice6_green.log`, kept as
 Executed 11 out of 11 tests: 11 tests pass.
 ```
 
+The docstring and README name the no-answer verdict and how each kind
+of run asks admission, and row F1100 records the rulings this note
+cites; no behavior changes, and at tree 67aedfaa66f0 everything above
+passes with the repository's shape and style checks, in
+`captures/f1100_a3_slice7_green.log`, kept as
+`refs/keep/f1100-a3-cap-8edbfebca`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_slice7_green.log
+Executed 13 out of 13 tests: 13 tests pass.
+```
+
 **Which events run Decide:**
 
 - the refresh unit's meter reading, which releases the charges whose
