@@ -20,13 +20,17 @@
 (* counted the other two and all deferred (seen live 2026-11-25, row     *)
 (* F1241); "checkNoHold", a plain check's reservation holds no slot, so  *)
 (* its run counts nowhere (row F1241).                                   *)
+(* Every counter of running foremen is such a check (F1260): Limit 1 for *)
+(* a pool's concurrency, its one screen at a time and the pick's view of *)
+(* them (admission.py:concurrency_refusal, screen_refusal, pick_view);   *)
+(* Limit 2 for foreman's cap of Go jobs (foreman.py:GO_MAX_JOBS).        *)
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS Variant
+CONSTANTS Variant, Limit
 ASSUME Variant \in {"ledger", "procCount", "checkNoHold"}
+ASSUME Limit \in {1, 2}
 
 Launches == {1, 2, 3}
-Limit == 1
 
 (* phase: "new" before the launch, "launched" while its check is to      *)
 (* come, then "admitted" or "refused", and "ended" once an admitted job  *)
@@ -91,4 +95,10 @@ NoOverAdmit == Cardinality({i \in Launches : phase[i] = "admitted"})
 (* Never none: once every launch has been checked, one was admitted.     *)
 OneServed == (\A i \in Launches : phase[i] \notin {"new", "launched"})
                  => \E i \in Launches : phase[i] \in {"admitted", "ended"}
+
+(* Never fewer: once every launch has been checked, as many were         *)
+(* admitted as the limit allows (three launches never fall short of it). *)
+Filled == (\A i \in Launches : phase[i] \notin {"new", "launched"})
+              => Cardinality({i \in Launches :
+                     phase[i] \in {"admitted", "ended"}}) >= Limit
 ============================================================================

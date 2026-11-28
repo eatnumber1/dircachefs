@@ -773,6 +773,30 @@ tlc_test(
     expect_violation = "Invariant NoOverAdmit is violated",
 )
 
+# F1260: the same for foreman's cap of two Go jobs: simultaneous Go
+# launches fill both places when a process counts only through its
+# reservation, and none when every live Go foreman.py process counts.
+tlc_test(
+    name = "admission_one_slot_go_cap_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "MC_admission_one_slot_go_cap.cfg",
+    spec = "admission_one_slot.tla",
+)
+
+tlc_test(
+    name = "known_bug_admission_one_slot_go_cap_proc_count_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_one_slot_go_cap_proc_count.cfg",
+    spec = "admission_one_slot.tla",
+    expect_violation = "Invariant Filled is violated",
+)
+
 # Admission's waiting set, over the combined model's predicate.
 tlc_test(
     name = "admission_waiting_set_tokens_test",
