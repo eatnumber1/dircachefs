@@ -42,7 +42,7 @@ CACHE_DIR=/cache
 fd_fstype() {
   if [ "$(dd if="$1" bs=4 count=1 2>/dev/null)" = XFSB ]; then
     echo xfs
-  elif [ "$(dd if="$1" bs=1 skip=65600 count=8 2>/dev/null)" = "_BHRfS_M" ]; then
+  elif [ "$(dd if="$1" bs=1 skip=65600 count=8 2>/dev/null)" = _BHRfS_M ]; then
     echo btrfs
   elif [ "$(dd if="$1" bs=1 skip=1080 count=2 2>/dev/null | md5sum)" = "$(printf '\123\357' | md5sum)" ]; then
     echo ext4
@@ -96,7 +96,7 @@ fd_start() {
   case " $(cat /proc/cmdline) " in *" dcfs_walframes=1 "*)
     [ -n "${MIXED_SEQ:-}" ] && [ -f "$CACHE_DIR/dcfs.db-wal" ] \
       && wf_s=$(stat -c %s "$CACHE_DIR/dcfs.db-wal") \
-      && echo "WALFRAMES frames=$(( (wf_s - 32) / 4120 )) size=$wf_s seq=$MIXED_SEQ"
+      && echo "WALFRAMES frames=$(((wf_s-32)/4120)) size=$wf_s seq=$MIXED_SEQ"
     ;; esac
   start_daemon "$fd_log" "$@"
 }

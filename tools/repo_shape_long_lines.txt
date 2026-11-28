@@ -114,7 +114,7 @@ test/qemu/guest/enospc_cache.sh 9
 test/qemu/guest/fault_ace.sh 19
 test/qemu/guest/fault_backing.sh 8
 test/qemu/guest/fault_cache.sh 8
-test/qemu/guest/fault_dcfs_lib.sh 4
+test/qemu/guest/fault_dcfs_lib.sh 2
 test/qemu/guest/fault_freeze.sh 20
 test/qemu/guest/fault_lib.sh 13
 test/qemu/guest/fault_power.sh 32
