@@ -402,7 +402,9 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
   std::string ballast_identity =
       absl::StrCat("file=", major(ballast_st.st_dev), ":",
                    minor(ballast_st.st_dev), "/", ballast_st.st_ino, "/");
-  std::string warm, cold, wrote;
+  std::string warm;
+  std::string cold;
+  std::string wrote;
   VfsWindow(device, cgroup_st.st_ino, target, ballast, page, scratch,
             /*read=*/true);
   ASSERT_OK_AND_ASSIGN(warm,
