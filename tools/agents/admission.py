@@ -2682,14 +2682,14 @@ def _fail(args, stderr):
 
 
 def _hold(args, stderr):
-    """formal/admission_holder_release.tla:Stamp as an event: the caller
-    becomes the holder of its open reservation, in one transaction.
+    """Makes the caller the holder of its open reservation.
 
-    The caller is this process's parent, as a join's holder is: the
-    foreman the starter started, which stamps itself before it starts its
-    detached run, so the starter's death leaves the key a live holder. A
-    key that is completed or gone is refused, exit 1, so that foreman
-    starts nothing.
+    It is formal/admission_holder_release.tla:Stamp as an event, in one
+    transaction. The caller is this process's parent, as a join's holder
+    is: the foreman the starter started, which stamps itself before it
+    starts its detached run, so the starter's death leaves the key a live
+    holder. A key that is completed or gone is refused, exit 1, so that
+    foreman starts nothing.
     """
     try:
         path = expand(args.reservations)
