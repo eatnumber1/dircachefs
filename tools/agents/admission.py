@@ -2126,8 +2126,7 @@ def set_slots(ledger, key, job, pools, own=None):
     by_name = {pool["name"]: pool for pool in pools}
     slots, screens, admitted, seen = {}, {}, [], set()
     running_screens = []
-    own_identity = (admission_reservations.holder_identity(own)
-                    if own is not None else None)
+    own_identity = admission_reservations.holder_identity(own)
     for other, reservation in ledger.body["reservations"].items():
         holder = admission_reservations.holder_identity(
             reservation.get("holder"))
