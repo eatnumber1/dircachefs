@@ -212,8 +212,9 @@ TEST(CostCollectionGuestTest, ReportsNamedAndUnnamedFileReads) {
 }
 
 // readv(2), writev(2), preadv(2) and pwritev(2) are syscalls no other test
-// issues; the ballast carries all four, and its writeback fires the bio
-// probe even when the target's warm reads never reach the block layer.
+// in this binary issues; the ballast carries all four, and its writeback
+// fires the bio probe even when the target's warm reads never reach the
+// block layer.
 // vfs_readv and vfs_writev are static with a second caller each, do_preadv
 // and do_pwritev beside do_readv and do_writev (fs/read_write.c,
 // Linux v6.18), so the return probe sits on the one copy the compiler kept
