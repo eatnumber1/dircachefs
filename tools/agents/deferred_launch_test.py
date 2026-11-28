@@ -1377,6 +1377,58 @@ class StarterTest(unittest.TestCase):
             "reservation-failed", "--reservation-id", "k1",
             "--reservation-id", "k2"]])
 
+    def test_a_started_key_is_released_by_no_unwind(self):
+        # A KeyboardInterrupt is raised wherever the main thread is: one
+        # raised at any line of start_admitted after k1's foreman exited 0,
+        # its detached run then running, leaves k1 to the holder release.
+        # A trace function that raises makes the frame raise at that line
+        # (sys.settrace: its error propagates); each round raises one line
+        # later, until a round runs to its end.
+        self.reserve("k1", ["foreman.py", "a"])
+        self.reserve("k2", ["foreman.py", "b"])
+        started = []
+
+        def run(cmd, **kwargs):
+            done = self.answer(cmd, **kwargs)
+            if cmd[:2] == ["foreman.py", "a"]:
+                started.append(cmd)
+            return done
+
+        code = deferred_launch.start_admitted.__code__
+        rounds = 0
+        while True:
+            rounds += 1
+            self.calls, lines = [], []
+            started.clear()
+            self.decisions = [("reserved: k1\nreserved: k2\n", 0)]
+
+            def local(frame, event, arg, at=rounds):
+                if event == "line" and started:
+                    lines.append(frame.f_lineno)
+                    if len(lines) == at:
+                        raise KeyboardInterrupt()
+                return local
+
+            def tracer(frame, event, arg):
+                return local if frame.f_code is code else None
+
+            previous = sys.gettrace()
+            sys.settrace(tracer)
+            try:
+                self.start(run=run)
+                interrupted = False
+            except KeyboardInterrupt:
+                interrupted = True
+            finally:
+                sys.settrace(previous)
+            with self.subTest(line=lines[-1] if interrupted else None):
+                self.assertEqual(
+                    [cmd for cmd in self.admission_calls()
+                     if "reservation-failed" in cmd and "k1" in cmd], [])
+            if not interrupted:
+                break
+        self.assertGreater(rounds, 3)
+
     def test_a_starter_that_unwinds_in_its_only_start_releases_nothing(self):
         self.reserve("k1", ["interrupted"])
         self.exits = {"interrupted": KeyboardInterrupt()}
