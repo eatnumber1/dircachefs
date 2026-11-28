@@ -1407,10 +1407,13 @@ python3 -I tools/agents/admission.py measure [--sessions DIR] \
 
 Whether a foreman job may start now (F430, F494). Exit 0 and `admitted`, or
 exit 1 and the reason on stderr. It decides at dispatch and never stops a
-running job. `foreman.py` asks it once per model_chain entry of a run
-(`--admission-cmd`; the worker's, and the review's when the run reviews:
-`max/NAME` for the claude backend, `agy/NAME` for agy, `provider/model` for
-opencode); `--model` checks every pool the entry's provider is in.
+running job. `foreman.py` asks it (`--admission-cmd`) about the run's
+model_chain entries, the worker's and the review's when the run reviews
+(`max/NAME` for the claude backend, `agy/NAME` for agy, `provider/model`
+for opencode): a run that may not wait (`--no-defer`) or a sweep's
+re-run (`--deferred-id`) once per entry, and a run that may wait once
+for the whole job, by `check --join-set` with `--model` repeated
+(below). `--model` checks every pool the entry's provider is in.
 `--model` may be repeated: a job of several models is one entry and one
 reservation, each model judged by its marks (a no-answer of any model is
 judged first, and a mark does not hide it), drawing every pool any of them
@@ -3825,9 +3828,12 @@ foreman never spends, a missing `--review-model`, a price over the cap, a
 dirty main checkout or a meter that cannot be read); `deferred: REASON`
 (exit 4: a pool is full, a weekly
 pool under `--min-weekly-pct` among them; see deferred_launch.py in the
+admission section); `no answer: REASON` (exit 3: the join and its
+withdraw both gave no answer, so the job may or may not run; see the
 admission section); or `crashed: TYPE: MESSAGE` (an uncaught
-exception, below). `PATH` is `summary.md` in `--out`. A refusal writes
-none. Attached, it touches no `--out` directory, so the path only says where
+exception, below). `PATH` is `summary.md` in `--out`. A refusal, a
+deferral and no answer write none. Attached, it touches no `--out`
+directory, so the path only says where
 the summary would be and the reason is in the message and on stderr. With
 `--detach`, `--out` already holds `run.log` and `run.pid` from the launch,
 and the reason is in `run.log` (the child's stderr) as well.

@@ -4801,10 +4801,12 @@ def run_foreman(
     error and on agy's spent-quota line (it marks agy/MODEL), to mark the
     model unavailable.
     outcome, when given, is a dict that gets "verdict" (one line: "done",
-    "failed: ERROR", "refused: REASON" or "deferred: REASON"; main adds
-    "crashed: TYPE: MESSAGE" for an uncaught exception) and "summary" (the
-    path summary.md has, or would have: a refusal writes none) at every
-    return, for wake_orchestrator.
+    "failed: ERROR", "refused: REASON", "deferred: REASON" or "no answer:
+    REASON", exit 3, when the join and its withdraw both gave no answer;
+    main adds "crashed: TYPE: MESSAGE" for an uncaught exception) and
+    "summary" (the path summary.md has, or would have: a refusal, a
+    deferral and no answer write none) at every return, for
+    wake_orchestrator.
 
     For an opencode-go/* model foreman also counts the other opencode-go
     foreman jobs in proc_root (/proc) and refuses a third (GO_MAX_JOBS), then
