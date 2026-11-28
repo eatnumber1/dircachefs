@@ -561,8 +561,8 @@ def start_admitted(admission_cmd, ledger_path, environ=None,
     released (reservation-failed), and a turn's, which its drainer may
     already be running on, is left; the one in flight and those started,
     whose runs may hold them, are left to the holder release. Returns
-    (key, what happened) for each key a decision reserved; a decision with no answer is said on `err` and
-    starts nothing.
+    (key, what happened) for each key a decision reserved; a decision
+    with no answer is said on `err` and starts nothing.
     """
     environ = os.environ if environ is None else environ
     results = []
@@ -594,12 +594,10 @@ def start_admitted(admission_cmd, ledger_path, environ=None,
         # started the detached run, which a process carrying the key keeps,
         # a run forked and not yet exec'd included
         # (formal/admission_holder_release.tla:Kill, Stamp and CarriesK).
-        # A launch's key not yet started, or whose start failed, is
-        # released; a turn's is its drainer's and is left. A failed key's
-        # start-failed decide has already released it, unless it gave no
-        # answer, and Ledger.fail of a key gone changes nothing; nor can
-        # that decide have reserved it again, since Ledger.reserve takes
-        # an entry out of the waiting set, so a released key is in neither.
+        # The rest are released (_release, which leaves a turn's). A
+        # failed key its start-failed decide released is in neither the
+        # waiting set nor the reservations, so no decide reserved it
+        # again, and Ledger.fail of a key gone changes nothing.
         _release(admission_cmd, ledger_path,
                  [key for key, now in state.items()
                   if now in ("queued", "failed")], run, err)

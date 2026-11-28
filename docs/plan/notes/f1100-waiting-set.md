@@ -1640,12 +1640,13 @@ leaves it with no holder for its drainer, which may already be running
 on it, and `reservation-failed` would delete it whoever holds it. The
 starter reads the ledger for which keys are turns', and with the ledger
 unreadable it releases none; the launches' reservations, which it
-holds, go to the holder release once it has exited. `start_admitted` keeps each key's state, queued, in
-flight, started or failed, and one store changes it, so an interrupt at
-any line finds the key in the state before the store or after it: an
-unwind in the start-failed decide releases the failed key with the
-rest, and one just after a start succeeded keeps the started key. A
-decide with no answer starts nothing and is said on stderr.
+holds, go to the holder release once it has exited. `start_admitted`
+keeps each key's state, queued, in flight, started or failed, and one
+store changes it, so an interrupt at any line finds the key in the
+state before the store or after it: an unwind in the start-failed
+decide releases the failed key with the rest, and one just after a
+start succeeded keeps the started key. A decide with no answer starts
+nothing and is said on stderr.
 
 The start in flight, and a start that succeeded, are not released on
 the unwind: the foreman may have started the detached run, which holds
