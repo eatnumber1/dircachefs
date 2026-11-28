@@ -53,8 +53,10 @@ index_text: Files that change only by russ's ruling (`tools/gated_files.txt`: th
       one with no cited run, and its author fixes that. Any other exit is no
       verdict. The approval commit itself reaches `main`, since
       `tools/agents:land` fast-forwards over the branch's commits and never
-      squashes them (`tools/agents/merge_lane.py:merge_lane`; a correction
-      of what this rule said land does, no new ruling).
+      squashes them (`tools/agents/merge_lane.py:merge_lane`); this follows
+      from [reviewed slices](/docs/rules/process/reviewed-slices.md) 4a as
+      Main had it on 2026-11-28 (row F1253), which dropped the per-slice
+      squash.
       The tool cannot tell his words from invented ones. So the line is the
       orchestrator's, copied from what russ wrote in this conversation, never
       paraphrased and never written before he answers; a worker or subagent

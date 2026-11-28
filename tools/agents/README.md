@@ -572,8 +572,9 @@ refuses, naming why on stderr and exiting 1, when:
 
 On success it prints the old and new tip and the commit count, and clears the
 lane's state in the dashboard (`lane-state lane-N clear`, under the dashboard
-lock). It never pushes, never squashes and never runs `test_first_tool`: those
-stay with the orchestrator, in the lane. The tests are
+lock). It never pushes and never squashes (process 4a lands each slice's
+commits as reviewed), and never runs `test_first_tool`, which stays with the
+orchestrator, in the lane. The tests are
 `//tools/agents:merge_lane_test`, over fake repositories
 (`testonly/lane_fixture.py`) with stand-ins for the two checks.
 
@@ -3551,9 +3552,10 @@ liveness, merged and CI.
   anyway: main's git reads the lane's objects through
   `GIT_ALTERNATE_OBJECT_DIRECTORIES`, so nothing is fetched into or written in
   the main repository (only the lane-containment runner writes it). A lane
-  whose step was squash-merged is not awaiting merge: the
-  merge procedure (process 4a) lands each slice as one commit whose subject
-  starts with the step, which is no ancestor of the branch, so a branch counts
+  whose step was squash-merged, as process 4a had slices landed until
+  2026-11-28, is not awaiting merge: each slice of such a step landed as one
+  commit whose subject starts with the step, which is no ancestor of the
+  branch, so a branch counts
   as merged when each of its commits has a step prefix (the subject up to its
   first colon, when that is a plan step such as `25.94a`; `plan:` or `docs:`
   name none) that a subject on `main` has too. The cost of a false match is

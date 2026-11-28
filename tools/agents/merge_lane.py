@@ -9,8 +9,9 @@ commit subject gate over the new commits and `tools/repo_shape.py`, and
 clears the lane's state in the dashboard. A branch that main has moved past
 is refused, never cherry-picked: a rebase in the lane makes it a
 fast-forward, and a fast-forward keeps every commit hash, which the
-`.git-blame-ignore-revs` entries need. It never pushes, never squashes and
-never runs test_first_tool: those stay with the orchestrator, in the lane.
+`.git-blame-ignore-revs` entries need. It never pushes and never squashes
+(process 4a lands each slice's commits as reviewed), and never runs
+test_first_tool, which stays with the orchestrator, in the lane.
 
 It enforces the broken-main rule
 (docs/rules/process/broken-main-blocks-merges.md). The record of the known-red targets on main is `red_main.json`
