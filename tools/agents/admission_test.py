@@ -2575,9 +2575,9 @@ class DispatchPaceTest(unittest.TestCase):
         self.assertEqual(self.turn("brooks", "t1"), (0, ""))
         path = self.root / "reservations.json"
         body = json.loads(path.read_text())
-        # No process has start time -1: the turn's drainer is gone.
-        body["reservations"]["t1"]["exempt"]["holder"] = {
-            "pid": os.getpid(), "start_time": -1}
+        # This process did not start at tick 0: the turn's drainer is gone.
+        body["turns"]["t1"]["holder"] = {"pid": os.getpid(),
+                                         "start_time": "0"}
         path.write_text(json.dumps(body), encoding="utf-8")
         self.assertEqual(self.turn("gray", "t2"), (0, ""))
 
