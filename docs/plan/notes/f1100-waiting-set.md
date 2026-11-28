@@ -4069,6 +4069,18 @@ passes with the repository's shape and style checks, in
 Executed 13 out of 13 tests: 13 tests pass.
 ```
 
+Row F1100 records every ruling this note cites as the row's, the
+README says that a `--no-defer` run is refused (exit 2) where a run
+that may wait joins the set, and that a run the starter started asks
+nothing; no behavior changes, and at tree 4eb4a5cd44cd everything above
+passes with the repository's shape and style checks, in
+`captures/f1100_a3_slice8_green.log`, kept as
+`refs/keep/f1100-a3-cap-e2a62a47f`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_slice8_green.log
+Executed 13 out of 13 tests: 13 tests pass.
+```
+
 **Which events run Decide:**
 
 - the refresh unit's meter reading, which releases the charges whose
