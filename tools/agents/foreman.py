@@ -2094,10 +2094,12 @@ def admission_command(args):
 
 
 class Unstarted:
-    """The keys of the reservations admission's checks took, or may have
-    taken, for a job that has not started (F1226). As a context manager it
-    is the cleanup of that state: every way out before `start` or
-    `pass_to`, a refusal, an exception or any return, fails them with
+    """The reservations of a job that has not started (F1226).
+
+    They are the keys admission's checks took, or may have taken. As a
+    context manager it is the cleanup of that state: every way out before
+    `start` or `pass_to`, a refusal, an exception or any return, fails them
+    with
     `admission.py reservation-failed`, under `admission_cmd` and
     `environ`. That is formal/admission_waiting_set.tla:Fail as an event,
     on any end of an admitted entry that did not start; it claims nothing,
@@ -5185,8 +5187,8 @@ def run_foreman(
         # the model's pools, their concurrency and reservations, judged there
         # so that the C++ foreman asks the same thing. A deciding review has
         # the first priority, a job the third (new authoring).
-        # A run the starter started asks admission nothing: asking again
-        # would charge the job twice.
+        # A run the starter started makes no check: checking again would
+        # charge the job twice. Its --detach parent only held its key.
         if admission_cmd and not reservation_id:
             entries = [route_entry(route_name, model)]
             if mode == "orchestrator":

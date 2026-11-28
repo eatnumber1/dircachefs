@@ -1472,12 +1472,13 @@ def start_sweep(env, command):
 
 
 def sweep_deferred_launches(env):
-    """Starts the sweep of the deferred launches (deferred_launch.py) when
-    foreman.py has left any in `state_dir`/deferred-launches, where it keeps
-    them by default, or when admission's waiting set has work for its
-    starter, the sweep (admission_waits). It does not wait for a Claude
-    reading: a launch waits for its own pool, and the sweep is what asks
-    again."""
+    """Starts the sweep of the deferred launches when it has work.
+
+    It has work when foreman.py has left a record in
+    `state_dir`/deferred-launches, where it keeps them by default, or when
+    admission's waiting set has work for its starter, the sweep
+    (admission_waits). It does not wait for a Claude reading: a launch
+    waits for its own pool, and the sweep is what asks again."""
     if not env.state_dir:
         return
     path = os.path.join(env.state_dir, "deferred-launches")

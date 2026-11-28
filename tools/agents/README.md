@@ -1392,6 +1392,8 @@ python3 -I tools/agents/admission.py reservation-complete --reservation-id ID \
     [--reservations FILE] [--now WHEN]
 python3 -I tools/agents/admission.py reservation-failed --reservation-id ID \
     [--reservation-id ID ...] [--reservations FILE] [--now WHEN]
+python3 -I tools/agents/admission.py reservation-hold --reservation-id ID \
+    [--running-from-proc ROOT] [--reservations FILE] [--now WHEN]
 python3 -I tools/agents/admission.py decide \
     [--event reading|run-end|cancel|start-failed|reset-token|request] \
     [--reservation-id ID] [--running-from-proc ROOT] \
@@ -1413,8 +1415,9 @@ model_chain entries, the worker's and the review's when the run reviews
 for opencode): a run that may not wait (`--no-defer`) or a sweep's
 re-run (`--deferred-id`) once per entry, and a run that may wait once
 for the whole job, by `check --join-set` with `--model` repeated
-(below); a run the starter started (`--reservation-id`) asks nothing and
-completes its reservation at its end. `--model` checks every pool the
+(below); a run the starter started (`--reservation-id`) asks only, with
+`--detach`, to hold its reservation (`reservation-hold`, below), and
+completes it at its end. `--model` checks every pool the
 entry's provider is in.
 `--model` may be repeated: a job of several models is one entry and one
 reservation, each model judged by its marks (a no-answer of any model is
@@ -1519,7 +1522,11 @@ reservation, and 5 when a decision served the entry and the reservation
 has gone since; a caller can then ask `decide --event cancel`. The caller
 is cancel's parent process, read under `--running-from-proc`; one that
 has gone holds nothing, and cancel still removes what no process holds.
-All use the same `--reservations` file as `check`. `--now` is a replay time
+`reservation-hold --reservation-id ID` makes its parent process, read the
+same way, the holder of the open reservation ID, whoever held it, and
+exits 1, saying so and stamping nothing, when ID is completed or gone
+(`formal/admission_holder_release.tla:Stamp`); a caller or ledger that
+cannot be read is no answer, exit 3. All use the same `--reservations` file as `check`. `--now` is a replay time
 that names its timezone, not a timestamp retained in a waiting request.
 
 The optional ledger keys are `waiting` (entry id to entry), `arrivals` (the
@@ -1950,8 +1957,11 @@ Before the records, the sweep is the starter of admission's waiting set
 the waiting entries that fit with the sweep as their holder, and starts
 each reserved launch from the launch object its reservation keeps: the
 argv with `--detach --reservation-id KEY`, in the launch's `cwd` and its
-`env` over the sweep's own environment. It waits for that foreman to
-exit, so the reservation's holder outlives it
+`env` over the sweep's own environment. That foreman stamps itself as
+the reservation's holder (`admission.py reservation-hold`) before it
+starts its detached run, so a sweep that dies (a SIGTERM, which the sweep
+does not handle, a SIGKILL) leaves the key a live holder; a refused hold
+starts nothing and exits 2. The sweep waits for that foreman to exit
 (`formal/admission_holder_release.tla`, Variant "relay"), and prints
 `KEY\tstarted`. A start that exits nonzero or cannot run, and a launch's
 reservation that keeps no launch, is
@@ -1962,12 +1972,12 @@ reservation was released or that decide gave no answer. A notify command
 that cannot run is said on stderr. A turn's reservation is its drainer's:
 decide leaves it with no holder, and the sweep does not start it but
 prints `KEY\tleft to its drainer`. A decide with no answer starts nothing
-and is said on stderr. If the sweep unwinds (an interrupt, an error), the
-reservations queued after the start in flight are released
+and is said on stderr. If the sweep unwinds (an interrupt, an error),
+every queued reservation but the start in flight's is released
 (`admission.py reservation-failed`); the one in flight is not, since its
-foreman may have started the run that holds it: the holder release
-(`admission_reservations.py:Ledger.release_dead`) fails it once the sweep
-has gone, unless that run holds it. The sweep reads admission's ledger
+foreman may have stamped itself and started the run that carries it: the
+holder release (`admission_reservations.py:Ledger.release_dead`) fails it
+once its holder has gone, unless a running process carries it. The sweep reads admission's ledger
 for the records after this decision, which writes it.
 
 A record's buckets (F974) are the pools admission charges its entries to
