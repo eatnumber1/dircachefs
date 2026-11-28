@@ -557,42 +557,46 @@ def start_admitted(admission_cmd, ledger_path, environ=None,
     none, is the start-failed event: it releases the reservation and
     decides again, and then its launcher is told whether it was released.
     A turn's reservation is left to its drainer. If the starter unwinds,
-    every queued reservation but the start in flight's is released
-    (reservation-failed); the one in flight, whose run may hold it, is
-    left to the holder release. Returns (key, what happened) for each key
+    the reservations not yet started, or whose start failed, are released
+    (reservation-failed); the one in flight and those started, whose runs
+    may hold them, are left to the holder release. Returns (key, what
+    happened) for each key
     a decision reserved; a decision with no answer is said on `err` and
     starts nothing.
     """
     environ = os.environ if environ is None else environ
     results = []
     queue = _decide(admission_cmd, [], run, err) or []
-    flight = []
+    # Each key's state, which one store changes, so an interrupt at any
+    # line finds a key in the state before the store or after it.
+    state = dict.fromkeys(queue, "queued")
     try:
         while queue:
-            key = queue[0]
-            flight.append(key)
+            key = queue.pop(0)
+            state[key] = "in flight"
             launch, why = _start_reserved(key, ledger_path, environ, run)
-            flight.pop()
             if why is None:
+                state[key] = "started"
                 results.append(
                     (key, "started" if launch else "left to its drainer"))
-                queue.pop(0)
                 continue
+            state[key] = "failed"
             results.append((key, "start failed: " + why))
             again = _decide(admission_cmd, [
                 "--event", "start-failed", "--reservation-id", key], run, err)
-            queue.pop(0)
+            for other in again or []:
+                state[other] = "queued"
             queue.extend(again or [])
             _tell_failed(tell, launch or {}, key, why, again is not None, err)
     except BaseException:
-        # A start in flight is left to the holder release
+        # A start in flight or started is left to the holder release
         # (Ledger.release_dead): its foreman may have stamped itself and
         # started the detached run, which a process carrying the key keeps,
         # a run forked and not yet exec'd included
         # (formal/admission_holder_release.tla:Kill, Stamp and CarriesK).
-        # Interrupted elsewhere, as in a start-failed decide, none is.
-        _release(admission_cmd, [key for key in queue if key not in flight],
-                 run, err)
+        # A key not yet started, or whose start failed, is released.
+        _release(admission_cmd, [key for key, now in state.items()
+                                 if now in ("queued", "failed")], run, err)
         raise
     return results
 
