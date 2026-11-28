@@ -10302,6 +10302,22 @@ class OpencodeBackendTest(unittest.TestCase):
                     f.write(("\0".join(argv) + "\0").encode())
         return root
 
+    def _reserved_run(self, argv, key="R"):
+        """`argv` as an admitted job's: it carries --reservation-id `key`,
+        which admission's ledger under the fixture HOME holds open on pool
+        Go, since a foreman counts toward a pool's limit only through the
+        reservation it holds (formal/admission_one_slot.tla, F1241)."""
+        path = os.path.join(self.root, ".cache", "dcfs",
+                            "admission_reservations.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "breaches": {}, "reservations": {key: {
+                "owner": "o", "provider": "opencode-go",
+                "created_at": "2026-11-28T00:00:00+00:00", "charges": {},
+                "kind": "launch", "slot_pools": ["Go"],
+                "holder": {"pid": 1, "start_time": "1"}}}}, f)
+        return list(argv) + ["--reservation-id", key]
+
     def _gated(self, entry=None, running=(), env=None, **kwargs):
         params = {"proc_root": self._proc(*running)}
         params.update(kwargs)
@@ -11014,8 +11030,9 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertIn("lost in the withdraw", err.getvalue())
 
     def test_a_full_pool_leaves_a_waiting_entry_with_its_launch(self):
-        # The real admission.py: the pool's one seat is taken, so the job
-        # waits as an entry of the set, which keeps its launch.
+        # The real admission.py: the pool's one seat is taken, by a job
+        # that holds its reservation, so the job waits as an entry of the
+        # set, which keeps its launch.
         cmd, env = self._real_admission(self.ONE_AT_A_TIME)
         # The join's holder is admission's parent, this process: its stat
         # gives the start time the reservation is held under
@@ -11023,8 +11040,9 @@ class OpencodeBackendTest(unittest.TestCase):
         # Its own directory: _gated rebuilds _proc's.
         me = str(os.getpid())
         proc = os.path.join(self.root, "proc-with-holder")
+        running = self._reserved_run(RUNNING_GO)
         for pid, name, data in (("1000", "cmdline",
-                                 ("\0".join(RUNNING_GO) + "\0").encode()),
+                                 ("\0".join(running) + "\0").encode()),
                                 (me, "stat", None)):
             os.makedirs(os.path.join(proc, pid))
             if data is None:
@@ -11542,7 +11560,7 @@ class OpencodeBackendTest(unittest.TestCase):
 
         err = self._gate_refused(
             reserve_entry(10.0), admission_cmd=cmd, env=env,
-            running=[RUNNING_GO])
+            running=[self._reserved_run(RUNNING_GO)])
 
         self.assertIn("concurrency limit", err)
 

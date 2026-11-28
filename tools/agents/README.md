@@ -1616,7 +1616,12 @@ once (`formal/admission_waiting_set.tla:Slot`). The concurrency limit
 counts the process by its provider, so the reserved slot it reads is
 dropped on a pool of that provider; the one-screen check counts a running
 screen on a pool it draws, so the slot that check reads is dropped there
-when the job is a screen. Elsewhere the slot stands for the job.
+when the job is a screen. Elsewhere the slot stands for the job. A
+foreman process in the tree that holds and carries no open reservation,
+one not yet admitted or one deferring, holds no slot: simultaneous
+launches on a pool of one slot admit exactly one
+(`formal/admission_one_slot.tla`, F1241). `--running` is counted as
+given.
 
 The walk is `admission.decide`, implementing
 `formal/admission_waiting_set.tla:WalkStep`: live inherited rank, then
@@ -2104,8 +2109,9 @@ holds a record until a time and is set by no caller yet.
   after Max refused) until the chains have an `api/` entry after `max/`
   (F755).
 - A pool with `concurrency` and `providers` keys in `pools.toml` starts a
-  job only while fewer jobs run on those providers than the limit; a job's
-  provider is the part of its model before the slash. The limit is a
+  job only while fewer jobs run on those providers than the limit, a job
+  running through the reservation it holds (F1241); a job's provider is
+  the part of its model before the slash. The limit is a
   count, a whole number at least 0 or inf for none; any other value
   refuses every job.
 - A pool with a `routes` key (a list of entry prefixes such as `agy/gemini`,

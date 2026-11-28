@@ -1489,10 +1489,18 @@ class WaitingSetTest(unittest.TestCase):
         if case.api == "refusing":
             poisoned.write_text("unaccounted spend", encoding="utf-8")
         if case.running:
+            # An admitted job: it carries the reservation the ledger holds
+            # open, through which alone it counts (F1241).
+            self.ledger.body["reservations"]["busy"] = {
+                "owner": "o", "provider": "xtest",
+                "created_at": NOW.isoformat(), "charges": {},
+                "kind": "launch", "slot_pools": ["bad"],
+                "holder": {"pid": 1, "start_time": "1"}}
             running = self.proc / "987650"
             running.mkdir()
             (running / "cmdline").write_bytes(
-                b"python3\0foreman.py\0--model\0xtest/m\0")
+                b"python3\0foreman.py\0--model\0xtest/m\0"
+                b"--reservation-id\0busy\0")
         self.publish()
 
     def judgement_argv(self, case, key, join=False):

@@ -2077,17 +2077,24 @@ def set_slots(ledger, key, job, pools):
     dropped on a pool of the started job's provider; screen_refusal counts
     a running screen on a pool it draws, so the slot it reads
     (screen_slots) is dropped there when the started job is a screen.
+    It writes job["admitted_running"] too, the models of each started
+    job, once per reservation: the processes concurrency_refusal counts.
+    A foreman process that holds and carries no open reservation, one not
+    yet admitted or deferring, holds no slot
+    (formal/admission_one_slot.tla, F1241).
     """
     started = job.get("started_jobs", {})
     holders = job.get("started_holders", {})
     by_name = {pool["name"]: pool for pool in pools}
-    slots, screens = {}, {}
+    slots, screens, admitted = {}, {}, []
     for other, reservation in ledger.body["reservations"].items():
         if other == key or reservation.get("completed_at"):
             continue
         holder = reservation.get("holder") or {}
         run = started.get(other) or holders.get(
             (holder.get("pid"), holder.get("start_time")))
+        if run:
+            admitted.append(list(run.entries))
         for name in reservation.get("slot_pools", []):
             pool = by_name.get(name)
             if not (run and pool and _runs_on_provider(pool, run)):
@@ -2097,6 +2104,7 @@ def set_slots(ledger, key, job, pools):
                 screens[name] = screens.get(name, 0) + 1
     job["reserved_slots"] = slots
     job["screen_slots"] = screens
+    job["admitted_running"] = admitted
 
 
 def _capacity_decision(ledger, key, context, now, pacing=None, holder=None):
@@ -2108,7 +2116,8 @@ def _capacity_decision(ledger, key, context, now, pacing=None, holder=None):
     set_slots(ledger, key, job, context["pools"])
     return reserved_decision(
         ledger, context["pools"], context["history"], job,
-        list(context["running"]), context["queued"], now, key,
+        list(context["running"]) + job["admitted_running"],
+        context["queued"], now, key,
         context["owner"], context["provider"], context["bound"],
         pacing=pacing, holder=holder)
 
@@ -2216,17 +2225,17 @@ def _stored_queue(text):
 def _stored_running(args, job, proc_root, exclude_pids):
     """List the models running now for a stored check.
 
-    They are its --running, plus what `proc_root` (or its
-    --running-from-proc) shows; the started jobs and running screens are
-    recorded on `job`.
+    They are its --running; the foremen `proc_root` (or its
+    --running-from-proc) shows are recorded on `job` as the started jobs
+    and running screens, and count only through the reservations they hold
+    (set_slots).
     """
     running = list(args.running)
     proc_root = proc_root or args.running_from_proc
     if proc_root:
         exclude = {os.getpid(), *args.exclude_pid, *exclude_pids}
         started, holders = {}, {}
-        running += running_models(proc_root, exclude, started=started,
-                                  holders=holders)
+        running_models(proc_root, exclude, started=started, holders=holders)
         job["started_jobs"] = started
         job["started_holders"] = holders
         job["running_screens"] = running_models(
@@ -2861,10 +2870,12 @@ def _check(args, stdout, stderr, replay):
     pools = [pool for pool in pools if pool["name"] not in retired]
     job = _check_job(args, pools, cls, now)
     queued += job.pop("queued_from_sessions")
+    # The foremen in /proc count only through the reservations they hold
+    # (set_slots); --running is counted as given.
     running = list(args.running)
     if args.running_from_proc:
         started, holders = {}, {}
-        running += running_models(
+        running_models(
             args.running_from_proc, {os.getpid(), *args.exclude_pid},
             started=started, holders=holders)
         job["started_jobs"] = started
@@ -2905,7 +2916,7 @@ def _check(args, stdout, stderr, replay):
             set_slots(ledger, key, job, judged)
             decision = reserved_decision(
                 ledger, judged, view,
-                job, running, queued, locked_now,
+                job, running + job["admitted_running"], queued, locked_now,
                 key, owner, provider, args.cost_bound_points)
     except (OSError, ValueError, KeyError, TypeError) as error:
         print("admission: reservation accounting gave no answer (%s: %s): "
