@@ -1502,8 +1502,9 @@ holders first
 (`formal/admission_waiting_set.tla:NoConcurrencyOverrun`); a session's turn
 and a deferred record's run ask so, outside the set's order: neither is
 an entry yet (row F1100). A foreman.py run that may wait asks by its join
-(above); none of these commands starts a reserved job: the starter
-starts what a decision reserves.
+(above); none of these commands starts a reserved job:
+`deferred_launch.py sweep`'s `start_admitted` starts each reserved entry
+(below).
 
 `decide` reserves every entry that fits, printing `reserved: ID` per entry
 on stdout and its event kind on stderr. A failed start is released with
