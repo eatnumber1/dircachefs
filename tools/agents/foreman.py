@@ -1883,7 +1883,9 @@ def _check_command(admission_cmd, names, priority, proc_root, environ,
                    deciding, step, parent):
     """admission.py's `check` of the job's models `names`.
 
-    The command has no --reservation-id; the caller adds its own."""
+    The command has no --reservation-id; each caller adds its own:
+    _admission_checks adds --hold-slot with it, and the join adds
+    --join-set and --launch instead, its entry holding the slots."""
     cmd = list(admission_cmd) + ["check"]
     for name in names:
         cmd += ["--model", name]

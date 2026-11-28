@@ -733,8 +733,8 @@ class Ledger:
             if cost_sources:
                 self.body["reservations"][key]["cost_sources"] = cost_sources
             if hold_slots and not waiting:
-                # The foreman that asked, admission's parent, holds them
-                # until it completes or fails the key, or it dies
+                # The foreman that asked, admission's parent, holds its
+                # slots until it completes or fails the key, or it dies
                 # (release_dead).
                 self.body["reservations"][key]["slot_pools"] = list(
                     slot_pools or [])

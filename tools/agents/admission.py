@@ -286,8 +286,9 @@ def running_models(proc_root, exclude, screens_only=False, started=None,
     at once, or a check with --hold-slot, whose foreman runs with no
     --reservation-id (admission_reservations.process_holder).
 
-    check counts these processes only through those reservations
-    (set_slots, F1241); the pick's view (model_chain.py) and the sweep's
+    check's concurrency limit counts these processes only through those
+    reservations (set_slots, F1241); its one-screen check (screens_only,
+    screen_refusal), the pick's view (model_chain.py) and the sweep's
     idle tells (deferred_launch.py) still count every process listed
     here, until F1260.
     """
@@ -2071,14 +2072,14 @@ def _settle(ledger, context, now):
     ledger.reconcile(now, context["job"].get("cost_measurements"))
 
 
-def set_slots(ledger, key, job, pools, exclude=()):
+def set_slots(ledger, key, job, pools, own=None):
     """Record on `job` the slots the set's open reservations hold.
 
     It writes job["reserved_slots"] and job["screen_slots"], each a count
     by pool name, of the reservations of `ledger` on `pools`, the pool
     dicts judged. Every open reservation but `key`'s, and but those whose
-    holder's pid is in `exclude` (the asking foreman's own keys, of its
-    other models), holds a slot on its slot pools,
+    holder is `own` (the asking foreman's identity, pid and start time:
+    its own keys, of its other models), holds a slot on its slot pools,
     counted once with the job it started (formal/admission_waiting_set.tla:
     Start, Slot): the foreman that carries its --reservation-id
     (job["started_jobs"]), or the one that is its holder, a join admitted
@@ -2101,7 +2102,7 @@ def set_slots(ledger, key, job, pools, exclude=()):
     for other, reservation in ledger.body["reservations"].items():
         holder = reservation.get("holder") or {}
         if (other == key or reservation.get("completed_at")
-                or holder.get("pid") in exclude):
+                or (own is not None and holder == own)):
             continue
         run = started.get(other) or holders.get(
             (holder.get("pid"), holder.get("start_time")))
@@ -2930,11 +2931,11 @@ def _check(args, stdout, stderr, replay):
             # --running-from-proc, so their holders are read in /proc.
             proc_root = args.running_from_proc or "/proc"
             ledger.release_dead(proc_root, lambda: started_keys(proc_root))
-            set_slots(ledger, key, job, judged, set(args.exclude_pid))
             # The foreman that asked, this process's parent, read in the
             # tree its holders are checked in, as a join's holder is.
             holder = (admission_reservations.process_holder(
                 os.getppid(), proc_root) if args.hold_slot else None)
+            set_slots(ledger, key, job, judged, own=holder)
             decision = reserved_decision(
                 ledger, judged, view,
                 job, running + job["admitted_running"], queued, locked_now,

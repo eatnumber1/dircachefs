@@ -19,7 +19,7 @@
 (* bugs: "procCount", three launches within a second on Yubaba each      *)
 (* counted the other two and all deferred (seen live 2026-11-25, row     *)
 (* F1241); "checkNoHold", a plain check's reservation holds no slot, so  *)
-(* its run counts nowhere (Hamming's F1241 review, round 1).             *)
+(* its run counts nowhere (row F1241).                                   *)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS Variant

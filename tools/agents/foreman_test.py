@@ -10308,10 +10308,12 @@ class OpencodeBackendTest(unittest.TestCase):
         return root
 
     def _reserved_run(self, argv, key="R"):
-        """`argv` as an admitted job's: it carries --reservation-id `key`,
-        which admission's ledger under the fixture HOME holds open on pool
-        Go, since a foreman counts toward a pool's limit only through the
-        reservation it holds (formal/admission_one_slot.tla, F1241)."""
+        """`argv` as an admitted job's, carrying --reservation-id `key`.
+
+        Admission's ledger under the fixture HOME holds the key open on
+        pool Go, since a foreman counts toward a pool's limit only
+        through the reservation it holds or carries
+        (formal/admission_one_slot.tla, F1241)."""
         path = os.path.join(self.root, ".cache", "dcfs",
                             "admission_reservations.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)

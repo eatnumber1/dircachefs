@@ -1625,10 +1625,11 @@ launches on a pool of one slot admit exactly one
 under a key its foreman keeps to itself; foreman passes `--hold-slot`,
 so that reservation holds the job's slots with the foreman as its
 holder, until the foreman completes or fails it or dies. The asking
-foreman's other keys (`--exclude-pid`) hold no slot against its own
-check, and a foreman holding several keys counts once. `--running` is
-counted as given. The pick's view and the sweep's idle tells still count
-every foreman in `/proc`, until F1260.
+foreman's other keys, those whose holder is its identity (pid and start
+time), hold no slot against its own check, and a foreman holding
+several keys counts once. `--running` is counted as given. The
+one-screen check, the pick's view and the sweep's idle tells still
+count every foreman in `/proc`, until F1260.
 
 The walk is `admission.decide`, implementing
 `formal/admission_waiting_set.tla:WalkStep`: live inherited rank, then
