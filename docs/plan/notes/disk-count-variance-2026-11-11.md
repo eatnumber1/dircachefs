@@ -572,23 +572,7 @@ The lost test-only diagnostic is re-added to
 `test/qemu/guest/fault_dcfs_lib.sh:fd_start`; it prints the frame count of
 the WAL the daemon is about to recover, one line per `fd_start` call that
 finds a WAL to recover (each restart or cut in a mixed run), before the
-daemon starts:
-
-```sh
-	# WALFRAMES: the WAL the daemon is about to recover, frame by frame (a
-	# frame is 4120 bytes after the 32-byte header), for the mixed runs.
-	# Gated on the kernel command-line word dcfs_walframes=1 (run-qemu.sh
-	# turns DCFS_WALFRAMES=1 into it), off by default: the stat(2) below
-	# warms the WAL's metadata pages in the page cache, and the bio meter
-	# (test/qemu/cost_bpf.c:on_bio_queue) then no longer sees the daemon's
-	# recovery-open metadata reads, so an un-gated print would lower
-	# dcfs_read_bytes by 65536.
-	case " $(cat /proc/cmdline) " in *" dcfs_walframes=1 "*)
-		[ -n "${MIXED_SEQ:-}" ] && [ -f "$CACHE_DIR/dcfs.db-wal" ] && \
-			wf_s=$(stat -c %s "$CACHE_DIR/dcfs.db-wal") && \
-			echo "WALFRAMES frames=$(( (wf_s - 32) / 4120 )) size=$wf_s seq=$MIXED_SEQ"
-		;; esac
-```
+daemon starts (the gate and the pre-start stat are in `fd_start`).
 
 Each of the eight with-diagnostic runs prints exactly 46 WALFRAMES lines:
 4 in the fixture phase (the two negative-fixture runs, two lines each) and
