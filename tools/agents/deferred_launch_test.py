@@ -1377,6 +1377,66 @@ class StarterTest(unittest.TestCase):
             "reservation-failed", "--reservation-id", "k1",
             "--reservation-id", "k2"]])
 
+    def test_a_starter_that_unwinds_leaves_a_queued_turn_to_its_drainer(
+            self):
+        # k2 is a turn's reservation, its drainer's (F1100), which may
+        # already be running on it: the unwind releases only k3.
+        self.reserve("k1", ["interrupted"])
+        self.reserve("k2", None, kind="turn")
+        self.reserve("k3", ["foreman.py", "c"])
+        self.exits = {"interrupted": KeyboardInterrupt()}
+        self.decisions = [("reserved: k1\nreserved: k2\nreserved: k3\n", 0)]
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.start()
+
+        self.assertEqual(self.admission_calls()[1:], [ADMISSION + [
+            "reservation-failed", "--reservation-id", "k3"]])
+
+    def test_a_turn_the_start_failed_decide_reserved_is_left_on_unwind(
+            self):
+        # The start-failed decide reserves turn k2 and launch k3, and the
+        # starter unwinds as it tells k1's launcher: k1 and k3 are
+        # released, and k2 is left to its drainer.
+        self.reserve("k1", ["bad"])
+        self.reserve("k2", None, kind="turn")
+        self.reserve("k3", ["foreman.py", "c"])
+        self.exits = {"bad": 2}
+        self.decisions = [("reserved: k1\n", 0),
+                          ("reserved: k2\nreserved: k3\n", 0)]
+
+        def tell(launch, message):
+            raise KeyboardInterrupt()
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.start(tell=tell)
+
+        self.assertEqual(self.admission_calls()[2:], [ADMISSION + [
+            "reservation-failed", "--reservation-id", "k1",
+            "--reservation-id", "k3"]])
+
+    def test_an_unwind_that_cannot_read_the_ledger_releases_nothing(self):
+        # Which queued key is a turn's is not known, so none is released;
+        # the launches' reservations, held by the starter, are left to the
+        # holder release once it has exited (Ledger.release_dead).
+        self.reserve("k1", ["interrupted"])
+        self.reserve("k2", ["foreman.py", "b"])
+        self.decisions = [("reserved: k1\nreserved: k2\n", 0)]
+
+        def run(cmd, **kwargs):
+            if cmd[:1] == ["interrupted"]:
+                os.remove(self.ledger)
+                os.mkdir(self.ledger)
+                raise KeyboardInterrupt()
+            return self.answer(cmd, **kwargs)
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.start(run=run)
+
+        self.assertEqual(self.admission_calls(), [ADMISSION + ["decide"]])
+        self.assertIn("reservations k2 were not released: admission's "
+                      "ledger cannot be read", self.err.getvalue())
+
     def test_a_started_key_is_released_by_no_unwind(self):
         # A KeyboardInterrupt is raised wherever the main thread is: one
         # raised at any line of start_admitted after k1's foreman exited 0,
