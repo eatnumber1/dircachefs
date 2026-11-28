@@ -1814,9 +1814,17 @@ AssertionError: Lists differ: [['ad[21 chars]n-failed', '--reservation-id', 'k2'
 Executed 4 out of 4 tests: 4 fail locally.
 ```
 
-The captures name 9cff544e5, a38c7204f and a9c9b8b68, kept as
-`refs/keep/f1100-b-cap-9cff544e5`, `refs/keep/f1100-b-cap-a38c7204f` and
-`refs/keep/f1100-b-cap-a9c9b8b68`.
+With the code, at 3cbcc61e7, they pass with the other starter, dashboard
+and foreman targets, the join's and the holder release's model cells and
+the repository's checks, in `captures/f1100_b_hold_green.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_hold_green.log
+Executed 21 out of 21 tests: 21 tests pass.
+```
+
+The captures name 9cff544e5, a38c7204f, a9c9b8b68 and 3cbcc61e7, kept as
+`refs/keep/f1100-b-cap-9cff544e5`, `refs/keep/f1100-b-cap-a38c7204f`,
+`refs/keep/f1100-b-cap-a9c9b8b68` and `refs/keep/f1100-b-cap-3cbcc61e7`.
 
 A turn's reservation is its drainer's to start. Stamped with the sweep as
 holder, it would be failed by the next decide's `release_dead` once the

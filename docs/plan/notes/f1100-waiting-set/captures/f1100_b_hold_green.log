@@ -1,0 +1,30 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_output=errors --nocache_test_results --test_summary=short //tools/agents:foreman_test //tools/agents:admission_test //tools/agents:admission_reservations_test //tools/agents:deferred_launch_test //tools/agents:dashboard_lanes_test //tools/agents:dashboard_test //tools/agents:foreman_session_test //formal:admission_join_withdraw_test //formal:known_bug_admission_join_withdraw_no_mark_test //formal:known_bug_admission_join_withdraw_release_first_test //formal:known_bug_admission_join_withdraw_cancel_first_test //formal:admission_holder_release_test //formal:admission_holder_release_relay_test //formal:known_bug_admission_holder_release_relay_no_wait_test //formal:known_bug_admission_holder_release_scan_first_test //formal:known_bug_admission_holder_release_exit_before_exec_test //formal:known_bug_admission_holder_release_unwind_release_test //formal:known_bug_admission_holder_release_fork_unseen_test //formal:known_bug_admission_holder_release_no_stamp_test //tools:repo_shape_test //tools:style_checks_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: 3cbcc61e7, tree 7cb13f6c1c91
+exit: 0
+date: 2026-11-28T11:13:08Z
+---
+//formal:admission_holder_release_relay_test                             PASSED in 1.4s
+//formal:admission_holder_release_test                                   PASSED in 1.5s
+//formal:admission_join_withdraw_test                                    PASSED in 1.2s
+//formal:known_bug_admission_holder_release_exit_before_exec_test        PASSED in 1.3s
+//formal:known_bug_admission_holder_release_fork_unseen_test             PASSED in 1.6s
+//formal:known_bug_admission_holder_release_no_stamp_test                PASSED in 1.6s
+//formal:known_bug_admission_holder_release_relay_no_wait_test           PASSED in 1.5s
+//formal:known_bug_admission_holder_release_scan_first_test              PASSED in 1.4s
+//formal:known_bug_admission_holder_release_unwind_release_test          PASSED in 1.3s
+//formal:known_bug_admission_join_withdraw_cancel_first_test             PASSED in 1.6s
+//formal:known_bug_admission_join_withdraw_no_mark_test                  PASSED in 1.6s
+//formal:known_bug_admission_join_withdraw_release_first_test            PASSED in 1.2s
+//tools:repo_shape_test                                                  PASSED in 23.4s
+//tools:style_checks_test                                                PASSED in 6.8s
+//tools/agents:admission_reservations_test                               PASSED in 2.8s
+//tools/agents:admission_test                                            PASSED in 9.5s
+//tools/agents:dashboard_lanes_test                                      PASSED in 7.9s
+//tools/agents:dashboard_test                                            PASSED in 3.2s
+//tools/agents:deferred_launch_test                                      PASSED in 3.0s
+//tools/agents:foreman_session_test                                      PASSED in 38.0s
+//tools/agents:foreman_test                                              PASSED in 225.3s
+
+Executed 21 out of 21 tests: 21 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
