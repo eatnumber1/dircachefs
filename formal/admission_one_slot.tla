@@ -1,3 +1,4 @@
+\* SPDX-License-Identifier: MIT
 ------------------------ MODULE admission_one_slot ------------------------
 (* Simultaneous launches on a pool of one slot (F1241). Each launch is a *)
 (* foreman.py process from its Launch on; its check is one transaction   *)
