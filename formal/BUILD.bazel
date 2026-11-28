@@ -810,6 +810,43 @@ tlc_test(
     expect_violation = "Invariant Filled is violated",
 )
 
+# F1263: a coordinator's turn passes the Claude week's pace line while a
+# worker pool sits idle with room, under the ceiling and the chain holds;
+# an exempt turn holds that pool's free slot, and a coordinator whose
+# exempt turn fed nothing there is not exempt for it again until a turn
+# of it launches there. The known bugs are the code before F1263 and four
+# ways to lose a bound; "reach" shows the cell reaches an exempt turn.
+tlc_test(
+    name = "admission_dispatch_pace_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "MC_admission_dispatch_pace.cfg",
+    spec = "admission_dispatch_pace.tla",
+)
+
+[
+    tlc_test(
+        name = "known_bug_admission_dispatch_pace_%s_test" % mutation,
+        resources = "small",
+        workers = 1,
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/admission_dispatch_pace_%s.cfg" % mutation,
+        spec = "admission_dispatch_pace.tla",
+        expect_violation = "Invariant %s is violated" % invariant,
+    )
+    for mutation, invariant in [
+        ("paced", "DispatchAdmitted"),
+        ("any_turn", "OthersPaced"),
+        ("unbounded", "CeilingKept"),
+        ("shared_slot", "OneExemptPerIdleSlot"),
+        ("never_feeds", "ExemptionFollowsDispatch"),
+        ("reach", "NoExemptTurn"),
+    ]
+]
+
 # Admission's waiting set, over the combined model's predicate.
 tlc_test(
     name = "admission_waiting_set_tokens_test",
