@@ -557,11 +557,11 @@ def start_admitted(admission_cmd, ledger_path, environ=None,
     none, is the start-failed event: it releases the reservation and
     decides again, and then its launcher is told whether it was released.
     A turn's reservation is left to its drainer. If the starter unwinds,
-    the reservations not yet started, or whose start failed, are released
-    (reservation-failed); the one in flight and those started, whose runs
-    may hold them, are left to the holder release. Returns (key, what
-    happened) for each key
-    a decision reserved; a decision with no answer is said on `err` and
+    the launches' reservations not yet started, or whose start failed, are
+    released (reservation-failed), and a turn's, which its drainer may
+    already be running on, is left; the one in flight and those started,
+    whose runs may hold them, are left to the holder release. Returns
+    (key, what happened) for each key a decision reserved; a decision with no answer is said on `err` and
     starts nothing.
     """
     environ = os.environ if environ is None else environ
@@ -594,9 +594,15 @@ def start_admitted(admission_cmd, ledger_path, environ=None,
         # started the detached run, which a process carrying the key keeps,
         # a run forked and not yet exec'd included
         # (formal/admission_holder_release.tla:Kill, Stamp and CarriesK).
-        # A key not yet started, or whose start failed, is released.
-        _release(admission_cmd, [key for key, now in state.items()
-                                 if now in ("queued", "failed")], run, err)
+        # A launch's key not yet started, or whose start failed, is
+        # released; a turn's is its drainer's and is left. A failed key's
+        # start-failed decide has already released it, unless it gave no
+        # answer, and Ledger.fail of a key gone changes nothing; nor can
+        # that decide have reserved it again, since Ledger.reserve takes
+        # an entry out of the waiting set, so a released key is in neither.
+        _release(admission_cmd, ledger_path,
+                 [key for key, now in state.items()
+                  if now in ("queued", "failed")], run, err)
         raise
     return results
 
@@ -644,12 +650,27 @@ def _tell_failed(tell, launch, key, why, released, err):
               % (key, e), file=err)
 
 
-def _release(admission_cmd, keys, run, err):
-    """Releases `keys` as the starter unwinds.
+def _release(admission_cmd, ledger_path, keys, run, err):
+    """Releases the launches' reservations in `keys` as the starter unwinds.
 
-    Runs `admission_cmd reservation-failed` for them; a release that
-    cannot run or fails is said on `err`.
+    A turn's, its drainer's, is left. Runs `admission_cmd
+    reservation-failed` for the rest; a ledger that cannot be read, and a
+    release that cannot run or fails, are said on `err`.
     """
+    if not keys:
+        return
+    try:
+        held = admission_reservations.read(ledger_path).body["reservations"]
+    except (OSError, ValueError) as e:
+        # Which key is a turn's is not known, so none is released; the
+        # launches', held by the starter, are left to the holder release
+        # once it has exited (Ledger.release_dead).
+        print("deferred_launch: the reservations %s were not released: "
+              "admission's ledger cannot be read: %s" % (", ".join(keys), e),
+              file=err)
+        return
+    keys = [key for key in keys
+            if not admission_reservations.is_turn(held.get(key) or {})]
     if not keys:
         return
     cmd = list(admission_cmd) + ["reservation-failed"]

@@ -1633,9 +1633,14 @@ is the launcher told, through the launch's notify command, whether the
 reservation was released or decide gave no answer, since a message sent
 first would say what had not happened yet; a notify command that cannot
 run is said on stderr and the queue goes on. If the starter unwinds,
-the reservations not yet started, or whose start failed, are released
-(`reservation-failed`, as `foreman.py:Unstarted` does), and the exception
-it unwinds is kept. `start_admitted` keeps each key's state, queued, in
+the launches' reservations not yet started, or whose start failed, are
+released (`reservation-failed`, as `foreman.py:Unstarted` does), and the
+exception it unwinds is kept. A turn's reservation is left: decide
+leaves it with no holder for its drainer, which may already be running
+on it, and `reservation-failed` would delete it whoever holds it. The
+starter reads the ledger for which keys are turns', and with the ledger
+unreadable it releases none; the launches' reservations, which it
+holds, go to the holder release once it has exited. `start_admitted` keeps each key's state, queued, in
 flight, started or failed, and one store changes it, so an interrupt at
 any line finds the key in the state before the store or after it: an
 unwind in the start-failed decide releases the failed key with the
@@ -1710,10 +1715,15 @@ keeps `RunningKept`, and two known bugs break it:
 unwind that fails the key in flight itself, as the code did, and
 `forkUnseen`
 (`formal/known_bugs/admission_holder_release_fork_unseen.cfg`), a scan
-that sees only exec'd processes. The other queued keys were never
-started, or their start failed, so no process but the starter holds
-them, and the unwind releases them as the model's `Release` would once
-the starter had gone.
+that sees only exec'd processes. The other queued launches' keys were
+never started, or their start failed, so no process but the starter
+holds them, and the unwind releases them as the model's `Release` would
+once the starter had gone. A turn's key is not the starter's: its
+reservation has no holder (`admission.py:decide` unclaims it) and is
+its drainer's, so the unwind leaves it, as the holder release does
+(`Ledger.release_dead` keeps a reservation with no holder). The model
+has one key, the starter's, and no turn, so this is the code's and its
+tests', not a step of the model.
 
 The two cells fail first, at 3f8b675f2, in
 `captures/holder_release_unwind_red.log`, where the old model refuses

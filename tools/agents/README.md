@@ -1976,8 +1976,10 @@ that cannot run is said on stderr. A turn's reservation is its drainer's:
 decide leaves it with no holder, and the sweep does not start it but
 prints `KEY\tleft to its drainer`. A decide with no answer starts nothing
 and is said on stderr. If the sweep unwinds (an interrupt, an error),
-the reservations not yet started, or whose start failed, are released
-(`admission.py reservation-failed`); the one in flight and those started
+the launches' reservations not yet started, or whose start failed, are
+released (`admission.py reservation-failed`), and a turn's is left to its
+drainer, which may already be running on it (with admission's ledger
+unreadable none is released); the one in flight and those started
 are not, since their foremen may have stamped themselves and started the
 runs that carry them: the holder release
 (`admission_reservations.py:Ledger.release_dead`) fails each once its
