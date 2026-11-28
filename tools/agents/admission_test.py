@@ -2555,6 +2555,11 @@ class DispatchPaceTest(unittest.TestCase):
         self.assertEqual(code, 1, why)
         self.assertIn("pace line", why)
 
+    def assert_no_answer(self, result):
+        code, why = result
+        self.assertEqual(code, admission.NOT_CAPACITY, why)
+        self.assertIn("gave no answer", why)
+
     def test_a_turn_passes_the_pace_line_while_a_worker_pool_idles(self):
         self.assertEqual(self.turn("brooks", "t1"), (0, ""))
 
@@ -2616,9 +2621,12 @@ class DispatchPaceTest(unittest.TestCase):
         self.assert_paced(self.turn("brooks", "t1", "--running-from-proc",
                                     self.proc({})))
 
-    def test_a_turn_whose_drainer_cannot_be_read_is_paced(self):
-        self.assert_paced(self.turn("brooks", "t1", "--running-from-proc",
-                                    self.proc({os.getppid(): None})))
+    def test_a_turn_whose_drainers_stat_is_malformed_is_refused(self):
+        # A malformed stat is no answer, as for a reservation's holder
+        # (admission_reservations.process_start_time).
+        self.assert_no_answer(self.turn(
+            "brooks", "t1", "--running-from-proc",
+            self.proc({os.getppid(): None})))
 
     def test_an_exempt_turn_records_its_seat_pool_and_drainer(self):
         self.assertEqual(self.turn("brooks", "t1"), (0, ""))
@@ -2646,16 +2654,16 @@ class DispatchPaceTest(unittest.TestCase):
         self.assertEqual(self.turn("gray", "t2"), (0, ""))
         self.assertNotIn("t1", self.turns())
 
-    def test_an_unreadable_drainers_exempt_turn_holds_no_slot(self):
+    def test_a_malformed_stat_of_an_exempt_turns_drainer_is_refused(self):
         self.assertEqual(self.turn("brooks", "t1"), (0, ""))
         path = self.root / "reservations.json"
         body = json.loads(path.read_text())
         body["turns"]["t1"]["holder"] = {"pid": 4242, "start_time": "7"}
         path.write_text(json.dumps(body), encoding="utf-8")
         proc = self.proc({os.getppid(): "100", 4242: None})
-        self.assertEqual(self.turn("gray", "t2", "--running-from-proc", proc),
-                         (0, ""))
-        self.assertNotIn("t1", self.turns())
+        self.assert_no_answer(self.turn("gray", "t2", "--running-from-proc",
+                                        proc))
+        self.assertIn("t1", self.turns())
 
     def test_a_dead_workers_reservation_fails_beside_an_open_turn(self):
         self.assertEqual(self.turn("brooks", "t1"), (0, ""))
