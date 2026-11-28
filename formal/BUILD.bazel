@@ -761,6 +761,18 @@ tlc_test(
     expect_violation = "Invariant OneServed is violated",
 )
 
+# A plain check's run, whose reservation holds no slot, counts nowhere.
+tlc_test(
+    name = "known_bug_admission_one_slot_check_no_hold_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_one_slot_check_no_hold.cfg",
+    spec = "admission_one_slot.tla",
+    expect_violation = "Invariant NoOverAdmit is violated",
+)
+
 # Admission's waiting set, over the combined model's predicate.
 tlc_test(
     name = "admission_waiting_set_tokens_test",
