@@ -98,8 +98,8 @@ Exit == /\ alive
         /\ alive' = FALSE
         /\ UNCHANGED <<holder, proc, res, pc, seenDead, listed, seenStarted>>
 (* The starter dies at any step without killing process 1: a SIGTERM,    *)
-(* which deferred_launch.py does not handle and the refresh unit's       *)
-(* KillMode=process sends to the starter alone, a SIGKILL, or a          *)
+(* which deferred_launch.py does not handle and the sweep's own unit,    *)
+(* with KillMode=process, sends to the starter alone, a SIGKILL, or a    *)
 (* KeyboardInterrupt inside Popen.__init__ after the fork.               *)
 Die == /\ Relay /\ alive /\ alive' = FALSE
        /\ UNCHANGED <<holder, proc, res, pc, seenDead, listed, seenStarted>>
