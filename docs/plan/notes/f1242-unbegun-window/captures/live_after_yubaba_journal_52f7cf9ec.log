@@ -1,3 +1,11 @@
+command: python3 -I tools/agents/foreman.py F1242 /home/russ/Sources/dircachefs/lanes/lane-29 /tmp/erlang_f1242_live/prompt.md --single --read-only --backend opencode --model 'yubaba/qwen3.8-27b#medium' --parent F1242 --out /tmp/erlang_f1242_live/yubaba3 --detach
+cwd: /home/russ/Sources/dircachefs
+code: 52f7cf9ec (main's HEAD, printed by git rev-parse before the launch; 667558cd2 is its ancestor)
+pool: Yubaba (model yubaba/qwen3.8-27b#medium; the run's summary.md is live_after_yubaba_summary_52f7cf9ec.log)
+exit: 0 from the --detach launch ("launched 546981"); the detached run's run.log is empty
+date: 2026-11-27T22:06:01Z
+copied: byte for byte from /tmp/erlang_f1242_live/yubaba3/journal.jsonl
+---
 ["admit",1,"",""]
 ["reserve",1,"worker",""]
 ["spawn",1,"worker","",547097]

@@ -1,1 +1,9 @@
+command: python3 -I tools/agents/foreman.py F1242 /home/russ/Sources/dircachefs/lanes/lane-29 /tmp/erlang_f1242_live/prompt.md --single --read-only --backend opencode --model opencode-go/kimi-k3 --parent F1242 --out /tmp/erlang_f1242_live/go --detach
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: e9c27f3a3 (lane 29's HEAD from 21:51:01Z to 22:06:23Z by its reflog; 667558cd2 is not its ancestor)
+pool: OpenCode Go (model opencode-go/kimi-k3)
+exit: 0 from the --detach launch ("launched 519443"); the detached run's own status was not kept
+date: 2026-11-27T22:03:14Z
+copied: byte for byte from /tmp/erlang_f1242_live/go/run.log, the detached run's output
+---
 foreman: admission: reservation accounting gave no answer (ValueError: expired quota window for OpenCode Go five-hour): refused; not starting.

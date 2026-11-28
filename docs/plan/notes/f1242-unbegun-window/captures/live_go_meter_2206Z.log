@@ -1,3 +1,11 @@
+command: python3 -I tools/agents/opencode_go.py > /tmp/erlang_f1242_live/meter3.txt && date -u +%FT%TZ >> /tmp/erlang_f1242_live/meter3.txt
+cwd: /home/russ/Sources/dircachefs
+code: 52f7cf9ec (main's HEAD, printed by git rev-parse before the command)
+pool: OpenCode Go (its meter)
+exit: 0
+date: 2026-11-27T22:06:01Z (the file's last line)
+copied: byte for byte from /tmp/erlang_f1242_live/meter3.txt
+---
 five-hour   0.0% used  not started
 week       40.0% used  resets 2026-11-30T00:00:00Z
 month      20.0% used  resets 2026-12-24T07:20:38Z

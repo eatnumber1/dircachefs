@@ -1,0 +1,22 @@
+command: python3 -I tools/agents/foreman.py F1242 /home/russ/Sources/dircachefs/lanes/lane-29 /tmp/erlang_f1242_live/prompt.md --single --read-only --backend opencode --model 'yubaba/qwen3.8-27b#medium' --parent F1242 --out /tmp/erlang_f1242_live/yubaba3 --detach
+cwd: /home/russ/Sources/dircachefs
+code: 52f7cf9ec (main's HEAD, printed by git rev-parse before the launch)
+pool: Yubaba (model yubaba/qwen3.8-27b#medium, in the token table below)
+exit: 0 from the --detach launch ("launched 546981"); the detached run's run.log is empty
+date: 2026-11-27T22:06:01Z
+copied: byte for byte from /tmp/erlang_f1242_live/yubaba3/summary.md, the same run's summary
+---
+# F1242
+
+read-only run in /home/russ/Sources/dircachefs/lanes/lane-29
+
+## quota before / after
+
+
+## tokens
+| role | model | input | output | thinking | cache read | total |
+|---|---|---|---|---|---|---|
+| single | yubaba/qwen3.8-27b#medium | 1773 | 360 | 0 | 6927 | 2133 |
+| total | | 1773 | 360 | 0 | 6927 | 2133 |
+
+cost $0.0000 (the CLI's list-price estimate)
