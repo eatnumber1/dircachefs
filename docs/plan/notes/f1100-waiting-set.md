@@ -4059,8 +4059,11 @@ Executed 11 out of 11 tests: 11 tests pass.
 ```
 
 The docstring and README name the no-answer verdict and how each kind
-of run asks admission, and row F1100 records the 2026-11-27 rulings
-above; no behavior changes, and at tree 67aedfaa66f0 everything above
+of run asks admission, and row F1100 records russ's "Accept both",
+Main's "Model first for both" and Main's ruling that a false commit
+message is fixed on top, all of 2026-11-27 (the Weakens-judged
+judgments above are recorded here, not in the row); no behavior
+changes, and at tree 67aedfaa66f0 everything above
 passes with the repository's shape and style checks, in
 `captures/f1100_a3_slice7_green.log`, kept as
 `refs/keep/f1100-a3-cap-8edbfebca`:
