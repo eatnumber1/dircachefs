@@ -3887,12 +3887,89 @@ Weakens-judged: 785edb420 (Main, 2026-11-27: accepted: a case and an
 assertion added; docstrings split or extended; no assertion removed or
 loosened)
 
+The tests commit for a reservation of no pool and a refusal before
+admission drops a docstring's clause about a path the code no longer
+has, and Main judged its trailer, kept as
+`refs/keep/f1100-a3-judged-c21a0449b`:
+
+Weakens-judged: c21a0449b (Main, 2026-11-27: accepted: docstring only,
+no assertion removed, one added; no trailer was required)
+
 Main judged the trailer as rewritten, which 785edb420 rebuilt carries as
 278ca5fca. They are kept as `refs/keep/f1100-a3-judged-573a620a2`,
 `refs/keep/f1100-a3-judged-ed79589cb`,
 `refs/keep/f1100-a3-judged-785edb420` and
 `refs/keep/f1100-a3-judged-278ca5fca`; each judgment holds for its
 reason whatever the commit's hash.
+
+**The deciding review's slice 3 fixes.** The review found four defects
+in the code, and each fix follows the model as it stands, which needed
+no change (Main, 2026-11-27: "Model first for both").
+`formal/admission_waiting_set.tla:Request` is already one transaction:
+the check, the join and the decision of the set. Every capacity decision
+is AllowedIn's, whose FreeSlot counts Slot, the entries reserved or
+running on the pool, so a set reservation not yet started holds its
+slot against every request.
+
+- A started run completed none of its reservations, so once its holder
+  exited, release_dead failed the open one and dropped its charge before
+  a reading covered the spend. The run now completes, at its every end,
+  each key it started with (End).
+- A job admitted at its join runs with no `--reservation-id`, so its
+  process and its reservation each held a slot. Admission now takes a
+  reservation's holder, by its pid and start time, as its started job.
+- A plain check judged without the set's reservations. It now releases
+  dead holders and counts the set's slots as a decision does. A session's
+  turn and a deferred record's run ask so, outside the set's order,
+  until plan items 4 and 5 make them entries.
+- A run that may wait asked a plain check and then joined; it now asks
+  once, by its join, as Request is.
+
+The dashboard's parse of foreman's argv also takes `--reservation-id`'s
+value. The tests fail first, at tree fd8586de9cde, in
+`captures/f1100_a3_slice3_red.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_slice3_red.log
+AssertionError: Tuples differ: (0, 'admitted: test/m\nreservation: plain\n') != (1, '')
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_slice3_red.log
+AssertionError: '' != 'reserved: next\n'
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_slice3_red.log
+AssertionError: Tuples differ: ('K', '25.33', '/l/lane-2') != ('25.33', '/l/lane-2', 'step-25.33')
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_slice3_red.log
+AssertionError: Lists differ: [['check', '--model', 'opencode-go/claude-[220 chars]-0']] != []
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_slice3_red.log
+AssertionError: Lists differ: [] != [['reservation-complete', '--reservation-id', 'K']]
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_slice3_red.log
+AssertionError: Lists differ: [] != ['K']
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_slice3_red.log
+Executed 3 out of 3 tests: 3 fail locally.
+```
+
+With the code, at tree c3aca42489b8, they pass with the model's cells
+and the ledger's, deferred launch's, dashboard's and session's tests, in
+`captures/f1100_a3_slice3_green.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_slice3_green.log
+Executed 11 out of 11 tests: 11 tests pass.
+```
+
+They are kept as `refs/keep/f1100-a3-cap-6e842e9f6` and
+`refs/keep/f1100-a3-cap-5fa1f0554`, the commits they ran at, with the
+trees of the branch's tests and code commits. The tests commit's
+trailer names each test whose expected calls the one ask and the
+completion change; Main has not judged it.
 
 **Which events run Decide:**
 
