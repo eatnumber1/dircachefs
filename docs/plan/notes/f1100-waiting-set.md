@@ -1655,6 +1655,27 @@ gone. The model's starter never fails its own key in the design
 the code does not either (`deferred_launch_test.py`,
 `test_a_started_key_is_released_by_no_unwind`).
 
+The test fails first, at eb10f4999, in `captures/f1100_b_started_red.log`,
+where a started key left the flight list one line before the queue:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_started_red.log
+FAIL: test_a_started_key_is_released_by_no_unwind (__main__.StarterTest.test_a_started_key_is_released_by_no_unwind) (line=576)
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_started_red.log
+AssertionError: Lists differ: [['admission', 'reservation-failed', '--re[42 chars]k2']] != []
+```
+
+With the code, at aed1c74fe, it passes with the 21 targets of the
+stamp's green run below, in `captures/f1100_b_started_green.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_started_green.log
+Executed 21 out of 21 tests: 21 tests pass.
+```
+
+They are kept as `refs/keep/f1100-b-cap-eb10f4999` and
+`refs/keep/f1100-b-cap-aed1c74fe`.
+
 The unwind is not the relay's `Exit` after a wait: `subprocess.run`
 sends its child SIGKILL before it re-raises ("except:  # Including
 KeyboardInterrupt, communicate handled that." then `process.kill()`;
