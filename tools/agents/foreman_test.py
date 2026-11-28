@@ -11713,6 +11713,46 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(self._gated(
             reserve_entry(10.0), env={"HOME": self.root}, running=running), 0)
 
+    def _number_keys(self, *keys):
+        """Number `keys` 1, 2, ... in admission's ledger, as reserve does.
+
+        The ledger's count of reservations, "serials", is the last
+        number given (admission_reservations.Ledger.reserve)."""
+        path = os.path.join(self.root, ".cache", "dcfs",
+                            "admission_reservations.json")
+        with open(path, encoding="utf-8") as f:
+            body = json.load(f)
+        for serial, key in enumerate(keys, 1):
+            body["reservations"][key]["serial"] = serial
+        body["serials"] = len(keys)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(body, f)
+
+    def test_the_go_cap_orders_runs_by_number_not_by_the_clock(self):
+        """A clock stepped back does not reorder reserved runs (F1260).
+
+        Admission numbered the two running Go jobs' keys 1 and 2 and the
+        asking run's 3, though the clock gave its key the earliest
+        creation time: it was reserved third, so the cap refuses it."""
+        running = [self._reserved_run(RUNNING_GO, "go-0", 30),
+                   self._reserved_run(RUNNING_GO, "go-1", 31)]
+        self._own_key(0)
+        self._number_keys("go-0", "go-1", "own")
+        self._gate_refused(reserve_entry(10.0), env={"HOME": self.root},
+                           running=running)
+
+    def test_keys_from_before_the_count_come_before_numbered_ones(self):
+        """A key reserved before the ledger numbered keys is older (F1260).
+
+        go-0 has no number and the latest creation time; go-1 is numbered
+        1 and the asking run 2, created first: both jobs count."""
+        running = [self._reserved_run(RUNNING_GO, "go-0", 50),
+                   self._reserved_run(RUNNING_GO, "go-1", 51)]
+        self._own_key(0)
+        self._number_keys("go-1", "own")
+        self._gate_refused(reserve_entry(10.0), env={"HOME": self.root},
+                           running=running)
+
     def test_go_runs_that_hold_their_keys_count(self):
         """A Go foreman counts as the holder of an open key (F1260).
 

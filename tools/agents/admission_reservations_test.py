@@ -103,6 +103,71 @@ class ReservationTest(unittest.TestCase):
                 admission_reservations.Ledger({
                     "version": 1, "reservations": {"a": bad}, "breaches": {}})
 
+    def test_reserve_numbers_each_new_reservation_under_the_lock(self):
+        """The Go cap's order is the ledger's count, not the clock (F1260).
+
+        The second reservation is made at an earlier time, as after a
+        clock step back, and still gets the next number; reserving a key
+        again keeps its number."""
+        ledger = admission_reservations.Ledger({
+            "version": 1, "reservations": {}, "breaches": {}})
+        holder = {"pid": 123, "start_time": "100"}
+        for key, now in (("a", NOW), ("b", NOW - datetime.timedelta(hours=1)),
+                         ("a", NOW)):
+            ledger.reserve(key, "owner", "test", {}, now,
+                           slot_pools=["one"], holder=holder,
+                           hold_slots=True)
+        self.assertEqual(
+            [ledger.body["reservations"][key]["serial"] for key in "ab"],
+            [1, 2])
+        self.assertEqual(ledger.body["serials"], 2)
+        admission_reservations.Ledger(ledger.body)
+
+    def test_malformed_reservation_numbers_are_refused(self):
+        """A number is an int from 1 to the ledger's count, used once."""
+        entry = {"owner": "o", "provider": "test",
+                 "created_at": NOW.isoformat(), "charges": {}}
+        for serials, numbers in ((2, (True,)), (2, (0,)), (2, (3,)),
+                                 (2, (1, 1)), (True, (1,)), (-1, ())):
+            body = {"version": 1, "breaches": {}, "serials": serials,
+                    "reservations": {
+                        "k%d" % i: dict(entry, serial=number)
+                        for i, number in enumerate(numbers)}}
+            with self.subTest(serials=serials, numbers=numbers), \
+                    self.assertRaises(ValueError):
+                admission_reservations.Ledger(body)
+
+    def test_reserved_positions_go_by_number_after_older_keys(self):
+        """formal/admission_one_slot.tla:Before, by the ledger's count.
+
+        Keys from before the count came first, by their creation time;
+        the numbered ones follow by number, whatever their clock says.
+        A completed key, and one the process neither carries nor holds,
+        start nothing."""
+        held = {"pid": 12, "start_time": "12"}
+        reservations = {
+            "n2": {"created_at": "2026-11-28T00:00:00+00:00", "serial": 2,
+                   "holder": held},
+            "n1": {"created_at": "2026-11-28T00:00:09+00:00", "serial": 1},
+            "old": {"created_at": "2026-11-28T00:00:30+00:00"},
+            "done": {"created_at": "2026-11-28T00:00:01+00:00", "serial": 3,
+                     "completed_at": "2026-11-28T00:00:02+00:00"},
+            "other": {"created_at": "2026-11-28T00:00:01+00:00",
+                      "serial": 4}}
+        positions = admission_reservations.reserved_positions(
+            reservations, {"n1", "old", "done"}, dict(held, extra=1))
+        self.assertEqual([position[-1] for position in positions],
+                         ["old", "n1", "n2"])
+
+    def test_a_holder_is_known_by_its_pid_and_start_time(self):
+        """One rule for every match of a process to the keys it holds."""
+        self.assertEqual(admission_reservations.holder_identity(
+            {"pid": 12, "start_time": "12", "extra": 1}), (12, "12"))
+        for holder in (None, 5, ["pid"]):
+            with self.subTest(holder=holder):
+                self.assertIsNone(
+                    admission_reservations.holder_identity(holder))
+
     def test_a_null_holder_is_valid_only_on_a_set_reservation(self):
         """A null holder is unclaimed set work; elsewhere it is refused.
 
