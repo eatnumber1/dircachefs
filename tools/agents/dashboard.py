@@ -142,7 +142,7 @@ NOT_DISPATCHED_AFTER_DAYS = 1
 FOREMAN_VALUE_FLAGS = {
     "--model", "--review-model", "--out", "--agy-bin", "--git-bin",
     "--backend", "--effort", "--claude-bin", "--claude-usage-cmd", "--parent",
-    "--min-weekly-pct",
+    "--min-weekly-pct", "--reservation-id",
 }
 
 

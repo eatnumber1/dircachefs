@@ -1987,14 +1987,16 @@ EXIT_UNKNOWN = 3
 
 def admission_join(admission_cmd, entries, priority, proc_root, environ,
                    launch, *, held, deciding=False, step=None, parent=None):
-    """Join admission's waiting set with the job admission refused (F1100).
+    """Ask admission for the job by joining its waiting set (F1100).
 
-    One `check --join-set` of every model of the job (`entries`), asked as
-    admission_refusal's checks are, with `launch`, what the job is started
-    from. Returns (key, why), `key` the entry's id: `why` is None when the
-    decision admitted the job (its reservation handed to `held`), Waiting
-    when the job waits as entry `key`, and else _withdraw's answer. An
-    exception withdraws the entry before it goes on."""
+    The one ask of a run that may wait: one `check --join-set` of every
+    model of the job (`entries`), asked as admission_refusal's checks are,
+    with `launch`, what the job is started from; the set takes the job
+    only if admission refuses it. Returns (key, why), `key` the entry's
+    id: `why` is None when the decision admitted the job (its reservation
+    handed to `held`), Waiting when the job waits as entry `key`, and else
+    _withdraw's answer. An exception withdraws the entry before it goes
+    on."""
     names = list(dict.fromkeys(e for e in entries if e))
     key = "foreman-" + secrets.token_hex(8)
     cmd = _check_command(admission_cmd, names, priority, proc_root,
@@ -2078,12 +2080,18 @@ class Unstarted:
     and a key that holds no reservation is no error. A release that fails,
     by its exit or by an exception, is said on stderr and not retried: the
     charge is then held to its window's end, and an exception being
-    unwound goes on."""
+    unwound goes on. The keys a job started with are completed instead,
+    on its every end (`admission.py reservation-complete`,
+    formal/admission_waiting_set.tla:End): their charges stay until a
+    reading covers the spend, where release_dead would fail an open one
+    once its holder exits. A completion that fails is said the same
+    way."""
 
     def __init__(self, admission_cmd, environ):
         self.admission_cmd = admission_cmd
         self.environ = environ
         self.keys = []
+        self.started = []
 
     def take(self, keys):
         self.keys += keys
@@ -2098,7 +2106,9 @@ class Unstarted:
         self.keys = []
 
     def start(self):
-        """The job starts: its reservations are its own from here."""
+        """The job starts: its reservations are its own from here, and
+        its end completes them."""
+        self.started += self.keys
         self.keys = []
 
     def __enter__(self):
@@ -2106,20 +2116,28 @@ class Unstarted:
 
     def __exit__(self, *_):
         keys, self.keys = self.keys, []
-        if not keys:
-            return
-        cmd = list(self.admission_cmd) + ["reservation-failed"]
-        for key in keys:
-            cmd += ["--reservation-id", key]
+        started, self.started = self.started, []
+        if keys:
+            cmd = list(self.admission_cmd) + ["reservation-failed"]
+            for key in keys:
+                cmd += ["--reservation-id", key]
+            self._run(cmd, "admission's release", "released")
+        for key in started:
+            self._run(list(self.admission_cmd)
+                      + ["reservation-complete", "--reservation-id", key],
+                      "admission's completion", "completed")
+
+    def _run(self, cmd, label, done):
+        """Run `cmd`; a failure is said on stderr, never raised."""
         try:
-            res, why = run_external(cmd, self.environ, "admission's release")
+            res, why = run_external(cmd, self.environ, label)
         except Exception as error:
             # Raised here, it would replace the exception being unwound.
             res, why = None, f"{type(error).__name__}: {error}"
         if not why and res.returncode != 0:
             why = res.stderr.strip() or f"exit {res.returncode}"
         if why:
-            print(f"foreman: the job's reservations were not released: "
+            print(f"foreman: the job's reservations were not {done}: "
                   f"{why}", file=sys.stderr)
 
 
@@ -4848,17 +4866,18 @@ def run_foreman(
     (api_route.SOURCE). api_options overrides ApiRoute's arguments (ledger,
     key_file, upstream, now), for tests. Its reviews are not on the API.
 
-    With deferred_dir, admission's refusal of a run that is not a sweep's
-    (no deferred_id) joins admission's waiting set (admission_join, F1100:
-    the set's decisions judge every waiting job together) with the launch
-    its starter starts it from (launch_argv, the cwd, notify_cmd, the
-    launcher's environment, step and parent): the run exits 4 saying the
-    entry and writes no deferred record, or goes on when the join's
-    decision admits it, or exits 3 when it cannot tell whether the job
-    will run (Unknown). reservation_id is the reservation of a job the
-    starter started on such an entry: the run asks admission nothing, and
-    the reservation is released, as a failed start, on every way out
-    before the job starts.
+    With deferred_dir, a run that is not a sweep's (no deferred_id) asks
+    admission once, by joining its waiting set (admission_join, F1100: the
+    set's decisions judge every waiting job together) with the launch its
+    starter starts it from (launch_argv, the cwd, notify_cmd, the
+    launcher's environment, step and parent): the run goes on when the
+    join's decision admits it, exits 4 saying the entry and writes no
+    deferred record when the job waits, or exits 3 when it cannot tell
+    whether the job will run (Unknown). reservation_id is the reservation
+    of a job the starter started on such an entry: the run asks admission
+    nothing, and the reservation is released, as a failed start, on every
+    way out before the job starts. A job that starts completes each of its
+    reservations at its end (Unstarted).
     """
     # The run's reservations, the starter's (reservation_id) and those of
     # admission's checks, are failed on every way out before the job
@@ -5146,13 +5165,20 @@ def run_foreman(
             if mode == "orchestrator":
                 entries.append(route_entry(review_backend, review_model))
             priority = 1 if deciding_review else 3
-            why = admission_refusal(admission_cmd, entries, priority,
-                                    proc_root, environ,
-                                    deciding=deciding_review,
-                                    step=step, parent=parent, held=held)
-            if (isinstance(why, CapacityRefusal) and deferred_dir is not None
-                    and not deferred_id):
-                # The job waits in admission's set, not as a record.
+            if deferred_dir is None or deferred_id:
+                # A run that may not wait, or a deferred record's, asks
+                # outside the set, until plan item 5 removes the records.
+                why = admission_refusal(admission_cmd, entries, priority,
+                                        proc_root, environ,
+                                        deciding=deciding_review,
+                                        step=step, parent=parent, held=held)
+            else:
+                # A run that may wait asks once, by its join: Request, one
+                # transaction ordered with the set
+                # (formal/admission_waiting_set.tla:Request), so a pool
+                # that has room admits no newcomer past an entry waiting
+                # on it, and on a refusal the job waits as an entry, not
+                # as a record.
                 launch = deferred_launch.launch_object(
                     launch_argv or [], os.getcwd(),
                     [e for e in entries if e], notify_cmd, environ=environ,

@@ -266,7 +266,8 @@ def is_screen(argv):
     return flag_values(argv, ("--parent",))[-1:] == [SCREEN_PARENT]
 
 
-def running_models(proc_root, exclude, screens_only=False, started=None):
+def running_models(proc_root, exclude, screens_only=False, started=None,
+                   holders=None):
     """The model entries of each foreman running in `proc_root`.
 
     One list of route-qualified model entries (job_entries) per process in
@@ -274,7 +275,10 @@ def running_models(proc_root, exclude, screens_only=False, started=None):
     foreman.py; with `screens_only`, only the screens' (is_screen). A
     process is one job, whatever its models. Counted from /proc, which lags
     no refresh. With `started`, a dict, each --reservation-id of such a
-    process maps to its StartedJob.
+    process maps to its StartedJob; with `holders`, a dict, the process's
+    (pid, start time) does, which names the reservation a join admitted
+    at once, whose foreman runs with no --reservation-id
+    (admission_reservations.process_holder).
     """
     jobs = []
     for pid in os.listdir(proc_root):
@@ -298,6 +302,17 @@ def running_models(proc_root, exclude, screens_only=False, started=None):
             if started is not None:
                 for key in flag_values(argv, ("--reservation-id",)):
                     started[key] = StartedJob(entries, is_screen(argv))
+            if holders is not None:
+                try:
+                    begun = admission_reservations.process_start_time(
+                        int(pid), proc_root)
+                except ValueError:
+                    # Unmatched, its reservation keeps its own slot: the
+                    # job counts twice, which overruns no limit.
+                    begun = None
+                if begun is not None:
+                    holders[(int(pid), begun)] = StartedJob(
+                        entries, is_screen(argv))
     return jobs
 
 
@@ -2035,27 +2050,31 @@ def _settle(ledger, context, now):
     ledger.reconcile(now, context["job"].get("cost_measurements"))
 
 
-def _capacity_decision(ledger, key, context, now, pacing=None, holder=None):
-    """Run the reservation predicate on the entry's pools.
+def set_slots(ledger, key, job, pools):
+    """Record on `job` the slots the set's open reservations hold.
 
-    Every other open reservation holds a slot on its slot pools, counted
-    once with the job it started (formal/admission_waiting_set.tla:Start,
-    Slot). concurrency_refusal counts a running process by its provider,
-    so the slot it reads (reserved_slots) is dropped on a pool of the
-    started job's provider; screen_refusal counts a running screen on a
-    pool it draws, so the slot it reads (screen_slots) is dropped there
-    when the started job is a screen.
+    Every open reservation but `key`'s holds a slot on its slot pools,
+    counted once with the job it started (formal/admission_waiting_set.tla:
+    Start, Slot): the foreman that carries its --reservation-id
+    (job["started_jobs"]), or the one that is its holder, a join admitted
+    at once (job["started_holders"]). concurrency_refusal counts a running
+    process by its provider, so the slot it reads (reserved_slots) is
+    dropped on a pool of the started job's provider; screen_refusal counts
+    a running screen on a pool it draws, so the slot it reads
+    (screen_slots) is dropped there when the started job is a screen.
     """
-    ledger.reconcile(now, context["job"].get("cost_measurements"))
-    job = dict(context["job"])
     started = job.get("started_jobs", {})
-    pools = {pool["name"]: pool for pool in context["pools"]}
+    holders = job.get("started_holders", {})
+    pools = {pool["name"]: pool for pool in pools}
     slots, screens = {}, {}
     for other, reservation in ledger.body["reservations"].items():
         if other == key or reservation.get("completed_at"):
             continue
+        holder = reservation.get("holder") or {}
+        run = started.get(other) or holders.get(
+            (holder.get("pid"), holder.get("start_time")))
         for name in reservation.get("slot_pools", []):
-            run, pool = started.get(other), pools.get(name)
+            pool = pools.get(name)
             if not (run and pool and _runs_on_provider(pool, run)):
                 slots[name] = slots.get(name, 0) + 1
             if not (run and pool and run.screen and any(
@@ -2063,6 +2082,14 @@ def _capacity_decision(ledger, key, context, now, pacing=None, holder=None):
                 screens[name] = screens.get(name, 0) + 1
     job["reserved_slots"] = slots
     job["screen_slots"] = screens
+
+
+def _capacity_decision(ledger, key, context, now, pacing=None, holder=None):
+    """Run the reservation predicate on the entry's pools, with the slots
+    the set's other reservations hold (set_slots)."""
+    ledger.reconcile(now, context["job"].get("cost_measurements"))
+    job = dict(context["job"])
+    set_slots(ledger, key, job, context["pools"])
     return reserved_decision(
         ledger, context["pools"], context["history"], job,
         list(context["running"]), context["queued"], now, key,
@@ -2181,9 +2208,11 @@ def _stored_running(args, job, proc_root, exclude_pids):
     proc_root = proc_root or args.running_from_proc
     if proc_root:
         exclude = {os.getpid(), *args.exclude_pid, *exclude_pids}
-        started = {}
-        running += running_models(proc_root, exclude, started=started)
+        started, holders = {}, {}
+        running += running_models(proc_root, exclude, started=started,
+                                  holders=holders)
         job["started_jobs"] = started
+        job["started_holders"] = holders
         job["running_screens"] = running_models(
             proc_root, exclude, screens_only=True)
     return running
@@ -2772,8 +2801,12 @@ def _check(args, stdout, stderr, replay):
     queued += job.pop("queued_from_sessions")
     running = list(args.running)
     if args.running_from_proc:
+        started, holders = {}, {}
         running += running_models(
-            args.running_from_proc, {os.getpid(), *args.exclude_pid})
+            args.running_from_proc, {os.getpid(), *args.exclude_pid},
+            started=started, holders=holders)
+        job["started_jobs"] = started
+        job["started_holders"] = holders
         job["running_screens"] = running_models(
             args.running_from_proc, {os.getpid(), *args.exclude_pid},
             screens_only=True)
@@ -2798,6 +2831,15 @@ def _check(args, stdout, stderr, replay):
             if selected and not judged:
                 raise ValueError("every window of the job ended while "
                                  "waiting for the ledger")
+            # A check outside the set (a session's turn, a deferred
+            # record's run) counts the slots the set's reservations hold,
+            # as the set's own decisions do
+            # (formal/admission_waiting_set.tla:NoConcurrencyOverrun).
+            if args.running_from_proc:
+                ledger.release_dead(
+                    args.running_from_proc,
+                    lambda: started_keys(args.running_from_proc))
+            set_slots(ledger, key, job, judged)
             decision = reserved_decision(
                 ledger, judged, view,
                 job, running, queued, locked_now,

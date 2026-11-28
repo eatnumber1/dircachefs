@@ -1423,17 +1423,19 @@ and its parent's). foreman.py does not start the job when admission
 refuses it. The run is refused, exit 2, when admission does not answer
 within 90 s (F485), when it exits 0 without the line `admitted: ENTRY`, and
 when it exits 3 (`NOT_CAPACITY`: a file it cannot read, a poisoned ledger,
-an `api/` model of no pool, an unknown pool). When admission exits 1 (a
-pool is full), a run under `--no-defer` is refused, exit 2, and joins
-nothing; a sweep's
-run of a record (`--deferred-id`) rewrites its record's reason and exits 4;
-and any other run (F1100) joins admission's waiting set once for the job: one
-`check --join-set` of every model of the job, asked as the checks are, with
-`--launch`, the record a deferred launch would keep less its id, reason,
-entries, pools and times (`deferred_launch.launch_object`). It exits 4 printing
-`foreman: waiting as entry ID: REASON` and writes no deferred record; the
-job starts when a decision admits the entry. Python exits 1 on an uncaught
-exception too, so a join's exit 1 waits only with admission's line
+an `api/` model of no pool, an unknown pool). Those checks are asked by a run
+under `--no-defer`, which is refused, exit 2, when admission exits 1 (a pool
+is full), and by a sweep's run of a record (`--deferred-id`), which then
+rewrites its record's reason and exits 4. Any other run (F1100) asks once,
+by joining admission's waiting set for the job: one `check --join-set` of
+every model of the job, asked as the checks are, with `--launch`, the record
+a deferred launch would keep less its id, reason, entries, pools and times
+(`deferred_launch.launch_object`). The join and the set's decision are one
+transaction (`formal/admission_waiting_set.tla:Request`), so a pool with room
+admits no newcomer past an entry waiting on it. Refused, the run exits 4
+printing `foreman: waiting as entry ID: REASON` and writes no deferred
+record; the job starts when a decision admits the entry. Python exits 1 on an
+uncaught exception too, so a join's exit 1 waits only with admission's line
 `admission: waiting as entry ID: REASON`, on any line of its stderr, and a
 cancel's exit 1 says the entry is gone only with the line
 `admission: entry ID is gone: ...`; else each is no answer. A join whose
@@ -1454,13 +1456,17 @@ own error), saying that the entry may still be served and that
 (`--deferred-id`) still rewrites its record (below). A run the starter
 started on an admitted entry carries `--reservation-id ID`: it asks
 admission nothing, and the reservation is released, as a failed start, on
-every way out before the job starts. A record such a run leaves on one of
-foreman's own refusals has no `--reservation-id`, so its re-run asks
-admission again. An abbreviation of the flag (`--reservation`) is not
-removed from the record; row F1029, part 3 (f1029-chain-routing, not yet on
-main), is to close that, by setting `allow_abbrev=False` on foreman's parser.
-Foreman names each check's reservation
-(`--reservation-id`) before it asks. When a run ends before its job
+every way out before the job starts. Once a job starts, its end, whatever
+it is, completes each reservation it holds
+(`admission.py reservation-complete`, `formal/admission_waiting_set.tla:End`):
+its charges stay until a reading covers its spend, where a reservation left
+open would be failed once its holder exits, and its charges dropped. A
+record such a run leaves on one of foreman's own refusals has no
+`--reservation-id`, so its re-run asks admission again. An abbreviation of
+the flag (`--reservation`) is not removed from the record; row F1029, part 3
+(f1029-chain-routing, not yet on main), is to close that, by setting
+`allow_abbrev=False` on foreman's parser. Foreman names each check's
+reservation (`--reservation-id`) before it asks. When a run ends before its job
 starts, by a refusal (a later
 model's check, the meters, the Go reserve, a cancelled deferred launch, a
 branch that holds commits), by a check that gave no answer or by an
@@ -1485,8 +1491,12 @@ is no answer.
 one reservation-ledger transaction. It prints the usual `admitted:` and
 `reservation:` lines and exits 0 if this request is reserved; otherwise it
 exits 1 with `admission: waiting as entry ID: REASON` on stderr. Checks
-without the flag keep the existing behavior. foreman.py joins the set on
-admission's refusal (above); none of these commands starts a reserved job:
+without the flag join nothing, and count the slots the set's open
+reservations hold as a decision does, releasing dead holders' first
+(`formal/admission_waiting_set.tla:NoConcurrencyOverrun`); a session's turn
+and a deferred record's run ask so, outside the set's order, until plan
+items 4 and 5. A foreman.py run that may wait asks by its join (above);
+none of these commands starts a reserved job:
 the starter, which lands with this (plan item 3, slice B), starts what a
 decision reserves.
 
@@ -1544,6 +1554,9 @@ whose recorded holder is missing or has a different start time, before
 the walk in the same transaction (`formal/admission_waiting_set.tla:Fail`).
 Fail releases reserved work only: a reservation whose id a running
 foreman carries (`--reservation-id ID`) is kept after its holder exits.
+A running foreman is the started job of the reservation whose id it carries,
+or of the one it holds (a join admitted at once runs with no
+`--reservation-id`), so the job and its reservation take one slot.
 The holders are read before the running foremen, so a starter that
 launches its job and exits between the two reads cannot lose the job's
 reservation (`formal/admission_holder_release.tla:RunningKept`),
