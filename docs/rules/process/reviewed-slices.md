@@ -173,24 +173,27 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       labelled `build failed`, and the reviewer confirms its quoted `ERROR:`
       lines name a symbol or target the code commit adds) and pass at the last
       commit. A `REJECTED` slice (exit 3) goes back to the implementer; any
-      other exit is no verdict. Main stays green at its tip: the orchestrator
-      does not land the tests-only commit alone. `tools/agents:land`
-      fast-forwards `main` over each slice's commits as reviewed, never
-      squashing or cherry-picking them
-      (`tools/agents/merge_lane.py:merge_lane`), and the orchestrator
-      squashes no slice in the lane. So the tests and the code arrive in the
-      same land, and the tests-only commit is in `main`'s history but never
-      its tip. The test-first evidence is the branch's commits, which `main`
-      then holds: the tests-only first commit, and the code commit's
-      message, which quotes the failure as [test
-      first](/docs/rules/style/test-first.md) asks. No commit quotes the
-      tool's report. The tool is run on the branch before land. A check is
-      row F1259 of `docs/plan/followups/`: land refuses a range whose tip
-      commit touches only test files. The sentences from "Main stays green
-      at its tip" to here are Main's direction of 2026-11-28 (row F1253),
-      not russ's words, which Main gave as a correction to what land does;
-      they replace the per-slice squash of step 25.52 and the report it
-      quoted.
+      other exit is no verdict. `tools/agents:land` fast-forwards `main`
+      over each slice's commits as reviewed, never squashing or
+      cherry-picking them (`tools/agents/merge_lane.py:merge_lane`), and
+      the test-first evidence lives on the branch's commits (Main's
+      direction of 2026-11-28, row F1253, not russ's words, given as a
+      correction to what land does; it replaces the per-slice squash of
+      step 25.52 and the report that squash quoted).
+      Church's reading of that direction (2026-11-28, not russ's words):
+      - The orchestrator squashes no slice in the lane, so the tests and
+        the code arrive in the same land.
+      - Main stays green at its tip: the orchestrator does not land the
+        tests-only commit alone, and that commit is in `main`'s history but
+        never its tip. A check is row F1259 of `docs/plan/followups/`: land
+        refuses a range whose tip commit touches only test files. Until it
+        lands, the reviewer of the landing tip confirms that the tip commit
+        changes a file that is not a test file.
+      - The evidence is two commits, which `main` then holds: the
+        tests-only first commit, and the code commit's message, which
+        quotes the failure as [test first](/docs/rules/style/test-first.md)
+        asks. The tool's own output is quoted in no commit; the tool is run
+        on the branch before land.
       Orchestrator's ruling, not russ's words (AGENTS.md, "Test first": it
       applies to every bug fix and behaviour change, so a pure refactor is
       outside it; 2026-10-19, 25.53 slice 2):

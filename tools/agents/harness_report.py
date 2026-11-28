@@ -8,7 +8,8 @@ and docs/plan/review-findings/:
    by brief shape, and by slice size.
 2. Findings by category over time (per ISO week) and share with
    mechanizable=checked.
-3. Tokens per merged line (ledger tokens / squashed commit numstat).
+3. Tokens per merged line (ledger tokens / numstat of the step's commits on
+   main).
 4. Percent of each pool's weekly quota spent per merged step: the Claude,
    Gemini, agy Claude/GPT, ChatGPT Plus and OpenCode Go weeks, converted
    by quota_share.py (the dashboard's conversion) from the ledger and the

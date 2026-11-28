@@ -1713,8 +1713,9 @@ class CollectLanesTest(Fixture):
             "lane-3"]
 
     def test_a_branch_whose_step_was_squashed_into_main_is_merged(self):
-        # The merge procedure (process 4a) lands a slice as one squashed
-        # commit, so none of the branch's commits is an ancestor of main.
+        # The merge procedure (process 4a) landed a slice as one squashed
+        # commit until 2026-11-28, so none of such a branch's commits is an
+        # ancestor of main.
         row = self.squashed_lane(
             "25.94a: tests: fail first\n25.94a: code: the fix\n",
             "25.94a: tools: the fix, squashed\n25.93: older step\n")

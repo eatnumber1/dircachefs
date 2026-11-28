@@ -5253,7 +5253,8 @@ directory:
   by model, by brief shape and by slice size).
 - Findings by category over time (per ISO week) and the share of findings
   with `mechanizable = checked`.
-- Tokens per merged line (ledger tokens / squashed commit numstat).
+- Tokens per merged line (ledger tokens / numstat of the step's commits on
+  main).
 - The percent of each pool's weekly quota spent per merged step, for the
   Claude, Gemini, agy Claude/GPT, ChatGPT Plus and OpenCode Go weeks, and
   the weekly table the dashboard charts. It is `quota_share.py`'s conversion
