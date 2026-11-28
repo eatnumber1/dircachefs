@@ -4044,6 +4044,15 @@ They are kept as `refs/keep/f1100-a3-cap-0e8824872` and
 `refs/keep/f1100-a3-cap-7a273cbe2`, the commits they ran at, with the
 trees of the branch's tests and code commits.
 
+The tests call one helper for the checks, and comments and the README
+name no plan item; no behavior changes, and at tree 9a19532e5d2b everything
+above still passes, in `captures/f1100_a3_slice6_green.log`, kept as
+`refs/keep/f1100-a3-cap-557563176`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_slice6_green.log
+Executed 11 out of 11 tests: 11 tests pass.
+```
+
 **Which events run Decide:**
 
 - the refresh unit's meter reading, which releases the charges whose
