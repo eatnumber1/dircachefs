@@ -2547,8 +2547,10 @@ class DispatchPaceTest(unittest.TestCase):
                                      "t1"))
 
     def test_a_marked_worker_pool_is_not_idle(self):
+        # The provider's mark: the chain file is read over the seed's,
+        # whose entries draw Yubaba too.
         (self.root / "marks.json").write_text(json.dumps({"marks": {
-            "yubaba/m": {"until": RESETS, "reason": "fixture"}}}),
+            "yubaba": {"until": RESETS, "reason": "fixture"}}}),
             encoding="utf-8")
         self.assert_paced(self.turn("brooks", "t1"))
 
