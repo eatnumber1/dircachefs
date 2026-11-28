@@ -3533,7 +3533,8 @@ Executed 4 out of 4 tests: 4 tests pass.
 
 **Admission's refusal as an entry (plan item 3, slice A3).** The row
 `admission_refusal`, admission's exit 1, now ends in an entry and no
-record. A run that is not a sweep's (no `--deferred-id`) joins the set
+record. A run that may wait (one with a deferred directory, so not
+`--no-defer`) and is not a sweep's (no `--deferred-id`) joins the set
 once for the job, `tools/agents/foreman.py:admission_join`: one
 `check --join-set` of every model of the job, asked with the flags of
 the checks (`tools/agents/foreman.py:_check_command`), and `--launch`,
@@ -3649,12 +3650,13 @@ refusal; `EVENT_RETENTION`, an existing bound, is far past it (Main's,
 waiting. Cancel reads its caller under
 `--running-from-proc`, which foreman passes as its checks do, and a
 caller that has gone holds nothing; a withdraw that raises in the join's
-cleanup is said on stderr, and the join's own error goes on. The
-earlier checks of a job whose join is made hold nothing then: a later
-check's refusal ends `admission_refusal`'s `Unstarted`, which releases
-them before the join (`foreman_test.py`,
-`test_a_job_of_two_models_joins_once_with_both`: check, check,
-reservation-failed, then the join).
+cleanup is said on stderr, and the join's own error goes on. Until the
+slice 3 fixes (below), such a run asked plain checks before its join,
+and a later check's refusal ended `admission_refusal`'s `Unstarted`,
+which released the earlier checks' reservations before the join
+(`foreman_test.py`, `test_a_job_of_two_models_joins_once_with_both`
+wanted check, check, reservation-failed, then the join). The run now
+asks once, by its join, and the test wants that one call.
 
 A withdraw that removes K drops its mark, as `Ledger.withdraw` does, and
 one that leaves K keeps it. The arms of the model's `Withdraw` are
@@ -3976,11 +3978,52 @@ reservation id being neither the worker's nor the review's, and
 two-call sequence, a worker check that reserved and then failed, and
 each is replaced by one of the new behaviour: `calls == ["check"]`,
 `released == []`, and the starter's run completing its reservation.
-Main judged it, kept as `refs/keep/f1100-a3-judged-b701bb60c`:
+A fourth change is an expected value: the admission calls of
+`test_a_job_of_two_models_joins_once_with_both`, which were
+`["check", "check", "reservation-failed", "check"]`, are `["check"]`,
+the one ask.
+Main judged it, kept as `refs/keep/f1100-a3-judged-b701bb60c`, and
+ruled that no reword follows (Main, 2026-11-27, under F1250 3a: a false
+message found in review is fixed on top, and the land's squash message
+names the replaced assertions truly, without "none removed or
+loosened"):
 
 Weakens-judged: b701bb60c (Main, 2026-11-27: accepted: the assertions
 of the two-call join are replaced by the one-ask ruling's, and the
 starter's run now asserts its reservation-complete)
+
+**The re-review of the slice 3 fixes.** It found a plain check failing
+dead holders' reservations only under `--running-from-proc`, which a
+session's turn (`tools/agents/foreman_session.py`) and an Agent
+subagent (`tools/agents/agent_guard.py`) never give, so an open set
+reservation whose holder died kept its slot and charge against them
+(`formal/admission_waiting_set.tla:Fail`). `admission.py`'s `_check`
+now reads the holders in `/proc` without the flag, as cancel, waiting,
+decide and a join do. It also found three texts that still described a
+join after a refusal, or admission's refusal leaving a deferred record
+(`formal/README-admission-join-withdraw.md`, `deferred_launch.py`'s
+docstring, foreman's `--no-defer` help), and this note's account of the
+checks before a join, all now fixed. The test fails first, at tree
+7b1924b8c3b5, in `captures/f1100_a3_slice4_red.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_slice4_red.log
+AssertionError: Tuples differ: (1, '') != (0, 'admitted: test/m\nreservation: plain\n')
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_slice4_red.log
+Executed 1 out of 1 test: 1 fails locally.
+```
+
+With the code, at tree b0611dfacc8d, it passes with the rest, in
+`captures/f1100_a3_slice4_green.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_slice4_green.log
+Executed 11 out of 11 tests: 11 tests pass.
+```
+
+They are kept as `refs/keep/f1100-a3-cap-68fda9e60` and
+`refs/keep/f1100-a3-cap-4d21cb547`, the commits they ran at, with the
+trees of the branch's tests and code commits.
 
 **Which events run Decide:**
 
