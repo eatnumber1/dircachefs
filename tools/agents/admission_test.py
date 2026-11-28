@@ -929,6 +929,29 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual((code, out), (1, ""))
         self.assertIn("at its concurrency limit: 1 running", err)
 
+    def test_a_foreman_admitted_by_check_holds_the_slot(self):
+        """formal/admission_one_slot.tla:NoOverAdmit, the check's path.
+
+        A run that may not wait (--no-defer, or one a sweep starts)
+        is admitted by a plain check under a key its foreman keeps to
+        itself: the foreman, admission's parent, carries no
+        --reservation-id and holds no set entry. It runs, and another
+        foreman's check on the pool's one slot is refused (F1241).
+        """
+        self.free_pool(concurrency=1)
+        (self.proc / str(os.getppid()) / "cmdline").write_bytes(
+            b"python3\0foreman.py\0--model\0test/m\0--no-defer\0")
+        # foreman.py:_check_command excludes the foreman that asks.
+        code, out, _ = self.cli(self.argv("first", extra=(
+            "--running-from-proc", str(self.proc),
+            "--exclude-pid", str(os.getppid()))))
+        self.assertEqual((code, out),
+                         (0, "admitted: test/m\nreservation: first\n"))
+        code, out, err = self.cli(self.argv("second", extra=(
+            "--running-from-proc", str(self.proc))))
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("at its concurrency limit: 1 running", err)
+
     def started_head(self, pools_toml, chain_model,
                      which=("--model", "test/m")):
         """head reserved one slot of pool one, and its foreman runs.
