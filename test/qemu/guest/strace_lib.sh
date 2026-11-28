@@ -288,8 +288,8 @@ strace_golden() {
 # disk-request counts of io_budgets.txt move with writeback and readahead
 # timing, so with the host's load (CI counted 753 for a budget of 752). Those
 # kinds may exceed their budget by this percentage, rounded up, and by at
-# least 1; flushes, the byte counts and every other count stay exact. 26.41 (6)
-# removes this.
+# least 1; flushes, the byte counts and every other count stay exact. 26.41
+# (6b) removes this when the budgets move to the VFS meter's counts.
 COST_DISK_COUNT_HEADROOM_PCT=2
 COST_DISK_COUNT_HEADROOM_KINDS="reads writes sectors_read sectors_written dcfs_reads dcfs_writes"
 

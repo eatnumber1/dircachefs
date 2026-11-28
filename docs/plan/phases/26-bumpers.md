@@ -1448,7 +1448,10 @@ quota reset. Owners: dcfs-investigator first (the measurement and the
 audit), then dcfs-implementer (the changes).
 
 1. The disk count budgets become deterministic counts: **26.41 (6)** owns
-   this (russ, 2026-10-18: "Count something deterministic"), with 26.17c's
+   this (russ, 2026-10-18: "Count something deterministic"), in two parts.
+   (6a) adds the syscall-layer VFS meter (the `dcfs_vfs_*` keys of the COST
+   line and its per-file rows) beside the bio counts, and changes no budget.
+   (6b) moves the I/O budgets onto the `dcfs_vfs_*` counts, with 26.17c's
    headroom removed in the same change.
 2. `write_test_ext4`'s I/O budget and its suspected cause: at host load ~50
    it counted 335 writes against 325 and failed ("load-starved"); alone it
