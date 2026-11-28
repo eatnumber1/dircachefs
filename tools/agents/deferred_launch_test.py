@@ -1034,17 +1034,24 @@ class IdlePoolTest(unittest.TestCase):
         with open(os.path.join(inbox, name), encoding="utf-8") as f:
             self.assertEqual(f.read(), "deferred sweep to Main: pool X idle")
 
-    def timer_idle(self, jobs=(), to_main=None, admit=lambda err: []):
+    def timer_idle(self, jobs=(), to_main=None, admit=lambda err: [],
+                   homeless=False):
         """(status, out, err, told) of the timer's sweep.
 
         Yubaba is in its pools file and the foreman `jobs` (argvs) in its
-        /proc; `admit` stands for admission's starter, given the HOME it
-        runs in."""
+        /proc, the first pid 100 and each with its pid as its start time
+        (the identity a reservation's holder names); `admit` stands for
+        admission's starter, given the HOME it runs in. With `homeless`
+        the sweep runs with no HOME."""
         with tempfile.TemporaryDirectory() as home:
             proc = os.path.join(home, "proc")
             os.makedirs(proc)
             for pid, argv in enumerate(jobs, start=100):
                 fake_proc(proc, pid, argv)
+                with open(os.path.join(proc, str(pid), "stat"), "w",
+                          encoding="utf-8") as f:
+                    f.write("%d (python3) S %s %d\n"
+                            % (pid, " ".join(["0"] * 18), pid))
             pools = os.path.join(home, "pools.toml")
             with open(pools, "w", encoding="utf-8") as f:
                 f.write('[[pool]]\nname = "Yubaba"\nkind = "local"\n'
@@ -1058,6 +1065,8 @@ class IdlePoolTest(unittest.TestCase):
             out, err, told = io.StringIO(), io.StringIO(), []
             with mock.patch.dict(os.environ, {
                     "HOME": home, "DCFS_POOLS": pools}):
+                if homeless:
+                    del os.environ["HOME"]
                 status = deferred_launch.main(
                     ["--dir", self.dir, "sweep"], out=out, err=err,
                     clock=lambda: BNOW + 10, start=lambda rec: None,
@@ -1130,6 +1139,70 @@ class IdlePoolTest(unittest.TestCase):
             "python3", "-I", "/x/foreman.py", "step", "/t", "/p",
             "--model", "yubaba/qwen3.8-27b", "--reservation-id", "run"]],
             admit=lambda home: self.ledger_in(home, ledger))
+        self.assertEqual(status, 0)
+        self.assertNotIn("idle Yubaba", out)
+        self.assertEqual(told, [])
+
+    @staticmethod
+    def one_key(**fields):
+        """A ledger, as text, with one key "run" open on Yubaba.
+
+        `fields` are added to the reservation, or replace its own."""
+        reservation = {"owner": "o", "provider": "yubaba", "charges": {},
+                       "created_at": "2026-11-28T00:00:00+00:00",
+                       "kind": "launch", "slot_pools": ["Yubaba"],
+                       "holder": {"pid": 1, "start_time": "1"}}
+        reservation.update(fields)
+        return json.dumps({"version": 1, "breaches": {},
+                           "reservations": {"run": reservation}})
+
+    def test_the_sweep_counts_the_holder_of_an_open_key(self):
+        """A foreman that carries no key but holds one fills its pool.
+
+        It is the key's holder by pid and start time (F1260)."""
+        self.defer()
+        ledger = self.one_key(holder={"pid": 100, "start_time": "100"})
+        status, out, _, told = self.timer_idle(jobs=[[
+            "python3", "-I", "/x/foreman.py", "step", "/t", "/p",
+            "--model", "yubaba/qwen3.8-27b"]],
+            admit=lambda home: self.ledger_in(home, ledger))
+        self.assertEqual(status, 0)
+        self.assertNotIn("idle Yubaba", out)
+        self.assertEqual(told, [])
+
+    def test_the_sweep_counts_no_foreman_of_a_completed_key(self):
+        """A live foreman whose key is completed fills no pool (F1260)."""
+        owned = self.defer()
+        ledger = self.one_key(completed_at="2026-11-28T00:01:00+00:00")
+        status, out, _, _ = self.timer_idle(jobs=[[
+            "python3", "-I", "/x/foreman.py", "step", "/t", "/p",
+            "--model", "yubaba/qwen3.8-27b", "--reservation-id", "run"]],
+            admit=lambda home: self.ledger_in(home, ledger))
+        self.assertEqual(status, 0)
+        self.assertIn("%s\tidle Yubaba\n" % owned, out)
+
+    def test_a_ledger_of_entries_that_are_not_objects_counts_every_foreman(
+            self):
+        """Entries or holders that are not objects are no answer.
+
+        The sweep goes on (F1260), and every foreman counts, as for a
+        ledger that cannot be read."""
+        self.defer()
+        ledger = json.dumps({"reservations": {"a": 5, "b": {"holder": 3}}})
+        status, out, _, told = self.timer_idle(jobs=[[
+            "python3", "-I", "/x/foreman.py", "step", "/t", "/p",
+            "--model", "yubaba/qwen3.8-27b"]],
+            admit=lambda home: self.ledger_in(home, ledger))
+        self.assertEqual(status, 0)
+        self.assertNotIn("idle Yubaba", out)
+        self.assertEqual(told, [])
+
+    def test_with_no_home_the_sweep_counts_every_foreman(self):
+        """No HOME names no ledger, as admission.expand has it (F1260)."""
+        self.defer()
+        status, out, _, told = self.timer_idle(jobs=[[
+            "python3", "-I", "/x/foreman.py", "step", "/t", "/p",
+            "--model", "yubaba/qwen3.8-27b"]], homeless=True)
         self.assertEqual(status, 0)
         self.assertNotIn("idle Yubaba", out)
         self.assertEqual(told, [])

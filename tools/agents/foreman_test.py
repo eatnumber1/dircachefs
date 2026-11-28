@@ -10291,10 +10291,12 @@ class OpencodeBackendTest(unittest.TestCase):
     def _proc(self, *argvs, extra=()):
         """A /proc with one process per command line in `argvs`.
 
-        `extra` are (name, cmdline or None) entries. This process's stat is
-        there too, as in the real /proc: a check's holder is admission's
-        parent, this process (admission_reservations.process_holder,
-        F1241)."""
+        `extra` are (name, cmdline or None) entries. The process of
+        `argvs[i]` is pid 1000 + i, its stat giving start time 500 + i
+        (the identity a reservation's holder names). This process's stat
+        is there too, as in the real /proc: a check's holder is
+        admission's parent, this process
+        (admission_reservations.process_holder, F1241)."""
         root = os.path.join(self.root, "proc")
         shutil.rmtree(root, ignore_errors=True)
         os.makedirs(root)
@@ -10304,19 +10306,23 @@ class OpencodeBackendTest(unittest.TestCase):
             if argv is not None:
                 with open(os.path.join(root, name, "cmdline"), "wb") as f:
                     f.write(("\0".join(argv) + "\0").encode())
+        for i, _ in enumerate(argvs):
+            with open(os.path.join(root, str(1000 + i), "stat"), "w",
+                      encoding="utf-8") as f:
+                f.write("%d (python3) S %s %d\n"
+                        % (1000 + i, " ".join(["0"] * 18), 500 + i))
         me = str(os.getpid())
         os.makedirs(os.path.join(root, me), exist_ok=True)
         shutil.copyfile(f"/proc/{me}/stat", os.path.join(root, me, "stat"))
         return root
 
-    def _reserved_run(self, argv, key="R"):
-        """`argv` as an admitted job's, carrying --reservation-id `key`.
+    def _open_key(self, key, second=0, holder=None):
+        """Hold `key` open in admission's ledger under the fixture HOME.
 
-        Admission's ledger under the fixture HOME holds the key open on
-        pool Go, since a foreman counts toward a pool's limit only
-        through the reservation it holds or carries
-        (formal/admission_one_slot.tla, F1241, F1260). The keys of
-        earlier calls stay open beside it."""
+        On pool Go, created `second` seconds into 2026-11-28 (the order of
+        the Go cap, formal/admission_one_slot.tla:Before), held by
+        `holder` (pid, start time), else by pid 1, which no fixture
+        process is. The keys of earlier calls stay open beside it."""
         path = os.path.join(self.root, ".cache", "dcfs",
                             "admission_reservations.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -10325,25 +10331,46 @@ class OpencodeBackendTest(unittest.TestCase):
                 body = json.load(f)
         except FileNotFoundError:
             body = {"version": 1, "breaches": {}, "reservations": {}}
+        pid, start = holder or (1, "1")
         body["reservations"][key] = {
             "owner": "o", "provider": "opencode-go",
-            "created_at": "2026-11-28T00:00:00+00:00", "charges": {},
-            "kind": "launch", "slot_pools": ["Go"],
-            "holder": {"pid": 1, "start_time": "1"}}
+            "created_at": "2026-11-28T00:00:%02d+00:00" % second,
+            "charges": {}, "kind": "launch", "slot_pools": ["Go"],
+            "holder": {"pid": pid, "start_time": start}}
         with open(path, "w", encoding="utf-8") as f:
             json.dump(body, f)
+
+    def _reserved_run(self, argv, key="R", second=0):
+        """`argv` as an admitted job's, carrying --reservation-id `key`.
+
+        Admission's ledger under the fixture HOME holds the key open
+        (_open_key), since a foreman counts toward a pool's limit only
+        through the reservation it holds or carries
+        (formal/admission_one_slot.tla, F1241, F1260)."""
+        self._open_key(key, second)
         return list(argv) + ["--reservation-id", key]
+
+    def _own_key(self, second):
+        """Hold the asking foreman's own open key, "own".
+
+        Its holder is this process, the asking foreman; it is created
+        `second` seconds in (_open_key)."""
+        self._open_key("own", second, (
+            os.getpid(),
+            foreman.admission_reservations.process_start_time(os.getpid())))
 
     def _go_jobs(self, *argvs):
         """The running= and env= of a run beside admitted Go jobs.
 
         `argvs` are the jobs, two RUNNING_GO by default. Each carries a
         key of its own, open in admission's ledger under the fixture
-        HOME, which foreman's cap reads (running_go_jobs):
-        only an admitted Go foreman takes a place (F1260)."""
+        HOME, which foreman's cap reads (running_go_jobs), reserved
+        before the asking run's own key: the cap counts a Go foreman
+        only through an open reservation made before its own (F1260)."""
         argvs = argvs or (RUNNING_GO, RUNNING_GO)
-        running = [self._reserved_run(argv, key="go-%d" % i)
+        running = [self._reserved_run(argv, key="go-%d" % i, second=i)
                    for i, argv in enumerate(argvs)]
+        self._own_key(len(argvs))
         return {"running": running, "env": {"HOME": self.root}}
 
     def _gated(self, entry=None, running=(), env=None, **kwargs):
@@ -11667,18 +11694,57 @@ class OpencodeBackendTest(unittest.TestCase):
         """formal/admission_one_slot.tla, Limit 2 (F1260).
 
         Two Go foremen that hold and carry no open reservation, not
-        yet admitted or deferring, take neither place of the cap."""
+        yet admitted or deferring, take neither place of the cap, beside
+        a ledger with the asking run's key and another job's."""
+        self._open_key("other", 0)
+        self._own_key(1)
         self.assertEqual(self._gated(
-            reserve_entry(10.0), running=[RUNNING_GO, RUNNING_GO]), 0)
+            reserve_entry(10.0), env={"HOME": self.root},
+            running=[RUNNING_GO, RUNNING_GO]), 0)
+
+    def test_the_first_two_go_runs_reserved_start(self):
+        """formal/admission_one_slot.tla, Variant capOrdered (F1260).
+
+        Admission has reserved three Go runs before any reaches the cap:
+        the second reserved counts only the first, so it starts."""
+        running = [self._reserved_run(RUNNING_GO, "go-0", 0),
+                   self._reserved_run(RUNNING_GO, "go-2", 2)]
+        self._own_key(1)
+        self.assertEqual(self._gated(
+            reserve_entry(10.0), env={"HOME": self.root}, running=running), 0)
+
+    def test_go_runs_that_hold_their_keys_count(self):
+        """A Go foreman counts as the holder of an open key (F1260).
+
+        Neither carries a --reservation-id: each is the holder, by pid and
+        start time, of a key reserved before the asking run's own."""
+        self._open_key("a", 0, (1000, "500"))
+        self._open_key("b", 1, (1001, "501"))
+        self._own_key(2)
+        self._gate_refused(reserve_entry(10.0), env={"HOME": self.root},
+                           running=[RUNNING_GO, RUNNING_GO])
 
     def test_an_unreadable_ledger_keeps_the_cap(self):
-        """With no ledger to read, every Go foreman counts (F1260)."""
+        """With a ledger that cannot be read, every Go foreman counts."""
         path = os.path.join(self.root, ".cache", "dcfs",
                             "admission_reservations.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
             f.write("{not json")
         self._gate_refused(reserve_entry(10.0), env={"HOME": self.root},
+                           running=[RUNNING_GO, RUNNING_GO])
+
+    def test_a_missing_ledger_keeps_the_cap(self):
+        """A run with no open key of its own counts every Go foreman.
+
+        With no ledger, admission reserved nothing for it, so nothing
+        orders the Go runs (F1260)."""
+        self._gate_refused(reserve_entry(10.0), env={"HOME": self.root},
+                           running=[RUNNING_GO, RUNNING_GO])
+
+    def test_with_no_home_the_cap_counts_every_go_foreman(self):
+        """No HOME names no ledger, as admission.expand has it (F1260)."""
+        self._gate_refused(reserve_entry(10.0),
                            running=[RUNNING_GO, RUNNING_GO])
 
     def test_the_cap_is_checked_before_the_meters_are_read(self):
@@ -11703,20 +11769,27 @@ class OpencodeBackendTest(unittest.TestCase):
                            **self._go_jobs(equals, review))
 
     def test_what_is_not_a_running_go_foreman_is_not_counted(self):
-        # Each carries an open key, so only what it is keeps it out of the
-        # count; the one Go foreman counted leaves the second place.
+        # Each carries an open key reserved before the asking run's, so
+        # only what it is keeps it out of the count: the one Go foreman
+        # counted leaves the second place, and any filter that let one
+        # more in would fill it.
         jobs = self._go_jobs(
-            RUNNING_GO, RUNNING_GO, ["timeout", "590"] + RUNNING_GO,
+            RUNNING_GO, RUNNING_GO, RUNNING_GO,
+            ["timeout", "590"] + RUNNING_GO,
             RUNNING_GO[:-1] + [FREE_MODEL],
             ["python3", "-I", "/x/dashboard.py", "--model",
              "opencode-go/kimi-k3"],
-            ["bash", "-c", "foreman.py opencode-go/kimi-k3"],
-            ["python3", "-I", "/x/foreman.py", "25.1", "--model"])
+            ["bash", "-c", "foreman.py opencode-go/kimi-k3"])
         own, itself, counted, *others = jobs["running"]
+        # --model last, with no value, as flag_values reads it; its key
+        # before it.
+        self._open_key("bare", 0)
+        bare = ["python3", "-I", "/x/foreman.py", "25.1",
+                "--reservation-id", "bare", "--model"]
         extra = [(str(os.getpid()), own), ("self", itself), ("2000", None)]
         self.assertEqual(
             self._gated(reserve_entry(10.0), env=jobs["env"],
-                        proc_root=self._proc(counted, *others,
+                        proc_root=self._proc(counted, *others, bare,
                                              extra=extra)), 0)
 
     def test_the_default_proc_is_the_real_one(self):

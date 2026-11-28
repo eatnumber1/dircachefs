@@ -2813,6 +2813,30 @@ class UnchainedPaceTest(unittest.TestCase):
             with open(os.path.join(proc, str(pid), "cmdline"), "wb") as f:
                 f.write("\0".join(argv).encode() + b"\0")
 
+    def test_reserved_running_lists_the_foremen_open_keys_started(self):
+        """The foremen that carry an open key or hold one (F1260).
+
+        Not one whose key is completed, nor one that holds and carries
+        none; an entry or a holder that is not an object starts none."""
+        head = ["python3", "-I", "/x/foreman.py", "u", "/t", "p", "--single"]
+        with tempfile.TemporaryDirectory() as proc:
+            self.write_proc(
+                proc, self.SCREEN + ["--reservation-id", "carried"],
+                head + ["--model", "agy/gemini-x"],
+                head + ["--model", "ollama-cloud/kimi-k3",
+                        "--reservation-id", "done"],
+                head + ["--model", "test/m", "--reservation-id", "junk"])
+            with open(os.path.join(proc, "12", "stat"), "w",
+                      encoding="utf-8") as f:
+                f.write("12 (python3) S %s 12\n" % " ".join(["0"] * 18))
+            running = admission.reserved_running({
+                "carried": {}, "held": {"holder": {"pid": 12,
+                                                   "start_time": "12"}},
+                "done": {"completed_at": "2026-11-04T11:00:00+00:00"},
+                "junk": 5, "bad": {"holder": 3}}, proc, set())
+        self.assertEqual(sorted(running), sorted([
+            ["minimax-coding-plan/MiniMax-M3"], ["agy/gemini-x"]]))
+
     def test_the_running_screens_are_the_foremen_of_knuths_screens(self):
         other = ["python3", "-I", "/x/foreman.py", "s", "/t", "p",
                  "--model", "minimax-coding-plan/MiniMax-M3"]
