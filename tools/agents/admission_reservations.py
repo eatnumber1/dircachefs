@@ -451,14 +451,15 @@ class Ledger:
         """Cancel waiting work without reusing its arrival number."""
         return self.body.get("waiting", {}).pop(key, None) is not None
 
-    def withdraw(self, key, holder):
+    def withdraw(self, key, holder, now=None):
         """Cancel `key`: waiting, or reserved for nobody or for `holder`.
 
         formal/admission_join_withdraw.tla:Withdraw, Variant "tombstone".
         Returns "removed"; "held" when another process holds its open
         reservation; "served" when a decision reserved it (its mark,
-        Ledger.reserve) and the reservation has gone since; or "none".
-        `holder` None holds nothing."""
+        Ledger.reserve), the reservation has gone since, and the mark lasts
+        at `now`, which no reconcile may have reached (None: the mark as
+        it stands); or "none". `holder` None holds nothing."""
         if self.remove(key):
             return "removed"
         entry = self.body["reservations"].get(key)
@@ -469,7 +470,9 @@ class Ledger:
             del self.body["reservations"][key]
             self.body.get("served", {}).pop(key, None)
             return "removed"
-        return "served" if key in self.body.get("served", {}) else "none"
+        until = self.body.get("served", {}).get(key)
+        lasts = until is not None and (now is None or now < instant(until))
+        return "served" if lasts else "none"
 
     def complete(self, key, now):
         entry = self.body["reservations"].get(key)

@@ -2252,7 +2252,7 @@ def _set_command(args, stdout, stderr, replay):
             holder = admission_reservations.live_holder(
                 os.getppid(), args.running_from_proc or "/proc")
             with admission_reservations.transaction(path) as ledger:
-                done = ledger.withdraw(args.id, holder)
+                done = ledger.withdraw(args.id, holder, _now(replay))
             if done == "held":
                 print("admission: entry %s is reserved by another process, "
                       "which starts it" % args.id, file=stderr)

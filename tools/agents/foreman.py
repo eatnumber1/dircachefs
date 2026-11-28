@@ -6399,12 +6399,14 @@ def main(argv, environ=os.environ):
         finish(args, outcome, environ)
         raise
     # A sweep's re-run that is deferred again has nothing new to say: the
-    # launcher heard of the first deferral. Any other end is the last of the
-    # launch, and of its record.
+    # launcher heard of the first deferral. Nor has the starter's run of an
+    # admitted entry (--reservation-id): the launcher heard of the job when
+    # it joined the waiting set. Any other end is the last of the launch,
+    # and of its record.
     if code != deferred_launch.EXIT_DEFERRED:
         drop_deferred_record(args, environ)
         finish(args, outcome, environ)
-    elif not args.deferred_id:
+    elif not (args.deferred_id or args.reservation_id):
         finish(args, outcome, environ)
     return code
 

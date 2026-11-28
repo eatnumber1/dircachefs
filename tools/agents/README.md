@@ -1492,7 +1492,8 @@ one reservation-ledger transaction. It prints the usual `admitted:` and
 `reservation:` lines and exits 0 if this request is reserved; otherwise it
 exits 1 with `admission: waiting as entry ID: REASON` on stderr. Checks
 without the flag join nothing, and count the slots the set's open
-reservations hold as a decision does, releasing dead holders' first
+reservations hold as a decision does, releasing the reservations of dead
+holders first
 (`formal/admission_waiting_set.tla:NoConcurrencyOverrun`); a session's turn
 and a deferred record's run ask so, outside the set's order, until plan
 items 4 and 5. A foreman.py run that may wait asks by its join (above);
@@ -1522,7 +1523,9 @@ its mark ends): a decision that reserves an entry marks it served in the same
 transaction, and the mark outlives the reservation, until the latest window
 end of its charges and at least seven days (`EVENT_RETENTION`), so that a
 cancel after the reservation went answers exit 5, not 1. The floor is there
-because a window may end before a cancel. Old ledgers read as an empty set
+because a window may end before a cancel. A cancel judges the mark at its
+own time (`--now`, or the clock), so a mark past its end answers 1 even
+before a check or decide drops it. Old ledgers read as an empty set
 with counter zero. Each entry has `owner` (the coordinator name,
 else reservation owner), `kind` (`turn` with `--turn`, else `launch`),
 immutable `arrival`, `created_at`, `pools`, and `argv` (check arguments
@@ -1549,9 +1552,11 @@ coverage.
 
 New set reservations record `holder` with the launcher's pid (the parent
 of `check` or `decide`) and `start_time`, field 22 of `/proc/PID/stat`.
-Every `decide` and `check --join-set` releases uncompleted reservations
-whose recorded holder is missing or has a different start time, before
-the walk in the same transaction (`formal/admission_waiting_set.tla:Fail`).
+Every `decide` and `check`, with `--join-set` or without, releases
+uncompleted reservations whose recorded holder is missing or has a
+different start time, before the walk or the judgment in the same
+transaction (`formal/admission_waiting_set.tla:Fail`); without
+`--running-from-proc` the holders are read in `/proc`.
 Fail releases reserved work only: a reservation whose id a running
 foreman carries (`--reservation-id ID`) is kept after its holder exits.
 A running foreman is the started job of the reservation whose id it carries,
