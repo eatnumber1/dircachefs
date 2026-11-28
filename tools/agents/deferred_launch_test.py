@@ -1331,6 +1331,9 @@ class StarterTest(unittest.TestCase):
             "decide", "--event", "start-failed", "--reservation-id", "k1"])
 
     def test_a_starter_that_unwinds_releases_what_it_did_not_start(self):
+        # k2's foreman may have started its detached run before the
+        # interrupt, which then holds k2: the starter leaves k2 to the
+        # holder release, which sees that run, and releases only k3.
         self.reserve("k1", ["foreman.py", "a"])
         self.reserve("k2", ["interrupted"])
         self.reserve("k3", ["foreman.py", "c"])
@@ -1341,23 +1344,35 @@ class StarterTest(unittest.TestCase):
             self.start()
 
         self.assertEqual(self.admission_calls()[1:], [ADMISSION + [
-            "reservation-failed", "--reservation-id", "k2",
-            "--reservation-id", "k3"]])
+            "reservation-failed", "--reservation-id", "k3"]])
 
-    def test_a_release_on_unwind_that_fails_keeps_the_first_error(self):
+    def test_a_starter_that_unwinds_in_its_only_start_releases_nothing(self):
         self.reserve("k1", ["interrupted"])
         self.exits = {"interrupted": KeyboardInterrupt()}
-        self.decisions = [("reserved: k1\n", 0), ("", 3)]
+        self.decisions = [("reserved: k1\n", 0)]
 
         with self.assertRaises(KeyboardInterrupt):
             self.start()
 
-        self.assertIn("not released", self.err.getvalue())
+        self.assertEqual(self.admission_calls(), [ADMISSION + ["decide"]])
+
+    def test_a_release_on_unwind_that_fails_keeps_the_first_error(self):
+        self.reserve("k1", ["interrupted"])
+        self.reserve("k2", ["foreman.py"])
+        self.exits = {"interrupted": KeyboardInterrupt()}
+        self.decisions = [("reserved: k1\nreserved: k2\n", 0), ("", 3)]
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.start()
+
+        self.assertIn("reservations k2 were not released",
+                      self.err.getvalue())
 
     def test_a_release_on_unwind_that_cannot_run_keeps_the_first_error(self):
         self.reserve("k1", ["interrupted"])
+        self.reserve("k2", ["foreman.py"])
         self.exits = {"interrupted": KeyboardInterrupt()}
-        self.decisions = [("reserved: k1\n", 0)]
+        self.decisions = [("reserved: k1\nreserved: k2\n", 0)]
 
         def run(cmd, **kwargs):
             if "reservation-failed" in cmd:
@@ -1367,8 +1382,8 @@ class StarterTest(unittest.TestCase):
         with self.assertRaises(KeyboardInterrupt):
             self.start(run=run)
 
-        self.assertIn("not released: FileNotFoundError: no admission",
-                      self.err.getvalue())
+        self.assertIn("reservations k2 were not released: "
+                      "FileNotFoundError: no admission", self.err.getvalue())
 
     def test_a_decide_that_cannot_run_starts_nothing(self):
         def run(cmd, **kwargs):
@@ -1413,14 +1428,14 @@ class StarterTest(unittest.TestCase):
         self.assertEqual(self.starts(), [])
         self.assertIn("no answer", self.err.getvalue())
 
-    def test_a_reservation_with_no_launch_is_not_started(self):
+    def test_a_turns_reservation_is_left_to_its_drainer(self):
         # A turn's reservation is its drainer's to start (F1100).
         self.reserve("k1", None, kind="turn")
         self.decisions = [("reserved: k1\n", 0)]
 
         result = self.start()
 
-        self.assertEqual(result, [("k1", "no launch")])
+        self.assertEqual(result, [("k1", "left to its drainer")])
         self.assertEqual(self.starts(), [])
 
     def test_the_sweep_starts_the_admitted_entries(self):
