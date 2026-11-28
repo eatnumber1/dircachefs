@@ -737,6 +737,30 @@ tlc_test(
     expect_violation = "Invariant RunningKept is violated",
 )
 
+# F1241: simultaneous launches on a pool of one slot admit exactly one
+# when a process counts only through its reservation; counting every live
+# foreman.py process, each counts the others and none is admitted.
+tlc_test(
+    name = "admission_one_slot_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "MC_admission_one_slot.cfg",
+    spec = "admission_one_slot.tla",
+)
+
+tlc_test(
+    name = "known_bug_admission_one_slot_proc_count_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_one_slot_proc_count.cfg",
+    spec = "admission_one_slot.tla",
+    expect_violation = "Invariant OneServed is violated",
+)
+
 # Admission's waiting set, over the combined model's predicate.
 tlc_test(
     name = "admission_waiting_set_tokens_test",
