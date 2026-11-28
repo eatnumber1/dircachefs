@@ -5215,6 +5215,64 @@ class LaneSandboxTest(unittest.TestCase):
         at = command.index("--lane-sandbox-launcher")
         self.assertEqual(command[at:at + 2], ["--lane-sandbox-launcher", "/l"])
 
+    def test_a_starters_detached_run_holds_its_reservation_first(self):
+        # formal/admission_holder_release.tla:Stamp: a --detach run given
+        # --reservation-id K by the starter stamps itself as K's holder
+        # before it starts the detached run, so the starter's death leaves
+        # the reservation a live holder. A refused hold starts nothing and
+        # exits 2, which the starter reads as a failed start; with no key
+        # nothing is asked.
+        prompt = os.path.join(self.root, "prompt.txt")
+        with open(prompt, "w", encoding="utf-8") as f:
+            f.write("task\n")
+        log = os.path.join(self.root, "admission.log")
+        script = os.path.join(self.root, "fake_hold.py")
+        hold = ["reservation-hold", "--reservation-id", "K"]
+        for key, code, want in ((True, 0, 0), (True, 1, 2), (True, 3, 2),
+                                (False, 1, 0)):
+            with self.subTest(key=key, code=code):
+                with open(script, "w", encoding="utf-8") as f:
+                    f.write("import json, sys\n"
+                            "open(%r, 'a').write(json.dumps(sys.argv[1:]) "
+                            "+ '\\n')\n"
+                            "sys.exit(%d)\n" % (log, code))
+                if os.path.exists(log):
+                    os.remove(log)
+                seen = []
+
+                def launch(*args, **kwargs):
+                    seen.append(self._hold_calls(log))
+                    return 4242
+
+                environ = fake_environ(
+                    DCFS_FOREMAN_DIR=os.path.join(self.root, "d"))
+                environ.pop("DCFS_DISPATCHER_STATE", None)
+                argv = ["LS1", self.lane, "b", prompt, "--single", "--detach",
+                        "--admission-cmd", shlex.join([sys.executable, script])]
+                if key:
+                    argv += ["--reservation-id", "K"]
+                with mock.patch.object(foreman, "launch_detached",
+                                       side_effect=launch), \
+                        mock.patch.object(foreman, "check_git_branch"), \
+                        mock.patch.object(foreman, "finish"), \
+                        contextlib.redirect_stdout(io.StringIO()), \
+                        contextlib.redirect_stderr(io.StringIO()) as err:
+                    self.assertEqual(main_with_model(argv, environ), want,
+                                     err.getvalue())
+                calls = [hold] if key else []
+                self.assertEqual(self._hold_calls(log), calls)
+                self.assertEqual(seen, [calls] if want == 0 else [])
+                if want:
+                    self.assertIn("reservation K", err.getvalue())
+
+    @staticmethod
+    def _hold_calls(log):
+        """The admission calls the fake of the hold test logged."""
+        if not os.path.exists(log):
+            return []
+        with open(log, encoding="utf-8") as f:
+            return [json.loads(line) for line in f]
+
     def _ledger_notes(self):
         path = os.path.join(self.root, "dash", "dispatch_ledger.tsv")
         with open(path, encoding="utf-8") as f:

@@ -704,6 +704,47 @@ class WaitingSetTest(unittest.TestCase):
         self.assertNotIn("head", self.saved().body["reservations"])
         self.assertEqual(self.saved().reserved("one"), 0)
 
+    def test_reservation_hold_stamps_the_caller(self):
+        """formal/admission_holder_release.tla:Stamp, from the command line.
+
+        The caller is the parent process, as a join's holder is: the
+        foreman the starter started, which then outlives the starter.
+        """
+        self.seed_reserved_head()
+        self.holder_stat(4242, start="7")
+        with mock.patch("os.getppid", return_value=4242):
+            self.assertEqual(self.command(
+                "reservation-hold", "--reservation-id", "head",
+                "--running-from-proc", str(self.proc)), (0, "", ""))
+        self.assertEqual(self.saved().body["reservations"]["head"]["holder"],
+                         {"pid": 4242, "start_time": "7"})
+
+    def test_reservation_hold_refuses_work_not_held_open(self):
+        """A key released, completed or only waiting is not stamped.
+
+        The run exits 1 and says why, so its foreman starts nothing; a
+        caller that cannot be read is no answer, admission.NOT_CAPACITY.
+        """
+        self.seed_reserved_head()
+        self.ledger.body["reservations"]["head"]["completed_at"] = (
+            NOW.isoformat())
+        self.publish()
+        saved = (self.root / "ledger.json").read_bytes()
+        for key in ("head", "next", "gone"):
+            with self.subTest(key=key):
+                self.assertEqual(self.command(
+                    "reservation-hold", "--reservation-id", key,
+                    "--running-from-proc", str(self.proc)), (
+                        1, "", "admission: reservation %s is not held "
+                        "open: no job may start on it\n" % key))
+        with mock.patch("os.getppid", return_value=99999999):
+            self.assertEqual(self.command(
+                "reservation-hold", "--reservation-id", "head",
+                "--running-from-proc", str(self.proc)), (
+                    admission.NOT_CAPACITY, "", "admission: hold not "
+                    "recorded (ValueError: reservation holder is gone)\n"))
+        self.assertEqual((self.root / "ledger.json").read_bytes(), saved)
+
     def test_live_holder_keeps_its_slot_on_an_event(self):
         """formal/admission_waiting_set.tla:Slot, no timeout for a start."""
         self.seed_reserved_head()

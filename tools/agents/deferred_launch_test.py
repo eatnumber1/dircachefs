@@ -1353,6 +1353,28 @@ class StarterTest(unittest.TestCase):
         self.assertEqual(self.admission_calls()[1:], [ADMISSION + [
             "reservation-failed", "--reservation-id", "k3"]])
 
+    def test_a_starter_that_unwinds_in_a_release_releases_every_queued_key(
+            self):
+        # Interrupted in the start-failed decide, the starter has no start
+        # in flight: k1's start has failed, so k1 is released with k2.
+        self.reserve("k1", ["bad"])
+        self.reserve("k2", ["foreman.py"])
+        self.exits = {"bad": 2}
+        self.decisions = [("reserved: k1\nreserved: k2\n", 0)]
+
+        def run(cmd, **kwargs):
+            if "start-failed" in cmd:
+                self.calls.append((list(cmd), kwargs))
+                raise KeyboardInterrupt()
+            return self.answer(cmd, **kwargs)
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.start(run=run)
+
+        self.assertEqual(self.admission_calls()[2:], [ADMISSION + [
+            "reservation-failed", "--reservation-id", "k1",
+            "--reservation-id", "k2"]])
+
     def test_a_starter_that_unwinds_in_its_only_start_releases_nothing(self):
         self.reserve("k1", ["interrupted"])
         self.exits = {"interrupted": KeyboardInterrupt()}

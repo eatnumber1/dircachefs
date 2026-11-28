@@ -199,6 +199,25 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual(ledger.body["reservations"]["done"]["holder"], holder)
         self.assertEqual(ledger.claim(holder), ["a"])
 
+    def test_hold_stamps_open_work_only(self):
+        """formal/admission_holder_release.tla:Stamp.
+
+        hold makes the caller the holder of an open reservation, whoever
+        held it, and refuses a completed or released one, stamping
+        nothing.
+        """
+        starter = {"pid": 7, "start_time": "100"}
+        foreman = {"pid": 8, "start_time": "200"}
+        ledger = self.set_ledger({"open": starter, "done": starter})
+        reservations = ledger.body["reservations"]
+        reservations["done"]["completed_at"] = NOW.isoformat()
+        self.assertTrue(ledger.hold("open", foreman))
+        self.assertFalse(ledger.hold("done", foreman))
+        self.assertFalse(ledger.hold("gone", foreman))
+        self.assertEqual(reservations["open"]["holder"], foreman)
+        self.assertEqual(reservations["done"]["holder"], starter)
+        self.assertEqual(set(reservations), {"open", "done"})
+
     def test_release_dead_fails_dead_holders_no_running_job_carries(self):
         """formal/admission_holder_release.tla:Release, holders first.
 
