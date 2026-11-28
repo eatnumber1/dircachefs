@@ -1,0 +1,32 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_output=errors --ui_event_filters=+info --keep_going --test_summary=short //formal:known_bug_admission_holder_release_no_stamp_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: 9cff544e5, tree 1e6a45958843
+exit: 3
+date: 2026-11-28T10:28:01Z
+---
+INFO: Invocation ID: f2c4652a-b3ec-466f-93fe-67e76eeb625e
+INFO: Analyzed target //formal:known_bug_admission_holder_release_no_stamp_test (1 packages loaded, 3 targets configured).
+FAIL: //formal:known_bug_admission_holder_release_no_stamp_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_holder_release_no_stamp_test/test.log)
+INFO: From Testing //formal:known_bug_admission_holder_release_no_stamp_test:
+==================== Test output for //formal:known_bug_admission_holder_release_no_stamp_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 23 and seed -469757438563830873 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/239/execroot/_main/_tmp/9f576482be08da7b705750db3255e421/tlc/admission_holder_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/239/execroot/_main/_tmp/9f576482be08da7b705750db3255e421/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_holder_release
+Starting... (2026-11-28 10:28:00)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Error: Assumption line 25, col 8 to line 26, col 65 of module admission_holder_release is false.
+Finished in 00s at (2026-11-28 10:28:00)
+tlc_test: TLC exited with status 10
+tlc_test: FAIL: expected TLC to report a violation (exit status 12 or 13), got 10
+================================================================================
+INFO: Found 1 test target...
+INFO: Elapsed time: 1.817s, Critical Path: 1.26s
+INFO: 7 processes: 6 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 7 total actions
+//formal:known_bug_admission_holder_release_no_stamp_test                FAILED in 1.2s
+  /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_holder_release_no_stamp_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

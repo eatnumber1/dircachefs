@@ -1632,11 +1632,13 @@ released, and what that decision reserves is started in turn. Only then
 is the launcher told, through the launch's notify command, whether the
 reservation was released or decide gave no answer, since a message sent
 first would say what had not happened yet; a notify command that cannot
-run is said on stderr and the queue goes on. If the starter unwinds, the
-reservations queued after the start in flight are released
+run is said on stderr and the queue goes on. If the starter unwinds,
+every queued reservation but the start in flight's is released
 (`reservation-failed`, as `foreman.py:Unstarted` does), and the exception
-it unwinds is kept. A decide with no answer starts nothing and is said
-on stderr.
+it unwinds is kept: `start_admitted` names the key in flight only while
+`_start_reserved` runs, so an unwind elsewhere, as in the start-failed
+decide, releases the failed key with the rest. A decide with no answer
+starts nothing and is said on stderr.
 
 The start in flight is not released on the unwind: its foreman may have
 started the detached run, which holds the reservation from then on, and
@@ -1644,7 +1646,7 @@ started the detached run, which holds the reservation from then on, and
 drop the slot and charge of a running job, against `RunningKept`. The
 key is left to the holder release (`Ledger.release_dead`), which keeps
 it while a foreman.py process carrying it runs and fails it once none
-does and the starter has gone.
+does and its holder has gone.
 
 The unwind is not the relay's `Exit` after a wait: `subprocess.run`
 sends its child SIGKILL before it re-raises ("except:  # Including
@@ -1655,24 +1657,35 @@ KeyboardInterrupt `Popen.__exit__` waits for it at most
 reaped, and that foreman may die inside `Popen` with the detached run
 forked and not yet exec'd. `formal/admission_holder_release.tla:Kill`
 is that step, in Variant `relay` (Main's, 2026-11-28, row F1100, not
-russ's words). The relay's design then rests on what the scan reads:
-a forked child is a duplicate of its parent (fork(2)), its
-`/proc/PID/cmdline` the parent's argv until it execs (proc(5)), and
-the detached run's parent is the foreman the starter started, whose
-argv carries `--reservation-id K`, so the scan
+russ's words). A killed foreman forks nothing after the kill: the
+kernel refuses a fork while a signal is pending, and a fatal one ends
+a fork in the middle ("Let kill terminate clone/fork in the middle",
+`-ERESTARTNOINTR` and `-EINTR` in Linux v6.8,
+`kernel/fork.c:copy_process`), so the detached run is forked before
+the kill or never. The relay's design then rests on what the scan
+reads: a fork(2) child is a duplicate of its parent's memory, argv
+included, and a vfork(2) child runs in its parent's memory, until each
+execs, and CPython uses vfork when it can (v3.12.3,
+`Modules/_posixsubprocess.c:do_fork_exec`). The detached run's parent
+is the foreman the starter started, whose argv carries
+`--reservation-id K`, so the scan
 (`tools/agents/admission.py:started_keys`) sees K in that child from
 its fork on (`formal/admission_holder_release.tla:CarriesK`); the
-foreman's own fork, a copy of the starter, carries none. With both,
-the design keeps `RunningKept`, and two known bugs break it:
+foreman's own fork, a copy of the starter, carries none. The stamp
+below does not make the argument moot: once the foreman holds K, a
+kill after its fork leaves the holder dead, and the run is kept only
+because it carries K from its fork; a kill before the fork leaves no
+run, and the release frees K. With `Kill` and `CarriesK`, the design
+keeps `RunningKept`, and two known bugs break it:
 `unwindRelease`
 (`formal/known_bugs/admission_holder_release_unwind_release.cfg`), the
 unwind that fails the key in flight itself, as the code did, and
 `forkUnseen`
 (`formal/known_bugs/admission_holder_release_fork_unseen.cfg`), a scan
-that sees only exec'd processes. The keys queued after the one in
-flight were never started, so no process but the starter holds them,
-and the unwind releases them as the model's `Release` would once the
-starter had gone.
+that sees only exec'd processes. The other queued keys were never
+started, or their start failed, so no process but the starter holds
+them, and the unwind releases them as the model's `Release` would once
+the starter had gone.
 
 The two cells fail first, at 3f8b675f2, in
 `captures/holder_release_unwind_red.log`, where the old model refuses
@@ -1719,6 +1732,91 @@ The seven targets of the model pass there:
 ```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_unwind_green.log
 Executed 7 out of 7 tests: 7 tests pass.
 ```
+
+**The foreman's stamp.** The relay above rested on the starter staying
+alive until its foreman exits, and nothing holds it to that: the sweep
+may die at any step without killing that foreman, by a SIGTERM, a
+SIGKILL, or a KeyboardInterrupt inside `Popen.__init__` after the fork
+(`formal/admission_holder_release.tla:Die`). `deferred_launch.py`
+installs no SIGTERM handler, so a SIGTERM ends the sweep with no unwind,
+and under the refresh unit the sweep runs in a transient unit of its own
+with `KillMode=process` (`dashboard_lanes.py:outliving_command`), whose
+stop signals the unit's main process alone (systemd.kill(5)): a stop
+kills the sweep and leaves the foreman it started running. That is why
+the stamp is there, for whoever next changes the sweep's unit.
+The foreman the starter started therefore stamps itself as the key's
+holder (`admission.py reservation-hold`, `Ledger.hold`) before it starts
+its detached run, in the ledger's lock, and a refused stamp, the key
+released or completed since, starts nothing and exits 2, the starter's
+failed start (`formal/admission_holder_release.tla:Stamp`; Main's,
+2026-11-28, row F1100, not russ's words). A holder that is the foreman
+is alive while it runs (`HolderAlive`), so the starter's death no longer
+lets the releaser read the key's holder as dead while the foreman
+hands the key on. The known bug `noStamp`
+(`formal/known_bugs/admission_holder_release_no_stamp.cfg`) is the relay
+without the stamp.
+
+The cell fails first, at 9cff544e5, in
+`captures/holder_release_stamp_red.log`, where the old model refuses
+the new variant:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_stamp_red.log
+tlc_test: FAIL: expected TLC to report a violation (exit status 12 or 13), got 10
+```
+
+With the model (a38c7204f), in `captures/holder_release_stamp_green.log`,
+the relay's design cell, with `Stamp` and `Die`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_stamp_green.log
+1216 states generated, 506 distinct states found, 0 states left on queue.
+```
+
+and `noStamp`'s counterexample: the starter dies with its foreman
+forked (`Die`), the releaser reads the holder dead and lists that
+foreman, which carries no key yet; it execs, hands on and the detached
+run execs before the scan's second read, and the release fails the key
+of a running job:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_stamp_green.log
+State 3: <Die line 104, col 8 to line 105, col 76 of module admission_holder_release>
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_stamp_green.log
+/\ proc = <<"running", "running">>
+/\ alive = FALSE
+/\ listed = {1}
+/\ res = "failed"
+```
+
+The eight targets of the model pass there:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_stamp_green.log
+Executed 8 out of 8 tests: 8 tests pass.
+```
+
+The tests of the stamp, of foreman's call before its detached run and
+of an unwind in the start-failed decide fail first, at a9c9b8b68, in
+`captures/f1100_b_hold_red.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_hold_red.log
+AttributeError: 'Ledger' object has no attribute 'hold'
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_hold_red.log
+AssertionError: Lists differ: [] != [['reservation-hold', '--reservation-id', 'K']]
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_hold_red.log
+AssertionError: Lists differ: [['ad[21 chars]n-failed', '--reservation-id', 'k2']] != [['ad[21 chars]n-failed', '--reservation-id', 'k1', '--reservation-id', 'k2']]
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_hold_red.log
+Executed 4 out of 4 tests: 4 fail locally.
+```
+
+The captures name 9cff544e5, a38c7204f and a9c9b8b68, kept as
+`refs/keep/f1100-b-cap-9cff544e5`, `refs/keep/f1100-b-cap-a38c7204f` and
+`refs/keep/f1100-b-cap-a9c9b8b68`.
 
 A turn's reservation is its drainer's to start. Stamped with the sweep as
 holder, it would be failed by the next decide's `release_dead` once the
@@ -3849,8 +3947,10 @@ the record's fields less its id, reason, entries, pools and times
 the decision admitting the job at once, hands the reservation to the
 run's `Unstarted` and the run goes on. A sweep's run of a record keeps
 the record path (`refuse_capacity`) until plan item 5. A run the starter
-started carries `--reservation-id`, asks admission nothing, and holds
-the reservation in an `Unstarted` opened when `run_foreman` starts, so
+started carries `--reservation-id`, makes no check (its `--detach`
+parent only stamps itself as the holder, "The foreman's stamp" above),
+and holds the reservation in an `Unstarted` opened when `run_foreman`
+starts, so
 every way out of `run_foreman` before the job starts, a refusal before
 admission's call or after it, or an exception, releases it as a failed
 start; main's rows before `run_foreman` exit 2 and leave
