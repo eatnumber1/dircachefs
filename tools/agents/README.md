@@ -1960,10 +1960,14 @@ reservation and decides again (what it reserves is started in turn); then
 the launcher is told, through the launch's notify command, whether the
 reservation was released or that decide gave no answer. A notify command
 that cannot run is said on stderr. A turn's reservation is its drainer's:
-decide leaves it with no holder, and the sweep does not start it. A decide
-with no answer starts nothing and is said on stderr. If the sweep unwinds
-(an interrupt, an error), the reservations it has not started are released
-(`admission.py reservation-failed`). The sweep reads admission's ledger
+decide leaves it with no holder, and the sweep does not start it but
+prints `KEY\tleft to its drainer`. A decide with no answer starts nothing
+and is said on stderr. If the sweep unwinds (an interrupt, an error), the
+reservations queued after the start in flight are released
+(`admission.py reservation-failed`); the one in flight is not, since its
+foreman may have started the run that holds it: the holder release
+(`admission_reservations.py:Ledger.release_dead`) fails it once the sweep
+has gone, unless that run holds it. The sweep reads admission's ledger
 for the records after this decision, which writes it.
 
 A record's buckets (F974) are the pools admission charges its entries to

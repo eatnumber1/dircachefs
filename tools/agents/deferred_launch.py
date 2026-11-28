@@ -542,20 +542,24 @@ def start_again(rec, popen=subprocess.Popen, environ=None):
 
 def start_admitted(admission_cmd, ledger_path, environ=None,
                    run=subprocess.run, err=sys.stderr, tell=tell_launcher):
-    """The starter of admission's waiting set (F1100): `admission_cmd
-    decide` reserves the waiting entries that fit, with this process as
-    their holder, and each reserved launch starts from the launch object
-    its reservation keeps (launch_object) as foreman.py with `--detach
-    --reservation-id KEY`. The starter waits for that foreman to exit, so
-    the reservation's holder outlives the foreman, which hands it on to its
-    run (formal/admission_holder_release.tla, Variant "relay"). A start
-    that fails, or a launch's reservation that keeps none, is the
+    """Starts the launches admission's waiting set has room for (F1100).
+
+    `admission_cmd decide` reserves the waiting entries that fit, with this
+    process as their holder, and each reserved launch starts from the
+    launch object its reservation keeps (launch_object) as foreman.py with
+    `--detach --reservation-id KEY`. The starter waits for that foreman to
+    exit, so the reservation's holder outlives the foreman, which hands it
+    on to its run (formal/admission_holder_release.tla, Variant "relay").
+    A start that fails, or a launch's reservation that keeps none, is the
     start-failed event: it releases the reservation and decides again, and
     then its launcher is told whether it was released. A turn's
-    reservation is its drainer's to start. If the starter unwinds, the
-    reservations it has not started are released (reservation-failed).
-    Returns (key, what happened) for each key a decision reserved; a
-    decision with no answer is said on `err` and starts nothing."""
+    reservation is left to its drainer. If the starter unwinds, the
+    reservations queued after the start in flight are released
+    (reservation-failed); the one in flight, whose run may hold it, is
+    left to the holder release. Returns (key, what happened) for each key
+    a decision reserved; a decision with no answer is said on `err` and
+    starts nothing.
+    """
     environ = os.environ if environ is None else environ
     results = []
     queue = _decide(admission_cmd, [], run, err) or []
@@ -564,7 +568,8 @@ def start_admitted(admission_cmd, ledger_path, environ=None,
             key = queue[0]
             launch, why = _start_reserved(key, ledger_path, environ, run)
             if why is None:
-                results.append((key, "started" if launch else "no launch"))
+                results.append(
+                    (key, "started" if launch else "left to its drainer"))
                 queue.pop(0)
                 continue
             results.append((key, "start failed: " + why))
@@ -574,7 +579,12 @@ def start_admitted(admission_cmd, ledger_path, environ=None,
             queue.extend(again or [])
             _tell_failed(tell, launch or {}, key, why, again is not None, err)
     except BaseException:
-        _release(admission_cmd, queue, run, err)
+        # queue[0]'s start was in flight: its foreman may have started the
+        # detached run, which then holds it. It is left to the holder
+        # release (Ledger.release_dead), which keeps it while a process
+        # carrying it runs; why that covers a run forked and not yet
+        # exec'd is in docs/plan/notes/f1100-waiting-set.md.
+        _release(admission_cmd, queue[1:], run, err)
         raise
     return results
 

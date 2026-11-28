@@ -1632,9 +1632,38 @@ is the launcher told, through the launch's notify command, whether the
 reservation was released or decide gave no answer, since a message sent
 first would say what had not happened yet; a notify command that cannot
 run is said on stderr and the queue goes on. If the starter unwinds, the
-reservations it has not started are released (`reservation-failed`, as
-`foreman.py:Unstarted` does), and the exception it unwinds is kept. A
-decide with no answer starts nothing and is said on stderr.
+reservations queued after the start in flight are released
+(`reservation-failed`, as `foreman.py:Unstarted` does), and the exception
+it unwinds is kept. A decide with no answer starts nothing and is said
+on stderr.
+
+The start in flight is not released on the unwind: its foreman may have
+started the detached run, which holds the reservation from then on, and
+`reservation-failed` fails a reservation whoever holds it, so it would
+drop the slot and charge of a running job, against `RunningKept`. The
+key is left to the holder release (`Ledger.release_dead`), which keeps
+it while a foreman.py process carrying it runs and fails it once none
+does and the starter has gone.
+
+The relay model has no step for this unwind, and its `Exit` is not
+it: `subprocess.run` sends its child SIGKILL before it re-raises
+("except:  # Including KeyboardInterrupt, communicate handled that."
+then `process.kill()`; CPython v3.12.3, `Lib/subprocess.py`, `run`),
+and on a KeyboardInterrupt `Popen.__exit__` waits for it at most
+`_sigint_wait_secs`, so the starter may leave before its foreman is
+reaped, and that foreman may die inside `Popen` with the detached run
+forked and not yet exec'd. The model counts such a process 2 as not
+seen by the scan, and so would find a release of a job about to run.
+The code does not have that gap. A forked child is a duplicate of its
+parent (fork(2)), its `/proc/PID/cmdline` the parent's argv until it
+execs (proc(5)), and the parent here is the foreman the starter
+started, whose argv carries `--reservation-id K`, so the scan
+(`tools/agents/admission.py:started_keys`) sees K in the child
+before its exec as after it. A foreman killed before it forks leaves
+no run, and the key is released as `DeadReleased` asks. The keys
+queued after the one in flight were never started, so no process but
+the starter holds them, and the unwind releases them as the model's
+`Release` would once the starter had gone.
 
 A turn's reservation is its drainer's to start. Stamped with the sweep as
 holder, it would be failed by the next decide's `release_dead` once the

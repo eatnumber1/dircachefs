@@ -1881,8 +1881,8 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None,
         _block_waiting(key, judgement.hard, blk)
         _block_waiting(key, judgement.paced, pblk)
     for key in reserved:
-        # A model of no pool is admitted, its reservation dropped.
-        entry = ledger.body["reservations"].get(key, {})
+        # A turn's reservation is unclaimed: its drainer starts it.
+        entry = ledger.body["reservations"][key]
         if key != joined_key and (
                 joined_key is not None
                 or admission_reservations.is_turn(entry)):
