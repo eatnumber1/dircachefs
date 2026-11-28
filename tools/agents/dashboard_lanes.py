@@ -1495,7 +1495,9 @@ def sweep_deferred_launches(env):
 
 
 def admission_waits(env):
-    """Whether admission's ledger in `env.state_dir` (admission.py's
+    """Whether admission's ledger holds work for the starter.
+
+    That is, whether the ledger in `env.state_dir` (admission.py's
     DEFAULT_RESERVATIONS) holds an entry of the waiting set, or a launch's
     reservation with no holder: a join's walk leaves one so, and its
     holder is null until the next decision's caller claims it
@@ -1504,7 +1506,8 @@ def admission_waits(env):
     The ledger is read through admission's own reader, which takes no lock,
     and only read here. With none there is no work; one that cannot be read,
     or that the reader refuses, is said on `env.stderr` and starts
-    nothing."""
+    nothing.
+    """
     path = os.path.join(env.state_dir, admission_reservations.FILE_NAME)
     try:
         ledger = admission_reservations.read(path)

@@ -2192,9 +2192,12 @@ class QuotaCommandTest(Fixture):
         self.assertEqual(launched, [])
 
     def admission_ledger(self, reservations=None, waiting=None):
-        """Write admission's ledger in the state directory: a set
-        reservation, holder null, of each kind in `reservations` (key to
-        kind), and a launch's waiting entry for each key in `waiting`."""
+        """Write admission's ledger in the state directory.
+
+        It has a set reservation, holder null, of each kind in
+        `reservations` (key to kind), and a launch's waiting entry for each
+        key in `waiting`.
+        """
         created = "2026-11-27T00:00:00+00:00"
         body = {"version": 1, "breaches": {}, "reservations": {
             key: {"owner": "o", "provider": "test", "created_at": created,

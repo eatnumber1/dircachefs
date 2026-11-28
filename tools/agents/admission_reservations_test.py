@@ -165,9 +165,11 @@ class ReservationTest(unittest.TestCase):
         self.assertIsNone(ledger.body["reservations"]["turn"]["holder"])
 
     def test_unclaimed_launches_are_what_claim_stamps(self):
-        """unclaimed_launches names, oldest first, what claim would stamp,
-        and stamps nothing: the dashboard reads it to know whether the
-        starter has work (F1100)."""
+        """unclaimed_launches names what claim would stamp, oldest first.
+
+        It stamps nothing: the dashboard reads it to know whether the
+        starter has work (F1100).
+        """
         holder = {"pid": 7, "start_time": "100"}
         ledger = self.set_ledger({"b": None, "a": None, "turn": None,
                                   "held": holder, "done": None})

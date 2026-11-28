@@ -1144,9 +1144,11 @@ ADMISSION = ["admission"]
 
 
 class StarterTest(unittest.TestCase):
-    """The starter of the entries a decision reserved: the relay of
-    formal/admission_holder_release.tla, which waits for the foreman it
-    starts."""
+    """The starter of the entries a decision reserved.
+
+    It is the relay of formal/admission_holder_release.tla, which waits for
+    the foreman it starts.
+    """
 
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -1162,8 +1164,10 @@ class StarterTest(unittest.TestCase):
 
     def reserve(self, key, argv, kind="launch", cwd="/lane", env=None,
                 notify=()):
-        """A reservation `key` in the ledger, of a launch of `argv`; with
-        `argv` None, a reservation that keeps no launch."""
+        """Writes a reservation `key` in the ledger, of a launch of `argv`.
+
+        With `argv` None, the reservation keeps no launch.
+        """
         entry = {"owner": "o", "provider": "agy",
                  "created_at": "2026-11-23T00:00:00+00:00", "charges": {},
                  "kind": kind, "holder": {"pid": 1, "start_time": "1"},
@@ -1178,8 +1182,11 @@ class StarterTest(unittest.TestCase):
                        "breaches": {}}, f)
 
     def answer(self, cmd, **kwargs):
-        """admission's decide answers the next of `decisions`; a start
-        exits as `exits` says for its argv[0], or raises it."""
+        """Answers a call as admission or as a start.
+
+        admission's decide answers the next of `decisions`; a start exits
+        as `exits` says for its argv[0], or raises it.
+        """
         self.calls.append((list(cmd), kwargs))
         if cmd[:len(ADMISSION)] == ADMISSION:
             out, code = self.decisions.pop(0) if self.decisions else ("", 0)

@@ -522,10 +522,12 @@ def tell_main(message, runner=subprocess.run):
 
 
 def start_detached(obj, args, environ, call, **kwargs):
-    """`call` of the argv of `obj` (a deferred record or a launch object)
+    """Starts foreman.py from `obj`, as both starters do.
+
+    `call` of the argv of `obj` (a deferred record or a launch object)
     and `args`, in its cwd, with no stdio, in `environ` without the
-    launcher's own variables (LAUNCHER_ENV) and under its env: how both
-    starters start foreman.py."""
+    launcher's own variables (LAUNCHER_ENV) and under its env.
+    """
     env = {k: v for k, v in environ.items() if k not in LAUNCHER_ENV}
     env.update(obj.get("env") or {})
     return call(list(obj["argv"]) + list(args), cwd=obj.get("cwd") or None,
@@ -590,9 +592,11 @@ def start_admitted(admission_cmd, ledger_path, environ=None,
 
 
 def _start_reserved(key, ledger_path, environ, run):
-    """(launch, why) for the reservation `key`: the launch it keeps and why
-    its start failed, None once foreman.py has exited 0; (None, None) for
-    a turn's."""
+    """Starts the launch the reservation `key` keeps.
+
+    Returns (launch, why): the launch it keeps and why its start failed,
+    None once foreman.py has exited 0; (None, None) for a turn's.
+    """
     try:
         entry = admission_reservations.read(ledger_path).body[
             "reservations"].get(key)
@@ -615,9 +619,11 @@ def _start_reserved(key, ledger_path, environ, run):
 
 
 def _tell_failed(tell, launch, key, why, released, err):
-    """Tells the launcher of `launch` that entry `key` did not start, and
-    whether its reservation was `released`; a notify command that cannot
-    run is said on `err`."""
+    """Tells the launcher of `launch` that entry `key` did not start.
+
+    The message says whether its reservation was `released`; a notify
+    command that cannot run is said on `err`.
+    """
     message = "admission's entry %s did not start (%s); %s" % (
         key, why, "its reservation is released" if released else
         "admission's decide gave no answer, so its reservation may be held")
@@ -629,8 +635,11 @@ def _tell_failed(tell, launch, key, why, released, err):
 
 
 def _release(admission_cmd, keys, run, err):
-    """`admission_cmd reservation-failed` for `keys`, as the starter
-    unwinds; a release that cannot run or fails is said on `err`."""
+    """Releases `keys` as the starter unwinds.
+
+    Runs `admission_cmd reservation-failed` for them; a release that
+    cannot run or fails is said on `err`.
+    """
     if not keys:
         return
     cmd = list(admission_cmd) + ["reservation-failed"]
@@ -653,9 +662,10 @@ def _release(admission_cmd, keys, run, err):
 
 
 def _decide(admission_cmd, event_args, run, err):
-    """The keys `admission_cmd decide` reserved, given `event_args` ([] or
-    the event's flags), or None when it gives no answer, which is said on
-    `err`."""
+    """The keys `admission_cmd decide` reserved, or None for no answer.
+
+    `event_args` is [] or the event's flags; no answer is said on `err`.
+    """
     try:
         done = run(list(admission_cmd) + ["decide"] + event_args,
                    stdin=subprocess.DEVNULL, capture_output=True, text=True,
@@ -762,10 +772,12 @@ def admission_pools(err):
 
 
 def sweep_state(pools, err):
-    """The state for sweep, over the `pools` tables (admission_pools), from
-    admission's pools history and its reservation ledger. Without either
-    there is no state (None), and every record is tried in its turn; the
-    gap is said on `err`."""
+    """The state for sweep, over the `pools` tables (admission_pools).
+
+    It is read from admission's pools history and its reservation ledger.
+    Without either there is no state (None), and every record is tried in
+    its turn; the gap is said on `err`.
+    """
     admission = _admission()
     try:
         history = admission.read_history(admission.DEFAULT_HISTORY)
