@@ -2657,6 +2657,24 @@ class DispatchPaceTest(unittest.TestCase):
                          (0, ""))
         self.assertNotIn("t1", self.turns())
 
+    def test_a_dead_workers_reservation_fails_beside_an_open_turn(self):
+        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
+        code, why = self.check("--reservation-id", "job-1", "--hold-slot",
+                               model="yubaba/m")
+        self.assertEqual(code, 0, why)
+        path = self.root / "reservations.json"
+        body = json.loads(path.read_text())
+        # This process did not start at tick 0: the worker's foreman is
+        # gone, and no running job carries job-1.
+        body["reservations"]["job-1"]["holder"] = {"pid": os.getpid(),
+                                                   "start_time": "0"}
+        path.write_text(json.dumps(body), encoding="utf-8")
+        # Brooks's turn still holds Yubaba's slot.
+        self.assert_paced(self.turn("gray", "t2"))
+        body = json.loads(path.read_text())
+        self.assertNotIn("job-1", body["reservations"])
+        self.assertIn("t1", body["turns"])
+
     def test_an_exempt_turn_that_fed_nothing_is_not_exempt_again(self):
         self.assertEqual(self.turn("brooks", "t1"), (0, ""))
         self.complete("t1")
