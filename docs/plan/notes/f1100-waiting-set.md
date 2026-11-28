@@ -3848,7 +3848,8 @@ They are kept as `refs/keep/f1100-a3-cap-43ee182e3` and
 code commits for them.
 
 **The join's Weakens judgments.** russ judged the two `Weakens:` reasons
-of the join's commits on 2026-11-27: "Accept both" (relayed by Main).
+of the join's commits: "Accept both" (russ, 2026-11-27, relayed by Main,
+row F1100).
 They are the commit that replaces the test of a capacity refusal
 deferred as a record with the waiting set's join and its test, and the
 commit that changes only test docstrings. The judgment holds for those
@@ -3879,6 +3880,8 @@ removed for the join (russ, 2026-11-27, Accept both); four tests take
 their first record from the Go job cap, with their assertions kept and
 one added)
 
+russ's "Accept both" that this judgment names is recorded in row F1100.
+
 The tests commit for a served mark's window, a holder's end and exit 1
 has a trailer that names each test it touches, and Main judged it:
 
@@ -3902,8 +3905,8 @@ Main judged the trailer as rewritten, which 785edb420 rebuilt carries as
 reason whatever the commit's hash.
 
 **A started job's end, its one slot, and the one ask.** Each of these
-follows the model as it stands, which needs no change (Main,
-2026-11-27: "Model first for both").
+follows the model as it stands, which needs no change ("Model first for
+both": Main's, 2026-11-27, row F1100, not russ's words).
 `formal/admission_waiting_set.tla:Request` is one transaction: the
 check, the join and the decision of the set. Every capacity decision is
 AllowedIn's, whose FreeSlot counts Slot, the entries reserved or running
@@ -3988,9 +3991,10 @@ A fourth change is an expected value: the admission calls of
 `["check", "check", "reservation-failed", "check"]`, are `["check"]`,
 the one ask.
 Main judged it, kept as `refs/keep/f1100-a3-judged-b701bb60c`, and
-ruled that no reword follows (Main, 2026-11-27, under F1250 3a: a false
-commit message is fixed on top, and the land's squash message names the
-replaced assertions truly, without "none removed or loosened"):
+ruled that no reword follows: a false commit message is fixed on top,
+and the land's squash message, where one is written, names the replaced
+assertions truly, without "none removed or loosened" (Main's,
+2026-11-27, row F1100, not russ's words):
 
 Weakens-judged: b701bb60c (Main, 2026-11-27: accepted: the assertions
 of the two-call join are replaced by the one-ask ruling's, and the
