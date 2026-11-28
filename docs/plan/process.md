@@ -391,8 +391,8 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       next round, changes already in review included; past rounds stand),
       the reword a history check demands, the rebase that keeps the patch
       (Main's "keeps every patch", read as the change's whole patch, which
-      `--rebased-from` compares) and the squash at land are Main's rulings
-      of 2026-11-27, recorded in row F1250. The reword after a
+      `--rebased-from` compares) are Main's rulings of 2026-11-27, recorded
+      in row F1250. The reword after a
       conflict-resolving rebase and the fix on top of a message found false
       are Main's rulings of 2026-11-27, recorded in row F1253; that the fix
       commit lands beside the false message, as the correction on `main`,
@@ -445,8 +445,6 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
         the fix commit is where `main` states the truth (Main's ruling,
         2026-11-28, not russ's words: it keeps "fixes go on top" without a
         rebuild and is true of land today).
-      - The squash at land (4a) is not a rewrite of the reviewed branch:
-        it is made after review, and the branch keeps its commits.
       A check is row F1251 of `docs/plan/followups/`: each round's tip
       descends from the last recorded tip, or carries by `--rebased-from`,
       or is a reword (each commit's tree unchanged and in its place, the
@@ -468,7 +466,7 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
    4. One merge to main at the end, after a cheap whole-branch check: all
       gates, the full test tier and a short integration read for
       cross-slice issues, not a second full review. Main is updated by
-      cherry-pick or fast-forward (no GitHub PRs; never push).
+      fast-forward (no GitHub PRs; never push).
    4a. **Test-first evidence is checked mechanically at merge** (step 25.52).
       For each slice the orchestrator runs, from the implementer's lane with a
       clean tree,
@@ -480,12 +478,16 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       lines name a symbol or target the code commit adds) and pass at the last
       commit. A `REJECTED` slice (exit 3) goes back to the implementer; any
       other exit is no verdict. Main stays green: the orchestrator does not land
-      the tests-only commit alone. It cherry-picks each slice squashed
-      (`git cherry-pick -n <first>..<last>`, one commit), so the tests and the
-      code arrive together, and quotes the tool's report (the `failing:` lines
-      and the `at first`/`at last` lines) in the squashed commit's body. The
-      step branch keeps the individual commits as the evidence; the tool is run
-      on the branch before squashing.
+      the tests-only commit alone. `tools/agents:land` fast-forwards `main`
+      over each slice's commits as reviewed, never squashing or
+      cherry-picking them (`tools/agents/merge_lane.py`), so the tests and the
+      code arrive in the same land and `main`'s tip is never the tests-only
+      commit. The test-first evidence lives on the branch's commits, which
+      `main` then holds: the tests-only first commit, and the code commit's
+      message, which quotes the failure as [test
+      first](/docs/rules/style/test-first.md) asks. The tool is run on the
+      branch before land. The three sentences before this one correct what
+      4a said land does; they make no new ruling.
       Orchestrator's ruling, not russ's words (AGENTS.md, "Test first": it
       applies to every bug fix and behaviour change, so a pure refactor is
       outside it; 2026-10-19, 25.53 slice 2):
@@ -786,8 +788,10 @@ history checks was revisited.
       `25.N: russ approved PATH`) and runs the tool again. A refusal that names
       the baseline is not his to answer: the branch lowers a value or raises
       one with no cited run, and its author fixes that. Any other exit is no
-      verdict. The squashed commit on `main` carries the same lines, since
-      the squash is what the history keeps.
+      verdict. The approval commit itself reaches `main`, since
+      `tools/agents:land` fast-forwards over the branch's commits and never
+      squashes them (`tools/agents/merge_lane.py`; a correction of what this
+      rule said land does, no new ruling).
       The tool cannot tell his words from invented ones. So the line is the
       orchestrator's, copied from what russ wrote in this conversation, never
       paraphrased and never written before he answers; a worker or subagent

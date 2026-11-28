@@ -10,7 +10,7 @@ layout: block
 title: Reviewed slices
 index: process
 index_order: 100
-index_text: A step is a series of reviewed slices (about 800 changed lines or one subsystem each, three review passes per slice), merged once (russ, 2026-10-19: "I agree, however this means we need to allow a coding agent to make multiple commits, with a review for each commit, before eventually asking for a PR into main."); once review starts, fixes go on top as new commits and history is not rewritten (russ, 2026-11-27: "No rewriting history once review starts: fixes go on top as new commits"), save a message reword that a history check demands, or that a conflict-resolving rebase has made necessary by making the message false; a rebase that keeps the patch and the squash at land are not rewrites (Main's rulings, 2026-11-27, rows F1250 and F1253; in part Church's reading, see 3a).
+index_text: A step is a series of reviewed slices (about 800 changed lines or one subsystem each, three review passes per slice), merged once (russ, 2026-10-19: "I agree, however this means we need to allow a coding agent to make multiple commits, with a review for each commit, before eventually asking for a PR into main."); once review starts, fixes go on top as new commits and history is not rewritten (russ, 2026-11-27: "No rewriting history once review starts: fixes go on top as new commits"), save a message reword that a history check demands, or that a conflict-resolving rebase has made necessary by making the message false; a rebase that keeps the patch is not a rewrite (Main's rulings, 2026-11-27, rows F1250 and F1253; in part Church's reading, see 3a).
 ---
 
 5a. **A step is a series of reviewed slices, merged once** (russ,
@@ -86,8 +86,8 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       next round, changes already in review included; past rounds stand),
       the reword a history check demands, the rebase that keeps the patch
       (Main's "keeps every patch", read as the change's whole patch, which
-      `--rebased-from` compares) and the squash at land are Main's rulings
-      of 2026-11-27, recorded in row F1250. The reword after a
+      `--rebased-from` compares) are Main's rulings of 2026-11-27, recorded
+      in row F1250. The reword after a
       conflict-resolving rebase and the fix on top of a message found false
       are Main's rulings of 2026-11-27, recorded in row F1253; that the fix
       commit lands beside the false message, as the correction on `main`,
@@ -140,8 +140,6 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
         the fix commit is where `main` states the truth (Main's ruling,
         2026-11-28, not russ's words: it keeps "fixes go on top" without a
         rebuild and is true of land today).
-      - The squash at land (4a) is not a rewrite of the reviewed branch:
-        it is made after review, and the branch keeps its commits.
       A check is row F1251 of `docs/plan/followups/`: each round's tip
       descends from the last recorded tip, or carries by `--rebased-from`,
       or is a reword (each commit's tree unchanged and in its place, the
@@ -163,7 +161,7 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
    4. One merge to main at the end, after a cheap whole-branch check: all
       gates, the full test tier and a short integration read for
       cross-slice issues, not a second full review. Main is updated by
-      cherry-pick or fast-forward (no GitHub PRs; never push).
+      fast-forward (no GitHub PRs; never push).
    4a. **Test-first evidence is checked mechanically at merge** (step 25.52).
       For each slice the orchestrator runs, from the implementer's lane with a
       clean tree,
@@ -175,12 +173,16 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       lines name a symbol or target the code commit adds) and pass at the last
       commit. A `REJECTED` slice (exit 3) goes back to the implementer; any
       other exit is no verdict. Main stays green: the orchestrator does not land
-      the tests-only commit alone. It cherry-picks each slice squashed
-      (`git cherry-pick -n <first>..<last>`, one commit), so the tests and the
-      code arrive together, and quotes the tool's report (the `failing:` lines
-      and the `at first`/`at last` lines) in the squashed commit's body. The
-      step branch keeps the individual commits as the evidence; the tool is run
-      on the branch before squashing.
+      the tests-only commit alone. `tools/agents:land` fast-forwards `main`
+      over each slice's commits as reviewed, never squashing or
+      cherry-picking them (`tools/agents/merge_lane.py`), so the tests and the
+      code arrive in the same land and `main`'s tip is never the tests-only
+      commit. The test-first evidence lives on the branch's commits, which
+      `main` then holds: the tests-only first commit, and the code commit's
+      message, which quotes the failure as [test
+      first](/docs/rules/style/test-first.md) asks. The tool is run on the
+      branch before land. The three sentences before this one correct what
+      4a said land does; they make no new ruling.
       Orchestrator's ruling, not russ's words (AGENTS.md, "Test first": it
       applies to every bug fix and behaviour change, so a pure refactor is
       outside it; 2026-10-19, 25.53 slice 2):

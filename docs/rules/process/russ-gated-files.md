@@ -51,8 +51,10 @@ index_text: Files that change only by russ's ruling (`tools/gated_files.txt`: th
       `25.N: russ approved PATH`) and runs the tool again. A refusal that names
       the baseline is not his to answer: the branch lowers a value or raises
       one with no cited run, and its author fixes that. Any other exit is no
-      verdict. The squashed commit on `main` carries the same lines, since
-      the squash is what the history keeps.
+      verdict. The approval commit itself reaches `main`, since
+      `tools/agents:land` fast-forwards over the branch's commits and never
+      squashes them (`tools/agents/merge_lane.py`; a correction of what this
+      rule said land does, no new ruling).
       The tool cannot tell his words from invented ones. So the line is the
       orchestrator's, copied from what russ wrote in this conversation, never
       paraphrased and never written before he answers; a worker or subagent
