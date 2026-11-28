@@ -1628,8 +1628,15 @@ exit (`subprocess.run`), the relay's obligation above. A start that exits
 nonzero, or cannot run, and a launch's reservation that keeps no launch,
 is the start-failed event
 (`decide --event start-failed --reservation-id KEY`): the reservation is
-released, and what that decision reserves is started in turn. Only then
-is the launcher told, through the launch's notify command, whether the
+released, and what that decision reserves is started in turn. A key
+whose entry the starter could not read is a failed start too, and that
+key may be a turn's, whose reservation is its drainer's. Of the two
+cuts, a starter that sends no start-failed when its read failed and an
+event that leaves a turn's reservation, the second is the one built:
+`admission.py decide` reads the key's kind in the event's own
+transaction, which the starter could not, and leaves a turn's
+reservation, saying so on stderr. Only after the event is the launcher
+told, through the launch's notify command, whether the
 reservation was released or decide gave no answer, since a message sent
 first would say what had not happened yet; a notify command that cannot
 run is said on stderr and the queue goes on. If the starter unwinds,

@@ -1514,7 +1514,9 @@ an entry yet (row F1100). A foreman.py run that may wait asks by its join
 `decide` reserves every entry that fits, printing `reserved: ID` per entry
 on stdout and its event kind on stderr. A failed start is released with
 `decide --event start-failed --reservation-id ID`: its slot and charge go before
-the walk (`formal/admission_waiting_set.tla:Fail`).
+the walk (`formal/admission_waiting_set.tla:Fail`). A turn's reservation
+is its drainer's, which may be running on it, so the event leaves it and
+says so on stderr.
 `waiting` reads the ledger without a lock or write, printing entries in
 walk order with refusal reasons, blocking ids, or `fits now` for work a
 decision would reserve. `cancel ID` removes waiting work under the lock,

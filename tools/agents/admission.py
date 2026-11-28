@@ -2290,7 +2290,15 @@ def _set_command(args, stdout, stderr, replay):
             if args.event == "start-failed":
                 if not args.reservation_id:
                     raise ValueError("start-failed requires --reservation-id")
-                ledger.fail(args.reservation_id)
+                failed = ledger.body["reservations"].get(args.reservation_id)
+                if failed is not None and admission_reservations.is_turn(
+                        failed):
+                    # Its drainer's, which may be running on it (F1100);
+                    # the starter sends this for a key it could not read.
+                    print("admission: entry %s is a turn's, left to its "
+                          "drainer" % args.reservation_id, file=stderr)
+                else:
+                    ledger.fail(args.reservation_id)
             holder = admission_reservations.process_holder(
                 os.getppid(), proc_root)
             # The work a join's walk reserved for others is this caller's
