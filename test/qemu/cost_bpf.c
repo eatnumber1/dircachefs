@@ -170,18 +170,18 @@ __attribute__((section("bio_queue"))) int on_bio_queue(u64 *regs) {
   u64 bytes = word(bio, c->offsets[kBioSize]);
   add(&key, bytes);  // inode zero is the raw per-device io.stat charge.
   if (key.read) {
-    // ext4_mpage_readpages (Linux v6.18 fs/ext4/readpage.c)
+    // ext4_mpage_readpages (Linux v6.18.60 fs/ext4/readpage.c)
     // builds a bio from one inode's folios. DM's __map_bio replaces end_io
     // (drivers/md/dm.c), so use page ownership, not the callback.
     if ((op & (1U << c->offsets[kMetadataBit])) || !bytes) return 0;
     u64 page = read_pointer(read_pointer(bio, c->offsets[kBioVectors]),
                             c->offsets[kVectorPage]);
-    // include/linux/page-flags.h (Linux v6.18), _compound_head:
+    // include/linux/page-flags.h (Linux v6.18.60), _compound_head:
     // tail pointers have bit 0 set.
     u64 head = read_pointer(page, c->offsets[kPageHead]);
     if (head & 1) page = head - 1;
     u64 mapping = read_pointer(page, c->offsets[kPageMapping]);
-    // include/linux/page-flags.h (Linux v6.18), FOLIO_MAPPING_FLAGS:
+    // include/linux/page-flags.h (Linux v6.18.60), FOLIO_MAPPING_FLAGS:
     // anonymous/KSM mappings are tagged, not address_space pointers.
     if (!mapping || (mapping & 3)) return 0;
     u64 inode = read_pointer(mapping, c->offsets[kMappingHost]);
