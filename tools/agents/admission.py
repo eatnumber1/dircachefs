@@ -335,15 +335,19 @@ def reserved_running(reservations, proc_root, exclude):
     body's) or is its holder: the processes
     concurrency_refusal counts. A foreman that holds and carries no open
     reservation, one not yet admitted or deferring, is not listed
-    (formal/admission_one_slot.tla, F1260).
+    (formal/admission_one_slot.tla, F1260). An entry or a holder that is
+    not an object starts nothing.
     """
     started, holders = {}, {}
     running_models(proc_root, exclude, started=started, holders=holders)
     runs, seen = [], set()
     for key, reservation in reservations.items():
-        if reservation.get("completed_at"):
+        if (not isinstance(reservation, dict)
+                or reservation.get("completed_at")):
             continue
-        holder = reservation.get("holder") or {}
+        holder = reservation.get("holder")
+        if not isinstance(holder, dict):
+            holder = {}
         run = started.get(key) or holders.get(
             (holder.get("pid"), holder.get("start_time")))
         if run and id(run) not in seen:

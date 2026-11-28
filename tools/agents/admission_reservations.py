@@ -202,6 +202,47 @@ def live_holder(pid, proc_root="/proc"):
     return {"pid": pid, "start_time": started}
 
 
+def started_keys(reservations, carried, holder):
+    """The open reservations a process started, oldest first.
+
+    Of `reservations` (a ledger body's), those not completed that the
+    process carries (`carried`, its --reservation-id values) or whose
+    holder is `holder`, its live_holder or None. Each is its position,
+    (created_at, key): the order admission reserved them in
+    (formal/admission_one_slot.tla:Before). An entry or a holder that is
+    not an object starts nothing.
+    """
+    positions = []
+    for key, entry in reservations.items():
+        if not isinstance(entry, dict) or entry.get("completed_at"):
+            continue
+        if key in carried or (holder is not None
+                              and entry.get("holder") == holder):
+            positions.append((str(entry.get("created_at", "")), key))
+    return sorted(positions)
+
+
+def read_body(path):
+    """The ledger body at `path`, read with no lock to count runs by.
+
+    A missing ledger is an empty one (read). Raises OSError when it
+    cannot be read, and ValueError when it is not JSON, or not an object
+    whose reservations are objects, each holder an object.
+    """
+    try:
+        with open(path, encoding="utf-8") as stream:
+            body = json.load(stream)
+    except FileNotFoundError:
+        return {"version": 1, "reservations": {}, "breaches": {}}
+    reservations = body.get("reservations") if isinstance(body, dict) else None
+    if not isinstance(reservations, dict) or any(
+            not isinstance(entry, dict)
+            or not isinstance(entry.get("holder") or {}, dict)
+            for entry in reservations.values()):
+        raise ValueError("not a ledger object of reservations")
+    return body
+
+
 def release_evidence(body, pool, now):
     """The lag bound reconcile releases `pool`'s completed charges by: its
     valid coverage entry, else UNMEASURED_COVERAGE (Main 491: a completed

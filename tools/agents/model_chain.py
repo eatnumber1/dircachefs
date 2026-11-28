@@ -1131,11 +1131,7 @@ def default_admission_view(environ, now, proc_root="/proc"):
             pools = admission.read_pools(pools_path(environ, home))
             history = admission.read_history(os.path.join(
                 cache, "dcfs-dashboard", "pools_history.json"))
-            try:
-                with open(ledger, encoding="utf-8") as f:
-                    body = json.load(f)
-            except FileNotFoundError:
-                body = {"version": 1, "reservations": {}, "breaches": {}}
+            body = admission.admission_reservations.read_body(ledger)
             try:
                 measurements = admission.read_json(os.path.join(
                     cache, "dcfs-dashboard", "cost_measurements.json"),

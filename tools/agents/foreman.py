@@ -1770,50 +1770,27 @@ def flag_values(argv, names):
     return values
 
 
-def open_reservations(home):
-    """The open reservations of admission's ledger under `home`, or None.
+def ledger_reservations(home):
+    """The reservations of admission's ledger under `home`, or None.
 
-    {key: reservation} of those not completed; a missing ledger has none.
-    None when the ledger cannot be read or is not an object of
-    reservations.
+    None when there is no `home`, as admission.expand has it, or the
+    ledger cannot be read (admission_reservations.read_body).
     """
-    path = os.path.join(home, ".cache", "dcfs",
-                        admission_reservations.FILE_NAME)
+    if not home:
+        return None
     try:
-        with open(path, encoding="utf-8") as f:
-            body = json.load(f)
-    except FileNotFoundError:
-        return {}
+        return admission_reservations.read_body(os.path.join(
+            home, ".cache", "dcfs",
+            admission_reservations.FILE_NAME))["reservations"]
     except (OSError, ValueError):
         return None
-    reservations = body.get("reservations") if isinstance(body, dict) else None
-    if not isinstance(reservations, dict):
-        return None
-    return {key: value for key, value in reservations.items()
-            if isinstance(value, dict) and not value.get("completed_at")}
 
 
-def running_go_jobs(proc_root, own_pid, home="/"):
-    """The admitted foreman processes in /proc, but `own_pid`, on Go.
+def _go_foremen(proc_root, own_pid):
+    """(pid, argv) of each foreman process on Go in /proc, but `own_pid`.
 
-    A python running foreman.py with a Go --model or --review-model that
-    an open reservation of admission's ledger under `home` started: it
-    carries the reservation's --reservation-id or is its holder (pid and
-    start time). One that holds and carries none, not yet admitted or
-    deferring, takes no place (formal/admission_one_slot.tla, Limit 2,
-    F1260). A ledger that cannot be read counts every Go foreman, so the
-    cap holds without it.
-
-    Counted from /proc rather than the dashboard's running.json, which lists
-    Claude subagents and not foreman jobs, and which lags by a refresh.
+    A python running foreman.py with a Go --model or --review-model.
     """
-    reservations = open_reservations(home)
-    holders = set()
-    for reservation in (reservations or {}).values():
-        holder = reservation.get("holder")
-        if isinstance(holder, dict):
-            holders.add((holder.get("pid"), holder.get("start_time")))
-    count = 0
     for pid in os.listdir(proc_root):
         if not pid.isdigit() or int(pid) == own_pid:
             continue
@@ -1829,24 +1806,45 @@ def running_go_jobs(proc_root, own_pid, home="/"):
                         for a in argv[1:4])):
             continue
         models = flag_values(argv, ("--model", "--review-model"))
-        if not any(provider_of(m).strip().lower() == model_chain.GO_PROVIDER
-                   for m in models):
-            continue
-        if reservations is None or any(
-                key in reservations
-                for key in flag_values(argv, ("--reservation-id",))):
-            count += 1
-            continue
-        try:
-            begun = admission_reservations.process_start_time(
-                int(pid), proc_root)
-        except (OSError, ValueError):
-            # A stat that gives no answer: counted, so the cap holds.
-            count += 1
-            continue
-        if begun is not None and (int(pid), begun) in holders:
-            count += 1
-    return count
+        if any(provider_of(m).strip().lower() == model_chain.GO_PROVIDER
+               for m in models):
+            yield int(pid), argv
+
+
+def _holder(pid, proc_root):
+    """The process's live_holder, or None when its stat gives no answer."""
+    try:
+        return admission_reservations.live_holder(pid, proc_root)
+    except (OSError, ValueError):
+        return None
+
+
+def running_go_jobs(proc_root, own_pid, home=None, own_keys=()):
+    """The Go foremen in /proc, but `own_pid`, reserved before this run.
+
+    Admission reserves each run before foreman judges its cap, so the cap
+    counts a Go foreman (_go_foremen) only through an open reservation of
+    admission's ledger under `home` that it started, carrying its
+    --reservation-id or being its holder, and that was reserved before
+    this run's own: those it carries (`own_keys`) or holds. So the first
+    GO_MAX_JOBS reserved run and the next waits
+    (formal/admission_one_slot.tla, capOrdered, F1260). A run with no
+    open key of its own, with no `home`, no ledger or one that cannot be
+    read, counts every Go foreman: nothing orders them.
+
+    Counted from /proc rather than the dashboard's running.json, which lists
+    Claude subagents and not foreman jobs, and which lags by a refresh.
+    """
+    reservations = ledger_reservations(home)
+    own = admission_reservations.started_keys(
+        reservations, own_keys,
+        _holder(own_pid, proc_root)) if reservations is not None else []
+    return sum(1 for pid, argv in _go_foremen(proc_root, own_pid)
+               if not own or any(
+                   position < own[0]
+                   for position in admission_reservations.started_keys(
+                       reservations, flag_values(argv, ("--reservation-id",)),
+                       _holder(pid, proc_root))))
 
 
 # A bound on waiting for admission.py or the Workers AI meter, not a
@@ -4889,8 +4887,9 @@ def run_foreman(
     deferral and no answer write none) at every return, for
     wake_orchestrator.
 
-    For an opencode-go/* model foreman also counts the other opencode-go
-    foreman jobs in proc_root (/proc) and refuses a third (GO_MAX_JOBS), then
+    For an opencode-go/* model foreman also counts the opencode-go foreman
+    jobs in proc_root (/proc) that admission reserved before this run
+    (running_go_jobs) and refuses a third (GO_MAX_JOBS), then
     reads the Go reserve (reserve_cmd runs cost_model.py, default beside this
     file; skipped with min_weekly_pct 0) and refuses a job that would dip into
     it. deciding_review says the job is a deciding review (read-only only; its
@@ -5296,9 +5295,9 @@ def run_foreman(
                 return refuse_capacity(why, [route_entry(route_name, model)])
 
         # The cap needs no meter, so it comes first.
-        running = (running_go_jobs(proc_root, os.getpid(),
-                                   environ.get("HOME", "/"))
-                   if go_models else 0)
+        running = (running_go_jobs(
+            proc_root, os.getpid(), environ.get("HOME"),
+            [reservation_id] if reservation_id else []) if go_models else 0)
         if running >= GO_MAX_JOBS:
             why = (f"{running} opencode-go foreman jobs are already "
                    f"running; at most {GO_MAX_JOBS} may run at once")

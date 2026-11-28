@@ -1972,6 +1972,39 @@ class CostPickTest(unittest.TestCase):
         self.assertIsNone(view(["pb/large#medium"])["pb/large#medium"][
             "refused"])
 
+    def test_a_foreman_holding_an_open_key_fills_the_pool_in_the_view(self):
+        """The pick's view counts the holder of an open key (F1260).
+
+        The foreman carries no --reservation-id; it is the holder, by pid
+        and start time, of a key open in the ledger under HOME, so the
+        pool's one slot is full."""
+        home = os.path.join(self.dir, "home")
+        os.makedirs(os.path.join(home, ".cache", "dcfs"))
+        self.write(os.path.join(home, ".cache", "dcfs",
+                                "admission_reservations.json"),
+                   json.dumps({"version": 1, "breaches": {},
+                               "reservations": {"held": {
+                                   "owner": "o", "provider": "pb",
+                                   "created_at": "2026-11-28T00:00:00+00:00",
+                                   "charges": {}, "kind": "launch",
+                                   "slot_pools": ["PB"],
+                                   "holder": {"pid": 4242,
+                                              "start_time": "777"}}}}))
+        pools = self.write(os.path.join(self.dir, "pools.toml"),
+                           '[[pool]]\nname = "PB"\nkind = "session"\n'
+                           'providers = ["pb"]\nwindow_seconds = 0\n'
+                           'concurrency = 1\n')
+        proc = os.path.join(self.dir, "proc")
+        os.makedirs(os.path.join(proc, "4242"))
+        self.write(os.path.join(proc, "4242", "cmdline"),
+                   "python3\0foreman.py\0--model\0pb/large\0")
+        self.write(os.path.join(proc, "4242", "stat"),
+                   "4242 (python3) S %s 777\n" % " ".join(["0"] * 18))
+        view = model_chain.default_admission_view(
+            {"HOME": home, "DCFS_POOLS": pools}, NOW, proc_root=proc)
+        self.assertIn("concurrency limit", view(["pb/large#medium"])[
+            "pb/large#medium"]["refused"])
+
     def test_a_bad_window_length_is_no_answer_to_the_pick(self):
         # admission.read_pools refuses it, so pick_view never weighs a
         # pool whose window_seconds = false would pass as zero-length.

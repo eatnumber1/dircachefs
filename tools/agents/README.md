@@ -1634,8 +1634,15 @@ model chain's pick (`admission.pick_view`), the sweep's idle tells
 (`deferred_launch.py`) and foreman's cap of two Go jobs
 (`GO_MAX_JOBS`) count only the foremen that carry an open reservation or
 are its holder, so a launch not yet admitted, or deferring, takes no
-place in any of them. With no ledger to read, the sweep and the Go cap
-count every foreman, so the cap still holds.
+place in any of them. Admission reserves a Go run before foreman judges
+the cap, so the cap counts only the Go foremen whose open reservation
+was reserved before the run's own (by created time, then key): the
+first two reserved start and the next waits (`capOrdered` in the
+model). A missing ledger is an empty one. The sweep counts every
+foreman when there is no HOME or the ledger cannot be read or is not a
+ledger object; the Go cap counts every Go foreman when the run holds
+and carries no open key, which covers no HOME, a missing ledger and
+one that cannot be read, so the cap still holds.
 
 The walk is `admission.decide`, implementing
 `formal/admission_waiting_set.tla:WalkStep`: live inherited rank, then

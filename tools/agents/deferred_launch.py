@@ -823,32 +823,29 @@ def sweep_state(pools, err):
 def read_ledger():
     """Admission's reservation ledger, a dict with a dict of reservations.
 
-    A missing ledger has none. Raises OSError, or ValueError when it is not
-    such an object.
+    A missing ledger has none (admission_reservations.read_body). Raises
+    OSError, or ValueError when there is no HOME to find it under or it
+    is not such an object.
     """
-    path = _admission().expand(_admission().DEFAULT_RESERVATIONS)
-    try:
-        with open(path, encoding="utf-8") as f:
-            ledger = json.load(f)
-    except FileNotFoundError:
-        ledger = {"reservations": {}}
-    if (not isinstance(ledger, dict)
-            or not isinstance(ledger.get("reservations", {}), dict)):
-        raise ValueError("not a ledger object of reservations")
-    return ledger
+    admission = _admission()
+    path = admission.expand(admission.DEFAULT_RESERVATIONS)
+    if path is None:
+        raise ValueError("no HOME to find the ledger under")
+    return admission.admission_reservations.read_body(path)
 
 
 def admitted_running(proc_root):
     """The models of each foreman in `proc_root` an open reservation started.
 
     admission.reserved_running over the ledger (read_ledger): a foreman
-    not yet admitted, or deferring, fills no pool (F1260). With no ledger
-    readable, every foreman counts (admission.running_models), so an
-    unreadable ledger tells no pool idle that a run may fill.
+    not yet admitted, or deferring, fills no pool (F1260). With no HOME,
+    or a ledger that cannot be read or is not a ledger object, every
+    foreman counts (admission.running_models), so the gap tells no pool
+    idle that a run may fill. A missing ledger is an empty one.
     """
     admission = _admission()
     try:
-        reservations = read_ledger().get("reservations", {})
+        reservations = read_ledger()["reservations"]
     except (OSError, ValueError):
         return admission.running_models(proc_root, {os.getpid()})
     return admission.reserved_running(reservations, proc_root,
