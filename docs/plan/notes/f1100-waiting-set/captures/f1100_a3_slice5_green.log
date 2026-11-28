@@ -1,0 +1,19 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_output=errors --nocache_test_results --test_summary=short //tools/agents:foreman_test //tools/agents:admission_test //tools/agents:admission_reservations_test //tools/agents:deferred_launch_test //tools/agents:dashboard_lanes_test //tools/agents:dashboard_test //tools/agents:foreman_session_test //formal:admission_join_withdraw_test //formal:known_bug_admission_join_withdraw_no_mark_test //formal:known_bug_admission_join_withdraw_release_first_test //formal:known_bug_admission_join_withdraw_cancel_first_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: 7a273cbe2, tree 885cabf7d79f
+exit: 0
+date: 2026-11-28T07:10:40Z
+---
+//formal:admission_join_withdraw_test                                    PASSED in 1.6s
+//formal:known_bug_admission_join_withdraw_cancel_first_test             PASSED in 1.4s
+//formal:known_bug_admission_join_withdraw_no_mark_test                  PASSED in 1.5s
+//formal:known_bug_admission_join_withdraw_release_first_test            PASSED in 1.7s
+//tools/agents:admission_reservations_test                               PASSED in 2.7s
+//tools/agents:admission_test                                            PASSED in 9.2s
+//tools/agents:dashboard_lanes_test                                      PASSED in 7.6s
+//tools/agents:dashboard_test                                            PASSED in 3.0s
+//tools/agents:deferred_launch_test                                      PASSED in 1.1s
+//tools/agents:foreman_session_test                                      PASSED in 37.0s
+//tools/agents:foreman_test                                              PASSED in 214.5s
+
+Executed 11 out of 11 tests: 11 tests pass.

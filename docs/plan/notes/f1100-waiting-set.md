@@ -3650,13 +3650,10 @@ refusal; `EVENT_RETENTION`, an existing bound, is far past it (Main's,
 waiting. Cancel reads its caller under
 `--running-from-proc`, which foreman passes as its checks do, and a
 caller that has gone holds nothing; a withdraw that raises in the join's
-cleanup is said on stderr, and the join's own error goes on. Until the
-slice 3 fixes (below), such a run asked plain checks before its join,
-and a later check's refusal ended `admission_refusal`'s `Unstarted`,
-which released the earlier checks' reservations before the join
-(`foreman_test.py`, `test_a_job_of_two_models_joins_once_with_both`
-wanted check, check, reservation-failed, then the join). The run now
-asks once, by its join, and the test wants that one call.
+cleanup is said on stderr, and the join's own error goes on. Such a run
+asks once, by its join, so no check of its own holds a reservation
+before the join (`foreman_test.py`,
+`test_a_job_of_two_models_joins_once_with_both`, wants that one call).
 
 A withdraw that removes K drops its mark, as `Ledger.withdraw` does, and
 one that leaves K keeps it. The arms of the model's `Withdraw` are
@@ -3904,31 +3901,39 @@ Main judged the trailer as rewritten, which 785edb420 rebuilt carries as
 `refs/keep/f1100-a3-judged-278ca5fca`; each judgment holds for its
 reason whatever the commit's hash.
 
-**The deciding review's slice 3 fixes.** The review found four defects
-in the code, and each fix follows the model as it stands, which needed
-no change (Main, 2026-11-27: "Model first for both").
-`formal/admission_waiting_set.tla:Request` is already one transaction:
-the check, the join and the decision of the set. Every capacity decision
-is AllowedIn's, whose FreeSlot counts Slot, the entries reserved or
-running on the pool, so a set reservation not yet started holds its
-slot against every request.
+**A started job's end, its one slot, and the one ask.** Each of these
+follows the model as it stands, which needs no change (Main,
+2026-11-27: "Model first for both").
+`formal/admission_waiting_set.tla:Request` is one transaction: the
+check, the join and the decision of the set. Every capacity decision is
+AllowedIn's, whose FreeSlot counts Slot, the entries reserved or running
+on the pool, so a set reservation not yet started holds its slot
+against every request.
 
-- A started run completed none of its reservations, so once its holder
-  exited, release_dead failed the open one and dropped its charge before
-  a reading covered the spend. The run now completes, at its every end,
-  each key it started with (End).
-- A job admitted at its join runs with no `--reservation-id`, so its
-  process and its reservation each held a slot. Admission now takes a
-  reservation's holder, by its pid and start time, as its started job.
-- A plain check judged without the set's reservations. It now releases
-  dead holders and counts the set's slots as a decision does. A session's
-  turn and a deferred record's run ask so, outside the set's order,
-  until plan items 4 and 5 make them entries.
-- A run that may wait asked a plain check and then joined; it now asks
-  once, by its join, as Request is.
+- A started run completes, at its every end, each key it started with
+  (End). An open one would be failed by release_dead once its holder
+  exits, and its charge dropped before a reading covers the spend.
+- A job admitted at its join runs with no `--reservation-id`; admission
+  takes a reservation's holder, by its pid and start time, as its
+  started job, so the job and its reservation hold one slot.
+- A plain check fails the reservations of dead holders (Fail), reading
+  the holders in `/proc` when it is given no `--running-from-proc`, as a
+  session's turn (`tools/agents/foreman_session.py`) and an Agent
+  subagent (`tools/agents/agent_guard.py`) give none. It then counts the
+  set's slots as a decision does. A session's turn and a deferred
+  record's run ask so, outside the set's order, until plan items 4 and
+  5 make them entries.
+- A run that may wait asks once, by its join, as Request is, so it
+  cannot pass an entry waiting on its pools between two calls.
+- A cancel judges a served mark at its own time (`--now`, or the
+  clock), so a mark past its end answers that the entry is gone even
+  before a check or decide drops it.
+- The starter's run of an admitted entry (`--reservation-id`) that one
+  of foreman's own capacity checks defers wakes no one: its launcher
+  heard of the job when it joined the set.
 
-The dashboard's parse of foreman's argv also takes `--reservation-id`'s
-value. The tests fail first, at tree fd8586de9cde, in
+The dashboard's parse of foreman's argv takes `--reservation-id`'s
+value. The tests of the first four fail first, at tree fd8586de9cde, in
 `captures/f1100_a3_slice3_red.log`:
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_slice3_red.log
@@ -3984,27 +3989,15 @@ A fourth change is an expected value: the admission calls of
 the one ask.
 Main judged it, kept as `refs/keep/f1100-a3-judged-b701bb60c`, and
 ruled that no reword follows (Main, 2026-11-27, under F1250 3a: a false
-message found in review is fixed on top, and the land's squash message
-names the replaced assertions truly, without "none removed or
-loosened"):
+commit message is fixed on top, and the land's squash message names the
+replaced assertions truly, without "none removed or loosened"):
 
 Weakens-judged: b701bb60c (Main, 2026-11-27: accepted: the assertions
 of the two-call join are replaced by the one-ask ruling's, and the
 starter's run now asserts its reservation-complete)
 
-**The re-review of the slice 3 fixes.** It found a plain check failing
-dead holders' reservations only under `--running-from-proc`, which a
-session's turn (`tools/agents/foreman_session.py`) and an Agent
-subagent (`tools/agents/agent_guard.py`) never give, so an open set
-reservation whose holder died kept its slot and charge against them
-(`formal/admission_waiting_set.tla:Fail`). `admission.py`'s `_check`
-now reads the holders in `/proc` without the flag, as cancel, waiting,
-decide and a join do. It also found three texts that still described a
-join after a refusal, or admission's refusal leaving a deferred record
-(`formal/README-admission-join-withdraw.md`, `deferred_launch.py`'s
-docstring, foreman's `--no-defer` help), and this note's account of the
-checks before a join, all now fixed. The test fails first, at tree
-7b1924b8c3b5, in `captures/f1100_a3_slice4_red.log`:
+The test of a plain check given no `--running-from-proc` fails first,
+at tree 7b1924b8c3b5, in `captures/f1100_a3_slice4_red.log`:
 
 ```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_slice4_red.log
 AssertionError: Tuples differ: (1, '') != (0, 'admitted: test/m\nreservation: plain\n')
@@ -4023,6 +4016,32 @@ Executed 11 out of 11 tests: 11 tests pass.
 
 They are kept as `refs/keep/f1100-a3-cap-68fda9e60` and
 `refs/keep/f1100-a3-cap-4d21cb547`, the commits they ran at, with the
+trees of the branch's tests and code commits.
+
+The tests of a cancel's mark and of the starter's deferred run fail
+first, at tree 9e85689ae5f4, in `captures/f1100_a3_slice5_red.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_slice5_red.log
+AssertionError: 5 != 1 : admission: entry k was served by a decision: its reservation has gone since
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_slice5_red.log
+AssertionError: Lists differ: ['25.96 finished: deferred: Gemini weekly [182 chars].md'] != []
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_slice5_red.log
+Executed 2 out of 2 tests: 2 fail locally.
+```
+
+With the code, at tree 885cabf7d79f, they pass with the rest, in
+`captures/f1100_a3_slice5_green.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_a3_slice5_green.log
+Executed 11 out of 11 tests: 11 tests pass.
+```
+
+They are kept as `refs/keep/f1100-a3-cap-0e8824872` and
+`refs/keep/f1100-a3-cap-7a273cbe2`, the commits they ran at, with the
 trees of the branch's tests and code commits.
 
 **Which events run Decide:**
