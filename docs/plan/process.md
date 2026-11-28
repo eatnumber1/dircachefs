@@ -3745,8 +3745,10 @@ first.
     is one a chain entry draws and the turn does not, with a free slot, an
     unmarked chained model that would fit under the ceiling and line of
     every pool it draws, and a known drainer; a launch names its turn by
-    `DCFS_TURN_RESERVATION`. A turn whose drainer is gone or unreadable
-    holds no slot. The ceiling and the chain holds still refuse the turn.
+    `DCFS_TURN_RESERVATION`. A turn whose drainer is gone holds no slot,
+    and a drainer's stat that is malformed or cannot be read is no answer,
+    as for a reservation's holder. The ceiling and the chain holds still
+    refuse the turn.
   - **Erlang's work is paced like any other** when pacing is on: F984
     exempted it until quota planning (russ, 2026-11-15: "Make sure the
     exemption is removed once we have quota planning"), and F971 removed

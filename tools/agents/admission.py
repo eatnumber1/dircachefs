@@ -3112,9 +3112,10 @@ def _judge_dispatch(args, ledger, pools, history, job, running, now, key,
     (idle_worker_pools, F1263).
 
     No answer is no exemption: a model whose marks cannot be read is taken
-    as marked, and a turn whose drainer is gone or cannot be read is
-    exempt for no pool and recorded as no open turn, since nothing could
-    tell when its slot is free again (Ledger.release_dead)."""
+    as marked, and a turn whose drainer is gone is exempt for no pool and
+    recorded as no open turn, since nothing could tell when its slot is
+    free again (Ledger.release_dead). A drainer's stat that is malformed
+    or cannot be read raises, as for a reservation's holder."""
     availability = model_chain.state_path(args.availability, os.environ)
 
     def blocked(model):
@@ -3123,11 +3124,8 @@ def _judge_dispatch(args, ledger, pools, history, job, running, now, key,
         except model_chain.ChainError:
             return True
 
-    try:
-        job["turn_holder"] = admission_reservations.live_holder(
-            os.getppid(), proc_root)
-    except ValueError:
-        job["turn_holder"] = None
+    job["turn_holder"] = admission_reservations.live_holder(
+        os.getppid(), proc_root)
     job["dispatch_pools"] = [] if job["turn_holder"] is None else (
         idle_worker_pools(ledger, pools, history, job, running, now, key,
                           blocked))

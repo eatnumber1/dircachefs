@@ -2175,17 +2175,19 @@ holds a record until a time and is set by no caller yet.
   coordinator's turn while a worker pool sits idle with room (F1263,
   `admission.idle_worker_pools`, `formal/admission_dispatch_pace.tla`):
   the turn's seat is named by `--session-state` with `--chain-from`, and
-  its drainer, check's parent, must be readable. The pool is one a chain
+  its drainer, check's parent, must be alive. The pool is one a chain
   entry draws and the turn does not. It is free: no running job, no open
   reservation's slot and no live open exempt turn. An unmarked chained
   model of it would fit a worker job under the ceiling and line of every
   pool that model draws. The exempt turn holds that pool's slot in the
   ledger's `turns` while it is open; the ledger drops it once its drainer
-  is gone or unreadable. The ledger's `exemptions` keep the coordinator
-  from another exemption for a pool its exempt turn launched nothing on,
-  until a launch of one of its turns there (`--dispatching-turn`, which
-  foreman passes from `DCFS_TURN_RESERVATION`). The ceiling and the chain
-  holds still apply. A pace refusal is a capacity refusal (exit 1)
+  is gone. A drainer's stat that is malformed or cannot be read is no
+  answer (exit 3), as for a reservation's holder. The ledger's
+  `exemptions` keep the coordinator from another exemption for a pool its
+  exempt turn launched nothing on, until a launch of one of its turns
+  there (`--dispatching-turn`, which foreman passes from
+  `DCFS_TURN_RESERVATION`). The ceiling and the chain holds still apply.
+  A pace refusal is a capacity refusal (exit 1)
   ([the rule](../../docs/rules/process/pace-week-pools-until-planning.md)).
 - The API credit (a pool that `admission.funds_api`: its `providers` list
   `api` or a `routes` prefix takes `api/`) is a promotional grant that

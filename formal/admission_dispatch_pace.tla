@@ -105,10 +105,7 @@ Die(c) == /\ turn[c] # "none" /\ alive[c]
           /\ UNCHANGED <<tick, used, queued, turn, launched, unfed, busy,
                          room>>
 (* The ledger drops the turn of a drainer seen gone                      *)
-(* (admission_reservations.py:release_dead); "noPrune" never does. The   *)
-(* model assumes a malformed stat means no live process, since the       *)
-(* kernel writes every field of a live task's, so the code's drop on a   *)
-(* malformed stat is this Prune.                                         *)
+(* (admission_reservations.py:release_dead); "noPrune" never does.       *)
 Prune(c) == /\ ~alive[c] /\ Variant # "noPrune" /\ Close(c)
             /\ alive' = [alive EXCEPT ![c] = TRUE]
             /\ UNCHANGED <<tick, used, queued, busy, room>>

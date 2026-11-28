@@ -39,12 +39,11 @@ for.
 - A launch names the turn that made it: foreman passes the turn's
   `DCFS_TURN_RESERVATION` as `--dispatching-turn`, and the launch feeds
   that turn's seat for the launch's pools (`launched`, `unfed`).
-- A turn whose drainer is gone or has a malformed stat is given no
-  exemption. The ledger drops the turn of a drainer seen gone (`Die`,
-  `Prune`), so a drainer that dies before it completes frees its slot
-  (`DeadTurnFreed`). The model assumes a malformed stat means no live
-  process, since the kernel writes every field of a live task's, so the
-  code's drop on a malformed stat is `Prune` too.
+- A turn whose drainer is gone is given no exemption. The ledger drops
+  the turn of a drainer seen gone (`Die`, `Prune`), so a drainer that
+  dies before it completes frees its slot (`DeadTurnFreed`). A drainer's
+  stat that is malformed or cannot be read is no answer, and check
+  refuses, as for a reservation's holder; the model has no such answer.
 
 ## Variants
 
