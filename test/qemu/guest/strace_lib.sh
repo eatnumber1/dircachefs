@@ -283,7 +283,7 @@ strace_golden() {
 # sql_stmts, sql_txns). A count above its budget fails; below it passes
 # (lowering a budget is an edit too, but nothing fails for an improvement).
 
-# Interim headroom (26.17c; russ, 2026-10-18: "Count something
+# Interim headroom (russ, 2026-10-18: "Count something
 # deterministic. But until that's done, add a small headroom right now"): the
 # disk-request counts of io_budgets.txt move with writeback and readahead
 # timing, so with the host's load (CI counted 753 for a budget of 752). Those
