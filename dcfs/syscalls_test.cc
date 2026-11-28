@@ -105,6 +105,34 @@ TEST_F(SyscallsTest, PwriteAndPreadRoundTrip) {
   EXPECT_EQ(buf, data);
 }
 
+TEST_F(SyscallsTest, PwritevAndPreadvRoundTrip) {
+  // pwritev(2) scatters two buffers into the file at a fixed offset and
+  // preadv(2) gathers them back from it, leaving the file offset untouched.
+  const off_t offset = 17;
+  std::string first = "hello ";
+  std::string second = "vectored world";
+  absl::FixedArray<struct iovec> out = {
+      {.iov_base = first.data(), .iov_len = first.size()},
+      {.iov_base = second.data(), .iov_len = second.size()}};
+  ASSERT_OK_AND_ASSIGN(size_t written,
+                       backing::Pwritev(file_, out.data(), out.size(), offset));
+  EXPECT_EQ(written, first.size() + second.size());
+  // The write landed at the offset, not at zero: the file grew past it.
+  ASSERT_OK_AND_ASSIGN(auto st, backing::Fstat(file_));
+  EXPECT_EQ(st.st_size, offset + first.size() + second.size());
+
+  std::string got(first.size() + second.size(), '\0');
+  absl::FixedArray<struct iovec> in = {
+      {.iov_base = got.data(), .iov_len = first.size()},
+      {.iov_base = got.data() + first.size(), .iov_len = second.size()}};
+  ASSERT_OK_AND_ASSIGN(size_t n,
+                       backing::Preadv(file_, in.data(), in.size(), offset));
+  EXPECT_EQ(n, got.size());
+  EXPECT_EQ(got, first + second);
+  // pwritev(2) and preadv(2) do not move the file offset.
+  EXPECT_EQ(*backing::Lseek(file_, 0, SEEK_CUR), 0);
+}
+
 TEST_F(SyscallsTest, FtruncateAndFstat) {
   const off_t new_size = 42;
   EXPECT_THAT(backing::Ftruncate(file_, new_size), IsOk());
