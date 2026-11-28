@@ -307,8 +307,10 @@ def running_models(proc_root, exclude, screens_only=False, started=None,
                     begun = admission_reservations.process_start_time(
                         int(pid), proc_root)
                 except ValueError:
-                    # Unmatched, its reservation keeps its own slot: the
-                    # job counts twice, which overruns no limit.
+                    # A stat with no start time in field 22, malformed or
+                    # cut short: the process is unmatched, so its
+                    # reservation keeps its own slot and the job counts
+                    # twice, which overruns no limit.
                     begun = None
                 if begun is not None:
                     holders[(int(pid), begun)] = StartedJob(
@@ -2053,7 +2055,10 @@ def _settle(ledger, context, now):
 def set_slots(ledger, key, job, pools):
     """Record on `job` the slots the set's open reservations hold.
 
-    Every open reservation but `key`'s holds a slot on its slot pools,
+    It writes job["reserved_slots"] and job["screen_slots"], each a count
+    by pool name, of the reservations of `ledger` on `pools`, the pool
+    dicts judged. Every open reservation but `key`'s holds a slot on its
+    slot pools,
     counted once with the job it started (formal/admission_waiting_set.tla:
     Start, Slot): the foreman that carries its --reservation-id
     (job["started_jobs"]), or the one that is its holder, a join admitted
@@ -2065,7 +2070,7 @@ def set_slots(ledger, key, job, pools):
     """
     started = job.get("started_jobs", {})
     holders = job.get("started_holders", {})
-    pools = {pool["name"]: pool for pool in pools}
+    by_name = {pool["name"]: pool for pool in pools}
     slots, screens = {}, {}
     for other, reservation in ledger.body["reservations"].items():
         if other == key or reservation.get("completed_at"):
@@ -2074,7 +2079,7 @@ def set_slots(ledger, key, job, pools):
         run = started.get(other) or holders.get(
             (holder.get("pid"), holder.get("start_time")))
         for name in reservation.get("slot_pools", []):
-            pool = pools.get(name)
+            pool = by_name.get(name)
             if not (run and pool and _runs_on_provider(pool, run)):
                 slots[name] = slots.get(name, 0) + 1
             if not (run and pool and run.screen and any(
@@ -2834,11 +2839,12 @@ def _check(args, stdout, stderr, replay):
             # A check outside the set (a session's turn, a deferred
             # record's run) counts the slots the set's reservations hold,
             # as the set's own decisions do
-            # (formal/admission_waiting_set.tla:NoConcurrencyOverrun).
-            if args.running_from_proc:
-                ledger.release_dead(
-                    args.running_from_proc,
-                    lambda: started_keys(args.running_from_proc))
+            # (formal/admission_waiting_set.tla:NoConcurrencyOverrun), once
+            # the reservations of dead holders are failed (Fail). A
+            # session's turn and an Agent subagent give no
+            # --running-from-proc, so their holders are read in /proc.
+            proc_root = args.running_from_proc or "/proc"
+            ledger.release_dead(proc_root, lambda: started_keys(proc_root))
             set_slots(ledger, key, job, judged)
             decision = reserved_decision(
                 ledger, judged, view,

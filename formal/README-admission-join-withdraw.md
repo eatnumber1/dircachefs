@@ -1,9 +1,11 @@
 # Withdrawing a join that gave no answer
 
 `admission_join_withdraw.tla` (F1100) checks the cleanup of a join that
-gave no answer. When admission refuses a job, foreman joins the job to
-admission's waiting set as entry K, in one transaction with the decision
-of the whole set (`tools/agents/foreman.py:admission_join`). When that
+gave no answer. A `foreman.py` run that may wait asks admission once, by
+joining the job to admission's waiting set as entry K, in one
+transaction with the decision of the whole set
+(`tools/agents/foreman.py:admission_join`): admitted, K is reserved with
+the joining foreman as its holder; refused, K waits. When that
 join gives no answer, its transaction may have committed or not, so the
 ledger holds one of three states: no entry K, K waiting, or K reserved
 with the joining foreman as its holder. Its launcher is told something,

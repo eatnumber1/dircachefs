@@ -6130,11 +6130,12 @@ def main(argv, environ=os.environ):
         "--no-defer",
         action="store_true",
         help="Refuse with exit 2 when a pool is full, as before: by default "
-        "such a refusal (admission; the Gemini, Claude, agy, Go and Plus "
-        "weekly or five-hour windows; the Go cap and reserve; the Workers AI "
-        "day; the OpenRouter balance or day; the DeepSeek balance) exits 4 "
-        "and leaves a deferred launch (deferred_launch.py) that a sweep "
-        "starts when the pool has room",
+        "admission's refusal exits 4 with the job waiting in admission's "
+        "waiting set, and foreman's own (the Gemini, Claude, agy, Go and "
+        "Plus weekly or five-hour windows; the Go cap and reserve; the "
+        "Workers AI day; the OpenRouter balance or day; the DeepSeek "
+        "balance) exits 4 and leaves a deferred launch (deferred_launch.py) "
+        "that a sweep starts when the pool has room",
     )
     parser.add_argument(
         "--deferred-dir",

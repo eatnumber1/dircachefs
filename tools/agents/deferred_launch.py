@@ -2,12 +2,15 @@
 # SPDX-License-Identifier: MIT
 """Launches that foreman.py deferred instead of refusing (F750 follow-up).
 
-A capacity refusal (admission's exit 1, the quota windows of Gemini, Claude,
+A capacity refusal of foreman's own (the quota windows of Gemini, Claude,
 agy, Go and Plus, the Go cap and reserve, the Workers AI day, the OpenRouter
 balance and day, the DeepSeek balance) is not a "no": the job is fine, the
 pool is full. A check that gives no answer (a meter that cannot be read, a
 price over the cap, a brief) is a "no" and stays foreman's exit 2. foreman.py
-exits 4 and leaves a record here: the argv to run again, the model_chain
+exits 4 and leaves a record here. Admission's refusal leaves none: the job
+waits in admission's waiting set (admission.py `check --join-set`), and
+only a sweep's re-run of a record rewrites that record's reason. A record
+holds the argv to run again, the model_chain
 entries the job needs, the launcher's notify command and why it waits. There
 is no expiry. A record ends on an event only: the job starts, an entry the
 chains listed when it was deferred leaves them, `cancel ID`, or its re-run
