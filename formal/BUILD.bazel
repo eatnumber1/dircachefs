@@ -814,8 +814,9 @@ tlc_test(
 # worker pool sits idle with room, under the ceiling and the chain holds;
 # an exempt turn holds that pool's free slot, and a coordinator whose
 # exempt turn fed nothing there is not exempt for it again until a turn
-# of it launches there. The known bugs are the code before F1263 and four
-# ways to lose a bound; "reach" shows the cell reaches an exempt turn.
+# of it launches there; a dead drainer's turn is dropped. The known bugs
+# are the code before F1263, an exemption for every turn and four ways to
+# lose a bound; "reach" shows the cell reaches an exempt turn.
 tlc_test(
     name = "admission_dispatch_pace_test",
     resources = "small",
@@ -846,6 +847,17 @@ tlc_test(
         ("reach", "NoExemptTurn"),
     ]
 ]
+
+tlc_test(
+    name = "known_bug_admission_dispatch_pace_no_prune_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/admission_dispatch_pace_no_prune.cfg",
+    spec = "admission_dispatch_pace.tla",
+    expect_violation = "Temporal properties were violated",
+)
 
 # Admission's waiting set, over the combined model's predicate.
 tlc_test(

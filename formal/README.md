@@ -86,6 +86,7 @@ Contents:
     [reservation ledger and measured
     coverage](README-admission-reservation-ledger.md),
     [grant pace](README-admission-grant-pace.md),
+    [dispatch pace](README-admission-dispatch-pace.md),
     [join withdraw](README-admission-join-withdraw.md))
 31. [The gate-order model](README-gate-order.md)
 32. [The merge-queue model](README-merge_queue.md)
