@@ -1495,11 +1495,10 @@ without the flag join nothing, and count the slots the set's open
 reservations hold as a decision does, releasing the reservations of dead
 holders first
 (`formal/admission_waiting_set.tla:NoConcurrencyOverrun`); a session's turn
-and a deferred record's run ask so, outside the set's order, until plan
-items 4 and 5. A foreman.py run that may wait asks by its join (above);
-none of these commands starts a reserved job:
-the starter, which lands with this (plan item 3, slice B), starts what a
-decision reserves.
+and a deferred record's run ask so, outside the set's order: neither is
+an entry yet (row F1100). A foreman.py run that may wait asks by its join
+(above); none of these commands starts a reserved job: the starter
+starts what a decision reserves.
 
 `decide` reserves every entry that fits, printing `reserved: ID` per entry
 on stdout and its event kind on stderr. A failed start is released with

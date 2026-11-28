@@ -2106,8 +2106,9 @@ class Unstarted:
         self.keys = []
 
     def start(self):
-        """The job starts: its reservations are its own from here, and
-        its end completes them."""
+        """The job starts: its reservations are its own from here.
+
+        Its end completes them."""
         self.started += self.keys
         self.keys = []
 
@@ -5167,7 +5168,7 @@ def run_foreman(
             priority = 1 if deciding_review else 3
             if deferred_dir is None or deferred_id:
                 # A run that may not wait, or a deferred record's, asks
-                # outside the set, until plan item 5 removes the records.
+                # outside the set's order: it joins no entry (F1100).
                 why = admission_refusal(admission_cmd, entries, priority,
                                         proc_root, environ,
                                         deciding=deciding_review,

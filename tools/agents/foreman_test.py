@@ -10385,8 +10385,9 @@ class OpencodeBackendTest(unittest.TestCase):
             return [json.loads(line) for line in f]
 
     def _checks(self):
-        """The admission calls that check, not those that end a
-        reservation the job holds."""
+        """The admission calls that check.
+
+        Not those that end a reservation the job holds."""
         return [call for call in self._admission_calls()
                 if call[0] == "check"]
 
@@ -10712,8 +10713,7 @@ class OpencodeBackendTest(unittest.TestCase):
                     reserve_entry(10.0),
                     admission_cmd=self._reserving_admission(join=join))
                 self.assertEqual((got, records), (code, []))
-                checks = [call for call in self._admission_calls()
-                          if call[0] == "check"]
+                checks = self._checks()
                 self.assertEqual(checks, self._joins())
                 self.assertEqual(len(checks), 1)
 
@@ -10727,15 +10727,13 @@ class OpencodeBackendTest(unittest.TestCase):
         self._gated(reserve_entry(10.0), step="F972", parent="F1100",
                     admission_cmd=self._reserving_admission(), env=env,
                     deferred_dir=None)
-        check, = [call for call in self._admission_calls()
-                  if call[0] == "check"]
+        check, = self._checks()
         self._forget_admission_calls()
         self._deferring(
             reserve_entry(10.0), step="F972", parent="F1100",
             admission_cmd=self._reserving_admission(), env=env)
 
-        join, = [call for call in self._admission_calls()
-                 if call[0] == "check"]
+        join, = self._checks()
         self.assertIn("--join-set", join)
         launch = json.loads(self._flag(join, "--launch"))
         rest = [arg for arg in join if arg != "--join-set"]

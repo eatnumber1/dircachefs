@@ -2090,8 +2090,9 @@ def set_slots(ledger, key, job, pools):
 
 
 def _capacity_decision(ledger, key, context, now, pacing=None, holder=None):
-    """Run the reservation predicate on the entry's pools, with the slots
-    the set's other reservations hold (set_slots)."""
+    """Run the reservation predicate on the entry's pools.
+
+    With the slots the set's other reservations hold (set_slots)."""
     ledger.reconcile(now, context["job"].get("cost_measurements"))
     job = dict(context["job"])
     set_slots(ledger, key, job, context["pools"])
