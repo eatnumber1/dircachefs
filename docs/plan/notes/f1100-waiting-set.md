@@ -1741,6 +1741,19 @@ They are kept as `refs/keep/f1100-b-cap-b95839df3` and
 code commits for the reader but for the note and its captures, which
 are no input of the runs.
 
+Every capture of the starter above was taken before the branch was
+rebased onto slice A3's landed form (f659d28c2); the commits and trees
+it names are those of the branch before that rebase. At 57710d093,
+tree 76d42cfc139e, the rebased branch with the README naming
+`start_admitted` as the starter, A3's tests, the starter's and both
+models' cells pass with the repository's shape and style checks, in
+`captures/f1100_b_rebased_green.log`, kept as
+`refs/keep/f1100-b-cap-57710d093`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_rebased_green.log
+Executed 18 out of 18 tests: 18 tests pass.
+```
+
 ## The known bugs
 
 Each puts one mistake back (`formal/known_bugs/admission_waiting_set_*.cfg`)

@@ -1,0 +1,29 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_output=errors --nocache_test_results --test_summary=short //tools/agents:foreman_test //tools/agents:admission_test //tools/agents:admission_reservations_test //tools/agents:deferred_launch_test //tools/agents:dashboard_lanes_test //tools/agents:dashboard_test //tools/agents:foreman_session_test //formal:admission_join_withdraw_test //formal:known_bug_admission_join_withdraw_no_mark_test //formal:known_bug_admission_join_withdraw_release_first_test //formal:known_bug_admission_join_withdraw_cancel_first_test //formal:admission_holder_release_test //formal:admission_holder_release_relay_test //formal:known_bug_admission_holder_release_relay_no_wait_test //formal:known_bug_admission_holder_release_scan_first_test //formal:known_bug_admission_holder_release_exit_before_exec_test //tools:repo_shape_test //tools:style_checks_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: 57710d093, tree 76d42cfc139e
+exit: 0
+date: 2026-11-28T09:33:49Z
+---
+Starting local Bazel server (9.2.0) and connecting to it...
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+//formal:admission_holder_release_relay_test                             PASSED in 1.6s
+//formal:admission_holder_release_test                                   PASSED in 1.7s
+//formal:admission_join_withdraw_test                                    PASSED in 1.6s
+//formal:known_bug_admission_holder_release_exit_before_exec_test        PASSED in 1.9s
+//formal:known_bug_admission_holder_release_relay_no_wait_test           PASSED in 1.7s
+//formal:known_bug_admission_holder_release_scan_first_test              PASSED in 1.6s
+//formal:known_bug_admission_join_withdraw_cancel_first_test             PASSED in 1.9s
+//formal:known_bug_admission_join_withdraw_no_mark_test                  PASSED in 1.7s
+//formal:known_bug_admission_join_withdraw_release_first_test            PASSED in 1.7s
+//tools:repo_shape_test                                                  PASSED in 25.8s
+//tools:style_checks_test                                                PASSED in 7.8s
+//tools/agents:admission_reservations_test                               PASSED in 3.1s
+//tools/agents:admission_test                                            PASSED in 10.0s
+//tools/agents:dashboard_lanes_test                                      PASSED in 10.0s
+//tools/agents:dashboard_test                                            PASSED in 3.8s
+//tools/agents:deferred_launch_test                                      PASSED in 2.9s
+//tools/agents:foreman_session_test                                      PASSED in 40.3s
+//tools/agents:foreman_test                                              PASSED in 232.7s
+
+Executed 18 out of 18 tests: 18 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
