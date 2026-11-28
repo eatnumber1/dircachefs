@@ -1526,8 +1526,9 @@ has gone holds nothing, and cancel still removes what no process holds.
 same way, the holder of the open reservation ID, whoever held it, and
 exits 1, saying so and stamping nothing, when ID is completed or gone
 (`formal/admission_holder_release.tla:Stamp`); a caller or ledger that
-cannot be read is no answer, exit 3. All use the same `--reservations` file as `check`. `--now` is a replay time
-that names its timezone, not a timestamp retained in a waiting request.
+cannot be read is no answer, exit 3. All use the same `--reservations`
+file as `check`. `--now` is a replay time that names its timezone, not a
+timestamp retained in a waiting request.
 
 The optional ledger keys are `waiting` (entry id to entry), `arrivals` (the
 nonnegative integer last arrival assigned) and `served` (entry id to the time
@@ -1977,8 +1978,9 @@ every queued reservation but the start in flight's is released
 (`admission.py reservation-failed`); the one in flight is not, since its
 foreman may have stamped itself and started the run that carries it: the
 holder release (`admission_reservations.py:Ledger.release_dead`) fails it
-once its holder has gone, unless a running process carries it. The sweep reads admission's ledger
-for the records after this decision, which writes it.
+once its holder has gone, unless a running process carries it. The sweep
+reads admission's ledger for the records after this decision, which
+writes it.
 
 A record's buckets (F974) are the pools admission charges its entries to
 (`admission.pools_of` over admission's pools file, `DCFS_POOLS`), so pools
