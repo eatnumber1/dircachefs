@@ -136,10 +136,11 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
         `git commit --allow-empty`, when the round has no other fix). The
         correction lands beside the false message: `tools/agents:land`
         merges the branch with `git merge --ff-only` and never squashes
-        (`tools/agents/merge_lane.py`), so both commits reach `main`, and
-        the fix commit is where `main` states the truth (Main's ruling,
-        2026-11-28, not russ's words: it keeps "fixes go on top" without a
-        rebuild and is true of land today).
+        (`tools/agents/merge_lane.py:merge_lane`), and no slice is squashed
+        before land (4a), so both commits reach `main`, and the fix commit
+        is where `main` states the truth (Main's ruling, 2026-11-28, not
+        russ's words: it keeps "fixes go on top" without a rebuild and is
+        true of what land does).
       A check is row F1251 of `docs/plan/followups/`: each round's tip
       descends from the last recorded tip, or carries by `--rebased-from`,
       or is a reword (each commit's tree unchanged and in its place, the
@@ -175,7 +176,8 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       other exit is no verdict. Main stays green: the orchestrator does not land
       the tests-only commit alone. `tools/agents:land` fast-forwards `main`
       over each slice's commits as reviewed, never squashing or
-      cherry-picking them (`tools/agents/merge_lane.py`), so the tests and the
+      cherry-picking them (`tools/agents/merge_lane.py:merge_lane`), and no
+      slice is squashed in the lane before land, so the tests and the
       code arrive in the same land and `main`'s tip is never the tests-only
       commit. The test-first evidence lives on the branch's commits, which
       `main` then holds: the tests-only first commit, and the code commit's
