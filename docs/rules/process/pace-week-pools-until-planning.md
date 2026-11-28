@@ -119,7 +119,11 @@ How to apply while `pace_week_pools` is on (Main's reading, 2026-11-14, of
   description, Main's wording, not russ's words: a coordinator turn
   passes the week-pool pace line while one of its workers' pools sits
   idle with fit work queued; the ceiling still applies). Main bounded it
-  the same day (row F1263): "An exempt turn takes, while it runs, the
+  the same day (row F1263), since, in Main's reading, "Nearly every
+  coordinator delegates through chains that draw Yubaba, Cloudflare, Go
+  or Plus, and some pool of those is idle most of the time", so the
+  unbounded option "exempts almost every turn, and pacing is lost". The
+  bounds: "An exempt turn takes, while it runs, the
   slot of the idle pool it's exempt for, so a second turn isn't exempt
   for the same slot", and "A coordinator whose last exempt turn for a
   pool launched no job there (from the dispatch ledger) isn't exempt for

@@ -7,8 +7,8 @@
 (* nothing there is not exempt for it again until a turn of it launches  *)
 (* there. A turn's drainer may die (Die); pruning (Prune) frees its      *)
 (* slot. Each pool has one slot; the code counts slots against a pool's  *)
-(* concurrency. formal/README-admission-dispatch-pace.md has the rule,   *)
-(* how admission knows each part, the variants and the code map.         *)
+(* concurrency. formal/README-admission-dispatch-pace.md links the rule  *)
+(* and has how admission knows each part, the variants and the code map. *)
 EXTENDS Integers, FiniteSets
 
 CONSTANTS Coordinators, WorkerPools, Feeders, Holder, Hold, Target, Ticks,
@@ -104,8 +104,11 @@ Die(c) == /\ turn[c] # "none" /\ alive[c]
           /\ alive' = [alive EXCEPT ![c] = FALSE]
           /\ UNCHANGED <<tick, used, queued, turn, launched, unfed, busy,
                          room>>
-(* The ledger drops the turn of a drainer seen gone or unreadable        *)
-(* (admission_reservations.py:release_dead); "noPrune" never does.       *)
+(* The ledger drops the turn of a drainer seen gone                      *)
+(* (admission_reservations.py:release_dead); "noPrune" never does. The   *)
+(* model assumes a malformed stat means no live process, since the       *)
+(* kernel writes every field of a live task's, so the code's drop on a   *)
+(* malformed stat is this Prune.                                         *)
 Prune(c) == /\ ~alive[c] /\ Variant # "noPrune" /\ Close(c)
             /\ alive' = [alive EXCEPT ![c] = TRUE]
             /\ UNCHANGED <<tick, used, queued, busy, room>>

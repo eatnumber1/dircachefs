@@ -11,21 +11,12 @@ holder may spend them.
 
 ## The rule
 
-russ, 2026-11-28, chose the option "Exempt dispatching turns" (row F1263).
-The option's description, which is Main's wording and not russ's: a
-coordinator turn passes the week-pool pace line while one of its workers'
-pools sits idle with fit work queued; the ceiling still applies. Main
-bounded it the same day (row F1263), since nearly every coordinator's
-chains draw some pool that idles, and an exemption for any such turn is
-an exemption for every turn:
+The rule is the F1263 bullet of
+[pace week pools until planning](/docs/rules/process/pace-week-pools-until-planning.md),
+with Main's two bounds. The model checks them as:
 
-1. An exempt turn takes, while it runs, the slot of the idle pool it is
-   exempt for, so a second turn is not exempt for the same slot
-   (`OneExemptPerIdleSlot`).
-2. A coordinator whose last exempt turn for a pool launched no job there
-   is not exempt for that pool again until a turn of it does launch there
-   (`ExemptionFollowsDispatch`). Its ordinary paced turns still run
-   whenever the week is under its line, so it is never shut out for good.
+1. The bound on exempt turns at a time: `OneExemptPerIdleSlot`.
+2. Exemption follows dispatch: `ExemptionFollowsDispatch`.
 
 ## How admission knows it
 
@@ -48,10 +39,12 @@ for.
 - A launch names the turn that made it: foreman passes the turn's
   `DCFS_TURN_RESERVATION` as `--dispatching-turn`, and the launch feeds
   that turn's seat for the launch's pools (`launched`, `unfed`).
-- A turn whose drainer cannot be read is given no exemption. The ledger
-  drops the turn of a drainer seen gone or unreadable (`Die`, `Prune`), so
-  a drainer that dies before it completes frees its slot
-  (`DeadTurnFreed`).
+- A turn whose drainer is gone or has a malformed stat is given no
+  exemption. The ledger drops the turn of a drainer seen gone (`Die`,
+  `Prune`), so a drainer that dies before it completes frees its slot
+  (`DeadTurnFreed`). The model assumes a malformed stat means no live
+  process, since the kernel writes every field of a live task's, so the
+  code's drop on a malformed stat is `Prune` too.
 
 ## Variants
 

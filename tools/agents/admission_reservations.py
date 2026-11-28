@@ -684,17 +684,22 @@ class Ledger:
         subprocess.Popen returns only after the exec).
 
         An open coordinator turn (Ledger.seat_turn) is dropped when its
-        drainer is gone or its stat cannot be read, so that a drainer that
-        died before it completed holds no slot for good
-        (formal/admission_dispatch_pace.tla:Prune).
+        drainer is gone, so that a drainer that died before it completed
+        holds no slot for good (formal/admission_dispatch_pace.tla:Prune).
+        A drainer whose stat is malformed is taken as gone too, the one
+        exception to process_start_time's rule: do_task_stat writes every
+        field for a live task (process_start_time's sources), and a turn
+        kept on no answer would hold its pool's slot for every
+        coordinator. A stat that cannot be read at all raises, as for a
+        reservation.
         """
         for key, entry in list(self.body.get("turns", {}).items()):
             holder = entry["holder"]
             try:
-                started = process_start_time(holder["pid"], proc_root)
+                seen = process_start_time(holder["pid"], proc_root)
             except ValueError:
-                started = None
-            if started != holder["start_time"]:
+                seen = None
+            if seen != holder["start_time"]:
                 self.drop_turn(key)
         dead = [key for key, entry in self.body["reservations"].items()
                 if entry.get("holder") is not None
