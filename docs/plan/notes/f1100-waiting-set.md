@@ -2973,7 +2973,7 @@ tlc_test: PASS: found the expected violation: Action property WaitingHopelessUnt
 ```
 
 `meterDrop` is the control of F948's narrowing of the two hopeless
-properties (russ, 2026-11-21, relayed by Main): an entry may leave
+properties (russ, 2026-11-21, relayed by Main, row F1100): an entry may leave
 hopeless only by a reset or a change of its claim, and a step that is
 neither, here a reading that falls, is still caught.
 
@@ -3735,7 +3735,8 @@ captures.
 
 **A join that exits 1.** Python exits 1 on an uncaught exception too,
 which may come before the join's transaction commits, so an exit 1 alone
-does not say the job waits (Erlang, 2026-11-27, row F1100). Foreman reads
+does not say the job waits (Erlang's, 2026-11-27, row F1100, not russ's
+words). Foreman reads
 a join as waiting only when a line of its stderr starts with admission's
 own `admission: waiting as entry KEY: `, wherever it falls, since the
 decision of the whole set may print a line of its own first
@@ -4058,8 +4059,8 @@ Executed 11 out of 11 tests: 11 tests pass.
 ```
 
 The docstring and README name the no-answer verdict and how each kind
-of run asks admission, and row F1100 records the rulings this note
-cites; no behavior changes, and at tree 67aedfaa66f0 everything above
+of run asks admission, and row F1100 records the 2026-11-27 rulings
+above; no behavior changes, and at tree 67aedfaa66f0 everything above
 passes with the repository's shape and style checks, in
 `captures/f1100_a3_slice7_green.log`, kept as
 `refs/keep/f1100-a3-cap-8edbfebca`:

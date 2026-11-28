@@ -758,8 +758,9 @@ class WaitingSetTest(unittest.TestCase):
 
         A session's turn and an Agent subagent check with no
         --running-from-proc, so the holders are read in /proc. head's
-        holder is a pid above Linux's largest pid_max (2**22), which no
-        process has: head is released, and its slot with it.
+        holder is a pid above Linux's largest pid_max (2**22; proc(5),
+        /proc/sys/kernel/pid_max), which no process has: head is
+        released, and its slot with it.
         """
         self.seed_reserved_head()
         self.ledger.body["reservations"]["head"]["holder"] = {

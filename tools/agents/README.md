@@ -1413,7 +1413,9 @@ model_chain entries, the worker's and the review's when the run reviews
 for opencode): a run that may not wait (`--no-defer`) or a sweep's
 re-run (`--deferred-id`) once per entry, and a run that may wait once
 for the whole job, by `check --join-set` with `--model` repeated
-(below). `--model` checks every pool the entry's provider is in.
+(below); a run the starter started (`--reservation-id`) asks nothing and
+completes its reservation at its end. `--model` checks every pool the
+entry's provider is in.
 `--model` may be repeated: a job of several models is one entry and one
 reservation, each model judged by its marks (a no-answer of any model is
 judged first, and a mark does not hide it), drawing every pool any of them
@@ -1904,9 +1906,10 @@ The models are `formal/admission_chain_reference.tla` and
 A capacity refusal says the job is fine and the pool is full: the weekly or
 five-hour windows (Gemini, Claude, agy, Go, Plus), the Go cap and reserve, the
 Workers AI day, the OpenRouter balance and day and the DeepSeek balance.
-Admission's exit 1 is one too, but a run that is not a sweep's joins
-admission's waiting set instead, exits 4 and leaves no record (see
-[admission](#admission)); a sweep's run rewrites its record's reason (below).
+Admission's exit 1 is one too, but a run that may wait (no `--no-defer`) and
+is not a sweep's joins admission's waiting set instead, exits 4 and leaves no
+record (see [admission](#admission)); a `--no-defer` run is refused (exit 2),
+and a sweep's run rewrites its record's reason (below).
 On the other refusals `foreman.py` by default exits 4 and leaves a record in
 `~/.cache/dcfs/deferred-launches/` (`--deferred-dir`): the argv to run again
 (without `--detach`), the model_chain entries and their providers, the reason,
