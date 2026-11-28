@@ -19,13 +19,17 @@ While the joiner cleans up, other callers decide. Another join's walk may
 reserve K for others: a reservation with no holder
 (`tools/agents/admission_reservations.py:Ledger.unclaim`). The starter's
 decide reserves K, or claims that reservation, for itself in its own
-transaction (`admission.py`'s decide). The starter then starts the job
-from what its decision gave it, and reads the ledger no more. After the
-start, K's reservation may go in three ways:
+transaction (`admission.py`'s decide). The starter then reads the launch
+object K's reservation keeps and starts the job from it
+(`tools/agents/deferred_launch.py:_start_reserved`), and on an unwind it
+reads the ledger again for which keys are turns'. Those reads change
+nothing, and the model abstracts them: its starter starts the job from
+its decision. After the start, K's reservation may go in three ways:
 
-- a start that fails releases it: the start-failed event, or the run's own
-  release when a later check refuses it, and the job waits as a deferred
-  record;
+- a start that fails releases it, in one of two ways: the start-failed
+  event, after which the starter tells the launcher and no record is
+  left; or the run's own release when a later check refuses it on
+  capacity (exit 4), after which the job waits as a deferred record;
 - the holder's end releases it (`Ledger.release_dead`);
 - it completes.
 

@@ -1456,9 +1456,11 @@ after it (`formal/admission_join_withdraw.tla:Withdraw`, Variant
 "tombstone"): the run is refused, exit 2. When a starter holds the entry's
 reservation, the cancel leaves it (exit 4), and when a decision served the
 entry and its reservation has gone since (exit 5: a failed start, its
-holder's end or completion), the job started or waits as a deferred
-record; either way the run exits 4 waiting as the entry. When the cancel
-gives no answer, or raises, the run exits 3 (a raise goes on as the join's
+holder's end or completion), the job started, or its start failed: after
+the start-failed event the starter tells the launcher and no record is
+left, and after a later check's capacity refusal the job waits as a
+deferred record. Either way the run exits 4 waiting as the entry. When the
+cancel gives no answer, or raises, the run exits 3 (a raise goes on as the join's
 own error), saying that the entry may still be served and that
 `admission.py waiting` lists it. A sweep's run of a record
 (`--deferred-id`) still rewrites its record (below). A run the starter

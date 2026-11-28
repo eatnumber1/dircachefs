@@ -48,8 +48,9 @@ Running == proc[Last] = "running"
 (* child's Exec, after which the child is a foreman.py process whose     *)
 (* argv carries --reservation-id K, as                                   *)
 (* tools/agents/admission.py:running_models reads it: the first step at  *)
-(* which the scan can see K. The starter does not read the ledger again  *)
-(* first: its reservation is its own.                                    *)
+(* which the scan can see K. The code's starter first reads the launch   *)
+(* object K's reservation keeps (deferred_launch.py:_start_reserved), a  *)
+(* read that changes nothing, which the model abstracts.                 *)
 Fork == /\ alive /\ proc[1] = "none" /\ proc' = [proc EXCEPT ![1] = "forked"]
         /\ UNCHANGED <<alive, holder, res, pc, seenDead, listed, seenStarted>>
 Exec(i) == /\ i \in Procs /\ proc[i] = "forked"
