@@ -739,6 +739,20 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(set(self.saved().body["reservations"]), {"next"})
         self.assertEqual(set(self.saved().waiting()), {"later"})
 
+    def test_a_plain_check_counts_the_slot_of_a_set_reservation(self):
+        """formal/admission_waiting_set.tla:Slot, NoConcurrencyOverrun.
+
+        head is reserved and not started, on the one slot of pool one; a
+        check outside the set (a session's turn, a deferred record's run)
+        is refused that slot as a join is, and reserves nothing.
+        """
+        self.seed_reserved_head()
+        status, out, err = self.cli(self.argv("plain", extra=(
+            "--now", NOW.isoformat(), "--running-from-proc", str(self.proc))))
+        self.assertEqual((status, out), (1, ""))
+        self.assertIn("concurrency", err)
+        self.assertEqual(set(self.saved().body["reservations"]), {"head"})
+
     def test_completed_charge_is_not_released_with_a_dead_holder(self):
         """formal/admission_waiting_set.tla:End/Read, not Fail after End."""
         self.seed_reserved_head()
@@ -775,6 +789,32 @@ class WaitingSetTest(unittest.TestCase):
                                  "reserved: next\n")
                 self.assertEqual(set(self.saved().body["reservations"]),
                                  {"head", "next"})
+
+    def test_a_job_admitted_at_its_join_uses_one_slot(self):
+        """formal/admission_waiting_set.tla:Start/Slot count an entry once.
+
+        A join admitted at once leaves its foreman running with no
+        --reservation-id: that process is the reservation's holder, so it
+        is head's started job, and under a limit of 2 next still fits.
+        """
+        self.free_pool(concurrency=2)
+        self.ledger = admission_reservations.Ledger({
+            "version": 1, "reservations": {}, "breaches": {}})
+        self.join("head")
+        self.ledger.reserve("head", "owner", "test", {}, NOW, holder={
+            "pid": 987653, "start_time": "100"})
+        self.join("next")
+        self.holder_stat(987653)
+        (self.proc / "987653" / "cmdline").write_bytes("\0".join((
+            "python3", "foreman.py", "--model", "test/m")).encode() + b"\0")
+        index = self.ledger.waiting()["next"]["argv"]
+        index += ["--running-from-proc", str(self.proc)]
+        self.publish()
+        self.assertEqual(
+            self.command("decide", "--running-from-proc", str(self.proc))[1],
+            "reserved: next\n")
+        self.assertEqual(set(self.saved().body["reservations"]),
+                         {"head", "next"})
 
     def started_head(self, pools_toml, chain_model,
                      which=("--model", "test/m")):

@@ -1534,6 +1534,16 @@ class ForemanArgvTest(unittest.TestCase):
         self.assertEqual(got["lane"], "/l/lane-4")
         self.assertEqual(got["branch"], "")
 
+    def test_a_reservation_id_before_the_positionals_takes_its_value(self):
+        # The starter's argv may put --reservation-id K anywhere; its
+        # value is no step, lane or branch.
+        argv = ["python3", "foreman.py", "--reservation-id", "K", "25.33",
+                "/l/lane-2", "step-25.33", "/p.md", "--single"]
+        got = dashboard.parse_foreman_argv(argv)
+        self.assertEqual(
+            (got["step"], got["lane"], got["branch"]),
+            ("25.33", "/l/lane-2", "step-25.33"))
+
     def test_other_programs_are_not_foreman(self):
         self.assertIsNone(dashboard.parse_foreman_argv(
             ["vim", "tools/agents/foreman.py"]))

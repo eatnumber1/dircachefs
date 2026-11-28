@@ -10344,20 +10344,22 @@ class OpencodeBackendTest(unittest.TestCase):
 
     # Admission control (F430, F494): one call into admission.py.
 
-    def _admission(self, code, said="", silent=False):
+    def _admission(self, code, said="", silent=False, cancel=None):
         """An admission command that logs its argv and exits `code`; it
         admits, as admission.py does, by saying `admitted: MODEL` unless
-        `silent`."""
+        `silent`. A `cancel` exits `cancel` instead, when given."""
         log = os.path.join(self.root, "admission.log")
         script = os.path.join(self.root, "fake_admission.py")
         with open(script, "w", encoding="utf-8") as f:
             f.write("import json, sys\n"
                     "open(%r, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
+                    "if %r and sys.argv[1] == 'cancel':\n"
+                    "    sys.exit(%r)\n"
                     "sys.stderr.write(%r)\n"
                     "if %r:\n"
                     "    print('admitted: ' + sys.argv[3])\n"
-                    "sys.exit(%d)\n" % (log, said, code == 0 and not silent,
-                                         code))
+                    "sys.exit(%d)\n" % (log, cancel is not None, cancel, said,
+                                         code == 0 and not silent, code))
         return [sys.executable, script]
 
     def _admission_calls(self):
@@ -10366,6 +10368,12 @@ class OpencodeBackendTest(unittest.TestCase):
             return []
         with open(path, "r", encoding="utf-8") as f:
             return [json.loads(line) for line in f]
+
+    def _checks(self):
+        """The admission calls that check, not those that end a
+        reservation the job holds."""
+        return [call for call in self._admission_calls()
+                if call[0] == "check"]
 
     def _reserving_admission(self, acts=None, release=0, join="wait",
                              withdraw=0):
@@ -10547,6 +10555,38 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(len(self._check_ids()), 1)
         self.assertEqual(self._released(), [])
 
+    def _completed(self):
+        """The keys of the admission calls that complete reservations."""
+        return [call[call.index("--reservation-id") + 1]
+                for call in self._admission_calls()
+                if call[0] == "reservation-complete"]
+
+    def test_a_started_job_completes_its_reservations_at_its_end(self):
+        # A started job's end completes its reservations
+        # (formal/admission_waiting_set.tla:End): a holder that has exited
+        # then leaves their charges to the reading that covers the spend,
+        # where release_dead would fail an open one and drop its charge.
+        # The starter's reservation (reservation_id) is completed too.
+        for name, raised, kwargs in (
+                ("ends", None, {}),
+                ("raises", RuntimeError("injected"), {}),
+                ("starter's", None, {"reservation_id": "K"})):
+            with self.subTest(name):
+                self._forget_admission_calls()
+                with contextlib.ExitStack() as stack:
+                    if raised:
+                        stack.enter_context(mock.patch.object(
+                            foreman.RunJournal, "acting_as",
+                            side_effect=raised))
+                        stack.enter_context(
+                            self.assertRaisesRegex(RuntimeError, "injected"))
+                    self._gated(reserve_entry(10.0),
+                                admission_cmd=self._reserving_admission(),
+                                **kwargs)
+                keys = ["K"] if kwargs else self._check_ids()
+                self.assertEqual(self._completed(), keys)
+                self.assertEqual(self._released(), [])
+
     def test_a_later_check_refused_releases_the_earlier_ones(self):
         # F1226: one model of an orchestrator job admitted and the next
         # refused; the first model's reservation is failed, and only it,
@@ -10644,18 +10684,43 @@ class OpencodeBackendTest(unittest.TestCase):
         # The waiting entry is the job's place: nothing fails it.
         self.assertEqual(self._released(), [])
 
+    def test_a_job_that_may_wait_asks_admission_once_by_its_join(self):
+        # A run that may wait asks with one `check --join-set`, which is
+        # formal/admission_waiting_set.tla:Request, one transaction ordered
+        # with the set: a plain check first could admit it past entries
+        # waiting on its pools (FIFOWithinPriority). Admitted, it starts on
+        # the join's reservation; refused, it waits.
+        for join, code in (("admit", 0), ("wait", 4)):
+            with self.subTest(join=join):
+                self._forget_admission_calls()
+                got, _, records = self._deferring(
+                    reserve_entry(10.0),
+                    admission_cmd=self._reserving_admission(join=join))
+                self.assertEqual((got, records), (code, []))
+                checks = [call for call in self._admission_calls()
+                          if call[0] == "check"]
+                self.assertEqual(checks, self._joins())
+                self.assertEqual(len(checks), 1)
+
     def test_the_join_asks_what_the_check_asked_with_the_launch(self):
         # The stored check is what a decision judges the entry by
-        # (admission.py:_waiting_argv), and the launch is what its starter
-        # starts (admission_reservations.check_launch).
+        # (admission.py:_waiting_argv): the check a run that may not wait
+        # asks, and the launch is what its starter starts
+        # (admission_reservations.check_launch).
         state = "/state/foreman-9.session.json"
+        env = {"DCFS_DISPATCHER_STATE": state, "DCFS_NOT_KEPT": "x"}
+        self._gated(reserve_entry(10.0), step="F972", parent="F1100",
+                    admission_cmd=self._reserving_admission(), env=env,
+                    deferred_dir=None)
+        check, = [call for call in self._admission_calls()
+                  if call[0] == "check"]
+        self._forget_admission_calls()
         self._deferring(
             reserve_entry(10.0), step="F972", parent="F1100",
-            admission_cmd=self._reserving_admission({GO_HAIKU: "refuse"}),
-            env={"DCFS_DISPATCHER_STATE": state, "DCFS_NOT_KEPT": "x"})
+            admission_cmd=self._reserving_admission(), env=env)
 
-        check, join = [call for call in self._admission_calls()
-                       if call[0] == "check"]
+        join, = [call for call in self._admission_calls()
+                 if call[0] == "check"]
         self.assertIn("--join-set", join)
         launch = json.loads(self._flag(join, "--launch"))
         rest = [arg for arg in join if arg != "--join-set"]
@@ -10673,24 +10738,21 @@ class OpencodeBackendTest(unittest.TestCase):
 
     def test_a_job_of_two_models_joins_once_with_both(self):
         # One entry per job, carrying every model of the job (Main's
-        # ruling, row F1100, the note's "A job of two models"): the
-        # worker's check admitted and the review's refused, so the
-        # worker's reservation is failed and the job joins whole.
+        # ruling, row F1100, the note's "A job of two models"): the job
+        # joins whole, in its one ask, and no check of one model reserves
+        # anything to fail.
         code, _, records = self._deferring(
             reserve_entry(10.0), single=False, review_model=FREE_MODEL,
-            admission_cmd=self._reserving_admission({FREE_MODEL: "refuse"}))
+            admission_cmd=self._reserving_admission())
 
         self.assertEqual((code, records), (4, []))
-        worker, review = self._check_ids()[:2]
-        self.assertEqual(self._released(), [[worker]])
         join, = self._joins()
         self.assertEqual([arg for i, arg in enumerate(join)
                           if i and join[i - 1] == "--model"],
                          [GO_HAIKU, FREE_MODEL])
         self.assertEqual([call[0] for call in self._admission_calls()],
-                         ["check", "check", "reservation-failed", "check"])
-        self.assertNotIn(self._flag(join, "--reservation-id"),
-                         (worker, review))
+                         ["check"])
+        self.assertEqual(self._released(), [])
 
     def test_a_join_the_decision_admits_starts_the_job_on_its_reservation(
             self):
@@ -10918,7 +10980,9 @@ class OpencodeBackendTest(unittest.TestCase):
                            admission_cmd=self._reserving_admission())
 
         self.assertEqual(code, 0)
-        self.assertEqual(self._admission_calls(), [])
+        # Its one call completes the reservation at the job's end.
+        self.assertEqual(self._admission_calls(),
+                         [["reservation-complete", "--reservation-id", "K"]])
 
     def test_a_later_refusal_releases_the_starters_reservation(self):
         # A refusal after the start of a job the starter started is a start
@@ -11082,7 +11146,8 @@ class OpencodeBackendTest(unittest.TestCase):
                 code, _, records = self._deferring(
                     reserve_entry(10.0),
                     admission_cmd=self._admission(
-                        code_of_admission, "admission: no answer\n"))
+                        code_of_admission, "admission: no answer\n",
+                        cancel=0))
 
                 self.assertEqual(code, 2)
                 self.assertEqual(records, [])
@@ -11103,7 +11168,7 @@ class OpencodeBackendTest(unittest.TestCase):
         self._gated(admission_cmd=self._admission(0), env={
             "DCFS_WORK_CLAIMS": json.dumps(claims or self.OUTAGE_CLAIMS)},
             step=step, parent=parent)
-        argv = self._admission_calls()[-1]
+        argv = self._checks()[-1]
         return (json.loads(argv[argv.index("--work-claims") + 1])
                 if "--work-claims" in argv else [])
 
@@ -11189,7 +11254,9 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(self._calls(), [], "nothing started")
 
     def test_a_check_that_gives_no_answer_is_refused_not_deferred(self):
-        hang = [sys.executable, "-c", "import time; time.sleep(3600)"]
+        # The join hangs; the withdraw that follows it removes the entry.
+        hang = [sys.executable, "-c", "import sys, time\n"
+                "sys.argv[1] == 'cancel' or time.sleep(3600)"]
         cases = {
             "admission exits 0 without admitted":
                 dict(admission_cmd=self._admission(0, silent=True)),
@@ -11241,7 +11308,7 @@ class OpencodeBackendTest(unittest.TestCase):
             self._gated(reserve_entry(10.0), proc_root=proc,
                         admission_cmd=self._admission(0)), 0)
 
-        call, = self._admission_calls()
+        call, end = self._admission_calls()
         self.assertEqual(call[:5], ["check", "--model", GO_HAIKU,
                                     "--priority", "3"])
         self.assertEqual(call[5:7], ["--running-from-proc", proc])
@@ -11254,13 +11321,16 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(call[11], "--reservation-id")
         self.assertRegex(call[12], r"^foreman-[0-9a-f]{16}-0$")
         self.assertEqual(len(call), 13)
+        # The started job completes it at its end.
+        self.assertEqual(end, ["reservation-complete", "--reservation-id",
+                               call[12]])
 
     def test_a_deciding_review_asks_admission_at_the_first_priority(self):
         self._gated(reserve_entry(10.0), deciding_review=True, single=True,
                     read_only=True, branch=None,
                     admission_cmd=self._admission(0))
 
-        call, = self._admission_calls()
+        call, = self._checks()
         self.assertEqual(call[3:5], ["--priority", "1"])
         self.assertIn("--deciding", call)
 
@@ -11270,7 +11340,7 @@ class OpencodeBackendTest(unittest.TestCase):
             self._gated(reserve_entry(10.0), admission_cmd=self._admission(0),
                         env={"DCFS_DISPATCHER_STATE": state})
 
-            call = self._admission_calls()[-1]
+            call = self._checks()[-1]
 
             self.assertEqual(call[call.index("--coordinator") + 1], want)
 
@@ -11280,7 +11350,7 @@ class OpencodeBackendTest(unittest.TestCase):
                          "/s/foreman-26.session.json",
                          "DCFS_COORDINATOR": "gray"})
 
-        call, = self._admission_calls()
+        call, = self._checks()
 
         self.assertEqual(call[call.index("--coordinator") + 1], "gray")
 
@@ -11291,7 +11361,7 @@ class OpencodeBackendTest(unittest.TestCase):
                     env={"DCFS_DISPATCHER_STATE":
                          "/s/foreman-17.session.json"})
 
-        call, = self._admission_calls()
+        call, = self._checks()
 
         self.assertEqual(call[call.index("--chain-from") + 1], "/s")
         self.assertEqual(call[call.index("--cost-measurements") + 1],
@@ -11300,13 +11370,13 @@ class OpencodeBackendTest(unittest.TestCase):
     def test_a_job_with_no_coordinator_is_not_given_one(self):
         self._gated(reserve_entry(10.0), admission_cmd=self._admission(0))
 
-        call, = self._admission_calls()
+        call, = self._checks()
         self.assertNotIn("--coordinator", call)
 
     def test_a_job_that_is_not_a_deciding_review_is_not_told_so(self):
         self._gated(reserve_entry(10.0), admission_cmd=self._admission(0))
 
-        call, = self._admission_calls()
+        call, = self._checks()
         self.assertNotIn("--deciding", call)
 
     def test_a_named_model_of_a_marked_exhausted_provider_is_refused(self):
