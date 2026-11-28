@@ -14,14 +14,17 @@
 (* detached run and exits while the starter waits for it; "scanFirst"    *)
 (* reads the jobs first; "exitBeforeExec" lets the starter exit between  *)
 (* fork and exec; "relayNoWait" is the relay with a starter that does    *)
-(* not wait. The last three fail the reservation of a running job.       *)
+(* not wait; "unwindRelease" is the relay with a starter that,           *)
+(* unwinding, fails the key of its start in flight itself; "forkUnseen"  *)
+(* is the relay with a scan that does not see process 2 forked and not   *)
+(* yet exec'd. The last five fail the reservation of a running job.      *)
 EXTENDS Naturals
 CONSTANTS Variant
 VARIABLES alive, proc, res, pc, seenDead, listed, seenStarted
 vars == <<alive, proc, res, pc, seenDead, listed, seenStarted>>
 ASSUME Variant \in {"holdersFirst", "relay", "scanFirst", "exitBeforeExec",
-                    "relayNoWait"}
-Relay == Variant \in {"relay", "relayNoWait"}
+                    "relayNoWait", "unwindRelease", "forkUnseen"}
+Relay == Variant \in {"relay", "relayNoWait", "unwindRelease", "forkUnseen"}
 (* The job's processes: 1, the one the starter starts, and 2, the one    *)
 (* process 1 hands the job to when it relays.                            *)
 Procs == IF Relay THEN {1, 2} ELSE {1}
@@ -55,6 +58,18 @@ Hand == /\ Relay /\ proc[1] = "running" /\ proc[2] = "none"
 HandEnd == /\ Relay /\ proc[1] = "running" /\ proc[2] = "running"
            /\ proc' = [proc EXCEPT ![1] = "gone"]
            /\ UNCHANGED <<alive, res, pc, seenDead, listed, seenStarted>>
+(* The starter is interrupted while it waits for process 1               *)
+(* (start_admitted's unwind): subprocess.run sends process 1 SIGKILL,    *)
+(* and on a KeyboardInterrupt waits for it only briefly, so the starter  *)
+(* may exit before process 1 is reaped, and process 1 may die with       *)
+(* process 2 forked and not yet exec'd. A killed process forks nothing   *)
+(* after. "unwindRelease" also fails K here, as reservation-failed of    *)
+(* the start in flight did.                                              *)
+Kill == /\ Relay /\ Variant # "relayNoWait" /\ alive /\ proc[1] = "running"
+        /\ proc' = [proc EXCEPT ![1] = "gone"]
+        /\ res' = IF Variant = "unwindRelease" /\ res = "held"
+                  THEN "failed" ELSE res
+        /\ UNCHANGED <<alive, pc, seenDead, listed, seenStarted>>
 (* The starter exits, after its launch or without one. The design's      *)
 (* obligations: not between its fork and process 1's exec                *)
 (* ("exitBeforeExec" breaks it), and with a relay not before process 1   *)
@@ -76,8 +91,15 @@ ReadHolders == /\ seenDead' = ~alive
                /\ UNCHANGED <<listed, seenStarted>>
 List == /\ listed' = {i \in Procs : proc[i] \in {"forked", "running"}}
         /\ seenStarted' = FALSE /\ UNCHANGED seenDead
-ReadOne(i) == /\ seenStarted' = (seenStarted \/ (i \in listed
-                                                 /\ proc[i] = "running"))
+(* A scan sees K in a process whose command line carries it: process 1   *)
+(* once exec'd, and process 2 from its fork on, since a fork's command   *)
+(* line is its parent's (fork(2), proc(5) /proc/PID/cmdline), and its    *)
+(* parent is process 1, whose argv carries --reservation-id K. Process 1 *)
+(* forked is the starter's copy and carries no K. "forkUnseen" sees only *)
+(* exec'd processes.                                                     *)
+CarriesK(i) == \/ proc[i] = "running"
+               \/ i = 2 /\ proc[2] = "forked" /\ Variant # "forkUnseen"
+ReadOne(i) == /\ seenStarted' = (seenStarted \/ (i \in listed /\ CarriesK(i)))
               /\ UNCHANGED <<seenDead, listed>>
 (* The releaser's places, in the variant's order: "scanFirst" lists and  *)
 (* reads the pids before it reads the holders.                           *)
@@ -96,8 +118,8 @@ Release == /\ pc = Order[4] /\ pc' = "idle"
                      THEN "failed" ELSE res
            /\ UNCHANGED <<alive, proc, seenDead, listed, seenStarted>>
 Releaser == (\E n \in 1..4 : Step(n)) \/ Release
-Next == Fork \/ (\E i \in {1, 2} : Exec(i)) \/ Hand \/ HandEnd \/ Exit
-        \/ End \/ Releaser
+Next == Fork \/ (\E i \in {1, 2} : Exec(i)) \/ Hand \/ HandEnd \/ Kill
+        \/ Exit \/ End \/ Releaser
 (* The releaser runs on events; the model lets it run again and again.   *)
 Spec == /\ Init /\ [][Next]_vars /\ WF_vars(Releaser)
 TypeOK == /\ alive \in BOOLEAN
