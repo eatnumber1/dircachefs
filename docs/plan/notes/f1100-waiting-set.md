@@ -1682,6 +1682,27 @@ Executed 21 out of 21 tests: 21 tests pass.
 They are kept as `refs/keep/f1100-b-cap-eb10f4999` and
 `refs/keep/f1100-b-cap-aed1c74fe`.
 
+A turn's key left on the unwind has three tests
+(`test_a_starter_that_unwinds_leaves_a_queued_turn_to_its_drainer`,
+`test_a_turn_the_start_failed_decide_reserved_is_left_on_unwind` and
+`test_an_unwind_that_cannot_read_the_ledger_releases_nothing`). They fail
+first, at 7f5b307f6, in `captures/f1100_b_turn_red.log`, where the unwind
+released the turn's k2 with the launches' keys:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_turn_red.log
+AssertionError: Lists differ: [['ad[21 chars]n-failed', '--reservation-id', 'k2', '--reservation-id', 'k3']] != [['ad[21 chars]n-failed', '--reservation-id', 'k3']]
+```
+
+With the code, at 97a6c9e9d, they pass with the same 21 targets, in
+`captures/f1100_b_turn_green.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_turn_green.log
+Executed 21 out of 21 tests: 21 tests pass.
+```
+
+They are kept as `refs/keep/f1100-b-cap-7f5b307f6` and
+`refs/keep/f1100-b-cap-97a6c9e9d`.
+
 The unwind is not the relay's `Exit` after a wait: `subprocess.run`
 sends its child SIGKILL before it re-raises ("except:  # Including
 KeyboardInterrupt, communicate handled that." then `process.kill()`;

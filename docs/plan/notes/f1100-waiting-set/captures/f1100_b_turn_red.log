@@ -1,0 +1,86 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_output=errors --ui_event_filters=+info --keep_going --test_summary=short //tools/agents:deferred_launch_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: 7f5b307f6, tree 1082c74823c0
+exit: 3
+date: 2026-11-28T11:58:32Z
+---
+INFO: Invocation ID: b6e1eae0-c607-4606-8acc-fad8fcfde655
+INFO: Analyzed target //tools/agents:deferred_launch_test (0 packages loaded, 31 targets configured).
+FAIL: //tools/agents:deferred_launch_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/deferred_launch_test/test.log)
+INFO: From Testing //tools/agents:deferred_launch_test:
+==================== Test output for //tools/agents:deferred_launch_test:
+.........................................................................................F.F..F...
+======================================================================
+FAIL: test_a_starter_that_unwinds_leaves_a_queued_turn_to_its_drainer (__main__.StarterTest.test_a_starter_that_unwinds_leaves_a_queued_turn_to_its_drainer)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/523/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1393, in test_a_starter_that_unwinds_leaves_a_queued_turn_to_its_drainer
+    self.assertEqual(self.admission_calls()[1:], [ADMISSION + [
+AssertionError: Lists differ: [['ad[21 chars]n-failed', '--reservation-id', 'k2', '--reservation-id', 'k3']] != [['ad[21 chars]n-failed', '--reservation-id', 'k3']]
+
+First differing element 0:
+['adm[19 chars]on-failed', '--reservation-id', 'k2', '--reservation-id', 'k3']
+['adm[19 chars]on-failed', '--reservation-id', 'k3']
+
++ [['admission', 'reservation-failed', '--reservation-id', 'k3']]
+- [['admission',
+-   'reservation-failed',
+-   '--reservation-id',
+-   'k2',
+-   '--reservation-id',
+-   'k3']]
+
+======================================================================
+FAIL: test_a_turn_the_start_failed_decide_reserved_is_left_on_unwind (__main__.StarterTest.test_a_turn_the_start_failed_decide_reserved_is_left_on_unwind)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/523/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1414, in test_a_turn_the_start_failed_decide_reserved_is_left_on_unwind
+    self.assertEqual(self.admission_calls()[2:], [ADMISSION + [
+AssertionError: Lists differ: [['ad[47 chars]id', 'k1', '--reservation-id', 'k2', '--reservation-id', 'k3']] != [['ad[47 chars]id', 'k1', '--reservation-id', 'k3']]
+
+First differing element 0:
+['adm[45 chars]-id', 'k1', '--reservation-id', 'k2', '--reservation-id', 'k3']
+['adm[45 chars]-id', 'k1', '--reservation-id', 'k3']
+
+  [['admission',
+    'reservation-failed',
+    '--reservation-id',
+    'k1',
+    '--reservation-id',
+-   'k2',
+-   '--reservation-id',
+    'k3']]
+
+======================================================================
+FAIL: test_an_unwind_that_cannot_read_the_ledger_releases_nothing (__main__.StarterTest.test_an_unwind_that_cannot_read_the_ledger_releases_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/523/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1436, in test_an_unwind_that_cannot_read_the_ledger_releases_nothing
+    self.assertEqual(self.admission_calls(), [ADMISSION + ["decide"]])
+AssertionError: Lists differ: [['ad[14 chars]ide'], ['admission', 'reservation-failed', '--[18 chars]k2']] != [['ad[14 chars]ide']]
+
+First list contains 1 additional elements.
+First extra element 1:
+['admission', 'reservation-failed', '--reservation-id', 'k2']
+
+- [['admission', 'decide'],
+?                         ^
+
++ [['admission', 'decide']]
+?                         ^
+
+-  ['admission', 'reservation-failed', '--reservation-id', 'k2']]
+
+----------------------------------------------------------------------
+Ran 98 tests in 5.082s
+
+FAILED (failures=3)
+================================================================================
+INFO: Found 1 test target...
+INFO: Elapsed time: 6.526s, Critical Path: 5.98s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:deferred_launch_test                                      FAILED in 5.6s
+  /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/deferred_launch_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
