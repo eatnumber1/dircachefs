@@ -10290,7 +10290,9 @@ class OpencodeBackendTest(unittest.TestCase):
 
     def _proc(self, *argvs, extra=()):
         """A /proc with one process per command line in `argvs`; `extra` are
-        (name, cmdline or None) entries."""
+        (name, cmdline or None) entries. This process's stat is there too,
+        as in the real /proc: a check's holder is admission's parent, this
+        process (admission_reservations.process_holder, F1241)."""
         root = os.path.join(self.root, "proc")
         shutil.rmtree(root, ignore_errors=True)
         os.makedirs(root)
@@ -10300,6 +10302,9 @@ class OpencodeBackendTest(unittest.TestCase):
             if argv is not None:
                 with open(os.path.join(root, name, "cmdline"), "wb") as f:
                     f.write(("\0".join(argv) + "\0").encode())
+        me = str(os.getpid())
+        os.makedirs(os.path.join(root, me), exist_ok=True)
+        shutil.copyfile(f"/proc/{me}/stat", os.path.join(root, me, "stat"))
         return root
 
     def _reserved_run(self, argv, key="R"):
@@ -10815,6 +10820,10 @@ class OpencodeBackendTest(unittest.TestCase):
         del rest[rest.index("--launch"):rest.index("--launch") + 2]
         del rest[rest.index("--reservation-id") + 1]
         del check[check.index("--reservation-id") + 1]
+        # Only the check holds slots by --hold-slot: a join's entry holds
+        # them as the set's (F1241).
+        self.assertNotIn("--hold-slot", rest)
+        check.remove("--hold-slot")
         self.assertEqual(rest, check)
         admission_reservations.check_launch(launch)
         self.assertEqual(launch["argv"], ["foreman.py", "--model", "m"])
@@ -11410,7 +11419,9 @@ class OpencodeBackendTest(unittest.TestCase):
         # the answer (F1226).
         self.assertEqual(call[11], "--reservation-id")
         self.assertRegex(call[12], r"^foreman-[0-9a-f]{16}-0$")
-        self.assertEqual(len(call), 13)
+        # Its reservation holds the job's slots, this process its holder,
+        # through which alone the running job counts (F1241).
+        self.assertEqual(call[13:], ["--hold-slot"])
         # The started job completes it at its end.
         self.assertEqual(end, ["reservation-complete", "--reservation-id",
                                call[12]])

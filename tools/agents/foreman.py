@@ -1921,7 +1921,10 @@ def _admission_checks(admission_cmd, entries, priority, proc_root, environ,
         key = f"{job}-{index}"
         cmd = _check_command(admission_cmd, [name], priority, proc_root,
                              environ, deciding, step, parent)
-        cmd += ["--reservation-id", key]
+        # The key is this process's alone, in no argv: --hold-slot makes
+        # its reservation hold the slots with this process as its holder,
+        # through which alone a running foreman counts (F1241).
+        cmd += ["--reservation-id", key, "--hold-slot"]
         # Taken before the check runs: one that reserves and then fails or
         # does not answer in time is released as well.
         taken.take([key])

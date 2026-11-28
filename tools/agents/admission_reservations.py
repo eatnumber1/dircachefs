@@ -711,24 +711,36 @@ class Ledger:
                          reason=uncertain["reason"], when=now.isoformat())
 
     def reserve(self, key, owner, provider, charges, now, cost_sources=None,
-                slot_pools=None, holder=None):
+                slot_pools=None, holder=None, hold_slots=False):
         """Reserve charges and slots for a key.
 
         `holder` is the caller's (pid, start_time) identity; without it,
-        the parent process is read from /proc.
+        the parent process is read from /proc. A key of the waiting set
+        holds its slots; so does one with `hold_slots`, a foreman's
+        check of a run that may not wait (F1241), on `slot_pools`.
         """
         self.check_identity(key, owner, provider, charges)
         # No point charge is held for a zero-length/already-ended window.
         live = {pool: charge for pool, charge in charges.items()
                 if instant(charge["window_end"]) > now and charge["points"] > 0}
         waiting = self.waiting().get(key)
-        if (live or waiting) and key not in self.body["reservations"]:
+        if (live or waiting or hold_slots) and (
+                key not in self.body["reservations"]):
             self.body["reservations"][key] = {
                 "owner": owner, "provider": provider,
                 "created_at": now.isoformat(), "charges": live,
             }
             if cost_sources:
                 self.body["reservations"][key]["cost_sources"] = cost_sources
+            if hold_slots and not waiting:
+                # The foreman that asked, admission's parent, holds them
+                # until it completes or fails the key, or it dies
+                # (release_dead).
+                self.body["reservations"][key]["slot_pools"] = list(
+                    slot_pools or [])
+                self.body["reservations"][key]["holder"] = (
+                    process_holder(os.getppid()) if holder is None
+                    else dict(holder))
             if waiting:
                 # formal/admission_waiting_set.tla:Slot includes reserved
                 # work, even when its pool has no meter (FreeSlot).

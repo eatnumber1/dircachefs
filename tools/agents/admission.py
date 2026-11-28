@@ -283,8 +283,13 @@ def running_models(proc_root, exclude, screens_only=False, started=None,
     no refresh. With `started`, a dict, each --reservation-id of such a
     process maps to its StartedJob; with `holders`, a dict, the process's
     (pid, start time) does, which names the reservation a join admitted
-    at once, whose foreman runs with no --reservation-id
-    (admission_reservations.process_holder).
+    at once, or a check with --hold-slot, whose foreman runs with no
+    --reservation-id (admission_reservations.process_holder).
+
+    check counts these processes only through those reservations
+    (set_slots, F1241); the pick's view (model_chain.py) and the sweep's
+    idle tells (deferred_launch.py) still count every process listed
+    here, until F1260.
     """
     jobs = []
     for pid in os.listdir(proc_root):
@@ -305,9 +310,12 @@ def running_models(proc_root, exclude, screens_only=False, started=None,
         entries = job_entries(argv)
         if entries:
             jobs.append(entries)
+            # One object per process: set_slots counts a process once,
+            # however many of its reservations match it.
+            run = StartedJob(entries, is_screen(argv))
             if started is not None:
                 for key in flag_values(argv, ("--reservation-id",)):
-                    started[key] = StartedJob(entries, is_screen(argv))
+                    started[key] = run
             if holders is not None:
                 try:
                     begun = admission_reservations.process_start_time(
@@ -315,12 +323,11 @@ def running_models(proc_root, exclude, screens_only=False, started=None,
                 except ValueError:
                     # A stat with no start time in field 22, malformed or
                     # cut short: the process is unmatched, so its
-                    # reservation keeps its own slot and the job counts
-                    # twice, which overruns no limit.
+                    # reservation keeps its own slot, which counts the
+                    # job once.
                     begun = None
                 if begun is not None:
-                    holders[(int(pid), begun)] = StartedJob(
-                        entries, is_screen(argv))
+                    holders[(int(pid), begun)] = run
     return jobs
 
 
@@ -1635,11 +1642,12 @@ def _leaf_supply(model, resets, context):
 
 def reserved_decision(ledger, pools, history, job, running, queued, now,
                       key, owner, provider, supplied_bound, pacing=None,
-                      holder=None):
+                      holder=None, hold_slots=False):
     """Check and reserve every charged pool in the caller's one transaction.
 
     Main 376: use an explicit envelope, then the measured pool/kind maximum.
     Missing both is reported as cost unbounded, not an admission refusal.
+    `hold_slots` is Ledger.reserve's: the key holds its pools' slots.
     """
     ledger.reconcile(now)
     charges = {}
@@ -1680,7 +1688,8 @@ def reserved_decision(ledger, pools, history, job, running, queued, now,
             ledger.cost_unbounded(
                 key, name, owner, provider, job_kind, now, reason)
     ledger.reserve(key, owner, provider, charges, now, sources,
-                   slot_pools=[pool["name"] for pool in pools], holder=holder)
+                   slot_pools=[pool["name"] for pool in pools], holder=holder,
+                   hold_slots=hold_slots)
     return Decision(True, "admitted")
 
 
@@ -2062,23 +2071,25 @@ def _settle(ledger, context, now):
     ledger.reconcile(now, context["job"].get("cost_measurements"))
 
 
-def set_slots(ledger, key, job, pools):
+def set_slots(ledger, key, job, pools, exclude=()):
     """Record on `job` the slots the set's open reservations hold.
 
     It writes job["reserved_slots"] and job["screen_slots"], each a count
     by pool name, of the reservations of `ledger` on `pools`, the pool
-    dicts judged. Every open reservation but `key`'s holds a slot on its
-    slot pools,
+    dicts judged. Every open reservation but `key`'s, and but those whose
+    holder's pid is in `exclude` (the asking foreman's own keys, of its
+    other models), holds a slot on its slot pools,
     counted once with the job it started (formal/admission_waiting_set.tla:
     Start, Slot): the foreman that carries its --reservation-id
     (job["started_jobs"]), or the one that is its holder, a join admitted
-    at once (job["started_holders"]). concurrency_refusal counts a running
+    at once or a check's run with --hold-slot (job["started_holders"]).
+    concurrency_refusal counts a running
     process by its provider, so the slot it reads (reserved_slots) is
     dropped on a pool of the started job's provider; screen_refusal counts
     a running screen on a pool it draws, so the slot it reads
     (screen_slots) is dropped there when the started job is a screen.
     It writes job["admitted_running"] too, the models of each started
-    job, once per reservation: the processes concurrency_refusal counts.
+    job, once per process: the processes concurrency_refusal counts.
     A foreman process that holds and carries no open reservation, one not
     yet admitted or deferring, holds no slot
     (formal/admission_one_slot.tla, F1241).
@@ -2086,14 +2097,16 @@ def set_slots(ledger, key, job, pools):
     started = job.get("started_jobs", {})
     holders = job.get("started_holders", {})
     by_name = {pool["name"]: pool for pool in pools}
-    slots, screens, admitted = {}, {}, []
+    slots, screens, admitted, seen = {}, {}, [], set()
     for other, reservation in ledger.body["reservations"].items():
-        if other == key or reservation.get("completed_at"):
-            continue
         holder = reservation.get("holder") or {}
+        if (other == key or reservation.get("completed_at")
+                or holder.get("pid") in exclude):
+            continue
         run = started.get(other) or holders.get(
             (holder.get("pid"), holder.get("start_time")))
-        if run:
+        if run and id(run) not in seen:
+            seen.add(id(run))
             admitted.append(list(run.entries))
         for name in reservation.get("slot_pools", []):
             pool = by_name.get(name)
@@ -2597,8 +2610,12 @@ def _check_flags(check):
                        default=[], help="a pid not to count: the calling "
                        "foreman's own; repeatable")
     check.add_argument("--running-from-proc", default=None, metavar="ROOT",
-                       help="count the running foreman jobs in ROOT "
-                       "(/proc) as well")
+                       help="read the foremen in ROOT (/proc): each counts "
+                       "through the open reservation it holds or carries")
+    check.add_argument("--hold-slot", action="store_true",
+                       help="the caller is a foreman whose run may not "
+                       "wait: its reservation holds the job's slots, its "
+                       "holder this process's parent (F1241)")
     check.add_argument("--queued", default="[]",
                        help="JSON list of {pool, priority, queued_at}")
     check.add_argument("--pools", default=os.environ.get(
@@ -2913,11 +2930,16 @@ def _check(args, stdout, stderr, replay):
             # --running-from-proc, so their holders are read in /proc.
             proc_root = args.running_from_proc or "/proc"
             ledger.release_dead(proc_root, lambda: started_keys(proc_root))
-            set_slots(ledger, key, job, judged)
+            set_slots(ledger, key, job, judged, set(args.exclude_pid))
+            # The foreman that asked, this process's parent, read in the
+            # tree its holders are checked in, as a join's holder is.
+            holder = (admission_reservations.process_holder(
+                os.getppid(), proc_root) if args.hold_slot else None)
             decision = reserved_decision(
                 ledger, judged, view,
                 job, running + job["admitted_running"], queued, locked_now,
-                key, owner, provider, args.cost_bound_points)
+                key, owner, provider, args.cost_bound_points,
+                holder=holder, hold_slots=args.hold_slot)
     except (OSError, ValueError, KeyError, TypeError) as error:
         print("admission: reservation accounting gave no answer (%s: %s): "
               "refused" % (type(error).__name__, error), file=stderr)

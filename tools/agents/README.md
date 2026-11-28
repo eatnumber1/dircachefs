@@ -1617,11 +1617,18 @@ counts the process by its provider, so the reserved slot it reads is
 dropped on a pool of that provider; the one-screen check counts a running
 screen on a pool it draws, so the slot that check reads is dropped there
 when the job is a screen. Elsewhere the slot stands for the job. A
-foreman process in the tree that holds and carries no open reservation,
+foreman process in `/proc` that holds and carries no open reservation,
 one not yet admitted or one deferring, holds no slot: simultaneous
 launches on a pool of one slot admit exactly one
-(`formal/admission_one_slot.tla`, F1241). `--running` is counted as
-given.
+(`formal/admission_one_slot.tla`, F1241). A run that may not wait
+(`--no-defer`, or one a sweep starts) is admitted by a plain `check`
+under a key its foreman keeps to itself; foreman passes `--hold-slot`,
+so that reservation holds the job's slots with the foreman as its
+holder, until the foreman completes or fails it or dies. The asking
+foreman's other keys (`--exclude-pid`) hold no slot against its own
+check, and a foreman holding several keys counts once. `--running` is
+counted as given. The pick's view and the sweep's idle tells still count
+every foreman in `/proc`, until F1260.
 
 The walk is `admission.decide`, implementing
 `formal/admission_waiting_set.tla:WalkStep`: live inherited rank, then
@@ -2109,9 +2116,10 @@ holds a record until a time and is set by no caller yet.
   after Max refused) until the chains have an `api/` entry after `max/`
   (F755).
 - A pool with `concurrency` and `providers` keys in `pools.toml` starts a
-  job only while fewer jobs run on those providers than the limit, a job
-  running through the reservation it holds (F1241); a job's provider is
-  the part of its model before the slash. The limit is a
+  job only while fewer jobs run on those providers than the limit. A job
+  counts toward the limit only through the reservation it holds or
+  carries (F1241). A job's provider is the part of its model before the
+  slash. The limit is a
   count, a whole number at least 0 or inf for none; any other value
   refuses every job.
 - A pool with a `routes` key (a list of entry prefixes such as `agy/gemini`,

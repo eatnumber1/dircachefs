@@ -939,18 +939,43 @@ class WaitingSetTest(unittest.TestCase):
         foreman's check on the pool's one slot is refused (F1241).
         """
         self.free_pool(concurrency=1)
-        (self.proc / str(os.getppid()) / "cmdline").write_bytes(
-            b"python3\0foreman.py\0--model\0test/m\0--no-defer\0")
-        # foreman.py:_check_command excludes the foreman that asks.
-        code, out, _ = self.cli(self.argv("first", extra=(
-            "--running-from-proc", str(self.proc),
-            "--exclude-pid", str(os.getppid()))))
-        self.assertEqual((code, out),
-                         (0, "admitted: test/m\nreservation: first\n"))
+        self.foremans_check("first")
         code, out, err = self.cli(self.argv("second", extra=(
             "--running-from-proc", str(self.proc))))
         self.assertEqual((code, out), (1, ""))
         self.assertIn("at its concurrency limit: 1 running", err)
+
+    def foremans_check(self, key):
+        """A foreman's check of a run that may not wait, admitted.
+
+        The foreman is admission's parent, as foreman.py:
+        _admission_checks runs it: it excludes itself and asks for
+        --hold-slot."""
+        (self.proc / str(os.getppid()) / "cmdline").write_bytes(
+            b"python3\0foreman.py\0--model\0test/m\0--no-defer\0")
+        code, out, _ = self.cli(self.argv(key, extra=(
+            "--running-from-proc", str(self.proc),
+            "--exclude-pid", str(os.getppid()), "--hold-slot")))
+        self.assertEqual((code, out), (
+            0, "admitted: test/m\nreservation: %s\n" % key))
+
+    def test_a_foremans_own_key_does_not_hold_back_its_other_model(self):
+        """A guard: the asking foreman's key of one model holds no slot
+        against its check of the next, on a pool of one slot."""
+        self.free_pool(concurrency=1)
+        self.foremans_check("job-0")
+        self.foremans_check("job-1")
+
+    def test_a_foreman_with_two_keys_counts_once(self):
+        """A guard: a foreman holding a key per model is one running job,
+        so on a pool of two slots another check is admitted."""
+        self.free_pool(concurrency=2)
+        self.foremans_check("job-0")
+        self.foremans_check("job-1")
+        code, out, _ = self.cli(self.argv("other", extra=(
+            "--running-from-proc", str(self.proc))))
+        self.assertEqual((code, out),
+                         (0, "admitted: test/m\nreservation: other\n"))
 
     def started_head(self, pools_toml, chain_model,
                      which=("--model", "test/m")):
@@ -1512,18 +1537,18 @@ class WaitingSetTest(unittest.TestCase):
         if case.api == "refusing":
             poisoned.write_text("unaccounted spend", encoding="utf-8")
         if case.running:
-            # An admitted job: it carries the reservation the ledger holds
-            # open, through which alone it counts (F1241).
+            # A job a foreman's check admitted (--hold-slot): its foreman
+            # carries no --reservation-id and is the holder of the
+            # reservation the ledger holds open, through which alone it
+            # counts (F1241).
             self.ledger.body["reservations"]["busy"] = {
                 "owner": "o", "provider": "xtest",
                 "created_at": NOW.isoformat(), "charges": {},
-                "kind": "launch", "slot_pools": ["bad"],
-                "holder": {"pid": 1, "start_time": "1"}}
-            running = self.proc / "987650"
-            running.mkdir()
-            (running / "cmdline").write_bytes(
-                b"python3\0foreman.py\0--model\0xtest/m\0"
-                b"--reservation-id\0busy\0")
+                "slot_pools": ["bad"],
+                "holder": {"pid": 987650, "start_time": "100"}}
+            self.holder_stat(987650)
+            (self.proc / "987650" / "cmdline").write_bytes(
+                b"python3\0foreman.py\0--model\0xtest/m\0")
         self.publish()
 
     def judgement_argv(self, case, key, join=False):
