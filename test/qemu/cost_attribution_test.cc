@@ -246,11 +246,9 @@ TEST(CostReportTest, FormatCostLineReadsWithoutInserting) {
             "dcfs_write_bytes=0 dcfs_vfs_reads=? dcfs_vfs_read_bytes=? "
             "dcfs_vfs_writes=? dcfs_vfs_write_bytes=?");
   EXPECT_THAT(io, IsEmpty());
-  EXPECT_EQ(FormatCostLine(7, {1, 2, 3, 4, 5}, io, 0,
-                           VfsCounts{.reads = 3,
-                                     .read_bytes = 12288,
-                                     .writes = 2,
-                                     .write_bytes = 8192}),
+  VfsCounts vfs{.reads = 3, .read_bytes = 12288, .writes = 2,
+                .write_bytes = 8192};
+  EXPECT_EQ(FormatCostLine(7, {1, 2, 3, 4, 5}, io, 0, vfs),
             "COST cpu_us=7 reads=1 writes=2 sectors_read=3 sectors_written=4 "
             "flushes=5 dcfs_reads=0 dcfs_writes=0 dcfs_read_bytes=0 "
             "dcfs_write_bytes=0 dcfs_vfs_reads=3 dcfs_vfs_read_bytes=12288 "

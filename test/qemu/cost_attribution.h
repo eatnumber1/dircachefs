@@ -4,12 +4,12 @@
 
 #include <array>
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <string_view>
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/statusor.h"
+#include "absl/types/optional_ref.h"
 
 namespace dcfs::cost {
 
@@ -63,7 +63,7 @@ using DiskCounts = std::array<uint64_t, 5>;
 std::string FormatCostLine(uint64_t usage, const DiskCounts &counts,
                            const absl::flat_hash_map<std::string, uint64_t> &io,
                            uint64_t excluded,
-                           const std::optional<VfsCounts> &vfs);
+                           absl::optional_ref<const VfsCounts> vfs);
 
 absl::StatusOr<Attribution> ReadCostLedger(std::string_view ledger);
 absl::StatusOr<VfsCounts> ReadVfsCounts(std::string_view vfs);

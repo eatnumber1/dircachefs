@@ -246,6 +246,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@absl//absl/types:optional_ref",
     ],
 )
 
@@ -270,6 +271,7 @@ cc_binary(
         "@absl//absl/status:status_macros",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@absl//absl/types:optional_ref",
     ],
 )
 

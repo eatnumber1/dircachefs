@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -18,6 +17,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "absl/types/optional_ref.h"
 #include "dcfs/status.h"
 
 namespace dcfs::cost {
@@ -311,7 +311,7 @@ absl::StatusOr<VfsCounts> ReadVfsCounts(std::string_view vfs) {
 std::string FormatCostLine(uint64_t usage, const DiskCounts &counts,
                            const absl::flat_hash_map<std::string, uint64_t> &io,
                            uint64_t excluded,
-                           const std::optional<VfsCounts> &vfs) {
+                           absl::optional_ref<const VfsCounts> vfs) {
   // find, never operator[]: an insertion rehashes and frees the slots of the
   // references the other counters were passed by.
   auto counter = [&io](const char *name) -> uint64_t {

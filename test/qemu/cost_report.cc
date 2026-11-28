@@ -18,6 +18,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "absl/types/optional_ref.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/files.h"
@@ -177,7 +178,9 @@ absl::Status Run(int argc, char **argv) {
   if (!found)
     return dcfs::InvalidArgumentErrorBuilder() << "missing usage_usec";
   absl::PrintF("%s\n",
-               dcfs::cost::FormatCostLine(usage, counts, io, excluded, vfs));
+               dcfs::cost::FormatCostLine(
+                   usage, counts, io, excluded,
+                   absl::optional_ref<const dcfs::cost::VfsCounts>(vfs)));
   return absl::OkStatus();
 }
 
