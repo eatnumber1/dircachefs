@@ -584,8 +584,8 @@ def start_admitted(admission_cmd, ledger_path, environ=None,
         # queue[0]'s start was in flight: its foreman may have started the
         # detached run, which then holds it. It is left to the holder
         # release (Ledger.release_dead), which keeps it while a process
-        # carrying it runs; why that covers a run forked and not yet
-        # exec'd is in docs/plan/notes/f1100-waiting-set.md.
+        # carrying it runs, a run forked and not yet exec'd included
+        # (formal/admission_holder_release.tla:Kill and CarriesK).
         _release(admission_cmd, queue[1:], run, err)
         raise
     return results

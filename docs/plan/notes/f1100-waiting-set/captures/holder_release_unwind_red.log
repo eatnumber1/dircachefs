@@ -1,0 +1,50 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_output=errors --ui_event_filters=+info --keep_going --test_summary=short //formal:known_bug_admission_holder_release_unwind_release_test //formal:known_bug_admission_holder_release_fork_unseen_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: 3f8b675f2, tree 3579550d0bc0
+exit: 3
+date: 2026-11-28T10:20:05Z
+---
+INFO: Invocation ID: a91df3b6-d79c-4582-a67b-30c250429b25
+INFO: Analyzed 2 targets (1 packages loaded, 8 targets configured).
+FAIL: //formal:known_bug_admission_holder_release_unwind_release_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_holder_release_unwind_release_test/test.log)
+INFO: From Testing //formal:known_bug_admission_holder_release_unwind_release_test:
+==================== Test output for //formal:known_bug_admission_holder_release_unwind_release_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 97 and seed -3514546748433644469 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/168/execroot/_main/_tmp/3d5e0da8d6bddb5edcdcc06debffd331/tlc/admission_holder_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/168/execroot/_main/_tmp/3d5e0da8d6bddb5edcdcc06debffd331/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_holder_release
+Starting... (2026-11-28 10:20:04)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Error: Assumption line 22, col 8 to line 23, col 34 of module admission_holder_release is false.
+Finished in 00s at (2026-11-28 10:20:04)
+tlc_test: TLC exited with status 10
+tlc_test: FAIL: expected TLC to report a violation (exit status 12 or 13), got 10
+================================================================================
+FAIL: //formal:known_bug_admission_holder_release_fork_unseen_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_holder_release_fork_unseen_test/test.log)
+INFO: From Testing //formal:known_bug_admission_holder_release_fork_unseen_test:
+==================== Test output for //formal:known_bug_admission_holder_release_fork_unseen_test:
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 107 and seed 6257252803708398070 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/167/execroot/_main/_tmp/5e2826286ebfd8820ca01cfbc391cf7b/tlc/admission_holder_release.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/167/execroot/_main/_tmp/5e2826286ebfd8820ca01cfbc391cf7b/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module admission_holder_release
+Starting... (2026-11-28 10:20:04)
+Implied-temporal checking--satisfiability problem has 1 branches.
+Error: Assumption line 22, col 8 to line 23, col 34 of module admission_holder_release is false.
+Finished in 00s at (2026-11-28 10:20:04)
+tlc_test: TLC exited with status 10
+tlc_test: FAIL: expected TLC to report a violation (exit status 12 or 13), got 10
+================================================================================
+INFO: Found 2 test targets...
+INFO: Elapsed time: 1.894s, Critical Path: 1.49s
+INFO: 13 processes: 11 internal, 4 linux-sandbox.
+INFO: Build completed, 2 tests FAILED, 13 total actions
+//formal:known_bug_admission_holder_release_fork_unseen_test             FAILED in 1.4s
+  /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_holder_release_fork_unseen_test/test.log
+//formal:known_bug_admission_holder_release_unwind_release_test          FAILED in 1.4s
+  /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/formal/known_bug_admission_holder_release_unwind_release_test/test.log
+
+Executed 2 out of 2 tests: 2 fail locally.

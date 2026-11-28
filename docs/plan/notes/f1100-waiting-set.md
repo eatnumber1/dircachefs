@@ -1573,8 +1573,9 @@ then its `Exec`, then `HandEnd`, the first foreman's exit).
 The design adds one obligation of the starter, of the same kind as the
 first: it waits for the foreman it started to exit, which also gives it
 that foreman's exit for a failed start. A holder seen dead then has no
-relay in flight, so the job is the detached run, which the scan lists
-or which has ended. Variant `relay` is that design
+relay in flight, unless the starter was interrupted (below), so the job
+is the detached run, which the scan lists or which has ended. Variant
+`relay` is that design
 (`formal/MC_admission_holder_release_relay.cfg`), and `relayNoWait`
 (`formal/known_bugs/admission_holder_release_relay_no_wait.cfg`) the
 starter that does not wait: the holder is read dead, the scan lists the
@@ -1645,25 +1646,79 @@ key is left to the holder release (`Ledger.release_dead`), which keeps
 it while a foreman.py process carrying it runs and fails it once none
 does and the starter has gone.
 
-The relay model has no step for this unwind, and its `Exit` is not
-it: `subprocess.run` sends its child SIGKILL before it re-raises
-("except:  # Including KeyboardInterrupt, communicate handled that."
-then `process.kill()`; CPython v3.12.3, `Lib/subprocess.py`, `run`),
-and on a KeyboardInterrupt `Popen.__exit__` waits for it at most
+The unwind is not the relay's `Exit` after a wait: `subprocess.run`
+sends its child SIGKILL before it re-raises ("except:  # Including
+KeyboardInterrupt, communicate handled that." then `process.kill()`;
+CPython v3.12.3, `Lib/subprocess.py`, `run`), and on a
+KeyboardInterrupt `Popen.__exit__` waits for it at most
 `_sigint_wait_secs`, so the starter may leave before its foreman is
 reaped, and that foreman may die inside `Popen` with the detached run
-forked and not yet exec'd. The model counts such a process 2 as not
-seen by the scan, and so would find a release of a job about to run.
-The code does not have that gap. A forked child is a duplicate of its
-parent (fork(2)), its `/proc/PID/cmdline` the parent's argv until it
-execs (proc(5)), and the parent here is the foreman the starter
-started, whose argv carries `--reservation-id K`, so the scan
-(`tools/agents/admission.py:started_keys`) sees K in the child
-before its exec as after it. A foreman killed before it forks leaves
-no run, and the key is released as `DeadReleased` asks. The keys
-queued after the one in flight were never started, so no process but
-the starter holds them, and the unwind releases them as the model's
-`Release` would once the starter had gone.
+forked and not yet exec'd. `formal/admission_holder_release.tla:Kill`
+is that step, in Variant `relay` (Main's, 2026-11-28, row F1100, not
+russ's words). The relay's design then rests on what the scan reads:
+a forked child is a duplicate of its parent (fork(2)), its
+`/proc/PID/cmdline` the parent's argv until it execs (proc(5)), and
+the detached run's parent is the foreman the starter started, whose
+argv carries `--reservation-id K`, so the scan
+(`tools/agents/admission.py:started_keys`) sees K in that child from
+its fork on (`formal/admission_holder_release.tla:CarriesK`); the
+foreman's own fork, a copy of the starter, carries none. With both,
+the design keeps `RunningKept`, and two known bugs break it:
+`unwindRelease`
+(`formal/known_bugs/admission_holder_release_unwind_release.cfg`), the
+unwind that fails the key in flight itself, as the code did, and
+`forkUnseen`
+(`formal/known_bugs/admission_holder_release_fork_unseen.cfg`), a scan
+that sees only exec'd processes. The keys queued after the one in
+flight were never started, so no process but the starter holds them,
+and the unwind releases them as the model's `Release` would once the
+starter had gone.
+
+The two cells fail first, at 3f8b675f2, in
+`captures/holder_release_unwind_red.log`, where the old model refuses
+the new variants:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_unwind_red.log
+tlc_test: FAIL: expected TLC to report a violation (exit status 12 or 13), got 10
+```
+
+With the model (368944acc), in
+`captures/holder_release_unwind_green.log`, the relay's design cell,
+with `Kill`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_unwind_green.log
+712 states generated, 336 distinct states found, 0 states left on queue.
+```
+
+the last state of `unwindRelease`'s counterexample, the detached run
+exec'd and running when the unwind kills the first foreman and fails
+the key:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_unwind_green.log
+/\ seenStarted = FALSE
+/\ proc = <<"gone", "running">>
+/\ alive = TRUE
+/\ listed = {}
+/\ res = "failed"
+```
+
+and of `forkUnseen`'s, the scan having listed the detached run while it
+was forked and read it as carrying no key, which then execs and runs on
+the failed reservation:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_unwind_green.log
+/\ seenStarted = FALSE
+/\ proc = <<"gone", "running">>
+/\ alive = FALSE
+/\ listed = {2}
+/\ res = "failed"
+```
+
+The seven targets of the model pass there:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/holder_release_unwind_green.log
+Executed 7 out of 7 tests: 7 tests pass.
+```
 
 A turn's reservation is its drainer's to start. Stamped with the sweep as
 holder, it would be failed by the next decide's `release_dead` once the
@@ -4346,6 +4401,13 @@ The judgment holds for that reason whatever the commit's hash. The
 commit Main judged is kept as `refs/keep/f1100-b-judged-9449ed499`; the
 branch's commit has its tree and its `Weakens:` reason, on A3's later
 tip.
+
+The dashboard reader's tests commit, d189d717f, has one too, which
+Main judged:
+
+Weakens-judged: d189d717f (Main, 2026-11-28: accepted: hand-written
+partial ledgers written whole; the partial forms now assert no answer, a
+stricter expectation from one reader)
 
 **Which events run Decide:**
 
