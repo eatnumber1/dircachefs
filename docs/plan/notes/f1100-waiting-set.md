@@ -3969,7 +3969,18 @@ They are kept as `refs/keep/f1100-a3-cap-6e842e9f6` and
 `refs/keep/f1100-a3-cap-5fa1f0554`, the commits they ran at, with the
 trees of the branch's tests and code commits. The tests commit's
 trailer names each test whose expected calls the one ask and the
-completion change; Main has not judged it.
+completion change. Its first line, that none is removed or loosened, is
+wrong: three assertions are removed, `released == [[worker]]`, the
+reservation id being neither the worker's nor the review's, and
+`admission_calls() == []` for the starter's run. Each pinned the
+two-call sequence, a worker check that reserved and then failed, and
+each is replaced by one of the new behaviour: `calls == ["check"]`,
+`released == []`, and the starter's run completing its reservation.
+Main judged it, kept as `refs/keep/f1100-a3-judged-b701bb60c`:
+
+Weakens-judged: b701bb60c (Main, 2026-11-27: accepted: the assertions
+of the two-call join are replaced by the one-ask ruling's, and the
+starter's run now asserts its reservation-complete)
 
 **Which events run Decide:**
 
