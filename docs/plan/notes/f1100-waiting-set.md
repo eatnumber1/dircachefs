@@ -1783,6 +1783,29 @@ models' cells pass with the repository's shape and style checks, in
 Executed 18 out of 18 tests: 18 tests pass.
 ```
 
+The tests of the unwind that leaves the start in flight and of a
+turn's "left to its drainer" fail first, at a12e7f73e, in
+`captures/f1100_b_unwind_red.log`: the unwind released the interrupted
+key with those after it, and a turn was "no launch":
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_unwind_red.log
+AssertionError: Lists differ: [['ad[21 chars]n-failed', '--reservation-id', 'k2', '--reservation-id', 'k3']] != [['ad[21 chars]n-failed', '--reservation-id', 'k3']]
+```
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_unwind_red.log
+AssertionError: Lists differ: [('k1', 'no launch')] != [('k1', 'left to its drainer')]
+```
+
+With the code and the one-line docstring summaries, at bd03e5b4e, tree
+31dbb13fa075, the same 18 targets pass, in
+`captures/f1100_b_unwind_green.log`, kept as
+`refs/keep/f1100-b-cap-a12e7f73e` and
+`refs/keep/f1100-b-cap-bd03e5b4e`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_unwind_green.log
+Executed 18 out of 18 tests: 18 tests pass.
+```
+
 ## The known bugs
 
 Each puts one mistake back (`formal/known_bugs/admission_waiting_set_*.cfg`)

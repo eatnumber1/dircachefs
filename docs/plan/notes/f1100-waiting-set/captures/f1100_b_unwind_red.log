@@ -1,0 +1,96 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_output=errors --ui_event_filters=+info --keep_going --test_summary=short //tools/agents:deferred_launch_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: a12e7f73e, tree 7a459ed846a1
+exit: 3
+date: 2026-11-28T10:08:20Z
+---
+INFO: Invocation ID: 60c3af42-4a6e-453e-9a1f-cc8462efa55e
+INFO: Analyzed target //tools/agents:deferred_launch_test (0 packages loaded, 31 targets configured).
+FAIL: //tools/agents:deferred_launch_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/deferred_launch_test/test.log)
+INFO: From Testing //tools/agents:deferred_launch_test:
+==================== Test output for //tools/agents:deferred_launch_test:
+...................................................................................FF.FFF....
+======================================================================
+FAIL: test_a_release_on_unwind_that_cannot_run_keeps_the_first_error (__main__.StarterTest.test_a_release_on_unwind_that_cannot_run_keeps_the_first_error)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/99/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1385, in test_a_release_on_unwind_that_cannot_run_keeps_the_first_error
+    self.assertIn("reservations k2 were not released: "
+AssertionError: 'reservations k2 were not released: FileNotFoundError: no admission' not found in 'deferred_launch: the reservations k1, k2 were not released: FileNotFoundError: no admission\n'
+
+======================================================================
+FAIL: test_a_release_on_unwind_that_fails_keeps_the_first_error (__main__.StarterTest.test_a_release_on_unwind_that_fails_keeps_the_first_error)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/99/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1368, in test_a_release_on_unwind_that_fails_keeps_the_first_error
+    self.assertIn("reservations k2 were not released",
+AssertionError: 'reservations k2 were not released' not found in 'deferred_launch: the reservations k1, k2 were not released: admission: no answer\n'
+
+======================================================================
+FAIL: test_a_starter_that_unwinds_in_its_only_start_releases_nothing (__main__.StarterTest.test_a_starter_that_unwinds_in_its_only_start_releases_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/99/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1357, in test_a_starter_that_unwinds_in_its_only_start_releases_nothing
+    self.assertEqual(self.admission_calls(), [ADMISSION + ["decide"]])
+AssertionError: Lists differ: [['ad[14 chars]ide'], ['admission', 'reservation-failed', '--[18 chars]k1']] != [['ad[14 chars]ide']]
+
+First list contains 1 additional elements.
+First extra element 1:
+['admission', 'reservation-failed', '--reservation-id', 'k1']
+
+- [['admission', 'decide'],
+?                         ^
+
++ [['admission', 'decide']]
+?                         ^
+
+-  ['admission', 'reservation-failed', '--reservation-id', 'k1']]
+
+======================================================================
+FAIL: test_a_starter_that_unwinds_releases_what_it_did_not_start (__main__.StarterTest.test_a_starter_that_unwinds_releases_what_it_did_not_start)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/99/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1346, in test_a_starter_that_unwinds_releases_what_it_did_not_start
+    self.assertEqual(self.admission_calls()[1:], [ADMISSION + [
+AssertionError: Lists differ: [['ad[21 chars]n-failed', '--reservation-id', 'k2', '--reservation-id', 'k3']] != [['ad[21 chars]n-failed', '--reservation-id', 'k3']]
+
+First differing element 0:
+['adm[19 chars]on-failed', '--reservation-id', 'k2', '--reservation-id', 'k3']
+['adm[19 chars]on-failed', '--reservation-id', 'k3']
+
++ [['admission', 'reservation-failed', '--reservation-id', 'k3']]
+- [['admission',
+-   'reservation-failed',
+-   '--reservation-id',
+-   'k2',
+-   '--reservation-id',
+-   'k3']]
+
+======================================================================
+FAIL: test_a_turns_reservation_is_left_to_its_drainer (__main__.StarterTest.test_a_turns_reservation_is_left_to_its_drainer)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/sandbox/linux-sandbox/99/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1438, in test_a_turns_reservation_is_left_to_its_drainer
+    self.assertEqual(result, [("k1", "left to its drainer")])
+AssertionError: Lists differ: [('k1', 'no launch')] != [('k1', 'left to its drainer')]
+
+First differing element 0:
+('k1', 'no launch')
+('k1', 'left to its drainer')
+
+- [('k1', 'no launch')]
++ [('k1', 'left to its drainer')]
+
+----------------------------------------------------------------------
+Ran 93 tests in 2.323s
+
+FAILED (failures=5)
+================================================================================
+INFO: Found 1 test target...
+INFO: Elapsed time: 3.234s, Critical Path: 2.86s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:deferred_launch_test                                      FAILED in 2.7s
+  /home/russ/.cache/bazel/_bazel_russ/198f8d1b084e174b52c994be6b7142cf/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/deferred_launch_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
