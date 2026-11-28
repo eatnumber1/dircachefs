@@ -488,12 +488,10 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       Church's reading of that direction (2026-11-28, not russ's words):
       - The orchestrator squashes no slice in the lane, so the tests and
         the code arrive in the same land.
-      - Main stays green at its tip: the orchestrator does not land the
-        tests-only commit alone, and that commit is in `main`'s history but
-        never its tip. A check is row F1259 of `docs/plan/followups/`: land
-        refuses a range whose tip commit touches only test files. Until it
-        lands, the reviewer of the landing tip confirms that the tip commit
-        changes a file that is not a test file.
+      - Main stays green at its tip: land fast-forwards only to a tip whose
+        tree has a passing pre-merge record (`tools/agents/README.md`, "The
+        pre-merge record"), so a slice's tests-only first commit is in
+        `main`'s history but never its tip.
       - The evidence is two commits, which `main` then holds: the
         tests-only first commit, and the code commit's message, which
         quotes the failure as [test first](/docs/rules/style/test-first.md)
