@@ -10289,10 +10289,12 @@ class OpencodeBackendTest(unittest.TestCase):
             return [json.loads(line) for line in f]
 
     def _proc(self, *argvs, extra=()):
-        """A /proc with one process per command line in `argvs`; `extra` are
-        (name, cmdline or None) entries. This process's stat is there too,
-        as in the real /proc: a check's holder is admission's parent, this
-        process (admission_reservations.process_holder, F1241)."""
+        """A /proc with one process per command line in `argvs`.
+
+        `extra` are (name, cmdline or None) entries. This process's stat is
+        there too, as in the real /proc: a check's holder is admission's
+        parent, this process (admission_reservations.process_holder,
+        F1241)."""
         root = os.path.join(self.root, "proc")
         shutil.rmtree(root, ignore_errors=True)
         os.makedirs(root)
