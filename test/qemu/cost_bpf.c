@@ -216,9 +216,10 @@ __attribute__((section("bio_queue"))) int on_bio_queue(u64 *regs) {
 static const u64 kPidMask = 0xFFFFFFFFULL;
 
 // The VFS meter counts what the syscall returned, not what it asked for: a
-// short read is its actual bytes, and a negative (error) return is none. The
-// total row is the meter's own key (no device, no inode); the per-file row
-// reuses the bio attribution's (dev, inode, generation) identity.
+// short read is its actual bytes, and a negative (error) return is a counted
+// call of 0 bytes. The total row is the meter's own key (no device, no
+// inode); the per-file row reuses the bio attribution's (dev, inode,
+// generation) identity.
 INLINE void vfs_add(u64 *regs, struct CostTask *task, u64 pid, u32 read) {
   s64 ret = (s64)regs[10];  // arch/x86/include/asm/ptrace.h (Linux v6.18),
                             // pt_regs ax, the 11th u64.
