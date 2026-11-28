@@ -393,13 +393,15 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       (Main's "keeps every patch", read as the change's whole patch, which
       `--rebased-from` compares) and the squash at land are Main's rulings
       of 2026-11-27, recorded in row F1250. The reword after a
-      conflict-resolving rebase and the fix on top of a message found false,
-      with its check at land, are Main's rulings of 2026-11-27, recorded in
-      row F1253. The test-first bullet, the keep refs under
-      `refs/keep/<branch>/`, the hashes of commits a reword rebuilds, which
-      verdicts carry, the empty commit, who checks the squash message and
-      the branch 4a does not squash are the author's reading (Church's,
-      2026-11-27), which Main asked the rule to give.
+      conflict-resolving rebase and the fix on top of a message found false
+      are Main's rulings of 2026-11-27, recorded in row F1253; that the fix
+      commit lands beside the false message, as the correction on `main`,
+      is Main's ruling of 2026-11-28, recorded in row F1253 too. The
+      test-first
+      bullet, the keep refs under `refs/keep/<branch>/`, the hashes of
+      commits a reword rebuilds, which verdicts carry and the empty commit
+      are the author's reading (Church's, 2026-11-27), which Main asked the
+      rule to give.
       - Test first is met by the first round's history, the one judged:
         its slice's tests-only first commit is what `test_first_tool` and
         4a read, and fixes on top do not move it. A fix that needs a new
@@ -436,30 +438,13 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
         history check demands a reword and no rebase made it false, is
         fixed on top: the next fix commit's body names the commit by its
         subject and states the correction (an empty commit,
-        `git commit --allow-empty`, when the round has no other fix). When
-        4a squashes the slice at land, the squashed commit carries the true
-        text (Main's ruling: it keeps "fixes go on top" without a rebuild,
-        and the squash makes the landed text true), and its message does not
-        repeat a statement that a later fix commit corrected; "the reviewer
-        of the landing tip checks that" (Main's words, row F1253). The
-        squash is written after the slice reviews, so the orchestrator
-        drafts each squash message before step 4's last whole-branch check
-        and gives it to that check's fresh reviewer ([review
-        continuity](/docs/rules/process/review-continuity.md) 4b). The
-        orchestrator first runs 4a's `test_first_tool` on each slice 4a
-        runs it on, from its first to its last commit as 4a names them, so
-        each such draft already quotes its report; the draft for a refactor
-        or a mutation slice quotes what 4a gives that slice instead (the
-        existing tests named, or the recorded mutation's failure). The
-        reviewer compares the drafts with each correction a fix commit
-        states, and the orchestrator lands the messages it gave. A fix
-        commit after the drafts extends the last slice: the orchestrator
-        gives that slice its evidence again as 4a asks (the tool, where 4a
-        runs it), revises its draft and every other draft that repeats a
-        statement the new commit corrects, and the same reviewer checks the
-        revised drafts again (Church's reading, 2026-11-27). A branch that
-        4a does not squash keeps the fix commit on top as the correction
-        on `main`.
+        `git commit --allow-empty`, when the round has no other fix). The
+        correction lands beside the false message: `tools/agents:land`
+        merges the branch with `git merge --ff-only` and never squashes
+        (`tools/agents/merge_lane.py`), so both commits reach `main`, and
+        the fix commit is where `main` states the truth (Main's ruling,
+        2026-11-28, not russ's words: it keeps "fixes go on top" without a
+        rebuild and is true of land today).
       - The squash at land (4a) is not a rewrite of the reviewed branch:
         it is made after review, and the branch keeps its commits.
       A check is row F1251 of `docs/plan/followups/`: each round's tip
