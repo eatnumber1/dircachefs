@@ -1035,9 +1035,11 @@ class IdlePoolTest(unittest.TestCase):
             self.assertEqual(f.read(), "deferred sweep to Main: pool X idle")
 
     def timer_idle(self, jobs=(), to_main=None, admit=lambda err: []):
-        """(status, out, err, told) of the timer's sweep with Yubaba in its
-        pools file and the foreman `jobs` (argvs) in its /proc; `admit`
-        stands for admission's starter, given the HOME it runs in."""
+        """(status, out, err, told) of the timer's sweep.
+
+        Yubaba is in its pools file and the foreman `jobs` (argvs) in its
+        /proc; `admit` stands for admission's starter, given the HOME it
+        runs in."""
         with tempfile.TemporaryDirectory() as home:
             proc = os.path.join(home, "proc")
             os.makedirs(proc)

@@ -10418,9 +10418,10 @@ class OpencodeBackendTest(unittest.TestCase):
     # Admission control (F430, F494): one call into admission.py.
 
     def _admission(self, code, said="", silent=False, cancel=None):
-        """An admission command that logs its argv and exits `code`; it
-        admits, as admission.py does, by saying `admitted: MODEL` unless
-        `silent`. A `cancel` exits `cancel` instead, when given."""
+        """An admission command that logs its argv and exits `code`.
+
+        It admits, as admission.py does, by saying `admitted: MODEL`
+        unless `silent`. A `cancel` exits `cancel` instead, when given."""
         log = os.path.join(self.root, "admission.log")
         script = os.path.join(self.root, "fake_admission.py")
         with open(script, "w", encoding="utf-8") as f:
