@@ -185,8 +185,12 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
         the code arrive in the same land.
       - Main stays green at its tip: land fast-forwards only to a tip whose
         tree has a passing pre-merge record (`tools/agents/README.md`, "The
-        pre-merge record"), so a slice's tests-only first commit is in
-        `main`'s history but never its tip.
+        pre-merge record"), which runs the small and medium tests
+        (`.bazelrc`, `test:presubmit`). A slice's tests-only first commit is
+        in `main`'s history but not its tip: a slice lands only once its
+        `ACCEPTED` report (above) shows its tests passing at a later commit,
+        and the record also refuses that commit when its failing tests are
+        small or medium.
       - The evidence is two commits, which `main` then holds: the
         tests-only first commit, and the code commit's message, which
         quotes the failure as [test first](/docs/rules/style/test-first.md)
