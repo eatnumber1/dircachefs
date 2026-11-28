@@ -11774,6 +11774,25 @@ class OpencodeBackendTest(unittest.TestCase):
         self._gate_refused(reserve_entry(10.0), env={"HOME": self.root},
                            running=[RUNNING_GO, RUNNING_GO])
 
+    def test_a_number_that_is_not_an_int_keeps_the_cap(self):
+        """A key numbered "1" is no ledger to order runs by (F1260).
+
+        The asking run's key was made first, so by any order both running
+        jobs would come after it; with a number that is not an int the
+        ledger cannot be read, and every Go foreman counts."""
+        running = [self._reserved_run(RUNNING_GO, "go-0", 30),
+                   self._reserved_run(RUNNING_GO, "go-1", 31)]
+        self._own_key(0)
+        path = os.path.join(self.root, ".cache", "dcfs",
+                            "admission_reservations.json")
+        with open(path, encoding="utf-8") as f:
+            body = json.load(f)
+        body["reservations"]["go-0"]["serial"] = "1"
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(body, f)
+        self._gate_refused(reserve_entry(10.0), env={"HOME": self.root},
+                           running=running)
+
     def test_a_missing_ledger_keeps_the_cap(self):
         """A run with no open key of its own counts every Go foreman.
 

@@ -1207,6 +1207,22 @@ class IdlePoolTest(unittest.TestCase):
         self.assertNotIn("idle Yubaba", out)
         self.assertEqual(told, [])
 
+    def test_a_number_that_is_not_an_int_counts_every_foreman(self):
+        """A key numbered "1" is no ledger to count by (F1260).
+
+        The sweep goes on, and every foreman counts, as for a ledger
+        that cannot be read: the foreman that holds and carries no key
+        still fills its pool."""
+        self.defer()
+        status, out, _, told = self.timer_idle(jobs=[[
+            "python3", "-I", "/x/foreman.py", "step", "/t", "/p",
+            "--model", "yubaba/qwen3.8-27b"]],
+            admit=lambda home: self.ledger_in(home, self.one_key(
+                serial="1")))
+        self.assertEqual(status, 0)
+        self.assertNotIn("idle Yubaba", out)
+        self.assertEqual(told, [])
+
     def test_with_no_ledger_to_read_the_sweep_counts_every_foreman(self):
         """An unreadable ledger tells no pool idle that a run fills (F1260)."""
         self.defer()

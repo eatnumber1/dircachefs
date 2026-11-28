@@ -995,6 +995,23 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual((code, out), (1, ""))
         self.assertIn("at its concurrency limit: 1 running", err)
 
+    def test_a_foremans_own_key_is_known_by_pid_and_start_time_alone(self):
+        """A holder with more fields is still the asking foreman (F1260).
+
+        Its key of one model records a holder with a field beyond pid and
+        start time; the key is still its own and holds no slot against
+        its check of the next (admission_reservations.holder_identity).
+        """
+        self.free_pool(concurrency=1)
+        self.ledger.body["reservations"]["job-0"] = {
+            "owner": "owner", "provider": "test",
+            "created_at": NOW.isoformat(), "charges": {},
+            "slot_pools": ["one"], "kind": "launch",
+            "holder": {"pid": os.getppid(), "start_time": "100",
+                       "extra": 1}}
+        self.publish()
+        self.foremans_check("job-1")
+
     def test_a_completed_key_of_a_live_foreman_holds_no_slot(self):
         """A guard: a completed key's foreman, still alive, counts no more.
 
