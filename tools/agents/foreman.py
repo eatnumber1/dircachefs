@@ -1975,6 +1975,11 @@ def _check_command(admission_cmd, names, priority, proc_root, environ,
         # seats the launcher's neighbouring session files hold now.
         cmd += ["--chain-from", os.path.dirname(state),
                 "--cost-measurements", COST_MEASUREMENTS]
+    turn = environ.get("DCFS_TURN_RESERVATION")
+    if turn:
+        # The turn that launched the job, whose coordinator a launch on a
+        # pool makes exempt from the pace line for it again (F1263).
+        cmd += ["--dispatching-turn", turn]
     return cmd
 
 

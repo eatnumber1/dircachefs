@@ -2171,8 +2171,19 @@ holds a record until a time and is set by no caller yet.
   deciding review of any class that is not a turn (a stopgap until F985)
   and a deciding turn of class 1 or of no class are not paced
   (`admission.week_pace_exempt`), nor is a pool no entry of the chain file
-  draws (`admission.chained_pools`; russ, 2026-11-15, Main 463). A pace
-  refusal is a capacity refusal (exit 1)
+  draws (`admission.chained_pools`; russ, 2026-11-15, Main 463). Nor is a
+  coordinator's turn while a worker pool sits idle with room (F1263,
+  `admission.idle_worker_pools`, `formal/admission_dispatch_pace.tla`):
+  the turn's seat is named by `--session-state` with `--chain-from`; the
+  pool is one a chain entry draws and the turn does not, where no job or
+  open reservation's slot runs, a worker job would pass its own ceiling
+  and line, and a chained model is unmarked. The exempt turn holds that
+  pool's slot in the ledger's `turns` while it is open and its drainer
+  lives, and the ledger's `exemptions` keep the coordinator from another
+  exemption for a pool its exempt turn launched nothing on, until a
+  launch of one of its turns there (`--dispatching-turn`, which foreman
+  passes from `DCFS_TURN_RESERVATION`). The ceiling and the chain holds
+  still apply. A pace refusal is a capacity refusal (exit 1)
   ([the rule](../../docs/rules/process/pace-week-pools-until-planning.md)).
 - The API credit (a pool that `admission.funds_api`: its `providers` list
   `api` or a `routes` prefix takes `api/`) is a promotional grant that

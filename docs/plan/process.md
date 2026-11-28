@@ -3716,6 +3716,28 @@ first.
   - **One screen at a time on such a pool** is russ's own screen rule, not
     pacing, and holds whether pacing is on or off (Main 514):
     [its own rule file](/docs/rules/process/one-screen-per-unchained-pool.md).
+  - **A coordinator's turn that dispatches to an idle worker pool passes
+    the line** (F1263). The line refused every turn over it, so the turns
+    that would route work to pools with room waited while those pools'
+    quota perished (Concierge, 2026-11-28 13:55 PST: Yubaba idle,
+    Cloudflare daily at 0%, ChatGPT Plus 23% against a line of 44.5%,
+    OpenCode Go's week 40% against 84%), which defeats the dependency hold
+    of [Claude quota](/docs/rules/process/pace-claude-quota.md). russ,
+    2026-11-28, chose "Exempt dispatching turns": "a coordinator turn
+    passes the week-pool pace line while one of its workers' pools sits
+    idle with fit work queued, and the ceiling still applies." Main bounded
+    it (2026-11-28, row F1263), so that it is not every turn: an exempt
+    turn holds, while it runs, the free slot of the idle pool it is exempt
+    for, and a coordinator whose exempt turn for a pool launched nothing
+    there is not exempt for that pool again until a turn of it launches
+    there (its paced turns still run under the line). How admission knows
+    it is Erlang's reading, modelled in `formal/admission_dispatch_pace.tla`
+    (`admission.idle_worker_pools`): the turn's seat is named by
+    `--session-state`; its queued messages are the fit work; a worker pool
+    is one a chain entry draws and the turn does not, with a free slot,
+    room under its own ceiling and line, and a chained model unmarked; a
+    launch names its turn by `DCFS_TURN_RESERVATION`. The ceiling and the
+    chain holds still refuse the turn.
   - **Erlang's work is paced like any other** when pacing is on: F984
     exempted it until quota planning (russ, 2026-11-15: "Make sure the
     exemption is removed once we have quota planning"), and F971 removed

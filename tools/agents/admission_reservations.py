@@ -389,6 +389,35 @@ def turns(events, gap_seconds):
 EVENT_RETENTION = datetime.timedelta(days=7)
 
 
+def _check_turns(turns, exemptions):
+    """Raise ValueError unless `turns` and `exemptions` are a ledger's
+    open coordinator turns and exemption records (Ledger.seat_turn)."""
+    if not isinstance(turns, dict) or not isinstance(exemptions, dict):
+        raise ValueError("invalid coordinator turns")
+    for key, entry in turns.items():
+        if (not isinstance(key, str) or not key or not isinstance(entry, dict)
+                or not isinstance(entry.get("seat"), str)
+                or not entry["seat"]
+                or not (entry.get("pool") is None
+                        or isinstance(entry["pool"], str) and entry["pool"])
+                or not (entry.get("holder") is None
+                        or holder_identity(entry["holder"]) is not None
+                        and type(entry["holder"].get("pid")) is int
+                        and isinstance(entry["holder"].get("start_time"),
+                                       str))
+                or not isinstance(entry.get("created_at"), str)):
+            raise ValueError("invalid coordinator turn")
+        instant(entry["created_at"])
+    for seat, records in exemptions.items():
+        if not isinstance(seat, str) or not isinstance(records, dict):
+            raise ValueError("invalid exemption records")
+        for pool, record in records.items():
+            if (not isinstance(pool, str) or not isinstance(record, dict)
+                    or not isinstance(record.get("turn"), str)
+                    or not isinstance(record.get("fed"), bool)):
+                raise ValueError("invalid exemption record")
+
+
 class Ledger:
     """One transaction's charges and durable uncertain-coverage events."""
 
@@ -496,6 +525,55 @@ class Ledger:
             if not isinstance(pool, str) or not isinstance(reading, dict):
                 raise ValueError("invalid reservation meter")
             self.observe(pool, reading)
+        _check_turns(body.get("turns", {}), body.get("exemptions", {}))
+
+    def seat_turn(self, key, seat, pool, holder, now):
+        """Record `key` as an open turn of the coordinator `seat`.
+
+        `pool` is the worker pool the turn is exempt for, whose free slot
+        it holds while it is open and its drainer `holder` lives (F1263,
+        formal/admission_dispatch_pace.tla:Free), or None for a turn
+        admitted under its line. An exempt turn's pool is recorded as
+        unfed for `seat` until a launch of one of its turns feeds it
+        (Ledger.fed).
+        """
+        self.body.setdefault("turns", {})[key] = {
+            "seat": seat, "pool": pool,
+            "holder": None if holder is None else dict(holder),
+            "created_at": now.isoformat()}
+        if pool is not None:
+            self.body.setdefault("exemptions", {}).setdefault(
+                seat, {})[pool] = {"turn": key, "fed": False}
+
+    def fed(self, turn, pools):
+        """Record that a launch of the open turn `turn` reserved on
+        `pools`: its coordinator is exempt for them again
+        (formal/admission_dispatch_pace.tla:End). A key that names no open
+        turn feeds nothing."""
+        entry = self.body.get("turns", {}).get(turn)
+        if entry is None:
+            return
+        records = self.body.get("exemptions", {}).get(entry["seat"], {})
+        for pool in pools:
+            if pool in records:
+                records[pool]["fed"] = True
+
+    def unfed(self, seat):
+        """The pools whose last exempt turn of `seat` fed nothing there."""
+        return {pool for pool, record in
+                self.body.get("exemptions", {}).get(seat, {}).items()
+                if not record["fed"]}
+
+    def exempt_slots(self, pool, excluding, alive):
+        """How many open turns other than `excluding` are exempt for
+        `pool`, of those whose drainer `alive(holder)` says lives."""
+        return sum(1 for key, entry in self.body.get("turns", {}).items()
+                   if key != excluding and entry["pool"] == pool
+                   and alive(entry["holder"]))
+
+    def drop_turn(self, key):
+        """The turn `key` has ended: it holds no slot and feeds nothing."""
+        self.body.get("turns", {}).pop(key, None)
 
     def observe(self, pool, reading):
         if not points(reading["used_pct"]):
@@ -565,6 +643,7 @@ class Ledger:
         return "served" if lasts else "none"
 
     def complete(self, key, now):
+        self.drop_turn(key)
         entry = self.body["reservations"].get(key)
         if entry is not None:
             # Duplicate completion cannot backdate a release. A recorded
@@ -590,6 +669,7 @@ class Ledger:
 
         Completed work instead keeps its charge until meter coverage.
         """
+        self.drop_turn(key)
         entry = self.body["reservations"].get(key)
         if entry is not None and not entry.get("completed_at"):
             del self.body["reservations"][key]
