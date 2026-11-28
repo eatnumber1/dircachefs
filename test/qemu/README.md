@@ -1605,7 +1605,7 @@ requires the raw map sum to equal
 `io.stat` before subtracting anything. The sums live in two maps, the bio
 attribution's and the VFS meter's own, and the per-task identity in a third
 (the stash); each holds 2048 entries
-(cost_attribution_main.cc:Run), and a run fills 66 bio-read rows
+(cost_attribution_main.cc:Run), and a run fills 65 entries
 (docs/plan/notes/disk-count-variance-2026-11-11/captures/walframes-5.log)
 of the bio map, so a full sums map or a full stash map is a bug, not a
 load, and fails the run through the error counter. A missed
