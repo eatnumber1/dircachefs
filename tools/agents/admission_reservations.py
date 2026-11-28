@@ -389,25 +389,22 @@ def turns(events, gap_seconds):
 EVENT_RETENTION = datetime.timedelta(days=7)
 
 
-def _check_turns(turns, exemptions):
-    """Raise ValueError unless `turns` and `exemptions` are a ledger's
+def _check_turns(open_turns, exemptions):
+    """Raise ValueError unless `open_turns` and `exemptions` are a ledger's
     open coordinator turns and exemption records (Ledger.seat_turn)."""
-    if not isinstance(turns, dict) or not isinstance(exemptions, dict):
+    if not isinstance(open_turns, dict) or not isinstance(exemptions, dict):
         raise ValueError("invalid coordinator turns")
-    for key, entry in turns.items():
+    for key, entry in open_turns.items():
         if (not isinstance(key, str) or not key or not isinstance(entry, dict)
                 or not isinstance(entry.get("seat"), str)
                 or not entry["seat"]
                 or not (entry.get("pool") is None
                         or isinstance(entry["pool"], str) and entry["pool"])
-                or not (entry.get("holder") is None
-                        or holder_identity(entry["holder"]) is not None
+                or not (isinstance(entry.get("holder"), dict)
                         and type(entry["holder"].get("pid")) is int
                         and isinstance(entry["holder"].get("start_time"),
-                                       str))
-                or not isinstance(entry.get("created_at"), str)):
+                                       str))):
             raise ValueError("invalid coordinator turn")
-        instant(entry["created_at"])
     for seat, records in exemptions.items():
         if not isinstance(seat, str) or not isinstance(records, dict):
             raise ValueError("invalid exemption records")
@@ -527,20 +524,18 @@ class Ledger:
             self.observe(pool, reading)
         _check_turns(body.get("turns", {}), body.get("exemptions", {}))
 
-    def seat_turn(self, key, seat, pool, holder, now):
+    def seat_turn(self, key, seat, pool, holder):
         """Record `key` as an open turn of the coordinator `seat`.
 
         `pool` is the worker pool the turn is exempt for, whose free slot
-        it holds while it is open and its drainer `holder` lives (F1263,
+        it holds while it is open (F1263,
         formal/admission_dispatch_pace.tla:Free), or None for a turn
-        admitted under its line. An exempt turn's pool is recorded as
-        unfed for `seat` until a launch of one of its turns feeds it
-        (Ledger.fed).
+        admitted under its line; release_dead drops it once its drainer
+        `holder` is gone. An exempt turn's pool is recorded as unfed for
+        `seat` until a launch of one of its turns feeds it (Ledger.fed).
         """
         self.body.setdefault("turns", {})[key] = {
-            "seat": seat, "pool": pool,
-            "holder": None if holder is None else dict(holder),
-            "created_at": now.isoformat()}
+            "seat": seat, "pool": pool, "holder": dict(holder)}
         if pool is not None:
             self.body.setdefault("exemptions", {}).setdefault(
                 seat, {})[pool] = {"turn": key, "fed": False}
@@ -564,12 +559,11 @@ class Ledger:
                 self.body.get("exemptions", {}).get(seat, {}).items()
                 if not record["fed"]}
 
-    def exempt_slots(self, pool, excluding, alive):
+    def exempt_slots(self, pool, excluding):
         """How many open turns other than `excluding` are exempt for
-        `pool`, of those whose drainer `alive(holder)` says lives."""
+        `pool`."""
         return sum(1 for key, entry in self.body.get("turns", {}).items()
-                   if key != excluding and entry["pool"] == pool
-                   and alive(entry["holder"]))
+                   if key != excluding and entry["pool"] == pool)
 
     def drop_turn(self, key):
         """The turn `key` has ended: it holds no slot and feeds nothing."""
@@ -688,7 +682,20 @@ class Ledger:
         whose argv carries --reservation-id K, as
         admission.py:running_models reads it (the model's obligation;
         subprocess.Popen returns only after the exec).
+
+        An open coordinator turn (Ledger.seat_turn) is dropped when its
+        drainer is gone or its stat cannot be read, so that a drainer that
+        died before it completed holds no slot for good
+        (formal/admission_dispatch_pace.tla:Prune).
         """
+        for key, entry in list(self.body.get("turns", {}).items()):
+            holder = entry["holder"]
+            try:
+                started = process_start_time(holder["pid"], proc_root)
+            except ValueError:
+                started = None
+            if started != holder["start_time"]:
+                self.drop_turn(key)
         dead = [key for key, entry in self.body["reservations"].items()
                 if entry.get("holder") is not None
                 and not entry.get("completed_at")

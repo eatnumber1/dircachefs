@@ -1756,20 +1756,22 @@ def _record_dispatch(ledger, pools, history, priced, now, key, pacing):
     judged by check (job["dispatch_pools"] set) is recorded as an open
     turn of its seat (Ledger.seat_turn), exempt for the first of its
     dispatch pools when the pace line would have refused it without them;
-    one admitted under its line holds no slot.
+    one admitted under its line holds no slot. A turn whose drainer is
+    not known (job["turn_holder"] None) is recorded as none.
     """
     if priced.get("dispatching_turn"):
         ledger.fed(priced["dispatching_turn"],
                    [pool["name"] for pool in pools])
     seat = seated_turn(priced)
-    if seat is None or "dispatch_pools" not in priced:
+    if (seat is None or "dispatch_pools" not in priced
+            or priced.get("turn_holder") is None):
         return
     exempt = None
     if priced["dispatch_pools"] and any(
             pace_refusal(pool, history, dict(priced, dispatch_pools=[]),
                          now, pacing=pacing) for pool in pools):
         exempt = priced["dispatch_pools"][0]
-    ledger.seat_turn(key, seat, exempt, priced.get("turn_holder"), now)
+    ledger.seat_turn(key, seat, exempt, priced["turn_holder"])
 
 
 def _price_pool(ledger, pool, history, job, now, key, owner, provider,
@@ -1854,31 +1856,19 @@ def _chain_holds(ledger, history, job, now):
 
 
 def idle_worker_pools(ledger, pools, history, job, running, now, key,
-                      blocked, alive):
-    """The worker pools a coordinator's turn may pass its pace line for
-    (F1263; formal/admission_dispatch_pace.tla:Eligible), sorted by name.
+                      blocked):
+    """The worker pools of `pools` the turn `job` may pass its pace line
+    for, sorted by name (F1263).
 
-    russ, 2026-11-28, chose "Exempt dispatching turns": a coordinator turn
-    passes the week-pool pace line while one of its workers' pools sits
-    idle with fit work queued, and the ceiling still applies. The turn is
-    a coordinator's: of a turn kind, its seat (job["seat_owner"]) named by
-    --session-state through the efforts roster. Its queued messages are
-    the fit work, since admission cannot read which worker job a message
-    becomes. A worker pool is one some model_chains entry draws
-    (`chained`) and the turn does not, where:
-    - a slot is free: the `running` jobs (jobs_on), the slots the
-      ledger's open reservations other than `key` hold (set_slots) and the
-      open exempt turns other than `key` whose drainer `alive` says lives
-      (Ledger.exempt_slots; Main's bound 1) leave one under its
-      concurrency, or, with no limit, it has none of them;
-    - a worker job there would pass its own ceiling (budget_refusal) and
-      pace line (pace_refusal), its points the ledger's reservations
-      there and the pool's job_cost_bound_points, else the measured
-      maximum of a job;
-    - `blocked(model)` is False for one of its chain_models;
-    - the seat has no exempt turn for it that launched nothing there
-      since a turn of the seat last launched there (Ledger.unfed; Main's
-      bound 2).
+    docs/rules/process/pace-week-pools-until-planning.md has the rule and
+    formal/admission_dispatch_pace.tla:Eligible the model. A pool is one
+    some chain draws and the turn does not. Its slots count the `running`
+    jobs, the open reservations' slots and the open exempt turns other
+    than `key` (Main's bound 1); with no concurrency limit it is free only
+    when none holds it. It has room when a model of its chains that is
+    not `blocked` would fit under the ceiling and pace line of every pool
+    that model draws. A pool the seat's last exempt turn for it did not
+    feed is skipped (Main's bound 2).
     """
     seat = seated_turn(job)
     if seat is None:
@@ -1893,29 +1883,37 @@ def idle_worker_pools(ledger, pools, history, job, running, now, key,
         if (pool.get("chained") is not True or name in job.get("draws", {})
                 or name in unfed):
             continue
-        held = (probe["reserved_slots"].get(name, 0) + jobs_on(pool, jobs)
-                + ledger.exempt_slots(name, key, alive))
+        reserved = (probe["reserved_slots"].get(name, 0)
+                    + ledger.exempt_slots(name, key))
         limit = pool.get("concurrency")
         if limit is None or limit == float("inf"):
-            free = held == 0
+            free = reserved + jobs_on(pool, jobs) == 0
         else:
-            free = concurrency_is_count(limit) and held < limit
-        if not free or not any(not blocked(model)
-                               for model in pool.get("chain_models", ())):
-            continue
-        sample = admission_reservations.measured_maximum(
-            job.get("cost_measurements"), name, DEFAULT_JOB_KIND, now)
-        bound = pool.get("job_cost_bound_points")
-        if bound is None and sample is not None:
-            bound = sample["points"]
-        worker = {"priority": job.get("priority"),
-                  "reserved_points": {name: ledger.reserved(name)},
-                  "cost_bounds": {name: bound}}
-        if (budget_refusal(pool, history, worker, now)
-                or pace_refusal(pool, history, worker, now)):
-            continue
-        names.append(name)
+            free = concurrency_refusal(pool, jobs, reserved=reserved) is None
+        if free and any(
+                not blocked(model) and all(
+                    _worker_room(ledger, drawn, history, job, now)
+                    for drawn in pools_of(model, pools))
+                for model in pool.get("chain_models", ())):
+            names.append(name)
     return sorted(names)
+
+
+def _worker_room(ledger, pool, history, job, now):
+    """Whether a worker job of the turn `job` would pass `pool`'s ceiling
+    and pace line: its points the pool's job_cost_bound_points, else the
+    measured maximum of a job, beside the ledger's reservations there."""
+    name = pool["name"]
+    bound = pool.get("job_cost_bound_points")
+    sample = admission_reservations.measured_maximum(
+        job.get("cost_measurements"), name, DEFAULT_JOB_KIND, now)
+    if bound is None and sample is not None:
+        bound = sample["points"]
+    worker = {"priority": job.get("priority"),
+              "reserved_points": {name: ledger.reserved(name)},
+              "cost_bounds": {name: bound}}
+    return not (budget_refusal(pool, history, worker, now)
+                or pace_refusal(pool, history, worker, now))
 
 
 def _headroom_decision(pool, history, priced, held, holders, now, ceiling=None):
@@ -3109,12 +3107,14 @@ def _check(args, stdout, stderr, replay):
 def _judge_dispatch(args, ledger, pools, history, job, running, now, key,
                     proc_root):
     """Set on the coordinator turn `job` its drainer, `turn_holder`
-    (check's parent, read in `proc_root`, None when it is gone), and
-    `dispatch_pools`, the worker pools of `pools` it may pass its pace
-    line for (idle_worker_pools, F1263). No answer is no exemption: a
-    model whose marks cannot be read is taken as marked, and an exempt
-    turn whose drainer is unknown or cannot be read holds its slot until
-    it completes; only a drainer seen gone frees it."""
+    (check's parent, read in `proc_root`), and `dispatch_pools`, the
+    worker pools of `pools` it may pass its pace line for
+    (idle_worker_pools, F1263).
+
+    No answer is no exemption: a model whose marks cannot be read is taken
+    as marked, and a turn whose drainer is gone or cannot be read is
+    exempt for no pool and recorded as no open turn, since nothing could
+    tell when its slot is free again (Ledger.release_dead)."""
     availability = model_chain.state_path(args.availability, os.environ)
 
     def blocked(model):
@@ -3123,24 +3123,14 @@ def _judge_dispatch(args, ledger, pools, history, job, running, now, key,
         except model_chain.ChainError:
             return True
 
-    def alive(holder):
-        identity = admission_reservations.holder_identity(holder)
-        if identity is None:
-            return True
-        try:
-            started = admission_reservations.process_start_time(
-                identity[0], proc_root)
-        except ValueError:
-            return True
-        return started == identity[1]
-
     try:
         job["turn_holder"] = admission_reservations.live_holder(
             os.getppid(), proc_root)
     except ValueError:
         job["turn_holder"] = None
-    job["dispatch_pools"] = idle_worker_pools(
-        ledger, pools, history, job, running, now, key, blocked, alive)
+    job["dispatch_pools"] = [] if job["turn_holder"] is None else (
+        idle_worker_pools(ledger, pools, history, job, running, now, key,
+                          blocked))
 
 
 def _check_job(args, pools, cls, now):
