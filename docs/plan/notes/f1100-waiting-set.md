@@ -1710,6 +1710,27 @@ Executed 21 out of 21 tests: 21 tests pass.
 They are kept as `refs/keep/f1100-b-cap-7f5b307f6` and
 `refs/keep/f1100-b-cap-97a6c9e9d`.
 
+The start-failed event that leaves a turn's reservation, the cut chosen
+above, has its test in `admission_test.py`
+(`test_start_failed_leaves_a_turns_reservation_to_its_drainer`). It
+fails first, at a9d47cbb5, in `captures/f1100_b_turn_failed_red.log`,
+where the event deleted the turn's reservation and the next entry took
+its slot:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_turn_failed_red.log
+AssertionError: Tuples differ: (0, 'reserved: next\n', 'admission: decide eve[14 chars]d\n') != (0, '', "admission: entry head is a turn's, le[54 chars]d\n")
+```
+
+With the code, at cb78288d9, it passes with the same 21 targets, in
+`captures/f1100_b_turn_failed_green.log`:
+
+```capture=docs/plan/notes/f1100-waiting-set/captures/f1100_b_turn_failed_green.log
+Executed 21 out of 21 tests: 21 tests pass.
+```
+
+They are kept as `refs/keep/f1100-b-cap-a9d47cbb5` and
+`refs/keep/f1100-b-cap-cb78288d9`.
+
 The unwind is not the relay's `Exit` after a wait: `subprocess.run`
 sends its child SIGKILL before it re-raises ("except:  # Including
 KeyboardInterrupt, communicate handled that." then `process.kill()`;
