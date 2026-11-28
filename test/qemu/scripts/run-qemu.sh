@@ -930,7 +930,7 @@ case "${DCFS_SEED:-}" in
 '') ;;
 *[!0-9]*)
 	echo "run-qemu.sh: DCFS_SEED='$DCFS_SEED' is not a number" >&2
-  exit 1 ;;
+	exit 1 ;;
 *) NOISY_APPEND=" dcfs_seed=$DCFS_SEED" ;;
 esac
 if [ "${DCFS_NOISY:-0}" = 1 ]; then
