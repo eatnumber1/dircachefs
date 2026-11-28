@@ -227,7 +227,7 @@ def reserved_positions(reservations, carried, holder):
     than every numbered one. An entry that is not an object starts
     nothing.
     """
-    own = holder_identity(holder) if holder is not None else None
+    own = holder_identity(holder)
     positions = []
     for key, entry in reservations.items():
         if not isinstance(entry, dict) or entry.get("completed_at"):
