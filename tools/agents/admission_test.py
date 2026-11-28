@@ -704,6 +704,26 @@ class WaitingSetTest(unittest.TestCase):
         self.assertNotIn("head", self.saved().body["reservations"])
         self.assertEqual(self.saved().reserved("one"), 0)
 
+    def test_start_failed_leaves_a_turns_reservation_to_its_drainer(self):
+        """A turn's reservation is its drainer's, which may be running on it.
+
+        The starter sends start-failed for any key it could not read, a
+        turn's included; the event keeps the turn's slot and charge.
+        """
+        self.seed_reserved_head()
+        head = self.ledger.body["reservations"]["head"]
+        head.update(kind="turn", holder=None,
+                    charges={"one": {"points": 2, "window_end": RESETS}})
+        self.publish()
+        self.assertEqual(self.command(
+            "decide", "--event", "start-failed", "--reservation-id", "head",
+            "--running-from-proc", str(self.proc)), (
+                0, "", "admission: entry head is a turn's, left to its "
+                "drainer\nadmission: decide event start-failed\n"))
+        kept = self.saved().body["reservations"]["head"]
+        self.assertEqual((kept["kind"], kept["holder"]), ("turn", None))
+        self.assertEqual(self.saved().reserved("one"), 2)
+
     def test_reservation_hold_stamps_the_caller(self):
         """formal/admission_holder_release.tla:Stamp, from the command line.
 
