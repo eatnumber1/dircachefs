@@ -753,6 +753,24 @@ class WaitingSetTest(unittest.TestCase):
         self.assertIn("concurrency", err)
         self.assertEqual(set(self.saved().body["reservations"]), {"head"})
 
+    def test_a_plain_check_without_a_proc_root_releases_a_dead_holder(self):
+        """formal/admission_waiting_set.tla:Fail, on every check.
+
+        A session's turn and an Agent subagent check with no
+        --running-from-proc, so the holders are read in /proc. head's
+        holder is a pid above Linux's largest pid_max (2**22), which no
+        process has: head is released, and its slot with it.
+        """
+        self.seed_reserved_head()
+        self.ledger.body["reservations"]["head"]["holder"] = {
+            "pid": 2 ** 22 + 1, "start_time": "100"}
+        self.publish()
+        status, out, err = self.cli(self.argv("plain", extra=(
+            "--now", NOW.isoformat())))
+        self.assertEqual((status, out),
+                         (0, "admitted: test/m\nreservation: plain\n"), err)
+        self.assertNotIn("head", self.saved().body["reservations"])
+
     def test_completed_charge_is_not_released_with_a_dead_holder(self):
         """formal/admission_waiting_set.tla:End/Read, not Fail after End."""
         self.seed_reserved_head()
@@ -807,8 +825,8 @@ class WaitingSetTest(unittest.TestCase):
         self.holder_stat(987653)
         (self.proc / "987653" / "cmdline").write_bytes("\0".join((
             "python3", "foreman.py", "--model", "test/m")).encode() + b"\0")
-        index = self.ledger.waiting()["next"]["argv"]
-        index += ["--running-from-proc", str(self.proc)]
+        argv = self.ledger.waiting()["next"]["argv"]
+        argv += ["--running-from-proc", str(self.proc)]
         self.publish()
         self.assertEqual(
             self.command("decide", "--running-from-proc", str(self.proc))[1],
