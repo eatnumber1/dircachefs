@@ -1636,9 +1636,14 @@ model chain's pick (`admission.pick_view`), the sweep's idle tells
 are its holder, so a launch not yet admitted, or deferring, takes no
 place in any of them. Admission reserves a Go run before foreman judges
 the cap, so the cap counts only the Go foremen whose open reservation
-was reserved before the run's own (by created time, then key): the
-first two reserved start and the next waits (`capOrdered` in the
-model). A missing ledger is an empty one. The sweep counts every
+was reserved before the run's own: the first two reserved start and
+the next waits (`capOrdered` in the model). The order is the number
+`Ledger.reserve` gives each new reservation under the ledger's lock
+(`serial`, from the ledger's count `serials`), not the clock, so a
+clock stepped back reorders nothing; a key made before reservations
+were numbered is older than every numbered one. A holder is known by
+its pid and start time alone (`holder_identity`), in every count. A
+missing ledger is an empty one. The sweep counts every
 foreman when there is no HOME or the ledger cannot be read or is not a
 ledger object; the Go cap counts every Go foreman when the run holds
 and carries no open key, which covers no HOME, a missing ledger and

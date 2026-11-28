@@ -322,7 +322,8 @@ def running_models(proc_root, exclude, started=None, holders=None):
                     # job once.
                     begun = None
                 if begun is not None:
-                    holders[(int(pid), begun)] = run
+                    holders[admission_reservations.holder_identity(
+                        {"pid": int(pid), "start_time": begun})] = run
     return jobs
 
 
@@ -332,11 +333,11 @@ def reserved_running(reservations, proc_root, exclude):
     One list of model entries per process in `proc_root`
     (running_models) whose pid is not in `exclude` and that carries the
     --reservation-id of an open reservation of `reservations` (the ledger
-    body's) or is its holder: the processes
-    concurrency_refusal counts. A foreman that holds and carries no open
-    reservation, one not yet admitted or deferring, is not listed
-    (formal/admission_one_slot.tla, F1260). An entry or a holder that is
-    not an object starts nothing.
+    body's) or is its holder (admission_reservations.holder_identity):
+    the processes concurrency_refusal counts. A foreman that holds and
+    carries no open reservation, one not yet admitted or deferring, is
+    not listed (formal/admission_one_slot.tla, F1260). An entry or a
+    holder that is not an object starts nothing.
     """
     started, holders = {}, {}
     running_models(proc_root, exclude, started=started, holders=holders)
@@ -345,11 +346,9 @@ def reserved_running(reservations, proc_root, exclude):
         if (not isinstance(reservation, dict)
                 or reservation.get("completed_at")):
             continue
-        holder = reservation.get("holder")
-        if not isinstance(holder, dict):
-            holder = {}
         run = started.get(key) or holders.get(
-            (holder.get("pid"), holder.get("start_time")))
+            admission_reservations.holder_identity(
+                reservation.get("holder")))
         if run and id(run) not in seen:
             seen.add(id(run))
             runs.append(list(run.entries))
@@ -2127,13 +2126,15 @@ def set_slots(ledger, key, job, pools, own=None):
     by_name = {pool["name"]: pool for pool in pools}
     slots, screens, admitted, seen = {}, {}, [], set()
     running_screens = []
+    own_identity = (admission_reservations.holder_identity(own)
+                    if own is not None else None)
     for other, reservation in ledger.body["reservations"].items():
-        holder = reservation.get("holder") or {}
+        holder = admission_reservations.holder_identity(
+            reservation.get("holder"))
         if (other == key or reservation.get("completed_at")
-                or (own is not None and holder == own)):
+                or (own_identity is not None and holder == own_identity)):
             continue
-        run = started.get(other) or holders.get(
-            (holder.get("pid"), holder.get("start_time")))
+        run = started.get(other) or holders.get(holder)
         if run and id(run) not in seen:
             seen.add(id(run))
             admitted.append(list(run.entries))

@@ -51,7 +51,8 @@ Capped == Variant \in {"capAll", "capOrdered"}
 (* path: how the launch is admitted, "join" or "check". alive: the       *)
 (* launches whose process runs. reserved: the open reservations that     *)
 (* hold a slot. order: the launches in the order of their reservations   *)
-(* (created_at, then key), which a reservation keeps once made.          *)
+(* (the number the ledger gives each under its lock, not the clock),     *)
+(* which a reservation keeps once made.                                  *)
 VARIABLES phase, path, alive, reserved, order
 vars == <<phase, path, alive, reserved, order>>
 

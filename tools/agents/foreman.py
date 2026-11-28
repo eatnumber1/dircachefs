@@ -1826,8 +1826,10 @@ def running_go_jobs(proc_root, own_pid, home=None, own_keys=()):
     counts a Go foreman (_go_foremen) only through an open reservation of
     admission's ledger under `home` that it started, carrying its
     --reservation-id or being its holder, and that was reserved before
-    this run's own: those it carries (`own_keys`) or holds. So the first
-    GO_MAX_JOBS reserved run and the next waits
+    this run's own: those it carries (`own_keys`) or holds. The order is
+    the number the ledger gives each reservation under its lock
+    (admission_reservations.reserved_positions), not the clock. So the
+    first GO_MAX_JOBS reserved runs start and the next waits
     (formal/admission_one_slot.tla, capOrdered, F1260). A run with no
     open key of its own, with no `home`, no ledger or one that cannot be
     read, counts every Go foreman: nothing orders them.
@@ -1836,15 +1838,29 @@ def running_go_jobs(proc_root, own_pid, home=None, own_keys=()):
     Claude subagents and not foreman jobs, and which lags by a refresh.
     """
     reservations = ledger_reservations(home)
-    own = admission_reservations.started_keys(
-        reservations, own_keys,
-        _holder(own_pid, proc_root)) if reservations is not None else []
-    return sum(1 for pid, argv in _go_foremen(proc_root, own_pid)
-               if not own or any(
-                   position < own[0]
-                   for position in admission_reservations.started_keys(
-                       reservations, flag_values(argv, ("--reservation-id",)),
-                       _holder(pid, proc_root))))
+    if reservations is None:
+        own = []
+    else:
+        own = admission_reservations.reserved_positions(
+            reservations, own_keys, _holder(own_pid, proc_root))
+    count = 0
+    for pid, argv in _go_foremen(proc_root, own_pid):
+        if not own or _reserved_before(reservations, pid, argv, proc_root,
+                                       own[0]):
+            count += 1
+    return count
+
+
+def _reserved_before(reservations, pid, argv, proc_root, position):
+    """Whether foreman `pid` started an open key before `position`.
+
+    It carries the key (its --reservation-id) or holds it
+    (admission_reservations.reserved_positions).
+    """
+    started = admission_reservations.reserved_positions(
+        reservations, flag_values(argv, ("--reservation-id",)),
+        _holder(pid, proc_root))
+    return bool(started) and started[0] < position
 
 
 # A bound on waiting for admission.py or the Workers AI meter, not a

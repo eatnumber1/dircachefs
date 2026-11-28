@@ -202,32 +202,55 @@ def live_holder(pid, proc_root="/proc"):
     return {"pid": pid, "start_time": started}
 
 
-def started_keys(reservations, carried, holder):
+def holder_identity(holder):
+    """A reservation holder's identity, (pid, start_time), or None.
+
+    The one rule every count of running foremen knows a holder by:
+    a live_holder is the same process when both fields match, whatever
+    else either has. None when `holder` is not an object.
+    """
+    if not isinstance(holder, dict):
+        return None
+    return holder.get("pid"), holder.get("start_time")
+
+
+def reserved_positions(reservations, carried, holder):
     """The open reservations a process started, oldest first.
 
     Of `reservations` (a ledger body's), those not completed that the
     process carries (`carried`, its --reservation-id values) or whose
-    holder is `holder`, its live_holder or None. Each is its position,
-    (created_at, key): the order admission reserved them in
-    (formal/admission_one_slot.tla:Before). An entry or a holder that is
-    not an object starts nothing.
+    holder is `holder` (holder_identity), its live_holder or None. Each
+    is its position in the order admission reserved them in
+    (formal/admission_one_slot.tla:Before): (1, serial, key) for a key
+    Ledger.reserve numbered under the ledger's lock, and (0, created_at,
+    key) for one made before reservations were numbered, which is older
+    than every numbered one. An entry that is not an object starts
+    nothing.
     """
+    own = holder_identity(holder) if holder is not None else None
     positions = []
     for key, entry in reservations.items():
         if not isinstance(entry, dict) or entry.get("completed_at"):
             continue
-        if key in carried or (holder is not None
-                              and entry.get("holder") == holder):
-            positions.append((str(entry.get("created_at", "")), key))
+        if key in carried or (own is not None and holder_identity(
+                entry.get("holder")) == own):
+            positions.append(
+                (1, entry["serial"], key) if "serial" in entry
+                else (0, str(entry.get("created_at", "")), key))
     return sorted(positions)
 
 
 def read_body(path):
     """The ledger body at `path`, read with no lock to count runs by.
 
-    A missing ledger is an empty one (read). Raises OSError when it
-    cannot be read, and ValueError when it is not JSON, or not an object
-    whose reservations are objects, each holder an object.
+    A missing ledger is an empty one, as read has it. Unlike read, it
+    does not check the whole ledger (Ledger): it checks only what a
+    count of running foremen reads, that the reservations are objects
+    with object holders and int numbers, so a fault in a field no count
+    reads (a charge, a breach, a launch) leaves the count by reservation
+    standing instead of counting every foreman. Raises OSError when it
+    cannot be read, and ValueError when it is not JSON or fails that
+    check.
     """
     try:
         with open(path, encoding="utf-8") as stream:
@@ -238,6 +261,7 @@ def read_body(path):
     if not isinstance(reservations, dict) or any(
             not isinstance(entry, dict)
             or not isinstance(entry.get("holder") or {}, dict)
+            or type(entry.get("serial", 0)) is not int
             for entry in reservations.values()):
         raise ValueError("not a ledger object of reservations")
     return body
@@ -395,6 +419,18 @@ class Ledger:
             raise ValueError("invalid served marks")
         for until in served.values():
             instant(until)
+        serials = body.get("serials", 0)
+        if type(serials) is not int or serials < 0:
+            raise ValueError("invalid reservation count")
+        numbers = set()
+        for entry in body["reservations"].values():
+            if not isinstance(entry, dict) or "serial" not in entry:
+                continue
+            if (type(entry["serial"]) is not int
+                    or not 0 < entry["serial"] <= serials
+                    or entry["serial"] in numbers):
+                raise ValueError("invalid reservation number")
+            numbers.add(entry["serial"])
         for key, entry in body["reservations"].items():
             if (not isinstance(key, str) or not key
                     or not isinstance(entry, dict)
@@ -767,9 +803,15 @@ class Ledger:
         waiting = self.waiting().get(key)
         if (live or waiting or hold_slots) and (
                 key not in self.body["reservations"]):
+            # Numbered under the ledger's lock: the order reservations were
+            # made in, which a clock stepped back cannot reorder
+            # (reserved_positions, formal/admission_one_slot.tla:Before).
+            serial = self.body.get("serials", 0) + 1
+            self.body["serials"] = serial
             self.body["reservations"][key] = {
                 "owner": owner, "provider": provider,
                 "created_at": now.isoformat(), "charges": live,
+                "serial": serial,
             }
             if cost_sources:
                 self.body["reservations"][key]["cost_sources"] = cost_sources
