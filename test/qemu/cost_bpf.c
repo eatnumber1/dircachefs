@@ -247,8 +247,9 @@ INLINE void vfs_add(u64 *regs, struct CostTask *task, u64 pid, u32 read) {
 // It stashes the file identity per thread: a thread's calls are the only
 // nesting the pair follows and it cannot exit between entry and return, so
 // its pid is unique among the stashes. BPF_ANY overwrites a stale stash (a
-// task in the cgroup at entry but gone by return), so a leftover entry never
-// fails the meter; the return probe skips a missing stash for the same reason.
+// task in the cgroup at entry that left the cgroup by return), so a leftover
+// entry never fails the meter; the return probe skips a missing stash for the
+// same reason.
 __attribute__((section("vfs_entry"))) int on_vfs_entry(u64 *regs) {
   struct CostConfig *c = config();
   if (!c) {
