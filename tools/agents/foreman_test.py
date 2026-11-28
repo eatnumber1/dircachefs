@@ -11518,6 +11518,28 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(call[call.index("--cost-measurements") + 1],
                          "~/.cache/dcfs-dashboard/cost_measurements.json")
 
+    def test_a_job_names_the_turn_that_launched_it(self):
+        # F1263: admission credits the launch to its turn's coordinator,
+        # whose exemption from the pace line follows its dispatch.
+        self._gated(reserve_entry(10.0), admission_cmd=self._admission(0),
+                    env={"DCFS_DISPATCHER_STATE":
+                         "/s/foreman-17.session.json",
+                         "DCFS_TURN_RESERVATION": "turn-1"})
+
+        call, = self._checks()
+
+        self.assertEqual(call[call.index("--dispatching-turn") + 1],
+                         "turn-1")
+
+    def test_a_job_no_turn_launched_names_none(self):
+        self._gated(reserve_entry(10.0), admission_cmd=self._admission(0),
+                    env={"DCFS_DISPATCHER_STATE":
+                         "/s/foreman-17.session.json"})
+
+        call, = self._checks()
+
+        self.assertNotIn("--dispatching-turn", call)
+
     def test_a_job_with_no_coordinator_is_not_given_one(self):
         self._gated(reserve_entry(10.0), admission_cmd=self._admission(0))
 
