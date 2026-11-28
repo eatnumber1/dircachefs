@@ -1605,10 +1605,12 @@ requires the raw map sum to equal
 `io.stat` before subtracting anything. The sums live in two maps, the bio
 attribution's and the VFS meter's own, and the per-task identity in a third
 (the stash); each holds 2048 entries
-(cost_attribution_main.cc:Run), and a run fills 65 entries
-(docs/plan/notes/disk-count-variance-2026-11-11/captures/walframes-5.log)
-of the bio map, so a full sums map or a full stash map is a bug, not a
-load, and fails the run through the error counter. A missed
+(cost_attribution_main.cc:Run). The mixed run reports 66 per-file read
+rows, one of them unattributed
+(docs/plan/notes/disk-count-variance-2026-11-11/captures/walframes-5.log);
+the capture does not print the bio map's write and per-device entries or
+the VFS meter's map. A full sums map or a full stash map fails the run
+through the error counter. A missed
 kprobe hit, including a return probe that outgrew its MAXACTIVE
 (cost_attribution_main.cc:kReturnProbeMaxActive), fails it through the
 missed-hit count. Ring overruns are irrelevant to the count.
