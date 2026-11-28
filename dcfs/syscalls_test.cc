@@ -108,7 +108,7 @@ TEST_F(SyscallsTest, PwriteAndPreadRoundTrip) {
 TEST_F(SyscallsTest, PwritevAndPreadvRoundTrip) {
   // pwritev(2) scatters two buffers into the file at a fixed offset and
   // preadv(2) gathers them back from it, leaving the file offset untouched.
-  off_t offset = 17;
+  constexpr off_t offset = 17;
   std::string first = "hello ";
   std::string second = "vectored world";
   absl::FixedArray<struct iovec> out = {
