@@ -896,6 +896,39 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(set(self.saved().body["reservations"]),
                          {"head", "next"})
 
+    def test_launches_not_yet_admitted_hold_no_slot(self):
+        """formal/admission_one_slot.tla: the first of three admits (F1241).
+
+        Two other foremen of the pool's model run, launched with this one
+        and not yet admitted: they hold no reservation and carry none, so
+        they hold no slot of the pool's one, and the join is admitted.
+        """
+        self.free_pool(concurrency=1)
+        for pid in (987651, 987652):
+            self.holder_stat(pid)
+            (self.proc / str(pid) / "cmdline").write_bytes("\0".join((
+                "python3", "foreman.py", "--model", "test/m",
+                "--detach")).encode() + b"\0")
+        self.assertEqual(self.join_cli("head"), (
+            0, "admitted: test/m\nreservation: head\n", ""))
+
+    def test_a_running_foreman_with_a_reservation_holds_the_slot(self):
+        """formal/admission_one_slot.tla:NoOverAdmit, the slot held.
+
+        The first launch admitted holds head, and its foreman carries
+        it: the second waits on the pool's one slot.
+        """
+        self.free_pool(concurrency=1)
+        self.assertEqual(self.join_cli("head")[0], 0)
+        directory = self.proc / "987651"
+        directory.mkdir()
+        (directory / "cmdline").write_bytes("\0".join((
+            "python3", "foreman.py", "--model", "test/m",
+            "--reservation-id", "head")).encode() + b"\0")
+        code, out, err = self.join_cli("next")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("at its concurrency limit: 1 running", err)
+
     def started_head(self, pools_toml, chain_model,
                      which=("--model", "test/m")):
         """head reserved one slot of pool one, and its foreman runs.
