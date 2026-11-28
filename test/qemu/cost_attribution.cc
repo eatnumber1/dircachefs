@@ -293,8 +293,6 @@ absl::StatusOr<Attribution> ReadCostLedger(std::string_view ledger) {
 absl::StatusOr<VfsCounts> ReadVfsCounts(std::string_view vfs) {
   VfsCounts result;
   std::vector<std::string_view> lines = absl::StrSplit(vfs, '\n');
-  if (lines[0].empty())
-    return InvalidArgumentErrorBuilder() << "invalid vfs meter";
   std::vector<std::string_view> fields = absl::StrSplit(lines[0], ' ');
   if (fields.size() != 4 || !absl::ConsumePrefix(&fields[0], "vfs_reads=") ||
       !absl::ConsumePrefix(&fields[1], "vfs_read_bytes=") ||
