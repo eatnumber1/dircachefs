@@ -2069,6 +2069,30 @@ def _withdraw(admission_cmd, environ, key, why, proc_root):
     return unknown
 
 
+def hold_reservation(admission_cmd, key, environ):
+    """Stamp this process as `key`'s holder; None, or why it is not.
+
+    formal/admission_holder_release.tla:Stamp: the starter's --detach run
+    holds its reservation itself before it starts the detached run, so
+    the starter's death, which kills neither, leaves the key a live holder
+    until the detached run carries it (`admission.py reservation-hold`).
+    """
+    res, why = run_external(
+        list(admission_cmd) + ["reservation-hold", "--reservation-id", key],
+        environ, "admission's hold")
+    if not why and res.returncode != 0:
+        why = res.stderr.strip() or f"exit {res.returncode}"
+    return why
+
+
+def admission_command(args):
+    """The admission command: --admission-cmd, or admission.py here."""
+    if args.admission_cmd:
+        return shlex.split(args.admission_cmd)
+    return [sys.executable, "-I", os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "admission.py")]
+
+
 class Unstarted:
     """The keys of the reservations admission's checks took, or may have
     taken, for a job that has not started (F1226). As a context manager it
@@ -6156,8 +6180,10 @@ def main(argv, environ=os.environ):
         "--reservation-id",
         default=None,
         help="Set by the starter: the reservation its decision made for "
-        "this job, a waiting entry of admission's set; the run asks "
-        "admission nothing and releases it if the job does not start",
+        "this job, a waiting entry of admission's set; a --detach run "
+        "makes itself its holder (admission.py reservation-hold) and "
+        "starts nothing if it is not held open; the run asks admission "
+        "nothing else and releases it if the job does not start",
     )
     parser.add_argument(
         "--notify",
@@ -6331,6 +6357,18 @@ def main(argv, environ=os.environ):
                     "summary": os.path.join(out_dir, "summary.md"),
                 }, environ)
                 return 2
+        if args.reservation_id:
+            why = hold_reservation(
+                admission_command(args), args.reservation_id, environ)
+            if why:
+                why = (f"reservation {args.reservation_id} is not held, so "
+                       f"nothing starts: {why}")
+                print(f"foreman: {why}", file=sys.stderr)
+                finish(args, {
+                    "verdict": f"refused: {why}",
+                    "summary": os.path.join(out_dir, "summary.md"),
+                }, environ)
+                return 2
         command = [sys.executable, "-I", os.path.abspath(__file__)]
         command += [arg for arg in argv if arg != "--detach"]
         command.append("--detached-run")
@@ -6368,11 +6406,7 @@ def main(argv, environ=os.environ):
             deciding_review=args.deciding_review,
             reserve_cmd=(shlex.split(args.reserve_cmd)
                          if args.reserve_cmd else None),
-            admission_cmd=(shlex.split(args.admission_cmd)
-                           if args.admission_cmd else [
-                               sys.executable, "-I", os.path.join(
-                                   os.path.dirname(os.path.abspath(__file__)),
-                                   "admission.py")]),
+            admission_cmd=admission_command(args),
             cloudflare_cmd=(shlex.split(args.cloudflare_cmd)
                             if args.cloudflare_cmd else [
                                 sys.executable, "-I", os.path.join(

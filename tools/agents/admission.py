@@ -21,6 +21,8 @@
         [--reservations FILE] [--now WHEN]
     admission.py reservation-failed --reservation-id ID
         [--reservation-id ID ...] [--reservations FILE] [--now WHEN]
+    admission.py reservation-hold --reservation-id ID
+        [--reservations FILE] [--now WHEN] [--running-from-proc ROOT]
     admission.py decide [--event reading|run-end|cancel|start-failed|
         reset-token|request] [--reservations FILE] [--now WHEN]
         [--reservation-id ID] [--running-from-proc ROOT]
@@ -59,6 +61,10 @@ end or completion (formal/admission_join_withdraw.tla, Variant
 "tombstone"). The caller, the holder it may remove, is its parent
 process, read under --running-from-proc; a caller that has gone holds
 nothing.
+
+reservation-hold makes the caller, its parent process as for cancel, the
+holder of the open reservation ID and exits 0; it exits 1, saying so, when
+ID is completed or gone (formal/admission_holder_release.tla:Stamp).
 
 Main 370/379: otherwise-fit work starts unless a checked preferred-work
 schedule demonstrates quota or single-slot service displacement before expiry.
@@ -2463,6 +2469,8 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
         return _complete(args, stderr, replay)
     if args.command == "reservation-failed":
         return _fail(args, stderr)
+    if args.command == "reservation-hold":
+        return _hold(args, stderr)
     if args.command == "reservation-report":
         return reservation_report(
             expand(args.reservations), _now(replay), stdout, stderr)
@@ -2522,8 +2530,15 @@ def _parser():
         "will not start")
     failed.add_argument("--reservation-id", action="append", required=True)
     failed.add_argument("--now", default=None)
+    hold = sub.add_parser(
+        "reservation-hold", help="make the caller the holder of its open "
+        "reservation")
+    hold.add_argument("--reservation-id", required=True)
+    hold.add_argument("--running-from-proc", default=None, metavar="ROOT",
+                      help="the caller's process")
+    hold.add_argument("--now", default=None)
     for command in (check, sub.add_parser("reservation-report"), complete,
-                    failed):
+                    failed, hold):
         command.add_argument("--reservations", default=DEFAULT_RESERVATIONS,
                              help="one shared window reservation ledger")
     report = sub.choices["reservation-report"]
@@ -2663,6 +2678,35 @@ def _fail(args, stderr):
         print("admission: release not recorded (%s: %s)" % (
             type(error).__name__, error), file=stderr)
         return NOT_CAPACITY
+    return 0
+
+
+def _hold(args, stderr):
+    """formal/admission_holder_release.tla:Stamp as an event: the caller
+    becomes the holder of its open reservation, in one transaction.
+
+    The caller is this process's parent, as a join's holder is: the
+    foreman the starter started, which stamps itself before it starts its
+    detached run, so the starter's death leaves the key a live holder. A
+    key that is completed or gone is refused, exit 1, so that foreman
+    starts nothing.
+    """
+    try:
+        path = expand(args.reservations)
+        if path is None:
+            raise ValueError("no reservation ledger path")
+        holder = admission_reservations.process_holder(
+            os.getppid(), args.running_from_proc or "/proc")
+        with admission_reservations.transaction(path) as ledger:
+            held = ledger.hold(args.reservation_id, holder)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print("admission: hold not recorded (%s: %s)" % (
+            type(error).__name__, error), file=stderr)
+        return NOT_CAPACITY
+    if not held:
+        print("admission: reservation %s is not held open: no job may start "
+              "on it" % args.reservation_id, file=stderr)
+        return 1
     return 0
 
 

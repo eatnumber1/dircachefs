@@ -496,6 +496,18 @@ class Ledger:
                 entry.get("completed_at", entry["created_at"])))
             entry["completed_at"] = ended.isoformat()
 
+    def hold(self, key, holder):
+        """formal/admission_holder_release.tla:Stamp: `holder` holds `key`.
+
+        The open reservation `key` is stamped with `holder`, whoever held
+        it. Returns False, stamping nothing, when it is completed or gone.
+        """
+        entry = self.body["reservations"].get(key)
+        if entry is None or entry.get("completed_at"):
+            return False
+        entry["holder"] = holder
+        return True
+
     def fail(self, key):
         """formal/admission_waiting_set.tla:Fail releases a failed start.
 

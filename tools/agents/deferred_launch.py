@@ -549,14 +549,15 @@ def start_admitted(admission_cmd, ledger_path, environ=None,
     `admission_cmd decide` reserves the waiting entries that fit, with this
     process as their holder, and each reserved launch starts from the
     launch object its reservation keeps (launch_object) as foreman.py with
-    `--detach --reservation-id KEY`. The starter waits for that foreman to
-    exit, so the reservation's holder outlives the foreman, which hands it
-    on to its run (formal/admission_holder_release.tla, Variant "relay").
-    A start that fails, or a launch's reservation that keeps none, is the
-    start-failed event: it releases the reservation and decides again, and
-    then its launcher is told whether it was released. A turn's
-    reservation is left to its drainer. If the starter unwinds, the
-    reservations queued after the start in flight are released
+    `--detach --reservation-id KEY`. That foreman stamps itself as the
+    reservation's holder (admission.py reservation-hold) before it starts
+    its detached run, and the starter waits for it to exit
+    (formal/admission_holder_release.tla, Variant "relay"). A start that
+    fails, a refused hold included, or a launch's reservation that keeps
+    none, is the start-failed event: it releases the reservation and
+    decides again, and then its launcher is told whether it was released.
+    A turn's reservation is left to its drainer. If the starter unwinds,
+    every queued reservation but the start in flight's is released
     (reservation-failed); the one in flight, whose run may hold it, is
     left to the holder release. Returns (key, what happened) for each key
     a decision reserved; a decision with no answer is said on `err` and
@@ -565,10 +566,13 @@ def start_admitted(admission_cmd, ledger_path, environ=None,
     environ = os.environ if environ is None else environ
     results = []
     queue = _decide(admission_cmd, [], run, err) or []
+    flight = []
     try:
         while queue:
             key = queue[0]
+            flight.append(key)
             launch, why = _start_reserved(key, ledger_path, environ, run)
+            flight.pop()
             if why is None:
                 results.append(
                     (key, "started" if launch else "left to its drainer"))
@@ -581,12 +585,14 @@ def start_admitted(admission_cmd, ledger_path, environ=None,
             queue.extend(again or [])
             _tell_failed(tell, launch or {}, key, why, again is not None, err)
     except BaseException:
-        # queue[0]'s start was in flight: its foreman may have started the
-        # detached run, which then holds it. It is left to the holder
-        # release (Ledger.release_dead), which keeps it while a process
-        # carrying it runs, a run forked and not yet exec'd included
-        # (formal/admission_holder_release.tla:Kill and CarriesK).
-        _release(admission_cmd, queue[1:], run, err)
+        # A start in flight is left to the holder release
+        # (Ledger.release_dead): its foreman may have stamped itself and
+        # started the detached run, which a process carrying the key keeps,
+        # a run forked and not yet exec'd included
+        # (formal/admission_holder_release.tla:Kill, Stamp and CarriesK).
+        # Interrupted elsewhere, as in a start-failed decide, none is.
+        _release(admission_cmd, [key for key in queue if key not in flight],
+                 run, err)
         raise
     return results
 
