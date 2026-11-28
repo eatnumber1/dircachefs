@@ -960,15 +960,95 @@ class WaitingSetTest(unittest.TestCase):
             0, "admitted: test/m\nreservation: %s\n" % key))
 
     def test_a_foremans_own_key_does_not_hold_back_its_other_model(self):
-        """A guard: the asking foreman's key of one model holds no slot
-        against its check of the next, on a pool of one slot."""
+        """A guard: a foreman's key holds no slot against its own check.
+
+        The asking foreman's key of one model leaves the pool's one slot
+        to its check of the next."""
         self.free_pool(concurrency=1)
         self.foremans_check("job-0")
         self.foremans_check("job-1")
 
+    def test_a_dead_holders_key_a_running_foreman_carries_counts(self):
+        """The asking foreman's keys are known by its identity, not its pid.
+
+        A starter's launcher stamped a key and exited at once; the
+        detached run that carries it holds the pool's one slot, as
+        release_dead keeps it (F1202). The dead holder's pid is the
+        asking foreman's, reused, at another start time: the check is
+        refused.
+        """
+        self.free_pool(concurrency=1)
+        self.ledger.body["reservations"]["started"] = {
+            "owner": "owner", "provider": "test",
+            "created_at": NOW.isoformat(), "charges": {},
+            "slot_pools": ["one"], "kind": "launch",
+            "holder": {"pid": os.getppid(), "start_time": "1"}}
+        self.publish()
+        directory = self.proc / "987651"
+        directory.mkdir()
+        (directory / "cmdline").write_bytes(
+            b"python3\0foreman.py\0--model\0test/m\0"
+            b"--reservation-id\0started\0")
+        code, out, err = self.cli(self.argv("mine", extra=(
+            "--running-from-proc", str(self.proc),
+            "--exclude-pid", str(os.getppid()), "--hold-slot")))
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("at its concurrency limit: 1 running", err)
+
+    def test_a_completed_key_of_a_live_foreman_holds_no_slot(self):
+        """A guard: a completed key's foreman, still alive, counts no more.
+
+        Foreman completes its keys as its job's cleanup ends, after every
+        session; what is left of the process is its exit."""
+        self.free_pool(concurrency=1)
+        self.holder_stat(987651)
+        self.ledger.body["reservations"]["done"] = {
+            "owner": "owner", "provider": "test",
+            "created_at": NOW.isoformat(), "charges": {},
+            "completed_at": NOW.isoformat(), "slot_pools": ["one"],
+            "holder": {"pid": 987651, "start_time": "100"}}
+        self.publish()
+        (self.proc / "987651" / "cmdline").write_bytes(
+            b"python3\0foreman.py\0--model\0test/m\0--no-defer\0")
+        code, out, _ = self.cli(self.argv("next", extra=(
+            "--running-from-proc", str(self.proc))))
+        self.assertEqual((code, out),
+                         (0, "admitted: test/m\nreservation: next\n"))
+
+    def test_a_dead_foremans_held_key_is_released(self):
+        """A guard: a --hold-slot key whose foreman died holds no slot.
+
+        No process carries it, so release_dead fails it and the next
+        check is admitted."""
+        self.free_pool(concurrency=1)
+        self.ledger.body["reservations"]["gone"] = {
+            "owner": "owner", "provider": "test",
+            "created_at": NOW.isoformat(), "charges": {},
+            "slot_pools": ["one"],
+            "holder": {"pid": 987653, "start_time": "100"}}
+        self.publish()
+        code, out, _ = self.cli(self.argv("next", extra=(
+            "--running-from-proc", str(self.proc))))
+        self.assertEqual((code, out),
+                         (0, "admitted: test/m\nreservation: next\n"))
+        self.assertNotIn("gone", self.saved().body["reservations"])
+
+    def test_a_bare_foreman_holds_no_slot_on_the_checks_path(self):
+        """A guard: a foreman not yet admitted holds no slot of a check.
+
+        A --no-defer foreman whose check is still to come holds and
+        carries no reservation; another foreman's check is admitted."""
+        self.free_pool(concurrency=1)
+        self.holder_stat(987651)
+        (self.proc / "987651" / "cmdline").write_bytes(
+            b"python3\0foreman.py\0--model\0test/m\0--no-defer\0")
+        self.foremans_check("first")
+
     def test_a_foreman_with_two_keys_counts_once(self):
-        """A guard: a foreman holding a key per model is one running job,
-        so on a pool of two slots another check is admitted."""
+        """A guard: a foreman holding a key per model counts once.
+
+        It is one running job, so on a pool of two slots another check
+        is admitted."""
         self.free_pool(concurrency=2)
         self.foremans_check("job-0")
         self.foremans_check("job-1")
