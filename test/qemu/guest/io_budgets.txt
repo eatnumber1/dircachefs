@@ -34,7 +34,7 @@
 #       reaches one of the four (by seccomp, or by dcfs's door) is not counted.
 #       They ride the COST line beside the others and the
 #       per-file rows of /tmp/cost-file-vfs, but no target has a line for them,
-#       so a count that is not budgeted passes everything (below).
+#       and a count with no budget is not checked.
 #
 # A count that is below its budget passes. A count that is not measured
 # passes everything: run-qemu.sh fails a target with a budget for reads of more
