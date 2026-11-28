@@ -3686,6 +3686,21 @@ else:
         self.assertEqual(ret, 4)
         self.assertEqual(len(wake_messages(wake)), 1)
 
+    def test_a_started_entry_deferred_does_not_wake_the_launcher_again(self):
+        # The starter runs an admitted entry with --reservation-id; the
+        # launcher heard of the job when it joined the waiting set, so a
+        # deferral of foreman's own (the quota floor here) says nothing new.
+        import deferred_launch
+        wake = write_fake_wake(self.root)
+        self.dl_dir = os.path.join(self.root, "dl")
+        ret, _ = self._main_wake(wake, extra=[
+            "--min-weekly-pct", "90", "--deferred-dir", self.dl_dir,
+            "--reservation-id", "K"])
+
+        self.assertEqual(ret, 4)
+        self.assertEqual(len(deferred_launch.load(self.dl_dir)), 1)
+        self.assertEqual(wake_messages(wake), [])
+
     def test_a_rerun_that_is_finally_refused_ends_its_record_and_wakes(self):
         import deferred_launch
         wake = write_fake_wake(self.root)

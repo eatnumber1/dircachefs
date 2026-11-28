@@ -1895,6 +1895,27 @@ class WaitingSetTest(unittest.TestCase):
         self.ledger.reconcile(NOW + datetime.timedelta(days=30))
         self.assertNotIn("k", self.ledger.body["served"])
 
+    def test_a_cancel_reads_a_served_mark_at_its_own_time(self):
+        """A cancel after the mark's retention says the entry is gone.
+
+        No check or decide reconciles the ledger in between, so the cancel
+        itself judges the mark at its --now.
+        """
+        self.join("k")
+        admission.decide(self.ledger, self.judge, NOW,
+                         admission_reservations.process_holder(os.getpid()))
+        self.ledger.fail("k")
+        self.publish()
+        for when, want in (
+                (NOW + admission_reservations.EVENT_RETENTION
+                 - datetime.timedelta(seconds=1), 5),
+                (NOW + datetime.timedelta(days=30), 1)):
+            with self.subTest(when=when):
+                status, _, err = self.cli([
+                    "cancel", "k", "--reservations",
+                    str(self.root / "ledger.json"), "--now", when.isoformat()])
+                self.assertEqual(status, want, err)
+
     def test_a_served_mark_lasts_to_its_latest_window_end(self):
         """A served mark is kept to its charges' latest window end.
 
