@@ -42,16 +42,16 @@ constexpr char kSocket[] = "/tmp/cost-attribution.sock";
 // Seven maps: the config, the device allow-list, the names, the bio sums, the
 // error counter, the per-task stash, and the VFS sums (the meter's own map).
 using Maps = std::array<dcfs::FileDescriptor, 7>;
-// Documentation/trace/kprobetrace.rst:32,43-45 (Linux v6.18): r[MAXACTIVE]
+// Documentation/trace/kprobetrace.rst (Linux v6.18): r[MAXACTIVE]
 // caps simultaneous return probes; 0 leaves the kernel default, max(10,
-// 2*NR_CPUS) (Documentation/trace/kprobes.rst:107, "How Does a Return
+// 2*NR_CPUS) (Documentation/trace/kprobes.rst, "How Does a Return
 // Probe Work?"), which is 10 on the guest's 1-2 vCPUs. The kernel caps
 // MAXACTIVE itself: its parser refuses anything above
-// KRETPROBE_MAXACTIVE_MAX (kernel/trace/trace_kprobe.c:27, Linux v6.18,
-// rejected at kernel/trace/trace_kprobe.c:922-925), so the probe takes
-// that maximum. A burst of blocked vfs_reads, each holding its slot until
-// it returns, can exhaust a smaller cap, and every exhausted entry is a
-// missed hit that CheckProbeProfile fails the run on.
+// KRETPROBE_MAXACTIVE_MAX (kernel/trace/trace_kprobe.c, Linux v6.18,
+// rejected at kernel/trace/trace_kprobe.c:trace_kprobe_create_internal), so
+// the probe takes that maximum. A burst of blocked vfs_reads, each holding
+// its slot until it returns, can exhaust a smaller cap, and every exhausted
+// entry is a missed hit that CheckProbeProfile fails the run on.
 constexpr int kReturnProbeMaxActive = 4096;
 
 struct TracingState {
@@ -354,7 +354,7 @@ absl::StatusOr<NamedFile> NameFile(const dcfs::FileDescriptor &names,
   absl::Status found = Lookup(names, &name_key, &named);
   if (!found.ok() && !absl::IsNotFound(found)) return found;
   result.shm = found.ok() && named.shm;
-  // include/linux/kdev_t.h:7-11 (Linux v6.18), MAJOR and MINOR: dev_t is
+  // include/linux/kdev_t.h (Linux v6.18), MAJOR and MINOR: dev_t is
   // major:u12, minor:u20.
   result.label =
       absl::StrCat(key.dev >> 20, ":", key.dev & ((1U << 20) - 1), "/",

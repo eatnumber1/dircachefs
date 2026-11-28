@@ -54,7 +54,7 @@ INLINE struct CostConfig *config(void) {
   return lookup((void *)kCostMapConfig, &zero);
 }
 
-// Linux v6.18 include/uapi/asm-generic/errno-base.h:21: EEXIST (no libc here).
+// Linux v6.18 include/uapi/asm-generic/errno-base.h: EEXIST (no libc here).
 enum { kEexist = 17 };
 
 INLINE void add(struct CostKey *key, u64 bytes) {
@@ -170,18 +170,18 @@ __attribute__((section("bio_queue"))) int on_bio_queue(u64 *regs) {
   u64 bytes = word(bio, c->offsets[kBioSize]);
   add(&key, bytes);  // inode zero is the raw per-device io.stat charge.
   if (key.read) {
-    // ext4_mpage_readpages (Linux v6.18.60 fs/ext4/readpage.c:351-371)
+    // ext4_mpage_readpages (Linux v6.18 fs/ext4/readpage.c)
     // builds a bio from one inode's folios. DM's __map_bio replaces end_io
-    // (drivers/md/dm.c:1413), so use page ownership, not the callback.
+    // (drivers/md/dm.c), so use page ownership, not the callback.
     if ((op & (1U << c->offsets[kMetadataBit])) || !bytes) return 0;
     u64 page = read_pointer(read_pointer(bio, c->offsets[kBioVectors]),
                             c->offsets[kVectorPage]);
-    // include/linux/page-flags.h:282 (Linux v6.18.60), _compound_head:
+    // include/linux/page-flags.h (Linux v6.18), _compound_head:
     // tail pointers have bit 0 set.
     u64 head = read_pointer(page, c->offsets[kPageHead]);
     if (head & 1) page = head - 1;
     u64 mapping = read_pointer(page, c->offsets[kPageMapping]);
-    // include/linux/page-flags.h:720 (Linux v6.18.60), FOLIO_MAPPING_FLAGS:
+    // include/linux/page-flags.h (Linux v6.18), FOLIO_MAPPING_FLAGS:
     // anonymous/KSM mappings are tagged, not address_space pointers.
     if (!mapping || (mapping & 3)) return 0;
     u64 inode = read_pointer(mapping, c->offsets[kMappingHost]);
@@ -211,7 +211,7 @@ __attribute__((section("bio_queue"))) int on_bio_queue(u64 *regs) {
   return 0;
 }
 
-// include/uapi/linux/bpf.h:5885 (Linux v6.18), BPF_FUNC_get_current_pid_tgid
+// include/uapi/linux/bpf.h (Linux v6.18), BPF_FUNC_get_current_pid_tgid
 // packs tgid:u32, pid:u32; the stash is keyed by the thread's pid alone.
 static const u64 kPidMask = 0xFFFFFFFFULL;
 
@@ -220,7 +220,7 @@ static const u64 kPidMask = 0xFFFFFFFFULL;
 // total row is the meter's own key (no device, no inode); the per-file row
 // reuses the bio attribution's (dev, inode, generation) identity.
 INLINE void vfs_add(u64 *regs, struct CostTask *task, u64 pid, u32 read) {
-  s64 ret = (s64)regs[10];  // arch/x86/include/asm/ptrace.h:121 (Linux v6.18),
+  s64 ret = (s64)regs[10];  // arch/x86/include/asm/ptrace.h (Linux v6.18),
                             // pt_regs ax, the 11th u64.
   u64 bytes = ret < 0 ? 0 : (u64)ret;
   struct CostKey total = {};
@@ -240,8 +240,8 @@ INLINE void vfs_add(u64 *regs, struct CostTask *task, u64 pid, u32 read) {
 }
 
 // One entry probe on vfs_read/vfs_write and their vectored twins: the four
-// syscalls' common funnel (Linux v6.18 fs/read_write.c:552-1160), reached
-// exactly once per call. read_code (fs/exec.c:830) also calls vfs_read but
+// syscalls' common funnel (Linux v6.18 fs/read_write.c), reached
+// exactly once per call. read_code (fs/exec.c) also calls vfs_read but
 // compiles only for BINFMT_FLAT/ELF_FDPIC, neither set in the x86_64 guest.
 // It stashes the file identity per thread: a thread's calls are the only
 // nesting the pair follows and it cannot exit between entry and return, so
@@ -254,7 +254,7 @@ __attribute__((section("vfs_entry"))) int on_vfs_entry(u64 *regs) {
     lost();
     return 0;
   }
-  u64 file = regs[14];  // arch/x86/include/asm/ptrace.h:125 (Linux v6.18),
+  u64 file = regs[14];  // arch/x86/include/asm/ptrace.h (Linux v6.18),
                         // pt_regs di, the 15th u64.
   if (current_cgroup() != c->cgroup) return 0;
   struct CostKey key = identity(pointer(file, c->offsets[kFileInode]), c);

@@ -215,7 +215,7 @@ TEST(CostCollectionGuestTest, ReportsNamedAndUnnamedFileReads) {
 // issues; the ballast carries all four, and its writeback fires the bio
 // probe even when the target's warm reads never reach the block layer.
 // vfs_readv and vfs_writev are static with a second caller each, do_preadv
-// and do_pwritev beside do_readv and do_writev (fs/read_write.c:990-1153,
+// and do_pwritev beside do_readv and do_writev (fs/read_write.c,
 // Linux v6.18), so the return probe sits on the one copy the compiler kept
 // and a caller it inlined the static into is not counted through it: the
 // ballast issues both callers of each and the rows below pin the exact

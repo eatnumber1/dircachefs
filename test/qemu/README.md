@@ -1006,12 +1006,13 @@ through the parent's descriptor and replies EIO, keeping the row (attributes
 unknown), unless the name is gone or names another handle.
 
 A btrfs inode read that fails warns in the kernel (`btrfs_destroy_inode`,
-`fs/btrfs/inode.c:8047`): a directory whose inode item was updated only in
-memory (a relatime atime update from a listing) takes `btrfs_fill_inode`'s fast
-path with `index_cnt = -1`, and when the on-disk read then fails
-`iget_failed`'s `make_bad_inode` makes it `S_IFREG` and `btrfs_destroy_inode`
-reads `index_cnt` as `csum_bytes` (shared storage since v6.11): a spurious
-warning, not a data bug (`docs/plan/notes/kernel-bugs-2026-10-09.md`). The
+`fs/btrfs/inode.c`, Linux v6.18): a directory whose inode item was updated
+only in memory (a relatime atime update from a listing) takes
+`btrfs_fill_inode`'s fast path with `index_cnt = -1`, and when the on-disk
+read then fails `iget_failed`'s `make_bad_inode` makes it `S_IFREG` and
+`btrfs_destroy_inode` reads `index_cnt` as `csum_bytes` (shared storage
+since v6.11): a spurious warning, not a data bug
+(`docs/plan/notes/kernel-bugs-2026-10-09.md`). The
 harness fails a boot on a WARNING. `fault_recover_test_btrfs` therefore pins
 every inode of its tree (`O_PATH` descriptors on the files, working directories
 on the directories), and its failures meet metadata, never an inode read, so
@@ -1112,9 +1113,10 @@ So does a read the cache filesystem refuses, which SQLite reports as
 `SQLITE_CORRUPT` (its unix VFS turns a `pread`'s EIO into a malformed database;
 it was ELIBBAD). On the 6.12 test kernel the cache filesystem refuses every read
 once its journal aborts: ext4 under `errors=remount-ro` shuts itself down on
-Linux 6.6 to 6.14 (`fs/ext4/super.c:704`, Linux v6.12; 6.15 keeps reads
-working), so `fault_cache_test`'s sync point case requires EIO from the listing
-when the database cannot be read, and the listing of `made` when it can. The
+Linux 6.6 to 6.14 (`fs/ext4/super.c:ext4_handle_error`, Linux v6.12; 6.15
+keeps reads working), so `fault_cache_test`'s sync point case requires EIO
+from the listing when the database cannot be read, and the listing of `made`
+when it can. The
 checking build logs a check that could not run because the cache's storage
 failed at WARNING, not as a violation: it decides nothing, and the daemon's
 requests get the EIO too.
@@ -1569,13 +1571,13 @@ reported, not yet budgeted: `dcfs_vfs_reads`, `dcfs_vfs_read_bytes`,
 `dcfs_vfs_writes` and `dcfs_vfs_write_bytes`, the read and write calls the
 cgroup's processes issued and the bytes those calls returned. It counts at
 the return of `vfs_read`, `vfs_write` and their vectored twins, the four
-syscalls' common funnel (Linux v6.18 `fs/read_write.c:552-1160`:
+syscalls' common funnel (Linux v6.18 `fs/read_write.c`:
 `ksys_read` and `ksys_pread64` into `vfs_read`, `ksys_write` and
 `ksys_pwrite64` into `vfs_write`, `do_readv` and `do_preadv` into
 `vfs_readv`, `do_writev` and `do_pwritev` into `vfs_writev`), reached
 exactly once per call, so the meter sees every one of them and nothing
 twice. The one other caller of `vfs_read`, `read_code`
-(`fs/exec.c:829-838`), compiles only for `BINFMT_FLAT` or
+(`fs/exec.c`), compiles only for `BINFMT_FLAT` or
 `BINFMT_ELF_FDPIC`, neither set in the x86_64 guest, and reads the loaded
 executable, not dcfs data, so it cannot reach the meter. `kernel_read` and
 `kernel_write` take their own path (`__kernel_read` and `__kernel_write`)

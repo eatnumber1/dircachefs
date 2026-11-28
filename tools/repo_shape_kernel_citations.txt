@@ -82,8 +82,6 @@ formal/dcfs_sync.tla 24
 formal/known_bugs/sync_aged_clears_young.tla 1
 formal/known_bugs/sync_straddles_attach.tla 1
 formal/known_bugs/sync_written_row_on_commit.tla 1
-test/qemu/README.md 2
-test/qemu/cost_bpf.c 4
 test/qemu/cost_bpf.h 1
 test/qemu/flight_channel_pattern.h 1
 test/qemu/flight_decoder.cc 2
