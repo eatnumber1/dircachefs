@@ -1106,12 +1106,15 @@ def pools_path(environ, home):
         home, ".config", "dcfs", "pools.toml")
 
 
-def default_admission_view(environ, now):
-    """A function: admission's view now (admission.pick_view) of each of
-    the entries it is given, {entry: view}, from admission's own files
-    under `environ`'s HOME (the pools file $DCFS_POOLS if set), with the
-    foreman jobs running in /proc. Raises ChainError when they cannot be
-    read, which is no answer."""
+def default_admission_view(environ, now, proc_root="/proc"):
+    """A function: admission's view now of the entries it is given.
+
+    Each entry's admission.pick_view, {entry: view}, from admission's own
+    files under `environ`'s HOME (the pools file $DCFS_POOLS if set), with
+    the foreman jobs running in `proc_root` that an open reservation of the
+    ledger started (admission.reserved_running, F1260): one not yet
+    admitted, or deferring, fills no pool. Raises ChainError when they
+    cannot be read, which is no answer."""
     def view(entries):
         # admission imports this module, so it is imported when asked; a
         # Bazel target must list it (the model_chain binary does).
@@ -1140,12 +1143,13 @@ def default_admission_view(environ, now):
             except admission.InputError:
                 # As admission without --cost-measurements: no bound.
                 measurements = None
-            running = admission.running_models("/proc", {os.getpid()})
+            running = admission.reserved_running(
+                body["reservations"], proc_root, {os.getpid()})
             return {e: admission.pick_view(e, pools, history, body,
                                            measurements, running, now)
                     for e in entries}
         except (admission.InputError, OSError, ValueError, KeyError,
-                TypeError) as e:
+                TypeError, AttributeError) as e:
             raise ChainError(
                 f"{type(e).__name__}: {e}"
                 + (f" ({e.__cause__})" if e.__cause__ else "")) from e

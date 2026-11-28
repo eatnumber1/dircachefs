@@ -92,6 +92,7 @@ import time
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import admission_policy  # noqa: E402
+import admission_reservations  # noqa: E402
 import api_credit  # noqa: E402
 import api_route  # noqa: E402
 import bash_guard  # noqa: E402
@@ -1769,14 +1770,49 @@ def flag_values(argv, names):
     return values
 
 
-def running_go_jobs(proc_root, own_pid):
-    """The foreman processes in /proc, other than `own_pid`, that spend
-    opencode-go: a python running foreman.py with a Go --model or
-    --review-model.
+def open_reservations(home):
+    """The open reservations of admission's ledger under `home`, or None.
+
+    {key: reservation} of those not completed; a missing ledger has none.
+    None when the ledger cannot be read or is not an object of
+    reservations.
+    """
+    path = os.path.join(home, ".cache", "dcfs",
+                        admission_reservations.FILE_NAME)
+    try:
+        with open(path, encoding="utf-8") as f:
+            body = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        return None
+    reservations = body.get("reservations") if isinstance(body, dict) else None
+    if not isinstance(reservations, dict):
+        return None
+    return {key: value for key, value in reservations.items()
+            if isinstance(value, dict) and not value.get("completed_at")}
+
+
+def running_go_jobs(proc_root, own_pid, home="/"):
+    """The admitted foreman processes in /proc, but `own_pid`, on Go.
+
+    A python running foreman.py with a Go --model or --review-model that
+    an open reservation of admission's ledger under `home` started: it
+    carries the reservation's --reservation-id or is its holder (pid and
+    start time). One that holds and carries none, not yet admitted or
+    deferring, takes no place (formal/admission_one_slot.tla, Limit 2,
+    F1260). A ledger that cannot be read counts every Go foreman, so the
+    cap holds without it.
 
     Counted from /proc rather than the dashboard's running.json, which lists
     Claude subagents and not foreman jobs, and which lags by a refresh.
     """
+    reservations = open_reservations(home)
+    holders = set()
+    for reservation in (reservations or {}).values():
+        holder = reservation.get("holder")
+        if isinstance(holder, dict):
+            holders.add((holder.get("pid"), holder.get("start_time")))
     count = 0
     for pid in os.listdir(proc_root):
         if not pid.isdigit() or int(pid) == own_pid:
@@ -1793,8 +1829,22 @@ def running_go_jobs(proc_root, own_pid):
                         for a in argv[1:4])):
             continue
         models = flag_values(argv, ("--model", "--review-model"))
-        if any(provider_of(m).strip().lower() == model_chain.GO_PROVIDER
-               for m in models):
+        if not any(provider_of(m).strip().lower() == model_chain.GO_PROVIDER
+                   for m in models):
+            continue
+        if reservations is None or any(
+                key in reservations
+                for key in flag_values(argv, ("--reservation-id",))):
+            count += 1
+            continue
+        try:
+            begun = admission_reservations.process_start_time(
+                int(pid), proc_root)
+        except (OSError, ValueError):
+            # A stat that gives no answer: counted, so the cap holds.
+            count += 1
+            continue
+        if begun is not None and (int(pid), begun) in holders:
             count += 1
     return count
 
@@ -5246,7 +5296,9 @@ def run_foreman(
                 return refuse_capacity(why, [route_entry(route_name, model)])
 
         # The cap needs no meter, so it comes first.
-        running = running_go_jobs(proc_root, os.getpid()) if go_models else 0
+        running = (running_go_jobs(proc_root, os.getpid(),
+                                   environ.get("HOME", "/"))
+                   if go_models else 0)
         if running >= GO_MAX_JOBS:
             why = (f"{running} opencode-go foreman jobs are already "
                    f"running; at most {GO_MAX_JOBS} may run at once")

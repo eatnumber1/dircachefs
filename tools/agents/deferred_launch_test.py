@@ -1107,12 +1107,40 @@ class IdlePoolTest(unittest.TestCase):
         self.assertEqual(len(sent), 1)
         self.assertEqual(err, "")
 
+    @staticmethod
+    def ledger_in(home, text):
+        """Write admission's ledger under `home` as `text`; none started."""
+        path = os.path.join(home, ".cache", "dcfs",
+                            "admission_reservations.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        return []
+
     def test_the_timers_sweep_sees_the_jobs_running_on_the_pool(self):
-        # Hamming, Opus seat f971c (1): main passes /proc's foreman jobs.
+        # Hamming, Opus seat f971c (1): main passes /proc's foreman jobs,
+        # each counted through the open reservation it carries (F1260).
+        self.defer()
+        ledger = json.dumps({"version": 1, "breaches": {}, "reservations": {
+            "run": {"owner": "o", "provider": "yubaba", "charges": {},
+                    "created_at": "2026-11-28T00:00:00+00:00",
+                    "kind": "launch", "slot_pools": ["Yubaba"],
+                    "holder": {"pid": 1, "start_time": "1"}}}})
+        status, out, _, told = self.timer_idle(jobs=[[
+            "python3", "-I", "/x/foreman.py", "step", "/t", "/p",
+            "--model", "yubaba/qwen3.8-27b", "--reservation-id", "run"]],
+            admit=lambda home: self.ledger_in(home, ledger))
+        self.assertEqual(status, 0)
+        self.assertNotIn("idle Yubaba", out)
+        self.assertEqual(told, [])
+
+    def test_with_no_ledger_to_read_the_sweep_counts_every_foreman(self):
+        """An unreadable ledger tells no pool idle that a run fills (F1260)."""
         self.defer()
         status, out, _, told = self.timer_idle(jobs=[[
             "python3", "-I", "/x/foreman.py", "step", "/t", "/p",
-            "--model", "yubaba/qwen3.8-27b"]])
+            "--model", "yubaba/qwen3.8-27b"]],
+            admit=lambda home: self.ledger_in(home, "{not json"))
         self.assertEqual(status, 0)
         self.assertNotIn("idle Yubaba", out)
         self.assertEqual(told, [])

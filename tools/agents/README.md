@@ -1627,9 +1627,15 @@ so that reservation holds the job's slots with the foreman as its
 holder, until the foreman completes or fails it or dies. The asking
 foreman's other keys, those whose holder is its identity (pid and start
 time), hold no slot against its own check, and a foreman holding
-several keys counts once. `--running` is counted as given. The
-one-screen check, the pick's view and the sweep's idle tells still
-count every foreman in `/proc`, until F1260.
+several keys counts once. `--running` is counted as given. Every other
+count of running foremen has the same one rule (F1260): the one-screen
+check counts only the screens an open reservation started, and the
+model chain's pick (`admission.pick_view`), the sweep's idle tells
+(`deferred_launch.py`) and foreman's cap of two Go jobs
+(`GO_MAX_JOBS`) count only the foremen that carry an open reservation or
+are its holder, so a launch not yet admitted, or deferring, takes no
+place in any of them. With no ledger to read, the sweep and the Go cap
+count every foreman, so the cap still holds.
 
 The walk is `admission.decide`, implementing
 `formal/admission_waiting_set.tla:WalkStep`: live inherited rank, then

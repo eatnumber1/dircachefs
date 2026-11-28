@@ -10315,17 +10315,36 @@ class OpencodeBackendTest(unittest.TestCase):
         Admission's ledger under the fixture HOME holds the key open on
         pool Go, since a foreman counts toward a pool's limit only
         through the reservation it holds or carries
-        (formal/admission_one_slot.tla, F1241)."""
+        (formal/admission_one_slot.tla, F1241, F1260). The keys of
+        earlier calls stay open beside it."""
         path = os.path.join(self.root, ".cache", "dcfs",
                             "admission_reservations.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
+        try:
+            with open(path, encoding="utf-8") as f:
+                body = json.load(f)
+        except FileNotFoundError:
+            body = {"version": 1, "breaches": {}, "reservations": {}}
+        body["reservations"][key] = {
+            "owner": "o", "provider": "opencode-go",
+            "created_at": "2026-11-28T00:00:00+00:00", "charges": {},
+            "kind": "launch", "slot_pools": ["Go"],
+            "holder": {"pid": 1, "start_time": "1"}}
         with open(path, "w", encoding="utf-8") as f:
-            json.dump({"version": 1, "breaches": {}, "reservations": {key: {
-                "owner": "o", "provider": "opencode-go",
-                "created_at": "2026-11-28T00:00:00+00:00", "charges": {},
-                "kind": "launch", "slot_pools": ["Go"],
-                "holder": {"pid": 1, "start_time": "1"}}}}, f)
+            json.dump(body, f)
         return list(argv) + ["--reservation-id", key]
+
+    def _go_jobs(self, *argvs):
+        """The running= and env= of a run beside admitted Go jobs.
+
+        `argvs` are the jobs, two RUNNING_GO by default. Each carries a
+        key of its own, open in admission's ledger under the fixture
+        HOME, which foreman's cap reads (running_go_jobs):
+        only an admitted Go foreman takes a place (F1260)."""
+        argvs = argvs or (RUNNING_GO, RUNNING_GO)
+        running = [self._reserved_run(argv, key="go-%d" % i)
+                   for i, argv in enumerate(argvs)]
+        return {"running": running, "env": {"HOME": self.root}}
 
     def _gated(self, entry=None, running=(), env=None, **kwargs):
         params = {"proc_root": self._proc(*running)}
@@ -11145,7 +11164,7 @@ class OpencodeBackendTest(unittest.TestCase):
         # the launch's one place to wait.
         import deferred_launch
         _, _, (first,) = self._deferring(
-            reserve_entry(10.0), running=[RUNNING_GO, RUNNING_GO])
+            reserve_entry(10.0), **self._go_jobs())
 
         code, _, (rec,) = self._deferring(
             reserve_entry(10.0), deferred_id=first["id"],
@@ -11159,7 +11178,7 @@ class OpencodeBackendTest(unittest.TestCase):
 
     def test_a_deferred_launch_that_passes_removes_its_record(self):
         _, _, (first,) = self._deferring(
-            reserve_entry(10.0), running=[RUNNING_GO, RUNNING_GO])
+            reserve_entry(10.0), **self._go_jobs())
 
         code, _, records = self._deferring(
             reserve_entry(10.0), deferred_id=first["id"],
@@ -11334,7 +11353,7 @@ class OpencodeBackendTest(unittest.TestCase):
     def test_a_rerun_whose_record_is_gone_is_cancelled_not_recreated(self):
         # A record is one of foreman's own capacity refusals: the Go job cap.
         _, _, (first,) = self._deferring(
-            reserve_entry(10.0), running=[RUNNING_GO, RUNNING_GO])
+            reserve_entry(10.0), **self._go_jobs())
         import deferred_launch
         deferred_launch.remove(self.deferred_dir, first["id"])
 
@@ -11396,9 +11415,9 @@ class OpencodeBackendTest(unittest.TestCase):
 
     def test_the_launcher_environment_is_kept_in_the_record(self):
         # A record is one of foreman's own capacity refusals: the Go job cap.
-        _, _, (rec,) = self._deferring(
-            reserve_entry(10.0), running=[RUNNING_GO, RUNNING_GO],
-            env={"DCFS_DISPATCHER_STATE": "/state/foreman-9.session.json"})
+        jobs = self._go_jobs()
+        jobs["env"]["DCFS_DISPATCHER_STATE"] = "/state/foreman-9.session.json"
+        _, _, (rec,) = self._deferring(reserve_entry(10.0), **jobs)
 
         self.assertEqual(rec["env"],
                          {"DCFS_DISPATCHER_STATE":
@@ -11616,20 +11635,19 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(self._gated(reserve_entry(10.0)), 0)
         self.assertEqual(self._admission_calls(), [])
 
-    # At most two opencode-go jobs at once, counted from the running
-    # foreman processes in /proc.
+    # At most two opencode-go jobs at once, counted from the admitted
+    # foreman processes in /proc (_go_jobs).
 
     def test_a_third_go_job_and_a_dip_into_the_reserve_are_deferred(self):
         code, _, records = self._deferring(
-            reserve_entry(10.0), running=[RUNNING_GO, RUNNING_GO])
+            reserve_entry(10.0), **self._go_jobs())
         self.assertEqual((code, len(records)), (4, 1))
 
         code, _, records = self._deferring(reserve_entry(80.0))
         self.assertEqual((code, len(records)), (4, 2))
 
     def test_a_third_go_job_is_refused_and_its_model_marked(self):
-        err = self._gate_refused(
-            reserve_entry(10.0), running=[RUNNING_GO, RUNNING_GO])
+        err = self._gate_refused(reserve_entry(10.0), **self._go_jobs())
         self.assertIn("2 opencode-go foreman jobs are already running", err)
         call, = self._chain_calls()
         self.assertEqual(call[:5], ["exhausted", GO_HAIKU, "--until", "+15m",
@@ -11638,12 +11656,12 @@ class OpencodeBackendTest(unittest.TestCase):
 
     def test_a_deciding_review_is_a_third_job_too(self):
         self._gate_refused(
-            reserve_entry(10.0), running=[RUNNING_GO, RUNNING_GO],
+            reserve_entry(10.0), **self._go_jobs(),
             deciding_review=True, single=True, read_only=True, branch=None)
 
     def test_a_second_go_job_starts(self):
         self.assertEqual(
-            self._gated(reserve_entry(10.0), running=[RUNNING_GO]), 0)
+            self._gated(reserve_entry(10.0), **self._go_jobs(RUNNING_GO)), 0)
 
     def test_go_launches_not_yet_admitted_take_no_place(self):
         """formal/admission_one_slot.tla, Limit 2 (F1260).
@@ -11653,40 +11671,53 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(self._gated(
             reserve_entry(10.0), running=[RUNNING_GO, RUNNING_GO]), 0)
 
+    def test_an_unreadable_ledger_keeps_the_cap(self):
+        """With no ledger to read, every Go foreman counts (F1260)."""
+        path = os.path.join(self.root, ".cache", "dcfs",
+                            "admission_reservations.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("{not json")
+        self._gate_refused(reserve_entry(10.0), env={"HOME": self.root},
+                           running=[RUNNING_GO, RUNNING_GO])
+
     def test_the_cap_is_checked_before_the_meters_are_read(self):
-        self._gate_refused(
-            reserve_entry(10.0), running=[RUNNING_GO, RUNNING_GO])
+        self._gate_refused(reserve_entry(10.0), **self._go_jobs())
         self.assertEqual(self.meter_reads, 0)
         self.assertEqual(self._reserve_calls(), [])
 
     def test_the_cap_holds_with_min_weekly_pct_zero(self):
         self._gate_refused(
-            reserve_entry(10.0), running=[RUNNING_GO, RUNNING_GO],
-            min_weekly_pct=0)
+            reserve_entry(10.0), **self._go_jobs(), min_weekly_pct=0)
 
     def test_a_job_that_is_not_go_is_not_capped(self):
         self.assertEqual(
             self._gated(reserve_entry(10.0), model=FREE_MODEL,
-                        running=[RUNNING_GO, RUNNING_GO]), 0)
+                        **self._go_jobs()), 0)
 
     def test_the_spellings_of_a_go_model_all_count(self):
         equals = RUNNING_GO[:-2] + ["--model=OpenCode-Go/kimi-k3"]
         review = RUNNING_GO[:-2] + ["--model", "claude-opus-5-5",
                                     "--review-model", "opencode-go/x"]
-        self._gate_refused(reserve_entry(10.0), running=[equals, review])
+        self._gate_refused(reserve_entry(10.0),
+                           **self._go_jobs(equals, review))
 
     def test_what_is_not_a_running_go_foreman_is_not_counted(self):
-        own = (str(os.getpid()), RUNNING_GO)
-        wrapped = ["timeout", "590"] + RUNNING_GO
-        free = RUNNING_GO[:-1] + [FREE_MODEL]
-        other = ["python3", "-I", "/x/dashboard.py", "--model",
-                 "opencode-go/kimi-k3"]
-        mine = ["bash", "-c", "foreman.py opencode-go/kimi-k3"]
-        bare = ["python3", "-I", "/x/foreman.py", "25.1", "--model"]
-        extra = [own, ("self", RUNNING_GO), ("2000", None)]
+        # Each carries an open key, so only what it is keeps it out of the
+        # count; the one Go foreman counted leaves the second place.
+        jobs = self._go_jobs(
+            RUNNING_GO, RUNNING_GO, ["timeout", "590"] + RUNNING_GO,
+            RUNNING_GO[:-1] + [FREE_MODEL],
+            ["python3", "-I", "/x/dashboard.py", "--model",
+             "opencode-go/kimi-k3"],
+            ["bash", "-c", "foreman.py opencode-go/kimi-k3"],
+            ["python3", "-I", "/x/foreman.py", "25.1", "--model"])
+        own, itself, counted, *others = jobs["running"]
+        extra = [(str(os.getpid()), own), ("self", itself), ("2000", None)]
         self.assertEqual(
-            self._gated(reserve_entry(10.0), proc_root=self._proc(
-                wrapped, free, other, mine, bare, RUNNING_GO, extra=extra)), 0)
+            self._gated(reserve_entry(10.0), env=jobs["env"],
+                        proc_root=self._proc(counted, *others,
+                                             extra=extra)), 0)
 
     def test_the_default_proc_is_the_real_one(self):
         self.assertIsInstance(

@@ -2822,18 +2822,32 @@ class UnchainedPaceTest(unittest.TestCase):
         overridden = self.SCREEN + ["--parent", "F999"]
         restored = head + ["--parent", "F999", "--parent", "F158", "--model",
                            "agy/gemini-x"]
-        with tempfile.TemporaryDirectory() as proc:
-            self.write_proc(proc, self.SCREEN, other, joined, overridden,
-                            restored)
-            screens = admission.running_models(proc, set(), screens_only=True)
+        screens = [admission.job_entries(argv) for argv in (
+            self.SCREEN, other, joined, overridden, restored)
+                   if admission.is_screen(argv)]
         self.assertEqual(sorted(screens), sorted([
             ["minimax-coding-plan/MiniMax-M3"], ["ollama-cloud/kimi-k3"],
             ["agy/gemini-x"]]))
 
+    def admitted_screen(self, root, key="screen"):
+        """SCREEN as an admitted screen's, carrying --reservation-id `key`.
+
+        `root`'s reservations.json holds the key open on the pool: a
+        screen's foreman holds the pool's one screen place only through
+        the reservation it holds or carries (F1260)."""
+        with open(os.path.join(root, "reservations.json"), "w",
+                  encoding="utf-8") as f:
+            json.dump({"version": 1, "breaches": {}, "reservations": {key: {
+                "owner": "o", "provider": "minimax-coding-plan",
+                "created_at": "2026-11-04T11:00:00+00:00", "charges": {},
+                "kind": "launch", "slot_pools": ["MiniMax week"],
+                "holder": {"pid": 1, "start_time": "1"}}}}, f)
+        return self.SCREEN + ["--reservation-id", key]
+
     def test_check_refuses_a_second_screen_on_a_pool_no_chain_draws(self):
         with tempfile.TemporaryDirectory() as root:
             proc = os.path.join(root, "proc")
-            self.write_proc(proc, self.SCREEN)
+            self.write_proc(proc, self.admitted_screen(root))
             code, err = self.check("", root, ["--running-from-proc", proc])
         self.assertEqual(code, 1)
         self.assertIn("one screen at a time", err)
@@ -2854,7 +2868,7 @@ class UnchainedPaceTest(unittest.TestCase):
         # screen limit refuses (message 481).
         with tempfile.TemporaryDirectory() as root:
             proc = os.path.join(root, "proc")
-            self.write_proc(proc, self.SCREEN)
+            self.write_proc(proc, self.admitted_screen(root))
             code, err = self.check(None, root, ["--running-from-proc", proc],
                                    used=10.0)
         self.assertEqual(code, 1)

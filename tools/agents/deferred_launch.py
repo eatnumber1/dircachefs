@@ -418,7 +418,7 @@ def idle_pools(dir_, now, pools, state, tell, running=(), err=None,
     record waits when its `not_before` has passed, no sweep is trying it
     and its last run was refused (`checked`): one never tried yet is the
     sweep's to try. A pool is busy when the `running` jobs
-    (admission.running_models: admission charges a zero window nothing)
+    (admitted_running: admission charges a zero window nothing)
     fill it (admission.concurrency_refusal); the sweep keeps how many draw
     each pool, and when that count falls, for idle_episode. For the
     first of its buckets (record_buckets) that idle_episode finds idle,
@@ -773,7 +773,7 @@ def main(argv=None, out=sys.stdout, err=sys.stderr, clock=time.time,
     # Read after the starter's decision, which writes the ledger.
     state = sweep_state(pools, err)
     told = tell or tell_launcher
-    running = _admission().running_models(proc_root, {os.getpid()})
+    running = admitted_running(proc_root)
     for ident, name, _ in idle_pools(dir_, clock(), pools, state, told,
                                      running, err=err,
                                      to_main=to_main or tell_main):
@@ -810,21 +810,49 @@ def sweep_state(pools, err):
     admission = _admission()
     try:
         history = admission.read_history(admission.DEFAULT_HISTORY)
-        path = admission.expand(admission.DEFAULT_RESERVATIONS)
-        try:
-            with open(path, encoding="utf-8") as f:
-                ledger = json.load(f)
-        except FileNotFoundError:
-            ledger = {"reservations": {}}
-        if (not isinstance(history, list) or not isinstance(ledger, dict)
-                or not isinstance(ledger.get("reservations", {}), dict)):
-            raise ValueError("not a history list and a ledger object of "
-                             "reservations")
+        if not isinstance(history, list):
+            raise ValueError("not a history list")
+        ledger = read_ledger()
     except (admission.InputError, OSError, TypeError, ValueError) as e:
         print("deferred_launch: no admission state, refused launches are "
               "retried in turn: %s" % e, file=err)
         return None
     return lambda keys, now: bucket_state(keys, pools, history, ledger, now)
+
+
+def read_ledger():
+    """Admission's reservation ledger, a dict with a dict of reservations.
+
+    A missing ledger has none. Raises OSError, or ValueError when it is not
+    such an object.
+    """
+    path = _admission().expand(_admission().DEFAULT_RESERVATIONS)
+    try:
+        with open(path, encoding="utf-8") as f:
+            ledger = json.load(f)
+    except FileNotFoundError:
+        ledger = {"reservations": {}}
+    if (not isinstance(ledger, dict)
+            or not isinstance(ledger.get("reservations", {}), dict)):
+        raise ValueError("not a ledger object of reservations")
+    return ledger
+
+
+def admitted_running(proc_root):
+    """The models of each foreman in `proc_root` an open reservation started.
+
+    admission.reserved_running over the ledger (read_ledger): a foreman
+    not yet admitted, or deferring, fills no pool (F1260). With no ledger
+    readable, every foreman counts (admission.running_models), so an
+    unreadable ledger tells no pool idle that a run may fill.
+    """
+    admission = _admission()
+    try:
+        reservations = read_ledger().get("reservations", {})
+    except (OSError, ValueError):
+        return admission.running_models(proc_root, {os.getpid()})
+    return admission.reserved_running(reservations, proc_root,
+                                      {os.getpid()})
 
 
 if __name__ == "__main__":

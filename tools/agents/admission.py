@@ -272,25 +272,21 @@ def is_screen(argv):
     return flag_values(argv, ("--parent",))[-1:] == [SCREEN_PARENT]
 
 
-def running_models(proc_root, exclude, screens_only=False, started=None,
-                   holders=None):
+def running_models(proc_root, exclude, started=None, holders=None):
     """The model entries of each foreman running in `proc_root`.
 
     One list of route-qualified model entries (job_entries) per process in
     `proc_root` (/proc) whose pid is not in `exclude`: a python running
-    foreman.py; with `screens_only`, only the screens' (is_screen). A
-    process is one job, whatever its models. Counted from /proc, which lags
-    no refresh. With `started`, a dict, each --reservation-id of such a
-    process maps to its StartedJob; with `holders`, a dict, the process's
+    foreman.py. A process is one job, whatever its models. Counted from
+    /proc, which lags no refresh. With `started`, a dict, each
+    --reservation-id of such a process maps to its StartedJob; with
+    `holders`, a dict, the process's
     (pid, start time) does, which names the reservation a join admitted
     at once, or a check with --hold-slot, whose foreman runs with no
     --reservation-id (admission_reservations.process_holder).
 
-    check's concurrency limit counts these processes only through those
-    reservations (set_slots, F1241); its one-screen check (screens_only,
-    screen_refusal), the pick's view (model_chain.py) and the sweep's
-    idle tells (deferred_launch.py) still count every process listed
-    here, until F1260.
+    Every count of running foremen reads these processes only through
+    those reservations (set_slots, reserved_running; F1241, F1260).
     """
     jobs = []
     for pid in os.listdir(proc_root):
@@ -305,8 +301,6 @@ def running_models(proc_root, exclude, screens_only=False, started=None,
         if not (os.path.basename(argv[0]).startswith("python")
                 and any(os.path.basename(a) == "foreman.py"
                         for a in argv[1:4])):
-            continue
-        if screens_only and not is_screen(argv):
             continue
         entries = job_entries(argv)
         if entries:
@@ -330,6 +324,32 @@ def running_models(proc_root, exclude, screens_only=False, started=None,
                 if begun is not None:
                     holders[(int(pid), begun)] = run
     return jobs
+
+
+def reserved_running(reservations, proc_root, exclude):
+    """The models of each foreman an open reservation started.
+
+    One list of model entries per process in `proc_root`
+    (running_models) whose pid is not in `exclude` and that carries the
+    --reservation-id of an open reservation of `reservations` (the ledger
+    body's) or is its holder: the processes
+    concurrency_refusal counts. A foreman that holds and carries no open
+    reservation, one not yet admitted or deferring, is not listed
+    (formal/admission_one_slot.tla, F1260).
+    """
+    started, holders = {}, {}
+    running_models(proc_root, exclude, started=started, holders=holders)
+    runs, seen = [], set()
+    for key, reservation in reservations.items():
+        if reservation.get("completed_at"):
+            continue
+        holder = reservation.get("holder") or {}
+        run = started.get(key) or holders.get(
+            (holder.get("pid"), holder.get("start_time")))
+        if run and id(run) not in seen:
+            seen.add(id(run))
+            runs.append(list(run.entries))
+    return runs
 
 
 def choose_backend(backend, model):
@@ -928,7 +948,8 @@ def screen_refusal(pool, job):
     """The reason a screen already runs on `pool`, a pool no chain draws
     or one whose chains are unknown, or None (F976; russ, 2026-11-15, Main
     466: one screen at a time per pool). `job["running_screens"]` are the
-    screens' foremen now (running_models with screens_only). Admission is
+    screens' foremen now that an open reservation started (set_slots,
+    F1260): one not yet admitted, or deferring, holds no place. Admission is
     not told whether the job it judges is a screen; on a pool no chain
     draws, the jobs are the screens, so any job there waits for the
     screen that runs. Only a pool a chain is known to draw is exempt."""
@@ -2090,15 +2111,18 @@ def set_slots(ledger, key, job, pools, own=None):
     a running screen on a pool it draws, so the slot it reads
     (screen_slots) is dropped there when the started job is a screen.
     It writes job["admitted_running"] too, the models of each started
-    job, once per process: the processes concurrency_refusal counts.
-    A foreman process that holds and carries no open reservation, one not
-    yet admitted or deferring, holds no slot
-    (formal/admission_one_slot.tla, F1241).
+    job, once per process: the processes concurrency_refusal counts; and
+    job["running_screens"], those of the started jobs that are screens:
+    the ones screen_refusal counts. A foreman process that holds and
+    carries no open reservation, one not yet admitted or deferring, holds
+    no slot and no screen's place (formal/admission_one_slot.tla, F1241,
+    F1260).
     """
     started = job.get("started_jobs", {})
     holders = job.get("started_holders", {})
     by_name = {pool["name"]: pool for pool in pools}
     slots, screens, admitted, seen = {}, {}, [], set()
+    running_screens = []
     for other, reservation in ledger.body["reservations"].items():
         holder = reservation.get("holder") or {}
         if (other == key or reservation.get("completed_at")
@@ -2109,6 +2133,8 @@ def set_slots(ledger, key, job, pools, own=None):
         if run and id(run) not in seen:
             seen.add(id(run))
             admitted.append(list(run.entries))
+            if run.screen:
+                running_screens.append(list(run.entries))
         for name in reservation.get("slot_pools", []):
             pool = by_name.get(name)
             if not (run and pool and _runs_on_provider(pool, run)):
@@ -2119,6 +2145,7 @@ def set_slots(ledger, key, job, pools, own=None):
     job["reserved_slots"] = slots
     job["screen_slots"] = screens
     job["admitted_running"] = admitted
+    job["running_screens"] = running_screens
 
 
 def _capacity_decision(ledger, key, context, now, pacing=None, holder=None):
@@ -2241,8 +2268,8 @@ def _stored_running(args, job, proc_root, exclude_pids):
 
     They are its --running; the foremen `proc_root` (or its
     --running-from-proc) shows are recorded on `job` as the started jobs
-    and running screens, and count only through the reservations they hold
-    (set_slots).
+    and count only through the reservations they hold or carry, as running
+    jobs and as screens (set_slots).
     """
     running = list(args.running)
     proc_root = proc_root or args.running_from_proc
@@ -2252,8 +2279,6 @@ def _stored_running(args, job, proc_root, exclude_pids):
         running_models(proc_root, exclude, started=started, holders=holders)
         job["started_jobs"] = started
         job["started_holders"] = holders
-        job["running_screens"] = running_models(
-            proc_root, exclude, screens_only=True)
     return running
 
 
@@ -2898,9 +2923,6 @@ def _check(args, stdout, stderr, replay):
             started=started, holders=holders)
         job["started_jobs"] = started
         job["started_holders"] = holders
-        job["running_screens"] = running_models(
-            args.running_from_proc, {os.getpid(), *args.exclude_pid},
-            screens_only=True)
     status, selected, label, provider = _judged_pools(args, pools, now, stderr)
     if status is not None:
         return status
