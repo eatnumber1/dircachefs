@@ -2451,9 +2451,9 @@ class DispatchPaceTest(unittest.TestCase):
     exempt turn launched nothing there is not exempt for that pool again
     until a turn of it launches there (formal/admission_dispatch_pace.tla).
 
-    Brooks and Gray turn on the seat's week, at 80% against a line of
-    67.9% (48 hours before its reset) and a ceiling of 95%; their workers
-    route to Yubaba, one slot and no meter.
+    Brooks, Gray and Abbe turn on the seat's week, at 80% against a line
+    of 67.9% (48 hours before its reset) and a ceiling of 95%; their
+    workers route to Yubaba, one slot and no meter.
     """
 
     def setUp(self):
@@ -2467,7 +2467,7 @@ class DispatchPaceTest(unittest.TestCase):
         sessions = self.root / "sessions"
         sessions.mkdir()
         self.states = {}
-        for name, number in (("brooks", 15), ("gray", 17)):
+        for name, number in (("brooks", 15), ("gray", 17), ("abbe", 31)):
             state = sessions / ("foreman-%d.session.json" % number)
             state.write_text(json.dumps({"model": "seat/m",
                                          "backend": "opencode"}),
@@ -2475,23 +2475,49 @@ class DispatchPaceTest(unittest.TestCase):
             self.states[name] = str(state)
         (self.root / "efforts.md").write_text(
             "| product | Brooks (foreman-15) |\n"
-            "| durability | Gray (foreman-17) |\n", encoding="utf-8")
+            "| durability | Gray (foreman-17) |\n"
+            "| quota | Abbe (foreman-31) |\n", encoding="utf-8")
         (self.root / "classes.toml").write_text(
-            'class3 = ["brooks", "gray"]\n', encoding="utf-8")
+            'class3 = ["brooks", "gray", "abbe"]\n', encoding="utf-8")
         (self.root / "deferred").mkdir()
 
     def pools(self, seat_used, worker=None):
         """The seat's week read at `seat_used`; `worker` is the worker
-        pool's TOML, Yubaba's by default."""
+        pools' TOML, Yubaba's by default."""
         (self.root / "pools.toml").write_text(
             '[[pool]]\nname = "seat week"\nkind = "weekly"\ntarget = 95\n'
             'providers = ["seat"]\n\n'
-            + (worker or '[[pool]]\nname = "Yubaba"\nkind = "session"\n'
-               'meter = "availability_mark"\nconcurrency = 1\n'
-               'providers = ["yubaba"]\n'), encoding="utf-8")
+            + (worker or self.yubaba()), encoding="utf-8")
         (self.root / "history.json").write_text(json.dumps(
             [reading("seat week", 1, seat_used),
              reading("seat week", 0, seat_used)]), encoding="utf-8")
+
+    @staticmethod
+    def yubaba(concurrency="concurrency = 1\n"):
+        """Yubaba's TOML, with `concurrency` its concurrency line."""
+        return ('[[pool]]\nname = "Yubaba"\nkind = "session"\n'
+                'meter = "availability_mark"\n' + concurrency
+                + 'providers = ["yubaba"]\n')
+
+    def proc(self, stats):
+        """A tree for --running-from-proc in which pid `p` started at
+        `stats[p]`, or has a stat that cannot be parsed where that is
+        None."""
+        root = self.root / "proc"
+        root.mkdir(exist_ok=True)
+        for pid, start in stats.items():
+            directory = root / str(pid)
+            directory.mkdir(exist_ok=True)
+            (directory / "stat").write_text(
+                "garbage\n" if start is None else
+                "%d (drainer) S %s %s 0 0\n" % (pid, " ".join(["0"] * 18),
+                                                start), encoding="utf-8")
+        return str(root)
+
+    def turns(self):
+        """The open coordinator turns the ledger keeps."""
+        return json.loads(
+            (self.root / "reservations.json").read_text())["turns"]
 
     def check(self, *extra, model="seat/m"):
         out, err = io.StringIO(), io.StringIO()
@@ -2541,14 +2567,22 @@ class DispatchPaceTest(unittest.TestCase):
     def test_a_turn_is_paced_while_its_worker_pool_is_busy(self):
         self.assert_paced(self.turn("brooks", "t1", "--running", "yubaba/m"))
 
+    def test_a_turn_is_paced_while_a_worker_holds_the_pools_slot(self):
+        # A worker's slot, as a launch under a coordinator holds it.
+        code, why = self.check("--reservation-id", "job-1", "--hold-slot",
+                               model="yubaba/m")
+        self.assertEqual(code, 0, why)
+        self.assert_paced(self.turn("brooks", "t1"))
+
     def test_a_turn_with_no_seat_is_paced(self):
         # A check that names no session state is no coordinator's turn.
         self.assert_paced(self.check("--turn", "warm", "--reservation-id",
                                      "t1"))
 
     def test_a_marked_worker_pool_is_not_idle(self):
-        # The provider's mark: the chain file is read over the seed's,
-        # whose entries draw Yubaba too.
+        # The pool's chained models are yubaba/m and every other Yubaba
+        # model the repository's chains name, so only the provider's mark
+        # blocks them all.
         (self.root / "marks.json").write_text(json.dumps({"marks": {
             "yubaba": {"until": RESETS, "reason": "fixture"}}}),
             encoding="utf-8")
@@ -2563,6 +2597,34 @@ class DispatchPaceTest(unittest.TestCase):
         (self.root / "history.json").write_text(json.dumps(history),
                                                 encoding="utf-8")
         self.assert_paced(self.turn("brooks", "t1"))
+
+    def test_a_worker_pool_whose_sibling_window_is_spent_is_not_idle(self):
+        # Yubaba's models draw its week too, which is past its ceiling, so
+        # no worker job could run on Yubaba.
+        self.pools(80.0, worker=self.yubaba() + '\n[[pool]]\n'
+                   'name = "Yubaba week"\nkind = "weekly"\ntarget = 95\n'
+                   'providers = ["yubaba"]\n')
+        history = json.loads((self.root / "history.json").read_text())
+        history += [reading("Yubaba week", 1, 96.0),
+                    reading("Yubaba week", 0, 96.0)]
+        (self.root / "history.json").write_text(json.dumps(history),
+                                                encoding="utf-8")
+        self.assert_paced(self.turn("brooks", "t1"))
+
+    def test_a_turn_whose_drainer_is_gone_is_paced(self):
+        # check's parent is the turn's drainer; this tree has no process.
+        self.assert_paced(self.turn("brooks", "t1", "--running-from-proc",
+                                    self.proc({})))
+
+    def test_a_turn_whose_drainer_cannot_be_read_is_paced(self):
+        self.assert_paced(self.turn("brooks", "t1", "--running-from-proc",
+                                    self.proc({os.getppid(): None})))
+
+    def test_an_exempt_turn_records_its_seat_pool_and_drainer(self):
+        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
+        self.assertEqual(self.turns(), {"t1": {
+            "seat": "brooks", "pool": "Yubaba",
+            "holder": admission_reservations.live_holder(os.getppid())}})
 
     def test_an_exempt_turn_holds_the_idle_pools_slot(self):
         self.assertEqual(self.turn("brooks", "t1"), (0, ""))
@@ -2582,6 +2644,18 @@ class DispatchPaceTest(unittest.TestCase):
                                          "start_time": "0"}
         path.write_text(json.dumps(body), encoding="utf-8")
         self.assertEqual(self.turn("gray", "t2"), (0, ""))
+        self.assertNotIn("t1", self.turns())
+
+    def test_an_unreadable_drainers_exempt_turn_holds_no_slot(self):
+        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
+        path = self.root / "reservations.json"
+        body = json.loads(path.read_text())
+        body["turns"]["t1"]["holder"] = {"pid": 4242, "start_time": "7"}
+        path.write_text(json.dumps(body), encoding="utf-8")
+        proc = self.proc({os.getppid(): "100", 4242: None})
+        self.assertEqual(self.turn("gray", "t2", "--running-from-proc", proc),
+                         (0, ""))
+        self.assertNotIn("t1", self.turns())
 
     def test_an_exempt_turn_that_fed_nothing_is_not_exempt_again(self):
         self.assertEqual(self.turn("brooks", "t1"), (0, ""))
@@ -2599,6 +2673,15 @@ class DispatchPaceTest(unittest.TestCase):
         self.complete("t1")
         self.assertEqual(self.turn("brooks", "t2"), (0, ""))
 
+    def test_a_launch_after_its_turn_ended_feeds_nothing(self):
+        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
+        self.complete("t1")
+        self.assertEqual(self.check(
+            "--reservation-id", "job-1", "--coordinator", "brooks",
+            "--dispatching-turn", "t1", model="yubaba/m"), (0, ""))
+        self.complete("job-1")
+        self.assert_paced(self.turn("brooks", "t2"))
+
     def test_a_turn_under_the_line_takes_no_slot(self):
         # Under its line the turn needs no exemption, so it holds no slot
         # and records nothing that would pace its coordinator later.
@@ -2606,6 +2689,20 @@ class DispatchPaceTest(unittest.TestCase):
         self.assertEqual(self.turn("brooks", "t1"), (0, ""))
         self.pools(80.0)
         self.assertEqual(self.turn("gray", "t2"), (0, ""))
+        self.complete("t1")
+        self.complete("t2")
+        self.assertEqual(self.turn("brooks", "t3"), (0, ""))
+
+    def test_exempt_turns_are_at_most_the_pools_slots(self):
+        self.pools(80.0, worker=self.yubaba("concurrency = 2\n"))
+        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
+        self.assertEqual(self.turn("gray", "t2"), (0, ""))
+        self.assert_paced(self.turn("abbe", "t3"))
+
+    def test_a_pool_with_no_concurrency_takes_one_exempt_turn(self):
+        self.pools(80.0, worker=self.yubaba(""))
+        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
+        self.assert_paced(self.turn("gray", "t2"))
 
 
 # A chain file whose entry draws the Gemini week, so check paces it.
