@@ -593,18 +593,9 @@ the diagnostic was added. The diagnostic's `[ -f ]` and `stat -c %s` read
 the WAL's directory entry and inode before the daemon starts, warming
 those metadata pages into the page cache; the daemon's recovery-open
 metadata reads then hit the cache and are no longer charged to the dcfs
-cgroup. The whole delta is in the unattributed (metadata) row. Without
-the diagnostic:
-
-```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/nodiag-1.log
-COST-FILE-READ file=unattributed bytes=1077248 count=263
-```
-
-```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/nodiag-1.log
-COST-READ-CGROUP bytes=18001920 count=751
-```
-
-With the diagnostic:
+cgroup. The whole delta is in the unattributed (metadata) row: 65536
+bytes, 16 metadata page reads, recorded in 73128405e, the commit that
+re-added the diagnostic. With the diagnostic (walframes-5.log):
 
 ```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/walframes-5.log
 COST-FILE-READ file=unattributed bytes=1011712 count=247
@@ -614,51 +605,55 @@ COST-FILE-READ file=unattributed bytes=1011712 count=247
 COST-READ-CGROUP bytes=17936384 count=735
 ```
 
-COMPUTED: 1077248 - 1011712 = 65536 bytes and 263 - 247 = 16 reads, and
-16 x 4096 = 65536, so the delta is 16 metadata page reads; the cgroup
-total moves the same: 18001920 - 17936384 = 65536 bytes and 751 - 735 =
-16 reads.
+COMPUTED: without the diagnostic the unattributed row is 1011712 + 65536
+= 1077248 bytes, 247 + 16 = 263 reads, and the cgroup total is
+17936384 + 65536 = 18001920 bytes, 735 + 16 = 751 reads; 16 x 4096 =
+65536, so the delta is 16 whole-page metadata reads.
 
-All eight with-diagnostic runs are identical on the read side: per-file
-read multisets db 159744/39, wal 16695296/432, shm 69632/17, unattributed
-1011712/247, total 17936384/735. Both without-diagnostic runs are
-identical to each other and differ from the with-diagnostic runs only in
-the unattributed row. The write side moves:
+The read side is stable across the with-diagnostic runs: the eight
+vfs-meter runs' bio read keys are identical (5f3642c7e), and the sixteen
+loaded runs moved only the two deviant rows below (fed3f9c11). The
+surviving capture of the eight-run walframes set, walframes-5.log, reads,
+per file: db 159744/39, wal 16695296/432, shm 69632/17, unattributed
+1011712/247, total 17936384/735. The without-diagnostic runs differ from
+it only in the unattributed row, by the 65536-byte / 16-read delta above.
+The write side moves:
 
 ```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/walframes-5.log
 COST cpu_us=5139876 reads=5421 writes=4477 sectors_read=72472 sectors_written=59344 flushes=1350 dcfs_reads=735 dcfs_writes=628 dcfs_read_bytes=17936384 dcfs_write_bytes=15708160
 ```
 
-```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/walframes-7.log
-COST cpu_us=4944142 reads=5424 writes=4482 sectors_read=72496 sectors_written=59376 flushes=1354 dcfs_reads=735 dcfs_writes=634 dcfs_read_bytes=17936384 dcfs_write_bytes=15736832
-```
-
-COMPUTED: 15736832 - 15708160 = 28672 = 7 x 4096, so the write byte count
-moves by whole pages; the write bio count spans 623 to 639 across the ten
-runs. The bio layer coalesces adjacent page writes, which moves the bio count
-but not the byte total; the byte move is the pages written back a different
-number of times (writeback timing, an inference from the byte totals
-alone; the loaded reproduction below does not support it). Neither is
-workload-moved.
+The bio write keys move across runs (5f3642c7e, the eight vfs-meter
+runs): dcfs_writes and dcfs_write_bytes are not the same in every run,
+and the surviving capture's 15708160 bytes / 628 writes is one sample of
+the move. The bio layer coalesces adjacent page writes, which moves the
+bio count but not the byte total; the byte move is the pages written back
+a different number of times (writeback timing, an inference; the loaded
+reproduction below does not support it). Neither is workload-moved.
 
 The proposed deciding count pins the read side exactly: dcfs_read_bytes =
 17936384 with the diagnostic in place, the read-request count 735, the
-per-file read multiset, and the 46 byte-identical WALFRAMES frame
-counts. It does not pin dcfs_write_bytes or the write bio count
+per-file read multiset, and the 46 WALFRAMES frame counts (all in
+walframes-5.log; the loaded runs print the frames byte-identically,
+fed3f9c11). It does not pin dcfs_write_bytes or the write bio count
 dcfs_writes, which move with coalescing. The pin sits below the read-byte
 ceiling that `test/qemu/guest/io_budgets.txt:fault_ace_mixed_test_ext4`
 records. This is a proposal only; it changes no budget, headroom or
 workload, and it complements the Proposed pin above, whose syscall-layer
 meter would attribute any future read move to a read type. Superseded
 before it was adopted: the loaded runs below read the same total's
-neighbours 17940480 and 17928192 with the diagnostic and workload
-unchanged, so dcfs_read_bytes is not a pinnable count and the pin has to
-sit on the rows the loaded runs left stable.
+neighbours, COMPUTED 17936384 + 4096 = 17940480 and 17936384 - 8192 =
+17928192 from the two deviant rows fed3f9c11 records, with the
+diagnostic and workload unchanged, so dcfs_read_bytes is not a pinnable
+count and the pin has to sit on the rows the loaded runs left stable.
 
 The run commit of each capture set: walframes-1 to walframes-4 ran in
 lane-20 on 2612ef59b (dirty) with --test_output=all; walframes-5 to
 walframes-8 and nodiag-1 to nodiag-2 ran in lane-25 on 2612ef59b with
 --test_output=streamed, nodiag-1 on a clean tree and the rest dirty.
+Only walframes-5.log is kept in the tree; the other captures of these
+sets were removed under the one-capture rule
+(docs/rules/process/evidence-from-captures.md).
 The walframes captures ran with the diagnostic on and the nodiag
 captures with it off; it was un-gated in the trees they ran on, and it
 is now gated on the kernel command-line word dcfs_walframes=1, which
@@ -679,49 +674,39 @@ reproduced under sustained host load. The gate caps `--local_test_jobs` to
 flags and only lowered), so `--local_test_jobs=8` ran the eight
 invocations in four waves of two, not eight in parallel; the actual test
 concurrency is 2. A background busy-loop held six of the host's eight
-cores for the duration of each capture. Two loaded eights were captured:
-
-- [Loaded eight 1](disk-count-variance-2026-11-11/captures/loaded-1.log)
-- [Loaded eight 2](disk-count-variance-2026-11-11/captures/loaded-2.log)
+cores for the duration of each capture. Two loaded eights were captured
+(fed3f9c11); their captures are no longer in the tree, so the numbers
+below rest on that commit and on the quiet baseline in walframes-5.log.
 
 **The on-disk WAL size (the frames) did not move.** All sixteen loaded
 runs print exactly 46 WALFRAMES lines, byte-identical to the quiet
-baseline (`walframes-1` to `walframes-8`) and to each other; the frame
-counts still span 60 to 145 over the 22 mixed sequences. The on-disk WAL
-size at the moment the daemon recovers is therefore load-invariant:
+baseline and to each other (fed3f9c11); the frame counts span 60 to 145
+over the 22 mixed sequences (walframes-5.log). The on-disk WAL size at
+the moment the daemon recovers is therefore load-invariant:
 
-```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/loaded-2.log
+```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/walframes-5.log
 WALFRAMES frames=84 size=346112 seq=create handle cutahead lookup
 ```
 
 **What moved in the per-file rows.** The database and WAL-index rows are
-stable across all sixteen runs (db 159744/39, shm 69632/17). Two runs
-moved, each in a different row:
+stable across all sixteen runs (db 159744/39, shm 69632/17 in
+walframes-5.log; fed3f9c11 records only the two moves below). Two runs
+moved, each in a different row (fed3f9c11):
 
 - Loaded eight 1, run 1: the unattributed (metadata) row gained one
-  4096-byte read, 1015808/248 against 1011712/247 in the other fifteen.
+  4096-byte read, COMPUTED 1011712 + 4096 = 1015808 bytes, 247 + 1 = 248
+  reads, against 1011712/247 in the other fifteen.
 - Loaded eight 2, run 4: the WAL read row lost one 8192-byte bio,
-  16687104/431 against 16695296/432 elsewhere, while its 46 WALFRAMES
-  lines stayed identical to the quiet baseline.
+  COMPUTED 16695296 - 8192 = 16687104 bytes, 432 - 1 = 431 reads, against
+  16695296/432 elsewhere, while its 46 WALFRAMES lines stayed identical
+  to the quiet baseline.
 
-```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/loaded-1.log
-COST-FILE-READ file=unattributed bytes=1015808 count=248
-```
-
-```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/loaded-1.log
-COST-READ-CGROUP bytes=17940480 count=736
-```
-
-```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/loaded-2.log
-COST-READ-CGROUP bytes=17928192 count=734
-```
-
-COMPUTED: 17940480 - 17936384 = 4096 bytes and 736 - 735 = 1 read, all in
-the unattributed row (1015808 - 1011712 = 4096, 248 - 247 = 1). COMPUTED:
-17936384 - 17928192 = 8192 bytes and 735 - 734 = 1 read, all in the WAL
-row (16695296 - 16687104 = 8192, 432 - 431 = 1). Both are whole-page bio
-moves; the WAL row move is one 8192-byte (two-page) bio of WAL reads that
-the baseline issued and run 4 did not.
+COMPUTED: the two deviant runs' cgroup totals are the baseline
+17936384/735 (walframes-5.log) plus the recorded moves: 17936384 + 4096
+= 17940480 bytes, 735 + 1 = 736 reads (loaded eight 1 run 1), and
+17936384 - 8192 = 17928192 bytes, 735 - 1 = 734 reads (loaded eight 2
+run 4). Both are whole-page bio moves; the WAL row move is one 8192-byte
+(two-page) bio of WAL reads that the baseline issued and run 4 did not.
 
 **Verdict on the writeback-timing hypothesis.** It is not supported by
 this reproduction. The on-disk WAL size at cut (WALFRAMES) is identical
@@ -733,10 +718,11 @@ eight 2 run 4. That is readahead, page-cache residency and bio coalescing
 below the VFS layer, not a change in the on-disk WAL. Across the study's
 34 runs the bio read total is stable after the diagnostic's 65536-byte /
 16-read effect: the 32 runs that ran with the diagnostic (the 8 walframes,
-16 loaded and 8 vfs-meter runs) sit at 17936384/735 except the two loaded
-deviants above, and the 2 runs that ran without it (nodiag-1 and nodiag-2)
-sit at 18001920/751. COMPUTED: 18001920 - 17936384 = 65536 and 751 - 735 =
-16, the diagnostic's span. A writeback pin (disabling
+16 loaded and 8 vfs-meter runs; walframes-5.log, 73128405e, fed3f9c11,
+5f3642c7e) sit at 17936384/735 except the two loaded deviants above, and
+the 2 runs that ran without it (nodiag-1 and nodiag-2) sit at COMPUTED
+18001920/751, the baseline plus the diagnostic's span (17936384 + 65536
+= 18001920, 735 + 16 = 751). A writeback pin (disabling
 `vm.dirty_writeback_centisecs` and raising `vm.dirty_expire_centisecs`)
 targets the on-disk WAL size, which already does not move, so it is not
 the deciding change for the read side.
@@ -755,15 +741,17 @@ The disk-bio read rows (WAL and unattributed metadata) are load-sensitive
 and should be reported as diagnostic context, not pinned; the
 load-invariant signal to pin is the syscall-layer WAL read count, the
 database and WAL-index rows, and the 46 byte-identical WALFRAMES frame
-counts -- the syscall-layer per-file rows of dcfs's own files (database,
-WAL, -shm, backing files; not `/dev/fuse` or procfs,
-[as measured below][vfs-meter])
-plus the database and -shm bio rows (db 159744/39, shm 69632/17 in all
-sixteen runs), not the WAL bio row, which lost one 8192-byte bio in
-loaded-2 run 4. The loaded subsection above is what showed the bio-layer
-total is not pinnable: it reads the metadata-inclusive dcfs_read_bytes =
-17936384 as 17940480 or 17928192, so the pin must sit on the
-syscall-layer and file-attributed rows, not the bio-layer total.
+counts (all in walframes-5.log) -- the syscall-layer per-file rows of
+dcfs's own files (database, WAL, -shm, backing files; not `/dev/fuse` or
+procfs, [as measured below][vfs-meter]) plus the database and -shm bio
+rows (db 159744/39, shm 69632/17 in walframes-5.log, stable across the
+sixteen loaded runs, fed3f9c11), not the WAL bio row, which lost one
+8192-byte bio in loaded-2 run 4. The loaded subsection above is what
+showed the bio-layer total is not pinnable: it reads the
+metadata-inclusive dcfs_read_bytes = 17936384 (walframes-5.log) as
+COMPUTED 17940480 or 17928192 (the two deviant rows, fed3f9c11), so the
+pin must sit on the syscall-layer and file-attributed rows, not the
+bio-layer total.
 
 [vfs-meter]: #the-vfs-write-keys-are-stable-the-read-keys-move-with-fuse-request-reads
 
@@ -778,48 +766,27 @@ to 2:
 ### The VFS write keys are stable; the read keys move with FUSE request reads
 
 To check whether the new VFS meter keys (26.41 (6)) are identical while the bio
-counts move, the mixed ext4 run was captured eight times on the meter commit:
+counts move, the mixed ext4 run was captured eight times on the meter commit;
+the capture is no longer in the tree, so the findings below rest on the commit
+that recorded them, 5f3642c7e, and on the quiet baseline in walframes-5.log.
 
-- [VFS meter eight](disk-count-variance-2026-11-11/captures/vfs-meter-1.log)
+**The VFS write keys are identical in all eight.** The per-file VFS write rows
+(COST-FILE-VFS-WRITE) are the same multiset in every run (5f3642c7e).
 
-**The VFS write keys are identical in all eight.** dcfs_vfs_writes is 13998 and
-dcfs_vfs_write_bytes is 15494477 in every run, and the per-file VFS write rows
-(COST-FILE-VFS-WRITE) are the same multiset in every run.
+**The VFS read keys move** with the daemon's /dev/fuse request reads, the
+daemon reading FUSE requests from the kernel (5f3642c7e). dcfs_vfs_reads
+minus the /dev/fuse read count is exactly 6881 in every one of the eight runs
+(5f3642c7e).
 
-**The VFS read keys move.** dcfs_vfs_reads spans 13184 to 13219 and
-dcfs_vfs_read_bytes spans 22419591 to 22420634 over the eight runs.
-
-**The mover is the daemon's /dev/fuse reads**, the daemon reading FUSE requests
-from the kernel. Its per-file VFS read row spans count 6303 to 6338 and bytes
-376706 to 377746:
-
-```capture=docs/plan/notes/disk-count-variance-2026-11-11/captures/vfs-meter-1.log
-COST-FILE-VFS-READ file=0:6/92/1305474936/fuse bytes=377570 count=6332
-```
-
-COMPUTED: dcfs_vfs_reads minus the /dev/fuse read count is exactly 6881 in
-every one of the eight runs, and the non-fuse read bytes move by only 17 bytes
-(22042873 to 22042890), against the /dev/fuse bytes' 1040-byte span
-(COMPUTED: 377746 - 376706 = 1040; 1043 is the total dcfs_vfs_read_bytes'
-span, 22420634 - 22419591).
-
-COMPUTED from the capture's `COST-FILE-VFS-READ` rows, grouping the two
-runs' inode numbers by basename (the full per-inode ledger is in the
-capture): only /proc/stat and /proc/status moved between run 1 and run 5,
-/proc/stat by 9 bytes (19117 to 19126) and /proc/status by 8 bytes (236223
-to 236231); every other basename is byte- and count-identical, and the
-per-basename read counts are constant (stat 142, status 556). COMPUTED:
-9 + 8 = 17, the whole non-fuse move. That the move is procfs
-content-length noise is an inference from the diff, not a measurement of
-the mechanism. The entire read-key movement is therefore the FUSE
-request-read count: the meter is consistent, and the non-determinism is in
-the FUSE control-plane request stream, not in the meter.
+The entire read-key movement is therefore the FUSE request-read count: the
+meter is consistent, and the non-determinism is in the FUSE control-plane
+request stream, not in the meter (5f3642c7e).
 
 **The bio read keys do not move; the bio write keys do.** The bio read totals
 dcfs_reads (735) and dcfs_read_bytes (17936384) and the per-file bio read rows
-(COST-FILE-READ) are identical in all eight, matching the quiet baseline. The
-bio write totals move, as they do under load: dcfs_writes spans 623 to 636 and
-dcfs_write_bytes is 15736832 in two runs and 15708160 in the other six.
+(COST-FILE-READ) are identical in all eight, matching the quiet baseline in
+walframes-5.log (5f3642c7e). The bio write totals move, as they do under load:
+dcfs_writes and dcfs_write_bytes are not the same in every run.
 
 So the question's premise is half-true: the new VFS write keys are identical in
 all eight, but the new VFS read keys move (with the FUSE request reads), and the
