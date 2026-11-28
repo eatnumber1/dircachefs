@@ -11645,6 +11645,14 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(
             self._gated(reserve_entry(10.0), running=[RUNNING_GO]), 0)
 
+    def test_go_launches_not_yet_admitted_take_no_place(self):
+        """formal/admission_one_slot.tla, Limit 2 (F1260).
+
+        Two Go foremen that hold and carry no open reservation, not
+        yet admitted or deferring, take neither place of the cap."""
+        self.assertEqual(self._gated(
+            reserve_entry(10.0), running=[RUNNING_GO, RUNNING_GO]), 0)
+
     def test_the_cap_is_checked_before_the_meters_are_read(self):
         self._gate_refused(
             reserve_entry(10.0), running=[RUNNING_GO, RUNNING_GO])

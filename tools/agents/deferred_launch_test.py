@@ -1117,6 +1117,18 @@ class IdlePoolTest(unittest.TestCase):
         self.assertNotIn("idle Yubaba", out)
         self.assertEqual(told, [])
 
+    def test_the_timers_sweep_counts_no_foreman_not_yet_admitted(self):
+        """formal/admission_one_slot.tla, Limit 1 (F1260).
+
+        A foreman on the pool that holds and carries no open
+        reservation, not yet admitted or deferring, leaves it idle."""
+        owned = self.defer()
+        status, out, _, _ = self.timer_idle(jobs=[[
+            "python3", "-I", "/x/foreman.py", "step", "/t", "/p",
+            "--model", "yubaba/qwen3.8-27b"]])
+        self.assertEqual(status, 0)
+        self.assertIn("%s\tidle Yubaba\n" % owned, out)
+
     def test_a_pool_with_room_beside_its_job_is_idle_once(self):
         # Hamming, Opus seat f971c (3): NVIDIA runs two at a time; with one
         # job on it there is room, told once while the job runs on.

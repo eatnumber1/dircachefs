@@ -1950,6 +1950,28 @@ class CostPickTest(unittest.TestCase):
         self.assertIn("pick: ranked last: pb/large#medium (admission "
                       "refuses it now: no reading of PB week", err)
 
+    def test_a_foreman_not_yet_admitted_fills_no_pool_in_the_view(self):
+        """formal/admission_one_slot.tla, Limit 1 (F1260).
+
+        The pick's view counts a foreman only through the open
+        reservation it holds or carries: one that holds and carries
+        none, not yet admitted or deferring, leaves the pool's one
+        slot free."""
+        home = os.path.join(self.dir, "home")
+        os.makedirs(home)
+        pools = self.write(os.path.join(self.dir, "pools.toml"),
+                           '[[pool]]\nname = "PB"\nkind = "session"\n'
+                           'providers = ["pb"]\nwindow_seconds = 0\n'
+                           'concurrency = 1\n')
+        proc = os.path.join(self.dir, "proc")
+        os.makedirs(os.path.join(proc, "4242"))
+        self.write(os.path.join(proc, "4242", "cmdline"),
+                   "python3\0foreman.py\0--model\0pb/large\0")
+        view = model_chain.default_admission_view(
+            {"HOME": home, "DCFS_POOLS": pools}, NOW, proc_root=proc)
+        self.assertIsNone(view(["pb/large#medium"])["pb/large#medium"][
+            "refused"])
+
     def test_a_bad_window_length_is_no_answer_to_the_pick(self):
         # admission.read_pools refuses it, so pick_view never weighs a
         # pool whose window_seconds = false would pass as zero-length.

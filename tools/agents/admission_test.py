@@ -2838,6 +2838,17 @@ class UnchainedPaceTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("one screen at a time", err)
 
+    def test_a_screen_not_yet_admitted_holds_no_screen_place(self):
+        """formal/admission_one_slot.tla, Limit 1 (F1260).
+
+        A screen's foreman that holds and carries no open reservation,
+        not yet admitted or deferring, refuses no other screen."""
+        with tempfile.TemporaryDirectory() as root:
+            proc = os.path.join(root, "proc")
+            self.write_proc(proc, self.SCREEN)
+            code, err = self.check("", root, ["--running-from-proc", proc])
+        self.assertEqual((code, err), (0, ""))
+
     def test_an_unreadable_chain_file_still_holds_screens_to_one(self):
         # Below the pace line (10% with the line at 14.1), so only the
         # screen limit refuses (message 481).
