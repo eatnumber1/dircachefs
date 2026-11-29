@@ -246,11 +246,45 @@ missing symbol. This supplies committed red evidence for the ignored
 The [advice guard capture](captures/advice-test-first.log) records the
 full capitalized sentence assertion passing on unchanged production at
 `dcdf2d520`, before the case-free constant refactor.
+The [final target capture](captures/final-targets.log) passes all ten
+agent targets plus repository shape and commit subjects on the working
+tree committed as `0f7e902d1`; the [fast suite](captures/fast-suite.log)
+passes all 185 selected tools tests at committed tip `0f7e902d1`.
 
 The tests commit carries a `Weakens:` trailer for the sweep tests the
 routing replaced and the refusal forms the reworked tests replaced;
 `//tools:weakens_tool` accepts it in the
 [capture](captures/weakens.log) over `0f59a8f51803..0bbf52221`.
 The [test-first capture](captures/test_first.log) accepts the same range.
+
+## Coder checklist for the appended fixes
+
+Answers to `docs/rules/checklist-coder.md`, for the changes after
+`dcdf2d520`:
+
+1. No failing-first run for the advice refactor: the full-sentence guard
+   already passes, as requested; the historical empty-flag red run is
+   captured separately. No tests weakened. These kernel-independent
+   tooling checks use the host exception; no crash windows are added.
+2. Yes: repository rules and capture documentation read before use; no
+   new tool or API introduced.
+3. Yes: no statistical methods added.
+4. Yes: no timers, sleeps or retry loops added.
+5. Yes: documentation names production symbols, their tests and captures.
+6. Yes: no numerical bound changed; counts come from captured summaries,
+   and cited symbols and reachable commits were checked.
+7. Yes: no backing operation or branch added; stale evidence wording and
+   the unused case-dependent constant were removed.
+8. No: no copied limit, needless branch or scratch-script dependency.
+9. Not applicable: no code covered by Abseil utilities was written.
+10. No guest coverage added: this is host-only tooling, with both advice
+    callers covered by existing foreman tests and the stronger assertion;
+    the coverage baseline is unchanged.
+11. Yes: the fast tools suite passes at `0f7e902d1`.
+12. Yes for subjects, rationale and model trailers; failing-first is not
+    applicable to docs or the output-preserving refactor guarded above.
+13. Yes: results are captured, with no new mutation or coverage claim and
+    no proposed restriction change. The case-free phrase replaces character
+    slicing so callers, rather than the shared constant, own sentence case.
 
 Delegated: none; the brief names no delegation lane.

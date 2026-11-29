@@ -24,6 +24,14 @@ The branch's base is main
 - [advice-test-first.log](advice-test-first.log): unchanged production at
   `dcdf2d520`, with the full capitalized advice assertion later committed
   in `d84cb2344`. The foreman target executes and passes before refactoring.
+- [final-targets.log](final-targets.log): the working tree subsequently
+  committed as `0f7e902d1`. All ten agent targets plus `repo_shape_test` and
+  `commit_subjects_test` pass; per-target lines distinguish executed and
+  cached results. Foreman has a 2700-second timeout.
+- [fast-suite.log](fast-suite.log): committed code and docs at `0f7e902d1`.
+  `bazel test --config=fast //tools/...` passes all 185 tests, with executed
+  and cached results distinguished. This replaces the unsupported full-suite
+  claim in the unchanged `50a052cd1` body with an identified measured tip.
 - [weakens.log](weakens.log): `//tools:weakens_tool` over
   `0f59a8f51803..HEAD` (first commit included); it
   lists the deleted sweep test cases and changed expected values and
@@ -37,10 +45,11 @@ The branch's base is main
 The earlier green and history captures measured code at reachable commit
 `138568172`, with documentation at `f6276f7ab`, not later production and
 test changes in `a4c02bc9e`, `9f5e7d55f` and `f788741dc`.
-The replacement green and history captures measure `0bbf52221`, including
-those changes and the required-entry, refusal-advice and empty-flag changes.
-Only the green capture covers the empty-flag change; its red evidence is
-the separate `empty-flag-red.log`, not `test_first.log`.
+The replacement green capture measures `0bbf52221`, including those changes
+and the required-entry, refusal-advice and empty-flag changes. The history
+capture ends at that same tip, but only checks targets changed in its
+selected first commit. The empty-flag change's red evidence is the separate
+`empty-flag-red.log`, not `test_first.log`.
 
 The ten-target test command includes `screen_driver_test`, allows 2700
 seconds for `foreman_test`, uses no fast config, and the test commands
