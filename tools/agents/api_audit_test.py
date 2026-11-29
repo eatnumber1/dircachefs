@@ -316,8 +316,11 @@ class JudgementTest(AuditCase):
         for text in (source, refusal):
             self.assertNotIn("console_balance.py audit", text)
         # The README describes the tool (a bare mention is fine); it must not
-        # tell to run it, the way the first slice's README did.
+        # tell to run it, as it did before F1218: `console_balance.py audit`
+        # by hand, with or without the backticks.
         self.assertNotIn("`console_balance.py audit` by hand", readme)
+        self.assertNotIn("console_balance.py audit by hand",
+                         readme.replace("`", ""))
         for text in (readme, source):
             self.assertNotIn("python3 -I tools/agents/console_balance.py",
                              text)
