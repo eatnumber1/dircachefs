@@ -50,11 +50,7 @@ def read_quota(env):
     Only the meters a pool of pools.toml names run, and only their pools
     have lines (dashboard_lanes.configured_meters, F1234)."""
     runner = getattr(env, "runner", None) or subprocess.run
-    meters = dashboard_lanes.configured_meters(env)
-
-    def read(meter, reader):
-        return (reader(env, runner)
-                if dashboard_lanes.runs_meter(meters, meter) else None)
+    meters, read = dashboard_lanes.meter_reads(env, runner)
     rows = parse(
         lambda text: dashboard_lanes.parse_claude_usage(text, env),
         read("claude_usage", dashboard_lanes.read_claude_meter), env)

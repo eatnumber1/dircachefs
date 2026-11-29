@@ -409,18 +409,28 @@ POOLS_SEED = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 
 
 def configured_meters(env):
-    """The meters a pool of the merged pools.toml names (F1234): the pools
-    of $DCFS_POOLS, or else of ~/.config/dcfs/pools.toml, over the seed's,
-    tools/agents/config/pools.toml. As in dashboard.load_pools, whose
-    model_chain.merge_config replaces a list, a file that has `pool`
-    tables has all the pools; only the default file may be missing.
+    """The meters a pool of the merged pools.toml names (F1234).
 
-    None, said on stderr, when they cannot be read: then every meter runs,
-    as before F1234, so a broken pools.toml stops no reading. (Importing
-    model_chain here would make every module it loads one of land.py's.)
+    The pools are those of $DCFS_POOLS, or else of
+    ~/.config/dcfs/pools.toml, over the seed's,
+    tools/agents/config/pools.toml, found as dashboard.load_pools finds
+    them: the home is $HOME, else the user's, and only the default file may
+    be missing, compared as a normalized path (model_chain.load_config). As
+    model_chain.merge_config replaces a list, a file that has `pool` tables
+    has all the pools. (Importing model_chain here would make every module
+    it loads one of land.py's.)
+
+    Returns:
+      The set of the pools' `meter` values, or None, said on stderr, when
+      the pools cannot be read: then every meter runs, as before F1234, so
+      a broken pools.toml stops no reading. Cannot be read means a file
+      that cannot be opened (OSError), is no TOML (TOMLDecodeError, a
+      ValueError), or has a `pool` that is no list of tables (TypeError
+      iterating it or hashing a meter, AttributeError on a pool that is no
+      table).
     """
-    default = os.path.join(env.environ.get("HOME", "/"), ".config", "dcfs",
-                           "pools.toml")
+    home = env.environ.get("HOME") or os.path.expanduser("~")
+    default = os.path.join(home, ".config", "dcfs", "pools.toml")
     path = env.environ.get("DCFS_POOLS", default)
     try:
         with open(POOLS_SEED, "rb") as f:
@@ -429,7 +439,7 @@ def configured_meters(env):
             with open(path, "rb") as f:
                 local = tomllib.load(f)
         except FileNotFoundError:
-            if path != default:
+            if os.path.normpath(path) != os.path.normpath(default):
                 raise
             local = {}
         pools = local["pool"] if "pool" in local else raw.get("pool", [])
@@ -443,6 +453,20 @@ def configured_meters(env):
 def runs_meter(meters, meter):
     """Whether `meter` runs, of configured_meters' `meters`."""
     return meters is None or meter in meters
+
+
+def meter_reads(env, runner):
+    """The quota read's meters and its reader of one meter (F1234).
+
+    Returns:
+      (meters, read): configured_meters' `meters`, and read(meter, reader),
+      the text `reader` reads with `runner` when `meter` runs, else None.
+    """
+    meters = configured_meters(env)
+
+    def read(meter, reader):
+        return reader(env, runner) if runs_meter(meters, meter) else None
+    return meters, read
 
 
 def parse_iso_datetime(t):
@@ -1228,10 +1252,7 @@ def window_open(pool, row, now_dt, env):
 
 def quota(env):
     runner = getattr(env, "runner", None) or subprocess.run
-    meters = configured_meters(env)
-
-    def read(meter, reader):
-        return reader(env, runner) if runs_meter(meters, meter) else None
+    meters, read = meter_reads(env, runner)
     claude_out = read("claude_usage", read_claude_meter)
     agy_out = read("agy", read_agy_meter)
     codex_out = read("codex", read_codex_meter)
