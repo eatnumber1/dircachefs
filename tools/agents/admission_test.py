@@ -2755,32 +2755,56 @@ class DispatchPaceTest(unittest.TestCase):
         self.two_worker_pools()
         self.assert_paced(self.turn("brooks", "t2"))
 
-    def test_a_seat_is_exempt_again_only_once_each_unfed_pool_is_fed(self):
-        # F1264 outage stop: Brooks has two unfed pools, Cloud from t1 and
-        # Yubaba from t0, a record of the code before the stop. A launch
-        # on Yubaba feeds Yubaba alone; one on Cloud then frees the seat.
+    def launch_under_the_line(self, worker, turn, job, model):
+        """Run Brooks's `turn` under its line and launch `job` on `model`.
+
+        The pools read 10% for the turn and 80% again after it.
+        """
+        self.pools(10.0, worker=worker)
+        self.assertEqual(self.turn("brooks", turn), (0, ""))
+        self.assertEqual(self.check(
+            "--reservation-id", job, "--coordinator", "brooks",
+            "--dispatching-turn", turn, model=model), (0, ""))
+        self.complete(job)
+        self.complete(turn)
+        self.pools(80.0, worker=worker)
+
+    def test_one_launch_feeds_a_seat_with_two_unfed_pools(self):
+        # F1264: Brooks has two unfed pools, Cloud from t1 and Yubaba
+        # from t0, a record of the code before the stop. A launch on
+        # Yubaba feeds both, so t3 is exempt again.
         worker = self.two_worker_pools()
         path = self.root / "reservations.json"
         body = json.loads(path.read_text())
         body["exemptions"]["brooks"]["Yubaba"] = {"turn": "t0",
                                                   "fed": False}
         path.write_text(json.dumps(body), encoding="utf-8")
+        self.launch_under_the_line(worker, "t2", "job-1", "yubaba/m")
+        self.assertEqual(self.turn("brooks", "t3"), (0, ""))
 
-        def launch(turn, job, model):
-            # A turn under its line launches `job` on `model`.
-            self.pools(10.0, worker=worker)
-            self.assertEqual(self.turn("brooks", turn), (0, ""))
-            self.assertEqual(self.check(
-                "--reservation-id", job, "--coordinator", "brooks",
-                "--dispatching-turn", turn, model=model), (0, ""))
-            self.complete(job)
-            self.complete(turn)
-            self.pools(80.0, worker=worker)
+    def test_a_launch_on_any_pool_feeds_every_pool_of_the_seat(self):
+        # F1264: Brooks's exempt turn for Cloud fed nothing; a turn under
+        # its line then launches on Yubaba, which feeds Cloud too. Yubaba
+        # is busy at t3, so only Cloud can make t3 exempt.
+        worker = self.two_worker_pools()
+        self.launch_under_the_line(worker, "t2", "job-1", "yubaba/m")
+        self.assertEqual(self.turn("brooks", "t3", "--running", "yubaba/m"),
+                         (0, ""))
 
-        launch("t2", "job-1", "yubaba/m")
-        self.assert_paced(self.turn("brooks", "t3"))
-        launch("t4", "job-2", "cloud/m")
-        self.assertEqual(self.turn("brooks", "t5"), (0, ""))
+    def test_a_pool_the_turn_itself_draws_holds_its_slot_for_it(self):
+        # F1264 (Main, 2026-11-28, row F1264: "a pool whose slot the
+        # judged turn itself takes isn't free for it"): Brooks's turn runs
+        # on seat/shared, which takes Shared's one slot, so a worker on
+        # yubaba/m, which draws Shared too, could not run, and Yubaba is
+        # not idle for it.
+        self.pools(80.0, worker=self.yubaba() + '\n[[pool]]\n'
+                   'name = "Shared"\nkind = "session"\n'
+                   'meter = "availability_mark"\nconcurrency = 1\n'
+                   'routes = ["yubaba/m", "seat/shared"]\n')
+        pathlib.Path(self.states["brooks"]).write_text(
+            json.dumps({"model": "seat/shared", "backend": "opencode"}),
+            encoding="utf-8")
+        self.assert_paced(self.turn("brooks", "t1", model="seat/shared"))
 
     def test_a_launch_by_its_turn_restores_the_exemption(self):
         self.assertEqual(self.turn("brooks", "t1"), (0, ""))
