@@ -2824,6 +2824,22 @@ class DispatchPaceTest(unittest.TestCase):
         self.complete("job-1")
         self.assert_paced(self.turn("brooks", "t2"))
 
+    def test_a_launch_on_the_seat_alone_feeds_nothing(self):
+        # F1264 (Main, 2026-11-28, row F1264: "until a turn of it launches
+        # work on any idle pool"): Brooks's exempt turn for Yubaba
+        # launches only a job on seat/m, which draws the seat's week, a
+        # pool the turn draws itself and no worker pool. The week reads
+        # 10% for that launch, so its line admits it.
+        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
+        self.pools(10.0)
+        self.assertEqual(self.check(
+            "--reservation-id", "job-1", "--coordinator", "brooks",
+            "--dispatching-turn", "t1"), (0, ""))
+        self.complete("job-1")
+        self.complete("t1")
+        self.pools(80.0)
+        self.assert_paced(self.turn("brooks", "t2"))
+
     def test_a_turn_under_the_line_takes_no_slot(self):
         # Under its line the turn needs no exemption, so it holds no slot
         # and records nothing that would pace its coordinator later.
