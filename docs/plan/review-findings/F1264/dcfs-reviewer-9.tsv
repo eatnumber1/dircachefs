@@ -1,1 +1,1 @@
-2026-11-29	F1264	9	dcfs-reviewer/max/claude-opus-5-5	none				clean review	no	open
+2026-11-29	F1264	9	dcfs-reviewer/max/claude-opus-5-5	remark	commit-hygiene		commit:e966b8198	body says the malformed draws is read; the old code loads and ignores it, loose but not false	no	noted

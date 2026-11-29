@@ -1,3 +1,3 @@
-2026-11-28	F1264	2	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/process/evidence-from-captures.md	docs/plan/notes/F1264/captures/green-1.log	green-1, green-2 and tlc.log are three passing captures	could	fixed e19e1aaba
-2026-11-28	F1264	2	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene		docs/plan/notes/F1264/captures/test-first-2.out	headerless captures carry the executable bit	could	fixed e19e1aaba
-2026-11-28	F1264	2	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	naming		tools/agents/admission.py:3153	ledger shadowing and a repeated expand	could	fixed e19e1aaba
+2026-11-28	F1264	2	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/process/evidence-from-captures.md	docs/plan/notes/F1264/captures/green-1.log	green-1, green-2 and tlc.log are three passing captures	could	fixed d0b1e11e2
+2026-11-28	F1264	2	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene		docs/plan/notes/F1264/captures/test-first-2.out, docs/plan/notes/F1264/captures/tlc	test-first-2.out has no header; tlc logs are mode 100755	could	fixed d0b1e11e2
+2026-11-28	F1264	2	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	naming		tools/agents/admission.py:3153	ledger shadowing and a repeated expand	could	fixed d0b1e11e2

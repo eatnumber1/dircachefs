@@ -1,5 +1,5 @@
-2026-11-28	F1264	1	dcfs-reviewer/max/claude-opus-5-5	blocker	correctness		tools/agents/admission.py:3148-3151	HOME unset raises a TypeError that refuses the whole turn	no	fixed 54bfe499a
-2026-11-28	F1264	1	dcfs-reviewer/max/claude-opus-5-5	blocker	comment-accuracy		formal/README-admission-dispatch-pace.md:43	every chained model should read any	no	fixed 54bfe499a
-2026-11-28	F1264	1	dcfs-reviewer/max/claude-opus-5-5	blocker	comment-accuracy		tools/agents/admission_test.py:2750-2752	comment blames the credit ledger, real cause is a missing key file	no	fixed 54bfe499a
-2026-11-28	F1264	1	dcfs-reviewer/max/claude-opus-5-5	blocker	model-gap		tools/agents/admission.py:1888-1895	free() counts covers only over workers, diverging from model Holds	no	fixed 54bfe499a
-2026-11-28	F1264	1	dcfs-reviewer/max/claude-opus-5-5	blocker	style-other		formal/admission_dispatch_pace.tla:19	SUBSET WorkerPools \ {{}} has a precedence issue	could	fixed 54bfe499a
+2026-11-28	F1264	1	dcfs-reviewer/max/claude-opus-5-5	blocker	correctness		tools/agents/admission.py:3148-3151	HOME unset raises a TypeError that refuses the whole turn	no	fixed 1d4d5c689
+2026-11-28	F1264	1	dcfs-reviewer/max/claude-opus-5-5	blocker	comment-accuracy		formal/README-admission-dispatch-pace.md:43	every chained model should read any	no	fixed 1d4d5c689
+2026-11-28	F1264	1	dcfs-reviewer/max/claude-opus-5-5	blocker	comment-accuracy		tools/agents/admission_test.py:2750-2752	comment blames the credit ledger, real cause is a missing key file	no	fixed 1d4d5c689
+2026-11-28	F1264	1	dcfs-reviewer/max/claude-opus-5-5	blocker	correctness		tools/agents/admission.py:1888-1895	free() counts covers only over workers, diverging from model Holds	no	fixed 1d4d5c689
+2026-11-28	F1264	1	dcfs-reviewer/max/claude-opus-5-5	blocker	style-other		formal/admission_dispatch_pace.tla:19	SUBSET WorkerPools \ {{}} has a precedence issue	could	fixed 1d4d5c689

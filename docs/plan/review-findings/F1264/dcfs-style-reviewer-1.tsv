@@ -1,9 +1,9 @@
-2026-11-28	F1264	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/style/commit-body.md	commit:28a7ae75a	commit has no body	could	fixed 54bfe499a
-2026-11-28	F1264	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/process/evidence-from-captures.md	commit:713b486e3	no TLC results captured for a 45 s run	could	fixed 54bfe499a
-2026-11-28	F1264	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/process/reviewed-slices.md	commit:552691266	Failing-first is ambiguous with no tool verdict	could	fixed 54bfe499a
-2026-11-28	F1264	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	style-other	docs/rules/style/comments-length.md	formal/admission_dispatch_pace.tla:3-13	header comment is 11 lines long	could	fixed 54bfe499a
-2026-11-28	F1264	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	comment-accuracy	docs/rules/style/comments-are-facts.md	formal/admission_dispatch_pace.tla:191-193	witness comment is stale	no	fixed 54bfe499a
-2026-11-28	F1264	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	comment-accuracy		formal/README-admission-dispatch-pace.md	Covers bullet claims every, which is false	no	fixed 54bfe499a
-2026-11-28	F1264	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	style-other	docs/rules/style/markdown-style.md	formal/README-admission-dispatch-pace.md:80	line is 81 columns	could	fixed 54bfe499a
-2026-11-28	F1264	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	docs		tools/agents/README.md:2175-2189	README and rule file carry stale docs	no	fixed 54bfe499a
-2026-11-28	F1264	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	style-other	docs/rules/style/comments-length.md	tools/agents/admission.py:1861-1876	docstring is split between old and new text	no	fixed 54bfe499a
+2026-11-28	F1264	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/style/commit-body.md	commit:777e25079	commit has no body	could	fixed 1d4d5c689
+2026-11-28	F1264	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/process/evidence-from-captures.md	commit:86b433df3	no TLC results captured for a 45 s run	could	fixed 1d4d5c689
+2026-11-28	F1264	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/process/reviewed-slices.md	commit:2f932623e	Failing-first is ambiguous with no tool verdict	could	fixed 1d4d5c689
+2026-11-28	F1264	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	style-other	docs/rules/style/comments-length.md	formal/admission_dispatch_pace.tla:3-13	header comment is 11 lines long	could	fixed 1d4d5c689
+2026-11-28	F1264	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	comment-accuracy	docs/rules/style/comments-are-facts.md	formal/admission_dispatch_pace.tla:191-193	witness comment is stale	no	fixed 1d4d5c689
+2026-11-28	F1264	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	comment-accuracy		formal/README-admission-dispatch-pace.md	Covers bullet claims every, which is false	no	fixed 1d4d5c689
+2026-11-28	F1264	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	style-other	docs/rules/style/markdown-style.md	formal/README-admission-dispatch-pace.md:80	line is 81 columns	could	fixed 1d4d5c689
+2026-11-28	F1264	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	docs		tools/agents/README.md:2175-2189	README and rule file carry stale docs	no	fixed 1d4d5c689
+2026-11-28	F1264	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	style-other	docs/rules/style/comments-length.md	tools/agents/admission.py:1861-1876	docstring is split between old and new text	no	fixed 1d4d5c689

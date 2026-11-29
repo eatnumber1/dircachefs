@@ -1,3 +1,2 @@
 2026-11-28	F1264-stop	2	dcfs-reviewer/max/claude-opus-5-5	blocker	contract-claim	docs/rules/process/cite-relays-by-row.md	formal/known_bugs/admission_dispatch_pace_per_pool_fed.cfg:3-4	quote of Main has a date but no row or committed file	could	fixed 83cae12ec
 2026-11-28	F1264-stop	2	dcfs-reviewer/max/claude-opus-5-5	blocker	contract-claim	docs/rules/process/cite-relays-by-row.md	formal/known_bugs/admission_dispatch_pace_never_feeds.cfg:4	touched sentence still gives Main's bound with no row	could	fixed 83cae12ec
-2026-11-28	F1264-stop	2	dcfs-reviewer/max/claude-opus-5-5	remark	test-shape		formal/MC_admission_dispatch_pace.cfg	the control cell takes 48.7 s against a 60 s short guard	could	noted

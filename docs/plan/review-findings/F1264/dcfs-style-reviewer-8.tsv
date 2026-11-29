@@ -2,5 +2,7 @@
 2026-11-29	F1264	8	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	test-shape		commit:fa7da1883	test-first missing for two behavior changes	no	fixed af98e57ff
 2026-11-29	F1264	8	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	test-gap		tools/agents/admission_reservations.py	fed and _check_turns back-compat read is untested	no	fixed af98e57ff
 2026-11-29	F1264	8	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	dead-code		tools/agents/admission_reservations.py:530	draws=() default is never used	could	fixed af98e57ff
-2026-11-29	F1264	8	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	style-other		tools/agents/admission_reservations.py	feeds by grammar in the seat_turn docstring	no	fixed af98e57ff
+2026-11-29	F1264	8	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	style-other		tools/agents/admission_reservations.py, formal/admission_dispatch_pace.tla:118-119	feeds by grammar in the seat_turn docstring and the .tla comment	no	fixed af98e57ff
 2026-11-29	F1264	8	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	comment-accuracy		tools/agents/admission_test.py	comment lacks the Erlang's-reading label	no	fixed af98e57ff
+2026-11-29	F1264	8	dcfs-style-reviewer/max/claude-sonnet-5-5	remark	commit-hygiene		commit:ae42ebee0, commit:fa7da1883, commit:343a9d19f	bodies cite the review round's message and item, which stands as a style-only message fault	no	noted
+2026-11-29	F1264	8	dcfs-style-reviewer/max/claude-sonnet-5-5	remark	commit-hygiene		commit:343a9d19f	F1264: formal: subjects carry no step number, as on the rest of the branch	could	noted
