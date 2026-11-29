@@ -529,7 +529,7 @@ class Ledger:
             self.observe(pool, reading)
         _check_turns(body.get("turns", {}), body.get("exemptions", {}))
 
-    def seat_turn(self, key, seat, pool, holder, draws=()):
+    def seat_turn(self, key, seat, pool, holder, draws):
         """Record `key` as an open turn of the coordinator `seat`.
 
         `pool` is the worker pool the turn is exempt for, whose free slot
@@ -537,9 +537,9 @@ class Ledger:
         formal/admission_dispatch_pace.tla:Free), or None for a turn
         admitted under its line; release_dead drops it once its drainer
         `holder` is gone. `draws` are the pools the turn itself draws,
-        which no launch of it feeds by (Ledger.fed). An exempt turn's pool
-        is recorded as unfed for `seat` until a launch of one of its turns
-        on a worker pool feeds it.
+        which a launch of it does not feed on (Ledger.fed). An exempt
+        turn's pool is recorded as unfed for `seat` until a launch of one
+        of its turns on a chained pool that turn does not draw feeds it.
         """
         self.body.setdefault("turns", {})[key] = {
             "seat": seat, "pool": pool, "draws": sorted(draws),
@@ -552,12 +552,13 @@ class Ledger:
         """Record that the open turn `turn` launched work drawing the
         chained pools `chained`.
 
-        A launch that draws a worker pool, one of `chained` the turn does
-        not draw itself, feeds every pool of its coordinator's seat, which
-        may be exempt again (F1264's outage: Main's bound 2 is per seat;
-        formal/admission_dispatch_pace.tla:Launch, Close). A launch on the
-        turn's own pools alone, or a key that names no open turn, feeds
-        nothing. A turn recorded before its draws were kept draws none.
+        A launch that draws one of `chained` the turn does not draw itself
+        feeds every pool of its coordinator's seat, which may be exempt
+        again (F1264's outage: Main's bound 2 is per seat;
+        formal/admission_dispatch_pace.tla:Close, which has no launch on
+        the turn's own pools). A launch on the turn's own pools alone, or
+        a key that names no open turn, feeds nothing. A turn recorded
+        before its draws were kept draws none.
         """
         entry = self.body.get("turns", {}).get(turn)
         if entry is None or not set(chained) - set(entry.get("draws", [])):

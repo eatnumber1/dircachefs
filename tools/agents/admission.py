@@ -1749,10 +1749,10 @@ def _record_dispatch(ledger, pools, history, priced, now, key, pacing):
     (F1263; formal/admission_dispatch_pace.tla:Start, Launch).
 
     A launch that names its turn (job["dispatching_turn"]) and draws a
-    worker pool, a chained pool that turn does not draw, feeds every pool
-    of the turn's coordinator (Ledger.fed); one on the seat alone feeds
-    nothing. A coordinator's turn judged by check (job["dispatch_pools"]
-    set) is recorded as an open turn of its seat with the pools it draws
+    chained pool that turn does not draw itself feeds every pool of the
+    turn's coordinator (Ledger.fed); one on the seat alone feeds nothing.
+    A coordinator's turn judged by check (job["dispatch_pools"] set) is
+    recorded as an open turn of its seat with the pools it draws
     (Ledger.seat_turn), exempt for the first of its dispatch pools when
     the pace line would have refused it without them; one admitted under
     its line holds no slot. A turn whose drainer is not known

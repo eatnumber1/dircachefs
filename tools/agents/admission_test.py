@@ -2833,21 +2833,41 @@ class DispatchPaceTest(unittest.TestCase):
         self.complete("job-1")
         self.assert_paced(self.turn("brooks", "t2"))
 
-    def test_a_launch_on_the_seat_alone_feeds_nothing(self):
-        # F1264 (Main, 2026-11-28, row F1264: "until a turn of it launches
-        # work on any idle pool"): Brooks's exempt turn for Yubaba
-        # launches only a job on seat/m, which draws the seat's week, a
-        # pool the turn draws itself and no worker pool. The week reads
-        # 10% for that launch, so its line admits it.
-        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
+    def launch_on_the_seat(self, turn, job):
+        """Launch `job` on seat/m for Brooks's open `turn`, then end both.
+
+        The week reads 10% for the launch, so its line admits it, and 80%
+        again after it.
+        """
         self.pools(10.0)
         self.assertEqual(self.check(
-            "--reservation-id", "job-1", "--coordinator", "brooks",
-            "--dispatching-turn", "t1"), (0, ""))
-        self.complete("job-1")
-        self.complete("t1")
+            "--reservation-id", job, "--coordinator", "brooks",
+            "--dispatching-turn", turn), (0, ""))
+        self.complete(job)
+        self.complete(turn)
         self.pools(80.0)
+
+    def test_a_launch_on_the_seat_alone_feeds_nothing(self):
+        # F1264 (Main, 2026-11-28, row F1264: "until a turn of it launches
+        # work on any idle pool"; that a pool the turn draws itself is no
+        # idle pool here is Erlang's reading, not Main's words): Brooks's
+        # exempt turn for Yubaba launches only a job on seat/m, which
+        # draws the seat's week, a pool the turn draws itself.
+        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
+        self.launch_on_the_seat("t1", "job-1")
         self.assert_paced(self.turn("brooks", "t2"))
+
+    def test_a_turn_recorded_with_no_draws_is_fed_by_any_launch(self):
+        # A turn recorded before the ledger kept its draws still loads and
+        # is read as drawing none, so a launch on the seat feeds it, as
+        # every launch did then.
+        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
+        path = self.root / "reservations.json"
+        body = json.loads(path.read_text())
+        del body["turns"]["t1"]["draws"]
+        path.write_text(json.dumps(body), encoding="utf-8")
+        self.launch_on_the_seat("t1", "job-1")
+        self.assertEqual(self.turn("brooks", "t2"), (0, ""))
 
     def test_a_turn_under_the_line_takes_no_slot(self):
         # Under its line the turn needs no exemption, so it holds no slot
