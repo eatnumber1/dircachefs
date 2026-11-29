@@ -35,7 +35,7 @@ URL = "https://ollama.com/api/balance"
 # rule-no-timers). A socket timeout applies to each blocking read, so it caps
 # a stalled reply but not one that trickles; the child's bound in
 # dashboard_lanes.py caps a trickle. 15 s is the literal of the other meters
-# (opencode_go.py, minimax_meter.py). It is a bound on waiting, not a
+# (opencode_go.py, console_balance.py). It is a bound on waiting, not a
 # measurement; russ approved 2026-11-05 (F485: one timeout per external call,
 # no retry).
 TIMEOUT_S = 15

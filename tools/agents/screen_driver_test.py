@@ -681,20 +681,6 @@ class RunTest(Fixture):
 
 class GuardTest(unittest.TestCase):
 
-    def test_minimax_stops_at_its_week_line(self):
-        guard = screen_driver.minimax_guard(
-            lambda: "week   95.0% used  resets x\n", stop_pct=95)
-        self.assertIn("MiniMax week 95.0%", guard("s01"))
-
-    def test_minimax_runs_under_its_week_line(self):
-        guard = screen_driver.minimax_guard(
-            lambda: "week   94.9% used  resets x\n", stop_pct=95)
-        self.assertIsNone(guard("s01"))
-
-    def test_an_unreadable_meter_stops(self):
-        guard = screen_driver.minimax_guard(lambda: "", stop_pct=95)
-        self.assertIn("unreadable", guard("s01"))
-
     def test_a_percent_guard_past_its_line_stops(self):
         guard = screen_driver.percent_guard(
             "Plus five-hour", lambda: "five-hour  70.1% used\n",
@@ -1995,49 +1981,6 @@ class ChainMeterTest(unittest.TestCase):
     def test_other_entries_have_no_meter(self):
         for entry in ("openrouter/qwen/paid", "yubaba/q", "nvidia/m"):
             self.assertIsNone(self.meter(entry))
-
-
-class MinimaxReleaseTest(unittest.TestCase):
-
-    def release(self, text):
-        return screen_driver.minimax_release(lambda: text)()
-
-    def test_a_used_up_window_gives_its_reset(self):
-        self.assertEqual(self.release(
-            "five-hour  100.0% used  resets 2026-11-12T04:48:02Z\n"
-            "week  14.0% used  resets 2026-11-18T18:27:52Z\n"),
-            (100.0, "2026-11-12T04:48:02Z"))
-
-    def test_the_later_of_two_used_up_windows_holds(self):
-        self.assertEqual(self.release(
-            "five-hour  100.0% used  resets 2026-11-12T04:48:02Z\n"
-            "week  100.0% used  resets 2026-11-18T18:27:52Z\n"),
-            (100.0, "2026-11-18T18:27:52Z"))
-
-    def test_room_gives_the_fullest_window(self):
-        self.assertEqual(self.release(
-            "five-hour  31.0% used  resets 2026-11-12T04:48:02Z\n"
-            "week  14.0% used  resets 2026-11-18T18:27:52Z\n"),
-            (31.0, "2026-11-12T04:48:02Z"))
-
-    def test_no_reading_is_none(self):
-        self.assertIsNone(self.release(""))
-
-
-class ChainReleaseTest(unittest.TestCase):
-
-    def test_a_minimax_entry_reads_the_token_plan(self):
-        d = tempfile.TemporaryDirectory()
-        self.addCleanup(d.cleanup)
-        write(os.path.join(d.name, "tools", "agents", "minimax_meter.py"),
-              "print('five-hour  100.0% used  resets R5')\n")
-        self.assertEqual(
-            screen_driver.chain_release("minimax-coding-plan/m", d.name)(),
-            (100.0, "R5"))
-
-    def test_other_entries_have_no_release(self):
-        for entry in ("cloudflare-workers-ai/@cf/m", "openrouter/n:free"):
-            self.assertIsNone(screen_driver.chain_release(entry, "/nowhere"))
 
 
 class CleanLinksTest(unittest.TestCase):

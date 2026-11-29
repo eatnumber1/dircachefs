@@ -1343,11 +1343,6 @@ CONSOLE_USAGE_FIXTURE = (
     "2026-11-08T04:28:27Z\n"
     "window 2026-11-07T01:46:14Z to 2026-12-10T00:00:00Z; recorded\n")
 
-MINIMAX_USAGE_FIXTURE = (
-    "five-hour  1.0% used  resets 2026-11-04T08:56:09Z\n"
-    "week  4.0% used  resets 2026-11-11T03:56:09Z\n"
-)
-
 
 class UsageParsersTest(unittest.TestCase):
 
@@ -1456,24 +1451,6 @@ class UsageParsersTest(unittest.TestCase):
             "used_pct": 25.0,
             "resets": "2026-11-03T00:00:00Z",
         }])
-
-    def test_parse_minimax_usage(self):
-        rows = dashboard_lanes.parse_minimax_usage(MINIMAX_USAGE_FIXTURE)
-        self.assertEqual(rows, [
-            {"pool": "MiniMax five-hour", "used_pct": 1.0,
-             "resets": "2026-11-04T08:56:09Z"},
-            {"pool": "MiniMax week", "used_pct": 4.0,
-             "resets": "2026-11-11T03:56:09Z"},
-        ])
-
-    def test_parse_minimax_usage_rejects_other_text(self):
-        for text in ("", "five-hour  1.0% used  resets 2026-11-04T08:56:09Z\n",
-                     "five-hour  1.0% used  not started\n"
-                     "week  4.0% used  resets 2026-11-11T03:56:09Z\n",
-                     MINIMAX_USAGE_FIXTURE
-                     + "month  1.0% used  resets 2026-12-01T00:00:00Z\n"):
-            with self.assertRaises(ValueError, msg=text):
-                dashboard_lanes.parse_minimax_usage(text)
 
     def test_the_childs_bound_is_above_the_meters_request_bound(self):
         bounds = []
@@ -1739,8 +1716,6 @@ class QuotaCommandTest(Fixture):
         self.go_output = GO_USAGE_FIXTURE
         self.cloudflare_output = CLOUDFLARE_USAGE_FIXTURE
         self.cloudflare_fail = False
-        self.minimax_output = MINIMAX_USAGE_FIXTURE
-        self.minimax_fail = False
         self.ollama_output = OLLAMA_USAGE_FIXTURE
         self.console_output = CONSOLE_USAGE_FIXTURE
         self.console_fail = False
@@ -1803,17 +1778,6 @@ class QuotaCommandTest(Fixture):
                 return subprocess.CompletedProcess(
                     cmd, 0, stdout=self.cloudflare_output, stderr=""
                 )
-            elif cmd == ["python3", "-I", "tools/agents/minimax_meter.py"]:
-                self.assertEqual(kwargs.get("cwd"), self.main_repo)
-                self.assertEqual(kwargs.get("timeout"), 90)
-                if self.minimax_fail:
-                    return subprocess.CompletedProcess(
-                        cmd, 1, stdout="",
-                        stderr="minimax_meter: request failed: URLError"
-                    )
-                return subprocess.CompletedProcess(
-                    cmd, 0, stdout=self.minimax_output, stderr=""
-                )
             elif cmd == ["python3", "-I", "tools/agents/ollama_meter.py"]:
                 self.assertEqual(kwargs.get("cwd"), self.main_repo)
                 self.assertEqual(kwargs.get("timeout"), 90)
@@ -1869,7 +1833,7 @@ class QuotaCommandTest(Fixture):
 
         with open(self.env.path("quota.json"), encoding="utf-8") as f:
             quota_data = json.load(f)
-        self.assertEqual(len(quota_data), 16)
+        self.assertEqual(len(quota_data), 14)
         self.assertEqual(quota_data[0]["pool"], "Claude session")
         self.assertEqual(quota_data[1]["pool"], "Claude week")
         self.assertEqual(quota_data[1]["used_pct"], 57)
@@ -1894,7 +1858,7 @@ class QuotaCommandTest(Fixture):
             "used_pct": 45.6,
             "resets": "2026-10-24T15:00:00Z",
         })
-        self.assertEqual(quota_data[14], {
+        self.assertEqual(quota_data[12], {
             "pool": "Ollama Pro month",
             "used_pct": 25.0,
             "resets": "2026-12-04T17:17:55Z",
@@ -1908,16 +1872,6 @@ class QuotaCommandTest(Fixture):
             "pool": "Cloudflare Workers AI daily",
             "used_pct": 25.0,
             "resets": "2026-11-03T00:00:00Z",
-        })
-        self.assertEqual(quota_data[12], {
-            "pool": "MiniMax five-hour",
-            "used_pct": 1.0,
-            "resets": "2026-11-04T08:56:09Z",
-        })
-        self.assertEqual(quota_data[13], {
-            "pool": "MiniMax week",
-            "used_pct": 4.0,
-            "resets": "2026-11-11T03:56:09Z",
         })
 
         with open(self.env.path("budget.json"), encoding="utf-8") as f:
@@ -2595,26 +2549,9 @@ class QuotaCommandTest(Fixture):
         self.assertEqual(len(lines), 1)
         self.assertIn("cloudflare_meter.py", lines[0])
 
-    def test_failing_minimax_meter_drops_only_its_rows(self):
-        self.minimax_fail = True
-        err = io.StringIO()
-        dashboard_lanes.main(
-            ["quota"], stdin=io.StringIO(""), stdout=io.StringIO(),
-            stderr=err, env=self.env
-        )
-        with open(self.env.path("quota.json"), encoding="utf-8") as f:
-            pools = [r["pool"] for r in json.load(f)]
-        self.assertNotIn("MiniMax five-hour", pools)
-        self.assertNotIn("MiniMax week", pools)
-        self.assertIn("Cloudflare Workers AI daily", pools)
-        lines = [line for line in err.getvalue().splitlines()
-                 if line.strip()]
-        self.assertEqual(len(lines), 1)
-        self.assertIn("minimax_meter.py", lines[0])
-
     # Every meter's `meter` in pools.toml but Ollama's.
     NOT_OLLAMA = ("claude_usage", "agy", "codex", "opencode_go",
-                  "cloudflare", "minimax", "console_balance")
+                  "cloudflare", "console_balance")
     OLLAMA = ["python3", "-I", "tools/agents/ollama_meter.py"]
 
     def pools_naming(self, meters):
@@ -2687,7 +2624,7 @@ class QuotaCommandTest(Fixture):
         with open(self.env.path("quota.json"), encoding="utf-8") as f:
             pools = [r["pool"] for r in json.load(f)]
         self.assertNotIn("Ollama Pro month", pools)
-        self.assertIn("MiniMax week", pools)
+        self.assertIn("Cloudflare Workers AI daily", pools)
         lines = [line for line in err.getvalue().splitlines()
                  if line.strip()]
         self.assertEqual(len(lines), 1)
@@ -3264,10 +3201,6 @@ class QuotaStopTest(Fixture):
                 return subprocess.CompletedProcess(
                     cmd, 0, stdout=CLOUDFLARE_USAGE_FIXTURE, stderr=""
                 )
-            elif cmd == ["python3", "-I", "tools/agents/minimax_meter.py"]:
-                return subprocess.CompletedProcess(
-                    cmd, 0, stdout=MINIMAX_USAGE_FIXTURE, stderr=""
-                )
             elif cmd == ["python3", "-I", "tools/agents/ollama_meter.py"]:
                 return subprocess.CompletedProcess(
                     cmd, 0, stdout=OLLAMA_USAGE_FIXTURE, stderr=""
@@ -3411,7 +3344,6 @@ class CiRunsTest(Fixture):
                     "--json"],
                    ["python3", "-I", "tools/agents/opencode_go.py"],
                    ["python3", "-I", "tools/agents/cloudflare_meter.py"],
-                   ["python3", "-I", "tools/agents/minimax_meter.py"],
                    ["python3", "-I", "tools/agents/ollama_meter.py"],
                    CONSOLE_CMD):
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")

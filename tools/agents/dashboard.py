@@ -60,7 +60,7 @@ QUESTION_KINDS = {"question", "approval", "review", "denial"}
 POOL_KINDS = {"weekly", "monthly", "session", "daily", "credit"}
 # The meters whose pools are judged by a row of quota.json, named by the
 # pool's `reading`; cloudflare is cloudflare_meter.py's Workers AI day.
-USAGE_METERS = {"claude_usage", "agy", "minimax", "ollama", "codex",
+USAGE_METERS = {"claude_usage", "agy", "ollama", "codex",
                 "console_balance", "cloudflare"}
 # The meters of a `credit` pool: OpenCode's per-model cost against a ceiling,
 # and a provider's own prepaid balance (DeepSeek).

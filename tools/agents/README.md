@@ -2374,8 +2374,7 @@ the one to use, and `/quota` printed the same pools), the ChatGPT Plus
 windows (`codex_meter.py --json`), the OpenCode Go windows
 (`opencode_go.py`, text only: it has no --json flag) and the Cloudflare
 Workers AI daily neurons (`cloudflare_meter.py`, one text line) and the
-MiniMax M Plan windows (`minimax_meter.py`, two text lines) and the Ollama
-Pro month (`ollama_meter.py`, one text line). A meter
+Ollama Pro month (`ollama_meter.py`, one text line). A meter
 that fails, or a panel that lacks a pool, marks that pool unreadable; it never
 guesses, never carries over an earlier reading and never reads a partial panel
 as 0%. A Go window that has not started prints `not started` instead of a
@@ -2383,42 +2382,12 @@ reset. The reason is on stderr. Exit status 1 if any pool is unreadable, else
 0. It writes no dashboard file: `dashboard_lanes.py quota` records readings,
 with the same readers (`read_claude_meter`, `read_agy_meter`,
 `read_codex_meter`, `read_go_meter`, `read_cloudflare_meter`,
-`read_minimax_meter`, `read_ollama_meter`) and the same
+`read_ollama_meter`) and the same
 parsers. The partial-capture fix the plan queued for that command (a reading
 that does not parse is skipped, never recorded as 0) is in
 `parse_claude_usage`, tested by
 `test_parse_claude_usage_partial_panel_has_no_week_row`. The tests are
 `//tools/agents:quota_reading_test`.
-
-## minimax_meter
-
-Reads the MiniMax M Plan (the Token Plan, a perishable subscription) windows
-with `python3 -I tools/agents/minimax_meter.py`:
-`GET https://www.minimax.io/v1/token_plan/remains` with the plan's key as a
-bearer (MiniMax's FAQ, platform.minimax.io/docs/coding-plan/faq, "Method 3").
-The key is the one line of `~/.config/opencode/minimax.key`, an `sk-cp-` key
-(platform.minimax.io/docs/m-plan/minimax-cli.md), sent as a bearer and never
-printed: the module's errors name the failure's type, never the request, and its
-test fails if the key appears in any output. It prints two lines in
-`opencode_go.py`'s shape:
-
-```
-five-hour  1.0% used  resets 2026-11-04T08:56:09Z
-week  1.0% used  resets 2026-11-11T03:56:09Z
-```
-
-The docs give no reply schema, so the shape is the live reply of 2026-11-04:
-the `model_remains` entry named `general` holds
-`current_interval_remaining_percent` and `end_time` (the 5-hour window) and
-`current_weekly_remaining_percent` and `weekly_end_time` (the 7-day window),
-times in epoch milliseconds. Its count fields read 0, so the percent is the
-measure, and percent used is 100 less the remaining percent. Any other shape,
-a nonzero `base_resp.status_code` or a percent outside 0 to 100 is an error,
-exit status 1. `dashboard_lanes.py quota` records the rows `MiniMax five-hour`
-and `MiniMax week` (`parse_minimax_usage`: exactly those two lines), and
-`quota_reading.py` prints them; `pools.toml` names them with `meter = "minimax"`
-and `reading` the row. The tests are
-`//tools/agents:minimax_meter_test`, with a fake opener (no network).
 
 ## ollama_meter
 
@@ -6612,7 +6581,6 @@ first one that refuses stops the run:
 - `deepseek/`: the batch has spent `--balance-cap` dollars counted from
   `--balance-start`, or the balance is under $0.50.
 - `cloudflare-workers-ai/`: the daily use has reached `--cf-stop-pct`.
-- `minimax-coding-plan/`: the week has reached `--max-week-pct`.
 - `agy/`: the Gemini five-hour window has under 40% left.
 - `openai/`: the five-hour use is past `--codex-5h-stop`, or the week has
   reached `--codex-week-stop`.
@@ -6694,13 +6662,13 @@ plan's quota (OpenCode's `provider.quota`: MiniMax's Token Plan, as on
 the reset (F835). Its run is kept as `UNIT.daily-limit-N` or
 `UNIT.quota-limit-N`, the entry is marked exhausted (`model_chain.py exhausted`)
 until the reset of the window the provider's meter shows used up
-(`cloudflare_meter.py`, or for a `minimax-coding-plan/` entry
-`minimax_meter.py`'s five-hour window or week), and a daily limit with no meter
+(`cloudflare_meter.py`), and a daily limit with no meter
 or no reading until the next UTC midnight, and the unit is filed as a deferred
-launch, which the sweep starts once admission admits it. When the Workers AI or
-MiniMax meter shows room, the refusal is stale (Workers AI refused while its
+launch, which the sweep starts once admission admits it. When the Workers AI
+meter shows room, the refusal is stale (Workers AI refused while its
 meter read 0% on 2026-11-11; F848), and the driver marks nothing; nor does it
-for a quota no meter of its reads (Go, ChatGPT Plus, agy). Foreman's
+for a quota no meter of its reads (Go, ChatGPT Plus, agy; and MiniMax's, whose
+meter F1234 deleted with the plan). Foreman's
 `from-error` marks nothing on a stale Workers AI refusal, but marks Go and
 ChatGPT Plus to their meter's reset (the week's, when the meter shows room) and
 agy to the reset its refusal names; it does not know MiniMax's refusal. If the

@@ -9,8 +9,7 @@ and weekly meters (claude_usage.py), agy's pools (`agy -p /usage`, which
 process.md names as the one to use), the ChatGPT Plus windows
 (codex_meter.py --json), the OpenCode Go windows (opencode_go.py, text
 only: it has no --json flag) and the Cloudflare Workers AI daily neurons
-(cloudflare_meter.py, one text line) and the MiniMax M Plan windows
-(minimax_meter.py, two text lines) and the Ollama Pro month
+(cloudflare_meter.py, one text line) and the Ollama Pro month
 (ollama_meter.py, one text line) and the Anthropic API credit
 (console_balance.py, three text lines). A pool whose meter could not be read,
 or whose panel has no row for it, prints "POOL: unreadable": a reading is
@@ -70,8 +69,6 @@ def read_quota(env):
              dashboard_lanes.read_go_meter),
             ("cloudflare", dashboard_lanes.parse_cloudflare_usage,
              dashboard_lanes.read_cloudflare_meter),
-            ("minimax", dashboard_lanes.parse_minimax_usage,
-             dashboard_lanes.read_minimax_meter),
             ("ollama", dashboard_lanes.parse_ollama_usage,
              dashboard_lanes.read_ollama_meter),
             ("console_balance", dashboard_lanes.parse_console_balance,

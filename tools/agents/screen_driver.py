@@ -952,19 +952,6 @@ def _percent(text, label):
     return float(m[1]) if m else None
 
 
-def minimax_guard(read_meter, stop_pct):
-    """Stops once the MiniMax week reaches stop_pct (Lamport msg 487: the
-    week is wasted below 99%, so 95)."""
-    def guard(unit):
-        del unit
-        week = _percent(read_meter(), "week")
-        if week is None or week >= stop_pct:
-            shown = "unreadable" if week is None else f"{week}%"
-            return f"MiniMax week {shown} (stop at {stop_pct}%)"
-        return None
-    return guard
-
-
 def percent_guard(label, read_meter, line, stop_pct, inclusive=True):
     """Stops when the meter's `line` is at (or past) stop_pct used."""
     def guard(unit):
@@ -1124,10 +1111,6 @@ def production_guards(entry, tools, top, args):
         guards.append(percent_guard("Cloudflare daily", _command(
             py + [os.path.join(agents, "cloudflare_meter.py")], 60),
             "daily", args.cf_stop_pct))
-    if provider == "minimax-coding-plan":
-        guards.append(minimax_guard(_command(
-            py + [os.path.join(agents, "minimax_meter.py")], 60),
-            args.max_week_pct))
     if provider == "agy":
         guards.append(gemini_guard(_command(["agy", "-p", "/usage"], 120),
                                    40))
@@ -1328,40 +1311,6 @@ def chain_meter(entry, tools):
     return None
 
 
-MINIMAX_WINDOW = re.compile(
-    r"^(?:five-hour|week)\s+([0-9]+(?:\.[0-9]+)?)% used\s+resets (\S+)", re.M)
-
-
-def minimax_release(read):
-    """Returns a release reader for chain_step from minimax_meter.py's
-    output.
-
-    It returns (percent used, reset) of the window that holds the plan: of
-    the windows used up, the one that resets last, else the fullest; None
-    with no reading.
-    """
-    def release():
-        windows = [(float(p), r) for p, r in MINIMAX_WINDOW.findall(read())]
-        used = [w for w in windows if w[0] >= 100]
-        if used:
-            return max(used, key=lambda w: w[1])
-        return max(windows) if windows else None
-    return release
-
-
-def chain_release(entry, tools):
-    """Returns chain_step's release reader for the entry's quota, or None.
-
-    A minimax-coding-plan entry reads its Token Plan's windows with
-    minimax_meter.py (Main msg 682).
-    """
-    if entry.startswith("minimax-coding-plan/"):
-        return minimax_release(_command(
-            [sys.executable, "-I", os.path.join(
-                tools, "tools", "agents", "minimax_meter.py")], 60))
-    return None
-
-
 def hold_entry(tools, entry, log):
     """Returns a hold for chain_step that marks ENTRY exhausted.
 
@@ -1470,7 +1419,6 @@ def parse_args(argv, environ, cwd=None):
                         "DeepSeek balance, shared by its runs")
     parser.add_argument("--balance-cap", type=float, default=5)
     parser.add_argument("--cf-stop-pct", type=float, default=80)
-    parser.add_argument("--max-week-pct", type=float, default=95)
     parser.add_argument("--codex-5h-stop", type=float, default=70)
     parser.add_argument("--codex-week-stop", type=float, default=73)
     parser.add_argument("--max-share", type=float, default=8.4)
@@ -1598,7 +1546,6 @@ def main(argv, environ=os.environ):
             stop_now=stop_now_check(tools, args.keys, args.runs, args.tag,
                                     identity=identity),
             meter=chain_meter(args.entry, tools),
-            release=chain_release(args.entry, tools),
             hold=hold_entry(tools, args.entry, log),
             log=log)
         print(f"screen_driver: {args.tag}: {result}")

@@ -54,11 +54,6 @@ GO_PANEL = (
 
 CLOUDFLARE_PANEL = "daily  25.0% used  resets 2026-11-03T00:00:00Z\n"
 
-MINIMAX_PANEL = (
-    "five-hour  1.0% used  resets 2026-11-04T08:56:09Z\n"
-    "week  4.0% used  resets 2026-11-11T03:56:09Z\n"
-)
-
 CONSOLE_PANEL = (
     "month  12.5% used  resets 2026-12-10T00:00:00Z\n"
     "promotional $175.00 left of $200.00; purchased $15.37 (recorded, never "
@@ -86,7 +81,6 @@ class MeterFixture(unittest.TestCase):
         self.codex = CODEX_PANEL
         self.go = GO_PANEL
         self.cloudflare = CLOUDFLARE_PANEL
-        self.minimax = MINIMAX_PANEL
         self.ollama = OLLAMA_PANEL
         self.console = CONSOLE_PANEL
         self.env.runner = self.runner
@@ -99,8 +93,6 @@ class MeterFixture(unittest.TestCase):
             text = self.go
         elif cmd == ["python3", "-I", "tools/agents/cloudflare_meter.py"]:
             text = self.cloudflare
-        elif cmd == ["python3", "-I", "tools/agents/minimax_meter.py"]:
-            text = self.minimax
         elif cmd == ["python3", "-I", "tools/agents/ollama_meter.py"]:
             text = self.ollama
         elif cmd == ["python3", "-I", "tools/agents/console_balance.py",
@@ -148,10 +140,6 @@ class QuotaReadingTest(MeterFixture):
             "Cloudflare Workers AI daily: 25% used, "
             "resets 2026-11-03T00:00:00Z", text)
         self.assertIn(
-            "MiniMax five-hour: 1% used, resets 2026-11-04T08:56:09Z", text)
-        self.assertIn(
-            "MiniMax week: 4% used, resets 2026-11-11T03:56:09Z", text)
-        self.assertIn(
             "Ollama Pro month: 25% used, resets 2026-12-04T17:17:55Z", text)
         self.assertIn(
             "Anthropic API credit: 12.5% used, resets 2026-12-10T00:00:00Z",
@@ -167,7 +155,7 @@ class QuotaReadingTest(MeterFixture):
         with open(os.path.join(config, "pools.toml"), "w",
                   encoding="utf-8") as f:
             for meter in ("claude_usage", "agy", "codex", "opencode_go",
-                          "cloudflare", "minimax", "console_balance"):
+                          "cloudflare", "console_balance"):
                 f.write('[[pool]]\nname = "%s pool"\nmeter = "%s"\n\n'
                         % (meter, meter))
         calls = []
@@ -260,17 +248,6 @@ class QuotaReadingTest(MeterFixture):
         self.assertIn("Cloudflare Workers AI daily: unreadable", text)
         self.assertIn("OpenCode Go week: 45.6% used", text)
 
-    def test_marks_minimax_unreadable_when_its_meter_fails(self):
-        self.minimax = subprocess.CalledProcessError(
-            1, "python3 -I tools/agents/minimax_meter.py")
-
-        text, complete = self.read()
-
-        self.assertFalse(complete)
-        self.assertIn("MiniMax five-hour: unreadable", text)
-        self.assertIn("MiniMax week: unreadable", text)
-        self.assertIn("Cloudflare Workers AI daily: 25% used", text)
-
     def test_marks_ollama_unreadable_when_its_meter_fails(self):
         self.ollama = subprocess.CalledProcessError(
             1, "python3 -I tools/agents/ollama_meter.py")
@@ -279,7 +256,7 @@ class QuotaReadingTest(MeterFixture):
 
         self.assertFalse(complete)
         self.assertIn("Ollama Pro month: unreadable", text)
-        self.assertIn("MiniMax week: 4% used", text)
+        self.assertIn("Cloudflare Workers AI daily: 25% used", text)
 
     def test_marks_the_api_credit_unreadable_when_the_console_fails(self):
         self.console = subprocess.CalledProcessError(

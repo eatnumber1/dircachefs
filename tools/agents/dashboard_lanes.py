@@ -398,8 +398,6 @@ ROW_METERS = {
     "OpenCode Go week": "opencode_go",
     "OpenCode Go month": "opencode_go",
     "Cloudflare Workers AI daily": "cloudflare",
-    "MiniMax five-hour": "minimax",
-    "MiniMax week": "minimax",
     "Ollama Pro month": "ollama",
     "Anthropic API credit": "console_balance",
 }
@@ -726,9 +724,8 @@ def parse_codex_usage(text):
     return rows
 
 
-# One window line of opencode_go.py or minimax_meter.py: its label, percent
-# used and a reset; opencode_go.py also prints "not started" (a five-hour
-# window that has not begun).
+# One window line of opencode_go.py: its label, percent used and a reset, or
+# "not started" (a five-hour window that has not begun).
 GO_WINDOW_RE = re.compile(
     r"^(\S+)\s+(\d+\.\d)% used\s+(?:resets (\S+)|not started)$")
 
@@ -778,28 +775,6 @@ def parse_cloudflare_usage(text):
         "used_pct": float(m.group(1)),
         "resets": m.group(2),
     }]
-
-
-def parse_minimax_usage(text):
-    """The two MiniMax rows of minimax_meter.py's window lines.
-
-    Exactly a five-hour line and a week line, each with its reset; any other
-    text raises ValueError, as parse_go_usage does: a meter that exits 0 must
-    not drop its rows silently, so the caller notes it.
-    """
-    rows = []
-    for line in text.splitlines():
-        m = GO_WINDOW_RE.match(line)
-        if not m or not m.group(3):
-            raise ValueError("not a minimax_meter line")
-        rows.append({
-            "pool": "MiniMax %s" % m.group(1),
-            "used_pct": float(m.group(2)),
-            "resets": m.group(3),
-        })
-    if [r["pool"] for r in rows] != ["MiniMax five-hour", "MiniMax week"]:
-        raise ValueError("not the five-hour and week lines")
-    return rows
 
 
 # The one line ollama_meter.py prints: the window's label, percent used and
@@ -1155,28 +1130,6 @@ def read_cloudflare_meter(env, runner):
     )
 
 
-def read_minimax_meter(env, runner):
-    """The text of minimax_meter.py's lines; None if it could not be read.
-
-    Its stderr names the failure, never the key (the module never prints
-    it), so the one-line note run_meter prints from it is safe.
-    """
-    return run_meter(
-        ["python3", "-I", "tools/agents/minimax_meter.py"],
-        runner,
-        env,
-        cwd=env.main_repo,
-        # Bounds the child process, which cannot say it is stuck
-        # (docs/rules/style/no-timers.md, rule-no-timers). The 90 s is a
-        # bound on waiting, not a measurement; russ approved 2026-11-05
-        # (F485: one timeout per external call, no retry).
-        timeout=90,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-
-
 def read_ollama_meter(env, runner):
     """The text of ollama_meter.py's line; None if it could not be read.
 
@@ -1284,7 +1237,6 @@ def quota(env):
     codex_out = read("codex", read_codex_meter)
     go_out = read("opencode_go", read_go_meter)
     cloudflare_out = read("cloudflare", read_cloudflare_meter)
-    minimax_out = read("minimax", read_minimax_meter)
     ollama_out = read("ollama", read_ollama_meter)
     console_out = read("console_balance", read_console_balance)
 
@@ -1365,14 +1317,6 @@ def quota(env):
         except (ValueError, TypeError, KeyError, IndexError) as e:
             env.stderr.write(
                 "dashboard_lanes: parse cloudflare_meter: %r\n" % e)
-
-    if minimax_out is not None:
-        try:
-            for r in parse_minimax_usage(minimax_out):
-                by_pool[r["pool"]] = r
-        except (ValueError, TypeError, KeyError, IndexError) as e:
-            env.stderr.write(
-                "dashboard_lanes: parse minimax_meter: %r\n" % e)
 
     if ollama_out is not None:
         try:

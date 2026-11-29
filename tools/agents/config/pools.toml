@@ -226,27 +226,6 @@ kind = "credit"
 meter = "deepseek_balance"
 provider = "deepseek"
 
-# MiniMax (russ, 2026-11-04: perishable). Both windows
-# are read from minimax_meter.py through `dashboard_lanes.py quota`
-# (tools/agents/README.md, "minimax_meter"); the 5-hour window only caps, the
-# week is spent fully before it resets.
-[[pool]]
-name = "MiniMax five-hour"
-plan = "set in ~/.config/dcfs/pools.toml"
-plan_usd = 0
-kind = "session"
-meter = "minimax"
-reading = "MiniMax five-hour"
-
-[[pool]]
-name = "MiniMax week"
-plan = "set in ~/.config/dcfs/pools.toml"
-plan_usd = 0
-kind = "weekly"
-meter = "minimax"
-reading = "MiniMax week"
-target = 95
-
 # Ollama (russ, 2026-11-04: "It is perishable credit. Make sure it gets
 # used."). At most 3 requests at once.
 # Read from ollama_meter.py through `dashboard_lanes.py quota`

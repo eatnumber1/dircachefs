@@ -60,7 +60,7 @@ ORG_RE = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 HOSTS = ("console.anthropic.com", "platform.claude.com")
 # Bounds a request that cannot say it is stuck (docs/rules/style/no-timers.md,
 # rule-no-timers); the literal of the other meters (ollama_meter.py,
-# minimax_meter.py). It is a bound on waiting, not a measurement; russ
+# opencode_go.py). It is a bound on waiting, not a measurement; russ
 # approved 2026-11-05 (F485: one timeout per external call, no retry).
 TIMEOUT_S = 15
 RESET_RE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")

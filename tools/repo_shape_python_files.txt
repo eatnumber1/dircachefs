@@ -130,8 +130,6 @@ tools/agents/merge_lane.py
 tools/agents/merge_lane_data_test.py
 tools/agents/merge_lane_test.py
 tools/agents/merge_lane_unbounded_test.py
-tools/agents/minimax_meter.py
-tools/agents/minimax_meter_test.py
 tools/agents/model_chain.py
 tools/agents/model_chain_test.py
 tools/agents/ollama_meter.py
@@ -348,7 +346,6 @@ tools/totw_citations_test.py
 //tools/agents:liveness_stall_lib
 //tools/agents:merge_lane
 //tools/agents:merge_lane_lib
-//tools/agents:minimax_meter_lib
 //tools/agents:model_chain
 //tools/agents:model_chain_lib
 //tools/agents:ollama_meter_lib

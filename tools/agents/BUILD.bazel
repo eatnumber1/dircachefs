@@ -203,7 +203,6 @@ py_library(
         "gate_queue.py",
         "harness_report.py",
         "liveness_scan.py",
-        "minimax_meter.py",
         "model_chain.py",
         "ollama_meter.py",
         "opencode_go.py",
@@ -563,25 +562,6 @@ py_test(
     srcs = ["cloudflare_meter_test.py"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":cloudflare_meter_lib"],
-)
-
-# The MiniMax M Plan meter (GET /v1/token_plan/remains), read by quota_reading
-# and dashboard_lanes through its command line. Its test uses a fake opener;
-# nothing in Bazel reaches the network.
-py_library(
-    name = "minimax_meter_lib",
-    srcs = ["minimax_meter.py"],
-    imports = ["."],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
-
-py_test(
-    name = "minimax_meter_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["minimax_meter_test.py"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":minimax_meter_lib"],
 )
 
 # The local forwarder that lets a sandboxed Claude CLI use the Anthropic API
