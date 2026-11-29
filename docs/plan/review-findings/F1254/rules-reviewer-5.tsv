@@ -1,0 +1,2 @@
+2026-11-27	F1254	5	rules-reviewer/claude-opus-5-5/default	blocker	contract-claim	docs/rules/process/rules-review.md	docs/plan/followups/F1247.tsv:1	row F1247's record check would refuse the undone-by trailer the rule allows	no	fixed d764e8e43
+2026-11-27	F1254	5	rules-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/process/cite-relays-by-row.md	docs/rules/process/test-weakening.md:157	the reading marker sat on the last sentence only, though the span before it was reading too	no	fixed d764e8e43

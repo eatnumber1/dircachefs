@@ -1,0 +1,1 @@
+2026-11-27	F1254	2	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	docs	docs/rules/style/prose-style.md	docs/rules/process/test-weakening.md:162	'a weakening undone on top has a commit' could name the undoing commit	no	fixed 2ca49830b

@@ -1,0 +1,6 @@
+2026-11-28	F1254	13	rules-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/process/rules-review.md	docs/rules/process/reviewed-slices.md:176	4a's fast-forward text called no new ruling though it drops 25.52's squash and narrows green to the tip	no	fixed b71ca6bbf
+2026-11-28	F1254	13	rules-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/style/mechanize-rules.md	docs/rules/process/reviewed-slices.md:176	main's tip never tests-only named no check	could	fixed b71ca6bbf
+2026-11-28	F1254	13	rules-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/process/rules-review.md	docs/rules/process/russ-gated-files.md:54	fast-forward sentence mislabelled as no new ruling	no	fixed b71ca6bbf
+2026-11-28	F1254	13	rules-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/process/rules-review.md	tools/agents/README.md:3371	README said 4a lands each slice as one commit	no	fixed b71ca6bbf
+2026-11-28	F1254	13	rules-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/process/rules-review.md	tools/agents/README.md:569	README and merge_lane docstring left a squash to the orchestrator	no	fixed b71ca6bbf
+2026-11-28	F1254	13	rules-reviewer/claude-opus-5-5/default	blocker	commit-hygiene	docs/rules/process/reviewed-slices.md	docs/rules/process/reviewed-slices.md:66	86e419244's body said 4a described a land that does not happen	no	fixed b71ca6bbf

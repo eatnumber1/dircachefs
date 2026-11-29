@@ -1,0 +1,1 @@
+2026-11-27	F1254	3	rules-reviewer/claude-opus-5-5/default	blocker	contract-claim	docs/rules/process/rules-review.md	docs/rules/process/test-weakening.md:162	'Main decides how that branch lands' had a false premise and gave Main an unruled decision	no	fixed 38b102d53

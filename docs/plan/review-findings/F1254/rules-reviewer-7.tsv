@@ -1,0 +1,1 @@
+2026-11-27	F1254	7	rules-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/process/rules-review.md	docs/rules/process/test-weakening.md:166	an undone weakening was sent to the judge, russ for a dcfs test, for a fact the reviewer can read	no	fixed cf4dc40c8

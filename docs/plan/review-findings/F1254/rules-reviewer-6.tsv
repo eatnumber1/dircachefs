@@ -1,0 +1,1 @@
+2026-11-27	F1254	6	rules-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/style/mechanize-rules.md	docs/rules/process/test-weakening.md:169	the undone-by exception accepted on a subject match alone, though the undo is cheaply checked	could	fixed 703f0493f

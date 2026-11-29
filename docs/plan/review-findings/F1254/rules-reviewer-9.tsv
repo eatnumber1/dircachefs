@@ -1,0 +1,1 @@
+2026-11-27	F1254	9	rules-reviewer/claude-opus-5-5/default	blocker	contract-claim	docs/rules/process/docs-are-code.md	docs/rules/process/test-weakening.md:166	the rejected-reason case was said refused today, though weakens_tool accepts any trailer	no	fixed cef68eaac

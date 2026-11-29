@@ -1,0 +1,5 @@
+2026-11-28	F1254	12	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	contract-claim	docs/rules/process/docs-are-code.md	docs/rules/process/reviewed-slices.md:137	'both commits reach main' stated for every branch while 4a still squashed slices	no	fixed 86e419244
+2026-11-28	F1254	12	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	naming	docs/rules/process/docs-are-code.md	docs/rules/process/reviewed-slices.md:143	squash-at-land bullet, attribution and index_text said land squashes	no	fixed 86e419244
+2026-11-28	F1254	12	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	docs	docs/rules/style/prose-style.md	docs/rules/process/reviewed-slices.md:141	time-bound 'today' in rule text	no	fixed bc9766899
+2026-11-28	F1254	12	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	docs	docs/rules/style/cite-by-symbol.md	docs/rules/process/reviewed-slices.md:139	merge_lane.py cited with no symbol	could	fixed bc9766899
+2026-11-28	F1254	12	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	docs	docs/rules/style/prose-style.md	docs/plan/followups/F1253.tsv:1	ruling quoted with an elision; superseded clause not named	no	fixed bc9766899

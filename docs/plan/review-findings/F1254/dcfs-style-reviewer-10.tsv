@@ -1,0 +1,2 @@
+2026-11-27	F1254	10	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	contract-claim	docs/rules/style/prose-style.md	docs/rules/process/test-weakening.md:33	'always ... except' contradicted itself	no	fixed 2e7d4d79a
+2026-11-27	F1254	10	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	docs	docs/rules/process/cite-relays-by-row.md	docs/rules/process/test-weakening.md:13	two adjacent parentheticals read as one attribution	no	fixed 2e7d4d79a

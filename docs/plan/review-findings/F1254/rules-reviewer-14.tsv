@@ -1,0 +1,2 @@
+2026-11-28	F1254	14	rules-reviewer/claude-opus-5-5/default	blocker	comment-accuracy	docs/rules/process/rules-review.md	tools/agents/dashboard_test.py:1706	comment said 4a lands a slice as one squashed commit	no	fixed 5ebee244d
+2026-11-28	F1254	14	rules-reviewer/claude-opus-5-5/default	blocker	comment-accuracy	docs/rules/process/rules-review.md	tools/agents/harness_report.py:11	tokens per line said to use a squashed commit's numstat	no	fixed 5ebee244d
