@@ -215,11 +215,13 @@ ExemptNotSelfDrawn ==
 (* in the main and selfdraw cells. (8) is checked for a pool c's own     *)
 (* turn draws in the main cell, where c2's own turn draws w2 alone, and  *)
 (* for a pool drawn with one in the selfdraw cell, where c2's own turn   *)
-(* draws w2, which a job draws with w1. "routeBlind" on the draws cell   *)
-(* and "selfBlind" on its own cell show that (7) and (8) can fail.       *)
+(* draws w2, which a job draws with w1; NoSelfDrawerExempt's witnesses   *)
+(* show c2 exempt in each. "routeBlind" on the draws cell and            *)
+(* "selfBlind" on the selfdraw cell show that (7) and (8) can fail.      *)
 NoExemptTurn == \A c \in Coordinators : turn[c] \notin WorkerPools
-(* Witness, which known_bugs/admission_dispatch_pace_reach_selfdraw.cfg  *)
-(* expects violated: SelfDrawer's turn is exempt in the selfdraw cell,   *)
-(* so (1) to (5) and (8) are not vacuous there.                          *)
+(* Witness, which known_bugs/admission_dispatch_pace_reach_self.cfg (the *)
+(* main cell) and admission_dispatch_pace_reach_selfdraw.cfg (the        *)
+(* selfdraw cell) expect violated: SelfDrawer's turn is exempt, so (8)   *)
+(* is not vacuous for it there, nor (1) to (5) in the selfdraw cell.     *)
 NoSelfDrawerExempt == turn[SelfDrawer] \notin WorkerPools
 =============================================================================

@@ -85,21 +85,22 @@ mistake, and a known-bug config shows the property it breaks:
 | `selfBlind` | a pool drawn with one the judged turn itself draws is judged free, though the turn takes that slot | `ExemptNotSelfDrawn` |
 
 `perPool` and `routeBlind` run on `MC_admission_dispatch_pace_draws.cfg`'s
-cell, with two pools drawn together and a refused one; `selfBlind` on that
-cell with c2's own turn drawing w2; the others on
-`MC_admission_dispatch_pace.cfg`'s.
-`MC_admission_dispatch_pace_selfdraw.cfg`'s cell has the draws cell's
-pools with none refused, and c2's own turn drawing w2, which a job draws
-with w1, so w3 is the one pool c2 can be exempt for.
+cell, with two pools drawn together and a refused one; `selfBlind` on
+`MC_admission_dispatch_pace_selfdraw.cfg`'s; the others on
+`MC_admission_dispatch_pace.cfg`'s. The selfdraw cell has the draws
+cell's pools with none refused, and c2's own turn drawing w2, which a job
+draws with w1, so w3 is the one pool c2 can be exempt for.
 `known_bugs/admission_dispatch_pace_reach.cfg`,
-`known_bugs/admission_dispatch_pace_reach_draws.cfg` and
-`known_bugs/admission_dispatch_pace_reach_selfdraw.cfg` are witnesses,
-not bugs. Each cell reaches an exempt turn (in the selfdraw cell, one of
-c2's), so `DispatchAdmitted` through `ExemptionFollowsDispatch` are not
-vacuous there. `ExemptOnlyDrawable` is exercised only in the draws cell,
-the one with a refused pool. `ExemptNotSelfDrawn` is exercised for a pool
-the turn itself draws in the main cell, where c2's own turn draws w2
-alone, and for a pool drawn with one in the selfdraw cell.
+`known_bugs/admission_dispatch_pace_reach_draws.cfg`,
+`known_bugs/admission_dispatch_pace_reach_selfdraw.cfg` and
+`known_bugs/admission_dispatch_pace_reach_self.cfg` are witnesses, not
+bugs. Each cell reaches an exempt turn, so `DispatchAdmitted` through
+`ExemptionFollowsDispatch` are not vacuous there. `ExemptOnlyDrawable` is
+exercised only in the draws cell, the one with a refused pool.
+`ExemptNotSelfDrawn` is exercised for a pool the turn itself draws in the
+main cell, where c2's own turn draws w2 alone, and for a pool drawn with
+one in the selfdraw cell; `reach_self` and `reach_selfdraw` show c2
+exempt in each.
 
 ## Source map
 

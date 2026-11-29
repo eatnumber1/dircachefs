@@ -812,8 +812,10 @@ tlc_test(
 
 # F1263 and F1264: a coordinator's turn passes the Claude week's pace line
 # while a worker pool sits idle with room, bounded by Main's two rules; the
-# "draws" cell adds pools a job draws together and a refused route. The
-# known bugs and the two witnesses ("reach", "reach_draws") are in
+# "draws" cell adds pools a job draws together and a refused route, and the
+# "selfdraw" cell a coordinator whose own turn draws a pool drawn with
+# another. The known bugs and the four witnesses ("reach", "reach_draws",
+# "reach_selfdraw", "reach_self") are in
 # formal/README-admission-dispatch-pace.md's Variants.
 tlc_test(
     name = "admission_dispatch_pace_test",
@@ -869,6 +871,7 @@ tlc_test(
         ("reach_draws", "NoExemptTurn"),
         ("self_blind", "ExemptNotSelfDrawn"),
         ("reach_selfdraw", "NoSelfDrawerExempt"),
+        ("reach_self", "NoSelfDrawerExempt"),
     ]
 ]
 
