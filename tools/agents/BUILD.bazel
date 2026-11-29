@@ -714,10 +714,10 @@ py_test(
     size = "small",
     timeout = "short",
     srcs = ["api_audit_test.py"],
+    args = ["readme=$(rootpath README.md)"],
     # The README's audit paragraph names the same hand audit as the refusal;
     # api_proxy.py is read as text for the stale command names.
     data = ["README.md", "api_proxy.py"],
-    args = ["readme=$(rootpath README.md)"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":api_audit_lib",
