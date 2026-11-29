@@ -1,0 +1,2 @@
+2026-11-29	F1029	18	dcfs-reviewer/max/claude-opus-5-5#medium	blocker	docs		note README.md:278, :368, :405, :444 and captures/README.md:42	the text names b99d02f4b as the commit green.log measures, but its header records 7ccda540f	no	open
+2026-11-29	F1029	18	dcfs-reviewer/max/claude-opus-5-5#medium	blocker	comment-accuracy		note README.md:278 and captures/README.md:48	the capture-only commit is said to change only the capture and two README files, but the README edits are in 7ccda540f	no	open
