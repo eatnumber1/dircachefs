@@ -2473,7 +2473,9 @@ it when `pools.toml` names it with `meter = "console_balance"` and
 `reading = "Anthropic API credit"`; the dashboard then takes its window from
 the reading, not from `window_days`. An expired session adds no row and
 says SESSION EXPIRED on stderr; a row `quota.json` already holds stays, as
-with every meter, and ages by the file's own reading time.
+with every meter a pool names, and ages by the file's own reading time.
+The kept rows of a meter no pool names are dropped (`quota_reading`,
+above).
 
 `console_balance.py audit` records its reading beside the ledger as
 `read --record` does, and is the per-run check of the credit ledger
