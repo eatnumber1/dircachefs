@@ -77,17 +77,8 @@ Contents:
 27. [The flight-recorder model](README-flight-recorder.md)
 28. [The land-hold model](README-land-hold.md)
 29. [The land-lock model](README-land-lock.md)
-30. [The admission model](README-admission.md)
-    ([placement](README-admission-placement.md),
-    [service](README-admission-service.md),
-    [pool service](README-admission-pool-service.md),
-    [quota, dependency and chain
-    references](README-admission-quota-reference.md),
-    [reservation ledger and measured
-    coverage](README-admission-reservation-ledger.md),
-    [grant pace](README-admission-grant-pace.md),
-    [dispatch pace](README-admission-dispatch-pace.md),
-    [join withdraw](README-admission-join-withdraw.md))
+30. [The admission models: withdrawing a join that gave no
+    answer](README-admission-join-withdraw.md)
 31. [The gate-order model](README-gate-order.md)
 32. [The merge-queue model](README-merge_queue.md)
 
