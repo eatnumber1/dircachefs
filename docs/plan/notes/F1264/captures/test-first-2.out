@@ -1,6 +1,0 @@
-test-first: ACCEPTED
-slice: 2727a08c9dfb..43cb0914b0e1
-targets: //tools/agents:admission_test, //tools/agents:direct_invocation_test, //tools/agents:premerge_set_test, //tools:gpl_link_test, //tools:style_checks_test
-at first (2727a08c9dfb): tests failed
-  failing: //tools/agents:admission_test
-at last (43cb0914b0e1): passed
