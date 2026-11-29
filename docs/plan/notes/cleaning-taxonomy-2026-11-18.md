@@ -192,16 +192,18 @@ count is a function of its method, so each states it:
 5. **Examples in this repository**:
    - None shown. The closest candidate is the cleaning brief's "no new Python
      tools" bullet
-     (`docs/plan/efforts/cleaning/brief.md:rules-mccarthy-follows`): it links each rule's home and a row id but carries no source words or
-     date, which `docs/rules/process/review-scope-of-a-row.md` asks of a pointer
-     row (that rule's scope is followups rows, not brief bullets), and the rule
-     against restating (`docs/rules/agents/rules-homed-once.md`) names agent
-     files, skills and `CLAUDE.md`, not effort briefs. It is a weak candidate,
-     not a shown breach. Whether the repository has restated rules is what the
-     detector is for; S1 reports its first run. The embeddings baselines are
-     lexical, and nothing shows them byte-identical across CPUs (the
-     determinism bar of the dedup note), and the second embeddings round (F41)
-     is shelved, so no result yet shows that they find a restated rule.
+     (`docs/plan/efforts/cleaning/brief.md:rules-mccarthy-follows`):
+     it links each rule's home and a row id but carries no source words or
+     date, which `docs/rules/process/review-scope-of-a-row.md` asks of a
+     pointer row (that rule's scope is followups rows, not brief bullets), and
+     the rule against restating
+     (`docs/rules/agents/rules-homed-once.md`) names agent files, skills and
+     `CLAUDE.md`, not effort briefs. It is a weak candidate, not a shown
+     breach. Whether the repository has restated rules is what the detector is
+     for; S1 reports its first run. The embeddings baselines are lexical, and
+     nothing shows them byte-identical across CPUs (the determinism bar of the
+     dedup note), and the second embeddings round (F41) is shelved, so no
+     result yet shows that they find a restated rule.
 
 ## Class 5: Stale derived artifacts and stale bookkeeping
 
@@ -409,8 +411,8 @@ count is a function of its method, so each states it:
    `25.27-0`); they are the only five rows of this narrowed scan. The
    unnarrowed scan (every row that is not open) also matches 15 `done` rows
    (F31, F34, F43, F46, F59, F62, F63, F64, F65, F74, F77, F78, F851, F852,
-   F1002), 20 in all, which are exempt. (b)
-   Eight rows are `reopened` (`F5`, `F6`, `F144`, `F158`, `F170`, `F211`,
+   F1002), 20 in all; the 15 `done` rows are exempt.
+   (b) Eight rows are `reopened` (`F5`, `F6`, `F144`, `F158`, `F170`, `F211`,
    `F216`, `F282`); none has a structured trigger, so none is lost to `fired`
    today, but all eight are missing from every open count.
 
@@ -452,11 +454,21 @@ items), changed: the four open rows with fired triggers (the draft said one);
 the `reopened` rows, which the draft counted as terminal and which are live
 (class 11 now covers them and the terminal rows with a fired-kind trigger);
 that `followups.fired` skips every row that is not open; class 11's detection;
-the owner of `check_to_rule` and the attribution of Backus's words (marked
+the owner of `check_to_rule` (this round named McCarthy; the next round
+reversed it, see below) and the attribution of Backus's words (marked
 UNVERIFIED, since they are in no file); the drop of F1040 and of the memo
 ruling's text; class 4's report of the fact-check; the method section; the
 changelog sentences inside classes (kept here only); and the index link.
 Counts recomputed here: `is_open` gives 559 (549 `open`, 10 with no status),
 `is_done` 184, neither 95. The fact-check's 549 and 105, which the review
 repeated, left out the 10 rows with no status.
+
+**Review, tip `b0d9001cd`**, changed: each count names its tree and day (the
+followup figures and `fired` were run on 2026-11-28 at `82905c597`, with
+`origin/main` at `4dbd750d3`); class 11's detection and its check to build
+read "neither open nor done", so the 15 `done` rows that carry a trigger are
+exempt and the scan's 20 matches reduce to the 5 findings; and the owner of
+`check_to_rule`. The current owner is Backus: row F555, S2 of the mechanization
+effort, already asks for that two-way check, and no handover is recorded.
+Class 8 and the table's row 8 say so.
 
