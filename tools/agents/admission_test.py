@@ -2810,6 +2810,46 @@ class DispatchPaceTest(unittest.TestCase):
         self.complete("t2")
         self.assertEqual(self.turn("brooks", "t3"), (0, ""))
 
+    def yubaba_week(self):
+        """Yubaba with its week, which every Yubaba model draws too, at
+        10% (F1264: ChatGPT Plus's five-hour and week windows)."""
+        self.pools(80.0, worker=self.yubaba() + '\n[[pool]]\n'
+                   'name = "Yubaba week"\nkind = "weekly"\ntarget = 95\n'
+                   'providers = ["yubaba"]\n')
+        history = json.loads((self.root / "history.json").read_text())
+        history += [reading("Yubaba week", 1, 10.0),
+                    reading("Yubaba week", 0, 10.0)]
+        (self.root / "history.json").write_text(json.dumps(history),
+                                                encoding="utf-8")
+
+    def test_an_exempt_turn_holds_the_windows_drawn_with_its_pool(self):
+        # Brooks's turn is exempt for Yubaba, so Gray's is not exempt for
+        # Yubaba's week: a worker job draws the two together.
+        self.yubaba_week()
+        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
+        self.assert_paced(self.turn("gray", "t2"))
+
+    def test_a_window_drawn_with_an_unfed_pool_is_not_exempt_again(self):
+        # Brooks's exempt turn for Yubaba fed nothing, so its next turn is
+        # not exempt for Yubaba's week either.
+        self.yubaba_week()
+        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
+        self.complete("t1")
+        self.assert_paced(self.turn("brooks", "t2"))
+
+    def test_a_pool_whose_route_refuses_every_job_is_not_idle(self):
+        # The pool's one chained model is on the api route, which refuses
+        # every run while the credit ledger has no Console reading
+        # (api_route.refusal), so no worker job could draw the pool.
+        self.pools(80.0, worker='[[pool]]\nname = "API credit"\n'
+                   'kind = "session"\nmeter = "availability_mark"\n'
+                   'concurrency = 1\nproviders = ["api"]\n')
+        (self.root / "chains.toml").write_text(
+            '[dcfs-reviewer]\nmodels = ["api/claude-opus-5-5", "seat/m"]\n',
+            encoding="utf-8")
+        self.assert_paced(self.turn(
+            "brooks", "t1", "--api-ledger", str(self.root / "credit.jsonl")))
+
     def test_exempt_turns_are_at_most_the_pools_slots(self):
         self.pools(80.0, worker=self.yubaba("concurrency = 2\n"))
         self.assertEqual(self.turn("brooks", "t1"), (0, ""))
