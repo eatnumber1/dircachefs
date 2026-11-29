@@ -69,8 +69,7 @@ IDLE_TOLD = ".idle-told.json"
 # The environment of the launcher that a re-run needs, so that its end wakes
 # the launcher and not the sweep's own unit.
 LAUNCHER_ENV = ("DCFS_DISPATCHER_STATE", "DCFS_DISPATCHER",
-                "DCFS_COORDINATOR", "DCFS_WORK_CLAIMS", "DCFS_TURN_RESERVATION",
-                "DCFS_ORIGINAL_ARGV")
+                "DCFS_COORDINATOR", "DCFS_WORK_CLAIMS", "DCFS_TURN_RESERVATION")
 
 
 def directory(path):
@@ -581,7 +580,8 @@ def start_detached(obj, args, environ, call, **kwargs):
     and `args`, in its cwd, with no stdio, in `environ` without the
     launcher's own variables (LAUNCHER_ENV) and under its env.
     """
-    env = {k: v for k, v in environ.items() if k not in LAUNCHER_ENV}
+    saved_env = LAUNCHER_ENV + admission_reservations.ROUTING_ENV
+    env = {k: v for k, v in environ.items() if k not in saved_env}
     env.update(obj.get("env") or {})
     head, rest = model_chain.head_and_rest(obj["argv"])
     return call(list(head) + list(args) + list(rest),

@@ -30,11 +30,11 @@ WAITING_TURN_KIND = TURN_KIND_PREFIX + "cold"
 # The launcher environment a waiting launch keeps for its start, so that
 # its end wakes its launcher: deferred_launch.py's LAUNCHER_ENV, which
 # imports this module, so the names are repeated here and a test pins the
-# two equal. The routed launch also keeps its caller's original argv.
-# None of them is a credential.
+# two equal. None of them is a credential.
 LAUNCH_ENV = ("DCFS_DISPATCHER_STATE", "DCFS_DISPATCHER",
-              "DCFS_COORDINATOR", "DCFS_WORK_CLAIMS", "DCFS_TURN_RESERVATION",
-              "DCFS_ORIGINAL_ARGV")
+              "DCFS_COORDINATOR", "DCFS_WORK_CLAIMS", "DCFS_TURN_RESERVATION")
+# A routed waiting launch keeps the original argv beside its admitted route.
+ROUTING_ENV = ("DCFS_ORIGINAL_ARGV",)
 LAUNCH_FIELDS = ("argv", "cwd", "notify", "env", "step", "parent", "sources")
 # The ledger's file name in the state directory, ~/.cache/dcfs:
 # admission.py's DEFAULT_RESERVATIONS, and the dashboard's sweep, which
@@ -1000,7 +1000,7 @@ def check_launch(launch):
             or not os.path.isabs(launch["cwd"])
             or not _strings(launch["notify"])
             or not isinstance(launch["env"], dict)
-            or not set(launch["env"]) <= set(LAUNCH_ENV)
+            or not set(launch["env"]) <= set(LAUNCH_ENV + ROUTING_ENV)
             or not all(isinstance(value, str)
                        for value in launch["env"].values())
             or not all(launch[field] is None or isinstance(launch[field], str)
