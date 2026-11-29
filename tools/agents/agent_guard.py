@@ -41,6 +41,12 @@ DECIDING_PRIORITY = 1
 ORDINARY_PRIORITY = 3
 MODEL = "claude"
 NO_ANSWER = "admission gave no answer (%s); the hook is failing closed"
+# The sessions whose subagents are not asked of admission, by Claude Code
+# session id (the hook input's `session_id`). The Concierge's, as quota
+# architect under F1276 (russ, 2026-11-29: "Use Claude native subagents as
+# needed to do the work"; then: "When I said to use subagents I meant
+# native Claude ones outside of admission."). It goes when F1276 closes.
+UNJUDGED_SESSIONS = frozenset({"e1064f16-88ad-474f-b8c1-95ae908c5b68"})
 
 
 def admit_in_process(argv):
@@ -83,6 +89,8 @@ def main(stdin, stderr, admit=admit_in_process):
         why = NO_ANSWER % "hook input not a JSON object with a tool_input"
     elif hook.get("tool_name") != "Agent":
         # The matcher is `Agent`, so this is not reached from settings.json.
+        return 0
+    elif hook.get("session_id") in UNJUDGED_SESSIONS:
         return 0
     else:
         why = refusal(tool_input, admit)
