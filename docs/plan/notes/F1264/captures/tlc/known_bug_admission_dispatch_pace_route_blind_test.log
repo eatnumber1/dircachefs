@@ -1,0 +1,83 @@
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //formal:known_bug_admission_dispatch_pace_route_blind_test
+-----------------------------------------------------------------------------
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 80 and seed -5466155688542177025 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 26] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/4731/execroot/_main/_tmp/01142f30dc1fad3fbfbe51335369dfc8/tlc/admission_dispatch_pace.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/4731/execroot/_main/_tmp/01142f30dc1fad3fbfbe51335369dfc8/tmp/Integers.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/4731/execroot/_main/_tmp/01142f30dc1fad3fbfbe51335369dfc8/tmp/FiniteSets.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/4731/execroot/_main/_tmp/01142f30dc1fad3fbfbe51335369dfc8/tmp/Naturals.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/4731/execroot/_main/_tmp/01142f30dc1fad3fbfbe51335369dfc8/tmp/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module admission_dispatch_pace
+Starting... (2026-11-29 02:28:52)
+Computing initial states...
+Computed 2 initial states...
+Computed 4 initial states...
+Finished computing initial states: 8 distinct states generated at 2026-11-29 02:28:52.
+Error: Invariant ExemptOnlyDrawable is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ room = (w1 :> FALSE @@ w2 :> FALSE @@ w3 :> TRUE)
+/\ alive = (c1 :> TRUE @@ c2 :> TRUE)
+/\ launched = (c1 :> {} @@ c2 :> {})
+/\ unfed = (c1 :> {} @@ c2 :> {})
+/\ tick = 0
+/\ used = 0
+/\ turn = (c1 :> "none" @@ c2 :> "none")
+/\ busy = (w1 :> FALSE @@ w2 :> FALSE @@ w3 :> FALSE)
+/\ queued = (c1 :> FALSE @@ c2 :> FALSE)
+
+State 2: <Arrive line 77, col 14 to line 79, col 35 of module admission_dispatch_pace>
+/\ room = (w1 :> FALSE @@ w2 :> FALSE @@ w3 :> TRUE)
+/\ alive = (c1 :> TRUE @@ c2 :> TRUE)
+/\ launched = (c1 :> {} @@ c2 :> {})
+/\ unfed = (c1 :> {} @@ c2 :> {})
+/\ tick = 0
+/\ used = 0
+/\ turn = (c1 :> "none" @@ c2 :> "none")
+/\ busy = (w1 :> FALSE @@ w2 :> FALSE @@ w3 :> FALSE)
+/\ queued = (c1 :> TRUE @@ c2 :> FALSE)
+
+State 3: <Start line 85, col 5 to line 95, col 61 of module admission_dispatch_pace>
+/\ room = (w1 :> FALSE @@ w2 :> FALSE @@ w3 :> TRUE)
+/\ alive = (c1 :> TRUE @@ c2 :> TRUE)
+/\ launched = (c1 :> {} @@ c2 :> {})
+/\ unfed = (c1 :> {} @@ c2 :> {})
+/\ tick = 0
+/\ used = 2
+/\ turn = (c1 :> "line" @@ c2 :> "none")
+/\ busy = (w1 :> FALSE @@ w2 :> FALSE @@ w3 :> FALSE)
+/\ queued = (c1 :> FALSE @@ c2 :> FALSE)
+
+State 4: <Arrive line 77, col 14 to line 79, col 35 of module admission_dispatch_pace>
+/\ room = (w1 :> FALSE @@ w2 :> FALSE @@ w3 :> TRUE)
+/\ alive = (c1 :> TRUE @@ c2 :> TRUE)
+/\ launched = (c1 :> {} @@ c2 :> {})
+/\ unfed = (c1 :> {} @@ c2 :> {})
+/\ tick = 0
+/\ used = 2
+/\ turn = (c1 :> "line" @@ c2 :> "none")
+/\ busy = (w1 :> FALSE @@ w2 :> FALSE @@ w3 :> FALSE)
+/\ queued = (c1 :> FALSE @@ c2 :> TRUE)
+
+State 5: <Start line 85, col 5 to line 95, col 61 of module admission_dispatch_pace>
+/\ room = (w1 :> FALSE @@ w2 :> FALSE @@ w3 :> TRUE)
+/\ alive = (c1 :> TRUE @@ c2 :> TRUE)
+/\ launched = (c1 :> {} @@ c2 :> {})
+/\ unfed = (c1 :> {} @@ c2 :> {})
+/\ tick = 0
+/\ used = 4
+/\ turn = (c1 :> "line" @@ c2 :> w3)
+/\ busy = (w1 :> FALSE @@ w2 :> FALSE @@ w3 :> FALSE)
+/\ queued = (c1 :> FALSE @@ c2 :> FALSE)
+
+675 states generated, 226 distinct states found, 122 states left on queue.
+The depth of the complete state graph search is 5.
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 5 and the 95th percentile is 4).
+Finished in 01s at (2026-11-29 02:28:52)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant ExemptOnlyDrawable is violated

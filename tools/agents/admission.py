@@ -1855,22 +1855,20 @@ def _chain_holds(ledger, history, job, now):
 def idle_worker_pools(ledger, pools, history, job, running, now, key,
                       blocked):
     """The worker pools of `pools` the turn `job` may pass its pace line
-    for, sorted by name (F1263).
+    for, sorted by name (F1263, F1264).
 
     docs/rules/process/pace-week-pools-until-planning.md has the rule and
     formal/admission_dispatch_pace.tla:Eligible the model. A pool is one
-    some chain draws and the turn does not. Its slots count the `running`
-    jobs, the open reservations' slots and the open exempt turns other
-    than `key` (Main's bound 1); with no concurrency limit it is free only
-    when none holds it. It has room when a model of its chains that is
-    not `blocked` would fit under the ceiling and pace line of every pool
-    that model draws. A seat with any pool its last exempt turn for it did
-    not feed is given none (Main's bound 2, made per seat by the F1264
-    outage stop).
-
-    F1264: a pool is judged with the pools drawn with it (co_drawn). Each
-    must be free, and an open exempt turn for any of them holds a slot of
-    each.
+    some chain draws and the turn does not, judged with the others of
+    those its chained models draw with it (co_drawn; the model's Covers).
+    Each of them must be free: its slots count the `running` jobs, the
+    open reservations' slots and the open turns other than `key` exempt
+    for a pool drawn with it (Main's bound 1), and with no concurrency
+    limit it is free only when none holds it. The pool has room when a
+    model of its chains that is not `blocked` would fit under the ceiling
+    and pace line of every pool that model draws. A seat with any pool
+    its last exempt turn for it did not feed is given none (Main's bound
+    2, made per seat by the F1264 outage stop).
     """
     seat = seated_turn(job)
     if seat is None or ledger.unfed(seat):
@@ -1878,15 +1876,17 @@ def idle_worker_pools(ledger, pools, history, job, running, now, key,
     probe = {}
     set_slots(ledger, key, probe, pools)
     jobs = list(running) + probe["admitted_running"]
+    covers = {pool["name"]: co_drawn(pool, pools) for pool in pools
+              if pool.get("chained") is True}
     workers = {pool["name"]: pool for pool in pools
-               if pool.get("chained") is True
+               if pool["name"] in covers
                and pool["name"] not in job.get("draws", {})}
-    covers = {name: co_drawn(pool, pools) & workers.keys()
-              for name, pool in workers.items()}
     exempt = ledger.exempt_pools(key)
 
     def free(pool):
         name = pool["name"]
+        # An exempt turn holds all the pools drawn with its own, the
+        # turn's own pools among them (the model's Holds).
         reserved = probe["reserved_slots"].get(name, 0) + sum(
             1 for held in exempt if name in covers.get(held, {held}))
         limit = pool.get("concurrency")
@@ -1896,7 +1896,8 @@ def idle_worker_pools(ledger, pools, history, job, running, now, key,
 
     names = []
     for name, pool in workers.items():
-        if not all(free(workers[drawn]) for drawn in covers[name]):
+        drawn_with = covers[name] & workers.keys()
+        if not all(free(workers[drawn]) for drawn in drawn_with):
             continue
         if any(not blocked(model) and all(
                     _worker_room(ledger, drawn, history, job, now)
@@ -3139,11 +3140,15 @@ def _judge_dispatch(args, ledger, pools, history, job, running, now, key,
 
     def blocked(model):
         # F1264: a model whose route refuses every run, as foreman's
-        # ApiRoute.refusal would, draws nothing.
+        # ApiRoute.refusal would, draws nothing; so does one whose ledger
+        # or key file has no path, with HOME unset.
         route = api_route.model_of(model)
-        if route is not None and api_route.refusal(
-                route, expand(args.api_ledger)) is not None:
-            return True
+        if route is not None:
+            ledger = expand(args.api_ledger)
+            key_file = expand(api_route.KEY_FILE)
+            if (ledger is None or key_file is None or api_route.refusal(
+                    route, ledger, key_file) is not None):
+                return True
         try:
             return mark_refusal(model, availability, False, now) is not None
         except model_chain.ChainError:

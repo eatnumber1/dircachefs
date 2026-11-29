@@ -1,0 +1,21 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --local_test_jobs=3 --test_output=all --nocache_test_results --test_summary=short //formal:admission_dispatch_pace_test //formal:admission_dispatch_pace_draws_test //formal:known_bug_admission_dispatch_pace_paced_test //formal:known_bug_admission_dispatch_pace_any_turn_test //formal:known_bug_admission_dispatch_pace_unbounded_test //formal:known_bug_admission_dispatch_pace_shared_slot_test //formal:known_bug_admission_dispatch_pace_never_feeds_test //formal:known_bug_admission_dispatch_pace_reach_test //formal:known_bug_admission_dispatch_pace_no_prune_test //formal:known_bug_admission_dispatch_pace_per_pool_test //formal:known_bug_admission_dispatch_pace_route_blind_test //formal:known_bug_admission_dispatch_pace_reach_draws_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: 5d650b1ee, tree bf6d6a97d6df
+exit: 0
+date: 2026-11-29T02:29:37Z
+---
+//formal:admission_dispatch_pace_draws_test                              PASSED in 28.4s
+//formal:admission_dispatch_pace_test                                    PASSED in 48.5s
+//formal:known_bug_admission_dispatch_pace_any_turn_test                 PASSED in 2.0s
+//formal:known_bug_admission_dispatch_pace_never_feeds_test              PASSED in 2.3s
+//formal:known_bug_admission_dispatch_pace_no_prune_test                 PASSED in 4.9s
+//formal:known_bug_admission_dispatch_pace_paced_test                    PASSED in 2.3s
+//formal:known_bug_admission_dispatch_pace_per_pool_test                 PASSED in 2.4s
+//formal:known_bug_admission_dispatch_pace_reach_draws_test              PASSED in 1.7s
+//formal:known_bug_admission_dispatch_pace_reach_test                    PASSED in 2.6s
+//formal:known_bug_admission_dispatch_pace_route_blind_test              PASSED in 1.7s
+//formal:known_bug_admission_dispatch_pace_shared_slot_test              PASSED in 1.9s
+//formal:known_bug_admission_dispatch_pace_unbounded_test                PASSED in 2.7s
+
+Executed 12 out of 12 tests: 12 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

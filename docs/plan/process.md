@@ -3811,7 +3811,14 @@ first.
     is one a chain entry draws and the turn does not, with a free slot, an
     unmarked chained model that would fit under the ceiling and line of
     every pool it draws, and a known drainer; a launch names its turn by
-    `DCFS_TURN_RESERVATION`. A turn whose drainer is gone holds no slot,
+    `DCFS_TURN_RESERVATION`. F1264 (Main, 2026-11-28, on F1263's live
+    sighting: "co-drawn windows should count as one idle slot, not two",
+    and "A pool that no fit job can actually draw shouldn't count as idle
+    with room"): the pools a chained model draws together are one slot,
+    which an exempt turn for any of them holds, and an exemption a turn
+    left unfed bars them all; a chained model whose route refuses every
+    run (`api_route.refusal`, the check foreman's `ApiRoute.refusal`
+    makes) gives its pool no room. A turn whose drainer is gone holds no slot,
     and a drainer's stat that is malformed or cannot be read is no answer,
     as for a reservation's holder. The ceiling and the chain holds still
     refuse the turn.
