@@ -1,0 +1,2 @@
+2026-11-28	F1263	3	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	comment-accuracy	docs/rules/style/comments-are-facts.md	docs/rules/process/pace-week-pools-until-planning.md:140	stale unreadable wording in four places	could	fixed d751c9d9b
+2026-11-28	F1263	3	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	comment-accuracy	docs/rules/style/kernel-citation-form.md	tools/agents/admission_reservations.py:689-693	kernel claim is cited without a source	no	fixed d751c9d9b

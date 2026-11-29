@@ -1,0 +1,2 @@
+2026-11-29	F1264	8	dcfs-reviewer/max/claude-opus-5-5	blocker	model-gap		formal/admission_dispatch_pace.tla:112-132	model and code disagree on which launches feed	no	fixed af98e57ff
+2026-11-29	F1264	8	dcfs-reviewer/max/claude-opus-5-5	blocker	test-shape		tools/agents/admission_reservations.py:403-405	test-first missing for draws-not-a-list refusal	no	fixed af98e57ff

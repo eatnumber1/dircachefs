@@ -1,0 +1,2 @@
+2026-11-28	F1263	2	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/style/no-round-narration.md	commit:449631e8e	round narration in bodies of 449631e8e, b9437e9c0 and 4e47b43c5	could	declined
+2026-11-28	F1263	2	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene		formal/known_bugs/admission_dispatch_pace_no_prune.cfg	comment cites review round and C-labels	could	fixed 327a20626

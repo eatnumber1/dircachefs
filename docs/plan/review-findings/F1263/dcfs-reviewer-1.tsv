@@ -1,0 +1,8 @@
+2026-11-28	F1263	1	dcfs-reviewer/max/claude-opus-5-5	blocker	correctness		tools/agents/admission.py:3126	exemption and slot outlive the turn they are recorded for	no	fixed 4e47b43c5
+2026-11-28	F1263	1	dcfs-reviewer/max/claude-opus-5-5	blocker	test-gap		tools/agents/admission_test.py:2446	design point c has no test covering it	no	fixed 4e47b43c5
+2026-11-28	F1263	1	dcfs-reviewer/max/claude-opus-5-5	blocker	test-gap		tools/agents/admission_test.py:2446	design point d has no test covering it	no	fixed 4e47b43c5
+2026-11-28	F1263	1	dcfs-reviewer/max/claude-opus-5-5	blocker	comment-accuracy		tools/agents/admission_test.py:2602-2604	test comment overclaims what the test checks	no	fixed 4e47b43c5
+2026-11-28	F1263	1	dcfs-reviewer/max/claude-opus-5-5	blocker	test-gap	docs/rules/process/cheapest-environment.md	tools/agents/admission_test.py:2541	busy-pool guard is tested only on a non-production path	no	fixed 4e47b43c5
+2026-11-28	F1263	1	dcfs-reviewer/max/claude-opus-5-5	blocker	model-gap		tools/agents/admission.py:1856	pool counts as idle even when no worker job could run	no	fixed 4e47b43c5
+2026-11-28	F1263	1	dcfs-reviewer/max/claude-opus-5-5	blocker	test-gap		tools/agents/admission.py:1856	slot counting has no test coverage	no	fixed 4e47b43c5
+2026-11-28	F1263	1	dcfs-reviewer/max/claude-opus-5-5	blocker	model-gap		formal/admission_dispatch_pace.tla	drainer death is not represented in the model	no	fixed 4e47b43c5

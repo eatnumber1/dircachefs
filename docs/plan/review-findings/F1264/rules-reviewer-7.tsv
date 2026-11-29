@@ -1,0 +1,2 @@
+2026-11-29	F1264	7	rules-reviewer/claude-opus-5-5/default	blocker	contract-claim		docs/rules/process/pace-week-pools-until-planning.md:159-161	worker pool is defined twice in one bullet	no	fixed af98e57ff
+2026-11-29	F1264	7	rules-reviewer/claude-opus-5-5/default	blocker	contract-claim		docs/rules/process/pace-week-pools-until-planning.md:161	cites the model's Launch on Draws, which the model lacks	no	fixed af98e57ff

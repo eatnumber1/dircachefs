@@ -1,0 +1,6 @@
+2026-11-29	F1264	8	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	model-gap		formal/admission_dispatch_pace.tla:112-116	model and code disagree on feeding	no	fixed af98e57ff
+2026-11-29	F1264	8	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	test-shape		commit:fa7da1883	test-first missing for two behavior changes	no	fixed af98e57ff
+2026-11-29	F1264	8	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	test-gap		tools/agents/admission_reservations.py	fed and _check_turns back-compat read is untested	no	fixed af98e57ff
+2026-11-29	F1264	8	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	dead-code		tools/agents/admission_reservations.py:530	draws=() default is never used	could	fixed af98e57ff
+2026-11-29	F1264	8	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	style-other		tools/agents/admission_reservations.py	feeds by grammar in the seat_turn docstring	no	fixed af98e57ff
+2026-11-29	F1264	8	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	comment-accuracy		tools/agents/admission_test.py	comment lacks the Erlang's-reading label	no	fixed af98e57ff

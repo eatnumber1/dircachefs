@@ -1,0 +1,2 @@
+2026-11-28	F1264	3	rules-reviewer/claude-opus-5-5/default	blocker	contract-claim	docs/rules/process/cite-relays-by-row.md	docs/rules/process/pace-week-pools-until-planning.md:146-147	quotes labelled Main row F1264 are not in that row	could	fixed 3a9dc0711
+2026-11-28	F1264	3	rules-reviewer/claude-opus-5-5/default	blocker	contract-claim		docs/rules/process/pace-week-pools-until-planning.md:126-132	F1263 per-pool bound stands unmarked, bound 2 has no referent	no	fixed 3a9dc0711

@@ -1,0 +1,5 @@
+2026-11-28	F1264	5	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/process/evidence-from-captures.md	docs/plan/notes/F1264/captures/green-3.log:1	15 passing bazel test captures, rule allows one	could	fixed c15b53d33
+2026-11-28	F1264	5	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/process/evidence-from-captures.md	docs/plan/notes/F1264/captures/green-3.log:1	capture is stale, taken before the model change	could	fixed c15b53d33
+2026-11-28	F1264	5	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	comment-accuracy		formal/admission_dispatch_pace.tla:211-220	(8) holds trivially is false for the main cell	no	fixed c15b53d33
+2026-11-28	F1264	5	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	model-gap		formal/BUILD.bazel	no passing cell checks (8) in the co-drawn case	no	fixed c15b53d33
+2026-11-28	F1264	5	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/style/commit-body.md	commit:3a9dc0711	body quotes capture lines of about 170 columns	could	declined

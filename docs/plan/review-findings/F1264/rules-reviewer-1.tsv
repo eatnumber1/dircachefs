@@ -1,0 +1,2 @@
+2026-11-28	F1264	1	rules-reviewer/claude-opus-5-5/default	blocker	contract-claim		docs/rules/process/pace-week-pools-until-planning.md:144-145	bars them all matches the model, not the code	no	fixed e19e1aaba
+2026-11-28	F1264	1	rules-reviewer/claude-opus-5-5/default	blocker	contract-claim		docs/rules/process/pace-week-pools-until-planning.md:145-147	HOME-unset behavior is missing or unlabelled	no	fixed e19e1aaba

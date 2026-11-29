@@ -1,0 +1,3 @@
+2026-11-28	F1264	5	rules-reviewer/claude-opus-5-5/default	blocker	commit-hygiene		commit:c15b53d33	6faf5d6b7 bullet misses 43cb0914b0e1	could	fixed 989b47b25
+2026-11-28	F1264	5	rules-reviewer/claude-opus-5-5/default	blocker	commit-hygiene		commit:c15b53d33	2f932623e bullet misses tree af48c8bce35d	could	fixed 989b47b25
+2026-11-28	F1264	5	rules-reviewer/claude-opus-5-5/default	blocker	comment-accuracy		formal/BUILD.bazel:815-817	comment names two witnesses, omits selfdraw and reach_selfdraw	no	fixed 989b47b25

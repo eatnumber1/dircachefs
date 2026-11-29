@@ -1,0 +1,11 @@
+2026-11-28	F1263	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	style-other	docs/rules/style/comments-length.md	formal/admission_dispatch_pace.tla:2-40	header comment is 39 lines long	could	fixed 4e47b43c5
+2026-11-28	F1263	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	docs	docs/rules/style/tla-conventions.md	formal/README.md:80-89	new model has no README or TOC entry	could	fixed 4e47b43c5
+2026-11-28	F1263	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	model-gap	docs/rules/style/comments-are-facts.md	formal/admission_dispatch_pace.tla:177-195	model lacks the drainer-death step its comment claims	no	fixed 4e47b43c5
+2026-11-28	F1263	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/style/commit-body.md	commit:8d3292897	commit has no body	could	fixed 4e47b43c5
+2026-11-28	F1263	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/process/test-weakening.md	commit:6326033a6	Weakens trailer contradicts itself	could	fixed 4e47b43c5
+2026-11-28	F1263	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	comment-accuracy		tools/agents/admission_test.py	test comment leaves the phrase the seed's undefined	no	fixed 4e47b43c5
+2026-11-28	F1263	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	naming	docs/rules/google/python-2-1-lint.md	tools/agents/admission_reservations.py:392	parameter shadows the turns name	could	fixed 4e47b43c5
+2026-11-28	F1263	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	style-other	docs/rules/style/comments-length.md	tools/agents/admission.py	idle_worker_pools has a 26-line docstring	could	fixed 4e47b43c5
+2026-11-28	F1263	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	style-other	docs/rules/design/reuse-existing-paths.md	tools/agents/admission.py	idle_worker_pools limit and free restate concurrency_refusal	no	fixed 4e47b43c5
+2026-11-28	F1263	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	style-other		tools/agents/README.md:2174-2186	unparseable sentence chain in the README	no	fixed 4e47b43c5
+2026-11-28	F1263	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	comment-accuracy		formal/BUILD.bazel:75-80	four ways to lose a bound is the wrong count	could	fixed 4e47b43c5

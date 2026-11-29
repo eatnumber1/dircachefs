@@ -1,0 +1,5 @@
+2026-11-28	F1264	6	dcfs-reviewer/max/claude-opus-5-5	blocker	commit-hygiene		commit:c15b53d33	body omits the tree af48c8bce35d mapping	could	fixed 989b47b25
+2026-11-28	F1264	6	dcfs-reviewer/max/claude-opus-5-5	blocker	commit-hygiene		commit:c15b53d33	body omits the 43cb0914b mapping	could	fixed 989b47b25
+2026-11-28	F1264	6	dcfs-reviewer/max/claude-opus-5-5	blocker	commit-hygiene		commit:c15b53d33	body claims dc0718e3f's parent is 807b796f9, false on this branch	could	fixed 989b47b25
+2026-11-28	F1264	6	dcfs-reviewer/max/claude-opus-5-5	blocker	model-gap		formal/known_bugs/admission_dispatch_pace_self_blind.cfg	runs on a cell no passing test checks	no	fixed 989b47b25
+2026-11-28	F1264	6	dcfs-reviewer/max/claude-opus-5-5	blocker	model-gap		formal/admission_dispatch_pace.tla	witness comment (8) checked in the main cell has no witness	no	fixed 989b47b25

@@ -1,0 +1,2 @@
+2026-11-28	F1264	6	rules-reviewer/claude-opus-5-5/default	blocker	correctness		tools/agents/admission.py:1763-1764	feeds on any launch vs rule's any idle pool, seat-only untested	no	fixed 959b79190
+2026-11-28	F1264	6	rules-reviewer/claude-opus-5-5/default	blocker	comment-accuracy		formal/MC_admission_dispatch_pace_draws.cfg:5-7	header comment self-contradicts	no	fixed 959b79190

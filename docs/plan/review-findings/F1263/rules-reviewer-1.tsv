@@ -1,0 +1,2 @@
+2026-11-28	F1263	1	rules-reviewer/claude-opus-5-5/default	blocker	contract-claim		docs/rules/process/pace-week-pools-until-planning.md:118-121	option text is quoted as russ's words	no	fixed 4e47b43c5
+2026-11-28	F1263	1	rules-reviewer/claude-opus-5-5/default	blocker	contract-claim		docs/rules/process/pace-week-pools-until-planning.md:121-125	text claims Main bounded it but the row holds neither bound	no	fixed 4e47b43c5

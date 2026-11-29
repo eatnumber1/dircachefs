@@ -1,0 +1,2 @@
+2026-11-28	F1263	3	dcfs-reviewer/max/claude-opus-5-5	blocker	comment-accuracy		docs/rules/process/pace-week-pools-until-planning.md:140	stale unreadable wording in four places	could	fixed d751c9d9b
+2026-11-28	F1263	3	dcfs-reviewer/max/claude-opus-5-5	blocker	dead-code	docs/rules/style/reachable-cause.md	tools/agents/admission_reservations.py:689-701	release_dead docstring says the branch is unreachable	no	fixed d751c9d9b

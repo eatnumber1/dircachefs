@@ -1,0 +1,2 @@
+2026-11-28	F1263	2	dcfs-reviewer/max/claude-opus-5-5	blocker	correctness		tools/agents/admission_reservations.py:694	started is reused so a TypeError refuses all checks	no	fixed 327a20626
+2026-11-28	F1263	2	dcfs-reviewer/max/claude-opus-5-5	blocker	model-gap		formal/admission_dispatch_pace.tla:107-109	Prune unreadable claim does not match malformed-stat reality	no	fixed 327a20626

@@ -1,0 +1,2 @@
+2026-11-29	F1264	9	dcfs-style-reviewer/max/claude-sonnet-5-5	remark	commit-hygiene		docs/plan/notes/F1264/captures/red-6.log:3	red-6 captures a scratch tree kept under refs/keep, not a branch commit	no	noted
+2026-11-29	F1264	9	dcfs-style-reviewer/max/claude-sonnet-5-5	remark	commit-hygiene		commit:e966b8198	bodies name the review round, which stands as a style-only message fault	no	noted

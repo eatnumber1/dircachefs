@@ -1,0 +1,4 @@
+2026-11-28	F1264	3	dcfs-reviewer/max/claude-opus-5-5	blocker	commit-hygiene	docs/rules/style/test-first.md	commit:e19e1aaba	commit body is a placeholder	could	fixed ea1df76bb
+2026-11-28	F1264	3	dcfs-reviewer/max/claude-opus-5-5	blocker	commit-hygiene		docs/plan/notes/F1264/captures	no capture shows the tip passing	could	fixed ea1df76bb
+2026-11-28	F1264	3	dcfs-reviewer/max/claude-opus-5-5	blocker	model-gap		tools/agents/admission.py:1906-1908	free() never checks pools the turn draws	no	fixed ea1df76bb
+2026-11-28	F1264	3	dcfs-reviewer/max/claude-opus-5-5	blocker	test-shape		tools/agents/admission_test.py:2792-2803	fixture disagrees with the Brooks state, seat/m vs seat/shared	no	fixed ea1df76bb

@@ -1,0 +1,2 @@
+2026-11-28	F1264	6	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene		commit:c15b53d33	body hash map is incomplete, af48c8bce35d and 43cb0914b0e1	could	fixed 989b47b25
+2026-11-28	F1264	6	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	comment-accuracy		formal/README-admission-dispatch-pace.md	(8) co-drawn half has no counterexample in the named cell	no	fixed 989b47b25

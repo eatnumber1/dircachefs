@@ -1,0 +1,3 @@
+2026-11-28	F1264-stop	1	dcfs-reviewer/max/claude-opus-5-5	blocker	style-other	docs/rules/style/markdown-style.md	tools/agents/README.md:2189	line is 98 columns, breaking the 80-column wrap	could	fixed 4207d10b1
+2026-11-28	F1264-stop	1	dcfs-reviewer/max/claude-opus-5-5	blocker	model-gap		tools/agents/admission.py:1863-1864	docstring and README do not say the code is stricter than Eligible	no	fixed 4207d10b1
+2026-11-28	F1264-stop	1	dcfs-reviewer/max/claude-opus-5-5	blocker	commit-hygiene	docs/rules/process/evidence-from-captures.md	docs/plan/notes/F1264/captures/stop-green.log:1-5	no green run at the tip, header names an off-branch hash	could	fixed 4207d10b1

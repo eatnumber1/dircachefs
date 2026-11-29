@@ -1,0 +1,2 @@
+2026-11-28	F1264	4	dcfs-reviewer/max/claude-opus-5-5	blocker	model-gap		formal/known_bugs/admission_dispatch_pace_self_blind.cfg:1-4	self_blind header misdescribes the old code, no cell reaches the real bug	no	fixed 3a9dc0711
+2026-11-28	F1264	4	dcfs-reviewer/max/claude-opus-5-5	blocker	commit-hygiene	docs/rules/style/commit-body.md	commit:2154ffe91	commits 2154ffe91 and 1d4d5c689 have no body	could	fixed 3a9dc0711

@@ -1,0 +1,5 @@
+2026-11-28	F1263	5	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	contract-claim	docs/rules/process/docs-are-code.md	docs/plan/followups/F1264.tsv:1	row cites a nonexistent F1218 row	could	fixed a4ff99834
+2026-11-28	F1263	5	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	contract-claim		docs/plan/followups/F1263.tsv:1	row cites turns for all four exempt turns but exemptions live in a separate map	no	fixed a4ff99834
+2026-11-28	F1263	5	dcfs-style-reviewer/max/claude-sonnet-5-5	remark	docs		docs/plan/followups/F1263.tsv:1	add a see-F1264 pointer on the row	no	noted
+2026-11-28	F1263	5	dcfs-style-reviewer/max/claude-sonnet-5-5	remark	docs		docs/plan/followups/F1263.tsv:1	reservation 36ce358f is an 8-hex prefix, not a full id	no	noted
+2026-11-28	F1263	5	dcfs-style-reviewer/max/claude-sonnet-5-5	remark	commit-hygiene		docs/plan/followups/F1263.tsv:1	sighting rests on a mutable out-of-repo ledger with no capture	no	noted
