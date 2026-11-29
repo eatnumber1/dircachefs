@@ -1,0 +1,5 @@
+2026-11-28	F1029	13	dcfs-style-reviewer/max/claude-sonnet-5-5#medium	blocker	docs		note README.md:238 and captures/README.md:45	both compare with earlier captures of code at a commit that no committed capture backs	no	open
+2026-11-28	F1029	13	dcfs-style-reviewer/max/claude-sonnet-5-5#medium	blocker	docs		captures/advice-test-first.log and README.md:246	the text says the capture passed on production at a named commit but the capture names no commit or tree	no	open
+2026-11-28	F1029	13	dcfs-style-reviewer/max/claude-sonnet-5-5#medium	blocker	docs		note README.md:279	checklist answer 9 says not applicable where the checklist wants yes or no	no	open
+2026-11-28	F1029	13	dcfs-style-reviewer/max/claude-sonnet-5-5#medium	blocker	docs		note README.md:283	answer 11 says the fast suite passes at a commit before later documentation commits that repo_shape_test checks	no	open
+2026-11-28	F1029	13	dcfs-style-reviewer/max/claude-sonnet-5-5#medium	blocker	comment-accuracy		body of 0f7e902d1	the body says a first repo_shape run caught an overlong line and no capture shows that run	no	open
