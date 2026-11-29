@@ -2691,8 +2691,8 @@ class DispatchPaceTest(unittest.TestCase):
         self.assertEqual(self.turn("gray", "t3"), (0, ""))
 
     def test_an_exempt_turn_that_fed_nothing_bars_every_pool(self):
-        # F1264 outage: a second idle pool, Cloud, gives Brooks no second
-        # exempt turn after its turn for Yubaba fed nothing.
+        # F1264 outage: a second idle pool gives Brooks no second exempt
+        # turn after its turn for the first, Cloud by name, fed nothing.
         self.pools(80.0, worker=self.yubaba() + '\n[[pool]]\n'
                    'name = "Cloud"\nkind = "session"\n'
                    'meter = "availability_mark"\nconcurrency = 1\n'
@@ -2701,6 +2701,7 @@ class DispatchPaceTest(unittest.TestCase):
             '[dcfs-implementer]\nmodels = ["yubaba/m", "cloud/m", '
             '"seat/m"]\n', encoding="utf-8")
         self.assertEqual(self.turn("brooks", "t1"), (0, ""))
+        self.assertEqual(self.turns()["t1"]["pool"], "Cloud")
         self.complete("t1")
         self.assert_paced(self.turn("brooks", "t2"))
 
