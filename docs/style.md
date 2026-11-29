@@ -2730,7 +2730,15 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
   rule's.
 - **Commit body**: wrapped at 72, says why. A bug fix or behavior change
   quotes the failing-first run under a "Failing first" heading, then the
-  model and test results. It ends with the model's `Co-Authored-By` trailer
+  model and test results. Lines the body quotes byte for byte from a capture,
+  under [evidence from
+  captures](/docs/rules/process/evidence-from-captures.md), are exempt from
+  the wrap, as fenced code is in Markdown
+  ([Markdown style](/docs/rules/style/markdown-style.md)), since a byte-exact
+  excerpt cannot be wrapped (Main's ruling, 2026-11-28, not russ's words;
+  row F1275). Each such line is indented by four spaces, which
+  `.github/ci/commit_subjects.sh` exempts from the 72 columns (Church's
+  reading, 2026-11-28). It ends with the model's `Co-Authored-By` trailer
   naming the model that actually wrote the commit (russ, 2026-10-18): a
   Haiku clerk writes `Co-Authored-By: Claude Haiku 5.5
   <noreply@anthropic.com>`, a Sonnet implementer `Claude Sonnet 5.5`.
