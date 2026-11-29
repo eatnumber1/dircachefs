@@ -46,35 +46,42 @@ def parse(parser, text, env):
 
 
 def read_quota(env):
-    """Returns (lines, complete): one line per pool, and whether all read."""
+    """Returns (lines, complete): one line per pool, and whether all read.
+
+    Only the meters a pool of pools.toml names run, and only their pools
+    have lines (dashboard_lanes.configured_meters, F1234)."""
     runner = getattr(env, "runner", None) or subprocess.run
+    meters = dashboard_lanes.configured_meters(env)
+
+    def read(meter, reader):
+        return (reader(env, runner)
+                if dashboard_lanes.runs_meter(meters, meter) else None)
     rows = parse(
         lambda text: dashboard_lanes.parse_claude_usage(text, env),
-        dashboard_lanes.read_claude_meter(env, runner), env)
-    agy_text = dashboard_lanes.read_agy_meter(env, runner)
+        read("claude_usage", dashboard_lanes.read_claude_meter), env)
+    agy_text = read("agy", dashboard_lanes.read_agy_meter)
     rows.update(parse(dashboard_lanes.parse_agy_usage, agy_text, env))
     disabled = (set(dashboard_lanes.parse_agy_disabled(agy_text))
                 if agy_text else set())
-    rows.update(parse(
-        dashboard_lanes.parse_codex_usage,
-        dashboard_lanes.read_codex_meter(env, runner), env))
-    rows.update(parse(
-        dashboard_lanes.parse_go_usage,
-        dashboard_lanes.read_go_meter(env, runner), env))
-    rows.update(parse(
-        dashboard_lanes.parse_cloudflare_usage,
-        dashboard_lanes.read_cloudflare_meter(env, runner), env))
-    rows.update(parse(
-        dashboard_lanes.parse_minimax_usage,
-        dashboard_lanes.read_minimax_meter(env, runner), env))
-    rows.update(parse(
-        dashboard_lanes.parse_ollama_usage,
-        dashboard_lanes.read_ollama_meter(env, runner), env))
-    rows.update(parse(
-        dashboard_lanes.parse_console_balance,
-        dashboard_lanes.read_console_balance(env, runner), env))
+    for meter, parser, reader in (
+            ("codex", dashboard_lanes.parse_codex_usage,
+             dashboard_lanes.read_codex_meter),
+            ("opencode_go", dashboard_lanes.parse_go_usage,
+             dashboard_lanes.read_go_meter),
+            ("cloudflare", dashboard_lanes.parse_cloudflare_usage,
+             dashboard_lanes.read_cloudflare_meter),
+            ("minimax", dashboard_lanes.parse_minimax_usage,
+             dashboard_lanes.read_minimax_meter),
+            ("ollama", dashboard_lanes.parse_ollama_usage,
+             dashboard_lanes.read_ollama_meter),
+            ("console_balance", dashboard_lanes.parse_console_balance,
+             dashboard_lanes.read_console_balance)):
+        rows.update(parse(parser, read(meter, reader), env))
+    pools = [pool for pool in dashboard_lanes.POOL_ORDER
+             if dashboard_lanes.runs_meter(
+                 meters, dashboard_lanes.ROW_METERS[pool])]
     lines = []
-    for pool in dashboard_lanes.POOL_ORDER:
+    for pool in pools:
         row = rows.get(pool)
         if row is None and pool in disabled:
             lines.append("%s: disabled" % pool)
@@ -88,8 +95,7 @@ def read_quota(env):
         else:
             lines.append("%s: %g%% used, resets %s"
                          % (pool, row["used_pct"], row["resets"]))
-    complete = all(pool in rows or pool in disabled
-                   for pool in dashboard_lanes.POOL_ORDER)
+    complete = all(pool in rows or pool in disabled for pool in pools)
     return lines, complete
 
 

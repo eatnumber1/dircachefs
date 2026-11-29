@@ -117,6 +117,9 @@ py_test(
 py_library(
     name = "dashboard_lanes_lib",
     srcs = ["dashboard_lanes.py"],
+    # quota runs only the meters the pools of the seed's pools.toml, or of
+    # the local one over it, name (F1234).
+    data = ["config/pools.toml"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     # sweep-deferred sweeps Main's inbox (F972), and reads admission's
@@ -134,6 +137,7 @@ py_library(
 py_binary(
     name = "dashboard_lanes",
     srcs = ["dashboard_lanes.py"],
+    data = ["config/pools.toml"],
     main = "dashboard_lanes.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [

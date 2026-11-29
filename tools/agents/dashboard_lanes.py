@@ -59,6 +59,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 import urllib.request
 import uuid
 import zoneinfo
@@ -382,24 +383,68 @@ RESET_TIME_RE = re.compile(
     r"(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?\s*(?P<ampm>am|pm)$",
     re.IGNORECASE,
 )
-POOL_ORDER = [
-    "Claude session",
-    "Claude week",
-    "Gemini week",
-    "Gemini five-hour",
-    "agy Claude/GPT week",
-    "agy Claude/GPT five-hour",
-    "ChatGPT Plus five-hour",
-    "ChatGPT Plus week",
-    "OpenCode Go five-hour",
-    "OpenCode Go week",
-    "OpenCode Go month",
-    "Cloudflare Workers AI daily",
-    "MiniMax five-hour",
-    "MiniMax week",
-    "Ollama Pro month",
-    "Anthropic API credit",
-]
+# The rows of quota.json in order, each with the meter that reads it, as a
+# pool of pools.toml names it in `meter`.
+ROW_METERS = {
+    "Claude session": "claude_usage",
+    "Claude week": "claude_usage",
+    "Gemini week": "agy",
+    "Gemini five-hour": "agy",
+    "agy Claude/GPT week": "agy",
+    "agy Claude/GPT five-hour": "agy",
+    "ChatGPT Plus five-hour": "codex",
+    "ChatGPT Plus week": "codex",
+    "OpenCode Go five-hour": "opencode_go",
+    "OpenCode Go week": "opencode_go",
+    "OpenCode Go month": "opencode_go",
+    "Cloudflare Workers AI daily": "cloudflare",
+    "MiniMax five-hour": "minimax",
+    "MiniMax week": "minimax",
+    "Ollama Pro month": "ollama",
+    "Anthropic API credit": "console_balance",
+}
+POOL_ORDER = list(ROW_METERS)
+
+
+POOLS_SEED = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                          "config", "pools.toml")
+
+
+def configured_meters(env):
+    """The meters a pool of the merged pools.toml names (F1234): the pools
+    of $DCFS_POOLS, or else of ~/.config/dcfs/pools.toml, over the seed's,
+    tools/agents/config/pools.toml. As in dashboard.load_pools, whose
+    model_chain.merge_config replaces a list, a file that has `pool`
+    tables has all the pools; only the default file may be missing.
+
+    None, said on stderr, when they cannot be read: then every meter runs,
+    as before F1234, so a broken pools.toml stops no reading. (Importing
+    model_chain here would make every module it loads one of land.py's.)
+    """
+    default = os.path.join(env.environ.get("HOME", "/"), ".config", "dcfs",
+                           "pools.toml")
+    path = env.environ.get("DCFS_POOLS", default)
+    try:
+        with open(POOLS_SEED, "rb") as f:
+            raw = tomllib.load(f)
+        try:
+            with open(path, "rb") as f:
+                local = tomllib.load(f)
+        except FileNotFoundError:
+            if path != default:
+                raise
+            local = {}
+        pools = local["pool"] if "pool" in local else raw.get("pool", [])
+        return {pool.get("meter") for pool in pools}
+    except (OSError, ValueError, AttributeError, TypeError) as e:
+        env.stderr.write("dashboard_lanes: cannot read the pools (%s): "
+                         "every meter runs\n" % e)
+        return None
+
+
+def runs_meter(meters, meter):
+    """Whether `meter` runs, of configured_meters' `meters`."""
+    return meters is None or meter in meters
 
 
 def parse_iso_datetime(t):
@@ -1230,20 +1275,26 @@ def window_open(pool, row, now_dt, env):
 
 def quota(env):
     runner = getattr(env, "runner", None) or subprocess.run
-    claude_out = read_claude_meter(env, runner)
-    agy_out = read_agy_meter(env, runner)
-    codex_out = read_codex_meter(env, runner)
-    go_out = read_go_meter(env, runner)
-    cloudflare_out = read_cloudflare_meter(env, runner)
-    minimax_out = read_minimax_meter(env, runner)
-    ollama_out = read_ollama_meter(env, runner)
-    console_out = read_console_balance(env, runner)
+    meters = configured_meters(env)
+
+    def read(meter, reader):
+        return reader(env, runner) if runs_meter(meters, meter) else None
+    claude_out = read("claude_usage", read_claude_meter)
+    agy_out = read("agy", read_agy_meter)
+    codex_out = read("codex", read_codex_meter)
+    go_out = read("opencode_go", read_go_meter)
+    cloudflare_out = read("cloudflare", read_cloudflare_meter)
+    minimax_out = read("minimax", read_minimax_meter)
+    ollama_out = read("ollama", read_ollama_meter)
+    console_out = read("console_balance", read_console_balance)
 
     existing = load_json(env.path("quota.json"), [])
-    # A row that is not an object is no reading: dropped, not kept.
+    # A row that is not an object is no reading: dropped, not kept; so is
+    # a row of a meter no pool names.
     by_pool = {r["pool"]: r for r in existing
                if isinstance(r, dict) and "pool" in r
-               and r["pool"] in POOL_ORDER}
+               and r["pool"] in POOL_ORDER
+               and runs_meter(meters, ROW_METERS[r["pool"]])}
     kept_week = by_pool.get("Claude week")
     if kept_week is not None and "read_at" not in kept_week:
         # Written before rows said when they were read: the file's time
