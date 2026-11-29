@@ -54,9 +54,8 @@ and no exceptions (:103-105, "Gloop does not support exceptions (use
 `stdlib = {"": "builtin-libc++"}` (MODULE.bazel), sysroot glibc 2.41 and
 linux-libc-dev 6.12 (MODULE.bazel). `-fno-exceptions` is set for every target
 and host C++ build by `.bazelrc` (`build --cxxopt=-fno-exceptions` and
-`build --host_cxxopt=-fno-exceptions`, row F471, 2026-11-04; the
-report as first written said neither flag was set, and that no longer holds
-of the tree). `-funsigned-char` is
+`build --host_cxxopt=-fno-exceptions`, row F471, dated 2026-11-03 and
+open). `-funsigned-char` is
 still set nowhere: the other `.bazelrc` copts are `-D_FILE_OFFSET_BITS=64`
 (.bazelrc), the per-file warning filters (`--per_file_copt` rows of
 `.bazelrc`) and sanitizer/coverage flags -- grep found no other;

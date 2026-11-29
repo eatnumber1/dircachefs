@@ -374,8 +374,11 @@ throw delegate conditionally throws, for example:
 
 > `throw std::logic_error(what_arg);` -- `A/absl/base/throw_delegate.cc:29-33`.
 
-Whether flags are applied uniformly or only to Interval consumers changes these
-branches. Cross-configuration compatibility and failure behavior are
+`-fno-exceptions` is global (`.bazelrc`, row F471), so the abort branches of
+`throw_delegate` are the ones selected; the `_ZSt9terminatev` allow row of
+tools/banned_symbols.txt records that the symbol stays defined in the
+prebuilt runtime. Whether `-funsigned-char`, if scoped to Interval consumers
+only, changes any branch, and cross-configuration compatibility, are
 UNVERIFIED.
 
 #### Globals and `thread_local`
@@ -507,7 +510,7 @@ toolchain. Actual compilation is UNVERIFIED.**
 | Linux, 64-bit x86-64/ARM64 | Gloop checks these at `:55-66`; dcfs configures `"linux-x86_64"` (`MODULE.bazel`). Compatible declaration. |
 | Kernel headers >=6.6, glibc >=2.39, libc++ >=21 | Checks at `:69-93`; our inventory states Linux UAPI 6.12.107, glibc 2.41 and LLVM runtimes 22.1.8 (`docs/licenses.md`). Actual selected headers/macros **UNVERIFIED**. |
 | **Unsigned plain char** | `:100-101`: `static_assert((char)-1 > 0, "...use -funsigned-char")`. Our build (`MODULE.bazel`, `.bazelrc`, the toolchain defaults) sets no such flag. Gloop's own `gloop/.bazelrc:12` sets `--copt=-funsigned-char`, but a dependency's `.bazelrc` does not apply to a dcfs build (UNVERIFIED). |
-| **Exceptions disabled** | `:103-105`: checks `__EXCEPTIONS` / `__cpp_exceptions`, then errors. Our `.bazelrc` already sets `-fno-exceptions` for target and host C++ builds (row F471, 2026-11-04, after this report was first written). Gloop's own `gloop/.bazelrc:9` sets it too, but that file does not apply to a dcfs build (UNVERIFIED). |
+| **Exceptions disabled** | `:103-105`: checks `__EXCEPTIONS` / `__cpp_exceptions`, then errors. Our `.bazelrc` already sets `-fno-exceptions` for target and host C++ builds (row F471, dated 2026-11-03, still open). Gloop's own `gloop/.bazelrc:9` sets it too, but that file does not apply to a dcfs build (UNVERIFIED). |
 
 The compiler's generated default configuration adds sysroot/link/runtime
 settings, not these flags:

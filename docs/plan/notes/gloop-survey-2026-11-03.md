@@ -110,9 +110,12 @@ target needs `:status` -> protobuf (gloop/util/status/BUILD:131-151).
 - `dcfs::syscalls::*` (dcfs/syscalls.h, dcfs/syscalls_flock.h) ->
   gloop/util/os/core/syscalls.h:21-40 wraps POSIX syscalls but "will
   automatically retry the actual syscalls in cases of EINTR ... when
-  appropriate". That conflicts with docs/rules/style/no-retry-loops.md: dcfs
-  reports a failed syscall and does not try it again, and a wrapper that
-  retries EINTR is a retry loop. Cancellation is a separate matter and is not
+  appropriate". That conflicts with docs/rules/style/no-retry-loops.md: dcfs's
+  syscall wrappers report a failed syscall and do not try it again, and a
+  wrapper that retries EINTR is a retry loop. The exception is the `waitpid`
+  loop in dcfs/subprocess.cc, which retries on EINTR; dcfs/session_loop.cc
+  likewise continues on -EINTR from fuse_session_receive_buf.
+  Cancellation is a separate matter and is not
   claimed to be at stake: dcfs looks for a caller's interrupt only at an
   interruption point before a backing syscall
   (dcfs/interruption_point.cc:CheckInterrupted, from
@@ -264,14 +267,15 @@ only zlib user is symbolize -- no new copy; tcmalloc (the row `module:tcmalloc`)
 and boringssl (the row `module:boringssl`) are today outside/unverified and
 would move to linked if thread/unique_array/symbolize or cc_embed_data are
 adopted. Small-target advice: the only genuinely small gloop target is
-`gloop/util/os/core:syscalls`, and even that retries EINTR, which dcfs does
-not. Also, all
+`gloop/util/os/core:syscalls`, and even that retries EINTR, which dcfs's
+syscall wrappers do not (the one retry in dcfs is the `waitpid` loop in
+dcfs/subprocess.cc). Also, all
 but three gloop headers include `gloop/enforce_gloop_support.h`, which `#error`s
 without Clang >= 21, C++20, Linux x86-64/ARM64, kernel >= 6.6, libc++ >= 21,
 glibc >= 2.39, `-funsigned-char` (`static_assert((char)-1 > 0)`, :100-101) and
 `-fno-exceptions` (:103-105); our toolchain is clang 22/libc++/C++20
 (MODULE.bazel), and `.bazelrc` sets `-fno-exceptions` for target and host C++
-builds (row F471, 2026-11-04, after this note was first written), but nothing
+builds (row F471, dated 2026-11-03, open), but nothing
 in .bazelrc, user.bazelrc or dcfs/BUILD.bazel copts sets `-funsigned-char`
 (grep) -- any gloop include needs that one new copt (today's compile result:
 UNVERIFIED, not built).

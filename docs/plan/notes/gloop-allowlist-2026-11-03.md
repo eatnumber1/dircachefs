@@ -217,8 +217,9 @@ glibc 2.41-12+deb13u4 (MODULE.bazel) >= 2.39 (ok), UAPI 6.12 >= 6.6 (ok).
 
 **Our builds set one of the two flags today.** `.bazelrc` sets
 `-fno-exceptions` for target and host C++ builds (`--cxxopt` and
-`--host_cxxopt` lines; row F471, 2026-11-04, after this report was first
-written, when it found neither flag). Nothing sets `-funsigned-char`: grep
+`--host_cxxopt` lines; row F471, dated 2026-11-03 and still open, so the
+flag is set while the row is open; this report first found neither flag).
+Nothing sets `-funsigned-char`: grep
 of `.bazelrc`, `user.bazelrc`, all BUILD/bzl files, and the pinned compiler
 config files finds no occurrence; the fetched `+llvm_distribution+dcfs_llvm/bin/clang.cfg:1-6` and
 `clang++.cfg:1-7` set only sysroot/lld/compiler-rt/libunwind/libc++ flags.
@@ -235,7 +236,7 @@ So `-funsigned-char` is the one flag to scope:
   at `.bazelrc:Warnings`).
 
 **What would break globally:** (i) nothing new from `-fno-exceptions`: it is
-already global (row F471, 2026-11-04, the execution of plan step 25.66), and
+already global (`.bazelrc`, row F471, dated 2026-11-03 and open), and
 the casualty this report first predicted, a banned-symbol allow line for
 exception landing pads matching nothing, is settled by the tree: the
 `_ZSt9terminatev` allow row of tools/banned_symbols.txt now says the symbol
@@ -245,10 +246,10 @@ x86-64 default, hence the guard's `static_assert((char)-1 > 0)` failing
 today) in every TU compiled by the build, ours and third-party's; I found no
 first-party site relying on it today (grep for `SCHAR_MIN|SCHAR_MAX|(char)-1`
 over dcfs/tools/bench/test: no matches), and the audit obligation is the
-same shape as 25.66's. That breakage is not required if the flag stays
-scoped to the targets that include gloop headers, so scoping keeps the flag
+same shape as the one for `-fno-exceptions`. That breakage is not required
+if the flag stays scoped to the targets that include gloop headers, so
+scoping keeps the flag
 out of every other target and out of the third-party code.
-allowlist.
 
 ### (e) One-copy and licences for a small allowlisted target
 
@@ -322,7 +323,7 @@ SBOM rows), `decision` (russ: date + quote).
 | (a) how to enforce | Not by visibility: gloop's packages are `public` by their own BUILD files and Bazel has no downstream tightening; a root-module patch/override is mechanically possible but is exactly the carried patch F115 rejects. Enforce with the existing genquery-golden-test pattern: `rdeps` golden of every first-party target reaching `@gloop//...` + a pipe-row allowlist file in repo_shape list style | gloop/util/gtl/BUILD:20-24; gloop/BUILD:39-41; docs/plan/phases/25-style-convergence.md; dcfs/BUILD.bazel; tools/shipped_deps.py; tools/repo_shape.py | Do you want the allowlist at target granularity (precise, more rows) or package granularity (fewer rows, looser)? |
 | (b) closure | `gtl:interval` -- the smallest credible target -- still closes over many abseil+gloop targets (not counted) (strings, cord, crc32c, str_format_internal, synchronization -> absl/time), no protobuf/tcmalloc; hand-walking is unreliable, so the check should record and verify each allowlisted target's closure golden (`bazel query deps(...)`) | gloop/util/gtl/BUILD:289-301; absl/strings/BUILD.bazel:677-719 (:717 gloop dep, :732 synchronization); absl/synchronization/BUILD.bazel:72-76; docs/rules/index-code.md | Approve closure-golden verification as part of the allowlist rule, or rely on shipped-binary goldens only (which miss test/tool-only use)? |
 | (c) pin bump | Deps change between pins in both directions: `:status` lost `raw_logging_internal` and gained `@googleapis//...` (a new repository); `interval` and `os/core` are unchanged -- but the module graph under them moved (abseil 20260107.1->20260817.0, +googleapis +grpc). A recorded-closure check fails on the bump; the bumper must re-record and re-request if a boundary is crossed; googleapis/grpc have no one-copy rows today and unread licences | gloop/util/status/BUILD:191-216 vs :194-220; bcr.bazel.build/modules/gloop/20260708.rc1/MODULE.bazel (lines 7-8) vs bcr.bazel.build/modules/gloop/20261006.0/MODULE.bazel (lines 7-8, 19-22); tools/repo_shape_libraries.txt | Should a bump that changes any allowlisted closure automatically reopen the request with you, per your provisional ruling? |
-| (d) flags | Guard requires clang>=21, C++20, kernel>=6.6 (compile-time vs UAPI), libc++>=21, glibc>=2.39, `-funsigned-char`, `-fno-exceptions`; 484/487 headers include it, so only gloop-including TUs need the flags; our toolchain satisfies every version bound and sets `-fno-exceptions` (`.bazelrc`, F471, after this report) but **not `-funsigned-char`** (no occurrence in .bazelrc, BUILD/bzl, or the pinned clang.cfg/clang++.cfg); per-target `copts` + a `gloop[+]/` `per_file_copt` (the existing liburing/google_benchmark pattern) applies them scoped; global `-funsigned-char` would flip char signedness in all third-party TUs | gloop/enforce_gloop_support.h:35-105; gloop/README.md:84-90; MODULE.bazel; .bazelrc:Warnings,liburing; docs/plan/phases/25-style-convergence.md; dcfs_llvm bin/clang.cfg:1-6, clang++.cfg:1-7 | Scoped flags now vs. folding gloop's flags into 25.66's global decision -- which ordering do you want? |
+| (d) flags | Guard requires clang>=21, C++20, kernel>=6.6 (compile-time vs UAPI), libc++>=21, glibc>=2.39, `-funsigned-char`, `-fno-exceptions`; 484/487 headers include it, so only gloop-including TUs need the flags; our toolchain satisfies every version bound and sets `-fno-exceptions` (`.bazelrc`, F471, after this report) but **not `-funsigned-char`** (no occurrence in .bazelrc, BUILD/bzl, or the pinned clang.cfg/clang++.cfg); per-target `copts` + a `gloop[+]/` `per_file_copt` (the existing liburing/google_benchmark pattern) applies them scoped; global `-funsigned-char` would flip char signedness in all third-party TUs | gloop/enforce_gloop_support.h:35-105; gloop/README.md:84-90; MODULE.bazel; .bazelrc:Warnings,liburing; docs/plan/phases/25-style-convergence.md; dcfs_llvm bin/clang.cfg:1-6, clang++.cfg:1-7 | Scope `-funsigned-char` to the targets that include gloop headers now, or decide it tree-wide first -- which ordering do you want? |
 | (e) one-copy/licences | An abseil-only gloop target adds no library, no licence row, no SBOM edit (abseil and gloop already linked rows and declared, Apache-2.0 both); a `:status`-reaching target links protobuf (declared BSD-3-Clause but not in pins.json `shipped`) and, on the new pin, googleapis (undeclared, licence unverified). Per request: shipped_deps.txt row + pins.json entry + licenses.json decl + repo_shape_libraries row (+ one_copy row if a second linked provider) + a docs/rules/licenses/_sections.md row | tools/repo_shape_libraries.txt; tools/licenses.json; tools/sbom/pins.json; docs/licenses.md; docs/rules/licenses/_sections.md | None blocking for abseil-only targets; for anything reaching `:status`, want me to read googleapis/grpc licences before the first such request? (unverified today) |
 | (f) request cost | One request ~ two genqueries + a closure-vs-rules read + the row edits the existing tests already demand; scriptable except the rules read and your approval; proposed fields: id, pin (tag+sha), gloop target(s), recorded closure, dependents, flag plan, rules checklist, edits carried, decision | dcfs/BUILD.bazel; tools/BUILD.bazel; tools/banned_symbols.txt; docs/rules/style/one-copy-of-each-library.md | Ratify the request template above as the form allowlist requests must arrive in |
 
@@ -396,7 +397,7 @@ Delegated: none (the brief names no delegation lane).
      uses `-fno-exceptions` in a non-Bazel clang call."
    - Update (2026-11-29): the first half no longer holds. `.bazelrc` sets
      `-fno-exceptions` for target and host C++ builds (row F471,
-     2026-11-04); `-funsigned-char` is still set nowhere.
+     dated 2026-11-03, open); `-funsigned-char` is still set nowhere.
 
 5. **(d) omission: gloop's own `.bazelrc`.** The report says "nothing in gloop's
    BUILD files sets these flags." That is true for BUILD and `.bzl` files, but
