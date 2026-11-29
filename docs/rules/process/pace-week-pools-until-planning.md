@@ -123,11 +123,12 @@ How to apply while `pace_week_pools` is on (Main's reading, 2026-11-14, of
   coordinator delegates through chains that draw Yubaba, Cloudflare, Go
   or Plus, and some pool of those is idle most of the time", so the
   unbounded option "exempts almost every turn, and pacing is lost". The
-  bounds: "An exempt turn takes, while it runs, the
-  slot of the idle pool it's exempt for, so a second turn isn't exempt
-  for the same slot", and "A coordinator whose last exempt turn for a
-  pool launched no job there (from the dispatch ledger) isn't exempt for
-  that pool again until a turn of it does launch there"; "the turns that
+  bounds: (1) "An exempt turn takes, while it runs, the slot of the idle
+  pool it's exempt for, so a second turn isn't exempt for the same
+  slot", and (2) "A coordinator whose last exempt turn for a pool
+  launched no job there (from the dispatch ledger) isn't exempt for that
+  pool again until a turn of it does launch there" (per coordinator
+  since F1264, below); "the turns that
   could do so are its ordinary paced turns, which still run whenever the
   week is under its line". How admission knows it is Erlang's reading,
   modelled in `formal/admission_dispatch_pace.tla`
@@ -146,11 +147,11 @@ How to apply while `pace_week_pools` is on (Main's reading, 2026-11-14, of
   takes for itself (Main, 2026-11-28, row F1264: "a pool whose slot the
   judged turn itself takes isn't free for it"); a chained model whose
   route refuses every run (`api_route.refusal`, the check foreman's
-  `ApiRoute.refusal` makes) gives its pool no room;
-  so does an `api/` model whose ledger or key file has no path (HOME
-  unset), so that the turn goes ahead without that exemption rather
-  than getting no answer (Erlang's reading, 2026-11-28, row F1264, not
-  Main's words). The F1264 outage made bound 2 per coordinator (Main,
+  `ApiRoute.refusal` makes) gives its pool no room; so does an `api/`
+  model whose ledger or key file has no path (HOME unset), so that the
+  turn goes ahead without that exemption rather than getting no answer
+  (Erlang's reading, 2026-11-28, row F1264, not Main's words). The F1264
+  outage made bound (2) per coordinator (Main,
   2026-11-28, row F1264, on russ's "Yes, use outages as needed to get it
   done asap" the same day): "one exempt turn per coordinator across all
   pools, until a turn of it launches work on any idle pool", since
