@@ -11024,7 +11024,7 @@ class OpencodeBackendTest(unittest.TestCase):
                 mock.patch.object(foreman, "finish"), \
                 mock.patch.object(foreman, "run_foreman", return_value=0) as run:
             self.assertEqual(foreman.main(
-                launch["argv"] + ["--detach", "--reservation-id", key],
+                launch["argv"][3:] + ["--detach", "--reservation-id", key],
                 restart_env, reexec=reexec), 0)
             command, _, child_env = detach.call_args.args
             self.assertEqual(foreman.main(
