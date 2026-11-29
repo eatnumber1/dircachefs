@@ -1,0 +1,1 @@
+2026-11-29	F1029	19	dcfs-style-reviewer/claude-opus-5-5#medium	blocker	comment-accuracy		note README.md:279 and captures/README.md:49-50	the capture-only commit is said to add only green.log, but it replaces an existing green.log; "the README edits it reads" is imprecise	no	open
