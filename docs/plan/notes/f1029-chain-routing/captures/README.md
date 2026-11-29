@@ -13,9 +13,9 @@ commits, not entries in that table.
   `15c038689` preserves the admitted route; `5eadc6f93` keeps routing
   environment separate from the five launcher identity variables.
 - [waiting-api-route-red.log](waiting-api-route-red.log): production at
-  `5eadc6f93`, with `tools/agents/foreman_test.py` from `99c4efd08`, the
-  version `green.log` passes; the file in `7e262d47c` has assertions on
-  names that do not exist.
+  `5eadc6f93`, with `tools/agents/foreman_test.py` from `99c4efd08`, where
+  the test method is the one `green.log` passes; the file in `7e262d47c`
+  has assertions on names that do not exist.
   Only the waiting-API restart test runs, uncached; it fails because the
   restart names `max/claude-opus-5-5` instead of `api/claude-opus-5-5`.
   The unchanged body of `7e262d47c` cites `restart-pick-red.log`, which
@@ -39,11 +39,12 @@ the rebased base is `a6c444e0fd1048e3fbcc780f9380c57141d8f24a`.
   tests-only commit `71150b9f6`. Both new separator subcases fail, as
   does the existing starter/reservation case. This supplies the missing
   committed failing-first evidence for `26ab4610c`; its body is unchanged.
-- [green.log](green.log): final source tip `392277121`, including the
+- [green.log](green.log): final source tip `b99d02f4b`, including the
   restart regressions through `c773a051e` and the API route assertion
   and fix in `7e262d47c`, with its fixture correction in `99c4efd08`.
-  The prefix refactor in `392277121` derives the restart-tail offset from
-  the command prefix shared by production and the unchanged assertions.
+  The prefix refactors in `392277121` and `b99d02f4b` derive the
+  restart-tail offset from the command prefix shared by production and
+  the unchanged assertions.
   The subsequent capture-only commit changes
   only this capture and its two explanatory README files.
   All ten routing targets, seven reservation/dashboard/priority/API targets,
