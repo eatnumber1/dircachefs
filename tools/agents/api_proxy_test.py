@@ -1410,7 +1410,7 @@ class ReserveTest(ProxyCase):
         self.assertEqual(status, 403)
         self.assertIn("unread limit", text)
         self.assertIn("orphan", text)
-        self.assertIn("read --record", text)
+        self.assertIn(api_credit.HAND_READ, text)
         self.assertIn("future", text)
 
     def test_costs_since_the_reading_count_toward_the_unread_limit(self):

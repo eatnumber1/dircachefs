@@ -3161,9 +3161,9 @@ def main(argv, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
     """
     if argv[:1] == ["console-balance"]:
         # An operator command, not a hook, so outside the blanket except
-        # below: the audit's own exit code (3 poisoned, 2 expired, 1 unread)
-        # is the answer and a crash must not read as clean. The freeze lets
-        # console_balance have no binary of its own (F1218).
+        # below: the audit's own exit code (3 poisoned, 2 expired, 1 a
+        # failed read) is the answer and a crash must not read as clean. The
+        # freeze lets console_balance have no binary of its own (F1218).
         return console_balance.main(
             argv[1:], opener=console_opener, stdout=stdout, stderr=stderr)
     env = env or Env.from_environ(os.environ)

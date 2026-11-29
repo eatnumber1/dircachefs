@@ -824,8 +824,7 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
             granted = reading(ledger)[2]
             if granted is None:
                 raise CreditError(
-                    "the Console reading records no grant (console_balance."
-                    "py read --record)")
+                    "the Console reading records no grant (%s)" % HAND_READ)
     except CreditError as e:
         stderr.write("api_credit: %s\n" % e)
         return 1

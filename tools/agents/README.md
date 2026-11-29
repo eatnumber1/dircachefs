@@ -4491,7 +4491,7 @@ MODEL; a `--effort` that names another effort is a refusal, exit 2 (F1152).
 - The run is refused (exit 2) before anything starts when the model has no
   price in `api_prices.py`, the key file is missing, the credit ledger is
   poisoned (`api_credit.py`, "Poisoned"), the credit's window is unknown
-  (no `console-balance read --record` yet, or the time is outside the
+  (no hand reading, `api_credit.HAND_READ`, yet, or the time is outside the
   recorded window, or no reading in it) or what is left, the Console's
   latest reading less the ledger's spend since, is at the margin
   (`api_credit.MARGIN_MICRO`).
