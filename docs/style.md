@@ -2736,10 +2736,10 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
   the wrap, as fenced code is in Markdown
   ([Markdown style](/docs/rules/style/markdown-style.md)), since a byte-exact
   excerpt cannot be wrapped (Main's ruling, 2026-11-28, not russ's words;
-  row F1275). Each such line is indented by four spaces, which
-  `.github/ci/commit_subjects.sh` exempts from the 72 columns (Church's
-  reading, 2026-11-28). It ends with the model's `Co-Authored-By` trailer
-  naming the model that actually wrote the commit (russ, 2026-10-18): a
+  row F1275). Each such line is indented (it starts with a space, a tab or
+  `>`), which `.github/ci/commit_subjects.sh` exempts from the 72 columns
+  (Main, 2026-11-28, row F1275). It ends with the model's `Co-Authored-By`
+  trailer naming the model that actually wrote the commit (russ, 2026-10-18): a
   Haiku clerk writes `Co-Authored-By: Claude Haiku 5.5
   <noreply@anthropic.com>`, a Sonnet implementer `Claude Sonnet 5.5`.
   A commit that weakens a test carries a `Weakens:` trailer
