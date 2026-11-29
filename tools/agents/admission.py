@@ -1896,6 +1896,8 @@ def idle_worker_pools(ledger, pools, history, job, running, now, key,
 
     names = []
     for name, pool in workers.items():
+        # free() is asked only of the drawn pools the turn does not draw,
+        # which are slots it would take.
         drawn_with = covers[name] & workers.keys()
         if not all(free(workers[drawn]) for drawn in drawn_with):
             continue

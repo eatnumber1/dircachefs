@@ -3821,7 +3821,8 @@ first.
     the check foreman's `ApiRoute.refusal` makes) gives its pool no room;
     so does an `api/` model whose ledger or key file has no path (HOME
     unset), so that the turn goes ahead without that exemption rather
-    than getting no answer (the author's reading, not Main's words).
+    than getting no answer (Erlang's reading, 2026-11-28, row F1264, not
+    Main's words).
     A turn whose drainer is gone holds no slot, and a drainer's stat that
     is malformed or cannot be read is no answer, as for a reservation's
     holder. The ceiling and the chain holds still refuse the turn.
