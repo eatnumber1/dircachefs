@@ -2891,6 +2891,9 @@ class DispatchPaceTest(unittest.TestCase):
         self.assertEqual(self.turn("brooks", "t1"), (0, ""))
         self.assertEqual(self.turns()["t1"]["pool"], "Shared")
         self.complete("t1")
+        pathlib.Path(self.states["brooks"]).write_text(
+            json.dumps({"model": "seat/shared", "backend": "opencode"}),
+            encoding="utf-8")
         self.assert_paced(self.turn("brooks", "t2", model="seat/shared"))
 
     def test_exempt_turns_are_at_most_the_pools_slots(self):
