@@ -1,0 +1,28 @@
+command: python3 -I tools/agents/bazel_gate.py bazel run --config=agent //tools:weakens_tool -- --first=a7acc991f --last=HEAD
+cwd: /home/russ/Sources/dircachefs/lanes/lane-180
+code: 3405e8641, tree 238f13871b7e
+exit: 0
+date: 2026-11-29T06:02:40Z
+---
+weakens: ACCEPTED
+slice: a7acc991fe75..3405e8641685
+commit af7cac8b286c:
+  changed expected value at tools/agents/admission_test.py:2698
+    -                    'name = "Cloud"\nkind = "session"\n'
+    +                   'kind = "session"\nmeter = "availability_mark"\n'
+  changed expected value at tools/agents/admission_test.py:2699
+    -                    'meter = "availability_mark"\nconcurrency = 1\n'
+    +                   'kind = "session"\nmeter = "availability_mark"\n'
+  changed expected value at tools/agents/admission_test.py:2700
+    -                    'providers = ["cloud"]\n')
+    +                   'concurrency = 1\nproviders = ["cloud"]\n')
+  changed expected value at tools/agents/admission_test.py:2702
+    -             '[dcfs-implementer]\nmodels = ["yubaba/m", "cloud/m", '
+    +                   'kind = "session"\nmeter = "availability_mark"\n'
+  changed expected value at tools/agents/admission_test.py:2714
+    -                   'kind = "session"\nmeter = "availability_mark"\n'
+    +             '[dcfs-implementer]\nmodels = ["yubaba/m", "cloud/m", '
+  changed expected value at tools/agents/admission_test.py:2718
+    -             '[dcfs-implementer]\nmodels = ["yubaba/m", "cloud/m", '
+    +                   'kind = "session"\nmeter = "availability_mark"\n'
+  Weakens: none; the two tests' Cloud pool TOML, chains.toml and t1's

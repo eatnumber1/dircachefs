@@ -1,11 +1,11 @@
 command: python3 -I tools/agents/bazel_gate.py bazel run --config=agent //tools:test_first_tool -- --first=a7acc991f --last=HEAD
 cwd: /home/russ/Sources/dircachefs/lanes/lane-180
-code: 08af8d3fb, tree aa32d5ebfafe
+code: 3405e8641, tree 238f13871b7e
 exit: 0
-date: 2026-11-29T05:14:34Z
+date: 2026-11-29T06:02:38Z
 ---
 test-first: ACCEPTED
-slice: a7acc991fe75..08af8d3fb298
+slice: a7acc991fe75..3405e8641685
 targets: //tools/agents:admission_test, //tools/agents:direct_invocation_test, //tools/agents:premerge_set_test, //tools:gpl_link_test, //tools:style_checks_test
 at first (a7acc991fe75): tests failed
   failing: __main__.DispatchPaceTest.test_an_exempt_turn_that_fed_nothing_bars_every_pool
@@ -14,9 +14,9 @@ at first (a7acc991fe75): tests failed
   passed at first: //tools/agents:direct_invocation_test
   passed at first: //tools/agents:premerge_set_test
   passed at first: //tools:gpl_link_test
-at last (08af8d3fb298): passed
+at last (3405e8641685): passed
   passed at last: //tools:style_checks_test
-  passed at last: //tools:gpl_link_test
   passed at last: //tools/agents:admission_test
   passed at last: //tools/agents:direct_invocation_test
   passed at last: //tools/agents:premerge_set_test
+  passed at last: //tools:gpl_link_test
