@@ -2236,8 +2236,7 @@ def route_launch(args, argv, environ, reexec):
         # Admission reads /proc/PID/cmdline: name the resolved model there.
         code = reexec(
             sys.executable,
-            [sys.executable, "-I", os.path.abspath(__file__)]
-            + route.routed_argv,
+            list(RESTART_PREFIX) + route.routed_argv,
             dict(environ, DCFS_ORIGINAL_ARGV=json.dumps(argv)))
         return LaunchPlan(code=code)
     return LaunchPlan(routing=route.routing, resolved=route.resolved,
@@ -6909,7 +6908,7 @@ def main(argv, environ=os.environ, reexec=os.execvpe):
         # argv the caller typed.
         source = launch.routed_argv if launch.routed_argv is not None else argv
         head, rest = head_and_rest(source)
-        command = ([sys.executable, "-I", os.path.abspath(__file__)]
+        command = (list(RESTART_PREFIX)
                    + [arg for arg in head if arg != "--detach"]
                    + ["--detached-run"] + list(rest))
         child_environ = (dict(environ, DCFS_ORIGINAL_ARGV=json.dumps(argv))

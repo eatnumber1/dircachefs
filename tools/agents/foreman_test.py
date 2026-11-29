@@ -7593,10 +7593,10 @@ class ClaudeBackendTest(unittest.TestCase):
             "--claude-usage-cmd", self.fake_usage,
             "--dashboard-cmd", write_fake_dashboard(self.root),
         ] + argv, fake_environ(DCFS_MAIN_REPO=self.main_repo,
-                              DCFS_DASHBOARD_DIR=self.dashboard,
-                              FAKE_CLAUDE_LOG=self.log_file,
-                              FAKE_CLAUDE_MESSAGES=self.messages_file,
-                              **env))
+                               DCFS_DASHBOARD_DIR=self.dashboard,
+                               FAKE_CLAUDE_LOG=self.log_file,
+                               FAKE_CLAUDE_MESSAGES=self.messages_file,
+                               **env))
 
     def test_the_auto_compact_window_is_a_percent_of_a_one_million_window(self):
         window = foreman.auto_compact_window
