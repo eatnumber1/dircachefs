@@ -312,17 +312,15 @@ class JudgementTest(AuditCase):
         for _ in range(api_audit.MAX_UNAUDITED):
             api_audit.note_unaudited(self.ledger)
         refusal = " ".join(api_audit.refusal(self.ledger).split())
-        paragraphs = [" ".join(p.split()) for p in open(
-            os.environ["README"], encoding="utf-8").read().split("\n\n")]
-        refusing = [p for p in paragraphs if "ApiRoute.refusal()" in p]
 
         for text in (source, refusal):
             self.assertNotIn("console_balance.py audit", text)
-        # The paragraph describes the tool; it must not tell to run it bare.
-        for text in (refusing[0], readme, source):
+        # The README describes the tool (a bare mention is fine); it must not
+        # tell to run it, the way the first slice's README did.
+        self.assertNotIn("`console_balance.py audit` by hand", readme)
+        for text in (readme, source):
             self.assertNotIn("python3 -I tools/agents/console_balance.py",
                              text)
-        self.assertNotIn("console_balance.py audit by hand", readme)
         # A shortened name of the read is no command: strip the full one.
         self.assertNotIn("console-balance read --record", readme.replace(
             api_credit.HAND_READ, ""))
