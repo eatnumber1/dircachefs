@@ -303,6 +303,30 @@ class JudgementTest(AuditCase):
             self.assertNotIn("console_balance.py read", text, path)
         self.assertIn(command, " ".join(api_credit.__doc__.split()))
 
+    def test_no_instruction_names_the_old_audit_or_a_shortened_read(self):
+        with open(os.environ["README"], encoding="utf-8") as f:
+            readme = " ".join(f.read().split())
+        with open(api_credit.__file__, encoding="utf-8") as f:
+            source = " ".join(f.read().split())
+        self.baseline()
+        for _ in range(api_audit.MAX_UNAUDITED):
+            api_audit.note_unaudited(self.ledger)
+        refusal = " ".join(api_audit.refusal(self.ledger).split())
+        paragraphs = [" ".join(p.split()) for p in open(
+            os.environ["README"], encoding="utf-8").read().split("\n\n")]
+        refusing = [p for p in paragraphs if "ApiRoute.refusal()" in p]
+
+        for text in (source, refusal):
+            self.assertNotIn("console_balance.py audit", text)
+        # The paragraph describes the tool; it must not tell to run it bare.
+        for text in (refusing[0], readme, source):
+            self.assertNotIn("python3 -I tools/agents/console_balance.py",
+                             text)
+        self.assertNotIn("console_balance.py audit by hand", readme)
+        # A shortened name of the read is no command: strip the full one.
+        self.assertNotIn("console-balance read --record", readme.replace(
+            api_credit.HAND_READ, ""))
+
     def test_a_bound_total_that_is_not_a_number_is_an_error(self):
         with open(self.ledger + api_audit.AUDIT_SUFFIX, "w",
                   encoding="utf-8") as f:

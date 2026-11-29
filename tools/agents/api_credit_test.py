@@ -961,6 +961,69 @@ class RunSpentTest(unittest.TestCase):
         self.assertEqual(seen, [True])
 
 
+class HandReadNamedTest(unittest.TestCase):
+    """Every refusal that sends the maintainer to read the Console names
+    api_credit.HAND_READ, the one command a Bazel target runs (F1218)."""
+
+    WINDOW = (at("2026-11-07T01:46:14Z"), at("2026-12-10T00:00:00Z"))
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.ledger = os.path.join(self.dir.name, "ledger.jsonl")
+
+    def refusal(self, call, *args):
+        with self.assertRaises(api_credit.CreditError) as caught:
+            call(*args)
+        return str(caught.exception)
+
+    def test_no_reading_file_names_it(self):
+        text = self.refusal(api_credit.reading, self.ledger)
+
+        self.assertIn(api_credit.HAND_READ, text)
+
+    def test_a_reading_older_than_the_window_names_it(self):
+        api_credit.write_window(self.ledger, *self.WINDOW)
+        with open(self.ledger + api_credit.READING_SUFFIX, "w",
+                  encoding="utf-8") as f:
+            f.write('{"left_micro": 1, "read_at": "2026-11-06T00:00:00Z"}\n')
+
+        text = self.refusal(api_credit.remaining_micro, self.ledger,
+                            at("2026-11-08T14:00:00Z"))
+
+        self.assertIn(api_credit.HAND_READ, text)
+
+    def test_no_window_file_names_it(self):
+        text = self.refusal(api_credit.window, self.ledger)
+
+        self.assertIn(api_credit.HAND_READ, text)
+
+    def test_a_time_outside_the_window_names_it(self):
+        api_credit.write_window(self.ledger, *self.WINDOW)
+
+        text = self.refusal(api_credit.period, self.ledger,
+                            at("2026-12-10T00:00:00Z"))
+
+        self.assertIn(api_credit.HAND_READ, text)
+
+    def test_the_measuring_instruction_names_it(self):
+        self.assertIn(api_credit.HAND_READ,
+                      api_credit.unmeasured_text(self.ledger))
+
+    def test_a_reading_with_no_grant_names_it(self):
+        api_credit.record_reading(self.ledger, *self.WINDOW, 100_000_000,
+                                  at("2026-11-07T02:00:00Z"))
+        out, err = io.StringIO(), io.StringIO()
+
+        code = api_credit.main(
+            ["read", "--ledger", self.ledger, "--now",
+             "2026-11-20T00:00:00Z"], stdout=out, stderr=err)
+
+        self.assertEqual(code, 1)
+        self.assertIn("no grant", err.getvalue())
+        self.assertIn(api_credit.HAND_READ, err.getvalue())
+
+
 class MainTest(unittest.TestCase):
 
     def run_main(self, ledger, *args, now="2026-11-20T00:00:00Z"):
