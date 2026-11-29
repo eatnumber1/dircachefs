@@ -857,6 +857,7 @@ tlc_test(
         ("per_pool", "OneExemptPerIdleSlot"),
         ("route_blind", "ExemptOnlyDrawable"),
         ("reach_draws", "NoExemptTurn"),
+        ("self_blind", "ExemptNotSelfDrawn"),
     ]
 ]
 
