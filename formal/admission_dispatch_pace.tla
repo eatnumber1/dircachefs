@@ -1,23 +1,18 @@
 \* SPDX-License-Identifier: MIT
 ---------------------- MODULE admission_dispatch_pace -----------------------
-(* F1263: a coordinator's turn passes the week pool's pace line while a  *)
-(* worker pool it routes to sits idle, and the ceiling and the chain     *)
-(* holds still apply. Main's two bounds: an exempt turn holds that       *)
-(* pool's slot while it runs, and a coordinator whose exempt turn fed    *)
-(* nothing is not exempt for any pool until a turn of it launches on     *)
-(* each pool it left unfed (the F1264 outage stop). F1264: the slot is   *)
-(* every pool a model draws with it (Draws), and a pool whose route      *)
-(* refuses every job (Blocked) is never idle. A turn's drainer may die   *)
-(* (Die); pruning (Prune) frees its slot. Each pool has one slot; the    *)
-(* code counts slots against a pool's concurrency.                       *)
-(* formal/README-admission-dispatch-pace.md links the rule and has how   *)
-(* admission knows each part, the variants and the code map.             *)
+(* F1263 and F1264: a coordinator's turn passes the week pool's pace     *)
+(* line while a worker pool it routes to sits idle, under the ceiling    *)
+(* and the chain holds, bounded by Main's two rules; pools a job draws   *)
+(* together (Draws) are one slot, and a pool whose route refuses every   *)
+(* job (Blocked) is never idle. formal/README-admission-dispatch-pace.md *)
+(* has the rule, how admission knows each part, the variants and the     *)
+(* code map.                                                             *)
 EXTENDS Integers, FiniteSets
 
 CONSTANTS Coordinators, WorkerPools, Draws, Blocked, Feeders, Holder, Hold,
           Target, Ticks, Cost, Variant
 ASSUME /\ Feeders \subseteq Coordinators /\ Holder \in Coordinators
-       /\ Draws \subseteq (SUBSET WorkerPools \ {{}})
+       /\ Draws \subseteq ((SUBSET WorkerPools) \ {{}})
        /\ UNION Draws = WorkerPools /\ Blocked \subseteq WorkerPools
        /\ Hold \in Nat /\ Target \in Nat /\ Ticks \in Nat \ {0}
        /\ Cost \in Nat \ {0}
@@ -191,8 +186,9 @@ DeadTurnFreed ==
 ExemptOnlyDrawable ==
     \A c \in Coordinators :
         turn[c] \in WorkerPools => Covers(turn[c]) \cap Blocked = {}
-(* Witness, which known_bugs/admission_dispatch_pace_reach.cfg expects   *)
-(* violated: an exempt turn runs in "exempt", so (1) to (5) are not      *)
+(* Witness, which known_bugs/admission_dispatch_pace_reach.cfg and       *)
+(* admission_dispatch_pace_reach_draws.cfg expect violated: an exempt    *)
+(* turn runs in "exempt" in each cell, so (1) to (5) and (7) are not     *)
 (* vacuous.                                                              *)
 NoExemptTurn == \A c \in Coordinators : turn[c] \notin WorkerPools
 =============================================================================

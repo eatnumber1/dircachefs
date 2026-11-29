@@ -42,10 +42,11 @@ for.
   model has one slot per pool; the code counts the held slots against the
   pool's concurrency, and a pool with no concurrency is free only when
   nothing holds it.
-- The pools drawn with it (`Covers`) are those every chained model of it
-  draws, among the judged chained pools. Each must be free, an open exempt
-  turn for any of them holds all of them, and a seat with any pool unfed
-  is given none. The model's cells put each pool in one
+- The pools drawn with it (`Covers`, `admission.co_drawn`) are those any
+  chained model of it draws. Each of them that the turn does not draw
+  must be free; an open exempt turn for any pool holds all the pools drawn
+  with it, the judged turn's own among them (`Holds`); and a seat with
+  any pool unfed is given none. The model's cells put each pool in one
   draw set, so its `Free`, which asks room of all of `Covers`, and the
   code, which asks it of one model's pools, agree there.
 - It has room (`room`) when some unmarked chained model of it would pass,
@@ -82,9 +83,10 @@ mistake, and a known-bug config shows the property it breaks:
 
 `perPool` and `routeBlind` run on `MC_admission_dispatch_pace_draws.cfg`'s
 cell, with two pools drawn together and a refused one; the others on
-`MC_admission_dispatch_pace.cfg`'s. `known_bugs/admission_dispatch_pace_reach.cfg`
-and `..._reach_draws.cfg` are witnesses, not bugs: each cell reaches an
-exempt turn, so the invariants are not vacuous.
+`MC_admission_dispatch_pace.cfg`'s.
+`known_bugs/admission_dispatch_pace_reach.cfg` and
+`known_bugs/admission_dispatch_pace_reach_draws.cfg` are witnesses, not
+bugs: each cell reaches an exempt turn, so the invariants are not vacuous.
 
 ## Source map
 
