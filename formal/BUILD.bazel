@@ -813,9 +813,9 @@ tlc_test(
 # F1263: a coordinator's turn passes the Claude week's pace line while a
 # worker pool sits idle with room, under the ceiling and the chain holds;
 # an exempt turn holds that pool's free slot, and a coordinator whose
-# exempt turn fed nothing there is not exempt for it again until a turn
-# of it launches there; a dead drainer's turn is dropped. The known bugs
-# are the code before F1263, an exemption for every turn and four ways to
+# exempt turn fed nothing is exempt for no pool until it launches on each
+# it left unfed (F1264); a dead drainer's turn is dropped. The known bugs
+# are the code before F1263, an exemption for every turn and five ways to
 # lose a bound; "reach" shows the cell reaches an exempt turn.
 tlc_test(
     name = "admission_dispatch_pace_test",
@@ -845,6 +845,7 @@ tlc_test(
         ("shared_slot", "OneExemptPerIdleSlot"),
         ("never_feeds", "ExemptionFollowsDispatch"),
         ("reach", "NoExemptTurn"),
+        ("per_pool_fed", "ExemptionFollowsDispatch"),
     ]
 ]
 

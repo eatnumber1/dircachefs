@@ -16,7 +16,10 @@ The rule is the F1263 bullet of
 with Main's two bounds. The model checks them as:
 
 1. The bound on exempt turns at a time: `OneExemptPerIdleSlot`.
-2. Exemption follows dispatch: `ExemptionFollowsDispatch`.
+2. Exemption follows dispatch: `ExemptionFollowsDispatch`. It is per
+   coordinator (the F1264 outage stop): while a pool an exempt turn of it
+   fed nothing on is unfed, no pool is eligible for it, until a turn of it
+   launches on each such pool.
 
 ## How admission knows it
 
@@ -56,8 +59,9 @@ mistake, and a known-bug config shows the property it breaks:
 | `anyTurn` | every turn over the line is exempt | `OthersPaced` |
 | `unbounded` | the exempt turn passes the ceiling and the hold too | `CeilingKept` |
 | `sharedSlot` | two turns are exempt for one free slot | `OneExemptPerIdleSlot` |
-| `neverFeeds` | a coordinator stays exempt for a pool it never feeds | `ExemptionFollowsDispatch` |
+| `neverFeeds` | a coordinator stays exempt while it has a pool it never fed | `ExemptionFollowsDispatch` |
 | `noPrune` | a dead drainer's turn holds its slot for good | `DeadTurnFreed` |
+| `perPoolFed` | the code F1263 landed: bound 2 bars only the unfed pool, so a coordinator gets an exempt turn for every idle pool (the F1264 outage) | `ExemptionFollowsDispatch` |
 
 `known_bugs/admission_dispatch_pace_reach.cfg` is a witness, not a bug: the
 design reaches an exempt turn, so the invariants are not vacuous.

@@ -4,11 +4,12 @@
 (* worker pool it routes to sits idle, and the ceiling and the chain     *)
 (* holds still apply. Main's two bounds: an exempt turn holds that       *)
 (* pool's slot while it runs, and a coordinator whose exempt turn fed    *)
-(* nothing there is not exempt for it again until a turn of it launches  *)
-(* there. A turn's drainer may die (Die); pruning (Prune) frees its      *)
-(* slot. Each pool has one slot; the code counts slots against a pool's  *)
-(* concurrency. formal/README-admission-dispatch-pace.md links the rule  *)
-(* and has how admission knows each part, the variants and the code map. *)
+(* nothing is not exempt for any pool until a turn of it launches on     *)
+(* each pool it left unfed (the F1264 outage stop). A turn's drainer may *)
+(* die (Die); pruning (Prune) frees its slot. Each pool has one slot;    *)
+(* the code counts slots against a pool's concurrency.                   *)
+(* formal/README-admission-dispatch-pace.md links the rule and has how   *)
+(* admission knows each part, the variants and the code map.             *)
 EXTENDS Integers, FiniteSets
 
 CONSTANTS Coordinators, WorkerPools, Feeders, Holder, Hold, Target, Ticks,
@@ -17,7 +18,7 @@ ASSUME /\ Feeders \subseteq Coordinators /\ Holder \in Coordinators
        /\ Hold \in Nat /\ Target \in Nat /\ Ticks \in Nat \ {0}
        /\ Cost \in Nat \ {0}
        /\ Variant \in {"exempt", "paced", "anyTurn", "unbounded",
-                       "sharedSlot", "neverFeeds", "noPrune"}
+                       "sharedSlot", "neverFeeds", "noPrune", "perPoolFed"}
 
 (* turn[c]: "none", no turn of c runs; "line", one admitted under the    *)
 (* line; "any", one "anyTurn" exempted for no pool; or the worker pool   *)
@@ -41,9 +42,13 @@ UnderLine == used + Cost <= Line
 (* Bound (1): an open exempt turn holds the free slot it is exempt for.  *)
 Free(w) == /\ ~busy[w] /\ room[w]
            /\ Variant = "sharedSlot" \/ \A d \in Coordinators : turn[d] # w
-(* Bound (2): not for a pool c's last exempt turn for it did not feed.   *)
+(* Bound (2), per coordinator (the F1264 outage stop): for no pool while *)
+(* c has a pool its exempt turn did not feed; "perPoolFed" bars that     *)
+(* pool alone.                                                           *)
 Eligible(c, w) == /\ Free(w)
-                  /\ Variant = "neverFeeds" \/ w \notin unfed[c]
+                  /\ \/ Variant = "neverFeeds"
+                     \/ Variant = "perPoolFed" /\ w \notin unfed[c]
+                     \/ unfed[c] = {}
 Waiting(c) == queued[c] /\ turn[c] = "none"
 Dispatching(c) == Waiting(c) /\ \E w \in WorkerPools : Eligible(c, w)
 
@@ -150,11 +155,11 @@ CeilingKept ==
 (* slot. Fails in "sharedSlot".                                          *)
 OneExemptPerIdleSlot ==
     \A w \in WorkerPools : Cardinality({c \in Coordinators : turn[c] = w}) <= 1
-(* (5) Main's bound (2): an exempt turn is never for a pool its          *)
-(* coordinator's last exempt turn for it did not feed, unless a turn of  *)
-(* it launched there since. Fails in "neverFeeds".                       *)
+(* (5) Main's bound (2), per coordinator: no exempt turn of c runs while *)
+(* a pool an exempt turn of c did not feed is unfed, that is until a     *)
+(* turn of c launched there. Fails in "neverFeeds" and "perPoolFed".     *)
 ExemptionFollowsDispatch ==
-    \A c \in Coordinators : turn[c] \in WorkerPools => turn[c] \notin unfed[c]
+    \A c \in Coordinators : turn[c] \in WorkerPools => unfed[c] = {}
 (* (6) A dead drainer's turn eventually holds no slot. Fails in          *)
 (* "noPrune".                                                            *)
 DeadTurnFreed ==
