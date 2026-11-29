@@ -23,8 +23,15 @@ on stderr: a reading is never stopped by a broken config.
 
 `dashboard_lanes` reads the TOML itself with `tomllib` rather than
 importing `model_chain`: that import pulls `admission` and its imports
-into `land.py`'s own files, and `land_test` failed with "admission is no
-file beside land.py".
+into `land.py`'s own files. With the import and its Bazel dep,
+`land_test` fails with "admission is no file beside land.py"
+(`captures/red_model_chain_import.log`). That ran at 661694451, two
+commits on top of 2e60f0c61 that are not to land, kept at
+`refs/keep/f1234-minimax-meter/model-chain-import`. It finds the pools
+file as `dashboard.load_pools` does (the review's finding of
+2026-11-29): the home is `$HOME`, else the user's, and the default file
+may be missing when the normalized paths match, as in
+`model_chain.load_config`.
 
 The tests, at a8af6d384, fail on the code before it
 (`captures/red_a8af6d384.log`, 2 of 2 targets fail):
@@ -32,7 +39,17 @@ The tests, at a8af6d384, fail on the code before it
 `test_a_kept_row_of_a_meter_no_pool_names_is_dropped`,
 `test_unreadable_pools_run_every_meter` (both subtests) and
 `test_a_meter_no_pool_names_is_neither_run_nor_printed`. They pass at the
-rebased tip (below).
+tip (below).
+
+The review's fixes add tests at b270ae3af and d80af047c (the first set no
+HOME, so its default-file test failed on its own KeyError; d80af047c
+gives it one). At d80af047c only
+`test_the_default_pools_file_named_another_way_may_be_missing` fails, on
+the stderr line of a default file compared as a string
+(`captures/red_d80af047c.log`). `test_pools_that_are_not_tables_run_every_meter`
+and quota_reading's `test_unreadable_pools_run_and_print_every_meter`
+pass there: they pin what the code already did, naming the errors it
+reads as unreadable pools.
 
 ## Slice 2: the MiniMax meter goes
 
@@ -47,20 +64,17 @@ meter.
 The tests, at d353c173b, fail on the code before it
 (`captures/red_d353c173b.log`, 2 of 2 targets fail):
 `test_a_minimax_pool_is_an_unknown_meter` and
-`test_a_minimax_entry_reads_no_meter`. They pass at the rebased tip
-(below).
+`test_a_minimax_entry_reads_no_meter`. They pass at the tip (below).
 
-## The rebase
+## The rebase and the tip
 
-The two failing captures ran before the branch was rebased from
+The first two failing captures ran before the branch was rebased from
 5ccbde1bc onto af6346f27, which changes none of the files this branch
 changes. The commits they name are kept at
 `refs/keep/f1234-minimax-meter/pre-rebase-bda1d55c8`; a8af6d384 is now
-4541fc2a7 and d353c173b is now bf8719d37. At the rebased tip, 2074da071,
-the tests of both slices pass, in the four test targets the branch
-changes (`dashboard_lanes_test`, `quota_reading_test`, `dashboard_test`,
-`screen_driver_test`) and `land_test` (`captures/green_rebased.log`, 5
-of 5).
+4541fc2a7 and d353c173b is now bf8719d37. At the tip, every test of
+`//tools/...` passes with `--config=fast` (`captures/green_tip.log`,
+whose header names the commit it ran at).
 
 Left as they are: `admission.py` and `formal/admission_*` (admission is
 paused, row F1243), `deferred_launch.py`'s MiniMax example and its test

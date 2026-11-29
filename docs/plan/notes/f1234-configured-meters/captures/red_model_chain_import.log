@@ -1,0 +1,33 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=all --ui_event_filters=+info --nocache_test_results --test_summary=short //tools/agents:land_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: 661694451, tree 61a74f98bce5
+exit: 3
+date: 2026-11-29T13:42:16Z
+---
+INFO: Invocation ID: c0a09b2c-aeaf-43a6-b429-d87a3f618874
+INFO: Analyzed target //tools/agents:land_test (1 packages loaded, 59 targets configured).
+FAIL: //tools/agents:land_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log)
+INFO: From Testing //tools/agents:land_test:
+==================== Test output for //tools/agents:land_test:
+..........................................................................................................................................................................F
+======================================================================
+FAIL: test_self_files_are_the_local_modules_land_loads (__main__.SelfFilesTest.test_self_files_are_the_local_modules_land_loads)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/11133/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 625, in test_self_files_are_the_local_modules_land_loads
+    self.assertTrue(os.path.isfile(path), "%s is no file beside "
+AssertionError: False is not true : admission is no file beside land.py: add its library to land's deps
+
+----------------------------------------------------------------------
+Ran 171 tests in 120.918s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 1 test target...
+INFO: Elapsed time: 123.662s, Critical Path: 121.86s
+INFO: 6 processes: 5 action cache hit, 5 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 6 total actions
+//tools/agents:land_test                                                 FAILED in 121.5s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
