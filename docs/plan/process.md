@@ -3242,7 +3242,8 @@ Since 2026-11-29 admission gives out quota by
 2026-11-29: "I want you to redesign our quota spend regime. Look to achieve
 the goals with the simplest approach possible."). It reads no priority,
 holds no quota for a prerequisite or for later work, and exempts no outage,
-deciding review or path to landing. Where a principle below has quota follow
+deciding review or path to landing (a coordinator's turn and a deciding
+review have its bounded allowance). Where a principle below has quota follow
 the order, the quota line is what admission does; the order still ranks the
 walk of the waiting set (`admission.decide`: rank, then arrival), which a
 pool's concurrency limit and [one screen at a
@@ -3543,11 +3544,12 @@ message numbers left in older sentences name a message in one inbox only.
 **Pacing as a setting is gone.**
 [The quota line](/docs/rules/process/pace-claude-quota.md) is the whole
 quota rule since 2026-11-29 (russ, 2026-11-29: "You can delete the old
-code."): admission no longer reads `pace_week_pools`, a deciding review's
-or a class's exemption from the pace line, an outage row or a planning
-target. Row F985's question to russ on the pace line's deletion date is
-moot (russ, 2026-11-20, relayed in Main 826: "We can delete pacing if
-it's unnecessary by the deletion date. I don't need a knob like this.").
+code."): admission no longer reads `pace_week_pools`, a class, an outage
+row or a planning target, and a deciding review has the line's bounded
+allowance, not an exemption. Row F985's question to russ on the pace
+line's deletion date is moot (russ, 2026-11-20, relayed in Main 826: "We
+can delete pacing if it's unnecessary by the deletion date. I don't need a
+knob like this.").
 
 Why (Main, 2026-11-20): one order for every resource replaces decisions
 made case by case: the split between deciding and second reviews in
@@ -3690,11 +3692,10 @@ first.
   `tools/agents/README.md`, "OpenCode backend" and "API backend", are its
   reference; a change to the flag changes this list with it):
 
-  - admission is asked at the first priority, as a deciding job. That
-    orders it in the walk of the waiting set and changes nothing in the
-    quota decision:
-    [the quota line](/docs/rules/process/pace-claude-quota.md) exempts no
-    deciding review;
+  - admission is asked at the first priority, as a deciding job
+    (`check --deciding`), and gives it the allowance of
+    [the quota line](/docs/rules/process/pace-claude-quota.md): bounded, so no
+    exemption;
   - a provider's non-deciding mark does not block it
     (`model_chain.Availability.blocking`);
   - the OpenCode Go reserve does not refuse it; a closed pool still does
@@ -3705,7 +3706,8 @@ first.
   - its ledger note says `deciding-review;`, so `cost_model.py` counts the row
     as a review.
 
-  [The quota line](/docs/rules/process/pace-claude-quota.md)
+  Past that allowance
+  [the quota line](/docs/rules/process/pace-claude-quota.md)
   (`admission.quota_refusal`) binds it like any job, as do the physical
   checks and the OpenRouter and DeepSeek money gates
   (`tools/agents/README.md`). Foreman refuses the flag
@@ -3732,10 +3734,10 @@ first.
   whether a run belongs to a deciding review.
 
   Why: each run's findings are part of the verdict that gates the landing, a
-  second run's as much as the first's. Refused by the Go reserve or a
-  provider's non-deciding mark, the round has no verdict until the run is
-  admitted, and the branch cannot land meanwhile: the delay to landings the
-  flag exists to avoid.
+  second run's as much as the first's. Refused by the quota line, the Go
+  reserve or a provider's non-deciding mark, the round has no verdict until
+  the run is admitted, and the branch cannot land meanwhile: the delay to
+  landings the flag exists to avoid.
 - **Move every read-only job off the Claude plan when a pool allows it:**
   reviews, investigations and audits go to agy's Claude/GPT pool first (same
   models, separate quota), then to Gemini 4 Argon (whole-repository reading),

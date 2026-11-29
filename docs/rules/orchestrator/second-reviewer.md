@@ -34,9 +34,11 @@ F1180 data. It is on no change's path to landing, so it carries no
 ([deciding review runs](/docs/rules/process/deciding-review-runs.md)):
 it runs through foreman, not as a `dcfs-reviewer` subagent of the Agent
 tool, which `tools/agents/agent_guard.py` admits as deciding by its type
-(Main's ruling, 2026-11-22, not russ's words).
-[The quota line](/docs/rules/process/pace-claude-quota.md) judges it
-like every job. Row F745's check, which would make
+(Main's ruling, 2026-11-22, not russ's words). Admission gives a
+deciding review the allowance of
+[the quota line](/docs/rules/process/pace-claude-quota.md); a second
+review that no landing waits on must not carry `--deciding` and has no
+allowance. Row F745's check, which would make
 the second review a gate, is held meanwhile. When Knuth rules, this
 paragraph is rewritten to Knuth's ruling in the change that records it.
 What follows is the rule as it stands when the gate applies.

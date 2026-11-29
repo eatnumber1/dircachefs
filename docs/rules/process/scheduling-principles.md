@@ -29,7 +29,8 @@ Since 2026-11-29 admission gives out quota by
 2026-11-29: "I want you to redesign our quota spend regime. Look to achieve
 the goals with the simplest approach possible."). It reads no priority,
 holds no quota for a prerequisite or for later work, and exempts no outage,
-deciding review or path to landing. Where a principle below has quota follow
+deciding review or path to landing (a coordinator's turn and a deciding
+review have its bounded allowance). Where a principle below has quota follow
 the order, the quota line is what admission does; the order still ranks the
 walk of the waiting set (`admission.decide`: rank, then arrival), which a
 pool's concurrency limit and [one screen at a
@@ -330,11 +331,12 @@ message numbers left in older sentences name a message in one inbox only.
 **Pacing as a setting is gone.**
 [The quota line](/docs/rules/process/pace-claude-quota.md) is the whole
 quota rule since 2026-11-29 (russ, 2026-11-29: "You can delete the old
-code."): admission no longer reads `pace_week_pools`, a deciding review's
-or a class's exemption from the pace line, an outage row or a planning
-target. Row F985's question to russ on the pace line's deletion date is
-moot (russ, 2026-11-20, relayed in Main 826: "We can delete pacing if
-it's unnecessary by the deletion date. I don't need a knob like this.").
+code."): admission no longer reads `pace_week_pools`, a class, an outage
+row or a planning target, and a deciding review has the line's bounded
+allowance, not an exemption. Row F985's question to russ on the pace
+line's deletion date is moot (russ, 2026-11-20, relayed in Main 826: "We
+can delete pacing if it's unnecessary by the deletion date. I don't need a
+knob like this.").
 
 Why (Main, 2026-11-20): one order for every resource replaces decisions
 made case by case: the split between deciding and second reviews in

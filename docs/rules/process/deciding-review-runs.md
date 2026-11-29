@@ -10,7 +10,7 @@ layout: bullet
 title: A foreman run of a deciding review may carry --deciding-review
 index: process
 index_order: 647
-index_text: Any run of a deciding review that foreman launches, a second run of the same seat on the same tip included, may carry `foreman.py --deciding-review`, which spares it the Go reserve unless the pool is closed and a provider's non-deciding mark, but not the quota line (`pace-claude-quota.md`), which exempts nothing; a reviewer subagent is deciding by its type and takes no flag (russ, 2026-11-20: "Yes, the second run of a deciding review is part of the deciding review, and may carry a --deciding-review.").
+index_text: Any run of a deciding review that foreman launches, a second run of the same seat on the same tip included, may carry `foreman.py --deciding-review`, which spares it the Go reserve unless the pool is closed and a provider's non-deciding mark, and gives it the bounded allowance over the quota line (`pace-claude-quota.md`), no exemption; a reviewer subagent is deciding by its type and takes no flag (russ, 2026-11-20: "Yes, the second run of a deciding review is part of the deciding review, and may carry a --deciding-review.").
 ---
 
 **A foreman run of a deciding review may carry `--deciding-review`.** A
@@ -29,11 +29,10 @@ A reviewer subagent of Claude Code's Agent tool (`dcfs-reviewer` or
 `tools/agents/README.md`, "OpenCode backend" and "API backend", are its
 reference; a change to the flag changes this list with it):
 
-- admission is asked at the first priority, as a deciding job. That
-  orders it in the walk of the waiting set and changes nothing in the
-  quota decision:
-  [the quota line](/docs/rules/process/pace-claude-quota.md) exempts no
-  deciding review;
+- admission is asked at the first priority, as a deciding job
+  (`check --deciding`), and gives it the allowance of
+  [the quota line](/docs/rules/process/pace-claude-quota.md): bounded, so no
+  exemption;
 - a provider's non-deciding mark does not block it
   (`model_chain.Availability.blocking`);
 - the OpenCode Go reserve does not refuse it; a closed pool still does
@@ -44,7 +43,8 @@ reference; a change to the flag changes this list with it):
 - its ledger note says `deciding-review;`, so `cost_model.py` counts the row
   as a review.
 
-[The quota line](/docs/rules/process/pace-claude-quota.md)
+Past that allowance
+[the quota line](/docs/rules/process/pace-claude-quota.md)
 (`admission.quota_refusal`) binds it like any job, as do the physical
 checks and the OpenRouter and DeepSeek money gates
 (`tools/agents/README.md`). Foreman refuses the flag
@@ -71,7 +71,7 @@ of a deciding entry, a second on the same tip included; it cannot tell
 whether a run belongs to a deciding review.
 
 Why: each run's findings are part of the verdict that gates the landing, a
-second run's as much as the first's. Refused by the Go reserve or a
-provider's non-deciding mark, the round has no verdict until the run is
-admitted, and the branch cannot land meanwhile: the delay to landings the
-flag exists to avoid.
+second run's as much as the first's. Refused by the quota line, the Go
+reserve or a provider's non-deciding mark, the round has no verdict until
+the run is admitted, and the branch cannot land meanwhile: the delay to
+landings the flag exists to avoid.
