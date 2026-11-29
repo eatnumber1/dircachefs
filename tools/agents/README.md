@@ -2695,8 +2695,9 @@ are `//tools/agents:ollama_meter_test`, with a fake opener (no network).
 ## console_balance
 
 Reads the Anthropic API credit balance from the Console's billing page
-with `python3 -I tools/agents/console_balance.py read`. The Admin API is
-not available on an individual account (the legacy reports answer 403 and
+with
+`bazel run //tools/agents:dashboard_lanes -- console-balance read`.
+The Admin API is not available on an individual account (the legacy reports answer 403 and
 the analytics API 404, Main, 2026-11-07), so the balance is read the way the
 page reads it, with russ's own cookies (his ruling, 2026-11-07: "Make a tool
 that I can put my cookies in to read it"). He installs them in
@@ -2795,7 +2796,8 @@ A clock stepped back before the latest reading refuses every request
 and a cost settled meanwhile is dated at the reading.
 Under continuous use no reading is quiet and
 the unread limit refuses until one is: pause, then run
-`console_balance.py read --record`. The margin is the limit's mispricing plus
+`bazel run //tools/agents:dashboard_lanes -- console-balance read --record`.
+The margin is the limit's mispricing plus
 two cents, $54 x 5% + $0.02 = $2.72, and `api_credit_model_test` checks the
 contract against a Console that lags.
 A bound row's unused slack expires after one later `ok`.
@@ -4488,7 +4490,7 @@ MODEL; a `--effort` that names another effort is a refusal, exit 2 (F1152).
 - The run is refused (exit 2) before anything starts when the model has no
   price in `api_prices.py`, the key file is missing, the credit ledger is
   poisoned (`api_credit.py`, "Poisoned"), the credit's window is unknown
-  (no `console_balance.py read --record` yet, or the time is outside the
+  (no `console-balance read --record` yet, or the time is outside the
   recorded window, or no reading in it) or what is left, the Console's
   latest reading less the ledger's spend since, is at the margin
   (`api_credit.MARGIN_MICRO`).

@@ -289,6 +289,20 @@ class JudgementTest(AuditCase):
         for doc in (api_audit.__doc__, api_credit.__doc__):
             self.assertIn(command, " ".join(doc.split()))
 
+    def test_no_refusal_or_readme_names_a_command_no_target_runs(self):
+        command = api_credit.HAND_READ
+        sources = [api_credit.__file__, os.path.join(
+            os.path.dirname(api_credit.__file__), "api_proxy.py"),
+            os.environ["README"]]
+
+        self.assertEqual(command, "bazel run //tools/agents:dashboard_lanes "
+                                  "-- console-balance read --record")
+        for path in sources:
+            with open(path, encoding="utf-8") as f:
+                text = " ".join(f.read().split())
+            self.assertNotIn("console_balance.py read", text, path)
+        self.assertIn(command, " ".join(api_credit.__doc__.split()))
+
     def test_a_bound_total_that_is_not_a_number_is_an_error(self):
         with open(self.ledger + api_audit.AUDIT_SUFFIX, "w",
                   encoding="utf-8") as f:

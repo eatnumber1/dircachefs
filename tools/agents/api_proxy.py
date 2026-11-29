@@ -959,13 +959,14 @@ class Proxy:
                 "the Console's last confirmed reading and this request "
                 "reserves $%.2f, of the $%.2f allowed before the Console "
                 "confirms a reading, which needs a pause of %d minutes with "
-                "no run (run console_balance.py read --record after it); "
+                "no run (run %s after it); "
                 "an orphan reservation counts until a cost row settles it, and "
                 "a row dated in the future keeps the ledger busy until its "
                 "date (api_credit.py)"
                 % (unread / 1e6, reservation.usd,
                    api_credit.UNREAD_MAX_MICRO / 1e6,
-                   api_credit.LAG_SETTLE_SECONDS // 60)))
+                   api_credit.LAG_SETTLE_SECONDS // 60,
+                   api_credit.HAND_READ)))
         if why == "credit":
             return None, (403, (
                 "API credit exhausted: $%.2f left by the Console's reading "

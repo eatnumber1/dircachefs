@@ -3,8 +3,9 @@
 (plan step F611).
 
 The credit's window is the promotional tranche's own: its grant and its
-expiry, as the Console reports them (console_balance.py read --record writes
-them beside the ledger, WINDOW_SUFFIX). Nothing assumes a renewal day or
+expiry, as the Console reports them (`bazel run //tools/agents:dashboard_lanes
+-- console-balance read --record` writes them beside the ledger,
+WINDOW_SUFFIX). Nothing assumes a renewal day or
 hour: with no recorded window, or a time outside it, the window is unknown
 and every reader and the forwarder refuse
 (docs/rules/process/fail-no-answer.md). What is left at the expiry is lost.
@@ -78,7 +79,7 @@ and an overpriced non-bound row costs credit for the rest of the window:
 each quiet reading is the floor, which is below the Console. The
 price of the assumption is liveness: under continuous use no reading is
 quiet, and the unread limit then refuses until one is (run
-`console_balance.py read --record` after a pause). If the Console lags
+HAND_READ after a pause). If the Console lags
 longer than LAG_SETTLE_SECONDS the bound rows' add-back is not bounded by
 the margin (the model check shows the overdraw), so nothing may be admitted
 until the lag is measured: LAG_SETTLE_MEASURED is the date of that
@@ -144,6 +145,10 @@ RUN_MAX_MICRO = 18_000_000
 MISPRICE = 0.05
 # One cent in micro-dollars, the Console's resolution.
 CENT_MICRO = 10_000
+# The hand reading that records the Console's balance and window, as a Bazel
+# command, since the freeze lets console_balance have no binary (F1218).
+HAND_READ = ("bazel run //tools/agents:dashboard_lanes -- "
+             "console-balance read --record")
 # The worst Console lag seen in the live measurement of 2026-11-09: a charge
 # of $0.0404 at 06:04:48Z, shown by the Console (cent resolution) at
 # 06:04:57Z, nine seconds later, and unchanged over four later reads to
@@ -346,8 +351,7 @@ def reading(path):
         start = None if start is None else parse_time(start)
     except FileNotFoundError:
         raise CreditError(
-            "no Console reading is recorded (console_balance.py read "
-            "--record)") from None
+            "no Console reading is recorded (%s)" % HAND_READ) from None
     except (OSError, ValueError, TypeError, KeyError):
         raise CreditError("%s is not a reading" % (path + READING_SUFFIX)
                           ) from None
@@ -365,7 +369,7 @@ def confirmation(path):
     reading for one taken too soon after a cost. A reading file without it
     is confirmed at its own time and value. A reading file with neither
     `start` nor a window file is floored as of this window;
-    `console_balance.py read --record` writes a whole one."""
+    HAND_READ writes a whole one."""
     left, read_at, _, _ = reading(path)
     try:
         with open(path + READING_SUFFIX, encoding="utf-8") as f:
@@ -410,7 +414,7 @@ def remaining_micro(path, now):
     if read_at < start:
         raise CreditError(
             "no Console reading is recorded for the credit's current "
-            "window (console_balance.py read --record)")
+            "window (%s)" % HAND_READ)
     return left - held_since(path, read_at, start)
 
 
@@ -510,10 +514,10 @@ def unmeasured_text(path):
         "api/ is closed: LAG_SETTLE_SECONDS (api_credit.py) is not measured "
         "yet, and the credit's margin rests on it. For a measurement "
         "run, create the empty file %s, read the Console every minute with "
-        "`console_balance.py read --record` for the length of the lag, then "
+        "`%s` for the length of the lag, then "
         "compare LAG_SEEN_SECONDS and LAG_SETTLE_SECONDS (at least twice "
         "it) in api_credit.py with the lag seen, set LAG_SETTLE_MEASURED "
-        "(the date), and remove %s" % (marker, marker))
+        "(the date), and remove %s" % (marker, HAND_READ, marker))
 
 
 def window(path):
@@ -525,7 +529,7 @@ def window(path):
     except FileNotFoundError:
         raise CreditError(
             "the credit's window is unknown: no Console reading is "
-            "recorded (console_balance.py read --record)") from None
+            "recorded (%s)" % HAND_READ) from None
     except (OSError, ValueError, TypeError, KeyError):
         raise CreditError(
             "the credit's window is unknown: %s is not a window"
@@ -543,8 +547,9 @@ def period(path, now):
     if not start <= now < end:
         raise CreditError(
             "the credit's window (%s to %s) does not hold %s: read the "
-            "Console again (console_balance.py read --record)"
-            % (format_time(start), format_time(end), format_time(now)))
+            "Console again (%s)"
+            % (format_time(start), format_time(end), format_time(now),
+               HAND_READ))
     return start, end
 
 
