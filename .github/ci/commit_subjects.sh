@@ -13,9 +13,9 @@
 #
 # Also (docs/style.md 7, "Commit subject" and "Commit body"): a subject and
 # every body line are at most 72 columns, except a body line that is indented
-# (starts with a space or a tab), quoted with `>`, contains a URL, or is a trailer. An
-# agent commit (its body has a `Claude-Session:` line, or its subject is
-# `agents:`) ends with a `Co-Authored-By:` trailer. Columns are bytes
+# (starts with a space or a tab), quoted with `>`, contains a URL, or is a
+# trailer. An agent commit (its body has a `Claude-Session:` line, or its
+# subject is `agents:`) ends with a `Co-Authored-By:` trailer. Columns are bytes
 # (LC_ALL=C), which is the same as columns while names and messages are
 # ASCII.
 #
