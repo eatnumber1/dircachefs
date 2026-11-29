@@ -1,8 +1,8 @@
-2026-11-28	F1264	3	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/style/commit-body.md	commit:d0b1e11e2	commit body is a placeholder	could	fixed ea1df76bb
+2026-11-28	F1264	3	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/style/commit-body.md	commit:d0b1e11e2	commit body is a placeholder	could	fixed 3a9dc0711
 2026-11-28	F1264	3	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene		commit:d0b1e11e2	commit mixes in unrelated changes	could	fixed ea1df76bb
 2026-11-28	F1264	3	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	docs		docs/rules/process/pace-week-pools-until-planning.md:150	the author's reading names no one	no	fixed ea1df76bb
-2026-11-28	F1264	3	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/process/evidence-from-captures.md	docs/plan/notes/F1264/captures/green-1.log	multiple passing captures sit beside each other	could	fixed ea1df76bb
-2026-11-28	F1264	3	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene		docs/plan/notes/F1264/captures/tlc	headerless logs carry the executable bit	could	fixed ea1df76bb
+2026-11-28	F1264	3	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/process/evidence-from-captures.md	docs/plan/notes/F1264/captures/green-1.log	multiple passing captures sit beside each other	could	fixed c15b53d33
+2026-11-28	F1264	3	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene		docs/plan/notes/F1264/captures/tlc	headerless logs carry the executable bit	could	fixed 3a9dc0711
 2026-11-28	F1264	3	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/style/commit-subject.md	commit:e7be2c2a8	subject should be process: not agents:	could	declined
 2026-11-28	F1264	3	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/style/no-round-narration.md	commit:6faf5d6b7	body retells earlier commits and cites a capture not in it	no	fixed ea1df76bb
 2026-11-28	F1264	3	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	comment-accuracy	docs/rules/style/comments-are-facts.md	tools/agents/admission.py:1904-1905	comment is hard to follow and states facts wrongly	no	fixed ea1df76bb

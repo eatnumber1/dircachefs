@@ -1,4 +1,4 @@
-2026-11-28	F1264	4	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/process/evidence-from-captures.md	docs/plan/notes/F1264/captures/green-1.log	five passing captures sit beside green-3	could	fixed 3a9dc0711
+2026-11-28	F1264	4	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/process/evidence-from-captures.md	docs/plan/notes/F1264/captures/green-1.log	five passing captures sit beside green-3	could	fixed c15b53d33
 2026-11-28	F1264	4	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/style/commit-body.md	commit:d0b1e11e2	body is a placeholder and the subject is no longer true	could	fixed 3a9dc0711
 2026-11-28	F1264	4	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene		commit:f3874645f	FAIL lines quoted wrapped with __main__ dropped	could	fixed 3a9dc0711
 2026-11-28	F1264	4	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	contract-claim		docs/rules/process/pace-week-pools-until-planning.md:148-160	two Main quotes have no record in the tree	could	fixed 3a9dc0711
