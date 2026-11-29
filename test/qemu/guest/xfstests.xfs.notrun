@@ -414,7 +414,6 @@ generic/581 No encryption support for fuse
 generic/582 No encryption support for fuse
 generic/583 No encryption support for fuse
 generic/584 No encryption support for fuse
-generic/585 kernel doesn't support renameatN syscall
 generic/586 /xfstests/src/aio-dio-regress/aio-dio-append-write-fallocate-race not built
 generic/587 Quota user tools not installed
 generic/588 Reflink not supported by scratch filesystem type: fuse
@@ -445,7 +444,7 @@ generic/622 src/godown executable not found
 generic/623 xfs_io shutdown failed (old kernel/wrong fs?)
 generic/624 fsverity utility required, skipped this test
 generic/625 fsverity utility required, skipped this test
-generic/626 kernel doesn't support renameatN syscall
+generic/626 Filesystem fuse not supported in _scratch_mkfs_sized
 generic/627 kernel does not support asynchronous I/O
 generic/628 Reflink not supported by scratch filesystem type: fuse
 generic/629 require /backing/scratch/fs to be valid block disk
@@ -502,7 +501,7 @@ generic/694 This test requires at least NGB free on /mnt/test to run
 generic/695 require /backing/scratch/fs to be valid block disk
 generic/698 idmapped mounts not support by fuse
 generic/699 this test requires overlay support
-generic/700 kernel doesn't support renameatN syscall
+generic/700 Require selinux to be enabled
 generic/701 This test requires at least NGB free on /mnt/test to run
 generic/702 Reflink not supported by scratch filesystem type: fuse
 generic/703 kernel does not support IO_URING
