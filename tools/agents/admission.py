@@ -134,6 +134,8 @@ DEFAULT_RUNS = "~/.cache/dcfs/foreman-runs"
 DEFAULT_HISTORY = "~/.cache/dcfs-dashboard/pools_history.json"
 DEFAULT_RESERVATIONS = "~/.cache/dcfs/" + admission_reservations.FILE_NAME
 DEFAULT_SESSIONS = "~/.cache/dcfs"
+# One line per decision of check and of the waiting set (record_decision).
+DEFAULT_DECISIONS = "~/.cache/dcfs/admission_decisions.jsonl"
 DEFAULT_MEASUREMENTS = "~/.cache/dcfs-dashboard/cost_measurements.json"
 DEFAULT_COVERAGE = os.path.join(os.path.dirname(__file__), "config",
                                 "meter_coverage.json")
@@ -1293,6 +1295,51 @@ def _line_at_text(resets):
     return "" if resets is None else " at " + _line_stamp(parse_time(resets))
 
 
+def decision_row(now, admitted, reason, job, owner, pools, history):
+    """One decision, as the decisions log keeps it: when, whether the job
+    was admitted, the refusal's reason, whether it is a job or a
+    coordinator's turn, its owner, and each pool judged with the reading,
+    line and limit it was judged by (None where the pool has no line)."""
+    judged = []
+    for pool in pools:
+        row = {"name": pool["name"], "used_pct": None, "line": None,
+               "limit": None}
+        try:
+            reading = line_reading(pool_readings(history, pool["name"]), now)
+        except ValueError:
+            reading = None
+        if reading is not None:
+            row["used_pct"] = reading["used_pct"]
+            if line_hours(pool) is not None and reading.get("resets"):
+                at = line_at(pool, reading["resets"], now)
+                allowance = coordinator_allowance(now) if is_turn(job) else 0.0
+                row["line"] = at
+                row["limit"] = min(at + allowance, LINE_END)
+        judged.append(row)
+    return {"at": now.isoformat(), "admitted": admitted,
+            "kind": "turn" if is_turn(job) else "job", "owner": owner,
+            "pools": judged, "reason": reason}
+
+
+def record_decision(row):
+    """Append `row` to the decisions log (DEFAULT_DECISIONS) as one line,
+    in one write, so that concurrent checks do not interleave. The log is
+    a record, not an input: a log that cannot be written changes no
+    decision."""
+    try:
+        path = expand(DEFAULT_DECISIONS)
+        if path is None:
+            return
+        line = (json.dumps(row, sort_keys=True) + "\n").encode()
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        try:
+            os.write(fd, line)
+        finally:
+            os.close(fd)
+    except (OSError, TypeError, ValueError):
+        return
+
+
 def admit(pool, history, job, running, queued, now, pacing=None):
     """Whether `job` may start in `pool` now: a Decision.
 
@@ -2146,6 +2193,13 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None,
     for _, key, entry, context, detail in work:
         judgement = _judge_entry(
             ledger, key, context, now, blk, pblk, holder, detail)
+        if judgement.outcome == FITS or key == joined_key:
+            # A waiting entry is logged when it joins and when it is
+            # served, not at every walk that leaves it waiting.
+            record_decision(decision_row(
+                now, judgement.outcome == FITS, judgement.reason,
+                context.get("job", {}), context.get("owner"),
+                context.get("pools", ()), context.get("history", ())))
         if judgement.outcome == FITS:
             # Ledger.reserve owns removal from the waiting set, atomically
             # with the slot and charge reservation.
@@ -3190,6 +3244,10 @@ def _check(args, stdout, stderr, replay):
         print("admission: reservation accounting gave no answer (%s: %s): "
               "refused" % (type(error).__name__, error), file=stderr)
         return NOT_CAPACITY
+    record_decision(decision_row(
+        locked_now, decision.admitted,
+        None if decision.admitted else decision.reason, job, owner, judged,
+        view))
     if not decision.admitted:
         print("admission: %s" % decision.reason, file=stderr)
         names = open_pools(live, view, locked_now)

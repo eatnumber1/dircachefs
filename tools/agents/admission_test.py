@@ -56,6 +56,11 @@ def setUpModule():
                                os.path.join(RUNS.name, "reservations.json"))
     ledger.start()
     unittest.addModuleCleanup(ledger.stop)
+    decisions = mock.patch.object(
+        admission, "DEFAULT_DECISIONS",
+        os.path.join(RUNS.name, "decisions.jsonl"))
+    decisions.start()
+    unittest.addModuleCleanup(decisions.stop)
     # F971 disabled pacing in the tracked settings, and russ turned the
     # tracked setting back on 2026-11-16 ("Do it. Re-enable pacing");
     # these cases write their own settings with pacing on;
@@ -3480,6 +3485,11 @@ class LineRuleTest(unittest.TestCase):
         self.pools = os.path.join(tmp.name, "pools.toml")
         self.history = os.path.join(tmp.name, "pools_history.json")
         self.ledger = os.path.join(tmp.name, "reservations.json")
+        self.decisions = os.path.join(tmp.name, "decisions.jsonl")
+        log = mock.patch.object(admission, "DEFAULT_DECISIONS",
+                                self.decisions)
+        log.start()
+        self.addCleanup(log.stop)
         with open(self.pools, "w", encoding="utf-8") as f:
             f.write('[[pool]]\nname = "Claude week"\nkind = "weekly"\n\n'
                     '[[pool]]\nname = "Gemini week"\nkind = "weekly"\n\n'
@@ -3536,6 +3546,38 @@ class LineRuleTest(unittest.TestCase):
 
                 self.assertEqual(code, 1, err)
                 self.assertIn("over its line", err)
+
+    def logged(self):
+        with open(self.decisions, encoding="utf-8") as f:
+            return [json.loads(line) for line in f]
+
+    def test_every_decision_is_logged_as_one_line(self):
+        self.check("Claude week", 70.0, "--coordinator", "Hopper")
+        self.check("Claude week", 81.0, "--turn", "cold",
+                   "--coordinator", "Hopper")
+
+        admitted, refused = self.logged()
+        self.assertEqual(admitted["at"], "2026-11-04T12:00:00+00:00")
+        self.assertEqual(
+            (admitted["admitted"], admitted["kind"], admitted["owner"],
+             admitted["reason"]), (True, "job", "Hopper", None))
+        (pool,) = admitted["pools"]
+        self.assertEqual((pool["name"], pool["used_pct"]),
+                         ("Claude week", 70.0))
+        self.assertAlmostEqual(pool["line"], 70.71, places=2)
+        self.assertAlmostEqual(pool["limit"], 70.71, places=2)
+        self.assertEqual((refused["admitted"], refused["kind"]),
+                         (False, "turn"))
+        self.assertIn("Claude week is at 81.0%", refused["reason"])
+        self.assertAlmostEqual(refused["pools"][0]["limit"], 80.71,
+                               places=2)
+
+    def test_a_log_that_cannot_be_written_refuses_nothing(self):
+        with mock.patch.object(admission, "DEFAULT_DECISIONS",
+                               os.path.join(self.decisions, "no", "dir")):
+            code, _, err = self.check("Claude week", 70.0)
+
+        self.assertEqual((code, err), (0, ""))
 
     def test_a_short_window_is_not_paced(self):
         code, _, err = self.check("Gemini five-hour", 0.0)
