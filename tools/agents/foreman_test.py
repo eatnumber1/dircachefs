@@ -5837,6 +5837,29 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertFalse(call["has_env_key"])
         self.assertFalse(call["key_in_argv"])
         self.assertEqual(call["status"], 200)
+
+    def test_a_waiting_api_role_keeps_the_api_route_in_its_restart(self):
+        original = ["s", self.lane, "--role", "dcfs-protocol"]
+        with mock.patch.object(
+                foreman, "admission_join",
+                return_value=("K", foreman.Waiting("full"))) as join:
+            code = self._api_run(
+                deferred_dir=os.path.join(self.root, "deferred"),
+                launch_argv=foreman.restart_argv(original),
+                routing=foreman.Routing(
+                    role="dcfs-protocol", routed="api/claude-opus-5-5#high"),
+                effort="high", admission_cmd=["fake-admission"])
+        self.assertEqual(code, 4)
+        launch = join.call_args.args[5]
+        admission_reservations.check_launch(launch)
+        self.assertEqual(admission.job_entries(launch["argv"]),
+                         ["api/claude-opus-5-5"])
+        self.assertEqual(foreman.model_chain.flag_values(
+            launch["argv"], ("--backend",)), ["api"])
+        self.assertEqual(foreman.model_chain.flag_values(
+            launch["argv"], ("--effort",)), ["high"])
+        self.assertEqual(json.loads(launch["env"]["DCFS_ORIGINAL_ARGV"]),
+                         original)
         self.assertEqual(call["haiku"], "claude-haiku-5-5")
         self.assertEqual(call["model"], "claude-opus-5-5")
         self.assertEqual(threading.active_count(), threads)

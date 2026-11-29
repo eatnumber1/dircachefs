@@ -5664,7 +5664,7 @@ def run_foreman(
                     # record. restart_argv's command has a Python -I prefix;
                     # routed_child needs only the original parsed arguments.
                     launch["argv"] = reroute_argv(
-                        launch_argv, backend, model, effort)
+                        launch_argv, *model_chain.parse_entry(routing.routed))
                     launch["env"]["DCFS_ORIGINAL_ARGV"] = json.dumps(
                         launch_argv[3:])
                 key, why = admission_join(
