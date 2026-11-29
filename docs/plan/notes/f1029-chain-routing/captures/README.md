@@ -46,8 +46,10 @@ the rebased base is `a6c444e0fd1048e3fbcc780f9380c57141d8f24a`.
   The prefix refactors in `392277121` and `b99d02f4b` derive the
   restart-tail offset from the command prefix shared by production and
   the unchanged assertions.
-  The capture-only commit after the run replaces only this capture; the README
-  text naming this run is in `7ccda540f`, before the run.
+  The capture-only commit after the run replaces only this capture. The README
+  text the run measured is `7ccda540f`'s; docs commits after the run
+  (`cc0a4891f`, `df04aa203` and later ones) reworded both READMEs and
+  changed no source or tests.
   All ten routing targets, seven reservation/dashboard/priority/API targets,
   repository shape and commit subjects execute and pass together with
   `--nocache_test_results` (19 targets). This is the sole
