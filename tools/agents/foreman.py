@@ -5666,7 +5666,7 @@ def run_foreman(
                     launch["argv"] = reroute_argv(
                         launch_argv, *model_chain.parse_entry(routing.routed))
                     launch["env"]["DCFS_ORIGINAL_ARGV"] = json.dumps(
-                        launch_argv[3:])
+                        launch_argv[RESTART_PREFIX_LEN:])
                 key, why = admission_join(
                     admission_cmd, entries, priority, proc_root, environ,
                     launch, held=held, deciding=deciding_review, step=step,
@@ -6359,6 +6359,10 @@ def whole_percent(text):
     return value
 
 
+RESTART_PREFIX = (sys.executable, "-I", os.path.abspath(__file__))
+RESTART_PREFIX_LEN = len(RESTART_PREFIX)
+
+
 def restart_argv(argv):
     """The command a deferred launch or a waiting entry starts again.
 
@@ -6378,7 +6382,7 @@ def restart_argv(argv):
         elif (arg not in ("--detach", "--detached-run")
               and not arg.startswith("--reservation-id=")):
             kept.append(arg)
-    return [sys.executable, "-I", os.path.abspath(__file__)] + kept + list(rest)
+    return list(RESTART_PREFIX) + kept + list(rest)
 
 
 def deferred_dir_of(args, environ):

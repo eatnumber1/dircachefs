@@ -12,6 +12,12 @@ commits, not entries in that table.
   restart runs the changed free-model pick. The new model assertion fails.
   `15c038689` preserves the admitted route; `5eadc6f93` keeps routing
   environment separate from the five launcher identity variables.
+- [waiting-api-route-red.log](waiting-api-route-red.log): production at
+  `5eadc6f93`, with `tools/agents/foreman_test.py` from `7e262d47c`.
+  Only the waiting-API restart test runs, uncached; it fails because the
+  restart names `max/claude-opus-5-5` instead of `api/claude-opus-5-5`.
+  The unchanged body of `7e262d47c` cites `restart-pick-red.log`, which
+  measures the Go pick test, not this API regression.
 
 The original base was main `00f6f65fc26dab7e86ea38c10b32c0c07eeaaee5`;
 the rebased base is `a6c444e0fd1048e3fbcc780f9380c57141d8f24a`.

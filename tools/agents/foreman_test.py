@@ -11020,7 +11020,8 @@ class OpencodeBackendTest(unittest.TestCase):
             entry=foreman.model_chain.Entry("opencode", FREE_MODEL, None))
 
         def reexec(program, command, environ):
-            return foreman.main(command[3:], environ, reexec=reexec)
+            return foreman.main(command[foreman.RESTART_PREFIX_LEN:], environ,
+                                reexec=reexec)
 
         with mock.patch.object(foreman, "pick_for_role", return_value=first), \
                 mock.patch.object(foreman, "run_foreman",
@@ -11050,11 +11051,13 @@ class OpencodeBackendTest(unittest.TestCase):
                 mock.patch.object(foreman, "run_foreman",
                                   return_value=0) as run:
             self.assertEqual(foreman.main(
-                launch["argv"][3:] + ["--detach", "--reservation-id", key],
+                launch["argv"][foreman.RESTART_PREFIX_LEN:]
+                + ["--detach", "--reservation-id", key],
                 restart_env, reexec=reexec), 0)
             command, _, child_env = detach.call_args.args
             self.assertEqual(foreman.main(
-                command[3:], child_env, reexec=reexec), 0)
+                command[foreman.RESTART_PREFIX_LEN:], child_env,
+                reexec=reexec), 0)
         hold.assert_called_once()
         child = run.call_args.kwargs
         self.assertEqual(child["reservation_id"], key)
@@ -12780,7 +12783,7 @@ models = ["max/claude-opus-5-5#high"]
 
         A routed run re-execs (os.execvpe) with the resolved argv; the
         fake `reexec` records that argv (self.reexecs) and simulates the
-        exec in-process (foreman.main on argv[3:]). launch_detached is
+        exec in-process (foreman.main on the restart tail). launch_detached is
         mocked (self.launch): a --detach run never spawns a real child.
         `argv`, when named, replaces the base argv (step, lane, prompt.md,
         --single, --read-only, then flags): a test that places a `--`
@@ -12794,7 +12797,8 @@ models = ["max/claude-opus-5-5#high"]
 
         def fake_reexec(program, command, env):
             self.reexecs.append(list(command))
-            return foreman.main(command[3:], env, reexec=fake_reexec)
+            return foreman.main(command[foreman.RESTART_PREFIX_LEN:], env,
+                                reexec=fake_reexec)
 
         stderr, stdout = io.StringIO(), io.StringIO()
         with mock.patch.object(foreman, "run_foreman",
@@ -13675,7 +13679,9 @@ models = ["max/claude-opus-5-5#high"]
         self.assertNotIn("DCFS_ORIGINAL_ARGV",
                          run.call_args.kwargs["environ"])
         self.assertEqual(self.environ, before)
-        self.assertEqual(run.call_args.kwargs["launch_argv"][3:], original)
+        self.assertEqual(
+            run.call_args.kwargs["launch_argv"][foreman.RESTART_PREFIX_LEN:],
+            original)
 
     # --role with --deciding-review is refused.
 

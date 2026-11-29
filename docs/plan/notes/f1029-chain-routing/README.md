@@ -247,6 +247,13 @@ the admitted-model assertion. `15c038689` saves the admitted route;
 `5eadc6f93` separates routing state from launcher identity state without
 changing the existing five-name invariant.
 
+The [waiting-API red capture](captures/waiting-api-route-red.log) runs only
+`foreman_test.py:ClaudeBackendTest.test_a_waiting_api_role_keeps_the_api_route_in_its_restart`
+uncached on production at `5eadc6f93`, with the test file from `7e262d47c`.
+It fails because the restart names the Max route rather than the API route.
+The unchanged body of `7e262d47c` cites `restart-pick-red.log`, which measures
+only the Go pick test; `waiting-api-route-red.log` measures the API test.
+
 The original main base was `00f6f65fc26dab7e86ea38c10b32c0c07eeaaee5`;
 [captures/README.md](captures/README.md) says which commit each capture
 is of. The [red capture](captures/red.log), taken on the tests commit
@@ -333,7 +340,10 @@ Answers to `docs/rules/checklist-coder.md`, for the changes after
 `dcdf2d520`:
 
 1. Yes for the restart regression: both new subcases fail on the parent
-   production code in `captures/restart-argv-red.log`. No failing-first
+   production code in `captures/restart-argv-red.log`. Yes for the API fix:
+   its test alone fails on unchanged `5eadc6f93` production in
+   `captures/waiting-api-route-red.log`, using the test from `7e262d47c`.
+   No failing-first
    run for the output-preserving advice refactor is claimed. No tests
    weakened. These kernel-independent tooling checks use the host
    exception; no crash windows are added.
@@ -352,12 +362,8 @@ Answers to `docs/rules/checklist-coder.md`, for the changes after
 10. No guest coverage added: this is host-only tooling, with both advice
     callers covered by existing foreman tests and the stronger assertion;
     the coverage baseline is unchanged.
-11. Yes: the fast tools suite was rerun after `71150b9f6` (not retained
-    as a committed capture). Later integration commits do change code:
-    `26ab4610c` changes foreman and its tests, and `3af646809` changes
-    deferred launch. The sole passing evidence is `captures/green.log`,
-    covering the ten agent targets, `//tools:repo_shape_test` and
-    `//tools:commit_subjects_test` together on the final source tip.
+11. No committed fast-suite evidence is claimed. The sole passing evidence
+    covers the 19 targets of `captures/green.log` at `99c4efd08`.
 12. Yes for subjects, rationale and model trailers; failing-first is not
     applicable to docs or the output-preserving refactor guarded above.
 13. Yes: results are captured, with no new mutation or coverage claim and
@@ -392,12 +398,9 @@ Answers for the commits after `d02553a1a`:
 10. No guest coverage added: these are host tooling tests, not guest code.
     The regression covers the new branch and validates the launch schema;
     existing tests cover ordinary waits. The baseline is unchanged.
-11. Yes: the fast tools suite passes after separating routing environment
-    from launcher identity. Its first run caught the five-name invariant;
-    that test and its expected count remain unchanged.
-    The sole passing committed capture is `captures/green.log`, measuring
-    all 19 selected targets uncached at `99c4efd08`. The fast tools suite
-    also passes on that source tip.
+11. No committed fast-suite evidence is claimed. The sole passing committed
+    capture is `captures/green.log`, measuring all 19 selected targets
+    uncached at `99c4efd08`.
 12. No for the first tests-only body's failing output: it precedes the
     capture, and a harness correction required another tests-only commit.
     History is immutable by instruction. The fix body quotes the corrected
