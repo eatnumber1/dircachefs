@@ -66,6 +66,14 @@ The tests, at d353c173b, fail on the code before it
 `test_a_minimax_pool_is_an_unknown_meter` and
 `test_a_minimax_entry_reads_no_meter`. They pass at the tip (below).
 
+The deletion's commit also changes expected values of the other quota
+tests: the row count, the Ollama row's index and two asserts re-aimed
+from a MiniMax row to the Cloudflare one. They follow from the two
+removed rows, and no capture shows them failing first: Main ruled that
+none is needed and that they are recorded under the commit's corrected
+Weakens: reason, in a plan commit beside it (Main's ruling, 2026-11-29,
+row F1234, not russ's words).
+
 ## The rebase and the tip
 
 The first two failing captures ran before the branch was rebased from
