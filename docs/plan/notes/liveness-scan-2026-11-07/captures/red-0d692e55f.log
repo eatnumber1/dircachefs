@@ -1,5 +1,10 @@
-# red run at 0d692e55f (1 failure, 4 errors)
-# captured 2026-11-28 in lane-2; same target
+command: python3 tools/agents/bazel_gate.py test --config=fast //tools/agents:liveness_scan_test --ui_event_filters=+info --test_output=errors
+cwd: /home/russ/Sources/dircachefs/lanes/lane-2
+exit: 3
+date: 2026-11-29T02:06:24Z
+load: not recorded when it was taken
+head: 0d692e55f (the working tree it was committed from)
+---
 INFO: Invocation ID: d003a6e6-2291-493b-9c32-5c01f7c9753a
 INFO: Analyzed target //tools/agents:liveness_scan_test (0 packages loaded, 0 targets configured).
 FAIL: //tools/agents:liveness_scan_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/liveness_scan_test/test.log)

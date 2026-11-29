@@ -1,0 +1,9 @@
+command: python3 tools/agents/bazel_gate.py test --config=fast --test_output=all //tools/agents:liveness_scan_test //formal:liveness_scan_test //formal:known_bug_liveness_scan_observeBeforeLock_test //formal:known_bug_liveness_scan_endOnOneAbsence_test //formal:known_bug_liveness_scan_endKeepsReported_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-2
+exit: 0
+date: 2026-11-29T02:50:28Z
+load: 8.29 9.50 10.48 on 8 CPUs
+head: 4232892f6
+---
+
+Executed 5 out of 5 tests: 5 tests pass.

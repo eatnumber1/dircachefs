@@ -1,5 +1,10 @@
-# red run at 91373f5d7 (6 failures, 1 error)
-# captured 2026-11-28 in lane-2; bazel test --config=fast //tools/agents:liveness_scan_test at that commit
+command: python3 tools/agents/bazel_gate.py test --config=fast //tools/agents:liveness_scan_test --ui_event_filters=+info --test_output=errors
+cwd: /home/russ/Sources/dircachefs/lanes/lane-2
+exit: 3
+date: 2026-11-29T01:59:29Z
+load: not recorded when it was taken
+head: 91373f5d7 (checked out for the run)
+---
 INFO: Invocation ID: 61ac1bad-f010-49bd-be66-1d286f34d0c6
 INFO: Analyzed target //tools/agents:liveness_scan_test (0 packages loaded, 0 targets configured).
 FAIL: //tools/agents:liveness_scan_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/liveness_scan_test/test.log)
