@@ -276,7 +276,7 @@ The [green capture](captures/green.log) is the sole retained passing test
 capture: all ten routing targets, seven reservation/dashboard/priority/API
 targets, repository shape and commit subjects run uncached together at
 `7ccda540f` (source and tests as in `b99d02f4b`, the last commit that
-changed source). The capture-only commit after it adds only `green.log`.
+changed source). The capture-only commit after it replaces only `green.log`.
 It covers the restart regression and the integration changes in
 `26ab4610c` and `3af646809`, replacing the inaccessible `.review/rebased-*`
 evidence cited by `3af646809` and `eff79e052`; their bodies stay unchanged.
