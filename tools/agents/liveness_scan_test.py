@@ -9,6 +9,8 @@ seconds and `ticks` the raw starttime, a lock is a Lock(holder, waiters), and
 the session directory is a temporary one.
 """
 
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -17,6 +19,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 import liveness_scan as scan
 from liveness_scan import Lock, Proc
@@ -28,9 +31,6 @@ DENIED = ('foreman_session: message(s) 7: permission denied: Bash '
           '{"command": "cat x"}; read, so not sent again')
 COMPLY = "foreman_session: comply refusal rule-no-direct-test-run, " \
          "turn continues"
-
-
-# The scan's clock in the tests: 1000 seconds after the default unread_at.
 
 
 def drainer(pid, state, path=MAIN, start=2000.0):
@@ -91,6 +91,11 @@ class Fixture(unittest.TestCase):
     def evaluate(self, procs, locks=(), mtime=MAIN_MTIME, code=""):
         return scan.evaluate(scan.read_foremen(self.dir), procs, locks,
                              scan.MainInfo(MAIN, mtime, code))
+
+    def defer(self, state, reason="quota", at="T9"):
+        """STATE is deferred by admission: the file foreman_session writes."""
+        with open(state + ".deferred", "w", encoding="utf-8") as f:
+            json.dump({"reason": reason, "at": at}, f)
 
     def found(self, procs, predicate, **kw):
         return [f for f in self.evaluate(procs, **kw)
@@ -291,9 +296,7 @@ class DeliveryTest(Fixture):
         self.assertEqual([], self.evaluate([]))
 
     def test_a_deferred_coordinator_is_not_undelivered(self):
-        state = self.foreman(unread=[3])
-        with open(state + ".deferred", "w", encoding="utf-8") as f:
-            json.dump({"reason": "quota", "at": "t"}, f)
+        self.defer(self.foreman(unread=[3]))
         self.assertEqual([], self.found([], "P3"))
 
     def test_the_fingerprint_does_not_grow_with_the_unread(self):
@@ -311,24 +314,6 @@ class DeliveryTest(Fixture):
                      unread=[3, 4, 5])
         [after] = self.found([], "P5")
         self.assertEqual(before.fingerprint, after.fingerprint)
-
-    def test_a_deferral_with_an_old_unread_is_not_undelivered(self):
-        # F983 (Main 491): a deferred coordinator waits for admission, a
-        # stated reason the sweep asks again, however old its unread; the
-        # scan sent Corbato 219 notices in six hours about such waits.
-        state = self.foreman(unread=[3, 4])
-        with open(state + ".deferred", "w", encoding="utf-8") as f:
-            json.dump({"reason": "quota", "at": "T9"}, f)
-        self.assertEqual([], self.found([], "P3"))
-
-    def defer(self, state, reason="quota", at="T9"):
-        with open(state + ".deferred", "w", encoding="utf-8") as f:
-            json.dump({"reason": reason, "at": at}, f)
-
-    def test_a_deferral_is_a_wait_however_old_the_unread(self):
-        state = self.foreman(unread=[3, 4])
-        self.defer(state)
-        self.assertEqual([], self.found([], "P3"))
 
     def test_the_scan_s_own_messages_are_not_unread_work(self):
         self.foreman(unread=[3, 4], text="liveness scan: foreman-9 P3; x")
@@ -426,7 +411,7 @@ class DedupTest(unittest.TestCase):
         second, _, ledger = scan.confirm([self.finding()], ledger)
         self.assertEqual(1, len(second))
 
-    def test_reported_once_per_fingerprint(self):
+    def test_reported_once_per_state(self):
         ledger = {}
         confirmed = []
         for _ in range(5):
@@ -532,8 +517,7 @@ class ScanTest(Fixture):
         # F983 (Main 491): each sweep's try started a drainer for a moment,
         # which cleared the P3, so the next scans reported it again.
         state = self.foreman(name="foreman-9", unread=[3, 4])
-        with open(state + ".deferred", "w", encoding="utf-8") as f:
-            json.dump({"reason": "quota", "at": "T9"}, f)
+        self.defer(state)
         for _ in range(3):
             self.run_scan([])
             self.run_scan([])
@@ -592,8 +576,7 @@ class ScanTest(Fixture):
 
     def test_the_waiting_deferred_are_written_for_the_dashboard(self):
         state = self.foreman(name="foreman-20", unread=[3])
-        with open(state + ".deferred", "w", encoding="utf-8") as f:
-            json.dump({"reason": "quota", "at": "T9"}, f)
+        self.defer(state)
         path = os.path.join(self.dir, "waiting.json")
         self.run_scan([], waiting_path=path)
         self.run_scan([], waiting_path=path)
@@ -602,6 +585,33 @@ class ScanTest(Fixture):
                 [{"foreman": "foreman-20", "reason": "quota", "at": "T9"}],
                 json.load(f)["waiting"])
         self.assertEqual([], self.sent)
+
+    def test_a_p1_remedy_is_applied_to_each_confirmed_fingerprint(self):
+        # The CLI killed at the start of a state hangs again, with a new
+        # result, before two scans in a row see no P1: still the same
+        # state, so no new report, but the new CLI must be killed too.
+        self.foreman(name="foreman-18")
+        state = self.foreman(unread=[1])
+        first = [drainer(10, state), claude(11, 10)]
+        for _ in range(2):
+            self.run_scan(first)
+        state = self.foreman(unread=[1], events=[{"type": "result"},
+                                                 {"type": "result"}])
+        second = [drainer(10, state), claude(21, 10)]
+        for _ in range(3):
+            self.run_scan(second)
+        self.assertEqual([claude(11, 10), claude(21, 10)], self.killed)
+        self.assertEqual(1, len(self.sent))
+
+    def test_a_failed_waiting_write_does_not_lose_the_ledger(self):
+        self.foreman(name="foreman-18")
+        self.foreman(name="foreman-9", unread=[3])
+        path = os.path.join(self.dir, "no-such-dir", "waiting.json")
+        for _ in range(4):
+            self.run_scan([], waiting_path=path)
+        self.assertEqual(1, len(self.sent))
+        with open(self.log, encoding="utf-8") as f:
+            self.assertIn("waiting write failed", f.read())
 
     def test_p1_does_not_name_the_unread_in_its_fingerprint(self):
         state = self.foreman(unread=[1])
@@ -706,6 +716,38 @@ class ScanTest(Fixture):
 
 
 class HookTest(Fixture):
+
+    def run_with(self, environ):
+        """The keyword arguments `run` gives scan for ENVIRON."""
+        seen = {}
+        with mock.patch.object(scan, "scan", lambda *a, **kw: seen.update(kw)):
+            scan.run(self.dir, environ)
+        return seen
+
+    def test_the_waiting_file_lies_in_the_dashboard_directory(self):
+        dashboard = os.path.join(self.dir, "dashboard")
+        os.mkdir(dashboard)
+        seen = self.run_with({"DCFS_DASHBOARD_DIR": dashboard})
+        self.assertEqual(os.path.join(dashboard, scan.WAITING),
+                         seen["waiting_path"])
+
+    def test_no_dashboard_directory_is_no_waiting_file(self):
+        seen = self.run_with(
+            {"DCFS_DASHBOARD_DIR": os.path.join(self.dir, "none")})
+        self.assertIsNone(seen["waiting_path"])
+
+    def test_dry_run_prints_the_findings_as_json(self):
+        self.foreman(unread=[3])
+        out = io.StringIO()
+        with mock.patch.object(scan, "read_procs", lambda: []), \
+                mock.patch.object(scan, "read_locks", lambda: []), \
+                mock.patch.object(scan, "read_main_info",
+                                  lambda: scan.MainInfo(MAIN, MAIN_MTIME)), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(0, scan.main(
+                ["--dry-run", "--cache-dir", self.dir]))
+        self.assertEqual(["P3"], [f["predicate"] for f in json.loads(
+            out.getvalue())])
 
     def test_the_scan_is_suppressed_inside_its_own_send(self):
         called = []
