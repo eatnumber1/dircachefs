@@ -7,7 +7,8 @@ The branch's base is main
   ("F1029: tools/agents: tests: require the exact chain route"), with
   base production code unchanged. Eight of ten targets fail, including
   dashboard and coordinator regressions; the two unchanged targets pass.
-- [carbon-red.log](carbon-red.log): tests commit `a4c02bc9e`, with its
+- [normalized-demand-red.log](normalized-demand-red.log): normalized-demand
+  tests commit `a4c02bc9e`, with its
   parent's production code. Admission, foreman and deferred-launch tests
   execute and fail. This supplies committed failing-first evidence for
   `a4c02bc9e`, `9f5e7d55f` and `f788741dc`, whose bodies cite ignored
@@ -15,6 +16,14 @@ The branch's base is main
 - [green.log](green.log): code and tests at `0bbf52221`.
   All ten targets execute and pass;
   `--nocache_test_results` makes this capture independent of prior caching.
+- [empty-flag-red.log](empty-flag-red.log): production at `69af5bd92`,
+  with `tools/agents/model_chain_test.py` from `0bbf52221`. The target
+  executes and fails because `flag_present_empty` does not yet exist.
+  This supplies the missing red evidence for `0bbf52221` without changing
+  its body or claiming the history check covered that later commit.
+- [advice-test-first.log](advice-test-first.log): unchanged production at
+  `dcdf2d520`, with the full capitalized advice assertion later committed
+  in `d84cb2344`. The foreman target executes and passes before refactoring.
 - [weakens.log](weakens.log): `//tools:weakens_tool` over
   `0f59a8f51803..HEAD` (first commit included); it
   lists the deleted sweep test cases and changed expected values and
@@ -25,14 +34,16 @@ The branch's base is main
   It accepts the slice: all eight changed agent test targets fail at first
   and all fourteen selected targets pass at last.
 
-The earlier green and history captures measured `8255e8c2e1e0`, not later
-production and test changes in `a4c02bc9e`, `9f5e7d55f` and `f788741dc`.
-The replacement captures above measure `0bbf52221`, including those changes
-and the required-entry, refusal-advice and empty-flag refactors. The new
-documentation commit adds only captures and note text on top of that tip.
+The earlier green and history captures measured code at reachable commit
+`138568172`, with documentation at `f6276f7ab`, not later production and
+test changes in `a4c02bc9e`, `9f5e7d55f` and `f788741dc`.
+The replacement green and history captures measure `0bbf52221`, including
+those changes and the required-entry, refusal-advice and empty-flag changes.
+Only the green capture covers the empty-flag change; its red evidence is
+the separate `empty-flag-red.log`, not `test_first.log`.
 
-The test commands include `screen_driver_test`, allow 2700 seconds for
-`foreman_test`, use no fast config, and
+The ten-target test command includes `screen_driver_test`, allows 2700
+seconds for `foreman_test`, uses no fast config, and the test commands
 retain `--test_summary=short` per-target lines, so cached results are
 explicit. Each capture's header is the `command:`, `cwd:`, `exit:` and
 `date:` form `docs/rules/process/evidence-from-captures.md` requires,

@@ -123,6 +123,14 @@ checks demand directly, including positional `--single` and `--read-only`.
 `model_chain_test.py:RoutingConfigTest` in
 `test_flag_values_stops_at_the_first_separator`
 also checks a missing flag value immediately before `--`.
+`model_chain.py:flag_present_empty` detects empty, missing and blank
+values before `--`, as checked by `model_chain_test.py:RoutingConfigTest`
+in `test_empty_flag_values_in_both_forms_before_the_separator`.
+`deferred_launch.py:required_entries` keeps explicit reviewers and the
+Claude review backend's fixed default pinned while a model-less role
+re-picks, as checked by `deferred_launch_test.py:DeferredLaunchTest` in
+`test_an_explicit_reviewer_matching_the_worker_still_must_be_listed` and
+`test_a_claude_review_backend_pins_haiku_even_when_worker_matches`.
 
 `foreman_test.py:OpencodeBackendTest` in
 `test_a_repicked_deferred_role_updates_its_demand`
@@ -220,14 +228,24 @@ Main is `00f6f65fc26dab7e86ea38c10b32c0c07eeaaee5`;
 [captures/README.md](captures/README.md) says which commit each capture
 is of. The [red capture](captures/red.log), taken on the tests commit
 over base production code, records eight failed targets.
-The [Carbon red capture](captures/carbon-red.log), taken at `a4c02bc9e`
+The [normalized-demand tests, red](captures/normalized-demand-red.log),
+taken at `a4c02bc9e`
 with its parent's production code, records admission, foreman and
 deferred-launch targets failing. It replaces the inaccessible
 `.review/carbon-*.log` evidence cited in `a4c02bc9e`, `9f5e7d55f` and
 `f788741dc`; those commit bodies remain unchanged.
 The [green capture](captures/green.log) records all ten targets passing at
 `0bbf52221`, including `screen_driver_test`. This includes the later
-production and test changes, unlike the earlier `8255e8c2e1e0` captures.
+production and test changes, unlike the earlier captures of code at
+`138568172` with documentation at `f6276f7ab`.
+The [empty-flag red capture](captures/empty-flag-red.log) runs the test
+from `0bbf52221` against production at `69af5bd92`, before
+`model_chain.py:flag_present_empty` existed; the target fails on that
+missing symbol. This supplies committed red evidence for the ignored
+`.review/empty-flag-red.log` cited in the unchanged `0bbf52221` body.
+The [advice guard capture](captures/advice-test-first.log) records the
+full capitalized sentence assertion passing on unchanged production at
+`dcdf2d520`, before the case-free constant refactor.
 
 The tests commit carries a `Weakens:` trailer for the sweep tests the
 routing replaced and the refusal forms the reworked tests replaced;

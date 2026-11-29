@@ -2079,9 +2079,9 @@ def backend_not_pick(backend, pick_text, entry):
             f"backend {entry.backend}: drop --backend to run the pick")
 
 
-PICK_FLAGS_ADVICE = (
-    "run the flags `model_chain.py foreman-args PICK --role ROLE` "
-    "prints for the pick, or drop --model")
+PICK_FLAGS = (
+    "the flags `model_chain.py foreman-args PICK --role ROLE` "
+    "prints for the pick")
 
 
 def effort_not_taken(effort, pick_text, backend, *, model_matches=True):
@@ -2093,7 +2093,7 @@ def effort_not_taken(effort, pick_text, backend, *, model_matches=True):
     otherwise the advice also corrects the model.
     """
     advice = ("Drop --effort to run the pick." if model_matches else
-              "R" + PICK_FLAGS_ADVICE[1:] + " and --effort.")
+              f"Run {PICK_FLAGS}, or drop --model and --effort.")
     return (f"--effort {effort} cannot run the pick {pick_text}: its "
             f"{backend} backend takes no --effort. {advice}")
 
@@ -2161,7 +2161,8 @@ def typed_model_pick_problem(args, entry, pick_text):
         if backend == "opencode" and model.startswith(("max/", "agy/")):
             given = f"{given} through opencode"
         return (f"--model {args.model} would run {given}, not the pick "
-                f"{pick_text}: {PICK_FLAGS_ADVICE} to run the pick")
+                f"{pick_text}: run {PICK_FLAGS}, or drop --model "
+                "to run the pick")
     return None
 
 

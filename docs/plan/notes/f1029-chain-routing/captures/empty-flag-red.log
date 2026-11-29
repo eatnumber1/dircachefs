@@ -1,0 +1,128 @@
+command: git checkout --detach 69af5bd92 && git checkout 0bbf52221 -- tools/agents/model_chain_test.py && python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --test_summary=short --ui_event_filters=+info,+stdout,+stderr --nocache_test_results //tools/agents:model_chain_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-17
+exit: 3
+date: 2026-11-28T20:06:55-08:00
+---
+INFO: Invocation ID: 45fb595e-a2fb-4e42-a584-c0371b34f16b
+INFO: Analyzed target //tools/agents:model_chain_test (0 packages loaded, 8 targets configured).
+FAIL: //tools/agents:model_chain_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/model_chain_test/test.log)
+INFO: From Testing //tools/agents:model_chain_test:
+==================== Test output for //tools/agents:model_chain_test:
+usage: model_chain_test.py [-h] [--chains CHAINS] [--state STATE]
+                           [--dashboard-state DASHBOARD_STATE]
+                           {pick,exhausted,clear,show,foreman-args,catalogue,from-error}
+                           ...
+model_chain_test.py: error: unrecognized arguments: --no-such-flag
+.............................................................................................................................................................................................................................................EEEEEEEEEEE..........
+======================================================================
+ERROR: test_empty_flag_values_in_both_forms_before_the_separator (__main__.RoutingConfigTest.test_empty_flag_values_in_both_forms_before_the_separator) (argv=['--review-model', ''])
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 82, in test_empty_flag_values_in_both_forms_before_the_separator
+    self.assertTrue(model_chain.flag_present_empty(argv, names))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'model_chain' has no attribute 'flag_present_empty'
+
+======================================================================
+ERROR: test_empty_flag_values_in_both_forms_before_the_separator (__main__.RoutingConfigTest.test_empty_flag_values_in_both_forms_before_the_separator) (argv=['--review-model='])
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 82, in test_empty_flag_values_in_both_forms_before_the_separator
+    self.assertTrue(model_chain.flag_present_empty(argv, names))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'model_chain' has no attribute 'flag_present_empty'
+
+======================================================================
+ERROR: test_empty_flag_values_in_both_forms_before_the_separator (__main__.RoutingConfigTest.test_empty_flag_values_in_both_forms_before_the_separator) (argv=['--review-model'])
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 82, in test_empty_flag_values_in_both_forms_before_the_separator
+    self.assertTrue(model_chain.flag_present_empty(argv, names))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'model_chain' has no attribute 'flag_present_empty'
+
+======================================================================
+ERROR: test_empty_flag_values_in_both_forms_before_the_separator (__main__.RoutingConfigTest.test_empty_flag_values_in_both_forms_before_the_separator) (argv=['--review-model', '--'])
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 82, in test_empty_flag_values_in_both_forms_before_the_separator
+    self.assertTrue(model_chain.flag_present_empty(argv, names))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'model_chain' has no attribute 'flag_present_empty'
+
+======================================================================
+ERROR: test_empty_flag_values_in_both_forms_before_the_separator (__main__.RoutingConfigTest.test_empty_flag_values_in_both_forms_before_the_separator) (argv=['--review-model', '  '])
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 82, in test_empty_flag_values_in_both_forms_before_the_separator
+    self.assertTrue(model_chain.flag_present_empty(argv, names))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'model_chain' has no attribute 'flag_present_empty'
+
+======================================================================
+ERROR: test_empty_flag_values_in_both_forms_before_the_separator (__main__.RoutingConfigTest.test_empty_flag_values_in_both_forms_before_the_separator) (argv=['--review-model=  '])
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 82, in test_empty_flag_values_in_both_forms_before_the_separator
+    self.assertTrue(model_chain.flag_present_empty(argv, names))
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'model_chain' has no attribute 'flag_present_empty'
+
+======================================================================
+ERROR: test_empty_flag_values_in_both_forms_before_the_separator (__main__.RoutingConfigTest.test_empty_flag_values_in_both_forms_before_the_separator) (argv=[])
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 87, in test_empty_flag_values_in_both_forms_before_the_separator
+    self.assertFalse(model_chain.flag_present_empty(argv, names))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'model_chain' has no attribute 'flag_present_empty'
+
+======================================================================
+ERROR: test_empty_flag_values_in_both_forms_before_the_separator (__main__.RoutingConfigTest.test_empty_flag_values_in_both_forms_before_the_separator) (argv=['--', '--review-model='])
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 87, in test_empty_flag_values_in_both_forms_before_the_separator
+    self.assertFalse(model_chain.flag_present_empty(argv, names))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'model_chain' has no attribute 'flag_present_empty'
+
+======================================================================
+ERROR: test_empty_flag_values_in_both_forms_before_the_separator (__main__.RoutingConfigTest.test_empty_flag_values_in_both_forms_before_the_separator) (argv=['--review-model', 'haiku'])
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 87, in test_empty_flag_values_in_both_forms_before_the_separator
+    self.assertFalse(model_chain.flag_present_empty(argv, names))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'model_chain' has no attribute 'flag_present_empty'
+
+======================================================================
+ERROR: test_empty_flag_values_in_both_forms_before_the_separator (__main__.RoutingConfigTest.test_empty_flag_values_in_both_forms_before_the_separator) (argv=['--review-model=haiku'])
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 87, in test_empty_flag_values_in_both_forms_before_the_separator
+    self.assertFalse(model_chain.flag_present_empty(argv, names))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'model_chain' has no attribute 'flag_present_empty'
+
+======================================================================
+ERROR: test_empty_flag_values_in_both_forms_before_the_separator (__main__.RoutingConfigTest.test_empty_flag_values_in_both_forms_before_the_separator) (argv=['--model='])
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 87, in test_empty_flag_values_in_both_forms_before_the_separator
+    self.assertFalse(model_chain.flag_present_empty(argv, names))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'model_chain' has no attribute 'flag_present_empty'
+
+----------------------------------------------------------------------
+Ran 248 tests in 1.407s
+
+FAILED (errors=11)
+================================================================================
+INFO: Found 1 test target...
+INFO: Elapsed time: 4.963s, Critical Path: 2.55s
+INFO: 2 processes: 9 action cache hit, 1 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 2 total actions
+//tools/agents:model_chain_test                                          FAILED in 2.3s
+  /home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/model_chain_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
