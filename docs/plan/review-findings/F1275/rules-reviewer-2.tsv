@@ -1,1 +1,1 @@
-2026-11-28	F1275	2	rules-reviewer/claude-opus-5-5/default	none				clean review	no	open
+2026-11-28	F1275	2	rules-reviewer/claude-opus-5-5/default	blocker	commit-hygiene	docs/rules/style/commit-subject.md	commits 18d3bba94, 9403b7ffd	subjects use style:, reserved for reformats and warning batches	could	declined
