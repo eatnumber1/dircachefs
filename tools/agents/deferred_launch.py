@@ -306,6 +306,21 @@ def model_less_role(rec):
             and not values(argv, ("--model",)))
 
 
+def required_entries(rec, entries):
+    """Entries that must remain on a chain before retrying a saved launch."""
+    if not model_less_role(rec):
+        return entries
+    # A model-less role re-picks its worker and the default reviewer.
+    # An explicit reviewer, even one matching the worker, stays pinned,
+    # as does the Claude review backend's fixed max/haiku default.
+    reviews = entries[1:]
+    explicit_review = model_chain.flag_values(rec["argv"], ("--review-model",))
+    review_backend = (model_chain.flag_values(
+        rec["argv"], ("--review-backend",)) or [None])[-1]
+    return (reviews if explicit_review or review_backend == "claude"
+            or list(reviews) != list(entries[:1]) else ())
+
+
 def launcher_class(rec):
     """The class (priority_class) a launch runs as: that of the coordinator
     named by the record's DCFS_COORDINATOR (the one its turn inherited), or
@@ -349,19 +364,8 @@ def sweep(dir_, now, entry_gone, start, tell, pools=None, state=None):
     for rec in sorted(load(dir_), key=lambda r: (
             launcher_class(r), r["since"], r["id"])):
         sources = rec.get("sources") or {}
-        # A model-less role re-picks its worker and the default reviewer.
-        # An explicit reviewer, even one matching the worker, stays pinned.
         entries = rec.get("entries", ())
-        required = entries
-        if model_less_role(rec):
-            reviews = entries[1:]
-            explicit_review = model_chain.flag_values(
-                rec["argv"], ("--review-model",))
-            review_backend = (model_chain.flag_values(
-                rec["argv"], ("--review-backend",)) or [None])[-1]
-            required = (reviews if explicit_review
-                        or review_backend == "claude"
-                        or list(reviews) != list(entries[:1]) else ())
+        required = required_entries(rec, entries)
         gone = [e for e in required
                 if sources.get(e, "chain") == "chain" and entry_gone(e)]
         if gone:

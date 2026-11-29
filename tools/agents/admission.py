@@ -371,6 +371,8 @@ def job_entries(argv):
     haiku for claude, else the worker's, and an agy review of a worker that
     is not agy's has none, which foreman refuses). Slice at `--` here too:
     the --single and --read-only checks read argv directly, not flag_values.
+    An empty or whitespace-only review model returns no entries when the
+    run requires a review.
     """
     head, _ = model_chain.head_and_rest(argv)
     values = {name: (model_chain.flag_values(head, (name,)) or [None])[-1]
@@ -386,8 +388,8 @@ def job_entries(argv):
     review_backend = values["--review-backend"] or "agy"
     review_model = values["--review-model"]
     # flag_values omits empty values; a typed empty review is not a default.
-    if review_model is None and any(
-            arg in ("--review-model", "--review-model=") for arg in head):
+    if review_model is None and model_chain.flag_present_empty(
+            head, ("--review-model",)):
         return []
     if review_model is not None:
         review_model = review_model.strip()

@@ -2079,13 +2079,21 @@ def backend_not_pick(backend, pick_text, entry):
             f"backend {entry.backend}: drop --backend to run the pick")
 
 
+PICK_FLAGS_ADVICE = (
+    "run the flags `model_chain.py foreman-args PICK --role ROLE` "
+    "prints for the pick, or drop --model")
+
+
 def effort_not_taken(effort, pick_text, backend, *, model_matches=True):
     """Why a typed --effort cannot reach a pick whose backend has no
     effort flag: the effort is the claude CLI's, agy's level is in the
-    model name and an OpenCode #variant is part of --model."""
+    model name and an OpenCode #variant is part of --model.
+
+    model_matches says whether dropping --effort alone reaches the pick;
+    otherwise the advice also corrects the model.
+    """
     advice = ("Drop --effort to run the pick." if model_matches else
-              "Run the flags `model_chain.py foreman-args PICK --role ROLE` "
-              "prints for the pick, or drop --model and --effort.")
+              "R" + PICK_FLAGS_ADVICE[1:] + " and --effort.")
     return (f"--effort {effort} cannot run the pick {pick_text}: its "
             f"{backend} backend takes no --effort. {advice}")
 
@@ -2125,6 +2133,7 @@ def typed_model_pick_problem(args, entry, pick_text):
     if args.backend == "api" and api_route.model_of(args.model) is None:
         return API_MODEL_REQUIRED
     backend = choose_backend(args.backend, args.model)
+    # Blame --backend only if auto routing would otherwise reach the pick.
     if (args.backend not in ("auto", entry.backend)
             and typed_model_pick_problem(
                 argparse.Namespace(**dict(vars(args), backend="auto")), entry,
@@ -2152,9 +2161,7 @@ def typed_model_pick_problem(args, entry, pick_text):
         if backend == "opencode" and model.startswith(("max/", "agy/")):
             given = f"{given} through opencode"
         return (f"--model {args.model} would run {given}, not the pick "
-                f"{pick_text}: run the flags `model_chain.py foreman-args "
-                "PICK --role ROLE` prints for the pick, or drop --model "
-                "to run the pick")
+                f"{pick_text}: {PICK_FLAGS_ADVICE} to run the pick")
     return None
 
 

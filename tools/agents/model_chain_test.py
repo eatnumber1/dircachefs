@@ -73,6 +73,19 @@ def read_testdata(name):
 
 class RoutingConfigTest(unittest.TestCase):
 
+    def test_empty_flag_values_in_both_forms_before_the_separator(self):
+        names = ("--review-model",)
+        for argv in (["--review-model", ""], ["--review-model="],
+                     ["--review-model"], ["--review-model", "--"],
+                     ["--review-model", "  "], ["--review-model=  "]):
+            with self.subTest(argv=argv):
+                self.assertTrue(model_chain.flag_present_empty(argv, names))
+        for argv in ([], ["--", "--review-model="],
+                     ["--review-model", "haiku"],
+                     ["--review-model=haiku"], ["--model="]):
+            with self.subTest(argv=argv):
+                self.assertFalse(model_chain.flag_present_empty(argv, names))
+
     def test_flag_values_stops_at_the_first_separator(self):
         self.assertEqual(model_chain.flag_values(
             ["--model", "real/m", "--model=other/m", "--",

@@ -113,7 +113,16 @@ def flag_values(argv, names):
 
     Stops at the first `--`; a token after it is a positional.
     """
-    values = []
+    return [value for value in _flag_values(argv, names) if value]
+
+
+def flag_present_empty(argv, names):
+    """Whether a named flag before `--` has an empty or blank value."""
+    return any(not value.strip() for value in _flag_values(argv, names))
+
+
+def _flag_values(argv, names):
+    """Yield named flag values, including empty ones, before `--`."""
     for index, arg in enumerate(argv):
         if arg == "--":
             break
@@ -122,9 +131,7 @@ def flag_values(argv, names):
             value = value if equals else (
                 argv[index + 1] if index + 1 < len(argv)
                 and argv[index + 1] != "--" else "")
-            if value:
-                values.append(value)
-    return values
+            yield value
 
 
 ROLES = (
