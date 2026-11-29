@@ -95,16 +95,16 @@ The target exists: `gloop/util/gtl/BUILD:289-301` (pin),
   `@abseil-cpp//absl/container:common` (absl/container/BUILD.bazel:716-729, deps
   `//absl/meta:type_traits`, `//absl/types:optional`).
 - The guard (gloop/BUILD:36-42) is one header, `enforce_gloop_support.h`.
-- `@abseil-cpp//absl/strings` -- compiled (BUILD.bazel:53-74: ascii, charconv,
-  escaping, numbers, str_cat, str_split, substitute ...), deps all `//absl/*`
-  (BUILD.bazel:101-121).
-- `@abseil-cpp//absl/strings:cord` -- compiled (BUILD.bazel:679-683); its 26
-  deps are all `//absl/*` except
-  `"@do_not_use_for_gloop_visibility_only//gloop/base:fprint"` (BUILD.bazel:717)
+- `@abseil-cpp//absl/strings` -- compiled (absl/strings/BUILD.bazel, lines
+  53-74: ascii, charconv, escaping, numbers, str_cat, str_split, substitute
+  ...), deps all `//absl/*` (lines 101-121).
+- `@abseil-cpp//absl/strings:cord` -- compiled (absl/strings/BUILD.bazel,
+  lines 679-683); its 26 deps are all `//absl/*` except
+  `"@do_not_use_for_gloop_visibility_only//gloop/base:fprint"` (line 717)
   -- which loops back into gloop as header-only `gloop/base:fprint`
-  (gloop/base/BUILD:1571-1576, `hdrs = ["fprint.h"]`, deps the guard only). cord
-  also reaches `//absl/crc:crc32c` (BUILD.bazel:708) and, via `cordz_handle` ->
-  `//absl/synchronization` (BUILD.bazel:732), `kernel_timeout_internal` ->
+  (gloop/base/BUILD:1571-1576, `hdrs = ["fprint.h"]`, deps the guard only).
+  cord also reaches `//absl/crc:crc32c` (line 708) and, via `cordz_handle`
+  -> `//absl/synchronization` (line 732), `kernel_timeout_internal` ->
   `//absl/time` (absl/synchronization/BUILD.bazel:72-76).
 - `@abseil-cpp//absl/strings:str_format` -> `:str_format_internal`, compiled
   (absl/strings/BUILD.bazel:1388-1414).
