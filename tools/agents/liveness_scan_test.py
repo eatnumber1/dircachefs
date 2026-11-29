@@ -31,7 +31,6 @@ COMPLY = "foreman_session: comply refusal rule-no-direct-test-run, " \
 
 
 # The scan's clock in the tests: 1000 seconds after the default unread_at.
-NOW = 5000
 
 
 def drainer(pid, state, path=MAIN, start=2000.0):
@@ -89,10 +88,9 @@ class Fixture(unittest.TestCase):
                  (newer if turns_newer else older,) * 2)
         return state
 
-    def evaluate(self, procs, locks=(), mtime=MAIN_MTIME, now=NOW, code="",
-                 stalled=frozenset()):
+    def evaluate(self, procs, locks=(), mtime=MAIN_MTIME, code=""):
         return scan.evaluate(scan.read_foremen(self.dir), procs, locks,
-                             scan.MainInfo(MAIN, mtime, code), now, stalled)
+                             scan.MainInfo(MAIN, mtime, code))
 
     def found(self, procs, predicate, **kw):
         return [f for f in self.evaluate(procs, **kw)
@@ -321,9 +319,7 @@ class DeliveryTest(Fixture):
         state = self.foreman(unread=[3, 4])
         with open(state + ".deferred", "w", encoding="utf-8") as f:
             json.dump({"reason": "quota", "at": "T9"}, f)
-        os.utime(state + ".deferred", (NOW, NOW))
-        later = 4000 + 6 * 3600
-        self.assertEqual([], self.found([], "P3", now=later))
+        self.assertEqual([], self.found([], "P3"))
 
     def defer(self, state, reason="quota", at="T9"):
         with open(state + ".deferred", "w", encoding="utf-8") as f:
@@ -332,7 +328,7 @@ class DeliveryTest(Fixture):
     def test_a_deferral_is_a_wait_however_old_the_unread(self):
         state = self.foreman(unread=[3, 4])
         self.defer(state)
-        self.assertEqual([], self.found([], "P3", now=10 ** 9))
+        self.assertEqual([], self.found([], "P3"))
 
     def test_the_scan_s_own_messages_are_not_unread_work(self):
         self.foreman(unread=[3, 4], text="liveness scan: foreman-9 P3; x")
@@ -425,35 +421,40 @@ class DedupTest(unittest.TestCase):
                             ["unread 3"], remedy)
 
     def test_confirmed_at_the_second_sighting_only(self):
-        first, ledger = scan.confirm([self.finding()], {})
+        first, _, ledger = scan.confirm([self.finding()], {})
         self.assertEqual([], first)
-        second, ledger = scan.confirm([self.finding()], ledger)
+        second, _, ledger = scan.confirm([self.finding()], ledger)
         self.assertEqual(1, len(second))
 
     def test_reported_once_per_fingerprint(self):
         ledger = {}
         confirmed = []
         for _ in range(5):
-            new, ledger = scan.confirm([self.finding()], ledger)
+            new, _, ledger = scan.confirm([self.finding()], ledger)
             confirmed += new
         self.assertEqual(1, len(confirmed))
 
     def test_a_changed_fingerprint_is_the_same_state(self):
-        _, ledger = scan.confirm([self.finding("f1")], {})
-        new, ledger = scan.confirm([self.finding("f1")], ledger)
+        _, _, ledger = scan.confirm([self.finding("f1")], {})
+        new, _, ledger = scan.confirm([self.finding("f1")], ledger)
         self.assertEqual(1, len(new))
         for _ in range(3):
-            new, ledger = scan.confirm([self.finding("f2")], ledger)
+            new, _, ledger = scan.confirm([self.finding("f2")], ledger)
             self.assertEqual([], new)
 
-    def test_a_cleared_state_makes_the_next_occurrence_new(self):
+    def test_a_state_ends_at_the_second_absence_and_the_next_is_new(self):
         ledger = {}
         for _ in range(2):
-            _, ledger = scan.confirm([self.finding()], ledger)
-        _, ledger = scan.confirm([], ledger)
-        new, ledger = scan.confirm([self.finding()], ledger)
+            _, _, ledger = scan.confirm([self.finding()], ledger)
+        _, ends, ledger = scan.confirm([], ledger)
+        self.assertEqual([], ends)
+        _, ends, ledger = scan.confirm([], ledger)
+        self.assertEqual(["foreman-9"], [e.foreman for e in ends])
+        _, ends, ledger = scan.confirm([], ledger)
+        self.assertEqual([], ends)
+        new, _, ledger = scan.confirm([self.finding()], ledger)
         self.assertEqual([], new)
-        new, ledger = scan.confirm([self.finding()], ledger)
+        new, _, ledger = scan.confirm([self.finding()], ledger)
         self.assertEqual(1, len(new))
 
     def test_the_input_ledger_is_not_changed(self):
@@ -470,10 +471,10 @@ class ScanTest(Fixture):
         self.ledger = os.path.join(self.dir, "ledger.json")
         self.log = os.path.join(self.dir, "scan.log")
 
-    def run_scan(self, procs, locks=(), now=NOW, send=None, **kw):
+    def run_scan(self, procs, locks=(), send=None, **kw):
         return scan.scan(self.dir, procs, locks,
                          scan.MainInfo(MAIN, MAIN_MTIME), self.ledger,
-                         self.log, LAMPORT, now=now, **kw,
+                         self.log, LAMPORT, **kw,
                          send=send or (
                              lambda to, text: self.sent.append((to, text))),
                          kill=self.killed.append)
@@ -523,21 +524,20 @@ class ScanTest(Fixture):
 
         for _ in range(6):
             scan.scan(self.dir, [], (), scan.MainInfo(MAIN, MAIN_MTIME),
-                      self.ledger, self.log, LAMPORT, now=NOW,
+                      self.ledger, self.log, LAMPORT,
                       send=into_inbox, kill=self.killed.append)
         self.assertEqual([LAMPORT], [to for to, _ in self.sent])
 
     def test_a_deferral_whose_sweep_tries_it_sends_no_notice(self):
         # F983 (Main 491): each sweep's try started a drainer for a moment,
         # which cleared the P3, so the next scans reported it again.
-        later = 4000 + 6 * 3600
         state = self.foreman(name="foreman-9", unread=[3, 4])
         with open(state + ".deferred", "w", encoding="utf-8") as f:
             json.dump({"reason": "quota", "at": "T9"}, f)
         for _ in range(3):
-            self.run_scan([], now=later)
-            self.run_scan([], now=later)
-            self.run_scan([drainer(10, state)], now=later)
+            self.run_scan([])
+            self.run_scan([])
+            self.run_scan([drainer(10, state)])
         self.assertEqual([], self.sent)
 
     def test_a_flap_of_one_scan_does_not_end_the_state(self):
@@ -607,10 +607,10 @@ class ScanTest(Fixture):
         state = self.foreman(unread=[1])
         procs = [drainer(10, state), claude(11, 10)]
         [before] = scan.evaluate(scan.read_foremen(self.dir), procs, (),
-                                 scan.MainInfo(MAIN, MAIN_MTIME), NOW)
+                                 scan.MainInfo(MAIN, MAIN_MTIME))
         self.foreman(unread=[1, 2])
         [after] = scan.evaluate(scan.read_foremen(self.dir), procs, (),
-                                scan.MainInfo(MAIN, MAIN_MTIME), NOW)
+                                scan.MainInfo(MAIN, MAIN_MTIME))
         self.assertEqual(before.fingerprint, after.fingerprint)
 
     def test_a_denial_goes_to_the_denied_foreman(self):

@@ -28,11 +28,14 @@ import time
 
 SUPPRESS = "DCFS_LIVENESS_SCAN"
 LAMPORT = "foreman-11"
+OWN_PREFIX = "liveness scan: "
+WAITING = "liveness_waiting.json"
 CORBATO = "foreman-18"
 BROOKS = "Brooks"
 LEDGER = "liveness_scan.json"
 LOG = "liveness_scan.log"
 CONFIRM_AT = 2
+ABSENT_AT = 2
 
 NAME = re.compile(r"[0-9]{20}")
 STATE_FILE = re.compile(r"(foreman-[0-9]+)\.session\.json")
@@ -55,7 +58,7 @@ Finding = collections.namedtuple(
 Foreman = collections.namedtuple(
     "Foreman", "name state lane interactive unread last_event last_offset "
     "last_result last_log turns_mtime log_mtime unread_mtime deferred "
-    "codes")
+    "work codes")
 CLAIM = re.compile(r"in flight|in the background|wake me|will wake",
                    re.IGNORECASE)
 
@@ -127,6 +130,29 @@ def read_names(directory):
         return set()
 
 
+def read_deferred(path):
+    """STATE.deferred as a dict (`reason`, `at`), None when there is none;
+    an unreadable file is a deferral with no stated fields."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except OSError:
+        return None
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def own_message(path):
+    """Whether the inbox message at PATH is one of this scan's own reports,
+    which is no work for the coordinator whose inbox holds it."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read(len(OWN_PREFIX)) == OWN_PREFIX
+    except OSError:
+        return False
+
+
 def read_foreman(name, state):
     try:
         with open(state, encoding="utf-8") as f:
@@ -140,16 +166,18 @@ def read_foreman(name, state):
             marked = set(f.read().split())
     except OSError:
         marked = set()
-    deferred = os.path.exists(state + ".deferred")
+    deferred = read_deferred(state + ".deferred")
     unread = sorted(read_names(state + ".inbox") - marked)
-    mtimes = {n: mtime_of(os.path.join(state + ".inbox", n)) for n in unread}
-    unread_mtime = max(mtimes.values(), default=0.0)
+    unread_mtime = max((mtime_of(os.path.join(state + ".inbox", n))
+                        for n in unread), default=0.0)
+    work = [n for n in unread
+            if not own_message(os.path.join(state + ".inbox", n))]
     event, offset, result = last_json_event(state + ".turns.jsonl")
     return Foreman(name, state, lane, interactive, unread, event, offset,
                    result, last_line(state + ".drain.log"),
                    mtime_of(state + ".turns.jsonl"),
                    mtime_of(state + ".drain.log"), unread_mtime, deferred,
-                   logged_code(state + ".drain.log"))
+                   work, logged_code(state + ".drain.log"))
 
 
 def read_foremen(cache_dir):
@@ -331,7 +359,7 @@ def gate_wait(foreman, drainer_owner, procs, locks):
                    evidence, None)
 
 
-def evaluate(foremen, procs, locks, main_info, now, stalled=frozenset()):
+def evaluate(foremen, procs, locks, main_info):
     """The findings of one scan: at most one per foreman and predicate."""
     all_drainers = {f.name: drainers_of(f, procs) for f in foremen}
     drainer_owner = {d.pid: name for name, ds in all_drainers.items()
@@ -343,23 +371,23 @@ def evaluate(foremen, procs, locks, main_info, now, stalled=frozenset()):
         findings.append(stale(foreman, drainers, main_info))
         findings.append(claimed_run(foreman, drainers, procs))
         # A deferred coordinator waits for admission, a stated reason the
-        # sweep retries, however old its unread: F983 (Main 491), after
-        # 219 notices in six hours that nobody could act on.
-        if (foreman.unread and not drainers and not foreman.interactive
-                and not foreman.deferred):
+        # sweep retries, however old its unread (F983, Main 491); the scan's
+        # own reports are no work.
+        if (foreman.work and not drainers and not foreman.interactive
+                and foreman.deferred is None):
             findings.append(Finding(
                 foreman.name, "P3", CORBATO, "unread, no drainer",
-                [f"unread {len(foreman.unread)}: {' '.join(foreman.unread)}",
+                [f"unread {len(foreman.work)}: {' '.join(foreman.work)}",
                  "no drainer alive"], None))
         if "permission denied:" in foreman.last_log and \
                 foreman.turns_mtime <= foreman.log_mtime:
             findings.append(Finding(
                 foreman.name, "P4", foreman.name,
                 f"denied {foreman.last_log}", [foreman.last_log], None))
-        if foreman.unread and foreman.interactive:
+        if foreman.work and foreman.interactive:
             findings.append(Finding(
                 foreman.name, "P5", BROOKS, "unread, interactive",
-                [f"unread {len(foreman.unread)}: {' '.join(foreman.unread)}",
+                [f"unread {len(foreman.work)}: {' '.join(foreman.work)}",
                  "interactive: whoever sits in the session reads them"],
                 None))
         findings.append(gate_wait(foreman, drainer_owner, procs, locks))
@@ -367,32 +395,53 @@ def evaluate(foremen, procs, locks, main_info, now, stalled=frozenset()):
 
 
 def confirm(findings, ledger):
-    """(confirmed, new ledger): the model's Observe and Report.
+    """(starts, ends, new ledger): the model's Observe and Report.
 
-    An entry holds `seen`, its sightings `count` (at most CONFIRM_AT) and
-    the fingerprint `reported`; an entry no finding matches is dropped.
-    The new ledger already marks the confirmed findings as reported; scan
-    undoes that for a send that failed.
+    A state starts at a finding's CONFIRM_AT-th consecutive sighting with
+    one fingerprint and ends at its ABSENT_AT-th consecutive absence; each
+    is reported once, and a changed fingerprint inside a state is not. An
+    entry holds `seen`, `count`, `absent`, `active` and the `foreman`,
+    `predicate` and `owner` of the finding. The new ledger already marks
+    the starts as active and the ends as gone; scan undoes that for a send
+    that failed.
     """
-    new, confirmed = {}, []
+    new, starts, ends = {}, [], []
+    keys = set()
     for finding in findings:
         key = f"{finding.foreman}|{finding.predicate}"
+        keys.add(key)
         old = ledger.get(key, {})
+        active = old.get("active", bool(old.get("reported")))
         count = old.get("count", 0) + 1 \
             if old.get("seen") == finding.fingerprint else 1
         count = min(count, CONFIRM_AT)
-        reported = old.get("reported")
-        if count >= CONFIRM_AT and reported != finding.fingerprint:
-            confirmed.append(finding)
-            reported = finding.fingerprint
+        if count >= CONFIRM_AT and not active:
+            starts.append(finding)
+            active = True
         new[key] = {"seen": finding.fingerprint, "count": count,
-                    "reported": reported}
-    return confirmed, new
+                    "absent": 0, "active": active,
+                    "foreman": finding.foreman,
+                    "predicate": finding.predicate, "owner": finding.owner}
+    for key, old in ledger.items():
+        if key in keys or not old.get("active", bool(old.get("reported"))):
+            continue
+        absent = min(old.get("absent", 0) + 1, ABSENT_AT)
+        if absent >= ABSENT_AT and old.get("foreman"):
+            ends.append(Finding(old["foreman"], old["predicate"],
+                                old["owner"], "", [], None))
+        elif absent < ABSENT_AT:
+            new[key] = dict(old, absent=absent)
+    return starts, ends, new
 
 
 def append_log(path, line):
     with open(path, "a", encoding="utf-8") as f:
         f.write(line + "\n")
+
+
+def describe_end(finding):
+    return (f"liveness scan: {finding.foreman} {finding.predicate} ended; "
+            f"owner {finding.owner}")
 
 
 def describe(finding):
@@ -419,11 +468,24 @@ def resolve(value):
     return value() if callable(value) else value
 
 
+def write_waiting(path, foremen):
+    """The coordinators waiting for admission, for the dashboard: a
+    deferred coordinator with work."""
+    waiting = [{"foreman": f.name, "reason": f.deferred.get("reason"),
+                "at": f.deferred.get("at")}
+               for f in foremen if f.deferred is not None and f.work
+               and not f.interactive]
+    temp = path + ".tmp"
+    with open(temp, "w", encoding="utf-8") as out:
+        json.dump({"waiting": waiting}, out, sort_keys=True)
+    os.replace(temp, path)
+
+
 def scan(cache_dir, procs, locks, main_info, ledger_path, log_path, lamport,
-         send, kill, now=time.time, stalled=(), waiting_path=None):
-    """One scan under an exclusive flock of the ledger. PROCS, LOCKS,
-    MAIN_INFO and NOW (epoch seconds) are data or callables that read them,
-    called under the lock (the model's observe-after-lock)."""
+         send, kill, waiting_path=None):
+    """One scan under an exclusive flock of the ledger. PROCS, LOCKS and
+    MAIN_INFO are data or callables that read them, called under the lock
+    (the model's observe-after-lock)."""
     with open(ledger_path, "a+", encoding="utf-8") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         f.seek(0)
@@ -434,15 +496,27 @@ def scan(cache_dir, procs, locks, main_info, ledger_path, log_path, lamport,
         foremen = read_foremen(cache_dir)
         seen_at = {x.name: x.last_offset for x in foremen}
         findings = evaluate(foremen, resolve(procs), resolve(locks),
-                            resolve(main_info), resolve(now))
-        confirmed, new = confirm(findings, ledger)
-        for finding in confirmed:
+                            resolve(main_info))
+        starts, ends, new = confirm(findings, ledger)
+        for finding in ends:
+            key = f"{finding.foreman}|{finding.predicate}"
+            try:
+                send(recipient(finding, cache_dir, lamport),
+                     describe_end(finding))
+            except Exception as e:
+                new[key] = dict(ledger[key], absent=ABSENT_AT)
+                append_log(log_path, f"send failed {finding.foreman} "
+                           f"{finding.predicate} end: {e}")
+                continue
+            append_log(log_path, f"end {finding.foreman} "
+                       f"{finding.predicate} owner {finding.owner}")
+        for finding in starts:
             key = f"{finding.foreman}|{finding.predicate}"
             try:
                 send(recipient(finding, cache_dir, lamport),
                      describe(finding))
             except Exception as e:
-                new[key]["reported"] = ledger.get(key, {}).get("reported")
+                new[key]["active"] = ledger.get(key, {}).get("active", False)
                 append_log(log_path, f"send failed {finding.foreman} "
                            f"{finding.predicate}: {e}")
                 continue
@@ -450,11 +524,11 @@ def scan(cache_dir, procs, locks, main_info, ledger_path, log_path, lamport,
                        f"{finding.predicate} owner {finding.owner}")
             if finding.remedy and finding.remedy[0] == "kill":
                 cli = finding.remedy[1]
-                now = read_foreman(finding.foreman, os.path.join(
+                latest = read_foreman(finding.foreman, os.path.join(
                     cache_dir, finding.foreman + ".session.json"))
-                if (now.last_event != "result" or not now.unread
-                        or now.last_offset != seen_at[finding.foreman]
-                        or now.unread_mtime > now.turns_mtime):
+                if (latest.last_event != "result" or not latest.unread
+                        or latest.last_offset != seen_at[finding.foreman]
+                        or latest.unread_mtime > latest.turns_mtime):
                     append_log(log_path, f"kill {cli.pid} skipped: "
                                f"{finding.foreman} moved on")
                     continue
@@ -464,12 +538,14 @@ def scan(cache_dir, procs, locks, main_info, ledger_path, log_path, lamport,
                                f"{finding.predicate}")
                 except OSError as e:
                     append_log(log_path, f"kill {cli.pid} failed: {e}")
+        if waiting_path:
+            write_waiting(waiting_path, foremen)
         f.seek(0)
         f.truncate()
         f.write(json.dumps(new, sort_keys=True))
         f.flush()
         os.fsync(f.fileno())
-    return confirmed
+    return starts
 
 
 def read_procs():
@@ -625,9 +701,13 @@ def run(cache_dir):
              os.path.join(cache_dir, name + ".session.json"), text],
             env=env, check=True)
 
+    dashboard = os.environ.get("DCFS_DASHBOARD_DIR") or os.path.expanduser(
+        "~/.cache/dcfs-dashboard")
     return scan(cache_dir, read_procs, read_locks, read_main_info,
                 os.path.join(cache_dir, LEDGER), os.path.join(cache_dir, LOG),
-                LAMPORT, send, kill_pidfd)
+                LAMPORT, send, kill_pidfd,
+                waiting_path=os.path.join(dashboard, WAITING)
+                if os.path.isdir(dashboard) else None)
 
 
 def after_event(cache_dir, environ, run=run):

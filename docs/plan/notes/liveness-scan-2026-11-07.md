@@ -12,7 +12,7 @@ already happen, no timers.
 - Per STATE: `STATE.inbox/` (names matching 20 digits), `STATE.mark` (names a
   turn is reading), `STATE.turns.jsonl` (the CLI's output), `STATE.drain.log`,
   and `mode` in STATE (`"interactive"` or not), and `STATE.deferred` (a
-  coordinator whose admission was refused; present or not).
+  coordinator whose admission was refused: JSON with `reason` and `at`).
 - The process table, from `/proc` (pid, ppid, start ticks, argv), passed in as
   data so a test supplies a fixture.
 - `/proc/locks`, as data: each flock with its holder pid and the pids blocked
@@ -21,7 +21,9 @@ already happen, no timers.
   and mtime.
 
 Unread messages of a foreman = names in `STATE.inbox/` minus names in
-`STATE.mark`.
+`STATE.mark`. Its *work* is the unread messages that are not the scan's own
+reports (text starting `liveness scan: `): a report the scan wrote into an
+inbox is no work for the coordinator, and P3 and P5 count only work.
 
 ## Predicates (a finding is one foreman and one predicate)
 
@@ -51,13 +53,14 @@ Unread messages of a foreman = names in `STATE.inbox/` minus names in
   time and the pid) other than main's `code_identity`; with no line of its
   own, a start before main's files. Report only,
   once per set of drainer pids. Owner: Corbato.
-- P3 undelivered: unread messages, `mode` not interactive, no live drainer,
-  and no `STATE.deferred` (a deferred coordinator waits for admission, a
-  stated reason the sweep retries, however old its unread). Until F983 an
-  older deferral was P3 once per oldest unread; each sweep's try cleared
-  it for a scan, and on 2026-11-15 Corbato got 219 notices in six hours
-  he could not act on (Main 491).
-  Report only. Owner: Corbato.
+- P3 undelivered: work, `mode` not interactive, no live drainer, and no
+  `STATE.deferred` (a deferred coordinator waits for admission, a stated
+  reason the sweep retries, however old its unread). Until F983 an older
+  deferral was P3 once per oldest unread; each sweep's try cleared it for
+  a scan, and on 2026-11-15 Corbato got 219 notices in six hours he could
+  not act on (Main 491). A deferred coordinator is written to the
+  dashboard's `liveness_waiting.json` (`reason`, `at` per coordinator), not
+  to an inbox. Report only. Owner: Corbato.
 - P4 denied: the last line of `STATE.drain.log` is a hard
   `permission denied: ...` line and `turns.jsonl` is not newer than the log.
   Report only. Owner: the foreman itself.
@@ -88,25 +91,32 @@ A finding is *confirmed* at its second consecutive sighting with the same
 fingerprint (predicate, foreman, the evidence: the result's byte offset, pids;
 never the full unread list, which grows with the report). A transient state (a
 message about to be streamed in) vanishes before the second sighting, so it is
-never reported and the P1 remedy never fires on it. The ledger
-(`~/.cache/dcfs/liveness_scan.json`, under flock) holds, per (foreman,
-predicate): the fingerprint last seen and its sighting count, and the
-fingerprint last reported. A confirmed finding is reported to its owner's
-inbox once per fingerprint; a scan that no longer sees the predicate clears
-the entry, so the next occurrence is new. The remedy of P1 is applied once per
-fingerprint too. Every report and remedy is appended to
-`~/.cache/dcfs/liveness_scan.log`.
+never reported and the P1 remedy never fires on it.
+
+A report is edge-triggered. A *state* of a finding starts when it is
+confirmed and ends at the second consecutive scan that sees no such finding
+(a one-scan flap does not end it). The scan reports the start once and the
+end once (`liveness scan: FOREMAN PREDICATE ended; owner OWNER`), and
+nothing while the state lasts, a changed fingerprint inside it included. The
+ledger (`~/.cache/dcfs/liveness_scan.json`, under flock) holds, per
+(foreman, predicate): the fingerprint last seen, its sighting count, its
+absence count, whether the state is active and the finding's owner (for the
+end report). A report whose send fails is not marked, so the next scan sends
+it again. The remedy of P1 is applied at the start of its state only. Every
+report, end and remedy is appended to `~/.cache/dcfs/liveness_scan.log`.
 
 No finding's fingerprint carries the full unread list (P1, P3 and P5: it
-grows with every report, so each report would be a new finding). A
-finding goes to its owner when the owner has a session here, else to
-Lamport; P1 and P3 about the owner's own inbox go to Lamport, never into
-that inbox. When Lamport himself is the stuck foreman and Corbato has no
-session, the one report goes into Lamport's own inbox: the fingerprint is
-stable, so it is one message, not a loop.
+grows with every report, so each report would be a new finding). A finding
+goes to its owner when the owner has a session here, else to Lamport; P1 and
+P3 about the owner's own inbox go to Lamport, never into that inbox, and the
+scan's own messages are no work (see Inputs), so its reports cannot make the
+condition they report. When Lamport himself is the stuck foreman and Corbato
+has no session, the one report goes into Lamport's own inbox: a state is
+reported once, so it is one message, not a loop.
 
 Model: `formal/liveness_scan.tla` (concurrent scans under the ledger lock;
-at most one report per fingerprint episode; remedy only after a second
-sighting; a cleared state restarts the episode).
+at most one start and one end report per state; remedy only after a second
+sighting; a one-scan flap does not end a state, a changed fingerprint does
+not restart it; a failed send is retried).
 
 Lamport's two-hourly cron covers total silence (no event at all).
