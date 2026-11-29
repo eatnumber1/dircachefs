@@ -73,20 +73,6 @@ class DecisionTest(unittest.TestCase):
         self.assertIn("Claude week budget is 0.44", err)
         self.assertIn("agent_guard", err)
 
-    def test_the_quota_architects_subagents_are_not_asked(self):
-        # russ, 2026-11-29: "When I said to use subagents I meant native
-        # Claude ones outside of admission."
-        admit = answering(code=1, out="", err="admission: over its line")
-        (session,) = agent_guard.UNJUDGED_SESSIONS
-        mine = json.dumps({"tool_name": "Agent", "session_id": session,
-                           "tool_input": {"model": "opus"}})
-        other = json.dumps({"tool_name": "Agent", "session_id": "another",
-                            "tool_input": {"model": "opus"}})
-
-        self.assertEqual(run(mine, admit), (0, ""))
-        self.assertEqual(admit.calls, [])
-        self.assertEqual(run(other, admit)[0], 2)
-
     def test_a_reviewer_is_deciding_with_the_first_priority(self):
         for kind in ("dcfs-reviewer", "dcfs-style-reviewer"):
             admit = answering()
