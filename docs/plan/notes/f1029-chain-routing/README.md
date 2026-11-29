@@ -273,7 +273,7 @@ rewriting its body or treating its ignored `.review/` logs as evidence.
 The [green capture](captures/green.log) is the sole retained passing test
 capture: all ten routing targets, seven reservation/dashboard/priority/API
 targets, repository shape and commit subjects run uncached together at
-source tip `99c4efd08`. The subsequent capture-only
+source tip `392277121`. The subsequent capture-only
 commit records that run; it changes no production code or tests.
 It covers the restart regression and the integration changes in
 `26ab4610c` and `3af646809`, replacing the inaccessible `.review/rebased-*`
@@ -363,7 +363,7 @@ Answers to `docs/rules/checklist-coder.md`, for the changes after
     callers covered by existing foreman tests and the stronger assertion;
     the coverage baseline is unchanged.
 11. No committed fast-suite evidence is claimed. The sole passing evidence
-    covers the 19 targets of `captures/green.log` at `99c4efd08`.
+    covers the 19 targets of `captures/green.log` at `392277121`.
 12. Yes for subjects, rationale and model trailers; failing-first is not
     applicable to docs or the output-preserving refactor guarded above.
 13. Yes: results are captured, with no new mutation or coverage claim and
@@ -400,7 +400,7 @@ Answers for the commits after `d02553a1a`:
     existing tests cover ordinary waits. The baseline is unchanged.
 11. No committed fast-suite evidence is claimed. The sole passing committed
     capture is `captures/green.log`, measuring all 19 selected targets
-    uncached at `99c4efd08`.
+    uncached at `392277121`.
 12. No for the first tests-only body's failing output: it precedes the
     capture, and a harness correction required another tests-only commit.
     History is immutable by instruction. The fix body quotes the corrected
@@ -411,3 +411,47 @@ Answers for the commits after `d02553a1a`:
     only original argv is additionally allowed, as routing state.
 
 Delegated: none; no delegation lane was authorized for this repair.
+
+## Coder checklist for the prefix and evidence repair
+
+Answers for the new commits after `738310573`, using
+`docs/rules/checklist-coder.md`:
+
+1. Yes: the API test alone fails on old production in
+   `captures/waiting-api-route-red.log`. The prefix refactor preserves
+   behavior and needs no new failing-first run. No assertions weakened;
+   kernel-independent tooling uses the host exception, with no crash windows.
+2. Yes: repository rules, `tools/agents/README.md`'s gate documentation and
+   `docs/rules/process/evidence-from-captures.md` were read before use.
+3. Yes: no statistical methods added.
+4. Yes: no timer, sleep or retry loop added.
+5. Yes: the evidence distinguishes the Go and API tests and their production
+   revisions; unsupported historical suite claims were removed.
+6. Yes: `foreman.py:RESTART_PREFIX_LEN` is derived from `RESTART_PREFIX`,
+   which `restart_argv` uses to build the command. No copied numeric length
+   remains in the restart-tail callers; target counts match the capture.
+7. Yes: no backing operation or branch added; stale evidence text removed.
+8. No: no copied limit, unnecessary branch or scratch-script dependency.
+   The shared prefix was chosen over passing another argv through the caller
+   because existing restart consumers already hold the complete command.
+9. Yes: no Abseil-covered code written; the question is inapplicable.
+10. No guest coverage added: these are host-only tooling tests. Existing
+    assertions cover the refactor, including the API route and restart tail;
+    the coverage baseline is unchanged.
+11. Yes: the fast tools check passed locally (185 tests); its scratch log is
+    not retained as another committed passing capture. `captures/green.log`
+    is the sole passing capture: 19 targets uncached at `392277121`.
+12. Yes: new subjects name the owning row, bodies explain what and why and
+    carry the author trailer. The refactor is explicitly behavior-preserving;
+    the API reproduction is captured without rewriting its old fix body.
+13. Yes: results are captured, no restriction change or new coverage claim
+    is proposed, and the design alternative is recorded above.
+
+The direct `python3 -I tools/repo_shape.py` check also passes with
+`--pinned-guides` pointing to the exact `MODULE.bazel` Google styleguide
+archive downloaded and checksum-verified under `.review/`, following
+`third_party/google_styleguide/README.md`. The bare invocation requires
+that explicit guide path outside Bazel; `//tools:repo_shape_test` passes
+in the green capture with Bazel supplying it.
+
+Delegated: none; no delegation lane was authorized.
