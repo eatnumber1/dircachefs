@@ -3301,7 +3301,8 @@ POOL = "Anthropic API credit"
 NEXT_MONTH = "2026-12-10T00:00:00Z"
 
 
-LINE_NOW = datetime.datetime(2026, 12, 1, 0, 0, tzinfo=datetime.timezone.utc)
+LINE_NOW = datetime.datetime(2026, 12, 15, 0, 0,
+                             tzinfo=datetime.timezone.utc)
 LINE_WEEK = {"name": "Claude week", "kind": "weekly"}
 LINE_SESSION = {"name": "Gemini five-hour", "kind": "session"}
 LINE_DAILY = {"name": "Cloudflare Workers AI daily", "kind": "daily"}
@@ -3357,7 +3358,7 @@ class QuotaLineWorkerTest(unittest.TestCase):
         why = judged(LINE_WEEK, [line_reading(60, 84)])
         self.assertIn("Claude week is at 60.0%, over its line of 49.5%", why)
         # 60 of 99 is 60.6% of the week: 101.8 h in, 17.8 h from now.
-        self.assertIn("it opens about 2026-12-01T17:49Z", why)
+        self.assertIn("it opens about 2026-12-15T17:49Z", why)
 
     def test_a_window_start_admits(self):
         self.assertIsNone(
@@ -3409,6 +3410,36 @@ class QuotaLineCoordinatorTest(unittest.TestCase):
     def test_the_allowance_does_not_pass_line_end(self):
         self.assertIsNotNone(
             judged(LINE_WEEK, [line_reading(99.5, 1)], True))
+
+
+class QuotaLineRaisedAllowanceTest(unittest.TestCase):
+    """russ, 2026-11-29, of the coordinators' allowance: "We can raise it
+    for just this week": 30 points until the Claude week's reset on
+    2026-12-04T08:00Z, then 10 again."""
+
+    def test_the_raise_holds_until_the_reset_and_then_ends(self):
+        before = datetime.datetime(2026, 12, 4, 7, 0,
+                                   tzinfo=datetime.timezone.utc)
+        after = datetime.datetime(2026, 12, 4, 9, 0,
+                                  tzinfo=datetime.timezone.utc)
+        self.assertEqual(admission.coordinator_allowance(before), 30.0)
+        self.assertEqual(admission.coordinator_allowance(after), 10.0)
+
+    def test_a_turn_twenty_five_over_is_admitted_this_week_only(self):
+        # 84 of 168 hours left: the line is at 49.5.
+        this_week = datetime.datetime(2026, 11, 30, 20, 0,
+                                      tzinfo=datetime.timezone.utc)
+        rows = [line_reading(74.5, 84, now=this_week)]
+        self.assertIsNone(
+            admission.quota_refusal(LINE_WEEK, rows, True, this_week))
+        why = admission.quota_refusal(LINE_WEEK, rows, False, this_week)
+        self.assertIn("over its line", why)
+
+        later = datetime.datetime(2026, 12, 8, 0, 0,
+                                  tzinfo=datetime.timezone.utc)
+        rows = [line_reading(74.5, 84, now=later)]
+        why = admission.quota_refusal(LINE_WEEK, rows, True, later)
+        self.assertIn("plus 10 for a coordinator's turn", why)
 
 
 class QuotaLineShortWindowTest(unittest.TestCase):

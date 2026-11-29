@@ -1169,6 +1169,22 @@ LINE_END = 99.0
 # The points over its line a coordinator's turn is admitted at.
 COORDINATOR_ALLOWANCE = 10.0
 
+# russ, 2026-11-29, of that allowance: "We can raise it for just this
+# week". The Claude week stood 25 points over its line when the rule
+# landed, which 10 points would have held every coordinator out of for a
+# day. (points, from, until): until is that week's reset, after which the
+# allowance is COORDINATOR_ALLOWANCE again and this constant can go.
+RAISED_ALLOWANCE = (30.0, "2026-11-29T00:00:00Z", "2026-12-04T08:00:00Z")
+
+
+def coordinator_allowance(now):
+    """The points over its line a coordinator's turn is admitted at
+    `now`."""
+    points, start, end = RAISED_ALLOWANCE
+    if parse_time(start) <= now < parse_time(end):
+        return points
+    return COORDINATOR_ALLOWANCE
+
 # The percent at which any pool is used up.
 USED_UP = 100.0
 
@@ -1253,7 +1269,7 @@ def quota_refusal(pool, rows, coordinator, now):
     if now - parse_time(reading["when"]) > LINE_STALE:
         return ("%s has no reading in the last day, so its line cannot be "
                 "judged: refused (this pool only)" % name)
-    allowance = COORDINATOR_ALLOWANCE if coordinator else 0.0
+    allowance = coordinator_allowance(now) if coordinator else 0.0
     at = line_at(pool, reading["resets"], now)
     limit = min(at + allowance, LINE_END)
     if used <= limit:

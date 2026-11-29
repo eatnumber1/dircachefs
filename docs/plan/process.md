@@ -3651,6 +3651,9 @@ first.
     that coordinators can still send work to the other pools when their own
     pool is a little over, or when russ's own use has pushed it over. His
     use is never judged; it shows on the meter, and the project gives way.
+    Until the Claude week's reset on 2026-12-04 the allowance is 30 points
+    (russ, 2026-11-29: "We can raise it for just this week"); then it is
+    10 again (`RAISED_ALLOWANCE`).
   - **A shorter window (five-hour, daily) is not paced**: it admits until
     its reading says it is used up.
   - **Nothing is exempt.** An outage, a deciding review and a dispatching
