@@ -1,11 +1,12 @@
 # Chain-routing evidence
 
-Historical hashes below, except the retaken green run, are pre-rebase
-hashes; the parent note's
-"Rebase onto current main" table maps them to the rebased branch.
+Historical captures below use pre-rebase hashes; the parent note's
+"Rebase onto current main" table maps only the 23 original commits.
+The restart-argv red run and the replacement green run use post-rebase
+commits, not entries in that table.
 
-The branch's base is main
-`00f6f65fc26dab7e86ea38c10b32c0c07eeaaee5`.
+The original base was main `00f6f65fc26dab7e86ea38c10b32c0c07eeaaee5`;
+the rebased base is `a6c444e0fd1048e3fbcc780f9380c57141d8f24a`.
 
 - `red.log`: the tests commit `0f59a8f51803772741ecaa986c0c8437d186d408`
   ("F1029: tools/agents: tests: require the exact chain route"), with
@@ -17,28 +18,23 @@ The branch's base is main
   execute and fail. This supplies committed failing-first evidence for
   `a4c02bc9e`, `9f5e7d55f` and `f788741dc`, whose bodies cite ignored
   `.review/carbon-*.log` files. Those existing bodies are unchanged.
-- [green.log](green.log): rebased code and tests at `3af646809`, with
-  the note and capture documentation updates not yet committed.
-  This replaces the pre-rebase green run; no other capture was retaken.
-  All ten targets execute and pass;
-  `--nocache_test_results` makes this capture independent of prior caching.
+- [restart-argv-red.log](restart-argv-red.log): production at
+  `26ab4610c^` (`8de1efad6`), with `tools/agents/foreman_test.py` from
+  tests-only commit `71150b9f6`. Both new separator subcases fail, as
+  does the existing starter/reservation case. This supplies the missing
+  committed failing-first evidence for `26ab4610c`; its body is unchanged.
+- [green.log](green.log): the final source tip identified by its
+  `source-commit:` header, including the regression in `71150b9f6`.
+  All ten agent targets, repository shape and commit subjects execute
+  and pass together with `--nocache_test_results`. This is the sole
+  retained passing test capture and covers the integration fixes in
+  `26ab4610c` and `3af646809`, whose old bodies cite ignored logs,
+  as does `eff79e052`. Those bodies are unchanged.
 - [empty-flag-red.log](empty-flag-red.log): production at `69af5bd92`,
   with `tools/agents/model_chain_test.py` from `0bbf52221`. The target
   executes and fails because `flag_present_empty` does not yet exist.
   This supplies the missing red evidence for `0bbf52221` without changing
   its body or claiming the history check covered that later commit.
-- [advice-test-first.log](advice-test-first.log): the full capitalized
-  advice assertion later committed in `d84cb2344`, run on production the
-  worker reports as unchanged from `dcdf2d520`; the capture itself names no
-  commit or tree. The foreman target executes and passes before refactoring.
-- [final-targets.log](final-targets.log): the working tree subsequently
-  committed as `0f7e902d1`. All ten agent targets plus `repo_shape_test` and
-  `commit_subjects_test` pass; per-target lines distinguish executed and
-  cached results. Foreman has a 2700-second timeout.
-- [fast-suite.log](fast-suite.log): committed code and docs at `0f7e902d1`.
-  `bazel test --config=fast //tools/...` passes all 185 tests, with executed
-  and cached results distinguished. This replaces the unsupported full-suite
-  claim in the unchanged `50a052cd1` body with an identified measured tip.
 - [weakens.log](weakens.log): `//tools:weakens_tool` over
   `0f59a8f51803..HEAD` (first commit included); it
   lists the deleted sweep test cases and changed expected values and
@@ -50,7 +46,9 @@ The branch's base is main
   and all fourteen selected targets pass at last.
 
 The retaken green capture includes all rebased patches and integration
-fixes. The historical history capture ends at pre-rebase `0bbf52221`,
+fixes. Superseded passing captures `advice-test-first.log`,
+`final-targets.log` and `fast-suite.log` were removed, not kept beside it.
+The historical history capture ends at pre-rebase `0bbf52221`,
 but only checks targets changed in its selected first commit. The
 empty-flag change's red evidence is the separate `empty-flag-red.log`, not
 `test_first.log`.

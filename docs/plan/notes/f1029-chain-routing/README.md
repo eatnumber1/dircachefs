@@ -190,6 +190,10 @@ leaving its positional tail unchanged, as checked by
 `test_restart_flags_precede_the_saved_separator_and_positionals` and by
 `foreman_test.py:ChainRoutingTest` in
 `test_a_deferred_restart_preserves_positionals_after_the_separator`.
+`foreman_test.py:ForemanTest` in
+`test_restart_argv_keeps_reservation_and_detach_after_separator` pins both
+reservation spellings and detach flags after `--` for
+`foreman.py:restart_argv`, while removing those options before it.
 The deferred fixture's
 `test_a_model_less_orchestrator_repicks_its_default_reviewer` requires
 both copies of default worker demand to re-pick after chain removal;
@@ -224,7 +228,7 @@ not current launch instructions.
 
 ## Evidence
 
-Main is `00f6f65fc26dab7e86ea38c10b32c0c07eeaaee5`;
+The original main base was `00f6f65fc26dab7e86ea38c10b32c0c07eeaaee5`;
 [captures/README.md](captures/README.md) says which commit each capture
 is of. The [red capture](captures/red.log), taken on the tests commit
 over base production code, records eight failed targets.
@@ -234,23 +238,26 @@ with its parent's production code, records admission, foreman and
 deferred-launch targets failing. It replaces the inaccessible
 `.review/carbon-*.log` evidence cited in `a4c02bc9e`, `9f5e7d55f` and
 `f788741dc`; those commit bodies remain unchanged.
-The [green capture](captures/green.log) replaces the pre-rebase passing run
-with all ten targets passing on rebased code at `3af646809`, including
-`screen_driver_test`. Its header identifies the source commit; the note
-and capture documentation updates were present but not yet committed.
+The [restart-argv red capture](captures/restart-argv-red.log) runs the
+tests-only commit `71150b9f6` on production at `26ab4610c^` (`8de1efad6`).
+Both separator subcases fail because reservation and detach positionals
+are lost; the target also reports the existing starter/reservation failure.
+This supplies committed failing-first evidence for `26ab4610c` without
+rewriting its body or treating its ignored `.review/` logs as evidence.
+The [green capture](captures/green.log) is the sole retained passing test
+capture: all ten agent targets, repository shape and commit subjects run
+uncached together. Its header identifies the measured source commit.
+It covers the restart regression and the integration changes in
+`26ab4610c` and `3af646809`, replacing the inaccessible `.review/rebased-*`
+evidence cited by `3af646809` and `eff79e052`; their bodies stay unchanged.
 The [empty-flag red capture](captures/empty-flag-red.log) runs the test
 from `0bbf52221` against production at `69af5bd92`, before
 `model_chain.py:flag_present_empty` existed; the target fails on that
 missing symbol. This supplies committed red evidence for the ignored
 `.review/empty-flag-red.log` cited in the unchanged `0bbf52221` body.
-The [advice guard capture](captures/advice-test-first.log) records the
-full capitalized sentence assertion passing before the case-free constant
-refactor. Its header and body do not name a commit or tree; the unchanged
-production it ran against is `dcdf2d520`'s only by the worker's report.
-The [final target capture](captures/final-targets.log) passes all ten
-agent targets plus repository shape and commit subjects on the working
-tree committed as `0f7e902d1`; the [fast suite](captures/fast-suite.log)
-passes all 185 selected tools tests at committed tip `0f7e902d1`.
+The superseded `advice-test-first.log`, `final-targets.log` and
+`fast-suite.log` are removed rather than retained beside the passing
+capture. No current claim relies on those older passing runs.
 
 The tests commit carries a `Weakens:` trailer for the sweep tests the
 routing replaced and the refusal forms the reworked tests replaced;
@@ -260,12 +267,14 @@ The [test-first capture](captures/test_first.log) accepts the same range.
 
 ## Rebase onto current main
 
-Rebased all 23 commits, in order with unchanged messages, onto pinned main
-`a6c444e0fd1048e3fbcc780f9380c57141d8f24a`. The historical hashes in this
-README and `captures/README.md` are the pre-rebase ones, including the
-original base `00f6f65fc`. The table maps the complete branch range,
-including every branch commit cited by either README. Historical captures
-still describe their original runs, not runs of the rebased commits.
+The 23 original commits were rebased, in order with unchanged messages,
+onto pinned main `a6c444e0fd1048e3fbcc780f9380c57141d8f24a`.
+The table covers only those 23 rebased commits. Historical captures use
+pre-rebase hashes, including the original base `00f6f65fc`, and still
+describe their original runs, not runs of rebased commits. Later commits
+`26ab4610c`, `b5ebb6a4a`, `3af646809`, `eff79e052`, `71150b9f6` and the
+subsequent evidence updates are new commits on top, not table entries.
+In particular, `3af646809` and later cited commits use post-rebase hashes.
 
 | Pre-rebase | Rebased |
 |---|---|
@@ -298,10 +307,11 @@ still describe their original runs, not runs of the rebased commits.
 Answers to `docs/rules/checklist-coder.md`, for the changes after
 `dcdf2d520`:
 
-1. No failing-first run for the advice refactor: the full-sentence guard
-   already passes, as requested; the historical empty-flag red run is
-   captured separately. No tests weakened. These kernel-independent
-   tooling checks use the host exception; no crash windows are added.
+1. Yes for the restart regression: both new subcases fail on the parent
+   production code in `captures/restart-argv-red.log`. No failing-first
+   run for the output-preserving advice refactor is claimed. No tests
+   weakened. These kernel-independent tooling checks use the host
+   exception; no crash windows are added.
 2. Yes: repository rules and capture documentation read before use; no
    new tool or API introduced.
 3. Yes: no statistical methods added.
@@ -317,10 +327,12 @@ Answers to `docs/rules/checklist-coder.md`, for the changes after
 10. No guest coverage added: this is host-only tooling, with both advice
     callers covered by existing foreman tests and the stronger assertion;
     the coverage baseline is unchanged.
-11. Yes: the fast tools suite passes at `0f7e902d1`. The later commits
-    touch only this note, the captures and the F1029 review-findings ledger;
-    `//tools:repo_shape_test` and `//tools:commit_subjects_test` check
-    them, and the presubmit at the tip that lands runs both.
+11. Yes: the fast tools suite was rerun after `71150b9f6` (not retained
+    as a committed capture). Later integration commits do change code:
+    `26ab4610c` changes foreman and its tests, and `3af646809` changes
+    deferred launch. The sole passing evidence is `captures/green.log`,
+    covering the ten agent targets, `//tools:repo_shape_test` and
+    `//tools:commit_subjects_test` together on the final source tip.
 12. Yes for subjects, rationale and model trailers; failing-first is not
     applicable to docs or the output-preserving refactor guarded above.
 13. Yes: results are captured, with no new mutation or coverage claim and
