@@ -1,0 +1,43 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=all --ui_event_filters=+info --nocache_test_results --test_summary=short //tools/agents:dashboard_lanes_test //tools/agents:quota_reading_test //tools/agents:land_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: 9d9e21260, tree b5beb0294b80
+exit: 0
+date: 2026-11-29T11:16:08Z
+---
+INFO: Invocation ID: 7583121c-7744-47ac-a899-d14d74f7cff7
+INFO: Analyzed 3 targets (0 packages loaded, 11 targets configured).
+INFO: From Testing //tools/agents:quota_reading_test:
+==================== Test output for //tools/agents:quota_reading_test:
+....................
+----------------------------------------------------------------------
+Ran 20 tests in 0.036s
+
+OK
+================================================================================
+INFO: From Testing //tools/agents:dashboard_lanes_test:
+==================== Test output for //tools/agents:dashboard_lanes_test:
+.........................................................................................................................................................................................................................................................dashboard_lanes: python3 -I tools/agents/claude_usage.py timed out after 90s
+...............................................................................................
+----------------------------------------------------------------------
+Ran 344 tests in 8.314s
+
+OK
+================================================================================
+INFO: From Testing //tools/agents:land_test:
+==================== Test output for //tools/agents:land_test:
+...........................................................................................................................................................................
+----------------------------------------------------------------------
+Ran 171 tests in 95.229s
+
+OK
+================================================================================
+INFO: Found 3 test targets...
+INFO: Elapsed time: 96.709s, Critical Path: 95.76s
+INFO: 4 processes: 27 action cache hit, 1 internal, 6 linux-sandbox.
+INFO: Build completed successfully, 4 total actions
+//tools/agents:dashboard_lanes_test                                      PASSED in 8.7s
+//tools/agents:land_test                                                 PASSED in 95.7s
+//tools/agents:quota_reading_test                                        PASSED in 0.4s
+
+Executed 3 out of 3 tests: 3 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

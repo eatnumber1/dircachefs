@@ -1,0 +1,77 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=all --ui_event_filters=+info --nocache_test_results --test_summary=short //tools/agents:dashboard_lanes_test //tools/agents:quota_reading_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: a8af6d384, tree 34ae9ecfc5e8
+exit: 3
+date: 2026-11-29T11:00:28Z
+---
+INFO: Invocation ID: 2eeae2da-0d75-4aac-9d49-1b30717c52d4
+INFO: Analyzed 2 targets (0 packages loaded, 3314 targets configured).
+FAIL: //tools/agents:quota_reading_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/quota_reading_test/test.log)
+INFO: From Testing //tools/agents:quota_reading_test:
+==================== Test output for //tools/agents:quota_reading_test:
+..F.................
+======================================================================
+FAIL: test_a_meter_no_pool_names_is_neither_run_nor_printed (__main__.QuotaReadingTest.test_a_meter_no_pool_names_is_neither_run_nor_printed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/10706/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/quota_reading_test.runfiles/_main/tools/agents/quota_reading_test.py", line 184, in test_a_meter_no_pool_names_is_neither_run_nor_printed
+    self.assertNotIn("Ollama", text)
+AssertionError: 'Ollama' unexpectedly found in 'Claude session: 1% used, resets 2026-10-18T05:40:00Z\nClaude week: 57% used, resets 2026-10-23T08:00:00Z\nGemini week: 58% used, resets 2026-10-24T03:07:32Z\nGemini five-hour: 44% used, resets 2026-10-18T03:38:16Z\nagy Claude/GPT week: 56% used, resets 2026-10-24T19:55:29Z\nagy Claude/GPT five-hour: 100% used, resets 2026-10-18T02:20:58Z\nChatGPT Plus five-hour: 12.5% used, resets 2026-10-17T20:00:00Z\nChatGPT Plus week: 34% used, resets 2026-10-24T15:00:00Z\nOpenCode Go five-hour: 12.3% used, resets 2026-10-17T20:00:00Z\nOpenCode Go week: 45.6% used, resets 2026-10-24T15:00:00Z\nOpenCode Go month: 78.9% used, resets 2026-11-01T00:00:00Z\nCloudflare Workers AI daily: 25% used, resets 2026-11-03T00:00:00Z\nMiniMax five-hour: 1% used, resets 2026-11-04T08:56:09Z\nMiniMax week: 4% used, resets 2026-11-11T03:56:09Z\nOllama Pro month: 25% used, resets 2026-12-04T17:17:55Z\nAnthropic API credit: 12.5% used, resets 2026-12-10T00:00:00Z'
+
+----------------------------------------------------------------------
+Ran 20 tests in 0.012s
+
+FAILED (failures=1)
+================================================================================
+FAIL: //tools/agents:dashboard_lanes_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log)
+INFO: From Testing //tools/agents:dashboard_lanes_test:
+==================== Test output for //tools/agents:dashboard_lanes_test:
+...........................................................................................................................................................................................................................................F.....F.......dashboard_lanes: python3 -I tools/agents/claude_usage.py timed out after 90s
+........................................................FF......................................
+======================================================================
+FAIL: test_a_kept_row_of_a_meter_no_pool_names_is_dropped (__main__.QuotaCommandTest.test_a_kept_row_of_a_meter_no_pool_names_is_dropped)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/10707/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2659, in test_a_kept_row_of_a_meter_no_pool_names_is_dropped
+    self.assertNotIn("Ollama Pro month", rows)
+AssertionError: 'Ollama Pro month' unexpectedly found in {'Claude session': {'pool': 'Claude session', 'used_pct': 1, 'resets': '2026-10-18T05:40:00Z'}, 'Claude week': {'pool': 'Claude week', 'used_pct': 57, 'resets': '2026-10-23T08:00:00Z', 'read_at': '2026-10-17T15:00:00Z'}, 'Gemini week': {'pool': 'Gemini week', 'used_pct': 58, 'resets': '2026-10-24T03:07:32Z'}, 'Gemini five-hour': {'pool': 'Gemini five-hour', 'used_pct': 44, 'resets': '2026-10-18T03:38:16Z'}, 'agy Claude/GPT week': {'pool': 'agy Claude/GPT week', 'used_pct': 56, 'resets': '2026-10-24T19:55:29Z'}, 'agy Claude/GPT five-hour': {'pool': 'agy Claude/GPT five-hour', 'used_pct': 100, 'resets': '2026-10-18T02:20:58Z'}, 'ChatGPT Plus five-hour': {'pool': 'ChatGPT Plus five-hour', 'used_pct': 12.5, 'resets': '2026-10-17T20:00:00Z'}, 'ChatGPT Plus week': {'pool': 'ChatGPT Plus week', 'used_pct': 34.0, 'resets': '2026-10-24T15:00:00Z'}, 'OpenCode Go five-hour': {'pool': 'OpenCode Go five-hour', 'used_pct': 12.3, 'resets': '2026-10-17T20:00:00Z'}, 'OpenCode Go week': {'pool': 'OpenCode Go week', 'used_pct': 45.6, 'resets': '2026-10-24T15:00:00Z'}, 'OpenCode Go month': {'pool': 'OpenCode Go month', 'used_pct': 78.9, 'resets': '2026-11-01T00:00:00Z'}, 'Cloudflare Workers AI daily': {'pool': 'Cloudflare Workers AI daily', 'used_pct': 10, 'resets': '2026-10-18T00:00:00Z'}, 'MiniMax five-hour': {'pool': 'MiniMax five-hour', 'used_pct': 1.0, 'resets': '2026-11-04T08:56:09Z'}, 'MiniMax week': {'pool': 'MiniMax week', 'used_pct': 4.0, 'resets': '2026-11-11T03:56:09Z'}, 'Ollama Pro month': {'pool': 'Ollama Pro month', 'used_pct': 25.0, 'resets': '2026-12-04T17:17:55Z'}, 'Anthropic API credit': {'pool': 'Anthropic API credit', 'used_pct': 12.5, 'resets': '2026-12-10T00:00:00Z', 'starts': '2026-11-07T01:46:14Z'}}
+
+======================================================================
+FAIL: test_a_meter_no_pool_names_is_not_run (__main__.QuotaCommandTest.test_a_meter_no_pool_names_is_not_run)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/10707/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2643, in test_a_meter_no_pool_names_is_not_run
+    self.assertNotIn(self.OLLAMA, [cmd for cmd, _ in self.run_calls])
+AssertionError: ['python3', '-I', 'tools/agents/ollama_meter.py'] unexpectedly found in [['python3', '-I', 'tools/agents/claude_usage.py'], ['agy', '-p', '/usage'], ['python3', '-I', 'tools/agents/codex_meter.py', '--json'], ['python3', '-I', 'tools/agents/opencode_go.py'], ['python3', '-I', 'tools/agents/cloudflare_meter.py'], ['python3', '-I', 'tools/agents/minimax_meter.py'], ['python3', '-I', 'tools/agents/ollama_meter.py'], ['python3', '-I', 'tools/agents/console_balance.py', 'read', '--record'], ['gh', 'run', 'list', '--repo', 'eatnumber1/dircachefs', '--limit', '12', '--json', 'databaseId,headSha,conclusion,status,createdAt,workflowName,event']]
+
+======================================================================
+FAIL: test_unreadable_pools_run_every_meter (__main__.QuotaCommandTest.test_unreadable_pools_run_every_meter) [bad toml]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/10707/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2677, in test_unreadable_pools_run_every_meter
+    self.assertIn("pools", err.getvalue())
+AssertionError: 'pools' not found in ''
+
+======================================================================
+FAIL: test_unreadable_pools_run_every_meter (__main__.QuotaCommandTest.test_unreadable_pools_run_every_meter) [missing]
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/10707/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_test.runfiles/_main/tools/agents/dashboard_lanes_test.py", line 2677, in test_unreadable_pools_run_every_meter
+    self.assertIn("pools", err.getvalue())
+AssertionError: 'pools' not found in ''
+
+----------------------------------------------------------------------
+Ran 344 tests in 7.425s
+
+FAILED (failures=4)
+================================================================================
+INFO: Found 2 test targets...
+INFO: Elapsed time: 8.742s, Critical Path: 8.01s
+INFO: 5 processes: 16 action cache hit, 3 internal, 4 linux-sandbox.
+INFO: Build completed, 2 tests FAILED, 5 total actions
+//tools/agents:dashboard_lanes_test                                      FAILED in 7.9s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_test/test.log
+//tools/agents:quota_reading_test                                        FAILED in 0.3s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/quota_reading_test/test.log
+
+Executed 2 out of 2 tests: 2 fail locally.

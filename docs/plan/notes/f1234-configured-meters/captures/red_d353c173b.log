@@ -1,0 +1,53 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=all --ui_event_filters=+info --nocache_test_results --test_summary=short //tools/agents:dashboard_test //tools/agents:screen_driver_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: d353c173b, tree af306f60020f
+exit: 3
+date: 2026-11-29T11:17:40Z
+---
+INFO: Invocation ID: 29a0fa56-bfc3-46fc-9c89-0e9bccc55898
+INFO: Analyzed 2 targets (0 packages loaded, 24 targets configured).
+FAIL: //tools/agents:dashboard_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_test/test.log)
+INFO: From Testing //tools/agents:dashboard_test:
+==================== Test output for //tools/agents:dashboard_test:
+......................................................................................................................................................................................................................................F................................................................................................................................................................................................................................................................................
+======================================================================
+FAIL: test_a_minimax_pool_is_an_unknown_meter (__main__.LoadPoolsTest.test_a_minimax_pool_is_an_unknown_meter)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/10878/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_test.runfiles/_main/tools/agents/dashboard_test.py", line 651, in test_a_minimax_pool_is_an_unknown_meter
+    with self.assertRaisesRegex(ValueError, "meter must be one of"):
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 503 tests in 2.517s
+
+FAILED (failures=1)
+================================================================================
+FAIL: //tools/agents:screen_driver_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/screen_driver_test/test.log)
+INFO: From Testing //tools/agents:screen_driver_test:
+==================== Test output for //tools/agents:screen_driver_test:
+..................F...............................................................................................................................................................................
+======================================================================
+FAIL: test_a_minimax_entry_reads_no_meter (__main__.ChainGuardsTest.test_a_minimax_entry_reads_no_meter)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/10877/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/screen_driver_test.runfiles/_main/tools/agents/screen_driver_test.py", line 1926, in test_a_minimax_entry_reads_no_meter
+    self.assertEqual(len(screen_driver.production_guards(
+AssertionError: 2 != 1
+
+----------------------------------------------------------------------
+Ran 194 tests in 9.716s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 2 test targets...
+INFO: Elapsed time: 11.188s, Critical Path: 10.58s
+INFO: 5 processes: 16 action cache hit, 3 internal, 4 linux-sandbox.
+INFO: Build completed, 2 tests FAILED, 5 total actions
+//tools/agents:dashboard_test                                            FAILED in 3.4s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_test/test.log
+//tools/agents:screen_driver_test                                        FAILED in 10.5s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/screen_driver_test/test.log
+
+Executed 2 out of 2 tests: 2 fail locally.
