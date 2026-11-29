@@ -5,6 +5,14 @@ Historical captures below use pre-rebase hashes; the parent note's
 The restart-argv red run and the replacement green run use post-rebase
 commits, not entries in that table.
 
+- [restart-pick-red.log](restart-pick-red.log): production at
+  `d02553a1a`, with `tools/agents/foreman_test.py` from corrected
+  tests-only tip `c773a051e` (the regression starts in `d5f9bd576`).
+  The role-only launch waits on the Go Haiku entry, then its reservation
+  restart runs the changed free-model pick. The new model assertion fails.
+  `15c038689` preserves the admitted route; `5eadc6f93` keeps routing
+  environment separate from the five launcher identity variables.
+
 The original base was main `00f6f65fc26dab7e86ea38c10b32c0c07eeaaee5`;
 the rebased base is `a6c444e0fd1048e3fbcc780f9380c57141d8f24a`.
 

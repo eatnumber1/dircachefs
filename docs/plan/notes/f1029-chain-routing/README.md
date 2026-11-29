@@ -234,6 +234,15 @@ not current launch instructions.
 
 ## Evidence
 
+The [reservation-restart red capture](captures/restart-pick-red.log)
+measures production at `d02553a1a` with the tests from `c773a051e`.
+The tests-only commits `d5f9bd576` and `c773a051e` add the regression and
+correct its simulated Python command invocation, respectively. The child
+runs the changed free-model pick under the old Go reservation, failing
+the admitted-model assertion. `15c038689` saves the admitted route;
+`5eadc6f93` separates routing state from launcher identity state without
+changing the existing five-name invariant.
+
 The original main base was `00f6f65fc26dab7e86ea38c10b32c0c07eeaaee5`;
 [captures/README.md](captures/README.md) says which commit each capture
 is of. The [red capture](captures/red.log), taken on the tests commit
@@ -350,3 +359,40 @@ The body of `0f7e902d1` says the first `repo_shape` run caught an overlong
 line. That run is not captured and nothing depends on it.
 
 Delegated: none; the brief names no delegation lane.
+
+## Coder checklist for reservation restarts
+
+Answers for the commits after `d02553a1a`:
+
+1. Yes: the corrected regression fails on unchanged production, without
+   weakening tests. These kernel-independent tooling tests use the host
+   exception; no filesystem protocol or crash window changes.
+2. Yes: repository rules, `bazel_gate.py` usage and the existing restart,
+   routed-child and launch-schema implementations were read before use.
+3. Yes: no statistics added.
+4. Yes: no timers, sleeps or retries added.
+5. Yes: documentation cites the reserved-role regression and production
+   symbols; capture provenance is recorded beside the capture.
+6. Yes: no bound changes. The three-element command prefix comes from
+   `foreman.py:restart_argv`; the five launcher names remain unchanged.
+7. Yes: no backing operation changes. A role waiting on admission reaches
+   the new branch; the regression fails without it. Non-role waits keep
+   their existing path, and deferred records keep typed argv.
+8. No: no copied limit, unnecessary alternate path or scratch dependency.
+9. Yes: no Abseil-covered code was written; the question is inapplicable.
+10. No guest coverage added: these are host tooling tests, not guest code.
+    The regression covers the new branch and validates the launch schema;
+    existing tests cover ordinary waits. The baseline is unchanged.
+11. Yes: the fast tools suite passes after separating routing environment
+    from launcher identity. Its first run caught the five-name invariant;
+    that test and its expected count remain unchanged.
+12. No for the first tests-only body's failing output: it precedes the
+    capture, and a harness correction required another tests-only commit.
+    History is immutable by instruction. The fix body quotes the corrected
+    failing run; every new subject, rationale and model trailer is present.
+13. Yes: the report names captured results and the alternative of refusing
+    a changed pick. The launcher environment restriction was traced to
+    `admission_reservations.py:check_launch` and its no-credentials test;
+    only original argv is additionally allowed, as routing state.
+
+Delegated: none; no delegation lane was authorized for this repair.
