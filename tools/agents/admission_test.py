@@ -2880,6 +2880,19 @@ class DispatchPaceTest(unittest.TestCase):
         self.assertEqual(self.turns()["t1"]["pool"], "Shared")
         self.assert_paced(self.turn("gray", "t2", model="seat/shared"))
 
+    def test_a_pool_drawn_with_an_unfed_pool_the_turn_draws_is_barred(self):
+        # yubaba/m draws Yubaba and Shared, as above. Brooks's exempt turn
+        # for Shared fed nothing. Its next turn runs on seat/shared, which
+        # draws Shared itself, and is still not exempt for Yubaba.
+        self.pools(80.0, worker=self.yubaba() + '\n[[pool]]\n'
+                   'name = "Shared"\nkind = "session"\n'
+                   'meter = "availability_mark"\nconcurrency = 2\n'
+                   'routes = ["yubaba/m", "seat/shared"]\n')
+        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
+        self.assertEqual(self.turns()["t1"]["pool"], "Shared")
+        self.complete("t1")
+        self.assert_paced(self.turn("brooks", "t2", model="seat/shared"))
+
     def test_exempt_turns_are_at_most_the_pools_slots(self):
         self.pools(80.0, worker=self.yubaba("concurrency = 2\n"))
         self.assertEqual(self.turn("brooks", "t1"), (0, ""))
