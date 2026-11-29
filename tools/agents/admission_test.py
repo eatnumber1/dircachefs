@@ -2448,8 +2448,9 @@ class DispatchPaceTest(unittest.TestCase):
     coordinator's turn passes its seat's week pace line while a worker
     pool sits idle with room, and the ceiling still applies; an exempt
     turn holds the pool's free slot while it runs, and a coordinator whose
-    exempt turn launched nothing there is not exempt for that pool again
-    until a turn of it launches there (formal/admission_dispatch_pace.tla).
+    exempt turn launched nothing there is exempt for no pool until a turn
+    of it launches on each pool it left so (the F1264 outage stop;
+    formal/admission_dispatch_pace.tla).
 
     Brooks, Gray and Abbe turn on the seat's week, at 80% against a line
     of 67.9% (48 hours before its reset) and a ceiling of 95%; their
@@ -2704,6 +2705,42 @@ class DispatchPaceTest(unittest.TestCase):
         self.assertEqual(self.turns()["t1"]["pool"], "Cloud")
         self.complete("t1")
         self.assert_paced(self.turn("brooks", "t2"))
+
+    def test_a_seat_is_exempt_again_only_once_each_unfed_pool_is_fed(self):
+        # F1264 outage stop: Brooks has two unfed pools, Cloud from t1 and
+        # Yubaba from t0, a record of the code before the stop. A launch
+        # on Yubaba feeds Yubaba alone; one on Cloud then frees the seat.
+        worker = (self.yubaba() + '\n[[pool]]\nname = "Cloud"\n'
+                  'kind = "session"\nmeter = "availability_mark"\n'
+                  'concurrency = 1\nproviders = ["cloud"]\n')
+        self.pools(80.0, worker=worker)
+        (self.root / "chains.toml").write_text(
+            '[dcfs-implementer]\nmodels = ["yubaba/m", "cloud/m", '
+            '"seat/m"]\n', encoding="utf-8")
+        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
+        self.assertEqual(self.turns()["t1"]["pool"], "Cloud")
+        self.complete("t1")
+        path = self.root / "reservations.json"
+        body = json.loads(path.read_text())
+        body["exemptions"]["brooks"]["Yubaba"] = {"turn": "t0",
+                                                  "fed": False}
+        path.write_text(json.dumps(body), encoding="utf-8")
+
+        def launch(turn, job, model):
+            # A turn under its line launches `job` on `model`.
+            self.pools(10.0, worker=worker)
+            self.assertEqual(self.turn("brooks", turn), (0, ""))
+            self.assertEqual(self.check(
+                "--reservation-id", job, "--coordinator", "brooks",
+                "--dispatching-turn", turn, model=model), (0, ""))
+            self.complete(job)
+            self.complete(turn)
+            self.pools(80.0, worker=worker)
+
+        launch("t2", "job-1", "yubaba/m")
+        self.assert_paced(self.turn("brooks", "t3"))
+        launch("t4", "job-2", "cloud/m")
+        self.assertEqual(self.turn("brooks", "t5"), (0, ""))
 
     def test_a_launch_by_its_turn_restores_the_exemption(self):
         self.assertEqual(self.turn("brooks", "t1"), (0, ""))
