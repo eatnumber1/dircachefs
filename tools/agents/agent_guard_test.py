@@ -204,14 +204,6 @@ class AdmissionTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("Claude week", err)
 
-    def test_a_deciding_subagent_with_no_reading_is_refused(self):
-        admit = self.admit(used_now=10, readings=0)
-
-        code, err = run(
-            hook(subagent_type="dcfs-reviewer"), admit)
-
-        self.assertEqual(code, 2)
-        self.assertIn("Claude week", err)
 
 
 class SettingsTest(unittest.TestCase):
@@ -250,14 +242,6 @@ class CommandTest(unittest.TestCase):
                 capture_output=True, check=False,
                 env={"HOME": home, "PATH": os.environ.get("PATH", "")})
 
-    def test_a_pool_with_no_reading_refuses_in_the_real_command(self):
-        done = self.command(
-            hook(model="opus"),
-            '[[pool]]\nname = "Claude week"\nkind = "weekly"\n'
-            'target = 95\nproviders = ["claude"]\n')
-
-        self.assertEqual(done.returncode, 2)
-        self.assertIn("Claude week", done.stderr)
 
     def test_no_pool_for_claude_admits_in_the_real_command(self):
         done = self.command(hook(model="opus"), "")

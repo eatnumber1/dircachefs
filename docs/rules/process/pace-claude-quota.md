@@ -1,71 +1,56 @@
 ---
 id: rule-pace-claude-quota
 kind: local
-mechanized: none
+mechanized: //tools/agents:admission_test
 audience: [orchestrator]
 strength: rule
 section: pace-claude-quota
 order: 10
 layout: bullet
-title: Claude quota: reserve and dependencies
+title: Quota: each pool is spent along its line
 index: process
 index_order: 640
 index_with: live-quota-readings
 ---
 
-**The Claude plan is the scarce resource** (the orchestrator runs on it and
-every coding agent does), and it is spent, never saved: russ, 2026-11-14,
-"I'm not asking you to save quota. I'm asking you to spend it well."
-Beside the physical checks (a pool's `concurrency` limit, model marks,
-fresh readings, the API credit ledger), admission
-(`tools/agents/admission.py`) holds it
-back for three reasons, not by a daily budget:
+**Each pool is spent along its line, and that is the whole quota rule**
+(russ, 2026-11-29: "I want you to redesign our quota spend regime. Look to
+achieve the goals with the simplest approach possible."; of this design:
+"For the quota redesign details and the visibility change, I approve it.").
+Quota is spent, never saved (russ, 2026-11-14: "I'm not asking you to save
+quota. I'm asking you to spend it well."), and free and paid pools are the
+same kind of thing (russ, 2026-11-14: "I view both free pools and paid
+pools as the same kind of perishable quotas, just with different
+windows.").
 
-- **russ's own interactive use** happens throughout the week (russ,
-  2026-10-16: "save a little bit (maybe 5-10%?) for unrelated interactive
-  use", then "my interactive use will happen throughout the week. That means
-  as we get close to quota reset, you should target getting closer to 100%
-  (maybe 95%?)"; 2026-10-18: "Since quotas reset on Friday, let's ramp up
-  spend on Thursday to try to get as close to 100% spent as possible
-  without going over. Don't worry about me doing out-of-band spend starting
-  on Thursday."). Until Thursday the ceiling is the pool's `target` (95%,
-  `pools.toml`) less his `reserve` (10 points, set in
-  `~/.config/dcfs/pools.toml`) times the share of the time left until
-  Thursday; from Thursday his reserve is gone and the ceiling is 99%, as
-  close to 100% as fits without reaching the hard limit. The week resets
-  Friday 00:00 PT now, so "Thursday" is read as the last 24 hours before the
-  reset (Main's reading of his words). No job passes the ceiling, a deciding
-  review included.
-- **The coordinator turns other pools' work needs later in the week.**
-  Spending another pool needs turns of the coordinators above it, and
-  those run on Claude. That is a dependency, so the quota held for it
-  emerges from the dependency (russ, 2026-11-14: "The relationship should
-  emergently produce reserved quotas too, since we may need to save Max to
-  spend Yubaba later in the week"): each coordinator in a dispatch chain,
-  Main at its root (F941), holds its measured cost per job for the queued
-  dependent jobs that its workers' pools, and its own pool, can still run
-  before the reset; the holder itself may spend its hold. No share is
-  chosen.
-- **Preferred work queued now.** Fit work is refused only when committed,
-  queued work earlier in russ's order of work
-  ([tests and tooling first](/docs/rules/process/tests-and-tooling-first.md))
-  would be displaced from the quota
-  before it expires (the scarcity witness, `admission_policy.py`).
+Admission (`tools/agents/admission.py check`, whose rule is its
+`quota_refusal`) reads each pool's meter and nothing else:
 
-A fourth refusal,
-[week-pool pacing](/docs/rules/process/pace-week-pools-until-planning.md),
-stands on top of them while the tracked setting `pace_week_pools` is on
-(F976 added it until F971's quota planning landed); its rule file says
-what F985 does on its date.
+- **A pool with a window of a week or more has a line**: 99% by the share
+  of its window gone. A worker's job is admitted while the pool's latest
+  reading is at or under the line.
+- **A coordinator's turn is admitted up to 10 points over the line**, so
+  that coordinators can still send work to the other pools when their own
+  pool is a little over, or when russ's own use has pushed it over. His
+  use is never judged; it shows on the meter, and the project gives way.
+- **A shorter window (five-hour, daily) is not paced**: it admits until
+  its reading says it is used up.
+- **Nothing is exempt.** An outage, a deciding review and a dispatching
+  turn are judged like any job. Nothing is reserved, no job's cost is
+  estimated, and nothing is held for later work. What runs when the line
+  is crossed finishes; the line is cumulative, so spending over it now is
+  a longer wait later.
+- **Each pool is judged alone.** A pool whose meter cannot be read refuses
+  its own jobs and no other pool's.
 
-Otherwise fit work is admitted (russ, 2026-11-14: "I view both free pools
-and paid pools as the same kind of perishable quotas, just with different
-windows. Both have work conservation properties."). The daily budget
-formula, the Monday to Wednesday targets and the reserve for red pushes
-this rule held until F958 are replaced by the three holds above; the
-Thursday ramp stays, as the ceiling above.
-The orchestrator itself is the largest consumer: lean turns, hands-on work
-delegated, Opus implementers only for protocol, identity, oracle and
-security-relevant work, Sonnet for routine implementation, Haiku for
-mechanical batches. Reviews are not paced down by path: they follow [one
-quality bar](/docs/rules/process/one-quality-bar.md).
+A refusal says how far over the line the pool is, when it opens, and which
+pools are open now. When your pool is refused, send the work to an open
+pool through the model chain's pick; do not wait for the refused one.
+
+A pool's concurrency limit and
+[one screen at a time](/docs/rules/process/one-screen-per-unchained-pool.md)
+still apply; they are not quota. The line's end, the allowance and the
+length of a stale reading are the constants above `quota_refusal`.
+A coordinator's turn costs its whole context on every tool call, and a
+worker's step costs a small one, often on another pool: hands-on work
+belongs to workers ([delegate down](/docs/rules/process/delegate-down.md)).

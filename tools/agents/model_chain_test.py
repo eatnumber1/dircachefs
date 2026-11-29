@@ -1987,21 +1987,6 @@ class CostPickTest(unittest.TestCase):
             err, "pick: admission gave no answer (cannot read the pools "
             "file); no entry is ranked last for a refusal\n")
 
-    def test_the_default_admission_view_reads_admissions_files(self):
-        self.implementer(facts(0.5, 3.0), facts(0.0, 3.0), facts(0.0, 3.0))
-        home = os.path.join(self.dir, "home")
-        os.makedirs(home)
-        pools = self.write(os.path.join(self.dir, "pools.toml"),
-                           '[[pool]]\nname = "PB week"\nkind = "weekly"\n'
-                           'providers = ["pb"]\n')
-        view = model_chain.default_admission_view(
-            {"HOME": home, "DCFS_POOLS": pools}, NOW)
-        code, out, err = self.run_tool(
-            "pick", "dcfs-implementer", admission_view=view)
-        # PB week has no reading, which admission answers with a refusal.
-        self.assertEqual((code, out), (0, "pa/mid#medium\n"))
-        self.assertIn("pick: ranked last: pb/large#medium (admission "
-                      "refuses it now: no reading of PB week", err)
 
     def test_a_foreman_not_yet_admitted_fills_no_pool_in_the_view(self):
         """formal/admission_one_slot.tla, Limit 1 (F1260).

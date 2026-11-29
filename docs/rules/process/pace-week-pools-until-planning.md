@@ -13,6 +13,12 @@ index_order: 645
 index_text: The week-pool pacing F976 added back sits behind one tracked setting, `pace_week_pools` (russ re-enabled it, 2026-11-16: "Do it. Re-enable pacing"; 2026-11-17: "Once I use the reset I want the protections re-enabled"); on its date (russ, relayed in Main 516: "Dec 15th sounds good") F985 has Main ask russ whatever the value, since deleting pacing is switching it off for good, which is russ's call (russ, 2026-11-20: "Off is mine"; its application to the date is the reading, not russ's words), and on russ's yes F985 deletes it (russ, relayed in Main 503: "When we remove pacing, let's initially just disable it, with a future date to delete it. That way we don't have to build it again if it becomes needed.").
 ---
 
+**Superseded on 2026-11-29** by
+[the quota line](/docs/rules/process/pace-claude-quota.md) (russ,
+2026-11-29: "You can delete the old code"): the setting `pace_week_pools`
+and every exemption below are no longer read by admission. This file goes
+with the old code.
+
 **Week-pool pacing is one tracked setting until it is deleted.**
 F976 added it back until quota planning landed (russ, 2026-11-14:
 "Yes, add back pacing until we have quota planning landed. Once that lands

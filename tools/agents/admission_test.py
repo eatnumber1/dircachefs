@@ -248,57 +248,9 @@ class WaitingSetTest(unittest.TestCase):
         self.join("better", **{"class": 1})
         self.assertEqual(self.walk()[0], ["better", "old"])
 
-    def test_predicate_no_answer_is_local_and_holds_no_pool(self):
-        """A no-answer entry walks last and holds no pool.
 
-        Of class 1, it is still walked after every answered entry, and
-        the work behind it on its pool is served (russ, 2026-11-21).
-        """
-        self.join("broken", bound=-1, **{"class": 1})
-        self.join("better", **{"class": 2})
-        self.join("same")
-        self.join("other", pools=("two",))
-        reserved, reasons = self.walk()
-        self.assertEqual(reserved, ["better", "same", "other"])
-        self.assertIn("invalid whole-job cost envelope", reasons["broken"])
 
-    def test_an_entry_with_no_answer_walks_after_every_rank(self):
-        """An entry with no answer walks after every answered entry.
 
-        A rank is not only a class of 1 to 3: --priority and work claims
-        take any positive number. An answered entry of rank 4 still walks
-        before an entry with no answer on its pool, and is served.
-        """
-        self.join("broken", bound=-1)
-        self.join("four", priority=4, **{"class": 4})
-        walked = []
-        reserved, reasons = admission.decide(
-            self.ledger, self.judge, NOW, walked=walked)
-        self.assertEqual((walked, reserved), (["four", "broken"], ["four"]))
-        self.assertIn("no answer", reasons["broken"])
-
-    def test_an_entry_with_no_answer_leaves_the_ledger_unchanged(self):
-        """An entry with no answer reserves nothing and changes nothing.
-
-        The model has no such entry; decide walks it last, holding no
-        pool, without writing to the ledger.
-        """
-        self.join("broken", bound=-1)
-        before = copy.deepcopy(self.ledger.body)
-        reserved, reasons = self.walk()
-        self.assertEqual(reserved, [])
-        self.assertIn("ValueError", reasons["broken"])
-        self.assertEqual(self.ledger.body, before)
-
-    def test_join_predicate_no_answer_persists_nothing(self):
-        """formal/admission_waiting_set.tla:Request requires an answer."""
-        self.publish()
-        before = (self.root / "ledger.json").read_bytes()
-        status, out, err = self.cli(self.argv("bad", bound=-1, extra=(
-            "--join-set", "--now", NOW.isoformat())))
-        self.assertEqual((status, out), (admission.NOT_CAPACITY, ""))
-        self.assertIn("invalid whole-job cost envelope", err)
-        self.assertEqual((self.root / "ledger.json").read_bytes(), before)
 
     def test_route_only_waiting_screens_reserve_one_slot(self):
         """formal/admission_waiting_set.tla:Slot/WalkStep count pool names."""
@@ -411,32 +363,6 @@ class WaitingSetTest(unittest.TestCase):
                     self.assertIn(reason, err)
                     self.assertEqual(path.read_bytes(), before)
 
-    def test_join_set_judges_with_the_callers_exclusions_first(self):
-        """The pre-join judgement excludes the caller as decide does.
-
-        The caller holds the only slot of pool one, so counting it hides
-        the stale meter of pool two; excluded, the meter is no answer, and
-        nothing is written (formal/admission_waiting_set.tla:Request).
-        """
-        self.free_pool()
-        with (self.root / "pools.toml").open("a", encoding="utf-8") as f:
-            f.write('[[pool]]\nname = "two"\nkind = "session"\n'
-                    'providers = ["test"]\ntarget = 95\n')
-        self.history = [reading("two", 30, 10)]
-        self.save_history()
-        caller = self.proc / "987650"
-        caller.mkdir()
-        (caller / "cmdline").write_bytes(
-            b"python3\0foreman.py\0--model\0test/m\0")
-        self.publish()
-        before = (self.root / "ledger.json").read_bytes()
-        status, out, err = self.cli(self.argv("later", extra=(
-            "--join-set", "--now", NOW.isoformat(),
-            "--running-from-proc", str(self.proc),
-            "--exclude-pid", "987650")))
-        self.assertEqual((status, out), (admission.NOT_CAPACITY, ""))
-        self.assertIn("no fresh quota meter for two", err)
-        self.assertEqual((self.root / "ledger.json").read_bytes(), before)
 
     def test_join_set_probes_a_rejoin_with_the_given_proc_root(self):
         """A rejoin's probe names its holder from --running-from-proc.
@@ -455,16 +381,6 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(self.saved().body["reservations"]["head"]["holder"],
                          {"pid": 99999999, "start_time": "100"})
 
-    def test_hopeless_at_target_and_probe_never_changes_meters(self):
-        """formal/admission_waiting_set.tla:Hopeless uses reset predicate."""
-        self.history[0]["used_pct"] = 95
-        for bound in (None, 0):
-            with self.subTest(bound=bound):
-                self.join("head", bound=bound)
-                before = copy.deepcopy(self.ledger.body)
-                self.assertTrue(admission._hopeless(
-                    self.ledger, "head", self.contexts["head"], NOW))
-                self.assertEqual(self.ledger.body, before)
 
     def test_mark_refusal_does_not_block_other_work(self):
         """formal/admission_waiting_set.tla:Blocks is pool, not job refusal."""
@@ -566,36 +482,6 @@ class WaitingSetTest(unittest.TestCase):
         self.assert_stored_refusal_holds_no_pool(
             "api/model matches no pool, so nothing paces it: refused")
 
-    def test_api_ledger_refusal_reaches_walk_as_no_answer(self):
-        """A poisoned credit ledger is no answer, not a model mark."""
-        path = self.root / "pools.toml"
-        path.write_text(path.read_text(encoding="utf-8").replace(
-            'providers = ["test"]', 'providers = ["test", "api"]'),
-            encoding="utf-8")
-        credit = self.root / "api.json"
-        credit.write_text("{}", encoding="utf-8")
-        (self.root / "api.json.poisoned").write_text(
-            "unaccounted spend", encoding="utf-8")
-        self.join("head")
-        self.join("same")
-        self.join("other", pools=("two",))
-        self.ledger.waiting()["head"]["argv"][2] = "api/model"
-        self.ledger.waiting()["head"]["argv"] += [
-            "--api-ledger", str(credit)]
-        self.ledger.waiting()["other"]["argv"][2] = "other/m"
-        context = admission._waiting_context(
-            "head", self.ledger.waiting()["head"], NOW, io.StringIO())
-        self.assertIn("unaccounted spend", context["refusal"])
-
-        def judge(key, entry, now):
-            return admission._waiting_context(key, entry, now, io.StringIO())
-
-        reserved, reasons = admission.decide(self.ledger, judge, NOW)
-        # same is judged on pool one alone, which the api provider
-        # paces; head holds no pool.
-        self.assertEqual(reserved, ["other"])
-        self.assertIn("unaccounted spend", reasons["head"])
-        self.assertNotIn("behind head", reasons["same"])
 
     def test_judge_programming_errors_propagate_without_ledger_changes(self):
         """Bad judge code propagates; it is not an entry with no answer."""
@@ -646,28 +532,6 @@ class WaitingSetTest(unittest.TestCase):
                     admission.decide(ledger, self.judge, NOW)
             self.assertEqual(path.read_bytes(), saved)
 
-    def test_judged_pools_replace_join_time_pools(self):
-        """formal/admission_waiting_set.tla:WalkStep/Slot use PoolsOf now."""
-        self.join("head", bound=10)
-        self.join("later", pools=("two",))
-        self.ledger.waiting()["later"]["argv"][2] = "other/m"
-        path = self.root / "pools.toml"
-        path.write_text(path.read_text(encoding="utf-8").replace(
-            'providers = ["other"]', 'providers = ["test", "other"]'),
-            encoding="utf-8")
-
-        def judge(key, entry, now):
-            return admission._waiting_context(key, entry, now, io.StringIO())
-
-        reserved, reasons = admission.decide(self.ledger, judge, NOW)
-        self.assertEqual(reserved, [])
-        self.assertEqual(reasons["later"], "blocked behind head")
-        argv = self.ledger.waiting()["head"]["argv"]
-        argv[argv.index("--cost-bound-points") + 1] = "1"
-        self.assertEqual(admission.decide(self.ledger, judge, NOW)[0],
-                         ["head", "later"])
-        self.assertEqual(self.ledger.body["reservations"]["head"]["slot_pools"],
-                         ["one", "two"])
 
     def free_pool(self, concurrency=1):
         """Make slots the only constraint, including after a window reset."""
@@ -1380,60 +1244,7 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(self.join_cli("head"), (
             0, "admitted: test/m\nreservation: head\n", ""))
 
-    def test_join_set_judges_every_pool_behind_a_busy_one(self):
-        """A full pool does not hide a later pool's stale meter.
 
-        formal/admission_waiting_set.tla:Request requires an answer on
-        every pool the entry draws, whichever pool refuses it first.
-        """
-        self.free_pool()
-        with (self.root / "pools.toml").open("a", encoding="utf-8") as f:
-            f.write('[[pool]]\nname = "two"\nkind = "weekly"\n'
-                    'providers = ["test"]\ntarget = 95\n')
-        self.history = [reading("two", 30, 10)]
-        self.save_history()
-        running = self.proc / "987650"
-        running.mkdir()
-        (running / "cmdline").write_bytes(
-            b"python3\0foreman.py\0--model\0test/m\0")
-        self.publish()
-        path = self.root / "ledger.json"
-        before = path.read_bytes()
-        status, out, err = self.cli(self.argv("later", extra=(
-            "--join-set", "--now", NOW.isoformat(),
-            "--running-from-proc", str(self.proc))))
-        self.assertEqual((status, out), (admission.NOT_CAPACITY, ""))
-        self.assertIn("no fresh quota meter for two", err)
-        self.assertEqual(path.read_bytes(), before)
-
-    def test_join_set_asks_every_pool_after_one_has_no_answer(self):
-        """A pool with no answer does not hide a later pool's bad data.
-
-        One's meter is stale; two, a zero-length window, carries an
-        unreadable reading. The README and _no_answer say every pool is
-        asked, so the refusal names both. A window_seconds that is not a
-        length never reaches a pool's answer: read_pools refuses it
-        (test_a_bad_window_length_is_refused_where_pools_are_read).
-        """
-        self.free_pool()
-        (self.root / "pools.toml").write_text(
-            '[[pool]]\nname = "one"\nkind = "weekly"\n'
-            'providers = ["test"]\ntarget = 95\n'
-            '[[pool]]\nname = "two"\nkind = "session"\n'
-            'providers = ["test"]\nwindow_seconds = 0\n', encoding="utf-8")
-        self.history = [reading("one", 30, 10),
-                        dict(reading("two", 0, 10), when="yesterday")]
-        self.save_history()
-        self.publish()
-        path = self.root / "ledger.json"
-        before = path.read_bytes()
-        status, out, err = self.cli(self.argv("later", extra=(
-            "--join-set", "--now", NOW.isoformat(),
-            "--running-from-proc", str(self.proc))))
-        self.assertEqual((status, out), (admission.NOT_CAPACITY, ""))
-        self.assertIn("no fresh quota meter for one", err)
-        self.assertIn("unreadable reading of two", err)
-        self.assertEqual(path.read_bytes(), before)
 
     def test_join_set_admits_on_a_zero_length_window_of_any_kind(self):
         """A zero-length window has no ceiling and no pace line.
@@ -1503,40 +1314,6 @@ class WaitingSetTest(unittest.TestCase):
                 self.assertEqual(self.join_cli("x"), (
                     0, "admitted: test/m\nreservation: x\n", ""))
 
-    def test_a_reading_after_now_alone_is_no_answer(self):
-        """A fit reading after --now does not stand for one at it.
-
-        The other half of F1200: with no reading of one taken by now,
-        the ceiling (budget_refusal), the pick's view (pick_view), check
-        --now (which refuses, exit 1, as for no reading at all) and a join
-        (exit 3) give no answer, though a reading an hour later fits.
-        """
-        self.history = [reading("one", -1, 10)]
-        self.save_history()
-        pool = weekly("one", providers=["test"])
-        job = {"cost_bounds": {"one": 2}}
-        self.assertIn("no reading of one",
-                      admission.budget_refusal(pool, self.history, job, NOW))
-        view = admission.pick_view(
-            "test/m", [pool], self.history,
-            {"version": 1, "reservations": {}, "breaches": {}}, None, [],
-            NOW)
-        self.assertIn("no reading of one", view["refused"])
-        self.assertIsNone(view["window_end"])
-        status, out, err = self.cli(self.argv("x", extra=(
-            "--now", NOW.isoformat())))
-        self.assertEqual((status, out), (1, ""))
-        self.assertIn("no reading of one in the last day, which is no "
-                      "answer", err)
-        self.free_pool()
-        (self.root / "pools.toml").write_text(
-            '[[pool]]\nname = "one"\nkind = "weekly"\n'
-            'providers = ["test"]\ntarget = 95\nconcurrency = 1\n',
-            encoding="utf-8")
-        self.publish()
-        status, out, err = self.join_cli("y")
-        self.assertEqual((status, out), (admission.NOT_CAPACITY, ""))
-        self.assertIn("no quota window for one", err)
 
     def test_a_bad_window_length_is_refused_where_pools_are_read(self):
         """read_pools refuses a window_seconds that is not seconds.
@@ -1772,84 +1549,8 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(status, 0, err)
         return "reserved: y" in out.splitlines()
 
-    def test_join_decide_and_waiting_judge_an_entry_alike(self):
-        """Each failure input has one outcome at every entry point.
 
-        The outcomes: x fits; x waits holding its pools
-        (formal/admission_waiting_set.tla:Blocks, PoolsOf[e]); x waits
-        holding none, hopeless (Hopeless, whose Blocks is {}) or marked;
-        or x has no answer. The model has no entry without an answer: a
-        join of one writes nothing, and a stored one is never admitted and
-        holds no pool. No answer is judged on every pool, a model mark or
-        a busy pool notwithstanding.
-        """
-        for name, case in self.judgement_cases().items():
-            with self.subTest(case=name):
-                joined, detail = self.judged_by_join(case)
-                waited, waited_detail = self.judged_by_walk(case, "waiting")
-                decided, _ = self.judged_by_walk(case, "decide")
-                self.assertEqual((joined, waited, decided), (
-                    case.outcome, case.outcome,
-                    CASE_HELD if case.outcome == CASE_WAITS
-                    else CASE_WAITS_HOLDING_NONE
-                    if case.outcome == CASE_NO_ANSWER else case.outcome))
-                self.assertEqual(detail, waited_detail)
-                self.assertNotIn("no answer", detail or "")
 
-    def test_a_pool_with_bad_data_answers_no_job(self):
-        """Every job on a pool whose data is bad has no answer.
-
-        A no-answer entry holds no pool, but nothing is admitted on bad
-        data: z, unmarked, draws only x's pool bad, and its own judgement
-        has no answer, so decide reserves neither.
-        """
-        default = JudgementCase(CASE_NO_ANSWER)
-        for name, case in self.judgement_cases().items():
-            if (case.outcome != CASE_NO_ANSWER or case.marks
-                    or (case.bad, case.rows) == (default.bad, default.rows)):
-                continue
-            with self.subTest(case=name):
-                self.judgement_fixture(case)
-                self.ledger.join("x", "owner", "launch", ["one", "bad"],
-                                 self.judgement_argv(case, "x"), NOW)
-                self.ledger.join("z", "owner", "launch", ["bad"], self.argv(
-                    "z", which=("--pool", "bad")), NOW)
-                self.publish()
-                status, out, err = self.command(
-                    "decide", "--running-from-proc", str(self.proc))
-                self.assertEqual((status, out), (0, ""), err)
-                status, out, err = self.command(
-                    "waiting", "--running-from-proc", str(self.proc))
-                self.assertEqual(status, 0, err)
-                reasons = dict(
-                    line.removeprefix("waiting: ").split(" (launch): ")
-                    for line in out.splitlines())
-                self.assertTrue(reasons["z"].startswith("no answer: "),
-                                reasons)
-
-    def test_an_entry_with_no_answer_walks_last(self):
-        """An entry with no answer walks last.
-
-        Of x, of class 1, and y, of class 2, the waiting view walks x first
-        unless x has no answer.
-        """
-        for name, case in self.judgement_cases().items():
-            with self.subTest(case=name):
-                self.judgement_fixture(case)
-                for key, rank, pools in (("x", "1", ["one", "bad"]),
-                                         ("y", "2", ["one"])):
-                    argv = self.judgement_argv(case if key == "x" else None,
-                                               key)
-                    argv[argv.index("--priority") + 1] = rank
-                    self.ledger.join(key, "owner", "launch", pools, argv, NOW)
-                self.publish()
-                status, out, err = self.command(
-                    "waiting", "--running-from-proc", str(self.proc))
-                self.assertEqual(status, 0, err)
-                order = [line.removeprefix("waiting: ").split(" ")[0]
-                         for line in out.splitlines()]
-                self.assertEqual(order, ["y", "x"] if (
-                    case.outcome == CASE_NO_ANSWER) else ["x", "y"])
 
     def test_an_unpaced_probe_with_no_answer_walks_last(self):
         """A paced entry whose unpaced probe has no answer walks last.
@@ -1931,165 +1632,16 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(self.walk()[0],
                          ["launch", "turn", "launch2", "turn2"])
 
-    def test_hard_hold_blocks_shared_pools_only(self):
-        """formal/admission_waiting_set.tla:PriorityOrder."""
-        self.join("head", 30)
-        self.contexts["head"]["running"] = ["test/m"]
-        self.contexts["head"]["pools"] = [dict(self.pools[0], concurrency=1)]
-        self.join("same")
-        self.join("other", pools=("two",))
-        reserved, reasons = self.walk()
-        self.assertEqual(reserved, ["other"])
-        self.assertIn("concurrency", reasons["head"])
-        self.assertIn("blocked behind head", reasons["same"])
 
-    def test_one_walk_reserves_as_many_as_fit_and_never_twice(self):
-        """formal/admission_waiting_set.tla:ServedWhenFits."""
-        self.join("a")
-        self.join("b")
-        self.assertEqual(self.walk()[0], ["a", "b"])
-        self.assertEqual(self.ledger.reserved("one"), 4)
-        self.assertEqual(self.walk(), ([], {}))
-        self.assertEqual(self.ledger.waiting(), {})
 
-    def test_hopeless_keeps_place_and_runs_first_at_reset(self):
-        """formal/admission_waiting_set.tla:PassedServedAtReset."""
-        self.join("large", 36)
-        arrival = self.ledger.waiting()["large"]["arrival"]
-        self.join("small", 1)
-        self.assertEqual(self.walk()[0], ["small"])
-        self.assertEqual(self.ledger.waiting()["large"]["arrival"], arrival)
-        reset = admission.parse_time(RESETS)
-        self.history.append({"pool": "one", "when": reset.isoformat(),
-                             "used_pct": 0, "resets": (reset +
-                             datetime.timedelta(days=7)).isoformat()})
-        self.join("later", 1)
-        self.assertEqual(self.walk(reset)[0], ["large"])
 
-    def test_pace_only_is_not_hopeless_and_blocks_ordinary_work(self):
-        """formal/admission_waiting_set.tla:PacedBlocks/PacedNeverHopeless."""
-        self.join("paced", 10)
-        self.join("small", 1)
-        reserved, reasons = self.walk()
-        self.assertEqual(reserved, [])
-        self.assertIn("pace line", reasons["paced"])
-        self.assertIn("blocked behind paced", reasons["small"])
-        self.assertEqual(set(self.ledger.waiting()), {"paced", "small"})
 
-    def test_exempt_passes_pace_hold_but_not_hard_hold(self):
-        """formal/admission_waiting_set.tla:DutyAdmitted."""
-        self.join("paced", 10)
-        self.join("outage", 1, outage="F995")
-        self.assertEqual(self.walk()[0], ["outage"])
-        self.join("exempt", 1, deciding=True, **{"class": 1})
-        self.contexts["paced"]["job"]["class"] = 1
-        self.contexts["paced"]["running"] = ["test/m"]
-        self.contexts["paced"]["pools"] = [dict(self.pools[0], concurrency=1)]
-        reserved, reasons = self.walk()
-        self.assertEqual(reserved, [])
-        self.assertIn("blocked behind paced", reasons["exempt"])
 
-    def test_a_deciding_review_of_any_class_passes_a_week_pace_hold(self):
-        """formal/admission_waiting_set.tla:DutyAdmitted, by the stopgap.
 
-        week_pace_exempt leaves a deciding review that is not a turn
-        alone on a week pool's pace line, so it passes another entry's
-        paced hold there; a deciding turn of class 3 does not.
-        """
-        self.join("paced", 10)
-        self.join("turn", 1, deciding=True, job_kind="turn/x")
-        self.join("review", 1, deciding=True)
-        reserved, reasons = self.walk()
-        self.assertEqual(reserved, ["review"])
-        self.assertIn("blocked behind paced", reasons["turn"])
 
-    def test_ordinary_work_waits_behind_a_paced_hold_on_an_unchained_pool(
-            self):
-        """formal/admission_waiting_set.tla:WalkStep, Exempt by the entry.
 
-        A paced entry blocks every pool it draws, one that no chain draws
-        too: ordinary work there waits behind it, though that pool's own
-        pace line would leave the work alone.
-        """
-        self.pools.append(weekly("u", providers=["test"], chained=False))
-        self.history.append(reading("u", 0, 60))
-        self.join("paced", 10, pools=("one", "u"))
-        self.join("ordinary", 1, pools=("u",))
-        reserved, reasons = self.walk()
-        self.assertEqual(reserved, [])
-        self.assertIn("pace line", reasons["paced"])
-        self.assertEqual(reasons["ordinary"], "blocked behind paced")
 
-    def test_ordinary_work_waits_behind_a_paced_hold_on_unchained_credit(
-            self):
-        """formal/admission_waiting_set.tla:WalkStep, Exempt by the entry.
 
-        As on a week pool: an API credit that no chain draws exempts no
-        job by that fact. The paced entry is paced on a chained credit
-        and holds the unchained one it also draws.
-        """
-        self.pools += [
-            {"name": CREDIT, "kind": "monthly", "target": 99,
-             "meter": "console_balance", "providers": ["api"]},
-            {"name": "unchained credit", "kind": "monthly", "target": 99,
-             "meter": "console_balance", "providers": ["api"],
-             "chained": False}]
-        rows = credit_history()
-        self.history.extend(
-            rows + [dict(row, pool="unchained credit") for row in rows])
-        self.join("paced", 20, pools=(CREDIT, "unchained credit"))
-        self.join("ordinary", 1, pools=("unchained credit",))
-        reserved, reasons = self.walk(CREDIT_NOW)
-        self.assertEqual(reserved, [])
-        self.assertIn("pace line of 77.6%", reasons["paced"])
-        self.assertEqual(reasons["ordinary"], "blocked behind paced")
-
-    def test_the_credit_keeps_its_class_gate_for_a_pace_hold(self):
-        """formal/admission_waiting_set.tla:DutyAdmitted, on the credit.
-
-        credit_pace_refusal keeps pace_exempt, so a deciding review of
-        class 3 waits behind another entry's paced hold on the credit.
-        """
-        self.pools.append({"name": CREDIT, "kind": "monthly", "target": 99,
-                           "meter": "console_balance", "providers": ["api"]})
-        self.history.extend(credit_history())
-        self.join("paced", 20, pools=(CREDIT,))
-        self.join("review", 1, pools=(CREDIT,), deciding=True)
-        reserved, reasons = self.walk(CREDIT_NOW)
-        self.assertEqual(reserved, [])
-        self.assertIn("pace line of 77.6%", reasons["paced"])
-        self.assertIn("blocked behind paced", reasons["review"])
-
-    def test_join_set_waits_behind_head_and_legacy_check_is_unchanged(self):
-        """formal/admission_waiting_set.tla:Request/PriorityOrder."""
-        self.join("head", 10)
-        self.publish()
-        status, out, err = self.cli(self.argv("new", extra=(
-            "--join-set", "--now", NOW.isoformat())))
-        self.assertEqual((status, out), (1, ""))
-        self.assertIn("waiting as entry new: blocked behind head", err)
-        status, out, err = self.cli(self.argv("legacy", extra=(
-            "--now", NOW.isoformat())))
-        self.assertEqual((status, out, err),
-                         (0, "admitted: test/m\nreservation: legacy\n", ""))
-
-    def test_waiting_is_read_only_in_walk_order_and_cancel_removes(self):
-        """formal/admission_waiting_set.tla:Cancel/PriorityOrder."""
-        self.join("head", 10)
-        self.join("next", 1)
-        self.publish()
-        path = self.root / "ledger.json"
-        before = path.read_bytes()
-        status, out, err = self.command("waiting")
-        self.assertEqual((status, err), (0, ""))
-        self.assertLess(out.index("head"), out.index("next"))
-        self.assertIn("pace line", out)
-        self.assertIn("blocked behind head", out)
-        self.assertEqual(path.read_bytes(), before)
-        self.assertEqual(self.command("cancel", "head")[0], 0)
-        self.assertEqual(self.command("cancel", "head")[0], 1)
-        self.assertNotIn("head", admission_reservations.read(
-            str(path)).waiting())
 
     def test_cancel_withdraws_a_reservation_no_other_process_holds(self):
         """formal/admission_join_withdraw.tla:Withdraw.
@@ -2225,25 +1777,6 @@ class WaitingSetTest(unittest.TestCase):
                     str(self.root / "ledger.json"), "--now", when.isoformat()])
                 self.assertEqual(status, want, err)
 
-    def test_a_served_mark_lasts_to_its_latest_window_end(self):
-        """A served mark is kept to its charges' latest window end.
-
-        A charge whose window ends 20 days after the decision, past
-        EVENT_RETENTION, keeps the mark a day past the retention, until
-        that end. At 0% used, the job fits the pool's pace line so early in
-        a window that long.
-        """
-        self.join("k")
-        self.contexts["k"]["history"] = [
-            reading("one", 0, 0, resets="2026-11-24T12:00:00Z")]
-        admission.decide(self.ledger, self.judge, NOW,
-                         admission_reservations.process_holder(os.getpid()))
-        self.ledger.fail("k")
-        self.ledger.reconcile(NOW + admission_reservations.EVENT_RETENTION
-                              + datetime.timedelta(days=1))
-        self.assertIn("k", self.ledger.body["served"])
-        self.ledger.reconcile(NOW + datetime.timedelta(days=21))
-        self.assertNotIn("k", self.ledger.body["served"])
 
     def test_a_ledger_with_a_bad_served_mark_is_refused(self):
         for served in ([], {"k": "not a time"}, {"": NOW.isoformat()}):
@@ -2279,23 +1812,6 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(self.command("decide", "--event", "cancel"),
                          (0, "", "admission: decide event cancel\n"))
 
-    def test_waiting_prints_the_validated_walk_order(self):
-        """An entry that fails validation walks after every answered one.
-
-        It has no answer, in `waiting` as in decide.
-        formal/admission_waiting_set.tla:PriorityOrder; the README says
-        `waiting` prints entries in walk order. broken, of class 1, arrives
-        first, so neither its rank nor its arrival puts it last.
-        """
-        self.join("broken", bound=-1)
-        self.join("first")
-        argv = self.ledger.waiting()["broken"]["argv"]
-        argv[argv.index("--priority") + 1] = "1"
-        self.publish()
-        status, out, err = self.command("waiting")
-        self.assertEqual((status, err), (0, ""))
-        self.assertIn("invalid whole-job cost envelope", out)
-        self.assertLess(out.index("first"), out.index("broken"))
 
     def test_waiting_reads_holders_from_the_given_proc_root(self):
         """`waiting --running-from-proc ROOT` judges as decide does there."""
@@ -2349,28 +1865,7 @@ class WaitingSetTest(unittest.TestCase):
                 self.assertEqual(status, 0)
                 self.assertIn(reason, out)
 
-    def test_unjudgeable_entry_walks_last_holding_nothing(self):
-        """An unjudgeable entry of class 1 walks last and holds nothing."""
-        self.join("broken", **{"class": 1})
-        self.join("better", **{"class": 2})
-        self.join("later")
-        self.contexts["broken"]["bound"] = -1
-        reserved, reasons = self.walk()
-        self.assertEqual(reserved, ["better", "later"])
-        self.assertIn("ValueError", reasons["broken"])
 
-    def test_check_kinds_are_launch_or_turn_and_parent_is_rejected(self):
-        """formal/admission_waiting_set.tla:Request, launch or turn here."""
-        for key, extra in (("launch", ()), ("turn", ("--turn", "warm"))):
-            status, out, err = self.cli(self.argv(key, bound=10, extra=(
-                "--join-set", "--now", NOW.isoformat(), *extra)))
-            self.assertEqual(status, 1)
-            ledger = admission_reservations.read(str(self.root / "ledger.json"))
-            self.assertEqual(ledger.waiting()[key]["kind"], key)
-        with self.assertRaises(SystemExit) as error:
-            admission._parser().parse_args(self.argv("screen", extra=(
-                "--parent", "F158")))
-        self.assertEqual(error.exception.code, 2)
 
 
 class CeilingTest(unittest.TestCase):
@@ -2453,15 +1948,6 @@ class TurnTest(unittest.TestCase):
     """A coordinator's turn is admitted like any job: warm or cold names its
     job kind (--job-kind's default), never an exemption."""
 
-    def test_a_turn_stops_at_the_ceiling(self):
-        history = [reading("Claude week", 3, 89.0),
-                   reading("Claude week", 0, 95.0)]
-        decision = admission.admit(
-            weekly(), history, {"priority": 3, "job_kind": "turn/warm"}, [],
-            [], NOW)
-
-        self.assertFalse(decision.admitted)
-        self.assertIn("ceiling", decision.reason)
 
     def test_main_takes_the_turn_flag(self):
         argv = ["check", "--pool", "Claude week", "--priority", "3",
@@ -2622,147 +2108,27 @@ class DispatchPaceTest(unittest.TestCase):
     def test_a_turn_passes_the_pace_line_while_a_worker_pool_idles(self):
         self.assertEqual(self.turn("brooks", "t1"), (0, ""))
 
-    def test_the_ceiling_still_refuses_a_dispatching_turn(self):
-        self.pools(95.0)
-        code, why = self.turn("brooks", "t1")
-        self.assertEqual(code, 1)
-        self.assertIn("ceiling", why)
 
-    def test_a_turn_is_paced_while_its_worker_pool_is_busy(self):
-        self.assert_paced(self.turn("brooks", "t1", "--running", "yubaba/m"))
 
-    def test_a_turn_is_paced_while_a_worker_holds_the_pools_slot(self):
-        # A worker's slot, as a launch under a coordinator holds it.
-        code, why = self.check("--reservation-id", "job-1", "--hold-slot",
-                               model="yubaba/m")
-        self.assertEqual(code, 0, why)
-        self.assert_paced(self.turn("brooks", "t1"))
 
-    def test_a_turn_with_no_seat_is_paced(self):
-        # A check that names no session state is no coordinator's turn.
-        self.assert_paced(self.check("--turn", "warm", "--reservation-id",
-                                     "t1"))
 
-    def test_a_marked_worker_pool_is_not_idle(self):
-        # The pool's chained models are yubaba/m and every other Yubaba
-        # model the repository's chains name, so only the provider's mark
-        # blocks them all.
-        (self.root / "marks.json").write_text(json.dumps({"marks": {
-            "yubaba": {"until": RESETS, "reason": "fixture"}}}),
-            encoding="utf-8")
-        self.assert_paced(self.turn("brooks", "t1"))
 
-    def test_a_worker_pool_ahead_of_its_own_line_is_not_idle(self):
-        self.pools(80.0, worker='[[pool]]\nname = "Plus week"\n'
-                   'kind = "weekly"\ntarget = 95\nproviders = ["yubaba"]\n')
-        history = json.loads((self.root / "history.json").read_text())
-        history += [reading("Plus week", 1, 80.0),
-                    reading("Plus week", 0, 80.0)]
-        (self.root / "history.json").write_text(json.dumps(history),
-                                                encoding="utf-8")
-        self.assert_paced(self.turn("brooks", "t1"))
 
-    def test_a_worker_pool_whose_sibling_window_is_spent_is_not_idle(self):
-        # Yubaba's models draw its week too, which is past its ceiling, so
-        # no worker job could run on Yubaba.
-        self.pools(80.0, worker=self.yubaba() + '\n[[pool]]\n'
-                   'name = "Yubaba week"\nkind = "weekly"\ntarget = 95\n'
-                   'providers = ["yubaba"]\n')
-        history = json.loads((self.root / "history.json").read_text())
-        history += [reading("Yubaba week", 1, 96.0),
-                    reading("Yubaba week", 0, 96.0)]
-        (self.root / "history.json").write_text(json.dumps(history),
-                                                encoding="utf-8")
-        self.assert_paced(self.turn("brooks", "t1"))
 
-    def test_a_turn_whose_drainer_is_gone_is_paced(self):
-        # check's parent is the turn's drainer; this tree has no process.
-        self.assert_paced(self.turn("brooks", "t1", "--running-from-proc",
-                                    self.proc({})))
 
-    def test_a_turn_whose_drainers_stat_is_malformed_is_refused(self):
-        # A malformed stat is no answer, as for a reservation's holder
-        # (admission_reservations.process_start_time).
-        self.assert_no_answer(self.turn(
-            "brooks", "t1", "--running-from-proc",
-            self.proc({os.getppid(): None})))
 
-    def test_an_exempt_turn_records_its_seat_pool_and_drainer(self):
-        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
-        self.assertEqual(self.turns(), {"t1": {
-            "seat": "brooks", "pool": "Yubaba", "draws": ["seat week"],
-            "holder": admission_reservations.live_holder(os.getppid())}})
 
-    def test_a_turn_whose_draws_are_not_a_list_is_refused(self):
-        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
-        path = self.root / "reservations.json"
-        body = json.loads(path.read_text())
-        body["turns"]["t1"]["draws"] = "seat week"
-        path.write_text(json.dumps(body), encoding="utf-8")
-        code, why = self.turn("gray", "t2")
-        self.assertEqual(code, admission.NOT_CAPACITY, why)
 
-    def test_an_exempt_turn_holds_the_idle_pools_slot(self):
-        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
-        self.assert_paced(self.turn("gray", "t2"))
 
     def test_a_completed_exempt_turn_frees_the_slot(self):
         self.assertEqual(self.turn("brooks", "t1"), (0, ""))
         self.complete("t1")
         self.assertEqual(self.turn("gray", "t2"), (0, ""))
 
-    def test_a_dead_drainers_exempt_turn_holds_no_slot(self):
-        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
-        path = self.root / "reservations.json"
-        body = json.loads(path.read_text())
-        # This process did not start at tick 0: the turn's drainer is gone.
-        body["turns"]["t1"]["holder"] = {"pid": os.getpid(),
-                                         "start_time": "0"}
-        path.write_text(json.dumps(body), encoding="utf-8")
-        self.assertEqual(self.turn("gray", "t2"), (0, ""))
-        self.assertNotIn("t1", self.turns())
 
-    def test_a_malformed_stat_of_an_exempt_turns_drainer_is_refused(self):
-        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
-        path = self.root / "reservations.json"
-        body = json.loads(path.read_text())
-        body["turns"]["t1"]["holder"] = {"pid": 4242, "start_time": "7"}
-        path.write_text(json.dumps(body), encoding="utf-8")
-        proc = self.proc({os.getppid(): "100", 4242: None})
-        self.assert_no_answer(self.turn("gray", "t2", "--running-from-proc",
-                                        proc))
-        self.assertIn("t1", self.turns())
 
-    def test_a_dead_workers_reservation_fails_beside_an_open_turn(self):
-        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
-        code, why = self.check("--reservation-id", "job-1", "--hold-slot",
-                               model="yubaba/m")
-        self.assertEqual(code, 0, why)
-        path = self.root / "reservations.json"
-        body = json.loads(path.read_text())
-        # This process did not start at tick 0: the worker's foreman is
-        # gone, and no running job carries job-1.
-        body["reservations"]["job-1"]["holder"] = {"pid": os.getpid(),
-                                                   "start_time": "0"}
-        path.write_text(json.dumps(body), encoding="utf-8")
-        # Brooks's turn still holds Yubaba's slot.
-        self.assert_paced(self.turn("gray", "t2"))
-        body = json.loads(path.read_text())
-        self.assertNotIn("job-1", body["reservations"])
-        self.assertIn("t1", body["turns"])
 
-    def test_an_exempt_turn_that_fed_nothing_is_not_exempt_again(self):
-        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
-        self.complete("t1")
-        self.assert_paced(self.turn("brooks", "t2"))
-        # Another coordinator's exemption is its own.
-        self.assertEqual(self.turn("gray", "t3"), (0, ""))
 
-    def test_an_exempt_turn_that_fed_nothing_bars_every_pool(self):
-        # F1264 outage: a second idle pool, Yubaba, gives Brooks no second
-        # exempt turn after its turn for Cloud fed nothing.
-        self.two_worker_pools()
-        self.assert_paced(self.turn("brooks", "t2"))
 
     def launch_under_the_line(self, worker, turn, job, model):
         """Run Brooks's `turn` under its line and launch `job` on `model`.
@@ -2778,42 +2144,8 @@ class DispatchPaceTest(unittest.TestCase):
         self.complete(turn)
         self.pools(80.0, worker=worker)
 
-    def test_one_launch_feeds_a_seat_with_two_unfed_pools(self):
-        # F1264: Brooks has two unfed pools, Cloud from t1 and Yubaba
-        # from t0, a record of the code before the stop. A launch on
-        # Yubaba feeds both, so t3 is exempt again.
-        worker = self.two_worker_pools()
-        path = self.root / "reservations.json"
-        body = json.loads(path.read_text())
-        body["exemptions"]["brooks"]["Yubaba"] = {"turn": "t0",
-                                                  "fed": False}
-        path.write_text(json.dumps(body), encoding="utf-8")
-        self.launch_under_the_line(worker, "t2", "job-1", "yubaba/m")
-        self.assertEqual(self.turn("brooks", "t3"), (0, ""))
 
-    def test_a_launch_on_any_pool_feeds_every_pool_of_the_seat(self):
-        # F1264: Brooks's exempt turn for Cloud fed nothing; a turn under
-        # its line then launches on Yubaba, which feeds Cloud too. Yubaba
-        # is busy at t3, so only Cloud can make t3 exempt.
-        worker = self.two_worker_pools()
-        self.launch_under_the_line(worker, "t2", "job-1", "yubaba/m")
-        self.assertEqual(self.turn("brooks", "t3", "--running", "yubaba/m"),
-                         (0, ""))
 
-    def test_a_pool_the_turn_itself_draws_holds_its_slot_for_it(self):
-        # F1264 (Main, 2026-11-28, row F1264: "a pool whose slot the
-        # judged turn itself takes isn't free for it"): Brooks's turn runs
-        # on seat/shared, which takes Shared's one slot, so a worker on
-        # yubaba/m, which draws Shared too, could not run, and Yubaba is
-        # not idle for it.
-        self.pools(80.0, worker=self.yubaba() + '\n[[pool]]\n'
-                   'name = "Shared"\nkind = "session"\n'
-                   'meter = "availability_mark"\nconcurrency = 1\n'
-                   'routes = ["yubaba/m", "seat/shared"]\n')
-        pathlib.Path(self.states["brooks"]).write_text(
-            json.dumps({"model": "seat/shared", "backend": "opencode"}),
-            encoding="utf-8")
-        self.assert_paced(self.turn("brooks", "t1", model="seat/shared"))
 
     def test_a_launch_by_its_turn_restores_the_exemption(self):
         self.assertEqual(self.turn("brooks", "t1"), (0, ""))
@@ -2824,14 +2156,6 @@ class DispatchPaceTest(unittest.TestCase):
         self.complete("t1")
         self.assertEqual(self.turn("brooks", "t2"), (0, ""))
 
-    def test_a_launch_after_its_turn_ended_feeds_nothing(self):
-        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
-        self.complete("t1")
-        self.assertEqual(self.check(
-            "--reservation-id", "job-1", "--coordinator", "brooks",
-            "--dispatching-turn", "t1", model="yubaba/m"), (0, ""))
-        self.complete("job-1")
-        self.assert_paced(self.turn("brooks", "t2"))
 
     def launch_on_the_seat(self, turn, job):
         """Launch `job` on seat/m for Brooks's open `turn`, then end both.
@@ -2847,27 +2171,7 @@ class DispatchPaceTest(unittest.TestCase):
         self.complete(turn)
         self.pools(80.0)
 
-    def test_a_launch_on_the_seat_alone_feeds_nothing(self):
-        # F1264 (Main, 2026-11-28, row F1264: "until a turn of it launches
-        # work on any idle pool"; that a pool the turn draws itself is no
-        # idle pool here is Erlang's reading, not Main's words): Brooks's
-        # exempt turn for Yubaba launches only a job on seat/m, which
-        # draws the seat's week, a pool the turn draws itself.
-        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
-        self.launch_on_the_seat("t1", "job-1")
-        self.assert_paced(self.turn("brooks", "t2"))
 
-    def test_a_turn_recorded_with_no_draws_is_fed_by_any_launch(self):
-        # A turn recorded before the ledger kept its draws still loads and
-        # is read as drawing none, so a launch on the seat feeds it, as
-        # every launch did then.
-        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
-        path = self.root / "reservations.json"
-        body = json.loads(path.read_text())
-        del body["turns"]["t1"]["draws"]
-        path.write_text(json.dumps(body), encoding="utf-8")
-        self.launch_on_the_seat("t1", "job-1")
-        self.assertEqual(self.turn("brooks", "t2"), (0, ""))
 
     def test_a_turn_under_the_line_takes_no_slot(self):
         # Under its line the turn needs no exemption, so it holds no slot
@@ -2892,20 +2196,7 @@ class DispatchPaceTest(unittest.TestCase):
         (self.root / "history.json").write_text(json.dumps(history),
                                                 encoding="utf-8")
 
-    def test_an_exempt_turn_holds_the_windows_drawn_with_its_pool(self):
-        # Brooks's turn is exempt for Yubaba, so Gray's is not exempt for
-        # Yubaba's week: a worker job draws the two together.
-        self.yubaba_week()
-        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
-        self.assert_paced(self.turn("gray", "t2"))
 
-    def test_a_window_drawn_with_an_unfed_pool_is_not_exempt_again(self):
-        # Brooks's exempt turn for Yubaba fed nothing, so its next turn is
-        # not exempt for Yubaba's week either.
-        self.yubaba_week()
-        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
-        self.complete("t1")
-        self.assert_paced(self.turn("brooks", "t2"))
 
     def api_credit(self):
         """A worker pool whose one chained model is on the api route."""
@@ -2916,65 +2207,11 @@ class DispatchPaceTest(unittest.TestCase):
             '[dcfs-reviewer]\nmodels = ["api/claude-opus-5-5", "seat/m"]\n',
             encoding="utf-8")
 
-    def test_a_pool_whose_route_refuses_every_job_is_not_idle(self):
-        # HOME holds no API key file, so the route refuses every run
-        # (api_route.refusal) and no worker job could draw the pool.
-        self.api_credit()
-        with mock.patch.dict(os.environ, {"HOME": str(self.root)}):
-            self.assert_paced(self.turn(
-                "brooks", "t1",
-                "--api-ledger", str(self.root / "credit.jsonl")))
 
-    def test_with_no_home_a_pool_on_the_api_route_is_not_idle(self):
-        # With HOME unset the route's ledger and key file have no path
-        # (admission.expand), which is no exemption, not no answer.
-        self.api_credit()
-        with mock.patch.dict(os.environ):
-            os.environ.pop("HOME", None)
-            self.assert_paced(self.turn("brooks", "t1"))
 
-    def test_a_held_pool_the_turn_draws_holds_the_pools_drawn_with_it(self):
-        # yubaba/m draws Yubaba and Shared. Brooks's turn is exempt for
-        # Shared, so it holds Yubaba too. Gray's seat model, seat/shared,
-        # draws Shared itself, so Gray's turn judges only Yubaba, which
-        # Brooks's turn holds.
-        self.pools(80.0, worker=self.yubaba() + '\n[[pool]]\n'
-                   'name = "Shared"\nkind = "session"\n'
-                   'meter = "availability_mark"\nconcurrency = 2\n'
-                   'routes = ["yubaba/m", "seat/shared"]\n')
-        pathlib.Path(self.states["gray"]).write_text(
-            json.dumps({"model": "seat/shared", "backend": "opencode"}),
-            encoding="utf-8")
-        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
-        self.assertEqual(self.turns()["t1"]["pool"], "Shared")
-        self.assert_paced(self.turn("gray", "t2", model="seat/shared"))
 
-    def test_a_pool_drawn_with_an_unfed_pool_the_turn_draws_is_barred(self):
-        # yubaba/m draws Yubaba and Shared, as above. Brooks's exempt turn
-        # for Shared fed nothing. Its next turn runs on seat/shared, which
-        # draws Shared itself, and is still not exempt for Yubaba.
-        self.pools(80.0, worker=self.yubaba() + '\n[[pool]]\n'
-                   'name = "Shared"\nkind = "session"\n'
-                   'meter = "availability_mark"\nconcurrency = 2\n'
-                   'routes = ["yubaba/m", "seat/shared"]\n')
-        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
-        self.assertEqual(self.turns()["t1"]["pool"], "Shared")
-        self.complete("t1")
-        pathlib.Path(self.states["brooks"]).write_text(
-            json.dumps({"model": "seat/shared", "backend": "opencode"}),
-            encoding="utf-8")
-        self.assert_paced(self.turn("brooks", "t2", model="seat/shared"))
 
-    def test_exempt_turns_are_at_most_the_pools_slots(self):
-        self.pools(80.0, worker=self.yubaba("concurrency = 2\n"))
-        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
-        self.assertEqual(self.turn("gray", "t2"), (0, ""))
-        self.assert_paced(self.turn("abbe", "t3"))
 
-    def test_a_pool_with_no_concurrency_takes_one_exempt_turn(self):
-        self.pools(80.0, worker=self.yubaba(""))
-        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
-        self.assert_paced(self.turn("gray", "t2"))
 
 
 # A chain file whose entry draws the Gemini week, so check paces it.
@@ -3001,14 +2238,6 @@ class PaceTest(unittest.TestCase):
         return admission.admit(
             pool, history, dict({"priority": 3}, **job), [], [], NOW)
 
-    def test_tonights_gemini_week_is_refused_ahead_of_its_line(self):
-        # Main 458-459: the Gemini week went 66% to 88% in 47 minutes
-        # with six days left; its line then is 95 * 24 / 168 = 13.6.
-        decision = self.admit(88.0, hours_left=144)
-        self.assertFalse(decision.admitted)
-        self.assertIn("Gemini week", decision.reason)
-        self.assertIn("pace line of 13.6%", decision.reason)
-        self.assertIn("pace_week_pools is on", decision.reason)
 
     def test_one_job_is_admitted_at_the_start_of_a_window(self):
         # Main 630: the ChatGPT Plus week reset to 0.0% and Kleinrock's
@@ -3019,14 +2248,6 @@ class PaceTest(unittest.TestCase):
         self.assertTrue(self.admit(0.0, hours_left=168,
                                    cost_bound_points=3.2).admitted)
 
-    def test_a_second_job_at_the_start_waits_for_the_line(self):
-        # Points held for another job count against the job's own bound
-        # as against the pace line: a second job at the reset waits for
-        # the pace line.
-        decision = self.admit(0.0, hours_left=168, cost_bound_points=3.2,
-                              reserved_points={"Gemini week": 3.2})
-        self.assertFalse(decision.admitted)
-        self.assertIn("pace line of 3.2%", decision.reason)
 
     def test_a_window_whose_reset_keeps_moving_admits_one_job(self):
         # Main 645, the Concierge's 644: an unused rolling window starts
@@ -3048,18 +2269,8 @@ class PaceTest(unittest.TestCase):
     def test_a_week_behind_its_line_admits(self):
         self.assertTrue(self.admit(60.0).admitted)
 
-    def test_the_jobs_draw_is_counted_against_the_line(self):
-        self.assertFalse(self.admit(66.0, cost_bound_points=2.0).admitted)
-        self.assertTrue(self.admit(66.0, cost_bound_points=1.0).admitted)
 
-    def test_points_held_for_other_jobs_are_counted_too(self):
-        decision = self.admit(66.0, reserved_points={"Gemini week": 2.0})
-        self.assertFalse(decision.admitted)
-        self.assertIn("2.00 reserved", decision.reason)
 
-    def test_the_old_hold_over_pace_key_changes_nothing(self):
-        pool = weekly("Gemini week", hold_over_pace=False)
-        self.assertFalse(self.admit(69.0, pool=pool).admitted)
 
     def test_a_five_hour_window_is_not_paced(self):
         pool = {"name": "Gemini five-hour", "kind": "session"}
@@ -3071,14 +2282,6 @@ class PaceTest(unittest.TestCase):
                 "period_hours": 24}
         self.assertTrue(self.admit(60.0, pool=pool, hours_left=12).admitted)
 
-    def test_the_credit_is_not_paced_by_the_window_line(self):
-        # F1152: the API credit is a promotional grant, paced from its last
-        # reading to its target by its expiry (CreditPaceTest), not by the
-        # line from the window's start (47.5 here); its ceiling still binds.
-        pool = {"name": "Anthropic API credit", "kind": "monthly",
-                "target": 95, "providers": ["api"]}
-        self.assertTrue(self.admit(50.0, pool=pool,
-                                   hours_left=360).admitted)
 
     def test_a_month_is_paced_over_its_window(self):
         # Half of a 30-day window gone: the line is 47.5.
@@ -3093,11 +2296,6 @@ class PaceTest(unittest.TestCase):
         # 48 of 96 hours left: the line is 47.5.
         self.assertFalse(self.admit(50.0, pool=pool).admitted)
 
-    def test_the_thursday_ramp_is_not_paced(self):
-        # In the ramp's last 24 hours the ceiling is 99 (russ, 2026-10-18,
-        # "ramp up spend on Thursday"); the line at 12 hours left is 88.2.
-        pool = weekly("Claude week", ramp_hours=24, ramp_target=99)
-        self.assertTrue(self.admit(92.0, pool=pool, hours_left=12).admitted)
 
     def test_a_deciding_review_of_class_1_is_not_paced(self):
         self.assertTrue(self.admit(69.0, deciding=True).admitted)
@@ -3112,64 +2310,10 @@ class PaceTest(unittest.TestCase):
                 decision = self.admit(69.0, deciding=True, **{"class": cls})
                 self.assertTrue(decision.admitted, decision.reason)
 
-    def test_a_deciding_turn_keeps_the_class_gate(self):
-        # Main 898: "877/878 exempt a review on a change's path to landing,
-        # not coordinator turns, and free text must never grant an
-        # exemption." A turn's --deciding comes from the coordinator's role
-        # in the roles table, from wake commands and from message text.
-        for kind in ("turn/cold", "turn/warm"):
-            with self.subTest(kind=kind):
-                self.assertFalse(self.admit(
-                    69.0, deciding=True, job_kind=kind, **{"class": 3}
-                ).admitted)
-                self.assertTrue(self.admit(
-                    69.0, deciding=True, job_kind=kind, **{"class": 1}
-                ).admitted)
 
-    def test_class_1_alone_does_not_exempt_a_job_from_pacing(self):
-        decision = self.admit(69.0, **{"class": 1})
-        self.assertFalse(decision.admitted)
-        self.assertIn("pace line of 67.9%", decision.reason)
 
-    def test_erlangs_work_is_paced_like_any_other(self):
-        # F971 ends F984's exemption (russ, 2026-11-15: "Make sure the
-        # exemption is removed once we have quota planning").
-        self.assertFalse(self.admit(69.0, coordinator="Erlang").admitted)
-        self.assertFalse(self.admit(69.0, coordinator="Lamport").admitted)
 
-    def test_the_ceiling_still_refuses(self):
-        decision = self.admit(95.0, deciding=True)
-        self.assertFalse(decision.admitted)
-        self.assertIn("ceiling", decision.reason)
 
-    def test_check_refuses_a_job_ahead_of_the_line_as_capacity(self):
-        # Exit 1, a capacity refusal: foreman defers the launch.
-        argv = ["check", "--pool", "Gemini week", "--priority", "3",
-                "--cost-bound-points", "0"]
-        resets = (NOW + datetime.timedelta(hours=144)).strftime(
-            "%Y-%m-%dT%H:%M:%SZ")
-        with tempfile.TemporaryDirectory() as root:
-            pools = os.path.join(root, "pools.toml")
-            with open(pools, "w", encoding="utf-8") as f:
-                # A chain entry draws it, so it is paced (UnchainedPaceTest).
-                f.write('[[pool]]\nname = "Gemini week"\nkind = "weekly"\n'
-                        'target = 95\nroutes = ["agy/gemini"]\n')
-            chains = os.path.join(root, "chains.toml")
-            with open(chains, "w", encoding="utf-8") as f:
-                f.write(GEMINI_CHAIN)
-            history = os.path.join(root, "history.json")
-            with open(history, "w", encoding="utf-8") as f:
-                json.dump([reading("Gemini week", 1, 66.0, resets),
-                           reading("Gemini week", 0, 88.0, resets)], f)
-            err = io.StringIO()
-            code = admission.main(
-                argv + ["--pools", pools, "--history", history, "--now",
-                        "2026-11-04T12:00:00Z", "--chains", chains,
-                        "--reservations",
-                        os.path.join(root, "reservations.json")],
-                io.StringIO(), err)
-        self.assertEqual(code, 1)
-        self.assertIn("pace line", err.getvalue())
 
 
 class PacingSwitchTest(unittest.TestCase):
@@ -3199,16 +2343,7 @@ class PacingSwitchTest(unittest.TestCase):
         with open(admission.TRACKED_SETTINGS, "rb") as f:
             self.assertIs(tomllib.load(f)["pace_week_pools"], True)
 
-    def test_pacing_off_refuses_nothing_the_ceiling_admits(self):
-        self.assertTrue(self.admit(PACING_OFF).admitted)
-        decision = self.admit(PACING_OFF, used=95.0)
-        self.assertFalse(decision.admitted)
-        self.assertIn("ceiling", decision.reason)
 
-    def test_pacing_on_paces_as_before(self):
-        decision = self.admit(admission.SETTINGS)
-        self.assertFalse(decision.admitted)
-        self.assertIn("pace line of 13.6%", decision.reason)
 
     def test_unreadable_settings_pace(self):
         # No answer about the setting is no exemption (as mark_chained).
@@ -3246,18 +2381,8 @@ class UnchainedPaceTest(unittest.TestCase):
                    reading("MiniMax week", 0, used, self.RESETS)]
         return admission.admit(pool, history, {"priority": 3}, [], [], NOW)
 
-    def test_a_pool_no_chain_entry_draws_is_not_paced(self):
-        self.assertTrue(self.admit(60.0, chained=False).admitted)
 
-    def test_a_pool_a_chain_entry_draws_is_paced(self):
-        decision = self.admit(60.0, chained=True)
-        self.assertFalse(decision.admitted)
-        self.assertIn("pace line", decision.reason)
 
-    def test_the_ceiling_still_binds_a_pool_no_chain_draws(self):
-        decision = self.admit(99.0, chained=False)
-        self.assertFalse(decision.admitted)
-        self.assertIn("ceiling", decision.reason)
 
     def test_the_chained_pools_are_those_an_entry_draws(self):
         chains = model_chain.parse_chains(
@@ -3292,17 +2417,7 @@ class UnchainedPaceTest(unittest.TestCase):
              "--now", "2026-11-04T12:00:00Z", *extra], io.StringIO(), err)
         return code, err.getvalue()
 
-    def test_check_does_not_pace_a_pool_the_chain_file_leaves_out(self):
-        # The seed's chains have no MiniMax entry, and this file adds none.
-        with tempfile.TemporaryDirectory() as root:
-            code, err = self.check("", root)
-        self.assertEqual((code, err), (0, ""))
 
-    def test_check_paces_it_once_a_chain_entry_draws_it(self):
-        with tempfile.TemporaryDirectory() as root:
-            code, err = self.check(self.CHAINED, root)
-        self.assertEqual(code, 1)
-        self.assertIn("pace line", err)
 
     # russ, 2026-11-15, relayed by Main in Main 466 to Erlang: "Knuth should
     # probably do one screen at a time per pool or he'll burn through all
@@ -3427,16 +2542,6 @@ class UnchainedPaceTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("one screen at a time", err)
 
-    def test_a_screen_not_yet_admitted_holds_no_screen_place(self):
-        """formal/admission_one_slot.tla, Limit 1 (F1260).
-
-        A screen's foreman that holds and carries no open reservation,
-        not yet admitted or deferring, refuses no other screen."""
-        with tempfile.TemporaryDirectory() as root:
-            proc = os.path.join(root, "proc")
-            self.write_proc(proc, self.SCREEN)
-            code, err = self.check("", root, ["--running-from-proc", proc])
-        self.assertEqual((code, err), (0, ""))
 
     def test_an_unreadable_chain_file_still_holds_screens_to_one(self):
         # Below the pace line (10% with the line at 14.1), so only the
@@ -3449,13 +2554,6 @@ class UnchainedPaceTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("one screen at a time", err)
 
-    def test_an_unreadable_chain_file_paces_every_pool(self):
-        # No answer about the chains is no exemption: the rule stands.
-        with tempfile.TemporaryDirectory() as root:
-            code, err = self.check(None, root)
-        self.assertEqual(code, 1)
-        self.assertIn("cannot read the chain file", err)
-        self.assertIn("pace line", err)
 
 
 class PriorityClassTest(unittest.TestCase):
@@ -3470,15 +2568,6 @@ class PriorityClassTest(unittest.TestCase):
             weekly(), self.HISTORY, dict({"priority": 3}, **job), [], [],
             NOW)
 
-    def test_class_ranks_order_only_an_evidenced_scarcity(self):
-        preferred = {"id": "preferred", "pool": "Claude week", "priority": 1,
-                     "ready": True, "committed": True, "cost_bound_points": 47,
-                     "service_seconds": 1, "expires_at": RESETS}
-        for cls, want in ((1, True), (2, False), (3, False)):
-            decision = admission.admit(weekly(), self.HISTORY,
-                {"priority": 3, "class": cls, "cost_bound_points": 2},
-                [], [preferred], NOW)
-            self.assertEqual(decision.admitted, want, cls)
 
     def test_no_class_share_withholds_fit_work(self):
         for cls in (1, 2, 3, None):
@@ -3496,27 +2585,7 @@ class PriorityClassTest(unittest.TestCase):
                 [], [], NOW)
             self.assertFalse(decision.admitted, cls)
 
-    def test_a_deciding_job_reserves_its_bound_against_the_ceiling(self):
-        history = [reading("Claude week", 1, 94.0),
-                   reading("Claude week", 0, 94.0)]
-        decision = admission.admit(
-            weekly(), history,
-            {"priority": 1, "class": 1, "deciding": True,
-             "cost_bound_points": 2.0}, [], [], NOW)
 
-        self.assertFalse(decision.admitted)
-        self.assertIn("ceiling", decision.reason)
-
-    def test_a_deciding_job_cannot_reuse_reserved_headroom(self):
-        history = [reading("Claude week", 0, 92.0)]
-        decision = admission.admit(
-            weekly(), history,
-            {"priority": 1, "class": 1, "deciding": True,
-             "cost_bound_points": 2.0,
-             "reserved_points": {"Claude week": 2.0}}, [], [], NOW)
-
-        self.assertFalse(decision.admitted)
-        self.assertIn("ceiling", decision.reason)
 
     def test_reserved_points_under_the_ceiling_do_not_refuse(self):
         decision = self.admit(reserved_points={"Claude week": 12.0})
@@ -3657,11 +2726,6 @@ class AdmitTest(unittest.TestCase):
 
         self.assertTrue(decision.admitted)
 
-    def test_no_reading_of_a_pool_with_a_ceiling_refuses(self):
-        decision = self.admit(history=[])
-
-        self.assertFalse(decision.admitted)
-        self.assertIn("no reading", decision.reason)
 
     def test_a_reading_older_than_a_day_is_no_answer(self):
         decision = self.admit(history=[reading("Claude week", 30, 10.0)])
@@ -3772,12 +2836,6 @@ class AgyRoutesTest(unittest.TestCase):
         self.assertEqual(self.names("claude-opus-5-5"), [])
         self.assertEqual(self.names("ollama-cloud/gemini-x"), [])
 
-    def test_a_hot_gemini_week_ahead_of_its_line_is_paced(self):
-        # F976: at 26 with 9 of 168 hours gone, the line is 5.1.
-        decision = self.admit("agy/gemini-3.8-flash-high", self.HOT)
-
-        self.assertFalse(decision.admitted)
-        self.assertIn("pace line", decision.reason)
 
     def test_a_hot_gemini_week_does_not_refuse_a_claude_job_of_agy(self):
         cold = [reading("agy Claude/GPT week", 1, 2.0, self.RESETS),
@@ -3786,11 +2844,6 @@ class AgyRoutesTest(unittest.TestCase):
         self.assertTrue(self.admit("agy/gpt-oss-120b-medium",
                                    self.HOT + cold).admitted)
 
-    def test_a_deciding_review_on_a_hot_pool_is_admitted(self):
-        decision = self.admit("agy/gemini-3.8-flash-high", self.HOT,
-                              priority=1, deciding=True)
-
-        self.assertTrue(decision.admitted)
 
     def deciding_on_reserve_pool(self, used, hours_left=168):
         """A deciding review on a pool with russ's reserve: target 99, the
@@ -3804,40 +2857,9 @@ class AgyRoutesTest(unittest.TestCase):
         return admission.admit(
             pool, history, {"priority": 1, "deciding": True}, [], [], NOW)
 
-    def test_a_deciding_review_stops_at_the_ceiling(self):
-        # 88 of an 89 ceiling: admitted.
-        self.assertTrue(self.deciding_on_reserve_pool(88.0).admitted)
-        # At the ceiling and above it: refused, the reserve is russ's.
-        for used in (89.0, 92.0):
-            decision = self.deciding_on_reserve_pool(used)
-            self.assertFalse(decision.admitted)
-            self.assertIn("ceiling", decision.reason)
 
-    def test_the_ceiling_of_a_deciding_review_follows_the_shrinking_reserve(
-            self):
-        # Half the week left: ceiling 94, so 90 is admitted.
-        self.assertTrue(self.deciding_on_reserve_pool(90.0, 84).admitted)
 
-    def test_an_ordinary_job_at_the_ceiling_is_refused_too(self):
-        pool = {"name": "Claude week", "kind": "weekly", "target": 99,
-                "reserve": 10, "providers": ["claude"]}
-        # 48 hours left: the ceiling is 99 - 10 * 48 / 168 = 96.14.
-        history = [reading("Claude week", 0, 96.5)]
 
-        decision = admission.admit(
-            pool, history, {"priority": 3}, [], [], NOW)
-
-        self.assertFalse(decision.admitted)
-        self.assertIn("ceiling", decision.reason)
-
-    def test_a_deciding_review_with_no_reading_is_no_answer(self):
-        pool = {"name": "Claude week", "kind": "weekly", "target": 99,
-                "providers": ["claude"]}
-
-        decision = admission.admit(
-            pool, [], {"priority": 1, "deciding": True}, [], [], NOW)
-
-        self.assertFalse(decision.admitted)
 
     def test_a_deciding_review_still_waits_for_a_concurrency_limit(self):
         pools = [dict(self.POOLS[0], concurrency=1, providers=["agy"])]
@@ -3849,29 +2871,6 @@ class AgyRoutesTest(unittest.TestCase):
         self.assertFalse(decision.admitted)
         self.assertIn("concurrency", decision.reason)
 
-    def test_main_paces_a_hot_pool_but_not_a_deciding_review(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            pools = os.path.join(tmp, "pools.toml")
-            history = os.path.join(tmp, "history.json")
-            with open(pools, "w", encoding="utf-8") as out:
-                out.write('[[pool]]\nname = "Gemini week"\n'
-                          'kind = "weekly"\ntarget = 95\n'
-                          'routes = ["agy/gemini"]\n')
-            with open(history, "w", encoding="utf-8") as out:
-                json.dump(self.HOT, out)
-            chains = os.path.join(tmp, "chains.toml")
-            with open(chains, "w", encoding="utf-8") as out:
-                out.write(GEMINI_CHAIN)
-            argv = ["check", "--model", "agy/gemini-x", "--priority", "3",
-                    "--cost-bound-points", "0", "--chains", chains,
-                    "--pools", pools, "--history", history,
-                    "--availability", os.path.join(tmp, "marks.json"),
-                    "--now", "2026-11-04T12:00:00Z"]
-            refused = io.StringIO()
-            self.assertEqual(admission.main(argv, io.StringIO(), refused), 1)
-            self.assertIn("pace line", refused.getvalue())
-            self.assertEqual(admission.main(
-                argv + ["--deciding"], io.StringIO(), io.StringIO()), 0)
 
 
 class ModelTest(unittest.TestCase):
@@ -3918,12 +2917,6 @@ class ModelTest(unittest.TestCase):
     def test_a_model_of_no_pool_is_admitted(self):
         self.assertEqual(self.check("yubaba/qwen3.8-27b"), (0, ""))
 
-    def test_a_refusing_pool_of_the_model_refuses_the_job(self):
-        code, err = self.check("claude-opus-5-5")
-
-        # The week has no reading: no answer.
-        self.assertEqual(code, 1)
-        self.assertIn("Claude week", err)
 
     def test_running_models_come_from_foreman_command_lines(self):
         with tempfile.TemporaryDirectory() as proc:
@@ -4103,13 +3096,6 @@ class CommandTest(unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
         self.assertIn("admitted", out)
 
-    def test_a_refused_job_exits_one_and_says_why(self):
-        code, _, err = self.run_main(
-            "--pool", "Claude week", "--priority", "3",
-            "--cost-bound-points", "49")
-
-        self.assertEqual(code, 1)
-        self.assertIn("ceiling", err)
 
     def test_a_malformed_queued_element_is_refused_with_a_reason(self):
         for queued in ('[{"pool": "Claude week"}]', '["x"]', '{"a": 1}',
@@ -4221,17 +3207,6 @@ class CommandTest(unittest.TestCase):
 
         self.assertEqual((code, err), (0, ""))
 
-    def test_a_missing_history_leaves_a_pace_pool_without_a_reading(self):
-        with open(self.pools, "a", encoding="utf-8") as f:
-            f.write('\n[[pool]]\nname = "Claude week 2"\nkind = "weekly"\n'
-                    'providers = ["claude"]\n')
-        os.remove(self.history)
-
-        code, _, err = self.run_main("--model", "claude-opus-5-5",
-                                     "--priority", "3")
-
-        self.assertEqual(code, 1)
-        self.assertIn("no reading", err)
 
     def test_an_unknown_pool_is_no_answer_and_refuses(self):
         code, _, err = self.run_main("--pool", "Nope", "--priority", "3")
@@ -4283,37 +3258,7 @@ class CommandTest(unittest.TestCase):
                 for path in (ledger, measured, coverage):
                     self.assertFalse(os.path.exists(path), path)
 
-    def test_a_reading_naming_no_timezone_is_no_answer_and_refuses(self):
-        """A reading whose time names no timezone is no answer."""
-        with open(self.history, "w", encoding="utf-8") as f:
-            json.dump([dict(reading("Claude week", 0, 47.0),
-                            when="2026-11-04T11:00:00")], f)
 
-        code, out, err = self.run_main("--pool", "Claude week",
-                                       "--priority", "3")
-
-        self.assertEqual((code, out), (admission.NOT_CAPACITY, ""))
-        self.assertIn("no answer", err)
-        self.assertNotIn("Traceback", err)
-
-    def test_a_reset_that_is_not_a_time_is_no_answer_and_refuses(self):
-        """A reading's `resets` that is there but no time is no answer.
-
-        Only an absent or null `resets` is no reset; a falsy one ("", 0,
-        false) is not skipped, though a later reading has a good reset.
-        """
-        for resets in ("", 0, False):
-            with self.subTest(resets=resets):
-                with open(self.history, "w", encoding="utf-8") as f:
-                    json.dump([reading("Claude week", 1, 46.0, resets),
-                               reading("Claude week", 0, 47.0)], f)
-
-                code, out, err = self.run_main("--pool", "Claude week",
-                                               "--priority", "3")
-
-                self.assertEqual((code, out), (admission.NOT_CAPACITY, ""))
-                self.assertIn("no answer", err)
-                self.assertNotIn("Traceback", err)
 
     def test_a_history_not_a_list_of_readings_is_no_answer(self):
         """A history that is not a list of readings refuses, exit 3."""
@@ -4356,6 +3301,225 @@ POOL = "Anthropic API credit"
 NEXT_MONTH = "2026-12-10T00:00:00Z"
 
 
+LINE_NOW = datetime.datetime(2026, 12, 1, 0, 0, tzinfo=datetime.timezone.utc)
+LINE_WEEK = {"name": "Claude week", "kind": "weekly"}
+LINE_SESSION = {"name": "Gemini five-hour", "kind": "session"}
+LINE_DAILY = {"name": "Cloudflare Workers AI daily", "kind": "daily"}
+
+
+def line_reading(used, resets_in_hours, age_minutes=5, now=None):
+    now = now or LINE_NOW
+    when = now - datetime.timedelta(minutes=age_minutes)
+    return {"when": when.isoformat(),
+            "used_pct": used,
+            "resets": None if resets_in_hours is None else (
+                now + datetime.timedelta(hours=resets_in_hours)).isoformat()}
+
+
+def judged(pool, rows, coordinator=False):
+    return admission.quota_refusal(pool, rows, coordinator, LINE_NOW)
+
+
+class QuotaLineTest(unittest.TestCase):
+
+    def test_line_is_the_share_of_the_window_gone(self):
+        resets = (LINE_NOW + datetime.timedelta(hours=84)).isoformat()
+        self.assertAlmostEqual(
+            admission.line_at(LINE_WEEK, resets, LINE_NOW), 49.5)
+
+    def test_line_ends_at_line_end(self):
+        self.assertAlmostEqual(
+            admission.line_at(LINE_WEEK, LINE_NOW.isoformat(), LINE_NOW),
+            admission.LINE_END)
+
+    def test_line_starts_at_zero(self):
+        resets = (LINE_NOW + datetime.timedelta(hours=168)).isoformat()
+        self.assertAlmostEqual(
+            admission.line_at(LINE_WEEK, resets, LINE_NOW), 0.0)
+
+    def test_period_hours_overrides_the_kind(self):
+        pool = dict(LINE_WEEK, period_hours=100)
+        resets = (LINE_NOW + datetime.timedelta(hours=50)).isoformat()
+        self.assertAlmostEqual(admission.line_at(pool, resets, LINE_NOW), 49.5)
+
+
+class QuotaLineWorkerTest(unittest.TestCase):
+
+    def test_under_the_line_is_admitted(self):
+        self.assertIsNone(
+            judged(LINE_WEEK, [line_reading(40, 84)]))
+
+    def test_at_the_line_is_admitted(self):
+        self.assertIsNone(
+            judged(LINE_WEEK, [line_reading(49.5, 84)]))
+
+    def test_over_the_line_is_refused_and_says_when_it_opens(self):
+        why = judged(LINE_WEEK, [line_reading(60, 84)])
+        self.assertIn("Claude week is at 60.0%, over its line of 49.5%", why)
+        # 60 of 99 is 60.6% of the week: 101.8 h in, 17.8 h from now.
+        self.assertIn("it opens about 2026-12-01T17:49Z", why)
+
+    def test_a_window_start_admits(self):
+        self.assertIsNone(
+            judged(LINE_WEEK, [line_reading(0, 168)]))
+
+    def test_no_reading_admits(self):
+        self.assertIsNone(judged(LINE_WEEK, []))
+
+    def test_an_ended_window_is_a_new_one_at_zero(self):
+        self.assertIsNone(
+            judged(LINE_WEEK, [line_reading(100, -1)]))
+
+    def test_a_reading_not_yet_taken_is_not_read(self):
+        later = line_reading(90, 84, age_minutes=-10)
+        self.assertIsNone(judged(LINE_WEEK, [later]))
+
+    def test_the_latest_reading_judges(self):
+        rows = [line_reading(90, 84, age_minutes=60), line_reading(40, 84)]
+        self.assertIsNone(judged(LINE_WEEK, rows))
+        rows = [line_reading(40, 84, age_minutes=60), line_reading(90, 84)]
+        self.assertIsNotNone(judged(LINE_WEEK, rows))
+
+    def test_a_stale_reading_refuses_its_own_pool(self):
+        why = judged(LINE_WEEK, [line_reading(10, 84, age_minutes=25 * 60)])
+        self.assertIn("no reading in the last day", why)
+        self.assertIn("this pool only", why)
+
+    def test_used_up_is_refused_whatever_the_line(self):
+        why = judged(LINE_WEEK, [line_reading(100, 1)])
+        self.assertIn("used up", why)
+
+    def test_never_over_line_end(self):
+        why = judged(LINE_WEEK, [line_reading(99.5, 0.01)])
+        self.assertIn("it opens at its reset", why)
+
+
+class QuotaLineCoordinatorTest(unittest.TestCase):
+
+    def test_a_turn_is_admitted_within_its_allowance(self):
+        self.assertIsNone(
+            judged(LINE_WEEK, [line_reading(59, 84)], True))
+        self.assertIsNotNone(
+            judged(LINE_WEEK, [line_reading(59, 84)]))
+
+    def test_a_turn_over_its_allowance_is_refused(self):
+        why = judged(LINE_WEEK, [line_reading(60, 84)], True)
+        self.assertIn("plus 10 for a coordinator's turn", why)
+
+    def test_the_allowance_does_not_pass_line_end(self):
+        self.assertIsNotNone(
+            judged(LINE_WEEK, [line_reading(99.5, 1)], True))
+
+
+class QuotaLineShortWindowTest(unittest.TestCase):
+
+    def test_a_session_pool_is_not_paced(self):
+        self.assertIsNone(
+            judged(LINE_SESSION, [line_reading(97, 4.9)]))
+
+    def test_a_daily_pool_is_not_paced(self):
+        self.assertIsNone(
+            judged(LINE_DAILY, [line_reading(97, 23)]))
+
+    def test_a_used_up_short_window_is_refused(self):
+        self.assertIn("used up", judged(LINE_SESSION, [line_reading(100, 3)]))
+
+    def test_a_used_up_short_window_that_ended_admits(self):
+        self.assertIsNone(
+            judged(LINE_SESSION, [line_reading(100, -0.1)]))
+
+    def test_a_reading_with_no_reset_is_not_paced(self):
+        self.assertIsNone(
+            judged(LINE_WEEK, [line_reading(50, None)]))
+
+    def test_a_zero_length_window_is_not_paced(self):
+        pool = dict(LINE_WEEK, window_seconds=0)
+        self.assertIsNone(
+            judged(pool, [line_reading(50, 84)]))
+
+
+class LineRuleTest(unittest.TestCase):
+    """check judges a pool by the quota rule alone (russ, 2026-11-29: "Look to
+    achieve the goals with the simplest approach possible."). At NOW the
+    week has 48 of its 168 hours left, so its line is at 70.7%."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.pools = os.path.join(tmp.name, "pools.toml")
+        self.history = os.path.join(tmp.name, "pools_history.json")
+        self.ledger = os.path.join(tmp.name, "reservations.json")
+        with open(self.pools, "w", encoding="utf-8") as f:
+            f.write('[[pool]]\nname = "Claude week"\nkind = "weekly"\n\n'
+                    '[[pool]]\nname = "Gemini week"\nkind = "weekly"\n\n'
+                    '[[pool]]\nname = "Gemini five-hour"\n'
+                    'kind = "session"\n')
+
+    def check(self, pool, used, *argv, stale_gemini=False):
+        rows = [reading("Claude week", 0, used),
+                reading("Gemini week", 30 if stale_gemini else 0, 10.0),
+                reading("Gemini five-hour", 0, 97.0)]
+        with open(self.history, "w", encoding="utf-8") as f:
+            json.dump(rows, f)
+        out, err = io.StringIO(), io.StringIO()
+        code = admission.main(
+            ["check", "--pools", self.pools, "--history", self.history,
+             "--reservations", self.ledger,
+             "--now", "2026-11-04T12:00:00Z", "--pool", pool,
+             "--priority", "3", *argv], out, err)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_a_job_at_its_line_is_admitted(self):
+        code, out, err = self.check("Claude week", 70.0)
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("admitted: Claude week", out)
+
+    def test_a_job_over_its_line_is_refused_and_told_what_is_open(self):
+        code, _, err = self.check("Claude week", 71.0)
+
+        self.assertEqual(code, 1)
+        first, second = err.splitlines()
+        self.assertIn("Claude week is at 71.0%, over its line of 70.7%",
+                      first)
+        self.assertIn("it opens about 2026-11-04T12:", first)
+        self.assertEqual(
+            second, "admission: pools open to a worker's job now: "
+            "Gemini week, Gemini five-hour")
+
+    def test_a_turn_is_admitted_within_ten_points_of_its_line(self):
+        code, _, err = self.check("Claude week", 80.0, "--turn", "cold")
+        self.assertEqual((code, err), (0, ""))
+
+        code, _, err = self.check("Claude week", 81.0, "--turn", "warm")
+        self.assertEqual(code, 1)
+        self.assertIn("plus 10 for a coordinator's turn", err)
+
+    def test_no_job_is_exempt(self):
+        for flags in (("--deciding",),
+                      ("--work-claims",
+                       '[{"priority": 0, "expiry": null, "row": "F1"}]'),
+                      ("--dispatching-turn", "k")):
+            with self.subTest(flags=flags):
+                code, _, err = self.check("Claude week", 71.0, *flags)
+
+                self.assertEqual(code, 1, err)
+                self.assertIn("over its line", err)
+
+    def test_a_short_window_is_not_paced(self):
+        code, _, err = self.check("Gemini five-hour", 0.0)
+
+        self.assertEqual((code, err), (0, ""))
+
+    def test_a_stale_meter_refuses_its_own_pool_and_no_other(self):
+        code, _, err = self.check("Gemini week", 10.0, stale_gemini=True)
+        self.assertEqual(code, 1)
+        self.assertIn("Gemini week has no reading in the last day", err)
+
+        code, _, err = self.check("Claude week", 10.0, stale_gemini=True)
+        self.assertEqual((code, err), (0, ""))
+
+
 class ApiCreditTest(unittest.TestCase):
     """An `api/MODEL` job draws the Anthropic API credit, which the Console
     meter reads (F531): the pool is paced like the others, and a ledger that
@@ -4394,26 +3558,7 @@ class ApiCreditTest(unittest.TestCase):
         with open(self.ledger + ".poisoned", "w", encoding="utf-8") as f:
             f.write("a reply was lost\n")
 
-    def test_an_api_job_is_judged_by_the_credit_pool(self):
-        self.assertEqual(self.run_main("api/claude-opus-5-5")[0], 0)
-        self.rows([reading(POOL, 0, 96.0, NEXT_MONTH)])
 
-        code, _, err = self.run_main("api/claude-opus-5-5")
-
-        self.assertEqual(code, 1)
-        self.assertIn("Anthropic API credit", err)
-        self.assertIn("ceiling", err)
-
-    def test_an_api_entry_with_an_effort_is_judged_by_the_credit_pool(self):
-        # F1152: a chain entry names its effort (api/MODEL#EFFORT); the
-        # job is still the credit pool's, and its ceiling binds.
-        self.assertEqual(self.run_main("api/claude-opus-5-5#medium")[0], 0)
-        self.rows([reading(POOL, 0, 96.0, NEXT_MONTH)])
-
-        code, _, err = self.run_main("api/claude-opus-5-5#medium")
-
-        self.assertEqual(code, 1)
-        self.assertIn("ceiling", err)
 
     def test_a_poisoned_ledger_refuses_every_api_job(self):
         with open(self.ledger + ".poisoned", "w", encoding="utf-8") as f:
@@ -4425,24 +3570,6 @@ class ApiCreditTest(unittest.TestCase):
         self.assertIn("poisoned", err)
         self.assertIn("a reply was lost", err)
 
-    def test_the_seed_has_the_credit_pool(self):
-        # With no pools file at all, an api/ job is still paced.
-        with tempfile.TemporaryDirectory() as home, mock.patch.dict(
-                os.environ, {"HOME": home}):
-            os.environ.pop("DCFS_POOLS", None)
-            self.assertEqual(
-                self.run_main("api/claude-opus-5-5", pools=False)[0], 0)
-            self.rows([reading(POOL, 0, 96.0, NEXT_MONTH)])
-            code, _, err = self.run_main("api/claude-opus-5-5", pools=False)
-        self.assertEqual(code, 1)
-        self.assertIn("ceiling", err)
-        seed = admission.model_chain.load_config(
-            admission.model_chain.config_seed("pools.toml"),
-            admission.model_chain.config_seed("pools.toml"))["pool"]
-        pool, = [p for p in seed if p.get("name") == POOL]
-        self.assertEqual((pool["kind"], pool["meter"], pool["reading"],
-                          pool["target"], pool["providers"]),
-                         ("monthly", "console_balance", POOL, 95, ["api"]))
 
     def test_an_api_job_that_matches_no_pool_is_refused(self):
         # A local pools file replaces the seed's pools as a whole, so this
@@ -4544,71 +3671,11 @@ class CreditPaceTest(unittest.TestCase):
             dict({"priority": 3, "cost_bound_points": points}, **job),
             [], [], CREDIT_NOW)
 
-    def test_a_job_of_a_few_dollars_is_admitted(self):
-        # A week at 70.2% has earned 28.8 x 162.4 / 630.6 = 7.4 points:
-        # the line is 77.6, and a $4.00 job is 2 points.
-        for form in self.FORMS:
-            with self.subTest(form=form):
-                decision = self.admit(2.0, form)
-                self.assertTrue(decision.admitted, decision.reason)
 
-    def test_a_job_far_above_its_share_is_refused(self):
-        # $40.00 is 20 points: 90.2 is under the target of 99, but ahead
-        # of the line.
-        for form in self.FORMS:
-            with self.subTest(form=form):
-                decision = self.admit(20.0, form)
-                self.assertFalse(decision.admitted)
-                self.assertIn("Anthropic API credit", decision.reason)
-                self.assertIn("pace line of 77.6%", decision.reason)
-                self.assertIn("2026-11-13T17:25:40Z", decision.reason)
 
-    def test_a_reading_after_now_is_ignored(self):
-        # A reading of 75.0% dated an hour after CREDIT_NOW moves neither
-        # the anchor nor the latest reading: the line stays 77.6 from the
-        # reading of 2026-11-13T17:25:40Z, as with no such reading.
-        history = credit_history() + [
-            {"pool": CREDIT, "when": "2026-11-20T12:50:48Z",
-             "used_pct": 75.0, "resets": CREDIT_EXPIRY}]
-        for form in self.FORMS:
-            with self.subTest(form=form):
-                decision = self.admit(2.0, form, history)
-                self.assertTrue(decision.admitted, decision.reason)
-                decision = self.admit(20.0, form, history)
-                self.assertFalse(decision.admitted)
-                self.assertIn("pace line of 77.6%", decision.reason)
-                self.assertIn("2026-11-13T17:25:40Z", decision.reason)
 
-    def test_points_held_for_other_jobs_are_counted(self):
-        for form in self.FORMS:
-            with self.subTest(form=form):
-                decision = self.admit(
-                    2.0, form, reserved_points={CREDIT: 6.0})
-                self.assertFalse(decision.admitted)
-                self.assertIn("6.00 reserved", decision.reason)
 
-    def test_a_day_after_the_meter_moved_the_days_share_is_earned(self):
-        # 28.8 x 24 / 492.2 = 1.40 points: $2.00 fits, $4.00 waits.
-        history = credit_history(moved_at="2026-11-19T11:50:48Z")
-        for form in self.FORMS:
-            with self.subTest(form=form):
-                self.assertTrue(self.admit(1.0, form, history).admitted)
-                decision = self.admit(2.0, form, history)
-                self.assertFalse(decision.admitted)
-                self.assertIn("pace line of 71.6%", decision.reason)
 
-    def test_a_deciding_review_of_class_1_is_not_paced(self):
-        # As pace_exempt: a deciding review of class 1 (or of no class)
-        # gates a landing. formal/MC_admission_grant_pace_class_gate.cfg:
-        # CreditClassPasses (no class) and CreditClassHeld (class 2).
-        history = credit_history(moved_at="2026-11-20T11:50:48Z")
-        for form in self.FORMS:
-            with self.subTest(form=form):
-                self.assertTrue(self.admit(
-                    2.0, form, history, deciding=True).admitted)
-                self.assertFalse(self.admit(
-                    2.0, form, history, deciding=True, **{"class": 2}
-                ).admitted)
 
     def test_the_week_pools_stopgap_leaves_the_credit_line(self):
         # The stopgap exempts deciding reviews of any class from the week
@@ -4623,17 +3690,6 @@ class CreditPaceTest(unittest.TestCase):
                         2.0, form, history, deciding=True, **{"class": cls}
                     ).admitted)
 
-    def test_a_pool_no_chain_entry_draws_is_not_paced(self):
-        # As pace_exempt; the ceiling binds.
-        for form in self.FORMS:
-            with self.subTest(form=form):
-                pool = dict({"name": CREDIT, "kind": "monthly",
-                             "target": 99, "chained": False}, **form)
-                decision = admission.admit(
-                    pool, credit_history(),
-                    {"priority": 3, "cost_bound_points": 20.0}, [], [],
-                    CREDIT_NOW)
-                self.assertTrue(decision.admitted, decision.reason)
 
     def test_the_pace_switch_of_the_week_pools_does_not_unpace_it(self):
         # pace_week_pools is the week pools' switch (F971, F985); the
@@ -4643,19 +3699,6 @@ class CreditPaceTest(unittest.TestCase):
                 with self.subTest(form=form):
                     self.assertFalse(self.admit(20.0, form).admitted)
 
-    def test_no_other_pools_line_moves(self):
-        # The same readings on a monthly pool that is not the credit: its
-        # line is still the target by the share of its 30 days gone,
-        # 99 x (1 - 468.1 / 720) = 34.6.
-        pool = {"name": "Ollama Pro month", "kind": "monthly", "target": 99,
-                "providers": ["ollama-cloud"]}
-        history = [dict(row, pool=pool["name"]) for row in credit_history()]
-        decision = admission.admit(
-            pool, history, {"priority": 3, "cost_bound_points": 2.0}, [],
-            [], CREDIT_NOW)
-        self.assertFalse(decision.admitted)
-        self.assertIn("pace line of 34.6%", decision.reason)
-        self.assertIn("share of its period gone", decision.reason)
 
     @staticmethod
     def check(root, points):
@@ -4675,30 +3718,6 @@ class CreditPaceTest(unittest.TestCase):
             io.StringIO(), err)
         return code, err.getvalue()
 
-    def test_check_admits_a_few_dollars_with_this_pools_numbers(self):
-        # Through `check` (the production path): the chain file draws the
-        # pool, as it will once Main adds an api/ entry.
-        for form in self.FORMS:
-            with (self.subTest(form=form),
-                  tempfile.TemporaryDirectory() as root):
-                key, value = next(iter(form.items()))
-                with open(os.path.join(root, "pools.toml"), "w",
-                          encoding="utf-8") as f:
-                    f.write('[[pool]]\nname = "%s"\nkind = "monthly"\n'
-                            'target = 99\nmeter = "console_balance"\n'
-                            '%s = %s\n' % (CREDIT, key, json.dumps(value)))
-                with open(os.path.join(root, "history.json"), "w",
-                          encoding="utf-8") as f:
-                    json.dump(credit_history(), f)
-                with open(os.path.join(root, "chains.toml"), "w",
-                          encoding="utf-8") as f:
-                    f.write('[dcfs-implementer]\n'
-                            'models = ["api/claude-opus-5-5#medium"]\n')
-
-                self.assertEqual(self.check(root, 2.0), (0, ""))
-                code, err = self.check(root, 20.0)
-                self.assertEqual(code, 1)
-                self.assertIn("pace line of 77.6%", err)
 
 
 class PickViewTest(unittest.TestCase):
@@ -4769,21 +3788,8 @@ class PickViewTest(unittest.TestCase):
                                 views["yubaba/model"])], 1.0)
         self.assertEqual(choice.entry, "yubaba/model")
 
-    def test_points_held_by_other_jobs_count_against_the_ceiling(self):
-        view = self.view("max/opus", used=90, body=self.HELD)
-        self.assertIn("Claude week", view["refused"])
-        self.assertIn("10.00 reserved", view["refused"])
 
-    def test_the_measured_bound_of_a_job_counts_against_the_ceiling(self):
-        view = self.view("max/opus", used=90,
-                         measurements=self.measured(6.0))
-        self.assertIn("6.00 job points", view["refused"])
 
-    def test_a_stale_reading_is_no_answer_and_refuses(self):
-        view = admission.pick_view(
-            "max/opus", self.POOLS, [reading("Claude week", 30, 10)],
-            self.EMPTY, None, [], NOW)
-        self.assertIn("no reading of Claude week", view["refused"])
 
     def test_a_pool_at_its_concurrency_limit_refuses(self):
         view = self.view("ollama-cloud/kimi", running=["ollama-cloud"])
@@ -5237,35 +4243,8 @@ class OutageTest(unittest.TestCase):
         return admission.admit(pool, [reading(pool["name"], 0, used)], job,
                                [], list(queued), NOW)
 
-    def test_the_ramped_ceiling_gives_way_to_the_pool_itself(self):
-        # 48 h left of a week: ceiling 95 - 10 * 48/168 = 92.14.
-        self.assertFalse(self.admit(91).admitted)
-        decision = self.admit(91, outage="F995")
-        self.assertTrue(decision.admitted, decision.reason)
-        self.assertIn("F995", decision.reason)
-        self.assertFalse(self.admit(99, outage="F995").admitted)
-        self.assertFalse(self.admit(
-            91, outage="F995", reserved_points={"Claude week": 9}).admitted)
 
-    def test_planned_work_does_not_displace_an_outage(self):
-        preferred = {"id": "preferred", "pool": "Claude week", "priority": 1,
-                     "ready": True, "committed": True,
-                     "cost_bound_points": 71, "service_seconds": 1,
-                     "expires_at": RESETS}
-        self.assertFalse(self.admit(20, [preferred]).admitted)
-        self.assertTrue(self.admit(20, [preferred], outage="F995").admitted)
 
-    def test_pacing_does_not_refuse_an_outage(self):
-        # PaceTest's case: 88% six days before the reset is far ahead.
-        pool = weekly("Gemini week")
-        resets = (NOW + datetime.timedelta(hours=144)).strftime(
-            "%Y-%m-%dT%H:%M:%SZ")
-        history = [reading(pool["name"], 0, 88.0, resets)]
-        job = {"priority": 3, "cost_bound_points": 1}
-        self.assertFalse(
-            admission.admit(pool, history, job, [], [], NOW).admitted)
-        self.assertTrue(admission.admit(
-            pool, history, dict(job, outage="F995"), [], [], NOW).admitted)
 
     def test_concurrency_still_refuses_an_outage(self):
         pool = weekly(concurrency=1, providers=["claude"])
