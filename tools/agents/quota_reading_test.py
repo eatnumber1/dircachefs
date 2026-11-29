@@ -174,6 +174,20 @@ class QuotaReadingTest(MeterFixture):
                          calls)
         self.assertIn("Claude week: 57% used", text)
 
+    def test_unreadable_pools_run_and_print_every_meter(self):
+        # A pools.toml that cannot be read stops no reading: every meter
+        # runs and prints, and stderr says why.
+        path = os.path.join(os.path.dirname(self.dashboard), "pools.toml")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("[[pool]\n")
+        self.env.environ["DCFS_POOLS"] = path
+
+        text, complete = self.read()
+
+        self.assertTrue(complete)
+        self.assertIn("Ollama Pro month: 25% used", text)
+        self.assertIn("every meter runs", self.env.stderr.getvalue())
+
     def test_marks_claude_unreadable_when_its_meter_fails(self):
         self.claude = subprocess.TimeoutExpired(["claude_usage"], 90)
 

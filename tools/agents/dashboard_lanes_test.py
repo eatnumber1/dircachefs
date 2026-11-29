@@ -2614,6 +2614,36 @@ class QuotaCommandTest(Fixture):
                 self.assertIn("pools", err.getvalue())
                 self.assertIn("every meter runs", err.getvalue())
 
+    def test_the_default_pools_file_named_another_way_may_be_missing(self):
+        # As model_chain.load_config (dashboard.load_pools): only the
+        # default file may be missing, compared as a normalized path.
+        self.env.environ["DCFS_POOLS"] = os.path.join(
+            self.env.environ["HOME"], ".config", ".", "dcfs", "pools.toml")
+        err = io.StringIO()
+        rows = self.quota_rows(err)
+        self.assertEqual(err.getvalue(), "")
+        self.assertIn("Ollama Pro month", rows)
+
+    def test_pools_that_are_not_tables_run_every_meter(self):
+        # A `pool` that is no list of tables (TypeError on iterating it or
+        # on hashing a meter, AttributeError on a pool that is no table)
+        # names no meter: every meter runs, as for a file that is no TOML.
+        for name, text in (("not a list", "pool = 3\n"),
+                           ("not tables", 'pool = ["x"]\n'),
+                           ("meter not a name",
+                            "[[pool]]\nname = \"p\"\nmeter = [1]\n")):
+            with self.subTest(name):
+                self.run_calls.clear()
+                path = os.path.join(os.path.dirname(self.dash), "pools.toml")
+                self.write(path, text)
+                self.env.environ["DCFS_POOLS"] = path
+                err = io.StringIO()
+                rows = self.quota_rows(err)
+                self.assertIn(self.OLLAMA,
+                              [cmd for cmd, _ in self.run_calls])
+                self.assertIn("Ollama Pro month", rows)
+                self.assertIn("every meter runs", err.getvalue())
+
     def test_failing_ollama_meter_drops_only_its_row(self):
         self.ollama_fail = True
         err = io.StringIO()
