@@ -2844,6 +2844,18 @@ else:
             [sys.executable, "-I", os.path.abspath(foreman.__file__), "s",
              "--model", "m"])
 
+    def test_restart_argv_keeps_reservation_and_detach_after_separator(self):
+        for reservation in (["--reservation-id", "tail"],
+                            ["--reservation-id=tail"]):
+            with self.subTest(reservation=reservation):
+                tail = ["--"] + reservation + ["--detach", "--detached-run"]
+                self.assertEqual(
+                    foreman.restart_argv(
+                        ["s", "--reservation-id", "K", "--detach",
+                         "--reservation-id=L", "--detached-run"] + tail),
+                    [sys.executable, "-I", os.path.abspath(foreman.__file__),
+                     "s"] + tail)
+
     def _stopped_foreman(self, mode):
         """Starts foreman.py for a stopped-foreman test; the fake worker's
         FAKE_AGY_STREAM_MODE is `mode`. Returns the foreman process, the
