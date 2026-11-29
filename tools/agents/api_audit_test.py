@@ -4,6 +4,7 @@ after each API run (plan step F633)."""
 
 import datetime
 import os
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -15,6 +16,9 @@ import hermetic_home
 UTC = datetime.timezone.utc
 START = datetime.datetime(2026, 11, 7, 1, 46, 14, tzinfo=UTC)
 END = datetime.datetime(2026, 12, 10, tzinfo=UTC)
+# Set from the readme= argument BUILD.bazel passes (main below).
+README = {"path": None}
+
 MODEL = "claude-opus-5-5"
 CENT = 10_000
 FULL = 200_000_000
@@ -280,7 +284,7 @@ class JudgementTest(AuditCase):
 
     def test_the_docs_and_the_readme_name_the_same_hand_audit(self):
         command = api_audit.HAND_AUDIT
-        with open(os.environ["README"], encoding="utf-8") as f:
+        with open(README["path"], encoding="utf-8") as f:
             paragraphs = [" ".join(p.split()) for p in f.read().split("\n\n")]
         refusing = [p for p in paragraphs if "ApiRoute.refusal()" in p]
 
@@ -293,7 +297,7 @@ class JudgementTest(AuditCase):
         command = api_credit.HAND_READ
         sources = [api_credit.__file__, os.path.join(
             os.path.dirname(api_credit.__file__), "api_proxy.py"),
-            os.environ["README"]]
+            README["path"]]
 
         self.assertEqual(command, "bazel run //tools/agents:dashboard_lanes "
                                   "-- console-balance read --record")
@@ -304,7 +308,7 @@ class JudgementTest(AuditCase):
         self.assertIn(command, " ".join(api_credit.__doc__.split()))
 
     def test_no_instruction_names_the_old_audit_or_a_shortened_read(self):
-        with open(os.environ["README"], encoding="utf-8") as f:
+        with open(README["path"], encoding="utf-8") as f:
             readme = " ".join(f.read().split())
         with open(api_credit.__file__, encoding="utf-8") as f:
             source = " ".join(f.read().split())
@@ -460,5 +464,15 @@ class MarginTest(unittest.TestCase):
         self.assertEqual(api_credit.MARGIN_MICRO, 2_720_000)
 
 
+def main():
+    rest = []
+    for arg in sys.argv[1:]:
+        if arg.startswith("readme="):
+            README["path"] = arg[len("readme="):]
+        else:
+            rest.append(arg)
+    unittest.main(argv=[sys.argv[0]] + rest)
+
+
 if __name__ == "__main__":
-    unittest.main()
+    main()
