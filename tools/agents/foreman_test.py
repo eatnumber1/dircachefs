@@ -10983,6 +10983,60 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual((launch["step"], launch["parent"]),
                          ("F972", "F1100"))
 
+    def test_a_reserved_role_restart_keeps_the_admitted_pick(self):
+        # A waiting launch's reservation pays for the first pick, not the
+        # chain's pick when the starter eventually runs it.
+        argv = ["s", self.lane, self.prompt_file, "--single", "--read-only",
+                "--role", "dcfs-mechanical", "--lane-sandbox", "off"]
+        env = fake_environ(DCFS_MAIN_REPO=self.main_repo)
+        first = foreman.RolePick(
+            text=GO_HAIKU,
+            entry=foreman.model_chain.Entry("opencode", GO_HAIKU, None))
+        second = foreman.RolePick(
+            text=FREE_MODEL,
+            entry=foreman.model_chain.Entry("opencode", FREE_MODEL, None))
+
+        def reexec(program, command, environ):
+            return foreman.main(command[3:], environ, reexec=reexec)
+
+        with mock.patch.object(foreman, "pick_for_role", return_value=first), \
+                mock.patch.object(foreman, "run_foreman", return_value=4) as run, \
+                mock.patch.object(foreman, "finish"):
+            self.assertEqual(foreman.main(argv, env, reexec=reexec), 4)
+        routed = run.call_args.kwargs
+        code = self._gated(
+            reserve_entry(10.0), read_only=True, branch=None,
+            deferred_dir=os.path.join(self.root, "deferred"),
+            launch_argv=routed["launch_argv"], routing=routed["routing"],
+            admission_cmd=self._reserving_admission(join="wait"))
+        self.assertEqual(code, 4)
+        join, = self._joins()
+        launch = json.loads(self._flag(join, "--launch"))
+        key = self._flag(join, "--reservation-id")
+        self.assertEqual(self._flag(join, "--model"), GO_HAIKU)
+        restart_env = dict(env, **launch["env"])
+        with mock.patch.object(foreman, "pick_for_role",
+                               return_value=second) as pick, \
+                mock.patch.object(foreman, "hold_reservation",
+                                  return_value=None) as hold, \
+                mock.patch.object(foreman, "launch_detached",
+                                  return_value=1234) as detach, \
+                mock.patch.object(foreman, "finish"), \
+                mock.patch.object(foreman, "run_foreman", return_value=0) as run:
+            self.assertEqual(foreman.main(
+                launch["argv"] + ["--detach", "--reservation-id", key],
+                restart_env, reexec=reexec), 0)
+            command, _, child_env = detach.call_args.args
+            self.assertEqual(foreman.main(
+                command[3:], child_env, reexec=reexec), 0)
+        hold.assert_called_once()
+        child = run.call_args.kwargs
+        self.assertEqual(child["reservation_id"], key)
+        self.assertEqual(child["model"], GO_HAIKU,
+                         "the reservation must not run the new pick")
+        self.assertEqual(child["launch_argv"], routed["launch_argv"])
+        pick.assert_not_called()
+
     def test_a_job_of_two_models_joins_once_with_both(self):
         # One entry per job, carrying every model of the job (Main's
         # ruling, row F1100, the note's "A job of two models"): the job
