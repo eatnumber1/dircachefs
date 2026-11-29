@@ -23,8 +23,8 @@ with Main's two bounds, made tighter by F1264. The model checks them as:
 1. The bound on exempt turns at a time: `OneExemptPerIdleSlot`. An exempt
    turn holds the slot of every pool drawn with its own (`Covers`), and a
    pool in `Blocked` is never free (`ExemptOnlyDrawable`), nor one drawn
-   with a pool whose slot the judged turn itself takes
-   (`ExemptNotSelfDrawn`).
+   with a pool whose slot the judged turn itself takes (Main, 2026-11-28,
+   row F1264; `ExemptNotSelfDrawn`).
 2. Exemption follows dispatch: `ExemptionFollowsDispatch`. It is per
    coordinator (the F1264 outage): while an exempt turn of it fed nothing,
    no pool is eligible for it, until a turn of it launches on any pool.
@@ -85,11 +85,18 @@ mistake, and a known-bug config shows the property it breaks:
 | `selfBlind` | a pool drawn with one the judged turn itself draws is judged free, though the turn takes that slot | `ExemptNotSelfDrawn` |
 
 `perPool` and `routeBlind` run on `MC_admission_dispatch_pace_draws.cfg`'s
-cell, with two pools drawn together and a refused one; the others on
+cell, with two pools drawn together and a refused one; `selfBlind` on that
+cell with c2's own turn drawing w2; the others on
 `MC_admission_dispatch_pace.cfg`'s.
 `known_bugs/admission_dispatch_pace_reach.cfg` and
 `known_bugs/admission_dispatch_pace_reach_draws.cfg` are witnesses, not
-bugs: each cell reaches an exempt turn, so the invariants are not vacuous.
+bugs: each cell reaches an exempt turn, so `DispatchAdmitted` through
+`ExemptionFollowsDispatch` are not vacuous there. `ExemptOnlyDrawable` is
+exercised only in the draws cell, the one with a refused pool.
+`ExemptNotSelfDrawn` holds trivially in both cells, since neither has a
+coordinator whose own turn draws a pool drawn with another. In the draws
+cell such a coordinator could never be exempt, so `OneExemptPerIdleSlot`
+would hold trivially. `selfBlind`'s cell shows it can fail.
 
 ## Source map
 

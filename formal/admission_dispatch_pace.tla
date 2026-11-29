@@ -55,10 +55,13 @@ Drawable(w) == Variant = "routeBlind" \/ w \notin Blocked
 (* The pools c's own turn draws, whose one slot it takes itself          *)
 (* (admission.py: the job's draws).                                      *)
 Own(c) == IF c = SelfDrawer THEN SelfDraws ELSE {}
-(* Bound (1): every pool a job on w would draw has room and a drawable   *)
-(* route, and no running job, open exempt turn or c's turn itself holds  *)
-(* a slot of it ("selfBlind" leaves out c's turn).                       *)
-Free(c, w) == /\ \A v \in Covers(w) : room[v] /\ Drawable(v)
+(* Bound (1): w is no pool c's own turn draws, every pool a job on w     *)
+(* would draw has room and a drawable route, and no running job, open    *)
+(* exempt turn or c's turn itself holds a slot of it ("selfBlind" leaves *)
+(* out c's turn on the pools drawn with w, as the code before F1264's    *)
+(* full rule did).                                                       *)
+Free(c, w) == /\ w \notin Own(c)
+              /\ \A v \in Covers(w) : room[v] /\ Drawable(v)
               /\ Variant = "selfBlind" \/ Covers(w) \cap Own(c) = {}
               /\ \A v \in Slots(w) :
                      /\ ~busy[v]
@@ -207,7 +210,13 @@ ExemptNotSelfDrawn ==
         turn[c] \in WorkerPools => Covers(turn[c]) \cap Own(c) = {}
 (* Witness, which known_bugs/admission_dispatch_pace_reach.cfg and       *)
 (* admission_dispatch_pace_reach_draws.cfg expect violated: an exempt    *)
-(* turn runs in "exempt" in each cell, so (1) to (5), (7) and (8) are    *)
-(* not vacuous.                                                          *)
+(* turn runs in "exempt" in each cell, so (1) to (5) are not vacuous     *)
+(* there. (7) holds trivially where no pool is blocked, as in the main   *)
+(* cell; (8) where no coordinator's own turn draws a pool drawn with     *)
+(* another, as in both cells (in the draws cell such a coordinator could *)
+(* never be exempt, so (4) would hold trivially). "routeBlind" on the    *)
+(* draws cell and "selfBlind" on its own cell                            *)
+(* (known_bugs/admission_dispatch_pace_self_blind.cfg) show that each    *)
+(* can fail.                                                             *)
 NoExemptTurn == \A c \in Coordinators : turn[c] \notin WorkerPools
 =============================================================================
