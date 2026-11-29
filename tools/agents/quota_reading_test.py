@@ -158,6 +158,34 @@ class QuotaReadingTest(MeterFixture):
             text)
         self.assertNotIn("unreadable", text)
 
+    def test_a_meter_no_pool_names_is_neither_run_nor_printed(self):
+        # F1234: a meter no pool of pools.toml names reads no pool, so a
+        # line of it would say "unreadable" of a pool nobody has.
+        config = os.path.join(os.path.dirname(self.dashboard), ".config",
+                              "dcfs")
+        os.makedirs(config)
+        with open(os.path.join(config, "pools.toml"), "w",
+                  encoding="utf-8") as f:
+            for meter in ("claude_usage", "agy", "codex", "opencode_go",
+                          "cloudflare", "minimax", "console_balance"):
+                f.write('[[pool]]\nname = "%s pool"\nmeter = "%s"\n\n'
+                        % (meter, meter))
+        calls = []
+        runner = self.env.runner
+
+        def recording(cmd, **kwargs):
+            calls.append(cmd)
+            return runner(cmd, **kwargs)
+        self.env.runner = recording
+
+        text, complete = self.read()
+
+        self.assertTrue(complete)
+        self.assertNotIn("Ollama", text)
+        self.assertNotIn(["python3", "-I", "tools/agents/ollama_meter.py"],
+                         calls)
+        self.assertIn("Claude week: 57% used", text)
+
     def test_marks_claude_unreadable_when_its_meter_fails(self):
         self.claude = subprocess.TimeoutExpired(["claude_usage"], 90)
 

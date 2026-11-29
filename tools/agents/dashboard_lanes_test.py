@@ -2612,6 +2612,71 @@ class QuotaCommandTest(Fixture):
         self.assertEqual(len(lines), 1)
         self.assertIn("minimax_meter.py", lines[0])
 
+    # Every meter's `meter` in pools.toml but Ollama's.
+    NOT_OLLAMA = ("claude_usage", "agy", "codex", "opencode_go",
+                  "cloudflare", "minimax", "console_balance")
+    OLLAMA = ["python3", "-I", "tools/agents/ollama_meter.py"]
+
+    def pools_naming(self, meters):
+        """$DCFS_POOLS: a pools.toml of one pool for each of `meters`."""
+        path = os.path.join(os.path.dirname(self.dash), "pools.toml")
+        self.write(path, "".join(
+            '[[pool]]\nname = "%s pool"\nmeter = "%s"\n\n' % (meter, meter)
+            for meter in meters))
+        self.env.environ["DCFS_POOLS"] = path
+
+    def quota_rows(self, err):
+        code = dashboard_lanes.main(
+            ["quota"], stdin=io.StringIO(""), stdout=io.StringIO(),
+            stderr=err, env=self.env)
+        self.assertEqual(code, 0)
+        with open(self.env.path("quota.json"), encoding="utf-8") as f:
+            return {r["pool"]: r for r in json.load(f)}
+
+    def test_a_meter_no_pool_names_is_not_run(self):
+        # F1234: russ cancelled the MiniMax plan and its pools left the
+        # local pools.toml, but its meter still ran at every refresh.
+        self.pools_naming(self.NOT_OLLAMA)
+        err = io.StringIO()
+        rows = self.quota_rows(err)
+        self.assertEqual(err.getvalue(), "")
+        self.assertNotIn(self.OLLAMA, [cmd for cmd, _ in self.run_calls])
+        self.assertNotIn("Ollama Pro month", rows)
+        self.assertIn("Cloudflare Workers AI daily", rows)
+
+    def test_a_kept_row_of_a_meter_no_pool_names_is_dropped(self):
+        # A failed meter keeps its rows while their windows are open; a
+        # meter no pool names keeps none.
+        os.makedirs(self.dash, exist_ok=True)
+        self.write(self.env.path("quota.json"), json.dumps([
+            {"pool": "Ollama Pro month", "used_pct": 25.0,
+             "resets": "2026-12-04T17:17:55Z"},
+            {"pool": "Cloudflare Workers AI daily", "used_pct": 10,
+             "resets": "2026-10-18T00:00:00Z"}]))
+        self.pools_naming(self.NOT_OLLAMA)
+        self.cloudflare_fail = True
+        rows = self.quota_rows(io.StringIO())
+        self.assertNotIn("Ollama Pro month", rows)
+        self.assertEqual(rows["Cloudflare Workers AI daily"]["used_pct"], 10)
+
+    def test_unreadable_pools_run_every_meter(self):
+        # A pools.toml that cannot be read names no meter, but stops no
+        # reading: every meter runs, as before F1234, and stderr says so.
+        for name, text in (("bad toml", "[[pool]\n"), ("missing", None)):
+            with self.subTest(name):
+                self.run_calls.clear()
+                path = os.path.join(os.path.dirname(self.dash), name)
+                if text is not None:
+                    self.write(path, text)
+                self.env.environ["DCFS_POOLS"] = path
+                err = io.StringIO()
+                rows = self.quota_rows(err)
+                self.assertIn(self.OLLAMA,
+                              [cmd for cmd, _ in self.run_calls])
+                self.assertIn("Ollama Pro month", rows)
+                self.assertIn("pools", err.getvalue())
+                self.assertIn("every meter runs", err.getvalue())
+
     def test_failing_ollama_meter_drops_only_its_row(self):
         self.ollama_fail = True
         err = io.StringIO()
