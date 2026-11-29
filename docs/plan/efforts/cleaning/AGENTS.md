@@ -15,7 +15,6 @@ An index of links, not copies: rules are homed once. The restart point is
 
 - The taxonomy of cleaning (S0):
   [cleaning-taxonomy-2026-11-18.md](/docs/plan/notes/cleaning-taxonomy-2026-11-18.md).
-
 - The sibling mechanization effort: [index](/docs/plan/efforts/mechanization/AGENTS.md).
 - Checks that exist: `tools/repo_shape.py`; the checked rules are in
   [mechanized.md](/docs/rules/mechanized.md).

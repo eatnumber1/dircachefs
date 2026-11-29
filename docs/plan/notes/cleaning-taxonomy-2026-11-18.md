@@ -15,10 +15,11 @@ under the project's stance (`docs/philosophy.md:closure-not-sampling`,
 
 ## How measurements were taken
 
-Every count below was taken on 2026-11-18 on the tree of `fa9a950ca` (the
-note's own later commits change no counted file), in lane-28 on russ's machine,
-with read-only scans kept under `.review/tmp/` (not committed) and `git`. Two
-sources: the researcher's scans, and the fact-checker's recomputed figures
+Counts were taken in lane-28 on russ's machine, with read-only scans kept
+under `.review/tmp/` (not committed) and `git`. Unless a bullet says otherwise
+they are from the tree of `fa9a950ca` on 2026-11-18; the followup figures are
+from the tree of `82905c597` with `origin/main` at `4dbd750d3` on 2026-11-28.
+Two sources: the researcher's scans, and the fact-checker's recomputed figures
 (marked "fact-checker" below), which the text prints where the two differ. A
 count is a function of its method, so each states it:
 
@@ -30,8 +31,10 @@ count is a function of its method, so each states it:
 - Followups (classes 5, 10 and 11): `tools/agents/followups.py:parse_files` on
   `read_dir` of `docs/plan/followups`, `is_open`, `is_done` and `parse_trigger`
   of that file, and `fired` on the subjects of `origin/main`; the open, done
-  and neither counts were recomputed for this version at `82905c597` with those
-  functions.
+  and neither counts, the class 11 scans and `fired` were run on 2026-11-28
+  with those functions (`fired` lists a date row only when that day is on or
+  after its date, so `F980` and `F989`, `date:2026-11-20`, appear from
+  2026-11-20 and not on 2026-11-18).
 - Slice tables (class 5): every `docs/plan/efforts/*/AGENTS.md` slice table
   against the state of the row it names (fact-checker).
 - Allowlists (class 6), fact-checker: the 35 tracked `tools/*.txt` files, each
@@ -188,17 +191,17 @@ count is a function of its method, so each states it:
    `docs/rules/`.
 5. **Examples in this repository**:
    - None shown. The closest candidate is the cleaning brief's "no new Python
-     tools" bullet (`docs/plan/efforts/cleaning/brief.md:rules-mccarthy-follows`):
-     it links each rule's home and a row id but carries no source words or
+     tools" bullet
+     (`docs/plan/efforts/cleaning/brief.md:rules-mccarthy-follows`): it links each rule's home and a row id but carries no source words or
      date, which `docs/rules/process/review-scope-of-a-row.md` asks of a pointer
      row (that rule's scope is followups rows, not brief bullets), and the rule
      against restating (`docs/rules/agents/rules-homed-once.md`) names agent
      files, skills and `CLAUDE.md`, not effort briefs. It is a weak candidate,
      not a shown breach. Whether the repository has restated rules is what the
-     detector is for; S1 reports its first run. The embeddings baselines are lexical, and
-     nothing shows them byte-identical across CPUs (the determinism bar of the
-     dedup note), and the second embeddings round (F41) is shelved, so no result
-     yet shows that they find a restated rule.
+     detector is for; S1 reports its first run. The embeddings baselines are
+     lexical, and nothing shows them byte-identical across CPUs (the
+     determinism bar of the dedup note), and the second embeddings round (F41)
+     is shelved, so no result yet shows that they find a restated rule.
 
 ## Class 5: Stale derived artifacts and stale bookkeeping
 
@@ -299,12 +302,15 @@ count is a function of its method, so each states it:
    verifies that a rule's `mechanized:` value names a real check, and
    `tools/repo_shape.py:checklists` / `checklist_briefs` check checklist link
    structure. **To build**: bidirectional check-to-rule verification
-   (`check_to_rule`, McCarthy's to build; the mechanization effort's S2, row
-   F555 in `docs/plan/efforts/mechanization/AGENTS.md`, is the one-way
-   mapping and F300, Church's row, is its origin) so every check in
-   `tools/repo_shape.py:CHECKS` and `tools/style_matchers/` maps back to a
-   rule file. That `check_to_rule` is not Backus's is Backus's message to
-   McCarthy, which is not in the repository: UNVERIFIED.
+   (`check_to_rule`) so every check in `tools/repo_shape.py:CHECKS` and
+   `tools/style_matchers/` maps back to a rule file. The repository already
+   gives this to Backus: S2 of the mechanization effort, row F555
+   (`docs/plan/efforts/mechanization/AGENTS.md`), is "F300 mapping: each check
+   names its rule file and the rule's `mechanized:` names the check, with a
+   two-way `repo_shape` check" (F300 is Church's row). `check_to_rule` is that
+   two-way check, so it is Backus's S2 unless a handover is recorded in F555 or
+   a new row. A message from Backus to McCarthy says it is McCarthy's; it is not
+   in the repository: UNVERIFIED.
 4. **Fix**: Add missing `mechanized:` front matter to the rule file, regenerate
    `docs/rules/mechanized.md` via `//tools:rules_gen`, or retire dead rules.
 5. **Examples in this repository**:
@@ -384,19 +390,26 @@ count is a function of its method, so each states it:
    open; and (b) a live row the tools hide: `reopened`, which `is_open` does
    not count and `fired` never lists.
 2. **Detection**: Parse every row with `tools/agents/followups.py:parse_files`;
-   list (a) rows that are not open whose `parse_trigger` reads `merged`,
-   `closed` or `date`, and (b) rows whose status word is `reopened`.
+   list (a) rows neither open nor done whose `parse_trigger` reads `merged`,
+   `closed` or `date` (a `done` row keeps its trigger as a record and is
+   exempt), and (b) rows whose status word is `reopened`.
 3. **Mechanizability**: Mechanizable. **To build**: extend the `followups_shape`
    check (or its C++ replacement) with a status vocabulary, so a status
-   outside it is a finding, a terminal row with a trigger of those three kinds
-   is a finding, and `is_open` counts `reopened`. The vocabulary is Main's to
+   outside it is a finding, a row neither open nor done with a trigger of those
+   three kinds is a finding (a `done` row is not), and `is_open` counts
+   `reopened`. The vocabulary is Main's to
    rule (it is free text today); `followups.py` is Hopper's.
 4. **Fix**: Clear the trigger of a terminal row, or put the row's status in
    the vocabulary; read a `reopened` row as open.
 5. **Examples in this repository**: (a) `F35` (`superseded: by 25.128`),
    `F41` (`shelved: russ, 2026-10-24`), `F56`, `F75` and `F103` (each
    `deleted (russ, 2026-10-30: process cut)`) carry `merged:` triggers whose
-   step is on `origin/main`; they are the only five rows this scan finds. (b)
+   step is among the first tokens of `origin/main`'s subjects
+   (`followups.py:step_of_subject`, which yields `25.27` as well as
+   `25.27-0`); they are the only five rows of this narrowed scan. The
+   unnarrowed scan (every row that is not open) also matches 15 `done` rows
+   (F31, F34, F43, F46, F59, F62, F63, F64, F65, F74, F77, F78, F851, F852,
+   F1002), 20 in all, which are exempt. (b)
    Eight rows are `reopened` (`F5`, `F6`, `F144`, `F158`, `F170`, `F211`,
    `F216`, `F282`); none has a structured trigger, so none is lost to `fired`
    today, but all eight are missing from every open count.
@@ -413,7 +426,7 @@ count is a function of its method, so each states it:
 | 5. Stale bookkeeping | `bookkeeping_sync` (`slice_tables` vs `F*.tsv`, `README.md` len) | `tools/repo_shape.py:slice_tables`, `followups_shape` | C++ (or `repo_shape.py`) | small | Hopper, Main (plan conventions) |
 | 6. Dead allowlists | Dead-entry check for non-count `tools/*.txt` | `tools/repo_shape.py:compare_counts` | C++ (or `repo_shape.py`) | small | Backus (style allowlists) |
 | 7. Repo hygiene | `repo_hygiene` (merged branches, stray `__pycache__`) | `git branch --merged`, `tools/repo_shape.py:approved_binaries` | C++ | small | Hopper (lane/git hygiene) |
-| 8. Rule/check drift | `check_to_rule` (bidirectional `CHECKS` <-> `docs/rules/`) | `tools/repo_shape.py:rule_mechanized` | Python (`repo_shape.py`) | small | none: McCarthy's (class 8, UNVERIFIED as above); covers the four rule files with no front matter; Church (rule wording) |
+| 8. Rule/check drift | `check_to_rule` (bidirectional `CHECKS` <-> `docs/rules/`) | `tools/repo_shape.py:rule_mechanized` | Python (`repo_shape.py`) | small | Backus: it is his S2 (row F555) unless a handover is recorded there or in a new row; a message saying otherwise is UNVERIFIED (class 8); covers the four rule files with no front matter; Church (rule wording) |
 | 9. Banned patterns | `banned_python_memos` + promote `waiting_loops` | `tools/repo_shape.py:PENDING_CHECKS` | Python / C++ | small | Backus (style checks); Church to home the memo ban as a rule file first |
 | 10. History bloat | `history_bloat` (report `done` `F*.tsv` / note counts) | `tools/agents/followups.py` | C++ | small | Main, Church (archival policy) |
 | 11. Followup status the tools do not model | status vocabulary, terminal-row trigger and `reopened` checks in `followups_shape` | `tools/repo_shape.py:followups_shape`, `tools/agents/followups.py:parse_files` | Python (`repo_shape.py`) or C++ | small | Main (the status vocabulary), Hopper (`followups.py`) |
