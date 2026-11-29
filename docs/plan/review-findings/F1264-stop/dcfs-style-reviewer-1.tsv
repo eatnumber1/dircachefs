@@ -3,4 +3,4 @@
 2026-11-28	F1264-stop	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	model-gap	docs/rules/style/protocol-change-updates-model.md	formal/README-admission-dispatch-pace.md:16-19	model still has the per-pool bar	no	fixed 4207d10b1
 2026-11-28	F1264-stop	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	test-gap		tools/agents/admission_test.py:2693-2705	only one unfed pool is tested	no	fixed 4207d10b1
 2026-11-28	F1264-stop	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene		docs/plan/notes/F1264/captures/stop-green.log:2-3	header code 2577d02ad is not a branch commit, on main is wrong	could	fixed 4207d10b1
-2026-11-28	F1264-stop	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/style/commit-body.md	commit:a8b149fbf	body quotes a FAIL line of about 150 columns	could	fixed 4207d10b1
+2026-11-28	F1264-stop	1	dcfs-style-reviewer/max/claude-sonnet-5-5	blocker	commit-hygiene	docs/rules/style/commit-body.md	commit:5c2ff28d0	body quotes a FAIL line of about 150 columns	could	fixed 4207d10b1
