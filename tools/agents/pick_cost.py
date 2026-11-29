@@ -46,8 +46,7 @@ NO_FIGURE = "no usable figure"
 # that russ may swap them.
 TIE_BREAKS = ("window_end", "service")
 # The window_end of a zero window (a free or local pool). A zero window ends
-# no later than every other window, at now + 1
-# (formal/admission_pick_loss.tla:PoolEnd). A paced window ending then ties
+# no later than every other window, at now + 1. A paced window ending then ties
 # with it, and the pick takes the zero window.
 ENDS_NOW = "now"
 TIE_TEXT = {"window_end": "its window ends first",
@@ -118,7 +117,7 @@ def row_of(candidate, step_penalty, best_tier):
     per_merge_why = reason(candidate.facts, per_merge, "per_merge_why")
     # Admission's reading of the window is newer than the plan's.
     end = view.get("window_end") or facts.get("window_end")
-    # formal/admission_pick_loss.tla:PoolEnd: a local or free entry the
+    # A local or free entry the
     # cost data leaves unpooled and no view gives an end has no window, so
     # its capacity ends now, not at an unknown reset after every paced
     # pool. One with an end, such as a free tier's daily pool, keeps it. A

@@ -10753,8 +10753,7 @@ class OpencodeBackendTest(unittest.TestCase):
 
     def test_a_refusal_after_admission_releases_its_reservations(self):
         # F1226: the Go reserve refuses after admission's check took a
-        # reservation; foreman fails it (formal/admission_waiting_set.tla:
-        # Fail) rather than leave the charge held to its window's end.
+        # reservation; foreman fails it rather than leave its slots held.
         err = self._gate_refused(reserve_entry(80.0),
                                  admission_cmd=self._reserving_admission())
         self.assertIn("reserved for deciding reviews", err)
@@ -10831,10 +10830,8 @@ class OpencodeBackendTest(unittest.TestCase):
                 if call[0] == "reservation-complete"]
 
     def test_a_started_job_completes_its_reservations_at_its_end(self):
-        # A started job's end completes its reservations
-        # (formal/admission_waiting_set.tla:End): a holder that has exited
-        # then leaves their charges to the reading that covers the spend,
-        # where release_dead would fail an open one and drop its charge.
+        # A started job's end completes its reservations, where
+        # release_dead would fail an open one once its holder has exited.
         # The starter's reservation (reservation_id) is completed too.
         for name, raised, kwargs in (
                 ("ends", None, {}),
@@ -10955,7 +10952,7 @@ class OpencodeBackendTest(unittest.TestCase):
 
     def test_a_job_that_may_wait_asks_admission_once_by_its_join(self):
         # A run that may wait asks with one `check --join-set`, which is
-        # formal/admission_waiting_set.tla:Request, one transaction ordered
+        # Request, one transaction ordered
         # with the set: a plain check first could admit it past entries
         # waiting on its pools (FIFOWithinPriority). Admitted, it starts on
         # the join's reservation; refused, it waits.
@@ -11318,7 +11315,7 @@ class OpencodeBackendTest(unittest.TestCase):
 
     def test_a_later_refusal_releases_the_starters_reservation(self):
         # A refusal after the start of a job the starter started is a start
-        # that fails: formal/admission_waiting_set.tla:Fail, as an event.
+        # that fails: Fail, as an event.
         self._gate_refused(reserve_entry(80.0), reservation_id="K",
                            admission_cmd=self._reserving_admission())
 

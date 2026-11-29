@@ -265,7 +265,7 @@ class TieTest(unittest.TestCase):
     def test_a_zero_window_ends_first_whatever_the_wall_clock(self):
         # The zero window's end is pick_cost.ENDS_NOW, as admission's
         # view gives it, so it ranks before Gemini's whatever the host's
-        # clock (formal/admission_pick_loss.tla:PoolEnd).
+        # clock.
         choice = pick_cost.choose([
             candidate("gemini", 0, 1, 1, surplus=True,
                       window_end="2026-11-05T00:00:00Z"),
@@ -277,9 +277,8 @@ class TieTest(unittest.TestCase):
         # cost_data calls every provider neither weekly nor paid
         # "unpooled", Cloudflare's free tier among them, though its quota
         # is a 24-hour pool whose reset admission's view gives. Only an
-        # entry with no window ends now (formal/admission_pick_loss.tla:
-        # PoolEnd), so a surplus resetting sooner wins the tie
-        # (formal/admission_pick_loss.tla:Earliest).
+        # entry with no window ends now, so a surplus resetting sooner
+        # wins the tie.
         choice = pick_cost.choose([
             candidate("cloudflare", 0, 0, 0, pool="unpooled", kind="free",
                       admission={"window_end": "2026-11-05T00:00:00Z"}),
@@ -374,9 +373,9 @@ class TieTest(unittest.TestCase):
 
 
 class ModelConformanceTest(unittest.TestCase):
-    """Keep pick_cost and formal/admission_pick_loss.tla:Picks from
-    drifting, on the cells of formal/MC_admission_pick_loss.tla (Busy, for
-    the design and ignore-busy) and its Expiry cell (ignore-expiry)."""
+    """pick_cost on the cells of the model F1276 deleted
+    (admission_pick_loss.tla, in git history): Busy, for the design and
+    ignore-busy, and its Expiry cell (ignore-expiry)."""
 
     def test_the_pick_is_the_models_in_the_design_and_both_bug_cells(self):
         now = datetime.datetime(2099, 11, 19, tzinfo=datetime.timezone.utc)

@@ -2536,16 +2536,15 @@ class Unstarted:
     `start` or `pass_to`, a refusal, an exception or any return, fails them
     with
     `admission.py reservation-failed`, under `admission_cmd` and
-    `environ`. That is formal/admission_waiting_set.tla:Fail as an event,
+    `environ`. That is the ledger's Fail as an event,
     on any end of an admitted entry that did not start; it claims nothing,
     and a key that holds no reservation is no error. A release that fails,
     by its exit or by an exception, is said on stderr and not retried: the
     charge is then held to its window's end, and an exception being
     unwound goes on. The keys a job started with are completed instead,
-    on its every end (`admission.py reservation-complete`,
-    formal/admission_waiting_set.tla:End): their charges stay until a
-    reading covers the spend, where release_dead would fail an open one
-    once its holder exits. A completion that fails is said the same
+    on its every end (`admission.py reservation-complete`), which frees
+    their slots, where release_dead would fail an open one once its holder
+    exits. A completion that fails is said the same
     way."""
 
     def __init__(self, admission_cmd, environ):
@@ -5649,11 +5648,8 @@ def run_foreman(
                                         step=step, parent=parent, held=held)
             else:
                 # A run that may wait asks once, by its join: Request, one
-                # transaction ordered with the set
-                # (formal/admission_waiting_set.tla:Request), so a pool
-                # that has room admits no newcomer past an entry waiting
-                # on it, and on a refusal the job waits as an entry, not
-                # as a record.
+                # transaction with the set's decision, and on a refusal
+                # the job waits as an entry, not as a record.
                 launch = deferred_launch.launch_object(
                     launch_argv or [], os.getcwd(),
                     [e for e in entries if e], notify_cmd, environ=environ,
