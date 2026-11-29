@@ -1,0 +1,15 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_output=errors --ui_event_filters=+info --keep_going --test_summary=short --test_filter=DispatchPaceTest //tools/agents:admission_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: c9d56e305, tree 9fd97d226466
+exit: 0
+date: 2026-11-29T06:46:34Z
+---
+INFO: Invocation ID: 98e300d1-3a3b-4f6e-a268-e28435d1bd40
+INFO: Analyzed target //tools/agents:admission_test (0 packages loaded, 37 targets configured).
+INFO: Found 1 test target...
+INFO: Elapsed time: 12.381s, Critical Path: 11.89s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 3 total actions
+//tools/agents:admission_test                                            PASSED in 11.8s
+
+Executed 1 out of 1 test: 1 test passes.

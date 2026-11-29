@@ -1,0 +1,15 @@
+command: python3 -I tools/agents/bazel_gate.py bazel run --config=agent //tools:weakens_tool -- --first=a518e8994 --last=HEAD
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: f3874645f, tree 75dedf8d68e5
+exit: 0
+date: 2026-11-29T06:46:16Z
+---
+weakens: ACCEPTED
+slice: a518e8994973..f3874645f06c
+commit a518e8994973:
+  deleted test case: test_a_seat_is_exempt_again_only_once_each_unfed_pool_is_fed at tools/agents/admission_test.py:2719
+    -     def test_a_seat_is_exempt_again_only_once_each_unfed_pool_is_fed(self):
+  changed expected value at tools/agents/admission_test.py:2744
+    -         self.assertEqual(self.turn("brooks", "t5"), (0, ""))
+    +         self.assertEqual(self.turn("brooks", "t3"), (0, ""))
+  Weakens: tools/agents/admission_test.py: the stop's two-unfed test
