@@ -544,8 +544,8 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       property. The check that would label it (`config error`, as
       `build failed` is) is planned in row F1215. What shows that a
       property has teeth is the known-bug cells: each puts one mistake
-      back as a variant (a value of a constant such as `SetVariant` in
-      `formal/admission_waiting_set.tla`), and its `expect_violation` test
+      back as a variant (a value of a constant such as `Variant` in
+      `formal/admission_one_slot.tla`), and its `expect_violation` test
       must pass at the model commit.
    4a2. **Diff coverage is checked in CI** (step 25.39a; AGENTS.md: new code
       arrives fully covered). The coverage gate compares only the total with
@@ -1310,12 +1310,8 @@ Bazel admission is always on: the gate has no switch (F214; see
   - **Quota is spent, not hoarded** (russ, 2026-10-10: "You don't need to
     avoid the quota limit at all costs. In fact, if you _don't_ use it all
     it's basically wasted money for credits. Just pace yourself."). What
-    holds it back is admission, by the
-    [Claude quota](/docs/rules/process/pace-claude-quota.md) rule: the
-    ceiling with russ's reserve, measured dependency holds and queued
-    preferred work (the
-    [week pools](/docs/rules/process/pace-week-pools-until-planning.md)'
-    pace line refuses while the setting `pace_week_pools` is on);
+    holds it back is admission, by
+    [the quota line](/docs/rules/process/pace-claude-quota.md) alone;
     the daily rate and the count of concurrent Sonnet or
     Opus agents this bullet set until F958 are gone. Opus reviews follow [one
     quality bar](/docs/rules/process/one-quality-bar.md), not the path;
@@ -2684,8 +2680,8 @@ its observability merged.
      Argon windows, the ChatGPT Plus and OpenCode Go windows and the free
      daily caps are the pools of 2026-11-01) as used percent, elapsed
      percent of its window and projected percent at reset, against spending
-     it by its reset without running out early (the Claude Max week's ceiling
-     and holds are in [Claude quota](/docs/rules/process/pace-claude-quota.md));
+     it by its reset without running out early (admission's rule is
+     [the quota line](/docs/rules/process/pace-claude-quota.md));
   2. when a pool drifts off plan in either direction (running out early, or
      heading to expire unspent), it messages every foreman with the routing
      change that fixes it and the orchestrator with one line per pool;
@@ -2706,19 +2702,11 @@ its observability merged.
   6. the dashboard's liveness collector computes that flag per foreman, and the
      NOW view shows it, so the check acts on a computed fact.
 
-  Each pool is spent by admission (`tools/agents/admission.py`, F941):
-  fit work is admitted unless the ceiling (each pool's `target` in
-  `pools.toml`; on the Claude week with russ's reserve and Thursday
-  ramp), a measured dependency reservation, or queued preferred work that
-  would be displaced before it expires holds the quota back
-  ([Claude quota](/docs/rules/process/pace-claude-quota.md)). The pace line
-  F958 removed came back (F976, meant to last until F971's quota planning
-  landed) for the pools with a window of a week or more, and refuses while
-  the tracked setting `pace_week_pools` is on
-  ([pace week pools](/docs/rules/process/pace-week-pools-until-planning.md),
-  russ, 2026-11-14). Its spending is not
-  a question for russ, except as [when to notify russ](/docs/rules/process/push-notifications.md)
-  says; Main checks it in the 3-hourly pass of the
+  Each pool is spent by admission (`tools/agents/admission.py`) along
+  [the quota line](/docs/rules/process/pace-claude-quota.md), which is the
+  whole of its quota rule. Its spending is not a question for russ, except
+  as [when to notify russ](/docs/rules/process/push-notifications.md) says;
+  Main checks it in the 3-hourly pass of the
   [orchestrator checklist](/docs/rules/checklist-orchestrator.md).
 - **The routing foreman routes; it does not report what waits** (russ,
   2026-11-05, after routing questions kept reaching him and Main: "You're doing
@@ -2761,8 +2749,10 @@ its observability merged.
   launching coordinators and reviews without checking the budget, a main driver
   of the overspend). The routing foreman admits work within each pool's budget,
   by Main's priorities ([route, do not
-  report](/docs/rules/process/routing-duty.md)); F430's admission control
-  mechanizes this once deployed. Something urgent changes the priorities, not
+  report](/docs/rules/process/routing-duty.md)); admission
+  mechanizes the budget as
+  [the quota line](/docs/rules/process/pace-claude-quota.md), which reads no
+  priority. Something urgent changes the priorities, not
   the admission. Main's own dispatches on a budgeted pool are weighed against
   that budget the same way, and a new coordinator or a model upgrade is weighed
   against it before Main proposes it.
@@ -3247,6 +3237,17 @@ F941) stand with them: no reserved share, aging or chosen wait constants,
 and a reserve only where it emerges from a dependency. The numbered
 principles below serve P1 and P2.
 
+Since 2026-11-29 admission gives out quota by
+[the quota line](/docs/rules/process/pace-claude-quota.md) alone (russ,
+2026-11-29: "I want you to redesign our quota spend regime. Look to achieve
+the goals with the simplest approach possible."). It reads no priority,
+holds no quota for a prerequisite or for later work, and exempts no outage,
+deciding review or path to landing. Where a principle below has quota follow
+the order, the quota line is what admission does; the order still ranks the
+walk of the waiting set (`admission.decide`: rank, then arrival), which a
+pool's concurrency limit and [one screen at a
+time](/docs/rules/process/one-screen-per-unchained-pool.md) can make wait.
+
 russ, 2026-11-20, asking for them (relayed in Main 826): "Help me develop a
 cogent design for pacing. What's our goals here? Something like 'work has
 priorities, and important work gets quota and Bazel time before less
@@ -3270,12 +3271,11 @@ message numbers left in older sentences name a message in one inbox only.
    quota, and russ's request names "quota and Bazel time"; that the one
    order also gives out lanes and review seats is Main's reading (Main
    826). There are to be no priority classes: rows F948 and F1100 replace
-   F941's lists and classes with the one order, decided, modelled in
-   `formal/admission_waiting_set.tla`, and not built in the code yet
-   (the ranking file of 10 is not on main), and until they land the lists
-   and classes in admission's code are the order. An outage is russ or Main
-   putting an item at the top of the order, and F998's standing exemption
-   for an open outage row stays.
+   F941's lists and classes with the one order, decided and not built in
+   the code yet (the ranking file of 10 is not on main), and until they
+   land the classes and work priorities in admission's code are the order
+   of its walk. An outage is russ or Main putting an item at the top of
+   the order; an open outage row changes no decision of admission.
 2. **Priority belongs to the work item** (its row or change), not to the
    launcher or the role. Whoever launches a job for an item, the job has
    the item's priority. Quota-control work and every other prerequisite
@@ -3309,18 +3309,16 @@ message numbers left in older sentences name a message in one inbox only.
 8. **The pool's physical limit and the money gates are hard limits** no
    priority overrides (russ, 2026-11-08, on a DeepSeek top-up, relayed in
    Main 827: "No top-up. Our subscriptions provide plenty of quota over
-   time. We have to live within it."). The planning target is not one of
-   them. An emergency launch by foreman (11) skips only foreman's call
-   into admission, so for it the limits are the ones enforced outside
-   admission: the providers' own quota enforcement, the money gates of
-   `tools/agents/api_proxy.py`, and every refusal of `foreman.py`'s own,
-   which it still passes, among them the OpenRouter and DeepSeek balance
-   gates and OpenRouter's price cap, the paid-API refusal, the quota
-   meters, the opencode-go job cap and reserve, and the Workers AI neuron
-   guard (`cloudflare_refusal`). A coordinator turn does not skip
-   admission: `foreman_session.py` admits it through
-   `admission.py check`, where the outage branch of `admission.admit`
-   applies (row F998).
+   time. We have to live within it."). An emergency launch by foreman
+   (11) skips only foreman's call into admission, so for it the limits are
+   the ones enforced outside admission: the providers' own quota
+   enforcement, the money gates of `tools/agents/api_proxy.py`, and every
+   refusal of `foreman.py`'s own, which it still passes, among them the
+   OpenRouter and DeepSeek balance gates and OpenRouter's price cap, the
+   paid-API refusal, the quota meters, the opencode-go job cap and reserve,
+   and the Workers AI neuron guard (`cloudflare_refusal`). A coordinator
+   turn does not skip admission: `foreman_session.py` admits it through
+   `admission.py check`, which judges it like any job.
 9. **The scheduler's controls are never scheduled** (russ, 2026-11-20,
    relayed in Main 830: "Make sure that there's no deadlock (such as being
    unable to submit a work priority change because of work priority being
@@ -3329,17 +3327,15 @@ message numbers left in older sentences name a message in one inbox only.
    are to take effect without passing admission, the gate or a land.
    Two of these hold today: Main lands an outage row directly (russ,
    2026-11-16: "Main (and Main alone) may land a rows-only change directly
-   when it opens an outage."; rows F1000 and F1025;
-   `admission.row_is_open_outage` reads it), and
+   when it opens an outage."; rows F1000 and F1025), and
    `deferred_launch.py cancel` cancels a deferred launch. Admission's
-   decide step is built (`admission.decide`, the model's `WalkStep`).
-   The model already checks the liveness the order needs: an item ranked
-   first is eventually admitted unless a physical limit or money gate
-   holds it (`formal/admission_waiting_set.tla:TopServed`). The rest is
+   decide step is built (`admission.decide`). The rest is
    decided but not built: the order as a file Main or russ edit directly,
    a direct re-rank needing no review once the checks of 10 are on main
    (row F1197), admission's reading of the order on its next event (rows
-   F948 and F1100), and that liveness checked against the code. Until
+   F948 and F1100), and a check of the liveness the order needs: an item
+   ranked first is eventually admitted unless a physical limit, a money
+   gate or the quota line holds it. Until
    then the order is F941's lists in
    `tools/agents/config/priority_classes.toml`, and a
    re-rank is an edit of that file landed through `tools/agents:land`; 10
@@ -3381,18 +3377,16 @@ message numbers left in older sentences name a message in one inbox only.
     russ named, Main 830), Main opens an ordinary outage row for that
     work, not an emergency row of 11, so it never takes 11's path: Main
     lands it directly (rows F1000 and F1025 cover that rows-only change,
-    not an edit of `priority_classes.toml`), and admission admits the work
-    it claims without the priority check (row F998). Using an outage row
+    not an edit of `priority_classes.toml`). Using an outage row
     for this is Main's reading (2026-11-20, in a message with no number),
-    not russ's words. The row exempts only what F998 exempts today: jobs
-    that claim it skip the pace line, the credit's pace line and the
-    priority refusal, with the budget checked against `OUTAGE_CEILING`
-    (`admission.admit`). Every change that work makes still goes through
-    land's review gate, since landing before review waits for row F1199.
-    Main tells russ of each use, as for 11 (Main, 2026-11-20, in a message
-    with no number), so each use of this escape reaches russ.
-    Which order admission reads in the meantime is principle 1's: F941's
-    lists until rows F948 and F1100 land.
+    not russ's words. The row exempts nothing in admission, which since
+    2026-11-29 holds no job back for another's priority
+    ([the quota line](/docs/rules/process/pace-claude-quota.md)). Every
+    change that work makes still goes through land's review gate, since
+    landing before review waits for row F1199. Main tells russ of each use,
+    as for 11 (Main, 2026-11-20, in a message with no number), so each use
+    of this escape reaches russ. Which order admission's walk reads in the
+    meantime is principle 1's.
 11. **Emergency work has a break-glass path** (russ, 2026-11-20, relayed
     in Main 832: "Oh we also need a way to get emergency work (e.g. an
     outage) onto the list while bypassing the normal gates (such as if the
@@ -3404,8 +3398,8 @@ message numbers left in older sentences name a message in one inbox only.
     - An emergency row is an outage row whose trigger starts
       `OUTAGE EMERGENCY` (Main, 2026-11-21, in a message with no number,
       superseding Main's earlier ruling that it needs no marker of its
-      own). `admission.row_is_open_outage` reads it as an outage row (row
-      F998), so F998's exemptions hold for it. Main alone lands it
+      own). Like any outage row it changes no decision of admission. Main
+      alone lands it
       directly: a rows-only commit under russ's words in rows F1000 and
       F1025, and, once `docs/plan/ranking.tsv` is on main, the binary's
       commit of the row and its ranking, which is Main's reading of russ's
@@ -3413,29 +3407,26 @@ message numbers left in older sentences name a message in one inbox only.
       [commit to main](/docs/rules/agents/commit-to-main.md), which has
       every other change land through `tools/agents:land`. Only that
       prefix takes foreman's break-glass check and land's exception
-      below; an ordinary outage row keeps F998's behaviour and never takes
-      this path. A C++ binary (russ, 2026-11-21, relayed by Main in a
-      message with no number, choosing "C++ tool") adds the row, with
-      that prefix, and ranks it first (it prepends the row's id to
-      `docs/plan/ranking.tsv` only when main already holds that file,
-      which row F1197 adds; until then an outage row is itself the top of
-      the order, as 1 says), and names a branch in an open emergency
-      row's status, with git alone. It commits each change on a branch in
-      its user's lane and merges it into main with `git merge --ff-only`,
-      the form of [the main checkout is never
-      dirty](/docs/rules/process/main-checkout-never-dirty.md), and
-      refuses a dirty main checkout, so main stays clean and foreman's
-      check of main and land do not refuse the emergency work that
-      follows. It shares no module with admission, the gate, land, review
-      or `tools/repo_shape.py`. An emergency needs the binary built
-      beforehand. Where the built binary is kept and how it runs when
-      Bazel is the broken thing are not decided yet; row F1198 does not
-      close until this rule names both. An emergency row covers a job
-      whose live work claim names it (`admission.outage_row` reads such
-      claims), a direct `foreman.py` call that names it with the flag of
+      below; an ordinary outage row never takes this path. A C++ binary
+      (russ, 2026-11-21, relayed by Main in a message with no number,
+      choosing "C++ tool") adds the row, with that prefix, and ranks it
+      first (it prepends the row's id to `docs/plan/ranking.tsv` only when
+      main already holds that file, which row F1197 adds), and names a
+      branch in an open emergency row's status, with git alone. It commits
+      each change on a branch in its user's lane and merges it into main
+      with `git merge --ff-only`, the form of [the main checkout is never
+      dirty](/docs/rules/process/main-checkout-never-dirty.md), and refuses
+      a dirty main checkout, so main stays clean and foreman's check of main
+      and land do not refuse the emergency work that follows. It shares no
+      module with admission, the gate, land, review or
+      `tools/repo_shape.py`. An emergency needs the binary built beforehand.
+      Where the built binary is kept and how it runs when Bazel is the
+      broken thing are not decided yet; row F1198 does not close until this
+      rule names both. An emergency row covers a job whose live work claim
+      names it, a direct `foreman.py` call that names it with the flag of
       the next bullet, and a change whose branch the row's status names
-      (`open: branch NAME`, NAME being the token after "branch " up to
-      the first space); it covers no other job or change.
+      (`open: branch NAME`, NAME being the token after "branch " up to the
+      first space); it covers no other job or change.
     - Foreman checks for an open emergency row covering the item before
       its call into admission (`admission_refusal`) and, if there is one,
       skips that call; every refusal of its own (8) still runs, and the
@@ -3484,8 +3475,8 @@ message numbers left in older sentences name a message in one inbox only.
       admission; its other routes, and russ's wake script (the switch
       route), ask none. Row F1198 tests the run's end too. The skip
       covers foreman's launches only: a coordinator turn still passes
-      admission's outage branch (`foreman_session.admission_refusal`
-      calls `admission.py check`; row F998). The check is a fix to the
+      admission (`foreman_session.admission_refusal` calls
+      `admission.py check`). The check is a fix to the
       frozen `foreman.py`, as [freeze
       foreman.py](/docs/rules/process/foreman-py-freeze.md) records.
     - An emergency launch may use only a pool whose limit something
@@ -3504,7 +3495,7 @@ message numbers left in older sentences name a message in one inbox only.
       change is [one review bar](/docs/rules/process/one-review-bar.md)'s
       exception. Main tells russ of each use, and closing the row ends the
       bypass.
-    - None of the code of this is built yet; the model is (next bullet).
+    - None of the code of this is built yet, and it has no model.
       Fagan builds the tool and foreman's check, test first, in row
       F1198, and Hopper the land path in row F1199, each landing as soon
       as it is ready (russ, 2026-11-21, relayed by Main, choosing "Land
@@ -3513,9 +3504,6 @@ message numbers left in older sentences name a message in one inbox only.
       after russ's earlier one, 2026-11-20, relayed by Main in a message
       with no number: "as that lets us escape if any of the rest of the
       work goes awry").
-    - The model already checks that an emergency item stays live with
-      admission's decide step disabled
-      (`formal/admission_waiting_set.tla:EmergencyServed`, on main).
 12. **Work is posted by role, not placed on a model by its foreman**
     (russ, 2026-11-21, on Main's design target: "Ok to your design
     target, but don't put it in front of F1100"; row F1203). russ asked
@@ -3552,26 +3540,14 @@ message numbers left in older sentences name a message in one inbox only.
     interim, 2026-11-21, row F1203, not russ's words). The chain's pick
     decides the model; delegate down decides what goes through foreman.
 
-**Pacing gets no new knob beyond `pace_week_pools`** (russ, 2026-11-20,
-relayed in Main 826: "I don't need a knob like this"). [Pace week
-pools](/docs/rules/process/pace-week-pools-until-planning.md) describes
-the pace line as today's code has it, until its deletion date; on that
-date row F985 has Main ask russ, and the pace line is deleted only on
-russ's yes (russ, 2026-11-20: "Off is mine", applied to the date in Main's
-reading, row F985; and, relayed in Main 826: "We can delete pacing if it's
-unnecessary by the deletion date"). The aim of these principles is that
-it is unnecessary by then. Until then, and deleted with it, one stopgap
-(Main 877, 878 and 898) is built in `admission.week_pace_exempt` (landed
-337b6cc35..5f69c47a1): the pace line exempts a deciding review of any
-class, as on a change's path to landing, which `--deciding` names until
-row F948 names work items; a coordinator's deciding turn keeps the
-exemption of class 1 or of no class, and [pace week
-pools](/docs/rules/process/pace-week-pools-until-planning.md) cites
-those messages' words.
-The work of an open outage row is outside the pace line and may pass the
-planning target up to `OUTAGE_CEILING` (row F998; `admission.admit`);
-that exemption is not part of the stopgap, and neither is an emergency
-row's path (11).
+**Pacing as a setting is gone.**
+[The quota line](/docs/rules/process/pace-claude-quota.md) is the whole
+quota rule since 2026-11-29 (russ, 2026-11-29: "You can delete the old
+code."): admission no longer reads `pace_week_pools`, a deciding review's
+or a class's exemption from the pace line, an outage row or a planning
+target. Row F985's question to russ on the pace line's deletion date is
+moot (russ, 2026-11-20, relayed in Main 826: "We can delete pacing if
+it's unnecessary by the deletion date. I don't need a knob like this.").
 
 Why (Main, 2026-11-20): one order for every resource replaces decisions
 made case by case: the split between deciding and second reviews in
@@ -3581,23 +3557,19 @@ exemption, outages opened only to escape pacing waste, a hand-ordered
 
 `mechanized:` is for the whole rule, so it stays `none` until each of
 principles 1 to 12 has a check; each row that adds a check names it in a
-sentence here when it lands. Admission's model,
-`formal/admission_waiting_set.tla`, already states the one order and its
-inheritance, 1 to 3 (`PriorityOrder`, `RankFromWork`,
-`InheritsBetterClass`), the liveness of 9 (`TopServed`) and that of 11
-(`EmergencyServed`). Row F1100 (Erlang) puts the order and 9's liveness
-into admission's code, and row F948 makes the priority follow the work
-item there, as 2 asks; row F1197 (Hopper) builds 10, and rows F1198
-(Fagan) and F1199 (Hopper) build 11, whose liveness holds outside
-admission. The model's TLC tests check 1 to 3 and the liveness of 9 and
-11 against the model, not the code.
+sentence here when it lands. No model states the order: F1276 deleted
+`formal/admission_waiting_set.tla` with the regime it modelled. Row F1100
+(Erlang) puts the order and 9's liveness into admission's code, and row
+F948 makes the priority follow the work item there, as 2 asks; row F1197
+(Hopper) builds 10, and rows F1198 (Fagan) and F1199 (Hopper) build 11,
+whose liveness holds outside admission.
 Row F1029 adds `//tools/agents:foreman_test` for 12's launch side (a
 `--role` launch runs its chain's pick or refuses a non-pick explicit
 `--model`, exit 2, naming both; pins and non-Claude launches without a
 role are outside the check). `mechanized:` stays `none`.
 
-When one of those rows, one of rows F1204, F1029 and F1177 (12), or row
-F985 (the pace line's deletion), lands, the same change makes this rule
+When one of those rows, or one of rows F1204, F1029 and F1177 (12),
+lands, the same change makes this rule
 (its `index_text` included), and the rules it links that describe the
 same thing, true again: every sentence that names the row as not built,
 or that the row's change makes false, is rewritten or dropped in that
@@ -3607,8 +3579,8 @@ change, which is reviewed like any other against the code it lands
 words stay, as the record of what he decided. A sentence that names
 several rows is rewritten as each lands, to name those still open; when
 the last lands, it is rewritten to say what is now built, or dropped if
-nothing in it remains true. Rows F1197, F1198, F1199, F1204, F1029,
-F1177 and F985 name the parts they touch; Erlang, who owns rows F948 and
+nothing in it remains true. Rows F1197, F1198, F1199, F1204, F1029
+and F1177 name the parts they touch; Erlang, who owns rows F948 and
 F1100, adds that line to each before it lands (Main, 2026-11-20, row
 F1224).
 
@@ -3681,207 +3653,14 @@ first.
   A coordinator's turn costs its whole context on every tool call, and a
   worker's step costs a small one, often on another pool: hands-on work
   belongs to workers ([delegate down](/docs/rules/process/delegate-down.md)).
-- **Superseded on 2026-11-29** by
-  [the quota line](/docs/rules/process/pace-claude-quota.md) (russ,
-  2026-11-29: "You can delete the old code"): the setting `pace_week_pools`
-  and every exemption below are no longer read by admission. This file goes
-  with the old code.
-
-  **Week-pool pacing is one tracked setting until it is deleted.**
-  F976 added it back until quota planning landed (russ, 2026-11-14:
-  "Yes, add back pacing until we have quota planning landed. Once that lands
-  we don't need pacing anymore."; Main's paraphrase of the question: whether
-  F941's ceiling and holds should stand alone while F971 is built). The case
-  that asked it: the Gemini week went from 66% to 88% in 47 minutes (05:27Z to
-  06:14Z on 2026-11-15, the evening of 2026-11-14 PT) with six days to its
-  reset (Main 458); Carbon, the deciding reviewer of another family for most
-  steps, draws on the same pool. Quota planning (F971) landed and switched
-  pacing off behind one tracked setting, not deleted (russ, relayed in Main
-  503: "When we remove pacing, let's initially just disable it, with a future
-  date to delete it. That way we don't have to build it again if it becomes
-  needed."). russ turned it back on 2026-11-16 ("Do it. Re-enable
-  pacing"), and again on 2026-11-17 after the Max weekly reset
-  ("Once I use the reset I want the protections re-enabled").
-
-  How to apply while `pace_week_pools` is on (Main's reading, 2026-11-14, of
-  "add back pacing": the pre-F941 pace line, not russ's words):
-
-  - **What is paced**: every perishable pool with a window of a week or more,
-    the `weekly` and `monthly` pools of `pools.toml`. As before F958, each
-    pool runs on its line: the target by the share of its period gone (Main's
-    decision, 2026-11-07, which F958 replaced: "each pool runs on its line,
-    paced by admission"; see `docs/plan/followups/F958.tsv`), the period
-    being the pool's `period_hours`, else its `window_days`, else a week or
-    30 days by its kind. Admission (`tools/agents/admission.py`,
-    `pace_refusal`) refuses a job whose draw, the points held for other jobs
-    plus the job's own bound, would put the pool ahead of that line. The
-    refusal is one of capacity (exit 1), so foreman defers the launch.
-  - **One job at a window's start** (Main's ruling in Main 630, 2026-11-18:
-    "the line must admit at least one job at the start of a window, e.g.
-    never below one job's cost"; F1082): admission compares the draw with
-    the larger of that line and the job's own bound, so at the start of a
-    window, where the line and the reading are 0, one job fits and a second
-    waits for the line.
-  - **What is not paced**: five-hour (`session`) and `daily` windows (Main 458
-    asked about week pools; Main's reading), the bought Anthropic API credit
-    ([non-perishable credits](/docs/rules/process/non-perishable-credits.md)),
-    the last `ramp_hours` before a reset (the Thursday ramp of [Claude
-    quota](/docs/rules/process/pace-claude-quota.md)), and a deciding review of
-    any class, which is on a change's path to landing. russ chose the option
-    that the other-family second review may pass the pace line as the deciding
-    reviews do (Main's wording of the option, not russ's words), saying "Yes,
-    apply now" (2026-11-20, relayed by Main 861). That this extends to a
-    deciding review of every class on a change's path to landing is Main's
-    ruling, not russ's words (Main, 2026-11-20, in the words quoted below).
-    While the second review is suspended as a merge gate, a second is paced
-    as [a second reviewer](/docs/rules/orchestrator/second-reviewer.md)
-    says, and what follows on seating a second applies only when the gate
-    does. A second review on a model no reviewer chain lists as deciding
-    cannot carry `--deciding-review`: `foreman.deciding_refusal` refuses it
-    there (exit 2), and without it the review never reaches
-    `week_pace_exempt` as deciding, so it is paced. So, when the gate
-    applies, a second review meant to pass the line is seated on a deciding
-    entry of another family (Main's reading, not russ's words). A model russ
-    grants the seat ([one review bar](/docs/rules/process/one-review-bar.md))
-    passes the line only once a reviewer chain lists it as a deciding entry.
-    It is a stopgap, deleted with pacing by F985 (Main 877, 2026-11-20:
-    "admission.pace_refusal's exemption changes from 'a deciding review of class
-    1 or of no class' to 'an open outage row covers the item, or it is on a
-    change's path to landing', test first, ... It is temporary and deleted with
-    pacing."). The path is derived, not flagged (Main 878, 2026-11-20: "derive
-    it, don't flag it ... Until the item naming lands, the stopgap's path half
-    reads --deciding only, as today."): until F948 names work items,
-    `--deciding` alone names that path (`admission.week_pace_exempt`). A
-    coordinator's turn is not such a review, so a deciding turn keeps the gate
-    of class 1 or of no class (Main 898, 2026-11-20: "877/878 exempt a review on
-    a change's path to landing, not coordinator turns, and free text must never
-    grant an exemption. Scope the class-independent exemption to non-turn jobs
-    ... keep class in (None, 1) for turn/*"). A turn's `--deciding` comes from
-    the coordinator's role in the roles table, from wake commands and from the
-    first line of a message (`foreman_session.admission_refusal`). Work an open
-    outage covers is already exempt: `admit` returns before any pace line
-    (F998). The API credit's pace line is not this setting's
-    (`pace_week_pools` does not switch it). Which runs count as part of a
-    deciding review, and how the credit's line treats one, is in
-    [A foreman run of a deciding review may carry --deciding-review](/docs/rules/process/deciding-review-runs.md).
-  - **A pool no chain draws is not paced** (russ, 2026-11-15, relayed by Main
-    in Main 463 to Erlang, verbatim: "I want Knuth driving all applicable
-    screens in parallel. He's not exempt from our pacing rules, but for a pool
-    like Minimax and Cloudflare which is entirely unused otherwise, he's the
-    pacing rule should be that he is free to spend without limit until a model
-    becomes part of a chain"). Main's reading (Main 463 to Erlang): pacing
-    applies to a pool only while some entry of `model_chains.toml`, deciding
-    or not, draws on it (`chained_pools`); until then its jobs are admitted up
-    to the physical checks and the pool's own ceiling (the reading keeps the
-    ceiling against "without limit"). `check` reads the chain file each time
-    (`--chains`, else as `model_chain.py`), so the exemption ends by itself
-    when a screen passes and its model joins a chain; a chain file it cannot
-    read exempts nothing.
-    Cloudflare's own limits stay: the free daily neurons, never the prepaid
-    credit (Main 463 to Erlang; `docs/plan/followups/F973.tsv`).
-  - **One screen at a time on such a pool** is russ's own screen rule, not
-    pacing, and holds whether pacing is on or off (Main 514):
-    [its own rule file](/docs/rules/process/one-screen-per-unchained-pool.md).
-  - **A coordinator's turn that dispatches to an idle worker pool passes
-    the line** (F1263). The line refused every turn over it, so the turns
-    that would route work to pools with room waited while those pools'
-    quota perished (Concierge, 2026-11-28 13:55 PST: Yubaba idle,
-    Cloudflare daily at 0%, ChatGPT Plus 23% against a line of 44.5%,
-    OpenCode Go's week 40% against 84%), which defeats the dependency hold
-    of [Claude quota](/docs/rules/process/pace-claude-quota.md). russ,
-    2026-11-28, chose the option "Exempt dispatching turns" (row F1263; its
-    description, Main's wording, not russ's words: a coordinator turn
-    passes the week-pool pace line while one of its workers' pools sits
-    idle with fit work queued; the ceiling still applies). Main bounded it
-    the same day (row F1263), since, in Main's reading, "Nearly every
-    coordinator delegates through chains that draw Yubaba, Cloudflare, Go
-    or Plus, and some pool of those is idle most of the time", so the
-    unbounded option "exempts almost every turn, and pacing is lost". The
-    bounds: (1) "An exempt turn takes, while it runs, the slot of the idle
-    pool it's exempt for, so a second turn isn't exempt for the same
-    slot", and (2) "A coordinator whose last exempt turn for a pool
-    launched no job there (from the dispatch ledger) isn't exempt for that
-    pool again until a turn of it does launch there" (per coordinator
-    since F1264, below); "the turns that
-    could do so are its ordinary paced turns, which still run whenever the
-    week is under its line". How admission knows it is Erlang's reading,
-    modelled in `formal/admission_dispatch_pace.tla`
-    (`formal/README-admission-dispatch-pace.md`,
-    `admission.idle_worker_pools`): the turn's seat is named by
-    `--session-state`; its queued messages are the fit work; a worker pool
-    is one a chain entry draws and the turn does not, with a free slot, an
-    unmarked chained model that would fit under the ceiling and line of
-    every pool it draws, and a known drainer; a launch names its turn by
-    `DCFS_TURN_RESERVATION`. F1264, in Main's words, not russ's (Main,
-    2026-11-28, row F1264, on F1263's live sighting): "co-drawn windows
-    should count as one idle slot, not two", and "A pool that no fit job
-    can actually draw shouldn't count as idle with room". So the pools a
-    chained model draws together are one slot, which an exempt turn for
-    any of them holds, and which a turn whose own model draws one of them
-    takes for itself (Main, 2026-11-28, row F1264: "a pool whose slot the
-    judged turn itself takes isn't free for it"); a chained model whose
-    route refuses every run (`api_route.refusal`, the check foreman's
-    `ApiRoute.refusal` makes) gives its pool no room; so does an `api/`
-    model whose ledger or key file has no path (HOME unset), so that the
-    turn goes ahead without that exemption rather than getting no answer
-    (Erlang's reading, 2026-11-28, row F1264, not Main's words). The F1264
-    outage made bound (2) per coordinator (Main,
-    2026-11-28, row F1264, on russ's "Yes, use outages as needed to get it
-    done asap" the same day): "one exempt turn per coordinator across all
-    pools, until a turn of it launches work on any idle pool", since
-    "Bound 2 is per pool today, so each coordinator gets a free turn for
-    every idle pool". A launch feeds the coordinator only when it draws a
-    chained pool its turn does not draw itself
-    (`admission._record_dispatch`, `Ledger.fed`); a launch on the seat
-    alone feeds nothing (Erlang's reading of "idle pool", not Main's
-    words).
-    A turn whose drainer is gone holds no slot, and a drainer's stat that
-    is malformed or cannot be read is no answer, as for a reservation's
-    holder. The ceiling and the chain holds still refuse the turn.
-  - **Erlang's work is paced like any other** when pacing is on: F984
-    exempted it until quota planning (russ, 2026-11-15: "Make sure the
-    exemption is removed once we have quota planning"), and F971 removed
-    the exemption.
-  - **What stays**: F941's ceiling (russ's reserve and the Thursday ramp), the
-    holds of [Claude quota](/docs/rules/process/pace-claude-quota.md) and the
-    physical checks. Pacing is an extra refusal on top of them.
-  - **It is a setting, then deleted.** `pace_week_pools` in the tracked
-    `tools/agents/config/admission.toml` switches it
-    (`admission.pacing_on`); that file holds the value, and
-    `admission_test.PacingSwitchTest` pins it. A rule or docstring does not
-    state its current value (one home for the value, as [rules homed
-    once](/docs/rules/agents/rules-homed-once.md) asks of a rule; the
-    reading, not russ's words). Settings that cannot be read, or a value
-    that is not a boolean, pace (Erlang's reading, as for `mark_chained`: no
-    answer about the switch is no exemption). Turning pacing off is russ's
-    call alone, and Main may turn it on (russ, 2026-11-20, choosing between
-    options: "Off is mine; Main may turn it on"). russ's principle
-    (2026-11-20): "The principle behind me turning off pacing is that my
-    schedule is variable and I may turn it off during periods when I will be
-    available and anticipate upcoming unavailability when it will be on."
-    The reading, not russ's words: whether pacing is off follows russ's
-    availability, which only russ knows. A change of the value sets
-    `pace_week_pools` and changes that test class to match. On
-    `date:2026-12-15` (russ, relayed in Main 516: "Dec 15th sounds good"),
-    F985 has Main ask russ whatever the value: deleting pacing is switching
-    it off for good, which is russ's call ("Off is mine"; its application to
-    the date is the reading, not russ's words). On russ's yes, F985 deletes
-    `admission.pace_refusal`, its stopgap `week_pace_exempt`, its setting, its
-    tests (`PaceTest` and the F976 cases in `AgyRoutesTest`), this file and
-    whatever else row F985 lists. The one-screen limit, `chained_pools`,
-    `mark_chained` and `check`'s `--chains` stay.
 - **One screen at a time on a pool no chain draws** (russ, 2026-11-15,
   relayed by Main in Main 466 to Erlang, verbatim: "Knuth should probably do
   one screen at a time per pool or he'll burn through all the quota before
   any model passes"). Main's ruling (Main 514), not russ's words: it is a
-  screen rule of its own, not part of pacing, so it holds whether pacing is
-  on or off. Main's reading (Main 466 to Erlang): on a pool no chain draws,
-  screens are unpaced but run one at a time per pool. On a pool a chain
-  draws, pacing, while it is on (`pace_week_pools`), holds screens back;
-  with it off, quota planning (F971) is what protects that pool's chain work
-  (Erlang's reading, asked of Main in Erlang's report after Main 521; if
-  Main does not confirm it, the limit applies to every pool, as russ's "per
-  pool" says, and `screen_refusal` widens with it).
+  screen rule of its own, not part of the quota rule. Main's reading (Main
+  466 to Erlang): on a pool no chain draws, screens run one at a time per
+  pool. On every pool, chained or not, a screen is judged like any job by
+  [the quota line](/docs/rules/process/pace-claude-quota.md).
   Admission (`screen_refusal`) sees the screens that run: the foremen
   `screen_driver.py` starts with `--parent F158`, read from `/proc`
   (`check --running-from-proc`). It is not told whether the job it judges is a
@@ -3911,12 +3690,11 @@ first.
   `tools/agents/README.md`, "OpenCode backend" and "API backend", are its
   reference; a change to the flag changes this list with it):
 
-  - admission is asked at the first priority, as a deciding job. While
-    `pace_week_pools` is on, the week-pool pace line exempts it as
-    [week-pool pacing](/docs/rules/process/pace-week-pools-until-planning.md)
-    says (`admission.week_pace_exempt`). The API credit's pace line, which
-    `pace_week_pools` does not switch, exempts it only for a coordinator of
-    class 1 or of none (`admission.pace_exempt`);
+  - admission is asked at the first priority, as a deciding job. That
+    orders it in the walk of the waiting set and changes nothing in the
+    quota decision:
+    [the quota line](/docs/rules/process/pace-claude-quota.md) exempts no
+    deciding review;
   - a provider's non-deciding mark does not block it
     (`model_chain.Availability.blocking`);
   - the OpenCode Go reserve does not refuse it; a closed pool still does
@@ -3927,12 +3705,10 @@ first.
   - its ledger note says `deciding-review;`, so `cost_model.py` counts the row
     as a review.
 
-  The ceiling and the holds of [Claude
-  quota](/docs/rules/process/pace-claude-quota.md) (F941;
-  `admission._headroom_decision`, `admission_policy.scarcity_refusal`) still
-  bind it, as do the shared window reservations
-  (`admission.reserved_decision`), the physical checks and the OpenRouter and
-  DeepSeek money gates (`tools/agents/README.md`). Foreman refuses the flag
+  [The quota line](/docs/rules/process/pace-claude-quota.md)
+  (`admission.quota_refusal`) binds it like any job, as do the physical
+  checks and the OpenRouter and DeepSeek money gates
+  (`tools/agents/README.md`). Foreman refuses the flag
   (exit 2, nothing started) unless the run is `--read-only` and the resolved
   backend and `--model` are a deciding entry of one of those chains.
 
@@ -3940,8 +3716,9 @@ first.
   review. The case (Main's question to russ, 2026-11-20): a stopgap in which
   the round's style seat runs twice on one tip, with the verdict on the union
   of the two runs' findings, had its second Haiku run refused by the pace
-  line. Main proposed: "You confirm the second run counts as part of the
-  deciding review, so it may carry --deciding-review." russ answered
+  line of that time. Main proposed: "You confirm the second run counts as
+  part of the deciding review, so it may carry --deciding-review." russ
+  answered
   (2026-11-20): "Yes, the second run of a deciding review is part of the
   deciding review, and may carry a --deciding-review." Main's reading, not
   russ's words: "the second run" is a further run of the same seat on the
@@ -3955,10 +3732,10 @@ first.
   whether a run belongs to a deciding review.
 
   Why: each run's findings are part of the verdict that gates the landing, a
-  second run's as much as the first's. Refused by the pace line, the Go
-  reserve or a provider's non-deciding mark, the round has no verdict until
-  the run is admitted, and the branch cannot land meanwhile: the delay to
-  landings the exemption exists to avoid.
+  second run's as much as the first's. Refused by the Go reserve or a
+  provider's non-deciding mark, the round has no verdict until the run is
+  admitted, and the branch cannot land meanwhile: the delay to landings the
+  flag exists to avoid.
 - **Move every read-only job off the Claude plan when a pool allows it:**
   reviews, investigations and audits go to agy's Claude/GPT pool first (same
   models, separate quota), then to Gemini 4 Argon (whole-repository reading),

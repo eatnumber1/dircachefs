@@ -239,8 +239,8 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       property. The check that would label it (`config error`, as
       `build failed` is) is planned in row F1215. What shows that a
       property has teeth is the known-bug cells: each puts one mistake
-      back as a variant (a value of a constant such as `SetVariant` in
-      `formal/admission_waiting_set.tla`), and its `expect_violation` test
+      back as a variant (a value of a constant such as `Variant` in
+      `formal/admission_one_slot.tla`), and its `expect_violation` test
       must pass at the model commit.
    4a2. **Diff coverage is checked in CI** (step 25.39a; AGENTS.md: new code
       arrives fully covered). The coverage gate compares only the total with

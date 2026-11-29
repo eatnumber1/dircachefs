@@ -10,7 +10,7 @@ layout: bullet
 title: Parallelism and budget
 index: process
 index_order: 430
-index_text: Parallelism and budget: no limit on the number of lanes or foremen running (the Bazel gate holds the load); per-lane command caps stay (russ, 2026-10-31); quota is held only as the Claude quota rule says (F958); the per-foreman cap has ended, since its reason, machine overload, is gone (russ, 2026-11-06).
+index_text: Parallelism and budget: no limit on the number of lanes or foremen running (the Bazel gate holds the load); per-lane command caps stay (russ, 2026-10-31); quota is held back only by the quota line (`pace-claude-quota.md`); the per-foreman cap has ended, since its reason, machine overload, is gone (russ, 2026-11-06).
 ---
 
 **There is no limit on the number of lanes, foremen or agents running at
@@ -26,12 +26,8 @@ What stays:
 - **Quota is spent, not hoarded** (russ, 2026-10-10: "You don't need to
   avoid the quota limit at all costs. In fact, if you _don't_ use it all
   it's basically wasted money for credits. Just pace yourself."). What
-  holds it back is admission, by the
-  [Claude quota](/docs/rules/process/pace-claude-quota.md) rule: the
-  ceiling with russ's reserve, measured dependency holds and queued
-  preferred work (the
-  [week pools](/docs/rules/process/pace-week-pools-until-planning.md)'
-  pace line refuses while the setting `pace_week_pools` is on);
+  holds it back is admission, by
+  [the quota line](/docs/rules/process/pace-claude-quota.md) alone;
   the daily rate and the count of concurrent Sonnet or
   Opus agents this bullet set until F958 are gone. Opus reviews follow [one
   quality bar](/docs/rules/process/one-quality-bar.md), not the path;

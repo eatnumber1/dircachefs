@@ -234,15 +234,14 @@ A second review may still run, as Knuth's measurement for F1180. The
 step does not wait for it. Each finding it makes is answered like any
 other: by a fix round if the step has not landed, otherwise by a
 followups row. It is recorded as below so that its findings reach the
-F1180 data. It is on no change's path to landing, so it is paced like
-ordinary work: no exemption of a deciding review
-([deciding review runs](/docs/rules/process/deciding-review-runs.md))
-applies to it, the week pools' exemption for a second in
-[pace week pools](/docs/rules/process/pace-week-pools-until-planning.md)
-included, so it runs through foreman, not as a `dcfs-reviewer` subagent
-of the Agent tool, which `tools/agents/agent_guard.py` admits as deciding
-by its type, and it meets the pace lines ordinary work meets (Main's
-ruling, 2026-11-22, not russ's words). Row F745's check, which would make
+F1180 data. It is on no change's path to landing, so it carries no
+`--deciding-review`
+([deciding review runs](/docs/rules/process/deciding-review-runs.md)):
+it runs through foreman, not as a `dcfs-reviewer` subagent of the Agent
+tool, which `tools/agents/agent_guard.py` admits as deciding by its type
+(Main's ruling, 2026-11-22, not russ's words).
+[The quota line](/docs/rules/process/pace-claude-quota.md) judges it
+like every job. Row F745's check, which would make
 the second review a gate, is held meanwhile. When Knuth rules, this
 paragraph is rewritten to Knuth's ruling in the change that records it.
 What follows is the rule as it stands when the gate applies.

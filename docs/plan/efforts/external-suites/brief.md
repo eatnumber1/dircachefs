@@ -42,8 +42,7 @@ their subjects.
   retry; no timers or retry loops in checked-in code.
 - Authoring on Gemini (Argon medium for quality, above medium only as model
   choice allows; Flash for bulk); deciding reviews by Opus with a Gemini
-  first pass; Sonnet for judgment. Max starts go through admission, within
-  the share.
+  first pass; Sonnet for judgment. Max starts go through admission.
 - Numbered lanes russ has trusted, handed out by Lamport (foreman-11); never
   create a checkout. Run agent tools from main, not from a lane's tree.
 - Reading: `AGENTS.md`; `AGENTS.local.md`; `docs/philosophy.md`;

@@ -267,9 +267,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   more product"). [process](/docs/rules/process/tests-and-tooling-first.md)
 - Parallelism and budget: no limit on the number of lanes or foremen running
   (the Bazel gate holds the load); per-lane command caps stay (russ,
-  2026-10-31); quota is held only as the Claude quota rule says (F958); the
-  per-foreman cap has ended, since its reason, machine overload, is gone (russ,
-  2026-11-06). [process](/docs/rules/process/parallelism-and-budget.md),
+  2026-10-31); quota is held back only by the quota line
+  (`pace-claude-quota.md`); the per-foreman cap has ended, since its reason,
+  machine overload, is gone (russ, 2026-11-06).
+  [process](/docs/rules/process/parallelism-and-budget.md),
   [process](/docs/rules/process/resource-ready-work.md),
   [process](/docs/rules/process/pause-after-three-runs.md),
   [process](/docs/rules/process/push-points.md)
@@ -327,9 +328,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   AGENTS.md."; "Use the foreman script instead of calling agy directly."), on
   the model the role chain's `pick` gives (Main, 2026-11-22, row F1223, not
   russ's words). [process](/docs/rules/process/delegate-down.md)
-- Quota: read the pools live, hold the Claude plan only for russ's reserve,
-  dependencies and queued preferred work, move read-only jobs off it (russ,
-  2026-10-18; 2026-11-14).
+- Quota: read the pools live, spend each pool along its line with nothing
+  reserved, held or exempt, move read-only jobs off the Claude plan (russ,
+  2026-10-18; 2026-11-14; 2026-11-29).
   [process](/docs/rules/process/live-quota-readings.md),
   [process](/docs/rules/process/pace-claude-quota.md),
   [process](/docs/rules/process/readonly-jobs-off-claude.md)
@@ -341,41 +342,33 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - On russ's goals P1 and P2 of 2026-11-14 (row F941), one order of work items,
   russ's ranking, is to give out every scarce resource, with no priority classes
   (russ, 2026-11-20, relayed by Main, row F948: "Is priority classes worth
-  keeping? Or should we just have work priority?", then "I agree"), F941's lists
-  and classes staying in the code until rows F948 and F1100 build the order;
-  priority passes backward through prerequisites and along a change's path to
-  landing; the pool's physical limit and the money gates are hard; the
-  scheduler's controls are never scheduled, a re-rank changes only the ranking
-  file, and emergency work has a break-glass path reviewed after the fact; work
-  is to be posted by role and placed by a starter, not launched on a model the
-  foreman picks, after F1100's own slices (russ, 2026-11-21: "Ok to your design
-  target, but don't put it in front of F1100"; row F1203), and until the starter
-  lands a foreman launches mechanical, clerk and survey chunks on their chain
-  role's pick (Main's interim, 2026-11-21, row F1203); Main's principles, row
-  F1190. [process](/docs/rules/process/scheduling-principles.md)
-- The week-pool pacing F976 added back sits behind one tracked setting,
-  `pace_week_pools` (russ re-enabled it, 2026-11-16: "Do it. Re-enable pacing";
-  2026-11-17: "Once I use the reset I want the protections re-enabled"); on its
-  date (russ, relayed in Main 516: "Dec 15th sounds good") F985 has Main ask
-  russ whatever the value, since deleting pacing is switching it off for good,
-  which is russ's call (russ, 2026-11-20: "Off is mine"; its application to the
-  date is the reading, not russ's words), and on russ's yes F985 deletes it
-  (russ, relayed in Main 503: "When we remove pacing, let's initially just
-  disable it, with a future date to delete it. That way we don't have to build
-  it again if it becomes needed.").
-  [process](/docs/rules/process/pace-week-pools-until-planning.md)
-- On a pool no model_chains entry draws, Knuth's screens run one at a time, with
-  or without pacing (Main 514's ruling; russ, 2026-11-15: "Knuth should probably
-  do one screen at a time per pool or he'll burn through all the quota before
-  any model passes").
+  keeping? Or should we just have work priority?", then "I agree"); since
+  2026-11-29 admission gives out quota by the quota line alone
+  (`pace-claude-quota.md`), which reads no priority and exempts nothing, and the
+  classes left in the code only order the walk of the waiting set until rows
+  F948 and F1100 build the order; priority passes backward through prerequisites
+  and along a change's path to landing; the pool's physical limit and the money
+  gates are hard; the scheduler's controls are never scheduled, a re-rank
+  changes only the ranking file, and emergency work has a break-glass path
+  reviewed after the fact; work is to be posted by role and placed by a starter,
+  not launched on a model the foreman picks, after F1100's own slices (russ,
+  2026-11-21: "Ok to your design target, but don't put it in front of F1100";
+  row F1203), and until the starter lands a foreman launches mechanical, clerk
+  and survey chunks on their chain role's pick (Main's interim, 2026-11-21, row
+  F1203); Main's principles, row F1190.
+  [process](/docs/rules/process/scheduling-principles.md)
+- On a pool no model_chains entry draws, Knuth's screens run one at a time (Main
+  514's ruling: a screen rule of its own, not quota; russ, 2026-11-15: "Knuth
+  should probably do one screen at a time per pool or he'll burn through all the
+  quota before any model passes").
   [process](/docs/rules/process/one-screen-per-unchained-pool.md)
 - Any run of a deciding review that foreman launches, a second run of the same
   seat on the same tip included, may carry `foreman.py --deciding-review`, which
-  spares it the Go reserve unless the pool is closed and, while pacing is on,
-  the week-pool pace line as `pace-week-pools-until-planning.md` says, but not
-  the ceiling or holds; a reviewer subagent is deciding by its type and takes no
-  flag (russ, 2026-11-20: "Yes, the second run of a deciding review is part of
-  the deciding review, and may carry a --deciding-review.").
+  spares it the Go reserve unless the pool is closed and a provider's
+  non-deciding mark, but not the quota line (`pace-claude-quota.md`), which
+  exempts nothing; a reviewer subagent is deciding by its type and takes no flag
+  (russ, 2026-11-20: "Yes, the second run of a deciding review is part of the
+  deciding review, and may carry a --deciding-review.").
   [process](/docs/rules/process/deciding-review-runs.md)
 - Mechanical first: for every incident, review finding, chore or own mistake,
   the first question is which check, script, type or skill stops it recurring

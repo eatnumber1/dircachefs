@@ -10,7 +10,7 @@ layout: bullet
 title: Live quota readings
 index: process
 index_order: 630
-index_text: Quota: read the pools live, hold the Claude plan only for russ's reserve, dependencies and queued preferred work, move read-only jobs off it (russ, 2026-10-18; 2026-11-14).
+index_text: Quota: read the pools live, spend each pool along its line with nothing reserved, held or exempt, move read-only jobs off the Claude plan (russ, 2026-10-18; 2026-11-14; 2026-11-29).
 ---
 
 **Readings.** Claude: `python3 -I tools/agents/claude_usage.py`
