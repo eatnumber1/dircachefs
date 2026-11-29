@@ -642,15 +642,13 @@ class LoadPoolsTest(Fixture):
         with self.assertRaises(ValueError):
             dashboard.load_pools(self.pools_path)
 
-    def test_the_minimax_meter_pool_names_its_quota_row_and_needs_one(self):
+    def test_a_minimax_pool_is_an_unknown_meter(self):
+        # F1234: russ cancelled the MiniMax plan, and its meter is gone, so
+        # a pool of it would never be read.
         self.write(self.pools_path, pool_toml(
             dict(name="MiniMax week", kind="weekly", meter="minimax",
                  reading="MiniMax week")))
-        config = dashboard.load_pools(self.pools_path)
-        self.assertEqual(config["pools"][0]["meter"], "minimax")
-        self.write(self.pools_path, pool_toml(
-            dict(name="MiniMax week", kind="weekly", meter="minimax")))
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "meter must be one of"):
             dashboard.load_pools(self.pools_path)
 
     def test_the_codex_meter_pool_names_its_quota_row_and_needs_one(self):

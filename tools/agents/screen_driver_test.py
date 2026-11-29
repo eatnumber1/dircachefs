@@ -1915,6 +1915,17 @@ class ChainGuardsTest(unittest.TestCase):
         self.assertEqual(screen_driver.production_guards(
             self.NVIDIA, ".", ".", args), [])
 
+    def test_a_minimax_entry_reads_no_meter(self):
+        # F1234: the MiniMax plan is cancelled and its meter gone; a run
+        # stops on the chain's mark alone.
+        entry = "minimax-coding-plan/MiniMax-M3"
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        args = screen_driver.parse_args(
+            [entry] + ArgsTest.BASE[1:], {"HOME": d.name}, cwd=d.name)
+        self.assertEqual(len(screen_driver.production_guards(
+            entry, d.name, d.name, args)), 1)
+
     def test_a_chain_leaves_both_to_admission(self):
         # foreman's admission defers a marked entry and a Workers AI day at
         # its ceiling; the sweep starts the unit once admission admits it
