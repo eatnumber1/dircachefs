@@ -402,6 +402,9 @@ def _check_turns(open_turns, exemptions):
                 or not entry["seat"]
                 or not (entry.get("pool") is None
                         or isinstance(entry["pool"], str) and entry["pool"])
+                or not (isinstance(entry.get("draws", []), list)
+                        and all(isinstance(pool, str)
+                                for pool in entry.get("draws", [])))
                 or not (isinstance(entry.get("holder"), dict)
                         and type(entry["holder"].get("pid")) is int
                         and isinstance(entry["holder"].get("start_time"),
@@ -526,32 +529,38 @@ class Ledger:
             self.observe(pool, reading)
         _check_turns(body.get("turns", {}), body.get("exemptions", {}))
 
-    def seat_turn(self, key, seat, pool, holder):
+    def seat_turn(self, key, seat, pool, holder, draws=()):
         """Record `key` as an open turn of the coordinator `seat`.
 
         `pool` is the worker pool the turn is exempt for, whose free slot
         it holds while it is open (F1263,
         formal/admission_dispatch_pace.tla:Free), or None for a turn
         admitted under its line; release_dead drops it once its drainer
-        `holder` is gone. An exempt turn's pool is recorded as unfed for
-        `seat` until a launch of one of its turns feeds it (Ledger.fed).
+        `holder` is gone. `draws` are the pools the turn itself draws,
+        which no launch of it feeds by (Ledger.fed). An exempt turn's pool
+        is recorded as unfed for `seat` until a launch of one of its turns
+        on a worker pool feeds it.
         """
         self.body.setdefault("turns", {})[key] = {
-            "seat": seat, "pool": pool, "holder": dict(holder)}
+            "seat": seat, "pool": pool, "draws": sorted(draws),
+            "holder": dict(holder)}
         if pool is not None:
             self.body.setdefault("exemptions", {}).setdefault(
                 seat, {})[pool] = {"turn": key, "fed": False}
 
-    def fed(self, turn):
-        """Record that the open turn `turn` launched work.
+    def fed(self, turn, chained):
+        """Record that the open turn `turn` launched work drawing the
+        chained pools `chained`.
 
-        A launch on any pool feeds every pool of its coordinator's seat,
-        which may be exempt again (F1264's outage: Main's bound 2 is per
-        seat; formal/admission_dispatch_pace.tla:Close). A key that names
-        no open turn feeds nothing.
+        A launch that draws a worker pool, one of `chained` the turn does
+        not draw itself, feeds every pool of its coordinator's seat, which
+        may be exempt again (F1264's outage: Main's bound 2 is per seat;
+        formal/admission_dispatch_pace.tla:Launch, Close). A launch on the
+        turn's own pools alone, or a key that names no open turn, feeds
+        nothing. A turn recorded before its draws were kept draws none.
         """
         entry = self.body.get("turns", {}).get(turn)
-        if entry is None:
+        if entry is None or not set(chained) - set(entry.get("draws", [])):
             return
         for record in self.body.get("exemptions", {}).get(
                 entry["seat"], {}).values():

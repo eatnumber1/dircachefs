@@ -2198,9 +2198,11 @@ holds a record until a time and is set by no caller yet.
   or cannot be read is no answer (exit 3), as for a reservation's
   holder. The ledger's `exemptions` keep the coordinator from any other
   exemption while an exempt turn of it launched nothing (the F1264
-  outage), until a launch of one of its turns on any pool
-  (`--dispatching-turn`, which foreman passes from
-  `DCFS_TURN_RESERVATION`). The ceiling and the chain holds still apply.
+  outage), until a launch of one of its turns on any worker pool, a
+  chained pool that turn does not draw (`--dispatching-turn`, which
+  foreman passes from `DCFS_TURN_RESERVATION`; the turn's `draws` in
+  `turns`); a launch on the seat alone feeds nothing. The ceiling and
+  the chain holds still apply.
   A pace refusal is a capacity refusal (exit 1)
   ([the rule](../../docs/rules/process/pace-week-pools-until-planning.md)).
 - The API credit (a pool that `admission.funds_api`: its `providers` list

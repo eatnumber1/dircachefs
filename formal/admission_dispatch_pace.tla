@@ -28,7 +28,7 @@ ASSUME /\ Feeders \subseteq Coordinators /\ Holder \in Coordinators
 (* line; "any", one "anyTurn" exempted for no pool; or the worker pool   *)
 (* c's exempt turn is exempt for. launched[c]: the pools c's running     *)
 (* turn launched on. unfed[c]: the pools of c's exempt turns that        *)
-(* launched nothing, until a turn of c launches on any pool              *)
+(* launched nothing, until a turn of c launches on any worker pool       *)
 (* ("perPoolFed": on that pool). alive[c]: the drainer of c's turn runs. *)
 VARIABLES tick, used, queued, turn, launched, unfed, busy, room, alive
 vars == <<tick, used, queued, turn, launched, unfed, busy, room, alive>>
@@ -115,10 +115,11 @@ Launch(c, d) ==
     /\ busy' = [v \in WorkerPools |-> busy[v] \/ v \in d]
     /\ launched' = [launched EXCEPT ![c] = @ \cup d]
     /\ UNCHANGED <<tick, used, queued, turn, unfed, room, alive>>
-(* c's turn closes: a launch on any pool feeds every pool of c, and an   *)
-(* exempt turn that launched nothing leaves its pool unfed; "perPoolFed" *)
-(* feeds only the pools launched on and leaves the pool of an exempt     *)
-(* turn that did not launch there.                                       *)
+(* c's turn closes: a launch on any worker pool (Launch draws no other,  *)
+(* as admission._record_dispatch feeds by none) feeds every pool of c,   *)
+(* and an exempt turn that launched nothing leaves its pool unfed;       *)
+(* "perPoolFed" feeds only the pools launched on and leaves the pool of  *)
+(* an exempt turn that did not launch there.                             *)
 Close(c) ==
     /\ turn[c] # "none"
     /\ unfed' = [unfed EXCEPT ![c] =

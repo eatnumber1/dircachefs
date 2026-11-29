@@ -27,7 +27,8 @@ with Main's two bounds, made tighter by F1264. The model checks them as:
    row F1264; `ExemptNotSelfDrawn`).
 2. Exemption follows dispatch: `ExemptionFollowsDispatch`. It is per
    coordinator (the F1264 outage): while an exempt turn of it fed nothing,
-   no pool is eligible for it, until a turn of it launches on any pool.
+   no pool is eligible for it, until a turn of it launches on any worker
+   pool.
 
 ## How admission knows it
 
@@ -58,8 +59,11 @@ for.
   that model's route would not refuse it (`Blocked`): an `api/` model
   asks `api_route.refusal`, the check foreman's `ApiRoute.refusal` makes.
 - A launch names the turn that made it: foreman passes the turn's
-  `DCFS_TURN_RESERVATION` as `--dispatching-turn`, and the launch feeds
-  every pool of that turn's seat (`launched`, `unfed`).
+  `DCFS_TURN_RESERVATION` as `--dispatching-turn`, and a launch that
+  draws a worker pool, a chained pool that turn does not draw, feeds
+  every pool of the turn's seat (`launched`, `unfed`); a launch on the
+  seat alone feeds nothing, as the model's `Launch` draws worker pools
+  only.
 - A turn whose drainer is gone is given no exemption. The ledger drops
   the turn of a drainer seen gone (`Die`, `Prune`), so a drainer that
   dies before it completes frees its slot (`DeadTurnFreed`). A drainer's

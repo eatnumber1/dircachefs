@@ -1748,16 +1748,20 @@ def _record_dispatch(ledger, pools, history, priced, now, key, pacing):
     """Record what the admitted job `key` tells the dispatching turns
     (F1263; formal/admission_dispatch_pace.tla:Start, Launch).
 
-    A launch that names its turn (job["dispatching_turn"]) feeds every
-    pool of that turn's coordinator (Ledger.fed). A coordinator's turn
-    judged by check (job["dispatch_pools"] set) is recorded as an open
-    turn of its seat (Ledger.seat_turn), exempt for the first of its
-    dispatch pools when the pace line would have refused it without them;
-    one admitted under its line holds no slot. A turn whose drainer is
-    not known (job["turn_holder"] None) is recorded as none.
+    A launch that names its turn (job["dispatching_turn"]) and draws a
+    worker pool, a chained pool that turn does not draw, feeds every pool
+    of the turn's coordinator (Ledger.fed); one on the seat alone feeds
+    nothing. A coordinator's turn judged by check (job["dispatch_pools"]
+    set) is recorded as an open turn of its seat with the pools it draws
+    (Ledger.seat_turn), exempt for the first of its dispatch pools when
+    the pace line would have refused it without them; one admitted under
+    its line holds no slot. A turn whose drainer is not known
+    (job["turn_holder"] None) is recorded as none.
     """
     if priced.get("dispatching_turn"):
-        ledger.fed(priced["dispatching_turn"])
+        ledger.fed(priced["dispatching_turn"],
+                   [pool["name"] for pool in pools
+                    if pool.get("chained") is True])
     seat = seated_turn(priced)
     if (seat is None or "dispatch_pools" not in priced
             or priced.get("turn_holder") is None):
@@ -1767,7 +1771,8 @@ def _record_dispatch(ledger, pools, history, priced, now, key, pacing):
             pace_refusal(pool, history, dict(priced, dispatch_pools=[]),
                          now, pacing=pacing) for pool in pools):
         exempt = priced["dispatch_pools"][0]
-    ledger.seat_turn(key, seat, exempt, priced["turn_holder"])
+    ledger.seat_turn(key, seat, exempt, priced["turn_holder"],
+                     [pool["name"] for pool in pools])
 
 
 def _price_pool(ledger, pool, history, job, now, key, owner, provider,

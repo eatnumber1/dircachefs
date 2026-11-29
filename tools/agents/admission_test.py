@@ -2488,7 +2488,7 @@ class DispatchPaceTest(unittest.TestCase):
     pool sits idle with room, and the ceiling still applies; an exempt
     turn holds the pool's free slot while it runs, and a coordinator whose
     exempt turn launched nothing there is exempt for no pool until a turn
-    of it launches on each pool it left so (the F1264 outage stop;
+    of it launches on a worker pool (the F1264 outage;
     formal/admission_dispatch_pace.tla).
 
     Brooks, Gray and Abbe turn on the seat's week, at 80% against a line
@@ -2690,8 +2690,17 @@ class DispatchPaceTest(unittest.TestCase):
     def test_an_exempt_turn_records_its_seat_pool_and_drainer(self):
         self.assertEqual(self.turn("brooks", "t1"), (0, ""))
         self.assertEqual(self.turns(), {"t1": {
-            "seat": "brooks", "pool": "Yubaba",
+            "seat": "brooks", "pool": "Yubaba", "draws": ["seat week"],
             "holder": admission_reservations.live_holder(os.getppid())}})
+
+    def test_a_turn_whose_draws_are_not_a_list_is_refused(self):
+        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
+        path = self.root / "reservations.json"
+        body = json.loads(path.read_text())
+        body["turns"]["t1"]["draws"] = "seat week"
+        path.write_text(json.dumps(body), encoding="utf-8")
+        code, why = self.turn("gray", "t2")
+        self.assertEqual(code, admission.NOT_CAPACITY, why)
 
     def test_an_exempt_turn_holds_the_idle_pools_slot(self):
         self.assertEqual(self.turn("brooks", "t1"), (0, ""))

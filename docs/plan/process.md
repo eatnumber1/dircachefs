@@ -3830,7 +3830,11 @@ first.
     done asap" the same day): "one exempt turn per coordinator across all
     pools, until a turn of it launches work on any idle pool", since
     "Bound 2 is per pool today, so each coordinator gets a free turn for
-    every idle pool".
+    every idle pool". A launch feeds the coordinator only when it draws a
+    worker pool, a chained pool its turn does not draw (the model's
+    `Launch` on `Draws`; `admission._record_dispatch`); a launch on the
+    seat alone feeds nothing (Erlang's reading of "idle pool", not Main's
+    words).
     A turn whose drainer is gone holds no slot, and a drainer's stat that
     is malformed or cannot be read is no answer, as for a reservation's
     holder. The ceiling and the chain holds still refuse the turn.
