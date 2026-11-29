@@ -13,7 +13,9 @@ commits, not entries in that table.
   `15c038689` preserves the admitted route; `5eadc6f93` keeps routing
   environment separate from the five launcher identity variables.
 - [waiting-api-route-red.log](waiting-api-route-red.log): production at
-  `5eadc6f93`, with `tools/agents/foreman_test.py` from `7e262d47c`.
+  `5eadc6f93`, with `tools/agents/foreman_test.py` from `99c4efd08`, the
+  version `green.log` passes; the file in `7e262d47c` has assertions on
+  names that do not exist.
   Only the waiting-API restart test runs, uncached; it fails because the
   restart names `max/claude-opus-5-5` instead of `api/claude-opus-5-5`.
   The unchanged body of `7e262d47c` cites `restart-pick-red.log`, which

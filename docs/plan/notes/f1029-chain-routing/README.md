@@ -249,8 +249,10 @@ changing the existing five-name invariant.
 
 The [waiting-API red capture](captures/waiting-api-route-red.log) runs only
 `foreman_test.py:ClaudeBackendTest.test_a_waiting_api_role_keeps_the_api_route_in_its_restart`
-uncached on production at `5eadc6f93`, with the test file from `7e262d47c`.
-It fails because the restart names the Max route rather than the API route.
+uncached on production at `5eadc6f93`, with the test file from
+`99c4efd08`, the version `green.log` passes (the file in `7e262d47c` has
+assertions on names that do not exist). It fails because the restart
+names the Max route rather than the API route.
 The unchanged body of `7e262d47c` cites `restart-pick-red.log`, which measures
 only the Go pick test; `waiting-api-route-red.log` measures the API test.
 
@@ -342,7 +344,7 @@ Answers to `docs/rules/checklist-coder.md`, for the changes after
 1. Yes for the restart regression: both new subcases fail on the parent
    production code in `captures/restart-argv-red.log`. Yes for the API fix:
    its test alone fails on unchanged `5eadc6f93` production in
-   `captures/waiting-api-route-red.log`, using the test from `7e262d47c`.
+   `captures/waiting-api-route-red.log`, using the test from `99c4efd08`.
    No failing-first
    run for the output-preserving advice refactor is claimed. No tests
    weakened. These kernel-independent tooling checks use the host
@@ -438,20 +440,14 @@ Answers for the new commits after `738310573`, using
 10. No guest coverage added: these are host-only tooling tests. Existing
     assertions cover the refactor, including the API route and restart tail;
     the coverage baseline is unchanged.
-11. Yes: the fast tools check passed locally (185 tests); its scratch log is
-    not retained as another committed passing capture. `captures/green.log`
-    is the sole passing capture: 19 targets uncached at `392277121`.
+11. Yes: `captures/green.log` is the sole passing capture: 19 targets
+    uncached at `392277121`.
 12. Yes: new subjects name the owning row, bodies explain what and why and
     carry the author trailer. The refactor is explicitly behavior-preserving;
     the API reproduction is captured without rewriting its old fix body.
 13. Yes: results are captured, no restriction change or new coverage claim
     is proposed, and the design alternative is recorded above.
 
-The direct `python3 -I tools/repo_shape.py` check also passes with
-`--pinned-guides` pointing to the exact `MODULE.bazel` Google styleguide
-archive downloaded and checksum-verified under `.review/`, following
-`third_party/google_styleguide/README.md`. The bare invocation requires
-that explicit guide path outside Bazel; `//tools:repo_shape_test` passes
-in the green capture with Bazel supplying it.
+`//tools:repo_shape_test` passes in the green capture.
 
 Delegated: none; no delegation lane was authorized.
