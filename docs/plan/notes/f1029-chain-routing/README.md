@@ -256,6 +256,41 @@ routing replaced and the refusal forms the reworked tests replaced;
 [capture](captures/weakens.log) over `0f59a8f51803..0bbf52221`.
 The [test-first capture](captures/test_first.log) accepts the same range.
 
+## Rebase onto current main
+
+Rebased all 23 commits, in order with unchanged messages, onto pinned main
+`a6c444e0fd1048e3fbcc780f9380c57141d8f24a`. The historical hashes in this
+README and `captures/README.md` are the pre-rebase ones, including the
+original base `00f6f65fc`. The table maps the complete branch range,
+including every branch commit cited by either README. Historical captures
+still describe their original runs, not runs of the rebased commits.
+
+| Pre-rebase | Rebased |
+|---|---|
+| `0f59a8f51` | `f56d95568` |
+| `138568172` | `6e6d73775` |
+| `f6276f7ab` | `730640ad4` |
+| `ea0830293` | `72bc42731` |
+| `141b38115` | `8d83f0f06` |
+| `5d488872a` | `50b6fba37` |
+| `64a533858` | `2295ba5c5` |
+| `30d2717b6` | `e2a5a9764` |
+| `943f32935` | `71d948497` |
+| `a4c02bc9e` | `528baa931` |
+| `9f5e7d55f` | `fdc8a23a8` |
+| `f788741dc` | `26420e02c` |
+| `69af5bd92` | `1330933ec` |
+| `0bbf52221` | `8e4e489b5` |
+| `50a052cd1` | `7540d9700` |
+| `dcdf2d520` | `0d233032f` |
+| `d84cb2344` | `680a7ba7a` |
+| `0f7e902d1` | `e4d38f4cd` |
+| `be84cea47` | `547776810` |
+| `89e12226f` | `1be5f7d59` |
+| `75e246a0f` | `52b3840fd` |
+| `fab8083be` | `b0bd5d5e0` |
+| `c669d7e84` | `8de1efad6` |
+
 ## Coder checklist for the appended fixes
 
 Answers to `docs/rules/checklist-coder.md`, for the changes after

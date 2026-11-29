@@ -1,5 +1,8 @@
 # Chain-routing evidence
 
+Historical hashes below are pre-rebase hashes; the parent note's
+"Rebase onto current main" table maps them to the rebased branch.
+
 The branch's base is main
 `00f6f65fc26dab7e86ea38c10b32c0c07eeaaee5`.
 
