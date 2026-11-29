@@ -1,0 +1,61 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --nocache_test_results --test_output=all //test/qemu:fault_lookup_test_xfs
+cwd: /home/russ/Sources/dircachefs/lanes/lane-91
+code: 53f870f2c, tree 69d7f7081f0e
+exit: 0
+date: 2026-11-29T23:23:22Z
+---
+INFO: Invocation ID: 4a4b2297-f6c7-4257-8f37-df860b4241b7
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //test/qemu:fault_lookup_test_xfs (0 packages loaded, 0 targets configured)
+Analyzing: target //test/qemu:fault_lookup_test_xfs (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //test/qemu:fault_lookup_test_xfs (0 packages loaded, 35 targets configured, 1 aspect application).
+[1,310 / 1,314] [Scann] Compiling test/qemu/guest/fault_lookup_test.cc
+[1,310 / 1,314] Compiling test/qemu/guest/fault_lookup_test.cc; 1s disk-cache, linux-sandbox
+[1,311 / 1,314] [Prepa] Linking test/qemu/fault_lookup_test_xfs_bin
+[1,311 / 1,314] Linking test/qemu/fault_lookup_test_xfs_bin; 1s disk-cache, linux-sandbox
+[1,312 / 1,314] Executing genrule //test/qemu:fault_lookup_test_xfs_initramfs; 0s disk-cache, linux-sandbox
+[1,313 / 1,314] [Prepa] runfiles for //test/qemu:fault_lookup_test_xfs
+[1,314 / 1,315] Testing //test/qemu:fault_lookup_test_xfs; 1s local
+[1,314 / 1,315] Testing //test/qemu:fault_lookup_test_xfs; 7s local, disk-cache
+INFO: From Testing //test/qemu:fault_lookup_test_xfs:
+==================== Test output for //test/qemu:fault_lookup_test_xfs:
+run-qemu.sh: guest timeout 60 s (TEST_TIMEOUT 60, TIMEOUT unset)
+boot: kernel 6.18.65-0-virt
+Running main() from gmock_main.cc
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from FaultLookupTest
+[ RUN      ] FaultLookupTest.AReadErrorOfAColdLookupGoesBackAndIsNotRecorded
+[    4.042342] XFS (dm-0): metadata I/O error in "xfs_imap_to_bp+0x5b/0xe0 [xfs]" at daddr 0x80 len 32 error 5
+[    4.063223] XFS (dm-0): metadata I/O error in "xfs_read_agi+0x9c/0x180 [xfs]" at daddr 0x2 len 1 error 5
+[    4.071189] XFS (dm-0): xfs_imap_lookup: xfs_ialloc_read_agi() returned error -5, agno 0
+[    4.101138] XFS (dm-0): metadata I/O error in "xfs_imap_to_bp+0x5b/0xe0 [xfs]" at daddr 0x80 len 32 error 5
+[       OK ] FaultLookupTest.AReadErrorOfAColdLookupGoesBackAndIsNotRecorded (1838 ms)
+[----------] 1 test from FaultLookupTest (1874 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (1902 ms total)
+[  PASSED  ] 1 test.
+COST cpu_us=748808 reads=129 writes=434 sectors_read=8638 sectors_written=20096 flushes=25 dcfs_reads=128 dcfs_writes=31 dcfs_read_bytes=4418560 dcfs_write_bytes=4541440 dcfs_vfs_reads=? dcfs_vfs_read_bytes=? dcfs_vfs_writes=? dcfs_vfs_write_bytes=?
+MEM total=156584 min_avail=51004 peak_used=105580 peak_cached=52984 peak_anon=3068 peak_shmem=52888 peak_ramdisks=0 peak_shmem_other=52888 peak_slab=30196 dcfs_hwm=7468 top=run:491:7852 samples=11 up=4.21 reclaim_scans=0 slabs_scanned=1704
+DCFS-TEST-EXIT=0
+[    4.576611] reboot: Restarting system
+
+run-qemu.sh: time: guest wall 6.3 s, host CPU 5.7 s (user 4.0, system 1.6), host CPU pressure 1.1 s (18% of the wall)
+run-qemu.sh: cost: dcfs CPU 0.749 s (context: no line for //test/qemu:fault_lookup_test_xfs in cpu_budgets.txt)
+run-qemu.sh: cost: disk I/O 129 reads, 434 writes, 8638 sectors read, 20096 sectors written, 25 flushes; dcfs caused 128 reads (4418560 bytes), 31 writes (4541440 bytes) (no line for //test/qemu:fault_lookup_test_xfs in io_budgets.txt)
+run-qemu.sh: guest memory: -m 192, MemTotal 152 MiB, peak in use 103 MiB, lowest MemAvailable 49 MiB
+== RESULT: PASS (6.306s) ==
+================================================================================
+INFO: Found 1 test target...
+Target //test/qemu:fault_lookup_test_xfs up-to-date:
+  bazel-bin/test/qemu/fault_lookup_test_xfs
+INFO: Elapsed time: 20.342s, Critical Path: 17.57s
+INFO: 10 processes: 49 action cache hit, 1 disk cache hit, 5 internal, 3 linux-sandbox, 2 local.
+INFO: Build completed successfully, 10 total actions
+//test/qemu:fault_lookup_test_xfs                                        PASSED in 7.0s
+
+Executed 1 out of 1 test: 1 test passes.

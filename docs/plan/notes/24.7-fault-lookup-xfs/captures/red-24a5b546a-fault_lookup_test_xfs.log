@@ -1,0 +1,61 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --nocache_test_results --test_output=all //test/qemu:fault_lookup_test_xfs
+cwd: /home/russ/Sources/dircachefs/lanes/lane-91
+code: 24a5b546a, tree 5fe794f7b41e
+exit: 3
+date: 2026-11-29T23:23:54Z
+---
+INFO: Invocation ID: dfc55405-d29d-4d54-ba9b-e8d2d86ce420
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //test/qemu:fault_lookup_test_xfs (0 packages loaded, 0 targets configured)
+Analyzing: target //test/qemu:fault_lookup_test_xfs (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //test/qemu:fault_lookup_test_xfs (0 packages loaded, 0 targets configured).
+[5 / 6] Testing //test/qemu:fault_lookup_test_xfs; 1s local
+[5 / 6] Testing //test/qemu:fault_lookup_test_xfs; 6s local, disk-cache
+FAIL: //test/qemu:fault_lookup_test_xfs (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/3d9338583b6a7bc626efb56d3a20d74a/execroot/_main/bazel-out/k8-fastbuild/testlogs/test/qemu/fault_lookup_test_xfs/test.log)
+INFO: From Testing //test/qemu:fault_lookup_test_xfs:
+==================== Test output for //test/qemu:fault_lookup_test_xfs:
+run-qemu.sh: guest timeout 60 s (TEST_TIMEOUT 60, TIMEOUT unset)
+boot: kernel 6.18.65-0-virt
+Running main() from gmock_main.cc
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from FaultLookupTest
+[ RUN      ] FaultLookupTest.AReadErrorOfAColdLookupGoesBackAndIsNotRecorded
+test/qemu/guest/fault_lookup_test.cc:128: Failure
+Expected: (std::max(known.st_ino, d1.st_ino) - std::min(known.st_ino, d1.st_ino)) >= (kXfsInodesPerChunk), actual: 1 vs 64
+the file's inode may share d1's xfs inode chunk
+
+[  FAILED  ] FaultLookupTest.AReadErrorOfAColdLookupGoesBackAndIsNotRecorded (1292 ms)
+[----------] 1 test from FaultLookupTest (1323 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (1353 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] FaultLookupTest.AReadErrorOfAColdLookupGoesBackAndIsNotRecorded
+
+ 1 FAILED TEST
+COST cpu_us=530108 reads=64 writes=333 sectors_read=240 sectors_written=14594 flushes=8 dcfs_reads=60 dcfs_writes=8 dcfs_read_bytes=110080 dcfs_write_bytes=2130944 dcfs_vfs_reads=? dcfs_vfs_read_bytes=? dcfs_vfs_writes=? dcfs_vfs_write_bytes=?
+MEM total=156584 min_avail=51808 peak_used=104776 peak_cached=52888 peak_anon=1368 peak_shmem=52884 peak_ramdisks=0 peak_shmem_other=52884 peak_slab=29948 dcfs_hwm=0 top=run:491:7808 samples=8 up=4.16 reclaim_scans=0 slabs_scanned=0
+DCFS-TEST-EXIT=1
+[    4.581411] reboot: Restarting system
+
+run-qemu.sh: time: guest wall 6.0 s, host CPU 5.5 s (user 3.7, system 1.8), host CPU pressure 1.2 s (20% of the wall)
+run-qemu.sh: cost: dcfs CPU 0.530 s (context: no line for //test/qemu:fault_lookup_test_xfs in cpu_budgets.txt)
+run-qemu.sh: cost: disk I/O 64 reads, 333 writes, 240 sectors read, 14594 sectors written, 8 flushes; dcfs caused 60 reads (110080 bytes), 8 writes (2130944 bytes) (no line for //test/qemu:fault_lookup_test_xfs in io_budgets.txt)
+run-qemu.sh: guest memory: -m 192, MemTotal 152 MiB, peak in use 102 MiB, lowest MemAvailable 50 MiB
+== RESULT: FAIL (see /home/russ/.cache/bazel/_bazel_russ/3d9338583b6a7bc626efb56d3a20d74a/execroot/_main/bazel-out/k8-fastbuild/testlogs/test/qemu/fault_lookup_test_xfs/test.outputs/serial.log; host CPU pressure 1.2 s (20% of the wall), IO pressure 0.0 s (1% of the wall)) ==
+================================================================================
+INFO: Found 1 test target...
+Target //test/qemu:fault_lookup_test_xfs up-to-date:
+  bazel-bin/test/qemu/fault_lookup_test_xfs
+INFO: Elapsed time: 7.514s, Critical Path: 6.79s
+INFO: 6 processes: 3 disk cache hit, 2 internal, 2 local.
+INFO: Build completed, 1 test FAILED, 6 total actions
+//test/qemu:fault_lookup_test_xfs                                        FAILED in 6.6s
+  /home/russ/.cache/bazel/_bazel_russ/3d9338583b6a7bc626efb56d3a20d74a/execroot/_main/bazel-out/k8-fastbuild/testlogs/test/qemu/fault_lookup_test_xfs/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
