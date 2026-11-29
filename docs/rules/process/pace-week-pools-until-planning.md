@@ -144,7 +144,10 @@ How to apply while `pace_week_pools` is on (Main's reading, 2026-11-14, of
   chained model draws together are one slot, which an exempt turn for
   any of them holds, and an exemption a turn left unfed bars them all;
   a chained model whose route refuses every run (`api_route.refusal`,
-  the check foreman's `ApiRoute.refusal` makes) gives its pool no room.
+  the check foreman's `ApiRoute.refusal` makes) gives its pool no room;
+  so does an `api/` model whose ledger or key file has no path (HOME
+  unset), so that the turn goes ahead without that exemption rather
+  than getting no answer (the author's reading, not Main's words).
   A turn whose drainer is gone holds no slot, and a drainer's stat that
   is malformed or cannot be read is no answer, as for a reservation's
   holder. The ceiling and the chain holds still refuse the turn.

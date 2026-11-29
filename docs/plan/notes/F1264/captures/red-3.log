@@ -1,0 +1,59 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=agent --test_output=errors --ui_event_filters=+info --keep_going --test_summary=short --test_filter=DispatchPaceTest //tools/agents:admission_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: 2146e0c04, tree 5318c8786307
+exit: 3
+date: 2026-11-29T03:12:55Z
+---
+INFO: Invocation ID: 477aafe0-61f8-4bba-a2b2-65e490441f4c
+INFO: Analyzed target //tools/agents:admission_test (5 packages loaded, 108 targets configured).
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+INFO: From Testing //tools/agents:admission_test:
+==================== Test output for //tools/agents:admission_test:
+............................................................................................F.............................................................................................................................................................................................................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --join
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --no 2026-11-04T12:00:00+00:00
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --no x
+................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --parent F158
+.................................................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report,measure}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+........
+======================================================================
+FAIL: test_a_pool_drawn_with_an_unfed_pool_the_turn_draws_is_barred (__main__.DispatchPaceTest.test_a_pool_drawn_with_an_unfed_pool_the_turn_draws_is_barred)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5565/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2803, in test_a_pool_drawn_with_an_unfed_pool_the_turn_draws_is_barred
+    self.assert_paced(self.turn("brooks", "t2", model="seat/shared"))
+  File "/home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/sandbox/linux-sandbox/5565/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2556, in assert_paced
+    self.assertEqual(code, 1, why)
+AssertionError: 0 != 1 : 
+
+----------------------------------------------------------------------
+Ran 371 tests in 20.641s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 1 test target...
+INFO: Elapsed time: 24.265s, Critical Path: 22.11s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:admission_test                                            FAILED in 21.9s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

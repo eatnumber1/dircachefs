@@ -3137,18 +3137,19 @@ def _judge_dispatch(args, ledger, pools, history, job, running, now, key,
     free again (Ledger.release_dead). A drainer's stat that is malformed
     or cannot be read raises, as for a reservation's holder."""
     availability = model_chain.state_path(args.availability, os.environ)
+    credit_ledger = expand(args.api_ledger)
+    key_file = expand(api_route.KEY_FILE)
 
     def blocked(model):
         # F1264: a model whose route refuses every run, as foreman's
         # ApiRoute.refusal would, draws nothing; so does one whose ledger
         # or key file has no path, with HOME unset.
         route = api_route.model_of(model)
-        if route is not None:
-            ledger = expand(args.api_ledger)
-            key_file = expand(api_route.KEY_FILE)
-            if (ledger is None or key_file is None or api_route.refusal(
-                    route, ledger, key_file) is not None):
-                return True
+        if route is not None and (
+                credit_ledger is None or key_file is None
+                or api_route.refusal(route, credit_ledger, key_file)
+                is not None):
+            return True
         try:
             return mark_refusal(model, availability, False, now) is not None
         except model_chain.ChainError:
