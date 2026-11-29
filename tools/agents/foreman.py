@@ -5659,6 +5659,14 @@ def run_foreman(
                     launch_argv or [], os.getcwd(),
                     [e for e in entries if e], notify_cmd, environ=environ,
                     step=step, parent=parent)
+                if routing and routing.role:
+                    # A reservation pays for this pick, unlike a deferred
+                    # record. restart_argv's command has a Python -I prefix;
+                    # routed_child needs only the original parsed arguments.
+                    launch["argv"] = reroute_argv(
+                        launch_argv, backend, model, effort)
+                    launch["env"]["DCFS_ORIGINAL_ARGV"] = json.dumps(
+                        launch_argv[3:])
                 key, why = admission_join(
                     admission_cmd, entries, priority, proc_root, environ,
                     launch, held=held, deciding=deciding_review, step=step,

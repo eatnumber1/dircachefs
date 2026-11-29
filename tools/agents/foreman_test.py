@@ -11000,7 +11000,8 @@ class OpencodeBackendTest(unittest.TestCase):
             return foreman.main(command[3:], environ, reexec=reexec)
 
         with mock.patch.object(foreman, "pick_for_role", return_value=first), \
-                mock.patch.object(foreman, "run_foreman", return_value=4) as run, \
+                mock.patch.object(foreman, "run_foreman",
+                                  return_value=4) as run, \
                 mock.patch.object(foreman, "finish"):
             self.assertEqual(foreman.main(argv, env, reexec=reexec), 4)
         routed = run.call_args.kwargs
@@ -11014,6 +11015,7 @@ class OpencodeBackendTest(unittest.TestCase):
         launch = json.loads(self._flag(join, "--launch"))
         key = self._flag(join, "--reservation-id")
         self.assertEqual(self._flag(join, "--model"), GO_HAIKU)
+        admission_reservations.check_launch(launch)
         restart_env = dict(env, **launch["env"])
         with mock.patch.object(foreman, "pick_for_role",
                                return_value=second) as pick, \
@@ -11022,7 +11024,8 @@ class OpencodeBackendTest(unittest.TestCase):
                 mock.patch.object(foreman, "launch_detached",
                                   return_value=1234) as detach, \
                 mock.patch.object(foreman, "finish"), \
-                mock.patch.object(foreman, "run_foreman", return_value=0) as run:
+                mock.patch.object(foreman, "run_foreman",
+                                  return_value=0) as run:
             self.assertEqual(foreman.main(
                 launch["argv"][3:] + ["--detach", "--reservation-id", key],
                 restart_env, reexec=reexec), 0)

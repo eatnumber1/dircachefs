@@ -3865,11 +3865,16 @@ add `--role ROLE` or `--pin-model REASON` ("Claude backend", below).
   `routed: PICK (role ROLE)` in run.log and summary.md and notes
   `routed=PICK; role=ROLE` in the ledger row. `--pin-model REASON` keeps the
   model named; REASON (not empty) is in run.log, summary.md and the ledger
-  note `pinned=REASON`. The two are exclusive. A deferred launch saves the
-  flags as typed and asks the chain again when it re-runs: with `--role`
+  note `pinned=REASON`. The two are exclusive. A deferred record saves the
+  flags as typed and asks the chain again under `--deferred-id`: with `--role`
   alone the pick of the re-run runs; with a typed `--model` that is no
   longer the pick the re-run is refused with exit 2 and the deferred record
   is dropped (early_refusal -> drop_deferred_record).
+  An admission waiting entry instead saves the routed command and its
+  original argv. A restart under `--reservation-id` runs the admitted pick
+  without asking the chain again; the reservation pays for that pick, not
+  a later one (`foreman_test.py:OpencodeBackendTest.`
+  `test_a_reserved_role_restart_keeps_the_admitted_pick`).
   `model_chain.py foreman-args ENTRY --role ROLE` prints `--role ROLE` with
   the entry's flags.
 - `--review-model M`: model for review sessions (default: same as `--model`

@@ -137,6 +137,12 @@ re-picks, as checked by `deferred_launch_test.py:DeferredLaunchTest` in
 checks that a new pick replaces entries and pools, records the new entry's
 source and clears the old tried state. The saved model-less argv can
 re-pick next time.
+This applies to a `--deferred-id` record, not a waiting-set reservation.
+`foreman_test.py:OpencodeBackendTest.`
+`test_a_reserved_role_restart_keeps_the_admitted_pick` changes the chain
+after a role-only launch waits in admission. The `--reservation-id`
+restart keeps the admitted route and the original deferred argv, because
+the reservation pays for that route's pools, not the new pick's pools.
 `OpencodeBackendTest.test_an_orchestrator_redeferral_keeps_its_review_demand`
 checks that a later capacity gate retains the review entry and its pool.
 `deferred_launch_test.py:DeferredLaunchTest` checks that re-deferral keeps

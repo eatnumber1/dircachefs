@@ -30,9 +30,11 @@ WAITING_TURN_KIND = TURN_KIND_PREFIX + "cold"
 # The launcher environment a waiting launch keeps for its start, so that
 # its end wakes its launcher: deferred_launch.py's LAUNCHER_ENV, which
 # imports this module, so the names are repeated here and a test pins the
-# two equal. None of them is a credential.
+# two equal. The routed launch also keeps its caller's original argv.
+# None of them is a credential.
 LAUNCH_ENV = ("DCFS_DISPATCHER_STATE", "DCFS_DISPATCHER",
-              "DCFS_COORDINATOR", "DCFS_WORK_CLAIMS", "DCFS_TURN_RESERVATION")
+              "DCFS_COORDINATOR", "DCFS_WORK_CLAIMS", "DCFS_TURN_RESERVATION",
+              "DCFS_ORIGINAL_ARGV")
 LAUNCH_FIELDS = ("argv", "cwd", "notify", "env", "step", "parent", "sources")
 # The ledger's file name in the state directory, ~/.cache/dcfs:
 # admission.py's DEFAULT_RESERVATIONS, and the dashboard's sweep, which
