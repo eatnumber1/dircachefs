@@ -60,10 +60,13 @@ for.
   asks `api_route.refusal`, the check foreman's `ApiRoute.refusal` makes.
 - A launch names the turn that made it: foreman passes the turn's
   `DCFS_TURN_RESERVATION` as `--dispatching-turn`, and a launch that
-  draws a worker pool, a chained pool that turn does not draw, feeds
-  every pool of the turn's seat (`launched`, `unfed`); a launch on the
-  seat alone feeds nothing, as the model's `Launch` draws worker pools
-  only.
+  draws a chained pool that turn does not draw itself feeds every pool
+  of the turn's seat (`launched`, `unfed`); a launch on the seat alone
+  feeds nothing. The model has no launch on the turn's own pools: the
+  seat is no pool of `WorkerPools`, and in no cell does a coordinator of
+  `Feeders` have an `Own` pool, so `Launch` never draws one. The code's
+  `Ledger.fed` does not feed on them, which
+  `admission_test.test_a_launch_on_the_seat_alone_feeds_nothing` checks.
 - A turn whose drainer is gone is given no exemption. The ledger drops
   the turn of a drainer seen gone (`Die`, `Prune`), so a drainer that
   dies before it completes frees its slot (`DeadTurnFreed`). A drainer's

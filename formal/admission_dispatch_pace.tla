@@ -115,11 +115,12 @@ Launch(c, d) ==
     /\ busy' = [v \in WorkerPools |-> busy[v] \/ v \in d]
     /\ launched' = [launched EXCEPT ![c] = @ \cup d]
     /\ UNCHANGED <<tick, used, queued, turn, unfed, room, alive>>
-(* c's turn closes: a launch on any worker pool (Launch draws no other,  *)
-(* as admission._record_dispatch feeds by none) feeds every pool of c,   *)
+(* c's turn closes: a launch on any worker pool feeds every pool of c,   *)
 (* and an exempt turn that launched nothing leaves its pool unfed;       *)
 (* "perPoolFed" feeds only the pools launched on and leaves the pool of  *)
-(* an exempt turn that did not launch there.                             *)
+(* an exempt turn that did not launch there. No cell has a launch on c's *)
+(* own pools (no feeder's own turn draws a pool, and the seat is no      *)
+(* worker pool); the code (Ledger.fed) does not feed on them.            *)
 Close(c) ==
     /\ turn[c] # "none"
     /\ unfed' = [unfed EXCEPT ![c] =
