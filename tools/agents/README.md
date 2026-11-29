@@ -2367,8 +2367,14 @@ bazel run //tools/agents:quota_reading
 python3 -I tools/agents/quota_reading.py   # no Bazel
 ```
 
-For each pool of `dashboard_lanes.POOL_ORDER` it prints
-`POOL: N% used, resets TIME` or `POOL: unreadable`: Claude's session and week
+It runs only the meters that a pool of the merged pools.toml names (the
+`meter` of each pool of `$DCFS_POOLS`, else `~/.config/dcfs/pools.toml`,
+whose `pool` list replaces the seed's whole;
+`dashboard_lanes.configured_meters`, F1234). For each pool of
+`dashboard_lanes.POOL_ORDER` whose meter runs it prints
+`POOL: N% used, resets TIME` or `POOL: unreadable`; a pool of a meter no
+pool names prints nothing. A pools file that cannot be read runs every
+meter, with the reason on stderr. The meters: Claude's session and week
 (`claude_usage.py`), agy's pools (`agy -p /usage`; process.md names `/usage`
 the one to use, and `/quota` printed the same pools), the ChatGPT Plus
 windows (`codex_meter.py --json`), the OpenCode Go windows
@@ -2380,6 +2386,7 @@ guesses, never carries over an earlier reading and never reads a partial panel
 as 0%. A Go window that has not started prints `not started` instead of a
 reset. The reason is on stderr. Exit status 1 if any pool is unreadable, else
 0. It writes no dashboard file: `dashboard_lanes.py quota` records readings,
+of the same meters (and it drops a kept row of a meter no pool names),
 with the same readers (`read_claude_meter`, `read_agy_meter`,
 `read_codex_meter`, `read_go_meter`, `read_cloudflare_meter`,
 `read_ollama_meter`) and the same
