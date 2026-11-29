@@ -41,7 +41,9 @@ for.
   for a worker job, the ceiling and pace line of every pool it draws.
 - A launch names the turn that made it: foreman passes the turn's
   `DCFS_TURN_RESERVATION` as `--dispatching-turn`, and the launch feeds
-  that turn's seat for the launch's pools (`launched`, `unfed`).
+  that turn's seat for the launch's pools (`launched`, `unfed`). A seat
+  with any pool unfed is given no pool (`Eligible`, the F1264 outage
+  stop), so the model and the code bar the same turns.
 - A turn whose drainer is gone is given no exemption. The ledger drops
   the turn of a drainer seen gone (`Die`, `Prune`), so a drainer that
   dies before it completes frees its slot (`DeadTurnFreed`). A drainer's
