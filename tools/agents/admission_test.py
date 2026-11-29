@@ -2884,6 +2884,44 @@ class QuotaLineRaisedAllowanceTest(unittest.TestCase):
         self.assertIn("plus 10 for a coordinator's turn", why)
 
 
+class QuotaLineOffsetTest(unittest.TestCase):
+    """A pool's `line_offset` in pools.toml moves its line by that many
+    points for every job: russ's one number to change by hand."""
+
+    def test_an_offset_raises_the_line_for_a_workers_job(self):
+        # 84 of 168 hours left: the line is at 49.5.
+        rows = [line_reading(60, 84)]
+        self.assertIsNotNone(judged(LINE_WEEK, rows))
+        self.assertIsNone(judged(dict(LINE_WEEK, line_offset=11), rows))
+        why = judged(dict(LINE_WEEK, line_offset=5), rows)
+        self.assertIn("over its line of 49.5% plus 5 by its line_offset",
+                      why)
+        # 55 of 99 is 55.6% of the week: 93.3 h in, 9.3 h from now.
+        self.assertIn("it opens about 2026-12-15T09:20Z", why)
+
+    def test_a_negative_offset_lowers_it(self):
+        rows = [line_reading(45, 84)]
+        self.assertIsNone(judged(LINE_WEEK, rows))
+        self.assertIsNotNone(judged(dict(LINE_WEEK, line_offset=-10), rows))
+
+    def test_an_offset_adds_to_a_turns_allowance(self):
+        rows = [line_reading(64, 84)]
+        self.assertIsNotNone(judged(LINE_WEEK, rows, True))
+        self.assertIsNone(
+            judged(dict(LINE_WEEK, line_offset=5), rows, True))
+
+    def test_an_offset_does_not_pass_line_end(self):
+        rows = [line_reading(99.5, 1)]
+        self.assertIsNotNone(
+            judged(dict(LINE_WEEK, line_offset=50), rows))
+
+    def test_an_offset_that_is_no_number_refuses_its_own_pool(self):
+        why = judged(dict(LINE_WEEK, line_offset="high"),
+                     [line_reading(10, 84)])
+        self.assertIn("line_offset that is no number", why)
+        self.assertIn("this pool only", why)
+
+
 class QuotaLineShortWindowTest(unittest.TestCase):
 
     def test_a_session_pool_is_not_paced(self):

@@ -650,6 +650,17 @@ def line_at(pool, resets, now):
     return LINE_END * gone
 
 
+def line_offset(pool):
+    """The points `pool`'s `line_offset` in pools.toml moves its line by,
+    for every job: the one number russ changes by hand to open a pool
+    further or hold it back (0 when the pool names none). Raises
+    ValueError for one that is no number."""
+    offset = pool.get("line_offset", 0.0)
+    if isinstance(offset, bool) or not isinstance(offset, (int, float)):
+        raise ValueError("a line_offset that is no number")
+    return float(offset)
+
+
 def line_opens_at(pool, resets, used, allowance):
     """When `pool`'s line plus `allowance` reaches `used`, or None when it
     does not before the reset."""
@@ -682,18 +693,25 @@ def quota_refusal(pool, rows, coordinator, now):
     if now - parse_time(reading["when"]) > LINE_STALE:
         return ("%s has no reading in the last day, so its line cannot be "
                 "judged: refused (this pool only)" % name)
+    try:
+        offset = line_offset(pool)
+    except ValueError as error:
+        return "%s has %s: refused (this pool only)" % (name, error)
     allowance = coordinator_allowance(now) if coordinator else 0.0
     at = line_at(pool, reading["resets"], now)
-    limit = min(at + allowance, LINE_END)
+    limit = min(at + offset + allowance, LINE_END)
     if used <= limit:
         return None
-    opens = line_opens_at(pool, reading["resets"], used, allowance)
+    opens = line_opens_at(pool, reading["resets"], used,
+                          offset + allowance)
+    plus = " plus %g by its line_offset" % offset if offset else ""
+    if coordinator:
+        plus += " plus %g for %s" % (
+            allowance, coordinator if isinstance(coordinator, str)
+            else "a coordinator's turn")
     return ("%s is at %.1f%%, over its line of %.1f%%%s: refused; it "
             "opens %s" % (
-                name, used, at,
-                " plus %g for %s" % (
-                    allowance, coordinator if isinstance(coordinator, str)
-                    else "a coordinator's turn") if coordinator else "",
+                name, used, at, plus,
                 "about " + _line_stamp(opens) if opens is not None
                 else "at its reset" + _line_at_text(reading["resets"])))
 
@@ -727,6 +745,10 @@ def decision_row(now, admitted, reason, job, owner, pools, history):
                 allowance = (coordinator_allowance(now)
                              if waited_on(job) else 0.0)
                 row["line"] = at
+                try:
+                    allowance += line_offset(pool)
+                except ValueError:
+                    pass
                 row["limit"] = min(at + allowance, LINE_END)
         judged.append(row)
     return {"at": now.isoformat(), "admitted": admitted,

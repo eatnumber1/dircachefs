@@ -60,6 +60,9 @@ A pool's concurrency limit and
 [one screen at a time](/docs/rules/process/one-screen-per-unchained-pool.md)
 still apply; they are not quota. The line's end, the allowance and the
 length of a stale reading are the constants above `quota_refusal`.
+A pool's `line_offset` in `~/.config/dcfs/pools.toml` moves its line by
+that many points for every job, up or down, from the next check on; it is
+russ's to set, and nobody else's.
 A coordinator's turn costs its whole context on every tool call, and a
 worker's step costs a small one, often on another pool: hands-on work
 belongs to workers ([delegate down](/docs/rules/process/delegate-down.md)).
