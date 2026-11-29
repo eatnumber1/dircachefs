@@ -4,9 +4,20 @@ These commit bodies contain false or missing statements. The commits
 stand (a commit under review is not rewritten); this note says what each
 holds. The captures are in `captures/`: `red-91373f5d7.log` and
 `red-0d692e55f.log` are the failing runs of the two tests-only commits,
-`green-tip.log` is the one passing run: the scan's test and the model's
-four TLC runs, "Executed 5 out of 5 tests: 5 tests pass" (none cached; a
-known-bug control passes by reaching its expected violation).
+`green-tip.log` is the one passing run, of the scan's test and the model's
+four TLC runs (none cached: a known-bug control passes by reaching its
+expected violation):
+
+```capture=docs/plan/notes/liveness-scan-2026-11-07/captures/green-tip.log
+//formal:known_bug_liveness_scan_endKeepsReported_test                   PASSED in 4.6s
+//formal:known_bug_liveness_scan_endOnOneAbsence_test                    PASSED in 3.8s
+//formal:known_bug_liveness_scan_observeBeforeLock_test                  PASSED in 3.7s
+//formal:liveness_scan_test                                              PASSED in 4.4s
+//tools/agents:liveness_scan_test                                        PASSED in 1.2s
+```
+
+The headers of `red-91373f5d7.log` and `red-0d692e55f.log` were written
+after those runs; their load was not recorded.
 
 - **14e3b341d** (the model) cites `.review/edge-tlc.log`, which is not in
   the tree; the TLC runs are in `captures/green-tip.log`. The model then
@@ -31,19 +42,21 @@ known-bug control passes by reaching its expected violation).
   "Failing first" heading: the failing run of its behaviour is
   `captures/red-91373f5d7.log`. It deletes
   `test_a_cleared_state_makes_the_next_occurrence_new` (one absence clears
-  the entry); a test that the second absence ends a state replaces it, so
-  a flap of one scan is no longer checked to clear the entry. It also
-  strips `now=later` and the `os.utime` age from
-  `test_a_deferral_whose_sweep_tries_it_sends_no_notice` and from the
-  old-unread test (the scan has no clock any more): neither checks any
-  longer that an old deferral stays silent. The covering test is
+  the entry) by renaming and rewriting it in place as
+  `test_a_state_ends_at_the_second_absence_and_the_next_is_new`: a flap of
+  one scan is no longer checked to clear the entry. It also strips
+  `now=later` from `test_a_deferral_whose_sweep_tries_it_sends_no_notice`;
+  `os.utime`, `later` and `now=later` from the old-unread test; and
+  `now=10**9` from `test_a_deferral_is_a_wait_however_old_the_unread` (the
+  scan has no clock any more): none checks any longer that an old
+  deferral stays silent. The covering test is
   `test_a_deferred_coordinator_is_not_undelivered`: a deferred coordinator
   with unread work is not P3, which with no clock holds at every age.
 - **0d692e55f** (red tests of the review) cites `.review/edge-red2.log`,
   outside the tree; `captures/red-0d692e55f.log` is the committed copy.
   Its Weakens: it deletes
   `test_a_deferral_with_an_old_unread_is_not_undelivered` (a base test: a
-  deferral six hours old with two unread is not P3) and
+  deferral with two unread six hours old is not P3) and
   `test_a_deferral_is_a_wait_however_old_the_unread` (added by 91373f5d7);
   neither checks any longer that an old deferral stays silent (the age
   dimension left with `now`). The covering test is

@@ -58,10 +58,10 @@ inbox is no work for the coordinator, and P3 and P5 count only work.
   reason the sweep retries, however old its unread). Until F983 an older
   deferral was P3 once per oldest unread; each sweep's try cleared it for
   a scan, and on 2026-11-15 Corbato got 219 notices in six hours he could
-  not act on (Main 491). A deferred coordinator is written to the
-  dashboard's `liveness_waiting.json` (`reason`, `at` per coordinator), not
-  to an inbox; nothing reads that file yet (F1274 adds the dashboard's
-  reader). Report only. Owner: Corbato.
+  not act on (Main, 2026-11-15, row F983). A deferred coordinator is
+  written to the dashboard's `liveness_waiting.json` (`reason`, `at` per
+  coordinator), not to an inbox; nothing reads that file yet (F1274 adds
+  the dashboard's reader). Report only. Owner: Corbato.
 - P4 denied: the last line of `STATE.drain.log` is a hard
   `permission denied: ...` line and `turns.jsonl` is not newer than the log.
   Report only. Owner: the foreman itself.

@@ -1,9 +1,16 @@
-command: python3 tools/agents/bazel_gate.py test --config=fast --test_output=all //tools/agents:liveness_scan_test //formal:liveness_scan_test //formal:known_bug_liveness_scan_observeBeforeLock_test //formal:known_bug_liveness_scan_endOnOneAbsence_test //formal:known_bug_liveness_scan_endKeepsReported_test
+command: python3 tools/agents/bazel_gate.py test --config=fast --test_summary=short --test_output=all --nocache_test_results //tools/agents:liveness_scan_test //formal:liveness_scan_test //formal:known_bug_liveness_scan_observeBeforeLock_test //formal:known_bug_liveness_scan_endOnOneAbsence_test //formal:known_bug_liveness_scan_endKeepsReported_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-2
 exit: 0
-date: 2026-11-29T02:50:28Z
-load: 8.29 9.50 10.48 on 8 CPUs
-head: 4232892f6
+date: 2026-11-29T12:05:24Z
+load: 18.60 10.86 5.59 on 8 CPUs
+head: f66a3d01c
 ---
+Starting local Bazel server (9.2.0) and connecting to it...
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+//formal:known_bug_liveness_scan_endKeepsReported_test                   PASSED in 4.6s
+//formal:known_bug_liveness_scan_endOnOneAbsence_test                    PASSED in 3.8s
+//formal:known_bug_liveness_scan_observeBeforeLock_test                  PASSED in 3.7s
+//formal:liveness_scan_test                                              PASSED in 4.4s
+//tools/agents:liveness_scan_test                                        PASSED in 1.2s
 
 Executed 5 out of 5 tests: 5 tests pass.
