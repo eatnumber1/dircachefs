@@ -1381,7 +1381,7 @@ boolean and lists a foreman whose `escalate` is true among the escalations.
 
 ## liveness_scan
 
-```
+```sh
 python3 -I tools/agents/liveness_scan.py [--cache-dir DIR] [--dry-run]
 ```
 

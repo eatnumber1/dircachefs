@@ -120,7 +120,8 @@ has no session, the one report goes into Lamport's own inbox: a state is
 reported once, so it is one message, not a loop.
 
 Model: `formal/liveness_scan.tla` (concurrent scans under the ledger lock;
-at most one start and one end report per state; a one-scan flap does not end a state, a changed fingerprint does
-not restart it; a failed send is retried).
+at most one start and one end report per state; a one-scan flap does not
+end a state, a changed fingerprint does not restart it; a failed send is
+retried).
 
 Lamport's two-hourly cron covers total silence (no event at all).
