@@ -1,0 +1,95 @@
+INFO: Invocation ID: d6754064-05ad-41b5-844c-6c7a622a2f11
+Computing main repo mapping: 
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //test/qemu:xfstests_dev_test_ext4 (0 packages loaded, 0 targets configured)
+Analyzing: target //test/qemu:xfstests_dev_test_ext4 (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //test/qemu:xfstests_dev_test_ext4 (0 packages loaded, 1 target configured).
+run-qemu.sh: guest timeout 3540 s (TEST_TIMEOUT 3600, TIMEOUT unset)
+[6 / 7] Testing //test/qemu:xfstests_dev_test_ext4; 1s local
+boot: kernel 6.18.65-0-virt
+xfstests.sh: kernel 6.18.65-0-virt
+xfstests.sh: backing file system: ext4
+TEST xfstests-fusectl PASS
+TEST xfstests-lists PASS
+xfstests.sh: normal set, shard /: 1 tests, limit 200s each
+xfstests: batch of 1: generic/478 (resetting the scratch device)
+xfstests: scratch device reset
+/tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests.sh: line 42: /bin/cost_report: not found
+xfstests: generic/478 fail 12s dcfs-cpu=0.196s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests:   > @@ -1,18 +1,24 @@
+xfstests:   >  QA output created by 478
+xfstests:   > +open: No such file or directory
+xfstests:   > +open: No such file or directory
+xfstests:   > +open: No such file or directory
+xfstests:   > +open: No such file or directory
+xfstests:   >  get wrlck
+xfstests:   > -lock could be placed
+xfstests:   > -get wrlck
+xfstests:   > +open: No such file or directory
+xfstests:   > +open: No such file or directory
+xfstests:   > +open: No such file or directory
+xfstests:   > +open: No such file or directory
+xfstests:   >  get wrlck
+xfstests:   > -lock could be placed
+xfstests:   > -get wrlck
+xfstests:   > -lock could be placed
+xfstests:   > +open: No such file or directory
+xfstests:   > +open: No such file or directory
+xfstests:   >  lock could be placed
+xfstests:   >  lock could be placed
+xfstests:   >  get wrlck
+xfstests:   >  lock could be placed
+xfstests:   >  lock could be placed
+xfstests:   >  lock could be placed
+xfstests:   > -lock could be placed
+xfstests:   > +open: No such file or directory
+xfstests:   > +open: No such file or directory
+xfstests:   >  lock could be placed
+xfstests:   >  get wrlck
+xfstests:   >  lock could be placed
+xfstests:   > @@ -39,20 +45,24 @@
+xfstests:   >  lock could be placed
+xfstests:   >  lock could be placed
+xfstests:   >  get rdlck
+xfstests:   > -lock could be placed
+xfstests:   > +open: No such file or directory
+xfstests:   > +open: No such file or directory
+xfstests:   full: 0x1d5073a5 32794      root       644        2         $
+xfstests:   full: $
+xfstests:   full: lock could be placed
+xfstests:   full: DBG id=[32795] key=[0x1d5073a5]
+xfstests:   full: $
+xfstests:   full: ------ Semaphore Arrays --------$
+xfstests:   full: key        semid      owner      perms      nsems     $
+xfstests:   full: 0x414e4547 0          root       777        2         $
+xfstests:   full: 0x38b89cbb 32795      root       644        2         $
+xfstests:   full: $
+xfstests:   full: lock could be placed
+xfstests:   full: umount: /backing/scratch/fs: not mounted.
+xfstests.sh: SUMMARY fstype=ext4 native=0 tests=1 pass=0 fail=1 notrun=0 timeout=0 seconds=12
+xfstests: slowest: 12 generic/478
+COST cpu_us=198077 reads=351 writes=321 sectors_read=7070 sectors_written=100736 flushes=48 dcfs_reads=0 dcfs_writes=3 dcfs_read_bytes=0 dcfs_write_bytes=0
+MEM total=994884 min_avail=760560 peak_used=234324 peak_cached=105416 peak_anon=9340 peak_shmem=72188 peak_ramdisks=0 peak_shmem_other=72188 peak_slab=16004 dcfs_hwm=0 top=mount.fuse.dcfs:751:7100 samples=108 up=16.02 reclaim_scans=0 slabs_scanned=0
+ALL-TESTS-PASSED
+[   16.406392] reboot: Restarting system
+
+run-qemu.sh: time: guest wall 18.1 s, host CPU 15.0 s (user 11.8, system 3.3), host CPU pressure 1.5 s (8% of the wall)
+run-qemu.sh: cost: dcfs CPU 0.198 s (context: no line for //test/qemu:xfstests_dev_test_ext4 in cpu_budgets.txt)
+run-qemu.sh: cost: disk I/O 351 reads, 321 writes, 7070 sectors read, 100736 sectors written, 48 flushes; dcfs caused 0 reads (0 bytes), 3 writes (0 bytes) (no line for //test/qemu:xfstests_dev_test_ext4 in io_budgets.txt)
+run-qemu.sh: guest memory: -m 1024, MemTotal 971 MiB, peak in use 228 MiB, lowest MemAvailable 742 MiB
+== RESULT: PASS ==
+[6 / 7] Testing //test/qemu:xfstests_dev_test_ext4; 18s local, disk-cache
+INFO: Found 1 test target...
+Target //test/qemu:xfstests_dev_test_ext4 up-to-date:
+  bazel-bin/test/qemu/xfstests_dev_test_ext4
+INFO: Elapsed time: 20.211s, Critical Path: 18.95s
+INFO: 7 processes: 6 internal, 2 local.
+INFO: Build completed successfully, 7 total actions
+//test/qemu:xfstests_dev_test_ext4                                       PASSED in 18.8s
+
+Executed 1 out of 1 test: 1 test passes.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
