@@ -275,8 +275,8 @@ rewriting its body or treating its ignored `.review/` logs as evidence.
 The [green capture](captures/green.log) is the sole retained passing test
 capture: all ten routing targets, seven reservation/dashboard/priority/API
 targets, repository shape and commit subjects run uncached together at
-source tip `b99d02f4b`. The subsequent capture-only
-commit records that run; it changes no production code or tests.
+`7ccda540f` (source and tests as in `b99d02f4b`, the last commit that
+changed source). The capture-only commit after it adds only `green.log`.
 It covers the restart regression and the integration changes in
 `26ab4610c` and `3af646809`, replacing the inaccessible `.review/rebased-*`
 evidence cited by `3af646809` and `eff79e052`; their bodies stay unchanged.
@@ -365,7 +365,7 @@ Answers to `docs/rules/checklist-coder.md`, for the changes after
     callers covered by existing foreman tests and the stronger assertion;
     the coverage baseline is unchanged.
 11. No committed fast-suite evidence is claimed. The sole passing evidence
-    covers the 19 targets of `captures/green.log` at `b99d02f4b`.
+    covers the 19 targets of `captures/green.log` at `7ccda540f`.
 12. Yes for subjects, rationale and model trailers; failing-first is not
     applicable to docs or the output-preserving refactor guarded above.
 13. Yes: results are captured, with no new mutation or coverage claim and
@@ -402,7 +402,7 @@ Answers for the commits after `d02553a1a`:
     existing tests cover ordinary waits. The baseline is unchanged.
 11. No committed fast-suite evidence is claimed. The sole passing committed
     capture is `captures/green.log`, measuring all 19 selected targets
-    uncached at `b99d02f4b`.
+    uncached at `7ccda540f`.
 12. No for the first tests-only body's failing output: it precedes the
     capture, and a harness correction required another tests-only commit.
     History is immutable by instruction. The fix body quotes the corrected
@@ -441,7 +441,7 @@ Answers for the new commits after `738310573`, using
     assertions cover the refactor, including the API route and restart tail;
     the coverage baseline is unchanged.
 11. No committed fast-suite evidence is claimed. The sole passing capture
-    is `captures/green.log`: 19 targets uncached at `b99d02f4b`.
+    is `captures/green.log`: 19 targets uncached at `7ccda540f`.
 12. Yes: new subjects name the owning row, bodies explain what and why and
     carry the author trailer. The refactor is explicitly behavior-preserving;
     the API reproduction is captured without rewriting its old fix body.
