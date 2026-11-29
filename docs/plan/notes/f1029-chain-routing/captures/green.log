@@ -1,27 +1,33 @@
-command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --test_summary=short --test_timeout=2700 --ui_event_filters=+info,+stdout,+stderr --nocache_test_results //tools/agents:foreman_test //tools/agents:model_chain_test //tools/agents:sweeps_test //tools/agents:screen_driver_test //tools/agents:admission_test //tools/agents:deferred_launch_test //tools/agents:direct_invocation_test //tools/agents:premerge_set_test //tools/agents:dashboard_test //tools/agents:foreman_session_test //tools:repo_shape_test //tools:commit_subjects_test
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --test_summary=short --test_timeout=2700 --ui_event_filters=+info,+stdout,+stderr --nocache_test_results //tools/agents:foreman_test //tools/agents:model_chain_test //tools/agents:sweeps_test //tools/agents:screen_driver_test //tools/agents:admission_test //tools/agents:deferred_launch_test //tools/agents:direct_invocation_test //tools/agents:premerge_set_test //tools/agents:dashboard_test //tools/agents:foreman_session_test //tools:repo_shape_test //tools:commit_subjects_test //tools/agents:admission_reservations_test //tools/agents:dashboard_lanes_test //tools/agents:priority_class_test //tools/agents:api_route_test //tools/agents:api_proxy_test //tools/agents:api_credit_test //tools/agents:api_audit_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-17
 exit: 0
-date: 2026-11-28T22:56:15-08:00
-source-commit: 5e737c3ca751c454d527cab21e456984d861276e
+date: 2026-11-28T23:52:07-08:00
+source-commit: 99c4efd08dd3230ddd45d29e2aebba47601e392e
 ---
-INFO: Invocation ID: 03f76110-f068-40f3-a459-ff50f233e9eb
-INFO: Analyzed 12 targets (0 packages loaded, 25 targets configured).
-INFO: Found 12 test targets...
-INFO: Elapsed time: 265.144s, Critical Path: 261.29s
-INFO: 13 processes: 108 action cache hit, 1 internal, 24 linux-sandbox.
-INFO: Build completed successfully, 13 total actions
-//tools:commit_subjects_test                                             PASSED in 0.4s
-//tools:repo_shape_test                                                  PASSED in 26.9s
-//tools/agents:admission_test                                            PASSED in 11.3s
-//tools/agents:dashboard_test                                            PASSED in 3.3s
-//tools/agents:deferred_launch_test                                      PASSED in 3.3s
-//tools/agents:direct_invocation_test                                    PASSED in 6.2s
-//tools/agents:foreman_session_test                                      PASSED in 42.3s
-//tools/agents:foreman_test                                              PASSED in 261.2s
-//tools/agents:model_chain_test                                          PASSED in 2.0s
-//tools/agents:premerge_set_test                                         PASSED in 2.6s
-//tools/agents:screen_driver_test                                        PASSED in 13.4s
-//tools/agents:sweeps_test                                               PASSED in 9.5s
+INFO: Invocation ID: c49fbd38-c422-413e-9dc2-4ed21159c145
+INFO: Analyzed 19 targets (0 packages loaded, 0 targets configured).
+INFO: Found 19 test targets...
+INFO: Elapsed time: 392.229s, Critical Path: 291.38s
+INFO: 22 processes: 1 disk cache hit, 3 internal, 37 linux-sandbox.
+INFO: Build completed successfully, 22 total actions
+//tools:commit_subjects_test                                             PASSED in 0.5s
+//tools:repo_shape_test                                                  PASSED in 35.5s
+//tools/agents:admission_reservations_test                               PASSED in 7.7s
+//tools/agents:admission_test                                            PASSED in 23.8s
+//tools/agents:api_audit_test                                            PASSED in 2.4s
+//tools/agents:api_credit_test                                           PASSED in 3.2s
+//tools/agents:api_proxy_test                                            PASSED in 6.4s
+//tools/agents:api_route_test                                            PASSED in 2.5s
+//tools/agents:dashboard_lanes_test                                      PASSED in 13.5s
+//tools/agents:dashboard_test                                            PASSED in 4.4s
+//tools/agents:deferred_launch_test                                      PASSED in 7.4s
+//tools/agents:direct_invocation_test                                    PASSED in 9.9s
+//tools/agents:foreman_session_test                                      PASSED in 54.7s
+//tools/agents:foreman_test                                              PASSED in 291.2s
+//tools/agents:model_chain_test                                          PASSED in 3.5s
+//tools/agents:premerge_set_test                                         PASSED in 4.5s
+//tools/agents:priority_class_test                                       PASSED in 0.4s
+//tools/agents:screen_driver_test                                        PASSED in 15.6s
+//tools/agents:sweeps_test                                               PASSED in 16.3s
 
-Executed 12 out of 12 tests: 12 tests pass.
-There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
+Executed 19 out of 19 tests: 19 tests pass.

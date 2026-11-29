@@ -2,7 +2,7 @@
 
 Historical captures below use pre-rebase hashes; the parent note's
 "Rebase onto current main" table maps only the 23 original commits.
-The restart-argv red run and the replacement green run use post-rebase
+The restart red runs and the replacement green run use post-rebase
 commits, not entries in that table.
 
 - [restart-pick-red.log](restart-pick-red.log): production at
@@ -31,11 +31,14 @@ the rebased base is `a6c444e0fd1048e3fbcc780f9380c57141d8f24a`.
   tests-only commit `71150b9f6`. Both new separator subcases fail, as
   does the existing starter/reservation case. This supplies the missing
   committed failing-first evidence for `26ab4610c`; its body is unchanged.
-- [green.log](green.log): final source tip `5e737c3ca`, including the
-  regression in `71150b9f6`. The subsequent capture-only commit changes
+- [green.log](green.log): final source tip `99c4efd08`, including the
+  restart regressions through `c773a051e` and the API route assertion
+  and fix in `7e262d47c`, with its fixture correction in `99c4efd08`.
+  The subsequent capture-only commit changes
   only this capture and its two explanatory README files.
-  All ten agent targets, repository shape and commit subjects execute
-  and pass together with `--nocache_test_results`. This is the sole
+  All ten routing targets, seven reservation/dashboard/priority/API targets,
+  repository shape and commit subjects execute and pass together with
+  `--nocache_test_results` (19 targets). This is the sole
   retained passing test capture and covers the integration fixes in
   `26ab4610c` and `3af646809`, whose old bodies cite ignored logs,
   as does `eff79e052`. Those bodies are unchanged.
@@ -62,7 +65,7 @@ but only checks targets changed in its selected first commit. The
 empty-flag change's red evidence is the separate `empty-flag-red.log`, not
 `test_first.log`.
 
-The ten-target test command includes `screen_driver_test`, allows 2700
+The routing test command includes `screen_driver_test`, allows 2700
 seconds for `foreman_test`, uses no fast config, and the test commands
 retain `--test_summary=short` per-target lines, so cached results are
 explicit. Each capture's header is the `command:`, `cwd:`, `exit:` and

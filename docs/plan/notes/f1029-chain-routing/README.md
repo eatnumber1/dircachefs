@@ -143,6 +143,10 @@ This applies to a `--deferred-id` record, not a waiting-set reservation.
 after a role-only launch waits in admission. The `--reservation-id`
 restart keeps the admitted route and the original deferred argv, because
 the reservation pays for that route's pools, not the new pick's pools.
+`foreman_test.py:ClaudeBackendTest.`
+`test_a_waiting_api_role_keeps_the_api_route_in_its_restart` checks that
+the saved backend, model and effort retain the API route, even after
+API preparation has changed the worker's internal transport to Claude.
 `OpencodeBackendTest.test_an_orchestrator_redeferral_keeps_its_review_demand`
 checks that a later capacity gate retains the review entry and its pool.
 `deferred_launch_test.py:DeferredLaunchTest` checks that re-deferral keeps
@@ -260,12 +264,17 @@ are lost; the target also reports the existing starter/reservation failure.
 This supplies committed failing-first evidence for `26ab4610c` without
 rewriting its body or treating its ignored `.review/` logs as evidence.
 The [green capture](captures/green.log) is the sole retained passing test
-capture: all ten agent targets, repository shape and commit subjects run
-uncached together at source tip `5e737c3ca`. The subsequent capture-only
+capture: all ten routing targets, seven reservation/dashboard/priority/API
+targets, repository shape and commit subjects run uncached together at
+source tip `99c4efd08`. The subsequent capture-only
 commit records that run; it changes no production code or tests.
 It covers the restart regression and the integration changes in
 `26ab4610c` and `3af646809`, replacing the inaccessible `.review/rebased-*`
 evidence cited by `3af646809` and `eff79e052`; their bodies stay unchanged.
+It also covers the reservation-restart regression and fixes in
+`15c038689`, `5eadc6f93` and `7e262d47c`, with the API test fixture
+correction in `99c4efd08`. All 19 targets execute and pass, including
+`foreman_session_test` and `admission_test` with their outage cases.
 The [empty-flag red capture](captures/empty-flag-red.log) runs the test
 from `0bbf52221` against production at `69af5bd92`, before
 `model_chain.py:flag_present_empty` existed; the target fails on that
@@ -386,6 +395,9 @@ Answers for the commits after `d02553a1a`:
 11. Yes: the fast tools suite passes after separating routing environment
     from launcher identity. Its first run caught the five-name invariant;
     that test and its expected count remain unchanged.
+    The sole passing committed capture is `captures/green.log`, measuring
+    all 19 selected targets uncached at `99c4efd08`. The fast tools suite
+    also passes on that source tip.
 12. No for the first tests-only body's failing output: it precedes the
     capture, and a harness correction required another tests-only commit.
     History is immutable by instruction. The fix body quotes the corrected
