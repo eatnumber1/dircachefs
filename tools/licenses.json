@@ -34,6 +34,7 @@
     "@@numactl+//:stream_lib.h": "LGPL-2.1-only",
     "@@numactl+//:sysfs.h": "LGPL-2.1-only",
     "@@numactl+//:util.h": "LGPL-2.1-only",
+    "@@+http_archive+ltp": "GPL-2.0",
     "@@+http_archive+xfstests": "GPL-2.0",
     "@@gawk+": "GPL-3.0-or-later"
   },

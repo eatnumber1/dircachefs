@@ -79,6 +79,27 @@ http_archive(
     url = "https://github.com/kdave/xfstests/archive/refs/tags/v2026.05.17.tar.gz",
 )
 
+# LTP (F1131): github.com/linux-test-project/ltp, tag 20260930, the full
+# release tarball (it ships the pre-generated configure; a git archive would
+# not). lib/ is built as a cc_library and the fcntl and flock candidate lock
+# tests as test-only binaries for the QEMU guest; GPL-2.0, test-only, never
+# copied into the repository. testcases/open_posix_testsuite/BUILD is a
+# plain-text build-notes file, not a Makefile or a Bazel file; it is removed
+# (as compat/zlib's are, above) so that //... loads; the pkg-config stub
+# (third_party/ltp/pkg_config_stub.cc) is added by a patch, because the
+# tarball has no pkg-config and configure fails fatally when none is on the
+# PATH. See third_party/ltp/README.md.
+http_archive(
+    name = "ltp",
+    build_file = "//third_party/ltp:BUILD.ltp",
+    integrity = "sha256-uYN0gRNPpuq86RwvulfZZpX4E2BGj4PhHmmCWErU0p0=",
+    patch_args = ["-p1"],
+    patch_cmds = ["rm -f testcases/open_posix_testsuite/BUILD"],
+    patches = ["//third_party/ltp:0001-pkg-config-stub.patch"],
+    strip_prefix = "ltp-full-20260930",
+    url = "https://github.com/linux-test-project/ltp/releases/download/20260930/ltp-full-20260930.tar.xz",
+)
+
 
 
 # Phase 4, part c (third_party/debian/): the Debian NFS-test rootfs image,

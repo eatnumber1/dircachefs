@@ -1,0 +1,266 @@
+# SPDX-License-Identifier: MIT
+# BUILD file for @ltp (see MODULE.bazel's http_archive and
+# third_party/ltp/README.md): LTP's lib/ as a cc_library and the fcntl and
+# flock candidate lock tests as test-only binaries for the QEMU guest
+# (F1131). The autoconf build is used for its configure only: the genrule
+# below runs it once, as one action, to produce config.h and the other
+# generated headers; lib/ and each test are compiled against them.
+#
+# What is not built, and why (README.md has the same list):
+#   - The rest of testcases/: only the fcntl and flock candidate lock tests
+#     are built; the foreman selects among them later.
+#   - libs/ (libmnl, libnuma, ...): none is needed by lib/ or the tests;
+#     configure is told --without-numa, and the pkg-config stub (the
+#     genrule's comment says why) answers no to libmnl.
+#   - The kernel modules and the open-posix and tirpc testsuites:
+#     --without-modules and --without-tirpc; the open-posix testsuite is off
+#     by default.
+
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+
+# LTP's autoconf configure, run once in the sandbox. The release tarball
+# ships the pre-generated configure (a git archive would not), so no
+# autoreconf is needed; :configure_inputs is the list of files configure and
+# config.status read, including the three automake auxiliary files configure
+# refuses to start without (compile, install-sh, missing) (the tree also
+# holds symlinks, which a glob(["**"]) would not copy).
+#
+# The environment, and why each part:
+#   - CC: the toolchain's clang (@dcfs_llvm, the same binary, sysroot and
+#     compiler-rt the build compiles and links with), absolute (the genrule
+#     copies the files configure reads into a scratch directory under its
+#     output directory and cd's there) with the flags of the toolchain's own
+#     clang.cfg (third_party/llvm/llvm.bzl): the sysroot, lld and
+#     compiler-rt, so the configure's compile and link probes use no host
+#     GCC, crt file or ld (third_party/liburing/
+#     0001-absolute-cc-for-configure.patch has the reasoning for the
+#     absolute path). The genrule's srcs and tools are the files clang
+#     reads, finds and links: its resource directory next to the binary
+#     (:include), the compiler-rt it links (:lib), the sysroot it compiles
+#     against (//sysroot) and ld.lld, which it finds in its own directory
+#     (:ld).
+#   - PATH: a stub pkg-config ahead of everything. The pre-generated
+#     configure inlines the pkg-config check and fails fatally when
+#     pkg-config is absent; the stub answers the version check yes and
+#     --exists libmnl no, so have_libmnl=no. HAVE_LIBMNL then sits in
+#     config.h unreferenced: no C source of lib/ or the tests uses it, so
+#     the answer costs nothing. The stub is a checked C++ cc_binary
+#     (:pkg_config, pkg_config_stub.cc) the genrule copies from its tools
+#     into the configure tree's bin/ (the C++-over-shell rule: a new tool
+#     is a checked C++ binary, not a program written and compiled in the
+#     genrule).
+#   - --host=amd64-pc-linux-gnu: config.sub normalizes it to
+#     x86_64-pc-linux-gnu; ltp-host-cpu.m4 maps amd64 to HOST_CPU=x86_64,
+#     which the KVM linker probe (non-fatal) names.
+#   - --with-linux-version=6.18: the guest kernel; without it configure runs
+#     uname -r and looks for /lib/modules/<that>/build, which the sandbox
+#     has not.
+#   - --without-modules --without-numa --without-tirpc: none of the three is
+#     built or needed; --without-tirpc also skips the libtirpc probe.
+#   - YACC=: autoconf 2.72's AC_PROG_YACC substitutes an environment YACC
+#     without executing it; the Makefiles (not built) are its only consumers.
+filegroup(
+    name = "configure_inputs",
+    testonly = 1,
+    srcs = [
+        "VERSION",
+        "compile",
+        "config.guess",
+        "config.sub",
+        "configure",
+        "install-sh",
+        "missing",
+        "include/config.h.in",
+        "include/mk/config-openposix.mk.in",
+        "include/mk/config.mk.in",
+        "include/mk/features.mk.in",
+        "lib/ltp.pc.in",
+        "m4/Makefile.in",
+        "testcases/kernel/kvm/linker/x86_64.lds",
+    ] + glob(["include/lapi/syscalls/*"]),
+)
+
+genrule(
+    name = "configure_run",
+    testonly = 1,
+    srcs = [
+        ":configure_inputs",
+        # What the toolchain's clang reads, finds and links (the comment
+        # above the rule): only declared inputs exist in the sandbox.
+        "@dcfs_llvm//:include",
+        "@dcfs_llvm//:lib",
+        "@dcfs_llvm//sysroot",
+    ],
+    tools = [
+        "@dcfs_llvm//:bin/clang",
+        # -fuse-ld=lld: clang finds ld.lld in its own directory.
+        "@dcfs_llvm//:ld",
+        # The pkg-config stub, copied to $$T/bin by the cmd.
+        ":pkg_config",
+    ],
+    outs = [
+        "config.h",
+        "lapi/syscalls.h",
+        "ltp-version.h",
+    ],
+    cmd = """
+        # Absolute: $$T is cd'd into, and the PATH entry and the copies of
+        # the generated files run afterwards, where the relative $(@D) would
+        # resolve under $$T and the relative PATH entry would not find the
+        # stub, so configure would fall back to the host's pkg-config.
+        T=$$(pwd)/$(@D)/.ltp-configure
+        OUT=$$(pwd)/$(@D)
+        mkdir -p $$T
+        # The locations are exec-root paths under the repo's directory
+        # (external/+http_archive+ltp, the http_archive's bzlmod name);
+        # strip it so $$T mirrors the repo root, where configure expects
+        # its files.
+        for f in $(locations :configure_inputs); do
+            r=$${f#external/+http_archive+ltp/}
+            mkdir -p $$T/$$(dirname $$r)
+            cp $$f $$T/$$r
+        done
+        mkdir -p $$T/bin
+        # The pkg-config stub, a checked C++ binary (:pkg_config, the
+        # C++-over-shell rule): the version check yes, everything else
+        # (the libmnl --exists) no.
+        cp "$(location :pkg_config)" "$$T/bin/pkg-config"
+        # Absolute: configure cd's into $$T before running its probes. The
+        # flags are the toolchain's clang.cfg (third_party/llvm/llvm.bzl).
+        export CC="$$PWD/$(location @dcfs_llvm//:bin/clang)"
+        CC="$$CC --sysroot=$$PWD/$(location @dcfs_llvm//sysroot)"
+        CC="$$CC -fuse-ld=lld --rtlib=compiler-rt --unwindlib=libunwind"
+        export PATH="$$T/bin:$$PATH"
+        export YACC=:
+        cd $$T
+        ./configure --host=amd64-pc-linux-gnu --with-linux-version=6.18 \
+            --without-modules --without-numa --without-tirpc
+        cp include/config.h $$OUT/config.h
+        cp include/lapi/syscalls.h $$OUT/lapi/syscalls.h
+        echo "#define LTP_VERSION \\"$$(cat VERSION)\\"" > $$OUT/ltp-version.h
+        rm -rf $$T
+    """,
+)
+
+# The pkg-config stub (the genrule's PATH comment says why it exists):
+# the version check yes, everything else (the libmnl --exists) no.
+cc_binary(
+    name = "pkg_config",
+    testonly = 1,
+    srcs = ["pkg_config_stub.cc"],
+    linkstatic = True,
+)
+
+# The generated headers, resolvable by the names the sources include them by
+# ("config.h", "lapi/syscalls.h", "ltp-version.h"): the genrule emits them at
+# the package root of the build tree, and includes=["."] gives the directory
+# an iquote, the way xfstests' :config does for its config.h.
+cc_library(
+    name = "config",
+    testonly = 1,
+    hdrs = [":configure_run"],
+    includes = ["."],
+)
+
+# LTP's own build: -std=gnu99 (include/mk/config.mk.in's STDCFLAGS). Third-
+# party upstream code: not held to this project's -Werror.
+_COMMON_COPTS = [
+    "-std=gnu99",
+    "-w",
+]
+
+# The same sanitizer opt-out as xfstests (third_party/xfstests/
+# BUILD.xfstests has the reasoning): a separate guest process, never linked
+# into dcfs, so no ABI coupling.
+_NO_SAN = select({
+    "@dircachefs//test/qemu:asan_build": ["-fno-sanitize=address"],
+    "@dircachefs//test/qemu:ubsan_build": ["-fno-sanitize=undefined"],
+    "//conditions:default": [],
+})
+
+_STATIC = select({
+    "@dircachefs//test/qemu:asan_build": [],
+    "@dircachefs//test/qemu:ubsan_build": [],
+    "//conditions:default": ["fully_static_link"],
+})
+
+# lib/: LTP's test library (libltp.a). The glob is lib/Makefile's LIBSRCS
+# (the top level of lib/; android_libpthread/ and android_librt/ are
+# Android-only and not in it). LTP's own build compiles it with -std=gnu99
+# (include/mk/config.mk.in's STDCFLAGS), -Iinclude -Iinclude/old
+# (include/mk/env_post.mk's CPPFLAGS) and -I. -DLTPLIB (lib/Makefile's
+# CFLAGS: the library's own headers, and the definition that lets it define
+# the old-API functions the headers #error otherwise). The generated headers
+# come from :config. The hdrs are the headers the sources quote-include (the
+# sandbox holds only declared inputs); the two generated ones (config.h,
+# ltp-version.h) and lapi/syscalls.h, which the tarball does not ship, come
+# from :config at the build tree's package root, where the iquote order
+# finds them before -Iinclude.
+cc_library(
+    name = "lib",
+    testonly = 1,
+    srcs = glob(["lib/*.c"]),
+    hdrs = glob(["lib/*.h", "include/**/*.h"]),
+    copts = _COMMON_COPTS + ["-DLTPLIB"] + _NO_SAN,
+    includes = ["include", "include/old"],
+    visibility = ["//visibility:public"],
+    deps = [":config"],
+)
+
+# The fcntl tests' Makefile (testcases/kernel/syscalls/fcntl/Makefile) adds
+# these to every fcntl test; the flock tests' does not.
+_FCNTL_COPTS = ["-D_GNU_SOURCE", "-D_LARGEFILE64_SOURCE"]
+
+# The candidate lock tests: every .c of testcases/kernel/syscalls/fcntl/
+# (fcntl01-05, 07-27, 29-40; fcntl06 and fcntl28 do not exist) and of
+# testcases/kernel/syscalls/flock/ (flock01-04, 06, 07; flock05 does not
+# exist). Each is one binary, statically linked like the other guest test
+# programs, named as LTP names it.
+# Two digits, as LTP names the tests (Starlark's % has no zero padding).
+_FCNTL_TESTS = [
+    "01", "02", "03", "04", "05", "07", "08", "09", "10", "11", "12", "13",
+    "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25",
+    "26", "27", "29", "30", "31", "32", "33", "34", "35", "36", "37", "38",
+    "39", "40",
+]
+
+_FLOCK_TESTS = ["01", "02", "03", "04", "06", "07"]
+
+# The fcntl Makefile's per-test LDLIBS (the flock Makefile adds none).
+_FCNTL_LINKOPTS = {
+    "33": ["-lrt"],
+    "34": ["-lpthread"],
+    "36": ["-lpthread"],
+}
+
+# fcntl34 and fcntl36 quote-include a header from their own directory; the
+# sandbox holds only declared inputs, so it is a src of theirs (a .c-only
+# rule: cc_binary has no hdrs, and a .h in srcs is an input, not compiled).
+_FCNTL_SRCS = {
+    "34": ["testcases/kernel/syscalls/fcntl/fcntl_common.h"],
+    "36": ["testcases/kernel/syscalls/fcntl/fcntl_common.h"],
+}
+
+[cc_binary(
+    name = "fcntl" + n,
+    testonly = 1,
+    srcs = ["testcases/kernel/syscalls/fcntl/fcntl" + n + ".c"] +
+        _FCNTL_SRCS.get(n, []),
+    copts = _COMMON_COPTS + _FCNTL_COPTS + _NO_SAN,
+    features = _STATIC,
+    linkopts = _FCNTL_LINKOPTS.get(n, []),
+    linkstatic = True,
+    visibility = ["//visibility:public"],
+    deps = [":lib"],
+) for n in _FCNTL_TESTS]
+
+[cc_binary(
+    name = "flock" + n,
+    testonly = 1,
+    srcs = ["testcases/kernel/syscalls/flock/flock" + n + ".c"],
+    copts = _COMMON_COPTS + _NO_SAN,
+    features = _STATIC,
+    linkstatic = True,
+    visibility = ["//visibility:public"],
+    deps = [":lib"],
+) for n in _FLOCK_TESTS]

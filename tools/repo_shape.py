@@ -3743,6 +3743,147 @@ def gate_trace_timeout(root):
          "split the target: fewer traces per target"), rule)]
 
 
+LTP_BUILD = "third_party/ltp/BUILD.ltp"
+LTP_README = "third_party/ltp/README.md"
+LTP_WRAP_RULE = "docs/rules/style/bazel-style.md"
+LTP_STUB_RULE = "docs/rules/style/cpp-over-shell.md"
+LTP_MAP_RULE = "docs/rules/style/comments-are-facts.md"
+LTP_PIN_RULE = "docs/rules/style/third-party-by-bazel.md"
+# What fcntl15.c asserts, and what the README's fcntl15 MAP entry must
+# say: after the parent closes only fd[0], before fd[1] closes, both
+# regions are re-lockable in the DUP and OPEN cases (the POSIX any-close
+# rule drops both locks at the first close), while in the FORK case
+# region two stays locked while the locking child lives.
+LTP_FCNTL15_FACTS = (
+    ("closes only `fd[0]`",
+     "that the parent closes only fd[0] before the re-locking"),
+    ("re-lockable before `fd[1]` closes",
+     "that in the DUP and OPEN cases both regions are re-lockable "
+     "before fd[1] closes"),
+    ("region two stays locked",
+     "that in the FORK case region two stays locked"),
+)
+
+
+def ltp_overlay(root):
+    """F1131: the LTP pin's overlay (third_party/ltp/) is well formed: its
+    BUILD file wraps at 80 columns, its pkg-config stub is a checked C++
+    cc_binary that the configure genrule copies from its tools (no C
+    written and compiled in the genrule), and the README's fcntl15 MAP
+    entry says what fcntl15.c asserts; a file the check cannot read is a
+    problem, not a pass."""
+    build = read_text_or_none(root, LTP_BUILD)
+    if build is None:
+        return [problem(
+            LTP_BUILD, "is missing or unreadable, so the LTP overlay "
+            "cannot be read", "restore it, or change ltp_overlay in "
+            "tools/repo_shape.py with the new shape", LTP_PIN_RULE)]
+    problems = []
+    for number, line in enumerate(build.splitlines(), 1):
+        if len(line) > 80:
+            problems.append(problem(
+                LTP_BUILD,
+                "line %d is %d columns, over the 80-column limit" % (
+                    number, len(line)),
+                "wrap it to 80 columns", LTP_WRAP_RULE))
+    try:
+        tree = ast.parse(build)
+    except (SyntaxError, ValueError) as error:
+        return [problem(
+            LTP_BUILD, "does not parse, so the stub cannot be read: %s"
+            % error, "make it parse", LTP_PIN_RULE)]
+    problems.extend(ltp_stub(tree, root))
+    problems.extend(ltp_map_entry(read_text_or_none(root, LTP_README)))
+    return problems
+
+
+def ltp_stub(tree, root):
+    """The pkg-config stub of the LTP overlay is a checked C++ cc_binary
+    named pkg_config whose .cc srcs are in the tree, and the configure
+    genrule names it in its tools and copies it from there into the
+    configure tree's bin/."""
+    problems = []
+    stubs = build_calls(tree, "cc_binary", "pkg_config")
+    if len(stubs) != 1:
+        problems.append(problem(
+            LTP_BUILD,
+            "%d cc_binary calls named pkg_config, want 1 (the pkg-config "
+            "stub)" % len(stubs),
+            "make the stub a cc_binary named pkg_config with a .cc src",
+            LTP_STUB_RULE))
+    else:
+        srcs = stubs[0].get("srcs")
+        if not (isinstance(srcs, (list, tuple)) and srcs and
+                all(isinstance(src, str) and src.endswith(".cc")
+                    for src in srcs)):
+            problems.append(problem(
+                LTP_BUILD,
+                "the pkg_config stub's srcs is %s, not a literal list of "
+                ".cc files" % ("missing" if srcs is None else "an "
+                               "expression"),
+                "give it a literal list of the .cc files it compiles",
+                LTP_STUB_RULE))
+        else:
+            for src in srcs:
+                if read_text_or_none(root, "third_party/ltp/" + src) is None:
+                    problems.append(problem(
+                        "third_party/ltp/" + src,
+                        "is named by the pkg_config stub but missing",
+                        "add the stub's .cc source", LTP_STUB_RULE))
+    rules = build_calls(tree, "genrule", "configure_run")
+    if len(rules) != 1:
+        problems.append(problem(
+            LTP_BUILD,
+            "%d genrule calls named configure_run, want 1" % len(rules),
+            "keep the configure genrule named configure_run",
+            LTP_PIN_RULE))
+    else:
+        tools = rules[0].get("tools")
+        if not (isinstance(tools, (list, tuple)) and
+                ":pkg_config" in tools):
+            problems.append(problem(
+                LTP_BUILD,
+                "the configure genrule's tools do not name :pkg_config, "
+                "so the stub is not a declared tool",
+                "add :pkg_config to the genrule's tools", LTP_STUB_RULE))
+        cmd = rules[0].get("cmd")
+        if not (isinstance(cmd, str) and "location :pkg_config" in cmd):
+            problems.append(problem(
+                LTP_BUILD,
+                "the configure genrule's cmd does not copy the stub from "
+                "$(location :pkg_config), so the stub is written or "
+                "compiled in the genrule",
+                "copy the stub from its tools into the configure tree",
+                LTP_STUB_RULE))
+    return problems
+
+
+def ltp_map_entry(readme):
+    """The fcntl15 MAP entry of the LTP README says what fcntl15.c
+    asserts: each fact of LTP_FCNTL15_FACTS, in the entry's parenthesis
+    (from "fcntl15 (" to the first ");")."""
+    if readme is None:
+        return [problem(
+            LTP_README, "is missing or unreadable, so the MAP cannot be "
+            "read", "restore it, or change ltp_overlay in "
+            "tools/repo_shape.py with the new shape", LTP_PIN_RULE)]
+    start = readme.find("fcntl15 (")
+    if start < 0:
+        return [problem(
+            LTP_README, "has no fcntl15 MAP entry",
+            "add the entry, read from fcntl15.c", LTP_MAP_RULE)]
+    end = readme.find(");", start)
+    if end < 0:
+        return [problem(
+            LTP_README, "the fcntl15 MAP entry is not closed",
+            "close the entry's parenthesis", LTP_MAP_RULE)]
+    entry = readme[start:end]
+    return [problem(
+        LTP_README, "the fcntl15 MAP entry does not say %s" % fact,
+        "correct the entry to what fcntl15.c asserts", LTP_MAP_RULE)
+        for phrase, fact in LTP_FCNTL15_FACTS if phrase not in entry]
+
+
 def followups_shape(root):
     """docs/plan/followups/ is what tools/agents/followups.py can read: one
     file per row, named by its id; a tree without the directory is clean.
@@ -5203,7 +5344,7 @@ CHECKS = (
     rule_slices,
     stub_audience, stub_source_anchor, checklists, checklist_briefs,
     research_notes_fact_checked, followups_shape, xfstests_slow_shards,
-    gate_trace_timeout,
+    gate_trace_timeout, ltp_overlay,
     formal_model_registry, bazel_through_the_gate, slice_tables,
     one_copy_of_each_library, model_ids, evidence_from_captures,
     python_frozen)
