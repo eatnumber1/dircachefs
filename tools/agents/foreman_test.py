@@ -12937,6 +12937,9 @@ models = ["max/claude-opus-5-5#high"]
         self.assertIn("--effort high", err)
         self.assertNotIn("Drop --effort to run the pick", err)
         self.assertIn("drop --model and --effort", err)
+        self.assertIn(
+            "Run the flags `model_chain.py foreman-args PICK --role ROLE` "
+            "prints for the pick, or drop --model and --effort.", err)
 
     def test_a_role_refuses_a_conflicting_backend_or_effort(self):
         # A model-less --role run takes the pick's backend and effort: an
