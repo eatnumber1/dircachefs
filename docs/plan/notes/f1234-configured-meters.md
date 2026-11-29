@@ -31,8 +31,8 @@ The tests, at a8af6d384, fail on the code before it
 `test_a_meter_no_pool_names_is_not_run`,
 `test_a_kept_row_of_a_meter_no_pool_names_is_dropped`,
 `test_unreadable_pools_run_every_meter` (both subtests) and
-`test_a_meter_no_pool_names_is_neither_run_nor_printed`. At 9d9e21260
-they pass, with `land_test` (`captures/green_9d9e21260.log`, 3 of 3).
+`test_a_meter_no_pool_names_is_neither_run_nor_printed`. They pass at the
+rebased tip (below).
 
 ## Slice 2: the MiniMax meter goes
 
@@ -47,19 +47,20 @@ meter.
 The tests, at d353c173b, fail on the code before it
 (`captures/red_d353c173b.log`, 2 of 2 targets fail):
 `test_a_minimax_pool_is_an_unknown_meter` and
-`test_a_minimax_entry_reads_no_meter`. At 8fd18e878 they pass, with the
-other quota tests and `land_test` (`captures/green_8fd18e878.log`, 5 of
-5).
+`test_a_minimax_entry_reads_no_meter`. They pass at the rebased tip
+(below).
 
 ## The rebase
 
-The captures above ran before the branch was rebased from 5ccbde1bc onto
-af6346f27, which changes none of the files this branch changes. The
-commits they name are kept at
-`refs/keep/f1234-minimax-meter/pre-rebase-bda1d55c8`. They are now
-4541fc2a7 (a8af6d384), db60e4a73 (9d9e21260), bf8719d37 (d353c173b) and
-28a366a55 (8fd18e878). At the rebased tip, every test the branch changes
-passes, with `land_test` (`captures/green_rebased.log`).
+The two failing captures ran before the branch was rebased from
+5ccbde1bc onto af6346f27, which changes none of the files this branch
+changes. The commits they name are kept at
+`refs/keep/f1234-minimax-meter/pre-rebase-bda1d55c8`; a8af6d384 is now
+4541fc2a7 and d353c173b is now bf8719d37. At the rebased tip, 2074da071,
+the tests of both slices pass, in the four test targets the branch
+changes (`dashboard_lanes_test`, `quota_reading_test`, `dashboard_test`,
+`screen_driver_test`) and `land_test` (`captures/green_rebased.log`, 5
+of 5).
 
 Left as they are: `admission.py` and `formal/admission_*` (admission is
 paused, row F1243), `deferred_launch.py`'s MiniMax example and its test
