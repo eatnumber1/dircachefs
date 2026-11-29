@@ -700,7 +700,7 @@ lists of the filesystem: expected failures with reasons (8 on ext4, 7 on xfs, 8
 on btrfs; the reasons name the README sentence that documents the behaviour,
 for example a stale `ctime` after a store through a shared mapping following
 the last `close`), about 577 "not run" tests with xfstests' own reasons
-(most need a block device or features FUSE does not have), and 6 excluded
+(most need a block device or features FUSE does not have), and 5 excluded
 plus 40 slow tests. The gate fails on an unlisted failure; on a listed test
 that passes, does not run or times out; on a "not run" test not on the list
 or with a changed reason (so a broken probe cannot hide a test); and when fewer

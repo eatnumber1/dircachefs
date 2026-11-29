@@ -353,7 +353,17 @@ run_batch() {
 	# the pipe's write end open (it inherited it), so its end of file would
 	# not come.
 	{
-		bash ./check "$@" 2>&1 </dev/null
+		# The batch runs in an IPC namespace of its own (unshare(1)'s --ipc:
+		# a new IPC namespace; the guest's unshare is util-linux 2.42.3):
+		# syslogd holds a SysV semaphore of a fixed key in the shared one for
+		# the whole run, and generic/478 takes its key from `ipcs -s | grep
+		# $id`, whose unanchored match joins that row whenever the id's digits
+		# appear in it, so t_ofd_locks gets the second key line where its file
+		# name belongs ("open: No such file or directory"). No other generic
+		# test uses SysV IPC; a fresh namespace per batch keeps one batch's
+		# leftovers out of the next. syslogd, logger and logread stay in the
+		# script's namespace, so the out-of-band check reads their log.
+		unshare --ipc bash ./check "$@" 2>&1 </dev/null
 		echo "xfstests-check-done $?"
 	} >/tmp/check.fifo &
 	rb_pid=$!
