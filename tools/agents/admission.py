@@ -1748,8 +1748,8 @@ def _record_dispatch(ledger, pools, history, priced, now, key, pacing):
     """Record what the admitted job `key` tells the dispatching turns
     (F1263; formal/admission_dispatch_pace.tla:Start, Launch).
 
-    A launch that names its turn (job["dispatching_turn"]) feeds its
-    pools for that turn's coordinator (Ledger.fed). A coordinator's turn
+    A launch that names its turn (job["dispatching_turn"]) feeds every
+    pool of that turn's coordinator (Ledger.fed). A coordinator's turn
     judged by check (job["dispatch_pools"] set) is recorded as an open
     turn of its seat (Ledger.seat_turn), exempt for the first of its
     dispatch pools when the pace line would have refused it without them;
@@ -1757,8 +1757,7 @@ def _record_dispatch(ledger, pools, history, priced, now, key, pacing):
     not known (job["turn_holder"] None) is recorded as none.
     """
     if priced.get("dispatching_turn"):
-        ledger.fed(priced["dispatching_turn"],
-                   [pool["name"] for pool in pools])
+        ledger.fed(priced["dispatching_turn"])
     seat = seated_turn(priced)
     if (seat is None or "dispatch_pools" not in priced
             or priced.get("turn_holder") is None):
@@ -1862,13 +1861,14 @@ def idle_worker_pools(ledger, pools, history, job, running, now, key,
     some chain draws and the turn does not, judged with the others of
     those its chained models draw with it (co_drawn; the model's Covers).
     Each of them must be free: its slots count the `running` jobs, the
-    open reservations' slots and the open turns other than `key` exempt
-    for a pool drawn with it (Main's bound 1), and with no concurrency
+    open reservations' slots, the open turns other than `key` exempt for
+    a pool drawn with it (Main's bound 1) and, for a pool the turn draws
+    itself, the turn's own slot (the model's Own); with no concurrency
     limit it is free only when none holds it. The pool has room when a
     model of its chains that is not `blocked` would fit under the ceiling
     and pace line of every pool that model draws. A seat with any pool
-    its last exempt turn for it did not feed is given none (Main's bound
-    2, made per seat by the F1264 outage stop).
+    its exempt turn did not feed is given none (Main's bound 2, per seat
+    since the F1264 outage).
     """
     seat = seated_turn(job)
     if seat is None or ledger.unfed(seat):
@@ -1876,30 +1876,30 @@ def idle_worker_pools(ledger, pools, history, job, running, now, key,
     probe = {}
     set_slots(ledger, key, probe, pools)
     jobs = list(running) + probe["admitted_running"]
-    covers = {pool["name"]: co_drawn(pool, pools) for pool in pools
-              if pool.get("chained") is True}
-    workers = {pool["name"]: pool for pool in pools
-               if pool["name"] in covers
-               and pool["name"] not in job.get("draws", {})}
+    chained = {pool["name"]: pool for pool in pools
+               if pool.get("chained") is True}
+    covers = {name: co_drawn(pool, pools) for name, pool in chained.items()}
+    own = job.get("draws", {})
     exempt = ledger.exempt_pools(key)
 
     def free(pool):
         name = pool["name"]
         # An exempt turn holds all the pools drawn with its own, the
-        # turn's own pools among them (the model's Holds).
-        reserved = probe["reserved_slots"].get(name, 0) + sum(
-            1 for held in exempt if name in covers.get(held, {held}))
+        # turn's own pools among them (the model's Holds), and the turn
+        # takes a slot of each pool it draws itself (the model's Own).
+        reserved = (probe["reserved_slots"].get(name, 0)
+                    + sum(1 for held in exempt
+                          if name in covers.get(held, {held}))
+                    + (1 if name in own else 0))
         limit = pool.get("concurrency")
         if limit is None or limit == float("inf"):
             return reserved + jobs_on(pool, jobs) == 0
         return concurrency_refusal(pool, jobs, reserved=reserved) is None
 
     names = []
-    for name, pool in workers.items():
-        # free() is asked only of the drawn pools the turn does not draw,
-        # which are slots it would take.
-        drawn_with = covers[name] & workers.keys()
-        if not all(free(workers[drawn]) for drawn in drawn_with):
+    for name, pool in chained.items():
+        if name in own or not all(free(chained[drawn]) for drawn
+                                  in covers[name] & chained.keys()):
             continue
         if any(not blocked(model) and all(
                     _worker_room(ledger, drawn, history, job, now)

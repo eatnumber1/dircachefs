@@ -2187,7 +2187,8 @@ holds a record until a time and is set by no caller yet.
   models draw with it (F1264, `admission.co_drawn`: ChatGPT Plus's
   five-hour and week windows are one slot). Each is free: no running job,
   no open reservation's slot and no live open exempt turn for a pool
-  drawn with it. An unmarked chained model of it would fit a worker job
+  drawn with it, with the turn's own slot counted on a pool its model
+  draws itself. An unmarked chained model of it would fit a worker job
   under the ceiling and line of every pool that model draws, and its
   route would not refuse it (an `api/` model asks `api_route.refusal`,
   what foreman's `ApiRoute.refusal` asks; with HOME unset it is taken as
@@ -2196,8 +2197,8 @@ holds a record until a time and is set by no caller yet.
   drops it once its drainer is gone. A drainer's stat that is malformed
   or cannot be read is no answer (exit 3), as for a reservation's
   holder. The ledger's `exemptions` keep the coordinator from any other
-  exemption while a pool its exempt turn launched nothing on is unfed
-  (the F1264 outage stop), until a turn of it launches on each such pool
+  exemption while an exempt turn of it launched nothing (the F1264
+  outage), until a launch of one of its turns on any pool
   (`--dispatching-turn`, which foreman passes from
   `DCFS_TURN_RESERVATION`). The ceiling and the chain holds still apply.
   A pace refusal is a capacity refusal (exit 1)

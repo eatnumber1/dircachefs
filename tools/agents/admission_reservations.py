@@ -542,18 +542,20 @@ class Ledger:
             self.body.setdefault("exemptions", {}).setdefault(
                 seat, {})[pool] = {"turn": key, "fed": False}
 
-    def fed(self, turn, pools):
-        """Record that a launch of the open turn `turn` reserved on
-        `pools`: its coordinator is exempt for them again
-        (formal/admission_dispatch_pace.tla:End). A key that names no open
-        turn feeds nothing."""
+    def fed(self, turn):
+        """Record that the open turn `turn` launched work.
+
+        A launch on any pool feeds every pool of its coordinator's seat,
+        which may be exempt again (F1264's outage: Main's bound 2 is per
+        seat; formal/admission_dispatch_pace.tla:Close). A key that names
+        no open turn feeds nothing.
+        """
         entry = self.body.get("turns", {}).get(turn)
         if entry is None:
             return
-        records = self.body.get("exemptions", {}).get(entry["seat"], {})
-        for pool in pools:
-            if pool in records:
-                records[pool]["fed"] = True
+        for record in self.body.get("exemptions", {}).get(
+                entry["seat"], {}).values():
+            record["fed"] = True
 
     def unfed(self, seat):
         """The pools whose last exempt turn of `seat` fed nothing there."""

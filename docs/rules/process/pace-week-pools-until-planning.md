@@ -142,13 +142,20 @@ How to apply while `pace_week_pools` is on (Main's reading, 2026-11-14, of
   should count as one idle slot, not two", and "A pool that no fit job
   can actually draw shouldn't count as idle with room". So the pools a
   chained model draws together are one slot, which an exempt turn for
-  any of them holds, and an exemption a turn left unfed bars them all;
-  a chained model whose route refuses every run (`api_route.refusal`,
-  the check foreman's `ApiRoute.refusal` makes) gives its pool no room;
+  any of them holds, and which a turn whose own model draws one of them
+  takes for itself (Main, 2026-11-28, row F1264: "a pool whose slot the
+  judged turn itself takes isn't free for it"); a chained model whose
+  route refuses every run (`api_route.refusal`, the check foreman's
+  `ApiRoute.refusal` makes) gives its pool no room;
   so does an `api/` model whose ledger or key file has no path (HOME
   unset), so that the turn goes ahead without that exemption rather
   than getting no answer (Erlang's reading, 2026-11-28, row F1264, not
-  Main's words).
+  Main's words). The F1264 outage made bound 2 per coordinator (Main,
+  2026-11-28, row F1264, on russ's "Yes, use outages as needed to get it
+  done asap" the same day): "one exempt turn per coordinator across all
+  pools, until a turn of it launches work on any idle pool", since
+  "Bound 2 is per pool today, so each coordinator gets a free turn for
+  every idle pool".
   A turn whose drainer is gone holds no slot, and a drainer's stat that
   is malformed or cannot be read is no answer, as for a reservation's
   holder. The ceiling and the chain holds still refuse the turn.
