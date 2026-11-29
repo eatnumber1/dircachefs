@@ -3647,17 +3647,23 @@ first.
   - **A pool with a window of a week or more has a line**: 99% by the share
     of its window gone. A worker's job is admitted while the pool's latest
     reading is at or under the line.
-  - **A coordinator's turn is admitted up to 10 points over the line**, so
-    that coordinators can still send work to the other pools when their own
-    pool is a little over, or when russ's own use has pushed it over. His
-    use is never judged; it shows on the meter, and the project gives way.
+  - **Work that other work waits on is admitted up to 10 points over the
+    line**: a coordinator's turn, so that coordinators can still send work
+    to the other pools when their own pool is a little over, and a deciding
+    review, because a change in flight is worth nothing until it lands and
+    it lands on a review (russ, 2026-11-29, asked whether review seats
+    have the allowance: "It's your design. Should we allow it?"). The
+    allowance is bounded, so it is no exemption: past it, a turn and a
+    review wait like any job. russ's own use is never judged; it shows on
+    the meter, and the project gives way.
     Until the Claude week's reset on 2026-12-04 the allowance is 30 points
     (russ, 2026-11-29: "We can raise it for just this week"); then it is
     10 again (`RAISED_ALLOWANCE`).
   - **A shorter window (five-hour, daily) is not paced**: it admits until
     its reading says it is used up.
-  - **Nothing is exempt.** An outage, a deciding review and a dispatching
-    turn are judged like any job. Nothing is reserved, no job's cost is
+  - **Nothing is exempt.** An outage and a dispatching turn are judged
+    like any job, and a second review that no landing waits on has no
+    allowance. Nothing is reserved, no job's cost is
     estimated, and nothing is held for later work. What runs when the line
     is crossed finishes; the line is cumulative, so spending over it now is
     a longer wait later.

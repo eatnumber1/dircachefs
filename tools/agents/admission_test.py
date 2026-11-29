@@ -3536,11 +3536,22 @@ class LineRuleTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("plus 10 for a coordinator's turn", err)
 
+    def test_a_deciding_review_has_the_allowance_of_a_turn(self):
+        # russ, 2026-11-29, asked whether review seats should have it:
+        # "It's your design. Should we allow it?" A change in flight is
+        # worth nothing until it lands, and it lands on a review.
+        code, _, err = self.check("Claude week", 80.0, "--deciding")
+        self.assertEqual((code, err), (0, ""))
+
+        code, _, err = self.check("Claude week", 81.0, "--deciding")
+        self.assertEqual(code, 1)
+        self.assertIn("plus 10 for a deciding review", err)
+        self.assertEqual(self.logged()[-1]["kind"], "review")
+
     def test_no_job_is_exempt(self):
-        for flags in (("--deciding",),
-                      ("--work-claims",
+        for flags in (("--work-claims",
                        '[{"priority": 0, "expiry": null, "row": "F1"}]'),
-                      ("--dispatching-turn", "k")):
+                     ("--dispatching-turn", "k")):
             with self.subTest(flags=flags):
                 code, _, err = self.check("Claude week", 71.0, *flags)
 

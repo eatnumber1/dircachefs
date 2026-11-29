@@ -1255,8 +1255,9 @@ def quota_refusal(pool, rows, coordinator, now):
     """Why `pool` does not admit a job now, or None.
 
     `rows` are the pool's readings (each with `when`, `used_pct` and
-    `resets`); `coordinator` says the job is a coordinator's turn. A pool
-    with no reading of its current window has used none of it.
+    `resets`); `coordinator` says the job has the allowance, and may name
+    what it is (waited_on) for the refusal's text. A pool with no reading
+    of its current window has used none of it.
     """
     name = pool["name"]
     reading = line_reading(rows, now)
@@ -1280,8 +1281,9 @@ def quota_refusal(pool, rows, coordinator, now):
     return ("%s is at %.1f%%, over its line of %.1f%%%s: refused; it "
             "opens %s" % (
                 name, used, at,
-                " plus %g for a coordinator's turn" % allowance
-                if coordinator else "",
+                " plus %g for %s" % (
+                    allowance, coordinator if isinstance(coordinator, str)
+                    else "a coordinator's turn") if coordinator else "",
                 "about " + _line_stamp(opens) if opens is not None
                 else "at its reset" + _line_at_text(reading["resets"])))
 
@@ -1312,12 +1314,15 @@ def decision_row(now, admitted, reason, job, owner, pools, history):
             row["used_pct"] = reading["used_pct"]
             if line_hours(pool) is not None and reading.get("resets"):
                 at = line_at(pool, reading["resets"], now)
-                allowance = coordinator_allowance(now) if is_turn(job) else 0.0
+                allowance = (coordinator_allowance(now)
+                             if waited_on(job) else 0.0)
                 row["line"] = at
                 row["limit"] = min(at + allowance, LINE_END)
         judged.append(row)
     return {"at": now.isoformat(), "admitted": admitted,
-            "kind": "turn" if is_turn(job) else "job", "owner": owner,
+            "kind": ("turn" if is_turn(job) else
+                     "review" if job.get("deciding") else "job"),
+            "owner": owner,
             "pools": judged, "reason": reason}
 
 
@@ -1361,6 +1366,20 @@ def is_turn(job):
     return job.get("job_kind", DEFAULT_JOB_KIND).startswith(TURN_KIND_PREFIX)
 
 
+def waited_on(job):
+    """What `job` is when other work waits on it, else None: a
+    coordinator's turn, which sends work to the other pools, or a deciding
+    review, which a change in flight lands on (russ, 2026-11-29, asked
+    whether review seats have the allowance: "It's your design. Should we
+    allow it?"). Such a job has the allowance over its pool's line; the
+    allowance is bounded, so it is no exemption."""
+    if is_turn(job):
+        return "a coordinator's turn"
+    if job.get("deciding"):
+        return "a deciding review"
+    return None
+
+
 def line_refusal(pool, history, job, now):
     """quota_refusal of `job` on `pool`, from the readings in
     `history`. A pool whose readings cannot be read refuses its own jobs."""
@@ -1369,7 +1388,7 @@ def line_refusal(pool, history, job, now):
     except ValueError as error:
         return "%s: %s, which is no answer: refused (this pool only)" % (
             pool["name"], error)
-    return quota_refusal(pool, rows, is_turn(job), now)
+    return quota_refusal(pool, rows, waited_on(job), now)
 
 
 def open_pools(pools, history, now):
