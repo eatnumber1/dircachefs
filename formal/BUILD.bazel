@@ -835,6 +835,16 @@ tlc_test(
     spec = "admission_dispatch_pace.tla",
 )
 
+tlc_test(
+    name = "admission_dispatch_pace_selfdraw_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "moderate",
+    config = "MC_admission_dispatch_pace_selfdraw.cfg",
+    spec = "admission_dispatch_pace.tla",
+)
+
 [
     tlc_test(
         name = "known_bug_admission_dispatch_pace_%s_test" % mutation,
@@ -858,6 +868,7 @@ tlc_test(
         ("route_blind", "ExemptOnlyDrawable"),
         ("reach_draws", "NoExemptTurn"),
         ("self_blind", "ExemptNotSelfDrawn"),
+        ("reach_selfdraw", "NoSelfDrawerExempt"),
     ]
 ]
 

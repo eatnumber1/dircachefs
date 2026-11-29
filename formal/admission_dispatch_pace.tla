@@ -210,13 +210,16 @@ ExemptNotSelfDrawn ==
         turn[c] \in WorkerPools => Covers(turn[c]) \cap Own(c) = {}
 (* Witness, which known_bugs/admission_dispatch_pace_reach.cfg and       *)
 (* admission_dispatch_pace_reach_draws.cfg expect violated: an exempt    *)
-(* turn runs in "exempt" in each cell, so (1) to (5) are not vacuous     *)
-(* there. (7) holds trivially where no pool is blocked, as in the main   *)
-(* cell; (8) where no coordinator's own turn draws a pool drawn with     *)
-(* another, as in both cells (in the draws cell such a coordinator could *)
-(* never be exempt, so (4) would hold trivially). "routeBlind" on the    *)
-(* draws cell and "selfBlind" on its own cell                            *)
-(* (known_bugs/admission_dispatch_pace_self_blind.cfg) show that each    *)
-(* can fail.                                                             *)
+(* turn runs in "exempt" in the main and draws cells, so (1) to (5) are  *)
+(* not vacuous there. (7) holds trivially where no pool is blocked, as   *)
+(* in the main and selfdraw cells. (8) is checked for a pool c's own     *)
+(* turn draws in the main cell, where c2's own turn draws w2 alone, and  *)
+(* for a pool drawn with one in the selfdraw cell, where c2's own turn   *)
+(* draws w2, which a job draws with w1. "routeBlind" on the draws cell   *)
+(* and "selfBlind" on its own cell show that (7) and (8) can fail.       *)
 NoExemptTurn == \A c \in Coordinators : turn[c] \notin WorkerPools
+(* Witness, which known_bugs/admission_dispatch_pace_reach_selfdraw.cfg  *)
+(* expects violated: SelfDrawer's turn is exempt in the selfdraw cell,   *)
+(* so (1) to (5) and (8) are not vacuous there.                          *)
+NoSelfDrawerExempt == turn[SelfDrawer] \notin WorkerPools
 =============================================================================

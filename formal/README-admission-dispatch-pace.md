@@ -88,15 +88,18 @@ mistake, and a known-bug config shows the property it breaks:
 cell, with two pools drawn together and a refused one; `selfBlind` on that
 cell with c2's own turn drawing w2; the others on
 `MC_admission_dispatch_pace.cfg`'s.
-`known_bugs/admission_dispatch_pace_reach.cfg` and
-`known_bugs/admission_dispatch_pace_reach_draws.cfg` are witnesses, not
-bugs: each cell reaches an exempt turn, so `DispatchAdmitted` through
-`ExemptionFollowsDispatch` are not vacuous there. `ExemptOnlyDrawable` is
-exercised only in the draws cell, the one with a refused pool.
-`ExemptNotSelfDrawn` holds trivially in both cells, since neither has a
-coordinator whose own turn draws a pool drawn with another. In the draws
-cell such a coordinator could never be exempt, so `OneExemptPerIdleSlot`
-would hold trivially. `selfBlind`'s cell shows it can fail.
+`MC_admission_dispatch_pace_selfdraw.cfg`'s cell has the draws cell's
+pools with none refused, and c2's own turn drawing w2, which a job draws
+with w1, so w3 is the one pool c2 can be exempt for.
+`known_bugs/admission_dispatch_pace_reach.cfg`,
+`known_bugs/admission_dispatch_pace_reach_draws.cfg` and
+`known_bugs/admission_dispatch_pace_reach_selfdraw.cfg` are witnesses,
+not bugs. Each cell reaches an exempt turn (in the selfdraw cell, one of
+c2's), so `DispatchAdmitted` through `ExemptionFollowsDispatch` are not
+vacuous there. `ExemptOnlyDrawable` is exercised only in the draws cell,
+the one with a refused pool. `ExemptNotSelfDrawn` is exercised for a pool
+the turn itself draws in the main cell, where c2's own turn draws w2
+alone, and for a pool drawn with one in the selfdraw cell.
 
 ## Source map
 
