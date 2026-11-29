@@ -1382,18 +1382,14 @@ boolean and lists a foreman whose `escalate` is true among the escalations.
 
 ```
 python3 -I tools/agents/admission.py check (--pool NAME | --model MODEL ...) --priority N \
-    [--turn cold|warm] [--queued-at WHEN] [--running PROVIDER_OR_MODEL ...] \
-    [--running-from-proc ROOT [--exclude-pid PID ...]] [--queued JSON] \
+    [--turn cold|warm] [--job-kind KIND] [--running PROVIDER_OR_MODEL ...] \
+    [--running-from-proc ROOT [--exclude-pid PID ...]] [--hold-slot] \
     [--pools FILE] [--history FILE] [--now WHEN] [--availability FILE] \
-    [--deciding] [--api-ledger FILE] [--coordinator NAME [--classes FILE]] \
-    [--cost-bound-points P] [--reservations FILE] \
+    [--chains FILE] [--deciding] [--api-ledger FILE] \
+    [--coordinator NAME [--classes FILE]] [--work-priority N] \
+    [--work-claims JSON] [--reservations FILE] \
     [--reservation-id ID] [--reservation-owner OWNER] \
-    [--join-set [--launch JSON]] \
-    [--job-kind KIND] [--cost-measurements FILE] \
-    [--work-priority N] [--work-expiry WHEN] [--service-seconds S] \
-    [--work-claims JSON] [--queued-from-sessions DIR] \
-    [--session-state STATE] \
-    [--chain-from DIR [--efforts FILE] [--deferred-launches DIR]]
+    [--join-set [--launch JSON]]
 python3 -I tools/agents/admission.py reservation-report [--reservations FILE] [--now WHEN]
 python3 -I tools/agents/admission.py reservation-complete --reservation-id ID \
     [--reservations FILE] [--now WHEN]
@@ -1409,13 +1405,20 @@ python3 -I tools/agents/admission.py waiting [--running-from-proc ROOT] \
     [--reservations FILE] [--now WHEN]
 python3 -I tools/agents/admission.py cancel ID [--running-from-proc ROOT] \
     [--reservations FILE] [--now WHEN]
-python3 -I tools/agents/admission.py measure [--sessions DIR] \
-    [--main-transcripts DIR] [--runs DIR] [--pools FILE] [--history FILE] \
-    [--out FILE] [--coverage-measurements FILE] [--now WHEN]
 ```
 
-Whether a foreman job may start now (F430, F494). Exit 0 and `admitted`, or
-exit 1 and the reason on stderr. It decides at dispatch and never stops a
+Whether a job or a coordinator's turn may start now (F430, F494, F1276).
+Exit 0 and `admitted`, or exit 1 and the reason on stderr; a plain `check`
+adds a second line naming the pools open to a worker's job now. Each pool
+of the job is asked three things: its concurrency limit, one screen at a
+time on a pool no chain draws, and the one quota rule, the pool's latest
+meter reading against its line ("The quota rule" below;
+[the rule](../../docs/rules/process/pace-claude-quota.md)). Nothing is
+priced or reserved in points, and no job is exempt. `check` still accepts,
+and ignores, the flags of the rules before it (`admission.IGNORED_FLAGS`:
+`--queued`, `--cost-bound-points`, `--cost-measurements`, `--chain-from`
+and the like), which its callers still pass. It decides at dispatch and
+never stops a
 running job. `foreman.py` asks it (`--admission-cmd`) about the run's
 model_chain entries, the worker's and the review's when the run reviews
 (`max/NAME` for the claude backend, `agy/NAME` for agy, `provider/model`
@@ -1429,9 +1432,7 @@ entry's provider is in.
 `--model` may be repeated: a job of several models is one entry and one
 reservation, each model judged by its marks (a no-answer of any model is
 judged first, and a mark does not hide it), drawing every pool any of them
-draws and charged on a pool once per model that draws it, except that
-`--cost-bound-points` is the whole job's bound, charged once on every pool;
-a model named twice is one model; it says `admitted: MODEL` for each;
+draws; a model named twice is one model; it says `admitted: MODEL` for each;
 `--running-from-proc` counts the running foreman processes, one job each
 whatever its models, leaving out `--exclude-pid` (foreman passes its own pid
 and its parent's). foreman.py does not start the job when admission
@@ -1446,8 +1447,7 @@ by joining admission's waiting set for the job: one `check --join-set` of
 every model of the job, asked as the checks are, with `--launch`, the record
 a deferred launch would keep less its id, reason, entries, pools and times
 (`deferred_launch.launch_object`). The join and the set's decision are one
-transaction (`formal/admission_waiting_set.tla:Request`), so a pool with room
-admits no newcomer past an entry waiting on it. Refused, the run exits 4
+transaction. Refused, the run exits 4
 printing `foreman: waiting as entry ID: REASON` and writes no deferred
 record; the job starts when a decision admits the entry. Python exits 1 on an
 uncaught exception too, so a join's exit 1 waits only with admission's line
@@ -1477,9 +1477,8 @@ reservation, `admission.py reservation-hold`), and the reservation is
 released, as a failed start, on every way out before the job starts.
 Once a job starts, its end, whatever
 it is, completes each reservation it holds
-(`admission.py reservation-complete`, `formal/admission_waiting_set.tla:End`):
-its charges stay until a reading covers its spend, where a reservation left
-open would be failed once its holder exits, and its charges dropped. A
+(`admission.py reservation-complete`), which frees its slots; a
+reservation left open would be failed once its holder exits. A
 record such a run leaves on one of foreman's own refusals has no
 `--reservation-id`, so its re-run asks admission again. An abbreviation of
 the flag (`--reservation`) is not removed from the record; row F1029, part 3
@@ -1513,7 +1512,7 @@ exits 1 with `admission: waiting as entry ID: REASON` on stderr. Checks
 without the flag join nothing, and count the slots the set's open
 reservations hold as a decision does, releasing the reservations of dead
 holders first
-(`formal/admission_waiting_set.tla:NoConcurrencyOverrun`); a session's turn
+; a session's turn
 and a deferred record's run ask so, outside the set's order: neither is
 an entry yet (row F1100). A foreman.py run that may wait asks by its join
 (above); none of these commands starts a reserved job:
@@ -1522,8 +1521,8 @@ an entry yet (row F1100). A foreman.py run that may wait asks by its join
 
 `decide` reserves every entry that fits, printing `reserved: ID` per entry
 on stdout and its event kind on stderr. A failed start is released with
-`decide --event start-failed --reservation-id ID`: its slot and charge go before
-the walk (`formal/admission_waiting_set.tla:Fail`). A turn's reservation
+`decide --event start-failed --reservation-id ID`: its slot goes before
+the walk. A turn's reservation
 is its drainer's, which may be running on it, so the event leaves it and
 says so on stderr.
 `waiting` reads the ledger without a lock or write, printing entries in
@@ -1546,10 +1545,9 @@ timestamp retained in a waiting request.
 The optional ledger keys are `waiting` (entry id to entry), `arrivals` (the
 nonnegative integer last arrival assigned) and `served` (entry id to the time
 its mark ends): a decision that reserves an entry marks it served in the same
-transaction, and the mark outlives the reservation, until the latest window
-end of its charges and at least seven days (`EVENT_RETENTION`), so that a
-cancel after the reservation went answers exit 5, not 1. The floor is there
-because a window may end before a cancel. A cancel judges the mark at its
+transaction, and the mark outlives the reservation by seven days
+(`EVENT_RETENTION`), so that a cancel after the reservation went answers
+exit 5, not 1. A cancel judges the mark at its
 own time (`--now`, or the clock), so a mark past its end answers 1 even
 before a check or decide drops it. Old ledgers read as an empty set
 with counter zero. Each entry has `owner` (the coordinator name,
@@ -1581,7 +1579,7 @@ of `check` or `decide`) and `start_time`, field 22 of `/proc/PID/stat`.
 Every `decide` and `check`, with `--join-set` or without, releases
 uncompleted reservations whose recorded holder is missing or has a
 different start time, before the walk or the judgment in the same
-transaction (`formal/admission_waiting_set.tla:Fail`); without
+transaction; without
 `--running-from-proc` the holders are read in `/proc`.
 Fail releases reserved work only: a reservation whose id a running
 foreman carries (`--reservation-id ID`) is kept after its holder exits.
@@ -1602,15 +1600,15 @@ returns only after the child's exec (CPython v3.12.3, `Lib/subprocess.py`,
 A shell's `&` followed by the shell's exit does not wait, and loses the
 reservation
 (`formal/known_bugs/admission_holder_release_exit_before_exec.cfg`).
-A join does so before its judgement, and also records its pools'
-latest readings and expires the charges they end, as `check` does, so it
-may reuse the id of a dead holder's or an expired reservation.
+A join does so before its judgement, and drops completed reservations,
+as `check` does, so it may reuse the id of a dead holder's or a completed
+reservation.
 A join's walk records its caller as the holder of the join's own id
 only. Another entry it reserves has a null holder, which no holder check
 releases (only `start-failed` naming it does), until the next `decide`
 claims it for its own caller and prints it among the `reserved:` lines,
-so that caller starts it (F1202). Until then it holds its slots and
-charges, so a join that waits can leave work reserved for a `decide` to
+so that caller starts it (F1202). Until then it holds its slots, so a
+join that waits can leave work reserved for a `decide` to
 start. The ledger format gained the null holder with this (F1202), on a
 set reservation only; a reader older than it refuses the whole ledger
 ("invalid reservation holder").
@@ -1619,7 +1617,7 @@ without a holder keep their existing behavior. `--running-from-proc ROOT`
 selects the process tree for holder checks as well as running-job counts;
 otherwise holders are checked in `/proc`. A running foreman's
 `--reservation-id ID` identifies its ledger copy, so the slot is counted
-once (`formal/admission_waiting_set.tla:Slot`). The concurrency limit
+once. The concurrency limit
 counts the process by its provider, so the reserved slot it reads is
 dropped on a pool of that provider; the one-screen check counts a running
 screen on a pool it draws, so the slot that check reads is dropped there
@@ -1656,156 +1654,82 @@ ledger object; the Go cap counts every Go foreman when the run holds
 and carries no open key, which covers no HOME, a missing ledger and
 one that cannot be read, so the cap still holds.
 
-The walk is `admission.decide`, implementing
-`formal/admission_waiting_set.tla:WalkStep`: live inherited rank, then
-arrival, with no kind tier. A join, `decide` and `waiting` judge an entry
-alike, with one judgement whose outcome is one of three: it fits; it waits,
-holding its pools (the model's `Blocks`, `PoolsOf[e]`) or none (hopeless,
-the model's `Hopeless`, or marked); or it has no answer. Whether an entry
-has an answer is judged once, before the walk, and an entry without one
-walks after every entry with one, whatever its rank. Each reservation counts
-against later work. A hard hold blocks its pools; a pace-only hold blocks
-ordinary work but not a job the pool's pace gate exempts
-(`claim_week_pace_exempt` on a week pool, `claim_pace_exempt` on the API
-credit), asked of the job's claim alone, nor an outage's work; a pool no
-chain draws exempts no job by itself: only an outage's work or an exempt
-claim passes. Hopeless work (this window's reading plus bound above the
-reset ceiling, with no other holds) blocks nothing and keeps its place for
-the next window (`formal/admission_waiting_set.tla:PassedServedAtReset`).
-The current pace line alone never makes work hopeless
-(`formal/admission_waiting_set.tla:PacedNeverHopeless`). A pool whose
-concurrency limit is 0 always makes it hopeless. An entry has no answer when
-its judgement before its pools refuses (unreadable marks, a refusing API
-ledger, an `api/` model of no pool, an unknown pool) or when any of its
-pools cannot answer, each pool asked, a model mark notwithstanding: a
-concurrency limit that is not a count (a whole number at least 0, or inf for
-none), a reading whose time, points or reset cannot be read, or, on a priced
-pool with a window, a latest reading at or before now that is more than a
-day old or names no reset. A join (`check --join-set`) with no answer prints
-`admission: no answer: DETAIL`, exits 3 (`NOT_CAPACITY`) and writes nothing;
-the model has no such entry. An entry already stored with no answer stays
-waiting with the reason `no answer: DETAIL`: an entry with no answer is
-never admitted; it walks after all answered work and holds no pools. A
-marked entry waits holding nothing.
+The walk is `admission.decide`: live inherited rank
+(`admission_policy.inherited`: `--work-priority`, else the coordinator's
+class, else `--priority`, raised by a live work claim), then arrival, with
+no kind tier. A join, `decide` and `waiting` judge an entry alike, with one
+judgement whose outcome is one of three: it fits and is reserved; it waits
+(a pool refuses it, or a model of it is marked); or it has no answer. No
+entry waits behind another: each is judged by its own pools, and the walk's
+order decides only which of two entries takes a pool's last slot. Whether
+an entry has an answer is judged once, before the walk, and an entry
+without one walks after every entry with one, whatever its rank. An entry
+has no answer when its judgement before its pools refuses (unreadable
+marks, a refusing API ledger, an `api/` model of no pool, an unknown pool)
+or when any of its pools cannot answer, a model mark notwithstanding: a
+concurrency limit that is not a count (a whole number at least 0, or inf
+for none), or a reading whose time, points or reset cannot be read. A join
+(`check --join-set`) with no answer prints `admission: no answer: DETAIL`,
+exits 3 (`NOT_CAPACITY`) and writes nothing. An entry already stored with
+no answer stays waiting with the reason `no answer: DETAIL` and is never
+admitted.
 
-### Shared window reservation accounting
+### The quota rule
 
-Cost selection is `--cost-bound-points`, then the pool-specific
-`job_cost_bound_points`, then the measured maximum for the exact pool and
-job kind. No value is inferred from a rate or a median of past runs.
-Main, 2026-11-14, messages 376 and 378: if no envelope or measured maximum
-exists, otherwise-fit work is admitted uncharged and records `cost unbounded`
-(pool, job, owner and job kind) in `reservation-report`. Missing cost
-information is not a refusal or evidence for a zero-cost job. A cited
-measured zero is distinct from an unknown cost. Known costs still consume
-the same shared headroom.
+`admission.quota_refusal` judges a pool by its latest reading, taken at or
+before now, whose window has not ended; a pool with no such reading has
+used none of its window and admits. A reading at 100% refuses until the
+reset. A pool whose window is a week or longer (kind `weekly` or `monthly`;
+`period_hours`, else `window_days`, else 168 hours or 30 days) has a line:
+99% (`LINE_END`) times the share of the window gone. A job is admitted
+while the reading is at or under the line; a coordinator's turn (`--turn`,
+or a `--job-kind` that starts with `turn/`) and a deciding review
+(`--deciding`; `admission.waited_on`) while it is at or under the
+line plus its allowance (`coordinator_allowance`: 10 points, 30 until
+2026-12-04T08:00Z, `RAISED_ALLOWANCE`), never past 99%. A refusal says when
+the line reaches the reading. Such a pool whose reading is more than a day
+old, or whose readings cannot be read, refuses its own jobs and no other
+pool's. A shorter window (five-hour, daily) and a pool with
+`window_seconds = 0` (one metered only by availability marks gets it,
+`zero_windows`) are not paced. A refusal is a capacity refusal, exit 1.
 
-`--cost-measurements` accepts an explicit measurement artifact: a JSON object
-with integer `version: 1` and a `samples` list. Each sample has `pool`,
-`job_kind`, nonnegative finite `points`, a nonempty `source`, and
-timezone-qualified `observed_at` and `read_at`, with observation no later
-than read time and read time no later than admission. Invalid, uncited,
-future or nonmatching samples are not evidence. An unavailable artifact does
-not refuse otherwise-fit work; the unbounded-cost event records that reason.
-The selected maximum and provenance are retained under `cost_sources` on
-the reservation. An explicit envelope takes precedence over samples.
-If evidence is unavailable on an idempotent retry, the same work's existing
-reservation still supplies its known charge; missing evidence does not
-erase it or create a false identity-mismatch refusal. Unknown cost also
-does not bypass capacity already fully committed by existing reservations.
+Every decision of `check` and of the waiting set (an entry when it joins
+and when it is served) is one JSON line of
+`~/.cache/dcfs/admission_decisions.jsonl` (`admission.decision_row`,
+`record_decision`): the time, whether it was admitted, the reason, whether
+it is a job, a turn or a review, its owner, and each pool judged with its
+reading, line and limit. The log is a record and changes no decision.
 
-`--job-kind` labels the work independently of its coordinator or priority.
-Without it, a `--turn` is `turn/cold` or `turn/warm`; other work is `job`.
-A different kind's measured cost is not silently reused. `check` reads
-measurements only from the file `--cost-measurements` names; the coordinator
-drainers and `foreman.py` name the one the dashboard's refresh writes with
-`measure` (`~/.cache/dcfs-dashboard/cost_measurements.json`, below).
+### The reservation ledger
 
-`admission_reservations.transaction` holds one stable lock across reading
-the ledger, reconciling windows, checking every selected pool and publishing
-all charges atomically. The default shared file is
-`~/.cache/dcfs/admission_reservations.json`; `--reservations` selects a file
-for an isolated installation or test, not a private budget per coordinator.
-`admission.reserved_decision` checks the meter plus outstanding reservations
-plus this job's envelope against each pool's ceiling. Deciding/exempt and
-warm work have no reservation bypass. A second pool's refusal leaves no
-partial charge. A write failure never reports an admitted dispatch.
+`admission_reservations.transaction` holds one lock across reading the
+ledger, judging every pool of the job and writing the reservation. The
+default shared file is `~/.cache/dcfs/admission_reservations.json`;
+`--reservations` selects a file for an isolated installation or test. A
+write failure never reports an admitted dispatch.
 
-Admission prints `reservation: ID` after its existing `admitted: ENTRY`
-line. `--reservation-id` makes retries of identical work idempotent; changing
-the owner, provider, cost or window under an existing ID is refused. Without
-it, every successful check is a distinct reservation. `--reservation-owner`
-names the work for reporting, otherwise the coordinator or model/pool does.
+Admission prints `reservation: ID` after its `admitted: ENTRY` lines.
+`--reservation-id` names the reservation; an open one under the same ID
+with another owner or provider is refused. Without it the ID is a fresh
+UUID. `--reservation-owner` names the work for reporting, otherwise the
+coordinator or the models or pool do. A reservation holds its pools' slots
+and nothing else: a plain `check` writes one only with `--hold-slot`, a
+join's entry gets one when a decision reserves it, and completion, a
+failed start or its holder's death ends it. The ledger still reads the
+`charges`, `meters`, `turns`, `exemptions` and `breaches` of a ledger
+written before F1276, and expires each charge at its window's end; nothing
+writes them or reads them for a decision.
 
-Main (2026-11-14, messages 373-374): provider meter coverage is uncertain
-unless a pool-specific calibration supplies evidence (F949, below). A newer
-aggregate meter observation alone cannot clear a charge, even for completed
-work. The deliberately conservative meter-plus-reservations total can
-double-count already reflected spend. For an uncompleted charge this
-artificial scarcity ends at the charge's own recorded window reset. A
-completed charge is released at a same-window reading its pool's lag after
-completion: the measured lag, or, where no valid coverage entry names the
-pool, an assumed hour (`admission_reservations.UNMEASURED_LAG_SECONDS`,
-awaiting Main's confirmation; F983, Main 491: held to the reset, 38
-completed Claude-week charges refused every Claude turn for six hours on
-2026-11-15). Only `check`, which reads the measurements, releases; the
-expiry passes before it and in `reservation-report` release nothing. Each
-pool charge expires independently. `window_seconds = 0` declares
-instantaneous opportunities and retains no point charge (an opt-in set
-reservation still holds its slot); it has no ceiling, so admission needs no
-reading for it and only concurrency and marks bind. A pool metered only by
-availability marks that sets no window length (a free or local pool, such as
-Yubaba) has `window_seconds = 0` (Main 485, F979). A meter whose window
-reset less than one window ago is a new window (F966, Main 448): it starts
-at the reset at zero, ends one window later, and its use is what the ledger
-charged since, so a fit job is admitted and reserved to the new window's end
-with no new reading. A window's length is the pool's `window_seconds`, else
-its kind's (a session five hours, daily one day, weekly seven days). A meter
-whose reset is a whole window or more ago, or whose window has no known
-length (a monthly pool), is no answer for a new dispatch: admission needs a
-new reading, not an unreserved launch. The exception is a window begun by
-its first request, of which the dashboard records no row until then
-(`admission.LAZY_WINDOWS`: only OpenCode Go's five-hour window, F1242).
-With no row, or a reset at or before now, it is at zero until a request
-begins it, and a job is reserved to a window from now, while another pool
-of its meter, every row of it readable, was read less than a window ago;
-with no such reading the meter may be dead, and it is no answer. A pool
-whose meter stopped reporting
-its window is gone, not stale (F966, Main 449): when its last reading's
-window has ended and a pool of the same `meter` was read after that,
-admission leaves it out, so it neither refuses nor is charged (Claude Code's
-five-hour window after 2026-11-01). A reading whose reset is not after its
-read time is no reading. `quota` likewise drops the kept row of a Claude or
-agy window once that meter reads other windows without it; a meter that read
-nothing keeps its rows. A job running across the reset spends in the new
-window beyond what the ledger holds for it, a gap the reservation-ledger
-model names (spend after reset needs a streaming-cost model).
-
-`reservation-report` reads the ledger, drops expired windows in memory
-and writes nothing: it takes no lock and creates no file, so a report
-never changes what the next `check` sees (the reasoning is in
-`docs/plan/notes/f1053-reservation-report.md`). It prints JSON
-containing the last meter observations, `accounted_points`, current
-reservations and durable `coverage uncertain` events (provider,
-reservation, pool, owner, age at recording and current age). All holds
-are recorded, including those whose work may have completed; there is
-no loop waiting for coverage. F949 tracks provider lag measurements,
-which are read from the real meters.
-
-The accounting model is `formal/admission_reservation_ledger.tla`:
-`CeilingSafe`, `UncertainHeld`, `ZeroHoldsNothing` and `Reported`. It charges
-cost at launch, as does the quota reference. Costs consumed after reset need
-a new-window charge in a streaming-consumption model; this chunk does not
-claim an unbounded running job fits an expired launch envelope. The P1/P2
-online witness is described below; general service/demand/dispatch breach
-detection remains follow-up work, not an unconditional service guarantee.
+`reservation-report` reads the ledger, drops what has expired in memory
+and writes nothing: it takes no lock and creates no file
+(`docs/plan/notes/f1053-reservation-report.md`). It prints JSON with the
+open reservations and what the ledger still holds of those older fields.
 
 `--coordinator NAME` gives the job the class of that coordinator
 (`config/priority_classes.toml`, keyed by the efforts roster's names; a name in
-no list is class 3). Main (2026-11-14, messages 370 and 379) replaced budget
-shares and burn/pace exemptions with fallback priority ranks. Explicit
-`--work-priority` or live `--work-claims` take precedence; ceilings bind
-all ranks. A table that cannot be read is no answer (exit 3).
+no list is class 3), a fallback rank in the waiting set and nothing else.
+Explicit `--work-priority` or live `--work-claims` take precedence. A table
+that cannot be read is no answer (exit 3).
 `foreman_session.py` passes the name of the coordinator it drains for, or
 `unknown` (class 3) when the roster does not name it; `foreman.py` passes
 the name of the coordinator in `DCFS_DISPATCHER_STATE` the same way and
@@ -1827,132 +1751,24 @@ a class (`since` in STATE.deferred, kept over later refusals; a deferral that
 says no time last), and `deferred_launch.py sweep` gives a bucket's one start
 per sweep to the class 1 launch before an older class 3 one
 (`launcher_class`). The order changes which sweep starts first, by
-milliseconds. Shared reservations account for admitted known-cost work before
-the next meter reading. `priority_class.py` retains the class table's reader.
+milliseconds. `priority_class.py` retains the class table's reader.
 
-`admission_policy.py:scarcity_refusal` admits surplus work regardless of rank.
-Only supplied ready, committed, pinned preferred jobs with positive whole-job
-cost and service envelopes can justify withholding quota. A feasible serial
-schedule must spend their charges before reset; admitting the current job must
-displace that quota or, on a configured single-slot pool, their timely service.
-Refusal includes the schedule, expiry, points and displaced job ID. Queue age,
-burn and class shares alone cannot refuse; the pace line refuses only as the
-temporary F976 check below. `window_seconds = 0` disables
-future-priority withholding. Unknown costs retain the reporting policy above.
-
-Quota planning (F971, Main 514): with `--chain-from`, the deferred launches
-(`--deferred-launches`) that a model mark (`--availability`) blocks until a
-named time are such jobs too, from that time on
-(`admission_policy.blocked_launches`): priced at the measured maximum of a
-`job` on each pool of the blocked entry, ranked by the launcher's work
-claims, else its class. The schedule starts each no earlier than its
-mark's `until`, so blocked preferred work whose service fits before the
-reset keeps its quota from lower-ranked work. A mark until cleared or an
-unmeasured cost holds nothing: work that may never run before the reset is
-no reason to leave the pool unspent. Unreadable marks plan nothing.
-
-Claims are structured `owner`, `priority`, optional `pool`, `points`,
-`expires_at` and `remaining_service_seconds` metadata. Blocking inbox messages
-carry `user.dcfs.work_claims`; turns preserve them in `DCFS_WORK_CLAIMS` before
-acknowledgment, and forward them to later prerequisites and launches. Message
-text cannot donate claims. Remaining downstream service is subtracted from
-expiry; expired or infeasible claims do not donate. Each prerequisite charges
-its own pool, not its beneficiary's pool. This is a supplied-evidence checker,
-not an automatic fleet queue collector or complete alternative-route optimizer.
-It does not establish full online P1/P2 optimality or a wait bound.
-
-F949 measured coverage: the measurement artifact may also contain
-`coverage[POOL] = {lag_seconds, source, observed_at, read_at}`. This is separate
-evidence from cost samples: a fitted points-per-read rate is not a meter-lag
-bound. The refresh preserves cited calibrations and reads the seed
-`config/meter_coverage.json` (`measure --coverage-measurements` overrides it).
-The seed cites Main's observed under-a-minute Plus five-hour lag as a
-60-second bound, and F1103's bursts of our own spend give the Claude week a
-32-second bound (docs/plan/notes/f983-release-completed-charges.md, "The
-burst (Main 695)"). It asserts nothing for the other weekly pools or the
-Claude session.
+Claims are structured `owner`, `priority`, and optional `pool`, `points`,
+`expires_at`, `remaining_service_seconds`, `outage` and `scope` metadata
+(`admission_policy.claims`). Blocking inbox messages carry
+`user.dcfs.work_claims`; turns preserve them in `DCFS_WORK_CLAIMS` before
+acknowledgment, and forward them to later prerequisites and launches
+(`admission_policy.run_work_claims` drops an outage claim of a row the run
+is not for). Message text cannot donate claims. A live claim gives its
+priority to the job's rank; an expired claim, or one whose remaining
+service does not fit before its expiry, gives nothing. A claim exempts no
+job from any check.
 
 Coordinator drainers give each admitted batch a fresh reservation ID and call
 `admission.py reservation-complete --reservation-id ID` once: at the batch
 turn's first `result` for a Claude CLI, which may live on for hours holding a
-wakeup (Main 666), else after its CLI ends. A second completion would move the
-recorded end later, so none is sent. Batches streamed into a live CLI later,
-and the turns its wakeups start, are neither admitted nor reserved. Completion
-does not release quota. At a later admission transaction, a completed pool
-charge releases only if a same-window meter is timestamped at or after
-completion plus the cited lag, and neither the evidence nor meter is from the
-future. Other pools remain held until their own resets. Failed or missing
-completion records retain holds. Releases are durable `meter covered` events
-naming provider, owner, reservation, pool, source, end and meter times. Safety
-remains conditional on the measured bound holding; the implementation does not
-treat a calibration as a provider guarantee.
-
-### Coordinator chains (F941, Main 392-400, 2026-11-14)
-
-A coordinator's queued worker launches need its own turns, and those of
-every coordinator above it, to dispatch them. `--chain-from DIR` makes a
-check hold that quota from other work. `admission_chain.dispatch_tree` reads
-the roster (`--efforts`; a row that says `sub-foreman of NAME` hangs under
-NAME) and `chain(leaf)` climbs from a leaf coordinator to its top foreman,
-then appends Main (`admission_chain.MAIN`), the root of every chain. Demand
-is the deferred launches (`--deferred-launches`), by the leaf named by each
-record's `DCFS_DISPATCHER_STATE` and by its model. Each level's seat is the
-pools of the model its session file in DIR names now (`admission_chain.seat`;
-Main's is the claude provider); its cost per job is
-`funding.chain[NAME].tokens_per_job` from `measure`, priced at each pool's
-fitted points per read. The workers' supply in jobs is
-`admission_dependencies.joint_supply` over their pools before the earliest
-reset of a paying seat: free slot-seconds over the measured job duration
-for a pool with slots, reachable quota over the measured job cost for a
-metered one, the smaller for a pool with both. `admission_chain.fund` holds,
-at every level, its cost for the jobs the whole chain can still reach.
-
-`chain_funding` funds the chains one after another against what the earlier
-ones left, in the order the deferred sweep starts their first launches
-(`deferred_launch.launcher_class`, then the oldest). The holds are recomputed
-at each check and are not ledger reservations; the seat that holds them may
-spend them (`--session-state` names it). A refusal names the holders.
-`reservation-report` records a chain whose supply exceeds what its seats can
-fund as `stranded quota` (owner, pool, stranded and reachable jobs) and one
-with an unknown input (an unmeasured cost, an unknown supply, no reading, a
-roster with no chain for the leaf) as `funding unknown` with the reason; an
-unknown chain holds nothing. An event is dropped a week (`EVENT_RETENTION`)
-after it was recorded or after the last check that saw its reservation
-held, whichever is later.
-
-`measure` attributes coordinator reads to jobs from structured metadata
-only: a turn's start stamp lists its messages' origins (the sender, the
-sender's turn `user.dcfs.sender_turn`, the job `user.dcfs.job`), and a worker
-run's `tokens.json` names the turn that launched it. A message with a sender
-but no turn and no job was sent from a session with no turn identity, Main's,
-and is dispatched by `session_turn(sender)`. Main's reads come from its
-Claude Code transcripts (`--main-transcripts`;
-`admission_funding.main_transcripts` names the directory, and the dashboard
-passes it): each message's cache reads once, side chains left out. Without
-the transcripts Main's cost is unknown and every chain is `funding unknown`.
-Main's transcript grows without end (1.34 GB on 2026-11-15, when re-reading
-it whole held the dashboard lock for over ten minutes: Main 469), so
-`measure` reads each file from where it last stopped. It saves, in
-`main_transcript_offsets.json` beside `--out`, each file's inode, the offset
-after its last whole line and its messages inside the span. A new inode, a
-shorter file or an earlier span reads the file again from the span's start,
-found by bisection over the timestamps, never from the start of the file. The
-stamps step back by up to 262 s in the transcripts measured
-(`docs/plan/notes/f978-main-transcript-offsets/captures/transcript-inversions.log`),
-so the bisection aims an hour before the span.
-The coordinators' turn logs are read the same way (F1000,
-`docs/plan/notes/f1000-turn-log-offsets.md`). In `turn_log_offsets/` beside
-`--out`, one file per log keeps its inode, the offset after its last whole line
-and the few fields `turn_logs` and `read_episodes` use of each event before it
-(`read_turn_log`); a new inode or a shorter file is read again from its start,
-and a log cut short while it is read ends the read at its new end. The
-dashboard refresh reads what grew into these files and
-`main_transcript_offsets.json` before it takes the dashboard lock
-(`admission.read_ahead`), so its measure under the lock reads only what grew
-since.
-The models are `formal/admission_chain_reference.tla` and
-`formal/admission_dependency_reference.tla`
-(`formal/README-admission-quota-reference.md`).
+wakeup (Main 666), else after its CLI ends. Batches streamed into a live CLI
+later, and the turns its wakeups start, are neither admitted nor reserved.
 
 ### deferred_launch.py: a full pool defers a launch, it does not refuse it
 
@@ -2077,8 +1893,7 @@ not waited for, as a run is started again; its result was never read. A
 record with no notify command belongs to Main (Main 514): its line is queued
 in Main's inbox through `tell.py Main` (F972), which returns once it is
 queued, and goes to the sweep's stderr, which the refresh unit's journal
-keeps and no one reads, only when it could not be queued. The model is
-`formal/admission_quota_planning.tla`.
+keeps and no one reads, only when it could not be queued.
 
 The sweep is run by
 `dashboard_lanes.py sweep-deferred`, which the `ExecStartPost` of
@@ -2113,31 +1928,28 @@ holds a record until a time and is set by no caller yet.
   the provider's `@non-deciding` mark refuses it unless
   `--deciding` (foreman passes it for a deciding review). An unreadable marks
   file is no answer and refuses.
-- A pool of kind weekly, monthly or daily retains its physical target and
-  reserve (the reserve shrinks over its configured period until its last
-  `ramp_hours`, in which the ceiling is `ramp_target`: the Claude week's
-  last 24 hours, at 99; `admission.pool_target`). A local pool that sets
+- A pool's `target` and `reserve` are not read by admission. Its ramp keys
+  are kept for `deferred_launch.py`'s idle tells: a local pool that sets
   neither ramp key takes both from the seed's pool of the same name; one
   that sets either keeps its own, and `ramp_hours = 0` turns the ramp off
-  (`admission.seed_ramps`). No burn calculation gates admission. A metered
-  pool with no
-  reading in the last day, or an unreadable file, is no
+  (`admission.seed_ramps`). An unreadable pools or history file is no
   answer and refuses
   ([fail-no-answer](../../docs/rules/process/fail-no-answer.md)).
 - An `api/MODEL` job (provider `api`) is judged by the pool whose `providers`
-  name `api`: the Anthropic API credit, under a ceiling like the others, from
-  the Console's reading. The seed (`config/pools.toml`) carries that pool only
+  name `api`: the Anthropic API credit, by the quota rule like the others,
+  from the Console's reading. The seed (`config/pools.toml`) carries that
+  pool only
   for the case of no local file: a local `pools.toml` replaces the seed's pools
   as a whole (only the ramp keys are inherited, above) and must restate the API
-  credit pool with `providers = ["api"]`. What guarantees the ceiling binds is
+  credit pool with `providers = ["api"]`. What guarantees the rule binds is
   the refusal of an `api/` job that matches no pool, and of one whose ledger
   path cannot be resolved (`~` with no HOME). It is also refused while the
   credit ledger (`--api-ledger`, default the ledger of `api_credit.py`) has a
   poison marker, because a poisoned ledger may count less than was spent; the
   `--pool` form of the credit pool checks it too. Any other model ignores the
   marker. Main's interim rule is that `api/` follows Max: it is taken only when
-  Max refused (its ceiling) and the credit pool is under its line, any Claude
-  model. Admission enforces the line (below, the API credit's) and the
+  Max refused and the credit pool is under its line, any Claude
+  model. Admission enforces the line and the
   ledger, not the order: the order is by hand (a job asks for `api/MODEL`
   after Max refused) until the chains have an `api/` entry after `max/`
   (F755).
@@ -2152,75 +1964,8 @@ holds a record until a time and is set by no caller yet.
   `agy/claude`, `agy/gpt`) also judges every entry that starts with one:
   agy serves two weekly meters under one provider, so a pool of the Gemini
   models and a pool of the Claude and GPT models are told apart by route.
-- `--queued` supplies the commitments checked by the witness above. Current
-  foreman callers forward work claims but do not collect a fleet-wide queued
-  commitment list. No priority refusal is inferred from missing evidence.
-- Whole-job cost uses an explicit envelope or measured pool/job-kind maximum,
-  never a median rate of past runs. A pool's old `hold_over_pace` key
-  changes nothing.
-- Week-pool pacing (F976): `pace_week_pools` in the tracked
-  `config/admission.toml` switches it (F971 switched it off, russ, relayed
-  in Main 503: "let's initially just disable it, with a future date to
-  delete it"; russ, 2026-11-16: "Do it. Re-enable pacing"; 2026-11-17:
-  "Once I use the reset I want the protections re-enabled"), and
-  `docs/rules/process/pace-week-pools-until-planning.md` says what F985
-  does on its date.
-  Unreadable settings, or a value that is not a boolean, pace. On, a
-  perishable pool with a window of a week or more (kind `weekly` or
-  `monthly`, not the API credit) is paced: `admission.pace_refusal` refuses
-  a job whose draw, the points held for other jobs plus its bound, would put
-  the pool ahead of its line, the target by the share of its period gone
-  (`period_hours`, else `window_days`, else a week or 30 days by kind).
-  Admission compares the draw with the larger of that line and the job's
-  own bound, so at the start of a window, where the line and the reading
-  are 0, one job fits and a second waits for the line (F1082).
-  Five-hour and daily windows, the last `ramp_hours` before a reset, a
-  deciding review of any class that is not a turn (a stopgap until F985)
-  and a deciding turn of class 1 or of no class are not paced
-  (`admission.week_pace_exempt`), nor is a pool no entry of the chain file
-  draws (`admission.chained_pools`; russ, 2026-11-15, Main 463). Nor is a
-  coordinator's turn while a worker pool sits idle with room (F1263,
-  `admission.idle_worker_pools`, `formal/admission_dispatch_pace.tla`):
-  the turn's seat is named by `--session-state` with `--chain-from`, and
-  its drainer, check's parent, must be alive. The pool is one a chain
-  entry draws and the turn does not, judged with the pools its chained
-  models draw with it (F1264, `admission.co_drawn`: ChatGPT Plus's
-  five-hour and week windows are one slot). Each is free: no running job,
-  no open reservation's slot and no live open exempt turn for a pool
-  drawn with it, with the turn's own slot counted on a pool its model
-  draws itself. An unmarked chained model of it would fit a worker job
-  under the ceiling and line of every pool that model draws, and its
-  route would not refuse it (an `api/` model asks `api_route.refusal`,
-  what foreman's `ApiRoute.refusal` asks; with HOME unset it is taken as
-  refusing). The exempt turn, recorded in the ledger's `turns` while it
-  is open, holds the slots of every pool drawn with its own; the ledger
-  drops it once its drainer is gone. A drainer's stat that is malformed
-  or cannot be read is no answer (exit 3), as for a reservation's
-  holder. The ledger's `exemptions` keep the coordinator from any other
-  exemption while an exempt turn of it launched nothing (the F1264
-  outage), until a launch of one of its turns on a chained pool that
-  turn does not draw itself (`--dispatching-turn`, which
-  foreman passes from `DCFS_TURN_RESERVATION`; the turn's `draws` in
-  `turns`); a launch on the seat alone feeds nothing. The ceiling and
-  the chain holds still apply.
-  A pace refusal is a capacity refusal (exit 1)
-  ([the rule](../../docs/rules/process/pace-week-pools-until-planning.md)).
-- The API credit (a pool that `admission.funds_api`: its `providers` list
-  `api` or a `routes` prefix takes `api/`) is a promotional grant that
-  expires, and is paced whatever `pace_week_pools` says (F1152; russ,
-  2026-11-20: "Spend promotional deliberately"):
-  `admission.credit_pace_refusal` refuses a job whose draw, the reading
-  plus the points held for other jobs plus its bound, would put the pool
-  ahead of a line from the reading at which its meter last moved
-  (`credit_anchor`) to its target at its expiry. Until the meter moves the
-  share of the time since that reading accrues; after it moves the line
-  starts again. A pool above a line from the window's start is not held
-  until that line catches up. A deciding review of class 1 or of no class
-  and a pool no chain entry draws are not paced (`admission.pace_exempt`;
-  `formal/admission_grant_pace.tla`); the week pools' stopgap for other
-  classes does not reach the credit.
 - On a pool no entry of the chain file draws, screens run one at a time
-  (Main 466), with or without pacing (Main 514): `check` reads the chain
+  (Main 466): `check` reads the chain
   file each time (`--chains`, else as `model_chain.py`), and with
   `--running-from-proc`, `admission.screen_refusal` refuses a job there
   while a foreman of Knuth's screens (`--parent F158`) runs on it. A chain
@@ -6349,8 +6094,8 @@ The chain order is no preference among entries of one tier (Main 433: a model
 that meets the bar is weighed equally with every other that meets it). A chain
 with no tiers is still decided by its order, and admission is not asked for it.
 `pick` asks admission's view (`admission.pick_view`, read-only: the concurrency
-and budget checks over the windows check judges, `admission.judged_windows`)
-only for a role with tiers. If admission gives no answer,
+limit and the quota rule on the entry's pools) only for a role with tiers.
+If admission gives no answer,
 stderr says so and that no entry is ranked last for a refusal:
 
 ```text
@@ -6380,9 +6125,9 @@ without the Go gate and without admission's view.
 **What it does not know yet.** The price has no reserve for deciding reviews
 (step 25.128 adds it to the price in a later slice). The cost per merge is
 averaged over every merged step on record, whatever its size, and a model
-the ledger has not seen in a role has none. Admission's view asks neither the
-pace line (F976) nor the scarcity witness. A pick of a lower tier than the best
-available is never silent: stderr says
+the ledger has not seen in a role has none. Admission's view measures no
+job's service, so that tie-break never decides. A pick of a lower tier than
+the best available is never silent: stderr says
 `pick: stepped down from tier 0 (E, total X) to tier 1 (F, total Y)` and why.
 
 `pick --explain` prints, after the model and the `non-deciding` lines (the
