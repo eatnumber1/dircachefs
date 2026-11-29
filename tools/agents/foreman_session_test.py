@@ -57,6 +57,77 @@ print("admitted: " + model)
 """
 
 
+class SpendNoteTest(unittest.TestCase):
+    """A coordinator sees what its own turns cost (russ, 2026-11-29, of
+    the quota redesign's visibility change: "I approve it")."""
+
+    NOW = datetime.datetime(2026, 12, 1, 12, 0, tzinfo=datetime.timezone.utc)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.files = foreman_session.Files(os.path.join(tmp.name, "s.json"))
+        os.makedirs(self.files.inbox, exist_ok=True)
+
+    def result(self, *costs):
+        return {"type": "result", "model_usage_since_last_result": {
+            "model-%d" % i: {"costUSD": cost}
+            for i, cost in enumerate(costs)}}
+
+    def test_a_result_adds_its_turns_cost_as_one_line(self):
+        foreman_session.record_spend(
+            self.files, self.result(0.25, 0.5), self.NOW)
+
+        with open(self.files.spend, encoding="utf-8") as f:
+            (line,) = f.read().splitlines()
+        self.assertEqual(json.loads(line),
+                         {"at": "2026-12-01T12:00:00+00:00", "usd": 0.75})
+
+    def test_an_event_with_no_cost_adds_nothing(self):
+        for event in ({"type": "assistant"}, {"type": "result"},
+                      {"type": "result",
+                       "model_usage_since_last_result": "x"}):
+            foreman_session.record_spend(self.files, event, self.NOW)
+
+        self.assertFalse(os.path.exists(self.files.spend))
+
+    def test_the_note_sums_the_last_seven_days(self):
+        old = self.NOW - datetime.timedelta(days=8)
+        foreman_session.record_spend(self.files, self.result(100.0), old)
+        for hours in (30, 2):
+            foreman_session.record_spend(
+                self.files, self.result(1.5),
+                self.NOW - datetime.timedelta(hours=hours))
+
+        note = foreman_session.spend_note(self.files, self.NOW)
+
+        self.assertIn("$3.00 at list prices over the last 7 days", note)
+        self.assertIn("2 turns, $1.50 a turn", note)
+
+    def test_no_spend_is_no_note(self):
+        self.assertIsNone(foreman_session.spend_note(self.files, self.NOW))
+        with open(self.files.spend, "w", encoding="utf-8") as f:
+            f.write("not json\n")
+        self.assertIsNone(foreman_session.spend_note(self.files, self.NOW))
+
+    def test_a_turns_prompt_opens_with_the_note(self):
+        with open(os.path.join(self.files.inbox, "00000000000000000001"),
+                  "w", encoding="utf-8") as f:
+            f.write("hello")
+        plain = foreman_session.prompt_of(
+            self.files, ["00000000000000000001"], [], set())
+        foreman_session.record_spend(
+            self.files, self.result(2.0),
+            datetime.datetime.now(datetime.timezone.utc))
+
+        noted = foreman_session.prompt_of(
+            self.files, ["00000000000000000001"], [], set())
+
+        self.assertEqual(plain, "message 1:\nhello")
+        self.assertTrue(noted.startswith("quota note: your turns cost $2.00"))
+        self.assertTrue(noted.endswith("\n\n" + plain))
+
+
 class InboxTest(unittest.TestCase):
 
     def setUp(self):

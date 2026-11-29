@@ -220,6 +220,7 @@ class Files(inbox.Paths):
         self.pending = self.state + ".pending.jsonl"
         self.deferred = self.state + ".deferred"
         self.lease = self.state + ".lease"
+        self.spend = self.state + ".spend.jsonl"
 
 
 # The inbox's helpers are inbox.py's, shared with Main's inbox.
@@ -1244,17 +1245,70 @@ def drain_held(files, environ, bins, unread, reported):
         liveness_scan.after_event(files.directory, environ)
 
 
+# The days of its own turns' cost a coordinator is told at each turn.
+SPEND_DAYS = 7
+
+
+def record_spend(files, event, now=None):
+    """Append the cost of the turn that the `result` event `event` ends
+    to STATE.spend.jsonl: the CLI's own list-price figure for the models
+    used since the last result. The record is for spend_note; one that
+    cannot be written is reported and changes nothing."""
+    usage = event.get("model_usage_since_last_result")
+    if event.get("type") != "result" or not isinstance(usage, dict):
+        return
+    try:
+        usd = sum(float(model["costUSD"]) for model in usage.values())
+        now = now or datetime.datetime.now(datetime.timezone.utc)
+        with open(files.spend, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": now.isoformat(), "usd": usd}) + "\n")
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        report(f"turn cost not recorded ({type(error).__name__})")
+
+
+def spend_note(files, now=None):
+    """What the coordinator's own turns cost over the last SPEND_DAYS
+    days, as a line for its next turn's prompt, or None when nothing is
+    recorded. A coordinator's turn costs its whole context on every tool
+    call, and nothing else shows a coordinator that
+    (docs/rules/process/pace-claude-quota.md)."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    since = now - datetime.timedelta(days=SPEND_DAYS)
+    costs = []
+    try:
+        with open(files.spend, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    row = json.loads(line)
+                    if datetime.datetime.fromisoformat(row["at"]) >= since:
+                        costs.append(float(row["usd"]))
+                except (ValueError, KeyError, TypeError):
+                    continue
+    except OSError:
+        return None
+    if not costs:
+        return None
+    total = sum(costs)
+    return (f"quota note: your turns cost ${total:.2f} at list prices over "
+            f"the last {SPEND_DAYS} days ({len(costs)} turns, "
+            f"${total / len(costs):.2f} a turn). Each tool call you make "
+            "re-reads your whole context on your pool; a worker's step "
+            "does not. Send hands-on work to workers.")
+
+
 def prompt_of(files, names, legacy, repeated):
-    """One block per message: its id and its text (README, answer 6)."""
+    """One block per message: its id and its text (README, answer 6),
+    after the coordinator's spend note when it has one (spend_note)."""
     blocks = [(f"pending-{i}", LEGACY in repeated, text)
               for i, text in enumerate(legacy or (), 1)]
     for name in names:
         with open(os.path.join(files.inbox, name), encoding="utf-8",
                   errors="surrogateescape") as f:
             blocks.append((str(int(name)), name in repeated, f.read()))
-    return "\n\n".join(
+    note = spend_note(files)
+    return "\n\n".join(([note] if note else []) + [
         f"message {key}{' ' + MAY_REPEAT if repeat else ''}:\n{text}"
-        for key, repeat, text in blocks)
+        for key, repeat, text in blocks])
 
 
 def ack(files, names, legacy):
@@ -1461,6 +1515,7 @@ class Turn:
                                     if event is None:
                                         continue
                                     result.events.append(event)
+                                    record_spend(self.files, event)
                                     if on_read and not result.read and (
                                             is_read(event) or (
                                                 feed is not None
