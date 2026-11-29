@@ -1,0 +1,5 @@
+2026-11-28	F1029	12	dcfs-reviewer/max/claude-opus-5-5#medium	blocker	commit-hygiene		bodies of 0bbf52221 and 50a052cd1	the bodies cite gitignored .review logs, no committed capture shows the empty-flag test failing first, and the fast-suite claim has no capture	no	open
+2026-11-28	F1029	12	dcfs-reviewer/max/claude-opus-5-5#medium	blocker	docs		captures/README.md:28 and note README.md:230	both cite a commit hash that is not on the branch as the commit the earlier captures measured	no	open
+2026-11-28	F1029	12	dcfs-reviewer/max/claude-opus-5-5#medium	blocker	style-other		tools/agents/foreman.py:2032	the advice constant's first letter is hard-coded by a slice and no test pins the capitalised sentence	no	open
+2026-11-28	F1029	12	dcfs-reviewer/max/claude-opus-5-5#medium	blocker	docs		note README.md:113	the flag-parsing paragraph omits flag_present_empty, its test and required_entries	no	open
+2026-11-28	F1029	12	dcfs-reviewer/max/claude-opus-5-5#medium	blocker	docs		captures/README.md:32	a sentence about what the documentation commit adds goes stale, and the capture name carbon-red uses an undefined fold label	no	open
