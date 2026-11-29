@@ -561,11 +561,12 @@ class Ledger:
                 self.body.get("exemptions", {}).get(seat, {}).items()
                 if not record["fed"]}
 
-    def exempt_slots(self, pool, excluding):
-        """How many open turns other than `excluding` are exempt for
-        `pool`."""
-        return sum(1 for key, entry in self.body.get("turns", {}).items()
-                   if key != excluding and entry["pool"] == pool)
+    def exempt_pools(self, excluding):
+        """The pools the open turns other than `excluding` are exempt for,
+        one for each turn."""
+        return [entry["pool"] for key, entry in
+                self.body.get("turns", {}).items()
+                if key != excluding and entry["pool"] is not None]
 
     def drop_turn(self, key):
         """The turn `key` has ended: it holds no slot and feeds nothing."""

@@ -119,6 +119,7 @@ import admission_funding as funding  # noqa: E402
 import admission_policy  # noqa: E402
 import admission_reservations  # noqa: E402
 import api_credit  # noqa: E402
+import api_route  # noqa: E402
 import deferred_launch  # noqa: E402
 import followups  # noqa: E402
 import model_chain  # noqa: E402
@@ -1866,6 +1867,10 @@ def idle_worker_pools(ledger, pools, history, job, running, now, key,
     that model draws. A seat with any pool its last exempt turn for it did
     not feed is given none (Main's bound 2, made per seat by the F1264
     outage stop).
+
+    F1264: a pool is judged with the pools drawn with it (co_drawn). Each
+    must be free, and an open exempt turn for any of them holds a slot of
+    each.
     """
     seat = seated_turn(job)
     if seat is None or ledger.unfed(seat):
@@ -1873,25 +1878,44 @@ def idle_worker_pools(ledger, pools, history, job, running, now, key,
     probe = {}
     set_slots(ledger, key, probe, pools)
     jobs = list(running) + probe["admitted_running"]
-    names = []
-    for pool in pools:
+    workers = {pool["name"]: pool for pool in pools
+               if pool.get("chained") is True
+               and pool["name"] not in job.get("draws", {})}
+    covers = {name: co_drawn(pool, pools) & workers.keys()
+              for name, pool in workers.items()}
+    exempt = ledger.exempt_pools(key)
+
+    def free(pool):
         name = pool["name"]
-        if pool.get("chained") is not True or name in job.get("draws", {}):
-            continue
-        reserved = (probe["reserved_slots"].get(name, 0)
-                    + ledger.exempt_slots(name, key))
+        reserved = probe["reserved_slots"].get(name, 0) + sum(
+            1 for held in exempt if name in covers.get(held, {held}))
         limit = pool.get("concurrency")
         if limit is None or limit == float("inf"):
-            free = reserved + jobs_on(pool, jobs) == 0
-        else:
-            free = concurrency_refusal(pool, jobs, reserved=reserved) is None
-        if free and any(
-                not blocked(model) and all(
+            return reserved + jobs_on(pool, jobs) == 0
+        return concurrency_refusal(pool, jobs, reserved=reserved) is None
+
+    names = []
+    for name, pool in workers.items():
+        if not all(free(workers[drawn]) for drawn in covers[name]):
+            continue
+        if any(not blocked(model) and all(
                     _worker_room(ledger, drawn, history, job, now)
                     for drawn in pools_of(model, pools))
-                for model in pool.get("chain_models", ())):
+               for model in pool.get("chain_models", ())):
             names.append(name)
     return sorted(names)
+
+
+def co_drawn(pool, pools):
+    """The names of the pools a worker job on `pool` draws with it.
+
+    They are the pools of `pools` that any chained model of `pool` draws,
+    and `pool` (F1264; formal/admission_dispatch_pace.tla:Covers).
+    """
+    names = {pool["name"]}
+    for model in pool.get("chain_models", ()):
+        names.update(drawn["name"] for drawn in pools_of(model, pools))
+    return names
 
 
 def _worker_room(ledger, pool, history, job, now):
@@ -3114,6 +3138,12 @@ def _judge_dispatch(args, ledger, pools, history, job, running, now, key,
     availability = model_chain.state_path(args.availability, os.environ)
 
     def blocked(model):
+        # F1264: a model whose route refuses every run, as foreman's
+        # ApiRoute.refusal would, draws nothing.
+        route = api_route.model_of(model)
+        if route is not None and api_route.refusal(
+                route, expand(args.api_ledger)) is not None:
+            return True
         try:
             return mark_refusal(model, availability, False, now) is not None
         except model_chain.ChainError:

@@ -68,6 +68,42 @@ def model_of(name):
     return name[len(API_PREFIX):].partition("#")[0] or None
 
 
+def refusal(model, ledger=api_credit.LEDGER, key_file=KEY_FILE,
+            prices=api_prices.PRICES, now=None):
+    """Why a run of `model` on the route may not start, or None.
+
+    ApiRoute.refusal asks it before a run, and admission before it counts
+    the route's pool idle for a coordinator's turn (F1264). `now` is a
+    callable giving the time; `ledger` and `key_file` may start with ~.
+    """
+    ledger = os.path.expanduser(ledger)
+    key_file = os.path.expanduser(key_file)
+    now = now or (lambda: datetime.datetime.now(api_credit.UTC))
+    if model not in prices:
+        return (f"api/{model} has no price in api_prices.py, so "
+                "the forwarder would refuse it")
+    if not os.path.isfile(key_file):
+        return f"the API key file {key_file} is missing"
+    if api_credit.admissible(ledger, 0, 0, 0) == "unmeasured":
+        return api_credit.unmeasured_text(ledger)
+    try:
+        unaudited = api_audit.refusal(ledger)
+        if unaudited:
+            return unaudited
+        reason = api_credit.poisoned(ledger)
+        if reason:
+            return (f"the API credit ledger is poisoned ({reason}): see "
+                    f"{ledger + api_credit.POISON_SUFFIX}")
+        left = api_credit.remaining_micro(ledger, now())
+    except api_credit.CreditError as e:
+        return f"cannot read the API credit ledger: {e}"
+    if left <= api_credit.MARGIN_MICRO:
+        return (f"no credit left: ${left / 1e6:.2f} by the Console's "
+                f"reading and the ledger since, of which "
+                f"${api_credit.MARGIN_MICRO / 1e6:.2f} is kept back")
+    return None
+
+
 def effort_of(name):
     """The EFFORT of `api/MODEL#EFFORT`, or None when the name has none or
     is not on the route."""
@@ -109,30 +145,9 @@ class ApiRoute:
                                        TOKEN_FILE)
 
     def refusal(self):
-        """Why the run may not start, or None."""
-        if self.model not in self.prices:
-            return (f"api/{self.model} has no price in api_prices.py, so "
-                    "the forwarder would refuse it")
-        if not os.path.isfile(self.key_file):
-            return f"the API key file {self.key_file} is missing"
-        if api_credit.admissible(self.ledger, 0, 0, 0) == "unmeasured":
-            return api_credit.unmeasured_text(self.ledger)
-        try:
-            unaudited = api_audit.refusal(self.ledger)
-            if unaudited:
-                return unaudited
-            reason = api_credit.poisoned(self.ledger)
-            if reason:
-                return (f"the API credit ledger is poisoned ({reason}): see "
-                        f"{self.ledger + api_credit.POISON_SUFFIX}")
-            left = api_credit.remaining_micro(self.ledger, self.now())
-        except api_credit.CreditError as e:
-            return f"cannot read the API credit ledger: {e}"
-        if left <= api_credit.MARGIN_MICRO:
-            return (f"no credit left: ${left / 1e6:.2f} by the Console's "
-                    f"reading and the ledger since, of which "
-                    f"${api_credit.MARGIN_MICRO / 1e6:.2f} is kept back")
-        return None
+        """Why the run may not start, or None (refusal)."""
+        return refusal(self.model, self.ledger, self.key_file, self.prices,
+                       self.now)
 
     def start(self):
         # Counted before anything runs, so a run that dies before its audit
