@@ -234,8 +234,10 @@ with its parent's production code, records admission, foreman and
 deferred-launch targets failing. It replaces the inaccessible
 `.review/carbon-*.log` evidence cited in `a4c02bc9e`, `9f5e7d55f` and
 `f788741dc`; those commit bodies remain unchanged.
-The [green capture](captures/green.log) records all ten targets passing at
-`0bbf52221`, including `screen_driver_test`.
+The [green capture](captures/green.log) replaces the pre-rebase passing run
+with all ten targets passing on rebased code at `3af646809`, including
+`screen_driver_test`. Its header identifies the source commit; the note
+and capture documentation updates were present but not yet committed.
 The [empty-flag red capture](captures/empty-flag-red.log) runs the test
 from `0bbf52221` against production at `69af5bd92`, before
 `model_chain.py:flag_present_empty` existed; the target fails on that

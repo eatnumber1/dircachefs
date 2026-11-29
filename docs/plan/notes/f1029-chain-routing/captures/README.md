@@ -1,6 +1,7 @@
 # Chain-routing evidence
 
-Historical hashes below are pre-rebase hashes; the parent note's
+Historical hashes below, except the retaken green run, are pre-rebase
+hashes; the parent note's
 "Rebase onto current main" table maps them to the rebased branch.
 
 The branch's base is main
@@ -16,7 +17,9 @@ The branch's base is main
   execute and fail. This supplies committed failing-first evidence for
   `a4c02bc9e`, `9f5e7d55f` and `f788741dc`, whose bodies cite ignored
   `.review/carbon-*.log` files. Those existing bodies are unchanged.
-- [green.log](green.log): code and tests at `0bbf52221`.
+- [green.log](green.log): rebased code and tests at `3af646809`, with
+  the note and capture documentation updates not yet committed.
+  This replaces the pre-rebase green run; no other capture was retaken.
   All ten targets execute and pass;
   `--nocache_test_results` makes this capture independent of prior caching.
 - [empty-flag-red.log](empty-flag-red.log): production at `69af5bd92`,
@@ -46,9 +49,9 @@ The branch's base is main
   It accepts the slice: all eight changed agent test targets fail at first
   and all fourteen selected targets pass at last.
 
-The green capture measures `0bbf52221`, including the required-entry,
-refusal-advice and empty-flag changes. The history capture ends at that
-same tip, but only checks targets changed in its selected first commit. The
+The retaken green capture includes all rebased patches and integration
+fixes. The historical history capture ends at pre-rebase `0bbf52221`,
+but only checks targets changed in its selected first commit. The
 empty-flag change's red evidence is the separate `empty-flag-red.log`, not
 `test_first.log`.
 
