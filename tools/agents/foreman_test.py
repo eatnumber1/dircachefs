@@ -5837,6 +5837,9 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertFalse(call["has_env_key"])
         self.assertFalse(call["key_in_argv"])
         self.assertEqual(call["status"], 200)
+        self.assertEqual(call["haiku"], "claude-haiku-5-5")
+        self.assertEqual(call["model"], "claude-opus-5-5")
+        self.assertEqual(threading.active_count(), threads)
 
     def test_a_waiting_api_role_keeps_the_api_route_in_its_restart(self):
         original = ["s", self.lane, "--role", "dcfs-protocol"]
@@ -5860,9 +5863,6 @@ class ClaudeBackendTest(unittest.TestCase):
             launch["argv"], ("--effort",)), ["high"])
         self.assertEqual(json.loads(launch["env"]["DCFS_ORIGINAL_ARGV"]),
                          original)
-        self.assertEqual(call["haiku"], "claude-haiku-5-5")
-        self.assertEqual(call["model"], "claude-opus-5-5")
-        self.assertEqual(threading.active_count(), threads)
 
     def test_an_api_entry_gives_the_cli_its_effort_and_model(self):
         # F1152: every chain entry names its effort as max/MODEL#EFFORT
