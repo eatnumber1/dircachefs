@@ -3,10 +3,8 @@
 Researched by: agy/gemini-4-hydrogen-medium
 Fact-checked by: agy/claude-sonnet-5-5-medium
 
-The first draft had 25 claims the fact-checker could not support; this
-version carries its recomputed figures and corrected citations, and says where a
-count depends on how it is taken. The last section, "Fact-check record", lists
-what changed.
+The last section, "Fact-check record", lists what the fact-check and the
+reviews changed in this note.
 
 This note defines what "cleaning" means in dcfs, how each class is detected
 and fixed, which existing checks cover it, and what mechanization
@@ -17,25 +15,34 @@ under the project's stance (`docs/philosophy.md:closure-not-sampling`,
 
 ## How measurements were taken
 
-All repository counts below were measured on branch `cleaning-s0` at the
-working tree head using read-only Python scripts in `.review/tmp/` (not
-committed) and `git`:
+Every count below was taken on 2026-11-18 on the tree of `fa9a950ca` (the
+note's own later commits change no counted file), in lane-28 on russ's machine,
+with read-only scans kept under `.review/tmp/` (not committed) and `git`. Two
+sources: the researcher's scans, and the fact-checker's recomputed figures
+(marked "fact-checker" below), which the text prints where the two differ. A
+count is a function of its method, so each states it:
 
-- Dead path citations in `docs/`: scanned tracked `docs/**/*.md` (excluding
-  `docs/plan/notes/*/runs/*`) for backticked or linked paths starting with
-  `dcfs/`, `bench/`, `tools/`, `test/`, `formal/`, `docs/`, `.claude/`,
-  `.github/`, `.opencode/`, or `third_party/` against `git ls-files`.
-- Followup and slice consistency: parsed all `docs/plan/followups/F*.tsv`
-  files (`tools/agents/followups.py:read_dir` format), compared `merged:STEP`
-  and `closed:ID` triggers and F-ids against `git log origin/main --format=%s`,
-  and compared `docs/plan/efforts/*/AGENTS.md` slice tables against done rows.
-- Allowlist and shrink-only checks: parsed all 35 `tools/*.txt` and
-  `tools/repo_shape_*.txt` files for tracked paths and `BUILD.bazel` targets.
-- Unreferenced tools: scanned non-test, non-fixture `.py`, `.cc`, `.h`, `.sh`,
-  and `.bzl` files under `tools/` for basename/stem mentions elsewhere in the
-  repository.
-- Rule and check drift: compared `docs/rules/<topic>/*.md` `mechanized:` front
-  matter against `tools/repo_shape.py:CHECKS` and `docs/rules/mechanized.md`.
+- Dead path citations (class 1), fact-checker: tracked `docs/**/*.md`
+  (excluding `docs/plan/notes/*/runs/*`), backticked or linked paths with the
+  prefixes `dcfs/`, `bench/`, `tools/`, `test/`, `formal/`, `docs/`,
+  `.claude/`, `.github/`, `.opencode/` and `third_party/`, any `:symbol` or
+  `#anchor` stripped, directory prefixes accepted, against `git ls-files`.
+- Followups (classes 5, 10 and 11): `tools/agents/followups.py:parse_files` on
+  `read_dir` of `docs/plan/followups`, `is_open`, `is_done` and `parse_trigger`
+  of that file, and `fired` on the subjects of `origin/main`; the open, done
+  and neither counts were recomputed for this version at `82905c597` with those
+  functions.
+- Slice tables (class 5): every `docs/plan/efforts/*/AGENTS.md` slice table
+  against the state of the row it names (fact-checker).
+- Allowlists (class 6), fact-checker: the 35 tracked `tools/*.txt` files, each
+  list's path field against `git ls-files`. Bazel targets in the lists were not
+  scanned.
+- Unreferenced tools (class 2), fact-checker: `.py`, `.cc`, `.h`, `.sh` and
+  `.bzl` files under `tools/` outside `_test`, `testdata` and `testonly`
+  paths (244), and without the `_bad.cc` and `_good.cc` fixtures (223), for a
+  basename mention elsewhere in the repository.
+- Rule and check drift (class 8): `docs/rules/<topic>/*.md` front matter
+  against `tools/repo_shape.py:CHECKS` and `docs/rules/mechanized.md`.
 
 ## Class 1: Dead references
 
@@ -63,9 +70,9 @@ committed) and `git`:
    with any `:symbol` or `#anchor` stripped and directory prefixes accepted,
    found 503 occurrences in 112 files (351 distinct file-and-path pairs); none
    was under `docs/plan/review-findings/`. The count is a bound, not a
-   measurement of rot: other ways of taking the tokens give 497 or over 1,400,
-   and a first scan's 424 did not reproduce. Many hits are not rot (next
-   paragraph), so the detector's first job is to separate them.
+   measurement of rot: other ways of taking the tokens give 497 or over 1,400.
+   Many hits are not rot (below), so the detector's first job is to separate
+   them.
    - `docs/conformance.md:judgment-calls` cites `test/qemu/run-qemu.sh` and
      `test/qemu/kernel.bzl`, neither of which exists at that path.
    - **False positives the detector must allow**: a citation of a path at a
@@ -74,9 +81,9 @@ committed) and `git`:
      (`test/test_signals.c` is an upstream libfuse file named in
      `docs/licenses.md`), or of a file a step has yet to create
      (`formal/Ideal.tla`, named in `docs/licenses.md` as a pending file of step
-     12.16a). A first draft listed these as dead; they are not. The detector
-     needs a form for "at a pin", "external" and "planned", which the
-     citation rules (`docs/rules/style/cite-by-symbol.md`) partly give.
+     12.16a). None of these is dead. The detector needs a form for "at a pin",
+     "external" and "planned", which the citation rules
+     (`docs/rules/style/cite-by-symbol.md`) partly give.
 
 ## Class 2: Obsolete, unused, or abandoned code and tooling
 
@@ -180,13 +187,15 @@ committed) and `git`:
    `docs/rules/<topic>/NAME.md` file, or move a newly discovered rule into
    `docs/rules/`.
 5. **Examples in this repository**:
-   - None measured. A first draft named the cleaning brief's "no new Python
-     tools" bullet; the fact-check found it is a one-sentence pointer with a
-     link to each home and a row id, which is the pointer form
-     (`docs/rules/process/review-scope-of-a-row.md`), and that the rule against
-     restating applies to agent files, skills and `CLAUDE.md`, not to effort
-     briefs. Whether the repository has restated rules is what the detector is
-     for; S1 reports its first run. The embeddings baselines are lexical, and
+   - None shown. The closest candidate is the cleaning brief's "no new Python
+     tools" bullet (`docs/plan/efforts/cleaning/brief.md:rules-mccarthy-follows`):
+     it links each rule's home and a row id but carries no source words or
+     date, which `docs/rules/process/review-scope-of-a-row.md` asks of a pointer
+     row (that rule's scope is followups rows, not brief bullets), and the rule
+     against restating (`docs/rules/agents/rules-homed-once.md`) names agent
+     files, skills and `CLAUDE.md`, not effort briefs. It is a weak candidate,
+     not a shown breach. Whether the repository has restated rules is what the
+     detector is for; S1 reports its first run. The embeddings baselines are lexical, and
      nothing shows them byte-identical across CPUs (the determinism bar of the
      dedup note), and the second embeddings round (F41) is shelved, so no result
      yet shows that they find a restated rule.
@@ -211,16 +220,18 @@ committed) and `git`:
 4. **Fix**: Close landed `F*.tsv` rows, update slice states to `merged`, and
    compress verbose `docs/plan/README.md` rows into short summaries + links.
 5. **Examples in this repository**:
-   - Of 838 followup files, `tools/agents/followups.py:is_open` counts 549 open
-     and `is_done` 184; the other 105 carry another terminal status (for
-     example 44 `deleted`, 19 `superseded`, 8 `closed`, 8 `reopened`). "Not
-     done" is 654, which is not "open".
-   - Of the open rows, one has a fired trigger: `F130` (`merged:STEP`, `STEP`
-     on `origin/main`); `followups.fired` on `origin/main` also lists `F1001`
-     (`closed:F998`, with `docs/plan/followups/F998.tsv` `done`) and two date
-     triggers (`F980`, `F989`). A first draft named `F35`, `F41`, `F56`, `F75`
-     and `F103` as open; they are `superseded`, `shelved` and `deleted`
-     (class 11).
+   - Of 838 followup files, `tools/agents/followups.py:is_open` counts 559 open
+     (549 with the status word `open` and 10 with no status) and `is_done` 184;
+     the other 95 are neither (44 `deleted`, 19 `superseded`, 8 `reopened`, 8
+     `closed`, and 16 with other words). "Not done" is 654, which is not
+     "open".
+   - Four open rows have fired triggers (`followups.fired`, which lists open
+     rows only, at the subjects of `origin/main`): `F130` (`merged:25.162`),
+     `F1001` (`closed:F998`, with `docs/plan/followups/F998.tsv` `done`), and
+     `F980` and `F989` (`date:2026-11-20`, the day the Max week resets). Each is
+     a row that should be closed, moved or acted on; class 5's check lists
+     them. `F35`, `F41`, `F56`, `F75` and `F103` carry fired-kind triggers too
+     but are not open (class 11).
    - Slice tables lag their rows: a scan of every
      `docs/plan/efforts/*/AGENTS.md` table finds 17 rows in 9 efforts that say
      `queued`, `running` or `in review` while the row they name is `done`;
@@ -288,10 +299,12 @@ committed) and `git`:
    verifies that a rule's `mechanized:` value names a real check, and
    `tools/repo_shape.py:checklists` / `checklist_briefs` check checklist link
    structure. **To build**: bidirectional check-to-rule verification
-   (`check_to_rule`, owned by Backus in
-   `docs/plan/efforts/mechanization/AGENTS.md`
-   slice S2 / F300) so every check in `tools/repo_shape.py:CHECKS` and
-   `tools/style_matchers/` maps back to a rule file.
+   (`check_to_rule`, McCarthy's to build; the mechanization effort's S2, row
+   F555 in `docs/plan/efforts/mechanization/AGENTS.md`, is the one-way
+   mapping and F300, Church's row, is its origin) so every check in
+   `tools/repo_shape.py:CHECKS` and `tools/style_matchers/` maps back to a
+   rule file. That `check_to_rule` is not Backus's is Backus's message to
+   McCarthy, which is not in the repository: UNVERIFIED.
 4. **Fix**: Add missing `mechanized:` front matter to the rule file, regenerate
    `docs/rules/mechanized.md` via `//tools:rules_gen`, or retire dead rules.
 5. **Examples in this repository**:
@@ -306,12 +319,12 @@ committed) and `git`:
 ## Class 9: Code that breaks a frozen or banned pattern
 
 1. **Definition**: Existing code or pending debt that violates a ratified ban
-   or freeze (such as `PENDING_CHECKS` or shrink-only debt lists), or a ruling
-   not yet homed: the ban on module-level Python memos is russ's ruling relayed
-   by Main (F1040, Google Python 2.5), and no rule file under `docs/rules/`
-   carries it (a `git grep` of `docs/rules` for memos and `lru_cache` finds
+   or freeze (such as `PENDING_CHECKS` or shrink-only debt lists). A ban on
+   module-level Python memos is a candidate: no rule file under `docs/rules/`
+   homes one (a `git grep` of `docs/rules` for memos and `lru_cache` finds
    none; `tools/repo_shape.py:python_frozen` freezes new Python tools, not
-   memos). Homing it is Church's; the detector waits on the rule file.
+   memos). Church homes it; the check has no rule to name in `mechanized:`
+   until he does.
 2. **Detection**: AST or `clang-query` matchers over tracked sources, plus
    auditing `tools/repo_shape.py:PENDING_CHECKS` and `tools/repo_shape_*.txt`
    debt totals.
@@ -357,59 +370,80 @@ committed) and `git`:
    a retention window, or index them separately from active plan state.
 5. **Examples in this repository**:
    - `docs/plan/notes/` holds 863 tracked files and `docs/plan/followups/`
-     holds 838 files (184 `done`, 105 more with another terminal status).
+     holds 838 files (184 `done`, 95 more neither open nor done, of which 8
+     are `reopened` and live, class 11).
 
-## Class 11: Terminal-status rows with live triggers
+## Class 11: Followup status the tools do not model
 
-1. **Definition**: A followup row whose status is a terminal word other than
-   `done` (`superseded`, `shelved`, `deleted`, `obsolete`, `moot`, `closed`,
-   `held`, `void`, and others in free text) while its trigger column still
-   holds a live trigger, so `followups.fired` or a reader's scan reports it.
-2. **Detection**: Parse every row with `tools/agents/followups.py:parse_files`
-   and list those with a terminal status and a trigger that is not empty.
+1. **Definition**: A followup row whose free-text status word is neither
+   `open` nor `done`, so `followups.py:is_open` and `fired` treat it as not
+   open, and for which that reading is wrong or leaves dead weight: (a) a
+   terminal row (`superseded`, `shelved`, `deleted`) whose trigger is still of
+   a kind `fired` would act on (`merged:`, `closed:` or `date:`), which only a
+   reader's scan sees, since `followups.fired` skips every row that is not
+   open; and (b) a live row the tools hide: `reopened`, which `is_open` does
+   not count and `fired` never lists.
+2. **Detection**: Parse every row with `tools/agents/followups.py:parse_files`;
+   list (a) rows that are not open whose `parse_trigger` reads `merged`,
+   `closed` or `date`, and (b) rows whose status word is `reopened`.
 3. **Mechanizability**: Mechanizable. **To build**: extend the `followups_shape`
-   check (or its C++ replacement) with a status vocabulary, so a status outside
-   it is a finding and a terminal status with a live trigger is a finding. The
-   vocabulary is Main's to rule (it is free text today).
-4. **Fix**: Clear the trigger, or reopen the row, and put the status in the
-   vocabulary.
-5. **Examples in this repository**: `F35` (`superseded: by 25.128`), `F41`
-   (`shelved: russ, 2026-10-24`), `F56`, `F75` and `F103` (each `deleted (russ,
-   2026-10-30: process cut)`) carry `merged:STEP` triggers whose `STEP` is on
-   `origin/main`; 105 of 838 rows have a terminal status other than `done`.
+   check (or its C++ replacement) with a status vocabulary, so a status
+   outside it is a finding, a terminal row with a trigger of those three kinds
+   is a finding, and `is_open` counts `reopened`. The vocabulary is Main's to
+   rule (it is free text today); `followups.py` is Hopper's.
+4. **Fix**: Clear the trigger of a terminal row, or put the row's status in
+   the vocabulary; read a `reopened` row as open.
+5. **Examples in this repository**: (a) `F35` (`superseded: by 25.128`),
+   `F41` (`shelved: russ, 2026-10-24`), `F56`, `F75` and `F103` (each
+   `deleted (russ, 2026-10-30: process cut)`) carry `merged:` triggers whose
+   step is on `origin/main`; they are the only five rows this scan finds. (b)
+   Eight rows are `reopened` (`F5`, `F6`, `F144`, `F158`, `F170`, `F211`,
+   `F216`, `F282`); none has a structured trigger, so none is lost to `fired`
+   today, but all eight are missing from every open count.
 
 ## Mechanization opportunities
 
 | Class | Check to build | Extends / Prior art | Language | Size | Needs from other foremen |
 |---|---|---|---|---|---|
-| 1. Dead references | `dead_refs` (docs/comments path & symbol check, with forms for "at a pin", "external", "planned") | `tools/repo_shape.py:skill_links`, `tools/agents/research_check.py:main` | C++ (or `repo_shape.py`) | medium | Backus: McCarthy takes it (Backus, 2026-11-19) and tells him before starting, so his citation-forms slice (c) does not duplicate it |
+| 1. Dead references | `dead_refs` (docs/comments path & symbol check, with forms for "at a pin", "external", "planned") | `tools/repo_shape.py:skill_links`, `tools/agents/research_check.py:main` | C++ (or `repo_shape.py`) | medium | Backus: McCarthy builds it and tells him before starting, so his citation-forms work (S1, row F554, `docs/plan/efforts/mechanization/AGENTS.md`) does not duplicate it (Backus's message to McCarthy, not in the repository: UNVERIFIED) |
 | 2. Obsolete code/tooling | `unused_targets` (`bazel query` reachability; a basename scan is unsound because of glob fixtures) | `bazel query`, `tools/repo_shape.py:guest_scripts_used` | C++ | medium | Hopper (build/land integration) |
 | 2. Stalled removals | `stalled_removals` (open removal `F*.tsv` vs tree) | `tools/agents/followups.py:read_dir` | C++ | small | Hopper (`followups.py` owner) |
 | 3. Duplicate code | Normalized-IR suffix-array matcher (F427) | `tools/dedup/ir_sim.py:run`, `tools/dedup/ir_dups.py:main` | C++ | large | Milner (F427 / dedup effort) |
-| 4. Duplicate docs | `doc_dup_rules` (n-gram / BM25 vs `docs/rules/`) | `tools/embeddings/baselines.py` | C++ | medium | Backus holds a one-owner-per-fact check on his F553 list: unbuilt on this side until he and McCarthy agree who has it; Church (rule wording) |
+| 4. Duplicate docs | `doc_dup_rules` (n-gram / BM25 vs `docs/rules/`) | `tools/embeddings/baselines.py` | C++ | medium | Backus says he holds a one-owner-per-fact check (not found in the repository: UNVERIFIED); unbuilt here until he and McCarthy agree who has it; Church (rule wording) |
 | 5. Stale bookkeeping | `bookkeeping_sync` (`slice_tables` vs `F*.tsv`, `README.md` len) | `tools/repo_shape.py:slice_tables`, `followups_shape` | C++ (or `repo_shape.py`) | small | Hopper, Main (plan conventions) |
 | 6. Dead allowlists | Dead-entry check for non-count `tools/*.txt` | `tools/repo_shape.py:compare_counts` | C++ (or `repo_shape.py`) | small | Backus (style allowlists) |
 | 7. Repo hygiene | `repo_hygiene` (merged branches, stray `__pycache__`) | `git branch --merged`, `tools/repo_shape.py:approved_binaries` | C++ | small | Hopper (lane/git hygiene) |
-| 8. Rule/check drift | `check_to_rule` (bidirectional `CHECKS` <-> `docs/rules/`) | `tools/repo_shape.py:rule_mechanized` | Python (`repo_shape.py`) | small | none: McCarthy's (Backus, 2026-11-19), covers the four rule files with no front matter; Church (rule wording) |
-| 9. Banned patterns | `banned_python_memos` + promote `waiting_loops` | `tools/repo_shape.py:PENDING_CHECKS` | Python / C++ | small | Backus (style checks); Church to home the memo ban as a rule file first; slice in flight as F1040 |
+| 8. Rule/check drift | `check_to_rule` (bidirectional `CHECKS` <-> `docs/rules/`) | `tools/repo_shape.py:rule_mechanized` | Python (`repo_shape.py`) | small | none: McCarthy's (class 8, UNVERIFIED as above); covers the four rule files with no front matter; Church (rule wording) |
+| 9. Banned patterns | `banned_python_memos` + promote `waiting_loops` | `tools/repo_shape.py:PENDING_CHECKS` | Python / C++ | small | Backus (style checks); Church to home the memo ban as a rule file first |
 | 10. History bloat | `history_bloat` (report `done` `F*.tsv` / note counts) | `tools/agents/followups.py` | C++ | small | Main, Church (archival policy) |
-| 11. Terminal-status rows | status vocabulary and live-trigger check in `followups_shape` | `tools/repo_shape.py:followups_shape`, `tools/agents/followups.py:parse_files` | Python (`repo_shape.py`) or C++ | small | Main (the status vocabulary), Hopper (`followups.py`) |
+| 11. Followup status the tools do not model | status vocabulary, terminal-row trigger and `reopened` checks in `followups_shape` | `tools/repo_shape.py:followups_shape`, `tools/agents/followups.py:parse_files` | Python (`repo_shape.py`) or C++ | small | Main (the status vocabulary), Hopper (`followups.py`) |
 
 ## Fact-check record
 
-The fact-checker (`agy/claude-sonnet-5-5-medium`, on `fa9a950ca`) supported 36
-claims, did not support 25 and could not tell on 3. This version changed:
+**Fact-check** (`agy/claude-sonnet-5-5-medium`, on `fa9a950ca`): 36 claims
+supported, 25 not supported, 3 it could not tell. The draft changed:
 the dead-citation count (424 in 111 files did not reproduce; 503 in 112 now,
-with false positives named); "654 open" (549 open, 184 done, 105 other
-terminal); the six "open" rows with fired triggers (one is open; five are
-class 11); "3 slice rows" (17 rows in 9 efforts); the README table counts (two
-tables); 225 tool files and 31 allowlists (244 and 35); the branch counts and
-the `clerk-batch-*` branches that do not exist; "ten files" (twelve);
+with false positives named); "654 open" (see below); the six "open" rows with
+fired triggers; "3 slice rows" (17 rows in 9 efforts); the README table counts
+(two tables); 225 tool files and 31 allowlists (244 and 35); the branch counts
+and the `clerk-batch-*` branches that do not exist; "ten files" (twelve);
 `sweeps.py:main` (`run_set`); the cites `AGENTS.md:working-in-this-repository`
-and `dedup-plan:order`; class 4's only example (none measured); the licenses
+and `dedup-plan:order`; class 4's only example (none shown); the licenses
 examples (false positives); 5 TODOs (4 comments); 862 notes (863); and the
-claim that the memo ban is ratified (no rule file homes it). Not rechecked by
-the checker after these edits: the fixes use its own recomputed figures and
-its cited line evidence. Open from its report: the Bazel targets in the
+claim that the memo ban is ratified (no rule file homes it). The checker has
+not re-read the edits. Open from its report: the Bazel targets in the
 allowlists were not scanned, and an AST engine is not built.
+
+**Review, tip `82905c597`** (a correctness reviewer and a style reviewer, 12
+items), changed: the four open rows with fired triggers (the draft said one);
+the `reopened` rows, which the draft counted as terminal and which are live
+(class 11 now covers them and the terminal rows with a fired-kind trigger);
+that `followups.fired` skips every row that is not open; class 11's detection;
+the owner of `check_to_rule` and the attribution of Backus's words (marked
+UNVERIFIED, since they are in no file); the drop of F1040 and of the memo
+ruling's text; class 4's report of the fact-check; the method section; the
+changelog sentences inside classes (kept here only); and the index link.
+Counts recomputed here: `is_open` gives 559 (549 `open`, 10 with no status),
+`is_done` 184, neither 95. The fact-check's 549 and 105, which the review
+repeated, left out the 10 rows with no status.
 

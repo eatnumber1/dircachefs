@@ -7,11 +7,14 @@ An index of links, not copies: rules are homed once. The restart point is
 
 | Slice | What it does | State | Row |
 |---|---|---|---|
-| S0 | Define cleaning: the written taxonomy (definition, detection, mechanizable by what check, examples found here) | queued | F995 |
+| S0 | Define cleaning: the written taxonomy (definition, detection, mechanizable by what check, examples found here); [the note](/docs/plan/notes/cleaning-taxonomy-2026-11-18.md) | in review | F995 |
 | S1 | Inventory: the cleaning found in this repository, by kind | queued | F995 |
 | S2 | Detectors: the mechanized checks for each kind, in C++ | queued | F995 |
 
 ## Where the work is
+
+- The taxonomy of cleaning (S0):
+  [cleaning-taxonomy-2026-11-18.md](/docs/plan/notes/cleaning-taxonomy-2026-11-18.md).
 
 - The sibling mechanization effort: [index](/docs/plan/efforts/mechanization/AGENTS.md).
 - Checks that exist: `tools/repo_shape.py`; the checked rules are in
