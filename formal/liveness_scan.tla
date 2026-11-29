@@ -1,30 +1,15 @@
 \* SPDX-License-Identifier: MIT
 -------------------------- MODULE liveness_scan --------------------------
 (***************************************************************************)
-(* The edge-triggered report of the liveness scan                          *)
-(* (tools/agents/liveness_scan.py, docs/plan/notes/liveness-scan-         *)
-(* 2026-11-07.md) for one (foreman, predicate): Scanners run at once, as   *)
-(* senders and turn ends do. A scan takes the ledger lock, observes the   *)
-(* world (the fingerprint of the finding, or "none"), updates the ledger   *)
-(* and reports; it then releases the lock. The world changes at any time.  *)
-(*                                                                         *)
-(* A state STARTS when a finding is confirmed at its second consecutive    *)
-(* sighting of the same fingerprint (count 2): one report, marked in the   *)
-(* ledger (reported) only when its send succeeded (SendFails). The state   *)
-(* lasts, whatever the fingerprint does, until two consecutive scans see   *)
-(* "none" (absent 2): one report that it ENDED. A report is never repeated *)
-(* while the state lasts (a flap of one scan does not end it).             *)
-(*                                                                         *)
-(* Checked: a start never follows a single sighting                        *)
-(* (NoReportOnOneSighting); an end never follows a single absence          *)
-(* (NoEndOnOneAbsence); starts and ends alternate (OneReportPerState); a   *)
-(* failed send ends the scan and the next one retries.                     *)
-(* Bug = "observeBeforeLock" reads the world before taking the lock, so    *)
-(* a stale observation can confirm after the state cleared; the invariant  *)
-(* NoReportOnOneSighting catches it (control). Bug = "endOnOneAbsence"     *)
-(* ends the state at one absence; NoEndOnOneAbsence catches it (control).  *)
-(* The ghost history records the true world at each scan, so a stale       *)
-(* observation shows as a report after one real sighting.                  *)
+(* The edge-triggered report of the liveness scan, for one (foreman,       *)
+(* predicate); the argument is in docs/plan/notes/liveness-scan-2026-11-   *)
+(* 07.md. Scanners run at once; a scan takes the ledger lock, observes the *)
+(* world (a fingerprint or "none"), updates the ledger and reports.        *)
+(* A state starts at the second sighting in a row of one fingerprint (one  *)
+(* report, marked only if its send succeeded) and ends at the second scan  *)
+(* in a row that sees "none" (one report). Checked: no start on one        *)
+(* sighting, no end on one absence, starts and ends alternate. Controls:   *)
+(* Bug = observeBeforeLock, endOnOneAbsence, endKeepsReported.             *)
 (***************************************************************************)
 EXTENDS Naturals
 
@@ -94,7 +79,9 @@ EarlyObserve(s) == /\ Bug = "observeBeforeLock"
 Observe(s) ==
     LET o == obs[s]
         newCount == IF o = NoneFp THEN 0
-                    ELSE IF o = seen THEN (IF count >= 2 THEN 2 ELSE count + 1) ELSE 1
+                    ELSE IF o = seen
+                         THEN (IF count >= 2 THEN 2 ELSE count + 1)
+                         ELSE 1
     IN /\ pc[s] = "held"
        /\ lockHolder = s
        /\ seen' = o
@@ -134,10 +121,12 @@ Report(s) ==
 ReportEnd(s) ==
     /\ pc[s] = "observed"
     /\ EndDue
-    /\ \/ /\ reported' = FALSE
+    /\ \/ /\ reported' = (Bug = "endKeepsReported")
           /\ lastEv' = "end"
           /\ bad' = IF ~(obs1 = NoneFp /\ obs2 = NoneFp)
-                    THEN "NoEndOnOneAbsence" ELSE bad
+                    THEN "NoEndOnOneAbsence"
+                    ELSE IF lastEv # "start" THEN "OneReportPerState"
+                         ELSE bad
        \/ /\ SendFails
           /\ UNCHANGED <<reported, lastEv, bad>>
     /\ UNCHANGED <<world, lockHolder, pc, seen, count, absent, obs,
@@ -161,6 +150,7 @@ TypeOK == /\ world \in Worlds
           /\ lockHolder \in Scanners \cup {"free"}
           /\ count \in 0..2
           /\ seen \in Worlds /\ reported \in BOOLEAN /\ absent \in 0..2
+          /\ lastEv \in {"none", "start", "end"}
 
 NoReportOnOneSighting == bad # "NoReportOnOneSighting"
 NoEndOnOneAbsence == bad # "NoEndOnOneAbsence"

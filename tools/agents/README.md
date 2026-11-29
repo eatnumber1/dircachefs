@@ -1378,6 +1378,22 @@ record or snapshot that cannot be read, or a roster that is no list is an error
 collector accepts the states `idle` and `stalled`, requires `escalate` to be a
 boolean and lists a foreman whose `escalate` is true among the escalations.
 
+
+## liveness_scan
+
+```
+python3 -I tools/agents/liveness_scan.py [--cache-dir DIR] [--dry-run]
+```
+
+The scan behind foreman_session's after-send and after-batch hook
+(docs/plan/notes/liveness-scan-2026-11-07.md). A finding is reported to its
+owner once when its state starts and once when it ends, never while it
+lasts. It writes `liveness_waiting.json` to `$DCFS_DASHBOARD_DIR` (default
+`~/.cache/dcfs-dashboard`) when that directory exists:
+`{"waiting": [{"foreman", "reason", "at"}]}`, the deferred coordinators with
+unread work. Nothing reads it yet (F1274). `--dry-run` prints the findings as
+JSON and sends and kills nothing.
+
 ## admission
 
 ```

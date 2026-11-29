@@ -5395,7 +5395,8 @@ tlc_test(
 # docs/plan/notes/liveness-scan-2026-11-07.md): two scans at once under the
 # ledger lock, a start only at the second sighting of a fingerprint, an end
 # only at the second absence, starts and ends alternate, a send that can
-# fail. The controls read the world before the lock, and end at one absence.
+# fail. The controls read the world before the lock, end at one absence, and
+# keep the state active after its end.
 
 tlc_test(
     name = "liveness_scan_test",
@@ -5425,6 +5426,17 @@ tlc_test(
     timeout = "short",
     config = "known_bugs/liveness_scan_endOnOneAbsence.cfg",
     expect_violation = "Invariant NoEndOnOneAbsence is violated",
+    spec = "MCliveness_scan.tla",
+    srcs = ["liveness_scan.tla"],
+)
+
+tlc_test(
+    name = "known_bug_liveness_scan_endKeepsReported_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/liveness_scan_endKeepsReported.cfg",
+    expect_violation = "Invariant OneReportPerState is violated",
     spec = "MCliveness_scan.tla",
     srcs = ["liveness_scan.tla"],
 )

@@ -60,7 +60,8 @@ inbox is no work for the coordinator, and P3 and P5 count only work.
   a scan, and on 2026-11-15 Corbato got 219 notices in six hours he could
   not act on (Main 491). A deferred coordinator is written to the
   dashboard's `liveness_waiting.json` (`reason`, `at` per coordinator), not
-  to an inbox. Report only. Owner: Corbato.
+  to an inbox; nothing reads that file yet (F1274 adds the dashboard's
+  reader). Report only. Owner: Corbato.
 - P4 denied: the last line of `STATE.drain.log` is a hard
   `permission denied: ...` line and `turns.jsonl` is not newer than the log.
   Report only. Owner: the foreman itself.
@@ -102,7 +103,11 @@ ledger (`~/.cache/dcfs/liveness_scan.json`, under flock) holds, per
 (foreman, predicate): the fingerprint last seen, its sighting count, its
 absence count, whether the state is active and the finding's owner (for the
 end report). A report whose send fails is not marked, so the next scan sends
-it again. The remedy of P1 is applied at the start of its state only. Every
+it again. The remedy of P1 is not a report: it is applied once per
+confirmed fingerprint, the first of a state included, so a CLI killed whose
+replacement hangs again with a new result inside the same state is killed
+too, without a new message (the ledger keeps the fingerprint last remedied;
+the model covers the reports, not the remedy). Every
 report, end and remedy is appended to `~/.cache/dcfs/liveness_scan.log`.
 
 No finding's fingerprint carries the full unread list (P1, P3 and P5: it
@@ -115,8 +120,7 @@ has no session, the one report goes into Lamport's own inbox: a state is
 reported once, so it is one message, not a loop.
 
 Model: `formal/liveness_scan.tla` (concurrent scans under the ledger lock;
-at most one start and one end report per state; remedy only after a second
-sighting; a one-scan flap does not end a state, a changed fingerprint does
+at most one start and one end report per state; a one-scan flap does not end a state, a changed fingerprint does
 not restart it; a failed send is retried).
 
 Lamport's two-hourly cron covers total silence (no event at all).
