@@ -11307,7 +11307,7 @@ class OpencodeBackendTest(unittest.TestCase):
         _, _, (first,) = self._deferring(
             reserve_entry(10.0), single=False,
             review_model="nvidia/reviewer",
-            admission_cmd=self._admission(1, "admission: full\n"))
+            **self._go_jobs())
         first["tried_state"] = {"old": "reading"}
         deferred_launch.write(self.deferred_dir, first)
         code, _, (rec,) = self._deferring(

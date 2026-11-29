@@ -2021,16 +2021,6 @@ def reroute_argv(argv, backend, model, effort):
 head_and_rest = model_chain.head_and_rest
 
 
-def without_detached(source):
-    """`source` with --detach and --detached-run removed before its first
-    `--` (head_and_rest); the rest stays: a flag-like token after `--` is
-    the child's positional, and the saved launch argv of a deferred run
-    must re-run as it was typed."""
-    head, rest = head_and_rest(source)
-    return ([a for a in head if a not in ("--detach", "--detached-run")]
-            + list(rest))
-
-
 @dataclasses.dataclass(frozen=True)
 class RoutedChild:
     """A routed child's saved launch, or its malformed-input refusal."""
@@ -6368,9 +6358,11 @@ def restart_argv(argv):
     which its starter adds as it needs, and less --reservation-id (either
     spelling). That reservation is released when the run is refused, so a
     re-run carrying it would run on a released reservation without asking
-    admission."""
+    admission. Options are removed only before `--`; the positional tail
+    stays unchanged (model_chain.head_and_rest)."""
+    head, rest = head_and_rest(argv)
     kept, skip = [], False
-    for arg in argv:
+    for arg in head:
         if skip:
             skip = False
         elif arg == "--reservation-id":
@@ -6378,7 +6370,7 @@ def restart_argv(argv):
         elif (arg not in ("--detach", "--detached-run")
               and not arg.startswith("--reservation-id=")):
             kept.append(arg)
-    return [sys.executable, "-I", os.path.abspath(__file__)] + kept
+    return [sys.executable, "-I", os.path.abspath(__file__)] + kept + list(rest)
 
 
 def deferred_dir_of(args, environ):
@@ -6919,8 +6911,7 @@ def main(argv, environ=os.environ, reexec=os.execvpe):
                    if key != "DCFS_ORIGINAL_ARGV"}
     outcome = {}
     try:
-        launch_argv = [sys.executable, "-I", os.path.abspath(__file__),
-                       *without_detached(launch.launch_argv)]
+        launch_argv = restart_argv(launch.launch_argv)
         code = run_foreman(
             step=args.step,
             lane=args.lane,
