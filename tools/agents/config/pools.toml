@@ -18,14 +18,14 @@
 #            credit only) reads OpenCode's per-model cost.
 #   reading  the row of the usage panel (usage meters only).
 #   mark     the key in model_availability.json (availability_mark only).
-#   target   the percent admission lets the pool reach by its reset
-#            (default 95).
+#   target   the percent the dashboard shows the pool is to reach by its
+#            reset (default 95). Admission reads neither it nor the reserve
+#            and the ramp below: its line is admission.quota_refusal's.
 #   reserve  points kept back from the target for russ (default 0): whole
 #            at the start of a period, shrinking evenly to nothing when the
-#            ramp starts, so the ceiling is target - reserve x the share of
-#            the period left until the ramp (admission.pool_target).
+#            ramp starts.
 #   period_hours
-#            the period the reserve shrinks over (default 168, a week).
+#            the length of the pool's window (default 168, a week).
 #   ramp_hours, ramp_target
 #            the last hours before the reset (default 0) in which the
 #            reserve is gone and the ceiling is ramp_target (default the

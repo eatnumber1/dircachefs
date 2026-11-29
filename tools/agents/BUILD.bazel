@@ -174,9 +174,6 @@ py_library(
     # (as a dep) to record a launch a full pool defers.
     data = [
         "admission.py",
-        "admission_chain.py",
-        "admission_dependencies.py",
-        "admission_funding.py",
         "admission_policy.py",
         "admission_reservations.py",
         "api_audit.py",
@@ -190,7 +187,6 @@ py_library(
         "codex_meter.py",
         "config/coordinator_roles.toml",
         "config/priority_classes.toml",
-        "config/meter_coverage.json",
         "console_balance.py",
         "cost_data.py",
         "cost_model.py",
@@ -1692,7 +1688,7 @@ py_test(
     ],
 )
 
-# The shared window reservation ledger and its measured costs.
+# The reservation ledger and the waiting set.
 py_library(
     name = "admission_reservations_lib",
     srcs = ["admission_reservations.py"],
@@ -1701,7 +1697,7 @@ py_library(
     deps = [":api_credit_lib"],
 )
 
-# Preferred-work scarcity witnesses, claims and queued turns.
+# Work claims and the rank they give a job in the waiting set.
 py_library(
     name = "admission_policy_lib",
     srcs = ["admission_policy.py"],
@@ -1710,96 +1706,37 @@ py_library(
     deps = [":admission_reservations_lib"],
 )
 
-# The joint supply of a chain's dependent jobs in its leaf pools.
-py_library(
-    name = "admission_dependencies_lib",
-    srcs = ["admission_dependencies.py"],
-    imports = ["."],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":admission_reservations_lib"],
-)
-
-# The dispatch tree and the funding of a coordinator chain.
-py_library(
-    name = "admission_chain_lib",
-    srcs = ["admission_chain.py"],
-    imports = ["."],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [
-        ":admission_reservations_lib",
-        ":tell_lib",
-    ],
-)
-
-py_test(
-    name = "admission_chain_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["admission_chain_test.py"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":admission_chain_lib"],
-)
-
-# Coordinators' and Main's measured cost per dependent job.
-py_library(
-    name = "admission_funding_lib",
-    srcs = ["admission_funding.py"],
-    imports = ["."],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":admission_reservations_lib"],
-)
-
-# Whether a foreman job may start now: a pool's ceiling, its concurrency
-# limit, reservations, scarcity witnesses and chain holds. See README.md in
-# this directory ("admission").
+# Whether a job may start now: a pool's concurrency limit, one screen at a
+# time and its quota line. See README.md in this directory ("admission").
 py_library(
     name = "admission_lib",
     srcs = ["admission.py"],
-    data = [
-        "config/admission.toml",
-        "config/meter_coverage.json",
-    ],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
-        ":admission_chain_lib",
-        ":admission_dependencies_lib",
-        ":admission_funding_lib",
         ":admission_policy_lib",
         ":admission_reservations_lib",
         ":api_credit_lib",
-        ":api_route_lib",
-        ":deferred_launch_lib",
         ":followups_lib",
         ":model_chain_lib",
         ":pick_cost_lib",
         ":priority_class_lib",
-        ":tell_lib",
     ],
 )
 
 py_binary(
     name = "admission",
     srcs = ["admission.py"],
-    data = [
-        "config/admission.toml",
-        "config/meter_coverage.json",
-    ],
     main = "admission.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
-        ":admission_chain_lib",
-        ":admission_dependencies_lib",
-        ":admission_funding_lib",
         ":admission_policy_lib",
         ":admission_reservations_lib",
         ":api_credit_lib",
-        ":api_route_lib",
-        ":deferred_launch_lib",
         ":followups_lib",
         ":model_chain_lib",
         ":pick_cost_lib",
-        ":tell_lib",
+        ":priority_class_lib",
     ],
 )
 

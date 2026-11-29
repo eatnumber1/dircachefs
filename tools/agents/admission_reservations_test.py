@@ -1,67 +1,20 @@
 # SPDX-License-Identifier: MIT
 """Admission CLI transactions with isolated pools, meters and ledger."""
 
-import concurrent.futures
 import datetime
 import io
 import json
 import os
 import tempfile
-import threading
-import types
 import unittest
 from unittest import mock
 
 import admission
-import admission_policy
 import admission_reservations
 import deferred_launch
 
 NOW = datetime.datetime(2026, 11, 14, 12, tzinfo=datetime.timezone.utc)
 RESET = NOW + datetime.timedelta(hours=1)
-
-
-def _drop_use(rows):
-    """Corrupts the first history row: it has no used_pct."""
-    del rows[0]["used_pct"]
-
-
-def _set_use(value):
-    """A corruption that sets the first history row's used_pct to `value`."""
-    def corrupt(rows):
-        rows[0]["used_pct"] = value
-    return corrupt
-
-
-def _drop_reset(rows):
-    """Corrupts the first history row: it has no resets."""
-    del rows[0]["resets"]
-
-
-def _null_reset(rows):
-    """Corrupts the first history row: its resets is null."""
-    rows[0]["resets"] = None
-
-
-def _beside_an_older_valid_row(rows):
-    """Corrupts the first history row's used_pct, after a valid copy of it
-    read an hour before now."""
-    older = dict(rows[0], when=(NOW - datetime.timedelta(hours=1)).isoformat())
-    rows[0]["used_pct"] = "10"
-    rows.insert(0, older)
-
-
-def _reset_less_beside_an_older_valid_row(rows):
-    """Drops the first history row's resets, after a valid copy of it read
-    an hour before now."""
-    older = dict(rows[0], when=(NOW - datetime.timedelta(hours=1)).isoformat())
-    del rows[0]["resets"]
-    rows.insert(0, older)
-
-
-def _append_non_reading(rows):
-    """Adds a history element that is no reading."""
-    rows.append("not a reading")
 
 
 class ReservationTest(unittest.TestCase):
@@ -73,7 +26,6 @@ class ReservationTest(unittest.TestCase):
         self.pools = os.path.join(self.root, "pools.toml")
         self.history = os.path.join(self.root, "history.json")
         self.ledger = os.path.join(self.root, "reservations.json")
-        self.measurements = os.path.join(self.root, "cost-measurements.json")
         with open(self.pools, "w", encoding="utf-8") as stream:
             stream.write('[[pool]]\nname = "one"\nkind = "weekly"\n'
                          'providers = ["test"]\ntarget = 95\n')
@@ -93,7 +45,7 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual(ledger.waiting(), {})
 
     def test_set_reservation_requires_holder_and_valid_kind(self):
-        """formal/admission_waiting_set.tla:TypeOK/Fail identify every hold."""
+        """TypeOK/Fail identify every hold."""
         entry = {"owner": "o", "provider": "test",
                  "created_at": NOW.isoformat(), "charges": {},
                  "slot_pools": ["one"], "kind": "launch"}
@@ -172,7 +124,7 @@ class ReservationTest(unittest.TestCase):
         """A null holder is unclaimed set work; elsewhere it is refused.
 
         A set reservation (one with slot_pools) may be no process's yet
-        (formal/admission_waiting_set.tla:Fail never applies to it); a
+        (Fail never applies to it); a
         reservation without slot_pools always has a holder or none at all.
         """
         entry = {"owner": "o", "provider": "test",
@@ -318,7 +270,6 @@ class ReservationTest(unittest.TestCase):
         ledger.release_dead(os.path.join(self.root, "proc"), launch_and_exit)
         self.assertIn("head", ledger.body["reservations"])
 
-
     def test_reservation_failed_without_a_ledger_is_no_answer(self):
         """A release whose ledger cannot be read or named records nothing,
         exits admission.NOT_CAPACITY and says why, as check does."""
@@ -344,14 +295,14 @@ class ReservationTest(unittest.TestCase):
                                 err.getvalue())
 
     def test_old_ledgers_have_an_empty_waiting_set(self):
-        """formal/admission_waiting_set.tla:Init, existing ledger schema."""
+        """Init, existing ledger schema."""
         ledger = admission_reservations.Ledger({
             "version": 1, "reservations": {}, "breaches": {}})
         self.assertEqual(ledger.waiting(), {})
         self.assertEqual(ledger.body.get("arrivals", 0), 0)
 
     def test_join_keeps_arrival_and_reserve_removes_waiting_atomically(self):
-        """formal/admission_waiting_set.tla:Request/WalkStep/Message."""
+        """Request/WalkStep/Message."""
         ledger = admission_reservations.Ledger({
             "version": 1, "reservations": {}, "breaches": {}})
         argv = ["check", "--pool", "one", "--priority", "3",
@@ -371,7 +322,7 @@ class ReservationTest(unittest.TestCase):
         self.assertFalse(ledger.remove("b"))
 
     def test_malformed_waiting_entries_are_not_silently_dropped(self):
-        """formal/admission_waiting_set.tla:TypeOK."""
+        """TypeOK."""
         entry = {"owner": "o", "kind": "turn", "arrival": 1,
                  "created_at": NOW.isoformat(), "pools": ["one"],
                  "argv": ["check", "--reservation-id", "a"]}
@@ -409,15 +360,6 @@ class ReservationTest(unittest.TestCase):
         status = admission.main(argv, out, err)
         return status, out.getvalue(), err.getvalue()
 
-    def samples(self, points, job_kind="job", pool="one", **extra):
-        rows = [dict({"pool": pool, "job_kind": job_kind, "points": value,
-                      "source": "synthetic dashboard sample " + str(index),
-                      "observed_at": NOW.isoformat(),
-                      "read_at": NOW.isoformat()},
-                     **extra) for index, value in enumerate(points)]
-        with open(self.measurements, "w", encoding="utf-8") as stream:
-            json.dump({"version": 1, "samples": rows}, stream)
-
     def report(self, now=NOW):
         out, err = io.StringIO(), io.StringIO()
         status = admission.main([
@@ -426,8 +368,6 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual((status, err.getvalue()), (0, ""))
         return json.loads(out.getvalue())
 
-
-
     def test_a_report_without_a_ledger_creates_none(self):
         # The listing, not only the ledger: a report must not create the
         # lock file (reservations.json.lock) either.
@@ -435,153 +375,6 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual(self.report()["reservations"], {})
         self.assertFalse(os.path.exists(self.ledger))
         self.assertEqual(sorted(os.listdir(self.root)), before)
-
-    def preferred(self, points=2, **extra):
-        return dict({"id": "preferred", "pool": "one", "priority": 1,
-                     "cost_bound_points": points, "service_seconds": 1,
-                     "ready": True, "committed": True,
-                     "expires_at": RESET.isoformat()}, **extra)
-
-    def session(self, name="foreman-7", messages=1, claims=None):
-        """A coordinator session in a sessions directory, with `messages`
-        waiting in its inbox, the first carrying `claims`."""
-        sessions = os.path.join(self.root, "sessions")
-        state = os.path.join(sessions, name + ".session.json")
-        os.makedirs(state + ".inbox", exist_ok=True)
-        with open(state, "w", encoding="utf-8") as stream:
-            json.dump({"model": "test/model", "backend": "opencode"}, stream)
-        for index in range(messages):
-            path = os.path.join(state + ".inbox", "%020d" % index)
-            with open(path, "w", encoding="utf-8") as stream:
-                stream.write("DECIDING Main: the queued work\n")
-            if claims and index == 0:
-                os.setxattr(path, admission_policy.CLAIMS_ATTR,
-                            json.dumps(claims).encode())
-        return sessions, state
-
-    def turn_samples(self, points=2, seconds=60):
-        self.samples([points], job_kind="turn/cold", service_seconds=seconds)
-
-    def queued_check(self, sessions, extra=()):
-        return self.check(
-            "lower", "2", deciding=False,
-            extra=("--priority", "3", "--queued-from-sessions", sessions,
-                   "--cost-measurements", self.measurements, *extra))
-
-
-    def test_a_waiting_turn_of_unmeasured_cost_is_no_evidence(self):
-        sessions, _ = self.session(claims=[{"owner": "worker", "priority": 1}])
-        self.samples([2], job_kind="job")
-        status, _, why = self.queued_check(sessions)
-        self.assertEqual((status, why), (0, ""))
-
-    def blocked(self, until, claims=None, seconds=60, points=2,
-                tried_at=None, step=None, parent=None):
-        """A deferred launch of test/blocked, a model of pool "one", whose
-        mark lasts `until` (None: until cleared), and the measured cost of
-        a job there; returns the extra check flags that plan with it. `step`
-        and `parent` are the labels the record keeps; the argv puts the step
-        after the flags, where only foreman's parser finds it: the argv has
-        the shape of foreman.py's real launch (python3 -I foreman.py
-        --model X STEP ...)."""
-        deferred = os.path.join(self.root, "deferred")
-        deferred_launch.write(deferred, {
-            "id": "dl-1-blocked", "since": 1, "entries": ["test/blocked"],
-            "argv": ["python3", "-I", "foreman.py", "--model",
-                     "test/blocked", *([step] if step else []), "-p", "x"],
-            "step": step, "parent": parent,
-            "env": {"DCFS_WORK_CLAIMS": json.dumps(
-                claims or [{"owner": "worker", "priority": 1}])},
-            **({} if tried_at is None else {"tried_at": tried_at})})
-        with open(os.path.join(self.root, "marks.json"), "w",
-                  encoding="utf-8") as stream:
-            json.dump({"marks": {"test/blocked": {
-                "until": None if until is None else until.isoformat(),
-                "reason": "rate limited"}}}, stream)
-        if points is not None:
-            self.samples([points], service_seconds=seconds)
-        sessions = os.path.join(self.root, "sessions")
-        os.makedirs(sessions, exist_ok=True)
-        return ("--chain-from", sessions, "--deferred-launches", deferred,
-                "--efforts", os.path.join(self.root, "no-efforts.md"))
-
-
-    def test_blocked_work_that_cannot_run_before_the_reset_holds_nothing(self):
-        # A mark until cleared, one ending too late for the service, and
-        # a cost not measured: none is known demand (Main 514).
-        for until, points in ((None, 2), (RESET - datetime.timedelta(
-                seconds=30), 2), (NOW + datetime.timedelta(minutes=10),
-                                  None)):
-            with self.subTest(until=until, points=points):
-                if os.path.exists(self.measurements):
-                    os.unlink(self.measurements)
-                extra = self.blocked(until, points=points)
-                status, _, why = self.queued_check(
-                    os.path.join(self.root, "none"), extra=extra)
-                self.assertEqual((status, why), (0, ""))
-
-    def test_a_record_being_relaunched_is_no_demand_against_itself(self):
-        # Hamming, Opus seat f971a (2): the sweep relaunches the record
-        # (tried_at now) and its run asks admission for a fallback entry
-        # on the same pool; its own blocked entry must not refuse it.
-        extra = self.blocked(NOW + datetime.timedelta(minutes=10),
-                             tried_at=NOW.timestamp())
-        status, _, why = self.queued_check(os.path.join(self.root, "none"),
-                                           extra=extra)
-        self.assertEqual((status, why), (0, ""))
-
-    def test_blocked_work_is_ranked_by_its_live_claims_only(self):
-        # An expired claim of priority 1 lends the record nothing.
-        extra = self.blocked(NOW + datetime.timedelta(minutes=10), claims=[
-            {"owner": "worker", "priority": 1,
-             "expires_at": (NOW - datetime.timedelta(minutes=1)).isoformat()}])
-        status, _, why = self.queued_check(os.path.join(self.root, "none"),
-                                           extra=extra)
-        self.assertEqual((status, why), (0, ""))
-
-    def outage_rank(self, claim, step=None, parent=None):
-        """What the record of a launch of `step` (on `parent`) with the
-        outage claim `claim` does to a priority-3 job: its check's
-        (status, reason)."""
-        extra = self.blocked(NOW + datetime.timedelta(minutes=10),
-                             claims=[claim], step=step, parent=parent)
-        status, _, why = self.queued_check(os.path.join(self.root, "none"),
-                                           extra=extra)
-        return status, why
-
-
-    def test_a_record_with_a_label_that_is_no_string_is_no_outage_work(self):
-        # A hand-edited record may hold anything in step and parent: such a
-        # label names no row, and the check still answers.
-        claim = {"owner": "outage:F1000", "priority": 1, "outage": "F1000"}
-        for step, parent in ((7, None), (None, ["F1000"]), (True, 1.5)):
-            with self.subTest(step=step, parent=parent):
-                self.assertEqual(self.outage_rank(claim, step, parent),
-                                 (0, ""))
-
-
-    def test_lower_ranked_blocked_work_is_no_witness(self):
-        extra = self.blocked(NOW + datetime.timedelta(minutes=10),
-                             claims=[{"owner": "worker", "priority": 3}])
-        status, _, why = self.check(
-            "first", "2", deciding=False,
-            extra=("--priority", "1", "--cost-measurements",
-                   self.measurements, *extra))
-        self.assertEqual((status, why), (0, ""))
-
-    def test_a_session_is_not_queued_work_against_its_own_turn(self):
-        sessions, state = self.session(
-            claims=[{"owner": "worker", "priority": 1}])
-        self.turn_samples()
-        status, _, why = self.queued_check(
-            sessions, extra=("--session-state", state))
-        self.assertEqual((status, why), (0, ""))
-
-    def test_a_session_with_an_empty_inbox_is_not_queued_work(self):
-        sessions, _ = self.session(messages=0)
-        self.turn_samples()
-        status, _, why = self.queued_check(sessions)
-        self.assertEqual((status, why), (0, ""))
 
     def test_unused_capacity_admits_lower_work_despite_burn_and_class(self):
         with open(self.history, "w", encoding="utf-8") as stream:
@@ -593,38 +386,11 @@ class ReservationTest(unittest.TestCase):
                                     extra=("--coordinator", "Lamport"))
         self.assertEqual((status, why), (0, ""))
 
-    def test_a_preferred_job_does_not_withhold_work_when_both_fit(self):
-        queued = json.dumps([self.preferred(points=1)])
-        status, _, why = self.check("surplus", "1", deciding=False,
-            extra=("--priority", "3", "--queued", queued))
-        self.assertEqual((status, why), (0, ""))
-
-
-    def test_zero_window_admits_fit_work_without_future_holds(self):
-        with open(self.pools, "a", encoding="utf-8") as stream:
-            stream.write("window_seconds = 0\nhold_over_pace = true\n")
-        status, _, why = self.check("instant-fit", "1", deciding=False,
-            extra=("--priority", "3",
-                   "--queued", json.dumps([self.preferred(points=3)])))
-        self.assertEqual((status, why), (0, ""))
-
-
-
-
-
-
-
-
-
-
     def complete(self, key, when):
         self.assertEqual(admission.main([
             "reservation-complete", "--reservation-id", key,
             "--reservations", self.ledger, "--now", when.isoformat()],
             io.StringIO(), io.StringIO()), 0)
-
-
-
 
     def test_a_zero_length_window_keeps_no_reservation(self):
         with open(self.pools, "a", encoding="utf-8") as stream:
@@ -632,46 +398,6 @@ class ReservationTest(unittest.TestCase):
         self.assertEqual(self.check("instant")[0], 0)
         self.assertEqual(self.report()["reservations"], {})
         self.assertEqual(self.report()["breaches"], [])
-
-
-
-
-
-
-
-
-
-
-    def test_a_measured_zero_is_not_the_same_as_unknown_cost(self):
-        self.samples([0])
-        self.assertEqual(self.check("zero-measured", None, extra=(
-            "--cost-measurements", self.measurements))[0], 0)
-        report = self.report()
-        self.assertEqual(report["reservations"], {})
-        self.assertEqual(report["breaches"], [])
-
-
-
-
-
-
-
-    def test_invalid_measurement_shapes_and_costs_are_not_evidence(self):
-        cases = ([2], {"version": True, "samples": []},
-                 {"version": 1, "samples": "none"},
-                 {"version": 1, "samples": [None]})
-        for index, body in enumerate(cases):
-            with open(self.measurements, "w", encoding="utf-8") as stream:
-                json.dump(body, stream)
-            self.assertEqual(self.check("shape" + str(index), None, extra=(
-                "--cost-measurements", self.measurements))[0], 0)
-        for value in (True, -1, float("inf")):
-            self.samples([value])
-            self.assertEqual(self.check("cost" + str(value), None, extra=(
-                "--cost-measurements", self.measurements))[0], 0)
-        self.assertEqual(self.report()["reservations"], {})
-
-
 
     def test_a_reset_a_second_short_of_a_window_ago_is_a_new_window(self):
         week = datetime.timedelta(days=7)
@@ -690,83 +416,12 @@ class ReservationTest(unittest.TestCase):
         status, _, why = self.check("new")
         self.assertEqual(status, 0, why)
 
-
-
-    def two_windows_of_one_meter(self, gone_reset, week_when,
-                                 gone_meter="m"):
-        """Pool `one` (weekly) read at `week_when`, and pool `gone`
-        (session, meter `gone_meter`) last read with a reset at
-        `gone_reset`; both charge the job's provider."""
-        with open(self.pools, "w", encoding="utf-8") as stream:
-            stream.write(
-                '[[pool]]\nname = "one"\nkind = "weekly"\nmeter = "m"\n'
-                'providers = ["test"]\ntarget = 95\n'
-                '[[pool]]\nname = "gone"\nkind = "session"\n'
-                'meter = "%s"\nproviders = ["test"]\n' % gone_meter)
-        hour = datetime.timedelta(hours=1)
-        rows = [{"pool": "gone", "when": (gone_reset - hour).isoformat(),
-                 "resets": gone_reset.isoformat(), "used_pct": 27},
-                # F966: the stale row the dashboard rewrote as fresh.
-                {"pool": "gone", "when": (NOW - hour).isoformat(),
-                 "resets": gone_reset.isoformat(), "used_pct": 27},
-                {"pool": "one", "when": week_when.isoformat(),
-                 "resets": RESET.isoformat(), "used_pct": 10}]
-        with open(self.history, "w", encoding="utf-8") as stream:
-            json.dump(rows, stream)
-
-
-
-
-    def go_pools(self, go_providers, five_reset, week_when,
-                 week_providers=("test",)):
-        """Pool `one`, OpenCode Go's week of `week_providers` (the job's
-        provider), read at `week_when`, and pool `gone`, Go's five-hour
-        window of `go_providers`, whose last row resets at `five_reset`
-        (None: no row, as before the window's first request)."""
-        with open(self.pools, "w", encoding="utf-8") as stream:
-            stream.write(
-                '[[pool]]\nname = "one"\nkind = "weekly"\n'
-                'meter = "opencode_go"\nwindow = "week"\n'
-                'providers = %s\ntarget = 95\n'
-                '[[pool]]\nname = "gone"\nkind = "session"\n'
-                'meter = "opencode_go"\nwindow = "fiveHour"\n'
-                'providers = %s\n' % (json.dumps(list(week_providers)),
-                                      json.dumps(go_providers)))
-        rows = [{"pool": "one", "when": week_when.isoformat(),
-                 "resets": RESET.isoformat(), "used_pct": 10}]
-        if five_reset is not None:
-            read_at = five_reset - datetime.timedelta(hours=1)
-            rows.append({"pool": "gone", "when": read_at.isoformat(),
-                         "resets": five_reset.isoformat(), "used_pct": 27})
-        with open(self.history, "w", encoding="utf-8") as stream:
-            json.dump(rows, stream)
-
-    def unbegun_go_window(self, go_providers):
-        """go_pools with the week read now and the five-hour window ended
-        two days ago, with no request since to begin the next."""
-        self.go_pools(go_providers, NOW - datetime.timedelta(days=2), NOW)
-
-
-
-
-
-
-
-
-
-
-
     def test_boolean_window_lengths_do_not_mean_zero_length(self):
         with open(self.pools, "a", encoding="utf-8") as stream:
             stream.write("window_seconds = false\n")
         status, _, why = self.check("bad-window")
         self.assertEqual(status, admission.NOT_CAPACITY)
         self.assertIn("cannot read the pools file", why)
-
-
-
-
-
 
     def test_a_corrupt_ledger_is_no_answer_not_an_empty_budget(self):
         with open(self.ledger, "w", encoding="utf-8") as stream:
@@ -806,128 +461,12 @@ class ReservationTest(unittest.TestCase):
         self.assertIn("no answer", why)
 
 
-def at(minutes):
-    return NOW + datetime.timedelta(minutes=minutes)
-
-
-class ChainFundingTest(unittest.TestCase):
-    """Main (on the claude provider's "cmax") dispatches through Brooks (on
-    "max") and Gray (on "plus") to workers on "w"; two of Gray's worker
-    launches wait. Each level reserves its
-    measured tokens per job at its live seat's rate (Main 392-393,
-    formal/admission_chain_reference.tla)."""
-
-    def setUp(self):
-        root = tempfile.TemporaryDirectory()
-        self.addCleanup(root.cleanup)
-        self.root = root.name
-        path = self.path
-        self.pools(1)
-        self.meter(90)
-        sessions = path("sessions")
-        os.makedirs(sessions)
-        self.brooks = os.path.join(sessions, "foreman-15.session.json")
-        self.gray = os.path.join(sessions, "foreman-17.session.json")
-        for state, model in ((self.brooks, "coord/top"),
-                             (self.gray, "sub/model")):
-            with open(state, "w", encoding="utf-8") as stream:
-                json.dump({"model": model, "backend": "opencode"}, stream)
-        with open(path("efforts.md"), "w", encoding="utf-8") as stream:
-            stream.write("| product | Brooks (foreman-15) |\n"
-                         "| durability | Gray (foreman-17; sub-foreman of "
-                         "Brooks) |\n")
-        deferred = path("deferred")
-        os.makedirs(deferred)
-        for index in range(2):
-            with open(os.path.join(deferred, "dl-%d.json" % index), "w",
-                      encoding="utf-8") as stream:
-                json.dump({"id": "dl-%d" % index, "since": index,
-                           "argv": ["--model", "worker/m", "--single"],
-                           "env": {"DCFS_DISPATCHER_STATE": self.gray}},
-                          stream)
-        with open(path("measurements.json"), "w", encoding="utf-8") as stream:
-            json.dump({"version": 1, "samples": [], "rates": {
-                pool: {"points_per_read": 1e-6}
-                for pool in ("max", "plus", "w", "cmax")},
-                "funding": {"chain": {
-                    "main": {"tokens_per_job": 1e6},
-                    "brooks": {"tokens_per_job": 1e6},
-                    "gray": {"tokens_per_job": 1e6}},
-                    "samples": [{"model": "worker/m",
-                                 "worker_costs": {"w": 1},
-                                 "worker_service_seconds": 60}]}}, stream)
-
-    def path(self, name):
-        return os.path.join(self.root, name)
-
-    def pools(self, slots):
-        """`slots` is the worker pool's concurrency; None is a metered pool
-        with no slot limit."""
-        with open(self.path("pools.toml"), "w", encoding="utf-8") as stream:
-            for name, provider in (("max", "coord"), ("plus", "sub"),
-                                   ("w", "worker"), ("cmax", "claude")):
-                stream.write('[[pool]]\nname = "%s"\nkind = "weekly"\n'
-                             'providers = ["%s"]\ntarget = 95\n'
-                             % (name, provider))
-                if name == "w" and slots is not None:
-                    stream.write("concurrency = %d\n" % slots)
-
-    def meter(self, used):
-        with open(self.path("history.json"), "w", encoding="utf-8") as stream:
-            json.dump([{"pool": pool, "when": NOW.isoformat(),
-                        "resets": RESET.isoformat(),
-                        "used_pct": used if pool == "max" else 0}
-                       for pool in ("max", "plus", "w", "cmax")], stream)
-
-    def check(self, bound, state=None, chain=True, key="job",
-              model="coord/other"):
-        out, err = io.StringIO(), io.StringIO()
-        argv = ["check", "--model", model, "--priority", "1",
-                "--pools", self.path("pools.toml"),
-                "--history", self.path("history.json"),
-                "--reservations", self.path("reservations.json"),
-                "--availability", self.path("marks.json"),
-                "--reservation-id", key, "--cost-bound-points", str(bound),
-                "--cost-measurements", self.path("measurements.json"),
-                "--now", NOW.isoformat()]
-        if chain:
-            argv += ["--chain-from", self.path("sessions"),
-                     "--efforts", self.path("efforts.md"),
-                     "--deferred-launches", self.path("deferred")]
-        if state:
-            argv += ["--session-state", state]
-        status = admission.main(argv, out, err)
-        return status, err.getvalue()
-
-    def report(self):
-        out = io.StringIO()
-        admission.main(["reservation-report", "--reservations",
-                        self.path("reservations.json"),
-                        "--now", NOW.isoformat()], out, io.StringIO())
-        return json.loads(out.getvalue())
-
-    def test_without_chain_inputs_the_same_work_is_admitted(self):
-        # The control of the next test: only the chain's hold refuses it.
-        self.assertEqual(self.check(4, chain=False)[0], 0)
-
-
-
-
-
-
-
-    def test_the_reserving_coordinator_spends_its_own_reservation(self):
-        self.assertEqual(self.check(4, state=self.brooks)[0], 0)
-
-
-
 class TwoModelJobTest(unittest.TestCase):
     """A job of two models is one entry priced per pool
     (docs/plan/notes/f1100-waiting-set.md, "A job of two models").
 
-    formal/MC_admission_waiting_set_tokens.tla:CellCostByPool costs the
-    large entry 3 on pA and 1 on pB; the known bug onePrice charges every
-    pool one cost. Here pool pa's bound is 3 and pb's is 1."""
+    Nothing is priced now (F1276); the pools keep their old bounds, which
+    admission does not read."""
 
     def setUp(self):
         root = tempfile.TemporaryDirectory()
@@ -937,7 +476,6 @@ class TwoModelJobTest(unittest.TestCase):
         self.history = os.path.join(self.root, "history.json")
         self.ledger = os.path.join(self.root, "reservations.json")
         self.marks = os.path.join(self.root, "marks.json")
-        self.measurements = os.path.join(self.root, "measurements.json")
         self.write_pools({"pa": 3, "pb": 1})
         self.meter(50)
 
@@ -951,15 +489,6 @@ class TwoModelJobTest(unittest.TestCase):
                     'providers = ["%s"]\ntarget = 95\n' % (name, name))
                 if bound is not None:
                     stream.write("job_cost_bound_points = %d\n" % bound)
-
-    def measured(self, points):
-        """The measured maximum of a job on each pool, by pool name."""
-        with open(self.measurements, "w", encoding="utf-8") as stream:
-            json.dump({"version": 1, "samples": [
-                {"pool": pool, "job_kind": "job", "points": value,
-                 "source": "synthetic dashboard sample",
-                 "observed_at": NOW.isoformat(), "read_at": NOW.isoformat()}
-                for pool, value in points.items()]}, stream)
 
     def mark(self, *models):
         with open(self.marks, "w", encoding="utf-8") as stream:
@@ -986,19 +515,9 @@ class TwoModelJobTest(unittest.TestCase):
         status = admission.main(argv, out, err)
         return status, out.getvalue(), err.getvalue()
 
-    def charges(self):
-        body = admission_reservations.read(self.ledger).body
-        return {pool: charge["points"] for pool, charge in
-                body["reservations"]["job"]["charges"].items()}
-
     def reservation(self):
         return admission_reservations.read(self.ledger).body[
             "reservations"]["job"]
-
-
-
-
-
 
     def test_a_mark_on_any_model_refuses_the_job(self):
         for marked in ("pa/worker", "pb/review"):
@@ -1067,8 +586,6 @@ class TwoModelJobTest(unittest.TestCase):
         status, out, err = self.check("pa/worker", "pb/review")
         self.assertEqual((status, out), (admission.NOT_CAPACITY, ""))
         self.assertEqual(err.count("cannot read the marks"), 1, err)
-
-
 
 
 LAUNCH = {"argv": ["python3", "-I", "tools/agents/foreman.py", "F1", "29",
@@ -1215,7 +732,7 @@ class LaunchTest(unittest.TestCase):
                     admission_reservations.Ledger(ledger.body)
 
     def test_a_rejoin_never_drops_a_launch(self):
-        # formal/admission_waiting_set.tla:Request joins only an absent
+        # Request joins only an absent
         # entry, so the model has no rejoin of a launch; the code refuses
         # one that would lose the launch object.
         for kind in ("launch", "turn"):
@@ -1244,8 +761,6 @@ class LaunchTest(unittest.TestCase):
                 self.assertFalse(
                     lower.endswith(("_key", "_token")) or "cookie" in lower
                     or "auth" in lower, name)
-
-
 
     def test_a_launch_that_is_not_a_launch_object_is_no_answer(self):
         launches = {"not JSON": "{not json", "null": "null",
@@ -1320,8 +835,18 @@ class LedgerRetentionTest(unittest.TestCase):
                 "version": 1, "reservations": {}, "breaches": {"e": event}})
 
 
-class MeasuredCoverageTest(unittest.TestCase):
-    def test_completion_cli_records_an_end_and_keeps_uncertain_spend(self):
+class CompletionTest(unittest.TestCase):
+    def ledger(self):
+        ledger = admission_reservations.Ledger({
+            "version": 1, "reservations": {}, "breaches": {}})
+        ledger.reserve("turn", "owner", "provider", {}, NOW, hold_slots=True,
+                       holder={"pid": 1, "start_time": "1"})
+        return ledger
+
+    def ended(self, ledger):
+        return ledger.body["reservations"]["turn"]["completed_at"]
+
+    def test_completion_cli_records_an_end(self):
         with tempfile.TemporaryDirectory() as root:
             path = os.path.join(root, "reservations.json")
             admission_reservations.write(path, self.ledger().body)
@@ -1331,360 +856,26 @@ class MeasuredCoverageTest(unittest.TestCase):
                 io.StringIO(), error)
             self.assertEqual((status, error.getvalue()), (0, ""))
             with admission_reservations.transaction(path) as ledger:
-                self.assertEqual(ledger.body["reservations"]["turn"][
-                    "completed_at"], NOW.isoformat())
-                self.assertEqual(ledger.reserved("measured"), 2)
-
-    def ledger(self):
-        ledger = admission_reservations.Ledger({
-            "version": 1, "reservations": {}, "breaches": {}})
-        ledger.reserve("turn", "owner", "provider", {
-            pool: {"points": 2, "window_end": RESET.isoformat()}
-            for pool in ("measured", "unknown")}, NOW)
-        return ledger
-
-    def evidence(self, **extra):
-        return {"version": 1, "coverage": {"measured": dict({
-            "lag_seconds": 60, "source": "synthetic lag fixture",
-            "observed_at": NOW.isoformat(), "read_at": NOW.isoformat()},
-            **extra)}}
-
-    def reading(self, ledger, seconds, reset=RESET):
-        ledger.observe("measured", {"used_pct": 92,
-            "when": (NOW + datetime.timedelta(seconds=seconds)).isoformat(),
-            "resets": reset.isoformat()})
-
-    def test_release_needs_completion_lag_and_a_covering_meter(self):
-        ledger = self.ledger()
-        self.reading(ledger, 120)
-        ledger.reconcile(NOW + datetime.timedelta(seconds=120), self.evidence())
-        self.assertEqual(ledger.reserved("measured"), 2)
-        ledger.complete("turn", NOW + datetime.timedelta(seconds=10))
-        self.reading(ledger, 69)
-        ledger.reconcile(NOW + datetime.timedelta(seconds=120), self.evidence())
-        self.assertEqual(ledger.reserved("measured"), 2)
-        self.reading(ledger, 70)
-        ledger.reconcile(NOW + datetime.timedelta(seconds=120), self.evidence())
-        self.assertEqual(ledger.reserved("measured"), 0)
-        self.assertEqual(ledger.reserved("unknown"), 2)
-        event, = [item for item in ledger.report(NOW)["breaches"]
-                  if item["kind"] == "meter covered"]
-        self.assertEqual((event["reservation"], event["pool"], event["source"]),
-                         ("turn", "measured", "synthetic lag fixture"))
-
-    def test_absent_invalid_or_future_coverage_evidence_keeps_the_charge(self):
-        # Kept only until the assumed hour (UNMEASURED_LAG_SECONDS) passes:
-        # this reconciles 120 s after completion. After the hour these
-        # inputs release:
-        # test_no_valid_coverage_entry_releases_at_the_assumed_hour.
-        for evidence in (None, {}, self.evidence(source=""),
-                         self.evidence(lag_seconds=-1),
-                         self.evidence(lag_seconds=True),
-                         self.evidence(read_at=RESET.isoformat())):
-            ledger = self.ledger()
-            ledger.complete("turn", NOW)
-            self.reading(ledger, 120)
-            ledger.reconcile(NOW + datetime.timedelta(seconds=120), evidence)
-            self.assertEqual(ledger.reserved("measured"), 2)
-
-    def test_no_valid_coverage_entry_releases_at_the_assumed_hour(self):
-        # F983 (Main 491): a completed charge never holds its pool to the
-        # window's end. The dashboard drops an invalid calibration
-        # (admission._coverage), and a file with none has no coverage key
-        # (Hamming's seat f983b), so every pool without a valid entry gets
-        # the assumed hour; holding them to the reset was the outage.
-        later = NOW + datetime.timedelta(days=1)
-        hours = 2 * admission_reservations.UNMEASURED_LAG_SECONDS
-        cases = (("no file", None),
-                 ("no coverage key", {"version": 1, "samples": []}),
-                 ("empty source", self.evidence(source="")),
-                 ("negative lag", self.evidence(lag_seconds=-1)),
-                 ("boolean lag", self.evidence(lag_seconds=True)),
-                 ("future read", self.evidence(read_at=later.isoformat())),
-                 ("version 2", dict(self.evidence(), version=2)))
-        for name, evidence in cases:
-            with self.subTest(name):
-                ledger = admission_reservations.Ledger({
-                    "version": 1, "reservations": {}, "breaches": {}})
-                ledger.reserve("turn", "owner", "provider", {"measured": {
-                    "points": 2, "window_end": later.isoformat()}}, NOW)
-                ledger.complete("turn", NOW)
-                self.reading(ledger, hours, later)
-                ledger.reconcile(NOW + datetime.timedelta(seconds=hours),
-                                 evidence)
-                self.assertEqual(ledger.reserved("measured"), 0)
-
-    def test_the_tracked_claude_week_lag_releases_and_not_before(self):
-        # F1103: the tracked calibration names the Claude week's measured
-        # lag (docs/plan/notes/f983-release-completed-charges.md, "F1103:
-        # the Claude week's release lag"), so a completed charge releases at
-        # a reading that lag after its end, not at the assumed hour.
-        with open(admission.DEFAULT_COVERAGE, encoding="utf-8") as stream:
-            body = json.load(stream)
-        pool = "Claude week"
-        entry = body["coverage"].get(pool)
-        self.assertIsNotNone(entry, "no tracked coverage entry for " + pool)
-        ended = admission_reservations.instant(entry["read_at"]) + (
-            datetime.timedelta(days=1))
-        window_end = ended + datetime.timedelta(days=5)
-        evidence = admission_reservations.measured_coverage(body, pool, ended)
-        self.assertIsNotNone(evidence)
-        lag = evidence["lag_seconds"]
-        self.assertLess(lag, admission_reservations.UNMEASURED_LAG_SECONDS)
-        for after, held in ((lag - 1, 2), (lag, 0)):
-            with self.subTest(after=after):
-                ledger = admission_reservations.Ledger({
-                    "version": 1, "reservations": {}, "breaches": {}})
-                ledger.reserve("turn", "owner", "provider", {pool: {
-                    "points": 2, "window_end": window_end.isoformat()}},
-                    ended - datetime.timedelta(minutes=5))
-                ledger.complete("turn", ended)
-                at = ended + datetime.timedelta(seconds=after)
-                ledger.observe(pool, {"used_pct": 50, "when": at.isoformat(),
-                                      "resets": window_end.isoformat()})
-                ledger.reconcile(at, body)
-                self.assertEqual(ledger.reserved(pool), held)
-
-    def test_wrong_window_and_future_meters_cannot_cover_a_charge(self):
-        for seconds, reset in ((120, RESET + datetime.timedelta(days=1)),
-                               (121, RESET)):
-            ledger = self.ledger()
-            ledger.complete("turn", NOW)
-            self.reading(ledger, seconds, reset)
-            ledger.reconcile(NOW + datetime.timedelta(seconds=120),
-                             self.evidence())
-            self.assertEqual(ledger.reserved("measured"), 2)
+                self.assertEqual(self.ended(ledger), NOW.isoformat())
 
     def test_a_repeated_completion_cannot_move_the_recorded_end_earlier(self):
         ledger = self.ledger()
         ended = NOW + datetime.timedelta(seconds=60)
         ledger.complete("turn", ended)
         ledger.complete("turn", NOW)
-        self.reading(ledger, 119)
-        ledger.reconcile(NOW + datetime.timedelta(seconds=120), self.evidence())
-        self.assertEqual(ledger.reserved("measured"), 2)
+        self.assertEqual(self.ended(ledger), ended.isoformat())
 
     def test_a_later_repeated_completion_moves_the_recorded_end_later(self):
-        # Why foreman_session.drain_held completes a turn once (Main 666): a
-        # second completion at a live CLI's exit would hold the charge
-        # its lag past that exit, not past the turn's result.
         ledger = self.ledger()
+        ended = NOW + datetime.timedelta(seconds=60)
         ledger.complete("turn", NOW)
-        ledger.complete("turn", NOW + datetime.timedelta(seconds=60))
-        self.reading(ledger, 119)
-        ledger.reconcile(NOW + datetime.timedelta(seconds=120), self.evidence())
-        self.assertEqual(ledger.reserved("measured"), 2)
+        ledger.complete("turn", ended)
+        self.assertEqual(self.ended(ledger), ended.isoformat())
 
-
-class MeasurementTest(unittest.TestCase):
-    """The producer of cost measurements: a pool's points per cached read,
-    fitted from its meter and the logged turns that drew on it (F949)."""
-
-    def reading(self, minutes, used, reset=RESET):
-        return {"pool": "one", "when": at(minutes).isoformat(),
-                "used_pct": used, "resets": reset.isoformat()}
-
-    def steps(self, *spec):
-        """(start minute, end minute, cached reads) per step."""
-        events = []
-        for start, end, reads in spec:
-            events.append((at(start).timestamp(), "start", 0))
-            events.append((at(end).timestamp(), "finish", reads))
-        return events
-
-    def measure(self, history, logs, now=None):
-        return admission_reservations.measure(
-            history, {"one": logs}, now or at(60))
-
-    def test_a_sole_consumers_reads_fit_the_meters_rise(self):
-        history = [self.reading(0, 0), self.reading(10, 10),
-                   self.reading(20, 30)]
-        logs = {"session-a": self.steps((1, 2, 1_000_000),
-                                        (12, 15, 2_000_000))}
-
-        body = self.measure(history, logs)
-
-        self.assertEqual(body["version"], 1)
-        self.assertAlmostEqual(body["rates"]["one"]["points_per_read"], 1e-5)
-        self.assertEqual(body["rates"]["one"]["intervals"], 2)
-        points = sorted(sample["points"] for sample in body["samples"])
-        self.assertEqual([round(value, 6) for value in points], [10.0, 20.0])
-        sample = admission_reservations.measured_maximum(
-            body, "one", "turn/cold", at(60))
-        self.assertAlmostEqual(sample["points"], 20.0)
-        self.assertEqual(sample["service_seconds"], 180)
-        self.assertIn("session-a", sample["source"])
-
-    def test_steps_apart_by_more_than_the_gap_are_separate_turns(self):
-        history = [self.reading(0, 0), self.reading(30, 30)]
-        logs = {"session-a": self.steps((1, 2, 1_000_000), (3, 4, 1_000_000),
-                                        (20, 21, 1_000_000))}
-
-        body = self.measure(history, logs)
-
-        self.assertEqual(
-            sorted(round(sample["points"], 6) for sample in body["samples"]),
-            [10.0, 20.0])
-
-    def test_turn_stamps_split_turns_however_long_a_step_waits(self):
-        # foreman_session stamps each turn's start; a step that starts long
-        # after the one before it (a long build) is still the same turn.
-        history = [self.reading(0, 0), self.reading(30, 30)]
-        events = ([(at(1).timestamp(), "turn", 0)]
-                  + self.steps((1, 2, 1_000_000), (12, 13, 1_000_000))
-                  + [(at(20).timestamp(), "turn", 0)]
-                  + self.steps((20, 21, 1_000_000)))
-
-        body = self.measure(history, {"session-a": events})
-
-        self.assertEqual(
-            sorted(round(sample["points"], 6) for sample in body["samples"]),
-            [10.0, 20.0])
-
-    def test_a_rise_with_no_logged_read_is_reported_not_fitted(self):
-        history = [self.reading(0, 0), self.reading(10, 10),
-                   self.reading(20, 25)]
-        logs = {"session-a": self.steps((1, 2, 1_000_000))}
-
-        body = self.measure(history, logs)
-
-        self.assertAlmostEqual(body["rates"]["one"]["points_per_read"], 1e-5)
-        self.assertEqual(body["rates"]["one"]["unlogged_rise"], 15)
-
-    def test_future_meter_growth_does_not_calibrate_a_funding_rate(self):
-        history = [self.reading(0, 0), self.reading(10, 10),
-                   self.reading(20, 90)]
-        logs = {"session-a": self.steps((1, 2, 1_000_000),
-                                         (12, 13, 1_000_000))}
-        body = self.measure(history, logs, now=at(15))
-        self.assertAlmostEqual(body["rates"]["one"]["points_per_read"], 1e-5)
-        self.assertEqual(body["rates"]["one"]["intervals"], 1)
-
-    def test_a_reset_is_not_a_rise_and_starts_a_new_window(self):
-        later = RESET + datetime.timedelta(hours=5)
-        history = [self.reading(0, 80), self.reading(10, 90),
-                   self.reading(20, 5, reset=later),
-                   self.reading(30, 15, reset=later)]
-        logs = {"session-a": self.steps((1, 2, 1_000_000),
-                                        (21, 22, 1_000_000))}
-
-        body = self.measure(history, logs)
-
-        self.assertAlmostEqual(body["rates"]["one"]["points_per_read"], 1e-5)
-        self.assertEqual(body["rates"]["one"]["intervals"], 2)
-
-    def test_the_measure_command_reads_opencode_turn_logs_into_samples(self):
-        root = tempfile.TemporaryDirectory()
-        self.addCleanup(root.cleanup)
-        pools = os.path.join(root.name, "pools.toml")
-        with open(pools, "w", encoding="utf-8") as stream:
-            stream.write('[[pool]]\nname = "one"\nkind = "weekly"\n'
-                         'providers = ["test"]\ntarget = 95\n')
-        history = os.path.join(root.name, "history.json")
-        with open(history, "w", encoding="utf-8") as stream:
-            json.dump([self.reading(0, 0), self.reading(10, 10)], stream)
-        sessions = os.path.join(root.name, "sessions")
-        os.makedirs(sessions)
-        state = os.path.join(sessions, "foreman-20.session.json")
-        with open(state, "w", encoding="utf-8") as stream:
-            json.dump({"model": "test/model", "backend": "opencode"}, stream)
-        with open(state + ".turns.jsonl", "w", encoding="utf-8") as stream:
-            for kind, minute, reads in (("step_start", 1, None),
-                                        ("step_finish", 2, 1_000_000)):
-                part = {"tokens": {"cache": {"read": reads}}} if reads else {}
-                stream.write(json.dumps({
-                    "type": kind, "timestamp": int(at(minute).timestamp()
-                                                   * 1000),
-                    "part": part}) + "\n")
-            stream.write("not json\n")
-        out_path = os.path.join(root.name, "cost_measurements.json")
-        coverage = {"one": {"lag_seconds": 60,
-                     "source": "synthetic calibration",
-                     "observed_at": at(0).isoformat(),
-                     "read_at": at(0).isoformat()}}
-        with open(out_path, "w", encoding="utf-8") as stream:
-            json.dump({"version": 1, "coverage": coverage}, stream)
-
-        out, err = io.StringIO(), io.StringIO()
-        status = admission.main([
-            "measure", "--sessions", sessions, "--pools", pools,
-            "--runs", os.path.join(root.name, "runs"),
-            "--history", history, "--out", out_path,
-            "--now", at(60).isoformat()], out, err)
-
-        self.assertEqual((status, err.getvalue()), (0, ""))
-        with open(out_path, encoding="utf-8") as stream:
-            body = json.load(stream)
-        sample = admission_reservations.measured_maximum(
-            body, "one", "turn/cold", at(60))
-        self.assertAlmostEqual(sample["points"], 10.0)
-        self.assertEqual(sample["service_seconds"], 60)
-        self.assertIn("foreman-20", sample["source"])
-        self.assertEqual(body["coverage"], coverage)
-
-    def test_a_pool_with_no_logged_reads_has_no_rate_and_no_sample(self):
-        history = [self.reading(0, 0), self.reading(10, 10)]
-
-        body = self.measure(history, {})
-
-        self.assertNotIn("one", body["rates"])
-        self.assertEqual(body["samples"], [])
-        self.assertIsNone(admission_reservations.measured_maximum(
-            body, "one", "turn/cold", at(60)))
-
-    def claude_logs(self, events):
-        root = tempfile.TemporaryDirectory()
-        self.addCleanup(root.cleanup)
-        state = os.path.join(root.name, "foreman-20.session.json")
-        with open(state, "w", encoding="utf-8") as stream:
-            json.dump({"model": "max/opus", "backend": "claude"}, stream)
-        with open(state + ".turns.jsonl", "w", encoding="utf-8") as stream:
-            for event in events:
-                stream.write(json.dumps(event) + "\n")
-        return admission.turn_logs(root.name, [
-            {"name": "one", "providers": ["claude"]}], at(60))
-
-    def stamp(self, kind, minute):
-        return {"type": "dcfs_turn", "event": kind,
-                "timestamp": int(at(minute).timestamp() * 1000)}
-
-    def result(self, reads):
-        return {"type": "result", "usage": {"cache_read_input_tokens": reads,
-                "input_tokens": 999, "output_tokens": 999,
-                "cache_creation_input_tokens": 999}}
-
-    def test_claude_result_reads_are_charged_at_the_stamped_turn_end(self):
-        events = [self.stamp("start", 1),
-                  {"type": "assistant", "message": {"usage": {
-                      "cache_read_input_tokens": 1_000_000}}},
-                  self.result(1_000_000),
-                  self.stamp("end", 3), self.stamp("start", 4),
-                  self.result(2_000_000), self.stamp("end", 7)]
-        logs = self.claude_logs(events)
-        body = admission_reservations.measure(
-            [self.reading(0, 0), self.reading(10, 30)], logs, at(60))
-        self.assertEqual([sample["points"] for sample in body["samples"]],
-                         [10, 20])
-        self.assertEqual([sample["service_seconds"] for sample in
-                          body["samples"]], [120, 180])
-        self.assertEqual(body["samples"][0]["observed_at"], at(3).isoformat())
-
-    def test_unstamped_incomplete_or_invalid_claude_usage_is_no_evidence(self):
-        for events in ([self.result(1_000_000)],
-                       [self.stamp("start", 1), self.result(1_000_000)],
-                       [self.result(1_000_000), self.stamp("end", 3)],
-                       [self.stamp("start", 1), self.result(-1),
-                        self.stamp("end", 3)],
-                       [self.stamp("start", 1), self.result(True),
-                        self.stamp("end", 3)],
-                       [self.stamp("start", 3), self.result(1_000_000),
-                        self.stamp("end", 1)]):
-            with self.subTest(events=events):
-                logs = self.claude_logs(events)
-                body = admission_reservations.measure(
-                    [self.reading(0, 0), self.reading(10, 30)], logs, at(60))
-                self.assertEqual(body["samples"], [])
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_reconcile_drops_a_completed_reservation(self):
+        ledger = self.ledger()
+        ledger.reconcile(NOW)
+        self.assertIn("turn", ledger.body["reservations"])
+        ledger.complete("turn", NOW)
+        ledger.reconcile(NOW)
+        self.assertEqual(ledger.body["reservations"], {})

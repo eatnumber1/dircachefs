@@ -50,10 +50,6 @@ third_party/tcl/tclsh_test.py
 third_party/tlaplus/tlc_test_runner_test.py
 tools/agents/admission.py
 tools/agents/admission_adversary_test.py
-tools/agents/admission_chain.py
-tools/agents/admission_chain_test.py
-tools/agents/admission_dependencies.py
-tools/agents/admission_funding.py
 tools/agents/admission_policy.py
 tools/agents/admission_reservations.py
 tools/agents/admission_reservations_test.py
@@ -297,9 +293,6 @@ tools/totw_citations_test.py
 //third_party/llvm:extract_lib
 //third_party/sqlite_src:gen_sources
 //tools/agents:admission
-//tools/agents:admission_chain_lib
-//tools/agents:admission_dependencies_lib
-//tools/agents:admission_funding_lib
 //tools/agents:admission_lib
 //tools/agents:admission_policy_lib
 //tools/agents:admission_reservations_lib

@@ -39,7 +39,6 @@ import sys
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import admission  # noqa: E402
 import cost_data  # noqa: E402
 import dashboard_base as base  # noqa: E402
 import dashboard_lanes as lanes  # noqa: E402
@@ -196,9 +195,6 @@ class Env(lanes.Env):
     pools_path: str = ""
     chains: str = ""
     trial_draft: str = ""
-    # The coordinator sessions whose turn logs price queued turns
-    # (admission.py measure, F949); empty measures nothing.
-    sessions: str = ""
     # Main's private table of russ's open questions; empty means there is
     # none to read (a test, or a machine without the file).
     read_meters: bool = False
@@ -240,7 +236,6 @@ class Env(lanes.Env):
             chains=model_chain.chains_path(None, environ),
             trial_draft=os.path.join(home, ".cache", "dcfs-trial",
                                      "dec-scores-draft.md"),
-            sessions=cache,
             wake_script=os.path.join(home, ".config", "dcfs",
                                      "wake-orchestrator.sh"),
             followups_attempted=os.path.join(
@@ -2584,39 +2579,6 @@ COLLECTORS = [
 ]
 
 
-def read_measure_inputs(env):
-    """Reads what grew in the coordinators' turn logs and Main's
-    transcripts before the refresh takes the dashboard lock (F1000): the
-    read is slow, and the lock holds up every other writer, so
-    write_cost_measurements, under the lock, reads only what grew since."""
-    if env.sessions:
-        admission.read_ahead(
-            env.sessions, admission.funding.main_transcripts(
-                env.projects_dir, env.main_repo),
-            env.path("cost_measurements.json"),
-            admission.parse_time(env.current_time()))
-
-
-def write_cost_measurements(env, state):
-    """Writes cost_measurements.json beside the history just folded
-    (admission.py measure, F949): the price of a queued turn is a function
-    of each new reading, so it is measured here, with no timer of its own.
-    A failure is one line of `errors`; the refresh goes on."""
-    if not env.sessions:
-        return
-    errors = io.StringIO()
-    status = admission.main(
-        ["measure", "--sessions", env.sessions, "--pools", env.pools_path,
-         "--runs", env.foreman_runs,
-         "--main-transcripts", admission.funding.main_transcripts(
-             env.projects_dir, env.main_repo),
-         "--history", env.path("pools_history.json"),
-         "--out", env.path("cost_measurements.json"),
-         "--now", env.current_time()], io.StringIO(), errors)
-    if status:
-        state["errors"].append("measure: %s" % errors.getvalue().strip())
-
-
 def refresh(env, read_meters=False):
     """Collects every section, writes state.json and returns the state.
 
@@ -2642,7 +2604,6 @@ def refresh(env, read_meters=False):
             state["stale"].append(name)
             state[name] = previous.get(name, copy.deepcopy(empty))
     wake_for_followups(env, state)
-    write_cost_measurements(env, state)
     state["errors"] += ["tools: %s" % m for m in env.missing.values()]
     lanes.write_atomic(env.path("state.json"),
                        json.dumps(state, indent=2) + "\n")
@@ -3867,7 +3828,6 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr, env=None):
     env.stderr = stderr
     if args.command == "show":
         return show(env, stdout, stderr)
-    read_measure_inputs(env)
     try:
         with lanes.lock(env):
             state = refresh(env, read_meters=args.read_meters)

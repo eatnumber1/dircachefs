@@ -174,7 +174,7 @@ gap: flight_recorder | formal/flight_recorder.tla is written before its code (S1
 # (admission.quota_refusal, docs/rules/process/pace-claude-quota.md) reads one
 # meter against one line and keeps no state. Row F531 is the gap of a foreman
 # in a lane sandbox.
-admission | tools/agents/admission.py, tools/agents/admission_policy.py, tools/agents/admission_chain.py, tools/agents/admission_dependencies.py, tools/agents/admission_funding.py | formal/admission_one_slot.tla | -
+admission | tools/agents/admission.py, tools/agents/admission_policy.py | formal/admission_one_slot.tla | -
 gap: admission | formal/admission_one_slot.tla models the limit on running jobs, with no trace (admission.py emits no events a trace spec could replay); the quota rule is stateless and has no model (F1276 deleted the models of the reservations in points, the pacing and the chains with their code); overshoot from a foreman in a lane sandbox (its own PID namespace) is not modelled and stays row F531's
 
 # The admission reservation ledger: one JSON file rewritten under a flock at

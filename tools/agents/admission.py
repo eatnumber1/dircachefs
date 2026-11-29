@@ -1,21 +1,14 @@
 # SPDX-License-Identifier: MIT
-"""Whether a foreman job may start now (F430, F494, F941).
+"""Whether a job or a coordinator's turn may start now (F1276).
 
     admission.py check (--pool NAME | --model MODEL ...) --priority N
-        [--turn cold|warm] [--queued-at WHEN]
-        [--running PROVIDER_OR_MODEL ...]
-        [--running-from-proc ROOT [--exclude-pid PID ...]] [--queued JSON]
+        [--turn cold|warm] [--job-kind KIND] [--running PROVIDER_OR_MODEL ...]
+        [--running-from-proc ROOT [--exclude-pid PID ...]] [--hold-slot]
         [--pools FILE] [--history FILE] [--now WHEN] [--availability FILE]
         [--chains FILE] [--deciding] [--api-ledger FILE]
-        [--coordinator NAME [--classes FILE]] [--dispatching-turn KEY]
-        [--cost-bound-points P] [--reservations FILE]
-        [--reservation-id ID] [--reservation-owner OWNER]
-        [--join-set [--launch JSON]]
-        [--job-kind KIND] [--cost-measurements FILE]
-        [--work-priority N] [--work-expiry WHEN] [--service-seconds S]
-        [--work-claims JSON] [--queued-from-sessions DIR]
-        [--session-state STATE] [--chain-from DIR [--efforts FILE]
-        [--deferred-launches DIR]]
+        [--coordinator NAME [--classes FILE]] [--work-priority N]
+        [--work-claims JSON] [--reservations FILE] [--reservation-id ID]
+        [--reservation-owner OWNER] [--join-set [--launch JSON]]
     admission.py reservation-report [--reservations FILE] [--now WHEN]
     admission.py reservation-complete --reservation-id ID
         [--reservations FILE] [--now WHEN]
@@ -30,73 +23,39 @@
         [--running-from-proc ROOT]
     admission.py cancel ID [--reservations FILE] [--now WHEN]
         [--running-from-proc ROOT]
-    admission.py measure [--sessions DIR] [--main-transcripts DIR]
-        [--runs DIR] [--pools FILE] [--history FILE] [--out FILE]
-        [--coverage-measurements FILE] [--now WHEN]
 
-With --model, a live model_chain mark on the model's provider, on the model
-or on its variant refuses the job, named or picked; the provider's
-`@non-deciding` mark refuses it unless --deciding. An `api/MODEL` job is
-refused on a poisoned --api-ledger and when no pool paces it.
+check prints an `admitted:` line per model (or the pool) and
+`reservation: KEY`, and exits 0, when the job may start; it exits 1 with
+the reason on stderr when a pool refuses it, and 3 (NOT_CAPACITY) when
+there is no answer: an input that cannot be read, a poisoned --api-ledger
+or an `api/MODEL` of no pool. Nothing running is ever stopped.
 
-A job of several models (--model repeated, such as a worker's model and a
-review's) is one entry and one reservation: each model is judged as
-above, every model's no-answer refusal before any model's mark, and the job
-draws every pool any of them draws, priced on a pool at the sum of its
-models' bounds there (formal/admission_waiting_set.tla, CostOf), except
-that --cost-bound-points is the whole job's bound, charged once on every
-pool. A model named twice is one model. It prints an `admitted:` line per
-model.
+A job of several models (--model repeated) is one entry and one
+reservation, judged on every pool any of its models draws. With --model,
+a live model_chain mark on the model refuses the job (the provider's
+`@non-deciding` mark unless --deciding).
 
-Exit 0 and "admitted" when the job may start; exit 1 and the reason on
-stderr when not. Nothing running is ever stopped: the check is made at
-dispatch only.
+Each pool is asked three things (admit): its concurrency, one screen at a
+time on a pool no chain draws, and the one quota rule, quota_refusal: the
+pool's latest meter reading against its line, plus a bounded allowance
+for a coordinator's turn and a deciding review (waited_on;
+docs/rules/process/pace-claude-quota.md). Nothing is priced or reserved in
+points and no job is exempt. check also accepts and ignores the flags of
+the rules before it (IGNORED_FLAGS).
 
-cancel ID removes the waiting entry ID, or its open reservation when no
-process or the caller holds it, and exits 0; it exits 1, saying the entry
-is gone, when there is neither, 4 when another process holds the
-reservation, which that process starts, and 5 when a decision reserved the
-entry and the reservation has gone since: a failed start, its holder's
-end or completion (formal/admission_join_withdraw.tla, Variant
-"tombstone"). The caller, the holder it may remove, is its parent
-process, read under --running-from-proc; a caller that has gone holds
-nothing.
+--join-set makes the job an entry of the waiting set, which decide walks
+by rank and arrival, reserving each entry that fits; a reservation holds
+its pools' slots until it completes, fails or its holder dies
+(admission_reservations.py). cancel ID removes the waiting entry ID, or
+its open reservation when no process or the caller (its parent process)
+holds it, and exits 0; it exits 1 when there is neither, 4 (HELD) when
+another process holds the reservation, and 5 (SERVED) when a decision
+reserved the entry and the reservation has gone since. reservation-hold
+makes the caller the holder of the open reservation ID; it exits 1 when ID
+is completed or gone.
 
-reservation-hold makes the caller, its parent process as for cancel, the
-holder of the open reservation ID and exits 0; it exits 1, saying so, when
-ID is completed or gone (formal/admission_holder_release.tla:Stamp).
-
-Main 370/379: otherwise-fit work starts unless a checked preferred-work
-schedule demonstrates quota or single-slot service displacement before expiry.
-Burn, pace, class shares and queue age do not prove that displacement.
-Coordinator classes remain fallback ranks; structured work claims carry
-priority and expiry through prerequisites. No running turn is preempted.
-Physical ceilings (including russ's configured reserve), freshness, marks and
-concurrency checks remain. See admission_policy.py and README.md, "admission".
-
-F976 paced a pool with a window of a week or more (pace_refusal), on top of
-the ceiling and the holds, until quota planning (F971) landed. The tracked
-setting pace_week_pools (config/admission.toml) switches it (russ turned it
-back on 2026-11-16: "Do it. Re-enable pacing"; 2026-11-17: "Once I use the
-reset I want the protections re-enabled");
-docs/rules/process/pace-week-pools-until-planning.md says what F985 does on
-its date.
-The API credit, a promotional grant, is paced on its own line from its last
-reading to its target by its expiry (credit_pace_refusal, F1152), whatever
-that switch says.
-
-Metered admission reserves an explicit whole-job envelope under the shared
-lock, or the measured maximum for the pool and job kind. With neither,
-otherwise-fit work is admitted uncharged and records a cost-unbounded event
-(Main 376, 378), never a fictional zero envelope or a median-rate price.
-A charge is held until its reset unless its job completes; newer meters
-alone do not release it (Main 374). A completed charge is released at a
-same-window meter reading its pool's lag after completion: the cited
-measured lag, else an assumed hour (F983, Main 491;
-`admission_reservations.UNMEASURED_LAG_SECONDS`). window_seconds = 0
-retains no charge. The report shows the meter observations, conservative
-accounted points and hold events. The online witness uses supplied pinned
-commitments, not a global route planner.
+Every decision of check and of the waiting set is one line of the
+decisions log (record_decision). See README.md, "admission".
 """
 
 import argparse
@@ -113,82 +72,29 @@ import uuid
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import admission_chain  # noqa: E402
-import admission_dependencies as dependencies  # noqa: E402
-import admission_funding as funding  # noqa: E402
 import admission_policy  # noqa: E402
 import admission_reservations  # noqa: E402
 import api_credit  # noqa: E402
-import api_route  # noqa: E402
-import deferred_launch  # noqa: E402
 import followups  # noqa: E402
 import model_chain  # noqa: E402
 import pick_cost  # noqa: E402
 import priority_class  # noqa: E402
-import tell  # noqa: E402
 
 DEFAULT_POOLS = "~/.config/dcfs/pools.toml"
 DEFAULT_CLASSES = priority_class.DEFAULT_CLASSES
 class_of = priority_class.class_of
-DEFAULT_RUNS = "~/.cache/dcfs/foreman-runs"
 DEFAULT_HISTORY = "~/.cache/dcfs-dashboard/pools_history.json"
 DEFAULT_RESERVATIONS = "~/.cache/dcfs/" + admission_reservations.FILE_NAME
-DEFAULT_SESSIONS = "~/.cache/dcfs"
 # One line per decision of check and of the waiting set (record_decision).
 DEFAULT_DECISIONS = "~/.cache/dcfs/admission_decisions.jsonl"
-DEFAULT_MEASUREMENTS = "~/.cache/dcfs-dashboard/cost_measurements.json"
-DEFAULT_COVERAGE = os.path.join(os.path.dirname(__file__), "config",
-                                "meter_coverage.json")
-# F971: the tracked settings, whose pace_week_pools switches pacing
-# (pace_refusal); SETTINGS is the file read, which a test may replace.
-TRACKED_SETTINGS = os.path.join(os.path.dirname(__file__), "config",
-                                "admission.toml")
-SETTINGS = TRACKED_SETTINGS
-# F998: the follow-up rows an outage claim names; a row whose status is open
-# makes its claimed work an outage's, read from the tip of main's branch
-# (row_line) by the checkout whose tools run.
+# The checkout whose tools run, which finds main for outage_rows.
 TOOLS = os.path.dirname(os.path.abspath(__file__))
-# An outage's work is held only by the pool itself, not the reserve ramp.
-OUTAGE_CEILING = 100.0
-# The turn-log span measure reads: the pools' longest window, a week.
-MEASURE_SPAN = datetime.timedelta(days=7)
-# Where `measure` last stopped in each of Main's transcripts (Main 469),
-# beside its --out.
-MAIN_OFFSETS = "main_transcript_offsets.json"
-# Beside the measurements too: each coordinator turn log's saved offset and
-# the events before it (F1000), one file per log.
-TURN_LOG_OFFSETS = "turn_log_offsets"
 TURN_KIND_PREFIX = admission_reservations.TURN_KIND_PREFIX
 # The job_kind of a job that names none and is not a turn.
 DEFAULT_JOB_KIND = "job"
-PACED_KINDS = ("weekly", "monthly", "daily")
-DEFAULT_TARGET = 95
 # The names the claude backend takes besides claude-* ids (model_chain.py,
 # CLAUDE_MODEL_ALIASES).
 CLAUDE_ALIASES = model_chain.CLAUDE_MODEL_ALIASES
-# A weekly pool's length, over which a reserve shrinks to nothing.
-WEEK_HOURS = 168.0
-# F976: the kinds paced to a line, the pools with a window of a week or
-# more; a five-hour (session) or daily window only caps. Their windows'
-# lengths when a pool gives neither period_hours nor window_days.
-PACED_LINE_KINDS = {"weekly": WEEK_HOURS, "monthly": 30 * 24.0}
-# A reading older than this says nothing of the pool now.
-STALE = datetime.timedelta(days=1)
-# The length of a pool's window by its kind, where a pool sets no
-# window_seconds: a session is a five-hour window (Claude, Gemini, agy, Go,
-# MiniMax). A monthly window varies, so it has none.
-KIND_WINDOWS = {"session": datetime.timedelta(hours=5),
-                "daily": datetime.timedelta(days=1),
-                "weekly": datetime.timedelta(hours=WEEK_HOURS)}
-# The (meter, window) begun by a request, which new_window_readings reads
-# at zero while unbegun (F1242): only Go's five-hour window
-# (docs/plan/notes/f1242-unbegun-window.md, "The meters"). F1243 keys this
-# on a reading with a null reset and deletes both sets.
-LAZY_WINDOWS = frozenset({("opencode_go", "fiveHour")})
-# Their meters, which report such a window not begun without a reset, of
-# which the dashboard records no row: its absence is no sign the meter
-# stopped reporting it, so retired_pools retires none of their pools (F966).
-UNRECORDED_UNSTARTED_METERS = frozenset(meter for meter, _ in LAZY_WINDOWS)
 
 Decision = collections.namedtuple("Decision", "admitted reason")
 # A running foreman that carries a --reservation-id: its route-qualified
@@ -408,165 +314,6 @@ def job_entries(argv):
     return entries
 
 
-def pool_target(pool, resets, now):
-    """The percent `pool` may reach now: its `target` (default 95) less its
-    `reserve`, in points, scaled by the share of the period left until its
-    last `ramp_hours` (default 0) before the reset; within those hours,
-    `ramp_target` (default the target). The reserve is whole at the start of
-    the period and gone when the ramp starts. The Claude week ramps to 99 in
-    its last 24 hours (russ, 2026-10-18: "ramp up spend on Thursday"; the
-    24 hours and the 99 are Main's reading, Main 411 and F958;
-    docs/rules/process/pace-claude-quota.md)."""
-    target = pool.get("target", DEFAULT_TARGET)
-    reserve = pool.get("reserve", 0)
-    ramp = pool.get("ramp_hours", 0)
-    hours = (parse_time(resets) - now).total_seconds() / 3600.0
-    if ramp and hours <= ramp:
-        return pool.get("ramp_target", target)
-    span = pool.get("period_hours", WEEK_HOURS) - ramp
-    # A ramp as long as the period leaves no time to shrink the reserve
-    # over: until the ramp, it is whole.
-    left = min(max((hours - ramp) / span, 0.0), 1.0) if span > 0 else 1.0
-    return target - reserve * left
-
-
-def window_length(pool):
-    """A pool's window: its window_seconds or its kind's length, or None.
-
-    None where neither says (a monthly pool's month varies) or the length
-    is more seconds than a timedelta holds. read_pools has refused a
-    length that is not a number of seconds at least 0.
-    """
-    seconds = pool.get("window_seconds")
-    if seconds is None:
-        return KIND_WINDOWS.get(pool.get("kind"))
-    try:
-        return datetime.timedelta(seconds=seconds)
-    except OverflowError:
-        return None
-
-
-def new_window_readings(pools, history, now):
-    """`history` plus, for each pool whose last reading's window reset less
-    than one window ago, a reading of the new window, taken `now`, at zero,
-    resetting at the reset plus the window's length (F966, Main 448).
-
-    The reset zeroed the meter, and what was charged since is held in the
-    ledger, so the new window's use is known now without a reading: the
-    row is as fresh as `now`, however long ago the reset was. A reset a
-    whole window ago or more is a stale meter, and a window of unknown
-    length is unknown: both are left as they are, no answer. A row that
-    cannot be read is left for the readers that refuse it.
-
-    A window of LAZY_WINDOWS begins at its first request, and the dashboard
-    records no row of it until then: with no row, or a reset at or before
-    `now`, it is at zero until a request begins it, a window from that
-    request, so its reading resets a window from `now`. It is known only
-    while another pool of its meter was read within a window
-    (_meter_read_within); else it is left, no answer (F1242,
-    formal/admission_reservation_ledger.tla:UnbegunIsKnown).
-    """
-    added = []
-    for pool in pools:
-        length = window_length(pool)
-        if not length:
-            continue
-        try:
-            rows = [row for row in pool_readings(history, pool["name"])
-                    if parse_time(row["when"]) <= now]
-            reset = parse_time(rows[-1]["resets"]) if rows else None
-        except (KeyError, TypeError, ValueError, AttributeError):
-            continue
-        if (pool.get("meter"), pool.get("window")) in LAZY_WINDOWS:
-            if ((reset is None or reset <= now)
-                    and _meter_read_within(pools, history, pool, now, length)):
-                added.append({"pool": pool["name"], "when": now.isoformat(),
-                              "used_pct": 0,
-                              "resets": (now + length).isoformat(),
-                              "source": "window not begun"})
-            continue
-        if reset is not None and reset <= now < reset + length:
-            added.append({"pool": pool["name"], "when": now.isoformat(),
-                          "used_pct": 0,
-                          "resets": (reset + length).isoformat(),
-                          "source": "new window after the reset"})
-    return history + added
-
-
-def _reset_readings(history, name, now):
-    """(when, reset) of each reading of pool `name` taken at or before
-    `now` (readings_at), oldest first.
-
-    A row whose reset is not after its own `when` is no reading (the
-    dashboard once rewrote an ended row as fresh). Raises as readings_at
-    does, KeyError on a row with no reset, and ValueError on a null one
-    (parse_time).
-    """
-    rows = [(parse_time(row["when"]), parse_time(row["resets"]))
-            for row in readings_at(history, name, now)]
-    return [(when, reset) for when, reset in rows if reset > when]
-
-
-def _meter_read_within(pools, history, pool, now, length):
-    """Whether another of `pools` with `pool`'s meter has a reading taken
-    at or before `now` and less than `length` ago (_reset_readings).
-
-    The meter is live, so its silence about `pool` is a window not begun.
-    A pool that cannot be read has no reading.
-    """
-    for other in pools:
-        if other is pool or other.get("meter") != pool.get("meter"):
-            continue
-        try:
-            readings = _reset_readings(history, other["name"], now)
-        except (KeyError, TypeError, ValueError, AttributeError):
-            continue
-        if any(now < when + length for when, _ in readings):
-            return True
-    return False
-
-
-def retired_pools(pools, history, now):
-    """The names of the pools whose meter stopped reporting their window
-    (F966, Main 449): the window of the pool's last reading ended, and a
-    pool of the same meter was read after it ended. Such a window is gone,
-    not stale. Its readings are _reset_readings, and a pool that cannot be
-    read is left for the readers that refuse it. A meter of
-    UNRECORDED_UNSTARTED_METERS retires no pool.
-    """
-    def readings(name):
-        try:
-            return _reset_readings(history, name, now)
-        except (KeyError, TypeError, ValueError, AttributeError):
-            return None
-    retired = set()
-    for pool in pools:
-        meter = pool.get("meter")
-        mine = (readings(pool["name"])
-                if meter and meter not in UNRECORDED_UNSTARTED_METERS
-                else None)
-        if not mine or mine[-1][1] > now:
-            continue
-        ended = mine[-1][1]
-        for other in pools:
-            if other is pool or other.get("meter") != meter:
-                continue
-            theirs = readings(other["name"])
-            if theirs and any(when > ended for when, _ in theirs):
-                retired.add(pool["name"])
-                break
-    return retired
-
-
-def judged_windows(pools, history, now):
-    """(live, view): the pools whose window is not retired (retired_pools)
-    and the history with each new window's reading (new_window_readings),
-    the windows check and the pick both judge (F966, Hamming's seat f966j)."""
-    retired = retired_pools(pools, history, now)
-    live = [pool for pool in pools if pool["name"] not in retired]
-    return live, new_window_readings(live, history, now)
-
-
 def _timed_readings(history, pool):
     """(when, reading) of each reading of `pool`, oldest first.
 
@@ -597,15 +344,6 @@ def _timed_readings(history, pool):
 def pool_readings(history, pool):
     """The readings of `pool`, oldest first (_timed_readings)."""
     return [row for _, row in _timed_readings(history, pool)]
-
-
-def readings_at(history, pool, now):
-    """The readings of `pool` taken at or before `now`, oldest first.
-
-    Under --now a later reading is not yet taken.
-    """
-    return [row for when, row in _timed_readings(history, pool)
-            if when <= now]
 
 
 def concurrency_is_count(limit):
@@ -644,290 +382,6 @@ def concurrency_refusal(pool, running, reserved=0):
     return None
 
 
-def priority_refusal(pool, job, queued, history, now):
-    rows = [row for row in pool_readings(history, pool["name"])
-            if parse_time(row["when"]) <= now
-            and row.get("resets") is not None]
-    if not rows:
-        return None
-    ceiling = pool_target(pool, rows[-1]["resets"], now)
-    return admission_policy.scarcity_refusal(
-        pool, history, job, queued, now, ceiling)
-
-
-def budget_refusal(pool, history, job, now, ceiling=None):
-    """Why the job's points do not fit under `pool`'s ceiling, or None.
-
-    The points are the job's reserved and bounded ones; the ceiling is
-    pool_target, or `ceiling` when given. Only a pool of a PACED_KINDS
-    kind with a window has a ceiling, read from its readings taken by
-    `now` (readings_at): a zero-length window has none (Main 485).
-    """
-    if pool.get("kind") not in PACED_KINDS or pool.get("window_seconds") == 0:
-        return None
-    name = pool["name"]
-    readings = [row for row in readings_at(history, name, now)
-                if now - parse_time(row["when"]) <= STALE]
-    if not readings:
-        return ("no reading of %s in the last day, which is no answer: "
-                "refused" % name)
-    latest = readings[-1]
-    if not latest.get("resets"):
-        return ("the last reading of %s names no reset time, which is no "
-                "answer: refused" % name)
-    if ceiling is None:
-        ceiling = pool_target(pool, latest["resets"], now)
-    reserved = job.get("reserved_points", {}).get(name, 0.0)
-    cost_bound = job.get("cost_bounds", {}).get(name,
-                                              job.get("cost_bound_points"))
-    if (not admission_reservations.points(reserved)
-            or (cost_bound is not None
-                and not admission_reservations.points(cost_bound))):
-        return ("%s has invalid reservation points, which is no answer: refused"
-                % name)
-    if latest["used_pct"] + reserved + (cost_bound or 0.0) > ceiling:
-        return ("%s at %.1f%% plus %.2f reserved and %.2f job points exceeds "
-                "its ceiling of %.1f%%: refused"
-                % (name, latest["used_pct"], reserved, cost_bound or 0.0,
-                   ceiling))
-    if latest["used_pct"] >= ceiling:
-        return ("%s is at %.1f%%, at its ceiling of %.1f%% (the target "
-                "less the reserve): refused" % (name, latest["used_pct"],
-                                                ceiling))
-    return None
-
-
-def period_hours(pool):
-    """The length of `pool`'s window in hours: its period_hours, else its
-    window_days, else that of its kind (PACED_LINE_KINDS)."""
-    if pool.get("period_hours") is not None:
-        return pool["period_hours"]
-    if pool.get("window_days") is not None:
-        return pool["window_days"] * 24.0
-    return PACED_LINE_KINDS.get(pool.get("kind"), WEEK_HOURS)
-
-
-def pace_line(pool, resets, now):
-    """The percent `pool` would be at if it drew evenly to its target: the
-    target by the share of the period gone (as before F941)."""
-    hours = (parse_time(resets) - now).total_seconds() / 3600.0
-    gone = 1.0 - min(max(hours / period_hours(pool), 0.0), 1.0)
-    return pool.get("target", DEFAULT_TARGET) * gone
-
-
-def pacing_on():
-    """Whether the tracked setting pace_week_pools switches pacing on.
-    Settings that cannot be read, or whose pace_week_pools is not a
-    boolean, pace: no answer about the switch is no exemption."""
-    try:
-        with open(SETTINGS, "rb") as stream:
-            value = tomllib.load(stream).get("pace_week_pools")
-    except (OSError, tomllib.TOMLDecodeError):
-        return True
-    return value if isinstance(value, bool) else True
-
-
-def claim_pace_exempt(job):
-    """Whether `job`'s claim alone keeps every pace line off it.
-
-    A deciding review of class 1 (or of no class) gates a landing. The
-    pool's own exemption is pace_exempt's; the waiting walk asks the claim
-    alone (_passes_pace_hold).
-    """
-    return bool(job.get("deciding") and job.get("class") in (None, 1))
-
-
-def pace_exempt(pool, job):
-    """Whether no pace line holds `job` on `pool`.
-
-    A pool no model_chains entry draws (`chained` False, set by `check`
-    from chained_pools) is never paced, nor is a claim claim_pace_exempt
-    exempts. credit_pace_refusal asks it; pace_refusal asks
-    week_pace_exempt, which widens it.
-    """
-    return pool.get("chained") is False or claim_pace_exempt(job)
-
-
-def claim_week_pace_exempt(job):
-    """Whether `job`'s claim alone keeps the week pools' pace line off it.
-
-    As claim_pace_exempt, or a deciding review of any class that is not a
-    turn, which is on a change's path to landing. A stopgap (Main 877),
-    deleted with pacing by F985; until F948's naming of work items lands,
-    the deciding flag alone names that path (Main 878). A turn (job_kind
-    turn/*) keeps the class gate: its --deciding comes from the
-    coordinator's role in the roles table, from wake commands and from
-    message text, which grant no exemption (Main 898).
-    """
-    return claim_pace_exempt(job) or bool(
-        job.get("deciding")
-        and not job.get("job_kind", DEFAULT_JOB_KIND).startswith(
-            TURN_KIND_PREFIX))
-
-
-def week_pace_exempt(pool, job):
-    """Whether the week pools' pace line (pace_refusal) leaves `job` alone.
-
-    As pace_exempt, or a claim claim_week_pace_exempt exempts, or a
-    coordinator's turn with a worker pool to dispatch to
-    (job["dispatch_pools"], idle_worker_pools; F1263). Outage work never
-    reaches a pace line: admit returns before it (F998). The API credit
-    keeps pace_exempt.
-    """
-    return (pace_exempt(pool, job) or claim_week_pace_exempt(job)
-            or bool(job.get("dispatch_pools")))
-
-
-def paced_reading(rows, now):
-    """The last of `rows` (a pool's readings with a reset, oldest first),
-    or None when there is none or it is older than STALE: budget_refusal
-    has refused such a job already, so there is nothing to pace."""
-    if not rows or now - parse_time(rows[-1]["when"]) > STALE:
-        return None
-    return rows[-1]
-
-
-def job_draw(pool, job):
-    """The points held for other jobs on `pool` and the job's own bound
-    (None when it has none), as the ceiling counts them."""
-    name = pool["name"]
-    return (job.get("reserved_points", {}).get(name, 0.0),
-            job.get("cost_bounds", {}).get(name,
-                                           job.get("cost_bound_points")))
-
-
-def pace_refusal(pool, history, job, now, pacing=None):
-    """Why the job's draw would put `pool` ahead of its pace line, or None.
-
-    The pace line is F976's. pacing_on switches it; its rule file
-    (docs/rules/process/pace-week-pools-until-planning.md) says what F985
-    does on its date.
-
-    Only a perishable pool with a window of a week or more is paced
-    (PACED_LINE_KINDS), and not the API credit, a grant that
-    credit_pace_refusal paces from its last reading (F1152). The draw is the
-    points held for other jobs and the job's bound (job_draw). A deciding
-    review of any class that is not a turn is not paced, a stopgap until
-    F985 (week_pace_exempt). The last ramp_hours before the reset are not
-    paced: the ceiling is the ramp's (russ, 2026-10-18: "ramp up spend on
-    Thursday"). A pool no model_chains entry draws is not paced until one
-    does (pace_exempt; russ, 2026-11-15, Main 463). The draw is compared
-    with the larger of that line and the job's own bound, so at the start of
-    a window, where the line and the reading are 0, one job fits and a
-    second waits for the line (F1082). With no fresh reading taken by `now`
-    (readings_at, paced_reading), or on a zero-length window, there is
-    nothing to pace.
-    """
-    if (pool.get("kind") not in PACED_LINE_KINDS or funds_api(pool)
-            or pool.get("window_seconds") == 0):
-        return None
-    if pacing is None:
-        pacing = pacing_on()
-    if week_pace_exempt(pool, job) or not pacing:
-        return None
-    name = pool["name"]
-    latest = paced_reading(
-        [row for row in readings_at(history, name, now)
-         if row.get("resets") is not None],
-        now)
-    if latest is None:
-        return None
-    hours = (parse_time(latest["resets"]) - now).total_seconds() / 3600.0
-    if pool.get("ramp_hours") and hours <= pool["ramp_hours"]:
-        return None
-    reserved, bound = job_draw(pool, job)
-    line = max(pace_line(pool, latest["resets"], now), bound or 0.0)
-    if latest["used_pct"] + reserved + (bound or 0.0) > line:
-        return ("%s at %.1f%% plus %.2f reserved and %.2f job points would "
-                "be ahead of its pace line of %.1f%% (the target by the "
-                "share of its period gone, at least the job's points; "
-                "pace_week_pools is on): refused"
-                % (name, latest["used_pct"], reserved, bound or 0.0, line))
-    return None
-
-
-def funds_api(pool):
-    """Whether `pool` funds an `api/MODEL` job (pools_of, by `providers` or
-    by `routes`): the promotional Anthropic API credit. It reads only the
-    pool's `providers` and `routes` keys."""
-    return bool(pools_of(API_PROVIDER + "/", [pool]))
-
-
-def credit_anchor(rows):
-    """The first of `rows` (a pool's readings, oldest first) in the run at
-    the latest one's level and reset: where its meter last moved. The
-    history's horizon bounds it, so an older one is taken as later, which
-    earns less."""
-    latest = rows[-1]
-    anchor = latest
-    for row in reversed(rows):
-        if (row["used_pct"] != latest["used_pct"]
-                or row.get("resets") != latest["resets"]):
-            break
-        anchor = row
-    return anchor
-
-
-def credit_line(pool, anchor, resets, now):
-    """The percent the credit may stand at now: from the `anchor` reading
-    to the pool's target at its expiry `resets`, by the share of that time
-    gone (formal/admission_grant_pace.tla, RebasedLine). The anchor is
-    never after `now`: credit_pace_refusal, its one caller, takes it from
-    the readings at or before `now`."""
-    target = pool.get("target", DEFAULT_TARGET)
-    start = parse_time(anchor["when"])
-    span = (parse_time(resets) - start).total_seconds()
-    if span <= 0:
-        return target
-    gone = min((now - start).total_seconds() / span, 1.0)
-    return anchor["used_pct"] + (target - anchor["used_pct"]) * gone
-
-
-def credit_pace_refusal(pool, history, job, now):
-    """Why the job's draw would put the API credit over its pace, or None.
-
-    The pace line is credit_line (F1152; russ, 2026-11-20: "Spend
-    promotional deliberately"). The credit is a grant that expires, so its
-    remainder is paced from the reading at which its meter last moved
-    (credit_anchor) to its target by the expiry, not from the window's
-    start: a pool above that line is not held off until it catches up, and a
-    job far above the share the time since that reading has earned is
-    refused. It is not pace_week_pools' to switch off. The jobs pace_exempt
-    names are not paced (not week_pace_exempt's wider set, which
-    pace_refusal uses), nor is a job with no fresh reading (paced_reading)
-    or on a zero-length window.
-    """
-    if (not funds_api(pool) or pool.get("window_seconds") == 0
-            or pace_exempt(pool, job)):
-        return None
-    name = pool["name"]
-    rows = [row for row in pool_readings(history, name)
-            if parse_time(row["when"]) <= now
-            and row.get("resets") is not None]
-    latest = paced_reading(rows, now)
-    if latest is None:
-        return None
-    anchor = credit_anchor(rows)
-    reserved, bound = job_draw(pool, job)
-    line = credit_line(pool, anchor, latest["resets"], now)
-    if latest["used_pct"] + reserved + (bound or 0.0) > line:
-        return ("%s at %.1f%% plus %.2f reserved and %.2f job points would "
-                "be ahead of its pace line of %.1f%% (from its reading of "
-                "%.1f%% at %s to its target of %g%% by its expiry %s): "
-                "refused"
-                % (name, latest["used_pct"], reserved, bound or 0.0, line,
-                   anchor["used_pct"], anchor["when"],
-                   pool.get("target", DEFAULT_TARGET), latest["resets"]))
-    return None
-
-
-def chained_pools(chains, pools):
-    """The names of the pools some entry of `chains` (a model_chain.Chains)
-    draws, deciding or not: the pools pace_refusal paces and screen_refusal
-    leaves alone (F976)."""
-    return set(chain_models(chains, pools))
-
-
 def chain_models(chains, pools):
     """{pool name: the entries of `chains` that draw it, sorted}, for the
     pools some entry draws."""
@@ -944,16 +398,14 @@ def mark_chained(pools, chains_path, stderr):
     """Set each pool's `chained` from the chain file at `chains_path`, and
     `chain_models`, the entries that draw it (chain_models).
 
-    A file that cannot be read sets none, so neither exemption applies:
-    every pool is paced and held to one screen at a time, since no answer
-    about the chains is no exemption, and no pool is a worker pool a turn
-    may be exempt for (idle_worker_pools).
+    A file that cannot be read sets none, so every pool is held to one
+    screen at a time: no answer about the chains is no exemption.
     """
     try:
         drawn = chain_models(model_chain.load_chains(chains_path), pools)
     except model_chain.ChainError as error:
         print("admission: cannot read the chain file (%s); every pool is "
-              "paced and held to one screen at a time" % error, file=stderr)
+              "held to one screen at a time" % error, file=stderr)
         return
     for pool in pools:
         pool["chained"] = pool["name"] in drawn
@@ -1015,21 +467,6 @@ def main_checkout_env(tools):
     return main, env
 
 
-def row_line(row, tools=TOOLS):
-    """The first line of follow-up row `row`'s file at the tip of main, or
-    None when it cannot be read (no repository, no such row, git's failure).
-    Main and the environment are main_checkout_env's. OSError when git cannot
-    run."""
-    main, env = main_checkout_env(tools)
-    shown = subprocess.run(
-        ["git", "-C", main, "show",
-         "refs/heads/main:" + followups.row_file(row)],
-        capture_output=True, text=True, check=False, env=env)
-    if shown.returncode != 0:
-        return None
-    return shown.stdout.split("\n")[0]
-
-
 def _row_line_parsed(line):
     """The row line as followups.COLUMNS, or None if absent or not six."""
     if line is None:
@@ -1048,20 +485,6 @@ def _open_outage(parsed):
             and followups.is_open(parsed)):
         return None
     return parsed
-
-
-def row_is_open_outage(row, tools=TOOLS):
-    """Whether the first line of follow-up row `row` is an open outage.
-
-    A row that cannot be read is not one: no answer is no exemption.
-    """
-    try:
-        return _open_outage(
-            _row_line_parsed(row_line(row, tools))) is not None
-    except (OSError, ValueError):
-        # OSError: git cannot run; ValueError: its output is not UTF-8
-        # (UnicodeDecodeError, text=True).
-        return False
 
 
 def _outage_record(record, prefix):
@@ -1124,22 +547,6 @@ def outage_rows(tools=TOOLS):
     return rows
 
 
-def outage_row(job, now, tools=TOOLS):
-    """The open follow-up row of an outage that `job`'s live work claims
-    name (F998), else None. An expired claim, or one naming a closed,
-    unreadable or non-outage row, exempts nothing."""
-    for claim in admission_policy.claims(job.get("work_claims", [])):
-        row = claim.get("outage")
-        if row is None:
-            continue
-        if ("expires_at" in claim and admission_reservations.instant(
-                claim["expires_at"]) <= now):
-            continue
-        if row_is_open_outage(row, tools):
-            return row
-    return None
-
-
 # The one quota rule (russ, 2026-11-29).
 #
 #
@@ -1198,6 +605,9 @@ LINE_HOURS = {"weekly": 168.0, "monthly": 30 * 24.0}
 # reads each meter every few minutes, so a day without one is a broken
 # meter, and a paced pool with a broken meter refuses its own jobs.
 LINE_STALE = datetime.timedelta(days=1)
+# The sweep's idle tells read a pool's reading by the same age
+# (deferred_launch.bucket_state).
+STALE = LINE_STALE
 
 
 def line_hours(pool):
@@ -1345,14 +755,14 @@ def record_decision(row):
         return
 
 
-def admit(pool, history, job, running, queued, now, pacing=None):
+def admit(pool, history, job, running, now):
     """Whether `job` may start in `pool` now: a Decision.
 
     The physical checks (the pool's concurrency, one screen at a time on a
     pool no chain draws) and then the one quota rule, quota_refusal:
     the pool's reading against its line, plus the allowance of a
     coordinator's turn. Nothing else withholds a job, and no job is
-    exempt. `queued` and `pacing` are no longer read.
+    exempt.
     """
     reason = (concurrency_refusal(
         pool, running, job.get("reserved_slots", {}).get(pool["name"], 0))
@@ -1403,55 +813,32 @@ def pick_view(model, pools, history, ledger_body, measurements, running, now,
     """What the model chain's pick weighs of admission for `model` now,
     changing nothing: {"refused", "window_end", "service"}.
 
-    `refused` is why admit would refuse a job of `job_kind` on one of the
-    model's pools (pools_of) now: its concurrency, or its ceiling against
-    the points the ledger `ledger_body` holds there and the job's bound,
-    the pool's job_cost_bound_points or the measured maximum. The scarcity
-    witness, which needs the queue, is not asked. `window_end` is the
-    earliest reset of those pools' latest readings and `service` the
-    longest measured service of such a job there; each is None when
-    nothing says.
-
-    A zero window's end is pick_cost.ENDS_NOW.
-
-    The pools and readings are those check judges (judged_windows): a
-    retired window is not weighed, and a window reset less than a window
-    ago is the new window. A malformed ledger raises ValueError.
+    `refused` is why a job of `job_kind` would be refused on one of the
+    model's pools (pools_of) now: its concurrency or the quota rule
+    (line_refusal). `window_end` is the earliest reset of those pools'
+    current readings (line_reading), None when no reading names one, and
+    pick_cost.ENDS_NOW when a pool has a zero window. `service` is None:
+    nothing measures a job's service. `ledger_body` and `measurements` are
+    not read.
     """
-    ledger = admission_reservations.Ledger(copy.deepcopy(ledger_body))
-    ledger.reconcile(now, measurements)
-    live, history = judged_windows(pools, history, now)
-    refused, ends, services, zero = None, [], [], False
-    for pool in pools_of(model, live):
-        name = pool["name"]
-        sample = admission_reservations.measured_maximum(
-            measurements, name, job_kind, now)
-        bound = pool.get("job_cost_bound_points")
-        if bound is None and sample is not None:
-            bound = sample["points"]
-        if sample is not None and "service_seconds" in sample:
-            services.append(sample["service_seconds"])
-        job = {"reserved_points": {name: ledger.reserved(name)},
-               "cost_bounds": {name: bound}}
+    refused, ends, zero = None, [], False
+    for pool in pools_of(model, pools):
         refused = (refused or concurrency_refusal(pool, running)
                    or line_refusal(pool, history, {"job_kind": job_kind},
                                    now))
         if pool.get("window_seconds") == 0:
             zero = True
             continue
-        rows = [row for row in pool_readings(history, name)
-                if parse_time(row["when"]) <= now
-                and row.get("resets") is not None]
-        if rows:
-            ends.append(rows[-1]["resets"])
+        reading = line_reading(pool_readings(history, pool["name"]), now)
+        if reading is not None and reading.get("resets") is not None:
+            ends.append(reading["resets"])
     end = None
     if zero:
         end = pick_cost.ENDS_NOW
     elif ends:
         # One form, so that the pick may order the ends as text.
         end = min(map(parse_time, ends)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return {"refused": refused, "window_end": end,
-            "service": max(services) if services else None}
+    return {"refused": refused, "window_end": end, "service": None}
 
 
 def mark_refusal(model, availability, deciding, now):
@@ -1515,8 +902,8 @@ def zero_windows(pools):
     """`pools` with `window_seconds = 0` on each pool metered only by
     availability marks that sets no window length. Such a pool is a free
     or local one, which russ's one-perishable-pool model gives a
-    zero-length window: no ramp and no reserve, only the physical checks
-    (Main 485, F979)."""
+    zero-length window: no line, only the physical checks (Main 485,
+    F979)."""
     return [dict(pool, window_seconds=0)
             if (pool.get("meter") == "availability_mark"
                 and "window_seconds" not in pool) else pool
@@ -1539,9 +926,10 @@ RAMP_KEYS = ("ramp_hours", "ramp_target")
 def seed_ramps(pools, seeded):
     """`pools` with the ramp of the seed's pool of the same name where a
     pool sets no ramp key. A local pools file replaces the seed's pool list
-    whole (model_chain.merge_config), and Main 411 rules the ramp for the
-    Claude week, so a local file that does not mention it keeps it; a local
-    ramp key overrides the seed's, and ramp_hours = 0 turns it off."""
+    whole (model_chain.merge_config), so a local file that does not mention
+    the ramp keeps it; a local ramp key overrides the seed's, and
+    ramp_hours = 0 turns it off. Admission reads no ramp: the sweep's idle
+    tells do (deferred_launch.py)."""
     ramps = {pool.get("name"): {key: pool[key] for key in RAMP_KEYS
                                 if key in pool} for pool in seeded}
     return [pool if any(key in pool for key in RAMP_KEYS)
@@ -1549,155 +937,11 @@ def seed_ramps(pools, seeded):
             for pool in pools]
 
 
-def turn_logs(sessions, pools, now, cache_dir=None):
-    """The logged reads of coordinator sessions in the
-    directory `sessions` over the last MEASURE_SPAN, by pool of each
-    session's model: {pool: {session: [(seconds, "start"|"finish", cached
-    reads)]}}, admission_reservations.measure's input. Claude result usage
-    has no timestamp: only a complete pair of dcfs_turn stamps can place it
-    in a meter interval (Main 381). Unstamped Claude logs remain unpriced.
-    Each log is read through funding.read_turn_log, from `cache_dir` if
-    given (F1000)."""
-    since = (now - MEASURE_SPAN).timestamp()
-    logs = {}
-    for name in sorted(os.listdir(sessions)):
-        if not name.endswith(admission_policy.SESSION_SUFFIX):
-            continue
-        state = os.path.join(sessions, name)
-        try:
-            with open(state, encoding="utf-8") as stream:
-                session = json.load(stream)
-        except (OSError, ValueError):
-            continue
-        if (not isinstance(session, dict)
-                or session.get("backend") not in ("opencode", "claude")
-                or not isinstance(session.get("model"), str)):
-            continue
-        try:
-            logged = funding.read_turn_log(state + ".turns.jsonl",
-                                           cache_dir)["events"]
-        except OSError:
-            continue
-        if session["backend"] == "claude":
-            events = claude_turn_events(logged, since)
-        else:
-            events = []
-            for item in logged:
-                event = step_event(item, since)
-                if event is not None:
-                    events.append(event)
-        label = name[:-len(admission_policy.SESSION_SUFFIX)]
-        for pool in pools_of(session["model"], pools):
-            logs.setdefault(pool["name"], {})[label] = events
-    return logs
-
-
-def turn_log_cache(out):
-    """The directory of the turn-log offsets kept beside the measurements
-    `out`, an expanded path (read_turn_log's cache_dir)."""
-    return os.path.join(os.path.dirname(os.path.abspath(out)),
-                        TURN_LOG_OFFSETS)
-
-
-def read_ahead(sessions, main_transcripts, out, now):
-    """Read what grew in the turn logs and transcripts, measuring nothing.
-
-    The logs are the coordinator turn logs of `sessions` and Main's
-    transcripts, read into the offsets kept beside the measurements `out`,
-    as measure does (F1000): the dashboard refresh calls it before it
-    takes the dashboard lock, so the measure it runs under the lock reads
-    only what grew since. Each cache file is replaced whole, so a reader
-    beside it sees an old or a new one. What cannot be read is left to
-    measure, which says so.
-    """
-    directory = os.path.dirname(os.path.abspath(out))
-    try:
-        names = sorted(os.listdir(sessions))
-    except OSError:
-        names = []
-    for name in names:
-        if name.endswith(admission_policy.SESSION_SUFFIX):
-            try:
-                funding.read_turn_log(
-                    os.path.join(sessions, name + ".turns.jsonl"),
-                    turn_log_cache(out))
-            except OSError:
-                # The measure under the lock reads the log and reports it.
-                pass
-    try:
-        funding.read_main(main_transcripts, now - MEASURE_SPAN, now,
-                          state=os.path.join(directory, MAIN_OFFSETS))
-    except OSError:
-        # The measure under the lock reads the transcripts and reports it.
-        pass
-
-
-def claude_turn_events(logged, since):
-    """Place result cache reads at completed turns' end, never at file mtime.
-
-    `logged` is the turn log's events (funding.read_turn_log). The result's
-    usage totals the request usage; assistant message usage is
-    deliberately not added again. Missing end stamps cannot prove completion
-    or a service envelope, so they yield no measurement.
-    """
-    events = []
-    started = None
-    reads = 0
-    for event in logged:
-        if event.get("type") == "dcfs_turn":
-            stamp = event.get("timestamp")
-            valid = admission_reservations.points(stamp)
-            seconds = stamp / 1000.0 if valid else None
-            if event.get("event") == "start":
-                started = seconds if valid and seconds >= since else None
-                reads = 0
-            elif event.get("event") == "end":
-                if (started is not None and valid and seconds > started
-                        and reads > 0):
-                    events.extend([(started, "turn", 0),
-                                   (seconds, "finish", reads)])
-                started = None
-                reads = 0
-        elif event.get("type") == "result" and started is not None:
-            usage = event.get("usage")
-            if isinstance(usage, dict):
-                count = usage.get("cache_read_input_tokens")
-                if admission_reservations.points(count):
-                    reads += count
-    return events
-
-
-def step_event(event, since):
-    """(seconds, kind, cached reads) of an opencode step_start or
-    step_finish event of a turn log (funding.read_turn_log), or of
-    foreman_session's stamp of a turn's start ("turn"), at or after
-    `since`; else None."""
-    if event.get("type") not in (
-            "step_start", "step_finish", "dcfs_turn"):
-        return None
-    stamp = event.get("timestamp")
-    if (not isinstance(stamp, (int, float)) or isinstance(stamp, bool)
-            or stamp / 1000.0 < since):
-        return None
-    if event["type"] == "dcfs_turn":
-        return ((stamp / 1000.0, "turn", 0) if event.get("event") == "start"
-                else None)
-    if event["type"] == "step_start":
-        return (stamp / 1000.0, "start", 0)
-    part = event.get("part") if isinstance(event.get("part"), dict) else {}
-    tokens = part.get("tokens") if isinstance(part.get("tokens"), dict) else {}
-    cache = tokens.get("cache") if isinstance(tokens.get("cache"), dict) else {}
-    reads = cache.get("read")
-    return (stamp / 1000.0, "finish",
-            reads if admission_reservations.points(reads) else 0)
-
-
 def read_history(path):
     """The readings of pools_history.json.
 
-    An empty list when the file does not exist yet, so a pool with a
-    ceiling has no reading and refuses. A history that is not a list of
-    objects is an InputError.
+    An empty list when the file does not exist yet, so no pool has a
+    reading. A history that is not a list of objects is an InputError.
     """
     try:
         history = read_json(path, "history")
@@ -1713,8 +957,8 @@ def read_history(path):
 
 def read_classes(path):
     """priority_class.read_classes, an InputError where the table cannot be
-    read: a wrong table would otherwise give every coordinator the exemption
-    of class 1 or none of it."""
+    read: a wrong table would otherwise give every coordinator the rank of
+    class 1 or none of it."""
     try:
         return priority_class.read_classes(path)
     except (OSError, ValueError, TypeError) as error:
@@ -1736,411 +980,29 @@ class InputError(Exception):
     """An input main could not read: no answer, so the job is refused."""
 
 
-def chain_funding(ledger, pools, history, measurements, inputs, now):
-    """The reservations and stranded-supply breaches of every coordinator
-    chain with queued dependent jobs (Main 392-393, 400;
-    formal/admission_chain_reference.tla), read now: each level's seat from
-    its live session state (Main's is the claude provider), its tokens per
-    job from the measure producer (`funding.chain`), priced at its seat
-    pools' fitted rates; the demand from the deferred worker launches of
-    each chain's leaf coordinator; the workers' supply in jobs from their
-    joint pools before the earliest reset of a paying seat. Chains are
-    funded one after another against the quota the earlier ones left, in
-    the order the deferred sweep starts their first launches (launcher
-    class, then oldest). Unknown inputs reserve nothing
-    (admission_chain.fund); the reason says which input."""
-    try:
-        with open(inputs["efforts"], encoding="utf-8") as stream:
-            roster = stream.read()
-    except OSError:
-        return []
-    measurements = measurements if isinstance(measurements, dict) else {}
-    funding_body = measurements.get("funding")
-    funding_body = funding_body if isinstance(funding_body, dict) else {}
-    context = {
-        "tree": admission_chain.dispatch_tree(roster),
-        "numbers": tell.foremen(roster), "funding": funding_body,
-        "rates": _seat_rates(measurements, pools),
-        "latest": _fresh_readings(pools, history, now),
-        "ledger": ledger, "pools": pools, "history": history,
-        "inputs": inputs, "now": now}
-    latest = context["latest"]
-    context["remaining"] = {
-        pool["name"]: max(0.0, pool_target(
-            pool, latest[pool["name"]]["resets"], now)
-            - latest[pool["name"]]["used_pct"]
-            - ledger.reserved(pool["name"]))
-        for pool in pools if pool["name"] in latest}
-    demand, order = _chain_demand(inputs)
-    return [_fund_chain(leaf, model, count, context)
-            for (leaf, model), count in sorted(
-                demand.items(), key=lambda item: (order[item[0]], item[0]))]
-
-
-def _seat_rates(measurements, pools):
-    """Points per cache read of each pool, as measured; a zero-window seat
-    (a local slot pool) holds no points."""
-    rates = {name: row.get("points_per_read") for name, row in
-             (measurements.get("rates") or {}).items()
-             if isinstance(row, dict)}
-    for pool in pools:
-        if pool.get("window_seconds") == 0:
-            rates[pool["name"]] = 0
-    return rates
-
-
-def _fresh_readings(pools, history, now):
-    """Each pool's latest reading by `now`, if it is fresh and its window
-    has not reset."""
-    latest = {}
-    for pool in pools:
-        rows = [row for row in pool_readings(history, pool["name"])
-                if parse_time(row["when"]) <= now]
-        if (rows and rows[-1].get("resets")
-                and now - parse_time(rows[-1]["when"]) <= STALE
-                and parse_time(rows[-1]["resets"]) > now):
-            latest[pool["name"]] = rows[-1]
-    return latest
-
-
-def _chain_demand(inputs):
-    """The deferred worker launches per (leaf coordinator, model), and each
-    key's funding order: the earliest (launcher class, since) of its
-    launches."""
-    demand = {}
-    order = {}
-    for record in deferred_launch.load(inputs["deferred"]):
-        state = (record.get("env") or {}).get("DCFS_DISPATCHER_STATE")
-        raw = (model_chain.flag_values(record["argv"], ("--model",))
-               or [None])[-1]
-        model = raw
-        if raw is None:
-            # A model-less --role re-picks when retried, but its current
-            # resolved entry still needs coordinator funding (F941).
-            model = next(iter(record.get("entries", [])), None)
-        model = model.strip() if isinstance(model, str) else None
-        leaf = (tell.coordinator_name(state, inputs["efforts"])
-                if isinstance(state, str) else None)
-        if leaf and model:
-            key = (leaf, model)
-            demand[key] = demand.get(key, 0) + 1
-            first = (deferred_launch.launcher_class(record), record["since"])
-            order[key] = min(order.get(key, first), first)
-    return demand, order
-
-
-def _fund_chain(leaf, model, count, context):
-    """The funding body of the chain above `leaf` for `count` jobs on
-    `model`; takes its reservations out of `context["remaining"]`."""
-    try:
-        owners = admission_chain.chain(leaf, context["tree"])
-    except ValueError as error:
-        return {"leaf": leaf, "model": model, "reservations": [],
-                "breaches": [], "uncertain": [
-                    {"owner": leaf, "reason": str(error), "chain": [leaf]}]}
-    levels, resets = _chain_levels(owners, context)
-    costs, leaf_jobs, why = _leaf_supply(model, resets, context)
-    remaining = context["remaining"]
-    body = admission_chain.fund(levels, remaining, leaf_jobs, count,
-                                leaf_costs=costs)
-    for row in body["uncertain"]:
-        if row["reason"] == "unknown dependent supply" and why:
-            row["reason"] += ": " + why
-    body.update({"leaf": leaf, "model": model, "demand": count})
-    for row in body["reservations"]:
-        remaining[row["pool"]] = max(
-            0.0, remaining[row["pool"]] - row["points"])
-    for breach in body["breaches"]:
-        breach["window_end"] = context["latest"][breach["pool"]]["resets"]
-    return body
-
-
-def _chain_levels(owners, context):
-    """Each owner's seat and price per job, and the resets of the fresh
-    seat pools that pay."""
-    pools, inputs = context["pools"], context["inputs"]
-
-    def names(model):
-        return [pool["name"] for pool in pools_of(model, pools)]
-
-    costs_of = context["funding"].get("chain") or {}
-    levels, resets = [], []
-    for name in owners:
-        if name == admission_chain.MAIN:
-            # Main's seat is Max, the claude provider (Main 400).
-            seat = {"pools": sorted(names("claude")), "backend": "claude"}
-        elif name in context["numbers"]:
-            seat = admission_chain.seat(os.path.join(
-                inputs["sessions"],
-                "foreman-%d.session.json" % context["numbers"][name]), names)
-        else:
-            seat = None
-        tokens = (costs_of.get(name) or {}).get("tokens_per_job")
-        price = (admission_chain.points_per_job(
-            tokens, seat["pools"], context["rates"]) if seat else None)
-        levels.append({"owner": name, "points_per_job": price, "seat": seat})
-        for pool, points in (price or {}).items():
-            if points > 0 and pool in context["latest"]:
-                resets.append(parse_time(context["latest"][pool]["resets"]))
-    return levels, resets
-
-
-def _leaf_supply(model, resets, context):
-    """The measured worker cost per pool of `model`, the jobs its joint
-    pools supply before the earliest of `resets` (None when unknown) and
-    the reason it is unknown."""
-    pools, ledger = context["pools"], context["ledger"]
-    samples = [row for row in context["funding"].get("samples") or []
-               if isinstance(row, dict) and row.get("model") == model]
-    costs = {}
-    for row in samples:
-        for pool, points in (row.get("worker_costs") or {}).items():
-            costs[pool] = max(costs.get(pool, 0), points)
-    service = max((row.get("worker_service_seconds") or 0
-                   for row in samples), default=None)
-    if not resets:
-        return costs, None, "no paying seat with a fresh reset"
-    if not samples:
-        return costs, None, "no measured worker cost for " + model
-    supply = dependencies.joint_supply(
-        pools_of(model, pools), context["history"], costs, context["now"],
-        min(resets), service, stale_after=STALE,
-        held={pool["name"]: ledger.reserved(pool["name"]) for pool in pools})
-    return costs, supply["units"], supply.get("reason")
-
-
-def reserved_decision(ledger, pools, history, job, running, queued, now,
-                      key, owner, provider, supplied_bound, pacing=None,
-                      holder=None, hold_slots=False):
-    """Check and reserve every charged pool in the caller's one transaction.
-
-    Main 376: use an explicit envelope, then the measured pool/kind maximum.
-    Missing both is reported as cost unbounded, not an admission refusal.
-    `hold_slots` is Ledger.reserve's: the key holds its pools' slots.
+def reserved_decision(ledger, pools, history, job, running, now, key, owner,
+                      provider, holder=None, hold_slots=False):
+    """Judge the job on every pool (admit) and reserve its slots, in the
+    caller's one transaction. Nothing is charged: a reservation holds only
+    slots. `hold_slots` is Ledger.reserve's: the key holds its pools' slots.
     """
     ledger.reconcile(now)
-    charges = {}
-    bounds = {}
-    sources = {}
-    job_kind = job.get("job_kind", DEFAULT_JOB_KIND)
+    ledger.check_identity(key, owner, provider, {})
     for pool in pools:
-        price = _price_pool(ledger, pool, history, job, now, key, owner,
-                            provider, supplied_bound)
-        if price is None:
-            continue
-        bound, source, charge = price
-        bounds[pool["name"]] = bound
-        if source is not None:
-            sources[pool["name"]] = source
-        if charge is not None:
-            charges[pool["name"]] = charge
-    ledger.reconcile(now, job.get("cost_measurements"))
-    ledger.check_identity(key, owner, provider, charges)
-    held, holders = _chain_holds(ledger, history, job, now)
-    priced = dict(job, cost_bounds=bounds, reserved_points={
-        pool["name"]: ledger.reserved(pool["name"], excluding=key)
-        for pool in pools})
-    for pool in pools:
-        decision = admit(pool, history, priced, running, queued, now,
-                         pacing=pacing)
+        decision = admit(pool, history, job, running, now)
         if not decision.admitted:
             return decision
-        if pool["name"] in bounds:
-            decision = _headroom_decision(pool, history, priced, held,
-                                          holders, now)
-            if not decision.admitted:
-                return decision
-    for name, bound in bounds.items():
-        if bound is None:
-            reason = (job.get("measurement_note")
-                      or "no measured pool/job-kind maximum")
-            ledger.cost_unbounded(
-                key, name, owner, provider, job_kind, now, reason)
-    ledger.reserve(key, owner, provider, charges, now, sources,
+    ledger.reserve(key, owner, provider, {}, now,
                    slot_pools=[pool["name"] for pool in pools], holder=holder,
                    hold_slots=hold_slots)
     return Decision(True, "admitted")
-
-
-def seated_turn(job):
-    """The seat of `job` when it is a coordinator's turn, else None."""
-    if job.get("job_kind", DEFAULT_JOB_KIND).startswith(TURN_KIND_PREFIX):
-        return job.get("seat_owner") or None
-    return None
-
-
-def _record_dispatch(ledger, pools, history, priced, now, key, pacing):
-    """Record what the admitted job `key` tells the dispatching turns
-    (F1263; formal/admission_dispatch_pace.tla:Start, Launch).
-
-    A launch that names its turn (job["dispatching_turn"]) and draws a
-    chained pool that turn does not draw itself feeds every pool of the
-    turn's coordinator (Ledger.fed); one on the seat alone feeds nothing.
-    A coordinator's turn judged by check (job["dispatch_pools"] set) is
-    recorded as an open turn of its seat with the pools it draws
-    (Ledger.seat_turn), exempt for the first of its dispatch pools when
-    the pace line would have refused it without them; one admitted under
-    its line holds no slot. A turn whose drainer is not known
-    (job["turn_holder"] None) is recorded as none.
-    """
-    if priced.get("dispatching_turn"):
-        ledger.fed(priced["dispatching_turn"],
-                   [pool["name"] for pool in pools
-                    if pool.get("chained") is True])
-    seat = seated_turn(priced)
-    if (seat is None or "dispatch_pools" not in priced
-            or priced.get("turn_holder") is None):
-        return
-    exempt = None
-    if priced["dispatch_pools"] and any(
-            pace_refusal(pool, history, dict(priced, dispatch_pools=[]),
-                         now, pacing=pacing) for pool in pools):
-        exempt = priced["dispatch_pools"][0]
-    ledger.seat_turn(key, seat, exempt, priced["turn_holder"],
-                     [pool["name"] for pool in pools])
-
-
-def _price_pool(ledger, pool, history, job, now, key, owner, provider,
-                supplied_bound):
-    """None: no pool charges a job anything (the quota rule reads the meter
-    alone, and nothing is reserved)."""
-    return None
-
-
-def _chain_holds(ledger, history, job, now):
-    """Nothing is held for a chain's dependent jobs: ({}, {})."""
-    return {}, {}
-
-
-def idle_worker_pools(ledger, pools, history, job, running, now, key,
-                      blocked):
-    """The worker pools of `pools` the turn `job` may pass its pace line
-    for, sorted by name (F1263, F1264).
-
-    docs/rules/process/pace-week-pools-until-planning.md has the rule and
-    formal/admission_dispatch_pace.tla:Eligible the model. A pool is one
-    some chain draws and the turn does not, judged with the others of
-    those its chained models draw with it (co_drawn; the model's Covers).
-    Each of them must be free: its slots count the `running` jobs, the
-    open reservations' slots, the open turns other than `key` exempt for
-    a pool drawn with it (Main's bound 1) and, for a pool the turn draws
-    itself, the turn's own slot (the model's Own); with no concurrency
-    limit it is free only when none holds it. The pool has room when a
-    model of its chains that is not `blocked` would fit under the ceiling
-    and pace line of every pool that model draws. A seat with any pool
-    its exempt turn did not feed is given none (Main's bound 2, per seat
-    since the F1264 outage).
-    """
-    seat = seated_turn(job)
-    if seat is None or ledger.unfed(seat):
-        return []
-    probe = {}
-    set_slots(ledger, key, probe, pools)
-    jobs = list(running) + probe["admitted_running"]
-    chained = {pool["name"]: pool for pool in pools
-               if pool.get("chained") is True}
-    covers = {name: co_drawn(pool, pools) for name, pool in chained.items()}
-    own = job.get("draws", {})
-    exempt = ledger.exempt_pools(key)
-
-    def free(pool):
-        name = pool["name"]
-        # An exempt turn holds all the pools drawn with its own, the
-        # turn's own pools among them (the model's Holds), and the turn
-        # takes a slot of each pool it draws itself (the model's Own).
-        reserved = (probe["reserved_slots"].get(name, 0)
-                    + sum(1 for held in exempt
-                          if name in covers.get(held, {held}))
-                    + (1 if name in own else 0))
-        limit = pool.get("concurrency")
-        if limit is None or limit == float("inf"):
-            return reserved + jobs_on(pool, jobs) == 0
-        return concurrency_refusal(pool, jobs, reserved=reserved) is None
-
-    names = []
-    for name, pool in chained.items():
-        if name in own or not all(free(chained[drawn]) for drawn
-                                  in covers[name] & chained.keys()):
-            continue
-        if any(not blocked(model) and all(
-                    _worker_room(ledger, drawn, history, job, now)
-                    for drawn in pools_of(model, pools))
-               for model in pool.get("chain_models", ())):
-            names.append(name)
-    return sorted(names)
-
-
-def co_drawn(pool, pools):
-    """The names of the pools a worker job on `pool` draws with it.
-
-    They are the pools of `pools` that any chained model of `pool` draws,
-    and `pool` (F1264; formal/admission_dispatch_pace.tla:Covers).
-    """
-    names = {pool["name"]}
-    for model in pool.get("chain_models", ()):
-        names.update(drawn["name"] for drawn in pools_of(model, pools))
-    return names
-
-
-def _worker_room(ledger, pool, history, job, now):
-    """Whether a worker job of the turn `job` would pass `pool`'s ceiling
-    and pace line: its points the pool's job_cost_bound_points, else the
-    measured maximum of a job, beside the ledger's reservations there."""
-    name = pool["name"]
-    bound = pool.get("job_cost_bound_points")
-    sample = admission_reservations.measured_maximum(
-        job.get("cost_measurements"), name, DEFAULT_JOB_KIND, now)
-    if bound is None and sample is not None:
-        bound = sample["points"]
-    worker = {"priority": job.get("priority"),
-              "reserved_points": {name: ledger.reserved(name)},
-              "cost_bounds": {name: bound}}
-    return not (budget_refusal(pool, history, worker, now)
-                or pace_refusal(pool, history, worker, now))
-
-
-def _headroom_decision(pool, history, priced, held, holders, now, ceiling=None):
-    """Whether the job's bound on `pool` fits under its ceiling.
-
-    The bound is judged beside the pool's meter, the shared reservations
-    and the chain holds. `ceiling`, if given, overrides the pool's own
-    target (_hopeless asks against the reset's). A zero-length window has
-    no ceiling, so it needs no reading (Main 485).
-    """
-    if pool.get("window_seconds") == 0:
-        return Decision(True, "a zero-length window has no ceiling")
-    name = pool["name"]
-    bound = priced["cost_bounds"][name]
-    rows = readings_at(history, name, now)
-    if not rows or not rows[-1].get("resets"):
-        raise ValueError("no quota window for " + name)
-    latest = rows[-1]
-    if now - parse_time(latest["when"]) > STALE:
-        raise ValueError("no fresh quota meter for " + name)
-    if priced.get("outage"):
-        # F998: an outage's work is not held off by chain holds, and only
-        # the pool itself bounds it.
-        held, holders = {}, {}
-        ceiling = OUTAGE_CEILING
-    elif ceiling is None:
-        ceiling = pool_target(pool, latest["resets"], now)
-    used = (latest["used_pct"] + priced["reserved_points"][name]
-            + held.get(name, 0))
-    if (bound is None and used >= ceiling) or used + (bound or 0.0) > ceiling:
-        because = ("" if name not in holders else
-                   " (%g held for the dependent jobs of %s)" % (
-                       held[name], ", ".join(sorted(holders[name]))))
-        return Decision(
-            False, name + " shared reservations leave no fitting "
-            "headroom at ceiling" + because)
-    return Decision(True, "fits")
 
 
 def _judge_waiting(judge, key, entry, now):
     """Keep an unreadable job's no-answer local to that entry (F1100)."""
     try:
         return judge(key, entry, now)
-    # _waiting_context rejects stored argv/queues with ValueError; its
+    # _waiting_context rejects stored argv with ValueError; its
     # read_pools/read_history/read_classes raise InputError for bad files,
     # and running_models raises OSError when it cannot list proc_root.
     except (ValueError, OSError, InputError) as error:
@@ -2148,14 +1010,12 @@ def _judge_waiting(judge, key, entry, now):
                 "error": "%s: %s" % (type(error).__name__, error)}
 
 
-# The outcomes of _judge_entry (formal/admission_waiting_set.tla:WalkStep).
+# The outcomes of _judge_entry.
 FITS = "fits"
 WAITS = "waits"
 NO_ANSWER = "no answer"
-# An entry's outcome, the reason it does not fit (None if it fits), and
-# the pools it holds from later work hard (hard) and against paced work
-# only (paced).
-Judgement = collections.namedtuple("Judgement", "outcome reason hard paced")
+# An entry's outcome and the reason it does not fit (None if it fits).
+Judgement = collections.namedtuple("Judgement", "outcome reason")
 
 
 def started_keys(proc_root):
@@ -2175,21 +1035,20 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None,
            joined_key=None):
     """Reserve fit waiting work in rank/arrival order in the caller's lock.
 
-    Implements formal/admission_waiting_set.tla:WalkStep, judging each
-    entry with _judge_entry. `judge(key, entry, now)` supplies a dict of
-    job, pools, history, running, queued, owner, provider and bound (the
-    reserved_decision inputs), optionally mark (a model mark's reason) or
-    refusal (any other refusal before the pools are judged, which is no
-    answer). The judge must not reserve. Whether an entry has an answer
-    (_no_answer) is judged once, before the walk, and an entry without
-    one walks last, after every entry with one, whatever its rank. If
-    `walked` is given, decide appends every waiting id to it in walk
-    order. With `joined_key`, a join's key, only that entry keeps
-    `holder`; the others the walk reserves are left unclaimed
+    Each entry is judged with _judge_entry; no entry waits behind another.
+    `judge(key, entry, now)` supplies a dict of job, pools, history,
+    running, owner and provider (the reserved_decision inputs), optionally
+    mark (a model mark's reason) or refusal (any other refusal before the
+    pools are judged, which is no answer). The judge must not reserve.
+    Whether an entry has an answer (_no_answer) is judged once, before the
+    walk, and an entry without one walks last, after every entry with one,
+    whatever its rank. If `walked` is given, decide appends every waiting
+    id to it in walk order. With `joined_key`, a join's key, only that
+    entry keeps `holder`; the others the walk reserves are left unclaimed
     (Ledger.unclaim), for the next decide's caller to claim and start
     (F1202). A turn's reservation is left unclaimed too, but for a join
     of the turn itself: its drainer starts it (F1100). Until then they
-    hold their slots and charges, which no holder check releases.
+    hold their slots, which no holder check releases.
 
     Returns (reserved ids, ordered mapping of waiting ids to reasons).
     """
@@ -2199,7 +1058,7 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None,
         context = _judge_waiting(judge, key, entry, now)
         detail = _no_answer(ledger, key, context, now, holder)
         # No answer cannot be admitted, so it walks after all answered
-        # work, of any rank, and holds no pool ahead of it.
+        # work, of any rank.
         last = detail is not None
         rank = (0 if last
                 else admission_policy.inherited(context["job"], now)[0])
@@ -2208,10 +1067,9 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None,
     work.sort(key=lambda item: item[0])
     if walked is not None:
         walked.extend(item[1] for item in work)
-    blk, pblk, reserved, reasons = {}, {}, [], {}
+    reserved, reasons = [], {}
     for _, key, entry, context, detail in work:
-        judgement = _judge_entry(
-            ledger, key, context, now, blk, pblk, holder, detail)
+        judgement = _judge_entry(ledger, key, context, now, holder, detail)
         if judgement.outcome == FITS or key == joined_key:
             # A waiting entry is logged when it joins and when it is
             # served, not at every walk that leaves it waiting.
@@ -2221,12 +1079,10 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None,
                 context.get("pools", ()), context.get("history", ())))
         if judgement.outcome == FITS:
             # Ledger.reserve owns removal from the waiting set, atomically
-            # with the slot and charge reservation.
+            # with the slot reservation.
             reserved.append(key)
             continue
         reasons[key] = judgement.reason
-        _block_waiting(key, judgement.hard, blk)
-        _block_waiting(key, judgement.paced, pblk)
     for key in reserved:
         # A turn's reservation is unclaimed: its drainer starts it.
         entry = ledger.body["reservations"][key]
@@ -2237,62 +1093,22 @@ def decide(ledger, judge, now, holder=None, proc_root="/proc", walked=None,
     return reserved, reasons
 
 
-def _block_waiting(key, pools, blocked):
-    """Retain the earliest blocker on each pool for this walk."""
-    for pool in pools:
-        blocked.setdefault(pool, key)
-
-
-def _judge_entry(ledger, key, context, now, blk, pblk, holder, detail):
+def _judge_entry(ledger, key, context, now, holder, detail):
     """Judge one waiting entry: it fits, waits, or has no answer.
 
     The one judgement of an entry, at a join, in decide's walk and in
-    waiting's (formal/admission_waiting_set.tla:WalkStep). An entry with no
-    answer (`detail`, its _no_answer in `ledger` before the walk) is never
-    admitted and holds no pool (russ, 2026-11-21: a job that cannot run
-    holds no quota); the model has no such entry. A marked entry waits
-    holding nothing. Any other entry fits, reserving in `ledger`, or
-    waits: holding nothing if hopeless (Hopeless, whose Blocks is {}),
-    else its pools (PoolsOf), hard or against paced work only. `blk` and
-    `pblk` map a pool to the entry already holding it hard and paced.
+    waiting's. An entry with no answer (`detail`, its _no_answer in
+    `ledger` before the walk) is never admitted. A marked entry waits. Any
+    other entry fits, reserving in `ledger`, or waits (_capacity_decision).
     """
-    pools = [pool["name"] for pool in context.get("pools", ())]
     if detail is not None:
-        return Judgement(NO_ANSWER, "no answer: " + detail, [], [])
+        return Judgement(NO_ANSWER, "no answer: " + detail)
     if context.get("mark"):
-        return Judgement(WAITS, context["mark"], [], [])
-    decision, hard, hopeless = _waiting_decision(
-        ledger, key, context, now, pools, blk, pblk, holder)
-    if decision.admitted:
-        return Judgement(FITS, None, [], [])
-    return Judgement(WAITS, decision.reason, [], [])
-
-
-def _waiting_decision(ledger, key, context, now, pools, blk, pblk, holder):
-    """Judge the entry by the reservation predicate alone: nothing waits
-    behind another entry, and nothing is hopeless."""
+        return Judgement(WAITS, context["mark"])
     decision = _capacity_decision(ledger, key, context, now, holder=holder)
-    return decision, False, False
-
-
-def _passes_pace_hold(pool, job):
-    """Whether `job` passes another entry's paced hold on `pool`.
-
-    The exemption is the job's own, as the model's Exempt is the entry's
-    (formal/admission_waiting_set.tla:WalkStep): an outage's work (admit
-    never paces it), or a claim the class gate exempts. The pool only
-    picks the gate: claim_pace_exempt on the API credit, as
-    credit_pace_refusal's pace_exempt asks, and claim_week_pace_exempt
-    elsewhere, as pace_refusal's week_pace_exempt asks. Neither is asked
-    about the pool itself, so a pool no chain draws exempts no job by
-    itself; only an outage's work or an exempt claim passes the hold of an
-    entry that draws it.
-    """
-    if job.get("outage"):
-        return True
-    if funds_api(pool):
-        return claim_pace_exempt(job)
-    return claim_week_pace_exempt(job)
+    if decision.admitted:
+        return Judgement(FITS, None)
+    return Judgement(WAITS, decision.reason)
 
 
 def _no_answer(ledger, key, context, now, holder=None):
@@ -2301,12 +1117,8 @@ def _no_answer(ledger, key, context, now, holder=None):
     A context the judge could not build or a refusal before the pools
     (_judged_pools) has none. Otherwise every pool is asked, past a model
     mark and past a pool that has no answer (_pool_answers), and then the
-    capacity predicate and Hopeless must answer on a copy of the ledger;
-    reserved_decision would return at the first pool that refuses. The
-    predicate is asked with pacing off too when it refuses, as
-    _waiting_decision asks it. An id still reserved cannot join
-    (formal/admission_waiting_set.tla:Request joins an absent entry).
-    Changes nothing.
+    capacity predicate must answer on a copy of the ledger. An id still
+    reserved cannot join. Changes nothing.
     """
     if "error" in context:
         return context["error"]
@@ -2318,70 +1130,26 @@ def _no_answer(ledger, key, context, now, holder=None):
         problems.append("ValueError: waiting id already reserved")
     for pool in context["pools"]:
         try:
-            _pool_answers(probe, key, context, pool, now)
+            _pool_answers(context, pool)
         except ValueError as error:
             problems.append("ValueError: %s" % error)
     if not problems:
         try:
-            if not _capacity_decision(
-                    probe, key, context, now, holder=holder).admitted:
-                _capacity_decision(
-                    admission_reservations.Ledger(copy.deepcopy(ledger.body)),
-                    key, context, now, pacing=False, holder=holder)
-            _hopeless(ledger, key, context, now)
-        # _price_pool/_headroom_decision reject invalid bounds and meters
-        # (read_pools refuses a bad window length before);
+            _capacity_decision(probe, key, context, now, holder=holder)
         # Ledger.check_identity rejects conflicting stored work.
         except ValueError as error:
             problems.append("ValueError: %s" % error)
     return "; ".join(problems) or None
 
 
-def _pool_answers(ledger, key, context, pool, now):
-    """Raise ValueError unless `pool` can answer for the entry.
-
-    A pool answers with a concurrency limit that is a count
-    (concurrency_is_count), readable readings and a price, and on a priced
-    pool with a window a fresh reading at or before `now` that names its
-    reset; a zero-length window needs no reading. read_pools has refused a
-    window_seconds that is not a number of seconds at least 0.
-
-    admit refuses a missing meter or a limit that is not a count, which is
-    no answer about capacity.
-    """
-    name = pool["name"]
+def _pool_answers(context, pool):
+    """Raise ValueError unless `pool` can answer for the entry: its
+    concurrency limit, where it has one, is a count
+    (concurrency_is_count), and its readings can be read."""
     limit = pool.get("concurrency")
     if limit is not None and not concurrency_is_count(limit):
-        raise ValueError("invalid concurrency limit for " + name)
-    window = pool.get("window_seconds")
-    rows = readings_at(context["history"], name, now)
-    price = _price_pool(
-        ledger, pool, context["history"], context["job"], now, key,
-        context["owner"], context["provider"], context["bound"])
-    if price is None or window == 0:
-        return
-    if not rows or not rows[-1].get("resets"):
-        raise ValueError("no quota window for " + name)
-    if now - parse_time(rows[-1]["when"]) > STALE:
-        raise ValueError("no fresh quota meter for " + name)
-
-
-def _settle(ledger, context, now):
-    """Bring the ledger to `now`, as check does before it judges.
-
-    Records each pool's latest reading at or before `now` that names a
-    reset, and expires or releases the charges they cover
-    (reserved_decision). A pool whose readings cannot be read or observed
-    is left for _no_answer to report.
-    """
-    for pool in context["pools"]:
-        try:
-            rows = readings_at(context["history"], pool["name"], now)
-            if rows and rows[-1].get("resets"):
-                ledger.observe(pool["name"], rows[-1])
-        except ValueError:
-            continue
-    ledger.reconcile(now, context["job"].get("cost_measurements"))
+        raise ValueError("invalid concurrency limit for " + pool["name"])
+    pool_readings(context["history"], pool["name"])
 
 
 def set_slots(ledger, key, job, pools, own=None):
@@ -2392,10 +1160,9 @@ def set_slots(ledger, key, job, pools, own=None):
     dicts judged. Every open reservation but `key`'s, and but those whose
     holder is `own` (the asking foreman's identity, pid and start time:
     its own keys, of its other models), holds a slot on its slot pools,
-    counted once with the job it started (formal/admission_waiting_set.tla:
-    Start, Slot): the foreman that carries its --reservation-id
-    (job["started_jobs"]), or the one that is its holder, a join admitted
-    at once or a check's run with --hold-slot (job["started_holders"]).
+    counted once with the job it started: the foreman that carries its
+    --reservation-id (job["started_jobs"]), or the one that is its holder,
+    a join admitted at once or a check's run with --hold-slot (job["started_holders"]).
     concurrency_refusal counts a running
     process by its provider, so the slot it reads (reserved_slots) is
     dropped on a pool of the started job's provider; screen_refusal counts
@@ -2440,68 +1207,23 @@ def set_slots(ledger, key, job, pools, own=None):
     job["running_screens"] = running_screens
 
 
-def _capacity_decision(ledger, key, context, now, pacing=None, holder=None):
+def _capacity_decision(ledger, key, context, now, holder=None):
     """Run the reservation predicate on the entry's pools.
 
     With the slots the set's other reservations hold (set_slots)."""
-    ledger.reconcile(now, context["job"].get("cost_measurements"))
+    ledger.reconcile(now)
     job = dict(context["job"])
     set_slots(ledger, key, job, context["pools"])
     return reserved_decision(
         ledger, context["pools"], context["history"], job,
-        list(context["running"]) + job["admitted_running"],
-        context["queued"], now, key,
-        context["owner"], context["provider"], context["bound"],
-        pacing=pacing, holder=holder)
+        list(context["running"]) + job["admitted_running"], now, key,
+        context["owner"], context["provider"], holder=holder)
 
 
 def _runs_on_provider(pool, run):
     """Whether StartedJob `run` has a model of one of `pool`'s providers."""
     providers = {name.lower() for name in pool.get("providers", ())}
     return any(provider_of(entry) in providers for entry in run.entries)
-
-
-def _hopeless(ledger, key, context, now):
-    """Whether no reset lets the entry fit.
-
-    formal/admission_waiting_set.tla:Hopeless: a pool whose concurrency
-    limit is 0 never frees a slot, and this window's reading and bound
-    exceeding a reset ceiling never fit. Hopeless uses no held charges or
-    running slots, but does not zero the window's reading. In particular the
-    current pace line cannot make work hopeless (PacedNeverHopeless).
-    """
-    probe = admission_reservations.Ledger(copy.deepcopy(ledger.body))
-    for pool in context["pools"]:
-        limit = pool.get("concurrency")
-        # Check the type before comparing: False == 0, so a bool limit is
-        # no answer.
-        if concurrency_is_count(limit) and limit == 0:
-            return True
-        if pool.get("window_seconds") == 0:
-            continue
-        # The readers below take a history; this one holds only the
-        # readings taken by now.
-        taken = readings_at(context["history"], pool["name"], now)
-        if (not taken or not taken[-1].get("resets")
-                or now - parse_time(taken[-1]["when"]) > STALE):
-            continue
-        price = _price_pool(
-            probe, pool, taken, context["job"], now, key,
-            context["owner"], context["provider"], context["bound"])
-        if price is None:
-            continue
-        latest = taken[-1]
-        ceiling = (OUTAGE_CEILING if context["job"].get("outage") else
-                   pool_target(pool, latest["resets"],
-                               parse_time(latest["resets"])))
-        priced = dict(context["job"], cost_bounds={pool["name"]: price[0]},
-                      reserved_points={pool["name"]: 0})
-        if (budget_refusal(pool, taken, priced, now, ceiling)
-                or not _headroom_decision(
-                    pool, taken, priced, {}, {}, now,
-                    ceiling=ceiling).admitted):
-            return True
-    return False
 
 
 def _waiting_context(key, entry, now, stderr, proc_root=None, exclude_pids=()):
@@ -2513,12 +1235,11 @@ def _waiting_context(key, entry, now, stderr, proc_root=None, exclude_pids=()):
     pools = read_pools(args.pools)
     mark_chained(pools, model_chain.chains_path(args.chains, os.environ),
                  stderr)
-    pools, history = judged_windows(pools, read_history(args.history), now)
+    history = read_history(args.history)
     cls = (class_of(args.coordinator, read_classes(args.classes))
            if args.coordinator else None)
-    job = _check_job(args, pools, cls, now)
+    job = _check_job(args, cls)
     job["id"] = key
-    queued = _stored_queue(args.queued) + job.pop("queued_from_sessions")
     running = _stored_running(args, job, proc_root, exclude_pids)
     # A mark still leaves the entry in the set with its place and pools.
     # _judged_pools owns the mark and API-ledger checks and their
@@ -2532,27 +1253,12 @@ def _waiting_context(key, entry, now, stderr, proc_root=None, exclude_pids=()):
             ([pool for pool in pools if pool["name"] == args.pool],
              args.pool, provider_of(args.pool)))
     return {"job": job, "pools": selected, "history": history,
-            "running": running, "queued": queued,
+            "running": running,
             "owner": args.reservation_owner or args.coordinator or label,
-            "provider": provider, "bound": args.cost_bound_points,
+            "provider": provider,
             "mark" if status == 1 else "refusal": (
                 _refusal_detail(diagnostics.getvalue())
                 if status is not None else None)}
-
-
-def _stored_queue(text):
-    """Parse a stored check's --queued, or raise ValueError.
-
-    The queue is a list of objects, each with a pool name and a numeric
-    priority.
-    """
-    queued = json.loads(text)
-    if not isinstance(queued, list) or not all(
-            isinstance(item, dict) and isinstance(item.get("pool"), str)
-            and isinstance(item.get("priority"), (int, float))
-            for item in queued):
-        raise ValueError("invalid waiting queue")
-    return queued
 
 
 def _stored_running(args, job, proc_root, exclude_pids):
@@ -2705,10 +1411,10 @@ def _prepare_join(ledger, key, context, now, holder, proc_root):
     """
     if "error" not in context:
         ledger.release_dead(proc_root, lambda: started_keys(proc_root))
-        _settle(ledger, context, now)
+        ledger.reconcile(now)
     probe = admission_reservations.Ledger(copy.deepcopy(ledger.body))
     judgement = _judge_entry(
-        probe, key, context, now, {}, {}, holder,
+        probe, key, context, now, holder,
         _no_answer(probe, key, context, now, holder))
     if judgement.outcome == NO_ANSWER:
         raise _JoinRefused(judgement.reason)
@@ -2822,8 +1528,6 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr):
     if args.command == "reservation-report":
         return reservation_report(
             expand(args.reservations), _now(replay), stdout, stderr)
-    if args.command == "measure":
-        return _measure(args, stderr, replay)
     return _check(args, stdout, stderr, replay)
 
 
@@ -2891,25 +1595,16 @@ def _parser():
                              help="one shared window reservation ledger")
     report = sub.choices["reservation-report"]
     report.add_argument("--now", default=None)
-    measure = sub.add_parser(
-        "measure", help="write the cost measurements of the logged turns")
-    measure.add_argument("--sessions", default=DEFAULT_SESSIONS,
-                         help="the coordinator sessions and their turn logs")
-    measure.add_argument("--main-transcripts", default=None,
-                         help="Main's Claude Code session transcripts "
-                         "(admission_funding.main_transcripts); none "
-                         "leaves Main's cost per job unknown")
-    measure.add_argument("--runs", default=DEFAULT_RUNS,
-                         help="worker usage linked to stamped funding episodes")
-    measure.add_argument("--pools", default=os.environ.get(
-        "DCFS_POOLS", DEFAULT_POOLS))
-    measure.add_argument("--history", default=DEFAULT_HISTORY)
-    measure.add_argument("--out", default=DEFAULT_MEASUREMENTS)
-    measure.add_argument("--coverage-measurements", default=DEFAULT_COVERAGE,
-                         help="cited pool-specific lag calibrations, "
-                         "not cost fits")
-    measure.add_argument("--now", default=None)
     return parser
+
+
+# check's flags of the rules before the quota rule: callers still pass
+# them, and no decision reads them.
+IGNORED_FLAGS = (
+    "--queued-at", "--queued", "--dispatching-turn", "--cost-bound-points",
+    "--cost-measurements", "--work-expiry", "--service-seconds",
+    "--queued-from-sessions", "--session-state", "--chain-from", "--efforts",
+    "--deferred-launches")
 
 
 def _check_flags(check):
@@ -2918,10 +1613,10 @@ def _check_flags(check):
     which.add_argument("--model", action="append",
                        help="the job's model; its provider's pools judge "
                        "it; repeatable: a job of several models is one "
-                       "entry, charged on each pool once per model drawing "
-                       "it")
-    check.add_argument("--priority", type=int, required=True)
-    check.add_argument("--queued-at", default="")
+                       "entry")
+    check.add_argument("--priority", type=int, required=True,
+                       help="the job's rank in the waiting set, unless a "
+                       "class, --work-priority or a work claim gives one")
     check.add_argument("--running", action="append", default=[],
                        help="a running job's provider or model; repeatable")
     check.add_argument("--exclude-pid", type=int, action="append",
@@ -2934,8 +1629,6 @@ def _check_flags(check):
                        help="the caller is a foreman whose run may not "
                        "wait: its reservation holds the job's slots, its "
                        "holder this process's parent (F1241)")
-    check.add_argument("--queued", default="[]",
-                       help="JSON list of {pool, priority, queued_at}")
     check.add_argument("--pools", default=os.environ.get(
         "DCFS_POOLS", DEFAULT_POOLS))
     check.add_argument("--history", default=DEFAULT_HISTORY)
@@ -2944,60 +1637,37 @@ def _check_flags(check):
                        help="the model_chain marks file (default: as "
                        "model_chain.py)")
     check.add_argument("--chains", default=None,
-                       help="the chain file whose entries' pools are paced "
-                       "and not held to one screen at a time; unreadable, "
-                       "every pool is both (default: as model_chain.py)")
+                       help="the chain file whose entries' pools are not "
+                       "held to one screen at a time; unreadable, every "
+                       "pool is (default: as model_chain.py)")
     check.add_argument("--turn", choices=("cold", "warm"), default=None,
-                       help="the job is a coordinator's turn, warm inside "
-                       "its cache lease or cold: the default --job-kind")
+                       help="the job is a coordinator's turn: the default "
+                       "--job-kind")
     check.add_argument("--deciding", action="store_true",
-                       help="the job is a deciding review")
+                       help="the job is a deciding review: it has a "
+                       "turn's allowance over its pool's line, and a "
+                       "provider's @non-deciding mark does not refuse it")
     check.add_argument("--coordinator", default=None, metavar="NAME",
-                       help="fallback priority from the coordinator class; "
-                       "never a budget share or admission exemption")
-    check.add_argument("--dispatching-turn", default=None, metavar="KEY",
-                       help="the reservation of the coordinator turn that "
-                       "launched this job (DCFS_TURN_RESERVATION): its "
-                       "pools feed that turn's coordinator (F1263)")
+                       help="the default owner, and the waiting set's rank "
+                       "from the coordinator's class")
     check.add_argument("--classes", default=DEFAULT_CLASSES)
     check.add_argument("--api-ledger", default=api_credit.LEDGER,
                        help="the Anthropic API credit ledger whose poison "
                         "marker bars api/ jobs")
-    check.add_argument("--cost-bound-points", type=float, default=None,
-                       help="whole-job envelope per pool; otherwise "
-                       "use its job_cost_bound_points config, never a rate "
-                        "estimate")
     check.add_argument("--job-kind", default=None,
-                       help="work kind for cost samples; defaults to %s or "
-                       "%scold or %swarm, not a coordinator identity"
-                       % (DEFAULT_JOB_KIND, TURN_KIND_PREFIX, TURN_KIND_PREFIX))
-    check.add_argument("--cost-measurements", default=None,
-                       help="cited whole-job samples; "
-                       "no implicit external read")
+                       help="defaults to %s, or %scold or %swarm with "
+                       "--turn; a kind that starts with %s is a turn"
+                       % (DEFAULT_JOB_KIND, TURN_KIND_PREFIX,
+                          TURN_KIND_PREFIX, TURN_KIND_PREFIX))
     check.add_argument("--reservation-id", default=None,
                        help="stable id for idempotent retries of the same work")
     check.add_argument("--reservation-owner", default=None)
-    check.add_argument("--work-priority", type=int, default=None)
-    check.add_argument("--work-expiry", default=None)
-    check.add_argument("--service-seconds", type=float, default=None,
-                       help="service envelope for before-expiry scheduling")
+    check.add_argument("--work-priority", type=int, default=None,
+                       help="the waiting set's rank")
     check.add_argument("--work-claims", default="[]",
-                       help="prerequisite priority/expiry claims")
-    check.add_argument("--queued-from-sessions", default=None, metavar="DIR",
-                       help="the coordinator sessions whose inboxes hold "
-                       "waiting turns: queued work, priced by "
-                       "--cost-measurements")
-    check.add_argument("--session-state", default=None, metavar="STATE",
-                       help="the session this check is a turn of, which is "
-                       "not queued work against itself")
-    check.add_argument("--chain-from", default=None, metavar="DIR",
-                       help="the coordinator sessions whose live seats fund "
-                       "the chains of queued dependent jobs (Main 393)")
-    check.add_argument("--efforts", default=tell.DEFAULT_EFFORTS,
-                       help="the efforts roster: the dispatch tree")
-    check.add_argument("--deferred-launches",
-                       default=deferred_launch.DEFAULT_DIR,
-                       help="the queued worker launches: chain demand")
+                       help="JSON claims whose priority may raise the rank")
+    for flag in IGNORED_FLAGS:
+        check.add_argument(flag, default=None, help="accepted and ignored")
 
 
 def _complete(args, stderr, replay):
@@ -3014,7 +1684,7 @@ def _complete(args, stderr, replay):
 
 
 def _fail(args, stderr):
-    """formal/admission_waiting_set.tla:Fail as an event (F1226): release
+    """Fail as an event (F1226): release
     the reservations of a job that will not start, in one transaction. It
     claims and walks nothing, so no process that is about to exit becomes
     a holder. The freed room is claimed by the next Decide, on any of its
@@ -3066,149 +1736,21 @@ def _hold(args, stderr):
     return 0
 
 
-def _measure(args, stderr, replay):
-    now = _now(replay)
-    try:
-        pools = read_pools(args.pools)
-        history = read_history(args.history)
-        body = _measured_costs(args, pools, history, now)
-        coverage = _coverage(args, pools, now)
-        if coverage:
-            body["coverage"] = coverage
-        admission_reservations.write(expand(args.out), body)
-    except (OSError, ValueError, InputError) as error:
-        print("admission: no measurements written (%s: %s)"
-              % (type(error).__name__, error), file=stderr)
-        return 1
-    return 0
-
-
-def _measured_costs(args, pools, history, now):
-    """The cost measurements of the logged turns and the chain funding of
-    the stamped episodes, before meter coverage."""
-    cache = turn_log_cache(expand(args.out))
-    logs = turn_logs(expand(args.sessions), pools, now, cache_dir=cache)
-    workers, worker_logs, worker_issues = funding.read_workers(
-        expand(args.runs), lambda model: pools_of(model, pools),
-        now - MEASURE_SPAN, now)
-    body = admission_reservations.measure(
-        history, logs, now, rate_logs=worker_logs)
-    episodes, episode_issues = funding.read_episodes(
-        expand(args.sessions), lambda model: pools_of(model, pools),
-        now - MEASURE_SPAN, now, cache_dir=cache)
-    strict_logs = funding.rate_logs(episodes)
-    for pool, labels in worker_logs.items():
-        strict_logs.setdefault(pool, {}).update(labels)
-    funding_rates = admission_reservations.measure(
-        history, {}, now, rate_logs=strict_logs)["rates"]
-    calibration = dict(funding_rates)
-    for pool in pools:
-        if pool.get("window_seconds") == 0:
-            funding_rates[pool["name"]] = {
-                "points_per_read": 0, "source": "zero-window service; "
-                "funding unit is a completed worker session, "
-                "not points"}
-    body["funding"] = funding.measure(
-        episodes, workers, funding_rates, now,
-        issues=worker_issues + episode_issues)
-    body["funding"]["calibration"] = calibration
-    turns = _funding_turns(args, episodes, body["funding"], now)
-    body["funding"]["chain"] = admission_chain.tokens_per_job(
-        turns, funding.read_jobs(expand(args.runs),
-                                 now - MEASURE_SPAN))
-    body["funding"]["sources"] = {
-        "history": expand(args.history),
-        "sessions": expand(args.sessions),
-        "runs": expand(args.runs), "read_at": now.isoformat(),
-        "main_transcripts": (expand(args.main_transcripts)
-                             if args.main_transcripts else None),
-        "rate_calibration": "funding.calibration.*.interval_sources"}
-    return body
-
-
-def _funding_turns(args, episodes, funding_body, now):
-    """The turns that paid for dependent jobs, Main's among them when its
-    transcripts are readable; an unreadable Main is uncertain funding."""
-    # Tokens per dependent job per coordinator seat (Main 392-393),
-    # named by the roster for the session that paid, not by the
-    # coordinator a turn ran as; priced at the live seat at a check.
-    turns = [{"id": episode["id"], "reads": episode["reads"],
-              "owner": (tell.coordinator_name(episode["state"])
-                        or episode["owner"]),
-              "origins": episode["origins"],
-              "source": episode["source"]} for episode in episodes]
-    # Main 400: Main, every chain's root, pays from its own session
-    # transcripts; unreadable or absent, its cost stays unknown.
-    if args.main_transcripts:
-        # Main 469: read from where the last measure stopped, saved beside
-        # the measurements, not the whole transcript at every refresh.
-        main_reads = funding.read_main(
-            expand(args.main_transcripts), now - MEASURE_SPAN, now,
-            state=os.path.join(os.path.dirname(os.path.abspath(
-                expand(args.out))), MAIN_OFFSETS))
-        if main_reads["reads"] is not None:
-            turns.append({
-                "id": admission_chain.session_turn(
-                    admission_chain.MAIN),
-                "owner": admission_chain.MAIN,
-                "reads": main_reads["reads"], "origins": [],
-                "source": main_reads["source"]})
-        else:
-            funding_body.setdefault("uncertain", []).append(
-                {"owner": admission_chain.MAIN,
-                 "reason": main_reads["reason"]})
-    return turns
-
-
-def _coverage(args, pools, now):
-    """Each pool's cited meter-coverage calibration, kept from the previous
-    measurements or read from the calibration file."""
-    # A cost fit does not establish meter coverage. Keep separately
-    # cited calibrations across refreshes, but never invent one from
-    # a points-per-read sample (Main 374, F949).
-    try:
-        previous = read_json(args.out, "previous measurements")
-    except InputError:
-        previous = None
-    calibrated = read_json(args.coverage_measurements, "meter coverage")
-    coverage = {}
-    for pool in pools:
-        name = pool["name"]
-        evidence = (admission_reservations.measured_coverage(
-            previous, name, now)
-            or admission_reservations.measured_coverage(
-                calibrated, name, now))
-        if evidence is not None:
-            coverage[name] = evidence
-    return coverage
-
-
 def _check(args, stdout, stderr, replay):
     try:
         pools = read_pools(args.pools)
         history = read_history(args.history)
-        queued = json.loads(args.queued)
         cls = (class_of(args.coordinator, read_classes(args.classes))
                if args.coordinator else None)
-        if not (isinstance(queued, list) and all(
-                isinstance(q, dict) and isinstance(q.get("pool"), str)
-                and isinstance(q.get("priority"), (int, float))
-                for q in queued)):
-            raise InputError("--queued list (each element needs a `pool` "
-                             "string and a numeric `priority`)", None)
     except (OSError, ValueError, InputError) as error:
         print("admission: cannot read the %s, which is no answer: refused"
               % (error.args[0] if isinstance(error, InputError)
-                 else "pools or queue"), file=stderr)
+                 else "pools"), file=stderr)
         return NOT_CAPACITY
     mark_chained(pools, model_chain.chains_path(args.chains, os.environ),
                  stderr)
     now = _now(replay)
-    every_pool = pools
-    retired = retired_pools(every_pool, history, now)
-    pools = [pool for pool in pools if pool["name"] not in retired]
-    job = _check_job(args, pools, cls, now)
-    queued += job.pop("queued_from_sessions")
+    job = _check_job(args, cls)
     # The foremen in /proc count only through the reservations they hold
     # (set_slots); --running is counted as given.
     running = list(args.running)
@@ -3219,7 +1761,7 @@ def _check(args, stdout, stderr, replay):
             started=started, holders=holders)
         job["started_jobs"] = started
         job["started_holders"] = holders
-    status, selected, label, provider = _judged_pools(args, pools, now, stderr)
+    status, judged, label, provider = _judged_pools(args, pools, now, stderr)
     if status is not None:
         return status
     key = args.reservation_id or str(uuid.uuid4())
@@ -3231,22 +1773,14 @@ def _check(args, stdout, stderr, replay):
             raise ValueError("no reservation ledger path")
         with admission_reservations.transaction(path) as ledger:
             # A contended lock may span a reset. Explicit --now is a replay
-            # input; live checks sample time after obtaining the lock, and
-            # judge the windows that ended and began at that time.
+            # input; live checks sample time after obtaining the lock.
             locked_now = _now(replay)
-            live, view = judged_windows(every_pool, history, locked_now)
-            names = {pool["name"] for pool in live}
-            judged = [pool for pool in selected if pool["name"] in names]
-            if selected and not judged:
-                raise ValueError("every window of the job ended while "
-                                 "waiting for the ledger")
             # A check outside the set (a session's turn, a deferred
             # record's run) counts the slots the set's reservations hold,
-            # as the set's own decisions do
-            # (formal/admission_waiting_set.tla:NoConcurrencyOverrun), once
-            # the reservations of dead holders are failed (Fail). A
-            # session's turn and an Agent subagent give no
-            # --running-from-proc, so their holders are read in /proc.
+            # as the set's own decisions do, once the reservations of dead
+            # holders are failed. A session's turn and an Agent subagent
+            # give no --running-from-proc, so their holders are read in
+            # /proc.
             proc_root = args.running_from_proc or "/proc"
             ledger.release_dead(proc_root, lambda: started_keys(proc_root))
             # The foreman that asked, this process's parent, read in the
@@ -3255,10 +1789,9 @@ def _check(args, stdout, stderr, replay):
                 os.getppid(), proc_root) if args.hold_slot else None)
             set_slots(ledger, key, job, judged, own=holder)
             decision = reserved_decision(
-                ledger, judged, view,
-                job, running + job["admitted_running"], queued, locked_now,
-                key, owner, provider, args.cost_bound_points,
-                holder=holder, hold_slots=args.hold_slot)
+                ledger, judged, history, job,
+                running + job["admitted_running"], locked_now, key, owner,
+                provider, holder=holder, hold_slots=args.hold_slot)
     except (OSError, ValueError, KeyError, TypeError) as error:
         print("admission: reservation accounting gave no answer (%s: %s): "
               "refused" % (type(error).__name__, error), file=stderr)
@@ -3266,10 +1799,10 @@ def _check(args, stdout, stderr, replay):
     record_decision(decision_row(
         locked_now, decision.admitted,
         None if decision.admitted else decision.reason, job, owner, judged,
-        view))
+        history))
     if not decision.admitted:
         print("admission: %s" % decision.reason, file=stderr)
-        names = open_pools(live, view, locked_now)
+        names = open_pools(pools, history, locked_now)
         if names:
             print("admission: pools open to a worker's job now: %s"
                   % ", ".join(names), file=stderr)
@@ -3280,84 +1813,17 @@ def _check(args, stdout, stderr, replay):
     return 0
 
 
-def _judge_dispatch(args, ledger, pools, history, job, running, now, key,
-                    proc_root):
-    """Set on the coordinator turn `job` its drainer, `turn_holder`
-    (check's parent, read in `proc_root`), and `dispatch_pools`, the
-    worker pools of `pools` it may pass its pace line for
-    (idle_worker_pools, F1263).
-
-    No answer is no exemption: a model whose marks cannot be read is taken
-    as marked, and a turn whose drainer is gone is exempt for no pool and
-    recorded as no open turn, since nothing could tell when its slot is
-    free again (Ledger.release_dead). A drainer's stat that is malformed
-    or cannot be read raises, as for a reservation's holder."""
-    availability = model_chain.state_path(args.availability, os.environ)
-    credit_ledger = expand(args.api_ledger)
-    key_file = expand(api_route.KEY_FILE)
-
-    def blocked(model):
-        # F1264: a model whose route refuses every run, as foreman's
-        # ApiRoute.refusal would, draws nothing; so does one whose ledger
-        # or key file has no path, with HOME unset.
-        route = api_route.model_of(model)
-        if route is not None and (
-                credit_ledger is None or key_file is None
-                or api_route.refusal(route, credit_ledger, key_file)
-                is not None):
-            return True
-        try:
-            return mark_refusal(model, availability, False, now) is not None
-        except model_chain.ChainError:
-            return True
-
-    job["turn_holder"] = admission_reservations.live_holder(
-        os.getppid(), proc_root)
-    job["dispatch_pools"] = [] if job["turn_holder"] is None else (
-        idle_worker_pools(ledger, pools, history, job, running, now, key,
-                          blocked))
-
-
-def _check_job(args, pools, cls, now):
-    """The job `check` judges, read from its flags; its key
-    `queued_from_sessions` holds the other sessions' waiting turns."""
-    job = {"priority": args.priority, "queued_at": args.queued_at,
-           "deciding": args.deciding, "class": cls,
-           "coordinator": args.coordinator}
-    job["work_priority"] = args.work_priority
-    job["dispatching_turn"] = args.dispatching_turn
-    job["expires_at"] = args.work_expiry
-    job["service_seconds"] = args.service_seconds
-    job["work_claims"] = admission_policy.read_claims(args.work_claims)
-    job["job_kind"] = args.job_kind or (
-        TURN_KIND_PREFIX + args.turn if args.turn else DEFAULT_JOB_KIND)
-    job["draws"] = _draws(args.model, pools)
-    if args.cost_measurements:
-        try:
-            job["cost_measurements"] = read_json(
-                args.cost_measurements, "cost measurements")
-        except InputError as error:
-            job["measurement_note"] = (
-                "cost measurements unavailable: " + str(error))
-    job["queued_from_sessions"] = []
-    return job
-
-
-def _blocked_launches(args, pools, job, now):
-    """The deferred launches blocked by a mark that names its end, as
-    planned demand (F971); none when the marks cannot be read."""
-    try:
-        marks = model_chain.Availability(
-            model_chain.state_path(args.availability, os.environ))
-    except model_chain.ChainError:
-        return []
-    return admission_policy.blocked_launches(
-        deferred_launch.load(job["chain_inputs"]["deferred"]),
-        lambda model: pools_of(model, pools),
-        lambda entry, at, deciding: marks.blocking(
-            mark_entry(entry), at, deciding=deciding),
-        job.get("cost_measurements"), now, deferred_launch.launcher_class,
-        claim_seconds=deferred_launch.CLAIM_SECONDS)
+def _check_job(args, cls):
+    """The job `check` judges, read from its flags: what ranks it in the
+    waiting set (admission_policy.inherited), and whether it is a turn
+    or a deciding review (waited_on)."""
+    return {"priority": args.priority, "class": cls,
+            "deciding": args.deciding,
+            "work_priority": args.work_priority,
+            "work_claims": admission_policy.read_claims(args.work_claims),
+            "job_kind": args.job_kind or (
+                TURN_KIND_PREFIX + args.turn if args.turn
+                else DEFAULT_JOB_KIND)}
 
 
 def _judged_pools(args, pools, now, stderr):
@@ -3424,17 +1890,6 @@ def _model_pools(models, pools):
         for pool in pools_of(model, pools):
             drawn.setdefault(pool["name"], pool)
     return list(drawn.values())
-
-
-def _draws(models, pools):
-    """How many of `models` draw each pool, by pool name
-    (formal/admission_waiting_set.tla, CostOf: a job's cost on a pool is
-    the sum of its models' bounds there)."""
-    draws = {}
-    for model in models or ():
-        for pool in pools_of(model, pools):
-            draws[pool["name"]] = draws.get(pool["name"], 0) + 1
-    return draws
 
 
 def _model_job(models, pools):

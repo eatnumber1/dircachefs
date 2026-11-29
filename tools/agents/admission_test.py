@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""Tests for admission: whether a foreman job may start now, from a pool's
-ceiling, its concurrency limit and the jobs already running."""
+"""Tests for admission: whether a job may start now, from a pool's line,
+its concurrency limit and the jobs already running."""
 
 import copy
 import datetime
@@ -11,13 +11,13 @@ import pathlib
 import shutil
 import subprocess
 import tempfile
-import tomllib
 import typing
 import unittest
 from unittest import mock
 
 import admission
 import admission_reservations
+import deferred_launch
 import foreman
 import foreman_session
 import model_chain
@@ -28,30 +28,13 @@ NOW = datetime.datetime(2026, 11, 4, 12, 0, 0, tzinfo=datetime.timezone.utc)
 SESSION_POOL = ('[[pool]]\nname = "one"\nkind = "session"\n'
                 'window_seconds = 0\n')
 RESETS = "2026-11-06T12:00:00Z"  # 48 hours after NOW.
-# F1152 (russ, 2026-11-20: "Spend promotional deliberately"): the
-# promotional API credit, granted 2026-11-07 and expiring 2026-12-10, read
-# at 70.0% on 2026-11-13 and 70.2% from that evening (the one deciding
-# review, $0.4066) until 2026-11-20T11:50:48Z. The local target is 99. A
-# point is $2.00 of the $200 grant.
-CREDIT = "Anthropic API credit"
-CREDIT_NOW = datetime.datetime(2026, 11, 20, 11, 50, 48,
-                               tzinfo=datetime.timezone.utc)
-CREDIT_EXPIRY = "2026-12-10T00:00:00Z"
 
 
 def setUpModule():
-    """An empty foreman runs directory, so that no test reads the real
-    ~/.cache/dcfs/foreman-runs, and an isolated ledger.
-
-    CLI fixtures supply a zero whole-job cost for their fake jobs; real
-    nonzero charges and missing-envelope refusal have a dedicated suite
-    (admission_reservations_test.py).
-    """
-    global RUNS, PACING_OFF
+    """An isolated ledger and decisions log, so that no test reads or
+    writes the real ones under ~/.cache/dcfs."""
+    global RUNS
     RUNS = tempfile.TemporaryDirectory()
-    patcher = mock.patch.object(admission, "DEFAULT_RUNS", RUNS.name)
-    patcher.start()
-    unittest.addModuleCleanup(patcher.stop)
     ledger = mock.patch.object(admission, "DEFAULT_RESERVATIONS",
                                os.path.join(RUNS.name, "reservations.json"))
     ledger.start()
@@ -61,21 +44,6 @@ def setUpModule():
         os.path.join(RUNS.name, "decisions.jsonl"))
     decisions.start()
     unittest.addModuleCleanup(decisions.stop)
-    # F971 disabled pacing in the tracked settings, and russ turned the
-    # tracked setting back on 2026-11-16 ("Do it. Re-enable pacing");
-    # these cases write their own settings with pacing on;
-    # PacingSwitchTest reads the tracked file.
-    settings = os.path.join(RUNS.name, "admission.toml")
-    with open(settings, "w", encoding="utf-8") as f:
-        f.write("pace_week_pools = true\n")
-    paced = mock.patch.object(admission, "SETTINGS", settings)
-    paced.start()
-    unittest.addModuleCleanup(paced.stop)
-    # Settings with pacing off, as F971 shipped them; russ turned the
-    # tracked setting back on 2026-11-16 ("Do it. Re-enable pacing").
-    PACING_OFF = os.path.join(RUNS.name, "admission-off.toml")
-    with open(PACING_OFF, "w", encoding="utf-8") as f:
-        f.write("pace_week_pools = false\n")
     unittest.addModuleCleanup(RUNS.cleanup)
 
 
@@ -248,17 +216,13 @@ class WaitingSetTest(unittest.TestCase):
                                  "api")
 
     def test_rank_precedes_arrival(self):
-        """formal/admission_waiting_set.tla:PriorityOrder."""
+        """PriorityOrder."""
         self.join("old", **{"class": 3})
         self.join("better", **{"class": 1})
         self.assertEqual(self.walk()[0], ["better", "old"])
 
-
-
-
-
     def test_route_only_waiting_screens_reserve_one_slot(self):
-        """formal/admission_waiting_set.tla:Slot/WalkStep count pool names."""
+        """Slot/WalkStep count pool names."""
         self.pools[0] = weekly("one", routes=["agy/gemini"], chained=False)
         self.join("first")
         self.join("second")
@@ -267,7 +231,7 @@ class WaitingSetTest(unittest.TestCase):
         self.assertIn("one screen at a time", reasons["second"])
 
     def test_providerless_pool_reservations_count_slots(self):
-        """formal/admission_waiting_set.tla:FreeSlot counts pool names."""
+        """FreeSlot counts pool names."""
         self.pools[0] = {"name": "one", "kind": "session",
                          "window_seconds": 0, "concurrency": 1,
                          "chained": True}
@@ -276,7 +240,7 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(self.walk()[0], ["first"])
 
     def test_waiting_arguments_drop_transient_pid_and_escape_id(self):
-        """formal/admission_waiting_set.tla:Request stores replayable work."""
+        """Request stores replayable work."""
         argv = admission._waiting_argv(self.argv("old", extra=(
             "--exclude-pid", "123", "--exclude-pid=456")), "-key")
         args = admission._parser().parse_args(argv)
@@ -284,7 +248,7 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(args.reservation_id, "-key")
 
     def test_abbreviated_join_and_now_flags_are_rejected(self):
-        """formal/admission_waiting_set.tla:Request cannot freeze time."""
+        """Request cannot freeze time."""
         for extra in (("--join",), ("--no", NOW.isoformat())):
             with self.subTest(extra=extra), self.assertRaises(SystemExit):
                 admission._parser().parse_args(self.argv("a", extra=extra))
@@ -292,7 +256,7 @@ class WaitingSetTest(unittest.TestCase):
             admission._parser().parse_args(["waiting", "--no", "x"])
 
     def test_join_excludes_active_caller_from_earlier_head(self):
-        """formal/admission_waiting_set.tla:Request/FreeSlot excludes caller."""
+        """Request/FreeSlot excludes caller."""
         self.free_pool()
         self.join("head")
         self.ledger.waiting()["head"]["argv"] += [
@@ -346,7 +310,7 @@ class WaitingSetTest(unittest.TestCase):
     def test_join_set_with_a_pre_pool_refusal_fails_and_writes_nothing(self):
         """A fresh join or a rejoin with no answer exits 3 unwritten.
 
-        formal/admission_waiting_set.tla:Request requires an answer; only
+        Request requires an answer; only
         an entry already stored waits without an answer, holding no pools.
         """
         for name, (edit, reason) in self.pre_pool_refusals().items():
@@ -368,7 +332,6 @@ class WaitingSetTest(unittest.TestCase):
                     self.assertIn(reason, err)
                     self.assertEqual(path.read_bytes(), before)
 
-
     def test_join_set_probes_a_rejoin_with_the_given_proc_root(self):
         """A rejoin's probe names its holder from --running-from-proc.
 
@@ -386,9 +349,8 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(self.saved().body["reservations"]["head"]["holder"],
                          {"pid": 99999999, "start_time": "100"})
 
-
     def test_mark_refusal_does_not_block_other_work(self):
-        """formal/admission_waiting_set.tla:Blocks is pool, not job refusal."""
+        """Blocks is pool, not job refusal."""
         for target, later, extra in (
                 ("test@non-deciding", "test/m", ("--deciding",)),
                 ("test/m", "test/healthy", ())):
@@ -487,7 +449,6 @@ class WaitingSetTest(unittest.TestCase):
         self.assert_stored_refusal_holds_no_pool(
             "api/model matches no pool, so nothing paces it: refused")
 
-
     def test_judge_programming_errors_propagate_without_ledger_changes(self):
         """Bad judge code propagates; it is not an entry with no answer."""
         self.join("head")
@@ -537,7 +498,6 @@ class WaitingSetTest(unittest.TestCase):
                     admission.decide(ledger, self.judge, NOW)
             self.assertEqual(path.read_bytes(), saved)
 
-
     def free_pool(self, concurrency=1):
         """Make slots the only constraint, including after a window reset."""
         (self.root / "pools.toml").write_text(
@@ -577,7 +537,7 @@ class WaitingSetTest(unittest.TestCase):
         self.publish()
 
     def test_join_set_records_the_launcher_identity(self):
-        """formal/admission_waiting_set.tla:Request/Fail, holder identity."""
+        """Request/Fail, holder identity."""
         self.free_pool()
         self.assertEqual(self.join_cli("head"), (
             0, "admitted: test/m\nreservation: head\n", ""))
@@ -585,7 +545,7 @@ class WaitingSetTest(unittest.TestCase):
                          {"pid": os.getppid(), "start_time": "100"})
 
     def test_dead_holder_is_released_by_the_next_decide(self):
-        """formal/admission_waiting_set.tla:Fail/ServedWhenFits."""
+        """Fail/ServedWhenFits."""
         self.seed_reserved_head()
         self.ledger.body["reservations"]["head"]["holder"] = {
             "pid": 987654, "start_time": "100"}
@@ -599,7 +559,7 @@ class WaitingSetTest(unittest.TestCase):
                          {"pid": os.getppid(), "start_time": "100"})
 
     def test_start_failed_releases_the_named_reservation_and_charge(self):
-        """formal/admission_waiting_set.tla:Fail releases slots and charges."""
+        """Fail releases slots and charges."""
         self.seed_reserved_head()
         self.ledger.body["reservations"]["head"]["charges"] = {
             "one": {"points": 2, "window_end": RESETS}}
@@ -674,7 +634,7 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual((self.root / "ledger.json").read_bytes(), saved)
 
     def test_live_holder_keeps_its_slot_on_an_event(self):
-        """formal/admission_waiting_set.tla:Slot, no timeout for a start."""
+        """Slot, no timeout for a start."""
         self.seed_reserved_head()
         self.ledger.body["reservations"]["head"]["holder"] = {
             "pid": os.getppid(), "start_time": "100"}
@@ -686,7 +646,7 @@ class WaitingSetTest(unittest.TestCase):
         self.assertIn("next", self.saved().waiting())
 
     def test_reused_holder_pid_is_released(self):
-        """formal/admission_waiting_set.tla:Fail, identity is not just pid."""
+        """Fail, identity is not just pid."""
         self.seed_reserved_head()
         self.ledger.body["reservations"]["head"]["holder"] = {
             "pid": os.getppid(), "start_time": "99"}
@@ -697,7 +657,7 @@ class WaitingSetTest(unittest.TestCase):
         self.assertNotIn("head", self.saved().body["reservations"])
 
     def test_join_set_releases_a_dead_holder_before_the_walk(self):
-        """formal/admission_waiting_set.tla:Fail/Request is one transaction."""
+        """Fail/Request is one transaction."""
         self.seed_reserved_head()
         self.ledger.body["reservations"]["head"]["holder"] = {
             "pid": 987654, "start_time": "100"}
@@ -709,7 +669,7 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(set(self.saved().waiting()), {"later"})
 
     def test_a_plain_check_counts_the_slot_of_a_set_reservation(self):
-        """formal/admission_waiting_set.tla:Slot, NoConcurrencyOverrun.
+        """Slot, NoConcurrencyOverrun.
 
         head is reserved and not started, on the one slot of pool one; a
         check outside the set (a session's turn, a deferred record's run)
@@ -723,7 +683,7 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(set(self.saved().body["reservations"]), {"head"})
 
     def test_a_plain_check_without_a_proc_root_releases_a_dead_holder(self):
-        """formal/admission_waiting_set.tla:Fail, on every check.
+        """Fail, on every check.
 
         A session's turn and an Agent subagent check with no
         --running-from-proc, so the holders are read in /proc. head's
@@ -742,7 +702,7 @@ class WaitingSetTest(unittest.TestCase):
         self.assertNotIn("head", self.saved().body["reservations"])
 
     def test_completed_charge_is_not_released_with_a_dead_holder(self):
-        """formal/admission_waiting_set.tla:End/Read, not Fail after End."""
+        """End/Read, not Fail after End."""
         self.seed_reserved_head()
         head = self.ledger.body["reservations"]["head"]
         head.update(holder={"pid": 987654, "start_time": "100"},
@@ -755,7 +715,7 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(self.saved().reserved("one"), 2)
 
     def test_reserved_and_started_job_uses_one_slot(self):
-        """formal/admission_waiting_set.tla:Start/Slot count an entry once."""
+        """Start/Slot count an entry once."""
         for flag in (("--reservation-id", "head"),
                      ("--reservation-id=head",)):
             with self.subTest(flag=flag):
@@ -779,7 +739,7 @@ class WaitingSetTest(unittest.TestCase):
                                  {"head", "next"})
 
     def test_a_job_admitted_at_its_join_uses_one_slot(self):
-        """formal/admission_waiting_set.tla:Start/Slot count an entry once.
+        """Start/Slot count an entry once.
 
         A join admitted at once leaves its foreman running with no
         --reservation-id: that process is the reservation's holder, so it
@@ -1015,7 +975,7 @@ class WaitingSetTest(unittest.TestCase):
             self):
         """A reservation's slot is dropped only where its process counts.
 
-        formal/admission_waiting_set.tla:Start/Slot count a started entry
+        Start/Slot count a started entry
         once: the concurrency check counts a running process by provider
         and the screen rule counts only the screens, so a route-only pool,
         a providerless pool and a non-screen job on an unchained pool keep
@@ -1046,7 +1006,7 @@ class WaitingSetTest(unittest.TestCase):
     def test_a_started_job_counts_once_under_a_concurrency_limit(self):
         """A started job counted by provider is not counted by its slot too.
 
-        formal/admission_waiting_set.tla:Start/Slot: on a pool no chain
+        Start/Slot: on a pool no chain
         draws, with a limit of 2, one started job that is no screen leaves
         room under the limit; its slot still stands for it under the
         screen rule, which counts only screens, so next waits on that.
@@ -1064,7 +1024,7 @@ class WaitingSetTest(unittest.TestCase):
     def test_a_started_job_outlives_the_starter_that_reserved_it(self):
         """A started reservation is kept after its starter exits (F1202).
 
-        formal/admission_waiting_set.tla:Fail applies to reserved or
+        Fail applies to reserved or
         admitted work, never to running work: head's foreman runs with
         --reservation-id head, so the next decide keeps head's slot after
         the starter that reserved it (its holder) is gone, and next waits.
@@ -1137,7 +1097,7 @@ class WaitingSetTest(unittest.TestCase):
     def test_a_join_keeps_a_started_job_whose_starter_is_gone(self):
         """A join's own release keeps work a running foreman carries.
 
-        formal/admission_waiting_set.tla:Fail never applies to running
+        Fail never applies to running
         work: head's starter is gone and its foreman runs, so the join of
         later keeps head, and later waits on the one slot.
         """
@@ -1156,7 +1116,7 @@ class WaitingSetTest(unittest.TestCase):
     def test_a_join_that_waits_leaves_the_work_it_admitted_unclaimed(self):
         """Work a waiting join reserves holds its slot until a decide.
 
-        formal/admission_waiting_set.tla:WalkStep: other arrived first and
+        WalkStep: other arrived first and
         fits, so the join of key reserves it and key waits for the one
         slot. other is no process's yet: its holder is null until the next
         decide's caller claims it.
@@ -1174,7 +1134,7 @@ class WaitingSetTest(unittest.TestCase):
     def test_an_entry_a_join_admits_outlives_the_joiner(self):
         """Work a join's walk reserves is not the joiner's to lose (F1202).
 
-        formal/admission_waiting_set.tla:EventuallyServed: other waits and
+        EventuallyServed: other waits and
         fits, and the join of key reserves both. key is the joiner's own;
         other is no process's yet, so when the joiner's caller exits the
         next decide keeps it, claims it for its own caller and prints it.
@@ -1218,7 +1178,7 @@ class WaitingSetTest(unittest.TestCase):
     def test_join_set_reuses_the_id_of_a_dead_holder(self):
         """A rejoin under the id of a dead holder's reservation is admitted.
 
-        formal/admission_waiting_set.tla:Fail/Request: the dead holder is
+        Fail/Request: the dead holder is
         released in the join's own transaction, before its judgement and
         its join.
         """
@@ -1235,7 +1195,7 @@ class WaitingSetTest(unittest.TestCase):
     def test_join_set_reuses_the_id_of_an_expired_reservation(self):
         """A completed reservation whose window ended frees its id.
 
-        formal/admission_waiting_set.tla:Read/Request: the join reconciles
+        Read/Request: the join reconciles
         its ledger before its judgement and its join, as check does.
         """
         self.free_pool()
@@ -1248,8 +1208,6 @@ class WaitingSetTest(unittest.TestCase):
         self.publish()
         self.assertEqual(self.join_cli("head"), (
             0, "admitted: test/m\nreservation: head\n", ""))
-
-
 
     def test_join_set_admits_on_a_zero_length_window_of_any_kind(self):
         """A zero-length window has no ceiling and no pace line.
@@ -1282,14 +1240,6 @@ class WaitingSetTest(unittest.TestCase):
                 self.assertEqual(self.join_cli("x"), (
                     0, "admitted: test/m\nreservation: x\n", ""))
 
-    def test_the_credit_pace_line_skips_a_zero_length_window(self):
-        """The API credit's pace line holds no zero-length window either."""
-        pool = {"name": "free", "kind": "weekly", "providers": ["api"],
-                "target": 95, "window_seconds": 0}
-        history = [reading("free", 20, 0), reading("free", 0, 99)]
-        self.assertIsNone(admission.credit_pace_refusal(
-            pool, history, {"cost_bound_points": 2}, NOW))
-
     def test_join_set_under_now_reads_no_later_reading(self):
         """A reading taken after --now is not yet taken, at every check.
 
@@ -1318,7 +1268,6 @@ class WaitingSetTest(unittest.TestCase):
                 self.publish()
                 self.assertEqual(self.join_cli("x"), (
                     0, "admitted: test/m\nreservation: x\n", ""))
-
 
     def test_a_bad_window_length_is_refused_where_pools_are_read(self):
         """read_pools refuses a window_seconds that is not seconds.
@@ -1554,9 +1503,6 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(status, 0, err)
         return "reserved: y" in out.splitlines()
 
-
-
-
     def test_an_unpaced_probe_with_no_answer_walks_last(self):
         """A paced entry whose unpaced probe has no answer walks last.
 
@@ -1592,7 +1538,7 @@ class WaitingSetTest(unittest.TestCase):
     def test_join_set_on_a_live_reservation_id_has_no_answer(self):
         """A join reusing a live reservation's id has no answer.
 
-        formal/admission_waiting_set.tla:Request joins an absent entry; the
+        Request joins an absent entry; the
         join, its arguments the same, writes nothing.
         """
         self.free_pool()
@@ -1610,19 +1556,8 @@ class WaitingSetTest(unittest.TestCase):
             "waiting id already reserved\n"))
         self.assertEqual(path.read_bytes(), before)
 
-    def test_hopeless_ignores_readings_after_now(self):
-        """formal/admission_waiting_set.tla:Hopeless reads this window.
-
-        Under --now a later reading is not yet taken: the job fits the
-        reading at now, so it is not hopeless.
-        """
-        self.history.append(reading("one", -1, 94))
-        self.join("head", bound=2)
-        self.assertFalse(admission._hopeless(
-            self.ledger, "head", self.contexts["head"], NOW))
-
     def test_live_claims_rank_but_expired_claims_do_not(self):
-        """formal/admission_waiting_set.tla:PriorityOrder, live claims."""
+        """PriorityOrder, live claims."""
         self.join("old", **{"class": 2})
         self.join("expired", work_claims=[{
             "owner": "x", "priority": 1, "expires_at": NOW.isoformat()}])
@@ -1630,23 +1565,12 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(self.walk()[0], ["live", "old", "expired"])
 
     def test_arrival_orders_equal_ranks_not_kind(self):
-        """formal/admission_waiting_set.tla:OwnTurnFirst; no kind tier."""
+        """OwnTurnFirst; no kind tier."""
         for key, kind in (("launch", "launch"), ("turn", "turn"),
                           ("launch2", "launch"), ("turn2", "turn")):
             self.join(key, bound=1, kind=kind)
         self.assertEqual(self.walk()[0],
                          ["launch", "turn", "launch2", "turn2"])
-
-
-
-
-
-
-
-
-
-
-
 
     def test_cancel_withdraws_a_reservation_no_other_process_holds(self):
         """formal/admission_join_withdraw.tla:Withdraw.
@@ -1782,7 +1706,6 @@ class WaitingSetTest(unittest.TestCase):
                     str(self.root / "ledger.json"), "--now", when.isoformat()])
                 self.assertEqual(status, want, err)
 
-
     def test_a_ledger_with_a_bad_served_mark_is_refused(self):
         for served in ([], {"k": "not a time"}, {"": NOW.isoformat()}):
             with self.subTest(served=served), self.assertRaises(ValueError):
@@ -1806,7 +1729,7 @@ class WaitingSetTest(unittest.TestCase):
             str(self.root / "ledger.json")).waiting(), {})
 
     def test_decide_prints_reserved_ids_once_and_records_event(self):
-        """formal/admission_waiting_set.tla:Decide/ServedWhenFits."""
+        """Decide/ServedWhenFits."""
         self.join("a")
         self.join("b")
         self.publish()
@@ -1816,7 +1739,6 @@ class WaitingSetTest(unittest.TestCase):
         self.assertEqual(self.command("decide")[1], "")
         self.assertEqual(self.command("decide", "--event", "cancel"),
                          (0, "", "admission: decide event cancel\n"))
-
 
     def test_waiting_reads_holders_from_the_given_proc_root(self):
         """`waiting --running-from-proc ROOT` judges as decide does there."""
@@ -1836,7 +1758,7 @@ class WaitingSetTest(unittest.TestCase):
         It is never admitted, and the work on its recorded pools is served
         (russ, 2026-11-21).
         """
-        for fault in ("unknown-pool", "missing-file", "queue", "argv"):
+        for fault in ("unknown-pool", "missing-file", "argv"):
             with self.subTest(fault=fault):
                 self.ledger = admission_reservations.Ledger({
                     "version": 1, "reservations": {}, "breaches": {}})
@@ -1850,9 +1772,6 @@ class WaitingSetTest(unittest.TestCase):
                     index = entry["argv"].index("--pools") + 1
                     entry["argv"][index] = str(self.root / "gone.toml")
                     reason = "InputError: ('pools file', FileNotFoundError"
-                elif fault == "queue":
-                    entry["argv"] += ["--queued", "null"]
-                    reason = "invalid waiting queue"
                 else:
                     entry["argv"] += ["--not-a-check-flag"]
                     reason = "invalid stored check arguments"
@@ -1871,44 +1790,7 @@ class WaitingSetTest(unittest.TestCase):
                 self.assertIn(reason, out)
 
 
-
-
-class CeilingTest(unittest.TestCase):
-
-    def test_the_reserve_shrinks_the_target_over_the_week(self):
-        pool = {"target": 99, "reserve": 10}
-        resets = "2026-11-06T12:00:00Z"
-        # A full week left: 99 - 10. Half left: 99 - 5. At the reset: 99.
-        for left, want in ((168, 89.0), (84, 94.0), (0, 99.0), (500, 89.0)):
-            now = admission.parse_time(resets) - datetime.timedelta(
-                hours=left)
-            self.assertAlmostEqual(
-                admission.pool_target(pool, resets, now), want)
-
-    def test_the_last_day_drops_the_reserve_and_ramps_to_99(self):
-        # docs/rules/process/pace-claude-quota.md: until the last 24 hours
-        # before the reset the ceiling is target less reserve times the
-        # share of the time left until then; in them it is 99.
-        pool = {"target": 95, "reserve": 10, "ramp_hours": 24,
-                "ramp_target": 99}
-        resets = "2026-11-06T12:00:00Z"
-        for left, want in ((168, 85.0), (96, 90.0), (24.5, 94.965278),
-                           (24, 99.0), (1, 99.0), (0, 99.0), (500, 85.0)):
-            now = admission.parse_time(resets) - datetime.timedelta(
-                hours=left)
-            self.assertAlmostEqual(
-                admission.pool_target(pool, resets, now), want, places=5,
-                msg=left)
-
-    def test_a_ramp_as_long_as_the_period_keeps_the_whole_reserve(self):
-        pool = {"target": 95, "reserve": 10, "ramp_hours": 168,
-                "period_hours": 168, "ramp_target": 99}
-        resets = "2026-11-06T12:00:00Z"
-        for left, want in ((200, 85.0), (168, 99.0)):
-            now = admission.parse_time(resets) - datetime.timedelta(
-                hours=left)
-            self.assertAlmostEqual(
-                admission.pool_target(pool, resets, now), want, msg=left)
+class ReadPoolsTest(unittest.TestCase):
 
     def test_a_local_pool_without_ramp_keys_takes_the_seeds(self):
         # A local pools file replaces the seed's pool list whole; the ramp
@@ -1943,16 +1825,10 @@ class CeilingTest(unittest.TestCase):
                 with self.assertRaises(admission.InputError):
                     admission.read_pools(path)
 
-    def test_a_pool_without_a_reserve_keeps_its_target(self):
-        self.assertEqual(admission.pool_target(
-            {"target": 95}, RESETS, NOW), 95)
-        self.assertEqual(admission.pool_target({}, RESETS, NOW),
-                         admission.DEFAULT_TARGET)
 
 class TurnTest(unittest.TestCase):
     """A coordinator's turn is admitted like any job: warm or cold names its
     job kind (--job-kind's default), never an exemption."""
-
 
     def test_main_takes_the_turn_flag(self):
         argv = ["check", "--pool", "Claude week", "--priority", "3",
@@ -1973,264 +1849,9 @@ class TurnTest(unittest.TestCase):
         self.assertEqual(code, 0)
 
 
-class DispatchPaceTest(unittest.TestCase):
-    """F1263 (russ, 2026-11-28: "Exempt dispatching turns"): a
-    coordinator's turn passes its seat's week pace line while a worker
-    pool sits idle with room, and the ceiling still applies; an exempt
-    turn holds the pool's free slot while it runs, and a coordinator whose
-    exempt turn launched nothing there is exempt for no pool until a turn
-    of it launches on a worker pool (the F1264 outage;
-    formal/admission_dispatch_pace.tla).
-
-    Brooks, Gray and Abbe turn on the seat's week, at 80% against a line
-    of 67.9% (48 hours before its reset) and a ceiling of 95%; their
-    workers route to Yubaba, one slot and no meter.
-    """
-
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.root = pathlib.Path(temp.name)
-        self.pools(80.0)
-        (self.root / "chains.toml").write_text(
-            '[dcfs-implementer]\nmodels = ["yubaba/m", "seat/m"]\n',
-            encoding="utf-8")
-        sessions = self.root / "sessions"
-        sessions.mkdir()
-        self.states = {}
-        for name, number in (("brooks", 15), ("gray", 17), ("abbe", 31)):
-            state = sessions / ("foreman-%d.session.json" % number)
-            state.write_text(json.dumps({"model": "seat/m",
-                                         "backend": "opencode"}),
-                             encoding="utf-8")
-            self.states[name] = str(state)
-        (self.root / "efforts.md").write_text(
-            "| product | Brooks (foreman-15) |\n"
-            "| durability | Gray (foreman-17) |\n"
-            "| quota | Abbe (foreman-31) |\n", encoding="utf-8")
-        (self.root / "classes.toml").write_text(
-            'class3 = ["brooks", "gray", "abbe"]\n', encoding="utf-8")
-        (self.root / "deferred").mkdir()
-
-    def pools(self, seat_used, worker=None):
-        """The seat's week read at `seat_used`; `worker` is the worker
-        pools' TOML, Yubaba's by default."""
-        (self.root / "pools.toml").write_text(
-            '[[pool]]\nname = "seat week"\nkind = "weekly"\ntarget = 95\n'
-            'providers = ["seat"]\n\n'
-            + (worker or self.yubaba()), encoding="utf-8")
-        (self.root / "history.json").write_text(json.dumps(
-            [reading("seat week", 1, seat_used),
-             reading("seat week", 0, seat_used)]), encoding="utf-8")
-
-    @staticmethod
-    def yubaba(concurrency="concurrency = 1\n"):
-        """Yubaba's TOML, with `concurrency` its concurrency line."""
-        return ('[[pool]]\nname = "Yubaba"\nkind = "session"\n'
-                'meter = "availability_mark"\n' + concurrency
-                + 'providers = ["yubaba"]\n')
-
-    def two_worker_pools(self):
-        """Yubaba and Cloud, both chained, with Brooks's turn t1 exempt
-        for Cloud (the first idle pool by name) and fed nothing.
-
-        Returns the worker pools' TOML, for self.pools.
-        """
-        worker = (self.yubaba() + '\n[[pool]]\nname = "Cloud"\n'
-                  'kind = "session"\nmeter = "availability_mark"\n'
-                  'concurrency = 1\nproviders = ["cloud"]\n')
-        self.pools(80.0, worker=worker)
-        (self.root / "chains.toml").write_text(
-            '[dcfs-implementer]\nmodels = ["yubaba/m", "cloud/m", '
-            '"seat/m"]\n', encoding="utf-8")
-        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
-        self.assertEqual(self.turns()["t1"]["pool"], "Cloud")
-        self.complete("t1")
-        return worker
-
-    def proc(self, stats):
-        """A tree for --running-from-proc in which pid `p` started at
-        `stats[p]`, or has a stat that cannot be parsed where that is
-        None."""
-        root = self.root / "proc"
-        root.mkdir(exist_ok=True)
-        for pid, start in stats.items():
-            directory = root / str(pid)
-            directory.mkdir(exist_ok=True)
-            (directory / "stat").write_text(
-                "garbage\n" if start is None else
-                "%d (drainer) S %s %s 0 0\n" % (pid, " ".join(["0"] * 18),
-                                                start), encoding="utf-8")
-        return str(root)
-
-    def turns(self):
-        """The open coordinator turns the ledger keeps."""
-        return json.loads(
-            (self.root / "reservations.json").read_text())["turns"]
-
-    def check(self, *extra, model="seat/m"):
-        out, err = io.StringIO(), io.StringIO()
-        code = admission.main(
-            ["check", "--model", model, "--priority", "3",
-             "--pools", str(self.root / "pools.toml"),
-             "--history", str(self.root / "history.json"),
-             "--reservations", str(self.root / "reservations.json"),
-             "--availability", str(self.root / "marks.json"),
-             "--chains", str(self.root / "chains.toml"),
-             "--classes", str(self.root / "classes.toml"),
-             "--cost-bound-points", "1", "--now", "2026-11-04T12:00:00Z",
-             *extra], out, err)
-        return code, err.getvalue()
-
-    def turn(self, name, key, *extra, model="seat/m"):
-        """The check of `name`'s turn on `model` under reservation `key`,
-        as foreman_session.admission_refusal asks it."""
-        sessions = str(self.root / "sessions")
-        return self.check(
-            "--turn", "warm", "--coordinator", name, "--reservation-id", key,
-            "--chain-from", sessions, "--session-state", self.states[name],
-            "--efforts", str(self.root / "efforts.md"),
-            "--deferred-launches", str(self.root / "deferred"), *extra,
-            model=model)
-
-    def complete(self, key):
-        self.assertEqual(admission.main(
-            ["reservation-complete", "--reservation-id", key,
-             "--reservations", str(self.root / "reservations.json"),
-             "--now", "2026-11-04T12:00:00Z"],
-            io.StringIO(), io.StringIO()), 0)
-
-    def assert_paced(self, result):
-        code, why = result
-        self.assertEqual(code, 1, why)
-        self.assertIn("pace line", why)
-
-    def assert_no_answer(self, result):
-        code, why = result
-        self.assertEqual(code, admission.NOT_CAPACITY, why)
-        self.assertIn("gave no answer", why)
-
-    def test_a_turn_passes_the_pace_line_while_a_worker_pool_idles(self):
-        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
-
-
-
-
-
-
-
-
-
-
-
-
-
-    def test_a_completed_exempt_turn_frees_the_slot(self):
-        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
-        self.complete("t1")
-        self.assertEqual(self.turn("gray", "t2"), (0, ""))
-
-
-
-
-
-
-    def launch_under_the_line(self, worker, turn, job, model):
-        """Run Brooks's `turn` under its line and launch `job` on `model`.
-
-        The pools read 10% for the turn and 80% again after it.
-        """
-        self.pools(10.0, worker=worker)
-        self.assertEqual(self.turn("brooks", turn), (0, ""))
-        self.assertEqual(self.check(
-            "--reservation-id", job, "--coordinator", "brooks",
-            "--dispatching-turn", turn, model=model), (0, ""))
-        self.complete(job)
-        self.complete(turn)
-        self.pools(80.0, worker=worker)
-
-
-
-
-    def test_a_launch_by_its_turn_restores_the_exemption(self):
-        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
-        self.assertEqual(self.check(
-            "--reservation-id", "job-1", "--coordinator", "brooks",
-            "--dispatching-turn", "t1", model="yubaba/m"), (0, ""))
-        self.complete("job-1")
-        self.complete("t1")
-        self.assertEqual(self.turn("brooks", "t2"), (0, ""))
-
-
-    def launch_on_the_seat(self, turn, job):
-        """Launch `job` on seat/m for Brooks's open `turn`, then end both.
-
-        The week reads 10% for the launch, so its line admits it, and 80%
-        again after it.
-        """
-        self.pools(10.0)
-        self.assertEqual(self.check(
-            "--reservation-id", job, "--coordinator", "brooks",
-            "--dispatching-turn", turn), (0, ""))
-        self.complete(job)
-        self.complete(turn)
-        self.pools(80.0)
-
-
-
-    def test_a_turn_under_the_line_takes_no_slot(self):
-        # Under its line the turn needs no exemption, so it holds no slot
-        # and records nothing that would pace its coordinator later.
-        self.pools(10.0)
-        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
-        self.pools(80.0)
-        self.assertEqual(self.turn("gray", "t2"), (0, ""))
-        self.complete("t1")
-        self.complete("t2")
-        self.assertEqual(self.turn("brooks", "t3"), (0, ""))
-
-    def yubaba_week(self):
-        """Yubaba with its week, which every Yubaba model draws too, at
-        10% (F1264: ChatGPT Plus's five-hour and week windows)."""
-        self.pools(80.0, worker=self.yubaba() + '\n[[pool]]\n'
-                   'name = "Yubaba week"\nkind = "weekly"\ntarget = 95\n'
-                   'providers = ["yubaba"]\n')
-        history = json.loads((self.root / "history.json").read_text())
-        history += [reading("Yubaba week", 1, 10.0),
-                    reading("Yubaba week", 0, 10.0)]
-        (self.root / "history.json").write_text(json.dumps(history),
-                                                encoding="utf-8")
-
-
-
-    def api_credit(self):
-        """A worker pool whose one chained model is on the api route."""
-        self.pools(80.0, worker='[[pool]]\nname = "API credit"\n'
-                   'kind = "session"\nmeter = "availability_mark"\n'
-                   'concurrency = 1\nproviders = ["api"]\n')
-        (self.root / "chains.toml").write_text(
-            '[dcfs-reviewer]\nmodels = ["api/claude-opus-5-5", "seat/m"]\n',
-            encoding="utf-8")
-
-
-
-
-
-
-
-
-# A chain file whose entry draws the Gemini week, so check paces it.
-GEMINI_CHAIN = '[dcfs-implementer]\nmodels = ["agy/gemini-x"]\n'
-
-
 class PaceTest(unittest.TestCase):
-    """F976, judged with pacing on (PacingSwitchTest pins the setting): a
-    pool with a window of a week or more is paced again, so a job whose
-    draw would put the pool ahead of its line to the reset is refused
-    (russ, 2026-11-14: "Yes, add back pacing until we have quota planning
-    landed. Once that lands we don't need pacing anymore."). The line is
-    the pre-F941 one, the target by the share of the period gone; F941's
-    ceiling still refuses on its own."""
+    """admit judges a pool with a window of a week or more by its line,
+    and no shorter window (quota_refusal)."""
 
     def admit(self, used, pool=None, hours_left=48, **job):
         # 48 hours to the reset of a 168-hour week: the line is
@@ -2241,8 +1862,7 @@ class PaceTest(unittest.TestCase):
         history = [reading(pool["name"], 1, used, resets),
                    reading(pool["name"], 0, used, resets)]
         return admission.admit(
-            pool, history, dict({"priority": 3}, **job), [], [], NOW)
-
+            pool, history, dict({"priority": 3}, **job), [], NOW)
 
     def test_one_job_is_admitted_at_the_start_of_a_window(self):
         # Main 630: the ChatGPT Plus week reset to 0.0% and Kleinrock's
@@ -2252,7 +1872,6 @@ class PaceTest(unittest.TestCase):
         # and the job's own bound, so one job fits at the reset.
         self.assertTrue(self.admit(0.0, hours_left=168,
                                    cost_bound_points=3.2).admitted)
-
 
     def test_a_window_whose_reset_keeps_moving_admits_one_job(self):
         # Main 645, the Concierge's 644: an unused rolling window starts
@@ -2268,14 +1887,11 @@ class PaceTest(unittest.TestCase):
                                    reset_at.strftime("%Y-%m-%dT%H:%M:%SZ")))
         decision = admission.admit(
             pool, history, {"priority": 3, "cost_bound_points": 3.2}, [],
-            [], NOW)
+            NOW)
         self.assertTrue(decision.admitted, decision.reason)
 
     def test_a_week_behind_its_line_admits(self):
         self.assertTrue(self.admit(60.0).admitted)
-
-
-
 
     def test_a_five_hour_window_is_not_paced(self):
         pool = {"name": "Gemini five-hour", "kind": "session"}
@@ -2286,7 +1902,6 @@ class PaceTest(unittest.TestCase):
         pool = {"name": "OpenCode free tier", "kind": "daily",
                 "period_hours": 24}
         self.assertTrue(self.admit(60.0, pool=pool, hours_left=12).admitted)
-
 
     def test_a_month_is_paced_over_its_window(self):
         # Half of a 30-day window gone: the line is 47.5.
@@ -2300,7 +1915,6 @@ class PaceTest(unittest.TestCase):
         pool = weekly("Gemini week", period_hours=96)
         # 48 of 96 hours left: the line is 47.5.
         self.assertFalse(self.admit(50.0, pool=pool).admitted)
-
 
     def test_a_deciding_review_of_class_1_is_not_paced(self):
         self.assertTrue(self.admit(69.0, deciding=True).admitted)
@@ -2316,60 +1930,10 @@ class PaceTest(unittest.TestCase):
                 self.assertTrue(decision.admitted, decision.reason)
 
 
-
-
-
-
-
-class PacingSwitchTest(unittest.TestCase):
-    """One tracked setting switches pacing, and this class pins its
-    value; russ turned it back on 2026-11-16 ("Do it. Re-enable
-    pacing") and 2026-11-17 ("Once I use the reset I want the
-    protections re-enabled"). Pacing is a setting so that it need not
-    be built again if it is switched off (russ, relayed in Main 503:
-    "let's initially just disable it, with a future date to delete
-    it"); docs/rules/process/pace-week-pools-until-planning.md says
-    what F985 does on its date. Off, the ceiling and the holds still
-    refuse."""
-
-    def admit(self, settings, used=88.0):
-        # Tonight's Gemini week (PaceTest): six days left, line at 13.6.
-        resets = (NOW + datetime.timedelta(hours=144)).strftime(
-            "%Y-%m-%dT%H:%M:%SZ")
-        pool = weekly("Gemini week")
-        history = [reading(pool["name"], 0, used, resets)]
-        with mock.patch.object(admission, "SETTINGS", settings):
-            return admission.admit(pool, history, {"priority": 3}, [], [],
-                                   NOW)
-
-    def test_the_tracked_setting_is_on_after_the_token(self):
-        # russ, 2026-11-17: "Once I use the reset I want the protections
-        # re-enabled" (the weekly reset for Max).
-        with open(admission.TRACKED_SETTINGS, "rb") as f:
-            self.assertIs(tomllib.load(f)["pace_week_pools"], True)
-
-
-
-    def test_unreadable_settings_pace(self):
-        # No answer about the setting is no exemption (as mark_chained).
-        with tempfile.TemporaryDirectory() as root:
-            for text in (None, "not toml [", "pace_week_pools = 1\n"):
-                path = os.path.join(root, "admission.toml")
-                if text is not None:
-                    with open(path, "w", encoding="utf-8") as f:
-                        f.write(text)
-                with self.subTest(text=text):
-                    self.assertFalse(self.admit(path).admitted)
-
-
 class UnchainedPaceTest(unittest.TestCase):
-    """A pool no model_chains entry draws is not paced until one does
-    (russ, 2026-11-15, relayed by Main in Main 463 to Erlang: "for a pool
-    like Minimax and Cloudflare which is entirely unused otherwise, he's the
-    pacing rule should be that he is free to spend without limit until a
-    model becomes part of a chain"). Its
-    ceiling and the physical checks still bind. `check` reads the chain file
-    each time, so the exemption ends by itself when a screen passes."""
+    """A pool no model_chains entry draws, or whose chains are unknown,
+    runs one screen at a time (russ, 2026-11-15); `check` reads the chain
+    file each time."""
 
     POOL = ('[[pool]]\nname = "MiniMax week"\nkind = "weekly"\ntarget = 99\n'
             'providers = ["minimax-coding-plan"]\n')
@@ -2378,27 +1942,6 @@ class UnchainedPaceTest(unittest.TestCase):
         "%Y-%m-%dT%H:%M:%SZ")
     CHAINED = ('[dcfs-implementer]\n'
                'models = ["minimax-coding-plan/MiniMax-M3"]\n')
-
-    def admit(self, used, **pool):
-        pool = dict({"name": "MiniMax week", "kind": "weekly", "target": 99,
-                     "providers": ["minimax-coding-plan"]}, **pool)
-        history = [reading("MiniMax week", 1, used, self.RESETS),
-                   reading("MiniMax week", 0, used, self.RESETS)]
-        return admission.admit(pool, history, {"priority": 3}, [], [], NOW)
-
-
-
-
-    def test_the_chained_pools_are_those_an_entry_draws(self):
-        chains = model_chain.parse_chains(
-            '[dcfs-implementer]\nmodels = ["ollama-cloud/kimi-k3"]\n'
-            'non_deciding = ["agy/gemini-x"]\n', "chains.toml")
-        pools = [
-            {"name": "Ollama Pro month", "providers": ["ollama-cloud"]},
-            {"name": "Gemini week", "routes": ["agy/gemini"]},
-            {"name": "MiniMax week", "providers": ["minimax-coding-plan"]}]
-        self.assertEqual(admission.chained_pools(chains, pools),
-                         {"Ollama Pro month", "Gemini week"})
 
     def check(self, chains_text, root, extra=(), used=60.0):
         pools = os.path.join(root, "pools.toml")
@@ -2422,8 +1965,6 @@ class UnchainedPaceTest(unittest.TestCase):
              "--now", "2026-11-04T12:00:00Z", *extra], io.StringIO(), err)
         return code, err.getvalue()
 
-
-
     # russ, 2026-11-15, relayed by Main in Main 466 to Erlang: "Knuth should
     # probably do one screen at a time per pool or he'll burn through all
     # the quota before any model passes".
@@ -2438,23 +1979,11 @@ class UnchainedPaceTest(unittest.TestCase):
                    reading("MiniMax week", 0, 10.0, self.RESETS)]
         return admission.admit(
             pool, history, {"priority": 3, "running_screens": screens}, [],
-            [], NOW)
+            NOW)
 
     def test_a_second_screen_on_a_pool_no_chain_draws_is_refused(self):
         decision = self.admit_beside([["minimax-coding-plan/MiniMax-M3"]],
                                      chained=False)
-        self.assertFalse(decision.admitted)
-        self.assertIn("one screen at a time", decision.reason)
-        self.assertIn("MiniMax week", decision.reason)
-
-    def test_a_second_screen_is_refused_with_pacing_off(self):
-        # Main 514: the one-screen limit is not pacing, and holds whether
-        # pacing is on or off; this case switches it off (Hamming,
-        # f971a-rules 4).
-        with mock.patch.object(admission, "SETTINGS", PACING_OFF):
-            self.assertFalse(admission.pacing_on())
-            decision = self.admit_beside(
-                [["minimax-coding-plan/MiniMax-M3"]], chained=False)
         self.assertFalse(decision.admitted)
         self.assertIn("one screen at a time", decision.reason)
         self.assertIn("MiniMax week", decision.reason)
@@ -2547,7 +2076,6 @@ class UnchainedPaceTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("one screen at a time", err)
 
-
     def test_an_unreadable_chain_file_still_holds_screens_to_one(self):
         # Below the pace line (10% with the line at 14.1), so only the
         # screen limit refuses (message 481).
@@ -2560,7 +2088,6 @@ class UnchainedPaceTest(unittest.TestCase):
         self.assertIn("one screen at a time", err)
 
 
-
 class PriorityClassTest(unittest.TestCase):
     """Classes remain fallback priority inputs, never budget allocations."""
 
@@ -2570,9 +2097,7 @@ class PriorityClassTest(unittest.TestCase):
 
     def admit(self, **job):
         return admission.admit(
-            weekly(), self.HISTORY, dict({"priority": 3}, **job), [], [],
-            NOW)
-
+            weekly(), self.HISTORY, dict({"priority": 3}, **job), [], NOW)
 
     def test_no_class_share_withholds_fit_work(self):
         for cls in (1, 2, 3, None):
@@ -2587,15 +2112,8 @@ class PriorityClassTest(unittest.TestCase):
             decision = admission.admit(
                 weekly(), history, {"priority": 1, "deciding": True,
                                     "class": cls},
-                [], [], NOW)
+                [], NOW)
             self.assertFalse(decision.admitted, cls)
-
-
-
-    def test_reserved_points_under_the_ceiling_do_not_refuse(self):
-        decision = self.admit(reserved_points={"Claude week": 12.0})
-
-        self.assertTrue(decision.admitted)
 
     def test_a_class_is_looked_up_by_name_and_unknown_is_class_3(self):
         table = {"knuth": 1, "hopper": 2}
@@ -2650,7 +2168,7 @@ class PriorityClassTest(unittest.TestCase):
         unknown = admission.priority_class.UNKNOWN_CLASS
         self.assertEqual(admission.class_of(turn, table), unknown)
         self.assertEqual([launch, bare], [turn, turn])
-        self.assertEqual(admission.deferred_launch.launcher_class(
+        self.assertEqual(deferred_launch.launcher_class(
             {"env": {"DCFS_COORDINATOR": launch}}), unknown)
 
     def test_the_shipped_table_gives_every_roster_row_a_class(self):
@@ -2711,14 +2229,13 @@ class PriorityClassTest(unittest.TestCase):
 
 class AdmitTest(unittest.TestCase):
 
-    def admit(self, pool=None, history=None, job=None, running=(),
-              queued=()):
+    def admit(self, pool=None, history=None, job=None, running=()):
         job = {"priority": 3, **(job or {})}
         if history is None:
             history = [reading("Claude week", 1, 46.0),
                        reading("Claude week", 0, 47.0)]
         return admission.admit(pool or weekly(), history, job, list(running),
-                               list(queued), NOW)
+                               NOW)
 
     def test_a_job_under_the_ceiling_starts(self):
         self.assertTrue(self.admit().admitted)
@@ -2731,7 +2248,6 @@ class AdmitTest(unittest.TestCase):
 
         self.assertTrue(decision.admitted)
 
-
     def test_a_reading_older_than_a_day_is_no_answer(self):
         decision = self.admit(history=[reading("Claude week", 30, 10.0)])
 
@@ -2743,32 +2259,6 @@ class AdmitTest(unittest.TestCase):
 
         self.assertTrue(decision.admitted)
 
-    def test_queued_priority_without_cost_and_service_is_not_evidence(self):
-        decision = self.admit(queued=[{"pool": "Claude week", "priority": 1,
-                                       "queued_at": "2026-11-04T11:00:00Z"}])
-
-        self.assertTrue(decision.admitted)
-
-    def test_queue_age_alone_is_not_evidence_for_withholding_capacity(self):
-        decision = self.admit(
-            job={"priority": 3, "queued_at": "2026-11-04T11:30:00Z"},
-            queued=[{"pool": "Claude week", "priority": 3,
-                     "queued_at": "2026-11-04T11:00:00Z"}])
-
-        self.assertTrue(decision.admitted)
-
-    def test_a_queued_job_of_another_pool_does_not_block(self):
-        decision = self.admit(queued=[{"pool": "Gemini week", "priority": 1,
-                                       "queued_at": "2026-11-04T11:00:00Z"}])
-
-        self.assertTrue(decision.admitted)
-
-    def test_a_lower_priority_queued_job_does_not_block(self):
-        decision = self.admit(queued=[{"pool": "Claude week", "priority": 5,
-                                       "queued_at": "2026-11-04T11:00:00Z"}])
-
-        self.assertTrue(decision.admitted)
-
 
 class ConcurrencyTest(unittest.TestCase):
 
@@ -2776,8 +2266,7 @@ class ConcurrencyTest(unittest.TestCase):
             "providers": ["ollama-cloud"]}
 
     def admit(self, running):
-        return admission.admit(self.POOL, [], {"priority": 3}, running, [],
-                               NOW)
+        return admission.admit(self.POOL, [], {"priority": 3}, running, NOW)
 
     def test_a_pool_under_its_limit_starts_the_job(self):
         self.assertTrue(self.admit(["ollama-cloud", "ollama-cloud"]).admitted)
@@ -2825,7 +2314,7 @@ class AgyRoutesTest(unittest.TestCase):
     def admit(self, entry, history, **job):
         [pool] = admission.pools_of(entry, self.POOLS)
         return admission.admit(
-            pool, history, {"priority": 3, **job}, [], [], NOW)
+            pool, history, {"priority": 3, **job}, [], NOW)
 
     def test_a_route_prefix_reaches_the_pool_of_its_meter(self):
         self.assertEqual(self.names("agy/gemini-3.8-flash-high"),
@@ -2841,7 +2330,6 @@ class AgyRoutesTest(unittest.TestCase):
         self.assertEqual(self.names("claude-opus-5-5"), [])
         self.assertEqual(self.names("ollama-cloud/gemini-x"), [])
 
-
     def test_a_hot_gemini_week_does_not_refuse_a_claude_job_of_agy(self):
         cold = [reading("agy Claude/GPT week", 1, 2.0, self.RESETS),
                 reading("agy Claude/GPT week", 0, 2.0, self.RESETS)]
@@ -2849,33 +2337,15 @@ class AgyRoutesTest(unittest.TestCase):
         self.assertTrue(self.admit("agy/gpt-oss-120b-medium",
                                    self.HOT + cold).admitted)
 
-
-    def deciding_on_reserve_pool(self, used, hours_left=168):
-        """A deciding review on a pool with russ's reserve: target 99, the
-        reserve 10 whole at the start of the week, so the ceiling is 89."""
-        pool = {"name": "Claude week", "kind": "weekly", "target": 99,
-                "reserve": 10, "providers": ["claude"]}
-        resets = (NOW + datetime.timedelta(hours=hours_left)).strftime(
-            "%Y-%m-%dT%H:%M:%SZ")
-        history = [reading("Claude week", 1, used - 2.0, resets),
-                   reading("Claude week", 0, used, resets)]
-        return admission.admit(
-            pool, history, {"priority": 1, "deciding": True}, [], [], NOW)
-
-
-
-
-
     def test_a_deciding_review_still_waits_for_a_concurrency_limit(self):
         pools = [dict(self.POOLS[0], concurrency=1, providers=["agy"])]
 
         decision = admission.admit(
             pools[0], self.HOT, {"priority": 1, "deciding": True},
-            ["agy/gemini-y"], [], NOW)
+            ["agy/gemini-y"], NOW)
 
         self.assertFalse(decision.admitted)
         self.assertIn("concurrency", decision.reason)
-
 
 
 class ModelTest(unittest.TestCase):
@@ -2921,7 +2391,6 @@ class ModelTest(unittest.TestCase):
 
     def test_a_model_of_no_pool_is_admitted(self):
         self.assertEqual(self.check("yubaba/qwen3.8-27b"), (0, ""))
-
 
     def test_running_models_come_from_foreman_command_lines(self):
         with tempfile.TemporaryDirectory() as proc:
@@ -2992,14 +2461,6 @@ class ModelTest(unittest.TestCase):
 
         self.assertEqual(sorted(jobs), [
             ["agy/gemini-x", "agy/gemini-x"], ["max/opus"]])
-
-    def test_a_reading_with_no_reset_time_is_no_ceiling_not_a_crash(self):
-        pool = {"name": "P", "kind": "weekly"}
-        row = dict(reading("P", 0, 40.0), resets=None)
-
-        reason = admission.budget_refusal(pool, [row], {}, NOW)
-
-        self.assertIn("reset", reason)
 
     def jobs_of(self, *argv):
         with tempfile.TemporaryDirectory() as proc:
@@ -3101,19 +2562,6 @@ class CommandTest(unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
         self.assertIn("admitted", out)
 
-
-    def test_a_malformed_queued_element_is_refused_with_a_reason(self):
-        for queued in ('[{"pool": "Claude week"}]', '["x"]', '{"a": 1}',
-                       '[{"pool": "Claude week", "priority": "high"}]'):
-            with self.subTest(queued=queued):
-                code, _, err = self.run_main(
-                    "--pool", "Claude week", "--priority", "3",
-                    "--queued", queued)
-
-                self.assertEqual(code, admission.NOT_CAPACITY)
-                self.assertIn("--queued", err)
-                self.assertNotIn("Traceback", err)
-
     def test_the_running_providers_are_counted(self):
         code, _, err = self.run_main(
             "--pool", "Ollama Pro", "--priority", "3",
@@ -3212,7 +2660,6 @@ class CommandTest(unittest.TestCase):
 
         self.assertEqual((code, err), (0, ""))
 
-
     def test_an_unknown_pool_is_no_answer_and_refuses(self):
         code, _, err = self.run_main("--pool", "Nope", "--priority", "3")
 
@@ -3227,8 +2674,6 @@ class CommandTest(unittest.TestCase):
         """
         root = os.path.dirname(self.pools)
         ledger = os.path.join(root, "ledger.json")
-        measured = os.path.join(root, "measured.json")
-        coverage = os.path.join(root, "coverage.json")
         check = ["check", "--pool", "Claude week", "--priority", "3",
                  "--pools", self.pools, "--history", self.history,
                  "--reservations", ledger]
@@ -3243,11 +2688,6 @@ class CommandTest(unittest.TestCase):
                                      "--reservations", ledger],
             "reservation-report": ["reservation-report",
                                    "--reservations", ledger],
-            "measure": ["measure", "--sessions", root,
-                        "--main-transcripts", root, "--runs", root,
-                        "--pools", self.pools, "--history", self.history,
-                        "--out", measured,
-                        "--coverage-measurements", coverage],
         }
         cases = [(name, argv, now) for name, argv in commands.items()
                  for now in ("2026-11-04T12:00:00", "")]
@@ -3260,10 +2700,7 @@ class CommandTest(unittest.TestCase):
                                  (admission.NOT_CAPACITY, ""))
                 self.assertIn("--now", err.getvalue())
                 self.assertNotIn("Traceback", err.getvalue())
-                for path in (ledger, measured, coverage):
-                    self.assertFalse(os.path.exists(path), path)
-
-
+                self.assertFalse(os.path.exists(ledger))
 
     def test_a_history_not_a_list_of_readings_is_no_answer(self):
         """A history that is not a list of readings refuses, exit 3."""
@@ -3642,8 +3079,6 @@ class ApiCreditTest(unittest.TestCase):
         with open(self.ledger + ".poisoned", "w", encoding="utf-8") as f:
             f.write("a reply was lost\n")
 
-
-
     def test_a_poisoned_ledger_refuses_every_api_job(self):
         with open(self.ledger + ".poisoned", "w", encoding="utf-8") as f:
             f.write("a reply was lost\n")
@@ -3653,7 +3088,6 @@ class ApiCreditTest(unittest.TestCase):
         self.assertEqual(code, admission.NOT_CAPACITY)
         self.assertIn("poisoned", err)
         self.assertIn("a reply was lost", err)
-
 
     def test_an_api_job_that_matches_no_pool_is_refused(self):
         # A local pools file replaces the seed's pools as a whole, so this
@@ -3721,89 +3155,6 @@ class ApiCreditTest(unittest.TestCase):
         self.assertEqual(self.run_main("ollama-cloud/kimi-k3")[0], 0)
 
 
-def credit_history(moved_at="2026-11-13T17:25:40Z"):
-    """The credit's readings: 70.0% before `moved_at`, 70.2% from it to
-    CREDIT_NOW, one reading an hour or so as the dashboard takes them."""
-    rows = [{"pool": CREDIT, "when": "2026-11-13T12:38:38Z",
-             "used_pct": 70.0, "resets": CREDIT_EXPIRY}]
-    when = admission.parse_time(moved_at)
-    while when <= CREDIT_NOW:
-        rows.append({"pool": CREDIT,
-                     "when": when.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                     "used_pct": 70.2, "resets": CREDIT_EXPIRY})
-        when += datetime.timedelta(minutes=67)
-    rows.append({"pool": CREDIT, "when": "2026-11-20T11:50:48Z",
-                 "used_pct": 70.2, "resets": CREDIT_EXPIRY})
-    return rows
-
-
-class CreditPaceTest(unittest.TestCase):
-    """F1152 (russ, 2026-11-20: "Spend promotional deliberately"): the
-    API credit's remainder is paced from the reading at which its meter
-    last moved to its target by its expiry, not from the window's start,
-    whether the pool is reached by `providers` or by `routes`. A job of a
-    few dollars is admitted; one far above the share the time since that
-    reading has earned is refused (formal/admission_grant_pace.tla)."""
-
-    FORMS = ({"providers": ["api"]}, {"routes": ["api/"]})
-
-    def admit(self, points, form, history=None, **job):
-        pool = dict({"name": CREDIT, "kind": "monthly", "target": 99,
-                     "meter": "console_balance"}, **form)
-        return admission.admit(
-            pool, history or credit_history(),
-            dict({"priority": 3, "cost_bound_points": points}, **job),
-            [], [], CREDIT_NOW)
-
-
-
-
-
-
-
-    def test_the_week_pools_stopgap_leaves_the_credit_line(self):
-        # The stopgap exempts deciding reviews of any class from the week
-        # pools' pace line only; the credit's own gate stays class 1. The
-        # week pools' gate on the credit is the known bug
-        # formal/known_bugs/admission_grant_pace_week_gate.cfg.
-        history = credit_history(moved_at="2026-11-20T11:50:48Z")
-        for form in self.FORMS:
-            for cls in (2, 3):
-                with self.subTest(form=form, cls=cls):
-                    self.assertFalse(self.admit(
-                        2.0, form, history, deciding=True, **{"class": cls}
-                    ).admitted)
-
-
-    def test_the_pace_switch_of_the_week_pools_does_not_unpace_it(self):
-        # pace_week_pools is the week pools' switch (F971, F985); the
-        # credit is paced either way.
-        with mock.patch.object(admission, "SETTINGS", PACING_OFF):
-            for form in self.FORMS:
-                with self.subTest(form=form):
-                    self.assertFalse(self.admit(20.0, form).admitted)
-
-
-    @staticmethod
-    def check(root, points):
-        """`admission check` of an api/ job of `points` on the files under
-        `root`: its exit code and stderr."""
-        err = io.StringIO()
-        code = admission.main(
-            ["check", "--model", "api/claude-opus-5-5#medium",
-             "--priority", "3", "--cost-bound-points", str(points),
-             "--pools", os.path.join(root, "pools.toml"),
-             "--history", os.path.join(root, "history.json"),
-             "--chains", os.path.join(root, "chains.toml"),
-             "--api-ledger", os.path.join(root, "ledger.jsonl"),
-             "--availability", os.path.join(root, "marks.json"),
-             "--reservations", os.path.join(root, "reservations.json"),
-             "--now", "2026-11-20T11:50:48Z"],
-            io.StringIO(), err)
-        return code, err.getvalue()
-
-
-
 class PickViewTest(unittest.TestCase):
     """pick_view: what the model chain's pick weighs of admission for an
     entry now, changing nothing: the pick skips or ranks last an entry
@@ -3819,13 +3170,6 @@ class PickViewTest(unittest.TestCase):
                                     "window_end": RESETS}}}}}
     EMPTY = {"version": 1, "breaches": {}, "reservations": {}}
 
-    def measured(self, points):
-        return {"version": 1, "samples": [{
-            "pool": "Claude week", "job_kind": "job", "points": points,
-            "source": "a measured job", "service_seconds": 420.0,
-            "observed_at": "2026-11-04T10:00:00+00:00",
-            "read_at": "2026-11-04T11:00:00+00:00"}]}
-
     def view(self, model, used=50, body=None, measurements=None,
              running=()):
         return admission.pick_view(
@@ -3834,9 +3178,9 @@ class PickViewTest(unittest.TestCase):
             list(running), NOW)
 
     def test_a_pool_with_room_is_not_refused_and_says_its_window(self):
-        view = self.view("max/opus", measurements=self.measured(2.0))
+        view = self.view("max/opus")
         self.assertEqual(view, {"refused": None, "window_end": RESETS,
-                                "service": 420.0})
+                                "service": None})
 
     def test_a_zero_window_ends_now_even_without_a_reset_reading(self):
         pool = {"name": "Local", "kind": "session", "window_seconds": 0,
@@ -3871,9 +3215,6 @@ class PickViewTest(unittest.TestCase):
             pick_cost.Candidate("yubaba/model", 0, None,
                                 views["yubaba/model"])], 1.0)
         self.assertEqual(choice.entry, "yubaba/model")
-
-
-
 
     def test_a_pool_at_its_concurrency_limit_refuses(self):
         view = self.view("ollama-cloud/kimi", running=["ollama-cloud"])
@@ -3914,11 +3255,6 @@ class PickViewTest(unittest.TestCase):
     def test_a_window_reset_less_than_a_window_ago_is_not_refused(self):
         view, reset = self.new_window(30, 24)
         self.assertIsNone(view["refused"])
-
-    def test_the_window_end_after_a_reset_is_the_new_windows(self):
-        view, reset = self.new_window(1, 0.5)
-        self.assertEqual(view["window_end"], (
-            reset + datetime.timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ"))
 
 
 class MarkTest(unittest.TestCase):
@@ -4000,8 +3336,14 @@ class MarkTest(unittest.TestCase):
 
 
 def outage_of(row, tools):
-    claim = {"owner": "outage:" + row, "priority": 1, "outage": row}
-    return admission.outage_row({"work_claims": [claim]}, NOW, tools)
+    """`row` when it is an open OUTAGE row of main (admission.outage_rows),
+    else None."""
+    rows = admission.outage_rows(tools) or []
+    return row if row in [name for name, _ in rows] else None
+
+
+def row_is_open_outage(row, tools):
+    return outage_of(row, tools) is not None
 
 
 class OutageMainTest(unittest.TestCase):
@@ -4071,7 +3413,6 @@ class OutageMainTest(unittest.TestCase):
         tools = os.path.join(self.main, "plain", "tools", "agents")
         os.makedirs(tools)
         self.assertIsNone(outage_of("F1500", tools))
-        self.assertIsNone(admission.row_line("F1500", tools))
 
     def test_the_callers_git_environment_does_not_pick_the_repository(self):
         other, _ = outage_fixture.main_repo(
@@ -4108,12 +3449,6 @@ class OutageMainTest(unittest.TestCase):
                   encoding="utf-8") as f:
             f.write("garbage\n")
         self.assertIsNone(outage_of("F1500", self.tools))
-        self.assertIsNone(admission.row_line("F1500", self.tools))
-
-    def test_a_row_line_is_the_first_line_of_the_row(self):
-        self.assertTrue(admission.row_line("F1500", self.tools).startswith(
-            "F1500\t"))
-        self.assertIsNone(admission.row_line("F1502", self.tools))
 
     def rewrite_row(self, row, line):
         # Replace row's file in main's working tree and commit it.
@@ -4142,7 +3477,7 @@ class OutageMainTest(unittest.TestCase):
             os.path.join(self.root, "own", "main")))
 
     def test_row_is_open_outage_accepts_an_open_outage(self):
-        self.assertTrue(admission.row_is_open_outage("F1500", self.tools))
+        self.assertTrue(row_is_open_outage("F1500", self.tools))
 
     def test_a_row_line_with_more_than_six_columns_is_not_a_row(self):
         # A closed OUTAGE row with a stray tab in its what field has seven
@@ -4150,18 +3485,18 @@ class OutageMainTest(unittest.TestCase):
         self.rewrite_row("F1501",
                          "F1501\t2026-11-19\tErlang\tOUTAGE: an "
                          "outage\tan outage\t\tdone: abc")
-        self.assertFalse(admission.row_is_open_outage("F1501", self.tools))
+        self.assertFalse(row_is_open_outage("F1501", self.tools))
         self.assertEqual(admission.outage_rows(self.tools),
                          [("F1500", self.OPEN_ROW)])
 
     def test_row_is_open_outage_rejects_closed_missing_and_non_outage_rows(
             self):
-        self.assertFalse(admission.row_is_open_outage("F1501", self.tools))
-        self.assertFalse(admission.row_is_open_outage("F1502", self.tools))
+        self.assertFalse(row_is_open_outage("F1501", self.tools))
+        self.assertFalse(row_is_open_outage("F1502", self.tools))
         _, tools = outage_fixture.main_repo(
             os.path.join(self.root, "t"), (("F1504", "open"),),
             triggers={"F1504": "merged: abc"})
-        self.assertFalse(admission.row_is_open_outage("F1504", tools))
+        self.assertFalse(row_is_open_outage("F1504", tools))
 
     def test_outage_rows_are_the_open_outages_of_main(self):
         self.assertEqual(admission.outage_rows(self.tools),
@@ -4183,7 +3518,7 @@ class OutageMainTest(unittest.TestCase):
             "F1500\t2026-11-19\tErlang\tOUTAGE: an outage\tan outage\t"
             "done: abc\n"
             "F1500\t2026-11-19\tErlang\tOUTAGE: an outage\tan outage\topen")
-        self.assertFalse(admission.row_is_open_outage("F1500", self.tools))
+        self.assertFalse(row_is_open_outage("F1500", self.tools))
         self.assertEqual(admission.outage_rows(self.tools), [])
 
     def test_outage_rows_are_in_number_order(self):
@@ -4238,12 +3573,8 @@ class OutageMainTest(unittest.TestCase):
 
 
 class OutageTest(unittest.TestCase):
-    """F998: work for an outage is exempt from the quota burn controls
-    (russ, 2026-11-16: "Should outages be quota-burn-rate-exempt? If so,
-    then that should be in the tooling."). A live work claim naming an open
-    follow-up row exempts the job from the reserve-ramped ceiling (the pool
-    itself, 100%, is the limit), planning's displacement, the chain holds and
-    pacing; the physical checks and other jobs' reservations still apply."""
+    """A work claim keeps the row and the scope of the outage it names
+    (F998); it exempts no job from any check."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -4274,22 +3605,6 @@ class OutageTest(unittest.TestCase):
         self.assertEqual(kept[0]["outage"], "F995")
         self.assertNotIn("outage", kept[1])
 
-    def test_only_a_live_claim_on_an_open_row_is_an_outage(self):
-        later = (NOW + datetime.timedelta(hours=1)).isoformat()
-        earlier = (NOW - datetime.timedelta(hours=1)).isoformat()
-        for claims, want in (
-                ([self.claim("F995")], "F995"),
-                ([self.claim("F995", expires_at=later)], "F995"),
-                ([self.claim("F995", expires_at=earlier)], None),
-                ([self.claim("F996")], None),
-                ([self.claim("F997")], None),
-                ([{"owner": "x", "priority": 1}], None),
-                ([], None)):
-            with self.subTest(claims=claims):
-                job = {"work_claims": claims}
-                self.assertEqual(
-                    admission.outage_row(job, NOW, self.tools), want)
-
     def test_a_claim_keeps_a_known_scope_and_drops_an_unknown_one(self):
         kept = admission.admission_policy.claims(
             [self.claim("F995", scope="coordinator"),
@@ -4301,107 +3616,16 @@ class OutageTest(unittest.TestCase):
         self.assertEqual([c.get("outage") for c in kept],
                          ["F995", "F995", "F995", None, None])
 
-    def test_a_coordinator_scoped_claim_is_exempt_only_while_live(self):
-        # The scope widens the runs a claim reaches
-        # (admission_policy.run_work_claims), not its life: expiry and a
-        # closed row still exempt nothing.
-        later = (NOW + datetime.timedelta(hours=1)).isoformat()
-        earlier = (NOW - datetime.timedelta(hours=1)).isoformat()
-        for row, extra, want in (
-                ("F995", {}, "F995"),
-                ("F995", {"expires_at": later}, "F995"),
-                ("F995", {"expires_at": earlier}, None),
-                ("F996", {}, None),
-                ("F997", {}, None)):
-            with self.subTest(row=row, extra=extra):
-                claims = [self.claim(row, scope="coordinator", **extra)]
-                job = {"work_claims": claims}
-                self.assertEqual(
-                    admission.outage_row(job, NOW, self.tools), want)
-
-    def admit(self, used, queued=(), outage=None, **extra):
-        pool = weekly(reserve=10)
-        job = dict({"priority": 3, "cost_bound_points": 2}, **extra)
-        if outage:
-            job["outage"] = outage
-        return admission.admit(pool, [reading(pool["name"], 0, used)], job,
-                               [], list(queued), NOW)
-
-
-
-
     def test_concurrency_still_refuses_an_outage(self):
         pool = weekly(concurrency=1, providers=["claude"])
         decision = admission.admit(
             pool, [reading(pool["name"], 0, 10)],
             {"priority": 3, "cost_bound_points": 1, "outage": "F995"},
-            ["claude"], [], NOW)
+            ["claude"], NOW)
         self.assertFalse(decision.admitted)
 
-    def test_chain_holds_do_not_hold_off_an_outage(self):
-        pool = weekly(reserve=10)
-        history = [reading(pool["name"], 0, 70)]
-        priced = {"cost_bounds": {"Claude week": 2},
-                  "reserved_points": {"Claude week": 0}}
-        held = {"Claude week": 21}
-        holders = {"Claude week": {"someone"}}
-        self.assertFalse(admission._headroom_decision(
-            pool, history, priced, held, holders, NOW).admitted)
-        self.assertTrue(admission._headroom_decision(
-            pool, history, dict(priced, outage="F995"), held, holders,
-            NOW).admitted)
 
-
-class PreferredWitnessTest(unittest.TestCase):
-    def preferred(self, **extra):
-        return dict({"id": "preferred", "pool": "Claude week", "priority": 1,
-                     "ready": True, "committed": True,
-                     "cost_bound_points": 2, "service_seconds": 1,
-                     "expires_at": RESETS}, **extra)
-
-    def refusal(self, queued):
-        return admission.admission_policy.scarcity_refusal(
-            weekly(), [reading("Claude week", 0, 92)],
-            {"id": "mine", "priority": 3, "cost_bound_points": 2},
-            queued, NOW, 95)
-
-    def test_incomplete_or_uncommitted_evidence_cannot_refuse(self):
-        for change in ({"ready": False}, {"committed": False},
-                       {"depends": ["unfinished"]},
-                       {"eligible_pools": ["Claude week", "alternative"]},
-                       {"service_seconds": None}, {"cost_bound_points": None},
-                       {"service_seconds": 1e300},
-                       {"expires_at": NOW.isoformat()}):
-            with self.subTest(change=change):
-                self.assertIsNone(self.refusal([self.preferred(**change)]))
-
-    def test_duplicate_identity_never_creates_extra_quota(self):
-        item = self.preferred(cost_bound_points=1)
-        self.assertIsNone(self.refusal([item, item]))
-        self.assertIsNone(self.refusal([
-            self.preferred(), self.preferred(cost_bound_points=1)]))
-
-    def test_individually_feasible_jobs_need_a_joint_service_witness(self):
-        expiry = (NOW + datetime.timedelta(seconds=3)).isoformat()
-        jobs = [self.preferred(id=name, cost_bound_points=1,
-                              service_seconds=2, expires_at=expiry)
-                for name in ("first", "second")]
-        self.assertIsNone(self.refusal(jobs))
-        jobs[1]["service_seconds"] = 1
-        self.assertIn('"committed_points": 2', self.refusal(jobs))
-
-    def test_blocked_work_must_fit_between_its_unblocking_and_expiry(self):
-        # F971: work blocked until `not_before` is a witness only if its
-        # service fits between then and its expiry.
-        expiry = (NOW + datetime.timedelta(seconds=3)).isoformat()
-        later = (NOW + datetime.timedelta(seconds=2)).isoformat()
-        self.assertIsNone(self.refusal([self.preferred(
-            service_seconds=2, expires_at=expiry, not_before=later)]))
-        why = self.refusal([self.preferred(
-            service_seconds=1, expires_at=expiry, not_before=later)])
-        self.assertIn('"committed_points": 2', why)
-        self.assertIn('"starts_at": "%s"' % (
-            NOW + datetime.timedelta(seconds=2)).isoformat(), why)
+class ClaimRankTest(unittest.TestCase):
 
     def test_expired_and_impossible_claims_do_not_donate_priority(self):
         for expiry, remaining in ((NOW.isoformat(), 0), (RESETS, 1e300)):
@@ -4410,818 +3634,6 @@ class PreferredWitnessTest(unittest.TestCase):
                    "remaining_service_seconds": remaining}]}
             self.assertEqual(admission.admission_policy.inherited(job, NOW),
                              (3, None, []))
-
-
-class DependencySupplyTest(unittest.TestCase):
-    def pool(self, name, **extra):
-        return dict({"name": name, "providers": ["worker"], "target": 10,
-                     "window_seconds": 2}, **extra)
-
-    def history(self, name, used=0, seconds=2):
-        reset = NOW + datetime.timedelta(seconds=seconds)
-        return {"pool": name, "used_pct": used, "when": NOW.isoformat(),
-                "resets": reset.isoformat()}
-
-    def supply(self, pools, history, costs, seconds=6, service=1):
-        ending = NOW + datetime.timedelta(seconds=seconds)
-        return admission.dependencies.joint_supply(
-            pools, history, costs, NOW, ending,
-            service, stale_after=admission.STALE)
-
-    def test_chain_discovery_keeps_joint_pools_and_shares_models(self):
-        role = admission.model_chain.Role(["worker/model"], ["other/model"])
-        chains = admission.model_chain.Chains(
-            {"author": role, "review": role}, {})
-        pools = [self.pool("week"), self.pool("month"),
-                 self.pool("other", providers=["other"])]
-        routes = admission.dependencies.worker_routes(
-            chains, ["author", "review"],
-            lambda model: admission.pools_of(model, pools))
-        self.assertEqual({row["model"]: row["pools"] for row in routes}, {
-            "worker/model": ["month", "week"], "other/model": ["other"]})
-        self.assertEqual(routes[0]["roles"], ["author", "review"])
-
-    def test_a_ramping_pool_is_unknown_supply_like_a_reserve_pool(self):
-        # Its ceiling moves with the time to its reset (pool_target), so
-        # the fixed target is not its supply.
-        pools = [self.pool("week", window_seconds=100, ramp_hours=24,
-                           ramp_target=12)]
-        result = self.supply(pools, [self.history("week", seconds=100)],
-                             {"week": 1})
-        self.assertIsNone(result["units"])
-        self.assertIn("dynamic ceiling", result["reason"])
-
-    def test_a_depleted_codrawn_long_pool_makes_short_supply_unreachable(self):
-        pools = [self.pool("short", concurrency=1),
-                 self.pool("long", window_seconds=100)]
-        result = self.supply(pools, [self.history("short"),
-            self.history("long", used=10, seconds=100)],
-            {"short": 1, "long": 1}, service=None)
-        self.assertEqual(result["units"], 0)
-
-    def test_joint_supply_uses_cost_units_and_independent_reset_clocks(self):
-        pools = [self.pool("short", concurrency=1),
-                 self.pool("long", window_seconds=4, target=8)]
-        result = self.supply(pools, [self.history("short"),
-            self.history("long", seconds=4)], {"short": 2, "long": 4})
-        self.assertEqual(result["units"], 4)
-        # Expand compact batches independently: still check every start, not
-        # just the aggregate capacity of the two visible meters.
-        actual = []
-        for row in result["schedule"]:
-            for index in range(row["units"]):
-                start = admission.parse_time(row["starts_at"])
-                start += datetime.timedelta(
-                    seconds=index * row["spacing_seconds"])
-                actual.append(start.isoformat())
-        self.assertEqual(actual,
-            [(NOW + datetime.timedelta(seconds=second)).isoformat()
-             for second in (0, 1, 4, 5)])
-
-    def starts(self, result):
-        return [(admission.parse_time(row["starts_at"]) + datetime.timedelta(
-                    seconds=index // row["slots"] * row["spacing_seconds"]
-                    )).isoformat()
-                for row in result["schedule"] for index in range(row["units"])]
-
-    def test_a_k_slot_route_starts_k_jobs_per_service_interval(self):
-        # Main 397: k x the slot-seconds before the end over the job duration.
-        pool = self.pool("local", concurrency=3, window_seconds=100,
-                         target=100)
-        result = self.supply([pool], [self.history("local", seconds=100)],
-                             {"local": 1}, seconds=4, service=2)
-        self.assertEqual(result["units"], 6)
-        self.assertEqual(self.starts(result), [
-            (NOW + datetime.timedelta(seconds=second)).isoformat()
-            for second in (0, 0, 0, 2, 2, 2)])
-
-    def test_a_metered_route_is_bound_by_jointly_reachable_quota(self):
-        # Main 397: no slot limit, so no duration is needed; the quota that
-        # every co-drawn pool still reaches before the end bounds it.
-        pools = [self.pool("short", target=2),
-                 self.pool("long", window_seconds=100, target=10)]
-        rows = [self.history("short"), self.history("long", seconds=100)]
-        result = self.supply(pools, rows, {"short": 1, "long": 1},
-                             service=None)
-        self.assertEqual(result["units"], 6)
-        rows[1]["used_pct"] = 7
-        self.assertEqual(self.supply(pools, rows, {"short": 1, "long": 1},
-                                     service=None)["units"], 3)
-
-    def test_a_route_with_slots_and_quota_takes_the_fewer(self):
-        pool = self.pool("local", concurrency=3, window_seconds=100, target=4)
-        rows = [self.history("local", seconds=100)]
-        self.assertEqual(self.supply([pool], rows, {"local": 1}, seconds=4,
-                                     service=2)["units"], 4)
-        pool["target"] = 100
-        self.assertEqual(self.supply([pool], rows, {"local": 1}, seconds=4,
-                                     service=2)["units"], 6)
-
-    def test_slots_with_an_unknown_duration_or_no_bound_stay_unknown(self):
-        pool = self.pool("local", concurrency=3, window_seconds=100)
-        result = self.supply([pool], [self.history("local", seconds=100)],
-                             {"local": 1}, service=None)
-        self.assertIsNone(result["units"])
-        self.assertIn("service", result["reason"])
-        # A zero window with no slot limit retains no budget to bound it.
-        result = self.supply([self.pool("free", window_seconds=0)], [],
-                             {"free": 1}, service=1)
-        self.assertIsNone(result["units"])
-        self.assertIn("unbounded", result["reason"])
-
-    def test_zero_window_supply_is_service_capacity_not_infinite_quota(self):
-        pool = self.pool("local", window_seconds=0, concurrency=1)
-        result = self.supply([pool], [], {"local": 0}, seconds=4)
-        self.assertEqual(result["units"], 4)
-        result = self.supply([pool], [], {"local": 0}, service=None)
-        self.assertIsNone(result["units"])
-        self.assertIn("service", result["reason"])
-
-    def test_missing_period_cost_or_meter_is_uncertainty_not_zero_supply(self):
-        for pools, rows, costs in (
-                ([self.pool("one", concurrency=1, window_seconds=None)],
-                 [self.history("one")], {"one": 1}),
-                ([self.pool("one", concurrency=1)], [], {"one": 1}),
-                ([self.pool("one", concurrency=1)],
-                 [self.history("one")], {})):
-            with self.subTest(pools=pools, rows=rows, costs=costs):
-                self.assertIsNone(self.supply(pools, rows, costs)["units"])
-
-    def test_unrepresentable_service_arithmetic_is_reported_not_a_crash(self):
-        pool = self.pool("local", window_seconds=0, concurrency=1)
-        result = self.supply([pool], [], {"local": 0}, service=5e-324)
-        self.assertIsNone(result["units"])
-        self.assertIn("arithmetic", result["reason"])
-
-    def test_zero_window_service_still_requires_a_fit_instantaneous_unit(self):
-        pool = self.pool("local", window_seconds=0, concurrency=1)
-        self.assertEqual(self.supply([pool], [], {"local": 11})["units"], 0)
-
-    def test_small_joint_supply_cells_match_a_schedule_enumeration(self):
-        # Enumerate complete subsets of integer launch instants independently
-        # of the production batch algorithm (the reference's launch charging).
-        for short in (0, 1, 2):
-            for long in (1, 2, 3):
-                for used in (0, 1):
-                    for service in (1, 2):
-                        for horizon in (1, 2, 3, 4):
-                            possible = []
-                            for mask in range(1 << horizon):
-                                starts = [tick for tick in range(horizon)
-                                          if mask & (1 << tick)]
-                                if any(b - a < service for a, b in
-                                       zip(starts, starts[1:])):
-                                    continue
-                                valid = True
-                                windows = ((short, 0), (long, used))
-                                for period, initial in windows:
-                                    epochs = {}
-                                    for tick in starts:
-                                        epoch = (tick // period
-                                                 if period else tick)
-                                        epochs[epoch] = epochs.get(epoch, 0) + 1
-                                    valid = valid and all(
-                                        count + (initial if epoch == 0
-                                                 else 0) <= 1
-                                        for epoch, count in epochs.items())
-                                if valid:
-                                    possible.append(len(starts))
-                            pools = [self.pool("short", target=1,
-                                concurrency=1, window_seconds=short),
-                                self.pool("long", target=1,
-                                          window_seconds=long)]
-                            rows = [self.history("short", seconds=short),
-                                    self.history("long", used=used,
-                                                 seconds=long)]
-                            result = self.supply(pools, rows, {"short": 1,
-                                "long": 1}, seconds=horizon, service=service)
-                            self.assertEqual(result["units"], max(possible),
-                                (short, long, used, service, horizon, result))
-
-
-class MainTranscriptTest(unittest.TestCase):
-    """Main 400: Main's cost is read from its own session transcripts."""
-
-    def entry(self, ident, seconds, reads, **extra):
-        when = NOW + datetime.timedelta(seconds=seconds)
-        return dict({"type": "assistant", "isSidechain": False,
-                     "timestamp": when.isoformat().replace("+00:00", "Z"),
-                     "message": {"id": ident, "usage": {
-                         "cache_read_input_tokens": 0, "iterations": [
-                             {"cache_read_input_tokens": reads}]}}}, **extra)
-
-    def test_main_reads_count_each_message_once_inside_the_span(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = pathlib.Path(directory) / "session.jsonl"
-            # A message is written once per content block with one usage.
-            lines = [self.entry("m1", -50, 100), self.entry("m1", -50, 100),
-                     self.entry("m2", -10, 40), self.entry("old", -500, 7),
-                     self.entry("late", 10, 9),
-                     {"type": "user", "timestamp": NOW.isoformat()}]
-            path.write_text("".join(json.dumps(item) + "\n"
-                                    for item in lines) + "not json\n")
-            body = admission.funding.read_main(
-                directory, NOW - datetime.timedelta(seconds=100), NOW)
-            self.assertEqual(body["reads"], 140)
-            self.assertEqual(body["messages"], 2)
-            self.assertEqual(body["source"], directory)
-
-    def write(self, path, entries, mode="w"):
-        with open(path, mode, encoding="utf-8") as stream:
-            stream.write("".join(json.dumps(item) + "\n" for item in entries))
-
-    def large(self, path, count=20000):
-        """`count` old messages, outside a 100-second span, then two in it:
-        Main's transcript reached 1.34 GB (Main 469)."""
-        self.write(path, [self.entry("old%d" % index, -100000 + index, 1)
-                          for index in range(count)]
-                   + [self.entry("m1", -50, 100), self.entry("m2", -10, 40)])
-
-    def read(self, directory, state, now=NOW):
-        return admission.funding.read_main(
-            directory, now - datetime.timedelta(seconds=100), now,
-            state=state)
-
-    def test_an_appended_message_reads_only_the_appended_bytes(self):
-        # Main 469: the dashboard re-read Main's whole transcript at every
-        # refresh, under the dashboard lock; it must read only what grew.
-        with tempfile.TemporaryDirectory() as directory:
-            path = os.path.join(directory, "session.jsonl")
-            state = os.path.join(directory, "offsets.json")
-            self.large(path)
-            self.assertEqual(self.read(directory, state)["reads"], 140)
-            before = os.path.getsize(path)
-            self.write(path, [self.entry("m3", -5, 2)], mode="a")
-            body = self.read(directory, state)
-            self.assertEqual(body["reads"], 142)
-            self.assertEqual(body["messages"], 3)
-            self.assertEqual(body["read_bytes"], os.path.getsize(path) - before)
-
-    def test_the_first_read_skips_what_is_before_the_span(self):
-        # With no saved offset, only the span's end of the file is parsed.
-        with tempfile.TemporaryDirectory() as directory:
-            path = os.path.join(directory, "session.jsonl")
-            self.large(path)
-            body = self.read(directory, os.path.join(directory, "offsets.json"))
-            self.assertEqual(body["reads"], 140)
-            self.assertLess(body["read_bytes"], os.path.getsize(path) // 100)
-
-    def test_the_saved_offset_holds_no_partial_line(self):
-        # A message half written at one read is read whole at the next.
-        with tempfile.TemporaryDirectory() as directory:
-            path = os.path.join(directory, "session.jsonl")
-            state = os.path.join(directory, "offsets.json")
-            self.write(path, [self.entry("m1", -50, 100)])
-            line = json.dumps(self.entry("m2", -10, 40)) + "\n"
-            with open(path, "a", encoding="utf-8") as stream:
-                stream.write(line[:20])
-            self.assertEqual(self.read(directory, state)["reads"], 100)
-            with open(path, "a", encoding="utf-8") as stream:
-                stream.write(line[20:])
-            self.assertEqual(self.read(directory, state)["reads"], 140)
-
-    def test_a_replaced_transcript_is_read_again_from_the_span_start(self):
-        # Hamming, F978 Carbon seat f978b (message 482): a new inode alone,
-        # its file no shorter than the saved offset, is a new file. A
-        # second link keeps the old inode live, so it is not reused.
-        with tempfile.TemporaryDirectory() as directory:
-            path = os.path.join(directory, "session.jsonl")
-            state = os.path.join(directory, "offsets.json")
-            self.large(path, count=50)
-            self.assertEqual(self.read(directory, state)["reads"], 140)
-            os.link(path, path + ".old")
-            os.unlink(path)
-            # Longer than the old file, and with none of its messages.
-            self.write(path, [self.entry("new%d" % index, -100000 + index, 1)
-                              for index in range(80)]
-                       + [self.entry("n1", -20, 5)])
-            self.assertGreater(os.path.getsize(path),
-                               os.path.getsize(path + ".old"))
-            body = self.read(directory, state)
-            self.assertEqual((body["reads"], body["messages"]), (5, 1))
-
-    def test_a_transcript_cut_short_in_place_is_read_again(self):
-        # The same inode, shorter than the saved offset: rewritten in place.
-        with tempfile.TemporaryDirectory() as directory:
-            path = os.path.join(directory, "session.jsonl")
-            state = os.path.join(directory, "offsets.json")
-            self.large(path, count=50)
-            self.assertEqual(self.read(directory, state)["reads"], 140)
-            inode = os.stat(path).st_ino
-            self.write(path, [self.entry("n1", -20, 5)])
-            self.assertEqual(os.stat(path).st_ino, inode)
-            body = self.read(directory, state)
-            self.assertEqual((body["reads"], body["messages"]), (5, 1))
-            self.assertEqual(body["read_bytes"], os.path.getsize(path))
-
-    def test_messages_leave_the_span_as_it_moves(self):
-        # Saved messages are summed by the span of each read, not kept whole;
-        # one stamped after `now` is kept for a later read (message 482).
-        with tempfile.TemporaryDirectory() as directory:
-            path = os.path.join(directory, "session.jsonl")
-            state = os.path.join(directory, "offsets.json")
-            self.write(path, [self.entry("m1", -50, 100),
-                              self.entry("m2", -10, 40),
-                              self.entry("m3", 20, 9)])
-            self.assertEqual(self.read(directory, state)["reads"], 140)
-            later = NOW + datetime.timedelta(seconds=60)
-            body = self.read(directory, state, now=later)
-            self.assertEqual((body["reads"], body["read_bytes"]), (49, 0))
-
-    def test_an_earlier_span_is_read_again_from_its_start(self):
-        # Not from byte 0: the bisection skips what is before the span.
-        with tempfile.TemporaryDirectory() as directory:
-            path = os.path.join(directory, "session.jsonl")
-            state = os.path.join(directory, "offsets.json")
-            self.large(path)
-            later = NOW + datetime.timedelta(seconds=60)
-            self.assertEqual(self.read(directory, state, now=later)["reads"],
-                             40)
-            body = self.read(directory, state)
-            self.assertEqual(body["reads"], 140)
-            self.assertLess(body["read_bytes"], os.path.getsize(path) // 100)
-
-    def test_a_line_written_out_of_order_is_still_in_the_span(self):
-        # Claude Code's transcripts step back in time: up to 262 s in the
-        # ones measured (transcript-inversions.log). A message in the span
-        # written before an older line is still found by the bisection.
-        with tempfile.TemporaryDirectory() as directory:
-            path = os.path.join(directory, "session.jsonl")
-            self.write(path, [self.entry("old%d" % index, -100000 + index, 1)
-                              for index in range(20000)]
-                       + [self.entry("early", -50, 100),
-                          self.entry("older", -350, 7),
-                          self.entry("m2", -10, 40)])
-            body = self.read(directory, os.path.join(directory, "offsets.json"))
-            self.assertEqual((body["reads"], body["messages"]), (140, 2))
-
-    def test_an_unreadable_transcript_directory_is_unknown(self):
-        with tempfile.TemporaryDirectory() as directory:
-            body = admission.funding.read_main(
-                os.path.join(directory, "missing"), NOW, NOW)
-            self.assertIsNone(body["reads"])
-            self.assertIn("missing", body["reason"])
-
-
-class FundingMeasurementTest(unittest.TestCase):
-    def test_deferred_model_whitespace_does_not_split_funding_demand(self):
-        model = "opencode-go/kimi-k3"
-        with tempfile.TemporaryDirectory() as directory:
-            for index, raw in enumerate((model, " " + model + " ", "   ")):
-                admission.deferred_launch.defer(
-                    directory, ["s", "lane", "--model", raw], directory,
-                    [model], "full", [], 123 + index,
-                    environ={"DCFS_DISPATCHER_STATE": "/sessions/one"},
-                    entry_gone=lambda entry: False)
-            with mock.patch.object(admission.tell, "coordinator_name",
-                                   return_value="owner"):
-                demand, order = admission._chain_demand({
-                    "deferred": directory, "efforts": "unused"})
-        self.assertEqual(demand, {("owner", model): 2})
-        self.assertEqual(order[("owner", model)][1], 123)
-
-    def test_normalized_deferred_demand_finds_measured_worker_cost(self):
-        model = "opencode-go/kimi-k3"
-        for raw, count in ((" " + model + " ", 1), ("   ", 0)):
-            with self.subTest(raw=raw), \
-                    tempfile.TemporaryDirectory() as directory:
-                admission.deferred_launch.defer(
-                    directory, ["s", "lane", "--model", raw], directory,
-                    [model], "full", [], 123,
-                    environ={"DCFS_DISPATCHER_STATE": "/sessions/one"},
-                    entry_gone=lambda entry: False)
-                with mock.patch.object(admission.tell, "coordinator_name",
-                                       return_value="owner"):
-                    demand, _ = admission._chain_demand({
-                        "deferred": directory, "efforts": "unused"})
-                context = {
-                    "tree": {}, "remaining": {}, "pools": [],
-                    "ledger": None, "history": [], "now": NOW,
-                    "funding": {"samples": [{"model": model,
-                        "worker_costs": {"worker": 2},
-                        "worker_service_seconds": 6}]}}
-                levels = [{"owner": "owner", "points_per_job": {}}]
-                with mock.patch.object(admission, "_chain_levels",
-                                       return_value=(levels, [NOW])), \
-                        mock.patch.object(admission.dependencies,
-                                          "joint_supply",
-                                          return_value={"units": 10}):
-                    bodies = [admission._fund_chain(leaf, name, jobs, context)
-                              for (leaf, name), jobs in demand.items()]
-                self.assertEqual(len(bodies), count)
-                for body in bodies:
-                    self.assertEqual(body["model"], model)
-                    self.assertEqual(body["uncertain"], [])
-
-    def episode(self, **extra):
-        return dict({"id": "turn-1", "owner": "owner", "state": "/sessions/one",
-            "pools": ["coordinator"], "reads": 20, "service_seconds": 10,
-            "started_at": (NOW - datetime.timedelta(seconds=10)).isoformat(),
-            "ended_at": NOW.isoformat(),
-            "source": "synthetic stamped turn"}, **extra)
-
-    def worker(self, reads=100, **extra):
-        return dict({"parent": "turn-1", "owner": "owner",
-            "state": "/sessions/one", "model": "worker/model",
-            "pools": ["short", "long"], "reads": reads,
-            "service_seconds": 6, "ended_at": NOW.isoformat(),
-            "source": "synthetic worker usage " + str(reads)}, **extra)
-
-    def measure(self, episodes, workers, rates=None):
-        rates = rates if rates is not None else {
-            "coordinator": {"points_per_read": 0.1},
-            "short": {"points_per_read": 0.01},
-            "long": {"points_per_read": 0.02}}
-        return admission.funding.measure(episodes, workers, rates, NOW)
-
-    def test_a_model_less_deferred_role_has_chain_funding_demand(self):
-        with tempfile.TemporaryDirectory() as directory:
-            admission.deferred_launch.defer(
-                directory, ["s", "lane", "--role", "dcfs-protocol",
-                            "--", "--model", "prompt.md"],
-                directory, ["api/claude-opus-5-5#high"], "full", [], 123,
-                environ={"DCFS_DISPATCHER_STATE": "/sessions/one"},
-                entry_gone=lambda entry: False)
-            with mock.patch.object(admission.tell, "coordinator_name",
-                                   return_value="owner"):
-                demand, order = admission._chain_demand({
-                    "deferred": directory, "efforts": "unused"})
-            key = ("owner", "api/claude-opus-5-5#high")
-            self.assertEqual(demand, {key: 1})
-            self.assertEqual(order[key][1], 123)
-
-    def test_coordinator_cost_is_divided_by_its_joint_worker_spend(self):
-        body = self.measure([self.episode()], [self.worker(), self.worker(300)])
-        sample, = body["samples"]
-        self.assertEqual(sample["coordinator_points_per_unit"],
-                         {"coordinator": 1})
-        self.assertEqual(sample["worker_costs"], {"short": 2, "long": 4})
-        self.assertEqual(sample["points_per_dependent_point"],
-                         {"coordinator": {"short": 0.5, "long": 0.25}})
-        self.assertEqual(sample["coordinator_seconds_per_unit"], 5)
-        self.assertEqual(sample["worker_service_seconds"], 6)
-        self.assertEqual(sample["units"], 2)
-        self.assertEqual(sample["owner"], "owner")
-        self.assertEqual(body["uncertain"], [])
-
-    def test_cross_owner_state_or_turn_usage_cannot_supply_a_denominator(self):
-        for change in ({"parent": "other"}, {"owner": "other"},
-                       {"state": "/sessions/other"}):
-            body = self.measure([self.episode()], [self.worker(**change)])
-            self.assertEqual(body["samples"], [])
-            self.assertTrue(body["uncertain"])
-
-    def test_mixed_profiles_and_missing_rates_are_reported(self):
-        body = self.measure([self.episode()], [self.worker(),
-            self.worker(model="other/model")])
-        self.assertEqual(body["samples"], [])
-        self.assertIn("mixed", body["uncertain"][0]["reason"])
-        body = self.measure([self.episode()], [self.worker()], {
-            "coordinator": {"points_per_read": 0.1}})
-        self.assertEqual(body["samples"], [])
-        self.assertIn("rate", body["uncertain"][0]["reason"])
-
-    def test_future_or_unknown_worker_usage_is_not_measurement_evidence(self):
-        future = (NOW + datetime.timedelta(seconds=1)).isoformat()
-        for change in ({"reads": None}, {"reads": True},
-                       {"service_seconds": None}, {"ended_at": future}):
-            body = self.measure([self.episode()], [self.worker(**change)])
-            self.assertEqual(body["samples"], [])
-            self.assertTrue(body["uncertain"])
-
-    def test_partial_worker_evidence_invalidates_the_funding_episode(self):
-        body = admission.funding.measure([self.episode()], [self.worker()], {
-            "coordinator": {"points_per_read": 0.1},
-            "short": {"points_per_read": 0.01},
-            "long": {"points_per_read": 0.02}}, NOW, issues=[{
-                "episode": "turn-1", "owner": "owner",
-                "reason": "one worker output is incomplete"}])
-        self.assertEqual(body["samples"], [])
-        self.assertTrue(body["uncertain"])
-
-    def test_nonfinite_funding_ratio_is_uncertainty_not_infinity(self):
-        body = self.measure([self.episode()], [self.worker()], {
-            "coordinator": {"points_per_read": 0.1},
-            "short": {"points_per_read": 5e-324},
-            "long": {"points_per_read": 0.02}})
-        self.assertEqual(body["samples"], [])
-        self.assertIn("arithmetic", body["uncertain"][0]["reason"])
-
-    def test_a_turn_end_before_its_last_spend_is_not_a_funding_stamp(self):
-        with tempfile.TemporaryDirectory() as directory:
-            state = pathlib.Path(directory) / "one.session.json"
-            state.write_text(json.dumps({"model": "coord/model"}))
-            origin = {"reservation": "turn-1", "coordinator": "owner",
-                      "coordinator_state": str(state), "type": "dcfs_turn",
-                      "model": "coord/model", "backend": "opencode"}
-            events = [dict(origin, event="start", timestamp=int((NOW -
-                        datetime.timedelta(seconds=10)).timestamp() * 1000)),
-                {"type": "step_finish", "timestamp": int((NOW -
-                    datetime.timedelta(seconds=2)).timestamp() * 1000),
-                 "part": {"tokens": {"cache": {"read": 20}}}},
-                dict(origin, event="end", timestamp=int((NOW -
-                    datetime.timedelta(seconds=4)).timestamp() * 1000))]
-            pathlib.Path(str(state) + ".turns.jsonl").write_text(
-                "".join(json.dumps(event) + "\n" for event in events))
-            rows, issues = admission.funding.read_episodes(directory,
-                lambda model: [{"name": "coordinator"}],
-                NOW - datetime.timedelta(hours=1), NOW)
-            self.assertEqual(rows, [])
-            self.assertTrue(issues)
-
-    def test_historical_turn_uses_its_stamped_model(self):
-        with tempfile.TemporaryDirectory() as directory:
-            state = pathlib.Path(directory) / "one.session.json"
-            state.write_text(json.dumps({"model": "changed/model"}))
-            origin = {"reservation": "turn-1", "coordinator": "owner",
-                      "coordinator_state": str(state), "type": "dcfs_turn",
-                      "model": "original/model", "backend": "opencode"}
-            events = [dict(origin, event="start", timestamp=int((NOW -
-                datetime.timedelta(seconds=10)).timestamp() * 1000)),
-                {"type": "step_finish", "timestamp": int((NOW -
-                    datetime.timedelta(seconds=5)).timestamp() * 1000),
-                 "part": {"tokens": {"cache": {"read": 20}}}},
-                dict(origin, event="end",
-                     timestamp=int(NOW.timestamp() * 1000))]
-            pathlib.Path(str(state) + ".turns.jsonl").write_text(
-                "".join(json.dumps(event) + "\n" for event in events))
-            rows, issues = admission.funding.read_episodes(directory,
-                lambda model: [{"name": model}],
-                NOW - datetime.timedelta(hours=1), NOW)
-            self.assertEqual(issues, [])
-            self.assertEqual(rows[0]["pools"], ["original/model"])
-
-    def test_measure_cli_reads_linked_stamped_turns_and_worker_usage(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = pathlib.Path(directory)
-            sessions = root / "sessions"
-            sessions.mkdir()
-            state = sessions / "foreman-1.session.json"
-            state.write_text(json.dumps({"model": "coord/model",
-                                         "backend": "opencode"}))
-            def event(kind, seconds, **extra):
-                return dict({"type": kind, "timestamp": int((NOW +
-                    datetime.timedelta(seconds=seconds)).timestamp() * 1000)},
-                    **extra)
-            origin = {"reservation": "turn-1", "coordinator": "owner",
-                      "coordinator_state": str(state), "model": "coord/model",
-                      "backend": "opencode"}
-            events = [event("dcfs_turn", 0, event="start",
-                            origins=[{"sender": "main"}], **origin),
-                event("step_finish", 120,
-                      part={"tokens": {"cache": {"read": 20}}}),
-                event("dcfs_turn", 180, event="end", **origin)]
-            pathlib.Path(str(state) + ".turns.jsonl").write_text(
-                "".join(json.dumps(item) + "\n" for item in events))
-            runs = root / "runs"
-            run = runs / "one"
-            run.mkdir(parents=True)
-            (run / "tokens.json").write_text(json.dumps({
-                "coordinator": "owner", "coordinator_turn": "turn-1",
-                "coordinator_state": str(state), "sessions": [{
-                    "backend": "opencode", "model": "worker/model",
-                    "name": "worker", "duration_s": 60,
-                    "usage": {"cache_read_tokens": 100}}]}))
-            (run / "worker.jsonl").write_text("".join(json.dumps(item) + "\n"
-                for item in [event("step_start", 60),
-                    event("step_finish", 120,
-                          part={"tokens": {"cache": {"read": 100}}})]))
-            pools = root / "pools.toml"
-            pools.write_text('[[pool]]\nname="coordinator"\n'
-                'providers=["coord"]\nkind="weekly"\ntarget=95\n'
-                '[[pool]]\nname="short"\nproviders=["worker"]\n'
-                'kind="weekly"\ntarget=95\n'
-                '[[pool]]\nname="long"\nproviders=["worker"]\n'
-                'kind="weekly"\ntarget=95\n'
-                '[[pool]]\nname="local"\nproviders=["worker"]\n'
-                'window_seconds=0\nconcurrency=1\n')
-            history = root / "history.json"
-            ending = NOW + datetime.timedelta(seconds=300)
-            history.write_text(json.dumps([{"pool": pool,
-                "when": when.isoformat(), "used_pct": points,
-                "resets": RESETS} for pool, rise in (("coordinator", 2),
-                    ("short", 10), ("long", 20))
-                for when, points in ((NOW, 0), (ending, rise))]))
-            out = root / "measurements.json"
-            transcripts = root / "main"
-            transcripts.mkdir()
-            (transcripts / "main.jsonl").write_text(json.dumps({
-                "type": "assistant", "timestamp": NOW.isoformat(),
-                "message": {"id": "m1", "usage": {
-                    "cache_read_input_tokens": 500}}}) + "\n")
-            error = io.StringIO()
-            status = admission.main(["measure", "--sessions", str(sessions),
-                "--runs", str(runs), "--pools", str(pools),
-                "--history", str(history), "--out", str(out),
-                "--main-transcripts", str(transcripts),
-                "--now", ending.isoformat()], io.StringIO(), error)
-            self.assertEqual((status, error.getvalue()), (0, ""))
-            body = json.loads(out.read_text())
-            sample, = body["funding"]["samples"]
-            self.assertEqual(sample["coordinator_points_per_unit"],
-                             {"coordinator": 2})
-            self.assertEqual(sample["worker_costs"], {
-                "short": 10, "long": 20, "local": 0})
-            self.assertIsNone(sample["points_per_dependent_point"][
-                "coordinator"]["local"])
-            # Chain funding (Main 392-393): tokens per dependent job, not
-            # points, so a seat move re-prices at admission.
-            chain = body["funding"]["chain"]["owner"]
-            self.assertEqual((chain["tokens_per_job"], chain["jobs"]), (20, 1))
-            # Main 400: Main's transcript reads, over the job its message
-            # started through the coordinator's turn.
-            chain = body["funding"]["chain"]["main"]
-            self.assertEqual((chain["tokens_per_job"], chain["jobs"]), (500, 1))
-            # Main 469: where Main's transcripts were read to is saved beside
-            # the measurements, so the next refresh reads only what grew.
-            offsets = json.loads(
-                (root / "main_transcript_offsets.json").read_text())
-            self.assertEqual(list(offsets["files"]),
-                             [str(transcripts / "main.jsonl")])
-
-
-def stamp(seconds):
-    return int((NOW + datetime.timedelta(seconds=seconds)).timestamp() * 1000)
-
-
-class TurnLogOffsetTest(unittest.TestCase):
-    """F1000: the dashboard refresh holds a lock, and a full read of each
-    coordinator's turns.jsonl there is slow, so each log is read from a
-    saved offset and inode, as F978 reads Main's transcripts."""
-
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.root = pathlib.Path(temp.name)
-        self.sessions = self.root / "sessions"
-        self.sessions.mkdir()
-        self.cache = str(self.root / "turn_log_offsets")
-        self.pools = [{"name": "coordinator", "providers": ["coord"]},
-                      {"name": "claude", "providers": ["claude"]}]
-
-    def session(self, number, model, backend):
-        state = self.sessions / ("foreman-%d.session.json" % number)
-        state.write_text(json.dumps({"model": model, "backend": backend}))
-        return state
-
-    def turn(self, state, reservation, start, end, model, backend, middle):
-        origin = {"type": "dcfs_turn", "reservation": reservation,
-                  "coordinator": "owner", "coordinator_state": str(state),
-                  "model": model, "backend": backend}
-        return ([dict(origin, event="start", timestamp=stamp(start),
-                      origins=[{"sender": "main", "job": "j-" + reservation}])]
-                + middle + [dict(origin, event="end", timestamp=stamp(end))])
-
-    def opencode(self, state, reservation, start):
-        return self.turn(state, reservation, start, start + 60,
-                         "coord/model", "opencode", [
-            {"type": "step_start", "timestamp": stamp(start + 1)},
-            {"type": "text", "timestamp": stamp(start + 2),
-             "part": {"text": "x" * 500}},
-            {"type": "step_finish", "timestamp": stamp(start + 30),
-             "part": {"text": "y" * 300,
-                      "tokens": {"cache": {"read": 20}, "input": 3}}}])
-
-    def claude(self, state, reservation, start):
-        return self.turn(state, reservation, start, start + 60,
-                         "claude-opus-5-5", "claude", [
-            {"type": "assistant", "message": {"content": "z" * 400}},
-            {"type": "result", "usage": {"cache_read_input_tokens": 70}}])
-
-    def log(self, state, events, mode="w", tail=""):
-        with open(str(state) + ".turns.jsonl", mode, encoding="utf-8") as f:
-            f.write("".join(json.dumps(event) + "\n" for event in events)
-                    + tail)
-        return str(state) + ".turns.jsonl"
-
-    def readers(self, cache):
-        since = NOW - admission.MEASURE_SPAN
-        return (admission.turn_logs(str(self.sessions), self.pools, NOW,
-                                    cache_dir=cache),
-                admission.funding.read_episodes(
-                    str(self.sessions),
-                    lambda model: admission.pools_of(model, self.pools),
-                    since, NOW, cache_dir=cache))
-
-    def test_the_readers_give_from_saved_offsets_what_a_full_read_gives(self):
-        coord = self.session(1, "coord/model", "opencode")
-        claude = self.session(2, "claude-opus-5-5", "claude")
-        self.log(coord, self.opencode(coord, "t1", -900) + [[1, 2]],
-                 tail="not json\n")
-        self.log(claude, self.claude(claude, "t2", -800))
-        self.assertEqual(self.readers(self.cache), self.readers(None))
-        self.log(coord, self.opencode(coord, "t3", -300), mode="a")
-        self.log(claude, self.claude(claude, "t4", -200), mode="a")
-        cached = self.readers(self.cache)
-        self.assertEqual(cached, self.readers(None))
-        self.assertEqual(len(cached[1][0]), 4)
-
-    def test_an_appended_turn_reads_only_the_appended_bytes(self):
-        coord = self.session(1, "coord/model", "opencode")
-        path = self.log(coord, self.opencode(coord, "t1", -900))
-        first = admission.funding.read_turn_log(path, self.cache)
-        self.assertEqual(first["read_bytes"], os.path.getsize(path))
-        before = os.path.getsize(path)
-        self.log(coord, self.opencode(coord, "t2", -300), mode="a")
-        body = admission.funding.read_turn_log(path, self.cache)
-        self.assertEqual(body["read_bytes"], os.path.getsize(path) - before)
-        self.assertEqual(len(body["events"]), 2 * len(first["events"]))
-
-    def test_the_saved_offset_holds_no_partial_line(self):
-        coord = self.session(1, "coord/model", "opencode")
-        turn = self.opencode(coord, "t1", -900)
-        start, end = turn[0], turn[-1]
-        whole = json.dumps(start) + "\n"
-        path = self.log(coord, [start], tail=json.dumps(end)[:20])
-        body = admission.funding.read_turn_log(path, self.cache)
-        self.assertEqual(body["read_bytes"], len(whole))
-        with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(end)[20:] + "\n")
-        body = admission.funding.read_turn_log(path, self.cache)
-        self.assertEqual([event["event"] for event in body["events"]],
-                         ["start", "end"])
-
-    def test_a_replaced_log_is_read_again_from_its_start(self):
-        coord = self.session(1, "coord/model", "opencode")
-        path = self.log(coord, self.opencode(coord, "t1", -900))
-        admission.funding.read_turn_log(path, self.cache)
-        fresh = str(self.root / "fresh")
-        with open(fresh, "w", encoding="utf-8") as f:
-            f.write("".join(json.dumps(event) + "\n" for event in
-                            self.opencode(coord, "t2", -300)))
-        os.replace(fresh, path)
-        body = admission.funding.read_turn_log(path, self.cache)
-        self.assertEqual({event.get("reservation") for event in body["events"]},
-                         {"t2", None})
-
-    def test_a_log_cut_short_in_place_is_read_again(self):
-        coord = self.session(1, "coord/model", "opencode")
-        path = self.log(coord, self.opencode(coord, "t1", -900)
-                        + self.opencode(coord, "t2", -600))
-        admission.funding.read_turn_log(path, self.cache)
-        self.log(coord, self.opencode(coord, "t3", -300))
-        body = admission.funding.read_turn_log(path, self.cache)
-        self.assertEqual({event.get("reservation") for event in body["events"]},
-                         {"t3", None})
-
-    def test_a_log_cut_short_while_it_is_read_ends_the_read(self):
-        coord = self.session(1, "coord/model", "opencode")
-        path = self.log(coord, self.opencode(coord, "t1", -900)
-                        + self.opencode(coord, "t2", -600))
-        admission.funding.read_turn_log(path, self.cache)
-        self.log(coord, self.opencode(coord, "t3", -300), mode="a")
-        kept = self.opencode(coord, "t4", -200)
-
-        def fstat_then_cut(fd):
-            # F1000: the log is cut short after its size was read.
-            info = os.fstat(fd)
-            self.log(coord, kept)
-            return info
-
-        # A read that does not stop at the file's end never ends; the test
-        # timeout is what ends it.
-        admission.funding.read_turn_log(path, self.cache, fstat_then_cut)
-        self.assertEqual(
-            admission.funding.read_turn_log(path, self.cache)["events"],
-            admission.funding.read_turn_log(path)["events"])
-
-    def test_a_cache_holding_a_non_object_event_is_not_used(self):
-        coord = self.session(1, "coord/model", "opencode")
-        path = self.log(coord, self.opencode(coord, "t1", -900))
-        os.makedirs(self.cache)
-        with open(os.path.join(self.cache, os.path.basename(path) + ".json"),
-                  "w", encoding="utf-8") as f:
-            json.dump({"inode": os.stat(path).st_ino, "offset": 0,
-                       "events": [1]}, f)
-        self.assertEqual(admission.funding.read_turn_log(path, self.cache),
-                         admission.funding.read_turn_log(path))
-
-    def test_a_step_whose_part_is_not_an_object_keeps_no_part(self):
-        self.assertEqual(admission.funding._turn_event(
-            {"type": "step_finish", "timestamp": stamp(-30),
-             "part": "x" * 300}),
-            {"type": "step_finish", "timestamp": stamp(-30), "part": {}})
-
-    def test_measure_keeps_the_turn_log_offsets_beside_its_output(self):
-        coord = self.session(1, "coord/model", "opencode")
-        path = self.log(coord, self.opencode(coord, "t1", -900))
-        pools = self.root / "pools.toml"
-        pools.write_text('[[pool]]\nname="coordinator"\n'
-                         'providers=["coord"]\nkind="weekly"\ntarget=95\n')
-        history = self.root / "history.json"
-        history.write_text("[]")
-        out = self.root / "dash" / "measurements.json"
-        out.parent.mkdir()
-        error = io.StringIO()
-        status = admission.main([
-            "measure", "--sessions", str(self.sessions),
-            "--runs", str(self.root / "runs"), "--pools", str(pools),
-            "--history", str(history), "--out", str(out),
-            "--now", NOW.isoformat()], io.StringIO(), error)
-        self.assertEqual((status, error.getvalue()), (0, ""))
-        cached = admission.funding.read_turn_log(
-            path, str(out.parent / "turn_log_offsets"))
-        self.assertEqual(cached["read_bytes"], 0)
 
 
 if __name__ == "__main__":

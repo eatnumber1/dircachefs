@@ -1,14 +1,12 @@
 # SPDX-License-Identifier: MIT
-"""Window-scoped admission charges, shared by exempt and ordinary work.
+"""Admission's reservation ledger and waiting set.
 
-Main 373-374: provider coverage is uncertain until measured. A newer meter
-alone never settles a charge. A completed reservation releases a pool's
-charge at a same-window reading covering its cited lag bound, or the
-assumed UNMEASURED_LAG_SECONDS where no valid coverage entry names the
-pool (F983); an uncompleted one's charge expires at its own reset. A
-zero-length window holds no points; waiting-set reservations still hold slots.
-The caller holds one transaction across reading, deciding and reserving all
-of a model's pools. Reported holds do not sleep, retry or prolong a turn.
+A reservation holds its pools' slots from the decision that admits a job
+until the job completes, fails or its holder dies. Nothing is charged in
+points (F1276): a reservation's charges are empty, and the ledger keeps
+the charge and meter fields only to read and expire those a ledger written
+before then still holds. The caller holds one transaction across reading,
+deciding and reserving all of a model's pools.
 """
 
 import contextlib
@@ -23,9 +21,7 @@ import api_credit
 # A coordinator turn's job_kind is this prefix and the turn's kind
 # (admission.py check --turn cold or warm).
 TURN_KIND_PREFIX = "turn/"
-# The measured job kind a waiting coordinator turn is priced at, and that
-# measure samples logged turns as: a turn that waits in an inbox resumes
-# cold.
+# The job kind of a turn that waits in an inbox, which resumes cold.
 WAITING_TURN_KIND = TURN_KIND_PREFIX + "cold"
 # The launcher environment a waiting launch keeps for its start, so that
 # its end wakes its launcher: deferred_launch.py's LAUNCHER_ENV, which
@@ -68,97 +64,6 @@ def instant(value):
     if parsed.tzinfo is None:
         raise ValueError("reservation time has no timezone")
     return parsed
-
-
-def measured_maximum(body, pool, job_kind, now):
-    """The largest cited whole-job sample for this pool/kind, or no evidence.
-
-    This reads a measurement artifact, not raw dashboard fields guessed by
-    the admission path. The dashboard measurement producer is separate.
-    """
-    if (not isinstance(body, dict) or type(body.get("version")) is not int
-            or body["version"] != 1
-            or not isinstance(body.get("samples"), list)):
-        return None
-    matching = []
-    for sample in body["samples"]:
-        if (not isinstance(sample, dict) or sample.get("pool") != pool
-                or sample.get("job_kind") != job_kind
-                or not points(sample.get("points"))
-                or not isinstance(sample.get("source"), str)
-                or not sample["source"].strip()):
-            continue
-        try:
-            observed = instant(sample["observed_at"])
-            read_at = instant(sample["read_at"])
-        except (KeyError, TypeError, ValueError, AttributeError):
-            continue
-        if observed <= read_at <= now:
-            matching.append(sample)
-    if not matching:
-        return None
-    best = max(matching, key=lambda sample: (
-        sample["points"], instant(sample["observed_at"]), sample["source"]))
-    result = {key: best[key] for key in
-              ("pool", "job_kind", "points", "source", "observed_at",
-               "read_at")}
-    # The longest cited service of the pool/kind, when samples measure it:
-    # the scarcity witness schedules waiting work by it.
-    seconds = [sample["service_seconds"] for sample in matching
-               if points(sample.get("service_seconds"))
-               and sample["service_seconds"] > 0]
-    if seconds:
-        result["service_seconds"] = max(seconds)
-    return result
-
-
-def measured_coverage(body, pool, now):
-    """A cited pool-specific lag bound, not a cost rate or a fresh meter.
-
-    Main 374 and the F949 producer method: only measured coverage permits
-    early release. Cost samples alone say nothing about provider meter lag.
-    """
-    if (not isinstance(body, dict) or type(body.get("version")) is not int
-            or body["version"] != 1
-            or not isinstance(body.get("coverage"), dict)):
-        return None
-    evidence = body["coverage"].get(pool)
-    if (not isinstance(evidence, dict)
-            or not points(evidence.get("lag_seconds"))
-            or not isinstance(evidence.get("source"), str)
-            or not evidence["source"].strip()):
-        return None
-    try:
-        if not instant(evidence["observed_at"]) <= instant(
-                evidence["read_at"]) <= now:
-            return None
-    except (KeyError, ValueError, TypeError, AttributeError):
-        return None
-    return evidence
-
-
-# The lag bound of a pool with no valid coverage entry (F983). Main 491 ruled
-# that a completed charge must not hold its pool to the window's end (on
-# 2026-11-15, 38 held Claude-week charges refused every Claude turn for six
-# hours). The hour is an assumption awaiting Main's confirmation: 60 times
-# the one lag then measured (ChatGPT Plus, F949) and about four dashboard
-# readings. The Claude week has since been measured (F1103, its entry in
-# config/meter_coverage.json); the Claude session has not.
-# docs/plan/notes/f983-release-completed-charges.md, "F1103", says why the
-# history could not measure them and how the bursts did. A slower meter can
-# overspend by the charges released early.
-UNMEASURED_LAG_SECONDS = 3600
-UNMEASURED_COVERAGE = {
-    "lag_seconds": UNMEASURED_LAG_SECONDS,
-    "source": "assumed: no valid coverage entry for the pool (F983)",
-}
-
-
-# reconcile's measurements when the caller has not read them: an expiry
-# pass, which releases nothing early (Hamming's seat f983b: the passes
-# before pricing would otherwise release at the hour a charge whose pool's
-# measured lag is longer).
-NOT_READ = object()
 
 
 def process_start_time(pid, proc_root="/proc"):
@@ -267,120 +172,6 @@ def read_body(path):
             for entry in reservations.values()):
         raise ValueError("not a ledger object of reservations")
     return body
-
-
-def release_evidence(body, pool, now):
-    """The lag bound reconcile releases `pool`'s completed charges by: its
-    valid coverage entry, else UNMEASURED_COVERAGE (Main 491: a completed
-    charge never holds its pool to the window's end). No file, an
-    unreadable one, one with no coverage key and an invalid entry all get
-    the hour: the dashboard drops an invalid calibration
-    (`admission._coverage`), so none of them can cite a longer lag."""
-    return measured_coverage(body, pool, now) or UNMEASURED_COVERAGE
-
-
-# Steps of one session further apart than this are separate turns: a turn's
-# steps follow each other within seconds (Erlang's log, 2026-11-14), and a
-# new message starts a new turn minutes later at the soonest.
-TURN_GAP_SECONDS = 120
-
-
-def measure(history, logs, now, gap_seconds=TURN_GAP_SECONDS, rate_logs=None):
-    """The cost measurements (`version: 1`) of the logged turns: per pool,
-    the points a cached read costs, fitted over the meter's reading
-    intervals, and a WAITING_TURN_KIND sample for each logged turn at that
-    rate.
-
-    `history` is the pools' meter readings ({pool, when, used_pct, resets});
-    `logs` maps a pool to {session label: [(seconds, "start"|"finish",
-    cached reads)]}, the steps of the turns that drew on it. The ChatGPT
-    Plus five-hour meter counts cached reads (1.773 % a million, cv 0.014,
-    F941 notes, "F949 measurement"). An interval whose meter rose within
-    one window and that holds logged reads is fitted; a rise with no logged
-    read is an unlogged consumer, reported as `unlogged_rise` and not
-    fitted; a fall is a reset and counts for nothing. A pool with no fitted
-    interval has no rate and no sample: unknown cost is no evidence."""
-    rates = {}
-    samples = []
-    rate_logs = rate_logs or {}
-    for pool in sorted(set(logs) | set(rate_logs)):
-        sessions = logs.get(pool, {})
-        reads = sorted((when, count) for events in sessions.values()
-                       for when, kind, count in events if kind == "finish")
-        reads += [(when, count) for events in rate_logs.get(pool, {}).values()
-                  for when, kind, count in events if kind == "finish"]
-        rows = sorted((row for row in history if row.get("pool") == pool
-                       and points(row.get("used_pct")) and row.get("resets")
-                       and instant(row["when"]) <= now),
-                      key=lambda row: instant(row["when"]))
-        rise = read_total = unlogged = 0.0
-        intervals = 0
-        fitted = []
-        for older, newer in zip(rows, rows[1:]):
-            gained = newer["used_pct"] - older["used_pct"]
-            if newer["resets"] != older["resets"] or gained < 0:
-                continue
-            start = instant(older["when"]).timestamp()
-            end = instant(newer["when"]).timestamp()
-            read = sum(count for when, count in reads if start < when <= end)
-            if read > 0:
-                rise += gained
-                read_total += read
-                intervals += 1
-                fitted.append({"from": older["when"], "to": newer["when"],
-                               "resets": newer["resets"], "rise": gained,
-                               "reads": read})
-            else:
-                unlogged += gained
-        if read_total <= 0:
-            continue
-        rate = rise / read_total
-        rates[pool] = {"points_per_read": rate, "intervals": intervals,
-                       "unlogged_rise": unlogged, "interval_sources": fitted}
-        for label, events in sorted(sessions.items()):
-            for turn in turns(sorted(events), gap_seconds):
-                first, last = turn[0][0], turn[-1][0]
-                read = sum(count for _, kind, count in turn
-                           if kind == "finish")
-                ended = datetime.datetime.fromtimestamp(
-                    last, datetime.timezone.utc)
-                if read <= 0 or ended > now:
-                    continue
-                started = datetime.datetime.fromtimestamp(
-                    first, datetime.timezone.utc)
-                samples.append({
-                    "pool": pool, "job_kind": WAITING_TURN_KIND,
-                    "points": read * rate, "service_seconds": last - first,
-                    "source": "%s turn at %s; %g points a read over %d "
-                              "intervals" % (label, started.isoformat(),
-                                             rate, intervals),
-                    "observed_at": ended.isoformat(),
-                    "read_at": now.isoformat()})
-    return {"version": 1, "rates": rates, "samples": samples}
-
-
-def turns(events, gap_seconds):
-    """`events` ([(seconds, kind, reads)], sorted) split into turns: at
-    each "turn" stamp foreman_session writes at a turn's start, or, in a
-    log written before it stamped turns, where a step starts more than
-    `gap_seconds` after the event before it. A stamp ends the guessing: a
-    step that starts long after the one before (a long build) is still the
-    same turn."""
-    stamped = any(kind == "turn" for _, kind, _ in events)
-    result = []
-    for event in events:
-        if stamped:
-            split = event[1] == "turn"
-        else:
-            split = not result or (
-                event[1] == "start"
-                and event[0] - result[-1][-1][0] > gap_seconds)
-        if split or not result:
-            result.append([event])
-        else:
-            result[-1].append(event)
-    return [turn for turn in result
-            if any(kind != "turn" for _, kind, _ in turn)]
 
 
 # An event is kept while its reservation is held and for a week after the
@@ -529,57 +320,6 @@ class Ledger:
             self.observe(pool, reading)
         _check_turns(body.get("turns", {}), body.get("exemptions", {}))
 
-    def seat_turn(self, key, seat, pool, holder, draws):
-        """Record `key` as an open turn of the coordinator `seat`.
-
-        `pool` is the worker pool the turn is exempt for, whose free slot
-        it holds while it is open (F1263,
-        formal/admission_dispatch_pace.tla:Free), or None for a turn
-        admitted under its line; release_dead drops it once its drainer
-        `holder` is gone. `draws` are the pools the turn itself draws,
-        which a launch of it does not feed on (Ledger.fed). An exempt
-        turn's pool is recorded as unfed for `seat` until a launch of one
-        of its turns on a chained pool that turn does not draw feeds it.
-        """
-        self.body.setdefault("turns", {})[key] = {
-            "seat": seat, "pool": pool, "draws": sorted(draws),
-            "holder": dict(holder)}
-        if pool is not None:
-            self.body.setdefault("exemptions", {}).setdefault(
-                seat, {})[pool] = {"turn": key, "fed": False}
-
-    def fed(self, turn, chained):
-        """Record that the open turn `turn` launched work drawing the
-        chained pools `chained`.
-
-        A launch that draws one of `chained` the turn does not draw itself
-        feeds every pool of its coordinator's seat, which may be exempt
-        again (F1264's outage: Main's bound 2 is per seat;
-        formal/admission_dispatch_pace.tla:Close, which has no launch on
-        the turn's own pools). A launch on the turn's own pools alone, or
-        a key that names no open turn, feeds nothing. A turn recorded
-        before its draws were kept draws none.
-        """
-        entry = self.body.get("turns", {}).get(turn)
-        if entry is None or not set(chained) - set(entry.get("draws", [])):
-            return
-        for record in self.body.get("exemptions", {}).get(
-                entry["seat"], {}).values():
-            record["fed"] = True
-
-    def unfed(self, seat):
-        """The pools whose last exempt turn of `seat` fed nothing there."""
-        return {pool for pool, record in
-                self.body.get("exemptions", {}).get(seat, {}).items()
-                if not record["fed"]}
-
-    def exempt_pools(self, excluding):
-        """The pools the open turns other than `excluding` are exempt for,
-        one for each turn."""
-        return [entry["pool"] for key, entry in
-                self.body.get("turns", {}).items()
-                if key != excluding and entry["pool"] is not None]
-
     def drop_turn(self, key):
         """The turn `key` has ended: it holds no slot and feeds nothing."""
         self.body.get("turns", {}).pop(key, None)
@@ -599,8 +339,8 @@ class Ledger:
     def join(self, key, owner, kind, pools, argv, now, launch=None):
         """Join or update work, retaining its first arrival and creation time.
 
-        formal/admission_waiting_set.tla:Request and Message keep a busy
-        coordinator from losing its place when its waiting work changes.
+        A busy coordinator does not lose its place when its waiting work
+        changes.
         A launch may carry `launch`, what its starter needs to start it
         (check_launch); its reservation keeps it. A rejoin without one may
         not drop the one it has: Request joins only an absent entry, so the
@@ -674,9 +414,9 @@ class Ledger:
         return True
 
     def fail(self, key):
-        """formal/admission_waiting_set.tla:Fail releases a failed start.
+        """Fail: release a failed start.
 
-        Completed work instead keeps its charge until meter coverage.
+        Completed work is left for reconcile to drop.
         """
         self.drop_turn(key)
         entry = self.body["reservations"].get(key)
@@ -686,7 +426,7 @@ class Ledger:
     def release_dead(self, proc_root, started):
         """Apply Fail on an event, never because a hold has aged.
 
-        formal/admission_waiting_set.tla:Fail releases reserved work only:
+        Fail releases reserved work only:
         a reservation whose holder is dead is kept if `started()`, the keys
         the running jobs carry, names it (F1202), and unclaimed work (a null
         holder) is kept. The holders are read before `started` is called
@@ -698,9 +438,8 @@ class Ledger:
         admission.py:running_models reads it (the model's obligation;
         subprocess.Popen returns only after the exec).
 
-        An open coordinator turn (Ledger.seat_turn) is dropped when its
-        drainer is gone, so that a drainer that died before it completed
-        holds no slot for good (formal/admission_dispatch_pace.tla:Prune).
+        An open coordinator turn that a ledger written before F1276 holds
+        is dropped when its drainer is gone.
         A stat that is malformed or cannot be read raises, as for a
         reservation's holder.
         """
@@ -749,52 +488,14 @@ class Ledger:
                 and not entry.get("completed_at")):
             entry["holder"] = None
 
-    def reconcile(self, now, measurements=NOT_READ):
-        """Expire charges, or, given the measurements (None: no file),
-        release a completed charge at a same-window reading its pool's lag
-        after completion (release_evidence)."""
+    def reconcile(self, now):
+        """Expire the charges whose window has ended, the reservations
+        that hold nothing more, the served marks and the old events."""
         held = set(self.body["reservations"])
         for key, entry in list(self.body["reservations"].items()):
             for pool, charge in list(entry["charges"].items()):
                 if now >= instant(charge["window_end"]):
                     del entry["charges"][pool]
-                    continue
-                evidence = (None if measurements is NOT_READ else
-                            release_evidence(measurements, pool, now))
-                meter = self.body.get("meters", {}).get(pool)
-                ended = entry.get("completed_at")
-                if (evidence is not None and meter is not None and ended
-                        and instant(meter["resets"]) == instant(
-                            charge["window_end"])
-                        and instant(meter["when"]) <= now
-                        and (instant(meter["when"]) - instant(
-                            ended)).total_seconds() >= evidence["lag_seconds"]):
-                    event_key = json.dumps(["meter covered", key, pool])
-                    self.body["breaches"][event_key] = {
-                        "kind": "meter covered", "provider": entry["provider"],
-                        "reservation": key, "pool": pool,
-                        "owner": entry["owner"],
-                        "created_at": entry["created_at"],
-                        "when": now.isoformat(),
-                        "age_seconds": max(0.0, (now - instant(
-                            entry["created_at"])).total_seconds()),
-                        "completed_at": ended, "meter_at": meter["when"],
-                        "lag_seconds": evidence["lag_seconds"],
-                        "source": evidence["source"],
-                    }
-                    del entry["charges"][pool]
-                    continue
-                event_key = json.dumps([key, pool])
-                if event_key not in self.body["breaches"]:
-                    self.body["breaches"][event_key] = {
-                        "kind": "coverage uncertain",
-                        "provider": entry["provider"], "reservation": key,
-                        "pool": pool, "owner": entry["owner"],
-                        "created_at": entry["created_at"],
-                        "when": now.isoformat(),
-                        "age_seconds": max(0.0, (now - instant(
-                            entry["created_at"])).total_seconds()),
-                    }
             # A set reservation keeps its holder and launch while open, even
             # with no slot (a model of no pool): withdraw, fail or
             # release_dead end it, or completion here.
@@ -823,69 +524,6 @@ class Ledger:
                 or previous["charges"] != charges):
             raise ValueError(
                 "reservation id reused with different work or cost")
-
-    def existing_cost(self, key, pool, owner, provider):
-        entry = self.body["reservations"].get(key)
-        if (entry is None or entry["owner"] != owner
-                or entry["provider"] != provider
-                or pool not in entry["charges"]):
-            return None
-        return dict(entry.get("cost_sources", {}).get(pool, {}),
-                    points=entry["charges"][pool]["points"],
-                    kind="existing reservation", source="reservation:" + key)
-
-    def cost_unbounded(self, key, pool, owner, provider, job_kind, now, reason):
-        event_key = json.dumps(["cost unbounded", key, pool])
-        if event_key not in self.body["breaches"]:
-            self.body["breaches"][event_key] = {
-                "kind": "cost unbounded", "provider": provider,
-                "reservation": key, "job": key, "pool": pool, "owner": owner,
-                "job_kind": job_kind, "reason": reason,
-                "created_at": now.isoformat(), "when": now.isoformat(),
-                "age_seconds": 0.0,
-            }
-
-    def stranded(self, breach, now):
-        """A durable stranded-supply event: a chain level's own pool cannot
-        fund the dependent jobs the workers' supply reaches before its
-        window ends (Main 393). One event per level, pool, chain and
-        window; a later check updates its counts and last sighting."""
-        reservation = "chain:%s:%s" % (breach["leaf"], breach["model"])
-        event_key = json.dumps(["stranded quota", breach["owner"],
-                                breach["pool"], reservation,
-                                breach["window_end"]])
-        counts = {field: breach[field] for field in
-                  ("stranded_jobs", "reachable_jobs", "leaf_jobs")}
-        event = self.body["breaches"].get(event_key)
-        if event is None:
-            self.body["breaches"][event_key] = dict(counts, **{
-                "kind": "stranded quota", "provider": breach["pool"],
-                "reservation": reservation, "pool": breach["pool"],
-                "owner": breach["owner"], "chain": breach["chain"],
-                "window_end": breach["window_end"],
-                "created_at": now.isoformat(), "when": now.isoformat(),
-                "age_seconds": 0.0})
-        else:
-            event.update(counts, when=now.isoformat())
-
-    def funding_unknown(self, uncertain, leaf, model, now):
-        """A durable event for a chain whose funding is unknown (Main 392,
-        397): nothing is reserved for it, and this says why. One event per
-        chain; a later check updates its reason and last sighting."""
-        reservation = "chain:%s:%s" % (leaf, model)
-        owner = uncertain["owner"] or leaf
-        event_key = json.dumps(["funding unknown", reservation])
-        event = self.body["breaches"].get(event_key)
-        if event is None:
-            self.body["breaches"][event_key] = {
-                "kind": "funding unknown", "provider": model,
-                "reservation": reservation, "pool": "", "owner": owner,
-                "chain": uncertain["chain"], "reason": uncertain["reason"],
-                "created_at": now.isoformat(), "when": now.isoformat(),
-                "age_seconds": 0.0}
-        else:
-            event.update(owner=owner, chain=uncertain["chain"],
-                         reason=uncertain["reason"], when=now.isoformat())
 
     def reserve(self, key, owner, provider, charges, now, cost_sources=None,
                 slot_pools=None, holder=None, hold_slots=False):
@@ -925,8 +563,8 @@ class Ledger:
                     process_holder(os.getppid()) if holder is None
                     else dict(holder))
             if waiting:
-                # formal/admission_waiting_set.tla:Slot includes reserved
-                # work, even when its pool has no meter (FreeSlot).
+                # Reserved work holds its slots, even on a pool with no
+                # meter.
                 self.body["reservations"][key]["slot_pools"] = (
                     waiting["pools"] if slot_pools is None else slot_pools)
                 self.body["reservations"][key]["kind"] = waiting["kind"]
