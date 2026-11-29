@@ -281,9 +281,9 @@ Answers to `docs/rules/checklist-coder.md`, for the changes after
     callers covered by existing foreman tests and the stronger assertion;
     the coverage baseline is unchanged.
 11. Yes: the fast tools suite passes at `0f7e902d1`. The later commits
-    touch only this note and the captures; `//tools:repo_shape_test` and
-    `//tools:commit_subjects_test` check them, and the presubmit at the
-    tip that lands runs both.
+    touch only this note, the captures and the F1029 review-findings ledger;
+    `//tools:repo_shape_test` and `//tools:commit_subjects_test` check
+    them, and the presubmit at the tip that lands runs both.
 12. Yes for subjects, rationale and model trailers; failing-first is not
     applicable to docs or the output-preserving refactor guarded above.
 13. Yes: results are captured, with no new mutation or coverage claim and
