@@ -1,0 +1,1 @@
+F1279	2026-11-29	Gray (durability)	merged:25.28g (the h_p_c_lc code step lands)	formal/spinup.tla limits: bring its limitations in line with h_p_c_lc (what the code step now does at open and at the sync point) and rerun its targets (Brooks, msg 217, 2026-11-29; listed open by the 25.28g code step).	open
