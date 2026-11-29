@@ -1,0 +1,3 @@
+2026-11-28	F1275	1	rules-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/style/no-round-narration.md	docs/plan/followups/F1275.tsv:1	row narrated F1264's review round outside the source column	no	fixed efbcc578e
+2026-11-28	F1275	1	rules-reviewer/claude-opus-5-5/default	blocker	comment-accuracy	docs/rules/process/docs-are-code.md	.github/ci/commit_subjects.sh:15	header said indented means 4 spaces or a tab; code exempts any leading space	no	fixed efbcc578e
+2026-11-28	F1275	1	rules-reviewer/claude-opus-5-5/default	blocker	commit-hygiene	docs/rules/style/commit-subject.md	docs/rules/style/commit-body.md:17	subjects use style:, reserved for reformats and warning batches	checked	declined
