@@ -51,6 +51,16 @@ The tests, at d353c173b, fail on the code before it
 other quota tests and `land_test` (`captures/green_8fd18e878.log`, 5 of
 5).
 
+## The rebase
+
+The captures above ran before the branch was rebased from 5ccbde1bc onto
+af6346f27, which changes none of the files this branch changes. The
+commits they name are kept at
+`refs/keep/f1234-minimax-meter/pre-rebase-bda1d55c8`. They are now
+4541fc2a7 (a8af6d384), db60e4a73 (9d9e21260), bf8719d37 (d353c173b) and
+28a366a55 (8fd18e878). At the rebased tip, every test the branch changes
+passes, with `land_test` (`captures/green_rebased.log`).
+
 Left as they are: `admission.py` and `formal/admission_*` (admission is
 paused, row F1243), `deferred_launch.py`'s MiniMax example and its test
 fixtures (self-contained pool data), `repo_shape.py`'s model families
