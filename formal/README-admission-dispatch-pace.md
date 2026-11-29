@@ -7,15 +7,20 @@ worker jobs to the pools of `WorkerPools`; `Feeders` are the coordinators
 whose work routes there at all. The seat has a ceiling (`Target`) and a
 pace line (`Line`). `Holder`'s chain holds `Hold` points of the seat for
 its dependent jobs: every other turn counts them under the ceiling, and the
-holder may spend them.
+holder may spend them. `Draws` are the sets of worker pools a worker job
+draws together (F1264): ChatGPT Plus's five-hour and week windows are one
+set. `Blocked` are the pools whose route refuses every job, as the
+Anthropic API credit's does while `ApiRoute.refusal` refuses.
 
 ## The rule
 
 The rule is the F1263 bullet of
 [pace week pools until planning](/docs/rules/process/pace-week-pools-until-planning.md),
-with Main's two bounds. The model checks them as:
+with Main's two bounds, made tighter by F1264. The model checks them as:
 
-1. The bound on exempt turns at a time: `OneExemptPerIdleSlot`.
+1. The bound on exempt turns at a time: `OneExemptPerIdleSlot`. An exempt
+   turn holds the slot of every pool drawn with its own (`Covers`), and a
+   pool in `Blocked` is never free (`ExemptOnlyDrawable`).
 2. Exemption follows dispatch: `ExemptionFollowsDispatch`. It is per
    coordinator (the F1264 outage stop): while a pool an exempt turn of it
    fed nothing on is unfed, no pool is eligible for it, until a turn of it
@@ -37,8 +42,16 @@ for.
   model has one slot per pool; the code counts the held slots against the
   pool's concurrency, and a pool with no concurrency is free only when
   nothing holds it.
+- The pools drawn with it (`Covers`) are those every chained model of it
+  draws, among the judged chained pools. Each must be free, an open exempt
+  turn for any of them holds all of them, and a seat with any pool unfed
+  is given none. The model's cells put each pool in one
+  draw set, so its `Free`, which asks room of all of `Covers`, and the
+  code, which asks it of one model's pools, agree there.
 - It has room (`room`) when some unmarked chained model of it would pass,
-  for a worker job, the ceiling and pace line of every pool it draws.
+  for a worker job, the ceiling and pace line of every pool it draws, and
+  that model's route would not refuse it (`Blocked`): an `api/` model
+  asks `api_route.refusal`, the check foreman's `ApiRoute.refusal` makes.
 - A launch names the turn that made it: foreman passes the turn's
   `DCFS_TURN_RESERVATION` as `--dispatching-turn`, and the launch feeds
   that turn's seat for the launch's pools (`launched`, `unfed`). A seat
@@ -64,9 +77,14 @@ mistake, and a known-bug config shows the property it breaks:
 | `neverFeeds` | a coordinator stays exempt while it has a pool it never fed | `ExemptionFollowsDispatch` |
 | `noPrune` | a dead drainer's turn holds its slot for good | `DeadTurnFreed` |
 | `perPoolFed` | the code F1263 landed: bound 2 bars only the unfed pool, so a coordinator gets an exempt turn for every idle pool (the F1264 outage) | `ExemptionFollowsDispatch` |
+| `perPool` | the code F1263 landed: an exempt turn holds its own pool's slot alone, so two turns are exempt for windows a job draws together (F1263's live sighting, ChatGPT Plus five-hour and week) | `OneExemptPerIdleSlot` |
+| `routeBlind` | the code F1263 landed: a pool whose route refuses every job counts as idle (F1263's live sighting, the Anthropic API credit) | `ExemptOnlyDrawable` |
 
-`known_bugs/admission_dispatch_pace_reach.cfg` is a witness, not a bug: the
-design reaches an exempt turn, so the invariants are not vacuous.
+`perPool` and `routeBlind` run on `MC_admission_dispatch_pace_draws.cfg`'s
+cell, with two pools drawn together and a refused one; the others on
+`MC_admission_dispatch_pace.cfg`'s. `known_bugs/admission_dispatch_pace_reach.cfg`
+and `..._reach_draws.cfg` are witnesses, not bugs: each cell reaches an
+exempt turn, so the invariants are not vacuous.
 
 ## Source map
 
@@ -75,7 +93,8 @@ design reaches an exempt turn, so the invariants are not vacuous.
 | `Line` | `admission.py`: `pace_line`, `pace_refusal` |
 | `UnderCeiling`, `HeldFor` | `admission.py`: `budget_refusal`, `_headroom_decision`, `_chain_holds` |
 | `Start`, exempt path | `admission.py`: `week_pace_exempt` with the job's `dispatch_pools` |
-| `Eligible`, `Free`, `room` | `admission.py`: `idle_worker_pools` |
+| `Eligible`, `Free`, `room`, `Covers` | `admission.py`: `idle_worker_pools`, `co_drawn` |
+| `Blocked` | `api_route.py`: `refusal`; `admission.py`: `_judge_dispatch` |
 | `turn` | `admission_reservations.py`: `Ledger.seat_turn`, the ledger's `turns` |
 | `unfed`, `launched` | `admission_reservations.py`: `Ledger.fed`, `Ledger.unfed`, the ledger's `exemptions`; `admission.py`: `_record_dispatch` |
 | `End` | `admission_reservations.py`: `Ledger.complete`, `Ledger.fail` |

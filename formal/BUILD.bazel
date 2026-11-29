@@ -810,20 +810,28 @@ tlc_test(
     expect_violation = "Invariant Filled is violated",
 )
 
-# F1263: a coordinator's turn passes the Claude week's pace line while a
-# worker pool sits idle with room, under the ceiling and the chain holds;
-# an exempt turn holds that pool's free slot, and a coordinator whose
-# exempt turn fed nothing is exempt for no pool until it launches on each
-# it left unfed (F1264); a dead drainer's turn is dropped. The known bugs
-# are the code before F1263, an exemption for every turn and five ways to
-# lose a bound; "reach" shows the cell reaches an exempt turn.
+# F1263 and F1264: a coordinator's turn passes the Claude week's pace line
+# while a worker pool sits idle with room, bounded by Main's two rules; the
+# "draws" cell adds pools a job draws together and a refused route. The
+# known bugs and the two witnesses ("reach", "reach_draws") are in
+# formal/README-admission-dispatch-pace.md's Variants.
 tlc_test(
     name = "admission_dispatch_pace_test",
     resources = "small",
     workers = 1,
     size = "small",
-    timeout = "short",
+    timeout = "moderate",
     config = "MC_admission_dispatch_pace.cfg",
+    spec = "admission_dispatch_pace.tla",
+)
+
+tlc_test(
+    name = "admission_dispatch_pace_draws_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "moderate",
+    config = "MC_admission_dispatch_pace_draws.cfg",
     spec = "admission_dispatch_pace.tla",
 )
 
@@ -846,6 +854,9 @@ tlc_test(
         ("never_feeds", "ExemptionFollowsDispatch"),
         ("reach", "NoExemptTurn"),
         ("per_pool_fed", "ExemptionFollowsDispatch"),
+        ("per_pool", "OneExemptPerIdleSlot"),
+        ("route_blind", "ExemptOnlyDrawable"),
+        ("reach_draws", "NoExemptTurn"),
     ]
 ]
 

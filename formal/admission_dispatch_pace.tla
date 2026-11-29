@@ -5,24 +5,29 @@
 (* holds still apply. Main's two bounds: an exempt turn holds that       *)
 (* pool's slot while it runs, and a coordinator whose exempt turn fed    *)
 (* nothing is not exempt for any pool until a turn of it launches on     *)
-(* each pool it left unfed (the F1264 outage stop). A turn's drainer may *)
-(* die (Die); pruning (Prune) frees its slot. Each pool has one slot;    *)
-(* the code counts slots against a pool's concurrency.                   *)
+(* each pool it left unfed (the F1264 outage stop). F1264: the slot is   *)
+(* every pool a model draws with it (Draws), and a pool whose route      *)
+(* refuses every job (Blocked) is never idle. A turn's drainer may die   *)
+(* (Die); pruning (Prune) frees its slot. Each pool has one slot; the    *)
+(* code counts slots against a pool's concurrency.                       *)
 (* formal/README-admission-dispatch-pace.md links the rule and has how   *)
 (* admission knows each part, the variants and the code map.             *)
 EXTENDS Integers, FiniteSets
 
-CONSTANTS Coordinators, WorkerPools, Feeders, Holder, Hold, Target, Ticks,
-          Cost, Variant
+CONSTANTS Coordinators, WorkerPools, Draws, Blocked, Feeders, Holder, Hold,
+          Target, Ticks, Cost, Variant
 ASSUME /\ Feeders \subseteq Coordinators /\ Holder \in Coordinators
+       /\ Draws \subseteq (SUBSET WorkerPools \ {{}})
+       /\ UNION Draws = WorkerPools /\ Blocked \subseteq WorkerPools
        /\ Hold \in Nat /\ Target \in Nat /\ Ticks \in Nat \ {0}
        /\ Cost \in Nat \ {0}
        /\ Variant \in {"exempt", "paced", "anyTurn", "unbounded",
-                       "sharedSlot", "neverFeeds", "noPrune", "perPoolFed"}
+                       "sharedSlot", "neverFeeds", "noPrune", "perPoolFed",
+                       "perPool", "routeBlind"}
 
 (* turn[c]: "none", no turn of c runs; "line", one admitted under the    *)
 (* line; "any", one "anyTurn" exempted for no pool; or the worker pool   *)
-(* whose slot c's exempt turn holds. launched[c]: the pools c's running  *)
+(* c's exempt turn is exempt for. launched[c]: the pools c's running     *)
 (* turn launched on. unfed[c]: the pools of c's exempt turns that        *)
 (* launched nothing there, until a turn of c launches there. alive[c]:   *)
 (* the drainer of c's turn runs.                                         *)
@@ -39,15 +44,28 @@ Line == LET share == (Target * tick) \div Ticks
 HeldFor(c) == IF c = Holder THEN 0 ELSE Hold
 UnderCeiling(c) == used + Cost + HeldFor(c) <= Target
 UnderLine == used + Cost <= Line
-(* Bound (1): an open exempt turn holds the free slot it is exempt for.  *)
-Free(w) == /\ ~busy[w] /\ room[w]
-           /\ Variant = "sharedSlot" \/ \A d \in Coordinators : turn[d] # w
+(* The pools a worker job on w draws with it: those of every draw set    *)
+(* that has w (admission.py:co_drawn).                                   *)
+Covers(w) == UNION {d \in Draws : w \in d}
+(* The slots an exempt turn for w holds: all of Covers(w); "perPool"     *)
+(* holds w's alone.                                                      *)
+Slots(w) == IF Variant = "perPool" THEN {w} ELSE Covers(w)
+Holds(c) == IF turn[c] \in WorkerPools THEN Slots(turn[c]) ELSE {}
+(* "routeBlind" counts a pool whose route refuses every job as drawable. *)
+Drawable(w) == Variant = "routeBlind" \/ w \notin Blocked
+(* Bound (1): every pool a job on w would draw has room and a drawable   *)
+(* route, and no running job or open exempt turn holds a slot of it.     *)
+Free(w) == /\ \A v \in Covers(w) : room[v] /\ Drawable(v)
+           /\ \A v \in Slots(w) :
+                  /\ ~busy[v]
+                  /\ Variant = "sharedSlot"
+                     \/ \A d \in Coordinators : v \notin Holds(d)
 (* Bound (2), per coordinator (the F1264 outage stop): for no pool while *)
-(* c has a pool its exempt turn did not feed; "perPoolFed" bars that     *)
-(* pool alone.                                                           *)
+(* c has a pool its exempt turn did not feed; "perPoolFed" bars only the *)
+(* pools drawn with that pool.                                           *)
 Eligible(c, w) == /\ Free(w)
                   /\ \/ Variant = "neverFeeds"
-                     \/ Variant = "perPoolFed" /\ w \notin unfed[c]
+                     \/ Variant = "perPoolFed" /\ Slots(w) \cap unfed[c] = {}
                      \/ unfed[c] = {}
 Waiting(c) == queued[c] /\ turn[c] = "none"
 Dispatching(c) == Waiting(c) /\ \E w \in WorkerPools : Eligible(c, w)
@@ -83,15 +101,16 @@ Start(c) ==
           /\ turn' = [turn EXCEPT ![c] = "any"]
     /\ used' = used + Cost /\ queued' = [queued EXCEPT ![c] = FALSE]
     /\ UNCHANGED <<tick, launched, unfed, busy, room, alive>>
-(* c's running turn launches a worker job on a pool its work routes to,  *)
-(* which admits it there.                                                *)
-Launch(c, w) ==
-    /\ turn[c] # "none" /\ alive[c] /\ w \in Feeds(c) /\ ~busy[w] /\ room[w]
-    /\ busy' = [busy EXCEPT ![w] = TRUE]
-    /\ launched' = [launched EXCEPT ![c] = @ \cup {w}]
+(* c's running turn launches a worker job whose model draws the pools of *)
+(* d, which its work routes to; every pool of d admits it.               *)
+Launch(c, d) ==
+    /\ turn[c] # "none" /\ alive[c] /\ d \subseteq Feeds(c)
+    /\ \A v \in d : ~busy[v] /\ room[v] /\ v \notin Blocked
+    /\ busy' = [v \in WorkerPools |-> busy[v] \/ v \in d]
+    /\ launched' = [launched EXCEPT ![c] = @ \cup d]
     /\ UNCHANGED <<tick, used, queued, turn, unfed, room, alive>>
 (* c's turn closes: an exempt turn that launched nothing on its pool     *)
-(* leaves it unfed, and a launch on a pool feeds it.                     *)
+(* leaves that pool unfed, and a launch on a pool feeds it.              *)
 Close(c) ==
     /\ turn[c] # "none"
     /\ unfed' = [unfed EXCEPT ![c] =
@@ -124,7 +143,7 @@ Meter(w) == /\ room' = [room EXCEPT ![w] = ~room[w]]
 Next == \/ Tick
         \/ \E c \in Coordinators :
                Arrive(c) \/ Start(c) \/ End(c) \/ Die(c) \/ Prune(c)
-        \/ \E c \in Coordinators, w \in WorkerPools : Launch(c, w)
+        \/ \E c \in Coordinators, d \in Draws : Launch(c, d)
         \/ \E w \in WorkerPools : Finish(w) \/ Meter(w)
 Spec == Init /\ [][Next]_vars /\ \A c \in Coordinators : WF_vars(Prune(c))
 
@@ -151,10 +170,12 @@ OthersPaced ==
 (* "unbounded".                                                          *)
 CeilingKept ==
     \A c \in Coordinators : Waiting(c) /\ ENABLED Start(c) => UnderCeiling(c)
-(* (4) Main's bound (1): at most one exempt turn holds a pool's free     *)
-(* slot. Fails in "sharedSlot".                                          *)
+(* (4) Main's bound (1): no two exempt turns are for pools a job draws   *)
+(* together, one pool included. Fails in "sharedSlot" and "perPool".     *)
 OneExemptPerIdleSlot ==
-    \A w \in WorkerPools : Cardinality({c \in Coordinators : turn[c] = w}) <= 1
+    \A c, d \in Coordinators :
+        c # d /\ turn[c] \in WorkerPools /\ turn[d] \in WorkerPools
+            => Covers(turn[c]) \cap Covers(turn[d]) = {}
 (* (5) Main's bound (2), per coordinator: no exempt turn of c runs while *)
 (* a pool an exempt turn of c did not feed is unfed, that is until a     *)
 (* turn of c launched there. Fails in "neverFeeds" and "perPoolFed".     *)
@@ -165,6 +186,11 @@ ExemptionFollowsDispatch ==
 DeadTurnFreed ==
     \A c \in Coordinators :
         (turn[c] # "none" /\ ~alive[c]) ~> (turn[c] = "none")
+(* (7) F1264: no exempt turn is for a pool a job on it could not draw.   *)
+(* Fails in "routeBlind".                                                *)
+ExemptOnlyDrawable ==
+    \A c \in Coordinators :
+        turn[c] \in WorkerPools => Covers(turn[c]) \cap Blocked = {}
 (* Witness, which known_bugs/admission_dispatch_pace_reach.cfg expects   *)
 (* violated: an exempt turn runs in "exempt", so (1) to (5) are not      *)
 (* vacuous.                                                              *)
