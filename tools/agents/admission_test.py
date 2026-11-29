@@ -2500,6 +2500,24 @@ class DispatchPaceTest(unittest.TestCase):
                 'meter = "availability_mark"\n' + concurrency
                 + 'providers = ["yubaba"]\n')
 
+    def two_worker_pools(self):
+        """Yubaba and Cloud, both chained, with Brooks's turn t1 exempt
+        for Cloud (the first idle pool by name) and fed nothing.
+
+        Returns the worker pools' TOML, for self.pools.
+        """
+        worker = (self.yubaba() + '\n[[pool]]\nname = "Cloud"\n'
+                  'kind = "session"\nmeter = "availability_mark"\n'
+                  'concurrency = 1\nproviders = ["cloud"]\n')
+        self.pools(80.0, worker=worker)
+        (self.root / "chains.toml").write_text(
+            '[dcfs-implementer]\nmodels = ["yubaba/m", "cloud/m", '
+            '"seat/m"]\n', encoding="utf-8")
+        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
+        self.assertEqual(self.turns()["t1"]["pool"], "Cloud")
+        self.complete("t1")
+        return worker
+
     def proc(self, stats):
         """A tree for --running-from-proc in which pid `p` started at
         `stats[p]`, or has a stat that cannot be parsed where that is
@@ -2692,34 +2710,16 @@ class DispatchPaceTest(unittest.TestCase):
         self.assertEqual(self.turn("gray", "t3"), (0, ""))
 
     def test_an_exempt_turn_that_fed_nothing_bars_every_pool(self):
-        # F1264 outage: a second idle pool gives Brooks no second exempt
-        # turn after its turn for the first, Cloud by name, fed nothing.
-        self.pools(80.0, worker=self.yubaba() + '\n[[pool]]\n'
-                   'name = "Cloud"\nkind = "session"\n'
-                   'meter = "availability_mark"\nconcurrency = 1\n'
-                   'providers = ["cloud"]\n')
-        (self.root / "chains.toml").write_text(
-            '[dcfs-implementer]\nmodels = ["yubaba/m", "cloud/m", '
-            '"seat/m"]\n', encoding="utf-8")
-        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
-        self.assertEqual(self.turns()["t1"]["pool"], "Cloud")
-        self.complete("t1")
+        # F1264 outage: a second idle pool, Yubaba, gives Brooks no second
+        # exempt turn after its turn for Cloud fed nothing.
+        self.two_worker_pools()
         self.assert_paced(self.turn("brooks", "t2"))
 
     def test_a_seat_is_exempt_again_only_once_each_unfed_pool_is_fed(self):
         # F1264 outage stop: Brooks has two unfed pools, Cloud from t1 and
         # Yubaba from t0, a record of the code before the stop. A launch
         # on Yubaba feeds Yubaba alone; one on Cloud then frees the seat.
-        worker = (self.yubaba() + '\n[[pool]]\nname = "Cloud"\n'
-                  'kind = "session"\nmeter = "availability_mark"\n'
-                  'concurrency = 1\nproviders = ["cloud"]\n')
-        self.pools(80.0, worker=worker)
-        (self.root / "chains.toml").write_text(
-            '[dcfs-implementer]\nmodels = ["yubaba/m", "cloud/m", '
-            '"seat/m"]\n', encoding="utf-8")
-        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
-        self.assertEqual(self.turns()["t1"]["pool"], "Cloud")
-        self.complete("t1")
+        worker = self.two_worker_pools()
         path = self.root / "reservations.json"
         body = json.loads(path.read_text())
         body["exemptions"]["brooks"]["Yubaba"] = {"turn": "t0",
