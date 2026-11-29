@@ -583,7 +583,8 @@ def start_detached(obj, args, environ, call, **kwargs):
     env = {k: v for k, v in environ.items() if k not in LAUNCHER_ENV}
     env.update(obj.get("env") or {})
     head, rest = model_chain.head_and_rest(obj["argv"])
-    return call(list(head) + list(args) + list(rest), cwd=obj.get("cwd") or None,
+    return call(list(head) + list(args) + list(rest),
+                cwd=obj.get("cwd") or None,
                 env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, **kwargs)
 
