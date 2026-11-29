@@ -1,0 +1,4 @@
+2026-11-29	F1029	17	dcfs-reviewer/max/claude-opus-5-5#medium	blocker	dead-code		tools/agents/foreman.py:2239 and :6912	two re-exec commands spell the interpreter prefix by hand while the tests slice them with RESTART_PREFIX_LEN, right only because the lists are three long	no	open
+2026-11-29	F1029	17	dcfs-reviewer/max/claude-opus-5-5#medium	blocker	docs		note README.md:443	answer 11 begins yes about a capture that is not the fast-suite run the question asks about	no	open
+2026-11-29	F1029	17	dcfs-reviewer/max/claude-opus-5-5#medium	blocker	comment-accuracy		note README.md:253 and captures/README.md:17	the text says the test file is the version the passing capture covers but only the test method is the same	no	open
+2026-11-29	F1029	17	dcfs-reviewer/max/claude-opus-5-5#medium	blocker	style-other		tools/agents/foreman_test.py:7596	four continuation lines of a call were moved one column off alignment	no	open
