@@ -1,0 +1,4 @@
+2026-11-29	F1029	15	dcfs-reviewer/max/claude-opus-5-5#medium	blocker	test-gap		7e262d47c, foreman.py:5669	the API restart fix and its test came together with no failing run on unchanged code and the cited capture measures only the Go test	no	open
+2026-11-29	F1029	15	dcfs-reviewer/max/claude-opus-5-5#medium	blocker	docs		note README.md:395	the fast tools suite is claimed to pass with no committed capture	no	open
+2026-11-29	F1029	15	dcfs-reviewer/max/claude-opus-5-5#medium	blocker	docs		note README.md:355	checklist answer 11 names ten targets while green.log covers 19 at a later commit	no	open
+2026-11-29	F1029	15	dcfs-reviewer/max/claude-opus-5-5#medium	blocker	dead-code		tools/agents/foreman.py:5669	launch_argv[3:] hard-codes the length of the prefix restart_argv builds and tests repeat it	no	open
