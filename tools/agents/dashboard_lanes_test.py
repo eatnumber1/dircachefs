@@ -2617,8 +2617,10 @@ class QuotaCommandTest(Fixture):
     def test_the_default_pools_file_named_another_way_may_be_missing(self):
         # As model_chain.load_config (dashboard.load_pools): only the
         # default file may be missing, compared as a normalized path.
+        home = os.path.dirname(self.dash)
+        self.env.environ["HOME"] = home
         self.env.environ["DCFS_POOLS"] = os.path.join(
-            self.env.environ["HOME"], ".config", ".", "dcfs", "pools.toml")
+            home, ".config", ".", "dcfs", "pools.toml")
         err = io.StringIO()
         rows = self.quota_rows(err)
         self.assertEqual(err.getvalue(), "")
