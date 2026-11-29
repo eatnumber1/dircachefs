@@ -406,40 +406,40 @@ class DedupTest(unittest.TestCase):
                             ["unread 3"], remedy)
 
     def test_confirmed_at_the_second_sighting_only(self):
-        first, _, ledger = scan.confirm([self.finding()], {})
+        first, _, _, ledger = scan.confirm([self.finding()], {})
         self.assertEqual([], first)
-        second, _, ledger = scan.confirm([self.finding()], ledger)
+        second, _, _, ledger = scan.confirm([self.finding()], ledger)
         self.assertEqual(1, len(second))
 
     def test_reported_once_per_state(self):
         ledger = {}
         confirmed = []
         for _ in range(5):
-            new, _, ledger = scan.confirm([self.finding()], ledger)
+            new, _, _, ledger = scan.confirm([self.finding()], ledger)
             confirmed += new
         self.assertEqual(1, len(confirmed))
 
     def test_a_changed_fingerprint_is_the_same_state(self):
-        _, _, ledger = scan.confirm([self.finding("f1")], {})
-        new, _, ledger = scan.confirm([self.finding("f1")], ledger)
+        _, _, _, ledger = scan.confirm([self.finding("f1")], {})
+        new, _, _, ledger = scan.confirm([self.finding("f1")], ledger)
         self.assertEqual(1, len(new))
         for _ in range(3):
-            new, _, ledger = scan.confirm([self.finding("f2")], ledger)
+            new, _, _, ledger = scan.confirm([self.finding("f2")], ledger)
             self.assertEqual([], new)
 
     def test_a_state_ends_at_the_second_absence_and_the_next_is_new(self):
         ledger = {}
         for _ in range(2):
-            _, _, ledger = scan.confirm([self.finding()], ledger)
-        _, ends, ledger = scan.confirm([], ledger)
+            _, _, _, ledger = scan.confirm([self.finding()], ledger)
+        _, ends, _, ledger = scan.confirm([], ledger)
         self.assertEqual([], ends)
-        _, ends, ledger = scan.confirm([], ledger)
+        _, ends, _, ledger = scan.confirm([], ledger)
         self.assertEqual(["foreman-9"], [e.foreman for e in ends])
-        _, ends, ledger = scan.confirm([], ledger)
+        _, ends, _, ledger = scan.confirm([], ledger)
         self.assertEqual([], ends)
-        new, _, ledger = scan.confirm([self.finding()], ledger)
+        new, _, _, ledger = scan.confirm([self.finding()], ledger)
         self.assertEqual([], new)
-        new, _, ledger = scan.confirm([self.finding()], ledger)
+        new, _, _, ledger = scan.confirm([self.finding()], ledger)
         self.assertEqual(1, len(new))
 
     def test_the_input_ledger_is_not_changed(self):
