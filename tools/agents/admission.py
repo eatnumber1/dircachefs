@@ -1867,21 +1867,20 @@ def idle_worker_pools(ledger, pools, history, job, running, now, key,
     than `key` (Main's bound 1); with no concurrency limit it is free only
     when none holds it. It has room when a model of its chains that is
     not `blocked` would fit under the ceiling and pace line of every pool
-    that model draws. A pool the seat's last exempt turn for it did not
-    feed is skipped (Main's bound 2).
+    that model draws. A seat with any pool its last exempt turn for it did
+    not feed is given none (Main's bound 2, made per seat by the F1264
+    outage stop).
     """
     seat = seated_turn(job)
-    if seat is None:
+    if seat is None or ledger.unfed(seat):
         return []
     probe = {}
     set_slots(ledger, key, probe, pools)
     jobs = list(running) + probe["admitted_running"]
-    unfed = ledger.unfed(seat)
     names = []
     for pool in pools:
         name = pool["name"]
-        if (pool.get("chained") is not True or name in job.get("draws", {})
-                or name in unfed):
+        if pool.get("chained") is not True or name in job.get("draws", {}):
             continue
         reserved = (probe["reserved_slots"].get(name, 0)
                     + ledger.exempt_slots(name, key))
