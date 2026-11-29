@@ -213,7 +213,8 @@ Our rule includes assertions, not just CHECK:
 
 Remaining crash sites require individual approval:
 
-> "Every remaining crash site is one russ approved" -- same rule file, `no-intentional-crashes`.
+> "Every remaining crash site is one russ approved" -- same rule file,
+> `no-intentional-crashes`.
 
 **The complete directly inspected gloop crash-site list is one call:**
 
@@ -506,7 +507,7 @@ toolchain. Actual compilation is UNVERIFIED.**
 | Linux, 64-bit x86-64/ARM64 | Gloop checks these at `:55-66`; dcfs configures `"linux-x86_64"` (`MODULE.bazel`). Compatible declaration. |
 | Kernel headers >=6.6, glibc >=2.39, libc++ >=21 | Checks at `:69-93`; our inventory states Linux UAPI 6.12.107, glibc 2.41 and LLVM runtimes 22.1.8 (`docs/licenses.md`). Actual selected headers/macros **UNVERIFIED**. |
 | **Unsigned plain char** | `:100-101`: `static_assert((char)-1 > 0, "...use -funsigned-char")`. Our build (`MODULE.bazel`, `.bazelrc`, the toolchain defaults) sets no such flag. Gloop's own `gloop/.bazelrc:12` sets `--copt=-funsigned-char`, but a dependency's `.bazelrc` does not apply to a dcfs build (UNVERIFIED). |
-| **Exceptions disabled** | `:103-105`: checks `__EXCEPTIONS` / `__cpp_exceptions`, then errors. Our build sets no `-fno-exceptions`. Gloop's own `gloop/.bazelrc:9` sets it, but that file does not apply to a dcfs build (UNVERIFIED). |
+| **Exceptions disabled** | `:103-105`: checks `__EXCEPTIONS` / `__cpp_exceptions`, then errors. Our `.bazelrc` already sets `-fno-exceptions` for target and host C++ builds (row F471, 2026-11-04, after this report was first written). Gloop's own `gloop/.bazelrc:9` sets it too, but that file does not apply to a dcfs build (UNVERIFIED). |
 
 The compiler's generated default configuration adds sysroot/link/runtime
 settings, not these flags:
@@ -518,7 +519,8 @@ Neither `:interval` nor its support target supplies corrective copts
 (`gloop/util/gtl/BUILD:289-301`; `gloop/BUILD:36-42`).
 
 A future request therefore needs a deliberate flag/configuration proposal,
-including whether dependencies also change exception mode. "Header-only" does
+including whether dependencies change char signedness (exception mode is
+already `-fno-exceptions` in our `.bazelrc`, row F471). "Header-only" does
 not avoid these requirements.
 
 Merely updating to the newest supplied final does not remove the main semantic
@@ -574,6 +576,5 @@ A new allowlist request should provide:
 - Per-file licence exceptions throughout the transitive closure and configured
   licence/provider gate results.
 - Actual compile, warning, link, sanitizer, test and coverage outcomes.
-- ABI/behavior consequences of changing char signedness or exception mode across
-  the build.
+- ABI/behavior consequences of changing char signedness across the build.
 - Complete newest-final closure and compatibility.

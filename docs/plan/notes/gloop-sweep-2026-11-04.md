@@ -15,7 +15,7 @@ no conclusion; whether to adopt anything is russ's call (F436).
 ## The report (GLM 5.3)
 
 Read-only research for the dedup effort, F436 ("adopt gloop";
-docs/plan/followups.tsv, "Adopt gloop (russ, 2026-11-03: 'I'd like to adopt
+docs/plan/followups/F436.tsv, "Adopt gloop (russ, 2026-11-03: 'I'd like to adopt
 https://github.com/abseil/gloop into our project ...')"), under russ's
 provisional ruling of 2026-11-03: allowlist-only adoption, with agents bringing
 allowlist requests backed by full research. No tracked file changed; no commit
@@ -49,19 +49,21 @@ compile-time test of `LINUX_VERSION_CODE` in the UAPI header, not a runtime
 probe), libc++ >= 21 (:85-89), glibc >= 2.39 (:91-94), unsigned char (:100-101,
 `static_assert((char)-1 > 0, "Gloop does not support signed chars (use -funsigned-char)")`)
 and no exceptions (:103-105, "Gloop does not support exceptions (use
--fno-exceptions)"). Our toolchain satisfies everything except the two flags:
-clang 22.1.8, `cxx_standard = {"": "c++20"}`, `stdlib = {"": "builtin-libc++"}`
-(MODULE.bazel), sysroot glibc 2.41 and linux-libc-dev 6.12 (MODULE.bazel).
-Neither `-funsigned-char` nor `-fno-exceptions` is set for the normal Bazel C++
-build (tools/dedup/ir_sim.py passes `-fno-exceptions` to its separate
-IR-comparison clang invocation, which is not a build setting): the `.bazelrc`
-copts are `-D_FILE_OFFSET_BITS=64` (.bazelrc), the per-file warning filters
-(`--per_file_copt` rows of `.bazelrc`) and sanitizer/coverage flags -- grep
-found no other; dcfs/BUILD.bazel copts are
-`["-O2"]` only (dcfs/BUILD.bazel). So every allowlist entry needs new copts (or
-a toolchain-wide flag decision) -- that is one request to russ, not a
-workaround. (Whether the gloop targets then compile is UNVERIFIED: nothing was
-built.)
+-fno-exceptions)"). Our toolchain satisfies everything except
+`-funsigned-char`: clang 22.1.8, `cxx_standard = {"": "c++20"}`,
+`stdlib = {"": "builtin-libc++"}` (MODULE.bazel), sysroot glibc 2.41 and
+linux-libc-dev 6.12 (MODULE.bazel). `-fno-exceptions` is set for every target
+and host C++ build by `.bazelrc` (`build --cxxopt=-fno-exceptions` and
+`build --host_cxxopt=-fno-exceptions`, row F471, 2026-11-04; the
+report as first written said neither flag was set, and that no longer holds
+of the tree). `-funsigned-char` is
+still set nowhere: the other `.bazelrc` copts are `-D_FILE_OFFSET_BITS=64`
+(.bazelrc), the per-file warning filters (`--per_file_copt` rows of
+`.bazelrc`) and sanitizer/coverage flags -- grep found no other;
+dcfs/BUILD.bazel copts are `["-O2"]` only (dcfs/BUILD.bazel). So every
+allowlist entry needs one new copt (or a toolchain-wide flag decision), which
+is one request to russ, not a workaround. (Whether the gloop targets then
+compile is UNVERIFIED: nothing was built.)
 
 **1.2 The module graph.** Our MODULE.bazel has no `gloop` entry (grep for
 "gloop": no matches). gloop is in the graph only as abseil-cpp's visibility-only
@@ -219,10 +221,10 @@ a drop-in" (docs/abseil-utilities.md).
 1. The shared prerequisites (one decision, not per-target): our own
    `bazel_dep(name = "gloop", version = "20261006.0")` (per the survey's pin
    recommendation, and it is the pin whose abseil dep matches ours,
-   bcr.bazel.build/modules/gloop/20261006.0/MODULE.bazel:7), plus the two
-   missing flags from section 1.1. `-fno-exceptions` matches our existing
-   no-exceptions style; `-funsigned-char` is a visible, tree-wide semantic
-   choice and should be ruled on explicitly, not slipped in as a copt.
+   bcr.bazel.build/modules/gloop/20261006.0/MODULE.bazel:7), plus the
+   missing flag from section 1.1. `-fno-exceptions` is already set (row
+   F471); `-funsigned-char` is a visible, tree-wide semantic choice and
+   should be ruled on explicitly, not slipped in as a copt.
 2. Allowlist entries worth having (all conditional on 1, all to be re-verified
    line-by-line at the adopted pin): `gtl:unaligned`, `util/endian:endian`
    (without endian-fp.h in the daemon), `gtl:stl_util` (tools/tests only),
@@ -245,14 +247,15 @@ a drop-in" (docs/abseil-utilities.md).
 ### 6. Unchecked and process
 
 **UNVERIFIED (could not be read or not run):** every compile claim (nothing was
-built; the two missing flags make today's compile fail by construction); the
+built; the one missing flag, `-funsigned-char`, makes today's compile fail
+by construction); the
 effect of gloop's `features = ["header_modules"]` (gloop/util/gtl/BUILD:23)
 under our toolchain; whether abseil's visibility grant survives gloop resolving
 above abseil's declared pin
-(docs/plan/notes/gloop-survey-2026-11-03.md:Recommendation); 20261006.0-only
+(docs/plan/notes/gloop-survey-2026-11-03.md:4-release); 20261006.0-only
 candidates beyond the `small_map`/`compare`/`manual_constructor` spot-checks;
 the GitHub Releases page (API 403,
-docs/plan/notes/gloop-survey-2026-11-03.md:UNVERIFIED).
+docs/plan/notes/gloop-survey-2026-11-03.md:4-release).
 
 **The checker's own limits:** the author's tool-use history, diff measurements
 and the API 403 are historical claims it could not verify; full recursive

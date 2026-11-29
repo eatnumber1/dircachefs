@@ -110,10 +110,16 @@ target needs `:status` -> protobuf (gloop/util/status/BUILD:131-151).
 - `dcfs::syscalls::*` (dcfs/syscalls.h, dcfs/syscalls_flock.h) ->
   gloop/util/os/core/syscalls.h:21-40 wraps POSIX syscalls but "will
   automatically retry the actual syscalls in cases of EINTR ... when
-  appropriate". That differs where it matters: dcfs's cancellation is EINTR
-  at interruption points (dcfs/interrupts.h; dcfs/interruption_point.cc;
-  docs/rules/design/design-cancellation.md "Interruption points, not threads").
-  A gloop wrapper would swallow the signal our cancellation runs on.
+  appropriate". That conflicts with docs/rules/style/no-retry-loops.md: dcfs
+  reports a failed syscall and does not try it again, and a wrapper that
+  retries EINTR is a retry loop. Cancellation is a separate matter and is not
+  claimed to be at stake: dcfs looks for a caller's interrupt only at an
+  interruption point before a backing syscall
+  (dcfs/interruption_point.cc:CheckInterrupted, from
+  dcfs/interrupts.h:Interrupts::Interrupted), and a syscall already blocked
+  in the kernel cannot be interrupted today (the header comment of
+  dcfs/interrupts.h), so the EINTR a gloop wrapper would retry is the
+  syscall's own, which that mechanism does not produce.
 - `dcfs::EscapeBytes`/`UnescapeBytes` (dcfs/escape.h) -> `absl::CEscape`
   (gloop calls Abseil's, e.g. gloop/util/tuple/components/streamable.h:399) and
   gloop/strings/escaping.h:357-411 (the Unescape family); the
@@ -204,8 +210,9 @@ std::thread, which is banned" (thread.h:22-24). Neighbours: `ThreadPool` with
 - Intentional crashes -- `ABSL_RAW_LOG(FATAL, "pthread_create ...")` twice
   (gloop/thread/thread.cc:569-586) vs "No intentional crashes: no `CHECK`,
   `LOG(FATAL)` or `abort()` in production" (docs/rules/index-code.md).
-- Neighbour: gloop/util/os/core/syscalls.h:21-40 auto-retries EINTR vs dcfs's
-  EINTR-as-cancellation (dcfs/interrupts.h, dcfs/interruption_point.cc).
+- Neighbour: gloop/util/os/core/syscalls.h:21-40 auto-retries EINTR vs
+  docs/rules/style/no-retry-loops.md (see the `dcfs::syscalls::*` entry of
+  section 1 for why cancellation is not the conflict).
 
 **Verdict:** what thread.h adds is either shaped differently from our future
 worker pool (CLONE_FS + io_uring, docs/design.md) or forbidden outright
@@ -257,14 +264,17 @@ only zlib user is symbolize -- no new copy; tcmalloc (the row `module:tcmalloc`)
 and boringssl (the row `module:boringssl`) are today outside/unverified and
 would move to linked if thread/unique_array/symbolize or cc_embed_data are
 adopted. Small-target advice: the only genuinely small gloop target is
-`gloop/util/os/core:syscalls`, and even that changes EINTR behaviour. Also, all
+`gloop/util/os/core:syscalls`, and even that retries EINTR, which dcfs does
+not. Also, all
 but three gloop headers include `gloop/enforce_gloop_support.h`, which `#error`s
 without Clang >= 21, C++20, Linux x86-64/ARM64, kernel >= 6.6, libc++ >= 21,
 glibc >= 2.39, `-funsigned-char` (`static_assert((char)-1 > 0)`, :100-101) and
 `-fno-exceptions` (:103-105); our toolchain is clang 22/libc++/C++20
-(MODULE.bazel) but nothing in .bazelrc, user.bazelrc or dcfs/BUILD.bazel copts
-sets the two flags (grep) -- any gloop include needs new copts (today's compile
-result: UNVERIFIED, not built).
+(MODULE.bazel), and `.bazelrc` sets `-fno-exceptions` for target and host C++
+builds (row F471, 2026-11-04, after this note was first written), but nothing
+in .bazelrc, user.bazelrc or dcfs/BUILD.bazel copts sets `-funsigned-char`
+(grep) -- any gloop include needs that one new copt (today's compile result:
+UNVERIFIED, not built).
 
 ## 4. Release
 
@@ -313,8 +323,8 @@ abseil's pinned version. Alternative if googleapis/grpc are unwanted:
 | FileDescriptor / DirFd / BorrowedFd (dcfs/fd.h) | none (no RAII fd owner in gloop) | -- | 128 include files; nothing to gain |
 | InstanceLock (dcfs/instance_lock.h) | none (bare flock wrapper) | -- | flock golden-list rule conflict (docs/rules/style/flock-gate.md) |
 | SyslogSink (dcfs/syslog_sink.h) | none (startup-flag stub) | -- | none |
-| dcfs/syscalls*.h | gloop/util/os/core:syscalls | no -- auto-retries EINTR | EINTR is dcfs's cancellation currency (dcfs/interrupts.h); no-retry-loops; otherwise the cheapest gloop target |
+| dcfs/syscalls*.h | gloop/util/os/core:syscalls | no -- auto-retries EINTR | no-retry-loops (docs/rules/style/no-retry-loops.md); not a cancellation conflict (see section 1); otherwise the cheapest gloop target |
 | EscapeBytes (dcfs/escape.h) | CEscape family (`absl::CEscape` and gloop/strings/escaping.h:357-411) | no (octal vs \xNN) | names-are-bytes log format + exact inverse (docs/rules/style/names-are-bytes.md) |
 | ParseProcStatus (dcfs/proc_status.h) | gloop/base/auxiliary/parsed_process_stat.h | no (/proc/stat != /status credentials) | none |
 | (wanted) gloop/thread/thread.h | -- | -- | rule conflicts: timers (gloop/thread/threadpool.h:179, gloop/thread/periodicclosure.h:21, gloop/thread/fiber/sleep.h:35, gloop/base/timer.h), detached threads (gloop/thread/thread.h:485), sleep+retry (gloop/thread/thread.cc:550-565), FATAL (gloop/thread/thread.cc:569-586); pthread_create banned in production (tools/banned_symbols.txt); tcmalloc+timer+tracing dep cost |
-| (any gloop header) | -- | -- | build-matrix gate: -fno-exceptions, -funsigned-char, clang>=21, libc++>=21, glibc>=2.39, kernel>=6.6 (enforce_gloop_support.h:31-105); our config sets neither flag |
+| (any gloop header) | -- | -- | build-matrix gate: -fno-exceptions, -funsigned-char, clang>=21, libc++>=21, glibc>=2.39, kernel>=6.6 (enforce_gloop_support.h:31-105); our config sets -fno-exceptions (.bazelrc, F471) but not -funsigned-char |
