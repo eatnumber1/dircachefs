@@ -91,8 +91,9 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       conflict-resolving rebase and the fix on top of a message found false
       are Main's rulings of 2026-11-27, recorded in row F1253; that the fix
       commit lands beside the false message, as the correction on `main`,
-      is Main's ruling of 2026-11-28, recorded in row F1253 too. The
-      test-first
+      is Main's ruling of 2026-11-28, recorded in row F1253 too. That a
+      style-only fault in a reviewed commit's message stands is Main's
+      ruling of 2026-11-28, recorded in row F1275. The test-first
       bullet, the keep refs under `refs/keep/<branch>/`, the hashes of
       commits a reword rebuilds, which verdicts carry and the empty commit
       are the author's reading (Church's, 2026-11-27), which Main asked the
@@ -141,6 +142,10 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
         is where `main` states the truth (Main's ruling, 2026-11-28, not
         russ's words: it keeps "fixes go on top" without a rebuild and is
         true of what land does).
+      - A style-only fault in the message of a reviewed commit, one no
+        history check refuses and that states nothing false, stands; the
+        commits after it follow the rule (Main's ruling, 2026-11-28, not
+        russ's words; row F1275).
       A check is row F1251 of `docs/plan/followups/`: each round's tip
       descends from the last recorded tip, or carries by `--rebased-from`,
       or is a reword (each commit's tree unchanged and in its place, the
