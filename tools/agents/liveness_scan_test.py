@@ -647,7 +647,8 @@ class ScanTest(Fixture):
         procs = [drainer(10, state), claude(11, 10)]
         self.run_scan(procs)
         self.run_scan(procs)
-        text = open(self.log, encoding="utf-8").read()
+        with open(self.log, encoding="utf-8") as f:
+            text = f.read()
         self.assertEqual(2, len(text.splitlines()))
         self.assertIn("kill 11", text)
 

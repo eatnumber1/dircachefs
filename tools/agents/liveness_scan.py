@@ -31,12 +31,12 @@ import sys
 
 SUPPRESS = "DCFS_LIVENESS_SCAN"
 LAMPORT = "foreman-11"
-OWN_PREFIX = "liveness scan: "
-WAITING = "liveness_waiting.json"
 CORBATO = "foreman-18"
 BROOKS = "Brooks"
 LEDGER = "liveness_scan.json"
 LOG = "liveness_scan.log"
+OWN_PREFIX = "liveness scan: "
+WAITING = "liveness_waiting.json"
 CONFIRM_AT = 2
 ABSENT_AT = 2
 
@@ -375,8 +375,8 @@ def evaluate(foremen, procs, locks, main_info):
         findings.append(stale(foreman, drainers, main_info))
         findings.append(claimed_run(foreman, drainers, procs))
         # A deferred coordinator waits for admission, a stated reason the
-        # sweep retries, however old its unread (F983, Main 491); the scan's
-        # own reports are no work.
+        # sweep retries, however old its unread (Main, 2026-11-15, row
+        # F983: never P3); the scan's own reports are no work.
         if (foreman.work and not drainers and not foreman.interactive
                 and foreman.deferred is None):
             findings.append(Finding(
@@ -522,7 +522,8 @@ def scan(cache_dir, procs, locks, main_info, ledger_path, log_path, lamport,
          send, kill, waiting_path=None):
     """One scan under an exclusive flock of the ledger. PROCS, LOCKS and
     MAIN_INFO are data or callables that read them, called under the lock
-    (the model's observe-after-lock)."""
+    (the model's observe-after-lock). Returns the findings whose states
+    started in this scan."""
     with open(ledger_path, "a+", encoding="utf-8") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         f.seek(0)

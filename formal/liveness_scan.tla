@@ -1,10 +1,10 @@
 \* SPDX-License-Identifier: MIT
 -------------------------- MODULE liveness_scan --------------------------
 (***************************************************************************)
-(* The edge-triggered report of the liveness scan, for one (foreman,       *)
-(* predicate); the argument is in docs/plan/notes/liveness-scan-2026-11-   *)
-(* 07.md. Scanners run at once; a scan takes the ledger lock, observes the *)
-(* world (a fingerprint or "none"), updates the ledger and reports.        *)
+(* The edge-triggered report of the liveness scan, for one (foreman and    *)
+(* predicate), argued in docs/plan/notes/liveness-scan-2026-11-07.md.      *)
+(* Scanners run at once; a scan takes the ledger lock, observes the world  *)
+(* (a fingerprint or "none"), updates the ledger and reports.              *)
 (* A state starts at the second sighting in a row of one fingerprint (one  *)
 (* report, marked only if its send succeeded) and ends at the second scan  *)
 (* in a row that sees "none" (one report). Checked: no start on one        *)

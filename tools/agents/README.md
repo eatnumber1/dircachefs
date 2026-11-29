@@ -1378,7 +1378,6 @@ record or snapshot that cannot be read, or a roster that is no list is an error
 collector accepts the states `idle` and `stalled`, requires `escalate` to be a
 boolean and lists a foreman whose `escalate` is true among the escalations.
 
-
 ## liveness_scan
 
 ```sh
