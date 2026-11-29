@@ -21,9 +21,10 @@ The branch's base is main
   executes and fails because `flag_present_empty` does not yet exist.
   This supplies the missing red evidence for `0bbf52221` without changing
   its body or claiming the history check covered that later commit.
-- [advice-test-first.log](advice-test-first.log): unchanged production at
-  `dcdf2d520`, with the full capitalized advice assertion later committed
-  in `d84cb2344`. The foreman target executes and passes before refactoring.
+- [advice-test-first.log](advice-test-first.log): the full capitalized
+  advice assertion later committed in `d84cb2344`, run on production the
+  worker reports as unchanged from `dcdf2d520`; the capture itself names no
+  commit or tree. The foreman target executes and passes before refactoring.
 - [final-targets.log](final-targets.log): the working tree subsequently
   committed as `0f7e902d1`. All ten agent targets plus `repo_shape_test` and
   `commit_subjects_test` pass; per-target lines distinguish executed and
@@ -42,14 +43,11 @@ The branch's base is main
   It accepts the slice: all eight changed agent test targets fail at first
   and all fourteen selected targets pass at last.
 
-The earlier green and history captures measured code at reachable commit
-`138568172`, with documentation at `f6276f7ab`, not later production and
-test changes in `a4c02bc9e`, `9f5e7d55f` and `f788741dc`.
-The replacement green capture measures `0bbf52221`, including those changes
-and the required-entry, refusal-advice and empty-flag changes. The history
-capture ends at that same tip, but only checks targets changed in its
-selected first commit. The empty-flag change's red evidence is the separate
-`empty-flag-red.log`, not `test_first.log`.
+The green capture measures `0bbf52221`, including the required-entry,
+refusal-advice and empty-flag changes. The history capture ends at that
+same tip, but only checks targets changed in its selected first commit. The
+empty-flag change's red evidence is the separate `empty-flag-red.log`, not
+`test_first.log`.
 
 The ten-target test command includes `screen_driver_test`, allows 2700
 seconds for `foreman_test`, uses no fast config, and the test commands

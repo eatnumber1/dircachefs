@@ -235,17 +235,16 @@ deferred-launch targets failing. It replaces the inaccessible
 `.review/carbon-*.log` evidence cited in `a4c02bc9e`, `9f5e7d55f` and
 `f788741dc`; those commit bodies remain unchanged.
 The [green capture](captures/green.log) records all ten targets passing at
-`0bbf52221`, including `screen_driver_test`. This includes the later
-production and test changes, unlike the earlier captures of code at
-`138568172` with documentation at `f6276f7ab`.
+`0bbf52221`, including `screen_driver_test`.
 The [empty-flag red capture](captures/empty-flag-red.log) runs the test
 from `0bbf52221` against production at `69af5bd92`, before
 `model_chain.py:flag_present_empty` existed; the target fails on that
 missing symbol. This supplies committed red evidence for the ignored
 `.review/empty-flag-red.log` cited in the unchanged `0bbf52221` body.
 The [advice guard capture](captures/advice-test-first.log) records the
-full capitalized sentence assertion passing on unchanged production at
-`dcdf2d520`, before the case-free constant refactor.
+full capitalized sentence assertion passing before the case-free constant
+refactor. Its header and body do not name a commit or tree; the unchanged
+production it ran against is `dcdf2d520`'s only by the worker's report.
 The [final target capture](captures/final-targets.log) passes all ten
 agent targets plus repository shape and commit subjects on the working
 tree committed as `0f7e902d1`; the [fast suite](captures/fast-suite.log)
@@ -276,15 +275,22 @@ Answers to `docs/rules/checklist-coder.md`, for the changes after
 7. Yes: no backing operation or branch added; stale evidence wording and
    the unused case-dependent constant were removed.
 8. No: no copied limit, needless branch or scratch-script dependency.
-9. Not applicable: no code covered by Abseil utilities was written.
+9. Yes: no code covered by `docs/abseil-utilities.md` was written, so
+   nothing needed reading.
 10. No guest coverage added: this is host-only tooling, with both advice
     callers covered by existing foreman tests and the stronger assertion;
     the coverage baseline is unchanged.
-11. Yes: the fast tools suite passes at `0f7e902d1`.
+11. Yes: the fast tools suite passes at `0f7e902d1`. The later commits
+    touch only this note and the captures; `//tools:repo_shape_test` and
+    `//tools:commit_subjects_test` check them, and the presubmit at the
+    tip that lands runs both.
 12. Yes for subjects, rationale and model trailers; failing-first is not
     applicable to docs or the output-preserving refactor guarded above.
 13. Yes: results are captured, with no new mutation or coverage claim and
     no proposed restriction change. The case-free phrase replaces character
     slicing so callers, rather than the shared constant, own sentence case.
+
+The body of `0f7e902d1` says the first `repo_shape` run caught an overlong
+line. That run is not captured and nothing depends on it.
 
 Delegated: none; the brief names no delegation lane.
