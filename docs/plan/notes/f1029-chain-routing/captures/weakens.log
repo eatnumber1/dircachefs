@@ -1,10 +1,10 @@
 command: python3 -I tools/agents/bazel_gate.py bazel run //tools:weakens_tool -- --workspace=/home/russ/Sources/dircachefs/lanes/lane-17 --first=0f59a8f51803772741ecaa986c0c8437d186d408 --last=HEAD
 cwd: /home/russ/Sources/dircachefs/lanes/lane-17
 exit: 0
-date: 2026-11-27T16:05:00.185652+00:00
+date: 2026-11-28T18:21:05-08:00
 ---
 weakens: ACCEPTED
-slice: 0f59a8f51803..8255e8c2e1e0
+slice: 0f59a8f51803..0bbf52221c54
 commit 0f59a8f51803:
   changed expected value at tools/agents/foreman_test.py:206
     -     """foreman.main with --model TEST_MODEL unless argv names a model: the

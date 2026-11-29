@@ -1,10 +1,10 @@
 command: python3 -I tools/agents/bazel_gate.py bazel run //tools:test_first_tool -- --workspace=/home/russ/Sources/dircachefs/lanes/lane-17 --first=0f59a8f51803772741ecaa986c0c8437d186d408 --last=HEAD --bazel_flag=--test_timeout=2700,--test_summary=short
 cwd: /home/russ/Sources/dircachefs/lanes/lane-17
 exit: 0
-date: 2026-11-27T16:12:14.430502+00:00
+date: 2026-11-28T18:19:42-08:00
 ---
 test-first: ACCEPTED
-slice: 0f59a8f51803..8255e8c2e1e0
+slice: 0f59a8f51803..0bbf52221c54
 targets: //formal/spec_check:spec_check_test, //formal:dcfs_modules_test, //tools/agents:admission_test, //tools/agents:dashboard_test, //tools/agents:deferred_launch_test, //tools/agents:direct_invocation_test, //tools/agents:foreman_session_test, //tools/agents:foreman_test, //tools/agents:model_chain_test, //tools/agents:premerge_set_test, //tools/agents:screen_driver_test, //tools/agents:sweeps_test, //tools:gpl_link_test, //tools:style_checks_test
 at first (0f59a8f51803): tests failed
   failing: //tools/agents:admission_test
@@ -21,18 +21,18 @@ at first (0f59a8f51803): tests failed
   passed at first: //tools/agents:direct_invocation_test
   passed at first: //tools/agents:premerge_set_test
   passed at first: //tools:gpl_link_test
-at last (8255e8c2e1e0): passed
+at last (0bbf52221c54): passed
   passed at last: //formal:dcfs_modules_test
   passed at last: //formal/spec_check:spec_check_test
   passed at last: //tools:style_checks_test
   passed at last: //tools/agents:admission_test
-  passed at last: //tools/agents:dashboard_test
   passed at last: //tools/agents:deferred_launch_test
-  passed at last: //tools/agents:direct_invocation_test
-  passed at last: //tools/agents:foreman_session_test
+  passed at last: //tools/agents:foreman_test
   passed at last: //tools/agents:model_chain_test
   passed at last: //tools/agents:premerge_set_test
+  passed at last: //tools:gpl_link_test
+  passed at last: //tools/agents:dashboard_test
+  passed at last: //tools/agents:direct_invocation_test
+  passed at last: //tools/agents:foreman_session_test
   passed at last: //tools/agents:screen_driver_test
   passed at last: //tools/agents:sweeps_test
-  passed at last: //tools:gpl_link_test
-  passed at last: //tools/agents:foreman_test

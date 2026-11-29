@@ -220,13 +220,19 @@ Main is `00f6f65fc26dab7e86ea38c10b32c0c07eeaaee5`;
 [captures/README.md](captures/README.md) says which commit each capture
 is of. The [red capture](captures/red.log), taken on the tests commit
 over base production code, records eight failed targets.
-The [green capture](captures/green.log)
-records all ten targets passing on the final production and
-tests tree, including `screen_driver_test`.
+The [Carbon red capture](captures/carbon-red.log), taken at `a4c02bc9e`
+with its parent's production code, records admission, foreman and
+deferred-launch targets failing. It replaces the inaccessible
+`.review/carbon-*.log` evidence cited in `a4c02bc9e`, `9f5e7d55f` and
+`f788741dc`; those commit bodies remain unchanged.
+The [green capture](captures/green.log) records all ten targets passing at
+`0bbf52221`, including `screen_driver_test`. This includes the later
+production and test changes, unlike the earlier `8255e8c2e1e0` captures.
 
 The tests commit carries a `Weakens:` trailer for the sweep tests the
 routing replaced and the refusal forms the reworked tests replaced;
 `//tools:weakens_tool` accepts it in the
-[capture](captures/weakens.log) over the final tests and code commits.
+[capture](captures/weakens.log) over `0f59a8f51803..0bbf52221`.
+The [test-first capture](captures/test_first.log) accepts the same range.
 
 Delegated: none; the brief names no delegation lane.
