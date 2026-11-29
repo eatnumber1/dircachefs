@@ -2697,10 +2697,11 @@ are `//tools/agents:ollama_meter_test`, with a fake opener (no network).
 Reads the Anthropic API credit balance from the Console's billing page
 with
 `bazel run //tools/agents:dashboard_lanes -- console-balance read`.
-The Admin API is not available on an individual account (the legacy reports answer 403 and
-the analytics API 404, Main, 2026-11-07), so the balance is read the way the
-page reads it, with russ's own cookies (his ruling, 2026-11-07: "Make a tool
-that I can put my cookies in to read it"). He installs them in
+The Admin API is not available on an individual account (the legacy
+reports answer 403 and the analytics API 404, Main, 2026-11-07), so the
+balance is read the way the page reads it, with russ's own cookies (his
+ruling, 2026-11-07: "Make a tool that I can put my cookies in to read it").
+He installs them in
 `~/.config/dcfs/anthropic-console.cookies`, mode 600 (a file others can read
 is refused), as a Cookie header value or a Netscape `cookies.txt`; they are
 read at each use and appear in no output, log or error. The endpoint is the
