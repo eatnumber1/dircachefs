@@ -2591,15 +2591,16 @@ class DispatchPaceTest(unittest.TestCase):
              *extra], out, err)
         return code, err.getvalue()
 
-    def turn(self, name, key, *extra):
-        """The check of `name`'s turn under reservation `key`, as
-        foreman_session.admission_refusal asks it."""
+    def turn(self, name, key, *extra, model="seat/m"):
+        """The check of `name`'s turn on `model` under reservation `key`,
+        as foreman_session.admission_refusal asks it."""
         sessions = str(self.root / "sessions")
         return self.check(
             "--turn", "warm", "--coordinator", name, "--reservation-id", key,
             "--chain-from", sessions, "--session-state", self.states[name],
             "--efforts", str(self.root / "efforts.md"),
-            "--deferred-launches", str(self.root / "deferred"), *extra)
+            "--deferred-launches", str(self.root / "deferred"), *extra,
+            model=model)
 
     def complete(self, key):
         self.assertEqual(admission.main(
@@ -2837,18 +2838,47 @@ class DispatchPaceTest(unittest.TestCase):
         self.complete("t1")
         self.assert_paced(self.turn("brooks", "t2"))
 
-    def test_a_pool_whose_route_refuses_every_job_is_not_idle(self):
-        # The pool's one chained model is on the api route, which refuses
-        # every run while the credit ledger has no Console reading
-        # (api_route.refusal), so no worker job could draw the pool.
+    def api_credit(self):
+        """A worker pool whose one chained model is on the api route."""
         self.pools(80.0, worker='[[pool]]\nname = "API credit"\n'
                    'kind = "session"\nmeter = "availability_mark"\n'
                    'concurrency = 1\nproviders = ["api"]\n')
         (self.root / "chains.toml").write_text(
             '[dcfs-reviewer]\nmodels = ["api/claude-opus-5-5", "seat/m"]\n',
             encoding="utf-8")
-        self.assert_paced(self.turn(
-            "brooks", "t1", "--api-ledger", str(self.root / "credit.jsonl")))
+
+    def test_a_pool_whose_route_refuses_every_job_is_not_idle(self):
+        # HOME holds no API key file, so the route refuses every run
+        # (api_route.refusal) and no worker job could draw the pool.
+        self.api_credit()
+        with mock.patch.dict(os.environ, {"HOME": str(self.root)}):
+            self.assert_paced(self.turn(
+                "brooks", "t1",
+                "--api-ledger", str(self.root / "credit.jsonl")))
+
+    def test_with_no_home_a_pool_on_the_api_route_is_not_idle(self):
+        # With HOME unset the route's ledger and key file have no path
+        # (admission.expand), which is no exemption, not no answer.
+        self.api_credit()
+        with mock.patch.dict(os.environ):
+            os.environ.pop("HOME", None)
+            self.assert_paced(self.turn("brooks", "t1"))
+
+    def test_a_held_pool_the_turn_draws_holds_the_pools_drawn_with_it(self):
+        # yubaba/m draws Yubaba and Shared. Brooks's turn is exempt for
+        # Shared, so it holds Yubaba too. Gray's seat model, seat/shared,
+        # draws Shared itself, so Gray's turn judges only Yubaba, which
+        # Brooks's turn holds.
+        self.pools(80.0, worker=self.yubaba() + '\n[[pool]]\n'
+                   'name = "Shared"\nkind = "session"\n'
+                   'meter = "availability_mark"\nconcurrency = 2\n'
+                   'routes = ["yubaba/m", "seat/shared"]\n')
+        pathlib.Path(self.states["gray"]).write_text(
+            json.dumps({"model": "seat/shared", "backend": "opencode"}),
+            encoding="utf-8")
+        self.assertEqual(self.turn("brooks", "t1"), (0, ""))
+        self.assertEqual(self.turns()["t1"]["pool"], "Shared")
+        self.assert_paced(self.turn("gray", "t2", model="seat/shared"))
 
     def test_exempt_turns_are_at_most_the_pools_slots(self):
         self.pools(80.0, worker=self.yubaba("concurrency = 2\n"))
