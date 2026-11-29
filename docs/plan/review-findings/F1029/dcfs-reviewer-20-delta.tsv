@@ -1,0 +1,1 @@
+2026-11-29	F1029	20	dcfs-reviewer/max/claude-opus-5-5#medium	blocker	comment-accuracy		captures/README.md:49-50	the README text naming the run is said to be in 7ccda540f, but it came after the run, so the capture does not cover the current README text	no	open
