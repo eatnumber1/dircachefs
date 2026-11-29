@@ -246,7 +246,8 @@ This supplies committed failing-first evidence for `26ab4610c` without
 rewriting its body or treating its ignored `.review/` logs as evidence.
 The [green capture](captures/green.log) is the sole retained passing test
 capture: all ten agent targets, repository shape and commit subjects run
-uncached together. Its header identifies the measured source commit.
+uncached together at source tip `5e737c3ca`. The subsequent capture-only
+commit records that run; it changes no production code or tests.
 It covers the restart regression and the integration changes in
 `26ab4610c` and `3af646809`, replacing the inaccessible `.review/rebased-*`
 evidence cited by `3af646809` and `eff79e052`; their bodies stay unchanged.

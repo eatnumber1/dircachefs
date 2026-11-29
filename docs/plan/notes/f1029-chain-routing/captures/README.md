@@ -23,8 +23,9 @@ the rebased base is `a6c444e0fd1048e3fbcc780f9380c57141d8f24a`.
   tests-only commit `71150b9f6`. Both new separator subcases fail, as
   does the existing starter/reservation case. This supplies the missing
   committed failing-first evidence for `26ab4610c`; its body is unchanged.
-- [green.log](green.log): the final source tip identified by its
-  `source-commit:` header, including the regression in `71150b9f6`.
+- [green.log](green.log): final source tip `5e737c3ca`, including the
+  regression in `71150b9f6`. The subsequent capture-only commit changes
+  only this capture and its two explanatory README files.
   All ten agent targets, repository shape and commit subjects execute
   and pass together with `--nocache_test_results`. This is the sole
   retained passing test capture and covers the integration fixes in
