@@ -162,6 +162,7 @@ def add_one_copy(root, changed=None):
 def good_tree(root):
     write_gate_trace_tree(root)
     write(root, "third_party/pin/README.md")
+    write_ltp_overlay(root, ltp_good_build(), ltp_good_readme())
     write(root, "test/qemu/BUILD.bazel",
           'qemu_test(name = "a_test", guest_script = "guest/a.sh",\n'
           '          size = "small", timeout = "short")\n'
@@ -388,6 +389,51 @@ def write_gate_trace_tree(root, timeout="moderate", cases=20, reals=5,
               timeout))
 
 
+def ltp_good_build():
+    return ("cc_binary(\n"
+            '    name = "pkg_config",\n'
+            "    testonly = 1,\n"
+            '    srcs = ["pkg_config_stub.cc"],\n'
+            "    linkstatic = True,\n"
+            ")\n"
+            "genrule(\n"
+            '    name = "configure_run",\n'
+            "    testonly = 1,\n"
+            "    tools = [\n"
+            '        ":pkg_config",\n'
+            "    ],\n"
+            '    cmd = "cp \\"$$(location :pkg_config)\\" '
+            '\\"$$T/bin/pkg-config\\"",\n'
+            ")\n")
+
+
+def ltp_good_readme():
+    return ("# LTP\n"
+            "\n"
+            "- **(d) Release semantics**: fcntl15 (the parent holds "
+            "F_WRLCK on region one via `fd[0]` and on region two via "
+            "`fd[1]`; a test child, a fork of the parent, sees both "
+            "regions locked; the parent then closes only `fd[0]`, "
+            "and in the DUP and OPEN cases both regions are "
+            "re-lockable before `fd[1]` closes, the POSIX any-close "
+            "rule dropping both locks at the first close, while in "
+            "the FORK case region one is re-lockable and region two "
+            "stays locked while the locking child lives); flock03 "
+            "(a forked child shares the description).\n")
+
+
+def write_ltp_overlay(root, build_text=None, readme_text=None,
+                      stub_text="// SPDX-License-Identifier: MIT\n"):
+    """The files ltp_overlay reads: third_party/ltp/BUILD.ltp, its
+    README.md and the stub's .cc; a None argument leaves a file out."""
+    if build_text is not None:
+        write(root, "third_party/ltp/BUILD.ltp", build_text)
+    if readme_text is not None:
+        write(root, "third_party/ltp/README.md", readme_text)
+    if stub_text is not None:
+        write(root, "third_party/ltp/pkg_config_stub.cc", stub_text)
+
+
 class GateTraceTimeoutTest(unittest.TestCase):
     """F963: //formal:trace_gate_test runs one TLC per trace, so its hang
     guard grows with the traces, not with the host; what the check cannot
@@ -532,6 +578,150 @@ class GateTraceTimeoutTest(unittest.TestCase):
             '    def test_t30(self):\n        x = """\nclass Other:\n"""\n'))
         (problem,) = repo_shape.gate_trace_timeout(self.root)
         self.assertIn("40 cases", problem)
+
+
+class LtpOverlayTest(unittest.TestCase):
+    """F1131: the LTP pin's overlay is well formed: the BUILD file wraps
+    at 80 columns, the pkg-config stub is a checked C++ cc_binary the
+    configure genrule copies from its tools, and the README's fcntl15 MAP
+    entry says what fcntl15.c asserts; what the check cannot read it
+    reports and does not pass."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = directory.name
+        write_ltp_overlay(self.root, ltp_good_build(), ltp_good_readme())
+
+    def check(self):
+        return repo_shape.ltp_overlay(self.root)
+
+    def test_a_clean_overlay_reports_nothing(self):
+        self.assertEqual([], self.check())
+
+    def test_a_long_line_is_reported(self):
+        path = os.path.join(self.root, "third_party", "ltp", "BUILD.ltp")
+        with open(path, "a", encoding="utf-8") as f:
+            f.write("x" * 81 + "\n")
+        problems = self.check()
+        self.assertEqual(1, len(problems), problems)
+        for field in ("line 15", "81 columns", "fix:"):
+            self.assertIn(field, problems[0])
+
+    def test_a_stub_out_of_the_tools_is_reported(self):
+        write(self.root, "third_party/ltp/BUILD.ltp",
+              ltp_good_build().replace('        ":pkg_config",\n', ""))
+        problems = self.check()
+        self.assertEqual(1, len(problems), problems)
+        for field in ("tools", ":pkg_config", "fix:"):
+            self.assertIn(field, problems[0])
+
+    def test_a_stub_not_copied_from_its_tools_is_reported(self):
+        write(self.root, "third_party/ltp/BUILD.ltp",
+              ltp_good_build().replace("location :pkg_config",
+                                       "pkg-config.c"))
+        problems = self.check()
+        self.assertEqual(1, len(problems), problems)
+        for field in ("cmd", "location :pkg_config", "fix:"):
+            self.assertIn(field, problems[0])
+
+    def test_a_stub_without_a_binary_is_reported(self):
+        build = ltp_good_build()
+        end = build.index(")\n", build.index("cc_binary(")) + 2
+        write(self.root, "third_party/ltp/BUILD.ltp", build[end:])
+        problems = self.check()
+        self.assertEqual(1, len(problems), problems)
+        for field in ("cc_binary", "pkg_config", "fix:"):
+            self.assertIn(field, problems[0])
+
+    def test_a_wrong_fcntl15_entry_is_reported(self):
+        write(self.root, "third_party/ltp/README.md",
+              "# LTP\n"
+              "\n"
+              "- fcntl15 (the parent closes `fd[0]` and region one "
+              "becomes re-lockable, then closes `fd[1]` and region two "
+              "becomes re-lockable in the DUP and OPEN cases, while in "
+              "the FORK case region two stays locked while the locking "
+              "child lives); flock03 (a forked child).\n")
+        problems = self.check()
+        self.assertEqual(2, len(problems), problems)
+        joined = "\n".join(problems)
+        for field in ("does not say that the parent closes only",
+                      "does not say that in the DUP and OPEN cases",
+                      "fix:"):
+            self.assertIn(field, joined)
+
+    def test_a_missing_file_is_a_problem_not_a_pass(self):
+        for path in ("third_party/ltp/BUILD.ltp",
+                     "third_party/ltp/README.md"):
+            with self.subTest(path=path):
+                os.remove(os.path.join(self.root, path))
+                problems = self.check()
+                self.assertEqual(1, len(problems), problems)
+                for field in ("missing or unreadable", "fix:"):
+                    self.assertIn(field, problems[0])
+
+    def test_a_build_that_does_not_parse_is_reported(self):
+        write(self.root, "third_party/ltp/BUILD.ltp",
+              "cc_binary(\n    name = \"pkg_config\",\n")
+        problems = self.check()
+        self.assertEqual(1, len(problems), problems)
+        for field in ("does not parse", "fix:"):
+            self.assertIn(field, problems[0])
+
+    def test_a_stub_srcs_that_is_not_a_literal_list_is_reported(self):
+        cases = (('    srcs = glob(["*.cc"]),\n', "an expression"),
+                 ("", "missing"))
+        for srcs_line, word in cases:
+            with self.subTest(srcs=srcs_line):
+                write(self.root, "third_party/ltp/BUILD.ltp",
+                      ltp_good_build().replace(
+                          '    srcs = ["pkg_config_stub.cc"],\n',
+                          srcs_line))
+                problems = self.check()
+                self.assertEqual(1, len(problems), problems)
+                for field in ("srcs", word, "fix:"):
+                    self.assertIn(field, problems[0])
+
+    def test_a_stub_src_named_but_missing_is_reported(self):
+        write(self.root, "third_party/ltp/BUILD.ltp",
+              ltp_good_build().replace("pkg_config_stub.cc",
+                                       "missing.cc"))
+        problems = self.check()
+        self.assertEqual(1, len(problems), problems)
+        for field in ("third_party/ltp/missing.cc",
+                      "is named by the pkg_config stub but missing",
+                      "fix:"):
+            self.assertIn(field, problems[0])
+
+    def test_a_missing_configure_genrule_is_reported(self):
+        build = ltp_good_build()
+        write(self.root, "third_party/ltp/BUILD.ltp",
+              build[:build.index("genrule(")])
+        problems = self.check()
+        self.assertEqual(1, len(problems), problems)
+        for field in ("genrule", "configure_run", "fix:"):
+            self.assertIn(field, problems[0])
+
+    def test_a_readme_without_the_fcntl15_entry_is_reported(self):
+        write(self.root, "third_party/ltp/README.md",
+              "# LTP\n"
+              "\n"
+              "- flock03 (a forked child shares the description).\n")
+        problems = self.check()
+        self.assertEqual(1, len(problems), problems)
+        for field in ("has no fcntl15 MAP entry", "fix:"):
+            self.assertIn(field, problems[0])
+
+    def test_a_fcntl15_entry_that_is_not_closed_is_reported(self):
+        write(self.root, "third_party/ltp/README.md",
+              "# LTP\n"
+              "\n"
+              "- fcntl15 (the parent holds F_WRLCK on region one\n")
+        problems = self.check()
+        self.assertEqual(1, len(problems), problems)
+        for field in ("the fcntl15 MAP entry is not closed", "fix:"):
+            self.assertIn(field, problems[0])
 
 
 class RepoShapeSelfCheckTest(unittest.TestCase):
@@ -4165,7 +4355,9 @@ class CliFixture:
         write(self.root, "tools/licenses_allowed.txt", "MIT\n")
         write(self.root, "tools/third_party_files.txt", "# none\n")
         write(self.root, "tools/approved_binaries.txt", "# none\n")
-        write(self.root, "tools/carried_copies.txt", "# none\n")
+        write(self.root, "tools/carried_copies.txt",
+              "# known\n"
+              "third_party/ltp/pkg_config_stub.cc | ours | - | - | -\n")
         for path in sorted(self.files()):
             if repo_shape.spdx_wanted(path):
                 with open(os.path.join(self.root, path), "r+") as f:
@@ -5362,6 +5554,26 @@ MUTATIONS = {
     "xfstests_slow_shards": lambda root: write(
         root, "test/qemu/guest/xfstests.xfs.slow",
         "generic/344 light\ngeneric/761 heavier\n"),
+    "ltp_overlay": lambda root: write_ltp_overlay(
+        root,
+        build_text=("cc_binary(\n"
+                    '    name = "pkg_config",\n'
+                    '    srcs = ["pkg_config_stub.cc"],\n'
+                    ")\n"
+                    "genrule(\n"
+                    '    name = "configure_run",\n'
+                    "    tools = [],\n"
+                    '    cmd = "printf x > $$T/stub.c && '
+                    '$$CC -o bin/pkg-config $$T/stub.c && '
+                    './configure --host=amd64-pc-linux-gnu",\n'
+                    ")\n"),
+        readme_text=("# LTP\n"
+                     "\n"
+                     "- fcntl15 (the parent closes `fd[0]` and region "
+                     "one becomes re-lockable, then closes `fd[1]` and "
+                     "region two becomes re-lockable in the DUP and OPEN "
+                     "cases); flock03 (a forked child).\n"),
+    ),
     "third_party_readmes": lambda root: os.makedirs(
         os.path.join(root, "third_party", "bare")),
     "guest_scripts_used": lambda root: write(
