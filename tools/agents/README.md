@@ -2192,8 +2192,8 @@ holds a record until a time and is set by no caller yet.
   `exemptions` keep the coordinator from any other exemption while a
   pool its exempt turn launched nothing on is unfed (the F1264 outage
   stop), until a launch of one of its turns there (`--dispatching-turn`,
-  which foreman passes from `DCFS_TURN_RESERVATION`). The ceiling and the chain holds still apply.
-  A pace refusal is a capacity refusal (exit 1)
+  which foreman passes from `DCFS_TURN_RESERVATION`). The ceiling and the
+  chain holds still apply. A pace refusal is a capacity refusal (exit 1)
   ([the rule](../../docs/rules/process/pace-week-pools-until-planning.md)).
 - The API credit (a pool that `admission.funds_api`: its `providers` list
   `api` or a `routes` prefix takes `api/`) is a promotional grant that
