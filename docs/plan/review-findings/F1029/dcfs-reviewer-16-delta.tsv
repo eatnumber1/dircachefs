@@ -1,0 +1,3 @@
+2026-11-29	F1029	16	dcfs-reviewer/max/claude-opus-5-5#medium	blocker	test-gap		captures/waiting-api-route-red.log	the red run uses a test file whose last lines assert names that do not exist, so it fails on any production and does not show the test red only for lack of the fix	no	open
+2026-11-29	F1029	16	dcfs-reviewer/max/claude-opus-5-5#medium	blocker	docs		note README.md:441	answer 11 claims a local fast-suite pass with no capture and contradicts the lines that claim no fast-suite evidence	no	open
+2026-11-29	F1029	16	dcfs-reviewer/max/claude-opus-5-5#medium	blocker	docs		note README.md:450	the direct repo_shape pass claim has no capture and names a path outside the repository	no	open
