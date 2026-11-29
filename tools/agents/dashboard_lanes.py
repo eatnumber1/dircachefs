@@ -3150,6 +3150,7 @@ MANUAL = {"show": show, "quota": quota, "ci": read_ci, "plan": plan,
 def main(argv, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
          env=None, console_opener=urllib.request.urlopen):
     """Runs one subcommand; returns 0, but for `console-balance`'s own code.
+
     `console_opener` is the HTTP opener `console-balance` reads the Console
     with (console_balance.fetch).
 
