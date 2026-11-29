@@ -63,8 +63,8 @@ constexpr int kPaddingFilesPerSide = 3000;
 
 absl::Status MountBacking(const FaultDisk &disk) {
   Mkdir(kSrc).IgnoreError();  // the guest may have it
-  return backing::Mount(disk.Path().c_str(), kSrc,
-                        std::string(kFstype).c_str(), 0, nullptr);
+  return backing::Mount(disk.Path().c_str(), kSrc, std::string(kFstype).c_str(),
+                        0, nullptr);
 }
 
 absl::Status MakePadding(std::string_view dir, int files) {
