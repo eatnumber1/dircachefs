@@ -1,0 +1,109 @@
+# red run at 91373f5d7 (6 failures, 1 error)
+# captured 2026-11-28 in lane-2; bazel test --config=fast //tools/agents:liveness_scan_test at that commit
+INFO: Invocation ID: 61ac1bad-f010-49bd-be66-1d286f34d0c6
+INFO: Analyzed target //tools/agents:liveness_scan_test (0 packages loaded, 0 targets configured).
+FAIL: //tools/agents:liveness_scan_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/liveness_scan_test/test.log)
+INFO: From Testing //tools/agents:liveness_scan_test:
+==================== Test output for //tools/agents:liveness_scan_test:
+............F.............F........................F..F...F....F...../home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/6/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/liveness_scan_test.runfiles/_main/tools/agents/liveness_scan_test.py:640: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/russ/Sources/dircachefs/lanes/lane-2/.review/tmp/tmpyx53f1er/scan.log' mode='r' encoding='utf-8'>
+  text = open(self.log, encoding="utf-8").read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.E....................
+======================================================================
+ERROR: test_the_waiting_deferred_are_written_for_the_dashboard (__main__.ScanTest.test_the_waiting_deferred_are_written_for_the_dashboard)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/6/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/liveness_scan_test.runfiles/_main/tools/agents/liveness_scan_test.py", line 600, in test_the_waiting_deferred_are_written_for_the_dashboard
+    with open(path, encoding="utf-8") as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-2/.review/tmp/tmp_y703mbp/waiting.json'
+
+======================================================================
+FAIL: test_a_changed_fingerprint_is_the_same_state (__main__.DedupTest.test_a_changed_fingerprint_is_the_same_state)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/6/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/liveness_scan_test.runfiles/_main/tools/agents/liveness_scan_test.py", line 447, in test_a_changed_fingerprint_is_the_same_state
+    self.assertEqual([], new)
+AssertionError: Lists differ: [] != [Finding(foreman='foreman-9', predicate='P[73 chars]one)]
+
+Second list contains 1 additional elements.
+First extra element 0:
+Finding(foreman='foreman-9', predicate='P3', owner='foreman-18', fingerprint='f2', evidence=['unread 3'], remedy=None)
+
+- []
++ [Finding(foreman='foreman-9', predicate='P3', owner='foreman-18', fingerprint='f2', evidence=['unread 3'], remedy=None)]
+
+======================================================================
+FAIL: test_the_scan_s_own_messages_are_not_unread_work (__main__.DeliveryTest.test_the_scan_s_own_messages_are_not_unread_work)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/6/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/liveness_scan_test.runfiles/_main/tools/agents/liveness_scan_test.py", line 339, in test_the_scan_s_own_messages_are_not_unread_work
+    self.assertEqual([], self.found([], "P3"))
+AssertionError: Lists differ: [] != [Finding(foreman='foreman-9', predicate='P[152 chars]one)]
+
+Second list contains 1 additional elements.
+First extra element 0:
+Finding(foreman='foreman-9', predicate='P3', owner='foreman-18', fingerprint='unread, no drainer', evidence=['unread 2: 00000000000000000003 00000000000000000004', 'no drainer alive'], remedy=None)
+
+- []
++ [Finding(foreman='foreman-9', predicate='P3', owner='foreman-18', fingerprint='unread, no drainer', evidence=['unread 2: 00000000000000000003 00000000000000000004', 'no drainer alive'], remedy=None)]
+
+======================================================================
+FAIL: test_a_changed_fingerprint_inside_a_state_is_not_reported (__main__.ScanTest.test_a_changed_fingerprint_inside_a_state_is_not_reported)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/6/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/liveness_scan_test.runfiles/_main/tools/agents/liveness_scan_test.py", line 591, in test_a_changed_fingerprint_inside_a_state_is_not_reported
+    self.assertEqual(1, len(self.sent))
+AssertionError: 1 != 2
+
+======================================================================
+FAIL: test_a_failed_end_report_is_retried (__main__.ScanTest.test_a_failed_end_report_is_retried)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/6/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/liveness_scan_test.runfiles/_main/tools/agents/liveness_scan_test.py", line 582, in test_a_failed_end_report_is_retried
+    self.assertEqual([False, True],
+AssertionError: Lists differ: [False, True] != [False]
+
+First list contains 1 additional elements.
+First extra element 1:
+True
+
+- [False, True]
++ [False]
+
+======================================================================
+FAIL: test_a_flap_of_one_scan_does_not_end_the_state (__main__.ScanTest.test_a_flap_of_one_scan_does_not_end_the_state)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/6/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/liveness_scan_test.runfiles/_main/tools/agents/liveness_scan_test.py", line 553, in test_a_flap_of_one_scan_does_not_end_the_state
+    self.assertEqual(1, len(self.sent))
+AssertionError: 1 != 2
+
+======================================================================
+FAIL: test_a_state_is_reported_when_it_ends_and_once (__main__.ScanTest.test_a_state_is_reported_when_it_ends_and_once)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/6/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/liveness_scan_test.runfiles/_main/tools/agents/liveness_scan_test.py", line 563, in test_a_state_is_reported_when_it_ends_and_once
+    self.assertEqual([False, True],
+AssertionError: Lists differ: [False, True] != [False]
+
+First list contains 1 additional elements.
+First extra element 1:
+True
+
+- [False, True]
++ [False]
+
+----------------------------------------------------------------------
+Ran 91 tests in 0.661s
+
+FAILED (failures=6, errors=1)
+================================================================================
+INFO: Found 1 test target...
+INFO: Elapsed time: 3.152s, Critical Path: 1.58s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:liveness_scan_test                                        FAILED in 1.1s
+  /home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/liveness_scan_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

@@ -1,0 +1,94 @@
+# red run at 0d692e55f (1 failure, 4 errors)
+# captured 2026-11-28 in lane-2; same target
+INFO: Invocation ID: d003a6e6-2291-493b-9c32-5c01f7c9753a
+INFO: Analyzed target //tools/agents:liveness_scan_test (0 packages loaded, 0 targets configured).
+FAIL: //tools/agents:liveness_scan_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/liveness_scan_test/test.log)
+INFO: From Testing //tools/agents:liveness_scan_test:
+==================== Test output for //tools/agents:liveness_scan_test:
+.............................................EE..E.......E....F........./home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/8/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/liveness_scan_test.runfiles/_main/tools/agents/liveness_scan_test.py:650: ResourceWarning: unclosed file <_io.TextIOWrapper name='/home/russ/Sources/dircachefs/lanes/lane-2/.review/tmp/tmpfl6k52x6/scan.log' mode='r' encoding='utf-8'>
+  text = open(self.log, encoding="utf-8").read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+......................
+======================================================================
+ERROR: test_dry_run_prints_the_findings_as_json (__main__.HookTest.test_dry_run_prints_the_findings_as_json)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/8/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/liveness_scan_test.runfiles/_main/tools/agents/liveness_scan_test.py", line 747, in test_dry_run_prints_the_findings_as_json
+    self.assertEqual(0, scan.main(
+                        ^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/8/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/liveness_scan_test.runfiles/_main/tools/agents/liveness_scan.py", line 734, in main
+    findings = evaluate(read_foremen(args.cache_dir), read_procs(),
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: evaluate() takes 4 positional arguments but 5 were given
+
+======================================================================
+ERROR: test_no_dashboard_directory_is_no_waiting_file (__main__.HookTest.test_no_dashboard_directory_is_no_waiting_file)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/8/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/liveness_scan_test.runfiles/_main/tools/agents/liveness_scan_test.py", line 735, in test_no_dashboard_directory_is_no_waiting_file
+    seen = self.run_with(
+           ^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/8/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/liveness_scan_test.runfiles/_main/tools/agents/liveness_scan_test.py", line 724, in run_with
+    scan.run(self.dir, environ)
+TypeError: run() takes 1 positional argument but 2 were given
+
+======================================================================
+ERROR: test_the_waiting_file_lies_in_the_dashboard_directory (__main__.HookTest.test_the_waiting_file_lies_in_the_dashboard_directory)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/8/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/liveness_scan_test.runfiles/_main/tools/agents/liveness_scan_test.py", line 730, in test_the_waiting_file_lies_in_the_dashboard_directory
+    seen = self.run_with({"DCFS_DASHBOARD_DIR": dashboard})
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/8/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/liveness_scan_test.runfiles/_main/tools/agents/liveness_scan_test.py", line 724, in run_with
+    scan.run(self.dir, environ)
+TypeError: run() takes 1 positional argument but 2 were given
+
+======================================================================
+ERROR: test_a_failed_waiting_write_does_not_lose_the_ledger (__main__.ScanTest.test_a_failed_waiting_write_does_not_lose_the_ledger)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/8/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/liveness_scan_test.runfiles/_main/tools/agents/liveness_scan_test.py", line 611, in test_a_failed_waiting_write_does_not_lose_the_ledger
+    self.run_scan([], waiting_path=path)
+  File "/home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/8/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/liveness_scan_test.runfiles/_main/tools/agents/liveness_scan_test.py", line 460, in run_scan
+    return scan.scan(self.dir, procs, locks,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/8/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/liveness_scan_test.runfiles/_main/tools/agents/liveness_scan.py", line 542, in scan
+    write_waiting(waiting_path, foremen)
+  File "/home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/8/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/liveness_scan_test.runfiles/_main/tools/agents/liveness_scan.py", line 479, in write_waiting
+    with open(temp, "w", encoding="utf-8") as out:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/russ/Sources/dircachefs/lanes/lane-2/.review/tmp/tmpia5rahtk/no-such-dir/waiting.json.tmp'
+
+======================================================================
+FAIL: test_a_p1_remedy_is_applied_to_each_confirmed_fingerprint (__main__.ScanTest.test_a_p1_remedy_is_applied_to_each_confirmed_fingerprint)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/8/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/liveness_scan_test.runfiles/_main/tools/agents/liveness_scan_test.py", line 603, in test_a_p1_remedy_is_applied_to_each_confirmed_fingerprint
+    self.assertEqual([claude(11, 10), claude(21, 10)], self.killed)
+AssertionError: Lists differ: [Proc[87 chars]2001), Proc(pid=21, ppid=10, start=2001.0, arg[53 chars]001)] != [Proc[87 chars]2001)]
+
+First list contains 1 additional elements.
+First extra element 1:
+Proc(pid=21, ppid=10, start=2001.0, argv=['claude', '-p', '--resume', 'S1'], cwd='', ticks=2001)
+
+- [Proc(pid=11, ppid=10, start=2001.0, argv=['claude', '-p', '--resume', 'S1'], cwd='', ticks=2001),
+?                                                                                                  ^
+
++ [Proc(pid=11, ppid=10, start=2001.0, argv=['claude', '-p', '--resume', 'S1'], cwd='', ticks=2001)]
+?                                                                                                  ^
+
+-  Proc(pid=21, ppid=10, start=2001.0, argv=['claude', '-p', '--resume', 'S1'], cwd='', ticks=2001)]
+
+----------------------------------------------------------------------
+Ran 94 tests in 0.564s
+
+FAILED (failures=1, errors=4)
+================================================================================
+INFO: Found 1 test target...
+INFO: Elapsed time: 2.214s, Critical Path: 1.24s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:liveness_scan_test                                        FAILED in 1.0s
+  /home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/liveness_scan_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

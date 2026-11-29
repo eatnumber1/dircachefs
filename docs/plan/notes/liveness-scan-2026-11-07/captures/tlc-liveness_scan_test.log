@@ -1,0 +1,26 @@
+# TLC: //formal:liveness_scan_test
+# captured 2026-11-28 at the fix of the review
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //formal:liveness_scan_test
+-----------------------------------------------------------------------------
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 128 and seed -7180764400387115233 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/13/execroot/_main/_tmp/368a32097da9107722153270d87d25df/tlc/MCliveness_scan.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/13/execroot/_main/_tmp/368a32097da9107722153270d87d25df/tlc/liveness_scan.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/13/execroot/_main/_tmp/368a32097da9107722153270d87d25df/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module liveness_scan
+Semantic processing of module MCliveness_scan
+Starting... (2026-11-29 02:18:26)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-29 02:18:27.
+Model checking completed. No error has been found.
+  Estimates of the probability that TLC did not check all reachable states
+  because two distinct states had the same fingerprint:
+  calculated (optimistic):  val = 10.0E-12
+30315 states generated, 8413 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 28.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 5 and the 95th percentile is 3).
+Finished in 02s at (2026-11-29 02:18:28)
+tlc_test: TLC exited with status 0
+tlc_test: PASS: no error found

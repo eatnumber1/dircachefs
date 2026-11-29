@@ -1,0 +1,296 @@
+# TLC: //formal:known_bug_liveness_scan_endKeepsReported_test
+# captured 2026-11-28 at the fix of the review
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //formal:known_bug_liveness_scan_endKeepsReported_test
+-----------------------------------------------------------------------------
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 98 and seed 1914109629903094023 with 1 worker on 8 cores with 491MB heap and 64MB offheap memory [pid: 28] (Linux 6.8.0-146-generic amd64, Azul Systems, Inc. 21.0.9 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/11/execroot/_main/_tmp/87d0342820580f3314d942b0b8899a28/tlc/MCliveness_scan.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/11/execroot/_main/_tmp/87d0342820580f3314d942b0b8899a28/tlc/liveness_scan.tla
+Parsing file /home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/11/execroot/_main/_tmp/87d0342820580f3314d942b0b8899a28/tmp/Naturals.tla
+Semantic processing of module Naturals
+Semantic processing of module liveness_scan
+Semantic processing of module MCliveness_scan
+Starting... (2026-11-29 02:18:24)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-11-29 02:18:24.
+Error: Invariant OneReportPerState is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ obs1 = "none"
+/\ obs2 = "none"
+/\ seen = "none"
+/\ world = "none"
+/\ bad = "ok"
+/\ steps = 0
+/\ lockWorld = [a |-> "none", b |-> "none"]
+/\ pc = [a |-> "idle", b |-> "idle"]
+/\ lockHolder = "free"
+/\ reported = FALSE
+/\ lastEv = "none"
+/\ count = 0
+/\ absent = 0
+/\ obs = [a |-> "none", b |-> "none"]
+
+State 2: <Change line 53, col 14 to line 57, col 69 of module liveness_scan>
+/\ obs1 = "none"
+/\ obs2 = "none"
+/\ seen = "none"
+/\ world = "f1"
+/\ bad = "ok"
+/\ steps = 1
+/\ lockWorld = [a |-> "none", b |-> "none"]
+/\ pc = [a |-> "idle", b |-> "idle"]
+/\ lockHolder = "free"
+/\ reported = FALSE
+/\ lastEv = "none"
+/\ count = 0
+/\ absent = 0
+/\ obs = [a |-> "none", b |-> "none"]
+
+State 3: <Lock line 60, col 12 to line 68, col 46 of module liveness_scan>
+/\ obs1 = "none"
+/\ obs2 = "none"
+/\ seen = "none"
+/\ world = "f1"
+/\ bad = "ok"
+/\ steps = 1
+/\ lockWorld = [a |-> "f1", b |-> "none"]
+/\ pc = [a |-> "held", b |-> "idle"]
+/\ lockHolder = "a"
+/\ reported = FALSE
+/\ lastEv = "none"
+/\ count = 0
+/\ absent = 0
+/\ obs = [a |-> "f1", b |-> "none"]
+
+State 4: <Observe line 85, col 8 to line 95, col 29 of module liveness_scan>
+/\ obs1 = "f1"
+/\ obs2 = "none"
+/\ seen = "f1"
+/\ world = "f1"
+/\ bad = "ok"
+/\ steps = 1
+/\ lockWorld = [a |-> "f1", b |-> "none"]
+/\ pc = [a |-> "observed", b |-> "idle"]
+/\ lockHolder = "a"
+/\ reported = FALSE
+/\ lastEv = "none"
+/\ count = 1
+/\ absent = 0
+/\ obs = [a |-> "f1", b |-> "none"]
+
+State 5: <Release line 135, col 15 to line 141, col 72 of module liveness_scan>
+/\ obs1 = "f1"
+/\ obs2 = "none"
+/\ seen = "f1"
+/\ world = "f1"
+/\ bad = "ok"
+/\ steps = 1
+/\ lockWorld = [a |-> "f1", b |-> "none"]
+/\ pc = [a |-> "idle", b |-> "idle"]
+/\ lockHolder = "free"
+/\ reported = FALSE
+/\ lastEv = "none"
+/\ count = 1
+/\ absent = 0
+/\ obs = [a |-> "f1", b |-> "none"]
+
+State 6: <Lock line 60, col 12 to line 68, col 46 of module liveness_scan>
+/\ obs1 = "f1"
+/\ obs2 = "none"
+/\ seen = "f1"
+/\ world = "f1"
+/\ bad = "ok"
+/\ steps = 1
+/\ lockWorld = [a |-> "f1", b |-> "none"]
+/\ pc = [a |-> "held", b |-> "idle"]
+/\ lockHolder = "a"
+/\ reported = FALSE
+/\ lastEv = "none"
+/\ count = 1
+/\ absent = 0
+/\ obs = [a |-> "f1", b |-> "none"]
+
+State 7: <Change line 53, col 14 to line 57, col 69 of module liveness_scan>
+/\ obs1 = "f1"
+/\ obs2 = "none"
+/\ seen = "f1"
+/\ world = "none"
+/\ bad = "ok"
+/\ steps = 2
+/\ lockWorld = [a |-> "f1", b |-> "none"]
+/\ pc = [a |-> "held", b |-> "idle"]
+/\ lockHolder = "a"
+/\ reported = FALSE
+/\ lastEv = "none"
+/\ count = 1
+/\ absent = 0
+/\ obs = [a |-> "f1", b |-> "none"]
+
+State 8: <Observe line 85, col 8 to line 95, col 29 of module liveness_scan>
+/\ obs1 = "f1"
+/\ obs2 = "f1"
+/\ seen = "f1"
+/\ world = "none"
+/\ bad = "ok"
+/\ steps = 2
+/\ lockWorld = [a |-> "f1", b |-> "none"]
+/\ pc = [a |-> "observed", b |-> "idle"]
+/\ lockHolder = "a"
+/\ reported = FALSE
+/\ lastEv = "none"
+/\ count = 2
+/\ absent = 0
+/\ obs = [a |-> "f1", b |-> "none"]
+
+State 9: <Report line 105, col 5 to line 118, col 49 of module liveness_scan>
+/\ obs1 = "f1"
+/\ obs2 = "f1"
+/\ seen = "f1"
+/\ world = "none"
+/\ bad = "ok"
+/\ steps = 2
+/\ lockWorld = [a |-> "f1", b |-> "none"]
+/\ pc = [a |-> "observed", b |-> "idle"]
+/\ lockHolder = "a"
+/\ reported = TRUE
+/\ lastEv = "start"
+/\ count = 2
+/\ absent = 0
+/\ obs = [a |-> "f1", b |-> "none"]
+
+State 10: <Release line 135, col 15 to line 141, col 72 of module liveness_scan>
+/\ obs1 = "f1"
+/\ obs2 = "f1"
+/\ seen = "f1"
+/\ world = "none"
+/\ bad = "ok"
+/\ steps = 2
+/\ lockWorld = [a |-> "f1", b |-> "none"]
+/\ pc = [a |-> "idle", b |-> "idle"]
+/\ lockHolder = "free"
+/\ reported = TRUE
+/\ lastEv = "start"
+/\ count = 2
+/\ absent = 0
+/\ obs = [a |-> "f1", b |-> "none"]
+
+State 11: <Lock line 60, col 12 to line 68, col 46 of module liveness_scan>
+/\ obs1 = "f1"
+/\ obs2 = "f1"
+/\ seen = "f1"
+/\ world = "none"
+/\ bad = "ok"
+/\ steps = 2
+/\ lockWorld = [a |-> "none", b |-> "none"]
+/\ pc = [a |-> "held", b |-> "idle"]
+/\ lockHolder = "a"
+/\ reported = TRUE
+/\ lastEv = "start"
+/\ count = 2
+/\ absent = 0
+/\ obs = [a |-> "none", b |-> "none"]
+
+State 12: <Observe line 85, col 8 to line 95, col 29 of module liveness_scan>
+/\ obs1 = "none"
+/\ obs2 = "f1"
+/\ seen = "none"
+/\ world = "none"
+/\ bad = "ok"
+/\ steps = 2
+/\ lockWorld = [a |-> "none", b |-> "none"]
+/\ pc = [a |-> "observed", b |-> "idle"]
+/\ lockHolder = "a"
+/\ reported = TRUE
+/\ lastEv = "start"
+/\ count = 0
+/\ absent = 1
+/\ obs = [a |-> "none", b |-> "none"]
+
+State 13: <Release line 135, col 15 to line 141, col 72 of module liveness_scan>
+/\ obs1 = "none"
+/\ obs2 = "f1"
+/\ seen = "none"
+/\ world = "none"
+/\ bad = "ok"
+/\ steps = 2
+/\ lockWorld = [a |-> "none", b |-> "none"]
+/\ pc = [a |-> "idle", b |-> "idle"]
+/\ lockHolder = "free"
+/\ reported = TRUE
+/\ lastEv = "start"
+/\ count = 0
+/\ absent = 1
+/\ obs = [a |-> "none", b |-> "none"]
+
+State 14: <Lock line 60, col 12 to line 68, col 46 of module liveness_scan>
+/\ obs1 = "none"
+/\ obs2 = "f1"
+/\ seen = "none"
+/\ world = "none"
+/\ bad = "ok"
+/\ steps = 2
+/\ lockWorld = [a |-> "none", b |-> "none"]
+/\ pc = [a |-> "held", b |-> "idle"]
+/\ lockHolder = "a"
+/\ reported = TRUE
+/\ lastEv = "start"
+/\ count = 0
+/\ absent = 1
+/\ obs = [a |-> "none", b |-> "none"]
+
+State 15: <Observe line 85, col 8 to line 95, col 29 of module liveness_scan>
+/\ obs1 = "none"
+/\ obs2 = "none"
+/\ seen = "none"
+/\ world = "none"
+/\ bad = "ok"
+/\ steps = 2
+/\ lockWorld = [a |-> "none", b |-> "none"]
+/\ pc = [a |-> "observed", b |-> "idle"]
+/\ lockHolder = "a"
+/\ reported = TRUE
+/\ lastEv = "start"
+/\ count = 0
+/\ absent = 2
+/\ obs = [a |-> "none", b |-> "none"]
+
+State 16: <ReportEnd line 122, col 5 to line 133, col 49 of module liveness_scan>
+/\ obs1 = "none"
+/\ obs2 = "none"
+/\ seen = "none"
+/\ world = "none"
+/\ bad = "ok"
+/\ steps = 2
+/\ lockWorld = [a |-> "none", b |-> "none"]
+/\ pc = [a |-> "observed", b |-> "idle"]
+/\ lockHolder = "a"
+/\ reported = TRUE
+/\ lastEv = "end"
+/\ count = 0
+/\ absent = 2
+/\ obs = [a |-> "none", b |-> "none"]
+
+State 17: <ReportEnd line 122, col 5 to line 133, col 49 of module liveness_scan>
+/\ obs1 = "none"
+/\ obs2 = "none"
+/\ seen = "none"
+/\ world = "none"
+/\ bad = "OneReportPerState"
+/\ steps = 2
+/\ lockWorld = [a |-> "none", b |-> "none"]
+/\ pc = [a |-> "observed", b |-> "idle"]
+/\ lockHolder = "a"
+/\ reported = TRUE
+/\ lastEv = "end"
+/\ count = 0
+/\ absent = 2
+/\ obs = [a |-> "none", b |-> "none"]
+
+18067 states generated, 5214 distinct states found, 611 states left on queue.
+The depth of the complete state graph search is 17.
+The average outdegree of the complete state graph is 1 (minimum is 0, the maximum 5 and the 95th percentile is 3).
+Finished in 02s at (2026-11-29 02:18:25)
+tlc_test: TLC exited with status 12
+tlc_test: PASS: found the expected violation: Invariant OneReportPerState is violated
