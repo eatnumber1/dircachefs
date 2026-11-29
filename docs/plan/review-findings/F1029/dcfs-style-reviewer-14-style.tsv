@@ -1,0 +1,5 @@
+2026-11-28	F1029	14	dcfs-style-reviewer/max/claude-sonnet-5-5#medium	blocker	commit-hygiene		26ab4610c, 3af646809 and eff79e052 bodies	the bodies cite ignored .review logs and 26ab4610c changes behaviour with no committed failing run	no	open
+2026-11-28	F1029	14	dcfs-style-reviewer/max/claude-sonnet-5-5#medium	blocker	test-gap		tools/agents/foreman_test.py:2839	nothing pins restart_argv's separator behaviour for reservation-like tokens and --detach after --	no	open
+2026-11-28	F1029	14	dcfs-style-reviewer/max/claude-sonnet-5-5#medium	blocker	docs		note README.md:263	the hash table covers only rebased commits but a cited commit is new	no	open
+2026-11-28	F1029	14	dcfs-style-reviewer/max/claude-sonnet-5-5#medium	blocker	docs		note README.md:320	checklist answer 11 says the later commits touch only docs although they change foreman.py and deferred_launch.py, and rests on a pre-rebase run	no	open
+2026-11-28	F1029	14	dcfs-style-reviewer/max/claude-sonnet-5-5#medium	blocker	docs		captures/	three superseded passing captures stay beside the replaced green.log against one passing capture per change	no	open

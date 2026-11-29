@@ -1,0 +1,2 @@
+2026-11-28	F1029	14	dcfs-reviewer/max/claude-opus-5-5#medium	blocker	correctness		tools/agents/foreman.py:6882	a role-only launch restarted under a reservation picks again and runs the new pick under a reservation admitted for the first pick, skipping admission for the new pick and holding the old pick's pools	no	open
+2026-11-28	F1029	14	dcfs-reviewer/max/claude-opus-5-5#medium	blocker	test-gap		tools/agents/foreman_test.py:2839	restart_argv's split at -- has no failing test	no	open
