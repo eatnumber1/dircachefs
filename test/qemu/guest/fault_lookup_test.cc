@@ -61,12 +61,16 @@ constexpr std::string_view kKnownContents = "known\n";
 // fs/btrfs/extent_io.c:alloc_extent_buffer). chosen: 3000 on each side, the
 // shell's 6000 split in two; measured on Alpine's 6.12.117 btrfs only.
 constexpr int kPaddingFilesPerSide = 3000;
-// xfs allocates inodes in chunks of 64 (fs/xfs/libxfs/xfs_format.h:
-// XFS_INODES_PER_CHUNK, Linux v6.18), a file near its parent's inode
-// (fs/xfs/libxfs/xfs_ialloc.c:xfs_dialloc_ag_inobt): a file in d1's chunk is
-// read with d1, which the listing of the served root reads. So d1 gets as many
-// files, removed again, before the one the lookup needs, which use up the free
-// inodes of its chunk.
+// On xfs (Linux v6.18) a file's inode goes near its parent's
+// (fs/xfs/libxfs/xfs_ialloc.c:xfs_dialloc_ag_inobt), and reading an inode reads
+// its whole cluster (fs/xfs/libxfs/xfs_ialloc.c:xfs_imap,
+// fs/xfs/libxfs/xfs_inode_buf.c:xfs_imap_to_bp), so reading d1 in the root
+// listing could bring in the file's inode: inferred from the source and the
+// layout check below, not watched. d1 first gets as many files as a chunk holds
+// (fs/xfs/libxfs/xfs_format.h:XFS_INODES_PER_CHUNK), removed again. The gap of
+// one chunk is the test's bound on a cluster, at most 32 inodes unless a block
+// holds more (fs/xfs/libxfs/xfs_ialloc.c:xfs_ialloc_setup_geometry); the
+// guest's geometry is not read, and a block of over 64 inodes would exceed it.
 constexpr int kXfsInodesPerChunk = 64;
 
 absl::Status MountBacking(const FaultDisk &disk) {
