@@ -3669,6 +3669,12 @@ qemu_cc_test(
             ("sdb", "ext4", "64M"),
             ("sdc", fstype, "320M"),
         ],
+        # Peaks 143 MiB with the kernel's reservation at the 192 default
+        # (103 used of MemTotal 152, 6.18.65), so the allowance rule
+        # (test/qemu/README.md) gives 143 + 128 = 271, rounded to 320.
+        # At 320: peak in use 79-109 MiB, reclaim_scans=0 (1 run each,
+        # 6.18.65).
+        mem = 320,
         # The value is a C string literal. A define is "subject to ... Bourne
         # shell tokenization" (Bazel's C/C++ rules reference, cc_binary
         # local_defines), so the single quotes keep the double ones.
