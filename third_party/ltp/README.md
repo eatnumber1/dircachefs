@@ -161,7 +161,9 @@ needs a test of this repository's own).
   flock lock survives the close of one fd of the description and drops at
   the last close** (flock04 comes close but never re-acquires after the
   last close); **no test asserts release at process exit**.
-- **flock and OFD exclusion**: flock02 (LOCK_EX|LOCK_NB from a second
+- **flock and OFD exclusion**: flock01 (the basic operation the exclusion
+  tests build on: LOCK_SH, LOCK_UN and LOCK_EX on one description each
+  succeed, `flock()` returns 0); flock02 (LOCK_EX|LOCK_NB from a second
   description fails with EWOULDBLOCK; also EBADF, and EINVAL for LOCK_NB
   alone and for LOCK_SH|LOCK_EX); flock04 (the parent holds LOCK_SH or
   LOCK_EX; forked children: a new description's LOCK_SH|LOCK_NB passes only
