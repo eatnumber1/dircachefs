@@ -55,7 +55,8 @@ LISTS=$XF/dcfs
 GROUP_LIST=$XF/tests/generic/group.list
 RESULTS=/tmp/xfstests_results.txt
 SHARD_LIST=/tmp/xfstests_shard.txt
-RAW_TEST=/dev/vda RAW_SCRATCH=/dev/vdb
+RAW_TEST=/dev/vda
+RAW_SCRATCH=/dev/vdb
 BACKING_TEST=/backing/test
 BACKING_SCRATCH=/backing/scratch
 TEST_DIR=/mnt/test
@@ -343,10 +344,7 @@ run_batch() {
 	echo "xfstests: batch of $#: $* (resetting the scratch device)"
 	reset_scratch
 	echo "xfstests: scratch device reset"
-	: >/tmp/durations
-	: >/tmp/killed
-	: >/tmp/missing.txt
-	: >/tmp/check.out
+	for rb_f in durations killed missing.txt check.out; do : >/tmp/$rb_f; done
 	rm -f /tmp/check.fifo
 	mkfifo /tmp/check.fifo
 	# The subshell says when check is done: a daemon that check started keeps
