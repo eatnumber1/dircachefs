@@ -1,0 +1,232 @@
+INFO: Invocation ID: 0ba961f4-cf59-46d1-b1bb-e6343f9b09a5
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools:repo_shape_self_check_test (4 packages loaded, 6 targets configured)
+Analyzing: target //tools:repo_shape_self_check_test (4 packages loaded, 6 targets configured)
+
+Analyzing: target //tools:repo_shape_self_check_test (105 packages loaded, 638 targets configured)
+
+Analyzing: target //tools:repo_shape_self_check_test (137 packages loaded, 5360 targets configured)
+
+INFO: Analyzed target //tools:repo_shape_self_check_test (140 packages loaded, 5376 targets configured).
+[10 / 11] Testing //tools:repo_shape_self_check_test; 1s linux-sandbox
+[10 / 11] Testing //tools:repo_shape_self_check_test; 11s linux-sandbox
+[10 / 11] Testing //tools:repo_shape_self_check_test; 22s disk-cache, linux-sandbox
+FAIL: //tools:repo_shape_self_check_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/repo_shape_self_check_test/test.log)
+INFO: From Testing //tools:repo_shape_self_check_test:
+==================== Test output for //tools:repo_shape_self_check_test:
+.........................................................................................................................................................F....................................................................................................EEEEEEEEEEEEEEE.........................................................................................................................................................................................................................................................................................................................................................
+======================================================================
+ERROR: test_a_build_that_does_not_parse_is_reported (__main__.LtpOverlayTest.test_a_build_that_does_not_parse_is_reported)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 667, in test_a_build_that_does_not_parse_is_reported
+    problems = self.check()
+               ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 597, in check
+    return repo_shape.ltp_overlay(self.root)
+           ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'repo_shape' has no attribute 'ltp_overlay'
+
+======================================================================
+ERROR: test_a_clean_overlay_reports_nothing (__main__.LtpOverlayTest.test_a_clean_overlay_reports_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 600, in test_a_clean_overlay_reports_nothing
+    self.assertEqual([], self.check())
+                         ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 597, in check
+    return repo_shape.ltp_overlay(self.root)
+           ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'repo_shape' has no attribute 'ltp_overlay'
+
+======================================================================
+ERROR: test_a_fcntl15_entry_that_is_not_closed_is_reported (__main__.LtpOverlayTest.test_a_fcntl15_entry_that_is_not_closed_is_reported)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 721, in test_a_fcntl15_entry_that_is_not_closed_is_reported
+    problems = self.check()
+               ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 597, in check
+    return repo_shape.ltp_overlay(self.root)
+           ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'repo_shape' has no attribute 'ltp_overlay'
+
+======================================================================
+ERROR: test_a_long_line_is_reported (__main__.LtpOverlayTest.test_a_long_line_is_reported)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 606, in test_a_long_line_is_reported
+    problems = self.check()
+               ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 597, in check
+    return repo_shape.ltp_overlay(self.root)
+           ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'repo_shape' has no attribute 'ltp_overlay'
+
+======================================================================
+ERROR: test_a_missing_configure_genrule_is_reported (__main__.LtpOverlayTest.test_a_missing_configure_genrule_is_reported)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 701, in test_a_missing_configure_genrule_is_reported
+    problems = self.check()
+               ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 597, in check
+    return repo_shape.ltp_overlay(self.root)
+           ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'repo_shape' has no attribute 'ltp_overlay'
+
+======================================================================
+ERROR: test_a_missing_file_is_a_problem_not_a_pass (__main__.LtpOverlayTest.test_a_missing_file_is_a_problem_not_a_pass) (path='third_party/ltp/BUILD.ltp')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 659, in test_a_missing_file_is_a_problem_not_a_pass
+    problems = self.check()
+               ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 597, in check
+    return repo_shape.ltp_overlay(self.root)
+           ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'repo_shape' has no attribute 'ltp_overlay'
+
+======================================================================
+ERROR: test_a_missing_file_is_a_problem_not_a_pass (__main__.LtpOverlayTest.test_a_missing_file_is_a_problem_not_a_pass) (path='third_party/ltp/README.md')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 659, in test_a_missing_file_is_a_problem_not_a_pass
+    problems = self.check()
+               ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 597, in check
+    return repo_shape.ltp_overlay(self.root)
+           ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'repo_shape' has no attribute 'ltp_overlay'
+
+======================================================================
+ERROR: test_a_readme_without_the_fcntl15_entry_is_reported (__main__.LtpOverlayTest.test_a_readme_without_the_fcntl15_entry_is_reported)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 711, in test_a_readme_without_the_fcntl15_entry_is_reported
+    problems = self.check()
+               ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 597, in check
+    return repo_shape.ltp_overlay(self.root)
+           ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'repo_shape' has no attribute 'ltp_overlay'
+
+======================================================================
+ERROR: test_a_stub_not_copied_from_its_tools_is_reported (__main__.LtpOverlayTest.test_a_stub_not_copied_from_its_tools_is_reported)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 623, in test_a_stub_not_copied_from_its_tools_is_reported
+    problems = self.check()
+               ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 597, in check
+    return repo_shape.ltp_overlay(self.root)
+           ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'repo_shape' has no attribute 'ltp_overlay'
+
+======================================================================
+ERROR: test_a_stub_out_of_the_tools_is_reported (__main__.LtpOverlayTest.test_a_stub_out_of_the_tools_is_reported)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 614, in test_a_stub_out_of_the_tools_is_reported
+    problems = self.check()
+               ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 597, in check
+    return repo_shape.ltp_overlay(self.root)
+           ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'repo_shape' has no attribute 'ltp_overlay'
+
+======================================================================
+ERROR: test_a_stub_src_named_but_missing_is_reported (__main__.LtpOverlayTest.test_a_stub_src_named_but_missing_is_reported)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 690, in test_a_stub_src_named_but_missing_is_reported
+    problems = self.check()
+               ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 597, in check
+    return repo_shape.ltp_overlay(self.root)
+           ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'repo_shape' has no attribute 'ltp_overlay'
+
+======================================================================
+ERROR: test_a_stub_srcs_that_is_not_a_literal_list_is_reported (__main__.LtpOverlayTest.test_a_stub_srcs_that_is_not_a_literal_list_is_reported) (srcs='    srcs = glob(["*.cc"]),\n')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 681, in test_a_stub_srcs_that_is_not_a_literal_list_is_reported
+    problems = self.check()
+               ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 597, in check
+    return repo_shape.ltp_overlay(self.root)
+           ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'repo_shape' has no attribute 'ltp_overlay'
+
+======================================================================
+ERROR: test_a_stub_srcs_that_is_not_a_literal_list_is_reported (__main__.LtpOverlayTest.test_a_stub_srcs_that_is_not_a_literal_list_is_reported) (srcs='')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 681, in test_a_stub_srcs_that_is_not_a_literal_list_is_reported
+    problems = self.check()
+               ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 597, in check
+    return repo_shape.ltp_overlay(self.root)
+           ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'repo_shape' has no attribute 'ltp_overlay'
+
+======================================================================
+ERROR: test_a_stub_without_a_binary_is_reported (__main__.LtpOverlayTest.test_a_stub_without_a_binary_is_reported)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 632, in test_a_stub_without_a_binary_is_reported
+    problems = self.check()
+               ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 597, in check
+    return repo_shape.ltp_overlay(self.root)
+           ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'repo_shape' has no attribute 'ltp_overlay'
+
+======================================================================
+ERROR: test_a_wrong_fcntl15_entry_is_reported (__main__.LtpOverlayTest.test_a_wrong_fcntl15_entry_is_reported)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 646, in test_a_wrong_fcntl15_entry_is_reported
+    problems = self.check()
+               ^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 597, in check
+    return repo_shape.ltp_overlay(self.root)
+           ^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'repo_shape' has no attribute 'ltp_overlay'
+
+======================================================================
+FAIL: test_every_check_has_a_mutation (__main__.ErrorMessageTest.test_every_check_has_a_mutation)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/sandbox/linux-sandbox/145/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 6275, in test_every_check_has_a_mutation
+    self.assertEqual(
+AssertionError: Lists differ: ['abs[485 chars]s', 'markdown_form', 'model_ids', 'new_guest_s[593 chars]rds'] != ['abs[485 chars]s', 'ltp_overlay', 'markdown_form', 'model_ids[608 chars]rds']
+
+First differing element 23:
+'markdown_form'
+'ltp_overlay'
+
+Second list contains 1 additional elements.
+First extra element 54:
+'xfstests_slow_shards'
+
+Diff is 1314 characters long. Set self.maxDiff to None to see it.
+
+----------------------------------------------------------------------
+Ran 612 tests in 22.346s
+
+FAILED (failures=1, errors=15)
+================================================================================
+INFO: Found 1 test target...
+Target //tools:repo_shape_self_check_test up-to-date:
+  bazel-bin/tools/repo_shape_self_check_test
+INFO: Elapsed time: 25.622s, Critical Path: 22.98s
+INFO: 4 processes: 7 action cache hit, 3 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 4 total actions
+//tools:repo_shape_self_check_test                                       FAILED in 22.8s
+  /home/russ/.cache/bazel/_bazel_russ/a81ba58bdba5ccf75a5e6c287fd97de7/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/repo_shape_self_check_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

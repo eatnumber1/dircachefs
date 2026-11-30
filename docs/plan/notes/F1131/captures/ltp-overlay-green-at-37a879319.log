@@ -1,0 +1,23 @@
+INFO: Invocation ID: 23005e3e-b557-4062-9425-43cc514aae90
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools:repo_shape_self_check_test (4 packages loaded, 6 targets configured)
+Analyzing: target //tools:repo_shape_self_check_test (4 packages loaded, 6 targets configured)
+
+Analyzing: target //tools:repo_shape_self_check_test (112 packages loaded, 1569 targets configured)
+
+INFO: Analyzed target //tools:repo_shape_self_check_test (140 packages loaded, 5376 targets configured).
+[10 / 11] Testing //tools:repo_shape_self_check_test; 0s linux-sandbox
+[10 / 11] Testing //tools:repo_shape_self_check_test; 11s linux-sandbox
+[10 / 11] Testing //tools:repo_shape_self_check_test; 21s disk-cache, linux-sandbox
+INFO: Found 1 test target...
+Target //tools:repo_shape_self_check_test up-to-date:
+  bazel-bin/tools/repo_shape_self_check_test
+INFO: Elapsed time: 24.203s, Critical Path: 21.95s
+INFO: 4 processes: 7 action cache hit, 3 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 4 total actions
+//tools:repo_shape_self_check_test                                       PASSED in 21.8s
+
+Executed 1 out of 1 test: 1 test passes.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
