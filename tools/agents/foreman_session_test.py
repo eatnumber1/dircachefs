@@ -1535,6 +1535,23 @@ class InboxTest(unittest.TestCase):
 
             self.assertEqual(asked[asked.index("--coordinator") + 1], want)
 
+    def test_a_turn_asks_admission_with_no_flag_of_a_rule_before_the_quota(self):
+        # F1276: admission.py no longer accepts the flags of the rules
+        # before the quota rule, so the check names none of them.
+        files = self.role_environment("foreman-26.session.json")
+        name = foreman_session.queue(files, "status of lane-3")
+        foreman_session.admission_refusal(
+            files, {"backend": "claude"}, [name], self.environ, claims=[])
+
+        asked = self.asked()[-1]
+
+        for flag in ("--queued-at", "--queued", "--dispatching-turn",
+                     "--cost-bound-points", "--cost-measurements",
+                     "--work-expiry", "--service-seconds",
+                     "--queued-from-sessions", "--session-state",
+                     "--chain-from", "--efforts", "--deferred-launches"):
+            self.assertNotIn(flag, asked, flag)
+
     def test_a_turn_asks_admission_with_the_other_sessions_queued_turns(self):
         # Turns waiting in the other inboxes are the queued work the
         # scarcity witness weighs (F941); the turn's own session is not

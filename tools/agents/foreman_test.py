@@ -12058,6 +12058,23 @@ class OpencodeBackendTest(unittest.TestCase):
 
         self.assertEqual(call[call.index("--coordinator") + 1], "gray")
 
+    def test_a_job_asks_admission_with_no_flag_of_a_rule_before_the_quota(self):
+        # F1276: admission.py no longer accepts the flags of the rules
+        # before the quota rule, so the check names none of them.
+        self._gated(reserve_entry(10.0), admission_cmd=self._admission(0),
+                    env={"DCFS_DISPATCHER_STATE":
+                         "/s/foreman-17.session.json",
+                         "DCFS_TURN_RESERVATION": "turn-1"})
+
+        call, = self._checks()
+
+        for flag in ("--queued-at", "--queued", "--dispatching-turn",
+                     "--cost-bound-points", "--cost-measurements",
+                     "--work-expiry", "--service-seconds",
+                     "--queued-from-sessions", "--session-state",
+                     "--chain-from", "--efforts", "--deferred-launches"):
+            self.assertNotIn(flag, call, flag)
+
     def test_a_job_under_a_coordinator_asks_with_the_live_seats(self):
         # Chain funding (Main 393): a worker job competes for quota held
         # for coordinator chains, read from the launcher's session files.

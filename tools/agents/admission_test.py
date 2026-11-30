@@ -2562,6 +2562,22 @@ class CommandTest(unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
         self.assertIn("admitted", out)
 
+    def test_a_flag_of_a_rule_before_the_quota_rule_is_unrecognized(self):
+        # F1276: check no longer accepts the flags of the rules before
+        # the quota rule; an unknown flag is an error, exit 2.
+        for flag in ("--queued-at", "--queued", "--dispatching-turn",
+                     "--cost-bound-points", "--cost-measurements",
+                     "--work-expiry", "--service-seconds",
+                     "--queued-from-sessions", "--session-state",
+                     "--chain-from", "--efforts", "--deferred-launches"):
+            with self.subTest(flag=flag):
+                out, err = io.StringIO(), io.StringIO()
+                with self.assertRaises(SystemExit) as raised:
+                    self.run_main("--pool", "Claude week", "--priority",
+                                  "3", flag, "x")
+                self.assertEqual(raised.exception.code, 2)
+                self.assertIn("unrecognized arguments", err.getvalue())
+
     def test_the_running_providers_are_counted(self):
         code, _, err = self.run_main(
             "--pool", "Ollama Pro", "--priority", "3",
