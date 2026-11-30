@@ -1759,8 +1759,8 @@ measurements above (2.6 times for `fault_ace_b_test` with eight busy loops
 beside it). Since 26.34 the reads and writes in the formula are the requests
 issued, merged ones included, which charges a hang guard for the requests the
 block layer folded into others: `fault_backing_test_ext4`'s allowance went from
-12 s to 53 s, and a guard may be generous. A target with no budget lines has no
-floor. This is a refusal when
+12 s to 53 s, and 9 s after the lookup split cut its I/O (293bab649). A target
+with no budget lines has no floor. This is a refusal when
 the test starts, not when the target is loaded: a Starlark macro cannot read the
 budget files, and the timeouts are Bazel's four classes anyway. The floors of
 the measured tests, against the guest's allowance with their current timeouts:
@@ -1771,7 +1771,7 @@ the measured tests, against the guest's allowance with their current timeouts:
 | `//test/qemu:create_test_ext4` | 4 s | moderate (240 s) |
 | `//test/qemu:request_counts_test` | 5 s | moderate (240 s) |
 | `//test/qemu:write_test_ext4` | 13 s | moderate (240 s) |
-| `//test/qemu:fault_backing_test_ext4` | 53 s | moderate (240 s) |
+| `//test/qemu:fault_backing_test_ext4` | 9 s | moderate (240 s) |
 | `//test/qemu:fault_cache_test_ext4` | 14 s | moderate (240 s) |
 | `//test/qemu:readdir_boundary_test` | 84 s | moderate (240 s) |
 | `//test/qemu:fault_ace_mixed_test_ext4` | 172 s | long (840 s) |
