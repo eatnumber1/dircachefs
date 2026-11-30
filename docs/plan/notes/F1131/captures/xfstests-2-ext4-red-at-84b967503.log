@@ -1,0 +1,486 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --nocache_test_results --test_output=errors //test/qemu:xfstests_2_test_ext4
+cwd: /home/russ/Sources/dircachefs/lanes/lane-59
+code: 3
+date: 2026-11-30T01:32:00-08:00
+note: xfstests_2_test_ext4 at 84b967503, the tests-only commit: shard 2 holds generic/478
+---
+INFO: Invocation ID: 68929484-441b-4014-af14-aa477d99659f
+INFO: Checking for file changes...
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //test/qemu:xfstests_2_test_ext4 (0 packages loaded, 0 targets configured)
+Analyzing: target //test/qemu:xfstests_2_test_ext4 (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //test/qemu:xfstests_2_test_ext4 (0 packages loaded, 0 targets configured).
+[1 / 2] Testing //test/qemu:xfstests_2_test_ext4; 1s local
+[1 / 2] Testing //test/qemu:xfstests_2_test_ext4; 11s local
+[1 / 2] Testing //test/qemu:xfstests_2_test_ext4; 41s local
+[1 / 2] Testing //test/qemu:xfstests_2_test_ext4; 101s local
+[1 / 2] Testing //test/qemu:xfstests_2_test_ext4; 162s local
+[1 / 2] Testing //test/qemu:xfstests_2_test_ext4; 222s local
+[1 / 2] Testing //test/qemu:xfstests_2_test_ext4; 258s disk-cache, local
+FAIL: //test/qemu:xfstests_2_test_ext4 (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/78421544cb2185fc8a80191305c3f3a3/execroot/_main/bazel-out/k8-fastbuild/testlogs/test/qemu/xfstests_2_test_ext4/test.log)
+INFO: From Testing //test/qemu:xfstests_2_test_ext4:
+==================== Test output for //test/qemu:xfstests_2_test_ext4:
+run-qemu.sh: guest timeout 3540 s (TEST_TIMEOUT 3600, TIMEOUT unset)
+boot: kernel 6.18.65-0-virt
+xfstests.sh: kernel 6.18.65-0-virt
+xfstests.sh: backing file system: ext4
+TEST xfstests-fusectl PASS
+TEST xfstests-lists PASS
+xfstests.sh: normal set, shard 2/6: 123 tests, limit 200s each
+xfstests: batch of 10: generic/003 generic/012 generic/020 generic/026 generic/032 generic/038 generic/044 generic/050 generic/056 generic/062 (resetting the scratch device)
+xfstests: scratch device reset
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+xfstests: generic/003 pass 15s dcfs-cpu=0.274s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests: generic/012 notrun 1s dcfs-cpu=0.041s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: xfs_io fiemap failed (old kernel/wrong fs?)
+xfstests: generic/020 fail 4s dcfs-cpu=0.182s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests:   > @@ -39,27 +39,6 @@
+xfstests:   >  user.snrub="fish2\012"
+xfstests:   >  
+xfstests:   >  *** add lots of attributes
+xfstests:   > -*** check
+xfstests:   > -   *** MAX_ATTRS attribute(s)
+xfstests:   > -*** remove lots of attributes
+xfstests:   > -   *** print attributes
+xfstests:   > -# file: <TESTFILE>
+xfstests:   > -user.snrub="fish2\012"
+xfstests:   > -
+xfstests:   > -*** really long value
+xfstests:   > -0000000 00
+xfstests:   > -*
+xfstests:   > -ATTRSIZE
+xfstests:   > -*** set/get/remove really long names (expect failure)
+xfstests:   > -attr_set: Invalid argument
+xfstests:   > -Could not set "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+xfstests:   > -attr_get: Invalid argument
+xfstests:   > -Could not get "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+xfstests:   > -attr_remove: Invalid argument
+xfstests:   > -Could not remove "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+xfstests:   > -*** check final
+xfstests:   > -   *** print attributes
+xfstests:   > -# file: <TESTFILE>
+xfstests:   > -user.snrub="fish2\012"
+xfstests:   > -
+xfstests:   > -*** delete
+xfstests:   > +attr_set: No space left on device
+xfstests:   > +Could not set "attribute_111" for /mnt/test/attribute_1795
+xfstests:   > +!!! failed to add "attribute_111"
+xfstests:   full: value_105
+xfstests:   full: Attribute "attribute_106" set to a 9 byte value for /mnt/test/attribute_1795:
+xfstests:   full: value_106
+xfstests:   full: Attribute "attribute_107" set to a 9 byte value for /mnt/test/attribute_1795:
+xfstests:   full: value_107
+xfstests:   full: Attribute "attribute_108" set to a 9 byte value for /mnt/test/attribute_1795:
+xfstests:   full: value_108
+xfstests:   full: Attribute "attribute_109" set to a 9 byte value for /mnt/test/attribute_1795:
+xfstests:   full: value_109
+xfstests:   full: Attribute "attribute_110" set to a 9 byte value for /mnt/test/attribute_1795:
+xfstests:   full: value_110
+xfstests:   full: umount: /backing/scratch/fs: not mounted.
+xfstests: generic/026 notrun 1s dcfs-cpu=0.026s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: fuse does not define maximum ACL count
+xfstests: generic/032 notrun 2s dcfs-cpu=0.018s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: xfs_io fiemap failed (old kernel/wrong fs?)
+xfstests: generic/038 notrun 1s dcfs-cpu=0.056s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: This test requires at least NGB free on /mnt/scratch to run
+xfstests: generic/044 notrun 2s dcfs-cpu=0.002s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: src/godown executable not found
+xfstests: generic/050 notrun 0s dcfs-cpu=0.002s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: src/godown executable not found
+xfstests: generic/056 notrun 1s dcfs-cpu=0.015s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: require /backing/scratch/fs to be valid block disk
+xfstests: generic/062 pass 7s dcfs-cpu=0.670s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests: batch of 10: generic/068 generic/078 generic/084 generic/092 generic/098 generic/105 generic/112 generic/118 generic/124 generic/134 (resetting the scratch device)
+xfstests: scratch device reset
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+xfstests: generic/068 notrun 2s dcfs-cpu=0.060s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: fuse does not support freezing
+xfstests: generic/078 pass 5s dcfs-cpu=0.681s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests: generic/084 pass 6s dcfs-cpu=1.710s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests: generic/092 notrun 1s dcfs-cpu=0.028s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: xfs_io fiemap failed (old kernel/wrong fs?)
+xfstests: generic/098 pass 1s dcfs-cpu=0.104s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests: generic/105 pass 1s dcfs-cpu=0.077s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests: generic/112 notrun 1s dcfs-cpu=0.020s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: kernel does not support asynchronous I/O
+xfstests: generic/118 notrun 0s dcfs-cpu=0.018s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by test filesystem type: fuse
+xfstests: generic/124 pass 9s dcfs-cpu=1.864s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests: generic/134 notrun 1s dcfs-cpu=0.020s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by test filesystem type: fuse
+xfstests: batch of 10: generic/140 generic/146 generic/152 generic/158 generic/164 generic/170 generic/176 generic/182 generic/188 generic/194 (resetting the scratch device)
+xfstests: scratch device reset
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+xfstests: generic/140 notrun 2s dcfs-cpu=0.079s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by test filesystem type: fuse
+xfstests: generic/146 notrun 0s dcfs-cpu=0.012s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by test filesystem type: fuse
+xfstests: generic/152 notrun 1s dcfs-cpu=0.021s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by test filesystem type: fuse
+xfstests: generic/158 notrun 1s dcfs-cpu=0.013s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Dedupe not supported by test filesystem type: fuse
+xfstests: generic/164 notrun 1s dcfs-cpu=0.045s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: generic/170 notrun 1s dcfs-cpu=0.061s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: generic/176 notrun 1s dcfs-cpu=0.058s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: generic/182 notrun 0s dcfs-cpu=0.022s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Dedupe not supported by test filesystem type: fuse
+xfstests: generic/188 notrun 1s dcfs-cpu=0.055s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: generic/194 notrun 2s dcfs-cpu=0.062s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: batch of 10: generic/200 generic/206 generic/212 generic/218 generic/224 generic/230 generic/236 generic/242 generic/248 generic/254 (resetting the scratch device)
+xfstests: scratch device reset
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+xfstests: generic/200 notrun 3s dcfs-cpu=0.122s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: generic/206 notrun 1s dcfs-cpu=0.052s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: generic/212 notrun 0s dcfs-cpu=0.002s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: /xfstests/src/aio-dio-regress/aio-io-setup-with-nonwritable-context-pointer not built
+xfstests: generic/218 notrun 1s dcfs-cpu=0.062s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: generic/224 notrun 1s dcfs-cpu=0.001s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Filesystem fuse not supported in _scratch_mkfs_sized
+xfstests: generic/230 notrun 0s dcfs-cpu=0.004s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Quota user tools not installed
+xfstests: generic/236 pass 2s dcfs-cpu=0.027s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests: generic/242 notrun 1s dcfs-cpu=0.056s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: generic/248 pass 3s dcfs-cpu=0.015s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests: generic/254 notrun 7s dcfs-cpu=0.093s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: batch of 10: generic/260 generic/267 generic/273 generic/279 generic/285 generic/292 generic/298 generic/304 generic/311 generic/317 (resetting the scratch device)
+xfstests: scratch device reset
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+xfstests: generic/260 notrun 2s dcfs-cpu=0.087s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: FITRIM not supported on /mnt/scratch
+xfstests: generic/267 notrun 2s dcfs-cpu=0.055s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: generic/273 notrun 2s dcfs-cpu=0.002s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Filesystem fuse not supported in _scratch_mkfs_sized
+xfstests: generic/279 notrun 3s dcfs-cpu=0.054s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: generic/285 pass 1s dcfs-cpu=0.132s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests: generic/292 notrun 2s dcfs-cpu=0.063s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: generic/298 notrun 1s dcfs-cpu=0.074s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: generic/304 notrun 1s dcfs-cpu=0.015s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Dedupe not supported by test filesystem type: fuse
+xfstests: generic/311 notrun 0s dcfs-cpu=0.006s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: require /backing/scratch/fs to be valid block disk
+xfstests: generic/317 notrun 1s dcfs-cpu=0.001s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: userns not supported by this kernel
+xfstests: batch of 10: generic/323 generic/329 generic/335 generic/342 generic/352 generic/358 generic/365 generic/372 generic/378 generic/384 (resetting the scratch device)
+xfstests: scratch device reset
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+xfstests: generic/323 notrun 3s dcfs-cpu=0.054s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: /xfstests/src/aio-dio-regress/aio-last-ref-held-by-io not built
+xfstests: generic/329 notrun 2s dcfs-cpu=0.036s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: generic/335 notrun 2s dcfs-cpu=0.005s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: require /backing/scratch/fs to be valid block disk
+xfstests: generic/342 notrun 1s dcfs-cpu=0.001s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: require /backing/scratch/fs to be valid block disk
+xfstests: generic/352 notrun 2s dcfs-cpu=0.055s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: generic/358 notrun 1s dcfs-cpu=0.055s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: generic/365 notrun 1s dcfs-cpu=0.009s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: xfs_io fsmap support is missing
+xfstests: generic/372 notrun 1s dcfs-cpu=0.066s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: generic/378 pass 1s dcfs-cpu=0.022s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests: generic/384 notrun 1s dcfs-cpu=0.002s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Quota user tools not installed
+xfstests: batch of 10: generic/390 generic/396 generic/402 generic/408 generic/416 generic/423 generic/430 generic/436 generic/444 generic/450 (resetting the scratch device)
+xfstests: scratch device reset
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+xfstests: generic/390 notrun 2s dcfs-cpu=0.062s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: fuse does not support freezing
+xfstests: generic/396 notrun 1s dcfs-cpu=0.001s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: No encryption support for fuse
+xfstests: generic/402 notrun 2s dcfs-cpu=0.047s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: filesystem fuse timestamp bounds are unknown
+xfstests: generic/408 notrun 2s dcfs-cpu=0.043s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Dedupe not supported by test filesystem type: fuse
+xfstests: generic/416 notrun 1s dcfs-cpu=0.007s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Filesystem fuse not supported in _scratch_mkfs_sized
+xfstests: generic/423 pass 3s dcfs-cpu=0.046s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests: generic/430 pass 2s dcfs-cpu=0.165s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests: generic/436 pass 2s dcfs-cpu=0.122s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests: generic/444 pass 2s dcfs-cpu=0.038s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests: generic/450 notrun 2s dcfs-cpu=0.012s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Only test on sector size < half of block size
+xfstests: batch of 10: generic/457 generic/463 generic/469 generic/478 generic/484 generic/490 generic/496 generic/502 generic/508 generic/514 (resetting the scratch device)
+xfstests: scratch device reset
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+xfstests: generic/457 notrun 9s dcfs-cpu=0.111s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: generic/463 notrun 1s dcfs-cpu=0.022s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by test filesystem type: fuse
+xfstests: generic/469 pass 5s dcfs-cpu=0.273s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests: generic/478 fail 19s dcfs-cpu=0.238s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests:   > @@ -1,18 +1,24 @@
+xfstests:   >  QA output created by 478
+xfstests:   > +open: No such file or directory
+xfstests:   > +open: No such file or directory
+xfstests:   > +open: No such file or directory
+xfstests:   > +open: No such file or directory
+xfstests:   >  get wrlck
+xfstests:   > -lock could be placed
+xfstests:   > -get wrlck
+xfstests:   > +open: No such file or directory
+xfstests:   > +open: No such file or directory
+xfstests:   > +open: No such file or directory
+xfstests:   > +open: No such file or directory
+xfstests:   >  get wrlck
+xfstests:   > -lock could be placed
+xfstests:   > -get wrlck
+xfstests:   > -lock could be placed
+xfstests:   > +open: No such file or directory
+xfstests:   > +open: No such file or directory
+xfstests:   >  lock could be placed
+xfstests:   >  lock could be placed
+xfstests:   >  get wrlck
+xfstests:   >  lock could be placed
+xfstests:   >  lock could be placed
+xfstests:   >  lock could be placed
+xfstests:   > -lock could be placed
+xfstests:   > +open: No such file or directory
+xfstests:   > +open: No such file or directory
+xfstests:   >  lock could be placed
+xfstests:   >  get wrlck
+xfstests:   >  lock could be placed
+xfstests:   > @@ -39,20 +45,24 @@
+xfstests:   >  lock could be placed
+xfstests:   >  lock could be placed
+xfstests:   >  get rdlck
+xfstests:   > -lock could be placed
+xfstests:   > +open: No such file or directory
+xfstests:   > +open: No such file or directory
+xfstests:   full: lock could be placed
+xfstests:   full: lock could be placed
+xfstests:   full: lock could be placed
+xfstests:   full: -s -r -o 0 -l 10 -g -r -o 20 -l 10 unlck unlck unlck
+xfstests:   full: lock could be placed
+xfstests:   full: lock could be placed
+xfstests:   full: lock could be placed
+xfstests:   full: -s -r -o 0 -l 10 -P -g -r -o 20 -l 10 unlck unlck unlck
+xfstests:   full: lock could be placed
+xfstests:   full: lock could be placed
+xfstests:   full: lock could be placed
+xfstests:   full: umount: /backing/scratch/fs: not mounted.
+xfstests: generic/484 notrun 3s dcfs-cpu=0.000s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: require /backing/scratch/fs to be valid block disk
+xfstests: generic/490 pass 1s dcfs-cpu=0.074s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests: generic/496 notrun 3s dcfs-cpu=0.052s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: swapfiles are not supported
+xfstests: generic/502 notrun 1s dcfs-cpu=0.022s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: require /backing/scratch/fs to be valid block disk
+xfstests: generic/508 notrun 1s dcfs-cpu=0.005s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: src/godown executable not found
+xfstests: generic/514 notrun 2s dcfs-cpu=0.078s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: batch of 10: generic/520 generic/528 generic/534 generic/540 generic/546 generic/552 generic/558 generic/564 generic/571 generic/577 (resetting the scratch device)
+xfstests: scratch device reset
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+xfstests: generic/520 notrun 2s dcfs-cpu=0.071s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: require /backing/scratch/fs to be valid block disk
+xfstests: generic/528 notrun 2s dcfs-cpu=0.023s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: inode creation time not supported by this filesystem
+xfstests: generic/534 notrun 0s dcfs-cpu=0.001s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: require /backing/scratch/fs to be valid block disk
+xfstests: generic/540 notrun 2s dcfs-cpu=0.057s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: generic/546 notrun 1s dcfs-cpu=0.044s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: generic/552 notrun 1s dcfs-cpu=0.016s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: require /backing/scratch/fs to be valid block disk
+xfstests: generic/558 notrun 1s dcfs-cpu=0.001s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Filesystem fuse not supported in _scratch_mkfs_sized
+xfstests: generic/564 notrun 1s dcfs-cpu=0.015s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: This test requires loopback device support
+xfstests: generic/571 pass 8s dcfs-cpu=0.063s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests: generic/577 notrun 1s dcfs-cpu=0.001s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: fsverity utility required, skipped this test
+xfstests: batch of 10: generic/583 generic/589 generic/595 generic/601 generic/608 generic/614 generic/621 generic/627 generic/633 generic/639 (resetting the scratch device)
+xfstests: scratch device reset
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+xfstests: generic/583 notrun 2s dcfs-cpu=0.072s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: No encryption support for fuse
+xfstests: generic/589 notrun 1s dcfs-cpu=0.001s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: require /backing/scratch/fs to be local device
+xfstests: generic/595 notrun 0s dcfs-cpu=0.002s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: No encryption support for fuse
+xfstests: generic/601 notrun 1s dcfs-cpu=0.003s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Quota user tools not installed
+xfstests: generic/608 notrun 1s dcfs-cpu=0.023s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: mount /backing/scratch/fs with dax=always failed
+xfstests: generic/614 notrun 1s dcfs-cpu=0.044s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: test requires delayed allocation buffered writes
+xfstests: generic/621 notrun 1s dcfs-cpu=0.006s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: No encryption support for fuse
+xfstests: generic/627 notrun 0s dcfs-cpu=0.010s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: kernel does not support asynchronous I/O
+xfstests: generic/633 pass 1s dcfs-cpu=0.144s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests: generic/639 pass 1s dcfs-cpu=0.032s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests: batch of 10: generic/646 generic/652 generic/658 generic/664 generic/670 generic/677 generic/684 generic/690 generic/696 generic/702 (resetting the scratch device)
+xfstests: scratch device reset
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+xfstests: generic/646 notrun 2s dcfs-cpu=0.050s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: src/godown executable not found
+xfstests: generic/652 notrun 1s dcfs-cpu=0.034s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: generic/658 notrun 1s dcfs-cpu=0.065s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: generic/664 notrun 1s dcfs-cpu=0.049s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: generic/670 notrun 1s dcfs-cpu=0.060s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: generic/677 notrun 0s dcfs-cpu=0.002s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: require /backing/scratch/fs to be valid block disk
+xfstests: generic/684 pass 2s dcfs-cpu=0.146s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests: generic/690 notrun 0s dcfs-cpu=0.011s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: require /backing/scratch/fs to be valid block disk
+xfstests: generic/696 pass 1s dcfs-cpu=0.040s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests: generic/702 notrun 1s dcfs-cpu=0.044s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: batch of 6: generic/709 generic/715 generic/721 generic/727 generic/733 generic/740 (resetting the scratch device)
+xfstests: scratch device reset
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+xfstests: generic/709 notrun 1s dcfs-cpu=0.067s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: xfs_io exchangerange not supported on fuse
+xfstests: generic/715 notrun 0s dcfs-cpu=0.016s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: xfs_io exchangerange -s Nk -l Nk not supported on fuse
+xfstests: generic/721 notrun 1s dcfs-cpu=0.009s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: xfs_io startupdate not supported on fuse
+xfstests: generic/727 notrun 0s dcfs-cpu=0.013s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: xfs_io exchangerange not supported on fuse
+xfstests: generic/733 notrun 1s dcfs-cpu=0.049s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: Reflink not supported by scratch filesystem type: fuse
+xfstests: generic/740 notrun 0s dcfs-cpu=0.003s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: require /backing/scratch/fs to be valid block disk
+xfstests: batch of 7: generic/746 generic/755 generic/764 generic/770 generic/776 generic/783 generic/789 (resetting the scratch device)
+xfstests: scratch device reset
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests_2.sh: /tests/xfstests.sh: line 42: /bin/cost_report: not found
+xfstests: generic/746 notrun 3s dcfs-cpu=0.048s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: This test requires loopback device support
+xfstests: generic/755 pass 3s dcfs-cpu=0.029s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests: generic/764 notrun 1s dcfs-cpu=0.002s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: require /backing/scratch/fs to be valid block disk
+xfstests: generic/770 notrun 0s dcfs-cpu=0.001s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: require /backing/scratch/fs to be valid block disk
+xfstests: generic/776 notrun 1s dcfs-cpu=0.012s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: write atomic not supported by this block device
+xfstests: generic/783 notrun 0s dcfs-cpu=0.001s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: this test requires overlay support
+xfstests: generic/789 notrun 1s dcfs-cpu=0.001s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0: require /backing/scratch/fs to be valid block disk
+xfstests.sh: SUMMARY fstype=ext4 native=0 tests=123 pass=23 fail=2 notrun=98 timeout=0 seconds=252
+xfstests: slowest: 19 generic/478
+xfstests: slowest: 15 generic/003
+xfstests: slowest: 9 generic/457
+xfstests: slowest: 9 generic/124
+xfstests: slowest: 8 generic/571
+xfstests: slowest: 7 generic/254
+xfstests: slowest: 7 generic/062
+xfstests: slowest: 6 generic/084
+TEST xfstests-expected-failures FAIL (unexpected failure: generic/478 (fail); )
+TEST xfstests-syslog PASS
+xfstests.sh: out-of-band warnings in syslog: 0
+TEST xfstests-no-out-of-band PASS
+xfstests.sh: the last lines dcfs logged:
+xfstests:   syslog: Nov 30 09:30:55 (none) daemon.warn dcfs[28551]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:30:55 (none) daemon.warn dcfs[28572]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:30:59 (none) daemon.warn dcfs[29264]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:00 (none) daemon.warn dcfs[29288]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:02 (none) daemon.warn dcfs[29674]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:02 (none) daemon.warn dcfs[29778]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:02 (none) daemon.warn dcfs[29798]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:06 (none) daemon.warn dcfs[30643]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:06 (none) daemon.warn dcfs[30664]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:07 (none) daemon.warn dcfs[30917]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:08 (none) daemon.warn dcfs[30939]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:22 (none) daemon.warn dcfs[32460]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:23 (none) daemon.warn dcfs[32564]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:23 (none) daemon.warn dcfs[32586]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:27 (none) daemon.warn dcfs[1301]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:28 (none) daemon.warn dcfs[1543]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:28 (none) daemon.warn dcfs[1563]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:31 (none) daemon.warn dcfs[2516]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:33 (none) daemon.warn dcfs[2899]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:33 (none) daemon.warn dcfs[3003]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:33 (none) daemon.warn dcfs[3022]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:34 (none) daemon.warn dcfs[3426]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:35 (none) daemon.warn dcfs[3445]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:36 (none) daemon.warn dcfs[3682]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:36 (none) daemon.warn dcfs[3704]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:37 (none) daemon.warn dcfs[3940]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:37 (none) daemon.warn dcfs[3960]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:38 (none) daemon.warn dcfs[4194]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:38 (none) daemon.warn dcfs[4214]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:41 (none) daemon.warn dcfs[5252]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:41 (none) daemon.warn dcfs[5520]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:41 (none) daemon.warn dcfs[5540]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:43 (none) daemon.warn dcfs[5914]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:43 (none) daemon.warn dcfs[6008]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:43 (none) daemon.warn dcfs[6028]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:46 (none) daemon.warn dcfs[7106]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:46 (none) daemon.warn dcfs[7126]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:48 (none) daemon.warn dcfs[7657]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:48 (none) daemon.warn dcfs[7755]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+xfstests:   syslog: Nov 30 09:31:48 (none) daemon.warn dcfs[7775]: cache database directory /cache is group- or world-accessible (mode 01777); it holds a cache as sensitive as the source and should be readable only by root (mode 0700)
+COST cpu_us=10358776 reads=1779 writes=5401 sectors_read=30806 sectors_written=1327256 flushes=686 dcfs_reads=0 dcfs_writes=62 dcfs_read_bytes=0 dcfs_write_bytes=1204224 dcfs_vfs_reads=? dcfs_vfs_read_bytes=? dcfs_vfs_writes=? dcfs_vfs_write_bytes=?
+MEM total=994880 min_avail=741444 peak_used=253436 peak_cached=125988 peak_anon=11880 peak_shmem=78648 peak_ramdisks=0 peak_shmem_other=78648 peak_slab=17328 dcfs_hwm=0 top=mount.fuse.dcfs:5402:7160 samples=1484 up=256.02 reclaim_scans=0 slabs_scanned=0
+TEST-FAILED
+[  256.352570] reboot: Restarting system
+run-qemu.sh: load-starved: the host had a task waiting for a CPU for 20% or more of this run's wall time (host CPU pressure 104.2 s (41% of the wall)): a timeout or a slow run here is the host's load
+
+run-qemu.sh: time: guest wall 257.0 s, host CPU 240.6 s (user 224.3, system 16.2), host CPU pressure 104.2 s (41% of the wall)
+run-qemu.sh: cost: dcfs CPU 10.359 s (context: no line for //test/qemu:xfstests_2_test_ext4 in cpu_budgets.txt)
+run-qemu.sh: cost: disk I/O 1779 reads, 5401 writes, 30806 sectors read, 1327256 sectors written, 686 flushes; dcfs caused 0 reads (0 bytes), 62 writes (1204224 bytes) (no line for //test/qemu:xfstests_2_test_ext4 in io_budgets.txt)
+run-qemu.sh: guest memory: -m 1024, MemTotal 971 MiB, peak in use 247 MiB, lowest MemAvailable 724 MiB
+== RESULT: FAIL (see /home/russ/.cache/bazel/_bazel_russ/78421544cb2185fc8a80191305c3f3a3/execroot/_main/bazel-out/k8-fastbuild/testlogs/test/qemu/xfstests_2_test_ext4/test.outputs/serial.log; host CPU pressure 104.2 s (41% of the wall), IO pressure 13.9 s (5% of the wall)) [load-starved] ==
+================================================================================
+INFO: Found 1 test target...
+Target //test/qemu:xfstests_2_test_ext4 up-to-date:
+  bazel-bin/test/qemu/xfstests_2_test_ext4
+INFO: Elapsed time: 261.189s, Critical Path: 258.85s
+INFO: 2 processes: 1 internal, 2 local.
+INFO: Build completed, 1 test FAILED, 2 total actions
+//test/qemu:xfstests_2_test_ext4                                         FAILED in 258.7s
+  /home/russ/.cache/bazel/_bazel_russ/78421544cb2185fc8a80191305c3f3a3/execroot/_main/bazel-out/k8-fastbuild/testlogs/test/qemu/xfstests_2_test_ext4/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

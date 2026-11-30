@@ -104,7 +104,8 @@ cleanup() {
 trap cleanup EXIT
 
 echo "xfstests.sh: kernel $(uname -r)"
-require_commands bash perl xfs_io mount findmnt flock timeout logger logread
+require_commands bash perl xfs_io mount findmnt flock timeout logger \
+	logread unshare
 
 # The file system type of a device, as blkid says (empty for none).
 fstype_of() {
@@ -353,16 +354,8 @@ run_batch() {
 	# the pipe's write end open (it inherited it), so its end of file would
 	# not come.
 	{
-		# The batch runs in an IPC namespace of its own (unshare(1)'s --ipc:
-		# a new IPC namespace; the guest's unshare is util-linux 2.42.3):
-		# syslogd holds a SysV semaphore of a fixed key in the shared one for
-		# the whole run, and generic/478 takes its key from `ipcs -s | grep
-		# $id`, whose unanchored match joins that row whenever the id's digits
-		# appear in it, so t_ofd_locks gets the second key line where its file
-		# name belongs ("open: No such file or directory"). No other generic
-		# test uses SysV IPC; a fresh namespace per batch keeps one batch's
-		# leftovers out of the next. syslogd, logger and logread stay in the
-		# script's namespace, so the out-of-band check reads their log.
+		# generic/478's unanchored `ipcs -s | grep` joins syslogd's semaphore
+		# row (F1131): the batch gets an IPC namespace of its own.
 		unshare --ipc bash ./check "$@" 2>&1 </dev/null
 		echo "xfstests-check-done $?"
 	} >/tmp/check.fifo &
