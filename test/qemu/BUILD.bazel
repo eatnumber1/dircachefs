@@ -1250,8 +1250,13 @@ qemu_test_matrix(
         ("vdc", "ext4", "64M"),
     ],
     guest_script = "guest/fault_backing.sh",
-    asan_mem = 768,  # ASan with RAM disks: peak 363 (ext4) to 459 (xfs) MiB; btrfs not run
-    mem = 576,  # RAM disks (step 26.17): peak 211-333 MiB (xfs the most)
+    # Peaks with the kernel's reservation, 3 runs each on 6.18.65 (step 24.7,
+    # reclaim_scans=0), sized by test/qemu/README.md's allowance rule: plain
+    # 243 MiB (xfs; ext4 192, btrfs 174), ASan 468 MiB (xfs; btrfs 444,
+    # ext4 434). vdb's 320M clears mkfs.xfs's 300 MB floor for the xfs
+    # variant; each run took under 15 s of the moderate timeout.
+    asan_mem = 768,
+    mem = 384,
     modules = ["dm_flakey"],
     ram_disks = True,
     size = "small",
