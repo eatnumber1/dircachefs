@@ -125,7 +125,7 @@ class WaitingSetTest(unittest.TestCase):
         (self.root / "history.json").write_text(
             json.dumps(self.history), encoding="utf-8")
 
-    def argv(self, key, bound=2, extra=(), which=("--model", "test/m")):
+    def argv(self, key, extra=(), which=("--model", "test/m")):
         """A check with all external inputs pinned inside this fixture.
 
         `which` names the work (--model or --pool).
@@ -137,13 +137,13 @@ class WaitingSetTest(unittest.TestCase):
                 "--availability", str(self.root / "marks.json"),
                 "--reservations", str(self.root / "ledger.json"),
                 "--reservation-id", key, "--reservation-owner", "owner",
-                "--cost-bound-points", str(bound), *extra]
+                *extra]
 
     def join(self, key, bound=2, pools=("one",), kind="launch",
              which=("--model", "test/m"), **job):
         """Add work and its injected, fully priced admission inputs."""
         self.ledger.join(key, "owner", kind, list(pools),
-                         self.argv(key, bound, which=which), NOW)
+                         self.argv(key, which=which), NOW)
         self.contexts[key] = {
             "job": dict({"priority": 3, "class": 3}, **job),
             "pools": [pool for pool in self.pools if pool["name"] in pools],
@@ -1429,7 +1429,7 @@ class WaitingSetTest(unittest.TestCase):
             extra += ["--join-set", "--now", NOW.isoformat(),
                       "--running-from-proc", str(self.proc)]
         return self.argv(
-            key, bound=case.bound if case is not None else 2, extra=extra,
+            key, extra=extra,
             which=("--model", case.model if case is not None else "test/m"))
 
     def judged_by_join(self, case):
@@ -1832,7 +1832,7 @@ class TurnTest(unittest.TestCase):
 
     def test_main_takes_the_turn_flag(self):
         argv = ["check", "--pool", "Claude week", "--priority", "3",
-                "--turn", "warm", "--cost-bound-points", "0"]
+                "--turn", "warm"]
         with tempfile.TemporaryDirectory() as root:
             pools = os.path.join(root, "pools.toml")
             with open(pools, "w", encoding="utf-8") as f:
@@ -1958,7 +1958,7 @@ class UnchainedPaceTest(unittest.TestCase):
         err = io.StringIO()
         code = admission.main(
             ["check", "--model", "minimax-coding-plan/MiniMax-M3",
-             "--priority", "3", "--cost-bound-points", "0",
+             "--priority", "3",
              "--pools", pools, "--history", history, "--chains", chains,
              "--availability", os.path.join(root, "marks.json"),
              "--reservations", os.path.join(root, "reservations.json"),
@@ -2212,7 +2212,6 @@ class PriorityClassTest(unittest.TestCase):
             with open(history, "w", encoding="utf-8") as out:
                 json.dump(self.HISTORY, out)
             argv = ["check", "--model", "claude", "--priority", "3",
-                    "--cost-bound-points", "0",
                     "--pools", pools, "--history", history,
                     "--availability", os.path.join(tmp, "marks.json"),
                     "--now", "2026-11-04T12:00:00Z", "--deciding"]
@@ -2382,7 +2381,7 @@ class ModelTest(unittest.TestCase):
             err = io.StringIO()
             code = admission.main(
                 ["check", "--model", model, "--priority", "3",
-                 "--cost-bound-points", "0", "--pools", pools,
+                 "--pools", pools,
                  "--history", os.path.join(tmp, "history.json"),
                  "--availability", os.path.join(tmp, "marks.json"),
                  "--reservations", os.path.join(tmp, "reservations.json"),
@@ -2551,8 +2550,7 @@ class CommandTest(unittest.TestCase):
         out, err = io.StringIO(), io.StringIO()
         code = admission.main(
             ["check", "--pools", self.pools, "--history", self.history,
-             "--now", "2026-11-04T12:00:00Z", "--cost-bound-points", "0",
-             *argv], out, err)
+             "--now", "2026-11-04T12:00:00Z", *argv], out, err)
         return code, out.getvalue(), err.getvalue()
 
     def test_an_admitted_job_exits_zero(self):
@@ -2571,8 +2569,11 @@ class CommandTest(unittest.TestCase):
                      "--queued-from-sessions", "--session-state",
                      "--chain-from", "--efforts", "--deferred-launches"):
             with self.subTest(flag=flag):
-                out, err = io.StringIO(), io.StringIO()
-                with self.assertRaises(SystemExit) as raised:
+                # The parser's error goes to sys.stderr, not to the
+                # stream main is given.
+                err = io.StringIO()
+                with mock.patch("sys.stderr", err), \
+                        self.assertRaises(SystemExit) as raised:
                     self.run_main("--pool", "Claude week", "--priority",
                                   "3", flag, "x")
                 self.assertEqual(raised.exception.code, 2)
@@ -3239,14 +3240,12 @@ class LineRuleTest(unittest.TestCase):
         self.assertEqual(self.logged()[-1]["kind"], "review")
 
     def test_no_job_is_exempt(self):
-        for flags in (("--work-claims",
-                       '[{"priority": 0, "expiry": null, "row": "F1"}]'),
-                     ("--dispatching-turn", "k")):
-            with self.subTest(flags=flags):
-                code, _, err = self.check("Claude week", 71.0, *flags)
+        code, _, err = self.check("Claude week", 71.0, "--work-claims",
+                                  '[{"priority": 0, "expiry": null, '
+                                  '"row": "F1"}]')
 
-                self.assertEqual(code, 1, err)
-                self.assertIn("over its line", err)
+        self.assertEqual(code, 1, err)
+        self.assertIn("over its line", err)
 
     def logged(self):
         with open(self.decisions, encoding="utf-8") as f:
@@ -3319,7 +3318,7 @@ class ApiCreditTest(unittest.TestCase):
     def run_main(self, model, *extra, pools=True, ledger=None):
         out, err = io.StringIO(), io.StringIO()
         argv = ["check", "--history", self.history, "--api-ledger",
-                ledger or self.ledger, "--cost-bound-points", "0",
+                ledger or self.ledger,
                 "--availability", self.availability,
                 "--now", "2026-11-04T12:00:00Z", "--model", model,
                 "--priority", "3", *extra]

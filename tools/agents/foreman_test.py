@@ -12075,41 +12075,6 @@ class OpencodeBackendTest(unittest.TestCase):
                      "--chain-from", "--efforts", "--deferred-launches"):
             self.assertNotIn(flag, call, flag)
 
-    def test_a_job_under_a_coordinator_asks_with_the_live_seats(self):
-        # Chain funding (Main 393): a worker job competes for quota held
-        # for coordinator chains, read from the launcher's session files.
-        self._gated(reserve_entry(10.0), admission_cmd=self._admission(0),
-                    env={"DCFS_DISPATCHER_STATE":
-                         "/s/foreman-17.session.json"})
-
-        call, = self._checks()
-
-        self.assertEqual(call[call.index("--chain-from") + 1], "/s")
-        self.assertEqual(call[call.index("--cost-measurements") + 1],
-                         "~/.cache/dcfs-dashboard/cost_measurements.json")
-
-    def test_a_job_names_the_turn_that_launched_it(self):
-        # F1263: admission credits the launch to its turn's coordinator,
-        # whose exemption from the pace line follows its dispatch.
-        self._gated(reserve_entry(10.0), admission_cmd=self._admission(0),
-                    env={"DCFS_DISPATCHER_STATE":
-                         "/s/foreman-17.session.json",
-                         "DCFS_TURN_RESERVATION": "turn-1"})
-
-        call, = self._checks()
-
-        self.assertEqual(call[call.index("--dispatching-turn") + 1],
-                         "turn-1")
-
-    def test_a_job_no_turn_launched_names_none(self):
-        self._gated(reserve_entry(10.0), admission_cmd=self._admission(0),
-                    env={"DCFS_DISPATCHER_STATE":
-                         "/s/foreman-17.session.json"})
-
-        call, = self._checks()
-
-        self.assertNotIn("--dispatching-turn", call)
-
     def test_a_job_with_no_coordinator_is_not_given_one(self):
         self._gated(reserve_entry(10.0), admission_cmd=self._admission(0))
 

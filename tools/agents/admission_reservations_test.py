@@ -345,7 +345,7 @@ class ReservationTest(unittest.TestCase):
             json.dump([{"pool": "one", "when": when.isoformat(),
                         "resets": reset.isoformat(), "used_pct": used}], stream)
 
-    def check(self, key, bound="2", now=NOW, extra=(), deciding=True):
+    def check(self, key, now=NOW, extra=(), deciding=True):
         out, err = io.StringIO(), io.StringIO()
         argv = ["check", "--model", "test/model", "--priority", "1",
                 "--pools", self.pools,
@@ -353,8 +353,6 @@ class ReservationTest(unittest.TestCase):
                 "--availability", os.path.join(self.root, "marks.json"),
                 "--reservation-id", key, "--reservation-owner", "owner:" + key,
                 "--now", now.isoformat(), *extra]
-        if bound is not None:
-            argv += ["--cost-bound-points", bound]
         if deciding:
             argv += ["--deciding"]
         status = admission.main(argv, out, err)
@@ -382,7 +380,7 @@ class ReservationTest(unittest.TestCase):
                 hours=1)).isoformat(), "resets": RESET.isoformat(),
                 "used_pct": 0}, {"pool": "one", "when": NOW.isoformat(),
                 "resets": RESET.isoformat(), "used_pct": 92}], stream)
-        status, _, why = self.check("fit-lower", "1", deciding=False,
+        status, _, why = self.check("fit-lower", deciding=False,
                                     extra=("--coordinator", "Lamport"))
         self.assertEqual((status, why), (0, ""))
 

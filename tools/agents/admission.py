@@ -40,8 +40,7 @@ time on a pool no chain draws, and the one quota rule, quota_refusal: the
 pool's latest meter reading against its line, plus a bounded allowance
 for a coordinator's turn and a deciding review (waited_on;
 docs/rules/process/pace-claude-quota.md). Nothing is priced or reserved in
-points and no job is exempt. check also accepts and ignores the flags of
-the rules before it (IGNORED_FLAGS).
+points and no job is exempt.
 
 --join-set makes the job an entry of the waiting set, which decide walks
 by rank and arrival, reserving each entry that fits; a reservation holds
@@ -1833,15 +1832,6 @@ def _parser():
     return parser
 
 
-# check's flags of the rules before the quota rule: callers still pass
-# them, and no decision reads them.
-IGNORED_FLAGS = (
-    "--queued-at", "--queued", "--dispatching-turn", "--cost-bound-points",
-    "--cost-measurements", "--work-expiry", "--service-seconds",
-    "--queued-from-sessions", "--session-state", "--chain-from", "--efforts",
-    "--deferred-launches")
-
-
 def _check_flags(check):
     which = check.add_mutually_exclusive_group(required=True)
     which.add_argument("--pool", help="the pool to judge the job by")
@@ -1907,8 +1897,6 @@ def _check_flags(check):
                        help="the waiting set's rank")
     check.add_argument("--work-claims", default="[]",
                        help="JSON claims whose priority may raise the rank")
-    for flag in IGNORED_FLAGS:
-        check.add_argument(flag, default=None, help="accepted and ignored")
 
 
 def _complete(args, stderr, replay):

@@ -1201,7 +1201,7 @@ def default_admission_view(environ, now, proc_root="/proc"):
                     cache, "dcfs-dashboard", "cost_measurements.json"),
                     "cost measurements")
             except admission.InputError:
-                # As admission without --cost-measurements: no bound.
+                # No cost measurements to read: no bound.
                 measurements = None
             running = admission.reserved_running(
                 body["reservations"], proc_root, {os.getpid()})

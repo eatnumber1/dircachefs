@@ -2272,11 +2272,6 @@ def is_no_answer(why):
     return any(words in why for words in NO_ANSWER)
 
 
-# The measurements the dashboard refresh writes (admission.py measure):
-# rates, and tokens per dependent job per coordinator seat.
-COST_MEASUREMENTS = "~/.cache/dcfs-dashboard/cost_measurements.json"
-
-
 class CapacityRefusal(str):
     """A refusal reason that says a pool is full (admission.py exit 1), as
     opposed to one that says no answer or a job that cannot run
@@ -2336,15 +2331,6 @@ def _check_command(admission_cmd, names, priority, proc_root, environ,
         cmd += ["--coordinator", environ.get("DCFS_COORDINATOR")
                 or tell.coordinator_name(state)
                 or tell.UNKNOWN_COORDINATOR]
-        # Quota held for coordinator chains (Main 393), funded at the
-        # seats the launcher's neighbouring session files hold now.
-        cmd += ["--chain-from", os.path.dirname(state),
-                "--cost-measurements", COST_MEASUREMENTS]
-    turn = environ.get("DCFS_TURN_RESERVATION")
-    if turn:
-        # The turn that launched the job, whose coordinator a launch on a
-        # pool makes exempt from the pace line for it again (F1263).
-        cmd += ["--dispatching-turn", turn]
     return cmd
 
 

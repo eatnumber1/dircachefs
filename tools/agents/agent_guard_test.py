@@ -176,7 +176,7 @@ class AdmissionTest(unittest.TestCase):
             out, err = io.StringIO(), io.StringIO()
             code = admission.main(
                 argv + ["--pools", pools, "--history", history,
-                        "--cost-bound-points", "0", "--reservations",
+                        "--reservations",
                         os.path.join(tmp.name, "reservations.json"),
                         "--now", NOW.strftime("%Y-%m-%dT%H:%M:%SZ")],
                 out, err)

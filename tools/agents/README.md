@@ -1540,12 +1540,9 @@ Each pool of the job is asked three things: its concurrency limit, one
 screen at a time on a pool no chain draws, and the one quota rule, the
 pool's latest meter reading against its line ("The quota rule" below;
 [the rule](../../docs/rules/process/pace-claude-quota.md)). Nothing is
-priced or reserved in points, and no job is exempt. `check` still accepts,
-and ignores, the flags of the rules before it (`admission.IGNORED_FLAGS`:
-`--queued`, `--cost-bound-points`, `--cost-measurements`, `--chain-from`
-and the like), which its callers still pass. It decides at dispatch and
-never stops a
-running job. `foreman.py` asks it (`--admission-cmd`) about the run's
+priced or reserved in points, and no job is exempt. It decides at
+dispatch and never stops a running job. `foreman.py` asks it
+(`--admission-cmd`) about the run's
 model_chain entries, the worker's and the review's when the run reviews
 (`max/NAME` for the claude backend, `agy/NAME` for agy, `provider/model`
 for opencode): a run that may not wait (`--no-defer`) or a sweep's

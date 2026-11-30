@@ -281,9 +281,6 @@ def create_state(files, state):
 # 2026-11-10, msg 302). A message without it has no recorded sender.
 SENDER_ATTR = "user.dcfs.sender"
 CLAIMS_ATTR = admission_policy.CLAIMS_ATTR
-# The cost measurements the dashboard refresh writes (admission.py measure,
-# F949); admission expands the ~ in the HOME it is given.
-COST_MEASUREMENTS = foreman.COST_MEASUREMENTS
 
 
 def recorded_sender(path):
@@ -1063,15 +1060,10 @@ def admission_refusal(files, state, names, environ, *, claims):
     `claims` is the turn's already-computed work claims.
     """
     deciding = deciding_by_role(files.state)
-    queued_at = None
     for name in names:
         with open(os.path.join(files.inbox, name), encoding="utf-8",
                   errors="surrogateescape") as f:
             deciding = deciding or is_deciding(head_of(f))
-            # The open file's own time: a stat by name could find the
-            # message gone, which would be no queue age.
-            mtime = os.fstat(f.fileno()).st_mtime
-        queued_at = mtime if queued_at is None else min(queued_at, mtime)
     # Every Claude coordinator draws the Claude pools, whatever its alias.
     model = ("claude" if state.get("backend") == "claude"
              else state.get("model") or "")
@@ -1081,19 +1073,6 @@ def admission_refusal(files, state, names, environ, *, claims):
     cmd += ["--work-claims", json.dumps(claims)]
     if environ.get("DCFS_TURN_RESERVATION"):
         cmd += ["--reservation-id", environ["DCFS_TURN_RESERVATION"]]
-    # The turns waiting in the other sessions' inboxes are the queued work
-    # admission's scarcity witness weighs (F941); this one is not queued
-    # work against itself.
-    # Coordinator chains are funded at the seats the session files beside
-    # this one hold now (Main 393).
-    cmd += ["--queued-from-sessions", os.path.dirname(files.state),
-            "--chain-from", os.path.dirname(files.state),
-            "--session-state", files.state,
-            "--cost-measurements", COST_MEASUREMENTS]
-    if queued_at is not None:
-        stamp = datetime.datetime.fromtimestamp(
-            queued_at, datetime.timezone.utc).isoformat()
-        cmd += ["--queued-at", stamp]
     if deciding:
         cmd.append("--deciding")
     # The lease is Anthropic's one-hour cache, measured on Claude transcripts:

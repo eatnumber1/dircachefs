@@ -1552,41 +1552,6 @@ class InboxTest(unittest.TestCase):
                      "--chain-from", "--efforts", "--deferred-launches"):
             self.assertNotIn(flag, asked, flag)
 
-    def test_a_turn_asks_admission_with_the_other_sessions_queued_turns(self):
-        # Turns waiting in the other inboxes are the queued work the
-        # scarcity witness weighs (F941); the turn's own session is not
-        # queued work against itself.
-        files = self.role_environment("foreman-26.session.json")
-        name = foreman_session.queue(files, "status of lane-3")
-        foreman_session.admission_refusal(
-            files, {"backend": "claude"}, [name], self.environ, claims=[])
-
-        asked = self.asked()[-1]
-
-        self.assertEqual(
-            asked[asked.index("--queued-from-sessions") + 1],
-            os.path.dirname(files.state))
-        self.assertEqual(asked[asked.index("--session-state") + 1],
-                         files.state)
-        # Queued turns are priced by the measurements the dashboard
-        # refresh writes (F949).
-        self.assertEqual(
-            asked[asked.index("--cost-measurements") + 1],
-            "~/.cache/dcfs-dashboard/cost_measurements.json")
-
-    def test_a_turn_asks_admission_with_the_chains_of_the_live_seats(self):
-        # Chain funding (Main 393) reads each coordinator's seat from the
-        # live session files beside this one, at the check.
-        files = self.role_environment("foreman-26.session.json")
-        name = foreman_session.queue(files, "status of lane-3")
-        foreman_session.admission_refusal(
-            files, {"backend": "claude"}, [name], self.environ, claims=[])
-
-        asked = self.asked()[-1]
-
-        self.assertEqual(asked[asked.index("--chain-from") + 1],
-                         os.path.dirname(files.state))
-
     def test_admission_and_completion_name_the_same_turn_reservation(self):
         files = self.role_environment()
         name = foreman_session.queue(files, "GATE: queued work")
@@ -2215,21 +2180,6 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(
             json.loads(asked[asked.index("--work-claims") + 1]),
             [{"owner": "outage:F1500", "priority": 1, "outage": "F1500"}])
-
-    def test_a_turns_age_is_its_oldest_message_not_its_last_deferral(self):
-        files = self.role_environment("foreman-23.session.json")
-        names = self.queue_as(files, ("watch queued work", None))
-        queued_at = 1_700_000_000
-        os.utime(os.path.join(files.inbox, names[0]), (queued_at, queued_at))
-
-        foreman_session.admission_refusal(
-            files, {"backend": "claude"}, names, self.environ, claims=[])
-
-        asked = self.asked()[-1]
-        self.assertIn("--queued-at", asked)
-        stamp = asked[asked.index("--queued-at") + 1]
-        parsed = datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00"))
-        self.assertEqual(parsed.timestamp(), queued_at)
 
     def test_a_send_from_outside_a_coordinator_records_no_sender(self):
         environ = {k: v for k, v in self.environ.items()
