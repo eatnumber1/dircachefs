@@ -49,17 +49,19 @@ after those runs; their load was not recorded.
   `os.utime`, `later` and `now=later` from the old-unread test; and
   `now=10**9` from `test_a_deferral_is_a_wait_however_old_the_unread` (the
   scan has no clock any more): none checks any longer that an old
-  deferral stays silent. The covering test is
+  deferral stays silent. It has no Weakens trailer for these either. The
+  covering test is
   `test_a_deferred_coordinator_is_not_undelivered`: a deferred coordinator
   with unread work is not P3, which with no clock holds at every age.
 - **0d692e55f** (red tests of the review) cites `.review/edge-red2.log`,
   outside the tree; `captures/red-0d692e55f.log` is the committed copy.
-  Its Weakens: it deletes
+  It has no Weakens trailer; it deletes
   `test_a_deferral_with_an_old_unread_is_not_undelivered` (a base test: a
   deferral with two unread six hours old is not P3) and
   `test_a_deferral_is_a_wait_however_old_the_unread` (added by 91373f5d7);
   neither checks any longer that an old deferral stays silent (the age
-  dimension left with `now`). The covering test is
+  dimension left with `now`; whether a trailer was owed is Main's to
+  judge). The covering test is
   `test_a_deferred_coordinator_is_not_undelivered`. It renames
   `test_reported_once_per_fingerprint` to `test_reported_once_per_state`;
   the assertions are unchanged.

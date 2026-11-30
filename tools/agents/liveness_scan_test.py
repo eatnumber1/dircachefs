@@ -514,8 +514,9 @@ class ScanTest(Fixture):
         self.assertEqual([LAMPORT], [to for to, _ in self.sent])
 
     def test_a_deferral_whose_sweep_tries_it_sends_no_notice(self):
-        # F983 (Main 491): each sweep's try started a drainer for a moment,
-        # which cleared the P3, so the next scans reported it again.
+        # Main, 2026-11-15, row F983: each sweep's try started a drainer for
+        # a moment, which cleared the P3, so the next scans reported it
+        # again.
         state = self.foreman(name="foreman-9", unread=[3, 4])
         self.defer(state)
         for _ in range(3):
