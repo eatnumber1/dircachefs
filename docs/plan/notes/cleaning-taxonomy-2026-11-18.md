@@ -273,8 +273,8 @@ count is a function of its method, so each states it:
 1. **Definition**: Stale git branches, stashes, keep-refs, `__pycache__`
    directories, untracked scratch files outside `.review/`, and out-of-date
    generated files.
-2. **Detection**: `git branch --merged origin/main`, `git branch -r --merged
-   origin/main`, `git stash list`, filesystem walk for `__pycache__` /
+2. **Detection**: `git branch --merged origin/main`,
+   `git branch -r --merged origin/main`, `git stash list`, filesystem walk for `__pycache__` /
    untracked leftovers, and generator dry-runs (`tools/rules_gen.py`).
 3. **Mechanizability**: Partially mechanized.
    `tools/repo_shape.py:rule_indexes_stale`
