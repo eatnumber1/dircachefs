@@ -1,0 +1,43 @@
+command: python3 tools/agents/bazel_gate.py test --config=fast //tools/agents:liveness_scan_test --ui_event_filters=+info --test_output=errors
+cwd: /home/russ/Sources/dircachefs/lanes/lane-2
+exit: 3
+date: 2026-11-30T22:49:09Z
+load: 47.86 17.12 7.14 on 8 CPUs
+head: 80716c6b1
+---
+Starting local Bazel server (9.2.0) and connecting to it...
+INFO: Invocation ID: 444c98e6-2dfe-4cf6-afa7-5d18fdee7f78
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+INFO: Analyzed target //tools/agents:liveness_scan_test (138 packages loaded, 5365 targets configured).
+FAIL: //tools/agents:liveness_scan_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/liveness_scan_test/test.log)
+INFO: From Testing //tools/agents:liveness_scan_test:
+==================== Test output for //tools/agents:liveness_scan_test:
+........................................................................F......................
+======================================================================
+FAIL: test_scan_returns_only_the_starts_whose_report_was_sent (__main__.ScanTest.test_scan_returns_only_the_starts_whose_report_was_sent)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/liveness_scan_test.runfiles/_main/tools/agents/liveness_scan_test.py", line 615, in test_scan_returns_only_the_starts_whose_report_was_sent
+    self.assertEqual([], self.run_scan([], send=broken))
+AssertionError: Lists differ: [] != [Finding(foreman='foreman-9', predicate='P[131 chars]one)]
+
+Second list contains 1 additional elements.
+First extra element 0:
+Finding(foreman='foreman-9', predicate='P3', owner='foreman-18', fingerprint='unread, no drainer', evidence=['unread 1: 00000000000000000003', 'no drainer alive'], remedy=None)
+
+- []
++ [Finding(foreman='foreman-9', predicate='P3', owner='foreman-18', fingerprint='unread, no drainer', evidence=['unread 1: 00000000000000000003', 'no drainer alive'], remedy=None)]
+
+----------------------------------------------------------------------
+Ran 95 tests in 0.836s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 1 test target...
+INFO: Elapsed time: 86.397s, Critical Path: 3.85s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:liveness_scan_test                                        FAILED in 1.6s
+  /home/russ/.cache/bazel/_bazel_russ/314a25555ddb902bf743e551b746472f/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/liveness_scan_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

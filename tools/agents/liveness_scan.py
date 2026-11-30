@@ -523,7 +523,7 @@ def scan(cache_dir, procs, locks, main_info, ledger_path, log_path, lamport,
     """One scan under an exclusive flock of the ledger. PROCS, LOCKS and
     MAIN_INFO are data or callables that read them, called under the lock
     (the model's observe-after-lock). Returns the findings whose states
-    started in this scan."""
+    started in this scan and whose report was sent."""
     with open(ledger_path, "a+", encoding="utf-8") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         f.seek(0)
@@ -576,7 +576,8 @@ def scan(cache_dir, procs, locks, main_info, ledger_path, log_path, lamport,
                 write_waiting(waiting_path, foremen)
             except OSError as e:
                 append_log(log_path, f"waiting write failed: {e}")
-    return starts
+    return [x for x in starts
+            if f"{x.foreman}|{x.predicate}" not in failed]
 
 
 def read_procs():

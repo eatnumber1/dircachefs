@@ -22,16 +22,18 @@ after those runs; their load was not recorded.
 - **14e3b341d** (the model) cites `.review/edge-tlc.log`, which is not in
   the tree; the TLC runs are in `captures/green-tip.log`. The model then
   had two controls; the `endKeepsReported` control came with 68cfe30fb.
-- **91373f5d7** (red tests) says "7 failures, 2 errors": the run at that
-  commit has 6 failures and 1 error (`captures/red-91373f5d7.log`). It also
+- **91373f5d7** (red tests) cites `.review/edge-red.log`, outside the
+  tree, and says "7 failures, 2 errors": the run at that commit has 6
+  failures and 1 error (`captures/red-91373f5d7.log`). It also
   says the tests include "an old deferral is P3 and one named in the stall
-  notice is not": they do not. Main's row F983 already made a deferred
+  notice is not": they do not. Row F983 already made a deferred
   coordinator never P3, so the commit has no stall-notice test. It
   renames the fixture's loop variable `path` back to `name`, which
-  f385acc70 had renamed. It deletes `test_a_changed_fingerprint_starts_again`,
-  which asked that a changed fingerprint be reported again; the new
-  `test_a_changed_fingerprint_is_the_same_state` asks the opposite (nothing
-  is reported while a state lasts). It has no Weakens trailer for that.
+  f385acc70 had renamed. It renames and rewrites
+  `test_a_changed_fingerprint_starts_again`, which asked that a changed
+  fingerprint be reported again, in place as
+  `test_a_changed_fingerprint_is_the_same_state`, which asks the opposite
+  (nothing is reported while a state lasts). It has no Weakens trailer for that.
   It adds `test_a_deferral_is_a_wait_however_old_the_unread`, a copy of a
   test the base already had; 0d692e55f deletes it again.
 - **f385acc70** (plumbing) adds a `stalled` parameter that nothing reads;
@@ -42,10 +44,11 @@ after those runs; their load was not recorded.
   "Failing first" heading: the failing run of its behaviour is
   `captures/red-91373f5d7.log`. It deletes
   `test_a_cleared_state_makes_the_next_occurrence_new` (one absence clears
-  the entry) by renaming and rewriting it in place as
+  the entry); it renames and rewrites that test in place as
   `test_a_state_ends_at_the_second_absence_and_the_next_is_new`: a flap of
   one scan is no longer checked to clear the entry. It also strips
-  `now=later` from `test_a_deferral_whose_sweep_tries_it_sends_no_notice`;
+  `later` and `now=later` from
+  `test_a_deferral_whose_sweep_tries_it_sends_no_notice`;
   `os.utime`, `later` and `now=later` from the old-unread test; and
   `now=10**9` from `test_a_deferral_is_a_wait_however_old_the_unread` (the
   scan has no clock any more): none checks any longer that an old
@@ -72,3 +75,6 @@ after those runs; their load was not recorded.
 - The subjects `agents: liveness scan: ...` of the earlier commits belong
   to row F628 (the failure-detection effort); the later commits say
   `agents: F628: ...`.
+- **The commit after 3bacb48a5** (red test of scan's return value) cites
+  `.review/edge-red5.log`, outside the tree; `captures/red-scan-return.log`
+  is the committed copy.
