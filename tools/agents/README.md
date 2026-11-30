@@ -2120,6 +2120,55 @@ The tests are `//tools/agents:admission_test`. foreman.py calls it by
 default (the freeze exception of
 [foreman-py-freeze](../../docs/rules/process/foreman-py-freeze.md)).
 
+## effort_report
+
+```sh
+python3 -I tools/agents/effort_report.py --since TIME [--until TIME] \
+    [--decisions-log FILE] [--pools-history FILE] [--cost-measurements FILE] \
+    [--sessions DIR] [--runs DIR] [--main-transcripts DIR] \
+    [--dispatch-ledger FILE] [--pools FILE]
+```
+
+Who drew the pools' meters in a window, and how much of it admission
+charged (F736). The window is `--since` to `--until` (default: now). Four
+tables, in order:
+
+1. **Decisions**: the admission decisions of the window, grouped by
+   owner and kind, with the pools each group was judged by and the most
+   common refusal. A torn or corrupt line is dropped and counted; a log
+   that cannot be read is said (`--decisions-log`, default
+   `~/.cache/dcfs/admission_decisions.jsonl`).
+2. **Meter rise**: each pool's rise, the sum of the positive increments
+   between consecutive readings in the window (a reset adds nothing;
+   readings before the window set no baseline). From
+   `--pools-history` (default `~/.cache/dcfs-dashboard/pools_history.json`).
+3. **Admission-charged share**: each rising pool's charged points (the
+   samples of `--cost-measurements`, default
+   `~/.cache/dcfs-dashboard/cost_measurements.json`, with a pool and an
+   `observed_at` in the window) as a share of its rise.
+4. **Outside admission, by source**: for the pool the report prices as
+   main (the non-parallel pool that rose with the most charged points),
+   its rise minus the charged points, minus each source that survives:
+   the coordinator sessions' turn logs (`--sessions`, default
+   `~/.cache/dcfs`), the completed foreman runs' stamped reads
+   (`--runs`, default `~/.cache/dcfs/foreman-runs`), the Main
+   transcripts' stamped reads (`--main-transcripts`, none by default),
+   and the dispatch ledger's rows (`--dispatch-ledger`, default
+   `~/.cache/dcfs-dashboard/dispatch_ledger.tsv`, subtracted only where
+   no completed run survives, for it repeats the runs). A source that
+   cannot be measured is said, with why. Pools a pools file marks as a
+   parallel window on the same reads (a session window under its weekly
+   one) are not priced as main; a named `--pools` file that cannot be
+   read is an error (exit 1, no report), a missing default is a note.
+
+The pool of a model is judged as `quota_share.pool_of` judges it, and a
+rate is taken from the measurements' fitted rates. A source with no
+fitted rate for its pool is said as unpriced, with its reads. Exit 0 on
+a report, 1 on a bad time or a named pools file that cannot be read, 2
+on a bad argument.
+
+The tests are `//tools/agents:effort_report_test`.
+
 ## pool_draws
 
 ```sh
