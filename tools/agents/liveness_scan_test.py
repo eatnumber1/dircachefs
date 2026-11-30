@@ -604,6 +604,18 @@ class ScanTest(Fixture):
         self.assertEqual([claude(11, 10), claude(21, 10)], self.killed)
         self.assertEqual(1, len(self.sent))
 
+    def test_scan_returns_only_the_starts_whose_report_was_sent(self):
+        self.foreman(name="foreman-18")
+        self.foreman(name="foreman-9", unread=[3])
+
+        def broken(to, text):
+            raise OSError("no")
+
+        self.run_scan([])
+        self.assertEqual([], self.run_scan([], send=broken))
+        [started] = self.run_scan([])
+        self.assertEqual("foreman-9", started.foreman)
+
     def test_a_failed_waiting_write_does_not_lose_the_ledger(self):
         self.foreman(name="foreman-18")
         self.foreman(name="foreman-9", unread=[3])
