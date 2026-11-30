@@ -41,7 +41,13 @@ The tests, at 368c500a4, fail on the code before them
 Executed 3 out of 3 tests: 3 fail locally.
 ```
 
-They pass at the tip (`captures/green_tip.log`).
+They pass at d953fd82c, where every small and medium test of
+`//tools/...` passes (`captures/green_tip.log`, run with
+`--test_size_filters=small,medium` so that `foreman_test` runs too):
+
+```capture=docs/plan/notes/f1276-ignored-flags/captures/green_tip.log
+Executed 187 out of 187 tests: 187 tests pass.
+```
 
 The code commit deletes six tests that asserted the flags were passed
 (three in `foreman_test`, three in `foreman_session_test`) and
