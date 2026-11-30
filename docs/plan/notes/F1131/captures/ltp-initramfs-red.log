@@ -1,0 +1,53 @@
+INFO: Invocation ID: 6a88a5de-418d-4e07-9b66-0476f342b0f2
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //test/qemu:ltp_locks_initramfs_test (0 packages loaded, 0 targets configured)
+Analyzing: target //test/qemu:ltp_locks_initramfs_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //test/qemu:ltp_locks_initramfs_test (0 packages loaded, 4164 targets configured, 1 aspect application).
+[1 / 1] no actions running
+[1,288 / 1,303] Compiling test/qemu/ltp_locks_initramfs_test.cc; 1s disk-cache, linux-sandbox
+[1,301 / 1,303] [Prepa] Linking test/qemu/ltp_locks_initramfs_test
+FAIL: //test/qemu:ltp_locks_initramfs_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/execroot/_main/bazel-out/k8-fastbuild/testlogs/test/qemu/ltp_locks_initramfs_test/test.log)
+INFO: From Testing //test/qemu:ltp_locks_initramfs_test:
+==================== Test output for //test/qemu:ltp_locks_initramfs_test:
+Running main() from gmock_main.cc
+[==========] Running 3 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 3 tests from LtpLocksInitramfs
+[ RUN      ] LtpLocksInitramfs.EveryCaseIsInTheGuestBesideTheDaemon
+test/qemu/ltp_locks_initramfs_test.cc:189: Failure
+Expected equality of these values:
+  missing
+    Which is: { "fcntl01", "fcntl02", "fcntl03", "fcntl04", "fcntl05", "fcntl07", "fcntl08", "fcntl09", "fcntl10", "fcntl11", "fcntl12", "fcntl13", "fcntl14", "fcntl15", "fcntl16", "fcntl17", "fcntl18", "fcntl19", "fcntl20", "fcntl21", "fcntl22", "fcntl23", "fcntl24", "fcntl25", "fcntl26", "fcntl27", "fcntl29", "fcntl30", "fcntl31", "fcntl32", "fcntl33", "fcntl34", ... }
+  std::vector<std::string>()
+    Which is: {}
+not shipped into test/data; the BUILD must put every LTP_LOCK_TESTS name in the qemu_cc_test data=
+
+[  FAILED  ] LtpLocksInitramfs.EveryCaseIsInTheGuestBesideTheDaemon (0 ms)
+[ RUN      ] LtpLocksInitramfs.TheRunnerIsTheTestBinary
+[       OK ] LtpLocksInitramfs.TheRunnerIsTheTestBinary (0 ms)
+[ RUN      ] LtpLocksInitramfs.TheBootFloorFitsTheAllowance
+ltp-initramfs: unpacked=40.4MiB (initramfs 37.1 + modules 3.4) compressed=12.4MiB floor=137.3MiB allowance=640MiB
+[       OK ] LtpLocksInitramfs.TheBootFloorFitsTheAllowance (0 ms)
+[----------] 3 tests from LtpLocksInitramfs (0 ms total)
+
+[----------] Global test environment tear-down
+[==========] 3 tests from 1 test suite ran. (0 ms total)
+[  PASSED  ] 2 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] LtpLocksInitramfs.EveryCaseIsInTheGuestBesideTheDaemon
+
+ 1 FAILED TEST
+================================================================================
+INFO: Found 1 test target...
+Target //test/qemu:ltp_locks_initramfs_test up-to-date:
+  bazel-bin/test/qemu/ltp_locks_initramfs_test
+INFO: Elapsed time: 4.953s, Critical Path: 3.10s
+INFO: 6 processes: 1298 action cache hit, 1 disk cache hit, 2 internal, 3 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 6 total actions
+//test/qemu:ltp_locks_initramfs_test                                     FAILED in 0.0s
+  /home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/execroot/_main/bazel-out/k8-fastbuild/testlogs/test/qemu/ltp_locks_initramfs_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

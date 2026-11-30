@@ -8,6 +8,7 @@ load("//formal:trace.bzl", "tla_trace_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load(":guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load(":memory_test.bzl", "memory_test")
+load(":modules.bzl", "modules_cpio", "test_modules")
 load(":qemu_cc_test.bzl", "qemu_cc_test")
 load(":qemu_test.bzl", "CONCURRENT_CPUS", "qemu_test", "qemu_test_matrix")
 load(":refusals_test.bzl", "refusals_test_suite")
@@ -3464,6 +3465,158 @@ qemu_cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The candidate LTP lock tests (F1131): the 44 fcntl and flock binaries that
+# third_party/ltp/BUILD.ltp builds, one case each through a dcfs mount over
+# ext4 (the MAP of what each asserts is third_party/ltp/README.md). The names
+# here are the one list of the cases: they are the data= that puts each
+# binary at /test/data in the guest, and :ltp_locks_initramfs_test expects
+# each of them in the initramfs that data= carries. The verdicts are
+# recorded, not judged (the runner's header): F1131's catalogue is the
+# foreman's. Size large (CI): 44 cases at up to seconds each.
+LTP_LOCK_TESTS = [
+    "fcntl01",
+    "fcntl02",
+    "fcntl03",
+    "fcntl04",
+    "fcntl05",
+    "fcntl07",
+    "fcntl08",
+    "fcntl09",
+    "fcntl10",
+    "fcntl11",
+    "fcntl12",
+    "fcntl13",
+    "fcntl14",
+    "fcntl15",
+    "fcntl16",
+    "fcntl17",
+    "fcntl18",
+    "fcntl19",
+    "fcntl20",
+    "fcntl21",
+    "fcntl22",
+    "fcntl23",
+    "fcntl24",
+    "fcntl25",
+    "fcntl26",
+    "fcntl27",
+    "fcntl29",
+    "fcntl30",
+    "fcntl31",
+    "fcntl32",
+    "fcntl33",
+    "fcntl34",
+    "fcntl35",
+    "fcntl36",
+    "fcntl37",
+    "fcntl38",
+    "fcntl39",
+    "fcntl40",
+    "flock01",
+    "flock02",
+    "flock03",
+    "flock04",
+    "flock06",
+    "flock07",
+]
+
+# The backing disk, and the guest's allowances (README.md "Guest memory").
+# TODO(F1131): the allowances of the initramfs that carries the 44 case
+# binaries, from the boot floor :ltp_locks_initramfs_test measures, once the
+# binaries are in it.
+LTP_LOCKS_DISKS = [("vdb", "ext4", "512M")]
+LTP_LOCKS_MEM = 640
+LTP_LOCKS_ASAN_MEM = 960
+
+qemu_cc_test(
+    name = "ltp_locks_test_ext4",
+    size = "large",
+    timeout = "long",
+    srcs = ["guest/ltp_locks_test.cc"],
+    dcfs = True,
+    disks = LTP_LOCKS_DISKS,
+    deps = [
+        ":guest",
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest_main",
+    ],
+    mem = LTP_LOCKS_MEM,
+    asan_mem = LTP_LOCKS_ASAN_MEM,
+)
+
+# The guest test's initramfs, checked on the host with neither root nor a
+# kernel: every case of LTP_LOCK_TESTS shipped at /test/data beside the dcfs
+# binary, the runner at /test/run, and the initramfs boot floor of the guest
+# (README.md "Guest memory") within the target's allowance. The two archives
+# are unwrapped first: nothing on the host decompresses a cpio.gz, and the
+# check reads the entries' headers only; their compressed sizes it takes
+# from the .gz files themselves.
+LTP_LOCKS_MODULES_ARCHIVE = modules_cpio(test_modules(LTP_LOCKS_DISKS))
+
+genrule(
+    name = "ltp_locks_initramfs_cpio",
+    testonly = 1,
+    srcs = [
+        ":ltp_locks_test_ext4_initramfs",
+        LTP_LOCKS_MODULES_ARCHIVE,
+    ],
+    outs = ["ltp_locks_initramfs.cpio", "ltp_locks_modules.cpio"],
+    cmd = "gzip -dc $(location :ltp_locks_test_ext4_initramfs) " +
+          ">$(location ltp_locks_initramfs.cpio) && " +
+          "gzip -dc $(location %s) >$(location ltp_locks_modules.cpio)" %
+          LTP_LOCKS_MODULES_ARCHIVE,
+)
+
+cc_test(
+    name = "ltp_locks_initramfs_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["ltp_locks_initramfs_test.cc"],
+    data = [
+        "ltp_locks_initramfs.cpio",
+        "ltp_locks_modules.cpio",
+        ":ltp_locks_test_ext4_initramfs",
+        LTP_LOCKS_MODULES_ARCHIVE,
+    ],
+    # Reads the build's own initramfs (host_only.bzl: not for a test that
+    # reads the build's binaries), and the coverage builds grow the guest's
+    # allowance by an extra the floor check cannot see (qemu_test.bzl
+    # mem_args_for).
+    target_compatible_with = select({
+        "//test/qemu:coverage_build": ["@platforms//:incompatible"],
+        "//test/qemu:coverage_asan_build": ["@platforms//:incompatible"],
+        "//test/qemu:coverage_ubsan_build": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    defines = select({
+        "//test/qemu:asan_build": ["LTP_ALLOWANCE_MIB=%d" % LTP_LOCKS_ASAN_MEM],
+        "//test/qemu:ubsan_build": [
+            "LTP_ALLOWANCE_MIB=%d" % LTP_LOCKS_ASAN_MEM,
+        ],
+        "//conditions:default": ["LTP_ALLOWANCE_MIB=%d" % LTP_LOCKS_MEM],
+    }),
+    env = {
+        "LTP_CASES": " ".join(LTP_LOCK_TESTS),
+        "LTP_INITRAMFS_CPIO": "$(location ltp_locks_initramfs.cpio)",
+        "LTP_INITRAMFS_GZ": "$(location :ltp_locks_test_ext4_initramfs)",
+        "LTP_MODULES_CPIO": "$(location ltp_locks_modules.cpio)",
+        "LTP_MODULES_GZ": "$(location %s)" % LTP_LOCKS_MODULES_ARCHIVE,
+    },
+    deps = [
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@googletest//:gtest_main",
     ],
 )
