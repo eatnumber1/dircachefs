@@ -51,19 +51,26 @@ Admission (`tools/agents/admission.py check`, whose rule is its
   like any job, and a second review that no landing waits on has no
   allowance. No quota is reserved, no job's cost is estimated, and
   nothing is held for later work (a reservation holds only a pool's
-  concurrency slots). What runs when the line
+  concurrency slot and, on a pool no chain draws, its place for one
+  screen). What runs when the line
   is crossed finishes; the line is cumulative, so spending over it now is
   a longer wait later.
 - **Each pool is judged alone.** A pool whose readings cannot be parsed
   refuses its own jobs and no other pool's. So does a pool with a line
   whose latest reading of its current window is over a day old
-  (`LINE_STALE`). A pool with no reading of its current window counts as
-  unused and admits: a window that has just reset, or has not begun, has
-  spent nothing.
+  (`LINE_STALE`). A pool with no reading of its current window (no
+  reading at all, or only readings of a window that has ended) counts as
+  unused and admits. That is right for a window that has just reset or
+  has not begun (the Concierge's reading, 2026-11-29, row F1276, not
+  russ's words). It also admits a pool whose meter stopped before its
+  window reset, until the meter reads again: the day-old refusal holds a
+  broken meter only up to its last reading's reset, and after that the
+  provider's own limit is the only one.
 
-A refusal by `check` gives the pool's reading and its line, when the line
-reaches the reading, and the pools whose line a worker's job is under now
-(their concurrency and screens aside). When your pool is refused, send
+A refusal by `check` for the line gives the pool's reading, its line and
+when the line reaches the reading. A refusal made after the pools are
+judged is followed by the pools that would admit a worker's job by quota
+now (their concurrency and screens aside). When your pool is refused, send
 the work to an open pool through the model chain's pick; do not wait for
 the refused one.
 
@@ -73,10 +80,13 @@ still apply; they are not quota. The line's end, the allowance and the
 length of a stale reading are the constants above `quota_refusal`.
 A pool's `line_offset` in `~/.config/dcfs/pools.toml` moves its line by
 that many points for every job, up or down, from the next check on. It is
-russ's override (the design russ approved on 2026-11-29 gave him this one
-number to edit; that no agent sets it is the Concierge's reading of that
-design, not russ's words). No check enforces it: the file is outside the
-repository.
+russ's override: the design the Concierge put to russ on 2026-11-29 gave
+him one number to edit, and he approved that design (row F1276); its text
+is kept nowhere in the tree, so this is the Concierge's account of it,
+and that no agent sets the number is the Concierge's reading, not russ's
+words. No check enforces it yet. A PreToolUse refusal of an agent's Edit
+or Write naming that file would enforce it for the file tools, though not
+for a shell write.
 A coordinator's turn costs its whole context on every tool call, and a
 worker's step costs a small one, often on another pool: hands-on work
 belongs to workers ([delegate down](/docs/rules/process/delegate-down.md)).

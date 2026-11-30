@@ -605,7 +605,9 @@ LINE_HOURS = {"weekly": 168.0, "monthly": 30 * 24.0}
 
 # A paced pool's reading older than this is no reading: the dashboard
 # reads each meter every few minutes, so a day without one is a broken
-# meter, and a paced pool with a broken meter refuses its own jobs.
+# meter, and a paced pool with a broken meter refuses its own jobs until
+# that reading's window ends; from then the pool has no reading of its
+# current window and admits (line_reading).
 LINE_STALE = datetime.timedelta(days=1)
 # The sweep's idle tells read a pool's reading by the same age
 # (deferred_launch.bucket_state).
