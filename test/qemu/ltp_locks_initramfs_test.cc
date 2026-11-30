@@ -93,8 +93,9 @@ struct Archive {
 
 // Whether the archive holds an entry named `name`.
 bool HasEntry(const Archive &archive, std::string_view name) {
-  return std::any_of(archive.entries.begin(), archive.entries.end(),
-                     [&name](const Entry &entry) { return entry.name == name; });
+  return std::any_of(
+      archive.entries.begin(), archive.entries.end(),
+      [&name](const Entry &entry) { return entry.name == name; });
 }
 
 // The 8-hex-digit field at `field`.
@@ -102,9 +103,8 @@ uint64_t Hex8(const char *field) {
   uint64_t value = 0;
   for (int i = 0; i < 8; ++i) {
     const char c = field[i];
-    const uint64_t digit = absl::ascii_isdigit(c)
-                               ? c - '0'
-                               : (absl::ascii_tolower(c) - 'a') + 10;
+    const uint64_t digit =
+        absl::ascii_isdigit(c) ? c - '0' : (absl::ascii_tolower(c) - 'a') + 10;
     value = (value * 16) + digit;
   }
   return value;
