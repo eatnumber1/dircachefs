@@ -274,8 +274,9 @@ count is a function of its method, so each states it:
    directories, untracked scratch files outside `.review/`, and out-of-date
    generated files.
 2. **Detection**: `git branch --merged origin/main`,
-   `git branch -r --merged origin/main`, `git stash list`, filesystem walk for `__pycache__` /
-   untracked leftovers, and generator dry-runs (`tools/rules_gen.py`).
+   `git branch -r --merged origin/main`, `git stash list`, filesystem
+   walk for `__pycache__` / untracked leftovers, and generator dry-runs
+   (`tools/rules_gen.py`).
 3. **Mechanizability**: Partially mechanized.
    `tools/repo_shape.py:rule_indexes_stale`
    checks generated rule docs, and `tools/repo_shape.py:approved_binaries`
