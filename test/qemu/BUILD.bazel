@@ -3537,6 +3537,7 @@ qemu_cc_test(
     size = "large",
     timeout = "long",
     srcs = ["guest/ltp_locks_test.cc"],
+    data = ["@ltp//:" + case_name for case_name in LTP_LOCK_TESTS],
     dcfs = True,
     disks = LTP_LOCKS_DISKS,
     deps = [
