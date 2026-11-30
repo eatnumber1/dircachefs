@@ -82,7 +82,7 @@ af6346f27) and once by `land.py` onto the main it found, so none of them
 is in main's history. They are kept in lane 29's repository
 (`~/Sources/dircachefs/lanes/lane-29`, not the main checkout's), under
 `refs/keep/f1234-minimax-meter/`: `pre-rebase-bda1d55c8` holds a8af6d384
-and d353c173b; `pre-land-f9543d809`, the tip Hamming found landable,
+and d353c173b; `pre-land-f9543d809`, the tip `land.py` landed from,
 holds 4541fc2a7, bf8719d37, 2e60f0c61, b270ae3af, d80af047c and
 f7f0f5acc; `model-chain-import` holds the scratch commit 661694451. Each
 named commit is on main as:
