@@ -33,8 +33,9 @@ directly:
 Today's state: gloop 20260708.rc1 is in the module graph only as abseil-cpp
 20260817.0's visibility-only `bazel_dep` ("should never be used directly",
 bcr.bazel.build/modules/abseil-cpp/20260817.0/MODULE.bazel:44-52), and
-`@@gloop+` appears in the shipped-deps golden only as an include directory
-(dcfs/shipped_deps.txt, tools/licenses.json, docs/licenses.md). No
+`@@gloop+` is a listed linked repository in the shipped-deps golden,
+contributing headers only (dcfs/shipped_deps.txt, tools/licenses.json,
+docs/licenses.md). No
 dcfs or tools file includes a gloop header.
 
 ## 1. Helper map
@@ -112,9 +113,11 @@ target needs `:status` -> protobuf (gloop/util/status/BUILD:131-151).
   automatically retry the actual syscalls in cases of EINTR ... when
   appropriate". That conflicts with docs/rules/style/no-retry-loops.md: dcfs's
   syscall wrappers report a failed syscall and do not try it again, and a
-  wrapper that retries EINTR is a retry loop. The exception is the `waitpid`
-  loop in dcfs/subprocess.cc, which retries on EINTR; dcfs/session_loop.cc
-  likewise continues on -EINTR from fuse_session_receive_buf.
+  wrapper that retries EINTR is a retry loop. The callers that retry
+  EINTR include the `waitpid` loop in dcfs/subprocess.cc,
+  dcfs/session_loop.cc:SessionLoop::ServeNext (continues on -EINTR from
+  fuse_session_receive_buf) and
+  dcfs/testonly/trace_recorder.cc:TraceRecorder::WriteLine.
   Cancellation is a separate matter and is not
   claimed to be at stake: dcfs looks for a caller's interrupt only at an
   interruption point before a backing syscall
@@ -268,8 +271,9 @@ and boringssl (the row `module:boringssl`) are today outside/unverified and
 would move to linked if thread/unique_array/symbolize or cc_embed_data are
 adopted. Small-target advice: the only genuinely small gloop target is
 `gloop/util/os/core:syscalls`, and even that retries EINTR, which dcfs's
-syscall wrappers do not (the one retry in dcfs is the `waitpid` loop in
-dcfs/subprocess.cc). Also, all
+syscall wrappers do not (callers that retry EINTR include the `waitpid`
+loop in dcfs/subprocess.cc, `SessionLoop::ServeNext` and
+`TraceRecorder::WriteLine`). Also, all
 but three gloop headers include `gloop/enforce_gloop_support.h`, which `#error`s
 without Clang >= 21, C++20, Linux x86-64/ARM64, kernel >= 6.6, libc++ >= 21,
 glibc >= 2.39, `-funsigned-char` (`static_assert((char)-1 > 0)`, :100-101) and
