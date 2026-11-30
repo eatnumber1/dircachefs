@@ -55,8 +55,7 @@ LISTS=$XF/dcfs
 GROUP_LIST=$XF/tests/generic/group.list
 RESULTS=/tmp/xfstests_results.txt
 SHARD_LIST=/tmp/xfstests_shard.txt
-RAW_TEST=/dev/vda
-RAW_SCRATCH=/dev/vdb
+RAW_TEST=/dev/vda RAW_SCRATCH=/dev/vdb
 BACKING_TEST=/backing/test
 BACKING_SCRATCH=/backing/scratch
 TEST_DIR=/mnt/test
