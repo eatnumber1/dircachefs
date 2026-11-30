@@ -3783,7 +3783,13 @@ py_test(
 # in this directory ("pool_draws").
 py_library(
     name = "pool_draws_lib",
-    srcs = ["pool_draws.py"],
+    srcs = [
+        "pool_draws.py",
+        # The effort report runs from pool_draws (its effort-report
+        # subcommand); no new library, as Python is frozen
+        # (docs/rules/style/freeze-python.md).
+        "effort_report.py",
+    ],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
@@ -3815,28 +3821,22 @@ py_test(
 
 # Who drew the pool's meter, and how much of it admission charged: the
 # decisions, the meter rise, the charged share and the outside draw by
-# source, for a window (F736). See README.md in this directory.
-py_library(
-    name = "effort_report_lib",
-    srcs = ["effort_report.py"],
-    imports = ["."],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":quota_share_lib"],
-)
-
-py_binary(
-    name = "effort_report",
-    srcs = ["effort_report.py"],
-    main = "effort_report.py",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":effort_report_lib"],
-)
-
+# source, for a window (F736). The report has no binary of its own, as
+# Python is frozen (docs/rules/style/freeze-python.md); it runs from
+# pool_draws (its effort-report subcommand). See README.md in this
+# directory.
 py_test(
     name = "effort_report_test",
     size = "small",
     timeout = "short",
-    srcs = ["effort_report_test.py"],
+    srcs = [
+        "effort_report_test.py",
+        # The report the test drives; no new library, as Python is frozen
+        # (docs/rules/style/freeze-python.md).
+        "effort_report.py",
+    ],
+    main = "effort_report_test.py",
+    imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":effort_report_lib"],
+    deps = [":quota_share_lib"],
 )
