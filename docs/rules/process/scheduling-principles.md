@@ -106,7 +106,9 @@ message numbers left in older sentences name a message in one inbox only.
    paid-API refusal, the quota meters, the opencode-go job cap and reserve,
    and the Workers AI neuron guard (`cloudflare_refusal`). A coordinator
    turn does not skip admission: `foreman_session.py` admits it through
-   `admission.py check`, which judges it like any job.
+   `admission.py check`, which judges it by
+   [the quota line](/docs/rules/process/pace-claude-quota.md) with a
+   turn's allowance.
 9. **The scheduler's controls are never scheduled** (russ, 2026-11-20,
    relayed in Main 830: "Make sure that there's no deadlock (such as being
    unable to submit a work priority change because of work priority being

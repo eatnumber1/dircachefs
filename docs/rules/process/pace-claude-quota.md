@@ -26,9 +26,10 @@ windows.").
 Admission (`tools/agents/admission.py check`, whose rule is its
 `quota_refusal`) reads each pool's meter and nothing else:
 
-- **A pool with a window of a week or more has a line**: 99% by the share
-  of its window gone. A worker's job is admitted while the pool's latest
-  reading is at or under the line.
+- **A `weekly` or `monthly` pool has a line**: 99% by the share of its
+  window gone. The window is the pool's `period_hours`, else its
+  `window_days`, else a week or 30 days. A worker's job is admitted while
+  the pool's latest reading is at or under the line.
 - **Work that other work waits on is admitted up to 10 points over the
   line**: a coordinator's turn, so that coordinators can still send work
   to the other pools when their own pool is a little over, and a deciding
@@ -38,31 +39,44 @@ Admission (`tools/agents/admission.py check`, whose rule is its
   allowance is bounded, so it is no exemption: past it, a turn and a
   review wait like any job. russ's own use is never judged; it shows on
   the meter, and the project gives way.
-  Until the Claude week's reset on 2026-12-04 the allowance is 30 points
-  (russ, 2026-11-29: "We can raise it for just this week"); then it is
-  10 again (`RAISED_ALLOWANCE`).
-- **A shorter window (five-hour, daily) is not paced**: it admits until
-  its reading says it is used up.
+  Until 2026-12-04T08:00Z (the Claude week's reset) the allowance is 30
+  points on every pool with a line (russ, 2026-11-29: "We can raise it
+  for just this week"); then it is 10 again (`RAISED_ALLOWANCE`).
+  The line plus the allowance and any `line_offset` never passes the
+  line's end (99%), so near a reset the allowance is smaller.
+- **Any other pool (session, daily, credit, or one with
+  `window_seconds = 0`) is not paced**: it admits until its reading says
+  it is used up.
 - **Nothing is exempt.** An outage and a dispatching turn are judged
   like any job, and a second review that no landing waits on has no
-  allowance. Nothing is reserved, no job's cost is
-  estimated, and nothing is held for later work. What runs when the line
+  allowance. No quota is reserved, no job's cost is estimated, and
+  nothing is held for later work (a reservation holds only a pool's
+  concurrency slots). What runs when the line
   is crossed finishes; the line is cumulative, so spending over it now is
   a longer wait later.
-- **Each pool is judged alone.** A pool whose meter cannot be read refuses
-  its own jobs and no other pool's.
+- **Each pool is judged alone.** A pool whose readings cannot be parsed
+  refuses its own jobs and no other pool's. So does a pool with a line
+  whose latest reading of its current window is over a day old
+  (`LINE_STALE`). A pool with no reading of its current window counts as
+  unused and admits: a window that has just reset, or has not begun, has
+  spent nothing.
 
-A refusal says how far over the line the pool is, when it opens, and which
-pools are open now. When your pool is refused, send the work to an open
-pool through the model chain's pick; do not wait for the refused one.
+A refusal by `check` gives the pool's reading and its line, when the line
+reaches the reading, and the pools whose line a worker's job is under now
+(their concurrency and screens aside). When your pool is refused, send
+the work to an open pool through the model chain's pick; do not wait for
+the refused one.
 
 A pool's concurrency limit and
 [one screen at a time](/docs/rules/process/one-screen-per-unchained-pool.md)
 still apply; they are not quota. The line's end, the allowance and the
 length of a stale reading are the constants above `quota_refusal`.
 A pool's `line_offset` in `~/.config/dcfs/pools.toml` moves its line by
-that many points for every job, up or down, from the next check on; it is
-russ's to set, and nobody else's.
+that many points for every job, up or down, from the next check on. It is
+russ's override (the design russ approved on 2026-11-29 gave him this one
+number to edit; that no agent sets it is the Concierge's reading of that
+design, not russ's words). No check enforces it: the file is outside the
+repository.
 A coordinator's turn costs its whole context on every tool call, and a
 worker's step costs a small one, often on another pool: hands-on work
 belongs to workers ([delegate down](/docs/rules/process/delegate-down.md)).

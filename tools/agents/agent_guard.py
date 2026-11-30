@@ -15,8 +15,9 @@ Every subagent of the Agent tool is a Claude one, so the model is `claude`
 whatever `tool_input.model` says (an alias, a full id or `inherit`): only
 the provider matters to the Claude pools. A reviewer (`dcfs-reviewer`,
 `dcfs-style-reviewer`, by `tool_input.subagent_type`) is a deciding review:
-priority 1 and `--deciding`, which skips the burn-rate refusal but never the
-ceiling. Any other subagent is priority 3, as for foreman.py's new authoring.
+priority 1 and `--deciding`, which gives it a deciding review's bounded
+allowance over the quota line. Any other subagent is priority 3, as for
+foreman.py's new authoring.
 
 Admission that cannot answer (it fails, it cannot be imported, or it does not
 say `admitted: claude`) refuses, as it does for foreman.py. A hook input that

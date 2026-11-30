@@ -10,7 +10,7 @@ layout: bullet
 title: A foreman run of a deciding review may carry --deciding-review
 index: process
 index_order: 647
-index_text: Any run of a deciding review that foreman launches, a second run of the same seat on the same tip included, may carry `foreman.py --deciding-review`, which spares it the Go reserve unless the pool is closed and a provider's non-deciding mark, and gives it the bounded allowance over the quota line (`pace-claude-quota.md`), no exemption; a reviewer subagent is deciding by its type and takes no flag (russ, 2026-11-20: "Yes, the second run of a deciding review is part of the deciding review, and may carry a --deciding-review.").
+index_text: Any run of a deciding review that foreman launches, a second run of the same seat on the same tip included, may carry `foreman.py --deciding-review`, which spares it a provider's non-deciding mark and the Go reserve (unless the pool is closed), and gives it the bounded allowance over the quota line (`pace-claude-quota.md`), no exemption; a reviewer subagent is deciding by its type and takes no flag (russ, 2026-11-20: "Yes, the second run of a deciding review is part of the deciding review, and may carry a --deciding-review.").
 ---
 
 **A foreman run of a deciding review may carry `--deciding-review`.** A

@@ -364,8 +364,8 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/one-screen-per-unchained-pool.md)
 - Any run of a deciding review that foreman launches, a second run of the same
   seat on the same tip included, may carry `foreman.py --deciding-review`, which
-  spares it the Go reserve unless the pool is closed and a provider's
-  non-deciding mark, and gives it the bounded allowance over the quota line
+  spares it a provider's non-deciding mark and the Go reserve (unless the pool
+  is closed), and gives it the bounded allowance over the quota line
   (`pace-claude-quota.md`), no exemption; a reviewer subagent is deciding by its
   type and takes no flag (russ, 2026-11-20: "Yes, the second run of a deciding
   review is part of the deciding review, and may carry a --deciding-review.").

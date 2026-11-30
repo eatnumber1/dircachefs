@@ -555,17 +555,19 @@ def outage_rows(tools=TOOLS):
 # below: "For the quota redesign details and the visibility change, I approve
 # it."
 #
-# A pool whose window is a week or longer has a line: LINE_END percent by the
+# A weekly or monthly pool has a line: LINE_END percent by the
 # share of the window gone. A job is admitted while the pool's latest reading
 # is at or under the line plus the job's allowance: none for a worker,
-# COORDINATOR_ALLOWANCE points for a coordinator's turn, so that coordinators
+# coordinator_allowance points for a coordinator's turn, so that coordinators
 # can still dispatch to other pools when their own pool is a little over (or
-# russ's own use has pushed it over). A shorter window (five-hour, daily) is
-# not paced: it admits until its reading says it is used up.
+# russ's own use has pushed it over), and for a deciding review (waited_on).
+# Any other pool (session, daily, credit) is not paced: it admits until its
+# reading says it is used up.
 #
 # The rule reads the meter and nothing else. It estimates no job's cost,
-# reserves nothing and knows no exemption (an outage, a deciding review and
-# a dispatching turn are judged like any job). What runs when the line is
+# reserves no quota and knows no exemption (an outage and a dispatching turn
+# are judged like any job; a deciding review has only the bounded
+# allowance). What runs when the line is
 # crossed finishes; the line is cumulative, so spending over it now is a
 # longer wait later. Each pool is judged alone: a pool that cannot answer
 # refuses its own jobs and no other pool's.
@@ -782,8 +784,8 @@ def admit(pool, history, job, running, now):
 
     The physical checks (the pool's concurrency, one screen at a time on a
     pool no chain draws) and then the one quota rule, quota_refusal:
-    the pool's reading against its line, plus the allowance of a
-    coordinator's turn. Nothing else withholds a job, and no job is
+    the pool's reading against its line, plus the allowance of a job other
+    work waits on (waited_on). Nothing else withholds a job, and no job is
     exempt.
     """
     reason = (concurrency_refusal(
