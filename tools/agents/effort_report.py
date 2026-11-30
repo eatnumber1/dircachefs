@@ -92,6 +92,16 @@ def expand(path):
     return path
 
 
+def home(path):
+    """`path` with a leading ~ made the HOME of the environment; `path`
+    itself where HOME is not set (the reader then says it cannot be
+    read)."""
+    if path is None:
+        return None
+    expanded = expand(path)
+    return path if expanded is None else expanded
+
+
 def parse_time(text):
     """The instant of an ISO time, Z or offset-bearing; a time that names
     no timezone is UTC. Raises ValueError where it is not a time."""
@@ -700,6 +710,15 @@ def main(argv, out, err):
     since = times["--since"]
     until = times.get("--until") or datetime.datetime.now(
         datetime.timezone.utc)
+
+    # The default paths name ~; make them the HOME of the environment.
+    args.decisions_log = home(args.decisions_log)
+    args.pools_history = home(args.pools_history)
+    args.cost_measurements = home(args.cost_measurements)
+    args.sessions = home(args.sessions)
+    args.runs = home(args.runs)
+    args.main_transcripts = home(args.main_transcripts)
+    args.dispatch_ledger = home(args.dispatch_ledger)
 
     pools, pools_note, problem = pools_file(args.pools)
     if problem is not None:
