@@ -40,6 +40,21 @@ stay local. Handoffs are dated snapshots, not replacements for current rules.
 | review-and-land | Hamming (foreman-26; reviews and lands, from 2026-11-08) |
 | orchestrator-process | Weinberg (foreman-27; read-only post-review of Main's transcript; from 2026-11-14) |
 
+## Live state
+
+An effort's `AGENTS.md` holds only what stays true: its scope, links to the
+rules and design notes that bear on it, and a pointer here (row F1282).
+Live state is never written into it; each foreman reads it where it lives:
+
+- Your open rows, in order: the rows listed in
+  [order.tsv](/docs/plan/order.tsv) whose file in `docs/plan/followups/`
+  names you as owner, in that file's order, then your other open rows by
+  number. A row listed with no file yet is written before its work starts.
+  Row F1283 adds `tools/agents/followups.py owned NAME` to print this.
+- Your lanes: `~/.cache/dcfs/lane-owners.md`.
+- Your branches, runs and waits: your handoff file, outside the repository.
+- Main's messages override all three.
+
 ## Backlogs (no foreman yet)
 
 | Backlog | Note |

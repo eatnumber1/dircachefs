@@ -105,6 +105,10 @@ what follows. Phase entries retain the scope and prerequisites.
 
 ## Queue (russ, 2026-10-19: "Yes I approve proposal 2 as a whole.")
 
+**Follow-up rows** are ordered in [order.tsv](order.tsv), one row id per
+line, highest priority first (Main, 2026-11-30, row F1282). The text below
+orders plan steps only.
+
 **Current dispatch order:** use the numbered priority list above the
 milestone table, not the former M0 detail index below. Completed records
 are closed: 25.33b including waitexit (`486772f`, `88b30933`), 25.51
