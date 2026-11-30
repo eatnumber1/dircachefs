@@ -151,6 +151,63 @@ class DeferredLaunchTest(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual(held, [ident])
 
+    def test_update_reason_waits_for_the_folders_lock(self):
+        # A re-run refused again rewrites the record's reason (foreman's
+        # refuse_capacity); the rewrite must not replace a record a sweep or
+        # cancel has loaded, or put one back that they have ended, so it
+        # holds the folder's lock (LOCK) over the load and the write and
+        # waits for a sweep's.
+        ident = self.defer()
+        done = threading.Event()
+
+        def rewrite():
+            deferred_launch.update_reason(self.dir, ident, "again",
+                                          NOW + 20)
+            done.set()
+
+        lock = open(os.path.join(self.dir, deferred_launch.LOCK), "a")
+        self.addCleanup(lock.close)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        self.addCleanup(fcntl.flock, lock, fcntl.LOCK_UN)
+        thread = threading.Thread(target=rewrite)
+        thread.start()
+        self.assertFalse(done.wait(1.0))
+        self.assertEqual(deferred_launch.load(self.dir)[0]["reason"],
+                         "pool over its line")
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        self.assertTrue(done.wait(10))
+        thread.join()
+        self.assertEqual(deferred_launch.load(self.dir)[0]["reason"],
+                         "again")
+
+    def test_remove_waits_for_the_folders_lock(self):
+        # A record ends on an event (a cancel, a sweep's end of it, a
+        # re-run that passes every check); the removal must not race a
+        # sweep's load of the same record, or the sweep's claim of it
+        # (tried_at) would put the record back, so the removal holds the
+        # folder's lock (LOCK) and waits for a sweep's.
+        ident = self.defer()
+        done = threading.Event()
+
+        def drop():
+            deferred_launch.remove(self.dir, ident)
+            done.set()
+
+        lock = open(os.path.join(self.dir, deferred_launch.LOCK), "a")
+        self.addCleanup(lock.close)
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        self.addCleanup(fcntl.flock, lock, fcntl.LOCK_UN)
+        thread = threading.Thread(target=drop)
+        thread.start()
+        self.assertFalse(done.wait(1.0))
+        self.assertTrue(os.path.exists(
+            deferred_launch.record_path(self.dir, ident)))
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        self.assertTrue(done.wait(10))
+        thread.join()
+        self.assertFalse(os.path.exists(
+            deferred_launch.record_path(self.dir, ident)))
+
     def test_two_sweeps_over_one_record_start_it_once(self):
         # The sweeps run through main, the production path; HOME is patched
         # once around both threads, as patch.dict is not thread-safe.

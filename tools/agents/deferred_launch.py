@@ -70,11 +70,16 @@ EXIT_DEFERRED = 4
 CLAIM_SECONDS = 600
 # The idle episodes already told of, by record (idle_pools).
 IDLE_TOLD = ".idle-told.json"
-# The lock a sweep holds for the whole sweep, the idle telling and the walk:
-# the load of a record, the claim (`tried_at`) and the start must not
-# interleave with another sweep's, or the job runs twice or a claim is lost,
-# and two sweeps must not both tell of one idle episode (flock(2): a blocking
-# LOCK_EX waits for the holder, and the kernel drops it when the holder dies).
+# The lock a sweep holds for the whole sweep, the idle telling and the walk,
+# the record writers hold over their load and write (remove, update_reason)
+# and the cancel over its load, removal and tell: the load of a record, the
+# claim (`tried_at`) and the start must not interleave with another sweep's,
+# or the job runs twice or a claim is lost, two sweeps must not both tell of
+# one idle episode, and a rewrite must not replace a record a sweep has
+# loaded or put one back that has ended. A holder never takes it again, so
+# the inner writers (_remove, _update_reason) assume it is held (flock(2): a
+# blocking LOCK_EX waits for the holder, and the kernel drops it when the
+# holder dies).
 LOCK = ".sweep.lock"
 # The environment of the launcher that a re-run needs, so that its end wakes
 # the launcher and not the sweep's own unit.
@@ -268,8 +273,8 @@ def load(dir_):
     return sorted(records, key=lambda r: (r["since"], r["id"]))
 
 
-def remove(dir_, ident):
-    """Whether record `ident` existed."""
+def _remove(dir_, ident):
+    """Whether record `ident` existed; the folder's lock (LOCK) is held."""
     try:
         os.unlink(record_path(dir_, ident))
     except FileNotFoundError:
@@ -277,14 +282,16 @@ def remove(dir_, ident):
     return True
 
 
-def update_reason(dir_, ident, reason, now, entries=None, environ=None):
-    """Whether record `ident` existed; refresh its reason and resolved demand.
+def remove(dir_, ident):
+    """Whether record `ident` existed, with the folder's lock (LOCK) held
+    over the removal: a sweep's load and claim of the record must not
+    interleave with it, or the claim's write would put the record back."""
+    with _folder_lock(dir_):
+        return _remove(dir_, ident)
 
-    A re-picked role may draw different pools. Its previous tried_state
-    describes the old demand and must not suppress the new pick's turn.
-    entries=None leaves demand unchanged. environ=None uses entry_sources'
-    default environment when classifying newly added entries.
-    """
+
+def _update_reason(dir_, ident, reason, now, entries=None, environ=None):
+    """update_reason's load and write; the folder's lock (LOCK) is held."""
     for rec in load(dir_):
         if rec["id"] == ident:
             if entries is not None:
@@ -309,6 +316,22 @@ def update_reason(dir_, ident, reason, now, entries=None, environ=None):
             write(dir_, rec)
             return True
     return False
+
+
+def update_reason(dir_, ident, reason, now, entries=None, environ=None):
+    """Whether record `ident` existed; refresh its reason and resolved
+    demand, with the folder's lock (LOCK) held over the load and the write:
+    the write must not replace a record a sweep or cancel has loaded, or
+    put one back that they have ended.
+
+    A re-picked role may draw different pools. Its previous tried_state
+    describes the old demand and must not suppress the new pick's turn.
+    entries=None leaves demand unchanged. environ=None uses entry_sources'
+    default environment when classifying newly added entries.
+    """
+    with _folder_lock(dir_):
+        return _update_reason(dir_, ident, reason, now, entries=entries,
+                              environ=environ)
 
 
 def model_less_role(rec):
@@ -414,7 +437,7 @@ def _sweep(dir_, now, entry_gone, start, tell, pools=None, state=None):
         gone = [e for e in required
                 if sources.get(e, "chain") == "chain" and entry_gone(e)]
         if gone:
-            remove(dir_, rec["id"])
+            _remove(dir_, rec["id"])
             tell(rec, "deferred launch %s ended: %s is on no model chain"
                  % (rec["id"], ", ".join(gone)))
             done.append((rec["id"], "ended"))
@@ -458,7 +481,7 @@ def _try(dir_, rec, buckets, view, now, started, start, tell, busy="waits"):
         start(rec)
     except OSError as e:
         # A lane freed meanwhile, a script gone: the launch cannot run.
-        remove(dir_, rec["id"])
+        _remove(dir_, rec["id"])
         tell(rec, "deferred launch %s ended: it cannot start (%s)"
              % (rec["id"], e))
         return rec["id"], "failed"
@@ -863,7 +886,7 @@ def main(argv=None, out=sys.stdout, err=sys.stderr, clock=time.time,
         with _folder_lock(dir_):
             for rec in load(dir_):
                 if rec["id"] == args.id:
-                    remove(dir_, args.id)
+                    _remove(dir_, args.id)
                     (tell or tell_launcher)(
                         rec, "deferred launch %s cancelled" % args.id)
                     return 0
