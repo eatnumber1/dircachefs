@@ -14,7 +14,7 @@ linked `testonly` binary, like the other guest test programs.
 
 The guest kernel is `third_party/linux/BUILD.bazel:vmlinuz`; its exact
 release, 6.18.65-0-virt, is recorded by
-`docs/plan/notes/F1131/captures/ltp-locks-guest-green-at-c40462f65.log`.
+`docs/plan/notes/F1131/captures/ltp-guest-green-at-949f4039c.log`.
 Kernel citations here refer to the upstream Linux 6.18.65 source.
 
 Licence: LTP is GPL-2.0 (`COPYING`: "GNU GENERAL PUBLIC LICENSE Version 2,

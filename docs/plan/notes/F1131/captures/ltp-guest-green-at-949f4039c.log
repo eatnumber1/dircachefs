@@ -1,0 +1,449 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //test/qemu:ltp_locks_initramfs_test //test/qemu:ltp_locks_test_ext4 --test_output=all --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-72
+code: 0
+date: 2026-12-01T13:43:56-08:00
+note: guest run of the lock cases through dcfs over ext4 at 949f4039c
+---
+INFO: Invocation ID: a00ddf9c-2a0c-4ad1-a78f-a7a8e102ed49
+Computing main repo mapping: 
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 2 targets (3 packages loaded, 2 targets configured)
+Analyzing: 2 targets (3 packages loaded, 2 targets configured)
+
+Analyzing: 2 targets (68 packages loaded, 1279 targets configured)
+
+Analyzing: 2 targets (105 packages loaded, 6493 targets configured)
+
+Analyzing: 2 targets (125 packages loaded, 9758 targets configured)
+
+Analyzing: 2 targets (125 packages loaded, 10027 targets configured)
+
+INFO: Analyzed 2 targets (128 packages loaded, 10045 targets configured, 1 aspect application).
+[165 / 728] checking cached actions
+[868 / 1,487] [Scann] Compiling test/qemu/ltp_locks_initramfs_test.cc
+INFO: From Executing genrule @@+http_archive+ltp//:configure_run:
+configure: WARNING: missing libacl
+configure: WARNING: missing libacl headers
+configure: WARNING: missing libcrypto
+configure: WARNING: missing openssl headers
+checking for a BSD-compatible install... /bin/install -c
+checking whether sleep supports fractional seconds... yes
+checking filesystem timestamp resolution... 0.01
+checking whether build environment is sane... yes
+checking for amd64-pc-linux-gnu-strip... no
+checking for strip... strip
+checking for a race-free mkdir -p... /bin/mkdir -p
+checking for gawk... gawk
+checking whether make sets $(MAKE)... yes
+checking whether make supports nested variables... yes
+checking xargs -n works... yes
+checking whether UID '1000' is supported by ustar format... yes
+checking whether GID '1000' is supported by ustar format... yes
+checking how to create a ustar tar archive... gnutar
+checking whether to enable maintainer-specific portions of Makefiles... yes
+checking build system type... x86_64-pc-linux-gnu
+checking host system type... x86_64-pc-linux-gnu
+checking for amd64-pc-linux-gnu-gcc... /home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/157/execroot/_main/external/+llvm_distribution+dcfs_llvm/bin/clang --sysroot=/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/157/execroot/_main/external/+llvm_distribution+dcfs_llvm/sysroot -fuse-ld=lld --rtlib=compiler-rt --unwindlib=libunwind
+checking whether the C compiler works... yes
+checking for C compiler default output file name... a.out
+checking for suffix of executables... 
+checking whether we are cross compiling... no
+checking for suffix of object files... o
+checking whether the compiler supports GNU C... yes
+checking whether /home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/157/execroot/_main/external/+llvm_distribution+dcfs_llvm/bin/clang --sysroot=/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/157/execroot/_main/external/+llvm_distribution+dcfs_llvm/sysroot -fuse-ld=lld --rtlib=compiler-rt --unwindlib=libunwind accepts -g... yes
+checking for /home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/157/execroot/_main/external/+llvm_distribution+dcfs_llvm/bin/clang --sysroot=/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/157/execroot/_main/external/+llvm_distribution+dcfs_llvm/sysroot -fuse-ld=lld --rtlib=compiler-rt --unwindlib=libunwind option to enable C11 features... none needed
+checking whether /home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/157/execroot/_main/external/+llvm_distribution+dcfs_llvm/bin/clang --sysroot=/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/157/execroot/_main/external/+llvm_distribution+dcfs_llvm/sysroot -fuse-ld=lld --rtlib=compiler-rt --unwindlib=libunwind understands -c and -o together... yes
+checking whether make supports the include directive... yes (GNU style)
+checking dependency style of /home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/157/execroot/_main/external/+llvm_distribution+dcfs_llvm/bin/clang --sysroot=/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/157/execroot/_main/external/+llvm_distribution+dcfs_llvm/sysroot -fuse-ld=lld --rtlib=compiler-rt --unwindlib=libunwind... none
+checking for amd64-pc-linux-gnu-ar... no
+checking for ar... ar
+checking for amd64-pc-linux-gnu-ranlib... no
+checking for ranlib... ranlib
+checking for amd64-pc-linux-gnu-strip... strip
+checking for bison... :
+checking for amd64-pc-linux-gnu-objcopy... no
+checking for objcopy... objcopy
+checking for /home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/157/execroot/_main/external/+llvm_distribution+dcfs_llvm/bin/clang --sysroot=/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/157/execroot/_main/external/+llvm_distribution+dcfs_llvm/sysroot -fuse-ld=lld --rtlib=compiler-rt --unwindlib=libunwind options needed to detect all undeclared functions... none needed
+checking whether IFLA_NET_NS_PID is declared... yes
+checking whether LANDLOCK_RULE_PATH_BENEATH is declared... yes
+checking whether LANDLOCK_RULE_NET_PORT is declared... yes
+checking whether MADV_MERGEABLE is declared... yes
+checking whether NFTA_CHAIN_ID is declared... yes
+checking whether NFTA_VERDICT_CHAIN_ID is declared... yes
+checking whether PR_CAPBSET_DROP is declared... yes
+checking whether PR_CAPBSET_READ is declared... yes
+checking whether SEM_STAT_ANY is declared... yes
+checking whether IORING_OP_READ is declared... yes
+checking whether IORING_OP_WRITE is declared... yes
+checking for stdio.h... yes
+checking for stdlib.h... yes
+checking for string.h... yes
+checking for inttypes.h... yes
+checking for stdint.h... yes
+checking for strings.h... yes
+checking for sys/stat.h... yes
+checking for sys/types.h... yes
+checking for unistd.h... yes
+checking for aio.h... yes
+checking for asm/ldt.h... yes
+checking for asm/prctl.h... yes
+checking for cpuid.h... yes
+checking for emmintrin.h... yes
+checking for ifaddrs.h... yes
+checking for linux/blkdev.h... yes
+checking for linux/can.h... yes
+checking for linux/cgroupstats.h... yes
+checking for linux/cryptouser.h... yes
+checking for linux/close_range.h... yes
+checking for linux/dccp.h... yes
+checking for linux/fs.h... yes
+checking for linux/futex.h... yes
+checking for linux/genetlink.h... yes
+checking for linux/genhd.h... no
+checking for linux/if_alg.h... yes
+checking for linux/if_ether.h... yes
+checking for linux/if_packet.h... yes
+checking for linux/io_uring.h... yes
+checking for linux/ioprio.h... yes
+checking for linux/keyctl.h... yes
+checking for linux/landlock.h... yes
+checking for linux/lsm.h... yes
+checking for linux/mempolicy.h... yes
+checking for linux/module.h... yes
+checking for linux/mount.h... yes
+checking for linux/netlink.h... yes
+checking for linux/seccomp.h... yes
+checking for linux/securebits.h... yes
+checking for linux/tls.h... yes
+checking for linux/tty.h... yes
+checking for linux/types.h... yes
+checking for linux/userfaultfd.h... yes
+checking for netinet/sctp.h... no
+checking for pthread.h... yes
+checking for sys/epoll.h... yes
+checking for sys/fanotify.h... yes
+checking for sys/inotify.h... yes
+checking for sys/pidfd.h... yes
+checking for sys/prctl.h... yes
+checking for sys/random.h... yes
+checking for sys/shm.h... yes
+checking for sys/timerfd.h... yes
+checking for sys/ustat.h... no
+checking for sys/utsname.h... yes
+checking for sys/xattr.h... yes
+checking for xfs/xqm.h... no
+checking for fts.h... yes
+checking for linux/vm_sockets.h... yes
+checking for cachestat... no
+checking for clone3... no
+checking for close_range... yes
+checking for copy_file_range... yes
+checking for epoll_pwait... yes
+checking for epoll_pwait2... yes
+checking for execveat... yes
+checking for faccessat2... no
+checking for fallocate... yes
+checking for file_getattr... no
+checking for file_setattr... no
+checking for fsconfig... yes
+checking for fsmount... yes
+checking for fsopen... yes
+checking for fspick... yes
+checking for fstatat... yes
+checking for getauxval... yes
+checking for getcontext... yes
+checking for getcpu... yes
+checking for getdents... no
+checking for getdents64... yes
+checking for io_pgetevents... no
+checking for io_uring_setup... no
+checking for io_uring_register... no
+checking for io_uring_enter... no
+checking for kcmp... no
+checking for mallinfo... yes
+checking for mallinfo2... yes
+checking for mallopt... yes
+checking for modify_ldt... yes
+checking for mount_setattr... yes
+checking for move_mount... yes
+checking for name_to_handle_at... yes
+checking for open_tree... yes
+checking for open_tree_attr... no
+checking for openat... yes
+checking for openat2... no
+checking for pidfd_getfd... yes
+checking for pidfd_open... yes
+checking for pidfd_send_signal... yes
+checking for pkey_mprotect... yes
+checking for preadv... yes
+checking for preadv2... yes
+checking for profil... yes
+checking for pwritev... yes
+checking for pwritev2... yes
+checking for quotactl_fd... no
+checking for rand_r... yes
+checking for recvmmsg... yes
+checking for renameat2... yes
+checking for sched_getattr... yes
+checking for sched_getcpu... yes
+checking for sched_setattr... yes
+checking for sendmmsg... yes
+checking for sethostid... yes
+checking for setns... yes
+checking for sigpending... yes
+checking for splice... yes
+checking for statx... yes
+checking for stime... no
+checking for sync_file_range... yes
+checking for syncfs... yes
+checking for tee... yes
+checking for timerfd_create... yes
+checking for timerfd_gettime... yes
+checking for timerfd_settime... yes
+checking for unshare... yes
+checking for ustat... no
+checking for vmsplice... yes
+checking for mkdtemp... yes
+checking for struct iocb.aio_rw_flags... yes
+checking for struct fanotify_event_info_fid.fsid.__val... no
+checking for struct perf_event_mmap_page.aux_head... yes
+checking for struct sigaction.sa_sigaction... yes
+checking for struct statx.stx_mnt_id... yes
+checking for struct statx.stx_dio_mem_align... yes
+checking for struct utsname.domainname... yes
+checking for enum kcmp_type... yes
+checking for enum pedit_header_type... yes
+checking for enum pedit_cmd... yes
+checking whether TCA_PEDIT_PARMS_EX is declared... yes
+checking whether TCA_PEDIT_KEYS_EX is declared... yes
+checking whether TCA_PEDIT_KEY_EX is declared... yes
+checking whether TCA_PEDIT_KEY_EX_HTYPE is declared... yes
+checking whether TCA_PEDIT_KEY_EX_CMD is declared... yes
+checking for struct acct_v3... yes
+checking for struct af_alg_iv... yes
+checking for struct sockaddr_alg... yes
+checking for struct clone_args... no
+checking for struct sched_attr... no
+checking for struct fanotify_event_info_fid... yes
+checking for struct fanotify_event_info_error... yes
+checking for struct fanotify_event_info_header... yes
+checking for struct fanotify_event_info_pidfd... yes
+checking for struct fanotify_event_info_range... no
+checking for struct file_clone_range... yes
+checking for struct file_dedupe_range... yes
+checking for struct procmap_query... yes
+checking for struct file_handle... yes
+checking for struct fs_quota_statv... no
+checking for struct if_nextdqblk... yes
+checking for struct iovec... yes
+checking for struct ipc64_perm... no
+checking for struct loop_config... yes
+checking for struct landlock_path_beneath_attr... yes
+checking for struct landlock_net_port_attr... yes
+checking for struct lsm_ctx... yes
+checking for struct mmsghdr... yes
+checking for struct msqid64_ds... no
+checking for struct rlimit64... yes
+checking for struct semid64_ds... no
+checking for struct shmid64_ds... no
+checking for struct statx... yes
+checking for struct statx_timestamp... yes
+checking for struct termio... yes
+checking for struct tpacket_req3... yes
+checking for struct user_desc... yes
+checking for struct modify_ldt_ldt_s... no
+checking for struct xt_entry_match... yes
+checking for struct xt_entry_target... yes
+checking for struct __kernel_old_timeval... no
+checking for struct __kernel_old_timespec... no
+checking for struct __kernel_timespec... no
+checking for struct __kernel_old_itimerspec... no
+checking for struct __kernel_itimerspec... no
+checking for struct __kernel_old_itimerval... no
+checking for struct futex_waitv... yes
+checking for struct io_uring_clone_buffers... yes
+checking for struct mount_attr... yes
+checking for struct cachestat_range... no
+checking for struct cachestat... no
+checking for struct mnt_id_req.mnt_ns_fd... yes
+checking for struct statmount... yes
+checking for struct statmount.mnt_ns_id... yes
+checking for struct pidfd_info... no
+checking for struct file_attr... no
+checking for struct fsxattr... yes
+checking for struct logical_block_metadata_cap... no
+checking for struct prctl_mm_map... yes
+checking for struct sockaddr_vm... yes
+checking for struct uffdio_move... yes
+checking for struct uffdio_poison... yes
+checking for struct uffdio_writeprotect... yes
+checking for struct keyctl_dh_params... yes
+checking for struct keyctl_kdf_params... yes
+checking for struct keyctl_pkey_query... yes
+checking for struct keyctl_pkey_params... yes
+checking for acl_init in -lacl... no
+checking for sys/acl.h... no
+checking for __atomic_* compiler builtins... yes
+checking for sys/capability.h... no
+checking if /home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/157/execroot/_main/external/+llvm_distribution+dcfs_llvm/bin/clang --sysroot=/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/157/execroot/_main/external/+llvm_distribution+dcfs_llvm/sysroot -fuse-ld=lld --rtlib=compiler-rt --unwindlib=libunwind supports -Wold-style-definition... yes
+checking for __clear_cache... no
+checking for SHA1_Init in -lcrypto... no
+checking for openssl/sha.h... no
+checking whether to define _FORTIFY_SOURCE=2... yes
+checking for kernel-devel... no
+checking for amd64-pc-linux-gnu-pkg-config... no
+checking for pkg-config... /home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/157/execroot/_main/bazel-out/k8-fastbuild/bin/external/+http_archive+ltp/.ltp-configure/bin/pkg-config
+checking pkg-config is at least version 0.9.0... yes
+checking for libmnl... no
+checking for selinux/selinux.h... no
+checking for __sync_add_and_fetch... yes
+checking for libaio.h... no
+checking for io_setup in -laio... no
+checking for linux/fsverity.h... yes
+checking for struct fsverity_enable_arg... yes
+checking whether C compiler accepts -no-pie... yes
+checking whether C compiler accepts -ffixed-ebp... no
+checking for utimensat... yes
+checking for linux/taskstats.h... yes
+checking for struct taskstats.freepages_count... yes
+checking for struct taskstats.nvcsw... yes
+checking for struct taskstats.read_bytes... yes
+checking for libtirpc >= 0.2.4... no
+checking for xdr_char... no
+checking for clnttcp_create... no
+checking whether linker can handle KVM payloads... yes
+checking that generated files are newer than configure... done
+configure: creating ./config.status
+config.status: creating include/mk/config.mk
+config.status: creating include/mk/config-openposix.mk
+config.status: creating include/mk/features.mk
+config.status: creating lib/ltp.pc
+config.status: creating m4/Makefile
+config.status: creating include/config.h
+config.status: executing depfiles commands
+config.status: executing syscalls.h commands
+
+TESTSUITES
+kernel modules: no (kernel: 6.18)
+KVM testsuite: yes
+open posix testsuite: no
+TI-RPC testsuite: no
+
+LIBRARIES
+libacl: no
+libaio: no (aio: no)
+libcap:  (newer: no)
+libcrypto: no (sha: no)
+libmnl: no
+libnuma: no (headers: yes, v2 headers: no)
+libtirpc: no
+glibc SUN-RPC: no
+[1,482 / 1,487] [Prepa] Linking test/qemu/ltp_locks_test_ext4_bin
+[1,485 / 1,488] Testing //test/qemu:ltp_locks_test_ext4; 0s local
+INFO: From Testing //test/qemu:ltp_locks_initramfs_test:
+==================== Test output for //test/qemu:ltp_locks_initramfs_test:
+Running main() from gmock_main.cc
+[==========] Running 3 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 3 tests from LtpLocksInitramfs
+[ RUN      ] LtpLocksInitramfs.OnlyLockCasesShipBesideTheDaemon
+[       OK ] LtpLocksInitramfs.OnlyLockCasesShipBesideTheDaemon (0 ms)
+[ RUN      ] LtpLocksInitramfs.TheRunnerIsTheTestBinary
+[       OK ] LtpLocksInitramfs.TheRunnerIsTheTestBinary (0 ms)
+[ RUN      ] LtpLocksInitramfs.TheBootFloorFitsTheAllowance
+ltp-initramfs: unpacked=80.1MiB (initramfs 76.7 + modules 3.4) compressed=30.7MiB floor=234.9MiB allowance=640MiB
+[       OK ] LtpLocksInitramfs.TheBootFloorFitsTheAllowance (0 ms)
+[----------] 3 tests from LtpLocksInitramfs (1 ms total)
+
+[----------] Global test environment tear-down
+[==========] 3 tests from 1 test suite ran. (1 ms total)
+[  PASSED  ] 3 tests.
+================================================================================
+[1,488 / 1,489] 1 / 2 tests; Testing //test/qemu:ltp_locks_test_ext4; 1s local
+[1,488 / 1,489] 1 / 2 tests; Testing //test/qemu:ltp_locks_test_ext4; 11s local
+[1,488 / 1,489] 1 / 2 tests; Testing //test/qemu:ltp_locks_test_ext4; 30s disk-cache, local
+INFO: From Testing //test/qemu:ltp_locks_test_ext4:
+==================== Test output for //test/qemu:ltp_locks_test_ext4:
+run-qemu.sh: guest timeout 840 s (TEST_TIMEOUT 900, TIMEOUT unset)
+boot: kernel 6.18.65-0-virt
+Running main() from gmock_main.cc
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from LtpLocks
+[ RUN      ] LtpLocks.EveryLockCaseRunsOnceOnTheDcfsMount
+ltp: fcntl05 pass 0.0
+ltp: fcntl09 pass 0.0
+ltp: fcntl10 pass 0.0
+ltp: fcntl11 pass 0.0
+ltp: fcntl13 pass 0.0
+ltp: fcntl14 pass 15.3
+ltp: fcntl15 pass 0.1
+ltp: fcntl16 pass 0.1
+ltp: fcntl17 pass 0.0
+ltp: fcntl18 fail 0.0
+ltp: fcntl18 exited 5:
+  | fcntl18     0  TINFO  :  Using /mnt/ltp-locks/fcntl18/LTP_fcntHjrhn as tmpdir (fuse filesystem)
+  | fcntl18     0  TINFO  :  Enter block 1
+  | fcntl18     1  TPASS  :  Test F_GETLK: for errno EFAULT PASSED
+  | fcntl18     0  TINFO  :  Block 1 PASSED
+  | fcntl18     0  TINFO  :  Exit block 1
+  | fcntl18     0  TINFO  :  Enter block 2
+  | fcntl18     2  TPASS  :  Test F_GETLK: for errno EFAULT PASSED
+  | fcntl18     0  TINFO  :  Block 2 PASSED
+  | fcntl18     0  TINFO  :  Exit block 2
+  | fcntl18     0  TINFO  :  Enter block 3
+  | fcntl18     3  TBROK  :  external/+http_archive+ltp/lib/tst_sig.c:234: unexpected signal SIGSEGV(11) received (pid = 10695).
+  | fcntl18     4  TBROK  :  external/+http_archive+ltp/lib/tst_sig.c:234: Remaining cases broken
+  | fcntl18     3  TFAIL  :  external/+http_archive+ltp/testcases/kernel/syscalls/fcntl/fcntl18.c:139: child returned bad exit status
+  | fcntl18     0  TINFO  :  Block 3 FAILED
+  | fcntl18     0  TINFO  :  Exit block 3
+  | fcntl18     0  TWARN  :  external/+http_archive+ltp/lib/tst_tmpdir.c:340: tst_rmdir: rmobj(/mnt/ltp-locks/fcntl18/LTP_fcntHjrhn) failed: unlinkat(/mnt/ltp-locks/fcntl18/LTP_fcntHjrhn) failed; errno=2: ENOENT
+ltp: fcntl19 pass 0.0
+ltp: fcntl20 pass 0.0
+ltp: fcntl21 pass 0.0
+ltp: fcntl22 pass 0.0
+ltp: fcntl23 pass 0.0
+ltp: fcntl24 pass 0.0
+ltp: fcntl25 pass 0.0
+ltp: fcntl26 pass 0.0
+ltp: fcntl27 pass 0.0
+ltp: fcntl32 pass 0.0
+ltp: fcntl33 pass 0.0
+ltp: fcntl34 pass 0.2
+ltp: fcntl36 pass 7.2
+ltp: flock01 pass 0.0
+ltp: flock02 pass 0.1
+ltp: flock03 pass 0.0
+ltp: flock04 pass 0.0
+ltp: flock06 pass 0.0
+ltp: flock07 pass 1.0
+ltp: SUMMARY cases=29 pass=28 fail=1 skip=0 seconds=24.6
+ltp: dcfs out-of-band warnings: 0
+[       OK ] LtpLocks.EveryLockCaseRunsOnceOnTheDcfsMount (24845 ms)
+[----------] 1 test from LtpLocks (24855 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (24875 ms total)
+[  PASSED  ] 1 test.
+COST cpu_us=18421528 reads=6 writes=314 sectors_read=48 sectors_written=2504 flushes=42 dcfs_reads=6 dcfs_writes=87 dcfs_read_bytes=24576 dcfs_write_bytes=356352 dcfs_vfs_reads=? dcfs_vfs_read_bytes=? dcfs_vfs_writes=? dcfs_vfs_write_bytes=?
+MEM total=608044 min_avail=410156 peak_used=197888 peak_cached=86376 peak_anon=3560 peak_shmem=86308 peak_ramdisks=0 peak_shmem_other=86308 peak_slab=10352 dcfs_hwm=9004 top=dcfs:454:9004 samples=175 up=27.28 reclaim_scans=0 slabs_scanned=0
+DCFS-TEST-EXIT=0
+[   27.675553] reboot: Restarting system
+
+run-qemu.sh: time: guest wall 28.9 s, host CPU 27.4 s (user 26.2, system 1.1), host CPU pressure 2.3 s (8% of the wall)
+run-qemu.sh: cost: dcfs CPU 18.422 s (context: no line for //test/qemu:ltp_locks_test_ext4 in cpu_budgets.txt)
+run-qemu.sh: cost: disk I/O 6 reads, 314 writes, 48 sectors read, 2504 sectors written, 42 flushes; dcfs caused 6 reads (24576 bytes), 87 writes (356352 bytes) (no line for //test/qemu:ltp_locks_test_ext4 in io_budgets.txt)
+run-qemu.sh: guest memory: -m 640, MemTotal 593 MiB, peak in use 193 MiB, lowest MemAvailable 400 MiB
+== RESULT: PASS (28.864s) ==
+================================================================================
+INFO: Found 2 test targets...
+INFO: Elapsed time: 43.517s, Critical Path: 31.20s
+INFO: 15 processes: 1474 action cache hit, 8 disk cache hit, 5 internal, 1 linux-sandbox, 2 local.
+INFO: Build completed successfully, 15 total actions
+//test/qemu:ltp_locks_initramfs_test                                     PASSED in 0.1s
+//test/qemu:ltp_locks_test_ext4                                          PASSED in 30.5s
+
+Executed 2 out of 2 tests: 2 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

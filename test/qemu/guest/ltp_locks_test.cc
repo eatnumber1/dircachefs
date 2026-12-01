@@ -199,7 +199,7 @@ absl::StatusOr<CaseResult> RunCase(std::string_view name,
 
 // The verdict line of one case, and, for a failure, how it ended and the
 // tail of its output (examples copied from
-// docs/plan/notes/F1131/captures/ltp-locks-guest-green-at-c40462f65.log):
+// docs/plan/notes/F1131/captures/ltp-guest-green-at-949f4039c.log):
 //
 //   ltp: fcntl05 pass 0.0
 //   ltp: fcntl18 fail 0.0
@@ -282,7 +282,7 @@ absl::StatusOr<CaseCounts> RunAll(const std::vector<std::string> &cases,
 }
 
 // Every lock case, once, through the mount, then the summary (copied from
-// docs/plan/notes/F1131/captures/ltp-locks-guest-green-at-c40462f65.log):
+// docs/plan/notes/F1131/captures/ltp-guest-green-at-949f4039c.log):
 //
 //   ltp: SUMMARY cases=29 pass=28 fail=1 skip=0 seconds=22.0
 TEST(LtpLocks, EveryLockCaseRunsOnceOnTheDcfsMount) {
