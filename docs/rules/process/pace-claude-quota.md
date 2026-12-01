@@ -68,13 +68,16 @@ Admission (`tools/agents/admission.py check`, whose rule is its
   broken meter only up to its last reading's reset, and after that the
   provider's own limit is the only one.
 - **A Claude login has its own pools.** A pool that names a `config_dir`
-  is that login's alone, and a job is judged by the pools of the login it
-  runs under (its `CLAUDE_CONFIG_DIR`, else `~/.claude`) and no other's,
-  so russ's two subscriptions are two weeks with two lines (russ,
+  is that login's alone, and a pool that names none is every login's. A
+  job checked by its model is judged by the pools of the login it runs
+  under (its `CLAUDE_CONFIG_DIR`, else `~/.claude`) and no other's, so
+  russ's two subscriptions are two weeks with two lines (russ,
   2026-12-01, of spending from his second account: "Yes, proceed as
-  planned."; row F1295). A coordinator's session file names its login
-  (`config_dir`), and its turns and the runs they start use it. A login
-  no pool names has no answer and is refused.
+  planned."; row F1295). A check that names its pool (`--pool`) is
+  judged by that pool alone. A coordinator's session file names its
+  login (`config_dir`), and its turns and the runs they start use it.
+  A model whose every pool is another login's has no answer and is
+  refused.
 
 A refusal by `check` for the line gives the pool's reading, its line and
 when the line reaches the reading. A refusal made after the pools are
@@ -87,12 +90,17 @@ A pool's concurrency limit and
 [one screen at a time](/docs/rules/process/one-screen-per-unchained-pool.md)
 still apply; they are not quota. The line's end, the allowance and the
 length of a stale reading are the constants above `quota_refusal`.
-A pool's `line_early_hours` ends its line that many hours before its
-reset, so that the pool is spent before its window ends although the
-pacing is inexact (russ, 2026-12-01: "runs all quota pools out except
-max2 12h before its expiration. That way there's some room for inaccuracy
-in our pacing."): it is 12 on every pool with a line but the second
-Claude week, in russ's `~/.config/dcfs/pools.toml`.
+A pool's `line_early_hours` in `~/.config/dcfs/pools.toml` (0 when it
+names none) ends its line that many hours before its reset, so that the
+pool is spent before its window ends although the pacing is inexact
+(russ, 2026-12-01: "Let's do a line offset for all quota pools that
+runs all quota pools out except max2 12h before its expiration. That
+way there's some room for inaccuracy in our pacing."). A value that is
+no number of hours from 0 to under the pool's window refuses that
+pool's jobs only. Only a pool with a line has an end to move, and
+"max2" is the second Claude week: both are the Concierge's reading,
+not russ's words. The values russ asked for are set in his file, which
+is outside the tree, so no check reads them.
 A pool's `line_offset` in `~/.config/dcfs/pools.toml` moves its line by
 that many points for every job, up or down, from the next check on. It is
 russ's override: the design the Concierge put to russ on 2026-11-29 gave
