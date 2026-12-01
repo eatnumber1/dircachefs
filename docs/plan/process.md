@@ -3638,9 +3638,10 @@ first.
     for just this week"); then it is 10 again (`RAISED_ALLOWANCE`).
     The line plus the allowance and any `line_offset` never passes the
     line's end (99%), so near a reset the allowance is smaller.
-  - **Any other pool (session, daily, credit, or one with
-    `window_seconds = 0`) is not paced**: it admits until its reading says
-    it is used up.
+  - **Any other pool (session, daily, credit, one with
+    `window_seconds = 0`, or one whose latest reading of its current window
+    names no reset) is not paced**: it admits until its reading says it is
+    used up.
   - **Nothing is exempt.** An outage and a dispatching turn are judged
     like any job, and a second review that no landing waits on has no
     allowance. No quota is reserved, no job's cost is estimated, and
