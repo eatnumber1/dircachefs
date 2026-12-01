@@ -4,16 +4,18 @@
 // genrule :ltp_locks_initramfs_cpio unwraps the two cpio.gz files, because
 // nothing on this host decompresses one -- and checks what
 // guest/ltp_locks_test.cc would otherwise fail on only in the guest: every
-// case of the BUILD's LTP_LOCK_TESTS shipped at /test/data, the dcfs binary
-// beside it, the runner at /test/run. It also holds the guest's allowance to
-// the initramfs boot floor (test/qemu/README.md, "Guest memory": 2 x
-// unpacked + compressed + the kernel's reservation), which the BUILD names
-// per configuration as LTP_ALLOWANCE_MIB. Nothing here needs root or a
-// kernel (docs/rules/style/tests-in-qemu.md).
+// lock case of the MAP table of third_party/ltp/README.md shipped at
+// /test/data, no out-of-scope case, the dcfs binary beside them, the runner
+// at /test/run. It also holds the guest's allowance to the initramfs boot
+// floor (test/qemu/README.md, "Guest memory": 2 x unpacked + compressed + the
+// kernel's reservation), which the BUILD names per configuration as
+// LTP_ALLOWANCE_MIB. Nothing here needs root or a kernel
+// (docs/rules/style/tests-in-qemu.md).
 
 #include <sys/stat.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
@@ -50,8 +52,33 @@ constexpr std::string_view kDataDir = "test/data";
 constexpr std::string_view kRunner = "test/run";
 constexpr std::string_view kDaemon = "test/data/dcfs";
 
+// The 29 lock cases F1131 ships, in LTP's name order (the MAP table of
+// third_party/ltp/README.md, one row per candidate, read from each case's
+// source at the pin's tag 20260930): the POSIX (F_SETLK/F_SETLKW/F_GETLK),
+// OFD (F_OFD_*) and flock lock tests, and the lease cases
+// (F_SETLEASE/F_GETLEASE: leases are locks, fs/locks.c, and knfsd's
+// delegations are leases on the exported file, which dcfs is meant to be
+// exported over NFS).
+constexpr std::string_view kLockCases[] = {
+    "fcntl05", "fcntl09", "fcntl10", "fcntl11", "fcntl13", "fcntl14",
+    "fcntl15", "fcntl16", "fcntl17", "fcntl18", "fcntl19", "fcntl20",
+    "fcntl21", "fcntl22", "fcntl23", "fcntl24", "fcntl25", "fcntl26",
+    "fcntl27", "fcntl32", "fcntl33", "fcntl34", "fcntl36", "flock01",
+    "flock02", "flock03", "flock04", "flock06", "flock07",
+};
+
+// The 15 candidates out of scope (the same table): a fcntl case whose
+// asserts are not about lock calls (F_DUPFD, F_GETFD/F_SETFD,
+// F_GETFL/F_SETFL, F_GETOWN/F_SETOWN, F_SETPIPE_SZ/F_GETPIPE_SZ, F_NOTIFY,
+// F_CREATED_QUERY).
+constexpr std::string_view kOutOfScopeCases[] = {
+    "fcntl01", "fcntl02", "fcntl03", "fcntl04", "fcntl07",
+    "fcntl08", "fcntl12", "fcntl29", "fcntl30", "fcntl31",
+    "fcntl35", "fcntl37", "fcntl38", "fcntl39", "fcntl40",
+};
+
 // A case binary's name, as guest/ltp_locks_test.cc IsCaseName reads it and
-// third_party/ltp/BUILD.ltp names the candidates: "fcntl" or "flock" and two
+// third_party/ltp/BUILD.ltp names the cases: "fcntl" or "flock" and two
 // digits.
 bool IsCaseName(std::string_view name) {
   std::string_view rest = name;
@@ -64,7 +91,7 @@ bool IsCaseName(std::string_view name) {
 }
 
 // The value of the environment variable `name`, which the BUILD's env= sets
-// to an input of this target or to the case list.
+// to an input of this target.
 std::string Env(std::string_view name) {
   const char *value = getenv(std::string(name).c_str());
   if (value == nullptr) {
@@ -171,36 +198,47 @@ uint64_t FileSize(std::string_view path) {
   return static_cast<uint64_t>(st.st_size);
 }
 
-// The case names the BUILD lists, in its LTP_CASES.
-std::vector<std::string> Cases() {
-  return absl::StrSplit(Env("LTP_CASES"), ' ', absl::SkipEmpty());
+// Whether `name` is one of the array `names`.
+template <size_t N>
+bool IsOneOf(std::string_view name, const std::string_view (&names)[N]) {
+  return std::find(names, names + N, name) != names + N;
 }
 
-TEST(LtpLocksInitramfs, EveryCaseIsInTheGuestBesideTheDaemon) {
-  const std::vector<std::string> cases = Cases();
-  ASSERT_FALSE(cases.empty()) << "the BUILD's LTP_CASES is empty";
+TEST(LtpLocksInitramfs, OnlyLockCasesShipBesideTheDaemon) {
   const Archive initramfs = WalkArchive(Env("LTP_INITRAMFS_CPIO"));
   std::vector<std::string> missing;
-  for (const std::string &case_name : cases) {
+  for (std::string_view case_name : kLockCases) {
     if (!HasEntry(initramfs, absl::StrCat(kDataDir, "/", case_name))) {
-      missing.push_back(case_name);
+      missing.push_back(std::string(case_name));
     }
   }
   EXPECT_EQ(missing, std::vector<std::string>())
       << "not shipped into " << kDataDir
-      << "; the BUILD must put every LTP_LOCK_TESTS name in the qemu_cc_test "
-         "data=";
+      << "; the BUILD must put every lock case of the MAP table in the "
+         "qemu_cc_test data=";
+  std::vector<std::string> out_of_scope;
+  for (std::string_view case_name : kOutOfScopeCases) {
+    if (HasEntry(initramfs, absl::StrCat(kDataDir, "/", case_name))) {
+      out_of_scope.push_back(std::string(case_name));
+    }
+  }
+  EXPECT_EQ(out_of_scope, std::vector<std::string>())
+      << "shipped into " << kDataDir
+      << " although out of scope (the MAP table of third_party/ltp/README.md): "
+         "a fcntl case whose asserts are not about lock calls";
   std::vector<std::string> stray;
   for (const Entry &entry : initramfs.entries) {
     std::string_view name = entry.name;
     if (absl::ConsumePrefix(&name, absl::StrCat(kDataDir, "/")) &&
-        IsCaseName(name) &&
-        std::find(cases.begin(), cases.end(), name) == cases.end()) {
+        IsCaseName(name) && !IsOneOf(name, kLockCases) &&
+        !IsOneOf(name, kOutOfScopeCases)) {
       stray.push_back(entry.name);
     }
   }
   EXPECT_EQ(stray, std::vector<std::string>())
-      << "shipped into " << kDataDir << " but not a case of LTP_LOCK_TESTS";
+      << "shipped into " << kDataDir
+      << " but neither a lock case nor a listed out-of-scope case of the MAP "
+         "table";
   EXPECT_TRUE(HasEntry(initramfs, kDaemon))
       << "the daemon is not at " << kDaemon;
 }
