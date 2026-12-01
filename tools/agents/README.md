@@ -1363,7 +1363,7 @@ efforts roster.
 
 ### The live reader (`tell.py --hook`)
 
-```
+```text
 python3 -I tools/agents/tell.py --hook prompt|stop|watch|end [--state-dir DIR]
     [--efforts FILE]
 ```
@@ -1390,11 +1390,12 @@ fail closed. The design is the model `formal/foreman_inbox_live.tla`
   model has read it: the CLI runs the next hook only after), and gives every
   message still queued: at UserPromptSubmit as `additionalContext` ("String
   added to Claude's context alongside the submitted prompt", hooks reference,
-  "UserPromptSubmit decision control"), at Stop as `{"decision": "block",
-  "reason": ...}` ("prevents Claude from stopping"; the reason "Tells Claude
-  why it should continue", "Stop decision control"). A Stop hook gives nothing
-  while `stop_hook_active` is true (the CLI already continues for a Stop hook;
-  it overrides a block after eight in a row, "Stop input"): what came
+  "UserPromptSubmit decision control"), at Stop as
+  `{"decision": "block", "reason": ...}` ("prevents Claude from stopping"; the
+  reason "Tells Claude why it should continue", "Stop decision control"). A
+  Stop hook gives nothing while `stop_hook_active` is true (the CLI already
+  continues for a Stop hook; it overrides a block after eight in a row, "Stop
+  input"): what came
   meanwhile waits for the watcher. The batch and its CLI process (pid and
   start time, man 5 proc) are recorded in `STATE.hook` and its names in
   `STATE.mark`: a CLI that exits before the next reader leaves them queued,

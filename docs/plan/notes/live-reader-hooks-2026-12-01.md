@@ -57,8 +57,8 @@ russ, or Main on his word, and nobody else:
 1. In a lane on main's tip, on a new branch, merge the proposal's `hooks`
    into the settings. `.claude/settings.json` had only `PreToolUse` under
    `hooks` when this was written; check that it still has none of the four
-   events, since jq's `+=` on objects replaces a key that both hold (`man
-   jq`, jq 1.7, "Addition: +": "Objects are added by merging, that is,
+   events, since jq's `+=` on objects replaces a key that both hold
+   (`man jq`, jq 1.7, "Addition: +": "Objects are added by merging, that is,
    inserting all the key-value pairs from both objects into a single combined
    object. If both objects contain a value for the same key, the object on the
    right of the + wins"; "Arithmetic update-assignment": `a op= b` is
@@ -66,7 +66,7 @@ russ, or Main on his word, and nobody else:
    named file and binds an array of the parsed JSON values to the given global
    variable"):
 
-   ```
+   ```sh
    jq --slurpfile p docs/plan/notes/live-reader-hooks-2026-12-01/hooks.json \
        '.hooks += $p[0].hooks' .claude/settings.json >| .review/settings.json
    mv .review/settings.json .claude/settings.json
