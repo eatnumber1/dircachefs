@@ -3674,5 +3674,92 @@ class ClaimRankTest(unittest.TestCase):
                              (3, None, []))
 
 
+class AccountPoolsTest(unittest.TestCase):
+    """A pool that names a config_dir is one Claude login's, and a job is
+    judged by the pools of the login it runs under and no other's (russ,
+    2026-12-01, of spending from his second account: "Yes, proceed as
+    planned."). At NOW the week's line is at 70.7%."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.pools = os.path.join(tmp.name, "pools.toml")
+        self.history = os.path.join(tmp.name, "pools_history.json")
+        self.ledger = os.path.join(tmp.name, "reservations.json")
+        log = mock.patch.object(admission, "DEFAULT_DECISIONS",
+                                os.path.join(tmp.name, "decisions.jsonl"))
+        log.start()
+        self.addCleanup(log.stop)
+        with open(self.pools, "w", encoding="utf-8") as f:
+            f.write('[[pool]]\nname = "Claude week"\nkind = "weekly"\n'
+                    'providers = ["claude"]\nconfig_dir = "~/.claude"\n\n'
+                    '[[pool]]\nname = "Claude week 2"\nkind = "weekly"\n'
+                    'providers = ["claude"]\n'
+                    'config_dir = "~/.claude-2"\n\n'
+                    '[[pool]]\nname = "Gemini week"\nkind = "weekly"\n'
+                    'providers = ["agy"]\n')
+        with open(self.history, "w", encoding="utf-8") as f:
+            json.dump([reading("Claude week", 0, 90.0),
+                       reading("Claude week 2", 0, 5.0),
+                       reading("Gemini week", 0, 10.0)], f)
+
+    def check(self, model, config_dir, *argv):
+        environ = {"HOME": "/home/u"}
+        if config_dir is not None:
+            environ["CLAUDE_CONFIG_DIR"] = config_dir
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, environ, clear=True):
+            code = admission.main(
+                ["check", "--pools", self.pools, "--history", self.history,
+                 "--reservations", self.ledger,
+                 "--now", "2026-11-04T12:00:00Z", "--model", model,
+                 "--priority", "3", *argv], out, err)
+        return code, err.getvalue()
+
+    def test_the_first_login_is_judged_by_its_own_week(self):
+        code, err = self.check("max/claude-opus-5-5", None)
+
+        self.assertEqual(code, 1)
+        self.assertIn("Claude week is at 90.0%", err)
+
+    def test_the_second_login_is_judged_by_its_own_week(self):
+        code, err = self.check("max/claude-opus-5-5", "/home/u/.claude-2")
+
+        self.assertEqual((code, err), (0, ""))
+
+    def test_a_named_account_overrides_the_environment(self):
+        code, err = self.check("max/claude-opus-5-5", "/home/u/.claude-2",
+                               "--account", "/home/u/.claude")
+
+        self.assertEqual(code, 1)
+        self.assertIn("Claude week is at 90.0%", err)
+
+    def test_a_login_no_pool_names_is_no_answer(self):
+        code, err = self.check("max/claude-opus-5-5", "/home/u/.claude-3")
+
+        self.assertEqual(code, admission.NOT_CAPACITY)
+        self.assertIn("no pool of the login /home/u/.claude-3", err)
+
+    def test_a_pool_of_no_login_is_judged_under_every_login(self):
+        code, err = self.check("agy/gemini-4-argon-medium",
+                               "/home/u/.claude-2")
+
+        self.assertEqual((code, err), (0, ""))
+
+    def test_a_waiting_job_keeps_the_login_it_joined_under(self):
+        """The set stores the job's arguments, and another process, under
+        another login, judges them later."""
+        stored = admission.with_account(
+            ["check", "--model", "max/claude-opus-5-5", "--priority", "3"],
+            {"HOME": "/home/u", "CLAUDE_CONFIG_DIR": "/home/u/.claude-2"})
+
+        self.assertEqual(stored[-2:], ["--account", "/home/u/.claude-2"])
+        self.assertEqual(admission.with_account(stored, {"HOME": "/home/u"}),
+                         stored)
+
+    def test_a_deferred_launch_keeps_its_login(self):
+        self.assertIn("CLAUDE_CONFIG_DIR", admission_reservations.LAUNCH_ENV)
+
+
 if __name__ == "__main__":
     unittest.main()

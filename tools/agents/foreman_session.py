@@ -1199,6 +1199,23 @@ def defer(files, reason, keys, unread, reported):
            "admits the turn", reported)
 
 
+def login_environment(files, environ):
+    """`environ` for the session's turns: under the Claude login its state
+    names (`config_dir`, a configuration directory), else under none, which
+    is the CLI's default login. The drainer's own environment is its first
+    sender's, who may run under another login; the turn, the admission that
+    judges it and the runs it starts all take the session's (admission.py
+    account_pools)."""
+    with open(files.state, encoding="utf-8") as f:
+        named = json.load(f).get("config_dir")
+    env = {k: v for k, v in environ.items() if k != "CLAUDE_CONFIG_DIR"}
+    if named:
+        if named.startswith("~"):
+            named = env.get("HOME", "~") + named[1:]
+        env["CLAUDE_CONFIG_DIR"] = os.path.normpath(named)
+    return env
+
+
 def drain_held(files, environ, bins, unread, reported):
     """Runs a turn per listing until one is empty. `unread` gathers the
     keys of turns that ended before their read (the CLI failed to start the
@@ -1211,6 +1228,7 @@ def drain_held(files, environ, bins, unread, reported):
         if interactive(files):
             # Left queued; drain() returns after it releases the lock.
             return
+        environ = login_environment(files, environ)
         turn_env = dict(environ, DCFS_TURN_RESERVATION=os.urandom(16).hex())
         with open(files.state, encoding="utf-8") as f:
             state = json.load(f)

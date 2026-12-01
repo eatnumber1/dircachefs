@@ -170,6 +170,44 @@ def pools_of(model, pools):
                    for route in pool.get("routes", ()))]
 
 
+# The Claude login a job runs under when its environment names none: the
+# CLI's own default configuration directory.
+DEFAULT_ACCOUNT = "~/.claude"
+
+
+def account_path(path):
+    """A login's configuration directory as one comparable path."""
+    full = expand(path)
+    return os.path.normpath(full) if full else path
+
+
+def account_pools(pools, account):
+    """`pools` without those of another Claude login than `account` (a
+    configuration directory; None is DEFAULT_ACCOUNT). A pool that names
+    a `config_dir` is that login's alone: russ's two subscriptions are two
+    weeks with two meters, and a job spends the one its CLAUDE_CONFIG_DIR
+    logs it in to (russ, 2026-12-01, of spending from his second account:
+    "Yes, proceed as planned."). A pool that names none is every
+    login's."""
+    mine = account_path(account or DEFAULT_ACCOUNT)
+    return [pool for pool in pools if "config_dir" not in pool
+            or account_path(pool["config_dir"]) == mine]
+
+
+def with_account(argv, environ):
+    """The arguments `argv` of a check, naming the login `environ` runs
+    it under (--account) unless they name one or `environ` names none.
+    The waiting set stores a job's arguments and another process, perhaps
+    under another login, judges them later: the login is the job's, so it
+    is in the arguments."""
+    named = environ.get("CLAUDE_CONFIG_DIR")
+    if (not named or argv[:1] != ["check"] or any(
+            arg == "--account" or arg.startswith("--account=")
+            for arg in argv)):
+        return list(argv)
+    return list(argv) + ["--account", os.path.normpath(named)]
+
+
 # The --parent that screen_driver.py gives every foreman of Knuth's screens
 # (foreman_launcher, chain_launcher): the screens' row.
 SCREEN_PARENT = "F158"
@@ -848,7 +886,8 @@ def pick_view(model, pools, history, ledger_body, measurements, running, now,
     not read.
     """
     refused, ends, zero = None, [], False
-    for pool in pools_of(model, pools):
+    mine = account_pools(pools, os.environ.get("CLAUDE_CONFIG_DIR"))
+    for pool in pools_of(model, mine):
         refused = (refused or concurrency_refusal(pool, running)
                    or line_refusal(pool, history, {"job_kind": job_kind},
                                    now))
@@ -1275,7 +1314,8 @@ def _waiting_context(key, entry, now, stderr, proc_root=None, exclude_pids=()):
         args, pools, now, diagnostics)
     if selected is None:
         selected, label, provider = (
-            _model_job(args.model, pools) if args.model else
+            _model_job(args.model, account_pools(pools, args.account))
+            if args.model else
             ([pool for pool in pools if pool["name"] == args.pool],
              args.pool, provider_of(args.pool)))
     return {"job": job, "pools": selected, "history": history,
@@ -1522,6 +1562,7 @@ SERVED = 5
 
 
 def main(argv, stdout=sys.stdout, stderr=sys.stderr):
+    argv = with_account(argv, os.environ)
     args = _parse(argv)
     try:
         replay = parse_time(args.now) if args.now is not None else None
@@ -1669,6 +1710,12 @@ def _check_flags(check):
     check.add_argument("--turn", choices=("cold", "warm"), default=None,
                        help="the job is a coordinator's turn: the default "
                        "--job-kind")
+    check.add_argument("--account", default=None,
+                       help="the Claude login the job runs under, a "
+                       "configuration directory (default: the "
+                       "environment's CLAUDE_CONFIG_DIR, else ~/.claude): "
+                       "a pool that names a config_dir judges only its "
+                       "own login's jobs")
     check.add_argument("--deciding", action="store_true",
                        help="the job is a deciding review: it has a "
                        "turn's allowance over its pool's line, and a "
@@ -1828,7 +1875,8 @@ def _check(args, stdout, stderr, replay):
         history))
     if not decision.admitted:
         print("admission: %s" % decision.reason, file=stderr)
-        names = open_pools(pools, history, locked_now)
+        names = open_pools(account_pools(pools, args.account),
+                           history, locked_now)
         if names:
             print("admission: pools open to a worker's job now: %s"
                   % ", ".join(names), file=stderr)
@@ -1859,7 +1907,8 @@ def _judged_pools(args, pools, now, stderr):
         status = _model_refusals(args, pools, now, stderr)
         if status is not None:
             return status, None, None, None
-        return (None, *_model_job(args.model, pools))
+        return (None, *_model_job(
+            args.model, account_pools(pools, args.account)))
     pool = next((p for p in pools if p.get("name") == args.pool), None)
     if pool is None:
         print("admission: no pool named %s, which is no answer: refused"
@@ -1890,6 +1939,11 @@ def _model_refusals(args, pools, now, stderr):
                 pools_of(model, pools)):
             refusal = ("%s matches no pool, so nothing paces it: refused"
                        % model)
+        if not refusal and pools_of(model, pools) and not pools_of(
+                model, account_pools(pools, args.account)):
+            refusal = ("%s has no pool of the login %s, so nothing paces "
+                       "it: refused" % (model, account_path(
+                           args.account or DEFAULT_ACCOUNT)))
         if refusal:
             no_answers.append(refusal)
     availability = model_chain.state_path(args.availability, os.environ)

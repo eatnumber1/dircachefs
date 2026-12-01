@@ -24,11 +24,13 @@ TURN_KIND_PREFIX = "turn/"
 # The job kind of a turn that waits in an inbox, which resumes cold.
 WAITING_TURN_KIND = TURN_KIND_PREFIX + "cold"
 # The launcher environment a waiting launch keeps for its start, so that
-# its end wakes its launcher: deferred_launch.py's LAUNCHER_ENV, which
+# its end wakes its launcher and it runs under its launcher's Claude
+# login: deferred_launch.py's LAUNCHER_ENV, which
 # imports this module, so the names are repeated here and a test pins the
 # two equal. None of them is a credential.
 LAUNCH_ENV = ("DCFS_DISPATCHER_STATE", "DCFS_DISPATCHER",
-              "DCFS_COORDINATOR", "DCFS_WORK_CLAIMS", "DCFS_TURN_RESERVATION")
+              "DCFS_COORDINATOR", "DCFS_WORK_CLAIMS", "DCFS_TURN_RESERVATION",
+              "CLAUDE_CONFIG_DIR")
 # A routed waiting launch keeps the original argv beside its admitted route.
 ROUTING_ENV = ("DCFS_ORIGINAL_ARGV",)
 LAUNCH_FIELDS = ("argv", "cwd", "notify", "env", "step", "parent", "sources")

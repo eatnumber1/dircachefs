@@ -67,6 +67,14 @@ Admission (`tools/agents/admission.py check`, whose rule is its
   window reset, until the meter reads again: the day-old refusal holds a
   broken meter only up to its last reading's reset, and after that the
   provider's own limit is the only one.
+- **A Claude login has its own pools.** A pool that names a `config_dir`
+  is that login's alone, and a job is judged by the pools of the login it
+  runs under (its `CLAUDE_CONFIG_DIR`, else `~/.claude`) and no other's,
+  so russ's two subscriptions are two weeks with two lines (russ,
+  2026-12-01, of spending from his second account: "Yes, proceed as
+  planned."; row F1295). A coordinator's session file names its login
+  (`config_dir`), and its turns and the runs they start use it. A login
+  no pool names has no answer and is refused.
 
 A refusal by `check` for the line gives the pool's reading, its line and
 when the line reaches the reading. A refusal made after the pools are

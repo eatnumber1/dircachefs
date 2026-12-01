@@ -57,6 +57,47 @@ print("admitted: " + model)
 """
 
 
+class LoginEnvironmentTest(unittest.TestCase):
+    """A coordinator's turns, and the runs they start, use the Claude login
+    its session file names (russ, 2026-12-01, of spending from his second
+    account: "Yes, proceed as planned."), whoever's send started its
+    drainer."""
+
+    def files(self, **state):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        files = foreman_session.Files(os.path.join(tmp.name, "s.json"))
+        with open(files.state, "w", encoding="utf-8") as f:
+            json.dump(dict(state, lane="/lane", backend="claude"), f)
+        return files
+
+    def test_a_session_that_names_a_login_runs_under_it(self):
+        files = self.files(config_dir="~/.claude-2")
+
+        env = foreman_session.login_environment(
+            files, {"HOME": "/home/u", "PATH": "/bin"})
+
+        self.assertEqual(env, {"HOME": "/home/u", "PATH": "/bin",
+                               "CLAUDE_CONFIG_DIR": "/home/u/.claude-2"})
+
+    def test_a_session_that_names_none_drops_its_senders_login(self):
+        files = self.files()
+
+        env = foreman_session.login_environment(
+            files, {"HOME": "/home/u",
+                    "CLAUDE_CONFIG_DIR": "/home/u/.claude-2"})
+
+        self.assertEqual(env, {"HOME": "/home/u"})
+
+    def test_a_named_login_replaces_its_senders(self):
+        files = self.files(config_dir="/home/u/.claude-2")
+
+        env = foreman_session.login_environment(
+            files, {"HOME": "/home/u", "CLAUDE_CONFIG_DIR": "/elsewhere"})
+
+        self.assertEqual(env["CLAUDE_CONFIG_DIR"], "/home/u/.claude-2")
+
+
 class SpendNoteTest(unittest.TestCase):
     """A coordinator sees what its own turns cost (russ, 2026-11-29, of
     the quota redesign's visibility change: "I approve it")."""

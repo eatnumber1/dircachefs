@@ -69,7 +69,8 @@ IDLE_TOLD = ".idle-told.json"
 # The environment of the launcher that a re-run needs, so that its end wakes
 # the launcher and not the sweep's own unit.
 LAUNCHER_ENV = ("DCFS_DISPATCHER_STATE", "DCFS_DISPATCHER",
-                "DCFS_COORDINATOR", "DCFS_WORK_CLAIMS", "DCFS_TURN_RESERVATION")
+                "DCFS_COORDINATOR", "DCFS_WORK_CLAIMS", "DCFS_TURN_RESERVATION",
+                "CLAUDE_CONFIG_DIR")
 
 
 def directory(path):
