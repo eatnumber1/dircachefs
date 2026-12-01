@@ -1540,7 +1540,7 @@ Each pool of the job is asked three things: its concurrency limit, one
 screen at a time on a pool no chain draws, and the one quota rule, the
 pool's latest meter reading against its line ("The quota rule" below;
 [the rule](../../docs/rules/process/pace-claude-quota.md)). Nothing is
-priced or reserved in points, and no job is exempt. It decides at
+priced or reserved in points, and no job is exempt. `check` decides at
 dispatch and never stops a running job. `foreman.py` asks it
 (`--admission-cmd`) about the run's
 model_chain entries, the worker's and the review's when the run reviews

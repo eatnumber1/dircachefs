@@ -2557,8 +2557,8 @@ class CommandTest(unittest.TestCase):
         self.assertIn("admitted", out)
 
     def test_a_flag_of_a_rule_before_the_quota_rule_is_unrecognized(self):
-        # F1276: check no longer accepts the flags of the rules before
-        # the quota rule; an unknown flag is an error, exit 2.
+        # check refuses each flag of the rules before the quota rule as
+        # an unrecognized argument, exit 2.
         for flag in ("--queued-at", "--queued", "--dispatching-turn",
                      "--cost-bound-points", "--cost-measurements",
                      "--work-expiry", "--service-seconds",
@@ -2568,8 +2568,8 @@ class CommandTest(unittest.TestCase):
                 # The parser's error goes to sys.stderr, not to the
                 # stream main is given.
                 err = io.StringIO()
-                with mock.patch("sys.stderr", err), \
-                        self.assertRaises(SystemExit) as raised:
+                with (mock.patch("sys.stderr", err),
+                      self.assertRaises(SystemExit) as raised):
                     self.run_main("--pool", "Claude week", "--priority",
                                   "3", flag, "x")
                 self.assertEqual(raised.exception.code, 2)

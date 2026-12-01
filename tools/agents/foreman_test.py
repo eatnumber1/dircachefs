@@ -12059,8 +12059,8 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(call[call.index("--coordinator") + 1], "gray")
 
     def test_a_job_asks_admission_with_no_flag_of_a_rule_before_the_quota(self):
-        # F1276: admission.py no longer accepts the flags of the rules
-        # before the quota rule, so the check names none of them.
+        # A job's check names no flag of the rules before the quota rule,
+        # which admission.py refuses.
         self._gated(reserve_entry(10.0), admission_cmd=self._admission(0),
                     env={"DCFS_DISPATCHER_STATE":
                          "/s/foreman-17.session.json",

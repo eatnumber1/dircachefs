@@ -85,7 +85,7 @@ Executed 3 out of 3 tests: 3 fail locally.
 They pass on the rebased branch, where every small and medium test of
 `//tools/...` passes (`captures/green_tip.log`, run with
 `--test_size_filters=small,medium` so that `foreman_test` runs too, at
-the commit before the one that adds the capture, as its header records):
+the tip's parent, as its header records):
 
 ```capture=docs/plan/notes/f1276-ignored-flags/captures/green_tip.log
 Executed 187 out of 187 tests: 187 tests pass.
