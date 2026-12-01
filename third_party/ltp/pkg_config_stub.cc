@@ -7,7 +7,7 @@
 // (--atleast-pkgconfig-version) yes and everything else (--exists libmnl)
 // no, so have_libmnl=no; no C source of lib/ or the tests uses libmnl, so
 // the answer costs nothing. The C++-over-shell rule: a new tool is a
-// checked C++ binary, not a program written and compiled in the genrule.
+// C++ binary, not a program written and compiled in the genrule.
 
 #include <cstring>
 

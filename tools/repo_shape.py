@@ -3767,7 +3767,7 @@ LTP_FCNTL15_FACTS = (
 
 def ltp_overlay(root):
     """F1131: the LTP pin's overlay (third_party/ltp/) is well formed: its
-    BUILD file wraps at 80 columns, its pkg-config stub is a checked C++
+    BUILD file wraps at 80 columns, its pkg-config stub is an in-tree C++
     cc_binary that the configure genrule copies from its tools (no C
     written and compiled in the genrule), and the README's fcntl15 MAP
     entry says what fcntl15.c asserts; a file the check cannot read is a
@@ -3798,26 +3798,42 @@ def ltp_overlay(root):
 
 
 def ltp_stub(tree, root):
-    """The pkg-config stub of the LTP overlay is a checked C++ cc_binary
+    """The pkg-config stub of the LTP overlay is an in-tree C++ cc_binary
     named pkg_config whose .cc srcs are in the tree, and the configure
     genrule names it in its tools and copies it from there into the
     configure tree's bin/."""
     problems = []
-    stubs = build_calls(tree, "cc_binary", "pkg_config")
+    stub_build = "third_party/ltp/BUILD.bazel"
+    build = read_text_or_none(root, stub_build)
+    if build is None:
+        return [problem(
+            stub_build, "is missing or unreadable",
+            "restore the in-tree pkg_config target", LTP_STUB_RULE)]
+    try:
+        stub_tree = ast.parse(build)
+    except (SyntaxError, ValueError) as error:
+        return [problem(
+            stub_build, "does not parse: %s" % error,
+            "make it parse", LTP_STUB_RULE)]
+    stubs = build_calls(stub_tree, "cc_binary", "pkg_config")
     if len(stubs) != 1:
         problems.append(problem(
-            LTP_BUILD,
+            stub_build,
             "%d cc_binary calls named pkg_config, want 1 (the pkg-config "
             "stub)" % len(stubs),
             "make the stub a cc_binary named pkg_config with a .cc src",
             LTP_STUB_RULE))
     else:
+        if not stubs[0].get("testonly"):
+            problems.append(problem(
+                stub_build, "the pkg_config stub is not testonly",
+                "mark the stub testonly", LTP_STUB_RULE))
         srcs = stubs[0].get("srcs")
         if not (isinstance(srcs, (list, tuple)) and srcs and
                 all(isinstance(src, str) and src.endswith(".cc")
                     for src in srcs)):
             problems.append(problem(
-                LTP_BUILD,
+                stub_build,
                 "the pkg_config stub's srcs is %s, not a literal list of "
                 ".cc files" % ("missing" if srcs is None else "an "
                                "expression"),
@@ -3830,6 +3846,7 @@ def ltp_stub(tree, root):
                         "third_party/ltp/" + src,
                         "is named by the pkg_config stub but missing",
                         "add the stub's .cc source", LTP_STUB_RULE))
+    stub_label = "@dircachefs//third_party/ltp:pkg_config"
     rules = build_calls(tree, "genrule", "configure_run")
     if len(rules) != 1:
         problems.append(problem(
@@ -3840,19 +3857,19 @@ def ltp_stub(tree, root):
     else:
         tools = rules[0].get("tools")
         if not (isinstance(tools, (list, tuple)) and
-                ":pkg_config" in tools):
+                stub_label in tools):
             problems.append(problem(
                 LTP_BUILD,
-                "the configure genrule's tools do not name :pkg_config, "
-                "so the stub is not a declared tool",
-                "add :pkg_config to the genrule's tools", LTP_STUB_RULE))
+                "the configure genrule's tools do not name %s, "
+                "so the stub is not a declared tool" % stub_label,
+                "add %s to the genrule's tools" % stub_label, LTP_STUB_RULE))
         cmd = rules[0].get("cmd")
-        if not (isinstance(cmd, str) and "location :pkg_config" in cmd):
+        if not (isinstance(cmd, str) and "location " + stub_label in cmd):
             problems.append(problem(
                 LTP_BUILD,
                 "the configure genrule's cmd does not copy the stub from "
-                "$(location :pkg_config), so the stub is written or "
-                "compiled in the genrule",
+                "$(location %s), so the stub is written or "
+                "compiled in the genrule" % stub_label,
                 "copy the stub from its tools into the configure tree",
                 LTP_STUB_RULE))
     return problems

@@ -1,5 +1,15 @@
 # SPDX-License-Identifier: MIT
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
 exports_files([
     "BUILD.ltp",
-    "0001-pkg-config-stub.patch",
 ])
+
+# configure needs pkg-config even when none of its optional libs is used.
+cc_binary(
+    name = "pkg_config",
+    testonly = True,
+    srcs = ["pkg_config_stub.cc"],
+    linkstatic = True,
+    visibility = ["//visibility:public"],
+)

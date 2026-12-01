@@ -44,10 +44,10 @@ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 #     pkg-config is absent; the stub answers the version check yes and
 #     --exists libmnl no, so have_libmnl=no. HAVE_LIBMNL then sits in
 #     config.h unreferenced: no C source of lib/ or the tests uses it, so
-#     the answer costs nothing. The stub is a checked C++ cc_binary
-#     (:pkg_config, pkg_config_stub.cc) the genrule copies from its tools
+#     the answer costs nothing. The stub is an in-tree C++ cc_binary
+#     (//third_party/ltp:pkg_config) the genrule copies from its tools
 #     into the configure tree's bin/ (the C++-over-shell rule: a new tool
-#     is a checked C++ binary, not a program written and compiled in the
+#     is a C++ binary, not a program written and compiled in the
 #     genrule).
 #   - --host=amd64-pc-linux-gnu: config.sub normalizes it to
 #     x86_64-pc-linux-gnu; ltp-host-cpu.m4 maps amd64 to HOST_CPU=x86_64,
@@ -96,7 +96,7 @@ genrule(
         # -fuse-ld=lld: clang finds ld.lld in its own directory.
         "@dcfs_llvm//:ld",
         # The pkg-config stub, copied to $$T/bin by the cmd.
-        ":pkg_config",
+        "@dircachefs//third_party/ltp:pkg_config",
     ],
     outs = [
         "config.h",
@@ -121,10 +121,11 @@ genrule(
             cp $$f $$T/$$r
         done
         mkdir -p $$T/bin
-        # The pkg-config stub, a checked C++ binary (:pkg_config, the
+        # The pkg-config stub, an in-tree C++ binary (the
         # C++-over-shell rule): the version check yes, everything else
         # (the libmnl --exists) no.
-        cp "$(location :pkg_config)" "$$T/bin/pkg-config"
+        cp "$(location @dircachefs//third_party/ltp:pkg_config)" \
+            "$$T/bin/pkg-config"
         # Absolute: configure cd's into $$T before running its probes. The
         # flags are the toolchain's clang.cfg (third_party/llvm/llvm.bzl).
         export CC="$$PWD/$(location @dcfs_llvm//:bin/clang)"
@@ -140,15 +141,6 @@ genrule(
         echo "#define LTP_VERSION \\"$$(cat VERSION)\\"" > $$OUT/ltp-version.h
         rm -rf $$T
     """,
-)
-
-# The pkg-config stub (the genrule's PATH comment says why it exists):
-# the version check yes, everything else (the libmnl --exists) no.
-cc_binary(
-    name = "pkg_config",
-    testonly = 1,
-    srcs = ["pkg_config_stub.cc"],
-    linkstatic = True,
 )
 
 # The generated headers, resolvable by the names the sources include them by

@@ -34,19 +34,17 @@ What is here:
   one action, in the sandbox, to produce the generated headers. `:config`
   makes them resolvable by the names the sources include them by; `:lib` is
   LTP's test library (`lib/`, the `libltp.a` of LTP's own build);
-  `:pkg_config` is the pkg-config stub the configure genrule copies to
+  `//third_party/ltp:pkg_config` is the stub the configure genrule copies to
   PATH (below); the 29 `cc_binary` targets are the lock cases of the MAP
   table (below), each one binary, statically linked (dynamically under the
   sanitizer configurations, like xfstests and pjdfstest), all `testonly`,
   named as LTP names them: `fcntl05`, `fcntl09`-`fcntl11`, `fcntl13`-
   `fcntl27`, `fcntl32`, `fcntl33`, `fcntl34`, `fcntl36` (23) and `flock01`-
   `flock04`, `flock06`, `flock07` (6).
-- `BUILD.bazel`: exports the overlay.
-- `pkg_config_stub.cc`: the pkg-config stub that `:pkg_config` builds
-  (the C++-over-shell rule: a new tool is a checked C++ binary);
-  `0001-pkg-config-stub.patch` adds it to the fetched tree, because the
-  release tarball has no pkg-config and configure fails fatally when none
-  is on the PATH (below).
+- `BUILD.bazel`: exports the overlay and builds the test-only in-tree
+  `:pkg_config` tool from `pkg_config_stub.cc`. The release tarball has no
+  pkg-config and configure fails fatally when none is on PATH (below).
+  The stub is not covered by the repository's clang-tidy or format checks.
 
 What is not built, and why (the same list is in the header comment of
 `BUILD.ltp`):
@@ -65,10 +63,6 @@ What is not built, and why (the same list is in the header comment of
 
 What is changed in the fetched tree:
 
-- `pkg_config_stub.cc` is added (MODULE.bazel's `patches`): the release
-  tarball has no pkg-config, and the pre-generated configure fails fatally
-  when none is on the PATH, so the overlay's `:pkg_config` cc_binary is
-  built from it and the genrule copies it to the front of the PATH (above).
 - `testcases/open_posix_testsuite/BUILD` is removed (MODULE.bazel's
   `patch_cmds`, the same way the tcl archive removes compat/zlib's upstream
   Bazel files): it is a plain-text build-notes document, but a file named
@@ -101,9 +95,9 @@ How the configure is run (the genrule is hermetic):
   configure inlines the pkg-config check and fails fatally when
   pkg-config is absent; the stub answers the version check yes and
   `--exists libmnl` no, so `have_libmnl=no` (non-fatal). The stub is a
-  checked C++ `cc_binary` (`:pkg_config`, `pkg_config_stub.cc`) that the
+  C++ `cc_binary` (`//third_party/ltp:pkg_config`) that the
   genrule copies from its `tools` into the configure tree's `bin/` (the
-  C++-over-shell rule: a new tool is a checked C++ binary, not a program
+  C++-over-shell rule: a new tool is a C++ binary, not a program
   written and compiled in the genrule).
 - **Flags**: `--host=amd64-pc-linux-gnu` (config.sub normalizes it to
   `x86_64-pc-linux-gnu`; ltp-host-cpu.m4 maps amd64 to `HOST_CPU=x86_64`,
