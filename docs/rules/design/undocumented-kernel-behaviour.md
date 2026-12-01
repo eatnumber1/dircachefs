@@ -13,20 +13,23 @@ index_order: 65
 index_text: A design relies on kernel behaviour no documented API promises only when no documented API gives the feature, no redesign avoids it without costing another requirement, and kernel facts tests pin it (russ, 2026-11-30).
 ---
 
-- **Undocumented kernel behaviour only when nothing else serves** (russ,
-  2026-11-30, to Brooks in the 24.8 and F1287 discussion: "As a general
-  rule, it's ok to rely on kernel facts (1) only when no documented API is
-  available for that feature, (2) there's no redesign available to us that
-  avoids the undocumented feature (or alternatively no redesign available
-  that doesn't compromise on other requirements such as not adding
-  additional I/O), and (3) robust kernel facts tests get built."). A kernel
-  fact here is a behaviour of the kernel that no documented API promises,
-  such as ext4 committing the whole journal on a directory's fsync, or which
-  descriptor receives a one-time `EIO`. A design that relies on one says in
-  the design text, where it relies on it, why each of the three holds: the
-  documented API it looked for, the redesign it weighed and the requirement
-  that redesign would cost, and the `kernel_facts_test` case that pins the
-  behaviour ([kernel invariants are
-  pinned](/docs/rules/style/kernel-invariants-pinned.md)), cited as [the
-  kernel citation form](/docs/rules/style/kernel-citation-form.md) says.
-  A check that each such citation names its test is row F1291.
+**Undocumented kernel behaviour only when nothing else serves** (russ,
+2026-11-30, to Brooks in the step 24.8 discussion: "As a general rule,
+it's ok to rely on kernel facts (1) only when no documented API is
+available for that feature, (2) there's no redesign available to us that
+avoids the undocumented feature (or alternatively no redesign available
+that doesn't compromise on other requirements such as not adding
+additional I/O), and (3) robust kernel facts tests get built.").
+
+How to apply (Church's reading, 2026-11-30, not russ's words): a kernel
+fact here is a behaviour of the kernel that no documented API promises,
+such as ext4 committing the whole journal on a directory's fsync, or which
+descriptor receives a one-time `EIO`. A paragraph of the design that
+relies on one links this rule and says why each of the three holds: the
+documented API it looked for, the redesigns it weighed, if any, and the
+requirement each would cost, and the case that pins the behaviour, named
+as `test/qemu/guest/kernel_facts_test.cc:CASE` ([kernel invariants are
+pinned](/docs/rules/style/kernel-invariants-pinned.md); the case cites
+the kernel as [how to cite the
+kernel](/docs/rules/style/kernel-citation-form.md) says). The check that
+each such paragraph names a case that exists is row F1291.
