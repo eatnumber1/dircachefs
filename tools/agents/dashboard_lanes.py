@@ -51,6 +51,7 @@ import collections
 import dataclasses
 import datetime
 import fcntl
+import functools
 import glob
 import json
 import os
@@ -409,7 +410,37 @@ POOLS_SEED = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 
 
 def configured_meters(env):
-    """The meters a pool of the merged pools.toml names (F1234).
+    """The meters a pool of the merged pools.toml names (F1234):
+    configured_pools' first."""
+    return configured_pools(env)[0]
+
+
+# The login of a Claude meter read that names none: its caller's.
+INHERITED_LOGIN = None
+
+
+def claude_logins(env):
+    """The Claude logins the quota read reads, each with the rows its
+    panel fills: [(config_dir, {panel row: quota.json row})] (F1295).
+
+    A `claude_usage` pool that names a `config_dir` is read under that
+    login, and its panel row (`panel`, else its `reading`) is written as
+    its `reading`: two subscriptions are two panels with the same row
+    names. When no pool names a login, one read under the caller's fills
+    CLAUDE_WINDOWS, as before."""
+    logins = {}
+    for pool in configured_pools(env)[1]:
+        if (pool.get("meter") == "claude_usage" and pool.get("config_dir")
+                and pool.get("reading")):
+            logins.setdefault(pool["config_dir"], {})[
+                pool.get("panel", pool["reading"])] = pool["reading"]
+    return sorted(logins.items()) or [
+        (INHERITED_LOGIN, {name: name for name in CLAUDE_WINDOWS})]
+
+
+def configured_pools(env):
+    """(meters, pools) of the merged pools.toml: the set of the pools'
+    `meter` values and the pools' tables (F1234).
 
     The pools are those of $DCFS_POOLS, or else of
     ~/.config/dcfs/pools.toml, over the seed's,
@@ -443,11 +474,11 @@ def configured_meters(env):
                 raise
             local = {}
         pools = local["pool"] if "pool" in local else raw.get("pool", [])
-        return {pool.get("meter") for pool in pools}
+        return {pool.get("meter") for pool in pools}, pools
     except (OSError, ValueError, AttributeError, TypeError) as e:
         env.stderr.write("dashboard_lanes: cannot read the pools (%s): "
                          "every meter runs\n" % e)
-        return None
+        return None, []
 
 
 def runs_meter(meters, meter):
@@ -1053,10 +1084,28 @@ def week_reading_ok(budget, reading, env, pool, reset_times):
     return False
 
 
-def read_claude_meter(env, runner):
-    """The text of Claude's /usage panel; None if it could not be read."""
+def read_claude_meter(env, runner, login=INHERITED_LOGIN):
+    """The text of Claude's /usage panel; None if it could not be read.
+
+    `login` is the configuration directory of the login to read (F1295),
+    else the caller's. The default login, ~/.claude, is read with no
+    CLAUDE_CONFIG_DIR: naming it would move the CLI's own .claude.json.
+    A named login's CLI runs in the main checkout, which russ trusts
+    under every login; HOME he may not."""
+    cmd = ["python3", "-I", "tools/agents/claude_usage.py"]
+    if login is not INHERITED_LOGIN:
+        home = env.environ.get("HOME") or os.path.expanduser("~")
+        path = os.path.normpath(
+            home + login[1:] if login.startswith("~") else login)
+        child = {name: value for name, value in os.environ.items()
+                 if name != "CLAUDE_CONFIG_DIR"}
+        if path != os.path.normpath(os.path.join(home, ".claude")):
+            child["CLAUDE_CONFIG_DIR"] = path
+        # run_meter's own `env` is the dashboard's, not the child's.
+        runner = functools.partial(runner, env=child)
+        cmd += ["--cwd", env.main_repo]
     return run_meter(
-        ["python3", "-I", "tools/agents/claude_usage.py"],
+        cmd,
         runner,
         env,
         cwd=env.main_repo,
@@ -1253,7 +1302,12 @@ def window_open(pool, row, now_dt, env):
 def quota(env):
     runner = getattr(env, "runner", None) or subprocess.run
     meters, read = meter_reads(env, runner)
-    claude_out = read("claude_usage", read_claude_meter)
+    claude_outs = [
+        (rows_of, read("claude_usage", lambda env, runner, login=login:
+                       read_claude_meter(env, runner, login)))
+        for login, rows_of in claude_logins(env)]
+    claude_rows = {row for rows_of, _ in claude_outs
+                   for row in rows_of.values()}
     agy_out = read("agy", read_agy_meter)
     codex_out = read("codex", read_codex_meter)
     go_out = read("opencode_go", read_go_meter)
@@ -1266,8 +1320,9 @@ def quota(env):
     # a row of a meter no pool names.
     by_pool = {r["pool"]: r for r in existing
                if isinstance(r, dict) and "pool" in r
-               and r["pool"] in POOL_ORDER
-               and runs_meter(meters, ROW_METERS[r["pool"]])}
+               and (r["pool"] in POOL_ORDER or r["pool"] in claude_rows)
+               and runs_meter(meters, ROW_METERS.get(r["pool"],
+                                                     "claude_usage"))}
     kept_week = by_pool.get("Claude week")
     if kept_week is not None and "read_at" not in kept_week:
         # Written before rows said when they were read: the file's time
@@ -1281,14 +1336,20 @@ def quota(env):
     budget = load_json(env.path("budget.json"), [])
     refused = False
     claude_parsed = False
-    if claude_out is not None:
+    for rows_of, claude_out in claude_outs:
+        if claude_out is None:
+            continue
         reset_times = recorded_resets(env, "Claude week")
         try:
             stale = []
             rows = parse_claude_usage(claude_out, env, stale=stale)
+            # The login's panel rows under the names its pools give them.
+            rows = [dict(r, pool=rows_of[r["pool"]]) for r in rows
+                    if r["pool"] in rows_of]
+            stale = [rows_of[name] for name in stale if name in rows_of]
             # A stale panel showed its pool, so its row is not dropped as
             # unreported; window_open still drops it once its reset passed.
-            drop_unreported(by_pool, CLAUDE_WINDOWS,
+            drop_unreported(by_pool, tuple(rows_of.values()),
                             [r["pool"] for r in rows] + stale)
             for r in rows:
                 if r["pool"] == "Claude week":

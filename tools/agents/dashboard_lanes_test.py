@@ -3200,6 +3200,85 @@ class QuotaCommandTest(Fixture):
         self.assertEqual(budget[3], plan[2])
 
 
+class LoginMeterTest(QuotaCommandTest):
+    """Each Claude login's panel is read under that login and written to
+    the rows its pools name (russ, 2026-12-01, of spending from his second
+    account: "Yes, proceed as planned."; row F1295)."""
+
+    SECOND_PANEL = ("Current week (all models)\n"
+                    "\u2588 2% used\n"
+                    "Resets Oct 23, 11pm (America/Los_Angeles)\n")
+
+    def setUp(self):
+        super().setUp()
+        path = os.path.join(os.path.dirname(self.dash), "pools.toml")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write('[[pool]]\nname = "Claude week"\nkind = "weekly"\n'
+                    'meter = "claude_usage"\nreading = "Claude week"\n'
+                    'config_dir = "~/.claude-2"\n\n'
+                    '[[pool]]\nname = "Claude week 2"\nkind = "weekly"\n'
+                    'meter = "claude_usage"\nreading = "Claude week 2"\n'
+                    'panel = "Claude week"\nconfig_dir = "~/.claude"\n')
+        self.env.environ.update(DCFS_POOLS=path, HOME="/home/u")
+        self.logins = []
+        self.second_fails = False
+        every = self.env.runner
+
+        def runner(cmd, **kwargs):
+            if cmd[:3] != ["python3", "-I", "tools/agents/claude_usage.py"]:
+                return every(cmd, **kwargs)
+            self.assertEqual(cmd[3:], ["--cwd", self.main_repo])
+            login = kwargs["env"].get("CLAUDE_CONFIG_DIR")
+            self.logins.append(login)
+            if login is None and self.second_fails:
+                return subprocess.CompletedProcess(
+                    cmd, 1, stderr="no panel", stdout="")
+            return subprocess.CompletedProcess(
+                cmd, 0, stderr="", stdout=self.claude_output
+                if login == "/home/u/.claude-2" else self.SECOND_PANEL)
+
+        self.env.runner = runner
+
+    def rows(self, said=""):
+        with unittest.mock.patch.dict(
+                os.environ, {"CLAUDE_CONFIG_DIR": "/the/callers"}):
+            out, err = io.StringIO(), io.StringIO()
+            code = dashboard_lanes.main(
+                ["quota"], stdin=io.StringIO(""), stdout=out, stderr=err,
+                env=self.env)
+        self.assertEqual((code, out.getvalue()), (0, ""))
+        self.assertIn(said, err.getvalue())
+        if not said:
+            self.assertEqual(err.getvalue(), "")
+        with open(self.env.path("quota.json"), encoding="utf-8") as f:
+            return {row["pool"]: row["used_pct"] for row in json.load(f)}
+
+    def test_each_login_is_read_into_its_own_row(self):
+        self.assertEqual(self.rows(),
+                         {"Claude week": 57, "Claude week 2": 2})
+
+    def test_the_default_login_is_read_with_no_config_dir(self):
+        """Naming ~/.claude would move the CLI's own .claude.json; and the
+        caller's login is never the meter's."""
+        self.rows()
+
+        self.assertEqual(sorted(self.logins, key=str),
+                         ["/home/u/.claude-2", None])
+
+    def test_a_row_kept_from_the_last_read_survives_a_failed_one(self):
+        self.rows()
+        self.second_fails = True
+
+        self.assertEqual(self.rows("exited 1: no panel"),
+                         {"Claude week": 57, "Claude week 2": 2})
+
+
+# LoginMeterTest takes QuotaCommandTest's fixture, not its tests.
+for _name in dir(QuotaCommandTest):
+    if _name.startswith("test_") and _name not in vars(LoginMeterTest):
+        setattr(LoginMeterTest, _name, None)
+
+
 class QuotaStopTest(Fixture):
 
     def setUp(self):
