@@ -3670,10 +3670,11 @@ qemu_cc_test(
             ("sdc", fstype, "320M"),
         ],
         # xfs peaks 143 MiB with the kernel's reservation at the 192
-        # default (green capture); at 320 btrfs peaks 151 (109 + 42),
-        # ext4 and xfs less, so the allowance rule (test/qemu/README.md)
-        # gives 151 + 128 = 279, rounded to 320. At 320:
-        # reclaim_scans=0 (1 run each, 6.18.65).
+        # default (captures/green-53f870f2c-fault_lookup_test_xfs.log);
+        # at 320 btrfs peaks 151 (109 + 42), ext4 and xfs less, and
+        # reclaim_scans=0 (1 run each, 6.18.65): 8d1b8e5dc's uncaptured
+        # measurements. So the allowance rule (test/qemu/README.md)
+        # gives 151 + 128 = 279, rounded to 320.
         mem = 320,
         # The value is a C string literal. A define is "subject to ... Bourne
         # shell tokenization" (Bazel's C/C++ rules reference, cc_binary
