@@ -51,6 +51,7 @@ optional config.json with "model" and "effort" for the orchestrator row.
 
 import argparse
 import collections
+import contextlib
 import dataclasses
 import datetime
 import fcntl
@@ -3266,7 +3267,8 @@ def effort_decisions(path, since, until):
     try:
         rows, skipped = effort_jsonl(path, since, until)
     except (OSError, UnicodeError) as error:
-        return lines + ["unmeasurable: decisions unavailable: %s" % error], set()
+        lines.append("unmeasurable: decisions unavailable: %s" % error)
+        return lines, set()
     groups = {}
     names = set()
     for row in rows:
@@ -3301,7 +3303,8 @@ def effort_decisions(path, since, until):
                          pool, owner, kind, counts["admitted"],
                          counts["refused"], common))
     if not groups:
-        lines.append("No recorded decisions in the window; not proof of no work.")
+        lines.append("No recorded decisions in the window; "
+                     "not proof of no work.")
     lines.append("%d invalid line%s skipped (including a torn last line)." % (
         skipped, "" if skipped == 1 else "s"))
     return lines, names
@@ -3386,7 +3389,8 @@ def effort_spend(directory, efforts, since, until):
             lines.append(label + ": unmeasurable: no spend file")
             continue
         except (OSError, UnicodeError) as error:
-            lines.append(label + ": unmeasurable: spend unavailable: %s" % error)
+            lines.append(label + ": unmeasurable: spend unavailable: %s"
+                         % error)
             continue
         amounts = []
         for row in rows:
@@ -3403,11 +3407,13 @@ def effort_spend(directory, efforts, since, until):
                          label, round(math.fsum(amounts), 6), len(amounts),
                          skipped))
     if not paths:
-        lines.append("unmeasurable: no coordinator spend files or roster entries")
+        lines.append("unmeasurable: no coordinator spend files "
+                     "or roster entries")
     lines += [
         "Main, Brooks and the Concierge: unattributed; no spend files. The "
         "old transcript reader counted cache reads, not list-price dollars.",
-        "Unattributed meter rise: not numerically separable from these dollars; "
+        "Unattributed meter rise: not numerically separable from these "
+        "dollars; "
         "includes worker use, missing coordinator turns and possibly russ's "
         "own Max use, which the meter cannot distinguish from ours.",
         "No estimated figures: the records do not justify an attribution rate.",
@@ -3416,7 +3422,7 @@ def effort_spend(directory, efforts, since, until):
 
 
 def effort_report(argv, stdout, stderr):
-    """Read three independent records without taking the dashboard write lock."""
+    """Read independent records without taking the dashboard write lock."""
     parser = argparse.ArgumentParser(prog="dashboard_lanes effort-report")
     parser.add_argument("--since", required=True)
     parser.add_argument("--until")
@@ -3426,8 +3432,13 @@ def effort_report(argv, stdout, stderr):
         "~/.cache/dcfs/admission_decisions.jsonl"))
     parser.add_argument("--sessions", default="~/.cache/dcfs")
     parser.add_argument("--efforts", default=tell.DEFAULT_EFFORTS)
+    # argparse's help and usage are operator output, not hook diagnostics.
+    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+        try:
+            args = parser.parse_args(argv)
+        except SystemExit as error:
+            return error.code
     try:
-        args = parser.parse_args(argv)
         since = effort_time(args.since)
         until = (effort_time(args.until) if args.until else
                  datetime.datetime.now(datetime.timezone.utc))
@@ -3438,7 +3449,8 @@ def effort_report(argv, stdout, stderr):
         return 1
     decisions, pools = effort_decisions(
         os.path.expanduser(args.decisions_log), since, until)
-    lines = ["effort report %s .. %s" % (since.isoformat(), until.isoformat()), ""]
+    lines = ["effort report %s .. %s" % (since.isoformat(), until.isoformat()),
+             ""]
     lines += effort_meter(os.path.expanduser(args.pools_history), since,
                           until, pools)
     lines += [""] + decisions + [""]

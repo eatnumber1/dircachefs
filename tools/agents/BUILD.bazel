@@ -3814,7 +3814,7 @@ py_test(
 )
 
 # Independent meter, admission and coordinator-spend records, through the
-# dashboard's operator subcommand. See README.md (dashboard_lanes effort-report).
+# dashboard's operator subcommand. See README.md's effort-report section.
 py_test(
     name = "dashboard_lanes_effort_test",
     size = "small",

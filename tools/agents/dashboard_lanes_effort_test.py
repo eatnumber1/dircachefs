@@ -121,7 +121,8 @@ class EffortTest(unittest.TestCase):
                 ["effort-report", *args], stdout=out, stderr=err)
             self.assertEqual(code, expected)
             stream = out if expected == 0 else err
-            self.assertIn("usage: dashboard_lanes effort-report", stream.getvalue())
+            self.assertIn("usage: dashboard_lanes effort-report",
+                          stream.getvalue())
 
 
 if __name__ == "__main__":
