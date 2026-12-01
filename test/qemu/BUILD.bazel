@@ -1758,6 +1758,48 @@ alias(
     actual = ":kernel_facts_test_ext4",
 )
 
+# What a process can wait on for a btrfs commit
+# (guest/kernel_facts_btrfs_commit_test.cc), on a btrfs of its own with no
+# dcfs mounted on it, whose syncfs would commit. Part of the weekly kernel
+# facts (.github/workflows/ci.yml), as the targets above are.
+cc_library(
+    name = "kernel_facts_btrfs_commit_lib",
+    testonly = 1,
+    srcs = ["guest/kernel_facts_btrfs_commit_test.cc"],
+    # alwayslink: nothing refers to the tests, which register themselves.
+    alwayslink = True,
+    deps = [
+        ":guest",
+        ":tracefs",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/time",
+        "@googletest//:gtest",
+    ],
+)
+
+qemu_cc_test(
+    name = "kernel_facts_btrfs_commit_test",
+    size = "medium",
+    timeout = "moderate",
+    srcs = [],
+    disks = [("vdb", "btrfs", "320M")],
+    # manual: as the kernel_facts tests.
+    tags = ["manual"],
+    deps = [
+        ":kernel_facts_btrfs_commit_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
 _SETID_DIFF_OPS = [
     "write",
     "fallocate",

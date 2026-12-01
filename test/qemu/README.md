@@ -2190,6 +2190,14 @@ ext4, xfs and btrfs.
   targets are tagged `manual`: they pin kernel facts and change only when the
   guest kernel does, so they run in the weekly `noisy` job
   (`.github/workflows/ci.yml`), not in the fast, presubmit or per-push tiers.
+- `kernel_facts_btrfs_commit_test` (`guest/kernel_facts_btrfs_commit_test.cc`,
+  a `qemu_cc_test` on a btrfs disk, no dcfs, manual and run weekly): pins
+  what the btrfs commit ioctls and the `btrfs_transaction_commit` tracepoint
+  do (`docs/plan/notes/F1287-events.md`). `BTRFS_IOC_WAIT_SYNC` with the
+  running transaction's id (from `BTRFS_IOC_FS_INFO`) waits for the natural
+  commit, made by the commit thread; with 0 it does not wait for a running
+  transaction; `BTRFS_IOC_START_SYNC` forces the commit; an unprivileged user
+  may call them.
 - `lifecycle_test` (`guest/lifecycle.sh`): step 3.5's daemon lifecycle and
   CLI -- usage/option validation, a missing or non-directory SOURCE, a
   cache database refused because it belongs to a different filesystem,

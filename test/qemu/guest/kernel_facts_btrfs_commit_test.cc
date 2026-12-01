@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: MIT
+// What a process can wait on for a btrfs transaction commit, pinned
+// (docs/plan/notes/F1287-events.md): BTRFS_IOC_FS_INFO names the newest
+// transaction, BTRFS_IOC_WAIT_SYNC of that transid returns at its commit
+// without bringing the commit forward, WAIT_SYNC of 0 does not wait for a
+// transaction that is only running, and none of this needs a capability.
+//
+// Citations are path:symbol in Linux v6.18. The file system is the test's own
+// btrfs (vdb, test/qemu/BUILD.bazel "kernel_facts_btrfs_commit_test"), which
+// nothing else writes: dcfs is not mounted, because its syncfs would commit.
+//
+// The subject of the first test is when a commit happens, so it reads the
+// clock, and only for a lower bound: the commit thread leaves a running
+// transaction alone until it is `commit=` seconds old, counted in whole
+// seconds (fs/btrfs/disk-io.c:transaction_kthread), so a commit that arrives
+// at least `commit=` - 1 seconds after the transaction began was not brought
+// forward. Load can only lengthen that time.
+
+#include <bits/time.h>
+#include <fcntl.h>
+#include <linux/btrfs.h>
+#include <linux/magic.h>
+#include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
+#include <sys/statfs.h>
+
+#include <array>
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <ctime>
+#include <string>
+#include <string_view>
+
+#include "absl/algorithm/container.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
+#include "absl/time/time.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/status.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/tracefs.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+using ::testing::HasSubstr;
+
+constexpr std::string_view kInstance = "dcfs_btrfs_commit";
+// chosen: short enough for a weekly test to sit through, long enough that a
+// commit brought forward arrives well before it.
+constexpr int kShortCommitSeconds = 5;
+// chosen: longer than the test's timeout, so the commit thread commits nothing
+// while a test that mounts with it runs.
+constexpr int kNoNaturalCommitSeconds = 3600;
+// The kernel prints a file system id with %pU as 8-4-4-4-12 hex digits: a dash
+// before these bytes of the 16 (lib/vsprintf.c:uuid_string).
+constexpr std::array<size_t, 4> kDashBeforeByte = {4, 6, 8, 10};
+// chosen: one page, what a read of trace_pipe returns at most.
+constexpr size_t kReadSize = 4096;
+constexpr std::string_view kGenerationKey = "gen=";
+
+absl::StatusOr<absl::Duration> MonotonicNow() {
+  ASSIGN_OR_RETURN(struct timespec now,
+                   syscalls::clock_gettime(CLOCK_MONOTONIC));
+  return absl::DurationFromTimespec(now);
+}
+
+// BTRFS_IOC_FS_INFO with the generation asked for: the file system's id and
+// fs_info->generation, which is the running transaction's id while one runs
+// (fs/btrfs/ioctl.c:btrfs_ioctl_fs_info,
+// fs/btrfs/transaction.c:join_transaction).
+absl::StatusOr<btrfs_ioctl_fs_info_args> FsInfo(const FileDescriptor &fd) {
+  btrfs_ioctl_fs_info_args args = {};
+  args.flags = BTRFS_FS_INFO_FLAG_GENERATION;
+  RETURN_IF_ERROR(backing::Ioctl(fd, BTRFS_IOC_FS_INFO, &args).status());
+  if ((args.flags & BTRFS_FS_INFO_FLAG_GENERATION) == 0) {
+    return absl::UnimplementedError("FS_INFO gave no generation");
+  }
+  return args;
+}
+
+absl::StatusOr<uint64_t> Generation(const FileDescriptor &fd) {
+  ASSIGN_OR_RETURN(btrfs_ioctl_fs_info_args args, FsInfo(fd));
+  return args.generation;
+}
+
+// The file system's id as the kernel prints it with %pU.
+absl::StatusOr<std::string> Fsid(const FileDescriptor &fd) {
+  ASSIGN_OR_RETURN(btrfs_ioctl_fs_info_args args, FsInfo(fd));
+  std::string text;
+  for (size_t i = 0; i < BTRFS_FSID_SIZE; ++i) {
+    if (absl::c_linear_search(kDashBeforeByte, i)) absl::StrAppend(&text, "-");
+    absl::StrAppendFormat(&text, "%02x", args.fsid[i]);
+  }
+  return text;
+}
+
+absl::Status WaitSync(const FileDescriptor &fd, uint64_t transid) {
+  return backing::Ioctl(fd, BTRFS_IOC_WAIT_SYNC, &transid).status();
+}
+
+absl::StatusOr<uint64_t> StartSync(const FileDescriptor &fd) {
+  uint64_t transid = 0;
+  RETURN_IF_ERROR(backing::Ioctl(fd, BTRFS_IOC_START_SYNC, &transid).status());
+  return transid;
+}
+
+// The lines of the instance's trace_pipe that report a btrfs commit. read(2)
+// blocks until the ring buffer has an event
+// (Documentation/trace/ftrace.rst, "trace_pipe").
+class CommitEvents {
+ public:
+  absl::Status Open() {
+    ASSIGN_OR_RETURN(
+        pipe_, backing::Openat(DirFd::Cwd(),
+                               testonly::Path(kInstance, "trace_pipe"),
+                               O_RDONLY));
+    return absl::OkStatus();
+  }
+
+  void Close() { pipe_ = FileDescriptor(); }
+
+  // The next commit event's line, once there is one.
+  absl::StatusOr<std::string> Next() {
+    while (true) {
+      size_t end = pending_.find('\n');
+      if (end != std::string::npos) {
+        std::string line = pending_.substr(0, end);
+        pending_.erase(0, end + 1);
+        if (absl::StrContains(line, "btrfs_transaction_commit: ")) return line;
+        continue;
+      }
+      std::array<char, kReadSize> buf = {};
+      ASSIGN_OR_RETURN(size_t n,
+                       backing::Read(pipe_, buf.data(), buf.size()));
+      if (n == 0) return absl::InternalError("trace_pipe ended");
+      pending_.append(buf.data(), n);
+    }
+  }
+
+ private:
+  FileDescriptor pipe_;
+  std::string pending_;
+};
+
+// The generation an event line ends with: "... gen=N"
+// (include/trace/events/btrfs.h:btrfs_transaction_commit).
+absl::StatusOr<uint64_t> EventGeneration(std::string_view line) {
+  size_t at = line.rfind(kGenerationKey);
+  uint64_t generation = 0;
+  if (at == std::string_view::npos ||
+      !absl::SimpleAtoi(line.substr(at + kGenerationKey.size()), &generation)) {
+    return absl::InternalError(absl::StrCat("no generation in: ", line));
+  }
+  return generation;
+}
+
+// The test's btrfs, its root open, and its commit events.
+class BtrfsCommitFactsTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(struct statfs fs, syscalls::statfs(TestTmp()));
+    ASSERT_EQ(static_cast<uint32_t>(fs.f_type), BTRFS_SUPER_MAGIC);
+    ASSERT_OK_AND_ASSIGN(root_, backing::Openat(DirFd::Cwd(), TestTmp(),
+                                                O_RDONLY | O_DIRECTORY));
+  }
+
+  void TearDown() override {
+    events_.Close();  // An open trace_pipe keeps the instance.
+    testonly::RemoveInstance(kInstance);
+  }
+
+  // Remounts with commit=`seconds`, commits what there is, and only then
+  // starts to record commits: BTRFS_IOC_SYNC commits in the calling task
+  // (fs/btrfs/super.c:btrfs_sync_fs), which has traced the event by the time
+  // the call returns, so no event of an earlier commit is still to come. The
+  // remount wakes the commit thread (fs/btrfs/super.c:btrfs_reconfigure), so
+  // the new interval holds from here.
+  void Start(int seconds) {
+    ASSERT_THAT(backing::Mount(nullptr, TestTmp(), nullptr, MS_REMOUNT,
+                               absl::StrCat("commit=", seconds).c_str()),
+                IsOk());
+    ASSERT_THAT(backing::Ioctl(root_, BTRFS_IOC_SYNC), IsOk());
+    ASSERT_THAT(testonly::NewInstance(kInstance), IsOk());
+    ASSERT_THAT(
+        testonly::Write(
+            testonly::Path(kInstance,
+                           "events/btrfs/btrfs_transaction_commit/enable"),
+            "1"),
+        IsOk());
+    ASSERT_THAT(events_.Open(), IsOk());
+  }
+
+  // Changes the file system: a new directory under the root.
+  static absl::Status Change(std::string_view name) {
+    return Mkdir(absl::StrCat(
+        TestTmp(), "/",
+        ::testing::UnitTest::GetInstance()->current_test_info()->name(), "_",
+        name));
+  }
+
+  // Makes a change in a transaction that did not exist when this was called,
+  // and returns that transaction's id.
+  void BeginTransaction(uint64_t *transid) {
+    ASSERT_OK_AND_ASSIGN(uint64_t before, Generation(root_));
+    ASSERT_THAT(Change("first"), IsOk());
+    ASSERT_OK_AND_ASSIGN(*transid, Generation(root_));
+    ASSERT_GT(*transid, before);
+  }
+
+  // The next commit event is of this file system and of `transid` or later
+  // (the event carries fs_info->generation as it is when traced, which may
+  // already be the next transaction's), and `kthread` committed it.
+  void ExpectNextCommitByKthread(uint64_t transid) {
+    ASSERT_OK_AND_ASSIGN(std::string line, events_.Next());
+    ASSERT_OK_AND_ASSIGN(std::string fsid, Fsid(root_));
+    EXPECT_THAT(line, HasSubstr(fsid));
+    EXPECT_THAT(line, HasSubstr("btrfs-transacti"));
+    EXPECT_THAT(EventGeneration(line),
+                IsOkAndHolds(::testing::Ge(transid)));
+  }
+
+  FileDescriptor root_;
+  CommitEvents events_;
+};
+
+// Waiting for the running transaction's id returns when the commit thread
+// commits it on its own schedule (fs/btrfs/transaction.c:btrfs_wait_for_commit
+// waits for a listed transaction whatever its state).
+TEST_F(BtrfsCommitFactsTest, WaitingForTheRunningTransidDoesNotForceIt) {
+  ASSERT_NO_FATAL_FAILURE(Start(kShortCommitSeconds));
+  ASSERT_OK_AND_ASSIGN(absl::Duration before, MonotonicNow());
+  uint64_t transid = 0;
+  ASSERT_NO_FATAL_FAILURE(BeginTransaction(&transid));
+
+  ASSERT_THAT(WaitSync(root_, transid), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(absl::Duration after, MonotonicNow());
+  EXPECT_GE(after - before, absl::Seconds(kShortCommitSeconds - 1));
+  ExpectNextCommitByKthread(transid);
+}
+
+// With transid 0 the ioctl waits only for a transaction whose commit has
+// started (fs/btrfs/transaction.c:btrfs_wait_for_commit), although its caller
+// comments "wait for the current transaction"
+// (fs/btrfs/ioctl.c:btrfs_ioctl_wait_sync). An id no transaction has yet is
+// EINVAL.
+TEST_F(BtrfsCommitFactsTest, ZeroDoesNotWaitForARunningTransaction) {
+  ASSERT_NO_FATAL_FAILURE(Start(kNoNaturalCommitSeconds));
+  uint64_t transid = 0;
+  ASSERT_NO_FATAL_FAILURE(BeginTransaction(&transid));
+
+  EXPECT_THAT(WaitSync(root_, 0), IsOk());
+
+  // A change made now joins the same transaction: it had not been committed.
+  ASSERT_THAT(Change("second"), IsOk());
+  EXPECT_THAT(Generation(root_), IsOkAndHolds(transid));
+  EXPECT_EQ(StatusToErrno(WaitSync(root_, transid + 1)), EINVAL);
+}
+
+// START_SYNC commits the running transaction at once, through the same thread
+// (fs/btrfs/transaction.c:btrfs_commit_transaction_async), so the event alone
+// does not say whether a commit was forced. With nothing running it returns the
+// last committed id and starts nothing
+// (fs/btrfs/ioctl.c:btrfs_ioctl_start_sync).
+TEST_F(BtrfsCommitFactsTest, StartSyncForcesACommitAndStartsNoTransaction) {
+  ASSERT_NO_FATAL_FAILURE(Start(kNoNaturalCommitSeconds));
+  uint64_t transid = 0;
+  ASSERT_NO_FATAL_FAILURE(BeginTransaction(&transid));
+
+  EXPECT_THAT(StartSync(root_), IsOkAndHolds(transid));
+
+  EXPECT_THAT(WaitSync(root_, transid), IsOk());
+  ExpectNextCommitByKthread(transid);
+  EXPECT_THAT(StartSync(root_), IsOkAndHolds(transid));
+  EXPECT_THAT(Generation(root_), IsOkAndHolds(transid));
+  EXPECT_THAT(WaitSync(root_, 0), IsOk());
+}
+
+// None of the three ioctls checks a capability
+// (fs/btrfs/ioctl.c:btrfs_ioctl): a user who holds a descriptor of a directory
+// can force a commit and wait for it.
+TEST_F(BtrfsCommitFactsTest, AnUnprivilegedUserMayForceAndAwaitACommit) {
+  ASSERT_NO_FATAL_FAILURE(Start(kNoNaturalCommitSeconds));
+  uint64_t transid = 0;
+  ASSERT_NO_FATAL_FAILURE(BeginTransaction(&transid));
+  Identity alice = {.uid = kAliceUid, .gid = kAliceGid, .groups = {}};
+
+  EXPECT_THAT(InChild(
+                  [&]() -> absl::StatusOr<std::string> {
+                    ASSIGN_OR_RETURN(uint64_t generation, Generation(root_));
+                    ASSIGN_OR_RETURN(uint64_t started, StartSync(root_));
+                    RETURN_IF_ERROR(WaitSync(root_, started));
+                    return absl::StrCat(generation, " ", started);
+                  },
+                  alice),
+              IsOkAndHolds(absl::StrCat(transid, " ", transid)));
+
+  ExpectNextCommitByKthread(transid);
+}
+
+}  // namespace
+}  // namespace dcfs

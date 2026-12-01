@@ -1412,6 +1412,13 @@ jobs:
         run: >-
           ./.github/ci/noisy.sh plain-kernel-facts-${{ matrix.shard }}
           --targets=//test/qemu:kernel_facts_test_${{ matrix.fs }}
+      - name: Kernel facts on btrfs commits
+        # test/qemu/guest/kernel_facts_btrfs_commit_test.cc: what the btrfs
+        # commit ioctls and tracepoint do (docs/plan/notes/F1287-events.md).
+        if: ${{ matrix.suite == 'plain' && matrix.fs == 'btrfs' }}
+        run: >-
+          ./.github/ci/noisy.sh plain-kernel-facts-commit-${{ matrix.shard }}
+          --targets=//test/qemu:kernel_facts_btrfs_commit_test
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh

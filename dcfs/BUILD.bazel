@@ -2606,6 +2606,7 @@ USERS_UNIVERSE = [
     "//bench:bench_lib",
     "//dcfs/testonly:every_test",
     "//test/qemu:every_test",
+    "//test/qemu:kernel_facts_btrfs_commit_lib",
     "//test/qemu:kernel_facts_lib",
     "//tools/agents:foreman_cc",
     "//tools/agents:foreman_children_test",

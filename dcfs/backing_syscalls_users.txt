@@ -43,6 +43,7 @@
 //test/qemu:flight_recorder
 //test/qemu:guest
 //test/qemu:guest_test_bin
+//test/qemu:kernel_facts_btrfs_commit_lib
 //test/qemu:kernel_facts_lib
 //test/qemu:removed_test_lib
 //test/qemu:scsi_disks_test_bin
