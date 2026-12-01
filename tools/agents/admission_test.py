@@ -118,7 +118,7 @@ class WaitingSetTest(unittest.TestCase):
 
     def join(self, key, pools=("one",), kind="launch",
              which=("--model", "test/m"), **job):
-        """Add work and its injected, fully priced admission inputs."""
+        """Add work and its injected admission inputs."""
         self.ledger.join(key, "owner", kind, list(pools),
                          self.argv(key, which=which), NOW)
         self.contexts[key] = {
