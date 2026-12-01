@@ -104,6 +104,7 @@ Non-goals:
   protocols or their in-memory state.
 <!-- rules: test-minimum-kernel -->
 <!-- rules: kernel-pin-major-minor -->
+<!-- rules: undocumented-kernel-behaviour -->
 <!-- rules: root-required -->
 - **Kernel features.**
   - `FS_IOC_GETFSUUID` (Linux 6.9) on the backing filesystem (a network

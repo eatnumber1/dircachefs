@@ -33,6 +33,10 @@ indexes to read for which task.
 - Test against the minimum supported kernel, and keep our kernel headers
   matching the tested kernel (russ, 2026-10-18).
   [design](/docs/rules/design/test-minimum-kernel.md)
+- A design relies on kernel behaviour no documented API promises only when no
+  documented API gives the feature, no redesign avoids it without costing
+  another requirement, and kernel facts tests pin it (russ, 2026-11-30).
+  [design](/docs/rules/design/undocumented-kernel-behaviour.md)
 - Pin the test kernel by major.minor and let the patch version float; no
   from-source kernel build (russ, 2026-10-18).
   [design](/docs/rules/design/kernel-pin-major-minor.md)
