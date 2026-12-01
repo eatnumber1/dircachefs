@@ -63,3 +63,13 @@ inventory (S1), then the mechanized detectors (S2).
   `tools/agents/tell.py`. Escalate to Main as [escalate to Main](/docs/rules/process/escalate-to-main.md) says.
 - Read: `AGENTS.md`, `AGENTS.local.md`, `docs/philosophy.md`,
   `tools/repo_shape.py`, [mechanized.md](/docs/rules/mechanized.md).
+
+## Where it stands (2026-12-01)
+
+- S0 is on main: [the taxonomy](/docs/plan/notes/cleaning-taxonomy-2026-11-18.md)
+  (11 classes and the mechanization table).
+- F341 (clerk retirement, owner McCarthy) and F1040 (module-level Python
+  memos) are in review-fix rounds on branches `f341-tools` (lane 55) and
+  `memos-f1040` (lane 56); `f341-docs` (lane 54) is merged into the first.
+- Next: S1 (inventory by kind), then S2 (C++ detectors; tell Backus before
+  `dead_refs`). The `formal/` clerk terms wait on Hopper.
