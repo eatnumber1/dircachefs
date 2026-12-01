@@ -284,7 +284,7 @@ absl::StatusOr<CaseCounts> RunAll(const std::vector<std::string> &cases,
 // Every lock case, once, through the mount, then the summary (copied from
 // docs/plan/notes/F1131/captures/ltp-guest-green-at-949f4039c.log):
 //
-//   ltp: SUMMARY cases=29 pass=28 fail=1 skip=0 seconds=22.0
+//   ltp: SUMMARY cases=29 pass=28 fail=1 skip=0 seconds=24.6
 TEST(LtpLocks, EveryLockCaseRunsOnceOnTheDcfsMount) {
   // The source directory on the guest's ext4 disk (guest/init mounts the
   // first disks= entry, vdb, at TEST_TMPDIR), the cache database on tmpfs

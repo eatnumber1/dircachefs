@@ -3604,6 +3604,7 @@ cc_test(
     },
     deps = [
         "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@googletest//:gtest_main",

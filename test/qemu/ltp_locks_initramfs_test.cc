@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/base/nullability.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
@@ -94,7 +95,7 @@ bool IsCaseName(std::string_view name) {
 // The value of the environment variable `name`, which the BUILD's env= sets
 // to an input of this target.
 std::string Env(std::string_view name) {
-  const char *value = getenv(std::string(name).c_str());
+  const char *absl_nullable value = getenv(std::string(name).c_str());
   if (value == nullptr) {
     ADD_FAILURE() << name << ": the BUILD must set it in the target's env=";
     return "";
@@ -127,11 +128,11 @@ bool HasEntry(const Archive &archive, std::string_view name) {
 }
 
 // The 8-hex-digit field at `field`.
-uint64_t Hex8(const char *field) {
+uint64_t Hex8(const char *absl_nonnull field) {
   uint64_t value = 0;
   for (int i = 0; i < 8; ++i) {
-    const char c = field[i];
-    const uint64_t digit =
+    char c = field[i];
+    uint64_t digit =
         absl::ascii_isdigit(c) ? c - '0' : (absl::ascii_tolower(c) - 'a') + 10;
     value = (value * 16) + digit;
   }
@@ -164,8 +165,8 @@ Archive WalkArchive(std::string_view path) {
       ADD_FAILURE() << path << ": no cpio entry at byte " << offset;
       return archive;
     }
-    const uint64_t namesize = Hex8(header + (6 + 8 * kNamesizeField));
-    const uint64_t size = Hex8(header + (6 + 8 * kSizeField));
+    uint64_t namesize = Hex8(header + (6 + 8 * kNamesizeField));
+    uint64_t size = Hex8(header + (6 + 8 * kSizeField));
     std::string name(namesize - 1, '\0');
     in.read(name.data(), static_cast<std::streamsize>(namesize));
     if (in.gcount() != static_cast<std::streamsize>(namesize)) {
@@ -177,10 +178,10 @@ Archive WalkArchive(std::string_view path) {
     // contents: the next entry starts after both, and the entry's own bytes
     // are what it costs the guest's rootfs tmpfs. The stream is at the name's
     // end; the seek skips its padding, the contents and theirs.
-    const uint64_t name_start = offset + kHeaderBytes;
-    const uint64_t name_end = name_start + namesize;
-    const uint64_t data_start = name_end + (-name_end % 4);
-    const uint64_t next = data_start + size + (-(data_start + size) % 4);
+    uint64_t name_start = offset + kHeaderBytes;
+    uint64_t name_end = name_start + namesize;
+    uint64_t data_start = name_end + (-name_end % 4);
+    uint64_t next = data_start + size + (-(data_start + size) % 4);
     archive.entries.push_back({.name = name, .size = size});
     archive.unpacked += next - offset;
     in.seekg(static_cast<std::streamoff>(next - name_end), std::ios::cur);
@@ -200,7 +201,7 @@ uint64_t FileSize(std::string_view path) {
 }
 
 TEST(LtpLocksInitramfs, OnlyLockCasesShipBesideTheDaemon) {
-  const Archive initramfs = WalkArchive(Env("LTP_INITRAMFS_CPIO"));
+  Archive initramfs = WalkArchive(Env("LTP_INITRAMFS_CPIO"));
   std::vector<std::string> missing;
   for (std::string_view case_name : kLockCases) {
     if (!HasEntry(initramfs, absl::StrCat(kDataDir, "/", case_name))) {
@@ -248,12 +249,12 @@ TEST(LtpLocksInitramfs, TheBootFloorFitsTheAllowance) {
   // kernel's reservation must fit in -m before the guest has run a command;
   // the unpacked size is the initramfs's and the modules archive's together,
   // the compressed size the size of their cpio.gz files.
-  const Archive initramfs = WalkArchive(Env("LTP_INITRAMFS_CPIO"));
-  const Archive modules = WalkArchive(Env("LTP_MODULES_CPIO"));
-  const uint64_t unpacked = initramfs.unpacked + modules.unpacked;
-  const uint64_t compressed =
+  Archive initramfs = WalkArchive(Env("LTP_INITRAMFS_CPIO"));
+  Archive modules = WalkArchive(Env("LTP_MODULES_CPIO"));
+  uint64_t unpacked = initramfs.unpacked + modules.unpacked;
+  uint64_t compressed =
       FileSize(Env("LTP_INITRAMFS_GZ")) + FileSize(Env("LTP_MODULES_GZ"));
-  const double floor_mib =
+  double floor_mib =
       (2.0 * unpacked + compressed) / static_cast<double>(kMib) +
       kReservationMib;
   absl::PrintF(
