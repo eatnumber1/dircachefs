@@ -121,9 +121,9 @@ struct Archive {
 
 // Whether the archive holds an entry named `name`.
 bool HasEntry(const Archive &archive, std::string_view name) {
-  return absl::c_any_of(
-      archive.entries,
-      [&name](const Entry &entry) { return entry.name == name; });
+  return absl::c_any_of(archive.entries, [&name](const Entry &entry) {
+    return entry.name == name;
+  });
 }
 
 // The 8-hex-digit field at `field`.
