@@ -398,9 +398,9 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       commit lands beside the false message, as the correction on `main`,
       is Main's ruling of 2026-11-28, recorded in row F1253 too. That a
       style-only fault in a reviewed commit's message stands is Main's
-      ruling of 2026-11-28, recorded in row F1275. The reword of a message
-      a tool would act wrongly on is Main's ruling of 2026-12-01, recorded
-      in row F1294. The test-first
+      ruling of 2026-11-28, recorded in row F1275. That a message a tool
+      would act wrongly on may be reworded is Main's ruling of 2026-12-01,
+      recorded in row F1294. The test-first
       bullet, the keep refs under `refs/keep/<branch>/`, the hashes of
       commits a reword rebuilds, which verdicts carry and the empty commit
       are the author's reading (Church's, 2026-11-27), which Main asked the
@@ -425,14 +425,14 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       - One rewrite is allowed: a reword of a commit message with the tree
         unchanged, in three cases only: when a history check
         (`.github/ci/commit_subjects.sh`, `weakens_tool` or
-        `test_first_tool`) demands it; when a conflict-resolving rebase
-        has made the message false (these two are Main's ruling of
-        2026-11-27, which follows russ's reason for keeping fix messages
-        reviewed: their truth matters); and when a tool reads the message
-        and it would make that tool act wrongly (Main's ruling of
-        2026-12-01), since a fix on top cannot reach what the tool reads.
-        The case that prompted it: a
-        rows commit whose subject starts `24.8:`, which
+        `test_first_tool`) demands it (Main's ruling of 2026-11-27, row
+        F1250); when a conflict-resolving rebase has made the message false
+        (Main's ruling of 2026-11-27, row F1253, which follows russ's
+        reason for keeping fix messages reviewed: their truth matters); and
+        when a tool reads the message and it would make that tool act
+        wrongly (Main's ruling of 2026-12-01, row F1294), since a fix on top
+        cannot reach what the tool reads. The case that prompted the third:
+        a rows commit whose subject starts `24.8:`, which
         `tools/agents/followups.py` reads as step 24.8 (`step_of_subject`),
         so it would fire the rows waiting on `merged:24.8` before the step
         merges. No tracked text cites the hash of a
@@ -445,7 +445,8 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
         that commit or one of its ancestors ends it, and the reviewer of
         record confirms the fixes again.
       - A finding that an earlier commit's message is false, where no
-        history check demands a reword and no rebase made it false, is
+        history check demands a reword, no rebase made it false and no tool
+        would act wrongly on it, is
         fixed on top: the next fix commit's body names the commit by its
         subject and states the correction (an empty commit,
         `git commit --allow-empty`, when the round has no other fix). The
@@ -457,9 +458,10 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
         russ's words: it keeps "fixes go on top" without a rebuild and is
         true of what land does).
       - A style-only fault in the message of a reviewed commit, one no
-        history check refuses and that states nothing false, stands; the
-        commits after it follow the rule (Main's ruling, 2026-11-28, not
-        russ's words; row F1275).
+        history check refuses, that states nothing false and that no tool
+        would act wrongly on (row F1294), stands; the commits after it
+        follow the rule (Main's ruling, 2026-11-28, not russ's words; row
+        F1275).
       A check is row F1251 of `docs/plan/followups/`: each round's tip
       descends from the last recorded tip, or carries by `--rebased-from`,
       or is a reword (each commit's tree unchanged and in its place, the

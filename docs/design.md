@@ -344,15 +344,19 @@ the slope at zero.
   How to apply (Church's reading, 2026-11-30, not russ's words): a kernel
   fact here is a behaviour of the kernel that no documented API promises,
   such as ext4 committing the whole journal on a directory's fsync, or which
-  descriptor receives a one-time `EIO`. A paragraph of the design that
-  relies on one links this rule and says why each of the three holds: the
+  descriptor receives a one-time `EIO`. A paragraph of `docs/design.md`, or
+  of a step's design note under `docs/plan/notes/`, that relies on one links
+  this rule and says why each of the three holds: the
   documented API it looked for, the redesigns it weighed, if any, and the
   requirement each would cost, and the case that pins the behaviour, named
   as `test/qemu/guest/kernel_facts_test.cc:CASE` ([kernel invariants are
   pinned](/docs/rules/style/kernel-invariants-pinned.md); the case cites
   the kernel as [how to cite the
   kernel](/docs/rules/style/kernel-citation-form.md) says). The check that
-  each such paragraph names a case that exists is row F1291.
+  each such paragraph names a case that exists is row F1291. Paragraphs
+  that relied on one before this rule, such as the sync point's fsync of a
+  source's root ("Sync points", `docs/design.md`), are brought under it by
+  row F1297, which lists each and adds its link, its reasons and its case.
 - **Root.** dcfs needs `CAP_DAC_READ_SEARCH` for `open_by_handle_at`,
   `CAP_SYS_ADMIN` to mount and to register passthrough backing files, and
   `CAP_SETUID`/`CAP_SETGID` to take on callers' filesystem credentials.
