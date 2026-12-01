@@ -453,7 +453,10 @@ py_test(
     size = "small",
     timeout = "short",
     srcs = ["tell_test.py"],
-    data = ["//:docs/plan/efforts/README.md"],
+    data = [
+        "//:.claude/settings.json",
+        "//:docs/plan/efforts/README.md",
+    ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     # foreman_session.parse_args reads the argv that tell.py builds.
     deps = [

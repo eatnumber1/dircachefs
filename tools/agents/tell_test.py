@@ -3,16 +3,20 @@
 docs/plan/efforts/README.md."""
 
 import contextlib
+import fcntl
 import io
 import json
 import os
+import select
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import foreman_session
+import inbox
 import tell
 import wake_orchestrator
 
@@ -31,6 +35,10 @@ README = """# Efforts and backlogs
 |---|---|
 | product | none until the product moratorium (F297) exits with the P6 trial |
 """
+
+# include/uapi/linux/inotify.h (Linux v6.8): a name unlinked from the
+# watched directory.
+IN_DELETE = 0x00000200
 
 
 class TellTest(unittest.TestCase):
@@ -245,17 +253,337 @@ class TellTest(unittest.TestCase):
         self.assertEqual(len(table), len(rows))
         self.assertIn("church", table)
 
-    def test_an_interactive_foreman_is_refused_and_nothing_is_queued(self):
-        os.makedirs(self.state)
-        with open(os.path.join(self.state, "foreman-5.session.json"), "w",
-                  encoding="utf-8") as f:
-            f.write('{"mode": "interactive"}')
+    # F1299: an interactive coordinator's inbox is read by its live
+    # session's hooks (tell.py --hook), so tell queues for it as for a
+    # headless one and says who reads the message: exit 0 when the session
+    # is woken or reads it at the end of its turn, 4 when nothing wakes it.
+
+    def live(self, number=5, session="S1", mode="interactive"):
+        """A coordinator's session file, marked `mode`; its path."""
+        os.makedirs(self.state, exist_ok=True)
+        path = os.path.join(self.state, "foreman-%d.session.json" % number)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"lane": "/x", "model": "opus", "backend": "claude",
+                       "session": session, "mode": mode}, f)
+        return path
+
+    def hold(self, path):
+        """Holds flock(LOCK_EX) on `path` until the test ends, as a running
+        watcher (STATE.watch) or drainer (STATE.lock) does."""
+        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def cli(self):
+        """A live process standing for a second Claude Code CLI, ended with
+        the test: its pid."""
+        child = subprocess.Popen([sys.executable, "-c",
+                                  "import sys; sys.stdin.read()"],
+                                 stdin=subprocess.PIPE)
+        self.addCleanup(child.wait)
+        self.addCleanup(child.stdin.close)
+        return child.pid
+
+    def dead_pid(self):
+        child = subprocess.Popen([sys.executable, "-c", "pass"])
+        child.wait()
+        return child.pid
+
+    def hook(self, event, session="S1", cli=None, stdin=None, **payload):
+        out, err = io.StringIO(), io.StringIO()
+        payload["session_id"] = session
+        code = tell.main(
+            ["--hook", event, "--state-dir", self.state, "--cli-pid",
+             str(cli or os.getpid()), *(["--watch-seconds", "0"]
+                                         if event == "watch" else [])],
+            out, err, stdin=stdin or io.StringIO(json.dumps(payload)))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_an_interactive_foreman_is_queued_and_told_nothing_wakes_it(self):
+        # No watcher runs and none fired for a live CLI: the session is
+        # closed, or idle past its watcher. The message waits for russ's
+        # next prompt or a drainer once the session is headless; the sender
+        # is told so, not that it was delivered.
+        state = self.live()
 
         code, _, err = self.tell("Hopper", "hi")
 
-        self.assertEqual(code, 2)
-        self.assertIn("SendMessage", err)
-        self.assertEqual(self.calls(), [])
+        self.assertEqual(code, 4)
+        self.assertIn("nothing wakes", err)
+        call, = self.calls()
+        self.assertEqual(call, '["%s", "--", "hi"]' % state)
+
+    def test_an_interactive_foreman_with_a_watcher_is_woken(self):
+        state = self.live()
+        self.hold(state + ".watch")
+
+        code, out, err = self.tell("Hopper", "hi")
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("woken", out)
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_an_interactive_foreman_whose_watcher_fired_reads_at_turn_end(
+            self):
+        state = self.live()
+        with open(state + ".watch.fired", "w", encoding="utf-8") as f:
+            json.dump({"cli": tell.process_identity(os.getpid())}, f)
+
+        code, out, err = self.tell("Hopper", "hi")
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("when its current turn ends", out)
+
+    def test_a_watcher_that_fired_for_a_dead_cli_wakes_nothing(self):
+        state = self.live()
+        with open(state + ".watch.fired", "w", encoding="utf-8") as f:
+            json.dump({"cli": [self.dead_pid(), 1]}, f)
+
+        self.assertEqual(self.tell("Hopper", "hi")[0], 4)
+
+    def test_a_failed_send_to_an_interactive_foreman_fails_the_tell(self):
+        self.live()
+        self.hold(os.path.join(self.state, "foreman-5.session.json.watch"))
+        with open(self.script, "w", encoding="utf-8") as f:
+            f.write("import sys\nsys.exit(1)\n")
+
+        self.assertEqual(self.tell("Hopper", "hi")[0], 1)
+
+    def queue(self, state, *texts):
+        paths = inbox.Paths(state)
+        return [inbox.link(paths, text.encode()) for text in texts]
+
+    def test_the_prompt_hook_gives_the_queued_messages_and_keeps_them(self):
+        state = self.live()
+        names = self.queue(state, "first", "second")
+
+        code, out, err = self.hook("prompt")
+
+        self.assertEqual((code, err), (0, ""))
+        context = json.loads(out)["hookSpecificOutput"]
+        self.assertEqual(context["hookEventName"], "UserPromptSubmit")
+        text = context["additionalContext"]
+        self.assertLess(text.index("message 1:\nfirst"),
+                        text.index("message 2:\nsecond"))
+        self.assertNotIn(tell.MAY_REPEAT, text)
+        # Given, not yet read: queued and marked until the next hook of
+        # this CLI.
+        self.assertEqual(sorted(os.listdir(state + ".inbox")), names)
+        with open(state + ".mark", encoding="utf-8") as f:
+            self.assertEqual(f.read().split(), names)
+
+    def test_the_next_hook_of_the_same_cli_deletes_what_was_given(self):
+        state = self.live()
+        self.queue(state, "first")
+        self.hook("prompt")
+
+        code, out, _ = self.hook("stop", stop_hook_active=False)
+
+        self.assertEqual((code, out), (0, ""))
+        self.assertEqual(os.listdir(state + ".inbox"), [])
+        self.assertFalse(os.path.exists(state + ".mark"))
+
+    def test_the_stop_hook_blocks_with_what_came_during_the_turn(self):
+        state = self.live()
+        self.queue(state, "first")
+        self.hook("prompt")
+        self.queue(state, "second")
+
+        code, out, _ = self.hook("stop", stop_hook_active=False)
+
+        self.assertEqual(code, 0)
+        decision = json.loads(out)
+        self.assertEqual(decision["decision"], "block")
+        self.assertIn("message 2:\nsecond", decision["reason"])
+        self.assertNotIn("first", decision["reason"])
+        self.assertEqual(len(os.listdir(state + ".inbox")), 1)
+
+    def test_a_stop_hook_already_continuing_only_confirms(self):
+        # stop_hook_active: the CLI continues for a Stop hook already; a
+        # second block in a row would count toward the CLI's cap. What came
+        # meanwhile waits for the watcher's wake.
+        state = self.live()
+        self.queue(state, "first")
+        self.hook("stop", stop_hook_active=False)
+        self.queue(state, "second")
+
+        code, out, _ = self.hook("stop", stop_hook_active=True)
+
+        self.assertEqual((code, out), (0, ""))
+        self.assertEqual(len(os.listdir(state + ".inbox")), 1)
+        self.assertFalse(os.path.exists(state + ".mark"))
+
+    def test_a_new_cli_gets_what_an_ended_one_was_given_as_a_repeat(self):
+        state = self.live()
+        self.queue(state, "first")
+        # The CLI the batch was given to is another process than the one
+        # whose hook runs next: it ended, and a new one began.
+        self.hook("prompt", cli=self.cli())
+
+        code, out, _ = self.hook("prompt")
+
+        text = json.loads(out)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("message 1 " + tell.MAY_REPEAT + ":\nfirst", text)
+        self.assertEqual(len(os.listdir(state + ".inbox")), 1)
+
+    def test_a_hook_reads_nothing_while_a_drainer_holds_the_lock(self):
+        state = self.live()
+        self.queue(state, "first")
+        self.hold(state + ".lock")
+
+        self.assertEqual(self.hook("prompt"), (0, "", ""))
+        self.assertFalse(os.path.exists(state + ".mark"))
+
+    def test_a_hook_of_a_session_no_live_coordinator_has_does_nothing(self):
+        state = self.live(mode="headless")
+        self.queue(state, "first")
+        other = self.live(number=6, session="S2")
+        self.queue(other, "second")
+
+        for event in ("prompt", "stop", "watch"):
+            with self.subTest(event=event):
+                self.assertEqual(self.hook(event, stop_hook_active=False),
+                                 (0, "", ""))
+        self.assertEqual(self.hook("prompt", session="S9"), (0, "", ""))
+        self.assertFalse(os.path.exists(state + ".mark"))
+        self.assertFalse(os.path.exists(other + ".mark"))
+
+    def test_a_hook_with_no_state_directory_or_bad_input_does_nothing(self):
+        self.assertEqual(self.hook("prompt"), (0, "", ""))
+        self.live()
+        self.assertEqual(
+            self.hook("prompt", stdin=io.StringIO("not json")), (0, "", ""))
+
+    def test_the_watcher_wakes_the_cli_for_a_message_no_batch_holds(self):
+        state = self.live()
+        self.queue(state, "first")
+
+        code, out, err = self.hook("watch")
+
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("1 message", err)
+        self.assertNotIn("first", err)
+        with open(state + ".watch.fired", encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["cli"],
+                             tell.process_identity(os.getpid()))
+
+    def test_the_watcher_does_not_wake_for_what_was_given(self):
+        state = self.live()
+        self.queue(state, "first")
+        self.hook("prompt")
+
+        self.assertEqual(self.hook("watch"), (0, "", ""))
+
+    def test_a_second_watcher_leaves_at_once(self):
+        state = self.live()
+        self.queue(state, "first")
+        self.hold(state + ".watch")
+
+        self.assertEqual(self.hook("watch"), (0, "", ""))
+        self.assertFalse(os.path.exists(state + ".watch.fired"))
+
+    def test_a_watcher_clears_the_last_wake_when_it_starts(self):
+        # A fired file names a wake that its turn's Stop hook served; once a
+        # new watcher runs, tell must not answer from the old wake.
+        state = self.live()
+        with open(state + ".watch.fired", "w", encoding="utf-8") as f:
+            json.dump({"cli": tell.process_identity(os.getpid())}, f)
+
+        self.assertEqual(self.hook("watch"), (0, "", ""))
+        self.assertFalse(os.path.exists(state + ".watch.fired"))
+
+    def watcher(self, cli, seconds=3600):
+        """Starts a watcher hook in a thread; returns the thread, the list
+        its exit status is appended to, and a descriptor that reads end of
+        file once the thread's call has returned or raised."""
+        results = []
+        done, ended = os.pipe()
+        self.addCleanup(os.close, done)
+
+        def watch():
+            try:
+                results.append(tell.main(
+                    ["--hook", "watch", "--state-dir", self.state,
+                     "--cli-pid", str(cli), "--watch-seconds", str(seconds)],
+                    io.StringIO(), io.StringIO(),
+                    stdin=io.StringIO('{"session_id": "S1"}')))
+            finally:
+                os.close(ended)
+
+        thread = threading.Thread(target=watch)
+        thread.start()
+        self.addCleanup(thread.join)
+        return thread, results, done
+
+    def test_the_watcher_wakes_for_a_message_linked_while_it_waits(self):
+        state = self.live()
+        with open(state + ".watch.fired", "w", encoding="utf-8") as f:
+            f.write("{}")
+        # The watcher removes the last wake's file after its first listing,
+        # once its inotify watch is in place: the IN_DELETE of that file is
+        # the signal that a link from now on reaches it only through the
+        # watch (man 7 inotify).
+        events = foreman_session.LIBC.inotify_init1(os.O_CLOEXEC)
+        self.assertGreaterEqual(events, 0)
+        self.addCleanup(os.close, events)
+        self.assertGreaterEqual(foreman_session.LIBC.inotify_add_watch(
+            events, os.fsencode(self.state), IN_DELETE), 0)
+        # A bound, not a delay: a watcher that misses the link ends at its
+        # deadline with 0, and the test fails instead of hanging.
+        thread, results, done = self.watcher(os.getpid(), seconds=30)
+
+        ready = select.select([events, done], [], [])[0]
+        self.assertEqual(ready, [events], "the watcher ended before waiting")
+        os.read(events, foreman_session.INOTIFY_READ_SIZE)
+        self.queue(state, "first")
+        thread.join()
+
+        self.assertEqual(results, [2])
+
+    def test_the_watcher_ends_with_its_cli(self):
+        self.live()
+        child = subprocess.Popen([sys.executable, "-c",
+                                  "import sys; sys.stdin.read()"],
+                                 stdin=subprocess.PIPE)
+        thread, results, _ = self.watcher(child.pid)
+
+        child.stdin.close()
+        child.wait()
+        thread.join()
+
+        self.assertEqual(results, [0])
+
+    def test_the_settings_run_the_readers_and_the_watcher(self):
+        # The hooks reference (https://code.claude.com/docs/en/hooks):
+        # UserPromptSubmit's additionalContext and Stop's block reach the
+        # model; asyncRewake "wakes Claude on exit code 2", and the CLI
+        # still enforces the hook's timeout, so the watcher leaves before it.
+        root = os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.abspath(tell.__file__))))
+        with open(os.path.join(root, ".claude", "settings.json"),
+                  encoding="utf-8") as f:
+            hooks = json.load(f)["hooks"]
+        prefix = ('python3 -I "${CLAUDE_PROJECT_DIR%%/lanes/*}"'
+                  "/tools/agents/tell.py --hook ")
+        for event, reader in (("UserPromptSubmit", "prompt"),
+                              ("Stop", "stop"), ("SessionStart", None)):
+            with self.subTest(event=event):
+                ours = {h["command"]: h for g in hooks[event]
+                        for h in g["hooks"] if "tell.py" in h["command"]}
+                watch = ours.pop(prefix + "watch")
+                self.assertIs(watch["asyncRewake"], True)
+                self.assertEqual(watch["timeout"], tell.WATCH_TIMEOUT)
+                self.assertEqual(list(ours), [prefix + reader] if reader
+                                 else [])
+                for hook in ours.values():
+                    self.assertNotIn("asyncRewake", hook)
+        self.assertLess(tell.WATCH_SECONDS, tell.WATCH_TIMEOUT)
+
+    def test_the_watcher_ends_quietly_at_its_deadline(self):
+        state = self.live()
+        self.assertEqual(self.hook("watch"), (0, "", ""))
+        self.queue(state, "first")
+        self.assertEqual(self.hook("watch")[0], 2)
 
     # F972 (Main 516, 531, 657): "Main" is no foreman and has no session
     # file; the message is queued in Main's inbox and tell returns, and a

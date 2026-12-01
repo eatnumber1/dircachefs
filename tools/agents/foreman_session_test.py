@@ -1283,20 +1283,19 @@ class InboxTest(unittest.TestCase):
         with open(state, "w", encoding="utf-8") as f:
             json.dump(saved, f)
 
-    def test_a_send_to_an_interactive_session_fails_loudly(self):
-        # Main 100 (Brooks lost 8 messages and 3 hours to an inbox nothing
-        # reads): the send is refused, not queued, until F520 stage 2.
+    def test_a_send_to_an_interactive_session_is_queued_for_its_hooks(self):
+        # F1299: the live session's hooks read its inbox (tell.py --hook),
+        # so the send queues as for a headless one and starts no turn;
+        # tell.py says who reads it.
         state, fake = self.coordinator()
         self.set_mode(state, "interactive")
 
         done = self.send(state, fake, "m1")
 
-        self.assertEqual(done.returncode, 3, done.stderr)
-        self.assertIn("use SendMessage to", done.stderr)
-        self.assertEqual(done.stdout, "")
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
         fixture.wait_drained(state)
         self.assertEqual(fixture.calls(fake), [])
-        self.assertEqual(fixture.inbox_names(state), [])
+        self.assertEqual(fixture.inbox_texts(state), ["m1"])
 
     def test_a_sweep_leaves_messages_queued_before_the_mark(self):
         state, fake = self.coordinator()
