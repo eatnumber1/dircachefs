@@ -44,7 +44,10 @@ words).
 With `--cost-bound-points` gone from the check argvs, `admission_test`'s
 `bound` reached nothing (`JudgementCase.bound`, its two `bound -1` rows,
 `join`'s parameter and its context key, which `admission.py` reads
-nowhere), and it goes too.
+nowhere), and it goes too. The judgement table those rows were in, with
+its helpers, was called by no test at the base 853ac68c5, so none of it
+ran; it goes as well, at Main's asking (2026-12-01, row F1276, not
+russ's words).
 
 ## Failing first
 
