@@ -344,7 +344,7 @@ run_batch() {
 	echo "xfstests: batch of $#: $* (resetting the scratch device)"
 	reset_scratch
 	echo "xfstests: scratch device reset"
-	for rb_f in durations killed missing.txt check.out; do : >/tmp/$rb_f; done
+	for rb_f in durations killed missing.txt check.out; do : >"/tmp/$rb_f"; done
 	rm -f /tmp/check.fifo
 	mkfifo /tmp/check.fifo
 	# The subshell says when check is done: a daemon that check started keeps
@@ -352,7 +352,7 @@ run_batch() {
 	# not come.
 	{
 		# generic/478's unanchored `ipcs -s | grep` joins syslogd's semaphore
-		# row (F1131): the batch gets an IPC namespace of its own.
+		# row: the batch gets an IPC namespace of its own.
 		unshare --ipc bash ./check "$@" 2>&1 </dev/null
 		echo "xfstests-check-done $?"
 	} >/tmp/check.fifo &
