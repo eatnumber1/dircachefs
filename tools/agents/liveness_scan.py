@@ -398,6 +398,10 @@ def evaluate(foremen, procs, locks, main_info):
     return [f for f in findings if f]
 
 
+def ledger_key(finding):
+    return f"{finding.foreman}|{finding.predicate}"
+
+
 def confirm(findings, ledger):
     """(starts, ends, remedies, new ledger): the model's Observe and Report.
 
@@ -414,7 +418,7 @@ def confirm(findings, ledger):
     new, starts, ends, remedies = {}, [], [], []
     keys = set()
     for finding in findings:
-        key = f"{finding.foreman}|{finding.predicate}"
+        key = ledger_key(finding)
         keys.add(key)
         old = ledger.get(key, {})
         active = old.get("active", False)
@@ -538,7 +542,7 @@ def scan(cache_dir, procs, locks, main_info, ledger_path, log_path, lamport,
         starts, ends, remedies, new = confirm(findings, ledger)
         failed = set()
         for finding in ends:
-            key = f"{finding.foreman}|{finding.predicate}"
+            key = ledger_key(finding)
             try:
                 send(recipient(finding, cache_dir, lamport),
                      describe_end(finding))
@@ -550,7 +554,7 @@ def scan(cache_dir, procs, locks, main_info, ledger_path, log_path, lamport,
             append_log(log_path, f"end {finding.foreman} "
                        f"{finding.predicate} owner {finding.owner}")
         for finding in starts:
-            key = f"{finding.foreman}|{finding.predicate}"
+            key = ledger_key(finding)
             try:
                 send(recipient(finding, cache_dir, lamport),
                      describe(finding))
@@ -564,7 +568,7 @@ def scan(cache_dir, procs, locks, main_info, ledger_path, log_path, lamport,
             append_log(log_path, f"report {finding.foreman} "
                        f"{finding.predicate} owner {finding.owner}")
         for finding in remedies:
-            if f"{finding.foreman}|{finding.predicate}" not in failed:
+            if ledger_key(finding) not in failed:
                 remedy_kill(finding, cache_dir, seen_at, kill, log_path)
         f.seek(0)
         f.truncate()
@@ -577,7 +581,7 @@ def scan(cache_dir, procs, locks, main_info, ledger_path, log_path, lamport,
             except OSError as e:
                 append_log(log_path, f"waiting write failed: {e}")
     return [x for x in starts
-            if f"{x.foreman}|{x.predicate}" not in failed]
+            if ledger_key(x) not in failed]
 
 
 def read_procs():

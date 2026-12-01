@@ -42,10 +42,9 @@ after those runs; their load was not recorded.
   `now` parameter are gone": the base had no grace period or age fields
   (F983 removed them) and ignored `now`; only `now` went. It has no
   "Failing first" heading: the failing run of its behaviour is
-  `captures/red-91373f5d7.log`. It deletes
-  `test_a_cleared_state_makes_the_next_occurrence_new` (one absence clears
-  the entry); it renames and rewrites that test in place as
-  `test_a_state_ends_at_the_second_absence_and_the_next_is_new`: a flap of
+  `captures/red-91373f5d7.log`. It renames and rewrites
+  `test_a_cleared_state_makes_the_next_occurrence_new` in place as
+  `test_a_state_ends_at_the_second_absence_and_the_next_is_new`; a flap of
   one scan is no longer checked to clear the entry. It also strips
   `later` and `now=later` from
   `test_a_deferral_whose_sweep_tries_it_sends_no_notice`;
@@ -75,6 +74,6 @@ after those runs; their load was not recorded.
 - The subjects `agents: liveness scan: ...` of the earlier commits belong
   to row F628 (the failure-detection effort); the later commits say
   `agents: F628: ...`.
-- **The commit after 3bacb48a5** (red test of scan's return value) cites
+- **80716c6b1** (red test of scan's return value) cites
   `.review/edge-red5.log`, outside the tree; `captures/red-scan-return.log`
   is the committed copy.
