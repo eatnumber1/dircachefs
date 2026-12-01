@@ -1196,17 +1196,11 @@ def default_admission_view(environ, now, proc_root="/proc"):
             history = admission.read_history(os.path.join(
                 cache, "dcfs-dashboard", "pools_history.json"))
             body = admission.admission_reservations.read_body(ledger)
-            try:
-                measurements = admission.read_json(os.path.join(
-                    cache, "dcfs-dashboard", "cost_measurements.json"),
-                    "cost measurements")
-            except admission.InputError:
-                # No cost measurements to read: no bound.
-                measurements = None
             running = admission.reserved_running(
                 body["reservations"], proc_root, {os.getpid()})
-            return {e: admission.pick_view(e, pools, history, body,
-                                           measurements, running, now)
+            # pick_view reads no cost measurements.
+            return {e: admission.pick_view(e, pools, history, body, None,
+                                           running, now)
                     for e in entries}
         except (admission.InputError, OSError, ValueError, KeyError,
                 TypeError, AttributeError) as e:

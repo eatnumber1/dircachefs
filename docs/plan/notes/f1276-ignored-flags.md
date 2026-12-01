@@ -22,8 +22,13 @@ other exit codes do not change.
 
 No caller passes `--queued`, `--cost-bound-points` (only tests did),
 `--work-expiry`, `--service-seconds`, `--efforts` or
-`--deferred-launches`. `model_chain.py` passes none of them; it loses only
-a comment that named one.
+`--deferred-launches`. `model_chain.py` passes none of them, but its
+`default_admission_view` read `cost_measurements.json` (the
+`--cost-measurements` file) only to hand it to `admission.pick_view`,
+which does not read it; the read goes, and the view passes None. No
+test can fail first on that: the read's every error was caught, so the
+view's output does not change. Nothing in `tools/` reads or writes that
+file any more.
 
 Deferred: `deferred_launch.py`'s charges branch, in `bucket_state`, which
 reads each reservation's `charges`. It is in this cleanup's scope (rows
