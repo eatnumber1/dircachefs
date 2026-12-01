@@ -104,8 +104,7 @@ cleanup() {
 trap cleanup EXIT
 
 echo "xfstests.sh: kernel $(uname -r)"
-require_commands bash perl xfs_io mount findmnt flock timeout logger \
-	logread unshare
+require_commands bash perl xfs_io mount findmnt flock timeout logger logread
 
 # The file system type of a device, as blkid says (empty for none).
 fstype_of() {
@@ -344,16 +343,17 @@ run_batch() {
 	echo "xfstests: batch of $#: $* (resetting the scratch device)"
 	reset_scratch
 	echo "xfstests: scratch device reset"
-	for rb_f in durations killed missing.txt check.out; do : >"/tmp/$rb_f"; done
+	: >/tmp/durations
+	: >/tmp/killed
+	: >/tmp/missing.txt
+	: >/tmp/check.out
 	rm -f /tmp/check.fifo
 	mkfifo /tmp/check.fifo
 	# The subshell says when check is done: a daemon that check started keeps
 	# the pipe's write end open (it inherited it), so its end of file would
 	# not come.
 	{
-		# generic/478's unanchored `ipcs -s | grep` joins syslogd's semaphore
-		# row: the batch gets an IPC namespace of its own.
-		unshare --ipc bash ./check "$@" 2>&1 </dev/null
+		bash ./check "$@" 2>&1 </dev/null
 		echo "xfstests-check-done $?"
 	} >/tmp/check.fifo &
 	rb_pid=$!
