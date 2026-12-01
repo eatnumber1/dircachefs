@@ -7,7 +7,7 @@
 # against a mount of the same device). Tests that take most of the limit or
 # more through dcfs are in xfstests.slow, not here.
 generic/452 needs a stand-alone ls: Alpine's coreutils is one multi-call binary, and the test links to it under another name (fails natively too)
-generic/478 fails natively too: its unanchored `ipcs -s | grep` joins the semaphore row of the guest's syslogd (a fixed key in the shared IPC namespace), so t_ofd_locks gets no file name; `unshare --ipc bash ./check` makes it pass (84b967503's capture is the failure)
+generic/478 fails natively too: its unanchored `ipcs -s | grep` joins the semaphore row of the guest's syslogd (a fixed key in the shared IPC namespace), so t_ofd_locks gets no file name (docs/plan/notes/F1131/captures/xfstests-2-ext4-red-at-84b967503.log is the failure); it stays excluded because xfstests.sh does not run `check` in an IPC namespace of its own, which a port of the batch runner to C++ will do
 generic/570 acts on the raw scratch block device (mkswap, swapon, writes to the device under the file system): not applicable under dcfs, which serves the file system on it
 generic/604 races an unmount in the background against a mount of the same device: it fails on ext4 about half the time because the previous dcfs daemon still holds the cache database (README.md, "Only one dcfs may use a cache database at a time")
 generic/680 xfs_io is musl's and its getopt does not permute: `pwrite 0 4k -S 0xff` puts the option after the arguments, so the data is not written (fails natively too)
