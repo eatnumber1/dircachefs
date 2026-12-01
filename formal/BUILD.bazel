@@ -68,6 +68,62 @@ MODEL = [
     ]
 ]
 
+# F1299: the live reader of a coordinator's inbox (tell.py --hook) beside its
+# drainer, and the mode changed both ways (formal/README-foreman-inbox.md,
+# "The live reader").
+tlc_test(
+    name = "foreman_inbox_live_test",
+    resources = "small",
+    size = "medium",
+    timeout = "moderate",
+    config = "MC_foreman_inbox_live.cfg",
+    spec = "foreman_inbox_live.tla",
+)
+
+[
+    tlc_test(
+        name = "foreman_inbox_live_reach_%s_test" % witness,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "MC_foreman_inbox_live_reach_%s.cfg" % witness,
+        spec = "foreman_inbox_live.tla",
+        expect_violation = "Invariant %s is violated" % invariant,
+    )
+    for witness, invariant in [
+        ("redelivered", "ReachRedelivered"),
+        ("stop_gives", "ReachStopGives"),
+    ]
+]
+
+[
+    tlc_test(
+        name = "known_bug_foreman_inbox_live_%s_test" % mutation,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/foreman_inbox_live_%s.cfg" % mutation,
+        spec = "foreman_inbox_live.tla",
+        expect_violation = violation,
+    )
+    for mutation, violation in [
+        ("ackOnDeliver", "Invariant NoLoss is violated"),
+        ("noEpoch", "Invariant NoLoss is violated"),
+        ("noLock", "Invariant OneReader is violated"),
+        ("noWatch", "Temporal properties were violated"),
+    ]
+]
+
+tlc_test(
+    name = "limitation_foreman_inbox_live_expiry_test",
+    resources = "small",
+    size = "small",
+    timeout = "moderate",
+    config = "limitations/foreman_inbox_live_expiry.cfg",
+    spec = "foreman_inbox_live.tla",
+    expect_violation = "Temporal properties were violated",
+)
+
 # The cleanup of a join that gives no answer (F1100): one transaction
 # withdraws the entry unless another process holds its reservation, or a
 # decision's mark says it was served, so a launcher told "refused" never
