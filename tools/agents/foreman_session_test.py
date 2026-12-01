@@ -2470,14 +2470,18 @@ class InboxTest(unittest.TestCase):
         first = self.start_send(state, fake, "m1")
         fixture.wait_held(self, fake)
         self.set_mode(state, "interactive")
-        self.assertEqual(self.send(state, fake, "m2").returncode, 3)
+        # F1299: m2 is queued for the live session's hooks, and the drainer,
+        # which stops at the mark, gives it no turn.
+        second = self.send(state, fake, "m2")
+        self.assertEqual((second.returncode, second.stderr), (0, ""))
         fixture.release_turn(fake)
         self.assertEqual(first.wait(), 0)
         fixture.wait_drained(state)
 
         turn, = fixture.calls(fake)
         self.assertIn("m1", turn["text"])
-        self.assertEqual(fixture.inbox_names(state), [])
+        self.assertNotIn("m2", turn["text"])
+        self.assertEqual(fixture.inbox_texts(state), ["m2"])
 
     def test_a_mark_removed_as_the_drainer_releases_is_not_missed(self):
         state, fake = self.coordinator()
