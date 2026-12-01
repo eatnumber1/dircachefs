@@ -216,6 +216,15 @@ _FCNTL_TESTS = [
 
 _FLOCK_TESTS = ["01", "02", "03", "04", "06", "07"]
 
+# One list drives the binaries below and the in-tree build-only test.
+filegroup(
+    name = "lock_cases",
+    testonly = True,
+    srcs = [":fcntl" + n for n in _FCNTL_TESTS] +
+           [":flock" + n for n in _FLOCK_TESTS],
+    visibility = ["//visibility:public"],
+)
+
 # The fcntl Makefile's per-test LDLIBS (the flock Makefile adds none).
 _FCNTL_LINKOPTS = {
     "33": ["-lrt"],

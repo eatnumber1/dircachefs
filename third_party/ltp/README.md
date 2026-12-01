@@ -41,7 +41,10 @@ What is here:
   named as LTP names them: `fcntl05`, `fcntl09`-`fcntl11`, `fcntl13`-
   `fcntl27`, `fcntl32`, `fcntl33`, `fcntl34`, `fcntl36` (23) and `flock01`-
   `flock04`, `flock06`, `flock07` (6).
-- `BUILD.bazel`: exports the overlay and builds the test-only in-tree
+- `BUILD.bazel`: `:lock_cases_build_test` builds all lock-case binaries
+  through `@ltp//:lock_cases`, so `bazel test //...` checks the overlay
+  without executing LTP on the host. It also exports the overlay and
+  builds the test-only in-tree
   `:pkg_config` tool from `pkg_config_stub.cc`. The release tarball has no
   pkg-config and configure fails fatally when none is on PATH (below).
   The stub is not covered by the repository's clang-tidy or format checks.
