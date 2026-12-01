@@ -114,6 +114,15 @@ class EffortTest(unittest.TestCase):
             self.assertEqual(out.getvalue(), "")
             self.assertIn("effort report:", err.getvalue())
 
+    def test_usage_and_help_return_through_injected_streams(self):
+        for args, expected in (([], 2), (["--unknown"], 2), (["--help"], 0)):
+            out, err = io.StringIO(), io.StringIO()
+            code = dashboard_lanes.main(
+                ["effort-report", *args], stdout=out, stderr=err)
+            self.assertEqual(code, expected)
+            stream = out if expected == 0 else err
+            self.assertIn("usage: dashboard_lanes effort-report", stream.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()
