@@ -4315,8 +4315,13 @@ if api_log:
     status = None
     if base and os.environ.get("FAKE_CLAUDE_API_CALL"):
         conn = http.client.HTTPConnection(base.split("//")[1])
+        # A prompt and max_tokens whose reserve covers fake_api_upstream's
+        # reply (1000 input and 500 output tokens): a reply over its reserve
+        # poisons the ledger, which a second session's refusal would read.
         conn.request("POST", "/v1/messages", body=json.dumps(
-            {"model": "claude-opus-5-5", "messages": [], "max_tokens": 100}),
+            {"model": "claude-opus-5-5",
+             "messages": [{"role": "user", "content": "x" * 1200}],
+             "max_tokens": 1000}),
             headers={"content-type": "application/json", "x-api-key": key})
         reply = conn.getresponse()
         reply.read()
@@ -6209,6 +6214,77 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertEqual(argv[argv.index("--effort") + 1], "medium")
         self.assertEqual(argv[argv.index("--model") + 1], "claude-opus-5-5")
 
+    def _api_review_run(self, env=None, **kwargs):
+        """A claude worker whose reviews run on the API route."""
+        params = dict(model="sonnet", single=False, review_backend="api",
+                      review_model="api/claude-opus-5-5#medium")
+        params.update(kwargs)
+        return self._api_run(env=env, **params)
+
+    def test_an_api_review_runs_each_review_through_the_forwarder(self):
+        # A review on the API route is the claude CLI on the credit, as an
+        # api/ worker is: the forwarder in its environment, the key from
+        # its apiKeyHelper, the model the forwarder prices and the entry's
+        # effort; the plain worker gets none of it.
+        self.assertEqual(self._api_review_run(env=self._defects()), 0)
+
+        worker, *reviews = self._api_calls()
+        self.assertEqual(worker["base"], "")
+        self.assertEqual(len(reviews), 2)
+        for call in reviews:
+            self.assertRegex(call["base"], r"^http://127\.0\.0\.1:\d+$")
+            self.assertTrue(call["has_key"])
+            self.assertFalse(call["key_in_argv"])
+            self.assertEqual(call["status"], 200)
+            self.assertEqual(call["model"], "claude-opus-5-5")
+        # Only the reviews have the forwarder's --settings.
+        reviewed = [argv for argv in self._session_calls()
+                    if "--settings" in argv]
+        self.assertEqual(len(reviewed), 2)
+        for argv in reviewed:
+            self.assertEqual(argv[argv.index("--effort") + 1], "medium")
+        sessions = [s for s in self._tokens()["sessions"]
+                    if s["role"] == "review"]
+        self.assertEqual([s["cost_source"] for s in sessions],
+                         [api_route.SOURCE] * 2)
+
+    def test_a_refusing_credit_refuses_an_api_review_run_before_it_starts(
+            self):
+        err = io.StringIO()
+        api_credit.poison(os.path.join(self.root, "api_ledger.jsonl"),
+                          "a reply cost more")
+
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(self._api_review_run(), 2)
+
+        self.assertIn("poisoned", err.getvalue())
+        self.assertFalse(os.path.exists(self.api_log))
+
+    def test_a_review_the_credit_refuses_calls_no_api(self):
+        # The credit is asked again before each review session, as before
+        # the run: a refusal fails the review with its reason.
+        with mock.patch.object(
+                api_route.ApiRoute, "refusal",
+                side_effect=[None, "no credit left: by the test"]):
+            code = self._api_review_run()
+
+        self.assertNotEqual(code, 0)
+        (worker,) = self._api_calls()
+        self.assertEqual(worker["base"], "")
+        self.assertIn("no credit left: by the test",
+                      self._out("review1.out"))
+
+    def test_an_api_review_needs_a_model_of_the_route(self):
+        err = io.StringIO()
+
+        with contextlib.redirect_stderr(err):
+            code = self._api_review_run(review_model="haiku")
+
+        self.assertEqual(code, 2)
+        self.assertIn("--review-backend api needs --review-model api/MODEL",
+                      err.getvalue())
+        self.assertFalse(os.path.exists(self.api_log))
+
     def test_an_api_entrys_effort_and_a_different_effort_flag_refuse(self):
         err = io.StringIO()
 
@@ -8029,6 +8105,19 @@ class ClaudeBackendTest(unittest.TestCase):
             "s", self.lane, "b", self.prompt_file, "--single",
             "--review-backend", "claude"])
         self.assertIn("--review-backend has no effect with --single", err)
+
+    def test_main_takes_the_api_review_backend(self):
+        # The parser lets the API route through, to the run's own check
+        # of the review model.
+        err = io.StringIO()
+
+        with contextlib.redirect_stderr(err):
+            code = self._main(["--review-backend", "api", "--review-model",
+                               "haiku", "--no-history-check"])
+
+        self.assertEqual(code, 2)
+        self.assertIn("--review-backend api needs --review-model api/MODEL",
+                      err.getvalue())
 
     def test_compact_above_needs_the_claude_backend(self):
         for flags in (["--compact-above", "50"], ["--no-compact"]):

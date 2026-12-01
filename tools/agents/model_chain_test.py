@@ -1220,10 +1220,10 @@ class ModelChainTest(unittest.TestCase):
                 self.assertEqual(code, 0)
                 self.assertTrue(out.endswith(flags), out)
 
-    def test_foreman_args_review_skips_an_api_reviewer(self):
-        # foreman runs no review on the API (--review-backend takes agy,
-        # claude or opencode), so the review pick passes over an api/ entry,
-        # says so, and takes the next one.
+    def test_foreman_args_review_picks_an_api_reviewer(self):
+        # foreman runs a review on the API route (--review-backend api), so
+        # an api/ entry is a reviewer like any other, its effort kept in the
+        # review model, which the route reads.
         chains = self.write_chains(
             '[dcfs-reviewer]\n'
             'models = ["api/claude-opus-5-5#medium", "pa/big#high"]\n')
@@ -1234,11 +1234,11 @@ class ModelChainTest(unittest.TestCase):
         self.assertEqual(
             (code, out),
             (0, "--backend opencode\n--model pa/mid\n"
-                "--review-backend opencode\n--review-model pa/big#high\n"))
-        self.assertIn("api/claude-opus-5-5#medium", err)
-        self.assertEqual(len(err.splitlines()), 1, err)
+                "--review-backend api\n"
+                "--review-model api/claude-opus-5-5#medium\n"))
+        self.assertNotIn("api/claude-opus-5-5", err)
 
-    def test_foreman_args_review_of_api_entries_only_is_exhausted(self):
+    def test_foreman_args_review_of_api_entries_only_picks_the_first(self):
         chains = self.write_chains(
             '[dcfs-reviewer]\nmodels = ["api/claude-opus-5-5#medium", '
             '"api/claude-haiku-5-5"]\n')
@@ -1246,9 +1246,11 @@ class ModelChainTest(unittest.TestCase):
             "foreman-args", "pa/mid", "--review", "dcfs-reviewer",
             chains=chains,
         )
-        self.assertEqual((code, out), (3, ""))
-        self.assertIn("api/claude-opus-5-5#medium", err)
-        self.assertIn("api/claude-haiku-5-5", err)
+        self.assertEqual(
+            (code, out),
+            (0, "--backend opencode\n--model pa/mid\n"
+                "--review-backend api\n"
+                "--review-model api/claude-opus-5-5#medium\n"))
 
     def test_review_pick_passes_over_a_non_deciding_api_entry(self):
         # The review skip covers a reviewer's non_deciding entries too: an
