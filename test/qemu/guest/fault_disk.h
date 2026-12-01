@@ -20,6 +20,13 @@ namespace dcfs {
 
 class FaultDisk {
  public:
+  // What the disk does with I/O from a switch on.
+  enum class Mode {
+    kHealthy,     // every I/O reaches the disk
+    kDropWrites,  // writes complete and are lost (dm-flakey drop_writes)
+    kErrorReads,  // reads fail with EIO, writes reach the disk (error_reads)
+  };
+
   // Wraps the block device `device` (/dev/vdb) as /dev/mapper/`name`, healthy.
   static absl::StatusOr<std::unique_ptr<FaultDisk> absl_nonnull> Wrap(
       std::string_view name, std::string_view device);
@@ -33,13 +40,6 @@ class FaultDisk {
 
   // /dev/mapper/<name>: mount the filesystem on this, never on the raw disk.
   std::string Path() const;
-
-  // What the disk does with I/O from a switch on.
-  enum class Mode {
-    kHealthy,     // every I/O reaches the disk
-    kDropWrites,  // writes complete and are lost (dm-flakey drop_writes)
-    kErrorReads,  // reads fail with EIO, writes reach the disk (error_reads)
-  };
 
   // From now on writes complete and are lost.
   absl::Status DropWrites() { return Switch(Mode::kDropWrites); }
