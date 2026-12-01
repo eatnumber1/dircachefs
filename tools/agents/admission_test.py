@@ -2759,8 +2759,10 @@ def line_reading(used, resets_in_hours, age_minutes=5, now=None):
                 now + datetime.timedelta(hours=resets_in_hours)).isoformat()}
 
 
-def judged(pool, rows, coordinator=False):
-    return admission.quota_refusal(pool, rows, coordinator, LINE_NOW)
+def judged(pool, rows, coordinator=False, now=LINE_NOW):
+    """quota_refusal of `pool` on `rows`, as its readings in a history."""
+    history = [dict(row, pool=pool["name"]) for row in rows]
+    return admission.quota_refusal(pool, history, coordinator, now)
 
 
 class QuotaLineTest(unittest.TestCase):
@@ -2823,6 +2825,11 @@ class QuotaLineWorkerTest(unittest.TestCase):
         rows = [line_reading(40, 84, age_minutes=60), line_reading(90, 84)]
         self.assertIsNotNone(judged(LINE_WEEK, rows))
 
+    def test_of_two_readings_taken_at_once_the_later_listed_judges(self):
+        rows = [line_reading(40, 84), line_reading(90, 84)]
+        self.assertIsNotNone(judged(LINE_WEEK, rows))
+        self.assertIsNone(judged(LINE_WEEK, rows[::-1]))
+
     def test_a_stale_reading_refuses_its_own_pool(self):
         why = judged(LINE_WEEK, [line_reading(10, 84, age_minutes=25 * 60)])
         self.assertIn("no reading in the last day", why)
@@ -2872,15 +2879,14 @@ class QuotaLineRaisedAllowanceTest(unittest.TestCase):
         this_week = datetime.datetime(2026, 11, 30, 20, 0,
                                       tzinfo=datetime.timezone.utc)
         rows = [line_reading(74.5, 84, now=this_week)]
-        self.assertIsNone(
-            admission.quota_refusal(LINE_WEEK, rows, True, this_week))
-        why = admission.quota_refusal(LINE_WEEK, rows, False, this_week)
+        self.assertIsNone(judged(LINE_WEEK, rows, True, this_week))
+        why = judged(LINE_WEEK, rows, False, this_week)
         self.assertIn("over its line", why)
 
         later = datetime.datetime(2026, 12, 8, 0, 0,
                                   tzinfo=datetime.timezone.utc)
         rows = [line_reading(74.5, 84, now=later)]
-        why = admission.quota_refusal(LINE_WEEK, rows, True, later)
+        why = judged(LINE_WEEK, rows, True, later)
         self.assertIn("plus 10 for a coordinator's turn", why)
 
 
@@ -3805,13 +3811,9 @@ class AccountPoolsTest(unittest.TestCase):
 
 
 class BurstWalkTest(unittest.TestCase):
-    """A walk's work per entry does not grow with what the entries share.
-
-    A burst of launches joins one after another under the ledger's lock,
-    and each join walks the whole set: 75 launches at once had 37 refused
-    for "admission's join did not answer within 90 s" (F1298, 2026-12-01).
-    The verdicts count events, never time.
-    """
+    """A walk's work for an entry does not grow with what the entries
+    share: the history, the process root and the ledger's breach records
+    (F1305). The verdicts count events, never time."""
 
     setUp = WaitingSetTest.setUp
     save_history = WaitingSetTest.save_history
@@ -3822,10 +3824,9 @@ class BurstWalkTest(unittest.TestCase):
     holder_stat = WaitingSetTest.holder_stat
     READINGS = 40
 
-    def walk_counts(self, entries):
-        """One `decide` over `entries` stored checks: (history file reads,
-        listings of the proc root, parses of a reading's time, breach
-        records deep-copied)."""
+    def seed(self, entries):
+        """Publish `entries` stored checks, a breach record and a history
+        of READINGS readings of the pool, each with its own times."""
         self.proc = self.root / "proc"
         self.proc.mkdir(exist_ok=True)
         self.holder_stat(os.getppid())
@@ -3835,18 +3836,41 @@ class BurstWalkTest(unittest.TestCase):
                         "pool": "one", "owner": "owner",
                         "created_at": NOW.isoformat(),
                         "when": NOW.isoformat(), "age_seconds": 1.0}}})
-        for number in range(entries):
-            key = "burst-%d" % number
+        self.keys = ["burst-%d" % number for number in range(entries)]
+        for key in self.keys:
             self.ledger.join(key, "owner", "launch", ["one"],
                              self.argv(key), NOW)
         self.publish()
-        # Many readings of the pool, so that parsing them again for an
-        # entry shows against the few parses an entry may need.
-        self.history = [reading("one", hours, 10 + hours)
-                        for hours in range(self.READINGS, 0, -1)]
+        ends = NOW + datetime.timedelta(days=3)
+        self.history = [
+            reading("one", hours, 0, resets=(
+                ends + datetime.timedelta(minutes=hours)).strftime(
+                    "%Y-%m-%dT%H:%M:%SZ"))
+            for hours in range(self.READINGS, 0, -1)]
         self.save_history()
-        whens = {row["when"] for row in self.history}
-        counts = {"history": 0, "proc": 0, "times": 0, "breaches": 0}
+
+    def decide(self):
+        """One `decide` of the published set: (status, stdout)."""
+        status, out, err = self.command(
+            "decide", "--event", "reading",
+            "--running-from-proc", str(self.proc))
+        self.assertEqual(status, 0, err)
+        return status, out
+
+    def walk_counts(self, entries):
+        """The events of one `decide` over `entries` stored checks, each
+        of which it reserves.
+
+        history: reads of the history file. proc: listings of the
+        process root. times: parses of the `when` or `resets` of a
+        reading older than the newest, which judges. copies: ledger
+        bodies deep-copied. breaches: breach records in those copies.
+        """
+        self.seed(entries)
+        old = {row[field] for row in self.history[:-1]
+               for field in ("when", "resets")}
+        counts = dict.fromkeys(
+            ("history", "proc", "times", "copies", "breaches"), 0)
         read_json, listdir = admission.read_json, os.listdir
         parse_time, deepcopy = admission.parse_time, copy.deepcopy
 
@@ -3859,22 +3883,28 @@ class BurstWalkTest(unittest.TestCase):
             return listdir(path)
 
         def counted_parse(text):
-            counts["times"] += text in whens
+            counts["times"] += text in old
             return parse_time(text)
 
         def counted_copy(value, *rest):
-            if isinstance(value, dict) and "breaches" in value:
-                counts["breaches"] += len(value["breaches"])
+            if isinstance(value, dict) and "reservations" in value:
+                counts["copies"] += 1
+                counts["breaches"] += len(value.get("breaches", ()))
             return deepcopy(value, *rest)
 
         with mock.patch.object(admission, "read_json", counted_read), \
                 mock.patch.object(os, "listdir", counted_listdir), \
                 mock.patch.object(admission, "parse_time", counted_parse), \
                 mock.patch.object(copy, "deepcopy", counted_copy):
-            status, _, err = self.command(
-                "decide", "--event", "reading",
-                "--running-from-proc", str(self.proc))
-        self.assertEqual(status, 0, err)
+            _, out = self.decide()
+        # The walk judged every entry to its end: each was reserved, on
+        # a probe of the ledger, with the processes listed.
+        self.assertEqual(out.split(),
+                         [word for key in self.keys
+                          for word in ("reserved:", key)])
+        self.assertGreaterEqual(counts["copies"], entries)
+        self.assertGreaterEqual(counts["proc"], 1)
+        self.assertGreater(counts["times"], 0)
         return counts
 
     def test_a_walk_reads_the_history_file_once(self):
@@ -3884,16 +3914,59 @@ class BurstWalkTest(unittest.TestCase):
         self.assertEqual(self.walk_counts(6)["proc"],
                          self.walk_counts(2)["proc"])
 
-    def test_a_walk_parses_the_history_once_whatever_its_entries(self):
-        """Four more entries cost fewer parses than one more reading of
-        the history would: an entry parses a few times, never the
-        history."""
-        more = (self.walk_counts(6)["times"]
-                - self.walk_counts(2)["times"])
-        self.assertLess(more, self.READINGS)
+    def test_a_walk_parses_the_history_no_more_for_more_entries(self):
+        self.assertEqual(self.walk_counts(6)["times"],
+                         self.walk_counts(2)["times"])
 
     def test_a_walk_copies_no_breach_record(self):
         self.assertEqual(self.walk_counts(6)["breaches"], 0)
+
+    def decided(self):
+        """What `decide` prints and leaves of a set of five entries on a
+        pool with two slots."""
+        self.seed(5)
+        (self.root / "pools.toml").write_text(
+            '[[pool]]\nname = "one"\nkind = "weekly"\n'
+            'providers = ["test"]\nconcurrency = 2\n', encoding="utf-8")
+        _, out = self.decide()
+        with open(self.root / "ledger.json", encoding="utf-8") as stream:
+            return out, json.load(stream)
+
+    def test_sharing_changes_no_decision(self):
+        """The walk decides as one that reads everything again for each
+        entry and probes a whole copy of the ledger."""
+        shared = self.decided()
+        self.assertEqual(shared[0].split(),
+                         ["reserved:", "burst-0", "reserved:", "burst-1"])
+        self.assertEqual(sorted(shared[1]["waiting"]),
+                         ["burst-2", "burst-3", "burst-4"])
+        context = admission._waiting_context
+
+        def unshared(*args, seen=None, **named):
+            del seen
+            return context(*args, **named)
+
+        def whole(ledger):
+            return admission_reservations.Ledger(
+                copy.deepcopy(ledger.body))
+
+        with mock.patch.object(admission, "_waiting_context", unshared), \
+                mock.patch.object(admission, "_probe", whole):
+            self.assertEqual(self.decided(), shared)
+
+    def test_unreadable_readings_are_unreadable_for_each_entry(self):
+        """A pool's readings that cannot be read are not kept as read."""
+        history = admission.WalkHistory(
+            [dict(reading("one", 1, 0), when="never")])
+        for _ in range(2):
+            with self.assertRaises(ValueError):
+                admission.line_reading(history, "one", NOW)
+        self.assertEqual(history.parsed, {})
+        self.seed(2)
+        self.history[-1]["when"] = "never"
+        self.save_history()
+        _, out = self.decide()
+        self.assertEqual(out, "")
 
 
 if __name__ == "__main__":
