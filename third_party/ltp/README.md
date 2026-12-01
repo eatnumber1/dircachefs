@@ -143,7 +143,7 @@ catalogue is the foreman's.
 | fcntl12 | OUT OF SCOPE | F_DUPFD EMFILE |
 | fcntl13 | LOCK | F_SETLK/F_GETLK error returns EFAULT/EINVAL/EBADF |
 | fcntl14 | LOCK | random parent/child overlap; the child asserts l_pid/l_type |
-| fcntl15 | LOCK | POSIX release: any close of any fd drops both locks |
+| fcntl15 | LOCK | POSIX release: a parent's close drops its locks, not a child's independently held lock |
 | fcntl16 | LOCK | blocking F_SETLKW; the parent is signalled on lock change |
 | fcntl17 | LOCK | l_type/l_pid per held lock; the EDEADLK circular wait |
 | fcntl18 | LOCK | F_GETLK EFAULT (blocks 1-2); LTP/musl: block 3 SIGSEGVs on native ext4 as well as through dcfs (capture=docs/plan/notes/F1131/captures/ltp-fcntl18-native.log) |
@@ -199,9 +199,12 @@ decides whether a gap needs a test of this repository's own).
   "Alarm expired, deadlock not detected"). No gap recorded for this item.
 - **(d) Release semantics** (POSIX locks drop at any close of any fd of the
   owner; OFD and flock only at the last close of the description; all at
-  process exit): fcntl15 (the parent holds F_WRLCK on region one via
-  `fd[0]` and on region two via `fd[1]`, which is a DUP of `fd[0]`, a second
-  OPEN, or a FORKed child's own fd; a test child, a fork of the parent, sees
+  process exit): fcntl15 (`testcases/kernel/syscalls/fcntl/fcntl15.c`:
+  `run_test`, `lock_region_two`, `do_test` at tag 20260930: the parent
+  holds F_WRLCK on region one via `fd[0]`. In DUP and OPEN it also holds
+  region two via `fd[1]`, a duplicate or a separate open. In FORK the
+  parent holds only region one; a forked child opens the file independently
+  and holds region two. A separate test child, a fork of the parent, sees
   both regions locked; the parent then closes only `fd[0]`, and in the DUP
   and OPEN cases both regions are re-lockable before `fd[1]` closes, the
   POSIX any-close rule dropping both locks at the first close, while in the
