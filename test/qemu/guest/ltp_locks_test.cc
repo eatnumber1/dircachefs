@@ -60,8 +60,9 @@ using ::absl_testing::IsOk;
 constexpr std::string_view kDataDir = "/test/data";
 
 // The child's PATH: the guest's own commands (busybox's applets in /bin).
-// No lock case or LTP library execs anything (read from the sources at the
-// pin's tag 20260930), so the case directory is not on it.
+// fcntl07's verify_cloexec self-execs by name, but it is out of scope and
+// not shipped (third_party/ltp/README.md, "Guest case PATH"). The runner
+// starts the shipped lock cases by absolute path, not through PATH.
 constexpr std::string_view kCasePath = "/bin:/sbin:/usr/bin:/usr/sbin";
 
 // The exit status of an LTP test is its worst result (LTP 20260930 include/

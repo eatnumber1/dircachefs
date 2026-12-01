@@ -141,6 +141,23 @@ How the configure is run (the genrule is hermetic):
   `ltp-version.h`, which the genrule emits as `#define LTP_VERSION
   "20260930"`, the way `lib/gen_version.sh`'s non-git path would.
 
+## Guest case PATH
+
+There is no dedicated regression test requiring the case directory on
+PATH: the case that needs it is not in this slice. At tag 20260930,
+`testcases/kernel/syscalls/fcntl/fcntl07.c:verify_cloexec` calls
+`execlp(TCID, TCID, "-T", pidname, NULL)`. That tests CLOEXEC, not locks,
+so fcntl07 is OUT OF SCOPE in the MAP below and must not ship, as checked
+by `test/qemu/ltp_locks_initramfs_test.cc:OnlyLockCasesShipBesideTheDaemon`.
+The shipped lock-case sources contain no corresponding self-exec.
+`test/qemu/guest/ltp_locks_test.cc:RunCase` starts each case by its absolute
+`/test/data/` path; its `kCasePath` contains only guest command directories.
+A test requiring `/test/data` on PATH would impose the excluded case's
+requirement on the current runner, rather than protect a current need.
+If a later pin adds a self-execing lock case, add its PATH regression test
+before changing this environment; the archive-membership check does not
+test PATH lookup.
+
 ## The MAP of the lock cases
 
 The 44 fcntl and flock candidates at the pin's tag 20260930, classified
