@@ -197,13 +197,13 @@ absl::StatusOr<CaseResult> RunCase(std::string_view name,
 }
 
 // The verdict line of one case, and, for a failure, how it ended and the
-// tail of its output:
+// tail of its output (examples copied from
+// docs/plan/notes/F1131/captures/ltp-locks-guest-green-at-c40462f65.log):
 //
-//   ltp: fcntl05 pass 0.1
-//   ltp: fcntl18 skip 0.0 TCONF: You need to be root
-//   ltp: fcntl14 fail 0.3
-//   ltp: fcntl14 exited 2:
-//     | fcntl14 1 TBROK: ...
+//   ltp: fcntl05 pass 0.0
+//   ltp: fcntl18 fail 0.0
+//   ltp: fcntl18 exited 5:
+//     | fcntl18     0  TINFO  :  Enter block 1
 void PrintResult(std::string_view name, const CaseResult &result) {
   if (result.verdict == Verdict::kSkip && result.reason.empty()) {
     absl::PrintF(
@@ -280,9 +280,10 @@ absl::StatusOr<CaseCounts> RunAll(const std::vector<std::string> &cases,
   return counts;
 }
 
-// Every lock case, once, through the mount, then the summary:
+// Every lock case, once, through the mount, then the summary (copied from
+// docs/plan/notes/F1131/captures/ltp-locks-guest-green-at-c40462f65.log):
 //
-//   ltp: SUMMARY cases=29 pass=27 fail=1 skip=1 seconds=12.3
+//   ltp: SUMMARY cases=29 pass=28 fail=1 skip=0 seconds=22.0
 TEST(LtpLocks, EveryCandidateCaseRunsOnceOnTheDcfsMount) {
   // The source directory on the guest's ext4 disk (guest/init mounts the
   // first disks= entry, vdb, at TEST_TMPDIR), the cache database on tmpfs
