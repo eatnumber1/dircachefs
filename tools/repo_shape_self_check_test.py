@@ -390,20 +390,25 @@ def write_gate_trace_tree(root, timeout="moderate", cases=20, reals=5,
 
 
 def ltp_good_build():
+    return ("genrule(\n"
+            '    name = "configure_run",\n'
+            "    testonly = 1,\n"
+            "    tools = [\n"
+            '        "@dircachefs//third_party/ltp:pkg_config",\n'
+            "    ],\n"
+            '    cmd = """\n'
+            'cp "$(location @dircachefs//third_party/ltp:pkg_config)" \\\n'
+            '    "$$T/bin/pkg-config"\n'
+            '""",\n'
+            ")\n")
+
+
+def ltp_good_stub_build():
     return ("cc_binary(\n"
             '    name = "pkg_config",\n'
             "    testonly = 1,\n"
             '    srcs = ["pkg_config_stub.cc"],\n'
             "    linkstatic = True,\n"
-            ")\n"
-            "genrule(\n"
-            '    name = "configure_run",\n'
-            "    testonly = 1,\n"
-            "    tools = [\n"
-            '        ":pkg_config",\n'
-            "    ],\n"
-            '    cmd = "cp \\"$$(location :pkg_config)\\" '
-            '\\"$$T/bin/pkg-config\\"",\n'
             ")\n")
 
 
@@ -428,6 +433,7 @@ def write_ltp_overlay(root, build_text=None, readme_text=None,
     README.md and the stub's .cc; a None argument leaves a file out."""
     if build_text is not None:
         write(root, "third_party/ltp/BUILD.ltp", build_text)
+        write(root, "third_party/ltp/BUILD.bazel", ltp_good_stub_build())
     if readme_text is not None:
         write(root, "third_party/ltp/README.md", readme_text)
     if stub_text is not None:
@@ -582,7 +588,7 @@ class GateTraceTimeoutTest(unittest.TestCase):
 
 class LtpOverlayTest(unittest.TestCase):
     """F1131: the LTP pin's overlay is well formed: the BUILD file wraps
-    at 80 columns, the pkg-config stub is a checked C++ cc_binary the
+    at 80 columns, the pkg-config stub is an in-tree C++ cc_binary the
     configure genrule copies from its tools, and the README's fcntl15 MAP
     entry says what fcntl15.c asserts; what the check cannot read it
     reports and does not pass."""
@@ -605,34 +611,52 @@ class LtpOverlayTest(unittest.TestCase):
             f.write("x" * 81 + "\n")
         problems = self.check()
         self.assertEqual(1, len(problems), problems)
-        for field in ("line 15", "81 columns", "fix:"):
+        for field in ("line 12", "81 columns", "fix:"):
             self.assertIn(field, problems[0])
 
     def test_a_stub_out_of_the_tools_is_reported(self):
         write(self.root, "third_party/ltp/BUILD.ltp",
-              ltp_good_build().replace('        ":pkg_config",\n', ""))
+              ltp_good_build().replace(
+                  '        "@dircachefs//third_party/ltp:pkg_config",\n', ""))
         problems = self.check()
         self.assertEqual(1, len(problems), problems)
-        for field in ("tools", ":pkg_config", "fix:"):
+        for field in ("tools", "third_party/ltp:pkg_config", "fix:"):
             self.assertIn(field, problems[0])
 
     def test_a_stub_not_copied_from_its_tools_is_reported(self):
         write(self.root, "third_party/ltp/BUILD.ltp",
-              ltp_good_build().replace("location :pkg_config",
-                                       "pkg-config.c"))
+              ltp_good_build().replace(
+                  "location @dircachefs//third_party/ltp:pkg_config",
+                  "pkg-config.c"))
         problems = self.check()
         self.assertEqual(1, len(problems), problems)
-        for field in ("cmd", "location :pkg_config", "fix:"):
+        for field in ("cmd", "location @dircachefs//third_party/ltp:pkg_config",
+                      "fix:"):
             self.assertIn(field, problems[0])
 
     def test_a_stub_without_a_binary_is_reported(self):
-        build = ltp_good_build()
+        build = ltp_good_stub_build()
         end = build.index(")\n", build.index("cc_binary(")) + 2
-        write(self.root, "third_party/ltp/BUILD.ltp", build[end:])
+        write(self.root, "third_party/ltp/BUILD.bazel", build[end:])
         problems = self.check()
         self.assertEqual(1, len(problems), problems)
         for field in ("cc_binary", "pkg_config", "fix:"):
             self.assertIn(field, problems[0])
+
+    def test_an_overlay_copy_does_not_replace_the_built_stub(self):
+        write(self.root, "third_party/ltp/BUILD.ltp",
+              ltp_good_stub_build() + ltp_good_build())
+        write(self.root, "third_party/ltp/BUILD.bazel", "")
+        problems = self.check()
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("cc_binary calls named pkg_config", problems[0])
+
+    def test_a_stub_must_be_testonly(self):
+        write(self.root, "third_party/ltp/BUILD.bazel",
+              ltp_good_stub_build().replace("    testonly = 1,\n", ""))
+        problems = self.check()
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("testonly", problems[0])
 
     def test_a_wrong_fcntl15_entry_is_reported(self):
         write(self.root, "third_party/ltp/README.md",
@@ -652,7 +676,8 @@ class LtpOverlayTest(unittest.TestCase):
             self.assertIn(field, joined)
 
     def test_a_missing_file_is_a_problem_not_a_pass(self):
-        for path in ("third_party/ltp/BUILD.ltp",
+        for path in ("third_party/ltp/BUILD.bazel",
+                     "third_party/ltp/BUILD.ltp",
                      "third_party/ltp/README.md"):
             with self.subTest(path=path):
                 os.remove(os.path.join(self.root, path))
@@ -660,6 +685,7 @@ class LtpOverlayTest(unittest.TestCase):
                 self.assertEqual(1, len(problems), problems)
                 for field in ("missing or unreadable", "fix:"):
                     self.assertIn(field, problems[0])
+                write_ltp_overlay(self.root, ltp_good_build(), ltp_good_readme())
 
     def test_a_build_that_does_not_parse_is_reported(self):
         write(self.root, "third_party/ltp/BUILD.ltp",
@@ -669,13 +695,19 @@ class LtpOverlayTest(unittest.TestCase):
         for field in ("does not parse", "fix:"):
             self.assertIn(field, problems[0])
 
+    def test_a_stub_build_that_does_not_parse_is_reported(self):
+        write(self.root, "third_party/ltp/BUILD.bazel", "cc_binary(\n")
+        problems = self.check()
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("does not parse", problems[0])
+
     def test_a_stub_srcs_that_is_not_a_literal_list_is_reported(self):
         cases = (('    srcs = glob(["*.cc"]),\n', "an expression"),
                  ("", "missing"))
         for srcs_line, word in cases:
             with self.subTest(srcs=srcs_line):
-                write(self.root, "third_party/ltp/BUILD.ltp",
-                      ltp_good_build().replace(
+                write(self.root, "third_party/ltp/BUILD.bazel",
+                      ltp_good_stub_build().replace(
                           '    srcs = ["pkg_config_stub.cc"],\n',
                           srcs_line))
                 problems = self.check()
@@ -684,9 +716,9 @@ class LtpOverlayTest(unittest.TestCase):
                     self.assertIn(field, problems[0])
 
     def test_a_stub_src_named_but_missing_is_reported(self):
-        write(self.root, "third_party/ltp/BUILD.ltp",
-              ltp_good_build().replace("pkg_config_stub.cc",
-                                       "missing.cc"))
+        write(self.root, "third_party/ltp/BUILD.bazel",
+              ltp_good_stub_build().replace("pkg_config_stub.cc",
+                                            "missing.cc"))
         problems = self.check()
         self.assertEqual(1, len(problems), problems)
         for field in ("third_party/ltp/missing.cc",
