@@ -114,11 +114,12 @@ target needs `:status` -> protobuf (gloop/util/status/BUILD:131-151).
   appropriate". That is not a no-retry-loops conflict by itself: the rule
   `not-retry-loops` (docs/rules/style/not-retry-loops.md) says restarting a
   syscall the kernel asked to restart (`EINTR` when the caller has not
-  cancelled) is not a retry loop. dcfs's own restarts are all of that kind,
-  each restarting the syscall the kernel interrupted, not an operation
-  that failed, and each with no cancellation to honour:
+  cancelled) is not a retry loop. dcfs's own restarts in `dcfs/` are all of
+  that kind, each restarting the syscall the kernel interrupted, not an
+  operation that failed, and each with no cancellation to honour:
   the `waitpid` loop in dcfs/subprocess.cc:RunProgram (its caller
-  dcfs/fsck.cc runs at startup, before any request exists),
+  dcfs/fsck.cc:RunChecker runs in the fsck.dcfs helper, which serves no
+  requests),
   dcfs/session_loop.cc:SessionLoop::ServeNext (continues on -EINTR from
   fuse_session_receive_buf, between requests, so no request is
   cancellable) and
@@ -277,9 +278,10 @@ only zlib user is symbolize -- no new copy; tcmalloc (the row `module:tcmalloc`)
 and boringssl (the row `module:boringssl`) are today outside/unverified and
 would move to linked if thread/unique_array/symbolize or cc_embed_data are
 adopted. Small-target advice: the only genuinely small gloop target is
-`gloop/util/os/core:syscalls`, and even that restarts on EINTR, as dcfs's
-`waitpid` loop in dcfs/subprocess.cc:RunProgram, `SessionLoop::ServeNext`
-and `TraceRecorder::WriteLine` do; no conflict if it restarts only EINTR
+`gloop/util/os/core:syscalls`, and even that restarts on EINTR, as the
+restarts in `dcfs/` do: the `waitpid` loop in
+dcfs/subprocess.cc:RunProgram, `SessionLoop::ServeNext` and
+`TraceRecorder::WriteLine`. No conflict if it restarts only EINTR
 with the caller not cancelled (UNVERIFIED; `not-retry-loops`). Also, all
 but three gloop headers include `gloop/enforce_gloop_support.h`, which `#error`s
 without Clang >= 21, C++20, Linux x86-64/ARM64, kernel >= 6.6, libc++ >= 21,
