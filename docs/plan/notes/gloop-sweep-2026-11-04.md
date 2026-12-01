@@ -164,9 +164,9 @@ no search, row 19 rests on inspection, and row 21's grep would not show the
 absence it claims). The honest headline: no candidate is both rule-clean for
 the daemon and useful at scale; the eight ALLOW WITH CONDITIONS rows (rows 1-8)
 are the only ones worth an allowlist entry, and only row 6 of them serves
-more than a handful of sites today (its std::getenv sites; row 4 counts
-InodeId sites a strong type would touch, but says nothing today and that
-nothing requests it). The closure cells list the hops read, not the full
+more than a handful of sites today (its std::getenv sites). Row 4 counts
+InodeId sites a strong type would touch, but its cell says "nothing today"
+and that nothing requests it. The closure cells list the hops read, not the full
 recursive closure (the checker notes, for example, that row 15's route through
 util/bits also reaches gtest_prod, and row 19's through mathutil other Abseil
 deps).
@@ -242,10 +242,11 @@ a drop-in" (docs/abseil-utilities.md).
    restrictions, or nothing today). The conditional rows that still carry such
    sites (including endian, intrusive_list and circularbuffer) need their
    per-API inventory first; requesting allow lines for them would buy nothing
-   (rows 1-21 serve "nothing today" or a handful of sites, except rows 6, 17
-   and 21, which cite more matching sites; row 4 counts InodeId sites too,
-   but says nothing today; row 21's count is of lines from a grep this note
-   marks UNVERIFIED).
+   (rows 1-21 serve "nothing today" or a handful of sites, except rows 6 and
+   17, which cite more matching sites; row 17's 233 lines count Abseil uses
+   already in the tree, not sites gloop would serve. Rows 4 and 21 cite counts
+   too (InodeId sites; lines of a grep this note marks UNVERIFIED), but each
+   cell says "nothing today").
 4. The negative result is itself the finding: the big-user helpers were job 1's,
    and they conflicted; this sweep's clean targets are either second copies of
    Abseil (which "reach for Abseil before writing a helper" already covers,
