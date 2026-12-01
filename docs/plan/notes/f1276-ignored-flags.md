@@ -25,11 +25,21 @@ No caller passes `--queued`, `--cost-bound-points` (only tests did),
 `--deferred-launches`. `model_chain.py` passes none of them; it loses only
 a comment that named one.
 
-Left as it is: `deferred_launch.py`'s `bucket_state` reads each
-reservation's `charges`. It passes no flag: the deferred-launch sweep
-compares that state between retries. Since part 1 a reservation's charges
-are empty (`admission_reservations.py`'s docstring), so that branch reads
-nothing; whether it goes is the Concierge's call, outside this scope.
+Deferred: `deferred_launch.py`'s charges branch, in `bucket_state`, which
+reads each reservation's `charges`. It is in this cleanup's scope (rows
+F1276 and F1243). It passes no flag: the deferred-launch sweep compares
+that state between retries. Since part 1 a reservation's charges are
+empty (`admission_reservations.py`'s docstring), so the branch reads
+nothing. The Concierge decided on 2026-11-30 that it goes in its own
+slice after this branch lands, tests first, with a check that a launch
+deferred under the old state's shape does not look changed only because
+the key went away (the Concierge's, 2026-11-30, row F1276, not russ's
+words).
+
+With `--cost-bound-points` gone from the check argvs, `admission_test`'s
+`bound` reached nothing (`JudgementCase.bound`, its two `bound -1` rows,
+`join`'s parameter and its context key, which `admission.py` reads
+nowhere), and it goes too.
 
 ## Failing first
 
@@ -45,6 +55,25 @@ again, so the branch's hashes are not main's: the commits are named here
 by subject.
 
 ```capture=docs/plan/notes/f1276-ignored-flags/captures/red_368c500a4.log
+Executed 3 out of 3 tests: 3 fail locally.
+```
+
+The tests commit's `admission_test` test was not the one that lands: it
+read the parser's error from a stream it never passed, so it could not
+pass even on the fixed code. The code commit, "agents: F1276: delete
+admission's ignored flags and their feeders", fixed it to patch
+`sys.stderr`, and its body does not say so. So the tests as they land
+were run again on the code before the cleanup: a scratch commit,
+2f9081b1a, not to land, puts `admission.py`, `foreman.py` and
+`foreman_session.py` back as they were at 853ac68c5 under the branch's
+tests ("agents: F1276: tests: drop the bound that fed
+--cost-bound-points"), kept at
+`refs/keep/f1276-ignored-flags/scratch-landed-tests-red` in lane 29's
+repository. The three new tests fail there and nothing else does
+(`captures/red_landed_tests.log`); the `admission_test` one fails at
+the same `assertRaises`, with "SystemExit not raised":
+
+```capture=docs/plan/notes/f1276-ignored-flags/captures/red_landed_tests.log
 Executed 3 out of 3 tests: 3 fail locally.
 ```
 
