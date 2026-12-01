@@ -35,7 +35,8 @@
 (* drainer (DrainStart), which reads nothing while the session is          *)
 (* interactive. The mode changes by russ's procedure: interactive only    *)
 (* while no drainer holds the lock and the session is closed, headless    *)
-(* only once the session is closed.                                        *)
+(* only once the session is closed. He goes live finitely often (at most  *)
+(* MaxOpens times): a mode flipped forever would starve both readers.      *)
 (*                                                                         *)
 (* Bugs: "ackOnDeliver", the hook deletes a batch when it gives it;        *)
 (* "noEpoch", a hook confirms a batch a CLI process that ended was given;  *)
@@ -47,7 +48,8 @@ CONSTANTS
     N,           \* messages sent, named 1..N in the order of their links
     MaxCrashes,  \* drainers that die
     MaxCloses,   \* live sessions that exit, at any step
-    MaxOpens,    \* live sessions russ opens (each a new CLI process)
+    MaxOpens,    \* live sessions russ opens (each a new CLI process),
+                 \* and times he sets the session interactive
     Expiry,      \* TRUE: a watcher may end with no message (its timeout)
     Bug
 ASSUME Bug \in {"none", "ackOnDeliver", "noEpoch", "noLock", "noWatch"}
@@ -68,12 +70,13 @@ VARIABLES
     hb,         \* the hook record: [names, epoch] of the batch last given
     active,     \* the CLI continues for a Stop hook (stop_hook_active)
     watch,      \* a watcher waits
-    crashes, closes
+    crashes, closes,
+    lives       \* times russ set the session interactive
 
 vars == <<sent, inbox, mark, got, mode, lock, dpc, dbatch, dtags, cli, epoch,
-          handed, hb, active, watch, crashes, closes>>
+          handed, hb, active, watch, crashes, closes, lives>>
 drainVars == <<lock, dpc, dbatch, dtags, crashes>>
-liveVars == <<cli, epoch, handed, hb, active, watch, closes>>
+liveVars == <<cli, epoch, handed, hb, active, watch, closes, lives>>
 
 Names == 1..N
 \* The names of S in order, each tagged when it is in T.
@@ -90,7 +93,7 @@ Init ==
     /\ dbatch = {} /\ dtags = {}
     /\ cli = "closed" /\ epoch = 0 /\ handed = <<>>
     /\ hb = [names |-> {}, epoch |-> 0] /\ active = FALSE /\ watch = FALSE
-    /\ crashes = 0 /\ closes = 0
+    /\ crashes = 0 /\ closes = 0 /\ lives = 0
 
 (* A send links the next name. *)
 Send ==
@@ -146,10 +149,11 @@ DrainStep == DrainStart \/ DList \/ DRead \/ DAck \/ DRelease
 (* sessions"). noLock: russ goes live while a drainer holds the lock.      *)
 (***************************************************************************)
 GoLive ==
-    /\ mode = "headless" /\ cli = "closed"
+    /\ mode = "headless" /\ cli = "closed" /\ lives < MaxOpens
     /\ ~lock \/ Bug = "noLock"
-    /\ mode' = "interactive"
-    /\ UNCHANGED <<sent, inbox, mark, got, drainVars, liveVars>>
+    /\ mode' = "interactive" /\ lives' = lives + 1
+    /\ UNCHANGED <<sent, inbox, mark, got, drainVars, cli, epoch, handed,
+                   hb, active, watch, closes>>
 
 GoHeadless ==
     /\ mode = "interactive" /\ cli = "closed"
@@ -163,7 +167,7 @@ Open ==
     /\ cli' = "idle" /\ epoch' = epoch + 1
     /\ watch' = (Bug # "noWatch")
     /\ UNCHANGED <<sent, inbox, mark, got, mode, drainVars, handed, hb,
-                   active, closes>>
+                   active, closes, lives>>
 
 (* The CLI exits (russ closes it, or it dies) at any step: what a hook     *)
 (* gave and its model did not read is gone with it, and so is its watcher. *)
@@ -171,7 +175,7 @@ Close ==
     /\ cli # "closed" /\ closes < MaxCloses
     /\ cli' = "closed" /\ handed' = <<>> /\ active' = FALSE
     /\ watch' = FALSE /\ closes' = closes + 1
-    /\ UNCHANGED <<sent, inbox, mark, got, mode, drainVars, epoch, hb>>
+    /\ UNCHANGED <<sent, inbox, mark, got, mode, drainVars, epoch, hb, lives>>
 
 (***************************************************************************)
 (* The reader hook. It runs only with the session lock free (noLock: at    *)
@@ -206,14 +210,14 @@ Prompt ==
     /\ cli = "idle"
     /\ Reader(TRUE)
     /\ cli' = "busy" /\ active' = FALSE /\ watch' = (Bug # "noWatch")
-    /\ UNCHANGED <<sent, got, mode, drainVars, epoch, closes>>
+    /\ UNCHANGED <<sent, got, mode, drainVars, epoch, closes, lives>>
 
 \* The model runs with what the hook gave.
 ModelRead ==
     /\ cli = "busy" /\ handed # <<>>
     /\ got' = got \o handed /\ handed' = <<>>
     /\ UNCHANGED <<sent, inbox, mark, mode, drainVars, cli, epoch, hb,
-                   active, watch, closes>>
+                   active, watch, closes, lives>>
 
 \* The turn would end. The reader confirms; if messages are left and the
 \* CLI is not already continuing for a Stop hook, it blocks with them and
@@ -226,7 +230,7 @@ Stop ==
        ELSE /\ Reader(FALSE)
             /\ cli' = "idle" /\ active' = FALSE
             /\ watch' = (Bug # "noWatch")
-    /\ UNCHANGED <<sent, got, mode, drainVars, epoch, closes>>
+    /\ UNCHANGED <<sent, got, mode, drainVars, epoch, closes, lives>>
 
 \* The watcher sees a message no batch holds and exits 2: an idle CLI
 \* wakes into a turn of its own; a busy one is only told (its Stop reads).
@@ -236,13 +240,13 @@ Wake ==
     /\ cli' = "busy"
     /\ active' = IF cli = "idle" THEN FALSE ELSE active
     /\ UNCHANGED <<sent, inbox, mark, got, mode, drainVars, epoch, handed,
-                   hb, closes>>
+                   hb, closes, lives>>
 
 \* A watcher reaches its timeout with nothing to wake for.
 Expire ==
     /\ Expiry /\ watch /\ watch' = FALSE
     /\ UNCHANGED <<sent, inbox, mark, got, mode, drainVars, cli, epoch,
-                   handed, hb, active, closes>>
+                   handed, hb, active, closes, lives>>
 
 LiveStep == Prompt \/ ModelRead \/ Stop \/ Wake
 Next ==
@@ -272,6 +276,7 @@ TypeOK ==
     /\ hb \in [names : SUBSET Names, epoch : 0..MaxOpens]
     /\ active \in BOOLEAN /\ watch \in BOOLEAN
     /\ crashes \in 0..MaxCrashes /\ closes \in 0..MaxCloses
+    /\ lives \in 0..MaxOpens
 \* No loss: a sent message is queued or read.
 NoLoss == \A n \in 1..sent : n \in inbox \/ n \in ReadNames
 \* A message read twice is read the second time as one that may repeat.
