@@ -1535,7 +1535,8 @@ class InboxTest(unittest.TestCase):
 
             self.assertEqual(asked[asked.index("--coordinator") + 1], want)
 
-    def test_a_turn_asks_admission_with_no_flag_of_a_rule_before_the_quota(self):
+    def test_a_turn_asks_admission_with_no_flag_of_a_rule_before_the_quota(
+            self):
         # F1276: admission.py no longer accepts the flags of the rules
         # before the quota rule, so the check names none of them.
         files = self.role_environment("foreman-26.session.json")

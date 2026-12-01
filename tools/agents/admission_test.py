@@ -82,7 +82,6 @@ class JudgementCase(typing.NamedTuple):
     rows: tuple = (reading("bad", 0, 10),)
     model: str = "xtest/m"
     marks: str = ""
-    bound: float = 2
     api: str = ""
     running: bool = False
 
@@ -139,7 +138,7 @@ class WaitingSetTest(unittest.TestCase):
                 "--reservation-id", key, "--reservation-owner", "owner",
                 *extra]
 
-    def join(self, key, bound=2, pools=("one",), kind="launch",
+    def join(self, key, pools=("one",), kind="launch",
              which=("--model", "test/m"), **job):
         """Add work and its injected, fully priced admission inputs."""
         self.ledger.join(key, "owner", kind, list(pools),
@@ -148,7 +147,7 @@ class WaitingSetTest(unittest.TestCase):
             "job": dict({"priority": 3, "class": 3}, **job),
             "pools": [pool for pool in self.pools if pool["name"] in pools],
             "history": self.history, "running": [], "queued": [],
-            "owner": "owner", "provider": "test", "bound": bound}
+            "owner": "owner", "provider": "test"}
 
     def judge(self, key, entry, now):
         """Supply the same context a stored check's arguments supply."""
@@ -319,7 +318,7 @@ class WaitingSetTest(unittest.TestCase):
                     (self.root / "marks.json").unlink(missing_ok=True)
                     self.ledger = admission_reservations.Ledger({
                         "version": 1, "reservations": {}, "breaches": {}})
-                    self.join("head", 10)
+                    self.join("head")
                     self.publish()
                     path = self.root / "ledger.json"
                     before = path.read_bytes()
@@ -1345,12 +1344,9 @@ class WaitingSetTest(unittest.TestCase):
             "concurrency 0": JudgementCase(
                 CASE_WAITS_HOLDING_NONE, bad=session % 0),
             "concurrency inf": JudgementCase(CASE_FITS, bad=session % "inf"),
-            "bound -1": JudgementCase(CASE_NO_ANSWER, bound=-1),
             "marked": JudgementCase(CASE_WAITS_HOLDING_NONE, marks=mark),
             "marked, meter stale": JudgementCase(
                 CASE_NO_ANSWER, marks=mark, rows=stale),
-            "marked, bound -1": JudgementCase(
-                CASE_NO_ANSWER, marks=mark, bound=-1),
             "marked, concurrency 1.5": JudgementCase(
                 CASE_NO_ANSWER, marks=mark, bad=session % 1.5),
             "marks unreadable": JudgementCase(
@@ -1521,8 +1517,8 @@ class WaitingSetTest(unittest.TestCase):
             with self.subTest(mark=mark):
                 self.ledger = admission_reservations.Ledger({
                     "version": 1, "reservations": {}, "breaches": {}})
-                self.join("paced", 10, **{"class": 1})
-                self.join("small", 1, **{"class": 2})
+                self.join("paced", **{"class": 1})
+                self.join("small", **{"class": 2})
                 if mark:
                     self.contexts["paced"]["mark"] = mark
                 walked = []
@@ -1568,7 +1564,7 @@ class WaitingSetTest(unittest.TestCase):
         """OwnTurnFirst; no kind tier."""
         for key, kind in (("launch", "launch"), ("turn", "turn"),
                           ("launch2", "launch"), ("turn2", "turn")):
-            self.join(key, bound=1, kind=kind)
+            self.join(key, kind=kind)
         self.assertEqual(self.walk()[0],
                          ["launch", "turn", "launch2", "turn2"])
 
