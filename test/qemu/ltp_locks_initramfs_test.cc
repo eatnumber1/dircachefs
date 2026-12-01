@@ -14,7 +14,6 @@
 
 #include <sys/stat.h>
 
-#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
@@ -122,8 +121,8 @@ struct Archive {
 
 // Whether the archive holds an entry named `name`.
 bool HasEntry(const Archive &archive, std::string_view name) {
-  return std::any_of(
-      archive.entries.begin(), archive.entries.end(),
+  return absl::c_any_of(
+      archive.entries,
       [&name](const Entry &entry) { return entry.name == name; });
 }
 

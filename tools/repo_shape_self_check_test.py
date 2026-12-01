@@ -685,7 +685,8 @@ class LtpOverlayTest(unittest.TestCase):
                 self.assertEqual(1, len(problems), problems)
                 for field in ("missing or unreadable", "fix:"):
                     self.assertIn(field, problems[0])
-                write_ltp_overlay(self.root, ltp_good_build(), ltp_good_readme())
+                write_ltp_overlay(
+                    self.root, ltp_good_build(), ltp_good_readme())
 
     def test_a_build_that_does_not_parse_is_reported(self):
         write(self.root, "third_party/ltp/BUILD.ltp",
