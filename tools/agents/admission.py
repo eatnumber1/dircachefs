@@ -389,10 +389,10 @@ def _timed_readings(history, pool):
 class WalkHistory(list):
     """The readings one walk of the waiting set judges every entry on.
 
-    `parsed` holds each pool's _timed_readings. A walk judges each entry
-    of the set, and a burst of joins is as many walks, one after another
-    under the ledger's lock: reading and parsing the history for each
-    entry made a join's time grow with the set (F1298, 2026-12-01).
+    `parsed` holds each pool's _timed_readings, so a walk parses a pool's
+    readings once, not once for each entry (F1305). The list is not
+    changed once it is made: `parsed` would no longer be its readings.
+    A history that is a plain list is parsed at every call.
     """
 
     def __init__(self, rows):
@@ -686,28 +686,15 @@ def line_hours(pool):
     return LINE_HOURS[pool["kind"]]
 
 
-def line_reading(rows, now):
-    """The last of `rows` (one pool's readings) taken at or before `now`
-    whose window has not ended, or None: an ended window's reading says
-    nothing of the window that follows it, which begins at zero."""
-    best = None
-    for row in rows:
-        when = parse_time(row["when"])
-        if when > now:
-            continue
-        if best is None or when >= parse_time(best["when"]):
-            best = row
-    if best is None:
-        return None
-    if best.get("resets") is not None and parse_time(best["resets"]) <= now:
-        return None
-    return best
+def line_reading(history, pool, now):
+    """The reading that judges `pool` at `now`, or None.
 
-
-def latest_reading(history, pool, now):
-    """line_reading of `pool`'s readings in `history`, which may raise
-    _timed_readings' ValueError. It parses no reading's time again when
-    `history` is a walk's (WalkHistory)."""
+    It is the last of the pool's readings in `history` taken at or before
+    `now`, the later in the history of two taken at one time, unless its
+    window has ended: an ended window's reading says nothing of the window
+    that follows it, which begins at zero. Raises ValueError for readings
+    that cannot be read (_timed_readings).
+    """
     for when, row in reversed(_timed_readings(history, pool)):
         if when <= now:
             if (row.get("resets") is not None
@@ -775,20 +762,17 @@ def line_opens_at(pool, resets, used, allowance):
         hours=hours - paced * max(need, 0.0))
 
 
-def quota_refusal(pool, rows, coordinator, now):
+def quota_refusal(pool, history, coordinator, now):
     """Why `pool` does not admit a job now, or None.
 
-    `rows` are the pool's readings (each with `when`, `used_pct` and
-    `resets`); `coordinator` says the job has the allowance, and may name
-    what it is (waited_on) for the refusal's text. A pool with no reading
-    of its current window has used none of it.
+    `history` holds the pool's readings (each with `pool`, `when`,
+    `used_pct` and `resets`); `coordinator` says the job has the
+    allowance, and may name what it is (waited_on) for the refusal's
+    text. A pool with no reading of its current window has used none of
+    it. Raises ValueError for readings that cannot be read (line_reading).
     """
-    return _reading_refusal(pool, line_reading(rows, now), coordinator, now)
-
-
-def _reading_refusal(pool, reading, coordinator, now):
-    """quota_refusal, given the pool's line_reading (`reading`)."""
     name = pool["name"]
+    reading = line_reading(history, name, now)
     if reading is None:
         return None
     used = float(reading["used_pct"])
@@ -843,7 +827,7 @@ def decision_row(now, admitted, reason, job, owner, pools, history):
         row = {"name": pool["name"], "used_pct": None, "line": None,
                "limit": None}
         try:
-            reading = latest_reading(history, pool["name"], now)
+            reading = line_reading(history, pool["name"], now)
         except ValueError:
             reading = None
         if reading is not None:
@@ -924,11 +908,10 @@ def line_refusal(pool, history, job, now):
     """quota_refusal of `job` on `pool`, from the readings in
     `history`. A pool whose readings cannot be read refuses its own jobs."""
     try:
-        reading = latest_reading(history, pool["name"], now)
+        return quota_refusal(pool, history, waited_on(job), now)
     except ValueError as error:
         return "%s: %s, which is no answer: refused (this pool only)" % (
             pool["name"], error)
-    return _reading_refusal(pool, reading, waited_on(job), now)
 
 
 def open_pools(pools, history, now):
@@ -960,7 +943,7 @@ def pick_view(model, pools, history, ledger_body, measurements, running, now,
         if pool.get("window_seconds") == 0:
             zero = True
             continue
-        reading = latest_reading(history, pool["name"], now)
+        reading = line_reading(history, pool["name"], now)
         if reading is not None and reading.get("resets") is not None:
             ends.append(reading["resets"])
     end = None
