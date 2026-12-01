@@ -10,7 +10,7 @@ layout: block
 title: Reviewed slices
 index: process
 index_order: 100
-index_text: A step is a series of reviewed slices (about 800 changed lines or one subsystem each, three review passes per slice), merged once (russ, 2026-10-19: "I agree, however this means we need to allow a coding agent to make multiple commits, with a review for each commit, before eventually asking for a PR into main."); once review starts, fixes go on top as new commits and history is not rewritten (russ, 2026-11-27: "No rewriting history once review starts: fixes go on top as new commits"), save a message reword that a history check demands, or that a conflict-resolving rebase has made necessary by making the message false, or that a tool reading the message would otherwise act wrongly on; a rebase that keeps the patch is not a rewrite (Main's rulings, 2026-11-27 and 2026-12-01, rows F1250, F1253 and F1294; in part Church's reading, see 3a).
+index_text: A step is a series of reviewed slices (about 800 changed lines or one subsystem each, three review passes per slice), merged once (russ, 2026-10-19: "I agree, however this means we need to allow a coding agent to make multiple commits, with a review for each commit, before eventually asking for a PR into main."); once review starts, fixes go on top as new commits and history is not rewritten (russ, 2026-11-27: "No rewriting history once review starts: fixes go on top as new commits"), save a message reword in three cases: a history check demands it, a conflict-resolving rebase has made the message false, or a tool that reads the message would act wrongly; a rebase that keeps the patch is not a rewrite (Main's rulings, 2026-11-27 and 2026-12-01, rows F1250, F1253 and F1294; in part Church's reading, see 3a).
 ---
 
 5a. **A step is a series of reviewed slices, merged once** (russ,
@@ -120,12 +120,13 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       - One rewrite is allowed: a reword of a commit message with the tree
         unchanged, in three cases only: when a history check
         (`.github/ci/commit_subjects.sh`, `weakens_tool` or
-        `test_first_tool`) demands it, and when a conflict-resolving rebase
-        has made the message false (Main's ruling of 2026-11-27, which
-        follows russ's reason for keeping fix messages reviewed: their
-        truth matters); and when a tool reads the message and it would make
-        that tool act wrongly (Main's ruling of 2026-12-01), since a fix on
-        top cannot reach what the tool reads. The case that prompted it: a
+        `test_first_tool`) demands it; when a conflict-resolving rebase
+        has made the message false (these two are Main's ruling of
+        2026-11-27, which follows russ's reason for keeping fix messages
+        reviewed: their truth matters); and when a tool reads the message
+        and it would make that tool act wrongly (Main's ruling of
+        2026-12-01), since a fix on top cannot reach what the tool reads.
+        The case that prompted it: a
         rows commit whose subject starts `24.8:`, which
         `tools/agents/followups.py` reads as step 24.8 (`step_of_subject`),
         so it would fire the rows waiting on `merged:24.8` before the step
