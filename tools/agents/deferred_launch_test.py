@@ -158,25 +158,22 @@ class DeferredLaunchTest(unittest.TestCase):
         # holds the folder's lock (LOCK) over the load and the write and
         # waits for a sweep's.
         ident = self.defer()
-        done = threading.Event()
+        held = []
+        rewrite = deferred_launch._update_reason
 
-        def rewrite():
-            deferred_launch.update_reason(self.dir, ident, "again",
-                                          NOW + 20)
-            done.set()
+        def probe(*args, **kwargs):
+            with open(os.path.join(self.dir, deferred_launch.LOCK),
+                      "w") as other:
+                try:
+                    fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    held.append(ident)
+            return rewrite(*args, **kwargs)
 
-        lock = open(os.path.join(self.dir, deferred_launch.LOCK), "a")
-        self.addCleanup(lock.close)
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        self.addCleanup(fcntl.flock, lock, fcntl.LOCK_UN)
-        thread = threading.Thread(target=rewrite)
-        thread.start()
-        self.assertFalse(done.wait(1.0))
-        self.assertEqual(deferred_launch.load(self.dir)[0]["reason"],
-                         "pool over its line")
-        fcntl.flock(lock, fcntl.LOCK_UN)
-        self.assertTrue(done.wait(10))
-        thread.join()
+        with mock.patch.object(deferred_launch, "_update_reason",
+                               side_effect=probe):
+            deferred_launch.update_reason(self.dir, ident, "again", NOW + 20)
+        self.assertEqual(held, [ident])
         self.assertEqual(deferred_launch.load(self.dir)[0]["reason"],
                          "again")
 
@@ -187,24 +184,21 @@ class DeferredLaunchTest(unittest.TestCase):
         # (tried_at) would put the record back, so the removal holds the
         # folder's lock (LOCK) and waits for a sweep's.
         ident = self.defer()
-        done = threading.Event()
+        held = []
+        drop = deferred_launch._remove
 
-        def drop():
+        def probe(*args, **kwargs):
+            with open(os.path.join(self.dir, deferred_launch.LOCK),
+                      "w") as other:
+                try:
+                    fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    held.append(ident)
+            return drop(*args, **kwargs)
+
+        with mock.patch.object(deferred_launch, "_remove", side_effect=probe):
             deferred_launch.remove(self.dir, ident)
-            done.set()
-
-        lock = open(os.path.join(self.dir, deferred_launch.LOCK), "a")
-        self.addCleanup(lock.close)
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        self.addCleanup(fcntl.flock, lock, fcntl.LOCK_UN)
-        thread = threading.Thread(target=drop)
-        thread.start()
-        self.assertFalse(done.wait(1.0))
-        self.assertTrue(os.path.exists(
-            deferred_launch.record_path(self.dir, ident)))
-        fcntl.flock(lock, fcntl.LOCK_UN)
-        self.assertTrue(done.wait(10))
-        thread.join()
+        self.assertEqual(held, [ident])
         self.assertFalse(os.path.exists(
             deferred_launch.record_path(self.dir, ident)))
 

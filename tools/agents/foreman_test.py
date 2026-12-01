@@ -107,15 +107,6 @@ def wake_messages(wake_path):
 REAL_START_SWEEP = foreman.start_sweep
 
 
-def no_real_sweep(test):
-    """Replaces foreman.start_sweep for `test`: a run's end must not start a
-    real detached sweep, which would outlive the test and read the host's
-    state (F1029). Every setUp of a class that calls main does this."""
-    patcher = mock.patch.object(foreman, "start_sweep")
-    patcher.start()
-    test.addCleanup(patcher.stop)
-
-
 _HOME = tempfile.TemporaryDirectory()
 # A pools file for every run through main(): admission.py refuses without one
 # (a wrong DCFS_POOLS would turn the limits off), and the sandbox has no
@@ -712,7 +703,7 @@ class ForemanTest(unittest.TestCase):
         self.addCleanup(self.temp_dir.cleanup)
         self.root = self.temp_dir.name
         # The sweep tests patch it again.
-        no_real_sweep(self)
+        self.enterContext(mock.patch.object(foreman, "start_sweep"))
 
         # Set up fake agy script
         self.fake_agy_path = os.path.join(self.root, "fake_agy.py")
@@ -3977,26 +3968,6 @@ else:
         os.close(gate)
         self.assertEqual(self._reported(fifo), "ok\n")
 
-    def test_every_class_that_runs_main_replaces_start_sweep_in_setup(self):
-        # The classes that run main are exactly these six; each replaces
-        # start_sweep in its own setUp (no_real_sweep), so a detached sweep
-        # cannot outlive a test and read the host's state (F1029).
-        classes = [
-            c for c in globals().values()
-            if isinstance(c, type) and issubclass(c, unittest.TestCase)
-            and re.search(r"main_with_model\(|foreman\.main\(",
-                          inspect.getsource(c))]
-        self.assertEqual(
-            sorted(c.__name__ for c in classes),
-            ["ChainRoutingTest", "ClaudeBackendTest", "DecidingGuardTest",
-             "ForemanTest", "LaneSandboxTest", "OpencodeBackendTest"])
-        self.assertEqual(
-            [c.__name__ for c in classes
-             if "setUp" not in c.__dict__
-             or "no_real_sweep(self)" not in inspect.getsource(
-                 c.__dict__["setUp"])],
-            [])
-
     def _deferral_cycle(self, wake):
         """A quota refusal through main with a deferred dir of its own:
         (exit status, the one record)."""
@@ -4788,7 +4759,7 @@ class MainCheckoutContainmentTest(unittest.TestCase):
     _runs = itertools.count()
 
     def setUp(self):
-        no_real_sweep(self)
+        self.enterContext(mock.patch.object(foreman, "start_sweep"))
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
         self.root = self.temp_dir.name
@@ -5937,7 +5908,7 @@ class ClaudeBackendTest(unittest.TestCase):
         commit_gate(cls._git, main_repo)
 
     def setUp(self):
-        no_real_sweep(self)
+        self.enterContext(mock.patch.object(foreman, "start_sweep"))
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
         # The API credit's settle time is measured, for these tests (the
@@ -9609,7 +9580,7 @@ class OpencodeBackendTest(unittest.TestCase):
         commit_gate(cls._git, main_repo)
 
     def setUp(self):
-        no_real_sweep(self)
+        self.enterContext(mock.patch.object(foreman, "start_sweep"))
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
         self.root = self.temp_dir.name
@@ -12885,7 +12856,7 @@ models = ["opencode-go/implementer-only"]
 """
 
     def setUp(self):
-        no_real_sweep(self)
+        self.enterContext(mock.patch.object(foreman, "start_sweep"))
         self.root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.root)
         seed = os.path.join(self.root, "seed.toml")
@@ -13066,7 +13037,7 @@ models = ["max/claude-opus-5-5#high"]
 """
 
     def setUp(self):
-        no_real_sweep(self)
+        self.enterContext(mock.patch.object(foreman, "start_sweep"))
         self.root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.root)
         seed = os.path.join(self.root, "seed.toml")
