@@ -398,7 +398,9 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       commit lands beside the false message, as the correction on `main`,
       is Main's ruling of 2026-11-28, recorded in row F1253 too. That a
       style-only fault in a reviewed commit's message stands is Main's
-      ruling of 2026-11-28, recorded in row F1275. The test-first
+      ruling of 2026-11-28, recorded in row F1275. The reword of a message
+      a tool would act wrongly on is Main's ruling of 2026-12-01, recorded
+      in row F1294. The test-first
       bullet, the keep refs under `refs/keep/<branch>/`, the hashes of
       commits a reword rebuilds, which verdicts carry and the empty commit
       are the author's reading (Church's, 2026-11-27), which Main asked the
@@ -421,12 +423,18 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
         rebase that has to change the patch (a conflict resolved) is
         allowed, since the merge needs it, and its new tree is reviewed.
       - One rewrite is allowed: a reword of a commit message with the tree
-        unchanged, in two cases only: when a history check
+        unchanged, in three cases only: when a history check
         (`.github/ci/commit_subjects.sh`, `weakens_tool` or
         `test_first_tool`) demands it, and when a conflict-resolving rebase
         has made the message false (Main's ruling of 2026-11-27, which
         follows russ's reason for keeping fix messages reviewed: their
-        truth matters). No tracked text cites the hash of a
+        truth matters); and when a tool reads the message and it would make
+        that tool act wrongly (Main's ruling of 2026-12-01), since a fix on
+        top cannot reach what the tool reads. The case that prompted it: a
+        rows commit whose subject starts `24.8:`, which
+        `tools/agents/followups.py` reads as step 24.8 (`step_of_subject`),
+        so it would fire the rows waiting on `merged:24.8` before the step
+        merges. No tracked text cites the hash of a
         reworded commit or of any commit it rebuilds, and the rebuilt
         commits' old hashes are kept under `refs/keep/<branch>/`. The trees
         are the same, so MERGE verdicts, recorded by tree, carry. A standing
