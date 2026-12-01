@@ -1307,6 +1307,28 @@ the table in `docs/plan/efforts/README.md` (or its old `foreman-N`); the
 message goes through `foreman_session.py` to
 `~/.cache/dcfs/foreman-N.session.json`. An unknown name, or a table that
 cannot be read, is refused (exit 2) and the valid names are listed.
+
+Every coordinator of the table is reached this way, headless or interactive
+(F1299; russ, 2026-12-01: "Shouldn't messaging be using the inbox anyway?"):
+the sender never picks the transport. A headless coordinator's drainer reads
+the message (exit 0). An interactive one (`"mode": "interactive"` in its
+STATE, "Foreman sessions" below) is a live Claude Code session; its hooks read
+its inbox (`tell.py --hook`, below), and tell says who reads the message:
+
+| tell prints | exit | when |
+|---|---|---|
+| `queued for X; its live session is woken to read it` | 0 | its watcher hook waits (holds `STATE.watch`) |
+| `queued for X; its live session reads it when its current turn ends` | 0 | its watcher woke a CLI that still runs; that turn's Stop hook reads the inbox |
+| `queued for X, but no reader of its live session runs ...` (stderr) | 4 | no watcher runs and none woke a CLI that lives: the session is closed, idle past its watcher (14 days), or its hooks are not installed; nothing reads the message until a reader hook runs there, or a drainer once the session is headless again |
+| `tell: no foreman named ...` (stderr) | 2 | a name the table does not list |
+
+A message is never reported read by someone who will not read it: exit 4
+says no reader runs, and the message then belongs in the turn text too if it
+cannot wait. tell depends on no hook being installed: without them no watcher
+ever runs, and every send to an interactive coordinator exits 4. A session
+that dies just after tell looked is the one case tell cannot see; its message
+waits, as for exit 4.
+
 `--deciding` marks a land order, a verdict or a gate grant: the receiving
 coordinator's turn asks admission as a deciding job, so a burn-rate refusal
 cannot defer it and stall a land (F531). A run's end notice is a verdict and
@@ -1338,6 +1360,78 @@ text. The drainer sends it through `wake_orchestrator.py`'s switch route
 ("wake_orchestrator", below). `tell.py Main` without a message is a sweep:
 it starts a drainer if messages wait and none holds the lock. It needs no
 efforts roster.
+
+### The live reader (`tell.py --hook`)
+
+```
+python3 -I tools/agents/tell.py --hook prompt|stop|watch|end [--state-dir DIR]
+    [--efforts FILE]
+```
+
+The hooks are proposed, not applied: the hooks block of
+`docs/plan/notes/live-reader-hooks-2026-12-01/hooks.json` is merged into
+`.claude/settings.json` by russ, or by Main on his word, once F1299 lands
+(`docs/plan/notes/live-reader-hooks-2026-12-01.md` gives the step); no worker
+writes a settings file (Main, 2026-12-01). Once applied, every Claude Code
+session of the repository runs them, with main's copy of `tell.py`. Each reads
+the hook's JSON on stdin and ends at once, having made no file and printed
+nothing, unless the input's `session_id` (Claude Code hooks reference,
+https://code.claude.com/docs/en/hooks, "Common input fields": "Current session
+identifier") is a non-empty string that the session file of a coordinator of
+the efforts table, marked interactive, names as its `session`. russ's own
+sessions, Main's, a headless turn and a worker are no such session; an input
+with no `session_id`, one that is not JSON and a table that cannot be read
+fail closed. The design is the model `formal/foreman_inbox_live.tla`
+(`formal/README-foreman-inbox.md`, "The live reader").
+
+- `prompt` (UserPromptSubmit) and `stop` (Stop) are the readers. Each takes
+  the session lock `STATE.lock` without waiting (a drainer that holds it reads
+  instead), deletes the batch the last reader gave the same CLI process (its
+  model has read it: the CLI runs the next hook only after), and gives every
+  message still queued: at UserPromptSubmit as `additionalContext` ("String
+  added to Claude's context alongside the submitted prompt", hooks reference,
+  "UserPromptSubmit decision control"), at Stop as `{"decision": "block",
+  "reason": ...}` ("prevents Claude from stopping"; the reason "Tells Claude
+  why it should continue", "Stop decision control"). A Stop hook gives nothing
+  while `stop_hook_active` is true (the CLI already continues for a Stop hook;
+  it overrides a block after eight in a row, "Stop input"): what came
+  meanwhile waits for the watcher. The batch and its CLI process (pid and
+  start time, man 5 proc) are recorded in `STATE.hook` and its names in
+  `STATE.mark`: a CLI that exits before the next reader leaves them queued,
+  and the next reader, of a new CLI or a drainer, gives them again tagged "may
+  repeat one you already read".
+- `watch` is an `asyncRewake` hook at SessionStart, UserPromptSubmit and Stop
+  ("runs in the background and wakes Claude on exit code 2"; "wakes Claude
+  immediately even when the session is idle", hooks reference, "Run hooks in
+  the background"). One watcher per session holds `STATE.watch` (flock); a
+  second leaves at once. It blocks on an inotify watch of `STATE.inbox/` and
+  of the state directory, and a pidfd of its CLI (man 2 pidfd_open), with no
+  timer but its deadline. When a message waits that no batch holds, it
+  records the wake in `STATE.watch.fired` and exits 2 with a line that names
+  no message; the woken turn's Stop hook gives the messages.
+- What ends the watcher, so that it never outlives its session: its CLI's
+  exit (the pidfd); the end of its session while the CLI lives on, at `/clear`
+  or `/resume` of another session (`end`, below); a message to wake for; and,
+  last, a minute before its hook timeout of 14 days (`WATCH_TIMEOUT`, under the
+  24.8 days a JavaScript timer holds), which the CLI enforces on an
+  `asyncRewake` hook ("Run hooks in the background"). The hooks reference says
+  nothing of killing a background hook when an interactive session ends, so
+  the watcher does not rely on it. It lets go of `STATE.watch` before a last
+  look, so that a sender that saw the lock held is not missed.
+- `end` (SessionEnd: "Runs when a Claude Code session ends", with the reasons
+  `clear`, `resume`, `logout`, `prompt_input_exit` and `other`, hooks
+  reference, "SessionEnd") ends the watcher of the same CLI process: the
+  watcher names itself in `STATE.watch.owner` (its CLI and a random nonce),
+  and `end` writes that nonce to `STATE.watch.end`, which the watcher sees
+  through inotify. A later watcher of the same CLI, after `/resume` back into
+  the session, has another nonce and is not ended by it.
+- A watcher at UserPromptSubmit or Stop runs beside that event's reader and
+  may list the inbox before the reader's batch is recorded: it then wakes a
+  busy CLI for messages it is being given, which costs a short turn and
+  loses nothing.
+- Once the hooks are applied, an interactive session runs them only once
+  restarted (`claude --resume ID`, without `--fork-session`, keeps the
+  `session` that STATE names).
 
 ## liveness_stall
 
@@ -3869,12 +3963,10 @@ python3 -I tools/agents/foreman_session.py [--deciding] STATE [MESSAGE]
   `--dangerously-skip-permissions` (`agy_command`). `--claude-bin` and
   `--agy-bin` name the binaries.
 - A session russ talks to live is marked `"mode": "interactive"` in STATE
-  (F520, stage 1): no headless turn runs and a message queued before the
-  mark stays queued. A send with a MESSAGE to it exits 3 and queues nothing,
-  with "use SendMessage to <session name>" on stderr: nothing reads its inbox
-  until F520 stage 2 (Main, 2026-11-07). The run-end notice of
-  `foreman.py` to such a session is dropped the same way (exit 3, only
-  "wake orchestrator: exit 3" in the log), not queued as before. Write
+  (F520): no headless turn runs. A send to it is queued as to any session
+  (exit 0), and so is `foreman.py`'s run-end notice; the live session's hooks
+  read the inbox ("tell", "The live reader", F1299). Its `session` must be
+  the live session's ID. Write
   STATE atomically (a temporary file, then `mv`); start the live session only
   when no `--drain-fd` process holds STATE.lock; to go headless, close the live
   session, remove the mark, then run a sweep. A sender running a copy from

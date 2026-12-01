@@ -44,10 +44,11 @@ a coordinator STATE:
   STATE.pending.jsonl  notices of the version before the inbox, read first
 
 A coordinator whose session russ talks to live is marked in STATE with
-`"mode": "interactive"` (F520, stage 1): it gets no headless turn, a send
-to it exits 3 (nothing reads its inbox) and messages queued before the
-mark stay queued; the check precedes the queueing, so a mark that lands
-between the two is a race and that message stays queued. Mark by hand
+`"mode": "interactive"` (F520): it gets no headless turn; a send to it is
+queued as to any, and the live session's hooks read the inbox (tell.py
+--hook, F1299), with the session lock, the mark and the tag of a message
+that may repeat as a drainer has them (formal/foreman_inbox_live.tla).
+Mark by hand
 so that no turn writes the session at the same time: write STATE
 atomically (a temporary file, then `mv`); start
 the live session only when no `--drain-fd` process holds STATE.lock. A
@@ -150,8 +151,8 @@ DEFAULT_ADMISSION = shlex.join([
 ADMISSION_SECONDS = foreman.EXTERNAL_TIMEOUT_S
 BOOTSTRAP = "Do not call tools. Reply READY only."
 # What a turn is told of a message whose name the old mark held (answer 6).
-MAY_REPEAT = ("may repeat one you already read; if you acted on it, do not "
-              "act again")
+# The live reader (tell.py --hook) tags with it too.
+MAY_REPEAT = tell.MAY_REPEAT
 # foreman-6..11 coordinator turns (~/.cache/dcfs/foreman-N.session.json.turns.
 # jsonl `result` events: (cache_read+cache_creation)/num_turns per turn) have a
 # median context of 425k-663k tokens per API call and a p90 of 780k-900k
@@ -1770,15 +1771,10 @@ def main(argv, environ=os.environ):
         drain(files, args.drain_fd, environ, bins)
         return 0
     status = 0
-    if args.message is not None and interactive(files):
-        # F520 stage 2 has not landed: a live session has no reader or ack
-        # for its inbox, so a queued message would sit unread (Main 100).
-        print(f"foreman_session: {args.state_file} is an interactive "
-              f"session, nothing reads its inbox: {args.message!r} not "
-              "queued; use SendMessage to <session name>",
-              file=sys.stderr)
-        status = 3
-    elif args.message is not None:
+    # An interactive session's inbox is read by its hooks (tell.py --hook,
+    # F1299): the message is queued as for a headless one, and kick starts
+    # no drainer for it.
+    if args.message is not None:
         try:
             configure(files, args.lane, args.model, args.backend)
             if args.work_claims is not None:
