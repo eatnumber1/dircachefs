@@ -52,7 +52,15 @@ What is here:
   builds the test-only in-tree
   `:pkg_config` tool from `pkg_config_stub.cc`. The release tarball has no
   pkg-config and configure fails fatally when none is on PATH (below).
-  The stub is not covered by the repository's clang-tidy or format checks.
+  The stub is format-checked by
+  `tools/format_test.py:FormatTest.test_every_tracked_c_and_cxx_file_is_formatted`:
+  `tools/format.py:tracked_files` includes it, and
+  `tools/carried_copies.txt` marks it `ours`, not an exempt unmodified copy.
+  It is not clang-tidy-checked by `tools/BUILD.bazel:style_checks_test`:
+  that target's `style_findings` inputs do not include `//third_party/ltp`.
+  `tools/style_checks.bzl:style_findings` applies the aspect only to its
+  explicit targets, not their dependencies; `.clang-tidy` configures those
+  invocations but does not select additional targets.
 
 What is not built, and why (the same list is in the header comment of
 `BUILD.ltp`):
