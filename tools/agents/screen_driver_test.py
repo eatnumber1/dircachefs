@@ -2207,8 +2207,9 @@ CHECKED_IN_TABLE = screen_driver.identity_table(
 
 class CheckedInIdentityTest(unittest.TestCase):
     """The checked-in table holds every entry screened by 2026-11-12, the
-    Cloudflare free-tier entries F973 screens and the Max seats F1012
-    screens cheapest first (low, then medium)."""
+    Cloudflare free-tier entries F973 screens, the Max seats F1012
+    screens cheapest first (low, then medium) and Gemini 4 Neon, which
+    F1236, F1292 and F1293 screen."""
 
     SCREENED = (
         "yubaba/qwen3.8-27b#medium",
@@ -2241,6 +2242,8 @@ class CheckedInIdentityTest(unittest.TestCase):
         "max/claude-sonnet-5-5#medium",
         "max/claude-haiku-5-5#low",
         "max/claude-haiku-5-5#medium",
+        "agy/gemini-4-neon-low",
+        "agy/gemini-4-neon-medium",
     )
 
     def test_every_screened_entry_is_on_record(self):
