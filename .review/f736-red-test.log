@@ -1,0 +1,88 @@
+exec ${PAGER:-/usr/bin/less} "$0" || exit 1
+Executing tests from //tools/agents:dashboard_lanes_effort_test
+-----------------------------------------------------------------------------
+FFFFF
+======================================================================
+FAIL: test_coordinator_spend_window_missing_file_and_torn_line (__main__.EffortTest.test_coordinator_spend_window_missing_file_and_torn_line)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_effort_test.runfiles/_main/tools/agents/dashboard_lanes_effort_test.py", line 89, in test_coordinator_spend_window_missing_file_and_torn_line
+    out = self.report()
+          ^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_effort_test.runfiles/_main/tools/agents/dashboard_lanes_effort_test.py", line 39, in report
+    self.assertEqual((code, err.getvalue()), (0, ""))
+AssertionError: Tuples differ: (0, "dashboard_lanes: effort-report: KeyError('effort-report')\n") != (0, '')
+
+First differing element 1:
+"dashboard_lanes: effort-report: KeyError('effort-report')\n"
+''
+
+- (0, "dashboard_lanes: effort-report: KeyError('effort-report')\n")
++ (0, '')
+
+======================================================================
+FAIL: test_decisions_review_per_pool_owner_kind_and_torn_line (__main__.EffortTest.test_decisions_review_per_pool_owner_kind_and_torn_line)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_effort_test.runfiles/_main/tools/agents/dashboard_lanes_effort_test.py", line 71, in test_decisions_review_per_pool_owner_kind_and_torn_line
+    out = self.report()
+          ^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_effort_test.runfiles/_main/tools/agents/dashboard_lanes_effort_test.py", line 39, in report
+    self.assertEqual((code, err.getvalue()), (0, ""))
+AssertionError: Tuples differ: (0, "dashboard_lanes: effort-report: KeyError('effort-report')\n") != (0, '')
+
+First differing element 1:
+"dashboard_lanes: effort-report: KeyError('effort-report')\n"
+''
+
+- (0, "dashboard_lanes: effort-report: KeyError('effort-report')\n")
++ (0, '')
+
+======================================================================
+FAIL: test_invalid_window_is_an_operator_error (__main__.EffortTest.test_invalid_window_is_an_operator_error)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_effort_test.runfiles/_main/tools/agents/dashboard_lanes_effort_test.py", line 113, in test_invalid_window_is_an_operator_error
+    self.assertEqual(code, 1)
+AssertionError: 0 != 1
+
+======================================================================
+FAIL: test_meter_reset_and_pool_without_window_readings (__main__.EffortTest.test_meter_reset_and_pool_without_window_readings)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_effort_test.runfiles/_main/tools/agents/dashboard_lanes_effort_test.py", line 52, in test_meter_reset_and_pool_without_window_readings
+    out = self.report()
+          ^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_effort_test.runfiles/_main/tools/agents/dashboard_lanes_effort_test.py", line 39, in report
+    self.assertEqual((code, err.getvalue()), (0, ""))
+AssertionError: Tuples differ: (0, "dashboard_lanes: effort-report: KeyError('effort-report')\n") != (0, '')
+
+First differing element 1:
+"dashboard_lanes: effort-report: KeyError('effort-report')\n"
+''
+
+- (0, "dashboard_lanes: effort-report: KeyError('effort-report')\n")
++ (0, '')
+
+======================================================================
+FAIL: test_missing_sources_are_not_zero (__main__.EffortTest.test_missing_sources_are_not_zero)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_effort_test.runfiles/_main/tools/agents/dashboard_lanes_effort_test.py", line 101, in test_missing_sources_are_not_zero
+    out = self.report()
+          ^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_effort_test.runfiles/_main/tools/agents/dashboard_lanes_effort_test.py", line 39, in report
+    self.assertEqual((code, err.getvalue()), (0, ""))
+AssertionError: Tuples differ: (0, "dashboard_lanes: effort-report: KeyError('effort-report')\n") != (0, '')
+
+First differing element 1:
+"dashboard_lanes: effort-report: KeyError('effort-report')\n"
+''
+
+- (0, "dashboard_lanes: effort-report: KeyError('effort-report')\n")
++ (0, '')
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.006s
+
+FAILED (failures=5)
