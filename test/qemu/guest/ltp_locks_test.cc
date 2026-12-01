@@ -284,7 +284,7 @@ absl::StatusOr<CaseCounts> RunAll(const std::vector<std::string> &cases,
 // docs/plan/notes/F1131/captures/ltp-locks-guest-green-at-c40462f65.log):
 //
 //   ltp: SUMMARY cases=29 pass=28 fail=1 skip=0 seconds=22.0
-TEST(LtpLocks, EveryCandidateCaseRunsOnceOnTheDcfsMount) {
+TEST(LtpLocks, EveryLockCaseRunsOnceOnTheDcfsMount) {
   // The source directory on the guest's ext4 disk (guest/init mounts the
   // first disks= entry, vdb, at TEST_TMPDIR), the cache database on tmpfs
   // and the mount point, as DcfsMountTest's NewSpec makes them
@@ -307,7 +307,7 @@ TEST(LtpLocks, EveryCandidateCaseRunsOnceOnTheDcfsMount) {
     if (IsCaseName(entry)) cases.push_back(entry);
   }
   ASSERT_FALSE(cases.empty())
-      << "no LTP case binary in " << kDataDir
+      << "no LTP lock case binary in " << kDataDir
       << "; the BUILD must ship LTP_LOCK_TESTS beside the dcfs binary";
 
   ASSERT_OK_AND_ASSIGN(CaseCounts counts, RunAll(cases, spec.mountpoint));
