@@ -1,0 +1,137 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //test/qemu:xfstests_1_test_ext4 //test/qemu:xfstests_2_test_ext4 //test/qemu:xfstests_3_test_ext4 //test/qemu:xfstests_4_test_ext4 //test/qemu:xfstests_5_test_ext4 //test/qemu:xfstests_6_test_ext4 //test/qemu:xfstests_1_test_xfs //test/qemu:xfstests_2_test_xfs //test/qemu:xfstests_3_test_xfs //test/qemu:xfstests_4_test_xfs //test/qemu:xfstests_5_test_xfs //test/qemu:xfstests_6_test_xfs //test/qemu:xfstests_1_test_btrfs //test/qemu:xfstests_2_test_btrfs //test/qemu:xfstests_3_test_btrfs //test/qemu:xfstests_4_test_btrfs //test/qemu:xfstests_5_test_btrfs //test/qemu:xfstests_6_test_btrfs
+cwd: /home/russ/Sources/dircachefs/lanes/lane-59
+code: 0
+date: 2026-12-01T11:18:15-08:00
+note: all 18 xfstests shard targets (shards 1-6 x ext4, xfs, btrfs) at edce62cbb, whose code equals a8e506f34 (only list reasons, captures and messages differ)
+---
+INFO: Invocation ID: fb4c5085-99f5-48f0-bea7-4e09536ceb47
+INFO: Checking for file changes...
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 18 targets (0 packages loaded)
+Analyzing: 18 targets (0 packages loaded, 0 targets configured)
+Analyzing: 18 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 18 targets (0 packages loaded, 0 targets configured).
+[522 / 543] checking cached actions
+[530 / 549] Executing genrule //test/qemu:xfstests_rootfs; 1s disk-cache, linux-sandbox
+[530 / 549] Executing genrule //test/qemu:xfstests_rootfs; 10s disk-cache, linux-sandbox
+[531 / 549] [Prepa] runfiles for //test/qemu:xfstests_4_test_xfs
+[549 / 567] Testing //test/qemu:xfstests_6_test_ext4; 0s disk-cache, local ... (4 actions, 2 running)
+[549 / 567] Testing //test/qemu:xfstests_6_test_ext4; 2s disk-cache, local ... (4 actions, 2 running)
+[549 / 567] Testing //test/qemu:xfstests_6_test_ext4; 11s disk-cache, local ... (4 actions, 2 running)
+[549 / 567] Testing //test/qemu:xfstests_6_test_ext4; 41s disk-cache, local ... (4 actions, 2 running)
+[549 / 567] Testing //test/qemu:xfstests_6_test_ext4; 101s disk-cache, local ... (4 actions, 2 running)
+[549 / 567] Testing //test/qemu:xfstests_6_test_ext4; 161s disk-cache, local ... (4 actions, 2 running)
+[549 / 567] Testing //test/qemu:xfstests_6_test_ext4; 221s disk-cache, local ... (4 actions, 2 running)
+[549 / 567] Testing //test/qemu:xfstests_6_test_ext4; 281s disk-cache, local ... (4 actions, 2 running)
+[549 / 567] Testing //test/qemu:xfstests_6_test_ext4; 290s disk-cache, local ... (4 actions, 3 running)
+[549 / 567] Testing //test/qemu:xfstests_6_test_ext4; 292s disk-cache, local ... (4 actions, 3 running)
+[549 / 567] Testing //test/qemu:xfstests_6_test_ext4; 320s disk-cache, local ... (4 actions running)
+[549 / 567] Testing //test/qemu:xfstests_6_test_ext4; 322s disk-cache, local ... (4 actions running)
+[549 / 567] Testing //test/qemu:xfstests_6_test_ext4; 341s disk-cache, local ... (4 actions running)
+[549 / 567] Testing //test/qemu:xfstests_6_test_ext4; 401s disk-cache, local ... (4 actions running)
+[549 / 567] Testing //test/qemu:xfstests_6_test_ext4; 461s disk-cache, local ... (4 actions running)
+[549 / 567] Testing //test/qemu:xfstests_6_test_ext4; 522s disk-cache, local ... (4 actions running)
+[549 / 567] Testing //test/qemu:xfstests_6_test_ext4; 582s disk-cache, local ... (4 actions running)
+[549 / 567] Testing //test/qemu:xfstests_6_test_ext4; 591s disk-cache, local ... (4 actions running)
+[552 / 567] 3 / 18 tests; Testing //test/qemu:xfstests_4_test_xfs; 272s disk-cache, local ... (4 actions, 2 running)
+[552 / 567] 3 / 18 tests; Testing //test/qemu:xfstests_4_test_xfs; 282s disk-cache, local ... (4 actions, 2 running)
+[552 / 567] 3 / 18 tests; Testing //test/qemu:xfstests_4_test_xfs; 312s disk-cache, local ... (4 actions, 2 running)
+[552 / 567] 3 / 18 tests; Testing //test/qemu:xfstests_4_test_xfs; 323s disk-cache, local ... (4 actions, 3 running)
+[552 / 567] 3 / 18 tests; Testing //test/qemu:xfstests_4_test_xfs; 324s disk-cache, local ... (4 actions, 3 running)
+[552 / 567] 3 / 18 tests; Testing //test/qemu:xfstests_4_test_xfs; 372s disk-cache, local ... (4 actions, 3 running)
+[552 / 567] 3 / 18 tests; Testing //test/qemu:xfstests_4_test_xfs; 432s disk-cache, local ... (4 actions, 3 running)
+[552 / 567] 3 / 18 tests; Testing //test/qemu:xfstests_4_test_xfs; 440s disk-cache, local ... (4 actions running)
+[552 / 567] 3 / 18 tests; Testing //test/qemu:xfstests_4_test_xfs; 442s disk-cache, local ... (4 actions running)
+[552 / 567] 3 / 18 tests; Testing //test/qemu:xfstests_4_test_xfs; 492s disk-cache, local ... (4 actions running)
+[552 / 567] 3 / 18 tests; Testing //test/qemu:xfstests_4_test_xfs; 552s disk-cache, local ... (4 actions running)
+[552 / 567] 3 / 18 tests; Testing //test/qemu:xfstests_4_test_xfs; 578s disk-cache, local ... (4 actions running)
+[555 / 567] 6 / 18 tests; Testing //test/qemu:xfstests_3_test_ext4; 139s disk-cache, local ... (4 actions, 2 running)
+[555 / 567] 6 / 18 tests; Testing //test/qemu:xfstests_3_test_ext4; 149s disk-cache, local ... (4 actions, 2 running)
+[555 / 567] 6 / 18 tests; Testing //test/qemu:xfstests_3_test_ext4; 179s disk-cache, local ... (4 actions, 2 running)
+[555 / 567] 6 / 18 tests; Testing //test/qemu:xfstests_3_test_ext4; 239s disk-cache, local ... (4 actions, 2 running)
+[555 / 567] 6 / 18 tests; Testing //test/qemu:xfstests_3_test_ext4; 299s disk-cache, local ... (4 actions, 2 running)
+[555 / 567] 6 / 18 tests; Testing //test/qemu:xfstests_3_test_ext4; 345s disk-cache, local ... (4 actions, 3 running)
+[555 / 567] 6 / 18 tests; Testing //test/qemu:xfstests_3_test_ext4; 347s disk-cache, local ... (4 actions, 3 running)
+[555 / 567] 6 / 18 tests; Testing //test/qemu:xfstests_3_test_ext4; 359s disk-cache, local ... (4 actions, 3 running)
+[555 / 567] 6 / 18 tests; Testing //test/qemu:xfstests_3_test_ext4; 419s disk-cache, local ... (4 actions, 3 running)
+[555 / 567] 6 / 18 tests; Testing //test/qemu:xfstests_3_test_ext4; 458s disk-cache, local ... (4 actions running)
+[555 / 567] 6 / 18 tests; Testing //test/qemu:xfstests_3_test_ext4; 460s disk-cache, local ... (4 actions running)
+[555 / 567] 6 / 18 tests; Testing //test/qemu:xfstests_3_test_ext4; 479s disk-cache, local ... (4 actions running)
+[555 / 567] 6 / 18 tests; Testing //test/qemu:xfstests_3_test_ext4; 539s disk-cache, local ... (4 actions running)
+[555 / 567] 6 / 18 tests; Testing //test/qemu:xfstests_3_test_ext4; 600s disk-cache, local ... (4 actions running)
+[555 / 567] 6 / 18 tests; Testing //test/qemu:xfstests_3_test_ext4; 620s disk-cache, local ... (4 actions running)
+[558 / 567] 9 / 18 tests; Testing //test/qemu:xfstests_3_test_btrfs; 162s disk-cache, local ... (4 actions, 2 running)
+[558 / 567] 9 / 18 tests; Testing //test/qemu:xfstests_3_test_btrfs; 173s disk-cache, local ... (4 actions, 2 running)
+[558 / 567] 9 / 18 tests; Testing //test/qemu:xfstests_3_test_btrfs; 203s disk-cache, local ... (4 actions, 2 running)
+[558 / 567] 9 / 18 tests; Testing //test/qemu:xfstests_3_test_btrfs; 263s disk-cache, local ... (4 actions, 2 running)
+[558 / 567] 9 / 18 tests; Testing //test/qemu:xfstests_3_test_btrfs; 323s disk-cache, local ... (4 actions, 2 running)
+[558 / 567] 9 / 18 tests; Testing //test/qemu:xfstests_3_test_btrfs; 383s disk-cache, local ... (4 actions, 2 running)
+[558 / 567] 9 / 18 tests; Testing //test/qemu:xfstests_3_test_btrfs; 437s disk-cache, local ... (4 actions, 3 running)
+[558 / 567] 9 / 18 tests; Testing //test/qemu:xfstests_3_test_btrfs; 439s disk-cache, local ... (4 actions, 3 running)
+[558 / 567] 9 / 18 tests; Testing //test/qemu:xfstests_3_test_btrfs; 443s disk-cache, local ... (4 actions, 3 running)
+[558 / 567] 9 / 18 tests; Testing //test/qemu:xfstests_3_test_btrfs; 451s disk-cache, local ... (4 actions running)
+[558 / 567] 9 / 18 tests; Testing //test/qemu:xfstests_3_test_btrfs; 453s disk-cache, local ... (4 actions running)
+[558 / 567] 9 / 18 tests; Testing //test/qemu:xfstests_3_test_btrfs; 503s disk-cache, local ... (4 actions running)
+[558 / 567] 9 / 18 tests; Testing //test/qemu:xfstests_3_test_btrfs; 563s disk-cache, local ... (4 actions running)
+[558 / 567] 9 / 18 tests; Testing //test/qemu:xfstests_3_test_btrfs; 623s disk-cache, local ... (4 actions running)
+[558 / 567] 9 / 18 tests; Testing //test/qemu:xfstests_3_test_btrfs; 683s disk-cache, local ... (4 actions running)
+[558 / 567] 9 / 18 tests; Testing //test/qemu:xfstests_3_test_btrfs; 716s disk-cache, local ... (4 actions running)
+[561 / 567] 12 / 18 tests; Testing //test/qemu:xfstests_1_test_btrfs; 266s disk-cache, local ... (4 actions, 2 running)
+[561 / 567] 12 / 18 tests; Testing //test/qemu:xfstests_1_test_btrfs; 276s disk-cache, local ... (4 actions, 2 running)
+[561 / 567] 12 / 18 tests; Testing //test/qemu:xfstests_1_test_btrfs; 300s disk-cache, local ... (4 actions, 3 running)
+[561 / 567] 12 / 18 tests; Testing //test/qemu:xfstests_1_test_btrfs; 301s disk-cache, local ... (4 actions, 3 running)
+[561 / 567] 12 / 18 tests; Testing //test/qemu:xfstests_1_test_btrfs; 306s disk-cache, local ... (4 actions, 3 running)
+[561 / 567] 12 / 18 tests; Testing //test/qemu:xfstests_1_test_btrfs; 366s disk-cache, local ... (4 actions, 3 running)
+[561 / 567] 12 / 18 tests; Testing //test/qemu:xfstests_1_test_btrfs; 426s disk-cache, local ... (4 actions, 3 running)
+[561 / 567] 12 / 18 tests; Testing //test/qemu:xfstests_1_test_btrfs; 487s disk-cache, local ... (4 actions, 3 running)
+[561 / 567] 12 / 18 tests; Testing //test/qemu:xfstests_1_test_btrfs; 547s disk-cache, local ... (4 actions, 3 running)
+[561 / 567] 12 / 18 tests; Testing //test/qemu:xfstests_1_test_btrfs; 588s disk-cache, local ... (4 actions running)
+[561 / 567] 12 / 18 tests; Testing //test/qemu:xfstests_1_test_btrfs; 590s disk-cache, local ... (4 actions running)
+[561 / 567] 12 / 18 tests; Testing //test/qemu:xfstests_1_test_btrfs; 605s disk-cache, local ... (4 actions running)
+[564 / 567] 15 / 18 tests; Testing //test/qemu:xfstests_4_test_btrfs; 18s disk-cache, local ... (3 actions, 2 running)
+[564 / 567] 15 / 18 tests; Testing //test/qemu:xfstests_4_test_btrfs; 28s disk-cache, local ... (3 actions, 2 running)
+[564 / 567] 15 / 18 tests; Testing //test/qemu:xfstests_4_test_btrfs; 58s disk-cache, local ... (3 actions, 2 running)
+[564 / 567] 15 / 18 tests; Testing //test/qemu:xfstests_4_test_btrfs; 118s disk-cache, local ... (3 actions, 2 running)
+[564 / 567] 15 / 18 tests; Testing //test/qemu:xfstests_4_test_btrfs; 178s disk-cache, local ... (3 actions, 2 running)
+[564 / 567] 15 / 18 tests; Testing //test/qemu:xfstests_4_test_btrfs; 238s disk-cache, local ... (3 actions, 2 running)
+[564 / 567] 15 / 18 tests; Testing //test/qemu:xfstests_4_test_btrfs; 298s disk-cache, local ... (3 actions, 2 running)
+[564 / 567] 15 / 18 tests; Testing //test/qemu:xfstests_4_test_btrfs; 348s disk-cache, local ... (3 actions running)
+[564 / 567] 15 / 18 tests; Testing //test/qemu:xfstests_4_test_btrfs; 350s disk-cache, local ... (3 actions running)
+[564 / 567] 15 / 18 tests; Testing //test/qemu:xfstests_4_test_btrfs; 358s disk-cache, local ... (3 actions running)
+[564 / 567] 15 / 18 tests; Testing //test/qemu:xfstests_4_test_btrfs; 418s disk-cache, local ... (3 actions running)
+[564 / 567] 15 / 18 tests; Testing //test/qemu:xfstests_4_test_btrfs; 478s disk-cache, local ... (3 actions running)
+[564 / 567] 15 / 18 tests; Testing //test/qemu:xfstests_4_test_btrfs; 480s disk-cache, local ... (3 actions running)
+[566 / 567] 17 / 18 tests; Testing //test/qemu:xfstests_6_test_xfs; 133s disk-cache, local
+[566 / 567] 17 / 18 tests; Testing //test/qemu:xfstests_6_test_xfs; 143s disk-cache, local
+[566 / 567] 17 / 18 tests; Testing //test/qemu:xfstests_6_test_xfs; 173s disk-cache, local
+[566 / 567] 17 / 18 tests; Testing //test/qemu:xfstests_6_test_xfs; 234s disk-cache, local
+[566 / 567] 17 / 18 tests; Testing //test/qemu:xfstests_6_test_xfs; 250s disk-cache, local
+INFO: Found 18 test targets...
+[567 / 567] 18 / 18 tests; no actions running
+INFO: Elapsed time: 2907.361s, Critical Path: 1072.19s
+INFO: 38 processes: 19 internal, 1 linux-sandbox, 36 local.
+INFO: Build completed successfully, 38 total actions
+//test/qemu:xfstests_1_test_btrfs                                        PASSED in 300.1s
+//test/qemu:xfstests_1_test_ext4                                         PASSED in 305.7s
+//test/qemu:xfstests_1_test_xfs                                          PASSED in 321.0s
+//test/qemu:xfstests_2_test_btrfs                                        PASSED in 301.0s
+//test/qemu:xfstests_2_test_ext4                                         PASSED in 169.8s
+//test/qemu:xfstests_2_test_xfs                                          PASSED in 463.4s
+//test/qemu:xfstests_3_test_btrfs                                        PASSED in 451.9s
+//test/qemu:xfstests_3_test_ext4                                         PASSED in 459.0s
+//test/qemu:xfstests_3_test_xfs                                          PASSED in 255.4s
+//test/qemu:xfstests_4_test_btrfs                                        PASSED in 348.8s
+//test/qemu:xfstests_4_test_ext4                                         PASSED in 323.8s
+//test/qemu:xfstests_4_test_xfs                                          PASSED in 323.0s
+//test/qemu:xfstests_5_test_btrfs                                        PASSED in 276.2s
+//test/qemu:xfstests_5_test_ext4                                         PASSED in 274.8s
+//test/qemu:xfstests_5_test_xfs                                          PASSED in 207.7s
+//test/qemu:xfstests_6_test_btrfs                                        PASSED in 278.5s
+//test/qemu:xfstests_6_test_ext4                                         PASSED in 290.9s
+//test/qemu:xfstests_6_test_xfs                                          PASSED in 250.9s
+
+Executed 18 out of 18 tests: 18 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
