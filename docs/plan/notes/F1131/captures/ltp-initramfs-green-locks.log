@@ -1,0 +1,33 @@
+command=python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --nocache_test_results //test/qemu:ltp_locks_initramfs_test
+cwd=/home/russ/Sources/dircachefs/lanes/lane-72
+exit_code=0 (confirmed by actual_exit_code below)
+date=2026-12-01T02:24:45Z
+INFO: Invocation ID: da09b259-bcb5-4590-9a3f-8b6a147af914
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //test/qemu:ltp_locks_initramfs_test (1 packages loaded, 0 targets configured)
+Analyzing: target //test/qemu:ltp_locks_initramfs_test (1 packages loaded, 0 targets configured)
+
+Analyzing: target //test/qemu:ltp_locks_initramfs_test (1 packages loaded, 44 targets configured)
+
+Analyzing: target //test/qemu:ltp_locks_initramfs_test (1 packages loaded, 44 targets configured)
+
+INFO: Analyzed target //test/qemu:ltp_locks_initramfs_test (2 packages loaded, 449 targets configured).
+[4 / 23] [Prepa] Writing repo mapping manifest for //test/qemu:ltp_locks_initramfs_test
+[311 / 316] Compiling test/qemu/guest/ltp_locks_test.cc; 1s disk-cache, linux-sandbox
+[312 / 316] [Prepa] Linking test/qemu/ltp_locks_test_ext4_bin
+[313 / 316] Executing genrule //test/qemu:ltp_locks_test_ext4_initramfs; 1s disk-cache, linux-sandbox
+[314 / 316] [Prepa] Executing genrule //test/qemu:ltp_locks_initramfs_cpio
+[315 / 316] [Prepa] runfiles for //test/qemu:ltp_locks_initramfs_test
+INFO: Found 1 test target...
+Target //test/qemu:ltp_locks_initramfs_test up-to-date:
+  bazel-bin/test/qemu/ltp_locks_initramfs_test
+INFO: Elapsed time: 18.250s, Critical Path: 12.57s
+INFO: 9 processes: 214 action cache hit, 1 disk cache hit, 3 internal, 5 linux-sandbox.
+INFO: Build completed successfully, 9 total actions
+INFO: 
+//test/qemu:ltp_locks_initramfs_test                                     PASSED in 0.0s
+
+Executed 1 out of 1 test: 1 test passes.
+actual_exit_code=0

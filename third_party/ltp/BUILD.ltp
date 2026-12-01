@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: MIT
 # BUILD file for @ltp (see MODULE.bazel's http_archive and
-# third_party/ltp/README.md): LTP's lib/ as a cc_library and the fcntl and
-# flock candidate lock tests as test-only binaries for the QEMU guest
-# (F1131). The autoconf build is used for its configure only: the genrule
+# third_party/ltp/README.md): LTP's lib/ as a cc_library and the 29 fcntl
+# and flock lock cases of the MAP table as test-only binaries for the QEMU
+# guest (F1131). The autoconf build is used for its configure only: the genrule
 # below runs it once, as one action, to produce config.h and the other
 # generated headers; lib/ and each test are compiled against them.
 #
 # What is not built, and why (README.md has the same list):
-#   - The rest of testcases/: only the fcntl and flock candidate lock tests
-#     are built; the foreman selects among them later.
+#   - The rest of testcases/: only the 29 lock cases of the MAP table are
+#     built; the 15 non-lock candidates are listed out of scope there.
 #   - libs/ (libmnl, libnuma, ...): none is needed by lib/ or the tests;
 #     configure is told --without-numa, and the pkg-config stub (the
 #     genrule's comment says why) answers no to libmnl.
@@ -211,17 +211,15 @@ cc_library(
 # these to every fcntl test; the flock tests' does not.
 _FCNTL_COPTS = ["-D_GNU_SOURCE", "-D_LARGEFILE64_SOURCE"]
 
-# The candidate lock tests: every .c of testcases/kernel/syscalls/fcntl/
-# (fcntl01-05, 07-27, 29-40; fcntl06 and fcntl28 do not exist) and of
-# testcases/kernel/syscalls/flock/ (flock01-04, 06, 07; flock05 does not
-# exist). Each is one binary, statically linked like the other guest test
-# programs, named as LTP names it.
+# The lock cases (the MAP table of README.md): the fcntl tests whose asserts
+# are about lock calls (fcntl05, 09-11, 13-27, 32, 33, 34, 36; fcntl06 and
+# fcntl28 do not exist) and the flock tests (flock01-04, 06, 07; flock05
+# does not exist). Each is one binary, statically linked like the other
+# guest test programs, named as LTP names it.
 # Two digits, as LTP names the tests (Starlark's % has no zero padding).
 _FCNTL_TESTS = [
-    "01", "02", "03", "04", "05", "07", "08", "09", "10", "11", "12", "13",
-    "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25",
-    "26", "27", "29", "30", "31", "32", "33", "34", "35", "36", "37", "38",
-    "39", "40",
+    "05", "09", "10", "11", "13", "14", "15", "16", "17", "18", "19", "20",
+    "21", "22", "23", "24", "25", "26", "27", "32", "33", "34", "36",
 ]
 
 _FLOCK_TESTS = ["01", "02", "03", "04", "06", "07"]

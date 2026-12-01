@@ -1,14 +1,16 @@
-# LTP (pinned): the fcntl and flock candidate lock tests
+# LTP (pinned): the fcntl and flock lock cases
 
 Why (F1131): F1131 verifies the file-lock semantics of dcfs. The locks are
 kernel-local per dcfs mount (Linux v6.18 `fs/fuse/file.c`, `fuse_file_lock`),
 so the semantics to check are the kernel's own POSIX, OFD and flock lock
 semantics on the file system dcfs serves. LTP's `fcntl` and `flock` test
 cases are the standard kernel test suite for exactly those semantics. This
-pin builds every one of them as a candidate: the foreman selects among them
-later (no selection here). The tests run as separate processes in a QEMU
-guest through dcfs on ext4 for now, so each is a statically linked
-`testonly` binary, like the other guest test programs.
+pin builds the 29 of the 44 candidates whose asserts are about lock calls
+(the MAP table below classifies each from its source: 29 LOCK, 15 OUT OF
+SCOPE); the verdicts are recorded, not judged (the guest runner's header),
+and F1131's catalogue is the foreman's. The tests run as separate processes
+in a QEMU guest through dcfs on ext4 for now, so each is a statically
+linked `testonly` binary, like the other guest test programs.
 
 Licence: LTP is GPL-2.0 (`COPYING`: "GNU GENERAL PUBLIC LICENSE Version 2,
 June 1991"). It is test-only: fetched and built by Bazel, its code never
@@ -33,13 +35,12 @@ What is here:
   makes them resolvable by the names the sources include them by; `:lib` is
   LTP's test library (`lib/`, the `libltp.a` of LTP's own build);
   `:pkg_config` is the pkg-config stub the configure genrule copies to
-  PATH (below); the 44 `cc_binary` targets are the candidate lock tests,
-  each one binary,
-  statically linked (dynamically under the sanitizer configurations, like
-  xfstests and pjdfstest), all `testonly`, named as LTP names them:
-  `fcntl01`-`fcntl05`, `fcntl07`-`fcntl27`, `fcntl29`-`fcntl40` (38;
-  `fcntl06` and `fcntl28` do not exist) and `flock01`-`flock04`, `flock06`,
-  `flock07` (6; `flock05` does not exist).
+  PATH (below); the 29 `cc_binary` targets are the lock cases of the MAP
+  table (below), each one binary, statically linked (dynamically under the
+  sanitizer configurations, like xfstests and pjdfstest), all `testonly`,
+  named as LTP names them: `fcntl05`, `fcntl09`-`fcntl11`, `fcntl13`-
+  `fcntl27`, `fcntl32`, `fcntl33`, `fcntl34`, `fcntl36` (23) and `flock01`-
+  `flock04`, `flock06`, `flock07` (6).
 - `BUILD.bazel`: exports the overlay.
 - `pkg_config_stub.cc`: the pkg-config stub that `:pkg_config` builds
   (the C++-over-shell rule: a new tool is a checked C++ binary);
@@ -50,8 +51,8 @@ What is here:
 What is not built, and why (the same list is in the header comment of
 `BUILD.ltp`):
 
-- The rest of `testcases/`: only the fcntl and flock candidate lock tests
-  are built; the foreman selects among them.
+- The rest of `testcases/`: only the 29 lock cases of the MAP table are
+  built; the 15 non-lock candidates are listed out of scope there.
 - `libs/` (libmnl, libnuma, ...): none is needed by `lib/` or the tests.
   `configure` is told `--without-numa`, and the pkg-config stub the
   genrule puts on PATH answers no to libmnl (below); `HAVE_LIBMNL` then
@@ -121,12 +122,66 @@ How the configure is run (the genrule is hermetic):
   `ltp-version.h`, which the genrule emits as `#define LTP_VERSION
   "20260930"`, the way `lib/gen_version.sh`'s non-git path would.
 
-## The MAP of the candidate tests
+## The MAP of the lock cases
 
-One line per item of F1131's lock semantics: the item, the LTP test that
-covers it, what the test asserts (read from its source), and the gaps LTP
-does not cover (named here, not written: the foreman decides whether a gap
-needs a test of this repository's own).
+The 44 fcntl and flock candidates at the pin's tag 20260930, classified
+from each case's source: the LOCK cases are built and run by
+`//test/qemu:ltp_locks_test_ext4`; the OUT OF SCOPE cases are listed here,
+not built (a fcntl case whose asserts are not about lock calls). The
+verdicts are recorded, not judged (the guest runner's header): F1131's
+catalogue is the foreman's.
+
+| Case | Verdict | Why |
+|---|---|---|
+| fcntl01 | OUT OF SCOPE | F_DUPFD, plus F_GETFL/F_SETFL O_NDELAY/O_APPEND |
+| fcntl02 | OUT OF SCOPE | F_DUPFD to the minimum fd |
+| fcntl03 | OUT OF SCOPE | F_GETFD |
+| fcntl04 | OUT OF SCOPE | F_GETFL access mode |
+| fcntl05 | LOCK | F_GETLK on an unlocked file: F_UNLCK, its own pid |
+| fcntl07 | OUT OF SCOPE | F_SETFD/F_GETFD CLOEXEC across exec |
+| fcntl08 | OUT OF SCOPE | F_SETFL O_NDELAY\|O_APPEND\|O_NONBLOCK |
+| fcntl09 | LOCK | basic F_SETLK |
+| fcntl10 | LOCK | basic F_SETLKW |
+| fcntl11 | LOCK | a child F_GETLKs: l_type and l_pid for RDLCK, WRLCK, UNLCK |
+| fcntl12 | OUT OF SCOPE | F_DUPFD EMFILE |
+| fcntl13 | LOCK | F_SETLK/F_GETLK error returns EFAULT/EINVAL/EBADF |
+| fcntl14 | LOCK | random parent/child overlap; the child asserts l_pid/l_type |
+| fcntl15 | LOCK | POSIX release: any close of any fd drops both locks |
+| fcntl16 | LOCK | blocking F_SETLKW; the parent is signalled on lock change |
+| fcntl17 | LOCK | l_type/l_pid per held lock; the EDEADLK circular wait |
+| fcntl18 | LOCK | F_GETLK EFAULT (blocks 1-2); LTP/musl: block 3 SIGSEGVs on native ext4 as well as through dcfs (capture=docs/plan/notes/F1131/captures/ltp-fcntl18-native.log) |
+| fcntl19 | LOCK | F_GETLK region checks around a write lock, through a child |
+| fcntl20 | LOCK | F_GETLK region checks around a read lock, through a child |
+| fcntl21 | LOCK | F_GETLK changing lock sections around a read lock, through a child |
+| fcntl22 | LOCK | F_SETLK fails with EAGAIN while another process holds the lock |
+| fcntl23 | LOCK | F_SETLEASE/F_GETLEASE read lease (F_RDLCK); leases are locks (fs/locks.c:fcntl_setlease, __break_lease (Linux v7.3-rc7)) |
+| fcntl24 | LOCK | F_SETLEASE/F_GETLEASE write lease (F_WRLCK) |
+| fcntl25 | LOCK | F_SETLEASE/F_GETLEASE write lease (F_WRLCK) |
+| fcntl26 | LOCK | F_SETLEASE/F_GETLEASE write lease (F_WRLCK) |
+| fcntl27 | LOCK | F_SETLEASE F_RDLCK expects EAGAIN while the file is open |
+| fcntl29 | OUT OF SCOPE | F_DUPFD_CLOEXEC |
+| fcntl30 | OUT OF SCOPE | F_GETPIPE_SZ/F_SETPIPE_SZ |
+| fcntl31 | OUT OF SCOPE | F_GETOWN/F_SETOWN_EX signal ownership |
+| fcntl32 | LOCK | F_SETLEASE: a write lease only with no other open fd |
+| fcntl33 | LOCK | F_SETLEASE; SIGIO on lease break; writes /proc/sys/fs/lease-break-time |
+| fcntl34 | LOCK | multi-thread F_OFD_SETLKW data integrity |
+| fcntl35 | OUT OF SCOPE | F_SETPIPE_SZ (needs root) |
+| fcntl36 | LOCK | OFD versus POSIX F_SETLKW between threads |
+| fcntl37 | OUT OF SCOPE | F_SETPIPE_SZ dropping CAP_SYS_RESOURCE |
+| fcntl38 | OUT OF SCOPE | F_SETSIG/F_NOTIFY DN_ATTRIB dnotify; TCONF without CONFIG_DNOTIFY=y |
+| fcntl39 | OUT OF SCOPE | F_SETSIG/F_NOTIFY DN_RENAME dnotify; TCONF without CONFIG_DNOTIFY=y |
+| fcntl40 | OUT OF SCOPE | F_CREATED_QUERY |
+| flock01 | LOCK | LOCK_SH, LOCK_UN and LOCK_EX on one description each |
+| flock02 | LOCK | LOCK_EX\|LOCK_NB from a second description: EWOULDBLOCK, EBADF, EINVAL |
+| flock03 | LOCK | shared description: denied while held, unlock, re-acquire |
+| flock04 | LOCK | children: LOCK_SH\|LOCK_NB only under a shared lock; LOCK_EX\|LOCK_NB always denied |
+| flock06 | LOCK | two opens in one process: the second LOCK_EX\|LOCK_NB is denied |
+| flock07 | LOCK | a blocking flock is EINTR by SIGUSR1 (needs root) |
+
+The lock cases assert F1131's lock semantics, one line per item: the item,
+the LTP test that covers it, what the test asserts (read from its source),
+and the gaps LTP does not cover (named here, not written: the foreman
+decides whether a gap needs a test of this repository's own).
 
 - **(b) F_GETLK reports the holder's `l_type` and `l_pid`** (the POSIX
   holder's pid; -1 for an OFD lock): fcntl05 (F_GETLK on an unlocked file
@@ -175,23 +230,6 @@ needs a test of this repository's own).
   (OFD versus POSIX F_SETLKW between threads). **Gap: OFD exclusion is
   exercised only within one process (threads); no test asserts OFD
   exclusion between two separate processes.**
-
-The non-lock candidates are built anyway (the foreman selects later):
-fcntl01 (F_DUPFD plus F_GETFL/F_SETFL O_NDELAY/O_APPEND), fcntl02 (F_DUPFD
-minimum fd), fcntl03 (F_GETFD), fcntl04 (F_GETFL access mode), fcntl07
-(F_SETFD/F_GETFD CLOEXEC across exec; the child execs its own binary by
-name through PATH, so the guest must put the binary's directory on PATH),
-fcntl08 (F_SETFL O_NDELAY|O_APPEND|O_NONBLOCK), fcntl09 and fcntl10 (basic
-F_SETLK/F_SETLKW), fcntl12 (F_DUPFD EMFILE), fcntl13 and fcntl18 (error
-cases EFAULT/EINVAL/EBADF; fcntl18 needs root), fcntl23-27 (F_SETLEASE/
-F_GETLEASE leases, not POSIX or OFD locks; fcntl27 expects EAGAIN;
-fcntl32 and fcntl33 are leases too, and fcntl33 writes
-`/proc/sys/fs/lease-break-time` and needs SIGIO), fcntl29
-(F_DUPFD_CLOEXEC), fcntl30/35/37 (F_GET/SETPIPE_SZ; fcntl35 needs root,
-fcntl37 drops CAP_SYS_RESOURCE), fcntl31 (F_GETOWN/F_SETOWN_EX signal
-ownership), fcntl38 and fcntl39 (F_NOTIFY/F_SETSIG dnotify; they TCONF
-without CONFIG_DNOTIFY=y), fcntl40 (F_CREATED_QUERY, needs kernel 6.12 or
-newer; the guest is 6.18).
 
 ## Pin
 

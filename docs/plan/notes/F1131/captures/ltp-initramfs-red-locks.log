@@ -1,0 +1,57 @@
+command=python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors --nocache_test_results //test/qemu:ltp_locks_initramfs_test
+cwd=/home/russ/Sources/dircachefs/lanes/lane-72
+exit_code=3 (confirmed by actual_exit_code below)
+date=2026-12-01T01:31:30Z
+INFO: Invocation ID: 74208531-78b4-4a75-9806-0a5ea6c797bb
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //test/qemu:ltp_locks_initramfs_test (0 packages loaded, 0 targets configured)
+Analyzing: target //test/qemu:ltp_locks_initramfs_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //test/qemu:ltp_locks_initramfs_test (0 packages loaded, 0 targets configured).
+[1 / 4] Compiling test/qemu/ltp_locks_initramfs_test.cc; 1s disk-cache, linux-sandbox
+[2 / 4] [Prepa] Linking test/qemu/ltp_locks_initramfs_test
+FAIL: //test/qemu:ltp_locks_initramfs_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/execroot/_main/bazel-out/k8-fastbuild/testlogs/test/qemu/ltp_locks_initramfs_test/test.log)
+INFO: From Testing //test/qemu:ltp_locks_initramfs_test:
+==================== Test output for //test/qemu:ltp_locks_initramfs_test:
+Running main() from gmock_main.cc
+[==========] Running 3 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 3 tests from LtpLocksInitramfs
+[ RUN      ] LtpLocksInitramfs.OnlyLockCasesShipBesideTheDaemon
+test/qemu/ltp_locks_initramfs_test.cc:225: Failure
+Expected equality of these values:
+  out_of_scope
+    Which is: { "fcntl01", "fcntl02", "fcntl03", "fcntl04", "fcntl07", "fcntl08", "fcntl12", "fcntl29", "fcntl30", "fcntl31", "fcntl35", "fcntl37", "fcntl38", "fcntl39", "fcntl40" }
+  std::vector<std::string>()
+    Which is: {}
+shipped into test/data although out of scope (the MAP table of third_party/ltp/README.md): a fcntl case whose asserts are not about lock calls
+
+[  FAILED  ] LtpLocksInitramfs.OnlyLockCasesShipBesideTheDaemon (0 ms)
+[ RUN      ] LtpLocksInitramfs.TheRunnerIsTheTestBinary
+[       OK ] LtpLocksInitramfs.TheRunnerIsTheTestBinary (0 ms)
+[ RUN      ] LtpLocksInitramfs.TheBootFloorFitsTheAllowance
+ltp-initramfs: unpacked=100.5MiB (initramfs 97.2 + modules 3.4) compressed=40.1MiB floor=285.2MiB allowance=640MiB
+[       OK ] LtpLocksInitramfs.TheBootFloorFitsTheAllowance (0 ms)
+[----------] 3 tests from LtpLocksInitramfs (1 ms total)
+
+[----------] Global test environment tear-down
+[==========] 3 tests from 1 test suite ran. (1 ms total)
+[  PASSED  ] 2 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] LtpLocksInitramfs.OnlyLockCasesShipBesideTheDaemon
+
+ 1 FAILED TEST
+================================================================================
+INFO: Found 1 test target...
+Target //test/qemu:ltp_locks_initramfs_test up-to-date:
+  bazel-bin/test/qemu/ltp_locks_initramfs_test
+INFO: Elapsed time: 4.578s, Critical Path: 3.38s
+INFO: 5 processes: 2 internal, 3 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 5 total actions
+//test/qemu:ltp_locks_initramfs_test                                     FAILED in 0.0s
+  /home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/execroot/_main/bazel-out/k8-fastbuild/testlogs/test/qemu/ltp_locks_initramfs_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
+actual_exit_code=3

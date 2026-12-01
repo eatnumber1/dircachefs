@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// The candidate LTP lock tests (F1131) against dcfs: every case binary the
-// BUILD ships at /test/data (the fcntl and flock candidates that
+// The LTP lock cases (F1131) against dcfs: every case binary the BUILD
+// ships at /test/data (the 29 lock cases of the MAP table that
 // third_party/ltp/BUILD.ltp builds; what each asserts is the MAP in
 // third_party/ltp/README.md) runs once, in its own directory on the dcfs
 // mount, and reports one line: "ltp: NAME pass|fail|skip SECONDS", SECONDS
@@ -59,12 +59,10 @@ using ::absl_testing::IsOk;
 // case binaries, and -- dcfs = True -- the dcfs binary beside them.
 constexpr std::string_view kDataDir = "/test/data";
 
-// The child's PATH: the case directory first, because fcntl07 execs its own
-// binary by name through PATH (LTP 20260930 testcases/kernel/syscalls/fcntl/
-// fcntl07.c, verify_cloexec's execlp(TCID, ...)), then the guest's own
-// commands (busybox's applets in /bin).
-constexpr std::string_view kCasePath =
-    "/test/data:/bin:/sbin:/usr/bin:/usr/sbin";
+// The child's PATH: the guest's own commands (busybox's applets in /bin).
+// No lock case or LTP library execs anything (read from the sources at the
+// pin's tag 20260930), so the case directory is not on it.
+constexpr std::string_view kCasePath = "/bin:/sbin:/usr/bin:/usr/sbin";
 
 // The exit status of an LTP test is its worst result (LTP 20260930 include/
 // tst_res_flags.h, enum tst_res_flags: TPASS 0, TFAIL 1, TCONF 32; TBROK 2,
@@ -201,7 +199,7 @@ absl::StatusOr<CaseResult> RunCase(std::string_view name,
 // The verdict line of one case, and, for a failure, how it ended and the
 // tail of its output:
 //
-//   ltp: fcntl01 pass 0.1
+//   ltp: fcntl05 pass 0.1
 //   ltp: fcntl18 skip 0.0 TCONF: You need to be root
 //   ltp: fcntl14 fail 0.3
 //   ltp: fcntl14 exited 2:
@@ -282,9 +280,9 @@ absl::StatusOr<CaseCounts> RunAll(const std::vector<std::string> &cases,
   return counts;
 }
 
-// Every candidate, once, through the mount, then the summary:
+// Every lock case, once, through the mount, then the summary:
 //
-//   ltp: SUMMARY cases=44 pass=40 fail=3 skip=1 seconds=12.3
+//   ltp: SUMMARY cases=29 pass=27 fail=1 skip=1 seconds=12.3
 TEST(LtpLocks, EveryCandidateCaseRunsOnceOnTheDcfsMount) {
   // The source directory on the guest's ext4 disk (guest/init mounts the
   // first disks= entry, vdb, at TEST_TMPDIR), the cache database on tmpfs

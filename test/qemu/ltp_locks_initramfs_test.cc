@@ -15,7 +15,6 @@
 #include <sys/stat.h>
 
 #include <algorithm>
-#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
@@ -23,10 +22,11 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
-#include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "gtest/gtest.h"
 
 namespace dcfs {
@@ -56,9 +56,11 @@ constexpr std::string_view kDaemon = "test/data/dcfs";
 // third_party/ltp/README.md, one row per candidate, read from each case's
 // source at the pin's tag 20260930): the POSIX (F_SETLK/F_SETLKW/F_GETLK),
 // OFD (F_OFD_*) and flock lock tests, and the lease cases
-// (F_SETLEASE/F_GETLEASE: leases are locks, fs/locks.c, and knfsd's
-// delegations are leases on the exported file, which dcfs is meant to be
-// exported over NFS).
+// (F_SETLEASE/F_GETLEASE): leases are locks -- a conflicting open or a
+// truncation breaks one -- and knfsd's delegations are leases on the
+// exported file, which dcfs is meant to be exported over NFS
+// (fs/locks.c:fcntl_setlease, __break_lease, fcntl_setdeleg;
+// fs/open.c:do_dentry_open, vfs_truncate (Linux v7.3-rc7)).
 constexpr std::string_view kLockCases[] = {
     "fcntl05", "fcntl09", "fcntl10", "fcntl11", "fcntl13", "fcntl14",
     "fcntl15", "fcntl16", "fcntl17", "fcntl18", "fcntl19", "fcntl20",
@@ -198,12 +200,6 @@ uint64_t FileSize(std::string_view path) {
   return static_cast<uint64_t>(st.st_size);
 }
 
-// Whether `name` is one of the array `names`.
-template <size_t N>
-bool IsOneOf(std::string_view name, const std::string_view (&names)[N]) {
-  return std::find(names, names + N, name) != names + N;
-}
-
 TEST(LtpLocksInitramfs, OnlyLockCasesShipBesideTheDaemon) {
   const Archive initramfs = WalkArchive(Env("LTP_INITRAMFS_CPIO"));
   std::vector<std::string> missing;
@@ -230,8 +226,8 @@ TEST(LtpLocksInitramfs, OnlyLockCasesShipBesideTheDaemon) {
   for (const Entry &entry : initramfs.entries) {
     std::string_view name = entry.name;
     if (absl::ConsumePrefix(&name, absl::StrCat(kDataDir, "/")) &&
-        IsCaseName(name) && !IsOneOf(name, kLockCases) &&
-        !IsOneOf(name, kOutOfScopeCases)) {
+        IsCaseName(name) && !absl::c_contains(kLockCases, name) &&
+        !absl::c_contains(kOutOfScopeCases, name)) {
       stray.push_back(entry.name);
     }
   }

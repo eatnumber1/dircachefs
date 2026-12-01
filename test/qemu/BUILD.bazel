@@ -3469,26 +3469,20 @@ qemu_cc_test(
     ],
 )
 
-# The candidate LTP lock tests (F1131): the 44 fcntl and flock binaries that
-# third_party/ltp/BUILD.ltp builds, one case each through a dcfs mount over
-# ext4 (the MAP of what each asserts is third_party/ltp/README.md). The names
-# here are the one list of the cases: they are the data= that puts each
-# binary at /test/data in the guest, and :ltp_locks_initramfs_test expects
-# each of them in the initramfs that data= carries. The verdicts are
-# recorded, not judged (the runner's header): F1131's catalogue is the
-# foreman's. Size large (CI): 44 cases at up to seconds each.
+# The LTP lock cases F1131 ships (the MAP table of
+# third_party/ltp/README.md): the 29 fcntl and flock binaries whose asserts
+# are about lock calls (POSIX, OFD, flock and leases), one case each through
+# a dcfs mount over ext4. The names here are the one list of the cases: they
+# are the data= that puts each binary at /test/data in the guest, and
+# :ltp_locks_initramfs_test expects each of them in the initramfs that data=
+# carries. The verdicts are recorded, not judged (the runner's header):
+# F1131's catalogue is the foreman's. Size large (CI): 29 cases at up to
+# seconds each.
 LTP_LOCK_TESTS = [
-    "fcntl01",
-    "fcntl02",
-    "fcntl03",
-    "fcntl04",
     "fcntl05",
-    "fcntl07",
-    "fcntl08",
     "fcntl09",
     "fcntl10",
     "fcntl11",
-    "fcntl12",
     "fcntl13",
     "fcntl14",
     "fcntl15",
@@ -3504,18 +3498,10 @@ LTP_LOCK_TESTS = [
     "fcntl25",
     "fcntl26",
     "fcntl27",
-    "fcntl29",
-    "fcntl30",
-    "fcntl31",
     "fcntl32",
     "fcntl33",
     "fcntl34",
-    "fcntl35",
     "fcntl36",
-    "fcntl37",
-    "fcntl38",
-    "fcntl39",
-    "fcntl40",
     "flock01",
     "flock02",
     "flock03",
@@ -3525,7 +3511,7 @@ LTP_LOCK_TESTS = [
 ]
 
 # The backing disk, and the guest's allowances (README.md "Guest memory").
-# TODO(F1131): the allowances of the initramfs that carries the 44 case
+# TODO(F1131): the allowances of the initramfs that carries the 29 case
 # binaries, from the boot floor :ltp_locks_initramfs_test measures, once the
 # binaries are in it.
 LTP_LOCKS_DISKS = [("vdb", "ext4", "512M")]
@@ -3609,13 +3595,13 @@ cc_test(
         "//conditions:default": ["LTP_ALLOWANCE_MIB=%d" % LTP_LOCKS_MEM],
     }),
     env = {
-        "LTP_CASES": " ".join(LTP_LOCK_TESTS),
         "LTP_INITRAMFS_CPIO": "$(location ltp_locks_initramfs.cpio)",
         "LTP_INITRAMFS_GZ": "$(location :ltp_locks_test_ext4_initramfs)",
         "LTP_MODULES_CPIO": "$(location ltp_locks_modules.cpio)",
         "LTP_MODULES_GZ": "$(location %s)" % LTP_LOCKS_MODULES_ARCHIVE,
     },
     deps = [
+        "@absl//absl/algorithm:container",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@googletest//:gtest_main",

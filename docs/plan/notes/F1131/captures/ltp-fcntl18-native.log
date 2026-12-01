@@ -1,0 +1,175 @@
+INFO: Invocation ID: 94f04a9b-8491-42d8-93c9-0644956e8295
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //test/qemu:ltp_locks_test_ext4 (0 packages loaded, 0 targets configured)
+Analyzing: target //test/qemu:ltp_locks_test_ext4 (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //test/qemu:ltp_locks_test_ext4 (0 packages loaded, 0 targets configured).
+[1 / 5] [Prepa] Compiling test/qemu/guest/ltp_locks_test.cc
+[1 / 5] Compiling test/qemu/guest/ltp_locks_test.cc; 0s disk-cache
+[1 / 5] Compiling test/qemu/guest/ltp_locks_test.cc; 1s disk-cache, linux-sandbox
+[2 / 5] [Prepa] Linking test/qemu/ltp_locks_test_ext4_bin
+[2 / 5] Linking test/qemu/ltp_locks_test_ext4_bin; 0s disk-cache, linux-sandbox
+[3 / 5] Executing genrule //test/qemu:ltp_locks_test_ext4_initramfs; 0s disk-cache, linux-sandbox
+[4 / 5] [Prepa] runfiles for //test/qemu:ltp_locks_test_ext4
+[5 / 6] Testing //test/qemu:ltp_locks_test_ext4; 1s disk-cache, local
+[5 / 6] Testing //test/qemu:ltp_locks_test_ext4; 11s disk-cache, local
+[5 / 6] Testing //test/qemu:ltp_locks_test_ext4; 29s disk-cache, local
+INFO: From Testing //test/qemu:ltp_locks_test_ext4:
+==================== Test output for //test/qemu:ltp_locks_test_ext4:
+run-qemu.sh: guest timeout 840 s (TEST_TIMEOUT 900, TIMEOUT unset)
+boot: kernel 6.18.65-0-virt
+Running main() from gmock_main.cc
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from LtpLocks
+[ RUN      ] LtpLocks.EveryCandidateCaseRunsOnceOnTheDcfsMount
+NATIVE fcntl18 verdict=1 reason=exited 5
+fcntl18     0  TINFO  :  Using /tmp/test_tmpdir/native18/LTP_fcnIDaC0y as tmpdir (ext2/ext3/ext4 filesystem)
+fcntl18     0  TINFO  :  Enter block 1
+fcntl18     1  TPASS  :  Test F_GETLK: for errno EFAULT PASSED
+fcntl18     0  TINFO  :  Block 1 PASSED
+fcntl18     0  TINFO  :  Exit block 1
+fcntl18     0  TINFO  :  Enter block 2
+fcntl18     2  TPASS  :  Test F_GETLK: for errno EFAULT PASSED
+fcntl18     0  TINFO  :  Block 2 PASSED
+fcntl18     0  TINFO  :  Exit block 2
+fcntl18     0  TINFO  :  Enter block 3
+fcntl18     3  TBROK  :  external/+http_archive+ltp/lib/tst_sig.c:234: unexpected signal SIGSEGV(11) received (pid = 452).
+fcntl18     4  TBROK  :  external/+http_archive+ltp/lib/tst_sig.c:234: Remaining cases broken
+fcntl18     3  TFAIL  :  external/+http_archive+ltp/testcases/kernel/syscalls/fcntl/fcntl18.c:139: child returned bad exit status
+fcntl18     0  TINFO  :  Block 3 FAILED
+fcntl18     0  TINFO  :  Exit block 3
+fcntl18     0  TWARN  :  external/+http_archive+ltp/lib/tst_tmpdir.c:340: tst_rmdir: rmobj(/tmp/test_tmpdir/native18/LTP_fcnIDaC0y) failed: unlinkat(/tmp/test_tmpdir/native18/LTP_fcnIDaC0y) failed; errno=2: ENOENT
+
+ltp: fcntl01 pass 0.0
+ltp: fcntl02 pass 0.0
+ltp: fcntl03 pass 0.0
+ltp: fcntl04 pass 0.0
+ltp: fcntl05 pass 0.0
+ltp: fcntl07 pass 0.0
+ltp: fcntl08 pass 0.0
+ltp: fcntl09 pass 0.0
+ltp: fcntl10 pass 0.0
+ltp: fcntl11 pass 0.0
+ltp: fcntl12 pass 0.2
+ltp: fcntl13 pass 0.1
+ltp: fcntl14 pass 14.0
+ltp: fcntl15 pass 0.1
+ltp: fcntl16 pass 0.1
+ltp: fcntl17 pass 0.0
+ltp: fcntl18 fail 0.0
+ltp: fcntl18 exited 5:
+  | fcntl18     0  TINFO  :  Using /mnt/ltp-locks/fcntl18/LTP_fcn1XvHbt as tmpdir (fuse filesystem)
+  | fcntl18     0  TINFO  :  Enter block 1
+  | fcntl18     1  TPASS  :  Test F_GETLK: for errno EFAULT PASSED
+  | fcntl18     0  TINFO  :  Block 1 PASSED
+  | fcntl18     0  TINFO  :  Exit block 1
+  | fcntl18     0  TINFO  :  Enter block 2
+  | fcntl18     2  TPASS  :  Test F_GETLK: for errno EFAULT PASSED
+  | fcntl18     0  TINFO  :  Block 2 PASSED
+  | fcntl18     0  TINFO  :  Exit block 2
+  | fcntl18     0  TINFO  :  Enter block 3
+  | fcntl18     3  TBROK  :  external/+http_archive+ltp/lib/tst_sig.c:234: unexpected signal SIGSEGV(11) received (pid = 10708).
+  | fcntl18     4  TBROK  :  external/+http_archive+ltp/lib/tst_sig.c:234: Remaining cases broken
+  | fcntl18     3  TFAIL  :  external/+http_archive+ltp/testcases/kernel/syscalls/fcntl/fcntl18.c:139: child returned bad exit status
+  | fcntl18     0  TINFO  :  Block 3 FAILED
+  | fcntl18     0  TINFO  :  Exit block 3
+  | fcntl18     0  TWARN  :  external/+http_archive+ltp/lib/tst_tmpdir.c:340: tst_rmdir: rmobj(/mnt/ltp-locks/fcntl18/LTP_fcn1XvHbt) failed: unlinkat(/mnt/ltp-locks/fcntl18/LTP_fcn1XvHbt) failed; errno=2: ENOENT
+ltp: fcntl19 pass 0.0
+ltp: fcntl20 pass 0.1
+ltp: fcntl21 pass 0.0
+ltp: fcntl22 pass 0.0
+ltp: fcntl23 pass 0.0
+ltp: fcntl24 pass 0.0
+ltp: fcntl25 pass 0.0
+ltp: fcntl26 pass 0.0
+ltp: fcntl27 pass 0.0
+ltp: fcntl29 pass 0.0
+ltp: fcntl30 pass 0.0
+ltp: fcntl31 pass 0.0
+ltp: fcntl32 pass 0.0
+ltp: fcntl33 pass 0.1
+ltp: fcntl34 pass 0.2
+ltp: fcntl35 fail 0.0
+ltp: fcntl35 exited 2:
+  | external/+http_archive+ltp/lib/tst_tmpdir.c:309: TINFO: Using /mnt/ltp-locks/fcntl35/LTP_fcnqnnS8r as tmpdir (fuse filesystem)
+  | external/+http_archive+ltp/lib/tst_test.c:2067: TINFO: LTP version: 20260930
+  | external/+http_archive+ltp/lib/tst_test.c:2070: TINFO: Tested kernel: 6.18.65-0-virt #1-Alpine SMP PREEMPT_DYNAMIC 2026-11-23 20:55:10 x86_64
+  | external/+http_archive+ltp/lib/tst_kconfig.c:73: TINFO: Couldn't locate kernel config!
+  | external/+http_archive+ltp/lib/tst_test.c:1897: TINFO: Overall timeout per run is 0h 00m 30s
+  | external/+http_archive+ltp/testcases/kernel/syscalls/fcntl/fcntl35.c:59: TBROK: getpwnam(nobody) failed: ENOENT (2)
+  | 
+  | HINT: You _MAY_ be missing kernel fixes:
+  | 
+  | https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=086e774a57fba4695f14383c0818994c0b31da7c
+  | 
+  | Summary:
+  | passed   0
+  | failed   0
+  | broken   1
+  | skipped  0
+  | warnings 0
+ltp: fcntl36 pass 7.1
+ltp: fcntl37 pass 0.0
+ltp: fcntl38 fail 0.0
+ltp: fcntl38 exited 2:
+  | external/+http_archive+ltp/lib/tst_tmpdir.c:309: TINFO: Using /mnt/ltp-locks/fcntl38/LTP_fcnodxYGx as tmpdir (fuse filesystem)
+  | external/+http_archive+ltp/lib/tst_kconfig.c:73: TINFO: Couldn't locate kernel config!
+  | external/+http_archive+ltp/lib/tst_kconfig.c:289: TBROK: Cannot parse kernel .config
+  | 
+  | Summary:
+  | passed   0
+  | failed   0
+  | broken   1
+  | skipped  0
+  | warnings 0
+ltp: fcntl39 fail 0.0
+ltp: fcntl39 exited 2:
+  | external/+http_archive+ltp/lib/tst_tmpdir.c:309: TINFO: Using /mnt/ltp-locks/fcntl39/LTP_fcnuNAPc3 as tmpdir (fuse filesystem)
+  | external/+http_archive+ltp/lib/tst_kconfig.c:73: TINFO: Couldn't locate kernel config!
+  | external/+http_archive+ltp/lib/tst_kconfig.c:289: TBROK: Cannot parse kernel .config
+  | 
+  | Summary:
+  | passed   0
+  | failed   0
+  | broken   1
+  | skipped  0
+  | warnings 0
+ltp: fcntl40 pass 0.0
+ltp: flock01 pass 0.0
+ltp: flock02 pass 0.1
+ltp: flock03 pass 0.0
+ltp: flock04 pass 0.0
+ltp: flock06 pass 0.0
+ltp: flock07 pass 1.0
+ltp: SUMMARY cases=44 pass=40 fail=4 skip=0 seconds=23.8
+ltp: dcfs out-of-band warnings: 0
+[       OK ] LtpLocks.EveryCandidateCaseRunsOnceOnTheDcfsMount (24270 ms)
+[----------] 1 test from LtpLocks (24288 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (24310 ms total)
+[  PASSED  ] 1 test.
+COST cpu_us=18604295 reads=6 writes=549 sectors_read=48 sectors_written=4392 flushes=71 dcfs_reads=6 dcfs_writes=132 dcfs_read_bytes=24576 dcfs_write_bytes=544768 dcfs_vfs_reads=? dcfs_vfs_read_bytes=? dcfs_vfs_writes=? dcfs_vfs_write_bytes=?
+MEM total=608044 min_avail=380372 peak_used=227672 peak_cached=107348 peak_anon=3564 peak_shmem=107304 peak_ramdisks=0 peak_shmem_other=107304 peak_slab=10644 dcfs_hwm=7324 top=run:448:7880 samples=180 up=27.41 reclaim_scans=0 slabs_scanned=0
+DCFS-TEST-EXIT=0
+[   27.722367] reboot: Restarting system
+
+run-qemu.sh: time: guest wall 28.8 s, host CPU 27.6 s (user 26.1, system 1.6), host CPU pressure 1.5 s (5% of the wall)
+run-qemu.sh: cost: dcfs CPU 18.604 s (context: no line for //test/qemu:ltp_locks_test_ext4 in cpu_budgets.txt)
+run-qemu.sh: cost: disk I/O 6 reads, 549 writes, 48 sectors read, 4392 sectors written, 71 flushes; dcfs caused 6 reads (24576 bytes), 132 writes (544768 bytes) (no line for //test/qemu:ltp_locks_test_ext4 in io_budgets.txt)
+run-qemu.sh: guest memory: -m 640, MemTotal 593 MiB, peak in use 222 MiB, lowest MemAvailable 371 MiB
+== RESULT: PASS (28.835s) ==
+================================================================================
+INFO: Found 1 test target...
+Target //test/qemu:ltp_locks_test_ext4 up-to-date:
+  bazel-bin/test/qemu/ltp_locks_test_ext4
+INFO: Elapsed time: 46.542s, Critical Path: 45.82s
+INFO: 6 processes: 2 internal, 3 linux-sandbox, 2 local.
+INFO: Build completed successfully, 6 total actions
+//test/qemu:ltp_locks_test_ext4                                          PASSED in 29.6s
+
+Executed 1 out of 1 test: 1 test passes.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
