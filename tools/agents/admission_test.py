@@ -3804,5 +3804,97 @@ class AccountPoolsTest(unittest.TestCase):
         self.assertIn("CLAUDE_CONFIG_DIR", admission_reservations.LAUNCH_ENV)
 
 
+class BurstWalkTest(unittest.TestCase):
+    """A walk's work per entry does not grow with what the entries share.
+
+    A burst of launches joins one after another under the ledger's lock,
+    and each join walks the whole set: 75 launches at once had 37 refused
+    for "admission's join did not answer within 90 s" (F1298, 2026-12-01).
+    The verdicts count events, never time.
+    """
+
+    setUp = WaitingSetTest.setUp
+    save_history = WaitingSetTest.save_history
+    argv = WaitingSetTest.argv
+    cli = WaitingSetTest.cli
+    command = WaitingSetTest.command
+    publish = WaitingSetTest.publish
+    holder_stat = WaitingSetTest.holder_stat
+    READINGS = 40
+
+    def walk_counts(self, entries):
+        """One `decide` over `entries` stored checks: (history file reads,
+        listings of the proc root, parses of a reading's time, breach
+        records deep-copied)."""
+        self.proc = self.root / "proc"
+        self.proc.mkdir(exist_ok=True)
+        self.holder_stat(os.getppid())
+        self.ledger = admission_reservations.Ledger({
+            "version": 1, "reservations": {}, "breaches": {
+                "old": {"provider": "test", "reservation": "gone",
+                        "pool": "one", "owner": "owner",
+                        "created_at": NOW.isoformat(),
+                        "when": NOW.isoformat(), "age_seconds": 1.0}}})
+        for number in range(entries):
+            key = "burst-%d" % number
+            self.ledger.join(key, "owner", "launch", ["one"],
+                             self.argv(key), NOW)
+        self.publish()
+        # Many readings of the pool, so that parsing them again for an
+        # entry shows against the few parses an entry may need.
+        self.history = [reading("one", hours, 10 + hours)
+                        for hours in range(self.READINGS, 0, -1)]
+        self.save_history()
+        whens = {row["when"] for row in self.history}
+        counts = {"history": 0, "proc": 0, "times": 0, "breaches": 0}
+        read_json, listdir = admission.read_json, os.listdir
+        parse_time, deepcopy = admission.parse_time, copy.deepcopy
+
+        def counted_read(path, what):
+            counts["history"] += what == "history"
+            return read_json(path, what)
+
+        def counted_listdir(path):
+            counts["proc"] += str(path) == str(self.proc)
+            return listdir(path)
+
+        def counted_parse(text):
+            counts["times"] += text in whens
+            return parse_time(text)
+
+        def counted_copy(value, *rest):
+            if isinstance(value, dict) and "breaches" in value:
+                counts["breaches"] += len(value["breaches"])
+            return deepcopy(value, *rest)
+
+        with mock.patch.object(admission, "read_json", counted_read), \
+                mock.patch.object(os, "listdir", counted_listdir), \
+                mock.patch.object(admission, "parse_time", counted_parse), \
+                mock.patch.object(copy, "deepcopy", counted_copy):
+            status, _, err = self.command(
+                "decide", "--event", "reading",
+                "--running-from-proc", str(self.proc))
+        self.assertEqual(status, 0, err)
+        return counts
+
+    def test_a_walk_reads_the_history_file_once(self):
+        self.assertEqual(self.walk_counts(6)["history"], 1)
+
+    def test_a_walk_lists_the_processes_no_more_for_more_entries(self):
+        self.assertEqual(self.walk_counts(6)["proc"],
+                         self.walk_counts(2)["proc"])
+
+    def test_a_walk_parses_the_history_once_whatever_its_entries(self):
+        """Four more entries cost fewer parses than one more reading of
+        the history would: an entry parses a few times, never the
+        history."""
+        more = (self.walk_counts(6)["times"]
+                - self.walk_counts(2)["times"])
+        self.assertLess(more, self.READINGS)
+
+    def test_a_walk_copies_no_breach_record(self):
+        self.assertEqual(self.walk_counts(6)["breaches"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

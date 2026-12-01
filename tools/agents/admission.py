@@ -359,8 +359,12 @@ def _timed_readings(history, pool):
     each of `pool` has a readable `when`, a `used_pct` that is points
     (admission_reservations.points) and a `resets` that is absent, null or
     a readable time, so no reader of a reading's fields raises anything
-    else.
+    else. A history that is a walk's (WalkHistory) is parsed once for each
+    pool, whatever the number of entries judged on it.
     """
+    parsed = getattr(history, "parsed", None)
+    if parsed is not None and pool in parsed:
+        return list(parsed[pool])
     rows = []
     for row in history:
         if not isinstance(row, dict):
@@ -376,7 +380,24 @@ def _timed_readings(history, pool):
         if not admission_reservations.points(row.get("used_pct")):
             raise ValueError("unreadable reading of " + pool)
         rows.append((when, row))
-    return sorted(rows, key=lambda pair: pair[0])
+    rows.sort(key=lambda pair: pair[0])
+    if parsed is not None:
+        parsed[pool] = rows
+    return list(rows)
+
+
+class WalkHistory(list):
+    """The readings one walk of the waiting set judges every entry on.
+
+    `parsed` holds each pool's _timed_readings. A walk judges each entry
+    of the set, and a burst of joins is as many walks, one after another
+    under the ledger's lock: reading and parsing the history for each
+    entry made a join's time grow with the set (F1298, 2026-12-01).
+    """
+
+    def __init__(self, rows):
+        super().__init__(rows)
+        self.parsed = {}
 
 
 def pool_readings(history, pool):
@@ -683,6 +704,19 @@ def line_reading(rows, now):
     return best
 
 
+def latest_reading(history, pool, now):
+    """line_reading of `pool`'s readings in `history`, which may raise
+    _timed_readings' ValueError. It parses no reading's time again when
+    `history` is a walk's (WalkHistory)."""
+    for when, row in reversed(_timed_readings(history, pool)):
+        if when <= now:
+            if (row.get("resets") is not None
+                    and parse_time(row["resets"]) <= now):
+                return None
+            return row
+    return None
+
+
 def line_at(pool, resets, now):
     """The percent `pool`'s line stands at `now`, its window ending at
     `resets`."""
@@ -749,8 +783,12 @@ def quota_refusal(pool, rows, coordinator, now):
     what it is (waited_on) for the refusal's text. A pool with no reading
     of its current window has used none of it.
     """
+    return _reading_refusal(pool, line_reading(rows, now), coordinator, now)
+
+
+def _reading_refusal(pool, reading, coordinator, now):
+    """quota_refusal, given the pool's line_reading (`reading`)."""
     name = pool["name"]
-    reading = line_reading(rows, now)
     if reading is None:
         return None
     used = float(reading["used_pct"])
@@ -805,7 +843,7 @@ def decision_row(now, admitted, reason, job, owner, pools, history):
         row = {"name": pool["name"], "used_pct": None, "line": None,
                "limit": None}
         try:
-            reading = line_reading(pool_readings(history, pool["name"]), now)
+            reading = latest_reading(history, pool["name"], now)
         except ValueError:
             reading = None
         if reading is not None:
@@ -886,11 +924,11 @@ def line_refusal(pool, history, job, now):
     """quota_refusal of `job` on `pool`, from the readings in
     `history`. A pool whose readings cannot be read refuses its own jobs."""
     try:
-        rows = pool_readings(history, pool["name"])
+        reading = latest_reading(history, pool["name"], now)
     except ValueError as error:
         return "%s: %s, which is no answer: refused (this pool only)" % (
             pool["name"], error)
-    return quota_refusal(pool, rows, waited_on(job), now)
+    return _reading_refusal(pool, reading, waited_on(job), now)
 
 
 def open_pools(pools, history, now):
@@ -922,7 +960,7 @@ def pick_view(model, pools, history, ledger_body, measurements, running, now,
         if pool.get("window_seconds") == 0:
             zero = True
             continue
-        reading = line_reading(pool_readings(history, pool["name"]), now)
+        reading = latest_reading(history, pool["name"], now)
         if reading is not None and reading.get("resets") is not None:
             ends.append(reading["resets"])
     end = None
@@ -1204,6 +1242,19 @@ def _judge_entry(ledger, key, context, now, holder, detail):
     return Judgement(WAITS, decision.reason)
 
 
+def _probe(ledger):
+    """A copy of `ledger` for a judgement that must change nothing.
+
+    It has no breach record: no judgement reads one, they are most of a
+    ledger's size, and a walk makes one probe for each entry.
+    """
+    body = {field: value for field, value in ledger.body.items()
+            if field != "breaches"}
+    body = copy.deepcopy(body)
+    body["breaches"] = {}
+    return admission_reservations.Ledger(body)
+
+
 def _no_answer(ledger, key, context, now, holder=None):
     """Why an entry has no answer about capacity, or None.
 
@@ -1217,7 +1268,7 @@ def _no_answer(ledger, key, context, now, holder=None):
         return context["error"]
     if context.get("refusal"):
         return context["refusal"]
-    probe = admission_reservations.Ledger(copy.deepcopy(ledger.body))
+    probe = _probe(ledger)
     problems = []
     if key in ledger.body["reservations"]:
         problems.append("ValueError: waiting id already reserved")
@@ -1319,8 +1370,15 @@ def _runs_on_provider(pool, run):
     return any(provider_of(entry) in providers for entry in run.entries)
 
 
-def _waiting_context(key, entry, now, stderr, proc_root=None, exclude_pids=()):
-    """Re-read a stored check at event time, not at its original --now."""
+def _waiting_context(key, entry, now, stderr, proc_root=None, exclude_pids=(),
+                     seen=None):
+    """Re-read a stored check at event time, not at its original --now.
+
+    `seen`, a dict one walk passes for each of its entries, keeps what
+    the entries share: the history of a path, and the foremen a process
+    root shows. Both are read once for the walk, not once for each entry.
+    """
+    seen = {} if seen is None else seen
     try:
         args = _parse(entry["argv"])
     except SystemExit as error:
@@ -1328,12 +1386,15 @@ def _waiting_context(key, entry, now, stderr, proc_root=None, exclude_pids=()):
     pools = read_pools(args.pools)
     mark_chained(pools, model_chain.chains_path(args.chains, os.environ),
                  stderr)
-    history = read_history(args.history)
+    if ("history", args.history) not in seen:
+        seen["history", args.history] = WalkHistory(
+            read_history(args.history))
+    history = seen["history", args.history]
     cls = (class_of(args.coordinator, read_classes(args.classes))
            if args.coordinator else None)
     job = _check_job(args, cls)
     job["id"] = key
-    running = _stored_running(args, job, proc_root, exclude_pids)
+    running = _stored_running(args, job, proc_root, exclude_pids, seen)
     # A mark still leaves the entry in the set with its place and pools.
     # _judged_pools owns the mark and API-ledger checks and their
     # diagnostics.
@@ -1355,7 +1416,7 @@ def _waiting_context(key, entry, now, stderr, proc_root=None, exclude_pids=()):
                 if status is not None else None)}
 
 
-def _stored_running(args, job, proc_root, exclude_pids):
+def _stored_running(args, job, proc_root, exclude_pids, seen):
     """List the models running now for a stored check.
 
     They are its --running; the foremen `proc_root` (or its
@@ -1367,10 +1428,15 @@ def _stored_running(args, job, proc_root, exclude_pids):
     proc_root = proc_root or args.running_from_proc
     if proc_root:
         exclude = {os.getpid(), *args.exclude_pid, *exclude_pids}
-        started, holders = {}, {}
-        running_models(proc_root, exclude, started=started, holders=holders)
-        job["started_jobs"] = started
-        job["started_holders"] = holders
+        listing = ("foremen", proc_root, frozenset(exclude))
+        if listing not in seen:
+            started, holders = {}, {}
+            running_models(proc_root, exclude, started=started,
+                           holders=holders)
+            seen[listing] = started, holders
+        started, holders = seen[listing]
+        job["started_jobs"] = dict(started)
+        job["started_holders"] = dict(holders)
     return running
 
 
@@ -1418,9 +1484,11 @@ def _set_command(args, stdout, stderr, replay):
                   "served" % args.id, file=stderr)
             return 1
 
+        seen = {}
+
         def judge(key, entry, now):
             return _waiting_context(
-                key, entry, now, stderr, args.running_from_proc)
+                key, entry, now, stderr, args.running_from_proc, seen=seen)
 
         proc_root = args.running_from_proc or "/proc"
         if args.command == "waiting":
@@ -1506,7 +1574,7 @@ def _prepare_join(ledger, key, context, now, holder, proc_root):
     if "error" not in context:
         ledger.release_dead(proc_root, lambda: started_keys(proc_root))
         ledger.reconcile(now)
-    probe = admission_reservations.Ledger(copy.deepcopy(ledger.body))
+    probe = _probe(ledger)
     judgement = _judge_entry(
         probe, key, context, now, holder,
         _no_answer(probe, key, context, now, holder))
@@ -1523,9 +1591,11 @@ def _join_check(args, argv, stdout, stderr, replay, launch=None):
     stored = _waiting_argv(argv, key)
     proc_root = args.running_from_proc or "/proc"
 
+    seen = {}
+
     def judge(entry_id, entry, at):
         return _waiting_context(entry_id, entry, at, stderr,
-                                exclude_pids=args.exclude_pid)
+                                exclude_pids=args.exclude_pid, seen=seen)
 
     try:
         with admission_reservations.transaction(
