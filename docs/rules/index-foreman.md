@@ -16,11 +16,12 @@ task.
   observability foreman's exceptions-only digest; never an acknowledgement or
   progress; find the owner and the rule first; foremen reach each other with
   `python3 -I tools/agents/tell.py NAME MESSAGE`, never through Main; tell.py
-  reaches, by name, every foreman that is not interactive, a background
-  coordinator included, though `ListAgents` does not list it; a refusal whose
-  fix is to comply with its rule is the foreman's to settle (Main, 2026-11-02,
-  2026-11-03, 2026-11-05, 2026-11-06 and 2026-11-24; russ, 2026-11-06).
-  [process](/docs/rules/process/escalate-to-main.md)
+  reaches, by name and through the inbox, every coordinator of the efforts
+  table, background or interactive, a background one though `ListAgents` does
+  not list it, and exits 4 when no reader of a live session runs; a refusal
+  whose fix is to comply with its rule is the foreman's to settle (Main,
+  2026-11-02, 2026-11-03, 2026-11-05, 2026-11-06 and 2026-11-24; russ,
+  2026-11-06 and 2026-12-01). [process](/docs/rules/process/escalate-to-main.md)
 - Lanes are persistent warm caches, with no ephemeral checkout for a step or run
   (russ, 2026-10-31); in Main's reading (2026-11-06) they are the numbered lanes
   russ has trusted, 1 to 200 as of 2026-11-18 (russ, 2026-11-18: "I created
