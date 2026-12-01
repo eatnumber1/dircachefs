@@ -1,0 +1,969 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //tools:repo_shape_self_check_test --test_output=errors
+cwd: /home/russ/Sources/dircachefs/lanes/lane-72
+code: 3
+date: 2026-12-01T10:03:27-08:00
+note: tools:repo_shape_self_check_test at 20196f44f (the test-first commit of the configure stub)
+---
+INFO: Invocation ID: a3480c9e-5f72-47d6-9334-f48d41d8ea18
+INFO: Checking for file changes...
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools:repo_shape_self_check_test (0 packages loaded)
+Analyzing: target //tools:repo_shape_self_check_test (0 packages loaded)
+Analyzing: target //tools:repo_shape_self_check_test (4 packages loaded)
+Analyzing: target //tools:repo_shape_self_check_test (4 packages loaded, 6 targets configured)
+Analyzing: target //tools:repo_shape_self_check_test (4 packages loaded, 6 targets configured)
+
+Analyzing: target //tools:repo_shape_self_check_test (4 packages loaded, 7 targets configured)
+
+Analyzing: target //tools:repo_shape_self_check_test (5 packages loaded, 10 targets configured)
+
+Analyzing: target //tools:repo_shape_self_check_test (6 packages loaded, 10 targets configured)
+
+Analyzing: target //tools:repo_shape_self_check_test (14 packages loaded, 14 targets configured)
+
+Analyzing: target //tools:repo_shape_self_check_test (24 packages loaded, 14 targets configured)
+
+Analyzing: target //tools:repo_shape_self_check_test (43 packages loaded, 14 targets configured)
+
+Analyzing: target //tools:repo_shape_self_check_test (82 packages loaded, 16 targets configured)
+
+Analyzing: target //tools:repo_shape_self_check_test (94 packages loaded, 59 targets configured)
+
+Analyzing: target //tools:repo_shape_self_check_test (103 packages loaded, 358 targets configured)
+
+Analyzing: target //tools:repo_shape_self_check_test (111 packages loaded, 441 targets configured)
+
+Analyzing: target //tools:repo_shape_self_check_test (112 packages loaded, 530 targets configured)
+
+Analyzing: target //tools:repo_shape_self_check_test (112 packages loaded, 1559 targets configured)
+
+Analyzing: target //tools:repo_shape_self_check_test (122 packages loaded, 1642 targets configured)
+
+Analyzing: target //tools:repo_shape_self_check_test (132 packages loaded, 1785 targets configured)
+
+Analyzing: target //tools:repo_shape_self_check_test (134 packages loaded, 1824 targets configured)
+
+Analyzing: target //tools:repo_shape_self_check_test (135 packages loaded, 5215 targets configured)
+
+Analyzing: target //tools:repo_shape_self_check_test (137 packages loaded, 5218 targets configured)
+
+Analyzing: target //tools:repo_shape_self_check_test (140 packages loaded, 5376 targets configured)
+
+INFO: Analyzed target //tools:repo_shape_self_check_test (140 packages loaded, 5376 targets configured).
+[1 / 9] checking cached actions
+[9 / 10] [Prepa] runfiles for //tools:repo_shape_self_check_test
+[10 / 11] Testing //tools:repo_shape_self_check_test; 0s linux-sandbox
+[10 / 11] Testing //tools:repo_shape_self_check_test; 11s linux-sandbox
+[10 / 11] Testing //tools:repo_shape_self_check_test; 41s linux-sandbox
+[10 / 11] Testing //tools:repo_shape_self_check_test; 74s linux-sandbox, disk-cache
+FAIL: //tools:repo_shape_self_check_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/repo_shape_self_check_test/test.log)
+INFO: From Testing //tools:repo_shape_self_check_test:
+==================== Test output for //tools:repo_shape_self_check_test:
+..........FFF.F.FF..FFFFFFFFFFFFFFFFFFFFFFFFF..................................................................................................................................................................................................................................FFFFFFFFFFFFFFFFF..............................F............................................................................FFFFFFFFFFFFFFF.FFFFFF........................................................................................................................................................................................................................
+======================================================================
+FAIL: test_a_call_through_a_variable_that_holds_the_gate_is_clean (__main__.BazelThroughTheGateTest.test_a_call_through_a_variable_that_holds_the_gate_is_clean)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4715, in test_a_call_through_a_variable_that_holds_the_gate_is_clean
+    self.clean("tools/x.sh",
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4705, in clean
+    self.assertEqual((0, ""), self.run_cli())
+AssertionError: Tuples differ: (0, '') != (1, "third_party/ltp/BUILD.ltp: 0 cc_binar[618 chars]d\n")
+
+First differing element 0:
+0
+1
+
+Diff is 735 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_a_call_through_the_gate_is_clean (__main__.BazelThroughTheGateTest.test_a_call_through_the_gate_is_clean)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4712, in test_a_call_through_the_gate_is_clean
+    self.clean("tools/x.sh", "#!/bin/bash\n%s test //x:y_test\n" % GATED)
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4705, in clean
+    self.assertEqual((0, ""), self.run_cli())
+AssertionError: Tuples differ: (0, '') != (1, "third_party/ltp/BUILD.ltp: 0 cc_binar[618 chars]d\n")
+
+First differing element 0:
+0
+1
+
+Diff is 735 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_a_cxx_argv_that_starts_with_bazel_is_refused (__main__.BazelThroughTheGateTest.test_a_cxx_argv_that_starts_with_bazel_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4785, in test_a_cxx_argv_that_starts_with_bazel_is_refused
+    self.refused("tools/x.cc", 'auto argv = {"bazel", "test", "//x"};\n',
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4695, in refused
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+tools/x.cc:2: runs `bazel test` outside the gate; fix: put `python3 -I tools/agents/bazel_gate.py` in front of it, or list the file in tools/repo_shape_bazel_clients.txt with the reason it needs none; see docs/rules/process/parallelism-and-budget.md
+
+
+======================================================================
+FAIL: test_a_line_of_a_workflow_script_block_that_runs_bazel_is_refused (__main__.BazelThroughTheGateTest.test_a_line_of_a_workflow_script_block_that_runs_bazel_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4755, in test_a_line_of_a_workflow_script_block_that_runs_bazel_is_refused
+    self.refused(".github/workflows/x.yml",
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4695, in refused
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+.github/workflows/x.yml:7: runs `bazel shutdown` outside the gate; fix: put `python3 -I tools/agents/bazel_gate.py` in front of it, or list the file in tools/repo_shape_bazel_clients.txt with the reason it needs none; see docs/rules/process/parallelism-and-budget.md
+
+
+======================================================================
+FAIL: test_a_listed_file_that_runs_no_bazel_is_stale (__main__.BazelThroughTheGateTest.test_a_listed_file_that_runs_no_bazel_is_stale)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4807, in test_a_listed_file_that_runs_no_bazel_is_stale
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+tools/repo_shape_bazel_clients.txt: lists tools/x.sh, which runs no bazel outside the gate (the list only shrinks); fix: take the row for tools/x.sh off; see docs/rules/process/parallelism-and-budget.md
+
+
+======================================================================
+FAIL: test_a_listed_file_with_a_reason_is_clean (__main__.BazelThroughTheGateTest.test_a_listed_file_with_a_reason_is_clean)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4799, in test_a_listed_file_with_a_reason_is_clean
+    self.clean("tools/x.sh", "#!/bin/bash\nbazel shutdown\n")
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4705, in clean
+    self.assertEqual((0, ""), self.run_cli())
+AssertionError: Tuples differ: (0, '') != (1, "third_party/ltp/BUILD.ltp: 0 cc_binar[618 chars]d\n")
+
+First differing element 0:
+0
+1
+
+Diff is 735 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_a_plain_bazel_test_in_a_script_is_refused_with_its_line (__main__.BazelThroughTheGateTest.test_a_plain_bazel_test_in_a_script_is_refused_with_its_line)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4708, in test_a_plain_bazel_test_in_a_script_is_refused_with_its_line
+    self.refused("tools/x.sh", "#!/bin/bash\nset -e\nbazel test //x:y\n",
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4695, in refused
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+tools/x.sh:4: runs `bazel test` outside the gate; fix: put `python3 -I tools/agents/bazel_gate.py` in front of it, or list the file in tools/repo_shape_bazel_clients.txt with the reason it needs none; see docs/rules/process/parallelism-and-budget.md
+
+
+======================================================================
+FAIL: test_a_python_argv_that_starts_with_bazel_is_refused (__main__.BazelThroughTheGateTest.test_a_python_argv_that_starts_with_bazel_is_refused) (text='subprocess.run(["bazel", "build", "//x"])\n')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4773, in test_a_python_argv_that_starts_with_bazel_is_refused
+    self.refused("tools/x.py", "import subprocess\n" + text,
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4695, in refused
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+tools/x.py:3: runs `bazel build` outside the gate; fix: put `python3 -I tools/agents/bazel_gate.py` in front of it, or list the file in tools/repo_shape_bazel_clients.txt with the reason it needs none; see docs/rules/process/parallelism-and-budget.md
+
+
+======================================================================
+FAIL: test_a_python_argv_that_starts_with_bazel_is_refused (__main__.BazelThroughTheGateTest.test_a_python_argv_that_starts_with_bazel_is_refused) (text='subprocess.run(["bazel", *args])\n')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4773, in test_a_python_argv_that_starts_with_bazel_is_refused
+    self.refused("tools/x.py", "import subprocess\n" + text,
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4695, in refused
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+tools/x.py:3: runs `bazel ...` outside the gate; fix: put `python3 -I tools/agents/bazel_gate.py` in front of it, or list the file in tools/repo_shape_bazel_clients.txt with the reason it needs none; see docs/rules/process/parallelism-and-budget.md
+
+
+======================================================================
+FAIL: test_a_python_argv_that_starts_with_bazel_is_refused (__main__.BazelThroughTheGateTest.test_a_python_argv_that_starts_with_bazel_is_refused) (text="run(['bazelisk', 'test'])\n")
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4773, in test_a_python_argv_that_starts_with_bazel_is_refused
+    self.refused("tools/x.py", "import subprocess\n" + text,
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4695, in refused
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+tools/x.py:3: runs `bazel test` outside the gate; fix: put `python3 -I tools/agents/bazel_gate.py` in front of it, or list the file in tools/repo_shape_bazel_clients.txt with the reason it needs none; see docs/rules/process/parallelism-and-budget.md
+
+
+======================================================================
+FAIL: test_a_python_argv_that_starts_with_bazel_is_refused (__main__.BazelThroughTheGateTest.test_a_python_argv_that_starts_with_bazel_is_refused) (text='run(["bazel"] + rest)\n')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4773, in test_a_python_argv_that_starts_with_bazel_is_refused
+    self.refused("tools/x.py", "import subprocess\n" + text,
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4695, in refused
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+tools/x.py:3: runs `bazel ...` outside the gate; fix: put `python3 -I tools/agents/bazel_gate.py` in front of it, or list the file in tools/repo_shape_bazel_clients.txt with the reason it needs none; see docs/rules/process/parallelism-and-budget.md
+
+
+======================================================================
+FAIL: test_a_python_argv_that_starts_with_bazel_is_refused (__main__.BazelThroughTheGateTest.test_a_python_argv_that_starts_with_bazel_is_refused) (text='run([bazel_bin, "shutdown"])\n')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4773, in test_a_python_argv_that_starts_with_bazel_is_refused
+    self.refused("tools/x.py", "import subprocess\n" + text,
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4695, in refused
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+tools/x.py:3: runs `bazel shutdown` outside the gate; fix: put `python3 -I tools/agents/bazel_gate.py` in front of it, or list the file in tools/repo_shape_bazel_clients.txt with the reason it needs none; see docs/rules/process/parallelism-and-budget.md
+
+
+======================================================================
+FAIL: test_a_python_argv_through_the_gate_is_clean (__main__.BazelThroughTheGateTest.test_a_python_argv_through_the_gate_is_clean)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4778, in test_a_python_argv_through_the_gate_is_clean
+    self.clean("tools/x.py",
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4705, in clean
+    self.assertEqual((0, ""), self.run_cli())
+AssertionError: Tuples differ: (0, '') != (1, "third_party/ltp/BUILD.ltp: 0 cc_binar[618 chars]d\n")
+
+First differing element 0:
+0
+1
+
+Diff is 735 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_a_test_file_is_not_scanned (__main__.BazelThroughTheGateTest.test_a_test_file_is_not_scanned)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4789, in test_a_test_file_is_not_scanned
+    self.clean("tools/x_test.py",
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4705, in clean
+    self.assertEqual((0, ""), self.run_cli())
+AssertionError: Tuples differ: (0, '') != (1, "third_party/ltp/BUILD.ltp: 0 cc_binar[618 chars]d\n")
+
+First differing element 0:
+0
+1
+
+Diff is 735 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_a_workflow_step_that_runs_bazel_is_refused (__main__.BazelThroughTheGateTest.test_a_workflow_step_that_runs_bazel_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4750, in test_a_workflow_step_that_runs_bazel_is_refused
+    self.refused(".github/workflows/x.yml",
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4695, in refused
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+.github/workflows/x.yml:5: runs `bazel run` outside the gate; fix: put `python3 -I tools/agents/bazel_gate.py` in front of it, or list the file in tools/repo_shape_bazel_clients.txt with the reason it needs none; see docs/rules/process/parallelism-and-budget.md
+
+
+======================================================================
+FAIL: test_a_workflow_step_through_the_gate_is_clean (__main__.BazelThroughTheGateTest.test_a_workflow_step_through_the_gate_is_clean)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4761, in test_a_workflow_step_through_the_gate_is_clean
+    self.clean(".github/workflows/x.yml",
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4705, in clean
+    self.assertEqual((0, ""), self.run_cli())
+AssertionError: Tuples differ: (0, '') != (1, "third_party/ltp/BUILD.ltp: 0 cc_binar[618 chars]d\n")
+
+First differing element 0:
+0
+1
+
+Diff is 735 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_every_command_position_of_a_shell_line_is_seen (__main__.BazelThroughTheGateTest.test_every_command_position_of_a_shell_line_is_seen) (line='labels=$(bazel query //x)')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4737, in test_every_command_position_of_a_shell_line_is_seen
+    self.refused("tools/x.sh", "#!/bin/bash\n%s\n" % line,
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4695, in refused
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+tools/x.sh:3: runs `bazel query` outside the gate; fix: put `python3 -I tools/agents/bazel_gate.py` in front of it, or list the file in tools/repo_shape_bazel_clients.txt with the reason it needs none; see docs/rules/process/parallelism-and-budget.md
+
+
+======================================================================
+FAIL: test_every_command_position_of_a_shell_line_is_seen (__main__.BazelThroughTheGateTest.test_every_command_position_of_a_shell_line_is_seen) (line='cd d && bazel build //x')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4737, in test_every_command_position_of_a_shell_line_is_seen
+    self.refused("tools/x.sh", "#!/bin/bash\n%s\n" % line,
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4695, in refused
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+tools/x.sh:3: runs `bazel build` outside the gate; fix: put `python3 -I tools/agents/bazel_gate.py` in front of it, or list the file in tools/repo_shape_bazel_clients.txt with the reason it needs none; see docs/rules/process/parallelism-and-budget.md
+
+
+======================================================================
+FAIL: test_every_command_position_of_a_shell_line_is_seen (__main__.BazelThroughTheGateTest.test_every_command_position_of_a_shell_line_is_seen) (line='make || bazel info output_base')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4737, in test_every_command_position_of_a_shell_line_is_seen
+    self.refused("tools/x.sh", "#!/bin/bash\n%s\n" % line,
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4695, in refused
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+tools/x.sh:3: runs `bazel info` outside the gate; fix: put `python3 -I tools/agents/bazel_gate.py` in front of it, or list the file in tools/repo_shape_bazel_clients.txt with the reason it needs none; see docs/rules/process/parallelism-and-budget.md
+
+
+======================================================================
+FAIL: test_every_command_position_of_a_shell_line_is_seen (__main__.BazelThroughTheGateTest.test_every_command_position_of_a_shell_line_is_seen) (line='x | bazel run //x')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4737, in test_every_command_position_of_a_shell_line_is_seen
+    self.refused("tools/x.sh", "#!/bin/bash\n%s\n" % line,
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4695, in refused
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+tools/x.sh:3: runs `bazel run` outside the gate; fix: put `python3 -I tools/agents/bazel_gate.py` in front of it, or list the file in tools/repo_shape_bazel_clients.txt with the reason it needs none; see docs/rules/process/parallelism-and-budget.md
+
+
+======================================================================
+FAIL: test_every_command_position_of_a_shell_line_is_seen (__main__.BazelThroughTheGateTest.test_every_command_position_of_a_shell_line_is_seen) (line='if bazel test //x; then :; fi')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4737, in test_every_command_position_of_a_shell_line_is_seen
+    self.refused("tools/x.sh", "#!/bin/bash\n%s\n" % line,
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4695, in refused
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+tools/x.sh:3: runs `bazel test` outside the gate; fix: put `python3 -I tools/agents/bazel_gate.py` in front of it, or list the file in tools/repo_shape_bazel_clients.txt with the reason it needs none; see docs/rules/process/parallelism-and-budget.md
+
+
+======================================================================
+FAIL: test_every_command_position_of_a_shell_line_is_seen (__main__.BazelThroughTheGateTest.test_every_command_position_of_a_shell_line_is_seen) (line='exec bazel shutdown')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4737, in test_every_command_position_of_a_shell_line_is_seen
+    self.refused("tools/x.sh", "#!/bin/bash\n%s\n" % line,
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4695, in refused
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+tools/x.sh:3: runs `bazel shutdown` outside the gate; fix: put `python3 -I tools/agents/bazel_gate.py` in front of it, or list the file in tools/repo_shape_bazel_clients.txt with the reason it needs none; see docs/rules/process/parallelism-and-budget.md
+
+
+======================================================================
+FAIL: test_every_command_position_of_a_shell_line_is_seen (__main__.BazelThroughTheGateTest.test_every_command_position_of_a_shell_line_is_seen) (line='bazel --output_base=/o build //x')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4737, in test_every_command_position_of_a_shell_line_is_seen
+    self.refused("tools/x.sh", "#!/bin/bash\n%s\n" % line,
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4695, in refused
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+tools/x.sh:3: runs `bazel build` outside the gate; fix: put `python3 -I tools/agents/bazel_gate.py` in front of it, or list the file in tools/repo_shape_bazel_clients.txt with the reason it needs none; see docs/rules/process/parallelism-and-budget.md
+
+
+======================================================================
+FAIL: test_every_command_position_of_a_shell_line_is_seen (__main__.BazelThroughTheGateTest.test_every_command_position_of_a_shell_line_is_seen) (line='bazel --output_base /o build //x')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4737, in test_every_command_position_of_a_shell_line_is_seen
+    self.refused("tools/x.sh", "#!/bin/bash\n%s\n" % line,
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4695, in refused
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+tools/x.sh:3: runs `bazel build` outside the gate; fix: put `python3 -I tools/agents/bazel_gate.py` in front of it, or list the file in tools/repo_shape_bazel_clients.txt with the reason it needs none; see docs/rules/process/parallelism-and-budget.md
+
+
+======================================================================
+FAIL: test_every_command_position_of_a_shell_line_is_seen (__main__.BazelThroughTheGateTest.test_every_command_position_of_a_shell_line_is_seen) (line='bazel --bazelrc /rc --max_idle_secs 5 test //x')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4737, in test_every_command_position_of_a_shell_line_is_seen
+    self.refused("tools/x.sh", "#!/bin/bash\n%s\n" % line,
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4695, in refused
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+tools/x.sh:3: runs `bazel test` outside the gate; fix: put `python3 -I tools/agents/bazel_gate.py` in front of it, or list the file in tools/repo_shape_bazel_clients.txt with the reason it needs none; see docs/rules/process/parallelism-and-budget.md
+
+
+======================================================================
+FAIL: test_every_command_position_of_a_shell_line_is_seen (__main__.BazelThroughTheGateTest.test_every_command_position_of_a_shell_line_is_seen) (line='bazel --batch --output_user_root /u shutdown')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4737, in test_every_command_position_of_a_shell_line_is_seen
+    self.refused("tools/x.sh", "#!/bin/bash\n%s\n" % line,
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4695, in refused
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+tools/x.sh:3: runs `bazel shutdown` outside the gate; fix: put `python3 -I tools/agents/bazel_gate.py` in front of it, or list the file in tools/repo_shape_bazel_clients.txt with the reason it needs none; see docs/rules/process/parallelism-and-budget.md
+
+
+======================================================================
+FAIL: test_every_command_position_of_a_shell_line_is_seen (__main__.BazelThroughTheGateTest.test_every_command_position_of_a_shell_line_is_seen) (line='bazelisk run //x')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4737, in test_every_command_position_of_a_shell_line_is_seen
+    self.refused("tools/x.sh", "#!/bin/bash\n%s\n" % line,
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4695, in refused
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+tools/x.sh:3: runs `bazel run` outside the gate; fix: put `python3 -I tools/agents/bazel_gate.py` in front of it, or list the file in tools/repo_shape_bazel_clients.txt with the reason it needs none; see docs/rules/process/parallelism-and-budget.md
+
+
+======================================================================
+FAIL: test_every_command_position_of_a_shell_line_is_seen (__main__.BazelThroughTheGateTest.test_every_command_position_of_a_shell_line_is_seen) (line='bazel test //x # and then')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4737, in test_every_command_position_of_a_shell_line_is_seen
+    self.refused("tools/x.sh", "#!/bin/bash\n%s\n" % line,
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4695, in refused
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+tools/x.sh:3: runs `bazel test` outside the gate; fix: put `python3 -I tools/agents/bazel_gate.py` in front of it, or list the file in tools/repo_shape_bazel_clients.txt with the reason it needs none; see docs/rules/process/parallelism-and-budget.md
+
+
+======================================================================
+FAIL: test_every_command_position_of_a_shell_line_is_seen (__main__.BazelThroughTheGateTest.test_every_command_position_of_a_shell_line_is_seen) (line='echo "$(bazel info)"')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4737, in test_every_command_position_of_a_shell_line_is_seen
+    self.refused("tools/x.sh", "#!/bin/bash\n%s\n" % line,
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4695, in refused
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+tools/x.sh:3: runs `bazel info` outside the gate; fix: put `python3 -I tools/agents/bazel_gate.py` in front of it, or list the file in tools/repo_shape_bazel_clients.txt with the reason it needs none; see docs/rules/process/parallelism-and-budget.md
+
+
+======================================================================
+FAIL: test_other_directories_are_not_scanned (__main__.BazelThroughTheGateTest.test_other_directories_are_not_scanned)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4793, in test_other_directories_are_not_scanned
+    self.clean("docs/x.sh", "#!/bin/bash\nbazel test //x\n")
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4705, in clean
+    self.assertEqual((0, ""), self.run_cli())
+AssertionError: Tuples differ: (0, '') != (1, "third_party/ltp/BUILD.ltp: 0 cc_binar[618 chars]d\n")
+
+First differing element 0:
+0
+1
+
+Diff is 735 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_prose_about_bazel_is_not_a_call (__main__.BazelThroughTheGateTest.test_prose_about_bazel_is_not_a_call)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4742, in test_prose_about_bazel_is_not_a_call
+    self.clean(
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4705, in clean
+    self.assertEqual((0, ""), self.run_cli())
+AssertionError: Tuples differ: (0, '') != (1, "third_party/ltp/BUILD.ltp: 0 cc_binar[618 chars]d\n")
+
+First differing element 0:
+0
+1
+
+Diff is 735 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_a_clean_overlay_reports_nothing (__main__.LtpOverlayTest.test_a_clean_overlay_reports_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 606, in test_a_clean_overlay_reports_nothing
+    self.assertEqual([], self.check())
+AssertionError: Lists differ: [] != ['third_party/ltp/BUILD.ltp: 0 cc_binary c[617 chars].md"]
+
+Second list contains 3 additional elements.
+First extra element 0:
+'third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md'
+
+Diff is 720 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_a_fcntl15_entry_that_is_not_closed_is_reported (__main__.LtpOverlayTest.test_a_fcntl15_entry_that_is_not_closed_is_reported)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 754, in test_a_fcntl15_entry_that_is_not_closed_is_reported
+    self.assertEqual(1, len(problems), problems)
+AssertionError: 1 != 4 : ['third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md', "third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md", "third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md", "third_party/ltp/README.md: the fcntl15 MAP entry is not closed; fix: close the entry's parenthesis; see docs/rules/style/comments-are-facts.md"]
+
+======================================================================
+FAIL: test_a_long_line_is_reported (__main__.LtpOverlayTest.test_a_long_line_is_reported)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 613, in test_a_long_line_is_reported
+    self.assertEqual(1, len(problems), problems)
+AssertionError: 1 != 4 : ['third_party/ltp/BUILD.ltp: line 12 is 81 columns, over the 80-column limit; fix: wrap it to 80 columns; see docs/rules/style/bazel-style.md', 'third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md', "third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md", "third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md"]
+
+======================================================================
+FAIL: test_a_missing_configure_genrule_is_reported (__main__.LtpOverlayTest.test_a_missing_configure_genrule_is_reported)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 734, in test_a_missing_configure_genrule_is_reported
+    self.assertEqual(1, len(problems), problems)
+AssertionError: 1 != 2 : ['third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md', 'third_party/ltp/BUILD.ltp: 0 genrule calls named configure_run, want 1; fix: keep the configure genrule named configure_run; see docs/rules/style/third-party-by-bazel.md']
+
+======================================================================
+FAIL: test_a_missing_file_is_a_problem_not_a_pass (__main__.LtpOverlayTest.test_a_missing_file_is_a_problem_not_a_pass) (path='third_party/ltp/BUILD.bazel')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 685, in test_a_missing_file_is_a_problem_not_a_pass
+    self.assertEqual(1, len(problems), problems)
+AssertionError: 1 != 3 : ['third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md', "third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md", "third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md"]
+
+======================================================================
+FAIL: test_a_missing_file_is_a_problem_not_a_pass (__main__.LtpOverlayTest.test_a_missing_file_is_a_problem_not_a_pass) (path='third_party/ltp/README.md')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 685, in test_a_missing_file_is_a_problem_not_a_pass
+    self.assertEqual(1, len(problems), problems)
+AssertionError: 1 != 4 : ['third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md', "third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md", "third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md", 'third_party/ltp/README.md: is missing or unreadable, so the MAP cannot be read; fix: restore it, or change ltp_overlay in tools/repo_shape.py with the new shape; see docs/rules/style/third-party-by-bazel.md']
+
+======================================================================
+FAIL: test_a_readme_without_the_fcntl15_entry_is_reported (__main__.LtpOverlayTest.test_a_readme_without_the_fcntl15_entry_is_reported)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 744, in test_a_readme_without_the_fcntl15_entry_is_reported
+    self.assertEqual(1, len(problems), problems)
+AssertionError: 1 != 4 : ['third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md', "third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md", "third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md", 'third_party/ltp/README.md: has no fcntl15 MAP entry; fix: add the entry, read from fcntl15.c; see docs/rules/style/comments-are-facts.md']
+
+======================================================================
+FAIL: test_a_stub_build_that_does_not_parse_is_reported (__main__.LtpOverlayTest.test_a_stub_build_that_does_not_parse_is_reported)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 701, in test_a_stub_build_that_does_not_parse_is_reported
+    self.assertEqual(1, len(problems), problems)
+AssertionError: 1 != 3 : ['third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md', "third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md", "third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md"]
+
+======================================================================
+FAIL: test_a_stub_must_be_testonly (__main__.LtpOverlayTest.test_a_stub_must_be_testonly)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 658, in test_a_stub_must_be_testonly
+    self.assertEqual(1, len(problems), problems)
+AssertionError: 1 != 3 : ['third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md', "third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md", "third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md"]
+
+======================================================================
+FAIL: test_a_stub_not_copied_from_its_tools_is_reported (__main__.LtpOverlayTest.test_a_stub_not_copied_from_its_tools_is_reported)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 632, in test_a_stub_not_copied_from_its_tools_is_reported
+    self.assertEqual(1, len(problems), problems)
+AssertionError: 1 != 3 : ['third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md', "third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md", "third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md"]
+
+======================================================================
+FAIL: test_a_stub_out_of_the_tools_is_reported (__main__.LtpOverlayTest.test_a_stub_out_of_the_tools_is_reported)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 622, in test_a_stub_out_of_the_tools_is_reported
+    self.assertEqual(1, len(problems), problems)
+AssertionError: 1 != 3 : ['third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md', "third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md", "third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md"]
+
+======================================================================
+FAIL: test_a_stub_src_named_but_missing_is_reported (__main__.LtpOverlayTest.test_a_stub_src_named_but_missing_is_reported)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 723, in test_a_stub_src_named_but_missing_is_reported
+    self.assertEqual(1, len(problems), problems)
+AssertionError: 1 != 3 : ['third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md', "third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md", "third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md"]
+
+======================================================================
+FAIL: test_a_stub_srcs_that_is_not_a_literal_list_is_reported (__main__.LtpOverlayTest.test_a_stub_srcs_that_is_not_a_literal_list_is_reported) (srcs='    srcs = glob(["*.cc"]),\n')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 714, in test_a_stub_srcs_that_is_not_a_literal_list_is_reported
+    self.assertEqual(1, len(problems), problems)
+AssertionError: 1 != 3 : ['third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md', "third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md", "third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md"]
+
+======================================================================
+FAIL: test_a_stub_srcs_that_is_not_a_literal_list_is_reported (__main__.LtpOverlayTest.test_a_stub_srcs_that_is_not_a_literal_list_is_reported) (srcs='')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 714, in test_a_stub_srcs_that_is_not_a_literal_list_is_reported
+    self.assertEqual(1, len(problems), problems)
+AssertionError: 1 != 3 : ['third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md', "third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md", "third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md"]
+
+======================================================================
+FAIL: test_a_stub_without_a_binary_is_reported (__main__.LtpOverlayTest.test_a_stub_without_a_binary_is_reported)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 642, in test_a_stub_without_a_binary_is_reported
+    self.assertEqual(1, len(problems), problems)
+AssertionError: 1 != 3 : ['third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md', "third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md", "third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md"]
+
+======================================================================
+FAIL: test_a_wrong_fcntl15_entry_is_reported (__main__.LtpOverlayTest.test_a_wrong_fcntl15_entry_is_reported)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 671, in test_a_wrong_fcntl15_entry_is_reported
+    self.assertEqual(2, len(problems), problems)
+AssertionError: 2 != 5 : ['third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md', "third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md", "third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md", 'third_party/ltp/README.md: the fcntl15 MAP entry does not say that the parent closes only fd[0] before the re-locking; fix: correct the entry to what fcntl15.c asserts; see docs/rules/style/comments-are-facts.md', 'third_party/ltp/README.md: the fcntl15 MAP entry does not say that in the DUP and OPEN cases both regions are re-lockable before fd[1] closes; fix: correct the entry to what fcntl15.c asserts; see docs/rules/style/comments-are-facts.md']
+
+======================================================================
+FAIL: test_an_overlay_copy_does_not_replace_the_built_stub (__main__.LtpOverlayTest.test_an_overlay_copy_does_not_replace_the_built_stub)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 651, in test_an_overlay_copy_does_not_replace_the_built_stub
+    self.assertEqual(1, len(problems), problems)
+AssertionError: 1 != 2 : ["third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md", "third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md"]
+
+======================================================================
+FAIL: test_a_second_copy_fails_the_command_line (__main__.OneCopyCliTest.test_a_second_copy_fails_the_command_line)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 5192, in test_a_second_copy_fails_the_command_line
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+tools/repo_shape_libraries.txt: zlib has 2 linked copies (module:zlib@1.3.2, repository:tcl@8.6.18) and no exception; fix: keep one provider of zlib, or list it in tools/repo_shape_one_copy.txt with the reason and the open row or plan step that removes the copy; see docs/rules/style/one-copy-of-each-library.md
+
+
+======================================================================
+FAIL: test_a_brief_without_its_checklist_fails (__main__.RepoShapeCliTest.test_a_brief_without_its_checklist_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4459, in test_a_brief_without_its_checklist_fails
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : .opencode/agents/dcfs-x.md: does not name docs/rules/checklist-coder.md; fix: tell the role when to run its end-of-work checklist; see docs/rules/agents/end-of-work-checklists.md
+third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+
+
+======================================================================
+FAIL: test_a_good_tree_exits_zero (__main__.RepoShapeCliTest.test_a_good_tree_exits_zero)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4434, in test_a_good_tree_exits_zero
+    self.assertEqual((0, ""), (code, out))
+AssertionError: Tuples differ: (0, '') != (1, "third_party/ltp/BUILD.ltp: 0 cc_binar[618 chars]d\n")
+
+First differing element 0:
+0
+1
+
+Diff is 735 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_a_good_tree_with_rule_files_exits_zero (__main__.RepoShapeCliTest.test_a_good_tree_with_rule_files_exits_zero)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4445, in test_a_good_tree_with_rule_files_exits_zero
+    self.assertEqual((0, ""), self.run_cli())
+AssertionError: Tuples differ: (0, '') != (1, "third_party/ltp/BUILD.ltp: 0 cc_binar[618 chars]d\n")
+
+First differing element 0:
+0
+1
+
+Diff is 735 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_a_marked_capture_block_with_a_missing_capture_fails (__main__.RepoShapeCliTest.test_a_marked_capture_block_with_a_missing_capture_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4560, in test_a_marked_capture_block_with_a_missing_capture_fails
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+docs/a.md:3: quotes capture=docs/captures/gone.txt, which is not a tracked file; fix: record the output in docs/captures/gone.txt and track it with git add before quoting it; see docs/rules/process/evidence-from-captures.md
+
+
+======================================================================
+FAIL: test_a_missing_checklist_fails (__main__.RepoShapeCliTest.test_a_missing_checklist_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4469, in test_a_missing_checklist_fails
+    self.assertEqual(1, len(out.splitlines()), out)
+AssertionError: 1 != 4 : docs/rules/checklist-reviewer.md: does not exist; fix: write the reviewer checklist: 8 to 13 questions, each linking to the rule file it checks; see docs/rules/agents/end-of-work-checklists.md
+third_party/ltp/BUILD.ltp: 0 cc_binary calls named pkg_config, want 1 (the pkg-config stub); fix: make the stub a cc_binary named pkg_config with a .cc src; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's tools do not name :pkg_config, so the stub is not a declared tool; fix: add :pkg_config to the genrule's tools; see docs/rules/style/cpp-over-shell.md
+third_party/ltp/BUILD.ltp: the configure genrule's cmd does not copy the stub from $(location :pkg_config), so the stub is written or compiled in the genrule; fix: copy the stub from its tools into the configure tree; see docs/rules/style/cpp-over-shell.md
+
+
+======================================================================
+FAIL: test_a_new_first_person_line_in_a_reference_doc_fails (__main__.RepoShapeCliTest.test_a_new_first_person_line_in_a_reference_doc_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4592, in test_a_new_first_person_line_in_a_reference_doc_fails
+    self.assertEqual((1, [
+AssertionError: Tuples differ: (1, [[225 chars]s.md']) != (1, [[225 chars]s.md', 'third_party/ltp/BUILD.ltp: 0 cc_binary[620 chars]md"])
+
+First differing element 1:
+['doc[221 chars]s.md']
+['doc[221 chars]s.md', 'third_party/ltp/BUILD.ltp: 0 cc_binary[619 chars].md"]
+
+Diff is 1176 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_a_new_kernel_citation_by_line_fails (__main__.RepoShapeCliTest.test_a_new_kernel_citation_by_line_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4532, in test_a_new_kernel_citation_by_line_fails
+    self.assertEqual((1, [
+AssertionError: Tuples differ: (1, [[364 chars]m.md"]) != (1, [[364 chars]m.md", 'third_party/ltp/BUILD.ltp: 0 cc_binary[620 chars]md"])
+
+First differing element 1:
+["dcf[360 chars]m.md"]
+["dcf[360 chars]m.md", 'third_party/ltp/BUILD.ltp: 0 cc_binary[619 chars].md"]
+
+Diff is 1290 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_a_new_line_citation_fails (__main__.RepoShapeCliTest.test_a_new_line_citation_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4569, in test_a_new_line_citation_fails
+    self.assertEqual((1, [
+AssertionError: Tuples differ: (1, [[270 chars]l.md']) != (1, [[270 chars]l.md', 'third_party/ltp/BUILD.ltp: 0 cc_binary[620 chars]md"])
+
+First differing element 1:
+['dcf[266 chars]l.md']
+['dcf[266 chars]l.md', 'third_party/ltp/BUILD.ltp: 0 cc_binary[619 chars].md"]
+
+Diff is 1245 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_a_new_long_comment_block_fails (__main__.RepoShapeCliTest.test_a_new_long_comment_block_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4581, in test_a_new_long_comment_block_fails
+    self.assertEqual((1, [
+AssertionError: Tuples differ: (1, [[259 chars]h.md']) != (1, [[259 chars]h.md', 'third_party/ltp/BUILD.ltp: 0 cc_binary[620 chars]md"])
+
+First differing element 1:
+['dcf[255 chars]h.md']
+['dcf[255 chars]h.md', 'third_party/ltp/BUILD.ltp: 0 cc_binary[619 chars].md"]
+
+Diff is 1216 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_a_new_long_line_in_a_tracked_md_file_fails (__main__.RepoShapeCliTest.test_a_new_long_line_in_a_tracked_md_file_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4478, in test_a_new_long_line_in_a_tracked_md_file_fails
+    self.assertEqual((1, [
+AssertionError: Tuples differ: (1, [[183 chars]e.md']) != (1, [[183 chars]e.md', 'third_party/ltp/BUILD.ltp: 0 cc_binary[620 chars]md"])
+
+First differing element 1:
+['doc[179 chars]e.md']
+['doc[179 chars]e.md', 'third_party/ltp/BUILD.ltp: 0 cc_binary[619 chars].md"]
+
+Diff is 1118 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_a_new_non_ascii_character_fails (__main__.RepoShapeCliTest.test_a_new_non_ascii_character_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4521, in test_a_new_non_ascii_character_fails
+    self.assertEqual((1, [
+AssertionError: Tuples differ: (1, [[208 chars]y.md"]) != (1, [[208 chars]y.md", 'third_party/ltp/BUILD.ltp: 0 cc_binary[620 chars]md"])
+
+First differing element 1:
+["dcf[204 chars]y.md"]
+["dcf[204 chars]y.md", 'third_party/ltp/BUILD.ltp: 0 cc_binary[619 chars].md"]
+
+Diff is 1185 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_a_new_step_number_in_a_comment_fails (__main__.RepoShapeCliTest.test_a_new_step_number_in_a_comment_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4510, in test_a_new_step_number_in_a_comment_fails
+    self.assertEqual((1, [
+AssertionError: Tuples differ: (1, [[242 chars]s.md']) != (1, [[242 chars]s.md', 'third_party/ltp/BUILD.ltp: 0 cc_binary[620 chars]md"])
+
+First differing element 1:
+['dcf[238 chars]s.md']
+['dcf[238 chars]s.md', 'third_party/ltp/BUILD.ltp: 0 cc_binary[619 chars].md"]
+
+Diff is 1175 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_a_new_test_without_a_timeout_fails (__main__.RepoShapeCliTest.test_a_new_test_without_a_timeout_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4547, in test_a_new_test_without_a_timeout_fails
+    self.assertEqual((1, [
+AssertionError: Tuples differ: (1, [[255 chars]s.md']) != (1, [[255 chars]s.md', 'third_party/ltp/BUILD.ltp: 0 cc_binary[620 chars]md"])
+
+First differing element 1:
+['too[251 chars]s.md']
+['too[251 chars]s.md', 'third_party/ltp/BUILD.ltp: 0 cc_binary[619 chars].md"]
+
+Diff is 1149 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_a_pending_check_is_not_run_by_the_cli (__main__.RepoShapeCliTest.test_a_pending_check_is_not_run_by_the_cli)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4453, in test_a_pending_check_is_not_run_by_the_cli
+    self.assertEqual((0, ""), self.run_cli())
+AssertionError: Tuples differ: (0, '') != (1, "third_party/ltp/BUILD.ltp: 0 cc_binar[618 chars]d\n")
+
+First differing element 0:
+0
+1
+
+Diff is 735 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_a_split_backtick_span_fails (__main__.RepoShapeCliTest.test_a_split_backtick_span_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4500, in test_a_split_backtick_span_fails
+    self.assertEqual((1, [
+AssertionError: Tuples differ: (1, [[179 chars]e.md']) != (1, [[179 chars]e.md', 'third_party/ltp/BUILD.ltp: 0 cc_binary[620 chars]md"])
+
+First differing element 1:
+['doc[175 chars]e.md']
+['doc[175 chars]e.md', 'third_party/ltp/BUILD.ltp: 0 cc_binary[619 chars].md"]
+
+Diff is 1123 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_an_allowlist_count_above_the_actual_fails (__main__.RepoShapeCliTest.test_an_allowlist_count_above_the_actual_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4490, in test_an_allowlist_count_above_the_actual_fails
+    self.assertEqual((1, [
+AssertionError: Tuples differ: (1, [[190 chars]e.md']) != (1, [[190 chars]e.md', 'third_party/ltp/BUILD.ltp: 0 cc_binary[620 chars]md"])
+
+First differing element 1:
+['too[186 chars]e.md']
+['too[186 chars]e.md', 'third_party/ltp/BUILD.ltp: 0 cc_binary[619 chars].md"]
+
+Diff is 1122 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_an_ignored_binary_file_is_skipped (__main__.RepoShapeCliTest.test_an_ignored_binary_file_is_skipped)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4647, in test_an_ignored_binary_file_is_skipped
+    self.assertEqual((0, ""), self.run_shape())
+AssertionError: Tuples differ: (0, '') != (1, "third_party/ltp/BUILD.ltp: 0 cc_binar[618 chars]d\n")
+
+First differing element 0:
+0
+1
+
+Diff is 735 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_an_ignored_file_is_skipped (__main__.RepoShapeCliTest.test_an_ignored_file_is_skipped)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4615, in test_an_ignored_file_is_skipped
+    self.assertEqual((0, ""), self.run_shape())
+AssertionError: Tuples differ: (0, '') != (1, "third_party/ltp/BUILD.ltp: 0 cc_binar[618 chars]d\n")
+
+First differing element 0:
+0
+1
+
+Diff is 735 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_an_untracked_binary_file_fails (__main__.RepoShapeCliTest.test_an_untracked_binary_file_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4633, in test_an_untracked_binary_file_fails
+    self.assertEqual((1, [
+AssertionError: Tuples differ: (1, [[328 chars]s.md']) != (1, [[328 chars]s.md', 'third_party/ltp/BUILD.ltp: 0 cc_binary[620 chars]md"])
+
+First differing element 1:
+['unt[324 chars]s.md']
+['unt[324 chars]s.md', 'third_party/ltp/BUILD.ltp: 0 cc_binary[619 chars].md"]
+
+Diff is 1331 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_an_untracked_file_that_breaks_a_rule_fails (__main__.RepoShapeCliTest.test_an_untracked_file_that_breaks_a_rule_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4603, in test_an_untracked_file_that_breaks_a_rule_fails
+    self.assertEqual((1, [
+AssertionError: Tuples differ: (1, [[191 chars]e.md']) != (1, [[191 chars]e.md', 'third_party/ltp/BUILD.ltp: 0 cc_binary[620 chars]md"])
+
+First differing element 1:
+['doc[187 chars]e.md']
+['doc[187 chars]e.md', 'third_party/ltp/BUILD.ltp: 0 cc_binary[619 chars].md"]
+
+Diff is 1126 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_an_untracked_file_without_spdx_fails (__main__.RepoShapeCliTest.test_an_untracked_file_without_spdx_fails)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_self_check_test.runfiles/_main/tools/repo_shape_self_check_test.py", line 4621, in test_an_untracked_file_without_spdx_fails
+    self.assertEqual((1, [
+AssertionError: Tuples differ: (1, [[181 chars]s.md']) != (1, [[181 chars]s.md', 'third_party/ltp/BUILD.ltp: 0 cc_binary[620 chars]md"])
+
+First differing element 1:
+['dcf[177 chars]s.md']
+['dcf[177 chars]s.md', 'third_party/ltp/BUILD.ltp: 0 cc_binary[619 chars].md"]
+
+Diff is 1074 characters long. Set self.maxDiff to None to see it.
+
+----------------------------------------------------------------------
+Ran 615 tests in 72.610s
+
+FAILED (failures=70)
+================================================================================
+INFO: Found 1 test target...
+Target //tools:repo_shape_self_check_test up-to-date:
+  bazel-bin/tools/repo_shape_self_check_test
+INFO: Elapsed time: 126.056s, Critical Path: 76.03s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools:repo_shape_self_check_test                                       FAILED in 74.2s
+  /home/russ/.cache/bazel/_bazel_russ/b0f3affb5d56ce79bf96292b9f96feb3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/repo_shape_self_check_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
