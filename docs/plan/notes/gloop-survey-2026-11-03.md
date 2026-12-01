@@ -205,8 +205,9 @@ std::thread, which is banned" (thread.h:22-24). Neighbours: `ThreadPool` with
   (gloop/thread/BUILD:238-239,282).
 - Detached threads -- `StartDetachedThread` (thread.h:477-489;
   thread.cc:1725,1734): self-deleting, unjoinable, uncancellable. Our shipped
-  binary: "ban pthread_create | single-threaded by design"
-  (tools/banned_symbols.txt, stated at dcfs/backing_door.cc); the design
+  binary: "ban pthread_create | single-threaded by design (one allowed when
+  the notifier thread arrives)" (tools/banned_symbols.txt, stated at
+  dcfs/backing_door.cc); the design
   that does own threads is fixed future work: "dcfs becomes multi-threaded, with
   a worker pool ... A worker thread will need its own umask, through
   `unshare(CLONE_FS)`" (docs/design.md), cancellation as per-request

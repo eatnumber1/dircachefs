@@ -279,9 +279,9 @@ failure can occur independently of valid logical input; exact reachability from
 particular Interval instantiations is UNVERIFIED.
 
 Existing allowances are deliberately scoped: `tools/banned_symbols.txt`
-permits Abseil-owned assertion frames and compiler exception landing pads;
-its `allow abseil-cpp+/* ...` lines for `snprintf`, `strerror_r` and the like
-permit specified Abseil object behavior. None constitutes a blanket
+permits Abseil-owned assertion frames; its `allow abseil-cpp+/* ...` lines for
+`snprintf`, `strerror_r` and the like permit specified Abseil object behavior.
+None constitutes a blanket
 allowance for an assertion in a gtl function instantiated into a dcfs
 object.
 

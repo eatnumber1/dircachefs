@@ -218,7 +218,7 @@ glibc 2.41-12+deb13u4 (MODULE.bazel) >= 2.39 (ok), UAPI 6.12 >= 6.6 (ok).
 **Our builds set one of the two flags today.** `.bazelrc` sets
 `-fno-exceptions` for target and host C++ builds (`--cxxopt` and
 `--host_cxxopt` lines; row F471, dated 2026-11-03 and still open, so the
-flag is set while the row is open; this report first found neither flag).
+flag is set while the row is open).
 Nothing sets `-funsigned-char`: grep
 of `.bazelrc`, `user.bazelrc`, all BUILD/bzl files, and the pinned compiler
 config files finds no occurrence; the fetched `+llvm_distribution+dcfs_llvm/bin/clang.cfg:1-6` and
@@ -236,12 +236,12 @@ So `-funsigned-char` is the one flag to scope:
   at `.bazelrc:Warnings`).
 
 **What would break globally:** (i) nothing new from `-fno-exceptions`: it is
-already global (`.bazelrc`, row F471, dated 2026-11-03 and open), and
-the casualty this report first predicted, a banned-symbol allow line for
-exception landing pads matching nothing, is settled by the tree: the
-`_ZSt9terminatev` allow row of tools/banned_symbols.txt now says the symbol
-is still defined in the prebuilt C++ runtime with exceptions disabled in
-source builds. (ii) `-funsigned-char` flips plain `char` from signed (the
+already global (`.bazelrc`, row F471, dated 2026-11-03 and open), and no
+banned-symbol allow line exists for exception landing pads: the
+`_ZSt9terminatev` allow row of tools/banned_symbols.txt covers only the
+prebuilt C++ runtime, which still defines the symbol with exceptions disabled
+in source builds, and no scanned object references it. (ii)
+`-funsigned-char` flips plain `char` from signed (the
 x86-64 default, hence the guard's `static_assert((char)-1 > 0)` failing
 today) in every TU compiled by the build, ours and third-party's; I found no
 first-party site relying on it today (grep for `SCHAR_MIN|SCHAR_MAX|(char)-1`
@@ -336,20 +336,19 @@ Delegated: none (the brief names no delegation lane).
 
 | section | checked | confirmed | wrong or unsupported | not checked (UNVERIFIED) |
 |---|---|---|---|---|
-| preamble (line 3) | 4 | 3 | 1 (mechanism wording) | 0 |
+| preamble | 4 | 3 | 1 (mechanism wording) | 0 |
 | (a) enforcement | 17 | 17 | 0 | 0 |
 | (b) closure | 17 | 15 | 1 (licence-walk scope) | 1 (the target count, which no query settled) |
 | (c) pin bump | 12 | 11 | 1 (imprecise "byte-identical"), 1 omission | 0 |
 | (d) flags | 21 | 16 | 2 (repo hits; omitted .bazelrc) | 3 (compiler behaviour, `per_file_copt` pattern) |
 | (e) one-copy and licences | 18 | 14 | 2 (omitted tcmalloc row; overclaim) | 2 (googleapis label and licence) |
-| (f) request cost | 6 | 5 | 1 (EINTR cite), 1 mis-cited range | 1 (`deps intersect` filter, not run) |
-| **total** | **~95** | **~81** | **~10** | **~7** |
+| (f) request cost | 7 | 5 | 1 (EINTR cite), 1 mis-cited range | 1 (`deps intersect` filter, not run) |
+| **total** | **~96** | **~81** | **~10** | **~7** |
 
 ### Wrong or unsupported claims, with corrections
 
-1. **Preamble, line 3.** An earlier draft of this note said gloop reaches the
-   shipped binaries
-   "only as an include directory via abseil's visibility dep."
+1. **Preamble.** gloop reaches the shipped binaries only as headers, through
+   a normal dependency, not a visibility one.
    - Found: `docs/licenses.md` says only "`gloop+` appears only as an include
      directory." `dcfs/shipped_deps.txt` lists `gloop+` as a linked
      repository.
@@ -448,7 +447,13 @@ Delegated: none (the brief names no delegation lane).
      longer holds. The rules `no-retry-loops` and `not-retry-loops` name it
      (docs/rules/style/no-retry-loops.md,
      docs/rules/style/not-retry-loops.md), and docs/rules/index-code.md links
-     `not-retry-loops`.
+     `not-retry-loops`. The finding that "EINTR" appears only in
+     `docs/testing.md` and `docs/coverage.md` is withdrawn: it also appears in
+     docs/design.md, docs/style.md and docs/rules/index-code.md. The
+     correction to drop EINTR from the rule list is withdrawn: EINTR is now a
+     named rule concern. The finding that `docs/rules/index-code.md` has no
+     EINTR rule stands: its one mention is index text for the
+     error-worse-than-miss rule, not an EINTR rule.
 
 ### Confirmed and supplementary notes
 
