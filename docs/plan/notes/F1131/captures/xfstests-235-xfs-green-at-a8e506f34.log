@@ -1,0 +1,42 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //test/qemu:xfstests_2_test_xfs //test/qemu:xfstests_3_test_xfs //test/qemu:xfstests_5_test_xfs
+cwd: /home/russ/Sources/dircachefs/lanes/lane-59
+code: 0
+date: 2026-12-01T07:50:07-08:00
+note: xfstests shards 2, 3, 5 on xfs at a8e506f34 (generic/478 excluded; notrun lists refreshed)
+---
+INFO: Invocation ID: e2e8c250-a415-4f99-9d00-193aa4faa28a
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 3 targets (0 packages loaded, 0 targets configured)
+Analyzing: 3 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 3 targets (0 packages loaded, 3 targets configured).
+[16 / 19] Testing //test/qemu:xfstests_2_test_xfs; 1s disk-cache, local ... (3 actions, 2 running)
+[16 / 19] Testing //test/qemu:xfstests_2_test_xfs; 11s disk-cache, local ... (3 actions, 2 running)
+[16 / 19] Testing //test/qemu:xfstests_2_test_xfs; 41s disk-cache, local ... (3 actions, 2 running)
+[16 / 19] Testing //test/qemu:xfstests_2_test_xfs; 101s disk-cache, local ... (3 actions, 2 running)
+[16 / 19] Testing //test/qemu:xfstests_2_test_xfs; 161s disk-cache, local ... (3 actions, 2 running)
+[16 / 19] Testing //test/qemu:xfstests_2_test_xfs; 200s disk-cache, local ... (3 actions running)
+[16 / 19] Testing //test/qemu:xfstests_2_test_xfs; 201s disk-cache, local ... (3 actions running)
+[16 / 19] Testing //test/qemu:xfstests_2_test_xfs; 221s disk-cache, local ... (3 actions running)
+[16 / 19] Testing //test/qemu:xfstests_2_test_xfs; 281s disk-cache, local ... (3 actions running)
+[16 / 19] Testing //test/qemu:xfstests_2_test_xfs; 342s disk-cache, local ... (3 actions running)
+[16 / 19] Testing //test/qemu:xfstests_2_test_xfs; 377s disk-cache, local ... (3 actions running)
+[18 / 19] 2 / 3 tests; Testing //test/qemu:xfstests_3_test_xfs; 178s disk-cache, local
+[18 / 19] 2 / 3 tests; Testing //test/qemu:xfstests_3_test_xfs; 188s disk-cache, local
+[18 / 19] 2 / 3 tests; Testing //test/qemu:xfstests_3_test_xfs; 218s disk-cache, local
+[18 / 19] 2 / 3 tests; Testing //test/qemu:xfstests_3_test_xfs; 278s disk-cache, local
+[18 / 19] 2 / 3 tests; Testing //test/qemu:xfstests_3_test_xfs; 338s disk-cache, local
+[18 / 19] 2 / 3 tests; Testing //test/qemu:xfstests_3_test_xfs; 399s disk-cache, local
+[18 / 19] 2 / 3 tests; Testing //test/qemu:xfstests_3_test_xfs; 413s disk-cache, local
+INFO: Found 3 test targets...
+INFO: Elapsed time: 614.968s, Critical Path: 613.70s
+INFO: 7 processes: 12 action cache hit, 4 internal, 6 local.
+INFO: Build completed successfully, 7 total actions
+//test/qemu:xfstests_2_test_xfs                                          PASSED in 377.1s
+//test/qemu:xfstests_3_test_xfs                                          PASSED in 413.3s
+//test/qemu:xfstests_5_test_xfs                                          PASSED in 200.2s
+
+Executed 3 out of 3 tests: 3 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
