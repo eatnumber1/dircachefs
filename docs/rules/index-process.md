@@ -63,9 +63,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   rewritten (russ, 2026-11-27: "No rewriting history once review starts: fixes
   go on top as new commits"), save a message reword in three cases: a history
   check demands it, a conflict-resolving rebase has made the message false, or a
-  tool that reads the message would act wrongly; a rebase that keeps the patch
-  is not a rewrite (Main's rulings, 2026-11-27 and 2026-12-01, rows F1250, F1253
-  and F1294; in part Church's reading, see 3a).
+  tool that reads the message would act wrongly, and a split of a commit into
+  its tests and its code when test_first_tool refuses a reviewed branch; a
+  rebase that keeps the patch is not a rewrite (Main's rulings, 2026-11-27 and
+  2026-12-01, rows F1250, F1253 and F1294; in part Church's reading, see 3a).
   [process](/docs/rules/process/reviewed-slices.md)
 - No change introduces a file that independent changes routinely all edit (russ,
   2026-11-20, relayed in Main 835: "I'd also like a rule and a mechanical

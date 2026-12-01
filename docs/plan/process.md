@@ -399,8 +399,9 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       is Main's ruling of 2026-11-28, recorded in row F1253 too. That a
       style-only fault in a reviewed commit's message stands is Main's
       ruling of 2026-11-28, recorded in row F1275. That a message a tool
-      would act wrongly on may be reworded is Main's ruling of 2026-12-01,
-      recorded in row F1294. The test-first
+      would act wrongly on may be reworded, and that a commit may be split
+      when `test_first_tool` refuses a reviewed branch, are Main's rulings
+      of 2026-12-01, recorded in row F1294. The test-first
       bullet, the keep refs under `refs/keep/<branch>/`, the hashes of
       commits a reword rebuilds, which verdicts carry and the empty commit
       are the author's reading (Church's, 2026-11-27), which Main asked the
@@ -444,6 +445,16 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
         of the commit judged (`nits_fixed_problem`); a reword that rebuilds
         that commit or one of its ancestors ends it, and the reviewer of
         record confirms the fixes again.
+      - A second rewrite is allowed: when `test_first_tool`, a history check
+        land runs (4a), refuses a reviewed branch, a commit may be split
+        into a tests-only commit followed by the code (Main's ruling of
+        2026-12-01, row F1294). The tests-only commit has a real red
+        capture, as [evidence from
+        captures](/docs/rules/process/evidence-from-captures.md) asks; the
+        tip's tree is unchanged; and the old tip is kept under
+        `refs/keep/<branch>/`. Verdicts recorded by tree then carry, and as
+        after a reword no tracked text cites the hash of a commit the split
+        rebuilds, and a standing FIXES-APPLIED on a rebuilt commit ends.
       - A finding that an earlier commit's message is false, where no
         history check demands a reword, no rebase made it false and no tool
         would act wrongly on it, is
@@ -465,8 +476,10 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       A check is row F1251 of `docs/plan/followups/`: each round's tip
       descends from the last recorded tip, or carries by `--rebased-from`,
       or is a reword (each commit's tree unchanged and in its place, the
-      old commits under `refs/keep/<branch>/`), or is a rebase onto a newer
-      `main` (its merge base with `main` newer than the last recorded
+      old commits under `refs/keep/<branch>/`), or is a split (the tip's
+      tree unchanged, one old commit replaced by a tests-only commit and
+      the code, the old tip under `refs/keep/<branch>/`), or is a rebase
+      onto a newer `main` (its merge base with `main` newer than the last recorded
       tip's, the pre-rebase tip kept under `refs/keep/<branch>/` or passed
       explicitly, as F1251 decides, and each commit's patch unchanged and
       in its place: a commit whose patch matches an old commit's in another
