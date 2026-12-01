@@ -388,8 +388,8 @@ libssl3, libtasn1-6, perl-base, perl-modules-5.36, perl). Their licences are
   `outputs.zip` (guest consoles), the lcov report, the badge JSON. They hold
   our coverage and log text, not third-party binaries.
 - **CI caches** (`actions/cache`): the Bazel repository cache (the downloaded
-  archives: the LLVM tarball, Alpine packages, LTP, xfstests and pjdfstest source,
-  the Debian `.deb`s), the disk cache (compiled objects, including those of
+  archives: the LLVM tarball, Alpine packages, LTP, xfstests and pjdfstest
+  source, the Debian `.deb`s), the disk cache (compiled objects, including those of
   libfuse, abseil and the glibc pieces) and the extracted LLVM toolchain.
   Settled (russ, 2026-10-17: "No, it's fine since we're not shipping it"):
   these caches are not redistribution, because nothing from them ships.
