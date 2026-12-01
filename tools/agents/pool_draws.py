@@ -22,11 +22,6 @@ is left out. A run still going has no tokens.json and is not seen; a
 tokens.json that cannot be read, or is not of the shape foreman writes, is
 dropped whole with a note on stderr, and so is a missing runs directory.
 
-`pool_draws effort-report ARGS...` runs the effort report (F736) with ARGS
-and returns its code: who drew the pools' meters, and how much of it
-admission charged, for a window. The freeze lets effort_report have no
-binary of its own (docs/rules/style/freeze-python.md), so it runs from
-here, beside the draws it explains.
 """
 
 import argparse
@@ -39,7 +34,6 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cost_data  # noqa: E402
 import dashboard_base as base  # noqa: E402
-import effort_report  # noqa: E402
 import foreman  # noqa: E402
 
 DEFAULT_RUNS = "~/.cache/dcfs/foreman-runs"
@@ -150,10 +144,6 @@ def draws(runs, now, hours, notes=None):
 
 
 def main(argv, stdout=sys.stdout, stderr=sys.stderr, now=None):
-    if argv[:1] == ["effort-report"]:
-        # An operator command, not a draws run: the report's own exit code
-        # (0, 1 a bad time or pools file, 2 a bad argument) is the answer.
-        return effort_report.main(argv[1:], stdout, stderr)
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--runs", default=DEFAULT_RUNS)
     parser.add_argument("--hours", type=float, default=6.0)

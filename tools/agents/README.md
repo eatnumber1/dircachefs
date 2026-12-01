@@ -2120,54 +2120,54 @@ The tests are `//tools/agents:admission_test`. foreman.py calls it by
 default (the freeze exception of
 [foreman-py-freeze](../../docs/rules/process/foreman-py-freeze.md)).
 
-## effort_report
+## dashboard_lanes effort-report
 
 ```sh
-python3 -I tools/agents/effort_report.py --since TIME [--until TIME] \
-    [--decisions-log FILE] [--pools-history FILE] [--cost-measurements FILE] \
-    [--sessions DIR] [--runs DIR] [--main-transcripts DIR] \
-    [--dispatch-ledger FILE] [--pools FILE]
+python3 -I tools/agents/dashboard_lanes.py effort-report \
+    --since TIME [--until TIME] [--decisions-log FILE] \
+    [--pools-history FILE] [--sessions DIR] [--efforts FILE]
 ```
 
-Who drew the pools' meters in a window, and how much of it admission
-charged (F736). The window is `--since` to `--until` (default: now). Four
-tables, in order:
+Three independent sections for F736, never combined into a computed share.
+The inclusive window uses ISO times (`Z` or an offset; a missing offset means
+UTC); `--until` defaults to now. This read-only operator command does not take
+the dashboard write lock. Exit 0 produces a report, including explicit missing
+sources; a bad or reversed time is exit 1, and bad arguments exit 2.
 
-1. **Decisions**: the admission decisions of the window, grouped by
-   owner and kind, with the pools each group was judged by and the most
-   common refusal. A torn or corrupt line is dropped and counted; a log
-   that cannot be read is said (`--decisions-log`, default
-   `~/.cache/dcfs/admission_decisions.jsonl`).
-2. **Meter rise**: each pool's rise, the sum of the positive increments
-   between consecutive readings in the window (a reset adds nothing;
-   readings before the window set no baseline). From
-   `--pools-history` (default `~/.cache/dcfs-dashboard/pools_history.json`).
-3. **Admission-charged share**: each rising pool's charged points (the
-   samples of `--cost-measurements`, default
-   `~/.cache/dcfs-dashboard/cost_measurements.json`, with a pool and an
-   `observed_at` in the window) as a share of its rise.
-4. **Outside admission, by source**: for the pool the report prices as
-   main (the non-parallel pool that rose with the most charged points),
-   its rise minus the charged points, minus each source that survives:
-   the coordinator sessions' turn logs (`--sessions`, default
-   `~/.cache/dcfs`), the completed foreman runs' stamped reads
-   (`--runs`, default `~/.cache/dcfs/foreman-runs`), the Main
-   transcripts' stamped reads (`--main-transcripts`, none by default),
-   and the dispatch ledger's rows (`--dispatch-ledger`, default
-   `~/.cache/dcfs-dashboard/dispatch_ledger.tsv`, subtracted only where
-   no completed run survives, for it repeats the runs). A source that
-   cannot be measured is said, with why. Pools a pools file marks as a
-   parallel window on the same reads (a session window under its weekly
-   one) are not priced as main; a named `--pools` file that cannot be
-   read is an error (exit 1, no report), a missing default is a note.
+1. **Meter rise**, in points per pool, from `--pools-history` (default
+   `~/.cache/dcfs-dashboard/pools_history.json`). Sum positive differences
+   between consecutive in-window readings; a drop is a reset and adds nothing.
+   No baseline or interpolation is invented at either edge. Zero or one reading
+   is unmeasurable, not zero use. Pools known from history or decisions are
+   named even without in-window readings; unknown pools cannot be enumerated.
+   The meter is the only truth about quota; overlapping pools are not summed.
+2. **Admission decisions**, grouped by pool, owner and kind (`job`, `turn`,
+   `review`), with admitted/refused counts and all tied commonest refusal
+   reasons. `--decisions-log` defaults to
+   `~/.cache/dcfs/admission_decisions.jsonl`, written by
+   `admission.py:record_decision`, starting 2026-11-29 04:19 PST. A failed write
+   is dropped silently, so counts are a lower bound. These are decisions, not
+   starts or cost: a waiting entry re-judged appears once per judgment, so
+   refusals per owner are judgments, not jobs. Admission charges nothing.
+3. **Coordinators' draw**, in list-price dollars per coordinator, from
+   `--sessions` (default `~/.cache/dcfs`), files
+   `foreman-N.session.json.spend.jsonl`. `foreman_session.py:record_spend`
+   records the CLI's costUSD summed over each turn's models, since 303f58f61
+   (2026-11-29), only for drainer turns. Names use `tell.py:foremen` over
+   `--efforts` (default `docs/plan/efforts/README.md` in the checkout). Missing
+   files are unmeasurable. Main, Brooks and the Concierge are unattributed:
+   the old transcript code counted cache reads, not list-price dollars.
 
-The pool of a model is judged as `quota_share.pool_of` judges it, and a
-rate is taken from the measurements' fitted rates. A source with no
-fitted rate for its pool is said as unpriced, with its reads. Exit 0 on
-a report, 1 on a bad time or a named pools file that cannot be read, 2
-on a bad argument.
+Every figure is labeled measured with its source; none is estimated because
+there is no sound attribution rate. Dollars are not meter points and are never
+converted at a fixed rate or subtracted. The unattributed meter use includes
+workers, missing coordinator turns and possibly russ's own Max use, which the
+meter cannot distinguish from ours. Torn or corrupt JSONL lines are skipped
+and counted. Missing sources are explicit, never blank or silently zero.
 
-The tests are `//tools/agents:effort_report_test`.
+`dashboard_lanes_effort_test.py:EffortTest` exercises these sections through
+the subcommand (`//tools/agents:dashboard_lanes_effort_test`). The merges-by-area
+half of F736 remains open.
 
 ## pool_draws
 

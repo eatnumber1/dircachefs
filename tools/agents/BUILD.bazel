@@ -3783,13 +3783,7 @@ py_test(
 # in this directory ("pool_draws").
 py_library(
     name = "pool_draws_lib",
-    srcs = [
-        "pool_draws.py",
-        # The effort report runs from pool_draws (its effort-report
-        # subcommand); no new library, as Python is frozen
-        # (docs/rules/style/freeze-python.md).
-        "effort_report.py",
-    ],
+    srcs = ["pool_draws.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
@@ -3819,12 +3813,8 @@ py_test(
     ],
 )
 
-# Who drew the pool's meter, and how much of it admission charged: the
-# decisions, the meter rise, the charged share and the outside draw by
-# source, for a window (F736). The report has no binary of its own, as
-# Python is frozen (docs/rules/style/freeze-python.md); it runs from
-# pool_draws (its effort-report subcommand). See README.md in this
-# directory.
+# Independent meter, admission and coordinator-spend records, through the
+# dashboard's operator subcommand. See README.md (dashboard_lanes effort-report).
 py_test(
     name = "dashboard_lanes_effort_test",
     size = "small",

@@ -278,17 +278,6 @@ class MainTest(unittest.TestCase):
         self.assertIn("pool_draws: ", err)
         self.assertIn("7.4", err)
 
-    def test_the_effort_report_runs_from_here(self):
-        # The draws parser would refuse the word and exit 2; the report's
-        # own code for a bad time is 1, so the code proves the routing.
-        out, err = io.StringIO(), io.StringIO()
-
-        code = pool_draws.main(["effort-report", "--since", "not-a-time"],
-                               out, err)
-
-        self.assertEqual((code, out.getvalue()), (1, ""))
-        self.assertIn("not a time", err.getvalue())
-
 
 if __name__ == "__main__":
     unittest.main()

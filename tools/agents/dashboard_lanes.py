@@ -32,8 +32,10 @@ configuration.
     dashboard_lanes.py f-number allocate TEXT...  take the next free F number
     dashboard_lanes.py f-number check F<n>  say issued or unissued
     dashboard_lanes.py console-balance read|audit ARGS...
-                                       run console_balance.py's `read` or
-                                       `audit`; exits with its code, not 0
+                                        run console_balance.py's `read` or
+                                        `audit`; exits with its code, not 0
+    dashboard_lanes.py effort-report --since TIME [--until TIME]
+                                       read meter, decision and spend records
 
 State lives in $DCFS_DASHBOARD_DIR (default ~/.cache/dcfs-dashboard):
 running.json, finished.json, lanes.json, lane_states.json,
@@ -47,6 +49,7 @@ state, never a file of the main checkout, so no tool dirties it) and an
 optional config.json with "model" and "effort" for the orchestrator row.
 """
 
+import argparse
 import collections
 import dataclasses
 import datetime
@@ -54,6 +57,7 @@ import fcntl
 import functools
 import glob
 import json
+import math
 import os
 import re
 import shutil
@@ -72,6 +76,7 @@ import console_balance  # noqa: E402
 import followups  # noqa: E402
 import main_inbox  # noqa: E402
 import priority_class  # noqa: E402
+import tell  # noqa: E402
 
 # Lanes live in dircachefs/lanes/lane-N since step 25.88. The dashboard reads
 # recorded history, whose prompts still say the old dircachefs-lanes/lane-N,
@@ -3218,6 +3223,231 @@ def lock(env, name="lock"):
 HOOKS = {"post-agent": post_agent, "post-message": post_message,
          "subagent-stop": subagent_stop, "stop": stop}
 # The others are run by hand and read no stdin.
+def effort_time(text):
+    """Parse record times as UTC when the writer omitted an offset."""
+    when = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+    return when if when.tzinfo else when.replace(tzinfo=datetime.timezone.utc)
+
+
+def effort_jsonl(path, since, until):
+    """Return window records and an explicit count of invalid lines.
+
+    admission.record_decision and foreman_session.record_spend append one
+    JSON object per line; an interrupted append must not hide earlier rows.
+    """
+    rows, skipped = [], 0
+    with open(path, encoding="utf-8") as stream:
+        for line in stream:
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+                if not isinstance(row, dict):
+                    raise ValueError("not an object")
+                when = effort_time(row["at"])
+            except (ValueError, KeyError, TypeError, AttributeError):
+                skipped += 1
+                continue
+            if since <= when <= until:
+                rows.append(row)
+    return rows, skipped
+
+
+def effort_decisions(path, since, until):
+    lines = [
+        "2. Admission decisions",
+        "Measured recorded decisions, not starts and not cost; admission "
+        "charges nothing.",
+        "A write that fails is dropped silently: counts are a lower bound.",
+        "A waiting entry appears once per judgment: refusals per owner are "
+        "judgments, not jobs.",
+        "The file starts 2026-11-29 04:19 PST (2026-11-29T12:19:00Z).",
+    ]
+    try:
+        rows, skipped = effort_jsonl(path, since, until)
+    except (OSError, UnicodeError) as error:
+        return lines + ["unmeasurable: decisions unavailable: %s" % error], set()
+    groups = {}
+    names = set()
+    for row in rows:
+        pools = row.get("pools")
+        if (type(row.get("admitted")) is not bool
+                or row.get("kind") not in ("job", "turn", "review")
+                or not isinstance(row.get("owner"), str)
+                or not isinstance(pools, list)
+                or any(not isinstance(pool, dict)
+                       or not isinstance(pool.get("name"), str)
+                       for pool in pools)):
+            skipped += 1
+            continue
+        pool_names = {pool["name"] for pool in pools}
+        names.update(pool_names)
+        for pool in sorted(pool_names) or ["(no pool)"]:
+            key = (pool, row["owner"], row["kind"])
+            counts, reasons = groups.setdefault(
+                key, (collections.Counter(), collections.Counter()))
+            counts["admitted" if row["admitted"] else "refused"] += 1
+            if not row["admitted"]:
+                reasons[str(row.get("reason") or "(no reason recorded)")] += 1
+    for (pool, owner, kind), (counts, reasons) in sorted(groups.items()):
+        common = "none"
+        if reasons:
+            most = max(reasons.values())
+            common = "; ".join("%s (%d)" % (reason, count)
+                               for reason, count in sorted(reasons.items())
+                               if count == most)
+        lines.append("%s | %s | %s: measured admitted=%d refused=%d; "
+                     "commonest refusals: %s" % (
+                         pool, owner, kind, counts["admitted"],
+                         counts["refused"], common))
+    if not groups:
+        lines.append("No recorded decisions in the window; not proof of no work.")
+    lines.append("%d invalid line%s skipped (including a torn last line)." % (
+        skipped, "" if skipped == 1 else "s"))
+    return lines, names
+
+
+def effort_meter(path, since, until, known_pools):
+    lines = [
+        "1. Meter rise",
+        "Measured points: sum of positive differences between consecutive "
+        "in-window readings per pool; a drop is a reset and adds nothing.",
+        "Only the meter measures quota; no baseline before the first reading "
+        "or extrapolation to the window edges. Pools are not added together.",
+    ]
+    try:
+        with open(path, encoding="utf-8") as stream:
+            rows = json.load(stream)
+        if not isinstance(rows, list):
+            raise ValueError("history is not a list")
+    except (OSError, ValueError, UnicodeError) as error:
+        return lines + ["unmeasurable: history unavailable: %s" % error]
+    readings = {name: [] for name in known_pools}
+    skipped = 0
+    for row in rows:
+        try:
+            name = row["pool"]
+            if not isinstance(name, str):
+                raise ValueError("pool is not a name")
+            when = effort_time(row["when"])
+            used = float(row["used_pct"])
+            if not math.isfinite(used) or not 0 <= used <= 100:
+                raise ValueError("invalid percentage")
+        except (KeyError, ValueError, TypeError, AttributeError):
+            skipped += 1
+            continue
+        readings.setdefault(name, [])
+        if since <= when <= until:
+            readings[name].append((when, used))
+    for name, values in sorted(readings.items()):
+        values.sort(key=lambda value: value[0])
+        if len(values) < 2:
+            why = "no readings" if not values else "only one reading"
+            lines.append("%s: unmeasurable: %s in the window" % (name, why))
+            continue
+        rise = sum(max(0, right[1] - left[1])
+                   for left, right in zip(values, values[1:]))
+        lines.append("%s: measured %s points (%d readings, %s .. %s)" % (
+            name, round(rise, 6), len(values), values[0][0].isoformat(),
+            values[-1][0].isoformat()))
+    if not readings:
+        lines.append("unmeasurable: no readings or known pools")
+    if skipped:
+        lines.append("%d invalid history rows skipped." % skipped)
+    return lines
+
+
+def effort_spend(directory, efforts, since, until):
+    lines = [
+        "3. Coordinators' draw",
+        "Measured dollars at CLI list price (costUSD summed over each "
+        "turn's models), not meter points; no fixed-rate conversion.",
+        "Spend files exist since 303f58f61 (2026-11-29), only for drainer "
+        "turns; missing earlier turns cannot be reconstructed as zero.",
+    ]
+    try:
+        with open(efforts, encoding="utf-8") as stream:
+            roster = tell.foremen(stream.read())
+    except (OSError, UnicodeError) as error:
+        roster = {}
+        lines.append("unmeasurable: coordinator roster unavailable: %s" % error)
+    paths = {os.path.join(directory, "foreman-%d.session.json.spend.jsonl" % n)
+             for n in roster.values()}
+    paths.update(glob.glob(os.path.join(
+        directory, "foreman-*.session.json.spend.jsonl")))
+    for path in sorted(paths):
+        number = tell.foreman_number(path)
+        name = next((name for name, n in roster.items()
+                     if str(n) == number), "unknown")
+        label = "%s (foreman-%s)" % (name, number)
+        try:
+            rows, skipped = effort_jsonl(path, since, until)
+        except FileNotFoundError:
+            lines.append(label + ": unmeasurable: no spend file")
+            continue
+        except (OSError, UnicodeError) as error:
+            lines.append(label + ": unmeasurable: spend unavailable: %s" % error)
+            continue
+        amounts = []
+        for row in rows:
+            try:
+                usd = float(row["usd"])
+                if not math.isfinite(usd) or usd < 0:
+                    raise ValueError("invalid dollars")
+            except (KeyError, ValueError, TypeError):
+                skipped += 1
+                continue
+            amounts.append(usd)
+        lines.append("%s: measured $%s list price (%d recorded turns; "
+                     "%d invalid lines skipped)" % (
+                         label, round(math.fsum(amounts), 6), len(amounts),
+                         skipped))
+    if not paths:
+        lines.append("unmeasurable: no coordinator spend files or roster entries")
+    lines += [
+        "Main, Brooks and the Concierge: unattributed; no spend files. The "
+        "old transcript reader counted cache reads, not list-price dollars.",
+        "Unattributed meter rise: not numerically separable from these dollars; "
+        "includes worker use, missing coordinator turns and possibly russ's "
+        "own Max use, which the meter cannot distinguish from ours.",
+        "No estimated figures: the records do not justify an attribution rate.",
+    ]
+    return lines
+
+
+def effort_report(argv, stdout, stderr):
+    """Read three independent records without taking the dashboard write lock."""
+    parser = argparse.ArgumentParser(prog="dashboard_lanes effort-report")
+    parser.add_argument("--since", required=True)
+    parser.add_argument("--until")
+    parser.add_argument("--pools-history", default=(
+        "~/.cache/dcfs-dashboard/pools_history.json"))
+    parser.add_argument("--decisions-log", default=(
+        "~/.cache/dcfs/admission_decisions.jsonl"))
+    parser.add_argument("--sessions", default="~/.cache/dcfs")
+    parser.add_argument("--efforts", default=tell.DEFAULT_EFFORTS)
+    try:
+        args = parser.parse_args(argv)
+        since = effort_time(args.since)
+        until = (effort_time(args.until) if args.until else
+                 datetime.datetime.now(datetime.timezone.utc))
+        if until < since:
+            raise ValueError("--until precedes --since")
+    except ValueError as error:
+        stderr.write("effort report: %s\n" % error)
+        return 1
+    decisions, pools = effort_decisions(
+        os.path.expanduser(args.decisions_log), since, until)
+    lines = ["effort report %s .. %s" % (since.isoformat(), until.isoformat()), ""]
+    lines += effort_meter(os.path.expanduser(args.pools_history), since,
+                          until, pools)
+    lines += [""] + decisions + [""]
+    lines += effort_spend(os.path.expanduser(args.sessions),
+                          os.path.expanduser(args.efforts), since, until)
+    stdout.write("\n".join(lines) + "\n")
+    return 0
+
+
 MANUAL = {"show": show, "quota": quota, "ci": read_ci, "plan": plan,
           "sweep-deferred": sweep_deferred}
 
@@ -3226,7 +3456,7 @@ MANUAL = {"show": show, "quota": quota, "ci": read_ci, "plan": plan,
 # stderr whatever it is given, and argparse exits 2 on a bad command line.
 def main(argv, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
          env=None, console_opener=urllib.request.urlopen):
-    """Runs one subcommand; returns 0, but for `console-balance`'s own code.
+    """Run a hook or operator command (operators return their own exit code).
 
     `console_opener` is the HTTP opener `console-balance` reads the Console
     with (console_balance.fetch).
@@ -3237,6 +3467,8 @@ def main(argv, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
     file of the wrong type or unreadable) is reported in one line on stderr
     and the hook succeeds silently.
     """
+    if argv[:1] == ["effort-report"]:
+        return effort_report(argv[1:], stdout, stderr)
     if argv[:1] == ["console-balance"]:
         # An operator command, not a hook, so outside the blanket except
         # below: the audit's own exit code (3 poisoned, 2 expired, 1 a
