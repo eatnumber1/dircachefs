@@ -21,6 +21,7 @@ TEST_ROOT_PACKAGES = [
     "third_party/google_styleguide",
     "third_party/linux",
     "third_party/llvm",
+    "third_party/ltp",
     "third_party/sqlite_src",
     "third_party/tcl",
     "third_party/tlaplus",

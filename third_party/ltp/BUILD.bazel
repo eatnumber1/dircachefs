@@ -23,3 +23,5 @@ build_test(
     testonly = True,
     targets = ["@ltp//:lock_cases"],
 )
+
+test_suite(name = "every_test")
