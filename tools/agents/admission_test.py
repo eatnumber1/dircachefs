@@ -2760,9 +2760,12 @@ def line_reading(used, resets_in_hours, age_minutes=5, now=None):
 
 
 def judged(pool, rows, coordinator=False, now=LINE_NOW):
-    """quota_refusal of `pool` on `rows`, as its readings in a history."""
+    """quota_refusal of `pool` on the line_reading of `rows`, as its
+    readings in a history."""
     history = [dict(row, pool=pool["name"]) for row in rows]
-    return admission.quota_refusal(pool, history, coordinator, now)
+    return admission.quota_refusal(
+        pool, admission.line_reading(history, pool["name"], now),
+        coordinator, now)
 
 
 class QuotaLineTest(unittest.TestCase):

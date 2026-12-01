@@ -762,17 +762,16 @@ def line_opens_at(pool, resets, used, allowance):
         hours=hours - paced * max(need, 0.0))
 
 
-def quota_refusal(pool, history, coordinator, now):
+def quota_refusal(pool, reading, coordinator, now):
     """Why `pool` does not admit a job now, or None.
 
-    `history` holds the pool's readings (each with `pool`, `when`,
-    `used_pct` and `resets`); `coordinator` says the job has the
-    allowance, and may name what it is (waited_on) for the refusal's
-    text. A pool with no reading of its current window has used none of
-    it. Raises ValueError for readings that cannot be read (line_reading).
+    `reading` is the pool's line_reading at `now` (with `when`,
+    `used_pct` and `resets`), or None: a pool with no reading of its
+    current window has used none of it. `coordinator` says the job has
+    the allowance, and may name what it is (waited_on) for the refusal's
+    text.
     """
     name = pool["name"]
-    reading = line_reading(history, name, now)
     if reading is None:
         return None
     used = float(reading["used_pct"])
@@ -908,10 +907,11 @@ def line_refusal(pool, history, job, now):
     """quota_refusal of `job` on `pool`, from the readings in
     `history`. A pool whose readings cannot be read refuses its own jobs."""
     try:
-        return quota_refusal(pool, history, waited_on(job), now)
+        reading = line_reading(history, pool["name"], now)
     except ValueError as error:
         return "%s: %s, which is no answer: refused (this pool only)" % (
             pool["name"], error)
+    return quota_refusal(pool, reading, waited_on(job), now)
 
 
 def open_pools(pools, history, now):
