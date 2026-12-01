@@ -46,8 +46,8 @@ With `--cost-bound-points` gone from the check argvs, `admission_test`'s
 `join`'s parameter and its context key, which `admission.py` reads
 nowhere), and it goes too. The judgement table those rows were in, with
 its helpers, was called by no test at the base 853ac68c5, so none of it
-ran; it goes as well, at Main's asking (2026-12-01, row F1276, not
-russ's words).
+ran; it goes as well, at Main's asking (2026-12-01, recorded in row
+F1276 as Main's and not russ's words).
 
 ## Failing first
 
@@ -70,12 +70,18 @@ The tests commit's `admission_test` test was not the one that lands: it
 read the parser's error from a stream it never passed, so it could not
 pass even on the fixed code. The code commit, "agents: F1276: delete
 admission's ignored flags and their feeders", fixed it to patch
-`sys.stderr`, and its body does not say so. So the tests as they land
-were run again on the code before the cleanup: a scratch commit,
-2f9081b1a, not to land, puts `admission.py`, `foreman.py` and
-`foreman_session.py` back as they were at 853ac68c5 under the branch's
-tests ("agents: F1276: tests: drop the bound that fed
---cost-bound-points"), kept at
+`sys.stderr`, and its body does not say so. So the fixed tests were run
+again on the code before the cleanup: a scratch commit, 2f9081b1a, not
+to land, puts `admission.py`, `foreman.py` and `foreman_session.py` back
+as they were at 853ac68c5 under the branch's tests as of "agents: F1276:
+tests: drop the bound that fed --cost-bound-points". Later commits
+changed the test files again: "agents: F1276: tests and README say what
+they pin, not the history" rewrote the new tests' comments and the
+backslash `with` (the capture's traceback still shows the old form),
+and "agents: F1276: tests: delete the judgement table no test called"
+and "agents: F1276: tests: admission_test keeps shutil, which
+others use" changed `admission_test.py`; none of them changes what the
+three tests assert. The scratch commit is kept at
 `refs/keep/f1276-ignored-flags/scratch-landed-tests-red` in lane 29's
 repository. The three new tests fail there and nothing else does
 (`captures/red_landed_tests.log`); the `admission_test` one fails at
@@ -88,13 +94,20 @@ Executed 3 out of 3 tests: 3 fail locally.
 They pass on the rebased branch, where every small and medium test of
 `//tools/...` passes (`captures/green_tip.log`, run with
 `--test_size_filters=small,medium` so that `foreman_test` runs too, at
-the tip's parent, as its header records):
+"plan: F1276: the note and the row say what was run and asked", the
+commit before the capture's, as its header records):
 
 ```capture=docs/plan/notes/f1276-ignored-flags/captures/green_tip.log
 Executed 187 out of 187 tests: 187 tests pass.
 ```
 
-The code commit deletes six tests that asserted the flags were passed
-(three in `foreman_test`, three in `foreman_session_test`) and
-`admission_test`'s `--dispatching-turn` subcase of `test_no_job_is_exempt`;
-its `Weakens:` trailer names them.
+The code commit deletes six tests of the flags (three in
+`foreman_test`, three in `foreman_session_test`): five asserted that a
+flag was passed, and `foreman_test`'s
+`test_a_job_no_turn_launched_names_none` asserted that a job no turn
+launched passed no `--dispatching-turn`. It also deletes
+`admission_test`'s `--dispatching-turn` subcase of
+`test_no_job_is_exempt`. Its `Weakens:` trailer names them, with a
+reason that says all six asserted the flags' presence; the corrected
+reason is set beside it in "plan: F1276: two commit messages
+corrected", for Main to judge.
