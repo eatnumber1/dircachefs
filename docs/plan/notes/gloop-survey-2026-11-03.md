@@ -114,12 +114,15 @@ target needs `:status` -> protobuf (gloop/util/status/BUILD:131-151).
   appropriate". That is not a no-retry-loops conflict by itself: the rule
   `not-retry-loops` (docs/rules/style/not-retry-loops.md) says restarting a
   syscall the kernel asked to restart (`EINTR` when the caller has not
-  cancelled) is not a retry loop. dcfs's own restarts are all of that kind:
-  the `waitpid` loop in dcfs/subprocess.cc,
+  cancelled) is not a retry loop. dcfs's own restarts are all of that kind,
+  each restarting the syscall the kernel interrupted, not an operation
+  that failed, and each with no cancellation to honour:
+  the `waitpid` loop in dcfs/subprocess.cc:RunProgram (its caller
+  dcfs/fsck.cc runs at startup, before any request exists),
   dcfs/session_loop.cc:SessionLoop::ServeNext (continues on -EINTR from
-  fuse_session_receive_buf) and
-  dcfs/testonly/trace_recorder.cc:TraceRecorder::WriteLine each restart the
-  syscall the kernel interrupted, not an operation that failed.
+  fuse_session_receive_buf, between requests, so no request is
+  cancellable) and
+  dcfs/testonly/trace_recorder.cc:TraceRecorder::WriteLine (test-only).
   The open point is gloop's "when appropriate": whether it restarts only
   when the caller has not cancelled, and whether it ever retries another
   errno, is UNVERIFIED (the header comment is the only text read). dcfs
@@ -220,8 +223,9 @@ std::thread, which is banned" (thread.h:22-24). Neighbours: `ThreadPool` with
   (gloop/thread/thread.cc:569-586) vs "No intentional crashes: no `CHECK`,
   `LOG(FATAL)` or `abort()` in production" (docs/rules/index-code.md).
 - Neighbour: gloop/util/os/core/syscalls.h:21-40 auto-retries EINTR; that is
-  the kernel-asked restart `not-retry-loops` excuses, so not a conflict (see
-  the `dcfs::syscalls::*` entry of section 1 for the open point).
+  no conflict if it restarts only EINTR with the caller not cancelled
+  (UNVERIFIED), the kernel-asked restart `not-retry-loops` excuses (see the
+  `dcfs::syscalls::*` entry of section 1 for the open point).
 
 **Verdict:** what thread.h adds is either shaped differently from our future
 worker pool (CLONE_FS + io_uring, docs/design.md) or forbidden outright
@@ -274,8 +278,9 @@ and boringssl (the row `module:boringssl`) are today outside/unverified and
 would move to linked if thread/unique_array/symbolize or cc_embed_data are
 adopted. Small-target advice: the only genuinely small gloop target is
 `gloop/util/os/core:syscalls`, and even that restarts on EINTR, as dcfs's
-`waitpid` loop in dcfs/subprocess.cc, `SessionLoop::ServeNext` and
-`TraceRecorder::WriteLine` do (the rule `not-retry-loops` excuses it). Also, all
+`waitpid` loop in dcfs/subprocess.cc:RunProgram, `SessionLoop::ServeNext`
+and `TraceRecorder::WriteLine` do; no conflict if it restarts only EINTR
+with the caller not cancelled (UNVERIFIED; `not-retry-loops`). Also, all
 but three gloop headers include `gloop/enforce_gloop_support.h`, which `#error`s
 without Clang >= 21, C++20, Linux x86-64/ARM64, kernel >= 6.6, libc++ >= 21,
 glibc >= 2.39, `-funsigned-char` (`static_assert((char)-1 > 0)`, :100-101) and
@@ -333,7 +338,7 @@ abseil's pinned version. Alternative if googleapis/grpc are unwanted:
 | FileDescriptor / DirFd / BorrowedFd (dcfs/fd.h) | none (no RAII fd owner in gloop) | -- | 128 include files; nothing to gain |
 | InstanceLock (dcfs/instance_lock.h) | none (bare flock wrapper) | -- | flock golden-list rule conflict (docs/rules/style/flock-gate.md) |
 | SyslogSink (dcfs/syslog_sink.h) | none (startup-flag stub) | -- | none |
-| dcfs/syscalls*.h | gloop/util/os/core:syscalls | no -- auto-retries EINTR | no rule conflict (a kernel-asked restart, `not-retry-loops`); whether it respects cancellation is UNVERIFIED (see section 1); otherwise the cheapest gloop target |
+| dcfs/syscalls*.h | gloop/util/os/core:syscalls | no -- auto-retries EINTR | no conflict if it restarts only EINTR with the caller not cancelled (UNVERIFIED; `not-retry-loops`, see section 1); otherwise the cheapest gloop target |
 | EscapeBytes (dcfs/escape.h) | CEscape family (`absl::CEscape` and gloop/strings/escaping.h:357-411) | no (octal vs \xNN) | names-are-bytes log format + exact inverse (docs/rules/style/names-are-bytes.md) |
 | ParseProcStatus (dcfs/proc_status.h) | gloop/base/auxiliary/parsed_process_stat.h | no (/proc/stat != /status credentials) | none |
 | (wanted) gloop/thread/thread.h | -- | -- | rule conflicts: timers (gloop/thread/threadpool.h:179, gloop/thread/periodicclosure.h:21, gloop/thread/fiber/sleep.h:35, gloop/base/timer.h), detached threads (gloop/thread/thread.h:485), sleep+retry (gloop/thread/thread.cc:550-565), FATAL (gloop/thread/thread.cc:569-586); pthread_create banned in production (tools/banned_symbols.txt); tcmalloc+timer+tracing dep cost |

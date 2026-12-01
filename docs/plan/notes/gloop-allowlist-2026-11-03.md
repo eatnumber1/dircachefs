@@ -444,6 +444,11 @@ Delegated: none (the brief names no delegation lane).
    - Correction: drop EINTR from the rule list, or cite `docs/testing.md` as a
      test concern rather than a rule. Cite paths at
      `docs/rules/style/no-paths-after-startup.md`.
+   - Update (2026-12-01): the first half no longer holds. The rules
+     `no-retry-loops` and `not-retry-loops` name EINTR
+     (docs/rules/style/not-retry-loops.md, docs/rules/style/no-retry-loops.md)
+     and the "No retry loops" bullet of docs/rules/index-code.md lists it, so
+     EINTR is part of the rule list.
 
 ### Confirmed and supplementary notes
 
