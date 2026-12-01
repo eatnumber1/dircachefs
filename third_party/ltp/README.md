@@ -24,7 +24,7 @@ dcfs, which is what the rule allows: `docs/rules/licenses/gpl-no-linking.md`
 Same goes for xfstests or any other GPL software we use"; "GPL software that
 is used but not linked (xfstests, gawk, the libfuse tests) is declared in
 the table too"). The pin is declared in `tools/licenses.json`
-(`@@+http_archive+ltp`: GPL-2.0) although nothing of it is linked today:
+(`@@+http_archive+ltp`: GPL-2.0); no shipped binary links it:
 `//tools:gpl_link_test` walks the table and must not pass on its silence.
 
 What is here:
