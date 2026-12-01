@@ -688,8 +688,34 @@ def line_at(pool, resets, now):
     `resets`."""
     hours = line_hours(pool)
     left = (parse_time(resets) - now).total_seconds() / 3600.0
-    gone = 1.0 - min(max(left / hours, 0.0), 1.0)
-    return LINE_END * gone
+    paced = hours - _line_early(pool)
+    return LINE_END * min(max((hours - left) / paced, 0.0), 1.0)
+
+
+def line_early(pool):
+    """The hours before its reset that `pool`'s line ends (its
+    `line_early_hours` in pools.toml; 0 when it names none): the line
+    reaches LINE_END that much before the window ends, so that a pool is
+    spent before its reset although the pacing is inexact (russ,
+    2026-12-01: "runs all quota pools out except max2 12h before its
+    expiration. That way there's some room for inaccuracy in our
+    pacing."). Raises ValueError for one that is no number of hours from
+    0 to under the pool's window."""
+    early = pool.get("line_early_hours", 0.0)
+    if (isinstance(early, bool) or not isinstance(early, (int, float))
+            or not 0 <= early < line_hours(pool)):
+        raise ValueError("a line_early_hours that is no number of hours "
+                         "from 0 to under its window")
+    return float(early)
+
+
+def _line_early(pool):
+    """line_early, or 0 for one that cannot be: quota_refusal refuses the
+    pool for it before any line is drawn."""
+    try:
+        return line_early(pool)
+    except ValueError:
+        return 0.0
 
 
 def line_offset(pool):
@@ -710,8 +736,9 @@ def line_opens_at(pool, resets, used, allowance):
     if need > 1.0:
         return None
     hours = line_hours(pool)
+    paced = hours - _line_early(pool)
     return parse_time(resets) - datetime.timedelta(
-        hours=hours * (1.0 - max(need, 0.0)))
+        hours=hours - paced * max(need, 0.0))
 
 
 def quota_refusal(pool, rows, coordinator, now):
@@ -737,6 +764,7 @@ def quota_refusal(pool, rows, coordinator, now):
                 "judged: refused (this pool only)" % name)
     try:
         offset = line_offset(pool)
+        line_early(pool)
     except ValueError as error:
         return "%s has %s: refused (this pool only)" % (name, error)
     allowance = coordinator_allowance(now) if coordinator else 0.0

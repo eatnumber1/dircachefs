@@ -3681,6 +3681,12 @@ first.
   [one screen at a time](/docs/rules/process/one-screen-per-unchained-pool.md)
   still apply; they are not quota. The line's end, the allowance and the
   length of a stale reading are the constants above `quota_refusal`.
+  A pool's `line_early_hours` ends its line that many hours before its
+  reset, so that the pool is spent before its window ends although the
+  pacing is inexact (russ, 2026-12-01: "runs all quota pools out except
+  max2 12h before its expiration. That way there's some room for inaccuracy
+  in our pacing."): it is 12 on every pool with a line but the second
+  Claude week, in russ's `~/.config/dcfs/pools.toml`.
   A pool's `line_offset` in `~/.config/dcfs/pools.toml` moves its line by
   that many points for every job, up or down, from the next check on. It is
   russ's override: the design the Concierge put to russ on 2026-11-29 gave

@@ -2922,6 +2922,49 @@ class QuotaLineOffsetTest(unittest.TestCase):
         self.assertIn("this pool only", why)
 
 
+class QuotaLineEarlyTest(unittest.TestCase):
+    """A pool's `line_early_hours` ends its line that many hours before its
+    reset (russ, 2026-12-01: "runs all quota pools out except max2 12h
+    before its expiration. That way there's some room for inaccuracy in our
+    pacing.")."""
+
+    EARLY = dict(LINE_WEEK, line_early_hours=12)
+
+    def test_the_line_rises_over_the_shortened_window(self):
+        # 84 of 168 hours left: 84 of the 156 paced hours are gone, so the
+        # line is at 53.3, not 49.5.
+        rows = [line_reading(52, 84)]
+        self.assertIsNotNone(judged(LINE_WEEK, rows))
+        self.assertIsNone(judged(self.EARLY, rows))
+        self.assertIn("over its line of 53.3%",
+                      judged(self.EARLY, [line_reading(60, 84)]))
+
+    def test_the_line_is_at_its_end_from_then_to_the_reset(self):
+        for left in (12, 6, 0.5):
+            self.assertIsNone(judged(self.EARLY, [line_reading(99, left)]))
+        # 13 hours left: 155 of the 156 paced hours, a line at 98.4.
+        self.assertIsNotNone(
+            judged(self.EARLY, [line_reading(98.5, 13)]))
+
+    def test_a_refusal_says_when_the_earlier_line_opens(self):
+        # 60 of 99 of the 156 paced hours is 94.5 h in, 10.5 h from now.
+        why = judged(self.EARLY, [line_reading(60, 84)])
+        self.assertIn("it opens about 2026-12-15T10:3", why)
+
+    def test_an_early_end_that_cannot_be_is_refused_on_its_own_pool(self):
+        for bad in ("soon", -1, 168, True):
+            why = judged(dict(LINE_WEEK, line_early_hours=bad),
+                         [line_reading(10, 84)])
+            self.assertIn("line_early_hours", why)
+            self.assertIn("this pool only", why)
+
+    def test_a_decision_row_names_the_earlier_line(self):
+        row = admission.decision_row(
+            LINE_NOW, True, None, {}, "owner", [self.EARLY],
+            [dict(line_reading(10, 84), pool="Claude week")])
+        self.assertAlmostEqual(row["pools"][0]["line"], 99 * 84 / 156)
+
+
 class QuotaLineShortWindowTest(unittest.TestCase):
 
     def test_a_session_pool_is_not_paced(self):
