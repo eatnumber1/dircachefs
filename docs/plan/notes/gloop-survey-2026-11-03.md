@@ -129,7 +129,7 @@ target needs `:status` -> protobuf (gloop/util/status/BUILD:131-151).
   errno, is UNVERIFIED (the header comment is the only text read). dcfs
   looks for a caller's interrupt only at an interruption point before a
   backing syscall (dcfs/interruption_point.cc:CheckInterrupted, from
-  dcfs/interrupts.h:Interrupts::Interrupted), and a syscall already blocked
+  dcfs/interrupts.h:Interrupted), and a syscall already blocked
   in the kernel cannot be interrupted today (the header comment of
   dcfs/interrupts.h), so a restart inside a wrapper passes no interruption
   point; that is the property to check, not a rule conflict.
