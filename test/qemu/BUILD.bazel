@@ -3511,9 +3511,11 @@ LTP_LOCK_TESTS = [
 ]
 
 # The backing disk, and the guest's allowances (README.md "Guest memory").
-# TODO(F1131): the allowances of the initramfs that carries the 29 case
-# binaries, from the boot floor :ltp_locks_initramfs_test measures, once the
-# binaries are in it.
+# Keep the conservative allowances used by the retained guest capture
+# docs/plan/notes/F1131/captures/ltp-locks-guest-green-at-c40462f65.log
+# (plain -m 640, no reclaim). :ltp_locks_initramfs_test checks the boot floor
+# against these allowances; it does not measure the runtime peak or validate
+# the sanitizer runtime allowance. Do not shrink them from boot size alone.
 LTP_LOCKS_DISKS = [("vdb", "ext4", "512M")]
 LTP_LOCKS_MEM = 640
 LTP_LOCKS_ASAN_MEM = 960
