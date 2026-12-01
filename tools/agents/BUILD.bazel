@@ -454,8 +454,9 @@ py_test(
     timeout = "short",
     srcs = ["tell_test.py"],
     data = [
-        "//:.claude/settings.json",
         "//:docs/plan/efforts/README.md",
+        # The hooks F1299 proposes, not the settings any harness reads.
+        "//:docs/plan/notes/live-reader-hooks-2026-12-01/hooks.json",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     # foreman_session.parse_args reads the argv that tell.py builds.

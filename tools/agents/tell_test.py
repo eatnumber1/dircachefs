@@ -39,6 +39,10 @@ README = """# Efforts and backlogs
 # include/uapi/linux/inotify.h (Linux v6.8): a name unlinked from the
 # watched directory.
 IN_DELETE = 0x00000200
+# A hook payload with no session_id.
+ABSENT = object()
+# The hooks F1299 proposes for .claude/settings.json, which no harness reads.
+PROPOSED_HOOKS = "docs/plan/notes/live-reader-hooks-2026-12-01/hooks.json"
 
 
 class TellTest(unittest.TestCase):
@@ -259,12 +263,16 @@ class TellTest(unittest.TestCase):
     # is woken or reads it at the end of its turn, 4 when nothing wakes it.
 
     def live(self, number=5, session="S1", mode="interactive"):
-        """A coordinator's session file, marked `mode`; its path."""
+        """A coordinator's session file, marked `mode`, naming `session`
+        (ABSENT: none); its path."""
         os.makedirs(self.state, exist_ok=True)
         path = os.path.join(self.state, "foreman-%d.session.json" % number)
+        state = {"lane": "/x", "model": "opus", "backend": "claude",
+                 "mode": mode}
+        if session is not ABSENT:
+            state["session"] = session
         with open(path, "w", encoding="utf-8") as f:
-            json.dump({"lane": "/x", "model": "opus", "backend": "claude",
-                       "session": session, "mode": mode}, f)
+            json.dump(state, f)
         return path
 
     def hold(self, path):
@@ -289,13 +297,18 @@ class TellTest(unittest.TestCase):
         child.wait()
         return child.pid
 
-    def hook(self, event, session="S1", cli=None, stdin=None, **payload):
+    def hook(self, event, session="S1", cli=None, stdin=None, seconds=0,
+             **payload):
+        """Runs `tell.py --hook EVENT` on the payload a Claude Code hook
+        gets, with `session` as its session_id (ABSENT: none)."""
         out, err = io.StringIO(), io.StringIO()
-        payload["session_id"] = session
+        if session is not ABSENT:
+            payload["session_id"] = session
         code = tell.main(
-            ["--hook", event, "--state-dir", self.state, "--cli-pid",
-             str(cli or os.getpid()), *(["--watch-seconds", "0"]
-                                         if event == "watch" else [])],
+            ["--hook", event, "--state-dir", self.state, "--efforts",
+             self.efforts, "--cli-pid", str(cli or os.getpid()),
+             *(["--watch-seconds", str(seconds)] if event == "watch"
+               else [])],
             out, err, stdin=stdin or io.StringIO(json.dumps(payload)))
         return code, out.getvalue(), err.getvalue()
 
@@ -309,7 +322,10 @@ class TellTest(unittest.TestCase):
         code, _, err = self.tell("Hopper", "hi")
 
         self.assertEqual(code, 4)
-        self.assertIn("nothing wakes", err)
+        # Nothing promises a reader: the hooks may not be installed at all.
+        self.assertIn("no reader of its live session runs", err)
+        self.assertIn("its hooks are not installed", err)
+        self.assertNotIn("is read at", err)
         call, = self.calls()
         self.assertEqual(call, '["%s", "--", "hi"]' % state)
 
@@ -434,19 +450,92 @@ class TellTest(unittest.TestCase):
         self.assertEqual(self.hook("prompt"), (0, "", ""))
         self.assertFalse(os.path.exists(state + ".mark"))
 
-    def test_a_hook_of_a_session_no_live_coordinator_has_does_nothing(self):
-        state = self.live(mode="headless")
-        self.queue(state, "first")
-        other = self.live(number=6, session="S2")
-        self.queue(other, "second")
+    # Every Claude Code session of the repository runs the hooks, russ's own
+    # included (Main, 2026-12-01: "the watcher exits at once in any session
+    # that is not a named coordinator in the efforts table, so russ's own
+    # sessions are untouched"). A session is named by the hook input's
+    # session_id (hooks reference, "Common input fields"); one that names
+    # none, or none that the session file of a coordinator of the table
+    # marked interactive holds, is no coordinator, and the hook ends at once
+    # having made no file and printed nothing.
 
-        for event in ("prompt", "stop", "watch"):
+    def strangers(self):
+        """Session files no hook may touch, each holding a message, and the
+        hook inputs of sessions that are no named coordinator."""
+        files = [
+            # Lamport (foreman-11) and Milner (foreman-12), interactive,
+            # naming no session and an empty one: a session with no
+            # identity must not match them.
+            self.live(number=11, session=ABSENT),
+            self.live(number=12, session=""),
+            # Interactive and naming S1, but no coordinator of the table.
+            self.live(number=99, session="S1"),
+            # Hopper names S1 but is headless: its drainer reads.
+            self.live(number=5, session="S1", mode="headless"),
+        ]
+        for path in files:
+            self.queue(path, "for " + os.path.basename(path))
+        inputs = [
+            ("no session_id", {"session": ABSENT}),
+            ("an empty session_id", {"session": ""}),
+            ("a session_id that is no string", {"session": 11}),
+            ("S1, no named interactive coordinator", {"session": "S1"}),
+            ("an unknown session", {"session": "S9"}),
+            ("input that is no JSON", {"stdin": io.StringIO("not json")}),
+            ("input that is no object", {"stdin": io.StringIO("[1]")}),
+        ]
+        return files, inputs
+
+    def tree(self):
+        """Every file under the state directory, with its contents."""
+        found = {}
+        for top, _, names in os.walk(self.state):
+            for name in names:
+                with open(os.path.join(top, name), "rb") as f:
+                    found[os.path.join(top, name)] = f.read()
+        return found
+
+    def assert_ends_at_once_for_strangers(self, event):
+        _, inputs = self.strangers()
+        before = self.tree()
+        for label, given in inputs:
+            with self.subTest(input=label):
+                # A watcher that took the session as its own would hold
+                # STATE.watch and wake for the queued message (2), or wait
+                # its hour; its deadline is no exit here.
+                self.assertEqual(
+                    self.hook(event, seconds=3600, stop_hook_active=False,
+                              reason="clear", **given),
+                    (0, "", ""))
+                self.assertEqual(self.tree(), before)
+
+    def test_the_prompt_hook_ends_at_once_in_a_session_no_coordinator(self):
+        self.assert_ends_at_once_for_strangers("prompt")
+
+    def test_the_stop_hook_ends_at_once_in_a_session_no_coordinator(self):
+        self.assert_ends_at_once_for_strangers("stop")
+
+    def test_the_watcher_ends_at_once_in_a_session_no_coordinator(self):
+        self.assert_ends_at_once_for_strangers("watch")
+
+    def test_the_end_hook_ends_at_once_in_a_session_no_coordinator(self):
+        self.assert_ends_at_once_for_strangers("end")
+
+    def test_a_hook_reads_nothing_when_the_efforts_table_is_unreadable(self):
+        # Fails closed: no table, no named coordinator.
+        state = self.live()
+        self.queue(state, "first")
+        os.unlink(self.efforts)
+
+        for event in ("prompt", "stop", "watch", "end"):
             with self.subTest(event=event):
                 self.assertEqual(self.hook(event, stop_hook_active=False),
                                  (0, "", ""))
-        self.assertEqual(self.hook("prompt", session="S9"), (0, "", ""))
-        self.assertFalse(os.path.exists(state + ".mark"))
-        self.assertFalse(os.path.exists(other + ".mark"))
+        self.assertEqual(sorted(os.listdir(self.state)),
+                         ["foreman-5.session.json",
+                          "foreman-5.session.json.inbox",
+                          "foreman-5.session.json.seq",
+                          "foreman-5.session.json.seq.lock"])
 
     def test_a_hook_with_no_state_directory_or_bad_input_does_nothing(self):
         self.assertEqual(self.hook("prompt"), (0, "", ""))
@@ -504,7 +593,8 @@ class TellTest(unittest.TestCase):
             try:
                 results.append(tell.main(
                     ["--hook", "watch", "--state-dir", self.state,
-                     "--cli-pid", str(cli), "--watch-seconds", str(seconds)],
+                     "--efforts", self.efforts, "--cli-pid", str(cli),
+                     "--watch-seconds", str(seconds)],
                     io.StringIO(), io.StringIO(),
                     stdin=io.StringIO('{"session_id": "S1"}')))
             finally:
@@ -540,6 +630,67 @@ class TellTest(unittest.TestCase):
 
         self.assertEqual(results, [2])
 
+    def waiting_watcher(self, state, cli):
+        """Starts a watcher of `cli` and returns, as watcher() does, once it
+        waits: it removes the last wake's file after its first look, with
+        its inotify watches in place (man 7 inotify), so an IN_DELETE of
+        that file says that it waits."""
+        with open(state + ".watch.fired", "w", encoding="utf-8") as f:
+            f.write("{}")
+        events = foreman_session.LIBC.inotify_init1(os.O_CLOEXEC)
+        self.assertGreaterEqual(events, 0)
+        self.addCleanup(os.close, events)
+        self.assertGreaterEqual(foreman_session.LIBC.inotify_add_watch(
+            events, os.fsencode(self.state), IN_DELETE), 0)
+        started = self.watcher(cli)
+        ready = select.select([events, started[2]], [], [])[0]
+        self.assertEqual(ready, [events], "the watcher ended before waiting")
+        return started
+
+    def assert_ends_soon(self, state, thread, done):
+        """The watcher's thread ends within a bound (not a delay: it is met
+        at once or the test fails); a watcher still waiting is woken by a
+        message, so that the test ends."""
+        if not select.select([done], [], [], 60)[0]:
+            self.queue(state, "end the watcher")
+            thread.join()
+            self.fail("the watcher outlived its session")
+        thread.join()
+
+    def test_the_watcher_ends_when_its_session_ends(self):
+        # SessionEnd runs at /clear, at /resume of another session and at
+        # exit (hooks reference, "SessionEnd"); after /clear or /resume the
+        # CLI process lives on, so its pidfd does not end the watcher, and
+        # the hooks reference says nothing of killing a background hook of
+        # an interactive session. The end hook does.
+        state = self.live()
+        thread, results, done = self.waiting_watcher(state, os.getpid())
+
+        self.assertEqual(self.hook("end", reason="clear"), (0, "", ""))
+
+        self.assert_ends_soon(state, thread, done)
+        self.assertEqual(results, [0])
+
+    def test_the_end_of_another_cli_s_session_leaves_the_watcher(self):
+        state = self.live()
+        thread, results, done = self.waiting_watcher(state, os.getpid())
+
+        self.assertEqual(self.hook("end", cli=self.cli(), reason="other"),
+                         (0, "", ""))
+        self.queue(state, "first")
+
+        self.assert_ends_soon(state, thread, done)
+        self.assertEqual(results, [2])
+
+    def test_a_watcher_of_a_later_session_of_the_cli_is_not_ended(self):
+        # /resume back into the coordinator's session: the same CLI process
+        # starts a watcher after the end hook of its earlier session ran.
+        state = self.live()
+        self.hook("end", reason="resume")
+        self.queue(state, "first")
+
+        self.assertEqual(self.hook("watch")[0], 2)
+
     def test_the_watcher_ends_with_its_cli(self):
         self.live()
         child = subprocess.Popen([sys.executable, "-c",
@@ -553,23 +704,27 @@ class TellTest(unittest.TestCase):
 
         self.assertEqual(results, [0])
 
-    def test_the_settings_run_the_readers_and_the_watcher(self):
+    def test_the_proposed_hooks_run_the_readers_and_the_watcher(self):
         # The hooks reference (https://code.claude.com/docs/en/hooks):
         # UserPromptSubmit's additionalContext and Stop's block reach the
         # model; asyncRewake "wakes Claude on exit code 2", and the CLI
-        # still enforces the hook's timeout, so the watcher leaves before it.
+        # still enforces the hook's timeout, so the watcher leaves before
+        # it; SessionEnd ends it. The hooks are a proposal that russ or Main
+        # applies to .claude/settings.json once F1299 lands; no test needs
+        # the real settings to hold them.
         root = os.path.dirname(os.path.dirname(os.path.dirname(
             os.path.abspath(tell.__file__))))
-        with open(os.path.join(root, ".claude", "settings.json"),
-                  encoding="utf-8") as f:
+        with open(os.path.join(root, PROPOSED_HOOKS), encoding="utf-8") as f:
             hooks = json.load(f)["hooks"]
         prefix = ('python3 -I "${CLAUDE_PROJECT_DIR%%/lanes/*}"'
                   "/tools/agents/tell.py --hook ")
+        self.assertEqual(sorted(hooks), ["SessionEnd", "SessionStart",
+                                         "Stop", "UserPromptSubmit"])
         for event, reader in (("UserPromptSubmit", "prompt"),
                               ("Stop", "stop"), ("SessionStart", None)):
             with self.subTest(event=event):
                 ours = {h["command"]: h for g in hooks[event]
-                        for h in g["hooks"] if "tell.py" in h["command"]}
+                        for h in g["hooks"]}
                 watch = ours.pop(prefix + "watch")
                 self.assertIs(watch["asyncRewake"], True)
                 self.assertEqual(watch["timeout"], tell.WATCH_TIMEOUT)
@@ -577,6 +732,9 @@ class TellTest(unittest.TestCase):
                                  else [])
                 for hook in ours.values():
                     self.assertNotIn("asyncRewake", hook)
+        end, = [h for g in hooks["SessionEnd"] for h in g["hooks"]]
+        self.assertEqual(end["command"], prefix + "end")
+        self.assertNotIn("asyncRewake", end)
         self.assertLess(tell.WATCH_SECONDS, tell.WATCH_TIMEOUT)
 
     def test_the_watcher_ends_quietly_at_its_deadline(self):
