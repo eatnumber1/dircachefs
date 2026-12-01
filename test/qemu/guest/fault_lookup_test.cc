@@ -113,9 +113,10 @@ class FaultLookupTest : public ::testing::Test {
   bool backing_mounted_ = false;
 };
 
-TEST_F(FaultLookupTest, AReadErrorOfAColdLookupGoesBackAndIsNotRecorded) {
+// Makes the layout the cold lookup needs on the mounted backing filesystem
+// (the comments at kPaddingFilesPerSide and kXfsInodesPerChunk) and syncs it.
+void MakeLayout() {
   std::string backing_known = absl::StrCat(kSrc, kKnown);
-  std::string served_known = absl::StrCat(kMnt, kKnown);
   for (std::string_view dir : {"/d1", "/pad", "/pad2"}) {
     ASSERT_THAT(Mkdir(absl::StrCat(kSrc, dir)), IsOk());
   }
@@ -140,6 +141,12 @@ TEST_F(FaultLookupTest, AReadErrorOfAColdLookupGoesBackAndIsNotRecorded) {
       std::max(known.st_ino, d1.st_ino) - std::min(known.st_ino, d1.st_ino),
       static_cast<ino_t>(kXfsInodesPerChunk))
       << "the file's inode may share d1's xfs inode chunk";
+}
+
+TEST_F(FaultLookupTest, AReadErrorOfAColdLookupGoesBackAndIsNotRecorded) {
+  std::string backing_known = absl::StrCat(kSrc, kKnown);
+  std::string served_known = absl::StrCat(kMnt, kKnown);
+  ASSERT_NO_FATAL_FAILURE(MakeLayout());
   // Mounted afresh, so that the backing filesystem's own caches hold nothing
   // of what the cold lookup below must read from the disk.
   ASSERT_THAT(backing::Umount2(kSrc, 0), IsOk());
