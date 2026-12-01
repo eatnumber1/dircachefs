@@ -9,6 +9,12 @@
 # What is not built, and why (README.md has the same list):
 #   - The rest of testcases/: only the 29 lock cases of the MAP table are
 #     built; the 15 non-lock candidates are listed out of scope there.
+#   - fcntl*_64 twins: syscalls/utils/newer_64.mk compiles the same C files
+#     with TST_USE_NEWER64_SYSCALL; fcntl/Makefile adds _FILE_OFFSET_BITS=64,
+#     already in .bazelrc. At this pin utils/newer_64.h does not exist;
+#     include/old/test.h:TCID_BIT_SUFFIX only changes the old-API name.
+#     fcntl_common.h:FCNTL_COMPAT uses SAFE_FCNTL under TST_ABI64, so these
+#     twins add no lock-path coverage for this x86_64 build.
 #   - libs/ (libmnl, libnuma, ...): none is needed by lib/ or the tests;
 #     configure is told --without-numa, and the pkg-config stub (the
 #     genrule's comment says why) answers no to libmnl.
