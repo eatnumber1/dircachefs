@@ -68,8 +68,9 @@ inventory (S1), then the mechanized detectors (S2).
 
 - S0 is on main: [the taxonomy](/docs/plan/notes/cleaning-taxonomy-2026-11-18.md)
   (11 classes and the mechanization table).
-- F341 (clerk retirement, owner McCarthy) and F1040 (module-level Python
-  memos) are in review-fix rounds on branches `f341-tools` (lane 55) and
-  `memos-f1040` (lane 56); `f341-docs` (lane 54) is merged into the first.
+- F341 (clerk retirement, owner McCarthy) is in review fixes on branch
+  `f341-tools` (lane 55), which is to take in `f341-docs` (lane 54).
+- Removing the module-level Python memos is in review fixes on branch
+  `memos-f1040` (lane 56).
 - Next: S1 (inventory by kind), then S2 (C++ detectors; tell Backus before
-  `dead_refs`). The `formal/` clerk terms wait on Hopper.
+  `dead_refs`).
