@@ -56,10 +56,10 @@ constexpr std::string_view kDaemon = "test/data/dcfs";
 // source at the pin's tag 20260930): the POSIX (F_SETLK/F_SETLKW/F_GETLK),
 // OFD (F_OFD_*) and flock lock tests, and the lease cases
 // (F_SETLEASE/F_GETLEASE): leases are locks -- a conflicting open or a
-// truncation breaks one -- and knfsd's delegations are leases on the
-// exported file, which dcfs is meant to be exported over NFS
-// (fs/locks.c:fcntl_setlease, __break_lease, fcntl_setdeleg;
-// fs/open.c:do_dentry_open, vfs_truncate (Linux v7.3-rc7)).
+// truncation breaks one (Linux 6.18.65 fs/locks.c:fcntl_setlease,
+// fs/locks.c:__break_lease, fs/open.c:do_dentry_open,
+// fs/open.c:vfs_truncate; third_party/linux/BUILD.bazel:vmlinuz is the
+// guest kernel, whose release the retained guest capture records).
 constexpr std::string_view kLockCases[] = {
     "fcntl05", "fcntl09", "fcntl10", "fcntl11", "fcntl13", "fcntl14",
     "fcntl15", "fcntl16", "fcntl17", "fcntl18", "fcntl19", "fcntl20",

@@ -1,7 +1,7 @@
 # LTP (pinned): the fcntl and flock lock cases
 
 Why (F1131): F1131 verifies the file-lock semantics of dcfs. The locks are
-kernel-local per dcfs mount (Linux v6.18 `fs/fuse/file.c`, `fuse_file_lock`),
+kernel-local per dcfs mount (Linux 6.18.65 `fs/fuse/file.c:fuse_file_lock`),
 so the semantics to check are the kernel's own POSIX, OFD and flock lock
 semantics on the file system dcfs serves. LTP's `fcntl` and `flock` test
 cases are the standard kernel test suite for exactly those semantics. This
@@ -11,6 +11,11 @@ SCOPE); the verdicts are recorded, not judged (the guest runner's header),
 and F1131's catalogue is the foreman's. The tests run as separate processes
 in a QEMU guest through dcfs on ext4 for now, so each is a statically
 linked `testonly` binary, like the other guest test programs.
+
+The guest kernel is `third_party/linux/BUILD.bazel:vmlinuz`; its exact
+release, 6.18.65-0-virt, is recorded by
+`docs/plan/notes/F1131/captures/ltp-locks-guest-green-at-c40462f65.log`.
+Kernel citations here refer to the upstream Linux 6.18.65 source.
 
 Licence: LTP is GPL-2.0 (`COPYING`: "GNU GENERAL PUBLIC LICENSE Version 2,
 June 1991"). It is test-only: fetched and built by Bazel, its code never
@@ -160,7 +165,7 @@ catalogue is the foreman's.
 | fcntl20 | LOCK | F_GETLK region checks around a read lock, through a child |
 | fcntl21 | LOCK | F_GETLK changing lock sections around a read lock, through a child |
 | fcntl22 | LOCK | F_SETLK fails with EAGAIN while another process holds the lock |
-| fcntl23 | LOCK | F_SETLEASE/F_GETLEASE read lease (F_RDLCK); leases are locks (fs/locks.c:fcntl_setlease, __break_lease (Linux v7.3-rc7)) |
+| fcntl23 | LOCK | F_SETLEASE/F_GETLEASE read lease (F_RDLCK); leases are locks (Linux 6.18.65 fs/locks.c:fcntl_setlease, fs/locks.c:__break_lease) |
 | fcntl24 | LOCK | F_SETLEASE/F_GETLEASE write lease (F_WRLCK) |
 | fcntl25 | LOCK | F_SETLEASE/F_GETLEASE write lease (F_WRLCK) |
 | fcntl26 | LOCK | F_SETLEASE/F_GETLEASE write lease (F_WRLCK) |
