@@ -434,7 +434,7 @@ class TellTest(unittest.TestCase):
         text = context["additionalContext"]
         self.assertLess(text.index("message 1:\nfirst"),
                         text.index("message 2:\nsecond"))
-        self.assertNotIn(tell.MAY_REPEAT, text)
+        self.assertNotIn(inbox.MAY_REPEAT, text)
         # Given, not yet read: queued and marked until the next hook of
         # this CLI.
         self.assertEqual(sorted(os.listdir(state + ".inbox")), names)
@@ -492,7 +492,7 @@ class TellTest(unittest.TestCase):
         code, out, _ = self.hook("prompt")
 
         text = json.loads(out)["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("message 1 " + tell.MAY_REPEAT + ":\nfirst", text)
+        self.assertIn("message 1 " + inbox.MAY_REPEAT + ":\nfirst", text)
         self.assertEqual(len(os.listdir(state + ".inbox")), 1)
 
     def test_a_hook_reads_nothing_while_a_drainer_holds_the_lock(self):

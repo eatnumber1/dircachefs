@@ -171,7 +171,6 @@ def tell_main(args, environ, stderr, popen):
     return 0
 
 
-MAY_REPEAT = inbox.MAY_REPEAT
 # The live reader's files beside STATE: the batch the last reader hook gave
 # and the CLI process it gave it to; the watcher's lock; and the CLI its last
 # wake was for.

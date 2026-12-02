@@ -150,8 +150,6 @@ DEFAULT_ADMISSION = shlex.join([
 # admission.py (EXTERNAL_TIMEOUT_S, 90 s, russ 2026-11-05, F485).
 ADMISSION_SECONDS = foreman.EXTERNAL_TIMEOUT_S
 BOOTSTRAP = "Do not call tools. Reply READY only."
-# What a turn is told of a message whose name the old mark held (answer 6).
-MAY_REPEAT = inbox.MAY_REPEAT
 # foreman-6..11 coordinator turns (~/.cache/dcfs/foreman-N.session.json.turns.
 # jsonl `result` events: (cache_read+cache_creation)/num_turns per turn) have a
 # median context of 425k-663k tokens per API call and a p90 of 780k-900k
