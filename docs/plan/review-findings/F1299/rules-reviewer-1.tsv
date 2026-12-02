@@ -1,0 +1,3 @@
+2026-12-01	F1299	1	rules-reviewer/unknown	blocker	docs	docs/rules/process/rules-review.md	docs/rules/process/escalate-to-main.md:43	never SendMessage to any foreman takes effect before the hooks are applied, leaving no route	could	open
+2026-12-01	F1299	1	rules-reviewer/unknown	blocker	docs	docs/rules/process/rules-review.md	docs/rules/process/escalate-to-main.md:52	"the sender never chooses the transport" is a reading of russ's question not marked as one	no	open
+2026-12-01	F1299	1	rules-reviewer/unknown	blocker	docs	docs/rules/agents/rules-homed-once.md	docs/plan/efforts/rules/brief.md:70	Church's standing brief restates the SendMessage route the rule now forbids	no	open
