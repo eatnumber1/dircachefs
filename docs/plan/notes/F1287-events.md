@@ -1,6 +1,7 @@
 # F1287(c): events that say the backing filesystem committed or wrote back
 
-Researched by: claude/claude-sonnet-5-5
+Researched by: claude-sonnet-5-5 (from the commit trailer; route and effort
+unknown, no run record found)
 Fact-checked by: agy/gemini-4-hydrogen-medium (2026-12-01): CHECKED, 43
 claims supported, 0 not supported, 0 cannot tell, on the note at 505d28ff5
 (run hamming-f1287i-factcheck)
@@ -9,8 +10,10 @@ Status: written by a writing worker (claude-sonnet-5-5) from kernel source
 read at Linux v6.18 and v6.12 and from one guest test, and fact-checked by a
 model of another family as
 [research notes](/docs/rules/process/research-notes-fact-checked.md) asks.
-The only changes after the checked text are this head and the red-run
-paragraph, which names the two mutated tests instead of their line numbers.
+The only changes after the checked text are this head, the red-run
+paragraph, which names the two mutated tests instead of their line numbers,
+and the two capture paragraphs, which name commit 865627f3e instead of the
+review tip.
 
 Question: which event can the dcfs daemon wait on that says the backing
 filesystem (ext4, xfs, btrfs) finished a journal or transaction commit, or
@@ -222,7 +225,7 @@ The test pins existing kernel behaviour, so no code of dcfs failed first. What
 shows the test can fail is a run with two deliberately wrong expectations (the
 wait is shorter than `commit - 1` seconds; the generation after the second
 change is `transid + 1`). The run was made on the test source of commit
-865627f3e (the source of the tip) with those two lines changed
+865627f3e with those two lines changed
 (in `WaitingForTheRunningTransidDoesNotForceIt`, `EXPECT_GE` became
 `EXPECT_LT`; in `ZeroDoesNotWaitForARunningTransaction`, the generation check
 `IsOkAndHolds(transid)` became `IsOkAndHolds(transid + 1)`) and the change then
@@ -256,8 +259,8 @@ the 4 s bound; the summary names both:
 With the right expectations all four cases pass, in a run that was executed,
 not served from the cache (`--nocache_test_results`; Bazel's line shows
 `Testing ...; 9s disk-cache, local`; the capture holds all of Bazel's output).
-It is a separate run, made at 19:23 on the same day on the tip's test source
-(865627f3e) with only `docs/testing.md` changed, with the same carriage
+It is a separate run, made at 19:23 on the same day on 865627f3e's test
+source with only `docs/testing.md` changed, with the same carriage
 return removal:
 
 ```capture=docs/plan/notes/F1287-events/captures/commit-test-green.txt
