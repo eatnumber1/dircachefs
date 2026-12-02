@@ -80,6 +80,17 @@ it and the paragraph after the list) are Church's reading, not russ's words
   commit that adds a helper no member uses adds it to that list. A test of a
   helper is excluded above even when the helper is a member: it checks the
   harness, and the dcfs tests that use the helper still check dcfs;
+- every file under `third_party/pynfs/` (row F1131 adds it), but its
+  `README.md` and `pynfs_tests_test.cc` (a test of a helper, excluded as
+  under `test/qemu/guest/`): `//test/qemu:pynfs_test` checks dcfs's NFS
+  locking behaviour, and that directory decides its verdict, by
+  `baseline.txt` (the outcomes accepted as the same on both exports),
+  `locking_tests.txt` (the tests it runs), the runner `pynfs_runner.cc`
+  with its request code `pynfs_tests.cc`/`.h`, `BUILD.bazel`,
+  `BUILD.pynfs` and any local patch of the pinned suite (Main's ruling of
+  2026-12-01, relayed by Saltzer, row F1317: third_party/pynfs "is a dcfs
+  test suite and belongs in the test-weakening members"; the list of files
+  is Church's reading);
 - every file under `formal/` (models, configurations, trace logs,
   `formal/known_bugs/`, `formal/limitations/`, `formal/coverage/`,
   `formal/trace_tests/`, `dcfs_modules_test.py`), but its `BUILD.bazel` and
