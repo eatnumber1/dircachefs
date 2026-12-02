@@ -3067,6 +3067,17 @@ class LineRuleTest(unittest.TestCase):
     def told_open(self, marks, *argv, pools="", readings=()):
         """What a refusal of a job on Claude week says after its reason.
 
+        The check is open_check's, which it expects to refuse.
+        """
+        code, _, err = self.open_check(
+            marks, *argv, pools=pools, readings=readings)
+        self.assertEqual(code, 1)
+        return err.splitlines()[1:]
+
+    def open_check(self, marks, *argv, pools="", readings=(),
+                   pool="Claude week"):
+        """A check of a job on `pool`: (exit, stdout, stderr).
+
         The pools are Claude week, over its line; Plus, a weekly pool of
         the provider openai; Two routes, a weekly pool of agy/claude and
         agy/gpt; Free, which has no meter and is marked as opencode; and
@@ -3092,14 +3103,13 @@ class LineRuleTest(unittest.TestCase):
         path = os.path.join(os.path.dirname(self.pools), "marks.json")
         with open(path, "w", encoding="utf-8") as f:
             f.write(marks)
-        err = io.StringIO()
+        out, err = io.StringIO(), io.StringIO()
         code = admission.main(
             ["check", "--pools", self.pools, "--history", self.history,
              "--reservations", self.ledger, "--availability", path,
-             "--now", "2026-11-04T12:00:00Z", "--pool", "Claude week",
-             "--priority", "3", *argv], io.StringIO(), err)
-        self.assertEqual(code, 1)
-        return err.getvalue().splitlines()[1:]
+             "--now", "2026-11-04T12:00:00Z", "--pool", pool,
+             "--priority", "3", *argv], out, err)
+        return code, out.getvalue(), err.getvalue()
 
     @staticmethod
     def marked(*keys, until=LATER):
@@ -3163,6 +3173,28 @@ class LineRuleTest(unittest.TestCase):
             self.told_open(self.marked(), pools=self.FIVE_HOUR,
                            readings=[reading("Plus", 0, 100.0)])[0],
             self.OPEN + "Two routes, Free, Local")
+
+    # What a refusal names as open is advice: a pool it cannot judge (here
+    # one whose config_dir is no path) costs the advice and nothing else.
+    NO_PATH = ('\n[[pool]]\nname = "Odd"\nkind = "weekly"\n'
+               'config_dir = 1\n')
+
+    def test_a_refusal_that_cannot_name_the_open_pools_stays_a_refusal(self):
+        code, _, err = self.open_check(self.marked(), pools=self.NO_PATH)
+
+        self.assertEqual(code, 1)
+        reason, said = err.splitlines()
+        self.assertIn("Claude week is at 71.0%, over its line", reason)
+        self.assertIn("admission: the pools open now could not be named (",
+                      said)
+
+    def test_an_admitted_job_is_admitted_whatever_the_other_pools_are(self):
+        code, out, err = self.open_check(
+            self.marked(), pools=self.NO_PATH, pool="Plus")
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("admitted: Plus", out)
+        self.assertIn("reservation: ", out)
 
     def test_marks_that_cannot_be_read_are_said_and_no_pool_is_named(self):
         said, = self.told_open("{")
