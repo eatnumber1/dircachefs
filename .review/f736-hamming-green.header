@@ -1,0 +1,5 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:dashboard_lanes_effort_test //tools/agents:dashboard_lanes_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-17
+Wed Dec  2 04:36:44 AM UTC 2026
+e91682af3e54d86c1ef2eede51b0d05957a2379d
+exit: 0
