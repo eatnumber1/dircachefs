@@ -6734,9 +6734,9 @@ def main(argv, environ=os.environ, reexec=os.execvpe):
         "wake, at every end of the run (finished, failed, crashed, or "
         "refused, a refusal before the agent starts included) and on an "
         "early refusal of a sweep's re-run (--deferred-id), but not on a "
-        "deferral or an interrupt, and under --no-defer too (default: "
-        "python3 -I deferred_launch.py sweep beside this file, when the "
-        "deferred directory exists)",
+        "deferral or a stop (SIGTERM or SIGINT), and under --no-defer too "
+        "(default: python3 -I deferred_launch.py sweep beside this file, "
+        "when the deferred directory exists)",
     )
     parser.add_argument(
         "--wake-cmd",

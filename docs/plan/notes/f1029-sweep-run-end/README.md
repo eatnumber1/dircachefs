@@ -39,10 +39,10 @@ The reviewed history is unchanged; every repair is a commit on top.
    catch), a refusal before the agent starts included (`run_foreman`
    returns a code, not whether the agent started), and `early_refusal` and
    `main`'s branch check, both before `run_foreman`, sweep only for a
-   sweep's re-run (`--deferred-id`). The
-   `--sweep-cmd` help, `tools/agents/README.md`, `sweep_at_run_end`'s
-   docstring and the comment of
-   `foreman_test.py:test_a_refused_run_starts_a_sweep_too` say so.
+   sweep's re-run (`--deferred-id`). The `--sweep-cmd` help,
+   `tools/agents/README.md` and `sweep_at_run_end`'s docstring say so; the
+   comment of `foreman_test.py:test_a_refused_run_starts_a_sweep_too` says
+   which refusals sweep.
 7. **The sweep's report is read without a timer.** `foreman_test.py:_reported`
    blocks on the fifo; Bazel's test timeout ends a sweep that never runs.
 8. **The zombie check waits for the exit.**
