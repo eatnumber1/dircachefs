@@ -1,0 +1,124 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //test/qemu:ltp_locks_test_ext4 --test_output=all --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-72
+code: 0
+date: 2026-12-01T16:34:06-08:00
+note: fcntl18 on the guest's native ext4: the tip's tree with docs/plan/notes/F1131/captures/ltp-fcntl18-native.patch applied to test/qemu/guest/ltp_locks_test.cc (diagnostic run, evidence for the README's cause of the fcntl18 failure)
+---
+INFO: Invocation ID: fb1f80d0-fcdd-4d9c-aadf-c686f46c5603
+INFO: Checking for file changes...
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //test/qemu:ltp_locks_test_ext4 (0 packages loaded, 0 targets configured)
+Analyzing: target //test/qemu:ltp_locks_test_ext4 (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //test/qemu:ltp_locks_test_ext4 (0 packages loaded, 60 targets configured, 1 aspect application).
+[1 / 1] no actions running
+[1,475 / 1,479] Compiling test/qemu/guest/ltp_locks_test.cc; 0s linux-sandbox, disk-cache
+[1,475 / 1,479] Compiling test/qemu/guest/ltp_locks_test.cc; 10s linux-sandbox, disk-cache
+[1,479 / 1,480] Testing //test/qemu:ltp_locks_test_ext4; 0s local
+[1,479 / 1,480] Testing //test/qemu:ltp_locks_test_ext4; 11s local
+[1,479 / 1,480] Testing //test/qemu:ltp_locks_test_ext4; 38s disk-cache, local
+INFO: From Testing //test/qemu:ltp_locks_test_ext4:
+==================== Test output for //test/qemu:ltp_locks_test_ext4:
+run-qemu.sh: guest timeout 840 s (TEST_TIMEOUT 900, TIMEOUT unset)
+boot: kernel 6.18.65-0-virt
+Running main() from gmock_main.cc
+[==========] Running 1 test from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 1 test from LtpLocks
+[ RUN      ] LtpLocks.EveryLockCaseRunsOnceOnTheDcfsMount
+NATIVE fcntl18 verdict=1 reason=exited 5
+fcntl18     0  TINFO  :  Using /tmp/test_tmpdir/native18/LTP_fcnz8mzNA as tmpdir (ext2/ext3/ext4 filesystem)
+fcntl18     0  TINFO  :  Enter block 1
+fcntl18     1  TPASS  :  Test F_GETLK: for errno EFAULT PASSED
+fcntl18     0  TINFO  :  Block 1 PASSED
+fcntl18     0  TINFO  :  Exit block 1
+fcntl18     0  TINFO  :  Enter block 2
+fcntl18     2  TPASS  :  Test F_GETLK: for errno EFAULT PASSED
+fcntl18     0  TINFO  :  Block 2 PASSED
+fcntl18     0  TINFO  :  Exit block 2
+fcntl18     0  TINFO  :  Enter block 3
+fcntl18     3  TBROK  :  external/+http_archive+ltp/lib/tst_sig.c:234: unexpected signal SIGSEGV(11) received (pid = 457).
+fcntl18     4  TBROK  :  external/+http_archive+ltp/lib/tst_sig.c:234: Remaining cases broken
+fcntl18     3  TFAIL  :  external/+http_archive+ltp/testcases/kernel/syscalls/fcntl/fcntl18.c:139: child returned bad exit status
+fcntl18     0  TINFO  :  Block 3 FAILED
+fcntl18     0  TINFO  :  Exit block 3
+fcntl18     0  TWARN  :  external/+http_archive+ltp/lib/tst_tmpdir.c:340: tst_rmdir: rmobj(/tmp/test_tmpdir/native18/LTP_fcnz8mzNA) failed: unlinkat(/tmp/test_tmpdir/native18/LTP_fcnz8mzNA) failed; errno=2: ENOENT
+
+ltp: fcntl05 pass 0.0
+ltp: fcntl09 pass 0.0
+ltp: fcntl10 pass 0.0
+ltp: fcntl11 pass 0.0
+ltp: fcntl13 pass 0.0
+ltp: fcntl14 pass 21.7
+ltp: fcntl15 pass 0.1
+ltp: fcntl16 pass 0.1
+ltp: fcntl17 pass 0.0
+ltp: fcntl18 fail 0.0
+ltp: fcntl18 exited 5:
+  | fcntl18     0  TINFO  :  Using /mnt/ltp-locks/fcntl18/LTP_fcnTL4gPg as tmpdir (fuse filesystem)
+  | fcntl18     0  TINFO  :  Enter block 1
+  | fcntl18     1  TPASS  :  Test F_GETLK: for errno EFAULT PASSED
+  | fcntl18     0  TINFO  :  Block 1 PASSED
+  | fcntl18     0  TINFO  :  Exit block 1
+  | fcntl18     0  TINFO  :  Enter block 2
+  | fcntl18     2  TPASS  :  Test F_GETLK: for errno EFAULT PASSED
+  | fcntl18     0  TINFO  :  Block 2 PASSED
+  | fcntl18     0  TINFO  :  Exit block 2
+  | fcntl18     0  TINFO  :  Enter block 3
+  | fcntl18     3  TBROK  :  external/+http_archive+ltp/lib/tst_sig.c:234: unexpected signal SIGSEGV(11) received (pid = 10750).
+  | fcntl18     4  TBROK  :  external/+http_archive+ltp/lib/tst_sig.c:234: Remaining cases broken
+  | fcntl18     3  TFAIL  :  external/+http_archive+ltp/testcases/kernel/syscalls/fcntl/fcntl18.c:139: child returned bad exit status
+  | fcntl18     0  TINFO  :  Block 3 FAILED
+  | fcntl18     0  TINFO  :  Exit block 3
+  | fcntl18     0  TWARN  :  external/+http_archive+ltp/lib/tst_tmpdir.c:340: tst_rmdir: rmobj(/mnt/ltp-locks/fcntl18/LTP_fcnTL4gPg) failed: unlinkat(/mnt/ltp-locks/fcntl18/LTP_fcnTL4gPg) failed; errno=2: ENOENT
+ltp: fcntl19 pass 0.0
+ltp: fcntl20 pass 0.0
+ltp: fcntl21 pass 0.0
+ltp: fcntl22 pass 0.0
+ltp: fcntl23 pass 0.0
+ltp: fcntl24 pass 0.0
+ltp: fcntl25 pass 0.1
+ltp: fcntl26 pass 0.1
+ltp: fcntl27 pass 0.0
+ltp: fcntl32 pass 0.0
+ltp: fcntl33 pass 0.1
+ltp: fcntl34 pass 0.3
+ltp: fcntl36 pass 7.3
+ltp: flock01 pass 0.1
+ltp: flock02 pass 0.0
+ltp: flock03 pass 0.0
+ltp: flock04 pass 0.1
+ltp: flock06 pass 0.0
+ltp: flock07 pass 1.0
+ltp: SUMMARY cases=29 pass=28 fail=1 skip=0 seconds=31.4
+ltp: dcfs out-of-band warnings: 0
+[       OK ] LtpLocks.EveryLockCaseRunsOnceOnTheDcfsMount (31818 ms)
+[----------] 1 test from LtpLocks (31830 ms total)
+
+[----------] Global test environment tear-down
+[==========] 1 test from 1 test suite ran. (31850 ms total)
+[  PASSED  ] 1 test.
+COST cpu_us=19698108 reads=6 writes=342 sectors_read=48 sectors_written=2744 flushes=49 dcfs_reads=6 dcfs_writes=97 dcfs_read_bytes=24576 dcfs_write_bytes=405504 dcfs_vfs_reads=? dcfs_vfs_read_bytes=? dcfs_vfs_writes=? dcfs_vfs_write_bytes=?
+MEM total=608044 min_avail=410140 peak_used=197904 peak_cached=87392 peak_anon=3540 peak_shmem=86332 peak_ramdisks=0 peak_shmem_other=86332 peak_slab=10224 dcfs_hwm=8620 top=dcfs:454:8620 samples=199 up=34.73 reclaim_scans=0 slabs_scanned=0
+DCFS-TEST-EXIT=0
+[   35.127306] reboot: Restarting system
+run-qemu.sh: load-starved: the host had a task waiting for a CPU for 20% or more of this run's wall time (host CPU pressure 8.3 s (22% of the wall)): a timeout or a slow run here is the host's load
+
+run-qemu.sh: time: guest wall 37.2 s, host CPU 33.4 s (user 30.7, system 2.6), host CPU pressure 8.3 s (22% of the wall)
+run-qemu.sh: cost: dcfs CPU 19.698 s (context: no line for //test/qemu:ltp_locks_test_ext4 in cpu_budgets.txt)
+run-qemu.sh: cost: disk I/O 6 reads, 342 writes, 48 sectors read, 2744 sectors written, 49 flushes; dcfs caused 6 reads (24576 bytes), 97 writes (405504 bytes) (no line for //test/qemu:ltp_locks_test_ext4 in io_budgets.txt)
+run-qemu.sh: guest memory: -m 640, MemTotal 593 MiB, peak in use 193 MiB, lowest MemAvailable 400 MiB
+== RESULT: PASS (37.168s) [load-starved] ==
+================================================================================
+INFO: Found 1 test target...
+Target //test/qemu:ltp_locks_test_ext4 up-to-date:
+  bazel-bin/test/qemu/ltp_locks_test_ext4
+INFO: Elapsed time: 53.318s, Critical Path: 49.33s
+INFO: 6 processes: 213 action cache hit, 2 disk cache hit, 2 internal, 1 linux-sandbox, 2 local.
+INFO: Build completed successfully, 6 total actions
+//test/qemu:ltp_locks_test_ext4                                          PASSED in 38.6s
+
+Executed 1 out of 1 test: 1 test passes.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
