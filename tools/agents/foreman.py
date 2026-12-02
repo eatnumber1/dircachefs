@@ -6480,10 +6480,12 @@ def sweep_at_run_end(args, environ):
     a sweep, which start_sweep leaves waiting for this process to exit. An
     event, not a timer; the sweep starts at most one launch per bucket.
 
-    Callers: main, at every end of run_foreman but a deferral (finished,
-    failed, crashed, or refused, a refusal before the agent starts
-    included: run_foreman returns a code, not whether the agent started,
-    and a sweep that finds nothing freed costs one walk of the folder);
+    Callers: main, at every end of run_foreman but a deferral or a stop
+    (finished, failed, crashed, or refused, a refusal before the agent
+    starts included: run_foreman returns a code, not whether the agent
+    started, and a sweep that finds nothing freed costs one walk of the
+    folder; a stop is SIGTERM or SIGINT, whose handler,
+    stop_running_children, raises SystemExit, which main does not catch);
     main again at the branch check's refusal (before run_foreman), and
     early_refusal, both only for a sweep's re-run (--deferred-id), whose
     bucket's turn must not be wasted. A launch deferred again frees

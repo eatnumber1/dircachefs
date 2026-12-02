@@ -34,7 +34,9 @@ The reviewed history is unchanged; every repair is a commit on top.
    that gate. The test is
    `foreman_test.py:test_a_no_defer_run_sweeps_an_existing_deferred_directory`.
 6. **Which refusals sweep.** `main` sweeps at every end of `run_foreman` but
-   a deferral, a refusal before the agent starts included (`run_foreman`
+   a deferral or a stop (SIGTERM or SIGINT, whose handler,
+   `stop_running_children`, raises `SystemExit`, which `main` does not
+   catch), a refusal before the agent starts included (`run_foreman`
    returns a code, not whether the agent started), and `early_refusal` and
    `main`'s branch check, both before `run_foreman`, sweep only for a
    sweep's re-run (`--deferred-id`). The
