@@ -161,7 +161,7 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
         capture [evidence from
         captures](/docs/rules/process/evidence-from-captures.md) allows the
         new tests-only commit, and no earlier capture is deleted to make
-        room for it (Main's ruling of 2026-12-01, row F1308: "Never delete
+        room for it (Main's ruling of 2026-12-01, row F1332: "Never delete
         evidence to satisfy a count"). The keep ref is under
         `refs/keep/<branch>/`, and, as after a reword, no tracked text
         cites the hash of a commit the split rebuilds, and a standing

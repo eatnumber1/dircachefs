@@ -107,7 +107,7 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   none for a change with none, Main's ruling of 2026-12-01); a run that backs
   another claim the change states (a diagnostic run, a mutation red), its header
   marked purpose: diagnostic, is not counted, and evidence is never deleted to
-  satisfy the count (Main's reading and ruling, 2026-12-01, row F1308).
+  satisfy the count (Main's reading and ruling, 2026-12-01, row F1332).
   [process](/docs/rules/process/evidence-from-captures.md)
 - A coordinator claims a lane in `~/.cache/dcfs/lane-owners.md` before using it
   and records its return; a lane with an open claim is never taken without its
