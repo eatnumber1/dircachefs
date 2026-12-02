@@ -3674,8 +3674,8 @@ qemu_cc_test(
         # docs/plan/notes/24.7-fault-lookup-xfs/captures/
         # green-53f870f2c-fault_lookup_test_xfs.log, which shows the 103,
         # not the 143); at 320 btrfs peaks 151 (109 + 42), ext4 and xfs
-        # less, and reclaim_scans=0 (1 run each, 6.18.65): uncaptured
-        # measurements of the commit that raised the memory to 320
+        # less, and reclaim_scans=0 (1 run each, 6.18.65): measurements with no
+        # committed capture, of the commit that raised the memory to 320
         # (docs/plan/notes/24.7-fault-lookup-xfs.md). So the allowance
         # rule (test/qemu/README.md) gives 151 + 128 = 279, rounded to 320.
         mem = 320,
