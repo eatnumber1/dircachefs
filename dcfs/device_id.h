@@ -45,8 +45,11 @@ struct DeviceId {
   static absl::StatusOr<DeviceId> Parse(std::string_view data);
 
   // Renders the uuid in canonical 8-4-4-4-12 hex, with "/subvol=<N>"
-  // appended when subvol_id is nonzero. For log and error messages only;
-  // not parseable by Parse().
+  // appended when subvol_id is nonzero. Not parseable by Parse(). The uuid
+  // part is the form the kernel's %pU prints, and callers may compare against
+  // it: test/qemu/guest/kernel_facts_btrfs_commit_test.cc looks for it in the
+  // btrfs_transaction_commit trace line, so a change of this form breaks
+  // that test.
   std::string ToString() const;
 };
 
