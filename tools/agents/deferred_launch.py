@@ -75,19 +75,16 @@ EXIT_DEFERRED = 4
 CLAIM_SECONDS = 600
 # The idle episodes already told of, by record (idle_pools).
 IDLE_TOLD = ".idle-told.json"
-# The lock sweep holds over the idle telling and record walk, and
-# the record writers hold over their load and write (remove, update_reason)
-# and the cancel over its load, removal and tell: the load of a record, the
-# claim (`tried_at`) and the start must not interleave with another sweep's,
-# or the job runs twice or a claim is lost, two sweeps must not both tell of
-# one idle episode, and a rewrite must not replace a record a sweep has
-# loaded or put one back that has ended. main runs admit_waiting
-# (start_admitted waits for the foreman it starts) before taking this lock:
-# that foreman's remove/update_reason must take it while the wait runs, so
-# holding it there would deadlock. A holder never takes it again, so the
-# inner writers (_remove, _update_reason) assume it is held (flock(2): a
-# blocking LOCK_EX waits for the holder, and the kernel drops it when the
-# holder dies).
+# The lock sweep holds over the idle telling and record walk, and the record
+# writers hold over their load and write (remove, update_reason), and the
+# cancel over its load, removal and tell: the load of a record, the claim
+# (`tried_at`) and the start must not interleave with another sweep's, or the
+# job runs twice, a claim is lost, two sweeps tell of one idle episode, or a
+# rewrite replaces a record a sweep has loaded or put one back that has
+# ended. main runs admit_waiting before taking this lock: start_admitted
+# waits for the foreman it starts, whose remove/update_reason must take it,
+# so holding it there would deadlock. A holder never takes it again, so the
+# inner writers (_remove, _update_reason) assume it is held.
 LOCK = ".sweep.lock"
 # The environment of the launcher that a re-run needs, so that its end wakes
 # the launcher and not the sweep's own unit.
