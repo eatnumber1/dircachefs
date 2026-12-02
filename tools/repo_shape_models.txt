@@ -183,6 +183,12 @@ gap: flight_recorder | formal/flight_recorder.tla is written before its code (S1
 admission | tools/agents/admission.py, tools/agents/admission_policy.py | formal/admission_one_slot.tla | -
 gap: admission | formal/admission_one_slot.tla models the limit on running jobs, with no trace (admission.py emits no events a trace spec could replay); the quota rule is stateless and has no model (F1276 deleted the models of the reservations in points, the pacing and the chains with their code); overshoot from a foreman in a lane sandbox (its own PID namespace) is not modelled and stays row F531's
 
+# The deferred launches: one JSON file per launch a full pool deferred, which
+# sweeps and the runs they start read, rewrite and remove.
+# formal/deferred_record.tla models one record: its job starts at most once.
+deferred_launch | tools/agents/deferred_launch.py | formal/deferred_record.tla | -
+gap: deferred_launch | deferred_launch.py emits no events a trace spec could replay; //tools/agents:foreman_test and //tools/agents:deferred_launch_test drive a record's removal against its writes
+
 # The admission reservation ledger: one JSON file rewritten under a flock at
 # every check. formal/admission_holder_release.tla models the release of a
 # reservation whose holder is dead (Ledger.release_dead), and

@@ -11952,6 +11952,41 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertIn("cancelled", err)
         self.assertEqual(self._calls(), [], "nothing started")
 
+    def test_two_reruns_of_one_record_start_the_job_once(self):
+        # F1305: a rerun that waits for admission past its record's claim
+        # may be started a second time. Both pass their checks and both
+        # reach the record's removal: the one that removes it starts the
+        # job, and the other is refused with nothing started.
+        import deferred_launch
+        _, _, (record,) = self._deferring(
+            reserve_entry(10.0), **self._go_jobs())
+        self.assertEqual(self._calls(), [], "the deferred run started")
+        remove = deferred_launch.remove
+        other = []
+
+        def removed_by_the_other_first(dir_, ident):
+            # The first rerun is here, its checks passed. The other now
+            # runs to its end: it passes its checks and removes the
+            # record before the first does.
+            if not other:
+                other.append(None)
+                other[0] = self._deferring(
+                    reserve_entry(10.0), deferred_id=record["id"],
+                    out_dir=os.path.join(self.root, "other-out"))
+            return remove(dir_, ident)
+
+        with mock.patch.object(deferred_launch, "remove",
+                               removed_by_the_other_first):
+            code, err, records = self._deferring(
+                reserve_entry(10.0), deferred_id=record["id"])
+
+        started = self._runs()
+        self.assertEqual(other[0][0], 0, other[0][1])
+        self.assertEqual((code, records), (2, []), err)
+        self.assertIn(f"the deferred launch {record['id']} was cancelled",
+                      err)
+        self.assertEqual(len(started), 1, started)
+
     def test_a_check_that_gives_no_answer_is_refused_not_deferred(self):
         cases = {
             "admission exits 0 without admitted":

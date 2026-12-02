@@ -81,6 +81,7 @@ Contents:
     answer](README-admission-join-withdraw.md)
 31. [The gate-order model](README-gate-order.md)
 32. [The merge-queue model](README-merge_queue.md)
+33. [The deferred-record model](README-deferred-record.md)
 
 ## Running it
 

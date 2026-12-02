@@ -184,6 +184,41 @@ tlc_test(
     expect_violation = "Invariant RefusedNeverServed is violated",
 )
 
+# A deferred launch's record (F1305): a write of the record happens only
+# while the record is still there, so the job starts at most once however
+# many runs of it the sweeps start.
+tlc_test(
+    name = "deferred_record_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "MC_deferred_record.cfg",
+    spec = "deferred_record.tla",
+)
+
+tlc_test(
+    name = "known_bug_deferred_record_sweep_write_back_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/deferred_record_sweep_write_back.cfg",
+    spec = "deferred_record.tla",
+    expect_violation = "Invariant StartsOnce is violated",
+)
+
+tlc_test(
+    name = "known_bug_deferred_record_refusal_write_back_test",
+    resources = "small",
+    workers = 1,
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/deferred_record_refusal_write_back.cfg",
+    spec = "deferred_record.tla",
+    expect_violation = "Invariant StartsOnce is violated",
+)
+
 # The release of a reservation whose holder died (F1202): the holders
 # are read before the running jobs, so a starter that launches its job and
 # exits between the two reads cannot lose the running job's reservation,
