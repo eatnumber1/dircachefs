@@ -813,17 +813,21 @@ it and the paragraph after the list) are Church's reading, not russ's words
   commit that adds a helper no member uses adds it to that list. A test of a
   helper is excluded above even when the helper is a member: it checks the
   harness, and the dcfs tests that use the helper still check dcfs;
-- every file under `third_party/pynfs/` (row F1131 adds it), but its
-  `README.md` and `pynfs_tests_test.cc` (a test of a helper, excluded as
-  under `test/qemu/guest/`): `//test/qemu:pynfs_test` checks dcfs's NFS
-  locking behaviour, and that directory decides its verdict, by
-  `baseline.txt` (the outcomes accepted as the same on both exports),
-  `locking_tests.txt` (the tests it runs), the runner `pynfs_runner.cc`
-  with its request code `pynfs_tests.cc`/`.h`, `BUILD.bazel`,
-  `BUILD.pynfs` and any local patch of the pinned suite (Main's ruling of
+- every file under `third_party/pynfs/`, which the change of row F1131
+  (not yet on `main`) adds, but its `README.md` and its `BUILD.bazel`
+  (the next bullet). That directory is to hold what decides the verdict
+  of the guest test that runs the pinned pynfs suite against an NFS
+  export of dcfs: the outcomes accepted as the same with and without
+  dcfs, the list of tests it runs, the runner, and any local patch of the
+  suite; so a weakening there weakens a dcfs test (Main's ruling of
   2026-12-01, relayed by Saltzer, row F1317: third_party/pynfs "is a dcfs
-  test suite and belongs in the test-weakening members"; the list of files
-  is Church's reading);
+  test suite and belongs in the test-weakening members"). The tests of
+  the runner's own code are members too, unlike a test of a helper under
+  `test/qemu/guest/`: they pin how the runner judges an outcome against
+  the accepted ones, and loosening them weakens the suite as an edit of
+  those outcomes does (Main, 2026-12-01, row F1317). That the rest of the
+  directory counts, and `README.md` and `BUILD.bazel` do not, is Church's
+  reading;
 - every file under `formal/` (models, configurations, trace logs,
   `formal/known_bugs/`, `formal/limitations/`, `formal/coverage/`,
   `formal/trace_tests/`, `dcfs_modules_test.py`), but its `BUILD.bazel` and
@@ -838,18 +842,20 @@ it and the paragraph after the list) are Church's reading, not russ's words
   `MC_lifetime.cfg` and `Trace.tla` are members), and the trees
   `formal/spec_check/`, `formal/testdata/`, `formal/testonly/` and
   `formal/trace_tests/testdata/`;
-- in a `BUILD.bazel` or `.bzl` file under `test/qemu/` or `formal/`, a test
-  target is a member when any one of its tests is a member test above: its
-  guest script, the tests in its own `srcs`, its spec, configuration or
-  trace log. A `qemu_cc_test` with empty `srcs` is classified by the `srcs`
-  of the `alwayslink` `cc_library` in its direct `deps` (`:setid_diff_lib_*`
-  and `:removed_test_lib` hold members; `:kernel_facts_lib`,
-  `:kernel_facts_btrfs_commit_lib` and `:tcg_boot_lib` do not). A helper
-  library in `deps`, a file in `data` (a golden or an expected list) and
-  `dcfs = True` classify nothing, so
-  `golden_test` and `guest_test`, whose tests are tests of helpers, are not
-  members. The native runs (`xfstests_*_native_test_*`, `xfstests_native=1`)
-  run no dcfs and are not members. Such a file is a member only through
+- in a `BUILD.bazel` or `.bzl` file under `test/qemu/`, `formal/` or
+  `third_party/pynfs/`, a test target is a member when any one of its
+  tests is a member test above: its guest script, the tests in its own
+  `srcs`, its spec, configuration or trace log; and the guest test that
+  runs the pynfs suite is a member, since `third_party/pynfs/` decides its
+  verdict (row F1317). A `qemu_cc_test` with empty `srcs` is classified
+  by the `srcs` of the `alwayslink` `cc_library` in its direct `deps`
+  (`:setid_diff_lib_*` and `:removed_test_lib` hold members;
+  `:kernel_facts_lib`, `:kernel_facts_btrfs_commit_lib` and `:tcg_boot_lib`
+  do not). A helper library in `deps`, a file in `data` (a golden or an
+  expected list) and `dcfs = True` classify nothing, so `golden_test` and
+  `guest_test`, whose tests are tests of helpers, are not members. The
+  native runs (`xfstests_*_native_test_*`, `xfstests_native=1`) run no dcfs
+  and are not members. Such a file is a member only through
   those targets.
 
 Any other path is outside the members (the rest of `test/qemu/`: the
