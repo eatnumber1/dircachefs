@@ -6466,13 +6466,13 @@ def start_sweep(command, environ):
 def sweep_at_run_end(args, environ):
     """A run's end frees quota the deferred launches wait for (F1029): start
     a sweep, which start_sweep leaves waiting for this process to exit. An
-    event, not a timer; the sweep starts at most one launch per bucket, and a
-    launch it starts that is deferred again ends without a sweep (the
-    function main).
+    event, not a timer; the sweep starts at most one launch per bucket, and
+    a launch it starts that is deferred again ends without a sweep: main
+    starts one only for an end that is not a deferral.
 
-    Returns start_sweep's write end (None when there is no sweep): a raw
-    descriptor this function never closes, so the fd stays open until the
-    process exits, which releases the sweep."""
+    Returns start_sweep's write end (None when there is no sweep). The
+    caller must neither close nor keep this raw fd: leave it open until
+    process exit releases the sweep."""
     command = sweep_command(args, environ)
     if command:
         return start_sweep(command, environ)
