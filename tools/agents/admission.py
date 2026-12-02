@@ -914,11 +914,71 @@ def line_refusal(pool, history, job, now):
     return quota_refusal(pool, reading, waited_on(job), now)
 
 
-def open_pools(pools, history, now):
-    """The names of the pools a worker's job would pass the quota rule on now,
-    for a refusal to name."""
-    return [pool["name"] for pool in pools
-            if line_refusal(pool, history, {}, now) is None]
+def _draws(pool):
+    """The providers and routes whose jobs draw `pool`, in lower case."""
+    return {name.lower() for name in
+            (*pool.get("providers", ()), *pool.get("routes", ()))}
+
+
+def marked_out(pool, marks, now):
+    """Whether live marks cover every provider and route of `pool`.
+
+    `marks` is a model_chain.Availability. The pool's `mark`, the key its
+    own refusals are marked under, counts with them, and the job asked
+    for is no deciding review, so a provider's non-deciding mark covers
+    it. A pool that names none of them is covered by no mark.
+    """
+    keys = [mark_entry(name) for name in sorted(_draws(pool))]
+    if pool.get("mark"):
+        keys.append(pool["mark"])
+    return bool(keys) and all(
+        marks.blocking(key, now, deciding=False) for key in keys)
+
+
+def open_pools(pools, history, now, marks, running, slots):
+    """The pools a worker's job could start on now, for a refusal to name.
+
+    A pool admits when it passes the quota rule, has a slot free (`running`
+    and `slots` as admit counts them, `slots` by pool name) and is not
+    marked_out. A job on a provider draws every pool of it, so a pool is
+    named only when every pool that shares a provider or route with it
+    admits too.
+    """
+    admitting = [
+        pool for pool in pools
+        if not marked_out(pool, marks, now)
+        and concurrency_refusal(
+            pool, running, slots.get(pool["name"], 0)) is None
+        and line_refusal(pool, history, {}, now) is None]
+    return [pool for pool in admitting
+            if all(other in admitting for other in pools
+                   if _draws(other) & _draws(pool))]
+
+
+def open_lines(pools, history, now, availability, running, slots):
+    """What a refusal says of the pools open to a worker's job now.
+
+    Lines for admission to print: the open_pools by name; those of them
+    that no meter reads (a zero-length window, zero_windows), which have
+    no line and stay open until a refusal marks their provider; or, when
+    the marks file `availability` cannot be read, that and no pool.
+    """
+    try:
+        marks = model_chain.Availability(availability)
+    except model_chain.ChainError as error:
+        return ["cannot read the marks (%s), so the pools open now are not "
+                "named" % error]
+    listed = open_pools(pools, history, now, marks, running, slots)
+    if not listed:
+        return []
+    lines = ["pools open to a worker's job now: %s"
+             % ", ".join(pool["name"] for pool in listed)]
+    unread = [pool["name"] for pool in listed
+              if pool.get("window_seconds") == 0]
+    if unread:
+        lines.append("open only because no meter reads it, until a refusal "
+                     "marks it: %s" % ", ".join(unread))
+    return lines
 
 
 def pick_view(model, pools, history, ledger_body, measurements, running, now,
@@ -1946,6 +2006,12 @@ def _check(args, stdout, stderr, replay):
                 ledger, judged, history, job,
                 running + job["admitted_running"], locked_now, key, owner,
                 provider, holder=holder, hold_slots=args.hold_slot)
+            # What a refusal names as open counts slots on every pool of
+            # the login, read under the same lock as the decision.
+            mine = account_pools(pools, args.account)
+            others = dict(job)
+            if not decision.admitted:
+                set_slots(ledger, key, others, mine, own=holder)
     except (OSError, ValueError, KeyError, TypeError) as error:
         print("admission: reservation accounting gave no answer (%s: %s): "
               "refused" % (type(error).__name__, error), file=stderr)
@@ -1956,11 +2022,12 @@ def _check(args, stdout, stderr, replay):
         history))
     if not decision.admitted:
         print("admission: %s" % decision.reason, file=stderr)
-        names = open_pools(account_pools(pools, args.account),
-                           history, locked_now)
-        if names:
-            print("admission: pools open to a worker's job now: %s"
-                  % ", ".join(names), file=stderr)
+        for line in open_lines(
+                mine, history, locked_now,
+                model_chain.state_path(args.availability, os.environ),
+                running + others["admitted_running"],
+                others["reserved_slots"]):
+            print("admission: %s" % line, file=stderr)
         return 1
     for line in _admitted_lines(args):
         print(line, file=stdout)

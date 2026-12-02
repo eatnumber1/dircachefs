@@ -1530,10 +1530,15 @@ python3 -I tools/agents/admission.py cancel ID [--running-from-proc ROOT] \
 
 Whether a job or a coordinator's turn may start now (F430, F494, F1276).
 Exit 0 and `admitted`, or exit 1 and the reason on stderr; a plain `check`
-adds a second line naming the pools open to a worker's job now. Each pool
-of the job is asked three things: its concurrency limit, one screen at a
-time on a pool no chain draws, and the one quota rule, the pool's latest
-meter reading against its line ("The quota rule" below;
+adds a second line naming the pools open to a worker's job now (F1309): a
+pool under its line, with a slot free, whose providers and routes are not
+all marked exhausted (the marks of `model_chain.py`), and beside no pool of
+the same provider or route that refuses. A third line names those of them
+that no meter reads, which have no line and stay open until a refusal marks
+their provider; marks that cannot be read are said, and no pool is named.
+Each pool of the job is asked three things: its concurrency limit, one
+screen at a time on a pool no chain draws, and the one quota rule, the
+pool's latest meter reading against its line ("The quota rule" below;
 [the rule](../../docs/rules/process/pace-claude-quota.md)). Nothing is
 priced or reserved in points, and no job is exempt. `check` still accepts,
 and ignores, the flags of the rules before it (`admission.IGNORED_FLAGS`:
