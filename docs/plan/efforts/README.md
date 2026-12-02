@@ -55,6 +55,10 @@ Live state is never written into it; each foreman reads it where it lives:
 - Your branches, runs and waits: your handoff file, outside the repository.
 - Main's messages override all three.
 
+Read files with the Read tool, not cat, sed or head in Bash; sessions with
+no approval surface refuse Bash reads (Main, 2026-12-01: three coordinators,
+Hopper, Floyd and Milner, were refused that week and stopped).
+
 ## Backlogs (no foreman yet)
 
 | Backlog | Note |
