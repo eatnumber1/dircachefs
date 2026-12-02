@@ -3327,9 +3327,11 @@ def effort_decision_groups(rows):
 def effort_meter(path, since, until, known_pools):
     """Return the meter-rise section lines for one pools-history file.
 
-    A pool with any invalid row, or with fewer than two in-window readings,
-    is named as unmeasurable, so a broken record does not vanish into a
-    count: a dropped reading could only lower the pool's rise.
+    A pool with an invalid row whose time is unknown or inside the window,
+    or with fewer than two in-window readings, is named as unmeasurable, so
+    a broken record does not vanish into a count: a dropped in-window
+    reading could only lower the pool's rise. A row outside the window takes
+    no part in the rise, so an invalid one is only counted as skipped.
     """
     lines = [
         "1. Meter rise",
@@ -3374,8 +3376,9 @@ def effort_meter(path, since, until, known_pools):
 def effort_meter_readings(rows, since, until, known_pools):
     """Collect in-window readings per pool; name pools with invalid rows.
 
-    A row's pool name is read before the rest of the row is validated,
-    so a torn or bad row still names the pool it broke.
+    A row's pool name and time are read before the rest of the row is
+    validated, so a torn or bad row still names the pool it broke; a bad
+    row whose time is outside the window breaks no pool.
     """
     readings = {name: [] for name in known_pools}
     broken = set()
@@ -3386,6 +3389,7 @@ def effort_meter_readings(rows, since, until, known_pools):
             pool = row.get("pool")
             if isinstance(pool, str):
                 name = pool
+        when = None
         try:
             if name is None:
                 raise ValueError("pool is not a name")
@@ -3396,7 +3400,9 @@ def effort_meter_readings(rows, since, until, known_pools):
         except (KeyError, ValueError, TypeError, AttributeError):
             skipped += 1
             if name is not None:
-                broken.add(name)
+                readings.setdefault(name, [])
+                if when is None or since <= when <= until:
+                    broken.add(name)
             continue
         readings.setdefault(name, [])
         if since <= when <= until:
