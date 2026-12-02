@@ -3538,8 +3538,8 @@ qemu_cc_test(
     dcfs = True,
     disks = LTP_LOCKS_DISKS,
     deps = [
-        ":ltp_case_name",
         ":guest",
+        ":ltp_case_name",
         "//dcfs:status",
         "//dcfs:subprocess",
         "//dcfs:syscalls",

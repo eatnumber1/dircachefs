@@ -13,7 +13,6 @@
 // //test/qemu:ltp_locks_initramfs_test fails on from the built initramfs),
 // a case that could not be run, or one that produced no verdict.
 
-#include <fcntl.h>
 #include <sys/stat.h>
 
 #include "test/qemu/guest/guest.h"
@@ -25,6 +24,7 @@
 // include-cleaner attributes CLOCK_MONOTONIC to this header, not <ctime>.
 #include <bits/time.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <ctime>
 #include <memory>

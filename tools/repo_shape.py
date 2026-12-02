@@ -3768,6 +3768,23 @@ LTP_FCNTL15_FACTS = (
 )
 
 
+def ltp_read_build(root, path, rule, fix):
+    """The text and parse tree of the Bazel file `path` of the LTP overlay,
+    and the problems that stop it: a file the check cannot read, or that
+    does not parse, is a problem, not a pass (`fix` says what to do)."""
+    text = read_text_or_none(root, path)
+    if text is None:
+        return None, None, [problem(
+            path, "is missing or unreadable, so the LTP overlay cannot be "
+            "read", fix, rule)]
+    try:
+        return text, ast.parse(text), []
+    except (SyntaxError, ValueError) as error:
+        return None, None, [problem(
+            path, "does not parse, so the overlay cannot be read: %s" % error,
+            "make it parse", rule)]
+
+
 def ltp_overlay(root):
     """F1131: the LTP pin's overlay (third_party/ltp/) is well formed: its
     BUILD file wraps at 80 columns, its pkg-config stub is an in-tree C++
@@ -3775,13 +3792,11 @@ def ltp_overlay(root):
     written and compiled in the genrule), and the README's fcntl15 MAP
     entry says what fcntl15.c asserts; a file the check cannot read is a
     problem, not a pass."""
-    build = read_text_or_none(root, LTP_BUILD)
-    if build is None:
-        return [problem(
-            LTP_BUILD, "is missing or unreadable, so the LTP overlay "
-            "cannot be read", "restore it, or change ltp_overlay in "
-            "tools/repo_shape.py with the new shape", LTP_PIN_RULE)]
-    problems = []
+    build, tree, problems = ltp_read_build(
+        root, LTP_BUILD, LTP_PIN_RULE, "restore it, or change ltp_overlay in "
+        "tools/repo_shape.py with the new shape")
+    if problems:
+        return problems
     for number, line in enumerate(build.splitlines(), 1):
         if len(line) > 80:
             problems.append(problem(
@@ -3789,12 +3804,6 @@ def ltp_overlay(root):
                 "line %d is %d columns, over the 80-column limit" % (
                     number, len(line)),
                 "wrap it to 80 columns", LTP_WRAP_RULE))
-    try:
-        tree = ast.parse(build)
-    except (SyntaxError, ValueError) as error:
-        return [problem(
-            LTP_BUILD, "does not parse, so the stub cannot be read: %s"
-            % error, "make it parse", LTP_PIN_RULE)]
     problems.extend(ltp_stub_target(root))
     problems.extend(ltp_stub_genrule(tree))
     problems.extend(ltp_map_entry(read_text_or_none(root, LTP_README)))
@@ -3804,18 +3813,11 @@ def ltp_overlay(root):
 def ltp_stub_target(root):
     """The pkg-config stub of the LTP overlay is an in-tree C++ cc_binary
     named pkg_config whose .cc srcs are in the tree."""
-    problems = []
-    build = read_text_or_none(root, LTP_STUB_BUILD)
-    if build is None:
-        return [problem(
-            LTP_STUB_BUILD, "is missing or unreadable",
-            "restore the in-tree pkg_config target", LTP_STUB_RULE)]
-    try:
-        stub_tree = ast.parse(build)
-    except (SyntaxError, ValueError) as error:
-        return [problem(
-            LTP_STUB_BUILD, "does not parse: %s" % error,
-            "make it parse", LTP_STUB_RULE)]
+    _, stub_tree, problems = ltp_read_build(
+        root, LTP_STUB_BUILD, LTP_STUB_RULE,
+        "restore the in-tree pkg_config target")
+    if problems:
+        return problems
     stubs = build_calls(stub_tree, "cc_binary", "pkg_config")
     if len(stubs) != 1:
         problems.append(problem(
