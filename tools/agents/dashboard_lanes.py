@@ -3501,7 +3501,7 @@ def effort_report(argv, stdout, stderr, env):
     """Read independent records without taking the dashboard write lock.
 
     `env` gives HOME for the ~ of the paths (Env.environ) and the time an
-    omitted --until stands for (Env.now).
+    omitted --until stands for (Env.current_time).
     """
     parser = argparse.ArgumentParser(prog="dashboard_lanes effort-report")
     parser.add_argument("--since", required=True)
@@ -3520,7 +3520,7 @@ def effort_report(argv, stdout, stderr, env):
             return error.code
     try:
         since = effort_time(args.since)
-        until = effort_time(args.until or env.now())
+        until = effort_time(args.until or env.current_time())
         if until < since:
             raise ValueError("--until precedes --since")
     except ValueError as error:
