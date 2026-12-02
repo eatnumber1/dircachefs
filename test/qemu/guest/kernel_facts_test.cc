@@ -1432,7 +1432,8 @@ constexpr mode_t kRecordedFileMode = S_IFREG | 0644;
 constexpr uint64_t kRecordedFileSize = kPage;
 // The largest WRITE the server takes, and so the size of its request buffer
 // (fs/fuse/dev.c:fuse_dev_do_read refuses a buffer smaller than a WRITE's
-// headers plus max_write).
+// headers plus max_write). chosen: well above the tests' largest write, a
+// hundred bytes.
 constexpr uint32_t kMaxWrite = 128 * 1024;
 
 // "READ O_DIRECT|O_NOATIME"-style text of a request `opcode_name` and those of
