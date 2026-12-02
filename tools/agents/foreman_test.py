@@ -12205,6 +12205,116 @@ class OpencodeBackendTest(unittest.TestCase):
 
         self.assertIn("quota", err)
 
+    def _ledger_held_admission(self):
+        """An admission command that answers once the test frees it.
+
+        It stands for a call that waits for the ledger's lock: it says on
+        the fifo `held.started` that it runs, waits for a byte on the fifo
+        `held.freed`, and then answers as admission.py does when it admits
+        (`admitted: NAME` for each --model, `reservation: ID`, exit 0).
+        """
+        started = os.path.join(self.root, "held.started")
+        freed = os.path.join(self.root, "held.freed")
+        for fifo in (started, freed):
+            if os.path.exists(fifo):
+                os.remove(fifo)
+            os.mkfifo(fifo)
+        script = os.path.join(self.root, "fake_held_admission.py")
+        lines = [
+            "import os, select, sys",
+            "argv = sys.argv[1:]",
+            # Its read end is open before it says it runs, so the test's
+            # write end opens (fifo(7): a write-only open without O_NONBLOCK
+            # blocks, and with it fails, until a reader has the fifo open).
+            "freed = os.open(%r, os.O_RDONLY | os.O_NONBLOCK)" % freed,
+            "with open(%r, 'w') as started:" % started,
+            "    started.write('s')",
+            "select.select([freed], [], [])",
+            "for i, arg in enumerate(argv):",
+            "    if arg == '--model':",
+            "        print('admitted: ' + argv[i + 1])",
+            "if '--reservation-id' in argv:",
+            "    print('reservation: '",
+            "          + argv[argv.index('--reservation-id') + 1])",
+        ]
+        with open(script, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+        return [sys.executable, script]
+
+    def _answer_once_freed(self, call):
+        """call(cmd)'s result, `cmd` an admission command this frees.
+
+        Fails if the call returns while the command still waits. The
+        command is _ledger_held_admission's.
+        """
+        cmd = self._ledger_held_admission()
+        started = os.open(os.path.join(self.root, "held.started"),
+                          os.O_RDONLY | os.O_NONBLOCK)
+        self.addCleanup(os.close, started)
+        # Its read end is at end-of-file once the call has returned.
+        returned, returning = os.pipe()
+        self.addCleanup(os.close, returned)
+        answers = []
+
+        def ask():
+            try:
+                answers.append(call(cmd))
+            finally:
+                os.close(returning)
+
+        asking = threading.Thread(target=ask)
+        asking.start()
+        self.addCleanup(asking.join)
+        # The timeout is a hang guard: the verdict is which of the two
+        # events came, the command running or the call returning.
+        ready, _, _ = select.select(
+            [started, returned], [], [],
+            session_fixture.HANG_GUARD_SECONDS)
+        self.assertEqual(
+            ready, [started],
+            "the call returned %r while its admission command waited"
+            % answers)
+        freed = os.open(os.path.join(self.root, "held.freed"),
+                        os.O_WRONLY | os.O_NONBLOCK)
+        with os.fdopen(freed, "w") as f:
+            f.write("f")
+        asking.join()
+        return answers[0]
+
+    def test_an_admission_call_waits_for_the_ledger_and_is_answered(self):
+        # F1305: a call into admission waits for the ledger's lock, which
+        # many joins at once hold in turn; it is answered when its turn
+        # comes and is not refused for the wait. The bound of the Workers
+        # AI meter, 0 here, is not a bound on it.
+        def check(cmd):
+            return self._refusal_with_held(cmd, ["first"])[0]
+
+        def join(cmd):
+            return foreman.admission_join(
+                cmd, ["first"], 3, self.proc_root, {}, {},
+                held=foreman.Unstarted(cmd, {}))[1]
+
+        def cancel(cmd):
+            return foreman._withdraw(cmd, {}, "key", "why", self.proc_root)
+
+        def hold(cmd):
+            return foreman.hold_reservation(cmd, "key", {})
+
+        def release(cmd):
+            with foreman.Unstarted(cmd, {}) as held:
+                held.take(["key"])
+
+        cases = (("check", check, None), ("join", join, None),
+                 ("cancel", cancel, "why"), ("hold", hold, None),
+                 ("release", release, None))
+        for name, call, answer in cases:
+            err = io.StringIO()
+            with self.subTest(name), \
+                    mock.patch.object(foreman, "EXTERNAL_TIMEOUT_S", 0), \
+                    contextlib.redirect_stderr(err):
+                self.assertEqual(self._answer_once_freed(call), answer)
+                self.assertEqual(err.getvalue(), "")
+
     def test_a_hung_admission_command_is_no_answer(self):
         hang = [sys.executable, "-c", "import time; time.sleep(3600)"]
         with mock.patch.object(foreman, "EXTERNAL_TIMEOUT_S", 0.5):

@@ -1,0 +1,79 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=errors --test_summary=short //tools/agents:foreman_test //tools/agents:foreman_session_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-103
+code: ee9da683c with this commit's foreman_test.py and foreman_session_test.py
+exit: 3
+date: 2026-12-02T04:19:32Z
+---
+INFO: Invocation ID: f4a0f520-1f5a-4c7f-a08b-d1678f72c28e
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 2 targets (0 packages loaded)
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 2 targets (1 packages loaded, 40 targets configured).
+[40 / 41] [Prepa] Testing //tools/agents:foreman_session_test
+[40 / 41] Testing //tools/agents:foreman_session_test; 1s disk-cache, linux-sandbox
+[40 / 41] Testing //tools/agents:foreman_session_test; 11s disk-cache, linux-sandbox
+[40 / 41] Testing //tools/agents:foreman_session_test; 41s disk-cache, linux-sandbox
+[40 / 41] Testing //tools/agents:foreman_session_test; 73s disk-cache, linux-sandbox
+FAIL: //tools/agents:foreman_session_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/foreman_session_test/test.log)
+INFO: From Testing //tools/agents:foreman_session_test:
+==================== Test output for //tools/agents:foreman_session_test:
+....foreman_session: comply refusal rule-no-direct-test-run, turn continues
+.foreman_session: comply refusal rule-no-direct-test-run, turn continues
+.......foreman_session: deferred: first; the messages stay queued until admission admits the turn
+foreman_session: deferred: again; the messages stay queued until admission admits the turn
+./home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/sandbox/linux-sandbox/2669/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py:697: ResourceWarning: unclosed file <_io.TextIOWrapper name=5 mode='w' encoding='utf-8'>
+  feed.stdin = Stdin()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.foreman_session: comply refusal rule-no-direct-test-run, turn continues
+......foreman_session: code: cd54a54aba22 12 /tmp/tmp6jond3eo/tmpk0aia06y/tools/agents/foreman_session.py
+...foreman_session: code: e3b0c44298fc 12 /tmp/tmpn1o4q804/foreman_session.py
+...........foreman_session: code: e3b0c44298fc 12 /tmp/tmpsbzn4iel/foreman_session.py
+...........................foreman_session: deferred: first; the messages stay queued until admission admits the turn
+foreman_session: deferred: second; the messages stay queued until admission admits the turn
+................................F..../home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/sandbox/linux-sandbox/2669/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session.py:730: ResourceWarning: unclosed file <_io.TextIOWrapper name=6 mode='w' encoding='utf-8'>
+  return self._deliver()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+....foreman_session: ack of a streamed batch failed: disk
+..../home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/sandbox/linux-sandbox/2669/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py:777: ResourceWarning: unclosed file <_io.TextIOWrapper name=6 mode='w' encoding='utf-8'>
+  feed.stdin = None
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.foreman_session: a turn failed while a wakeup is held or background tasks are running: stdin stays open, the CLI is not ended
+...........................................................................
+======================================================================
+FAIL: test_a_turns_admission_calls_wait_without_a_bound (__main__.InboxTest.test_a_turns_admission_calls_wait_without_a_bound)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/sandbox/linux-sandbox/2669/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1607, in test_a_turns_admission_calls_wait_without_a_bound
+    self.assertEqual(
+AssertionError: Lists differ: [('check', 90), ('reservation-complete', 90)] != [('check', None), ('reservation-complete', None)]
+
+First differing element 0:
+('check', 90)
+('check', None)
+
+- [('check', 90), ('reservation-complete', 90)]
+?            ^^                            ^^
+
++ [('check', None), ('reservation-complete', None)]
+?            ^^^^                            ^^^^
+
+
+----------------------------------------------------------------------
+Ran 182 tests in 71.698s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 1 target and 1 test target...
+INFO: Elapsed time: 80.540s, Critical Path: 73.97s
+INFO: 6 processes: 14 action cache hit, 2 disk cache hit, 3 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 6 total actions
+//tools/agents:foreman_session_test                                      FAILED in 73.5s
+  /home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/foreman_session_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

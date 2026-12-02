@@ -1567,6 +1567,28 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(complete[complete.index("--reservation-id") + 1],
                          "turn-identity")
 
+    def test_a_turns_admission_calls_wait_without_a_bound(self):
+        # F1305: a turn's check and its completion wait for the ledger's
+        # lock like a job's; neither is cut off and refused for the wait.
+        files = self.role_environment()
+        name = foreman_session.queue(files, "GATE: queued work")
+        environ = dict(self.environ, DCFS_TURN_RESERVATION="turn-identity")
+        run = subprocess.run
+        bounds = []
+
+        def recording(cmd, **kwargs):
+            bounds.append((cmd[3], kwargs.get("timeout")))
+            return run(cmd, **kwargs)
+
+        with unittest.mock.patch.object(
+                foreman_session.subprocess, "run", recording):
+            self.assertIsNone(foreman_session.admission_refusal(
+                files, {"backend": "claude"}, [name], environ, claims=[]))
+            foreman_session.complete_reservation(environ)
+
+        self.assertEqual(
+            bounds, [("check", None), ("reservation-complete", None)])
+
     def test_an_opencode_turn_uses_the_producers_turn_cost_kind(self):
         files = self.role_environment()
         name = foreman_session.queue(files, "GATE: queued work")
