@@ -7,6 +7,7 @@
 #include <linux/capability.h>
 #include <linux/fs.h>
 #include <linux/limits.h>
+#include <linux/mman.h>
 #include <linux/prctl.h>
 #include <linux/stat.h>
 #include <sched.h>
@@ -20,6 +21,7 @@
 #include <sys/statfs.h>
 #include <sys/syslog.h>
 #include <sys/types.h>
+#include <sys/uio.h>
 #include <syslog.h>
 
 #include <cerrno>
@@ -772,7 +774,7 @@ TEST(SyscallsWrapperTest, PollOfSeveralDescriptorsSaysWhichAreReady) {
                                 {.fd = pair.second, .events = POLLIN}};
   EXPECT_THAT(syscalls::poll(fds, absl::ZeroDuration()), IsOkAndHolds(0));
   ASSERT_THAT(syscalls::send(pair.first, "x", 1, 0), IsOk());
-  EXPECT_THAT(syscalls::poll(fds, absl::ZeroDuration()), IsOkAndHolds(1));
+  EXPECT_THAT(syscalls::poll(fds, absl::ZeroDuration()), IsOkAndHolds(1u));
   EXPECT_EQ(fds[0].revents, 0);
   EXPECT_EQ(fds[1].revents, POLLIN);
 }
@@ -782,7 +784,7 @@ TEST(SyscallsWrapperTest, PollWithAnInfiniteTimeoutWaitsForTheEvent) {
                        syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   ASSERT_THAT(syscalls::send(pair.first, "x", 1, 0), IsOk());
   syscalls::PollEntry fds[1] = {{.fd = pair.second, .events = POLLIN}};
-  EXPECT_THAT(syscalls::poll(fds, absl::InfiniteDuration()), IsOkAndHolds(1));
+  EXPECT_THAT(syscalls::poll(fds, absl::InfiniteDuration()), IsOkAndHolds(1u));
 }
 
 TEST(SyscallsWrapperTest, PollWithATimeoutPollCannotTakeIsAnError) {
@@ -928,6 +930,36 @@ TEST_F(SyscallsTest, MmapMincoreAndMunmap) {
             EBADF);
   EXPECT_EQ(StatusToErrno(syscalls::munmap(map, 0)), EINVAL);
   EXPECT_EQ(StatusToErrno(syscalls::mincore(nullptr, kLength, vec)), ENOMEM);
+}
+
+// cachestat(2) counts the page written through the page cache; flags other
+// than 0 are EINVAL (mm/filemap.c:SYSCALL_DEFINE4(cachestat), Linux
+// v7.3-rc7).
+TEST_F(SyscallsTest, Cachestat) {
+  // The fixture's file is the same in every test: empty it first.
+  ASSERT_THAT(backing::Ftruncate(file_, 0), IsOk());
+  ASSERT_THAT(backing::Pwrite(file_, "x", 1, 0), IsOkAndHolds(1u));
+  struct cachestat_range range = {.off = 0, .len = 0};  // the whole file
+  struct cachestat cstat = {};
+  EXPECT_THAT(syscalls::cachestat(file_, range, cstat, 0), IsOk());
+  EXPECT_EQ(cstat.nr_cache, 1u);
+  EXPECT_EQ(StatusToErrno(syscalls::cachestat(file_, range, cstat, 1)),
+            EINVAL);
+}
+
+// pwritev2(2) writes at the offset it is given; a descriptor not open for
+// writing is EBADF (fs/read_write.c:vfs_writev, Linux v7.3-rc7).
+TEST_F(SyscallsTest, Pwritev2) {
+  ASSERT_THAT(backing::Ftruncate(file_, 0), IsOk());
+  char data[] = "abc";
+  struct iovec iov[] = {{.iov_base = data, .iov_len = 3}};
+  EXPECT_THAT(syscalls::pwritev2(file_, iov, 2, 0), IsOkAndHolds(3u));
+  ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstat(file_));
+  EXPECT_EQ(st.st_size, 5);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor read_only,
+                       backing::Openat(tmpdir_, "test_file", O_RDONLY));
+  EXPECT_EQ(
+      StatusToErrno(syscalls::pwritev2(read_only, iov, 0, 0).status()), EBADF);
 }
 
 TEST_F(SyscallsTest, InotifyInitAndAddWatch) {
