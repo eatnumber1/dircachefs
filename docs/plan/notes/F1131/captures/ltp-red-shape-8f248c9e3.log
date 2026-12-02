@@ -1,10 +1,10 @@
-command: python3 -I tools/agents/bazel_gate.py bazel test //tools:repo_shape_test --test_output=summary --nocache_test_results
+command: python3 -I tools/agents/bazel_gate.py bazel test //tools:repo_shape_test --test_output=errors --nocache_test_results
 cwd: /home/russ/Sources/dircachefs/lanes/lane-74
 code: 3
-date: 2026-12-01T17:03:07-08:00
+date: 2026-12-01T18:08:13-08:00
 note: //tools:repo_shape_test at 8f248c9e3, the parent of cf3c20206 (retaken for the failing-first claim of cf3c20206)
 ---
-INFO: Invocation ID: d601898d-71c3-4588-97ce-f7bc62c954e3
+INFO: Invocation ID: e5b107fa-0bd1-4b10-8879-6118ed6dd168
 Computing main repo mapping: 
 Loading: 
 Loading: 0 packages loaded
@@ -12,17 +12,46 @@ Analyzing: target //tools:repo_shape_test (0 packages loaded, 0 targets configur
 Analyzing: target //tools:repo_shape_test (0 packages loaded, 0 targets configured)
 
 INFO: Analyzed target //tools:repo_shape_test (0 packages loaded, 0 targets configured).
-[10 / 11] Testing //tools:repo_shape_test; 1s linux-sandbox
+[10 / 11] Testing //tools:repo_shape_test; 0s linux-sandbox
 [10 / 11] Testing //tools:repo_shape_test; 11s linux-sandbox
-[10 / 11] Testing //tools:repo_shape_test; 40s disk-cache, linux-sandbox
+[10 / 11] Testing //tools:repo_shape_test; 41s linux-sandbox
+[10 / 11] Testing //tools:repo_shape_test; 101s linux-sandbox
+[10 / 11] Testing //tools:repo_shape_test; 126s disk-cache, linux-sandbox
 FAIL: //tools:repo_shape_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/6d0a27399d80a230edb65e8c99be9233/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/repo_shape_test/test.log)
+INFO: From Testing //tools:repo_shape_test:
+==================== Test output for //tools:repo_shape_test:
+F
+======================================================================
+FAIL: test_every_check_is_clean (__main__.RepoShapeTest.test_every_check_is_clean) (check='long_lines')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/6d0a27399d80a230edb65e8c99be9233/sandbox/linux-sandbox/162/execroot/_main/bazel-out/k8-fastbuild/bin/tools/repo_shape_test.runfiles/_main/tools/repo_shape_test.py", line 32, in test_every_check_is_clean
+    self.assertEqual([], problems)
+AssertionError: Lists differ: [] != ['docs/licenses.md: has 1 line(s) over 80 [263 chars].md']
+
+Second list contains 1 additional elements.
+First extra element 0:
+'docs/licenses.md: has 1 line(s) over 80 columns, 0 known (the list tools/repo_shape_long_lines.txt does not grow); fix: edit the rule file under docs/rules/licenses/ that holds the line (docs/licenses.md is generated), then run bazel run //tools:rules_gen -- --write; see docs/rules/style/markdown-style.md'
+
+- []
++ ['docs/licenses.md: has 1 line(s) over 80 columns, 0 known (the list '
++  'tools/repo_shape_long_lines.txt does not grow); fix: edit the rule file '
++  'under docs/rules/licenses/ that holds the line (docs/licenses.md is '
++  'generated), then run bazel run //tools:rules_gen -- --write; see '
++  'docs/rules/style/markdown-style.md']
+
+----------------------------------------------------------------------
+Ran 1 test in 123.483s
+
+FAILED (failures=1)
+================================================================================
 INFO: Found 1 test target...
 Target //tools:repo_shape_test up-to-date:
   bazel-bin/tools/repo_shape_test
-INFO: Elapsed time: 41.948s, Critical Path: 40.70s
+INFO: Elapsed time: 128.839s, Critical Path: 126.61s
 INFO: 2 processes: 1 internal, 2 linux-sandbox.
 INFO: Build completed, 1 test FAILED, 2 total actions
-//tools:repo_shape_test                                                  FAILED in 40.3s
+//tools:repo_shape_test                                                  FAILED in 126.0s
   /home/russ/.cache/bazel/_bazel_russ/6d0a27399d80a230edb65e8c99be9233/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/repo_shape_test/test.log
 
 Executed 1 out of 1 test: 1 fails locally.
