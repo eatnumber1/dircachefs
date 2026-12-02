@@ -106,9 +106,9 @@ class DeferredLaunchTest(unittest.TestCase):
                 for line in out.getvalue().splitlines()]
 
     def test_a_sweep_holds_the_folders_lock_while_it_starts_a_job(self):
-        # Two sweeps (every run's end starts one, beside the refresh unit's)
-        # must not both read a record before either claims it. The sweep
-        # runs through main, the production path.
+        # Two sweeps (a foreman run's end starts one, beside the refresh
+        # unit's) must not both read a record before either claims it. The
+        # sweep runs through main, the production path.
         self.defer(entry_gone=lambda e: True)
         held = []
 

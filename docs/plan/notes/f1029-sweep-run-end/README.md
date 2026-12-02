@@ -33,14 +33,9 @@ The reviewed history is unchanged; every repair is a commit on top.
    `sweep_command` resolves the folder with `deferred_folder`, apart from
    that gate. The test is
    `foreman_test.py:test_a_no_defer_run_sweeps_an_existing_deferred_directory`.
-6. **Which refusals sweep.** `main` sweeps at every end of `run_foreman` but
-   a deferral or a stop (SIGTERM or SIGINT, whose handler,
-   `stop_running_children`, raises `SystemExit`, which `main` does not
-   catch), a refusal before the agent starts included (`run_foreman`
-   returns a code, not whether the agent started), and `early_refusal` and
-   `main`'s branch check, both before `run_foreman`, sweep only for a
-   sweep's re-run (`--deferred-id`). The `--sweep-cmd` help,
-   `tools/agents/README.md` and `sweep_at_run_end`'s docstring say so; the
+6. **Which refusals sweep.** The `--sweep-cmd` help and its item in
+   `tools/agents/README.md` list the ends that sweep, and the README item
+   says why a stop does not; `sweep_at_run_end`'s docstring names its callers; the
    comment of `foreman_test.py:test_a_refused_run_starts_a_sweep_too` says
    which refusals sweep.
 7. **The sweep's report is read without a timer.** `foreman_test.py:_reported`

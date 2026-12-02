@@ -3710,8 +3710,8 @@ else:
 
     def test_a_crashed_run_starts_a_sweep_too(self):
         # F1029: a crash is a run end too (the README and the --sweep-cmd
-        # help promise "finished, failed or crashed"); main re-raises, but
-        # not before it starts the sweep.
+        # help count a crash among the ends that sweep); main re-raises,
+        # but not before it starts the sweep.
         sweep = os.path.join(self.root, "sweep.sh")
         started = []
         with mock.patch.object(
