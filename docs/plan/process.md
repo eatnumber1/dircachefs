@@ -3522,10 +3522,13 @@ message numbers left in older sentences name a message in one inbox only.
    order also gives out lanes and review seats is Main's reading (Main
    826). There are to be no priority classes: rows F948 and F1100 replace
    F941's lists and classes with the one order, decided and not built in
-   the code yet (the ranking file of 10 is not on main), and until they
-   land the classes and work priorities in admission's code are the order
-   of its walk. An outage is russ or Main putting an item at the top of
-   the order; an open outage row changes no decision of admission.
+   the code yet. The ranking file of 10, `docs/plan/ranking.tsv`, is on
+   main since row F1282, but admission does not read it until F948 and
+   F1100 land: until then the classes and work priorities in admission's
+   code are the order of its walk, and the ranking file orders each
+   foreman's own open rows (Main, 2026-12-01, row F1282). An outage is
+   russ or Main putting an item at the top of the order; an open outage
+   row changes no decision of admission.
 2. **Priority belongs to the work item** (its row or change), not to the
    launcher or the role. Whoever launches a job for an item, the job has
    the item's priority. Quota-control work and every other prerequisite
@@ -3581,29 +3584,31 @@ message numbers left in older sentences name a message in one inbox only.
    2026-11-16: "Main (and Main alone) may land a rows-only change directly
    when it opens an outage."; rows F1000 and F1025), and
    `deferred_launch.py cancel` cancels a deferred launch. Admission's
-   decide step is built (`admission.decide`). The rest is
-   decided but not built: the order as a file Main or russ edit directly,
-   a direct re-rank needing no review once the checks of 10 are on main
-   (row F1197), admission's reading of the order on its next event (rows
-   F948 and F1100), and a check of the liveness the order needs: an item
-   ranked first is eventually admitted unless a physical limit, a money
-   gate or the quota line holds it. Until
-   then the order is F941's lists in
-   `tools/agents/config/priority_classes.toml`, and a
-   re-rank is an edit of that file landed through `tools/agents:land`; 10
-   says how Main raises work the order itself holds back meanwhile.
+   decide step is built (`admission.decide`), and the order of follow-up
+   rows is a file, `docs/plan/ranking.tsv` (row F1282). The rest is
+   decided but not built: a direct re-rank of that file needing no review
+   once the tool and checks of 10 are on main (row F1197), admission's
+   reading of the order on its next event (rows F948 and F1100), and a
+   check of the liveness the order needs: an item ranked first is
+   eventually admitted unless a physical limit, a money gate or the quota
+   line holds it. Until then admission's walk follows F941's lists in
+   `tools/agents/config/priority_classes.toml` (principle 1), and a
+   re-rank of a row is an edit of `docs/plan/ranking.tsv` landed through
+   `tools/agents:land`, reviewed; 10 says who makes it, and how Main
+   raises work the order itself holds back meanwhile.
 10. **A direct re-rank changes only the ranking**, mechanically enforced
     (russ, 2026-11-20, relayed in Main 831: "Either re-ranks need to not
     change the work item itself (just its ranking), mechanically enforced,
     or I want reviews after the fact."; Main chose the mechanical one, Main
-    831). All of what follows is decided but not built yet; Hopper builds
-    it, test first, in row F1197. The order is to be its own file,
-    `docs/plan/ranking.tsv`, holding only row ids (`F<n>`) in order,
-    separate from every row. A plan step that is ranked gets an open row
-    that points to the step (its phase file and step id) without restating
-    it, so the step's text keeps one home (Main, 2026-11-20: one id kind,
-    as assigned work is a row). One tool makes a re-rank commit on a
-    branch in its user's lane and merges it into main with
+    831). The order is its own file, `docs/plan/ranking.tsv`, holding only
+    row ids (`F<n>`) in order, separate from every row; the file exists
+    since row F1282. The rest of what follows is decided but not built
+    yet; Hopper builds it, test first, in row F1197. A plan step that is
+    ranked gets an open row that points to the step (its phase file and
+    step id) without restating it, so the step's text keeps one home
+    (Main, 2026-11-20: one id kind, as assigned work is a row). One tool
+    makes a re-rank commit on a branch in its user's lane and merges it
+    into main with
     `git merge --ff-only`, the form of [the main checkout is never
     dirty](/docs/rules/process/main-checkout-never-dirty.md); it refuses
     a diff touching anything else or a line that is not the bare id of an
@@ -3624,7 +3629,12 @@ message numbers left in older sentences name a message in one inbox only.
     F1197 includes a test that a branch reviewed before a re-rank and a
     prune on main still lands with its verdicts carried (Main 831 and
     833). Until that tool and its checks are on main, a re-rank is
-    reviewed before it lands, through land like any change. Where the
+    reviewed before it lands, through land like any change: the rules
+    foreman lands each new order from russ or Main as a change of its own
+    (Main, 2026-12-01, row F1282). So the file has two writers, the rules
+    foreman (the tool, once it is on main) and the break-glass binary,
+    which prepends an emergency row's id from the day the binary is built
+    (Main, 2026-12-01, row F1282). Where the
     order itself holds back the work a re-rank would raise (the deadlock
     russ named, Main 830), Main opens an ordinary outage row for that
     work, not an emergency row of 11, so it never takes 11's path: Main
@@ -3651,19 +3661,19 @@ message numbers left in older sentences name a message in one inbox only.
       `OUTAGE EMERGENCY` (Main, 2026-11-21, in a message with no number,
       superseding Main's earlier ruling that it needs no marker of its
       own). Like any outage row it changes no decision of admission. Main
-      alone lands it
-      directly: a rows-only commit under russ's words in rows F1000 and
-      F1025, and, once `docs/plan/ranking.tsv` is on main, the binary's
-      commit of the row and its ranking, which is Main's reading of russ's
-      Main 832 request, not his F1000 words; both are exceptions to
+      alone lands it directly: a rows-only commit under russ's words in
+      rows F1000 and F1025, and the binary's commit of the row and its
+      ranking, which is Main's reading of russ's Main 832 request, not his
+      F1000 words; both are exceptions to
       [commit to main](/docs/rules/agents/commit-to-main.md), which has
       every other change land through `tools/agents:land`. Only that
       prefix takes foreman's break-glass check and land's exception
       below; an ordinary outage row never takes this path. A C++ binary
       (russ, 2026-11-21, relayed by Main in a message with no number,
       choosing "C++ tool") adds the row, with that prefix, and ranks it
-      first (it prepends the row's id to `docs/plan/ranking.tsv` only when
-      main already holds that file, which row F1197 adds), and names a
+      first (it prepends the row's id to `docs/plan/ranking.tsv`, on main
+      since row F1282, from the day the binary is built; Main, 2026-12-01,
+      row F1282), and names a
       branch in an open emergency row's status, with git alone. It commits
       each change on a branch in its user's lane and merges it into main
       with `git merge --ff-only`, the form of [the main checkout is never

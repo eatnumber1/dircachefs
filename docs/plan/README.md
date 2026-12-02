@@ -106,22 +106,11 @@ what follows. Phase entries retain the scope and prerequisites.
 ## Queue (russ, 2026-10-19: "Yes I approve proposal 2 as a whole.")
 
 **Follow-up rows** are ordered in [ranking.tsv](ranking.tsv), one row id
-per line, highest priority first: the ranking file of [scheduling
-principle 10](/docs/rules/process/scheduling-principles.md), the one
-order of work of its principle 1 (row F1282). The text below orders plan
-steps only. Until rows F948 and F1100 land, admission does not read it:
-admission's walk follows the classes in its code, from
-`tools/agents/config/priority_classes.toml` (principle 1), so the file
-orders each foreman's own work. Independent changes do not routinely edit
-it ([no conflict files](/docs/rules/process/no-conflict-files.md)): only a
-new order from russ or Main changes it (Main re-prioritizes, as
-[re-prioritize](/docs/rules/orchestrator/re-prioritize.md) says), and no
-step's branch touches it. Until row F1197's re-rank tool is on main, the
-rules foreman, its one writer, lands each new order through land as a
-change of its own, reviewed (principle 10; Main, 2026-12-01, row F1282).
-A new row needs no edit, since an owner's rows not listed are read after
-the list by number, and neither does a closed row, since only open rows
-are read.
+per line, highest priority first (row F1282). What it orders, who writes
+it (the rules foreman, on a new order from russ or Main, and the
+break-glass binary) and what reads it are in principles 1, 9, 10 and 11
+of the [scheduling principles](/docs/rules/process/scheduling-principles.md).
+The text below orders plan steps only.
 
 **Current dispatch order:** use the numbered priority list above the
 milestone table, not the former M0 detail index below. Completed records
