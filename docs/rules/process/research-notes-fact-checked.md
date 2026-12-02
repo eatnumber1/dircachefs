@@ -61,8 +61,12 @@ The head of the note, in its first 20 lines, names both models, one line
 each, as the chain names them: `Researched by: max/claude-sonnet-5-5#medium` and
 `Fact-checked by: agy/gemini-4-hydrogen-medium`. The `repo_shape` check
 `research_notes_fact_checked` fails a note with a `Researched by:` line and no
-`Fact-checked by:` line, or one that names a model of the same family; running
-the citation check and the fact-check is the orchestrator's, before the merge.
+`Fact-checked by:` line, or one that names a model of the same family. Running
+the citation check and the fact-check, before the merge, is the work of the
+coordinator who seats the step's reviews (Hamming today), not of Main (Main,
+2026-12-01, row F1320: "Since foremen, that's the coordinator who seats the
+step's reviews (Hamming today), not Main"). `model_chain.py pick` does not yet
+pass over a fact-checker of the researcher's family; row F1319 adds that.
 
 Why: a claim is not checked only by the model that made it. A model of
 another family does not share the first one's habits of misreading a source,
