@@ -254,9 +254,8 @@ TEST(LtpLocksInitramfs, TheBootFloorFitsTheAllowance) {
   uint64_t unpacked = initramfs.unpacked + modules.unpacked;
   uint64_t compressed =
       FileSize(Env("LTP_INITRAMFS_GZ")) + FileSize(Env("LTP_MODULES_GZ"));
-  double floor_mib =
-      (2.0 * unpacked + compressed) / static_cast<double>(kMib) +
-      kReservationMib;
+  double floor_mib = (2.0 * unpacked + compressed) / static_cast<double>(kMib) +
+                     kReservationMib;
   absl::PrintF(
       "ltp-initramfs: unpacked=%.1fMiB (initramfs %.1f + modules %.1f) "
       "compressed=%.1fMiB floor=%.1fMiB allowance=%dMiB\n",
