@@ -2138,7 +2138,9 @@ sources; a bad or reversed time is exit 1, and bad arguments exit 2.
    `~/.cache/dcfs-dashboard/pools_history.json`). Sum positive differences
    between consecutive in-window readings; a drop is a reset and adds nothing.
    No baseline or interpolation is invented at either edge. Zero or one reading
-   is unmeasurable, not zero use. Pools known from history or decisions are
+   is unmeasurable, not zero use, and so is a pool with an invalid history row
+   whose time is unparsable or inside the window; an invalid row outside the
+   window is only counted as skipped. Pools known from history or decisions are
    named even without in-window readings; unknown pools cannot be enumerated.
    The meter is the only truth about quota; overlapping pools are not summed.
 2. **Admission decisions**, grouped by pool, owner and kind (`job`, `turn`,
@@ -2154,8 +2156,9 @@ sources; a bad or reversed time is exit 1, and bad arguments exit 2.
    `foreman-N.session.json.spend.jsonl`. `foreman_session.py:record_spend`
    records the CLI's costUSD summed over each turn's models, since 303f58f61
    (2026-11-29), only for drainer turns. Names use `tell.py:foremen` over
-   `--efforts` (default `docs/plan/efforts/README.md` in the checkout). Missing
-   files are unmeasurable. Main, Brooks and the Concierge are unattributed:
+   `--efforts` (default `docs/plan/efforts/README.md` in the checkout). A
+   missing file is unmeasurable, and so is a file with no valid turns or none
+   in the window. Main, Brooks and the Concierge are unattributed:
    the old transcript code counted cache reads, not list-price dollars.
 
 Every figure is labeled measured with its source; none is estimated because
