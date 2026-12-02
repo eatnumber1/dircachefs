@@ -6484,9 +6484,8 @@ def sweep_at_run_end(args, environ):
     (run_foreman returns a code, not whether the agent started, and a sweep
     that finds nothing freed costs one walk of the folder); main again at
     the branch check's refusal (before run_foreman), and early_refusal,
-    both only for a sweep's re-run (--deferred-id), whose
-    bucket's turn must not be wasted. A launch deferred again frees
-    nothing, so it starts none.
+    both only for a sweep's re-run (--deferred-id), whose bucket's turn
+    must not be wasted.
 
     Returns start_sweep's write end (None when there is no sweep). The
     caller must neither close nor keep this raw fd: leave it open until
