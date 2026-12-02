@@ -830,7 +830,10 @@ qemu_cc_test(
 
 cc_library(
     name = "device_id",
-    visibility = ["//dcfs/testonly:__pkg__"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",
+        "//test/qemu:__pkg__",
+    ],
     srcs = ["device_id.cc"],
     hdrs = ["device_id.h"],
     deps = [

@@ -23,15 +23,16 @@
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 #include <sys/statfs.h>
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
+#include <iterator>
 #include <string>
 #include <string_view>
 
-#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -39,9 +40,9 @@
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_format.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/device_id.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
@@ -65,9 +66,6 @@ constexpr int kShortCommitSeconds = 5;
 // chosen: longer than the test's timeout, so the commit thread commits nothing
 // while a test that mounts with it runs.
 constexpr int kNoNaturalCommitSeconds = 3600;
-// The kernel prints a file system id with %pU as 8-4-4-4-12 hex digits: a dash
-// before these bytes of the 16 (lib/vsprintf.c:uuid_string).
-constexpr std::array<size_t, 4> kDashBeforeByte = {4, 6, 8, 10};
 // chosen: one page, what a read of trace_pipe returns at most.
 constexpr size_t kReadSize = 4096;
 constexpr std::string_view kGenerationKey = "gen=";
@@ -97,15 +95,14 @@ absl::StatusOr<uint64_t> Generation(const FileDescriptor &fd) {
   return args.generation;
 }
 
-// The file system's id as the kernel prints it with %pU.
+// The file system's id as the kernel prints it with %pU, 8-4-4-4-12 hex digits
+// (lib/vsprintf.c:uuid_string): DeviceId::ToString renders a uuid that way.
 absl::StatusOr<std::string> Fsid(const FileDescriptor &fd) {
   ASSIGN_OR_RETURN(btrfs_ioctl_fs_info_args args, FsInfo(fd));
-  std::string text;
-  for (size_t i = 0; i < BTRFS_FSID_SIZE; ++i) {
-    if (absl::c_linear_search(kDashBeforeByte, i)) absl::StrAppend(&text, "-");
-    absl::StrAppendFormat(&text, "%02x", args.fsid[i]);
-  }
-  return text;
+  DeviceId id;
+  static_assert(sizeof(args.fsid) == sizeof(id.uuid));
+  std::copy(std::begin(args.fsid), std::end(args.fsid), id.uuid.begin());
+  return id.ToString();
 }
 
 absl::Status WaitSync(const FileDescriptor &fd, uint64_t transid) {
@@ -214,11 +211,15 @@ class BtrfsCommitFactsTest : public ::testing::Test {
 
   // Makes a change in a transaction that did not exist when this was called,
   // and returns that transaction's id.
-  void BeginTransaction(uint64_t *transid) {
-    ASSERT_OK_AND_ASSIGN(uint64_t before, Generation(root_));
-    ASSERT_THAT(Change("first"), IsOk());
-    ASSERT_OK_AND_ASSIGN(*transid, Generation(root_));
-    ASSERT_GT(*transid, before);
+  absl::StatusOr<uint64_t> BeginTransaction() {
+    ASSIGN_OR_RETURN(uint64_t before, Generation(root_));
+    RETURN_IF_ERROR(Change("first"));
+    ASSIGN_OR_RETURN(uint64_t transid, Generation(root_));
+    if (transid <= before) {
+      return absl::InternalError(
+          absl::StrCat("generation ", transid, " did not pass ", before));
+    }
+    return transid;
   }
 
   // The next commit event is of this file system and of `transid` or later
@@ -243,8 +244,7 @@ class BtrfsCommitFactsTest : public ::testing::Test {
 TEST_F(BtrfsCommitFactsTest, WaitingForTheRunningTransidDoesNotForceIt) {
   ASSERT_NO_FATAL_FAILURE(Start(kShortCommitSeconds));
   ASSERT_OK_AND_ASSIGN(absl::Duration before, MonotonicNow());
-  uint64_t transid = 0;
-  ASSERT_NO_FATAL_FAILURE(BeginTransaction(&transid));
+  ASSERT_OK_AND_ASSIGN(uint64_t transid, BeginTransaction());
 
   ASSERT_THAT(WaitSync(root_, transid), IsOk());
 
@@ -260,8 +260,7 @@ TEST_F(BtrfsCommitFactsTest, WaitingForTheRunningTransidDoesNotForceIt) {
 // EINVAL.
 TEST_F(BtrfsCommitFactsTest, ZeroDoesNotWaitForARunningTransaction) {
   ASSERT_NO_FATAL_FAILURE(Start(kNoNaturalCommitSeconds));
-  uint64_t transid = 0;
-  ASSERT_NO_FATAL_FAILURE(BeginTransaction(&transid));
+  ASSERT_OK_AND_ASSIGN(uint64_t transid, BeginTransaction());
 
   EXPECT_THAT(WaitSync(root_, 0), IsOk());
 
@@ -278,8 +277,7 @@ TEST_F(BtrfsCommitFactsTest, ZeroDoesNotWaitForARunningTransaction) {
 // (fs/btrfs/ioctl.c:btrfs_ioctl_start_sync).
 TEST_F(BtrfsCommitFactsTest, StartSyncForcesACommitAndStartsNoTransaction) {
   ASSERT_NO_FATAL_FAILURE(Start(kNoNaturalCommitSeconds));
-  uint64_t transid = 0;
-  ASSERT_NO_FATAL_FAILURE(BeginTransaction(&transid));
+  ASSERT_OK_AND_ASSIGN(uint64_t transid, BeginTransaction());
 
   EXPECT_THAT(StartSync(root_), IsOkAndHolds(transid));
 
@@ -290,13 +288,14 @@ TEST_F(BtrfsCommitFactsTest, StartSyncForcesACommitAndStartsNoTransaction) {
   EXPECT_THAT(WaitSync(root_, 0), IsOk());
 }
 
-// None of the three ioctls checks a capability
-// (fs/btrfs/ioctl.c:btrfs_ioctl): a user who holds a descriptor of a directory
-// can force a commit and wait for it.
+// None of the four ioctls checks a capability (Linux v6.18
+// fs/btrfs/ioctl.c:btrfs_ioctl; the note has the version scope): a user who
+// holds a descriptor of a directory can read the generation (FS_INFO), force a
+// commit (START_SYNC) and wait for it (WAIT_SYNC). The child calls these
+// three; BTRFS_IOC_SYNC is not tried.
 TEST_F(BtrfsCommitFactsTest, AnUnprivilegedUserMayForceAndAwaitACommit) {
   ASSERT_NO_FATAL_FAILURE(Start(kNoNaturalCommitSeconds));
-  uint64_t transid = 0;
-  ASSERT_NO_FATAL_FAILURE(BeginTransaction(&transid));
+  ASSERT_OK_AND_ASSIGN(uint64_t transid, BeginTransaction());
   Identity alice = {.uid = kAliceUid, .gid = kAliceGid, .groups = {}};
 
   EXPECT_THAT(InChild(

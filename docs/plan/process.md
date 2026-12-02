@@ -612,7 +612,8 @@ it and the paragraph after the list) are Church's reading, not russ's words
   and check nothing of what dcfs does: `flight_*`, `bench*.sh`, `boot.sh`,
   `*_selftest.sh`, `ram_disks.sh`, `kernel_bug_repro.sh`,
   `casefold_tune_oops.sh`, `nfs_backing.sh`,
-  `kernel_facts_test.cc` (the kernel's facts, pinned by
+  `kernel_facts_test.cc` and `kernel_facts_btrfs_commit_test.cc` (the
+  kernel's facts, pinned by
   [kernel facts weekly](/docs/rules/style/kernel-facts-weekly.md)),
   `sync_point_cost_test.cc` (an opt-in measurement of the backing file
   systems, on fresh formats with no dcfs mounted), `cpus_test.cc`,
@@ -655,9 +656,10 @@ it and the paragraph after the list) are Church's reading, not russ's words
   guest script, the tests in its own `srcs`, its spec, configuration or
   trace log. A `qemu_cc_test` with empty `srcs` is classified by the `srcs`
   of the `alwayslink` `cc_library` in its direct `deps` (`:setid_diff_lib_*`
-  and `:removed_test_lib` hold members; `:kernel_facts_lib` and
-  `:tcg_boot_lib` do not). A helper library in `deps`, a file in `data` (a
-  golden or an expected list) and `dcfs = True` classify nothing, so
+  and `:removed_test_lib` hold members; `:kernel_facts_lib`,
+  `:kernel_facts_btrfs_commit_lib` and `:tcg_boot_lib` do not). A helper
+  library in `deps`, a file in `data` (a golden or an expected list) and
+  `dcfs = True` classify nothing, so
   `golden_test` and `guest_test`, whose tests are tests of helpers, are not
   members. The native runs (`xfstests_*_native_test_*`, `xfstests_native=1`)
   run no dcfs and are not members. Such a file is a member only through

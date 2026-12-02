@@ -193,9 +193,9 @@ a guest.
 | CI `xfstests` | xfstests shards, one runner per backing filesystem; skipped on runners without KVM (test.sh:66-76); it would run under TCG but takes hours | `ci.yml:814` |
 | CI `asan`, `ubsan` | every tier under each sanitizer, three shards each | `ci.yml:907`, `:1016` |
 | CI `osv` | dependency vulnerability scan | `ci.yml:1125` |
-| Weekly `noisy` | the suite with the quiet kernel's determinism removed, `fault_ace_mixed_long_test_<fs>` seeded by run number, `kernel_facts_test_<fs>`; six runners; a report of findings, not a gate | `ci.yml:1292` |
+| Weekly `noisy` | the suite with the quiet kernel's determinism removed, `fault_ace_mixed_long_test_<fs>` seeded by run number, `kernel_facts_test_<fs>` and, on btrfs, `kernel_facts_btrfs_commit_test`; six runners; a report of findings, not a gate | `ci.yml:1292` |
 | Weekly mutation | about 340 C++ mutants over six shards and 90 TLA+ mutants over three | `.github/workflows/mutation.yml` |
-| By name only | the 96 `manual` targets: 24 slow xfstests shards, 18 native xfstests shards, 16 full SibylFS shards, 6 `xfstests_dev*`, `stress_random_test_<fs>`, the kernel-bug reproducers, `bench_write_test`, 14 TLC bisections of the state-merging `VIEW`, and the three weekly ones above (`kernel_facts`, `fault_ace_mixed_long`, `noisy_kernel_test`) | `bazel query 'attr(tags, manual, tests(//...))'` |
+| By name only | the 97 `manual` targets: 24 slow xfstests shards, 18 native xfstests shards, 16 full SibylFS shards, 6 `xfstests_dev*`, `stress_random_test_<fs>`, the kernel-bug reproducers, `bench_write_test`, 14 TLC bisections of the state-merging `VIEW`, and the four weekly ones above (`kernel_facts`, `kernel_facts_btrfs_commit`, `fault_ace_mixed_long`, `noisy_kernel_test`) | `bazel query 'attr(tags, manual, tests(//...))'` |
 
 CI runs only on pushes to main and on pull requests (`ci.yml:96-98`); steps
 merge locally first, after the orchestrator has run the tier russ expects for
@@ -733,6 +733,14 @@ The tests are `manual` and run only in the weekly `noisy` job (`ci.yml`, job
 as a red push. `tools/kernel_bugs/` holds two standalone reproducers of Linux
 bugs the suite found (btrfs failed inode read, ext4 casefold tune), each with no
 dcfs in it.
+
+The btrfs commit facts (`test/qemu/guest/kernel_facts_btrfs_commit_test.cc`,
+four tests, a btrfs of their own with no dcfs mounted, `manual`, weekly in the
+`noisy` job's btrfs shard, `ci.yml`) pin what a process can wait on for a btrfs
+transaction commit: `BTRFS_IOC_WAIT_SYNC` of the running transaction's id
+returns at the natural commit, `WAIT_SYNC` of 0 does not wait for a running
+transaction, and no capability is needed
+(`docs/plan/notes/F1287-events.md`).
 
 ## Crash and fault testing
 
