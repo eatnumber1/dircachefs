@@ -17,11 +17,12 @@ do (`tell.py --hook`, below), and tell says who reads the message:
                                     lives, whose Stop hook reads the inbox
   queued, but no reader ... runs    exit 4: the session is closed, idle
                                     past its watcher, or its hooks are not
-                                    applied; read at russ's next prompt
-                                    there, or by a drainer once the session
-                                    is headless again. Until the hooks are
-                                    applied, a message that cannot wait
-                                    goes by SendMessage to that session
+                                    installed; nothing reads the message
+                                    until one does, or until a drainer
+                                    does once the session is headless.
+                                    Until the hooks are applied, a message
+                                    that cannot wait goes by SendMessage
+                                    to that session
                                     (docs/rules/process/escalate-to-main.md)
 A headless coordinator's message is read by the drainer foreman_session.py
 starts: exit 0.

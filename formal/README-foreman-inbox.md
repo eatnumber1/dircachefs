@@ -705,9 +705,10 @@ the open points and the model's grain:
 
 ## The live reader
 
-F1299 (russ, 2026-12-01: "Shouldn't messaging be using the inbox anyway?")
-gives an interactive coordinator, one russ talks to in a live Claude Code
-session, the same inbox. `foreman_inbox_live.tla` models it beside the
+F1299 (Main's instruction, answering russ's question of 2026-12-01,
+"Shouldn't messaging be using the inbox anyway?") gives an interactive
+coordinator, one russ talks to in a live Claude Code session, the same
+inbox. `foreman_inbox_live.tla` models it beside the
 drainer of `foreman_inbox.tla`; `tools/agents/README.md`, "The live reader
 (`tell.py --hook`)", describes the code.
 

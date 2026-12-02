@@ -321,9 +321,10 @@ class TellTest(unittest.TestCase):
 
     def test_an_interactive_foreman_is_queued_and_told_nothing_wakes_it(self):
         # No watcher runs and none fired for a live CLI: the session is
-        # closed, or idle past its watcher. The message waits for russ's
-        # next prompt or a drainer once the session is headless; the sender
-        # is told so, not that it was delivered.
+        # closed, idle past its watcher, or its hooks are not installed.
+        # Nothing reads the message until a reader runs, or until a drainer
+        # does once the session is headless; the sender is told so, not
+        # that it was delivered.
         state = self.live()
 
         code, _, err = self.tell("Hopper", "hi")

@@ -28,7 +28,7 @@ import python_script
 # for never came. A send and a turn of the fake take milliseconds.
 HANG_GUARD_SECONDS = 60
 
-# include/uapi/linux/inotify.h (~/Sources/linux, v6.8). The other inotify
+# Linux v6.8, include/uapi/linux/inotify.h:IN_CLOSE_WRITE. The other inotify
 # constants and the C library are inbox.py's.
 IN_CLOSE_WRITE = 0x00000008
 
