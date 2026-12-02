@@ -6132,12 +6132,12 @@ Commands:
   review of a claude or opencode worker with no `--review-model`, so
   `--review ROLE` also prints `--review-backend` and `--review-model` of the
   reviewer `pick ROLE` chooses (a `max` reviewer's effort is dropped, foreman
-  has no review effort flag). An `api/` reviewer prints `--review-backend
-  api` and its whole entry, `#EFFORT` included, as `--review-model`: foreman
-  runs that review on the API route. The pick's exit codes and stderr are
-  `pick`'s (3: the chain is exhausted, nothing on stdout; 2: an unknown or
-  empty `--role` or `--review`
-  role, a role with no
+  has no review effort flag). An `api/` reviewer prints
+  `--review-backend api` and its whole entry, `#EFFORT` included, as
+  `--review-model`: foreman runs that review on the API route. The pick's
+  exit codes and stderr are `pick`'s (3: the chain is exhausted, nothing
+  on stdout; 2: an unknown or empty `--role` or `--review` role, a role
+  with no
   chain, an unreadable chain or state file). An entry that is not
   `provider/model[#variant]`, an `agy` entry with a variant, a `max` or
   `api` entry with an unknown effort or a reserved name in another case
