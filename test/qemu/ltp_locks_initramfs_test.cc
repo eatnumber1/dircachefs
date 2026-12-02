@@ -28,6 +28,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/strip.h"
 #include "gtest/gtest.h"
+#include "test/qemu/ltp_case_name.h"
 
 namespace dcfs {
 namespace {
@@ -78,19 +79,6 @@ constexpr std::string_view kOutOfScopeCases[] = {
     "fcntl08", "fcntl12", "fcntl29", "fcntl30", "fcntl31",
     "fcntl35", "fcntl37", "fcntl38", "fcntl39", "fcntl40",
 };
-
-// A case binary's name, as guest/ltp_locks_test.cc IsCaseName reads it and
-// third_party/ltp/BUILD.ltp names the cases: "fcntl" or "flock" and two
-// digits.
-bool IsCaseName(std::string_view name) {
-  std::string_view rest = name;
-  if (!(absl::ConsumePrefix(&rest, "fcntl") ||
-        absl::ConsumePrefix(&rest, "flock"))) {
-    return false;
-  }
-  return rest.size() == 2 && absl::ascii_isdigit(rest[0]) &&
-         absl::ascii_isdigit(rest[1]);
-}
 
 // The value of the environment variable `name`, which the BUILD's env= sets
 // to an input of this target.
@@ -226,7 +214,7 @@ TEST(LtpLocksInitramfs, OnlyLockCasesShipBesideTheDaemon) {
   for (const Entry &entry : initramfs.entries) {
     std::string_view name = entry.name;
     if (absl::ConsumePrefix(&name, absl::StrCat(kDataDir, "/")) &&
-        IsCaseName(name) && !absl::c_contains(kLockCases, name) &&
+        IsLtpCaseName(name) && !absl::c_contains(kLockCases, name) &&
         !absl::c_contains(kOutOfScopeCases, name)) {
       stray.push_back(entry.name);
     }

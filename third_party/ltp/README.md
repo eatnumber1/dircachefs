@@ -185,7 +185,7 @@ catalogue is the foreman's.
 | fcntl15 | LOCK | POSIX release: a parent's close drops its locks, not a child's independently held lock |
 | fcntl16 | LOCK | blocking F_SETLKW; the parent is signalled on lock change |
 | fcntl17 | LOCK | l_type/l_pid per held lock; the EDEADLK circular wait |
-| fcntl18 | LOCK | F_GETLK EFAULT (blocks 1-2); LTP/musl: block 3 SIGSEGVs through dcfs (the `ltp: fcntl18 fail` line of `docs/plan/notes/F1131/captures/ltp-guest-green-at-949f4039c.log`) and on native ext4 too (`docs/plan/notes/F1131/captures/ltp-fcntl18-native-run.log`, a diagnostic run of the tree with `ltp-fcntl18-native.patch` applied; it is the evidence for this cause, not a test of the change) |
+| fcntl18 | LOCK | F_GETLK EFAULT (blocks 1-2); block 3 SIGSEGVs through dcfs (the `ltp: fcntl18 fail` line of `docs/plan/notes/F1131/captures/ltp-guest-green-at-949f4039c.log`) and on native ext4 alike (`docs/plan/notes/F1131/captures/ltp-fcntl18-native-run.log`, the tree with `ltp-fcntl18-native.patch` applied); so dcfs does not cause it, and the cause inside LTP is not explained here |
 | fcntl19 | LOCK | F_GETLK region checks around a write lock, through a child |
 | fcntl20 | LOCK | F_GETLK region checks around a read lock, through a child |
 | fcntl21 | LOCK | F_GETLK changing lock sections around a read lock, through a child |

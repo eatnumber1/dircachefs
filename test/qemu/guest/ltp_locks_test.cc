@@ -37,7 +37,6 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
@@ -49,6 +48,7 @@
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/ltp_case_name.h"
 
 namespace dcfs {
 namespace {
@@ -74,19 +74,6 @@ constexpr int kLtpTconf = 32;
 // The tail of a failing case's output, for triage from the serial log
 // (guest/xfstests.sh report_failure prints 40 lines the same way).
 constexpr int kFailOutputLines = 40;
-
-// A case binary's name, as LTP names the tests: "fcntl" or "flock" and two
-// digits (third_party/ltp/BUILD.ltp's _FCNTL_TESTS and _FLOCK_TESTS). The
-// dcfs binary beside them does not match.
-bool IsCaseName(std::string_view name) {
-  std::string_view rest = name;
-  if (!(absl::ConsumePrefix(&rest, "fcntl") ||
-        absl::ConsumePrefix(&rest, "flock"))) {
-    return false;
-  }
-  return rest.size() == 2 && absl::ascii_isdigit(rest[0]) &&
-         absl::ascii_isdigit(rest[1]);
-}
 
 enum class Verdict { kPass, kFail, kSkip };
 
@@ -305,7 +292,7 @@ TEST(LtpLocks, EveryLockCaseRunsOnceOnTheDcfsMount) {
                        testonly::ListDirectory(kDataDir));
   std::vector<std::string> cases;
   for (const std::string &entry : entries) {
-    if (IsCaseName(entry)) cases.push_back(entry);
+    if (IsLtpCaseName(entry)) cases.push_back(entry);
   }
   ASSERT_FALSE(cases.empty())
       << "no LTP lock case binary in " << kDataDir

@@ -3476,8 +3476,9 @@ qemu_cc_test(
 # are the data= that puts each binary at /test/data in the guest, and
 # :ltp_locks_initramfs_test expects each of them in the initramfs that data=
 # carries. The verdicts are recorded, not judged (the runner's header):
-# F1131's catalogue is the foreman's. Size large (CI): 29 cases at up to
-# seconds each.
+# F1131's catalogue is the foreman's. Size large (CI): 29 cases, the longest
+# (fcntl14) taking 15.3 s in
+# docs/plan/notes/F1131/captures/ltp-guest-green-at-949f4039c.log.
 LTP_LOCK_TESTS = [
     "fcntl05",
     "fcntl09",
@@ -3520,6 +3521,14 @@ LTP_LOCKS_DISKS = [("vdb", "ext4", "512M")]
 LTP_LOCKS_MEM = 640
 LTP_LOCKS_ASAN_MEM = 960
 
+cc_library(
+    name = "ltp_case_name",
+    testonly = 1,
+    hdrs = ["ltp_case_name.h"],
+    visibility = ["//visibility:private"],
+    deps = ["@absl//absl/strings"],
+)
+
 qemu_cc_test(
     name = "ltp_locks_test_ext4",
     size = "large",
@@ -3529,6 +3538,7 @@ qemu_cc_test(
     dcfs = True,
     disks = LTP_LOCKS_DISKS,
     deps = [
+        ":ltp_case_name",
         ":guest",
         "//dcfs:status",
         "//dcfs:subprocess",
@@ -3603,6 +3613,7 @@ cc_test(
         "LTP_MODULES_GZ": "$(location %s)" % LTP_LOCKS_MODULES_ARCHIVE,
     },
     deps = [
+        ":ltp_case_name",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:nullability",
         "@absl//absl/strings",

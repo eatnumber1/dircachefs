@@ -3745,6 +3745,9 @@ def gate_trace_timeout(root):
 
 LTP_BUILD = "third_party/ltp/BUILD.ltp"
 LTP_README = "third_party/ltp/README.md"
+LTP_STUB_BUILD = "third_party/ltp/BUILD.bazel"
+LTP_STUB_LABEL = "@dircachefs//third_party/ltp:pkg_config"
+LTP_STUB_DIR = "third_party/ltp/"
 LTP_WRAP_RULE = "docs/rules/style/bazel-style.md"
 LTP_STUB_RULE = "docs/rules/style/cpp-over-shell.md"
 LTP_MAP_RULE = "docs/rules/style/comments-are-facts.md"
@@ -3792,33 +3795,31 @@ def ltp_overlay(root):
         return [problem(
             LTP_BUILD, "does not parse, so the stub cannot be read: %s"
             % error, "make it parse", LTP_PIN_RULE)]
-    problems.extend(ltp_stub(tree, root))
+    problems.extend(ltp_stub_target(root))
+    problems.extend(ltp_stub_genrule(tree))
     problems.extend(ltp_map_entry(read_text_or_none(root, LTP_README)))
     return problems
 
 
-def ltp_stub(tree, root):
+def ltp_stub_target(root):
     """The pkg-config stub of the LTP overlay is an in-tree C++ cc_binary
-    named pkg_config whose .cc srcs are in the tree, and the configure
-    genrule names it in its tools and copies it from there into the
-    configure tree's bin/."""
+    named pkg_config whose .cc srcs are in the tree."""
     problems = []
-    stub_build = "third_party/ltp/BUILD.bazel"
-    build = read_text_or_none(root, stub_build)
+    build = read_text_or_none(root, LTP_STUB_BUILD)
     if build is None:
         return [problem(
-            stub_build, "is missing or unreadable",
+            LTP_STUB_BUILD, "is missing or unreadable",
             "restore the in-tree pkg_config target", LTP_STUB_RULE)]
     try:
         stub_tree = ast.parse(build)
     except (SyntaxError, ValueError) as error:
         return [problem(
-            stub_build, "does not parse: %s" % error,
+            LTP_STUB_BUILD, "does not parse: %s" % error,
             "make it parse", LTP_STUB_RULE)]
     stubs = build_calls(stub_tree, "cc_binary", "pkg_config")
     if len(stubs) != 1:
         problems.append(problem(
-            stub_build,
+            LTP_STUB_BUILD,
             "%d cc_binary calls named pkg_config, want 1 (the pkg-config "
             "stub)" % len(stubs),
             "make the stub a cc_binary named pkg_config with a .cc src",
@@ -3826,14 +3827,14 @@ def ltp_stub(tree, root):
     else:
         if not stubs[0].get("testonly"):
             problems.append(problem(
-                stub_build, "the pkg_config stub is not testonly",
+                LTP_STUB_BUILD, "the pkg_config stub is not testonly",
                 "mark the stub testonly", LTP_STUB_RULE))
         srcs = stubs[0].get("srcs")
         if not (isinstance(srcs, (list, tuple)) and srcs and
                 all(isinstance(src, str) and src.endswith(".cc")
                     for src in srcs)):
             problems.append(problem(
-                stub_build,
+                LTP_STUB_BUILD,
                 "the pkg_config stub's srcs is %s, not a literal list of "
                 ".cc files" % ("missing" if srcs is None else "an "
                                "expression"),
@@ -3841,12 +3842,18 @@ def ltp_stub(tree, root):
                 LTP_STUB_RULE))
         else:
             for src in srcs:
-                if read_text_or_none(root, "third_party/ltp/" + src) is None:
+                if read_text_or_none(root, LTP_STUB_DIR + src) is None:
                     problems.append(problem(
-                        "third_party/ltp/" + src,
+                        LTP_STUB_DIR + src,
                         "is named by the pkg_config stub but missing",
                         "add the stub's .cc source", LTP_STUB_RULE))
-    stub_label = "@dircachefs//third_party/ltp:pkg_config"
+    return problems
+
+
+def ltp_stub_genrule(tree):
+    """The configure genrule of the LTP overlay names the pkg-config stub in
+    its tools and copies it from there into the configure tree's bin/."""
+    problems = []
     rules = build_calls(tree, "genrule", "configure_run")
     if len(rules) != 1:
         problems.append(problem(
@@ -3857,19 +3864,20 @@ def ltp_stub(tree, root):
     else:
         tools = rules[0].get("tools")
         if not (isinstance(tools, (list, tuple)) and
-                stub_label in tools):
+                LTP_STUB_LABEL in tools):
             problems.append(problem(
                 LTP_BUILD,
                 "the configure genrule's tools do not name %s, "
-                "so the stub is not a declared tool" % stub_label,
-                "add %s to the genrule's tools" % stub_label, LTP_STUB_RULE))
+                "so the stub is not a declared tool" % LTP_STUB_LABEL,
+                "add %s to the genrule's tools" % LTP_STUB_LABEL,
+                LTP_STUB_RULE))
         cmd = rules[0].get("cmd")
-        if not (isinstance(cmd, str) and "location " + stub_label in cmd):
+        if not (isinstance(cmd, str) and "location " + LTP_STUB_LABEL in cmd):
             problems.append(problem(
                 LTP_BUILD,
                 "the configure genrule's cmd does not copy the stub from "
                 "$(location %s), so the stub is written or "
-                "compiled in the genrule" % stub_label,
+                "compiled in the genrule" % LTP_STUB_LABEL,
                 "copy the stub from its tools into the configure tree",
                 LTP_STUB_RULE))
     return problems
