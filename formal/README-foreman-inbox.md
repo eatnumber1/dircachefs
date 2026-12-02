@@ -26,6 +26,7 @@ Contents:
 7. [Answers for the Python step](#answers-for-the-python-step)
 8. [Open points](#open-points)
 9. [What the Python step decided](#what-the-python-step-decided)
+10. [The live reader](#the-live-reader)
 
 ## What it models
 
@@ -701,3 +702,54 @@ the open points and the model's grain:
   `opencode` are ELF executables, per `file(1)`; whether one forks the agent
   is not known), the kill of the CLI's process group, the detection of a hung
   turn, and the trace events of [Trace validation](#trace-validation).
+
+## The live reader
+
+F1299 (russ, 2026-12-01: "Shouldn't messaging be using the inbox anyway?")
+gives an interactive coordinator, one russ talks to in a live Claude Code
+session, the same inbox. `foreman_inbox_live.tla` models it beside the
+drainer of `foreman_inbox.tla`; `tools/agents/README.md`, "The live reader
+(`tell.py --hook`)", describes the code.
+
+**What it models.** The mode, headless or interactive, changed by russ's
+procedure. In interactive mode no drainer starts (`foreman_session.kick`);
+the session's hooks read instead. At UserPromptSubmit and Stop a reader takes
+the session lock without waiting, confirms the batch it gave the same CLI
+process before, and gives the rest: there is no echo of what a hook gave, so
+the next reader of the same process is the read, and a CLI that exits first
+leaves its batch queued and marked. A watcher (`asyncRewake`) waits on the
+inbox and wakes an idle CLI by exiting 2 when a message no batch holds is
+queued. The sender then reports who reads the message (`tell.reach`):
+"woken" while a watcher waits, "turn" while the last wake was for the CLI
+process that still runs, else "nobody", which `tell.py` reports with exit 4.
+Its probe takes no lock (`F_OFD_GETLK`), so it is one step.
+
+**Properties.** The invariants are foreman_inbox.tla's `NoLoss` and
+`DuplicatesMarked`, plus `OneReader` (a hook and a drainer never read at
+once) and `NoTurnBesideLive` (no drainer runs a turn in interactive mode).
+`ReportTrue`, an action property, says the sender never names a reader that
+is not there: when it reports "woken" or "turn", a watcher waits or the CLI
+is in a turn. `EveryMessageRead`, under `FairSpec`, says every message sent
+is read, whatever the mode changes; russ need never type.
+
+**Configurations.**
+
+| Config | Checks |
+|---|---|
+| `MC_foreman_inbox_live.cfg` | the invariants, `EveryMessageRead` and `ReportTrue` |
+| `MC_foreman_inbox_live_expiry_report.cfg` | `ReportTrue` with watchers that expire |
+| `MC_foreman_inbox_live_reach_redelivered.cfg`, `_stop_gives`, `_told_turn` | witnesses: a batch given again marked, a Stop hook that gives, a "turn" report |
+| `known_bugs/foreman_inbox_live_ackOnDeliver.cfg` | the hook deletes what it gives: `NoLoss` fails |
+| `known_bugs/foreman_inbox_live_noEpoch.cfg` | a hook confirms a batch an ended CLI was given: `NoLoss` fails |
+| `known_bugs/foreman_inbox_live_noLock.cfg` | a hook reads without the session lock: `OneReader` fails |
+| `known_bugs/foreman_inbox_live_noWatch.cfg` | no watcher: `EveryMessageRead` fails |
+| `known_bugs/foreman_inbox_live_probeLock.cfg` | the probe takes the watcher's lock, so a watcher that starts meanwhile leaves: `EveryMessageRead` fails |
+| `known_bugs/foreman_inbox_live_staleFired.cfg` | a starting watcher keeps the last wake's record: `ReportTrue` fails |
+| `limitations/foreman_inbox_live_expiry.cfg` | a watcher that reaches its timeout leaves an idle session nobody wakes: `EveryMessageRead` fails until russ types, and `tell.py` says so (exit 4) |
+
+**What it does not cover.** Sends are atomic (their steps are
+`foreman_inbox.tla`'s). One watcher at a time is a boolean: a second watcher
+that finds the lock held leaves at once, which the tests pin. The CLI's
+hook timeouts other than the watcher's, and a CLI that does not run a hook
+it should, are not modelled. No trace spec replays the code
+(`tools/repo_shape_models.txt`, row `tell_live_reader`).

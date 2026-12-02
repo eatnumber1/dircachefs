@@ -93,6 +93,7 @@ tlc_test(
     for witness, invariant in [
         ("redelivered", "ReachRedelivered"),
         ("stop_gives", "ReachStopGives"),
+        ("told_turn", "ReachToldTurn"),
     ]
 ]
 
@@ -111,6 +112,8 @@ tlc_test(
         ("noEpoch", "Invariant NoLoss is violated"),
         ("noLock", "Invariant OneReader is violated"),
         ("noWatch", "Temporal properties were violated"),
+        ("probeLock", "Temporal properties were violated"),
+        ("staleFired", "Action property ReportTrue is violated"),
     ]
 ]
 
@@ -122,6 +125,16 @@ tlc_test(
     config = "limitations/foreman_inbox_live_expiry.cfg",
     spec = "foreman_inbox_live.tla",
     expect_violation = "Temporal properties were violated",
+)
+
+# The sender's report holds with watchers that expire (ReportTrue).
+tlc_test(
+    name = "foreman_inbox_live_expiry_report_test",
+    resources = "small",
+    size = "small",
+    timeout = "moderate",
+    config = "MC_foreman_inbox_live_expiry_report.cfg",
+    spec = "foreman_inbox_live.tla",
 )
 
 # The cleanup of a join that gives no answer (F1100): one transaction

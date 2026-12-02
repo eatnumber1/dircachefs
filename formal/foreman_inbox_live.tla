@@ -32,16 +32,27 @@
 (*                                                                         *)
 (* Sends are atomic here (their steps are foreman_inbox.tla's); a send or  *)
 (* a sweep that finds the session lock free while messages wait starts a  *)
-(* drainer (DrainStart), which reads nothing while the session is          *)
-(* interactive. The mode changes by russ's procedure: interactive only    *)
-(* while no drainer holds the lock and the session is closed, headless    *)
-(* only once the session is closed. He goes live finitely often (at most  *)
-(* MaxOpens times): a mode flipped forever would starve both readers.      *)
+(* drainer (DrainStart) only while the session is headless: in            *)
+(* interactive mode none starts (foreman_session.kick). The mode changes   *)
+(* by russ's procedure: interactive only while no drainer holds the lock   *)
+(* and the session is closed, headless only once the session is closed.   *)
+(* He goes live finitely often (at most MaxOpens times): a mode flipped    *)
+(* forever would starve both readers.                                      *)
+(*                                                                         *)
+(* After a send to an interactive session the sender reports who reads it  *)
+(* (tell.reach, Report): "woken" while a watcher waits, "turn" while the   *)
+(* last wake was for the CLI process that still runs (its turn's Stop      *)
+(* reader reads), else "nobody" (tell exits 4). The probe takes no lock    *)
+(* (F_OFD_GETLK), so it is one step; ReportTrue says it never names a      *)
+(* reader that is not there.                                               *)
 (*                                                                         *)
 (* Bugs: "ackOnDeliver", the hook deletes a batch when it gives it;        *)
 (* "noEpoch", a hook confirms a batch a CLI process that ended was given;  *)
 (* "noLock", the hook reads without the session lock and russ goes live    *)
-(* while a drainer reads; "noWatch", no watcher.                           *)
+(* while a drainer reads; "noWatch", no watcher; "probeLock", the sender's *)
+(* probe takes the watcher's lock for a while (flock), and a watcher that  *)
+(* starts meanwhile leaves at once; "staleFired", a watcher that starts    *)
+(* leaves the last wake's record in place.                                 *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 CONSTANTS
@@ -52,7 +63,8 @@ CONSTANTS
                  \* and times he sets the session interactive
     Expiry,      \* TRUE: a watcher may end with no message (its timeout)
     Bug
-ASSUME Bug \in {"none", "ackOnDeliver", "noEpoch", "noLock", "noWatch"}
+ASSUME Bug \in {"none", "ackOnDeliver", "noEpoch", "noLock", "noWatch",
+                "probeLock", "staleFired"}
 
 VARIABLES
     sent,       \* the messages linked so far: 1..sent
@@ -70,13 +82,19 @@ VARIABLES
     hb,         \* the hook record: [names, epoch] of the batch last given
     active,     \* the CLI continues for a Stop hook (stop_hook_active)
     watch,      \* a watcher waits
+    fired,      \* the CLI process the last wake was for (STATE.watch.fired),
+                \* 0 for none
     crashes, closes,
-    lives       \* times russ set the session interactive
+    lives,      \* times russ set the session interactive
+    told,       \* the sender's last report: "none", "woken", "turn", "nobody"
+    probing     \* probeLock: a sender's probe holds the watcher's lock
 
 vars == <<sent, inbox, mark, got, mode, lock, dpc, dbatch, dtags, cli, epoch,
-          handed, hb, active, watch, crashes, closes, lives>>
+          handed, hb, active, watch, fired, crashes, closes, lives, told,
+          probing>>
 drainVars == <<lock, dpc, dbatch, dtags, crashes>>
-liveVars == <<cli, epoch, handed, hb, active, watch, closes, lives>>
+liveVars == <<cli, epoch, handed, hb, active, watch, fired, closes, lives>>
+tellVars == <<told, probing>>
 
 Names == 1..N
 \* The names of S in order, each tagged when it is in T.
@@ -93,13 +111,14 @@ Init ==
     /\ dbatch = {} /\ dtags = {}
     /\ cli = "closed" /\ epoch = 0 /\ handed = <<>>
     /\ hb = [names |-> {}, epoch |-> 0] /\ active = FALSE /\ watch = FALSE
-    /\ crashes = 0 /\ closes = 0 /\ lives = 0
+    /\ fired = 0 /\ crashes = 0 /\ closes = 0 /\ lives = 0
+    /\ told = "none" /\ probing = FALSE
 
 (* A send links the next name. *)
 Send ==
     /\ sent < N
     /\ sent' = sent + 1 /\ inbox' = inbox \cup {sent + 1}
-    /\ UNCHANGED <<mark, got, mode, drainVars, liveVars>>
+    /\ UNCHANGED <<mark, got, mode, drainVars, liveVars, tellVars>>
 
 (***************************************************************************)
 (* The drainer, as foreman_inbox.tla's, with its check of the mode before  *)
@@ -109,7 +128,7 @@ DrainStart ==
     /\ mode = "headless" /\ ~lock /\ dpc = "off" /\ inbox # {}
     /\ lock' = TRUE /\ dpc' = "list"
     /\ UNCHANGED <<sent, inbox, mark, got, mode, dbatch, dtags, crashes,
-                   liveVars>>
+                   liveVars, tellVars>>
 
 DList ==
     /\ dpc = "list"
@@ -117,30 +136,32 @@ DList ==
        THEN dpc' = "release" /\ UNCHANGED <<mark, dbatch, dtags>>
        ELSE /\ dbatch' = inbox /\ dtags' = inbox \cap mark
             /\ mark' = inbox /\ dpc' = "read"
-    /\ UNCHANGED <<sent, inbox, got, mode, lock, crashes, liveVars>>
+    /\ UNCHANGED <<sent, inbox, got, mode, lock, crashes, liveVars, tellVars>>
 
 DRead ==
     /\ dpc = "read"
     /\ got' = got \o Tagged(dbatch, dtags)
     /\ dpc' = "ack"
     /\ UNCHANGED <<sent, inbox, mark, mode, lock, dbatch, dtags, crashes,
-                   liveVars>>
+                   liveVars, tellVars>>
 
 DAck ==
     /\ dpc = "ack"
     /\ inbox' = inbox \ dbatch /\ mark' = {} /\ dpc' = "list"
-    /\ UNCHANGED <<sent, got, mode, lock, dbatch, dtags, crashes, liveVars>>
+    /\ UNCHANGED <<sent, got, mode, lock, dbatch, dtags, crashes, liveVars,
+                   tellVars>>
 
 DRelease ==
     /\ dpc = "release"
     /\ lock' = FALSE /\ dpc' = "off"
     /\ UNCHANGED <<sent, inbox, mark, got, mode, dbatch, dtags, crashes,
-                   liveVars>>
+                   liveVars, tellVars>>
 
 DCrash ==
     /\ dpc # "off" /\ crashes < MaxCrashes
     /\ lock' = FALSE /\ dpc' = "off" /\ crashes' = crashes + 1
-    /\ UNCHANGED <<sent, inbox, mark, got, mode, dbatch, dtags, liveVars>>
+    /\ UNCHANGED <<sent, inbox, mark, got, mode, dbatch, dtags, liveVars,
+                   tellVars>>
 
 DrainStep == DrainStart \/ DList \/ DRead \/ DAck \/ DRelease
 
@@ -153,21 +174,33 @@ GoLive ==
     /\ ~lock \/ Bug = "noLock"
     /\ mode' = "interactive" /\ lives' = lives + 1
     /\ UNCHANGED <<sent, inbox, mark, got, drainVars, cli, epoch, handed,
-                   hb, active, watch, closes>>
+                   hb, active, watch, fired, closes, tellVars>>
 
 GoHeadless ==
     /\ mode = "interactive" /\ cli = "closed"
     /\ mode' = "headless"
-    /\ UNCHANGED <<sent, inbox, mark, got, drainVars, liveVars>>
+    /\ UNCHANGED <<sent, inbox, mark, got, drainVars, liveVars, tellVars>>
+
+(***************************************************************************)
+(* A watcher starts (at SessionStart, UserPromptSubmit and Stop). It holds *)
+(* STATE.watch, or leaves at once: noWatch, none runs; probeLock, a        *)
+(* sender's probe holds the lock. A watcher that runs removes the last     *)
+(* wake's record (staleFired: it does not), since that wake was served:    *)
+(* its turn's Stop hook ran, or no watcher could start.                    *)
+(***************************************************************************)
+WatchStarts == Bug # "noWatch" /\ ~probing
+StartWatch ==
+    /\ watch' = WatchStarts
+    /\ fired' = IF WatchStarts /\ Bug # "staleFired" THEN 0 ELSE fired
 
 (* russ opens the live session: a new CLI process. Its SessionStart starts *)
 (* a watcher.                                                              *)
 Open ==
     /\ mode = "interactive" /\ cli = "closed" /\ epoch < MaxOpens
     /\ cli' = "idle" /\ epoch' = epoch + 1
-    /\ watch' = (Bug # "noWatch")
+    /\ StartWatch
     /\ UNCHANGED <<sent, inbox, mark, got, mode, drainVars, handed, hb,
-                   active, closes, lives>>
+                   active, closes, lives, tellVars>>
 
 (* The CLI exits (russ closes it, or it dies) at any step: what a hook     *)
 (* gave and its model did not read is gone with it, and so is its watcher. *)
@@ -175,7 +208,8 @@ Close ==
     /\ cli # "closed" /\ closes < MaxCloses
     /\ cli' = "closed" /\ handed' = <<>> /\ active' = FALSE
     /\ watch' = FALSE /\ closes' = closes + 1
-    /\ UNCHANGED <<sent, inbox, mark, got, mode, drainVars, epoch, hb, lives>>
+    /\ UNCHANGED <<sent, inbox, mark, got, mode, drainVars, epoch, hb,
+                   fired, lives, tellVars>>
 
 (***************************************************************************)
 (* The reader hook. It runs only with the session lock free (noLock: at    *)
@@ -209,15 +243,16 @@ Reader(give) ==
 Prompt ==
     /\ cli = "idle"
     /\ Reader(TRUE)
-    /\ cli' = "busy" /\ active' = FALSE /\ watch' = (Bug # "noWatch")
-    /\ UNCHANGED <<sent, got, mode, drainVars, epoch, closes, lives>>
+    /\ cli' = "busy" /\ active' = FALSE /\ StartWatch
+    /\ UNCHANGED <<sent, got, mode, drainVars, epoch, closes, lives,
+                   tellVars>>
 
 \* The model runs with what the hook gave.
 ModelRead ==
     /\ cli = "busy" /\ handed # <<>>
     /\ got' = got \o handed /\ handed' = <<>>
     /\ UNCHANGED <<sent, inbox, mark, mode, drainVars, cli, epoch, hb,
-                   active, watch, closes, lives>>
+                   active, watch, fired, closes, lives, tellVars>>
 
 \* The turn would end. The reader confirms; if messages are left and the
 \* CLI is not already continuing for a Stop hook, it blocks with them and
@@ -226,41 +261,68 @@ Stop ==
     /\ cli = "busy" /\ handed = <<>>
     /\ IF ~active /\ CanRead /\ Left # {}
        THEN /\ Reader(TRUE)
-            /\ active' = TRUE /\ UNCHANGED <<cli, watch>>
+            /\ active' = TRUE /\ UNCHANGED <<cli, watch, fired>>
        ELSE /\ Reader(FALSE)
             /\ cli' = "idle" /\ active' = FALSE
-            /\ watch' = (Bug # "noWatch")
-    /\ UNCHANGED <<sent, got, mode, drainVars, epoch, closes, lives>>
+            /\ StartWatch
+    /\ UNCHANGED <<sent, got, mode, drainVars, epoch, closes, lives,
+                   tellVars>>
 
-\* The watcher sees a message no batch holds and exits 2: an idle CLI
-\* wakes into a turn of its own; a busy one is only told (its Stop reads).
+\* The watcher sees a message no batch holds, records the wake for its CLI
+\* process and exits 2: an idle CLI wakes into a turn of its own; a busy one
+\* is only told (its Stop reads).
 Wake ==
     /\ watch /\ cli # "closed" /\ Pending # {}
-    /\ watch' = FALSE
+    /\ watch' = FALSE /\ fired' = epoch
     /\ cli' = "busy"
     /\ active' = IF cli = "idle" THEN FALSE ELSE active
     /\ UNCHANGED <<sent, inbox, mark, got, mode, drainVars, epoch, handed,
-                   hb, closes, lives>>
+                   hb, closes, lives, tellVars>>
 
 \* A watcher reaches its timeout with nothing to wake for.
 Expire ==
     /\ Expiry /\ watch /\ watch' = FALSE
     /\ UNCHANGED <<sent, inbox, mark, got, mode, drainVars, cli, epoch,
-                   handed, hb, active, closes, lives>>
+                   handed, hb, active, fired, closes, lives, tellVars>>
+
+(***************************************************************************)
+(* The sender's report after a send to an interactive session              *)
+(* (tell.reach). Told is what it reports from what it sees: a watcher, or  *)
+(* a wake recorded for the CLI process that still runs.                    *)
+(***************************************************************************)
+Told == IF watch THEN "woken"
+        ELSE IF fired # 0 /\ fired = epoch /\ cli # "closed" THEN "turn"
+        ELSE "nobody"
+
+\* The probe takes no lock: one step. probeLock: when it finds no watcher,
+\* it holds the lock until ProbeEnd.
+Report ==
+    /\ mode = "interactive" /\ ~probing
+    /\ IF Bug = "probeLock" /\ ~watch
+       THEN probing' = TRUE /\ UNCHANGED told
+       ELSE told' = Told /\ UNCHANGED probing
+    /\ UNCHANGED <<sent, inbox, mark, got, mode, drainVars, liveVars>>
+
+ProbeEnd ==
+    /\ probing
+    /\ probing' = FALSE /\ told' = Told
+    /\ UNCHANGED <<sent, inbox, mark, got, mode, drainVars, liveVars>>
 
 LiveStep == Prompt \/ ModelRead \/ Stop \/ Wake
 Next ==
     \/ Send \/ DrainStep \/ DCrash
     \/ GoLive \/ GoHeadless \/ Open \/ Close \/ LiveStep \/ Expire
+    \/ Report \/ ProbeEnd
 Spec == Init /\ [][Next]_vars
-\* Senders, drainers, the model and a watcher take their steps; a turn ends.
-\* A closed session is opened again or set headless (russ's procedure); russ
-\* need never type (Prompt has no fairness), nor go live.
+\* Senders, drainers, the model and a watcher take their steps; a turn ends;
+\* a probe ends. A closed session is opened again or set headless (russ's
+\* procedure); russ need never type (Prompt has no fairness), nor go live,
+\* and no sender need look (Report has none).
 FairSpec ==
     /\ Spec
     /\ WF_vars(Send) /\ WF_vars(DrainStep)
     /\ WF_vars(ModelRead) /\ WF_vars(Stop) /\ WF_vars(Wake)
-    /\ WF_vars(Open \/ GoHeadless)
+    /\ WF_vars(Open \/ GoHeadless) /\ WF_vars(ProbeEnd)
 
 (***************************************************************************)
 (* Properties.                                                             *)
@@ -274,9 +336,10 @@ TypeOK ==
     /\ cli \in {"closed", "idle", "busy"} /\ epoch \in 0..MaxOpens
     /\ handed \in Seq(Names \X BOOLEAN)
     /\ hb \in [names : SUBSET Names, epoch : 0..MaxOpens]
-    /\ active \in BOOLEAN /\ watch \in BOOLEAN
+    /\ active \in BOOLEAN /\ watch \in BOOLEAN /\ fired \in 0..MaxOpens
     /\ crashes \in 0..MaxCrashes /\ closes \in 0..MaxCloses
     /\ lives \in 0..MaxOpens
+    /\ told \in {"none", "woken", "turn", "nobody"} /\ probing \in BOOLEAN
 \* No loss: a sent message is queued or read.
 NoLoss == \A n \in 1..sent : n \in inbox \/ n \in ReadNames
 \* A message read twice is read the second time as one that may repeat.
@@ -287,6 +350,13 @@ DuplicatesMarked == \A i, j \in DOMAIN got :
 OneReader == dpc \in {"read", "ack"} => dbatch \cap HandedNames = {}
 \* No drainer reads while the session is interactive and open.
 NoTurnBesideLive == cli # "closed" => dpc # "read"
+\* The sender never names a reader that is not there: when it reports
+\* "woken" or "turn", a watcher waits (and wakes the CLI, Wake) or the CLI
+\* is in a turn (whose Stop reader reads). It reports at once, or at the end
+\* of a probe that holds the lock (probeLock).
+ReportTrue ==
+    [][(Report \/ ProbeEnd) /\ told' \in {"woken", "turn"} =>
+           watch \/ cli = "busy"]_vars
 \* Every message sent is read, whatever the mode changes.
 EveryMessageRead == \A n \in Names : (n <= sent) ~> (n \in ReadNames)
 \* A witness: no message is ever read again; its test expects TLC to find
@@ -296,4 +366,7 @@ ReachRedelivered == ~\E i, j \in DOMAIN got :
 \* A witness: a Stop hook never gives a batch; its test expects TLC to find
 \* one that does (a message queued during a turn, or the watcher's wake).
 ReachStopGives == ~(cli = "busy" /\ handed # <<>> /\ active)
+\* A witness: the sender never reports "turn"; its test expects TLC to find
+\* a report that does (a wake whose turn has not ended).
+ReachToldTurn == told # "turn"
 =============================================================================

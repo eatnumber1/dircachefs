@@ -67,6 +67,12 @@ foreman | tools/agents/foreman.py, tools/agents/foreman_*.cc, tools/agents/forem
 foreman_session | tools/agents/foreman_session.py, tools/agents/wake_orchestrator.py | formal/foreman_inbox.tla | -
 gap: foreman_session | foreman_session.py implements formal/foreman_inbox.tla but emits none of the events ForemanInboxTrace.tla replays, so no trace checks the code against the model; //tools/agents:foreman_session_test checks the design's properties with real processes
 
+# tell.py's live reader (--hook) and its report after a send to an
+# interactive coordinator, built on formal/foreman_inbox_live.tla
+# (formal/README-foreman-inbox.md, "The live reader").
+tell_live_reader | tools/agents/tell.py | formal/foreman_inbox_live.tla | -
+gap: tell_live_reader | tell.py implements formal/foreman_inbox_live.tla but emits no events a trace spec could replay, and none exists; //tools/agents:tell_test checks the hooks, the watcher and the report with real processes
+
 # The Bazel gate (weighted admission of Bazel clients). Known trace gap (see
 # formal/README.md, "The gate model"): the coverage client of a pre-merge run
 # (spawn() in bazel_gate.py) emits no trace events, so a signal at pc "reaped"
