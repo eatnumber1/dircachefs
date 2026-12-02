@@ -1,0 +1,6 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=streamed --nocache_test_results //tools/agents:dashboard_lanes_effort_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-17/.review/wt-f736
+date: Wed Dec  2 05:04:00 AM PST 2026
+source-commit: f721173923ab1e78193a510f125986b0c69a3ac3
+note: 871052fde's dashboard_lanes_effort_test.py run on f72117392's dashboard_lanes.py (c221fdd7a's parent), the rest of the tree at f72117392, in a scratch worktree, uncached; nothing of that worktree is committed
+exit: 3
