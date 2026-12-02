@@ -454,8 +454,9 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
         that commit or one of its ancestors ends it, and the reviewer of
         record confirms the fixes again.
       - A second rewrite is allowed: when `test_first_tool`, the history
-        check foreman runs after each round and the orchestrator runs
-        before merge (4a), refuses a reviewed branch, a commit may be split
+        check foreman runs after each round (`tools/agents/README.md`,
+        "History check") and the orchestrator runs before merge (4a),
+        refuses a reviewed branch, a commit may be split
         into a tests-only commit followed by the code, with a real red
         capture of the tests-only commit, the tip's tree unchanged and the
         old tip kept in a keep ref; verdicts recorded by tree then carry
@@ -464,11 +465,9 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
         committed after it, in a commit on top, and is the one failing
         capture [evidence from
         captures](/docs/rules/process/evidence-from-captures.md) allows the
-        new tests-only commit; the count is one per tests-only commit, so
-        every earlier failing capture stays, and a capture that backs
-        another claim the change states, such as a mutation red, is not
-        counted (Main's ruling of 2026-12-01, row F1308: evidence is never
-        deleted to satisfy a count). The keep ref is under
+        new tests-only commit, and no earlier capture is deleted to make
+        room for it (Main's ruling of 2026-12-01, row F1308: "Never delete
+        evidence to satisfy a count"). The keep ref is under
         `refs/keep/<branch>/`, and, as after a reword, no tracked text
         cites the hash of a commit the split rebuilds, and a standing
         FIXES-APPLIED on a rebuilt commit ends
@@ -1662,10 +1661,15 @@ quotes its capture or names its path, and pastes nothing from memory.
   commands whose captures keep Bazel's per-target lines, above). A change
   commits at most one failing test capture for each of its tests-only
   commits, and at most one passing test capture; not a capture per review
-  round. A slice's tests-only first commit
-  ([reviewed slices](/docs/rules/process/reviewed-slices.md) 5a.1), each
-  one a fix round adds on top (3a) and each one a split adds (3a) may have
-  its one failing capture. A change whose documents and commit messages
+  round. Of the tests-only commits, a slice's first
+  ([reviewed slices](/docs/rules/process/reviewed-slices.md) 5a.1), each a
+  fix round adds (3a), each a split adds (3a) may have its one failing
+  capture; a change with no tests-only commit has none (Main's ruling of
+  2026-12-01, row F1308: "after a split the count is simply one per
+  tests-only commit ... If that makes max(1, N) unnecessary, drop it";
+  that the runs below, which are not counted, cover every failing run the
+  extra one allowed, so that the condition holds, is the author's reading,
+  Church's, 2026-12-01). A change whose documents and commit messages
   neither quote nor name test output commits none.
   The limit is on captures of the change's own tests: a run that backs
   another claim the change states is evidence for that claim, committed
@@ -1673,18 +1677,17 @@ quotes its capture or names its path, and pastes nothing from memory.
   satisfy the count (Main's reading and ruling, 2026-12-01, row F1308).
   Such runs are a diagnostic run behind a causal claim, such as a native
   run showing the same failure to blame a third party (Saltzer's fcntl18
-  native run, the case row F1308 records), a red run of a test
-  strengthened against a recorded mutation (4a), and a note's reproduction
-  of a failure. Committed as such means its header, written by
-  whatever makes the capture, marks it with header fields (Main's ruling
-  of 2026-12-01, row F1308): the line `purpose: diagnostic`, and a line
-  `backs: FILE`, where FILE is the tracked document that states the claim
-  and cites the capture's path. The names are Main's example, which
-  Hopper agreed fit the header; that `backs:` names a file, not a line,
-  so that it never cites this repository by line, and that FILE cites
-  the path were the author's reading (Church's), which Main confirmed on
-  2026-12-01 (row F1308: "Cite by path, and let the file cite the
-  capture").
+  native run, the case row F1308 records), and a red run of a test
+  strengthened against a recorded mutation (4a). Committed as such means
+  its header, written by whatever makes the capture, marks it with header
+  fields (Main's ruling of 2026-12-01, row F1308): the line
+  `purpose: diagnostic`, and a line `backs: FILE`, where FILE is the
+  tracked document that states the claim and cites the capture's path.
+  The names are Main's example, which Hopper agreed fit the header; that
+  `backs:` names a file, not a line, so that it never cites this
+  repository by line, and that FILE cites the path were the author's
+  reading (Church's), which Main confirmed on 2026-12-01 (row F1308: "Cite
+  by path, and let the file cite the capture").
   The passing capture is not remade each round: step 4's gates show that
   the tip that lands passes (reviewed slices 5a.4). A later run may
   replace it, but never sits beside it; a block that quoted a replaced

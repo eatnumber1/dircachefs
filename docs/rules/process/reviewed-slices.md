@@ -149,8 +149,9 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
         that commit or one of its ancestors ends it, and the reviewer of
         record confirms the fixes again.
       - A second rewrite is allowed: when `test_first_tool`, the history
-        check foreman runs after each round and the orchestrator runs
-        before merge (4a), refuses a reviewed branch, a commit may be split
+        check foreman runs after each round (`tools/agents/README.md`,
+        "History check") and the orchestrator runs before merge (4a),
+        refuses a reviewed branch, a commit may be split
         into a tests-only commit followed by the code, with a real red
         capture of the tests-only commit, the tip's tree unchanged and the
         old tip kept in a keep ref; verdicts recorded by tree then carry
@@ -159,11 +160,9 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
         committed after it, in a commit on top, and is the one failing
         capture [evidence from
         captures](/docs/rules/process/evidence-from-captures.md) allows the
-        new tests-only commit; the count is one per tests-only commit, so
-        every earlier failing capture stays, and a capture that backs
-        another claim the change states, such as a mutation red, is not
-        counted (Main's ruling of 2026-12-01, row F1308: evidence is never
-        deleted to satisfy a count). The keep ref is under
+        new tests-only commit, and no earlier capture is deleted to make
+        room for it (Main's ruling of 2026-12-01, row F1308: "Never delete
+        evidence to satisfy a count"). The keep ref is under
         `refs/keep/<branch>/`, and, as after a reword, no tracked text
         cites the hash of a commit the split rebuilds, and a standing
         FIXES-APPLIED on a rebuilt commit ends
