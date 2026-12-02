@@ -11,6 +11,13 @@ the guide. A rule a check enforces is in
 
 - [Rules homed once](/docs/rules/agents/rules-homed-once.md)
 
+## A step, start to finish
+
+- [Verdicts that carry over doc-only
+  commits](/docs/rules/process/doc-only-verdicts.md)
+- [A finding that widens a change's scope widens its
+  row](/docs/rules/process/scope-in-the-row.md)
+
 ## Docs are code
 
 - [One quality bar for all code](/docs/rules/process/one-quality-bar.md)

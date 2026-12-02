@@ -233,6 +233,10 @@ the guide. A rule a check enforces is in
 
 - [Fleet services run from main, changes from their
   lane](/docs/rules/process/fleet-services-run-from-main.md)
+- [Verdicts that carry over doc-only
+  commits](/docs/rules/process/doc-only-verdicts.md)
+- [A finding that widens a change's scope widens its
+  row](/docs/rules/process/scope-in-the-row.md)
 - [Test weakening](/docs/rules/process/test-weakening.md)
 
 ## Docs are code

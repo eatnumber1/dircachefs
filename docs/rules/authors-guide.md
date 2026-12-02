@@ -449,6 +449,10 @@ text on one page is [docs/style.md](/docs/style.md).
   lane](/docs/rules/process/fleet-services-run-from-main.md)
 - [Numbered, trusted lanes](/docs/rules/process/numbered-trusted-lanes.md)
 - [Agent report](/docs/rules/process/agent-report.md)
+- [Verdicts that carry over doc-only
+  commits](/docs/rules/process/doc-only-verdicts.md)
+- [A finding that widens a change's scope widens its
+  row](/docs/rules/process/scope-in-the-row.md)
 - [Test weakening](/docs/rules/process/test-weakening.md)
 
 ## Docs are code

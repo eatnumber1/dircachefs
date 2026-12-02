@@ -74,6 +74,17 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   Main's text, to which russ answered "I agree"); the files that are already
   shared are split by the conflict-files redesign (Main 834).
   [process](/docs/rules/process/no-conflict-files.md)
+- A correctness MERGE carries over commits that change only Markdown outside the
+  rules or a plan row's what column (russ, 2026-12-02: "Ok to verdicts carrying
+  across commits that touch only documentation"; row F1328), and such a commit
+  that applies the style seat's supplied replacement text verbatim counts as
+  that seat's MERGE (russ, 2026-12-02: "Ok to your proposed changes to remove
+  bottlenecks"; row F1329); land checks both (Main's rulings of 2026-12-02).
+  [process](/docs/rules/process/doc-only-verdicts.md)
+- When a review finding pulls a new invariant or file into a change's scope, the
+  author adds it to the change's row in the same fold, so a search of rows for
+  that file finds it (Main's ruling, 2026-12-02, row F1334).
+  [process](/docs/rules/process/scope-in-the-row.md)
 - Files that change only by russ's ruling (`tools/gated_files.txt`: the macro
   allowlist, the binary-blob list) do not merge without his words in a
   `Russ-approved:` line of the merge record, which the orchestrator copies from

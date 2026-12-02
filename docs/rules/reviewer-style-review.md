@@ -303,6 +303,11 @@ the guide. A rule a check enforces is in
 - [Third-party test-only code may be checked
   in](/docs/rules/licenses/test-only-code.md)
 
+## A step, start to finish
+
+- [Verdicts that carry over doc-only
+  commits](/docs/rules/process/doc-only-verdicts.md)
+
 ## Parallelism and budget
 
 - [Review scope of a row](/docs/rules/process/review-scope-of-a-row.md)
