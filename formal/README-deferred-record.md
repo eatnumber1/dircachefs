@@ -29,7 +29,9 @@ sweep start a run of the record whenever the sweep holds a copy of it:
 several runs of one record may be checking at once. Three runs are
 enough for every variant: `"refusalWriteBack"` needs three (one that is
 refused, one that starts the job, and the one the next sweep starts),
-and `"sweepWriteBack"` and the design need two.
+and `"sweepWriteBack"` needs two. Two are enough for the design as well:
+in `"recheck"` no step makes the record exist once it does not, so only
+the first removal finds it, whatever the number of runs.
 
 ## The variants
 
@@ -68,7 +70,7 @@ Sweeps are not serialised (`sweep` takes no lock), and the model has one
 `sweep` variable. It stands for any number of sweeps at once: in
 `"recheck"` a claim depends only on whether the record exists when it is
 written under the lock, so two sweeps that load and then both claim reach
-the states of one sweep that loads and claims twice.
+the states of one sweep that loads again before each claim that writes.
 
 `SweepClaim` starts the run in the claim's step, while `_try` calls
 `start` after `rewrite` has let the lock go. The two differ by a stutter:
