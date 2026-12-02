@@ -712,7 +712,12 @@ class DirCacheFS : private events::Bookkeeping {
   // one with them, the request's access mode and O_APPEND, the flags the
   // kernel opens its own backing file with on the passthrough path
   // (fs/fuse/passthrough.c:fuse_passthrough_open), so the backing does as
-  // it would for the client; reopened when an F_SETFL changed them.
+  // it would for the client; reopened when an F_SETFL changed them. The
+  // reopen is at the request, not at the open, so a backing that refuses
+  // it (O_DIRECT where it has no direct I/O, which natively refuses the
+  // open or the F_SETFL with EINVAL; an access mode it refuses since the
+  // open) fails the READ or WRITE instead
+  // (docs/plan/notes/per-open-flags.md, "A reopen the backing refuses").
   absl::StatusOr<std::reference_wrapper<const FileDescriptor>> IoFd(
       OpenFile &open, const BackingFile &backing, int request_flags,
       bool write);

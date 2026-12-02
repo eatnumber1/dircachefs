@@ -91,7 +91,7 @@ whose names end in `Passthrough` and `Declined`; a name that already ends in
 | `O_ASYNC` | no effect: only `fs/fcntl.c:setfl` and `fs/file_table.c:__fput` read it, and only to call an `f_op->fasync` neither file has | the same | none |
 | `O_CLOEXEC` | kernel: stripped by `build_open_flags`, a descriptor flag | the same | none needed (FUSE never sees it) |
 | `O_CREAT`, `O_EXCL` | kernel, then FUSE_CREATE (`fs/fuse/dir.c:fuse_atomic_open`) to `DirCacheFS::Create`, which creates with `fi.flags` (`dcfs/backing.cc:CreateAt`) | the same | unit `DirCacheFSTest.CreateWhoseObjectWasSeenRepliesEexist`; guest `create.sh` `create-excl` |
-| `O_DIRECT` | the backing file has it: the backing filesystem does direct I/O and its alignment rules | **gap, fixed by this step**: dcfs read and wrote through its buffered shared descriptor, so no backing alignment error came back and the backing's page cache filled. Now dcfs serves a request whose flags carry `O_DIRECT` through a descriptor of the open's own, opened with them (below) | `per_open_flags_test` `ODirectReadsAndWritesBehaveLikeTheBacking`, `ODirectBySetflBehavesLikeTheBackingDeclined`; `kernel_facts_test.cc:ODirectPassthroughTest` |
+| `O_DIRECT` | the backing file has it: the backing filesystem does direct I/O and its alignment rules | **gap, fixed by this step**: dcfs read and wrote through its buffered shared descriptor, so no backing alignment error came back and the backing's page cache filled. Now dcfs serves a request whose flags carry `O_DIRECT` through a descriptor of the open's own, opened with them at the first such request; on a backing without direct I/O the open succeeds and the I/O fails (below) | `per_open_flags_test` `ODirectReadsAndWritesBehaveLikeTheBacking`, `ODirectBySetflBehavesLikeTheBackingDeclined`; `kernel_facts_test.cc:ODirectPassthroughTest` |
 | `O_DIRECTORY` | kernel (`build_open_flags`, `fs/namei.c:do_open`) | the same | none needed |
 | `O_DSYNC`, `O_SYNC` | the backing file has them: each write syncs on the backing | kernel: fact 6, a FUSE_FSYNC after each write, so dcfs need not act on the flag | `per_open_flags_test` `SyncWritesAreWrittenBackBeforeTheyReturn` |
 | `O_LARGEFILE` | kernel: forced by the open syscalls (`fs/open.c`, `force_o_largefile`); `fs/open.c:generic_file_open` checks it | the same | none needed |
@@ -144,8 +144,27 @@ The nine of `include/uapi/linux/fs.h` (`RWF_SUPPORTED`), all checked first by
   `SyncWritesAreWrittenBackBeforeTheyReturn` pins by the backing's dirty
   pages (cachestat(2)). The formal model is unchanged: dcfs does not act on a
   sync flag itself.
-- **Left as they were:** `RWF_NOAPPEND` through an append-only file's
-  `write_fd`, the declined `O_APPEND` offset taken from the FUSE inode's
-  size (stale if the backing grew behind dcfs), and no test for `O_ASYNC`,
-  `O_NONBLOCK`, `RWF_HIPRI` or `RWF_NOSIGNAL`, which change nothing on a
-  regular file.
+- **A reopen the backing refuses, declined:** dcfs opens the open's own
+  descriptor at the first READ or WRITE whose flags need it
+  (`DirCacheFS::IoFd`), not at the open. Where the backing cannot do
+  direct I/O (its file never gets `FMODE_CAN_ODIRECT`: its address space
+  has no `direct_IO` and its `open` does not set the flag), a native
+  `O_DIRECT` open fails with EINVAL (`fs/open.c:do_dentry_open`), and so
+  does a native `F_SETFL` that sets `O_DIRECT` (`fs/fcntl.c:setfl`);
+  through dcfs both succeed, since the FUSE file can do direct I/O (fact
+  2), and each READ and WRITE with the flag then fails with the reopen's
+  EINVAL. The same holds for any reopen the backing refuses after the open
+  allowed it: of a file made immutable since a writable open, the reopen
+  is EPERM, where the native descriptor reads on
+  (`dcfs/dir_cache_fs_test.cc:DirCacheFSTest.ADirectReadWhoseReopenTheBackingRefusesFails`).
+  A reopen at the open would refuse an `O_DIRECT` open as natively, but
+  not the `F_SETFL`, which no FUSE request carries, and no backing the
+  tests can serve on the declined path refuses `O_DIRECT` (tmpfs does
+  direct I/O, `mm/shmem.c:shmem_file_open`; ramfs has no file handles,
+  no `s_export_op` in `fs/ramfs/inode.c`), so the reopen stays where the
+  request is.
+- **Left as they were:** the declined reopen at the request, not the open
+  (above), `RWF_NOAPPEND` through an append-only file's `write_fd`, the
+  declined `O_APPEND` offset taken from the FUSE inode's size (stale if the
+  backing grew behind dcfs), and no test for `O_ASYNC`, `O_NONBLOCK`,
+  `RWF_HIPRI` or `RWF_NOSIGNAL`, which change nothing on a regular file.
