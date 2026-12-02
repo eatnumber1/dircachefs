@@ -45,6 +45,10 @@ helper, and the C++ port of foreman (F108). Reports to Main.
 
 ## Never end a turn idle with work queued
 
+Main's ruling of 2026-11-01 has no rule file yet, so this section is a copy,
+the one exception to the links above, until row F1282 gives the ruling a
+rule file and this section becomes a link to it.
+
 Before a turn ends, one holds: a run is in flight (its completion notice
 wakes me); I have said in one line what blocks me (a review, a quota, russ,
 another foreman); or the queue is empty (Main, 2026-11-01).
