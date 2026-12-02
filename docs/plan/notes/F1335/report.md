@@ -8,9 +8,12 @@ involved, so on current evidence dcfs does not cause it.
 
 ## What changed outside the tree
 
-The guest kernel moved from 6.18.65-0-virt to 6.18.66-0-virt. Alpine
+Two packages moved: linux-virt 6.18.65-r0 to 6.18.66-r0 and busybox
+1.37.0-r31 to 1.37.0-r32 (resolved.json of each alpine_package repo
+in the output bases fetched 2026-11-28 and 2026-12-01; xfstests-tools
+2.3.2-r1, fstools, dmsetup, gawk, strace and qemu are unchanged). Alpine
 packages follow the branch v3.24, so the fetch of 2026-12-01 21:34 got
-the newer kernel; the F1131 passing run was taken at 11:18 that day.
+the newer packages; the F1131 passing run was taken at 11:18 that day.
 
 ## Counts
 
@@ -42,7 +45,7 @@ without dcfs.
 ## Decision (Brooks, Main)
 
 Pinning is out (third_party/alpine/README.md). generic/130 is listed in
-`test/qemu/guest/xfstests.excluded` for every file system. The kernel
+`test/qemu/guest/xfstests.excluded` for every file system. The package
 commit between 6.18.65 and 6.18.66 is not yet named: the stable
 changelog fetch was refused by admission, and ~/Sources/linux has no
 6.18.y tags.
