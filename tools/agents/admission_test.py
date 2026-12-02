@@ -2760,8 +2760,10 @@ def line_reading(used, resets_in_hours, age_minutes=5, now=None):
 
 
 def judged(pool, rows, coordinator=False, now=LINE_NOW):
-    """quota_refusal of `pool` on the line_reading of `rows`, as its
-    readings in a history."""
+    """quota_refusal of `pool` on its line_reading in `rows`.
+
+    The rows are given the pool's name, as its readings in a history.
+    """
     history = [dict(row, pool=pool["name"]) for row in rows]
     return admission.quota_refusal(
         pool, admission.line_reading(history, pool["name"], now),
@@ -3814,9 +3816,11 @@ class AccountPoolsTest(unittest.TestCase):
 
 
 class BurstWalkTest(unittest.TestCase):
-    """A walk's work for an entry does not grow with what the entries
-    share: the history, the process root and the ledger's breach records
-    (F1305). The verdicts count events, never time."""
+    """A walk's work for an entry does not grow with what entries share.
+
+    They share the history, the process root and the ledger's breach
+    records (F1305). The verdicts count events, never time.
+    """
 
     setUp = WaitingSetTest.setUp
     save_history = WaitingSetTest.save_history
@@ -3828,8 +3832,11 @@ class BurstWalkTest(unittest.TestCase):
     READINGS = 40
 
     def seed(self, entries):
-        """Publish `entries` stored checks, a breach record and a history
-        of READINGS readings of the pool, each with its own times."""
+        """Publish `entries` stored checks and what they are judged on.
+
+        That is a breach record and a history of READINGS readings of
+        the pool, each with its own times.
+        """
         self.proc = self.root / "proc"
         self.proc.mkdir(exist_ok=True)
         self.holder_stat(os.getppid())
@@ -3861,13 +3868,13 @@ class BurstWalkTest(unittest.TestCase):
         return status, out
 
     def walk_counts(self, entries):
-        """The events of one `decide` over `entries` stored checks, each
-        of which it reserves.
+        """Count the events of one `decide` over `entries` stored checks.
 
-        history: reads of the history file. proc: listings of the
-        process root. times: parses of the `when` or `resets` of a
-        reading older than the newest, which judges. copies: ledger
-        bodies deep-copied. breaches: breach records in those copies.
+        The walk reserves each of them. history: reads of the history
+        file. proc: listings of the process root. times: parses of the
+        `when` or `resets` of a reading older than the newest, which
+        judges. copies: ledger bodies deep-copied. breaches: breach
+        records in those copies.
         """
         self.seed(entries)
         old = {row[field] for row in self.history[:-1]
@@ -3925,8 +3932,10 @@ class BurstWalkTest(unittest.TestCase):
         self.assertEqual(self.walk_counts(6)["breaches"], 0)
 
     def decided(self):
-        """What `decide` prints and leaves of a set of five entries on a
-        pool with two slots."""
+        """Decide a set of five entries on a pool with two slots.
+
+        Returns what `decide` prints and the ledger it leaves.
+        """
         self.seed(5)
         (self.root / "pools.toml").write_text(
             '[[pool]]\nname = "one"\nkind = "weekly"\n'
@@ -3936,8 +3945,11 @@ class BurstWalkTest(unittest.TestCase):
             return out, json.load(stream)
 
     def test_sharing_changes_no_decision(self):
-        """The walk decides as one that reads everything again for each
-        entry and probes a whole copy of the ledger."""
+        """A walk that shares decides as one that shares nothing.
+
+        The other reads everything again for each entry and probes a
+        whole copy of the ledger.
+        """
         shared = self.decided()
         self.assertEqual(shared[0].split(),
                          ["reserved:", "burst-0", "reserved:", "burst-1"])
