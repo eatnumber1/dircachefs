@@ -402,9 +402,12 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       would act wrongly on may be reworded, and that a commit may be split
       when `test_first_tool` refuses a reviewed branch, are Main's rulings
       of 2026-12-01, recorded in row F1294; the split's keep-ref path, the
-      hashes it rebuilds, the FIXES-APPLIED it ends, the test-first
-      bullet's clause for a split and where and how its red capture counts
-      are the author's reading (Church's, 2026-12-01). The test-first
+      hashes it rebuilds, the FIXES-APPLIED it ends and the test-first
+      bullet's clause for a split are the author's reading (Church's,
+      2026-12-01); that its red capture goes in a commit on top, carried by
+      the new tests-only commit's one failing capture, and that F1251
+      accepts a tip descended from the split, were too, and Main confirmed
+      them the same day (row F1294). The test-first
       bullet, the keep refs under `refs/keep/<branch>/`, the hashes of
       commits a reword rebuilds, which verdicts carry and the empty commit
       are the author's reading (Church's, 2026-11-27), which Main asked the
@@ -1677,7 +1680,9 @@ quotes its capture or names its path, and pastes nothing from memory.
   and cites the capture's path. The names are Main's example, which
   Hopper agreed fit the header; that `backs:` names a file, not a line,
   so that it never cites this repository by line, and that FILE cites
-  the path are the author's reading (Church's, 2026-12-01).
+  the path were the author's reading (Church's), which Main confirmed on
+  2026-12-01 (row F1308: "Cite by path, and let the file cite the
+  capture").
   The passing capture is not remade each round: step 4's gates show that
   the tip that lands passes (reviewed slices 5a.4). A later run may
   replace it, but never sits beside it; a block that quoted a replaced

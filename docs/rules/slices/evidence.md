@@ -89,7 +89,9 @@ quotes its capture or names its path, and pastes nothing from memory.
   and cites the capture's path. The names are Main's example, which
   Hopper agreed fit the header; that `backs:` names a file, not a line,
   so that it never cites this repository by line, and that FILE cites
-  the path are the author's reading (Church's, 2026-12-01).
+  the path were the author's reading (Church's), which Main confirmed on
+  2026-12-01 (row F1308: "Cite by path, and let the file cite the
+  capture").
   The passing capture is not remade each round: step 4's gates show that
   the tip that lands passes (reviewed slices 5a.4). A later run may
   replace it, but never sits beside it; a block that quoted a replaced
