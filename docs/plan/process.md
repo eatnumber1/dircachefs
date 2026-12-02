@@ -813,10 +813,10 @@ it and the paragraph after the list) are Church's reading, not russ's words
   commit that adds a helper no member uses adds it to that list. A test of a
   helper is excluded above even when the helper is a member: it checks the
   harness, and the dcfs tests that use the helper still check dcfs;
-- every file under `third_party/pynfs/`, which the change of row F1131
-  (Saltzer's, not yet on `main`; row F1323 puts this bullet in the
-  present tense when it lands) adds, but its `README.md` and its
-  `BUILD.bazel` (the next bullet). That directory is to hold what decides
+- every file under `third_party/pynfs/`, but its `README.md` and its
+  `BUILD.bazel` (the next bullet). Row F1131's change, Saltzer's and not
+  yet on `main`, adds that directory; row F1323 puts this bullet in the
+  present tense when that change lands. The directory is to hold what decides
   the verdict of the guest test that runs the pinned pynfs suite against
   an NFS export of dcfs: the outcomes accepted as the same with and without
   dcfs, the list of tests it runs, the runner, and any local patch of the
