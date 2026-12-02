@@ -981,6 +981,31 @@ def open_lines(pools, history, now, availability, running, slots):
     return lines
 
 
+def refusal_advice(args, ledger, key, job, pools, history, running, now,
+                   holder):
+    """The lines a refused check adds on the pools open now (open_lines).
+
+    The slots are those `ledger` holds on every pool of the job's login,
+    counted as the decision counted its own (set_slots, on a copy of
+    `job`). The lines are advice and the refusal stands without them: a
+    pool they cannot judge, such as one whose config_dir is no path, is
+    said in one line, and nothing is raised.
+    """
+    try:
+        mine = account_pools(pools, args.account)
+        others = dict(job)
+        set_slots(ledger, key, others, mine, own=holder)
+        return open_lines(
+            mine, history, now,
+            model_chain.state_path(args.availability, os.environ),
+            running + others["admitted_running"], others["reserved_slots"])
+    except Exception as error:
+        # An isolation point: whatever the advice cannot do, the decision
+        # it follows is made and is not undone or replaced by it.
+        return ["the pools open now could not be named (%s: %s)"
+                % (type(error).__name__, error)]
+
+
 def pick_view(model, pools, history, ledger_body, measurements, running, now,
               job_kind=DEFAULT_JOB_KIND):
     """What the model chain's pick weighs of admission for `model` now,
@@ -2006,12 +2031,10 @@ def _check(args, stdout, stderr, replay):
                 ledger, judged, history, job,
                 running + job["admitted_running"], locked_now, key, owner,
                 provider, holder=holder, hold_slots=args.hold_slot)
-            # What a refusal names as open counts slots on every pool of
-            # the login, read under the same lock as the decision.
-            mine = account_pools(pools, args.account)
-            others = dict(job)
-            if not decision.admitted:
-                set_slots(ledger, key, others, mine, own=holder)
+            # Under the same lock as the decision, whose slots it counts.
+            advice = [] if decision.admitted else refusal_advice(
+                args, ledger, key, job, pools, history, running,
+                locked_now, holder)
     except (OSError, ValueError, KeyError, TypeError) as error:
         print("admission: reservation accounting gave no answer (%s: %s): "
               "refused" % (type(error).__name__, error), file=stderr)
@@ -2022,11 +2045,7 @@ def _check(args, stdout, stderr, replay):
         history))
     if not decision.admitted:
         print("admission: %s" % decision.reason, file=stderr)
-        for line in open_lines(
-                mine, history, locked_now,
-                model_chain.state_path(args.availability, os.environ),
-                running + others["admitted_running"],
-                others["reserved_slots"]):
+        for line in advice:
             print("admission: %s" % line, file=stderr)
         return 1
     for line in _admitted_lines(args):
