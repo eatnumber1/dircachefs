@@ -11,7 +11,7 @@ slice: [evidence]
 title: Quoted evidence comes from a committed capture
 index: process
 index_order: 145
-index_text: Command output quoted in a committed document is a byte-exact excerpt of a capture file committed beside it, in a fence whose info string is capture=PATH, never retyped; a Bazel capture records whether each test ran or was cached (Main, 2026-11-06, F597); russ, 2026-11-27, row F1250: "One test capture per change" (Church's reading: of the captures that run Bazel tests, at most one failing capture per tests-only commit, one if the change has none, and one passing capture); a diagnostic run that backs a causal claim the change states, its header marked purpose: diagnostic, is not counted (Main's reading, 2026-12-01, row F1308).
+index_text: Command output quoted in a committed document is a byte-exact excerpt of a capture file committed beside it, in a fence whose info string is capture=PATH, never retyped; a Bazel capture records whether each test ran or was cached (Main, 2026-11-06, F597); russ, 2026-11-27, row F1250: "One test capture per change" (Church's reading: of the captures that run Bazel tests, at most one failing capture per tests-only commit and one passing capture); a run that backs another claim the change states (a diagnostic run, a mutation red, a reproduction), its header marked purpose: diagnostic, is not counted, and evidence is never deleted to satisfy the count (Main's reading and ruling, 2026-12-01, row F1308).
 ---
 
 **Command output quoted in a committed document is copied, byte for byte,
@@ -43,21 +43,21 @@ quotes its capture or names its path, and pastes nothing from memory.
   `command:` runs Bazel tests (`bazel test` or `bazel coverage`, the
   commands whose captures keep Bazel's per-target lines, above). A change
   commits at most one failing test capture for each of its tests-only
-  commits (one if it has none), and at most one passing test capture; not
-  a capture per review round. A slice's
-  tests-only first commit
-  ([reviewed slices](/docs/rules/process/reviewed-slices.md) 5a.1) and
-  each one a fix round adds on top (3a) may have its one failing capture;
-  a change with no tests-only commit that still quotes a failing run (a
-  test strengthened against a recorded mutation, 4a, or a note that
-  reproduces a failure) may have one. A change whose documents and commit
-  messages neither quote nor name test output commits none.
-  The limit is on captures of the change's own tests: a diagnostic run
-  that backs a causal claim the change states, such as a native run
-  showing the same failure to blame a third party (Saltzer's fcntl18
-  native run, the case row F1308 records), is evidence for that claim,
-  committed as such, and not counted against it (Main's reading,
-  2026-12-01, row F1308). Committed as such means its header, written by
+  commits, and at most one passing test capture; not a capture per review
+  round. A slice's tests-only first commit
+  ([reviewed slices](/docs/rules/process/reviewed-slices.md) 5a.1), each
+  one a fix round adds on top (3a) and each one a split adds (3a) may have
+  its one failing capture. A change whose documents and commit messages
+  neither quote nor name test output commits none.
+  The limit is on captures of the change's own tests: a run that backs
+  another claim the change states is evidence for that claim, committed
+  as such, and not counted against it, and evidence is never deleted to
+  satisfy the count (Main's reading and ruling, 2026-12-01, row F1308).
+  Such runs are a diagnostic run behind a causal claim, such as a native
+  run showing the same failure to blame a third party (Saltzer's fcntl18
+  native run, the case row F1308 records), a red run of a test
+  strengthened against a recorded mutation (4a), and a note's reproduction
+  of a failure. Committed as such means its header, written by
   whatever makes the capture, marks it with header fields (Main's ruling
   of 2026-12-01, row F1308): the line `purpose: diagnostic`, and a line
   `backs: FILE`, where FILE is the tracked document that states the claim

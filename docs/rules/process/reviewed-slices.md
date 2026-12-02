@@ -101,12 +101,12 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       bullet's clause for a split are the author's reading (Church's,
       2026-12-01); that its red capture goes in a commit on top, carried by
       the new tests-only commit's one failing capture, and that F1251
-      accepts a tip descended from the split, were too, and Main confirmed
-      them the same day (row F1294). The test-first
-      bullet, the keep refs under `refs/keep/<branch>/`, the hashes of
-      commits a reword rebuilds, which verdicts carry and the empty commit
-      are the author's reading (Church's, 2026-11-27), which Main asked the
-      rule to give.
+      accepts a tip descended from the split, were also the author's
+      reading, which Main confirmed the same day (row F1294). The
+      test-first bullet, the keep refs under `refs/keep/<branch>/`, the
+      hashes of commits a reword rebuilds, which verdicts carry and the
+      empty commit are the author's reading (Church's, 2026-11-27), which
+      Main asked the rule to give.
       - Test first is met by the first round's history, the one judged:
         its slice's tests-only first commit is what `test_first_tool` and
         4a read, and fixes on top do not move it; after a split (below),
@@ -159,11 +159,14 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
         committed after it, in a commit on top, and is the one failing
         capture [evidence from
         captures](/docs/rules/process/evidence-from-captures.md) allows the
-        new tests-only commit; the split adds a tests-only commit, so the
-        change's count of failing captures grows by one and an earlier one
-        stays. The keep ref is under `refs/keep/<branch>/`, and, as after a
-        reword, no tracked text cites the hash of a commit the split
-        rebuilds, and a standing FIXES-APPLIED on a rebuilt commit ends
+        new tests-only commit; the count is one per tests-only commit, so
+        every earlier failing capture stays, and a capture that backs
+        another claim the change states, such as a mutation red, is not
+        counted (Main's ruling of 2026-12-01, row F1308: evidence is never
+        deleted to satisfy a count). The keep ref is under
+        `refs/keep/<branch>/`, and, as after a reword, no tracked text
+        cites the hash of a commit the split rebuilds, and a standing
+        FIXES-APPLIED on a rebuilt commit ends
         (the author's reading, Church's, 2026-12-01).
       - A finding that an earlier commit's message is false, where no
         history check demands a reword, no rebase made it false and no tool
@@ -190,18 +193,17 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       tree unchanged, one old commit replaced by a tests-only commit and
       the code, the old tip under `refs/keep/<branch>/`, or descends from
       such a split, as a tip with its red capture on top does), or is a
-      rebase
-      onto a newer `main` (its merge base with `main` newer than the last
-      recorded tip's, the pre-rebase tip kept under `refs/keep/<branch>/`
-      or passed explicitly, as F1251 decides, and each commit's patch
-      unchanged and in its place: a commit whose patch matches an old
-      commit's in another place is a reorder and is refused, and one whose
-      patch matches no old commit's, as a resolved conflict leaves it, is
-      named; an empty commit, which has no patch, matches by being empty in
-      its place);
-      and no line the change adds cites a hash (seven to forty hex digits)
-      of an old commit that a reword or split the check accepted rebuilt,
-      the old commits it compared. Citing other commits kept under
+      rebase onto a newer `main` (its merge base with `main` newer than the
+      last recorded tip's, the pre-rebase tip kept under
+      `refs/keep/<branch>/` or passed explicitly, as F1251 decides, and
+      each commit's patch unchanged and in its place: a commit whose patch
+      matches an old commit's in another place is a reorder and is
+      refused, and one whose patch matches no old commit's, as a resolved
+      conflict leaves it, is named; an empty commit, which has no patch,
+      matches by being empty in its place); and no line the change adds
+      cites a hash (seven to forty hex digits) of an old commit that a
+      reword or split the check accepted rebuilt, the old commits it
+      compared. Citing other commits kept under
       `refs/keep/<branch>/`, such as a mutant or a red that a note cites,
       or a rebase's old hashes, is allowed. Until it lands, and for the
       commits it names, reviewers enforce 3a; a reorder that also changes
