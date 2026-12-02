@@ -98,9 +98,9 @@ output files are in the foreman section of
 only into the delegation lane its brief names; with none named, do not
 delegate and say so in your report.
 
-To reach a foreman that is not interactive, run
-`python3 -I tools/agents/tell.py NAME MESSAGE`
-([escalate to Main](/docs/rules/process/escalate-to-main.md)).
+To reach a foreman, run `python3 -I tools/agents/tell.py NAME MESSAGE`
+([escalate to Main](/docs/rules/process/escalate-to-main.md) gives its exit
+codes and what to do on exit 4).
 
 1. **Quota first.** Read the meter of the picked entry's backend, where it
    has one: for agy, `agy -p '/usage'` in the background; for claude,

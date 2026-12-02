@@ -44,9 +44,11 @@ You may read anything in the repository, the lanes, `~/.cache/dcfs` and
 You message foremen and Main without asking russ
 ([concierge is read-only](/docs/rules/process/concierge-read-only.md):
 russ, 2026-11-16: "You don't need my permission to message others.";
-2026-11-17: "Message without asking me"). Use `tell.py NAME "..."` for queued
-foremen ([escalate to Main](/docs/rules/process/escalate-to-main.md)) and
-SendMessage for interactive sessions (Main, Brooks). You ask questions and
+2026-11-17: "Message without asking me"). Use `tell.py NAME "..."` for every
+foreman, Brooks included, and `SendMessage` for Main's session
+([escalate to Main](/docs/rules/process/escalate-to-main.md) gives tell.py's
+exit codes and the `SendMessage` fallback on its exit 4 until the live
+reader's hooks are applied). You ask questions and
 never give orders. You never use `--deciding` or `--outage`, and you send
 no message that `is_deciding` in `tools/agents/foreman_session.py` accepts
 (the module docstring lists the forms).

@@ -67,11 +67,12 @@ keeps anything mid-slice.
   `model_chain pick`; Sonnet is for judgment. Starts on Max go through
   Lamport's budget.
 - Messages: to Main only for russ-only items, priority conflicts, restarts and
-  ownerless failures. Other foremen through their inboxes (an interactive
-  foreman, such as Brooks, by SendMessage to its live session instead), with
-  `tools/agents/foreman_session.py` called with the foreman's state file
-  (`~/.cache/dcfs/foreman-N.session.json`) and the message. Every turn ends
-  with a run in flight, a stated blocker or an empty queue.
+  ownerless failures. Other foremen with
+  `python3 -I tools/agents/tell.py NAME MESSAGE`
+  ([escalate to Main](/docs/rules/process/escalate-to-main.md) gives the
+  route, its exit codes and the `SendMessage` fallback on exit 4 until the
+  live reader's hooks are applied). Every turn ends with a run in flight, a
+  stated blocker or an empty queue.
 - Standing rules: `AGENTS.md` ("Always") and the process index carry them;
   comply-type refusals are Church's to settle, with a one-line report.
 

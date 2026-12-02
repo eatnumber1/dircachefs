@@ -1308,9 +1308,10 @@ message goes through `foreman_session.py` to
 `~/.cache/dcfs/foreman-N.session.json`. An unknown name, or a table that
 cannot be read, is refused (exit 2) and the valid names are listed.
 
-Every coordinator of the table is reached this way, headless or interactive
-(F1299; russ, 2026-12-01: "Shouldn't messaging be using the inbox anyway?"):
-the sender never picks the transport. A headless coordinator's drainer reads
+Every coordinator of the table is reached this way, headless or interactive,
+and tell.py chooses the transport, not the sender (Main's instruction in row
+F1299, answering russ's question of 2026-12-01, "Shouldn't messaging be using
+the inbox anyway?"). A headless coordinator's drainer reads
 the message (exit 0). An interactive one (`"mode": "interactive"` in its
 STATE, "Foreman sessions" below) is a live Claude Code session; its hooks read
 its inbox (`tell.py --hook`, below), and tell says who reads the message:
@@ -1319,15 +1320,18 @@ its inbox (`tell.py --hook`, below), and tell says who reads the message:
 |---|---|---|
 | `queued for X; its live session is woken to read it` | 0 | its watcher hook waits (holds `STATE.watch`) |
 | `queued for X; its live session reads it when its current turn ends` | 0 | its watcher woke a CLI that still runs; that turn's Stop hook reads the inbox |
-| `queued for X, but no reader of its live session runs ...` (stderr) | 4 | no watcher runs and none woke a CLI that lives: the session is closed, idle past its watcher (14 days), or its hooks are not installed; nothing reads the message until a reader hook runs there, or a drainer once the session is headless again |
+| `queued for X, but no reader of its live session runs ...` (stderr) | 4 | no watcher runs and none woke a CLI that lives: the session is closed, idle past its watcher (14 days), or its hooks are not installed; nothing reads the message until a reader hook runs there, or a drainer once the session is headless again. Until the hooks are applied, the text names the fallback: a message that cannot wait goes by `SendMessage` to the live session ([escalate to Main](/docs/rules/process/escalate-to-main.md)) |
 | `tell: no foreman named ...` (stderr) | 2 | a name the table does not list |
 
-A message is never reported read by someone who will not read it: exit 4
-says no reader runs, and the message then belongs in the turn text too if it
-cannot wait. tell depends on no hook being installed: without them no watcher
-ever runs, and every send to an interactive coordinator exits 4. A session
-that dies just after tell looked is the one case tell cannot see; its message
-waits, as for exit 4.
+tell names a reader only while one is there when it looks: a watcher that
+holds its lock, or a CLI that a wake started a turn in and that still runs
+(the model's `ReportTrue`). Exit 4 says no reader runs. tell depends on no
+hook being installed: without them no watcher ever runs, and every send to an
+interactive coordinator exits 4. What tell cannot see is what happens after
+it looked: the CLI dies after tell looked, or before its pidfd has ended the
+watcher; or `/clear` ends the turn a wake started, so the Stop hook that was
+to read runs in a new session. In each the message waits, as for exit 4, for
+the next reader hook or a drainer.
 
 `--deciding` marks a land order, a verdict or a gate grant: the receiving
 coordinator's turn asks admission as a deciding job, so a burn-rate refusal
@@ -1404,10 +1408,15 @@ fail closed. The design is the model `formal/foreman_inbox_live.tla`
 - `watch` is an `asyncRewake` hook at SessionStart, UserPromptSubmit and Stop
   ("runs in the background and wakes Claude on exit code 2"; "wakes Claude
   immediately even when the session is idle", hooks reference, "Run hooks in
-  the background"). One watcher per session holds `STATE.watch` (flock); a
-  second leaves at once. It blocks on an inotify watch of `STATE.inbox/` and
-  of the state directory, and a pidfd of its CLI (man 2 pidfd_open), with no
-  timer but its deadline. When a message waits that no batch holds, it
+  the background"). One watcher per session holds a write lock on all of
+  `STATE.watch`, an open file description lock (`F_OFD_SETLK`; man 2 fcntl,
+  "Open file description locks (non-POSIX)"); a second leaves at once. tell's
+  probe takes no lock: `F_OFD_GETLK` reports the watcher's lock and places
+  none, so a watcher that starts while tell looks still runs (the model's
+  known bug `probeLock` is a probe that took the lock). It blocks on an
+  inotify watch of `STATE.inbox/` and of the state directory, and a pidfd of
+  its CLI (man 2 pidfd_open), with no timer but its deadline (the CLI's kill
+  at the hook timeout cannot signal it). When a message waits that no batch holds, it
   records the wake in `STATE.watch.fired` and exits 2 with a line that names
   no message; the woken turn's Stop hook gives the messages.
 - What ends the watcher, so that it never outlives its session: its CLI's
@@ -1418,7 +1427,9 @@ fail closed. The design is the model `formal/foreman_inbox_live.tla`
   `asyncRewake` hook ("Run hooks in the background"). The hooks reference says
   nothing of killing a background hook when an interactive session ends, so
   the watcher does not rely on it. It lets go of `STATE.watch` before a last
-  look, so that a sender that saw the lock held is not missed.
+  look, so that a message sent by a sender that saw the lock held is not
+  missed. A watcher that starts removes `STATE.watch.fired`: the wake it
+  records was served, by its turn's Stop hook, or no watcher could start.
 - `end` (SessionEnd: "Runs when a Claude Code session ends", with the reasons
   `clear`, `resume`, `logout`, `prompt_input_exit` and `other`, hooks
   reference, "SessionEnd") ends the watcher of the same CLI process: the

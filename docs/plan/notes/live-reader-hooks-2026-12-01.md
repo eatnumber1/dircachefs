@@ -1,7 +1,9 @@
 # The live reader's hooks: a proposal for `.claude/settings.json` (2026-12-01)
 
-Row F1299 (russ, 2026-12-01: "Shouldn't messaging be using the inbox
-anyway?"). `tools/agents/tell.py NAME` reaches an interactive coordinator
+Row F1299 is Main's instruction that `tools/agents/tell.py NAME` deliver to
+every coordinator and choose the transport itself; it answers russ's question
+of 2026-12-01, "Shouldn't messaging be using the inbox anyway?". `tell.py NAME`
+reaches an interactive coordinator
 through its inbox, which that live Claude Code session's hooks read
 (`tools/agents/README.md`, "tell" and "The live reader"; the model
 `formal/foreman_inbox_live.tla`). The hooks that run the reader are in
@@ -43,12 +45,20 @@ hook), when it wakes the session, and last a minute before its hook timeout,
 which the CLI enforces on an `asyncRewake` hook (hooks reference, "Run hooks
 in the background"). The hooks reference says nothing of killing a background
 hook when an interactive session ends, so the watcher does not rely on it.
+The CLI's kill at that timeout cannot signal the watcher, so its own deadline
+is the one timer it has (`docs/rules/style/no-timers.md`; `WATCH_SECONDS` in
+`tell.py` says so).
 
 Nothing depends on the hooks being applied. Before they are, no watcher runs,
 and every send to an interactive coordinator exits 4 with "no reader of its
 live session runs (it is closed, idle past its watcher, or its hooks are not
-installed)": tell never reports a delivery that nobody will read. No test
-reads the real settings for these hooks.
+installed)" and the interim route: a message that cannot wait goes by
+`SendMessage` to that live session, as before F1299 (Main, 2026-12-01, row
+F1299: "the SendMessage fallback on exit 4 until the hooks are applied is
+fine"; `docs/rules/process/escalate-to-main.md`). tell names a reader only
+while one is there when it looks (the model's `ReportTrue`; `tell_test`); what
+happens after it looked is in `tools/agents/README.md`, "tell". No test reads
+the real settings for these hooks.
 
 ## The step to apply it, after F1299 lands
 
@@ -77,8 +87,12 @@ russ, or Main on his word, and nobody else:
 3. Restart each interactive coordinator session so that it loads the hooks,
    with `claude --resume ID`, without `--fork-session`, so that it keeps the
    `session` its state file names.
-
-Until step 3, a send to that coordinator exits 4, as before.
+4. Once step 3 is done for every interactive coordinator, end the
+   `SendMessage` fallback: take it out of
+   `docs/rules/process/escalate-to-main.md`, its index line and the exit-4
+   text of `tools/agents/tell.py` (and its test), and give the step's date
+   here. Until then a send to a coordinator not yet
+   restarted exits 4, as before, and the fallback holds.
 
 **This step was never run**, not even as a dry run on a copy: no worker
 reads, copies, merges or writes `.claude/settings.json` (Main, 2026-12-01),

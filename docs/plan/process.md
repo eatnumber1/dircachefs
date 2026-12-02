@@ -3835,20 +3835,30 @@ first.
   `python3 -I tools/agents/tell.py NAME MESSAGE` (NAME from the table of
   `docs/plan/efforts/README.md`; it queues through `foreman_session.py` and
   lists the valid names when yours is unknown; `tools/agents/README.md`,
-  "tell"), never `SendMessage` to a foreman, which is Main's, and never by
-  asking Main to relay (Main, 2026-11-05, after four relays: Dijkstra, Hoare
-  twice, Floyd, who tried `SendMessage`, could not see an idle foreman and gave
-  up). So tell.py reaches every coordinator of the table by name, through its
-  inbox, a coordinator running in the background included, though `ListAgents`
-  does not list it, and one russ talks to live (`"mode": "interactive"`) too:
-  that session's hooks read the same inbox, and tell.py says whether the session
-  is woken to read the message, reads it when its turn ends, or has no reader
-  running (exit 4: the message stays queued, and if it cannot wait you say so in
-  your turn text). The sender never chooses the transport (russ, 2026-12-01,
-  row F1299: "Shouldn't messaging be using the inbox anyway?";
-  `tools/agents/README.md`, "tell", which also gives the
-  `--outage` options) (Main, 2026-11-24, row F1233: "The one-liner (that
-  tell.py reaches every foreman by name) goes to Church through the rules
+  "tell"), never `SendMessage` to a headless foreman, which is Main's, and
+  never by asking Main to relay (Main, 2026-11-05, after four relays: Dijkstra,
+  Hoare twice, Floyd, who tried `SendMessage`, could not see an idle foreman and
+  gave up). So tell.py reaches every coordinator of the table by name, through
+  its inbox, a coordinator running in the background included, though
+  `ListAgents` does not list it, and one russ talks to live
+  (`"mode": "interactive"`) too: that session's hooks read the same inbox, once
+  they are applied, and act in no other session (russ, 2026-12-01, relayed by
+  Main, row F1299: "Yes, coordinators only"), and tell.py says whether the session is woken to read the
+  message, reads it when its turn ends, or has no reader running (exit 4: the
+  message stays queued). Row F1299 (`docs/plan/followups/F1299.tsv`) is Main's
+  instruction that `tell.py NAME` delivers to every coordinator and chooses the
+  transport itself; it answers russ's question of 2026-12-01, "Shouldn't
+  messaging be using the inbox anyway?", and `tools/agents/README.md`, "tell",
+  gives the route and the `--outage` options. The hooks are a proposal until
+  russ, or Main on his word, applies them, a dated step of
+  `docs/plan/notes/live-reader-hooks-2026-12-01.md`. Until then every send to an
+  interactive coordinator exits 4, and a message that cannot wait goes, after
+  that exit 4, by `SendMessage` to that live session, as before F1299 (Main,
+  2026-12-01, row F1299: "the SendMessage fallback on exit 4 until the hooks
+  are applied is fine"). Once they are applied, that route ends, and on exit 4
+  you say in your turn text that the message waits. That tell.py reaches every
+  foreman by name is Main's too (Main, 2026-11-24, row F1233: "The one-liner
+  (that tell.py reaches every foreman by name) goes to Church through the rules
   seat"; the prompt, in the author's account: Dijkstra believed he could not
   reach Hamming or Erlang, since `ListAgents` did not show them). Send what you
   hold in one message, with the facts and the decision you need, and send

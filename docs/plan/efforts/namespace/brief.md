@@ -84,5 +84,8 @@ them.
 Model first for every namespace, identity and concurrency change; test first;
 tests in QEMU guests; everything through the Bazel gate; land every change
 through `tools/agents:land`. Labour goes to free routes through
-`model_chain.py pick`. Messages go to Brooks by `SendMessage` to its session
-(Brooks is interactive); to Main only through Brooks.
+`model_chain.py pick`. Messages go to Brooks with
+`python3 -I tools/agents/tell.py Brooks MESSAGE` (Brooks is interactive;
+[escalate to Main](/docs/rules/process/escalate-to-main.md) gives the
+`SendMessage` fallback on exit 4 until the live reader's hooks are applied);
+to Main only through Brooks.
