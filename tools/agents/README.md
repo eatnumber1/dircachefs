@@ -2166,8 +2166,8 @@ meter cannot distinguish from ours. Torn or corrupt JSONL lines are skipped
 and counted. Missing sources are explicit, never blank or silently zero.
 
 `dashboard_lanes_effort_test.py:EffortTest` exercises these sections through
-the subcommand (`//tools/agents:dashboard_lanes_effort_test`). The merges-by-area
-half of F736 remains open.
+the subcommand (`//tools/agents:dashboard_lanes_effort_test`).
+The merges-by-area half of F736 remains open.
 
 ## pool_draws
 

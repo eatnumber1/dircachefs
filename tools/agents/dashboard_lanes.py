@@ -32,8 +32,8 @@ configuration.
     dashboard_lanes.py f-number allocate TEXT...  take the next free F number
     dashboard_lanes.py f-number check F<n>  say issued or unissued
     dashboard_lanes.py console-balance read|audit ARGS...
-                                        run console_balance.py's `read` or
-                                        `audit`; exits with its code, not 0
+                                       run console_balance.py's `read` or
+                                       `audit`; exits with its code, not 0
     dashboard_lanes.py effort-report --since TIME [--until TIME]
                                        read meter, decision and spend records
 
@@ -3220,10 +3220,6 @@ def lock(env, name="lock"):
     return f
 
 
-# Hook commands take the hook's JSON event.
-HOOKS = {"post-agent": post_agent, "post-message": post_message,
-         "subagent-stop": subagent_stop, "stop": stop}
-# The others are run by hand and read no stdin.
 def effort_time(text):
     """Parse record times as UTC when the writer omitted an offset."""
     when = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
@@ -3512,6 +3508,10 @@ def effort_report(argv, stdout, stderr):
     return 0
 
 
+# Hook commands take the hook's JSON event.
+HOOKS = {"post-agent": post_agent, "post-message": post_message,
+         "subagent-stop": subagent_stop, "stop": stop}
+# The others are run by hand and read no stdin.
 MANUAL = {"show": show, "quota": quota, "ci": read_ci, "plan": plan,
           "sweep-deferred": sweep_deferred}
 

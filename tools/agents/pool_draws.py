@@ -21,7 +21,6 @@ pool follows quota_share.pool_of. A free or local model draws no pool and
 is left out. A run still going has no tokens.json and is not seen; a
 tokens.json that cannot be read, or is not of the shape foreman writes, is
 dropped whole with a note on stderr, and so is a missing runs directory.
-
 """
 
 import argparse
