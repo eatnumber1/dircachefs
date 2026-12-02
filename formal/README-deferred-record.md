@@ -39,10 +39,17 @@ the first removal finds it, whatever the number of runs.
   a refused run's reason, happens only while the record is still there,
   in one step with that check, and the sweep starts its run only when its
   claim was written. The code makes each of those one step, and the
-  removal another, by holding one lock on the records directory
-  (`deferred_launch.locked`) across it. So the removal is the one step
-  that decides: of the runs that pass, the first to remove the record
-  starts the job, and no write brings the record back.
+  removal another, by the folder's lock (`deferred_launch.LOCK`, F1029):
+  `sweep` holds it over its whole walk, from its load through its claims,
+  `update_reason` over its load and its write, and `remove` over the
+  removal. The lock spans the load, so in the code no removal comes
+  between a load and the write that follows it, and the writes make no
+  check of their own: every behaviour of the code is one of this
+  variant's in which each write follows its load at once and finds the
+  record there. The variant allows more, a removal between a load and
+  its write, and the invariants hold there too. So the removal is the
+  one step that decides: of the runs that pass, the first to remove the
+  record starts the job, and no write brings the record back.
 - `"sweepWriteBack"` writes the sweep's claim from the copy the sweep
   loaded, whatever became of the record. A run removes the record and
   starts the job between the sweep's load and its claim; the claim puts
@@ -66,16 +73,17 @@ removes the record (`drop_deferred_record`), which is the model's
 `Cancel`. The waiting set's reservations, which a sweep also starts, are
 admission's and have their own models.
 
-Sweeps are not serialised (`sweep` takes no lock), and the model has one
-`sweep` variable. It stands for any number of sweeps at once: in
-`"recheck"` a claim depends only on whether the record exists when it is
-written under the lock. A claim that finds the record gone writes
+The folder's lock serialises the code's sweeps. The model does not rely
+on that: its one `sweep` variable stands for any number of sweeps at
+once, serialised or not, since in `"recheck"` a claim depends only on
+whether the record exists when it is written under the lock. A claim
+that finds the record gone writes
 nothing, starts no run and in the model changes only `sweep`; so sweeps
 that load and then claim reach, on `file`, `pc` and `starts`, the states
 of one sweep that loads again just before each claim that writes.
 
-`SweepClaim` starts the run in the claim's step, while `_try` calls
-`start` after `rewrite` has let the lock go. The two differ by a stutter:
+`SweepClaim` starts the run in the claim's step, while `_try` writes the
+claim and then calls `start`, as two steps. The two differ by a stutter:
 the run's next step needs the run to exist, and starting it touches
 nothing the other steps read.
 
