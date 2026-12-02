@@ -12254,9 +12254,11 @@ class OpencodeBackendTest(unittest.TestCase):
             finally:
                 os.close(returning)
 
-        asking = threading.Thread(target=ask)
+        # A daemon, and not joined in cleanup: where the command never
+        # runs or is never freed the test has failed below, and a join
+        # would wait on the call without end.
+        asking = threading.Thread(target=ask, daemon=True)
         asking.start()
-        self.addCleanup(asking.join)
         # The timeout is a hang guard: the verdict is which of the two
         # events came, the command running or the call returning.
         ready, _, _ = select.select(

@@ -2469,8 +2469,9 @@ def _withdraw(admission_cmd, environ, key, why, proc_root):
     Returns `why` when the entry is gone; Waiting when another process
     holds it (exit 4) or a decision served it (exit 5); and Unknown when
     the cancel gave no answer. Each but the first is said on stderr. The
-    withdraw follows the join well inside the served mark's floor
-    (admission_reservations.EVENT_RETENTION)."""
+    cancel waits for the ledger's lock with no bound (F1305); the served
+    mark's floor (admission_reservations.EVENT_RETENTION) is assumed to
+    outlast that wait."""
     res, failed = run_external(
         list(admission_cmd) + ["cancel", key, "--running-from-proc",
                                proc_root], environ, "admission's cancel")

@@ -30,8 +30,10 @@ most one: the job's
 foreman.py argv again with `--detach` and `--deferred-id ID`, in the
 launcher's DCFS_DISPATCHER* environment, so that foreman.py itself removes the
 record when it passes every check and rewrites the reason when it is refused
-again. A record just tried is left alone for CLAIM_SECONDS, the time its
-admission may take.
+again. A record just tried is left alone for
+CLAIM_SECONDS, which covers the usual wait of its run for admission and is
+no bound on it (the comment at CLAIM_SECONDS): a run that waits longer may
+be started again, and the job still starts once.
 
 The sweep is also the starter of admission's waiting set (F1100,
 start_admitted): before the records, it runs admission's decide and starts
@@ -66,14 +68,15 @@ import priority_class  # noqa: E402
 
 DEFAULT_DIR = "~/.cache/dcfs/deferred-launches"
 EXIT_DEFERRED = 4
-# A record a sweep has just started is not started again for this long. The
-# run asks admission once for each model of the job, which waits for the
-# ledger's lock with no bound (F1305), and then the Workers AI, Claude, agy,
-# Go and Plus meters; a run that is refused again clears the claim
-# (update_reason). A run that waits longer than this may be started a second
-# time: the one that removes the record starts the job, and the other is
-# refused as cancelled (foreman.py, where a run that has passed its checks
-# removes its record).
+# A record a sweep has just started is not started again for this long: the
+# usual wait of its run for admission and the meters. It bounds nothing
+# (F1305: a call into admission has no bound), so a run that waits longer
+# may be started a second time; the job still starts once, as the run that
+# passes its checks removes the record (remove, one unlink) before it
+# starts the job and a run that finds it gone is refused as cancelled
+# (tools/agents/README.md, "deferred_launch.py: a full pool defers a
+# launch, it does not refuse it"). A run that is refused again clears the
+# claim (update_reason).
 CLAIM_SECONDS = 600
 # The idle episodes already told of, by record (idle_pools).
 IDLE_TOLD = ".idle-told.json"

@@ -1927,8 +1927,13 @@ its `run.log` and `run.pid`) and `--deferred-id ID`, in the launcher's
 `DCFS_DISPATCHER*` environment and otherwise in the sweep's own (the
 dashboard unit's `PATH`, `DCFS_MAIN_REPO`, `DCFS_POOLS`), which may differ
 from the launch's. The record is marked tried first and left
-alone for `CLAIM_SECONDS` (600), so a second sweep inside the run's admission
-does not start it twice. That run removes its record when it passes every
+alone for `CLAIM_SECONDS` (600), which covers the usual wait of the run for
+admission, so a second sweep does not start it again meanwhile. The claim is
+no bound on that wait (F1305: a call into admission waits for the ledger's
+lock with no bound), and a run that waits longer may be started a second
+time; the job still starts once, since the run that passes its checks removes
+the record before it starts the job and a run that finds the record gone is
+refused as cancelled. That run removes its record when it passes every
 capacity check, and rewrites the reason when it is refused again. A pool that
 has been removed from `pools.toml` admits the model (a model of no pool is
 admitted, an `api/` model of no pool is not: admission exits 3 and the run is
