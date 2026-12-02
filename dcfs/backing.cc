@@ -1229,9 +1229,13 @@ namespace {
 constexpr size_t kDirectIoAlignment = 4096;
 
 // A buffer of `size` bytes whose address is a multiple of
-// kDirectIoAlignment, for one direct transfer. The kernel copies a client's
-// pages into the FUSE request, so the client's own buffer address never
-// reaches dcfs: the backing judges only the request's offset and length.
+// kDirectIoAlignment, for one direct transfer. The client's own buffer
+// address never reaches dcfs: for a direct request the kernel pins the
+// client's pages into the FUSE request (fs/fuse/file.c:fuse_get_user_pages)
+// and copies them to or from dcfs's buffer on /dev/fuse only as dcfs reads
+// the request or writes its reply (fs/fuse/dev.c:fuse_copy_args, from
+// fuse_dev_do_read and fuse_copy_out_args; Linux v7.3-rc7). So the backing
+// judges only the request's offset and length.
 class DirectIoBuffer {
  public:
   explicit DirectIoBuffer(size_t size)
@@ -1244,12 +1248,24 @@ class DirectIoBuffer {
         size);
   }
 
+  DirectIoBuffer(const DirectIoBuffer &) = delete;
+  DirectIoBuffer &operator=(const DirectIoBuffer &) = delete;
+  DirectIoBuffer(DirectIoBuffer &&) = delete;
+  DirectIoBuffer &operator=(DirectIoBuffer &&) = delete;
+
   std::span<char> bytes() const { return bytes_; }
 
  private:
   absl::FixedArray<char> storage_;
   std::span<char> bytes_;
 };
+
+// `bytes_` points into the object's own `storage_`: a copy or a move would
+// point into the source's.
+static_assert(!std::is_copy_constructible_v<DirectIoBuffer> &&
+              !std::is_copy_assignable_v<DirectIoBuffer> &&
+              !std::is_move_constructible_v<DirectIoBuffer> &&
+              !std::is_move_assignable_v<DirectIoBuffer>);
 
 }  // namespace
 
