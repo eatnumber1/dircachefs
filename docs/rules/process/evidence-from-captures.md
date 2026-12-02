@@ -58,10 +58,13 @@ quotes its capture or names its path, and pastes nothing from memory.
   native run, the case row F1308 records), is evidence for that claim,
   committed as such, and not counted against it (Main's reading,
   2026-12-01, row F1308). Committed as such means its header, written by
-  whatever makes the capture, also has the lines `purpose: diagnostic`
-  and `backs: FILE:LINE`, naming the claim it supports, which cites the
-  capture's path (Main's ruling of 2026-12-01 and Hopper's field names,
-  row F1308).
+  whatever makes the capture, marks it with header fields (Main's ruling
+  of 2026-12-01, row F1308): the line `purpose: diagnostic`, and a line
+  `backs: FILE`, where FILE is the tracked document that states the claim
+  and cites the capture's path. The names are Main's example, which
+  Hopper agreed fit the header; that `backs:` names a file, not a line,
+  so that it never cites this repository by line, and that FILE cites
+  the path are the author's reading (Church's, 2026-12-01).
   The passing capture is not remade each round: step 4's gates show that
   the tip that lands passes (reviewed slices 5a.4). A later run may
   replace it, but never sits beside it; a block that quoted a replaced
@@ -71,8 +74,8 @@ quotes its capture or names its path, and pastes nothing from memory.
   is row F1252 of `docs/plan/followups/`, which also refuses a test
   capture whose path no `capture=` marker, no other line of the tip and
   no commit message of the change names, skips a capture marked
-  `purpose: diagnostic` and checks that its `backs:` line exists and
-  cites it; reviewers enforce the clause until it lands.
+  `purpose: diagnostic` and checks that its `backs:` file is tracked and
+  cites the capture's path; reviewers enforce the clause until it lands.
 
 Why: Brooks's S1 worker retyped command output into its report. A quoted
 diff was not the patch it applied and named a symbol that does not exist; a

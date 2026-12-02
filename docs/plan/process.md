@@ -402,8 +402,9 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       would act wrongly on may be reworded, and that a commit may be split
       when `test_first_tool` refuses a reviewed branch, are Main's rulings
       of 2026-12-01, recorded in row F1294; the split's keep-ref path, the
-      hashes it rebuilds and the FIXES-APPLIED it ends are the author's
-      reading (Church's, 2026-12-01). The test-first
+      hashes it rebuilds, the FIXES-APPLIED it ends, the test-first
+      bullet's clause for a split and where and how its red capture counts
+      are the author's reading (Church's, 2026-12-01). The test-first
       bullet, the keep refs under `refs/keep/<branch>/`, the hashes of
       commits a reword rebuilds, which verdicts carry and the empty commit
       are the author's reading (Church's, 2026-11-27), which Main asked the
@@ -455,13 +456,17 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
         into a tests-only commit followed by the code, with a real red
         capture of the tests-only commit, the tip's tree unchanged and the
         old tip kept in a keep ref; verdicts recorded by tree then carry
-        (Main's ruling of 2026-12-01, row F1294). The red capture is the one
-        failing capture [evidence from
-        captures](/docs/rules/process/evidence-from-captures.md) allows a
-        tests-only commit. The keep ref is under `refs/keep/<branch>/`, and,
-        as after a reword, no tracked text cites the hash of a commit the
-        split rebuilds, and a standing FIXES-APPLIED on a rebuilt commit
-        ends (the author's reading, Church's, 2026-12-01).
+        (Main's ruling of 2026-12-01, row F1294). The split itself adds no
+        file, so its tip's tree is the old tip's. The red capture is
+        committed after it, in a commit on top, and is the one failing
+        capture [evidence from
+        captures](/docs/rules/process/evidence-from-captures.md) allows the
+        new tests-only commit; the split adds a tests-only commit, so the
+        change's count of failing captures grows by one and an earlier one
+        stays. The keep ref is under `refs/keep/<branch>/`, and, as after a
+        reword, no tracked text cites the hash of a commit the split
+        rebuilds, and a standing FIXES-APPLIED on a rebuilt commit ends
+        (the author's reading, Church's, 2026-12-01).
       - A finding that an earlier commit's message is false, where no
         history check demands a reword, no rebase made it false and no tool
         would act wrongly on it, is
@@ -485,7 +490,9 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       or is a reword (each commit's tree unchanged and in its place, the
       old commits under `refs/keep/<branch>/`), or is a split (the tip's
       tree unchanged, one old commit replaced by a tests-only commit and
-      the code, the old tip under `refs/keep/<branch>/`), or is a rebase
+      the code, the old tip under `refs/keep/<branch>/`, or descends from
+      such a split, as a tip with its red capture on top does), or is a
+      rebase
       onto a newer `main` (its merge base with `main` newer than the last
       recorded tip's, the pre-rebase tip kept under `refs/keep/<branch>/`
       or passed explicitly, as F1251 decides, and each commit's patch
@@ -1664,10 +1671,13 @@ quotes its capture or names its path, and pastes nothing from memory.
   native run, the case row F1308 records), is evidence for that claim,
   committed as such, and not counted against it (Main's reading,
   2026-12-01, row F1308). Committed as such means its header, written by
-  whatever makes the capture, also has the lines `purpose: diagnostic`
-  and `backs: FILE:LINE`, naming the claim it supports, which cites the
-  capture's path (Main's ruling of 2026-12-01 and Hopper's field names,
-  row F1308).
+  whatever makes the capture, marks it with header fields (Main's ruling
+  of 2026-12-01, row F1308): the line `purpose: diagnostic`, and a line
+  `backs: FILE`, where FILE is the tracked document that states the claim
+  and cites the capture's path. The names are Main's example, which
+  Hopper agreed fit the header; that `backs:` names a file, not a line,
+  so that it never cites this repository by line, and that FILE cites
+  the path are the author's reading (Church's, 2026-12-01).
   The passing capture is not remade each round: step 4's gates show that
   the tip that lands passes (reviewed slices 5a.4). A later run may
   replace it, but never sits beside it; a block that quoted a replaced
@@ -1677,8 +1687,8 @@ quotes its capture or names its path, and pastes nothing from memory.
   is row F1252 of `docs/plan/followups/`, which also refuses a test
   capture whose path no `capture=` marker, no other line of the tip and
   no commit message of the change names, skips a capture marked
-  `purpose: diagnostic` and checks that its `backs:` line exists and
-  cites it; reviewers enforce the clause until it lands.
+  `purpose: diagnostic` and checks that its `backs:` file is tracked and
+  cites the capture's path; reviewers enforce the clause until it lands.
 
 Why: Brooks's S1 worker retyped command output into its report. A quoted
 diff was not the patch it applied and named a symbol that does not exist; a
