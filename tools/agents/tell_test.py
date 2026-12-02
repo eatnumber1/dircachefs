@@ -277,10 +277,17 @@ class TellTest(unittest.TestCase):
 
     def hold(self, path):
         """Holds flock(LOCK_EX) on `path` until the test ends, as a running
-        watcher (STATE.watch) or drainer (STATE.lock) does."""
+        drainer does on STATE.lock."""
         fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
         self.addCleanup(os.close, fd)
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def hold_watch(self, state):
+        """Holds the watcher's lock on STATE.watch until the test ends, as a
+        running watcher does."""
+        fd = os.open(state + ".watch", os.O_RDWR | os.O_CREAT, 0o600)
+        self.addCleanup(os.close, fd)
+        tell.lock_watch(fd)
 
     def cli(self):
         """A live process standing for a second Claude Code CLI, ended with
@@ -326,12 +333,17 @@ class TellTest(unittest.TestCase):
         self.assertIn("no reader of its live session runs", err)
         self.assertIn("its hooks are not installed", err)
         self.assertNotIn("is read at", err)
+        # Until the hooks are applied (docs/plan/notes/live-reader-hooks-
+        # 2026-12-01.md), a message that cannot wait goes by SendMessage to
+        # the live session (docs/rules/process/escalate-to-main.md).
+        self.assertIn("SendMessage", err)
+        self.assertIn("live-reader-hooks-2026-12-01.md", err)
         call, = self.calls()
         self.assertEqual(call, '["%s", "--", "hi"]' % state)
 
     def test_an_interactive_foreman_with_a_watcher_is_woken(self):
         state = self.live()
-        self.hold(state + ".watch")
+        self.hold_watch(state)
 
         code, out, err = self.tell("Hopper", "hi")
 
@@ -358,12 +370,53 @@ class TellTest(unittest.TestCase):
         self.assertEqual(self.tell("Hopper", "hi")[0], 4)
 
     def test_a_failed_send_to_an_interactive_foreman_fails_the_tell(self):
-        self.live()
-        self.hold(os.path.join(self.state, "foreman-5.session.json.watch"))
+        self.hold_watch(self.live())
         with open(self.script, "w", encoding="utf-8") as f:
             f.write("import sys\nsys.exit(1)\n")
 
         self.assertEqual(self.tell("Hopper", "hi")[0], 1)
+
+    def test_a_watcher_that_starts_during_the_probe_still_runs(self):
+        # The sender looks for a watcher after its send (tell.reach). A
+        # watcher that starts while it looks must run and wake the session:
+        # a probe that took the watcher's lock would make it leave at once,
+        # and nothing would wake the session (formal/foreman_inbox_live.tla,
+        # known bug probeLock). The probe's own lock call on STATE.watch
+        # starts the watcher.
+        state = self.live()
+        self.queue(state, "first")
+        looked, started = [], []
+        real = tell.fcntl
+
+        def during(fd):
+            # Once: the watcher's own lock call comes through here too.
+            if not looked and os.readlink(
+                    "/proc/self/fd/%d" % fd).endswith(".watch"):
+                looked.append(fd)
+                started.append(self.hook("watch"))
+
+        class Probed:
+            def __getattr__(self, name):
+                return getattr(real, name)
+
+            def flock(self, fd, operation):
+                result = real.flock(fd, operation)
+                during(fd)
+                return result
+
+            def fcntl(self, fd, command, arg=0):
+                result = real.fcntl(fd, command, arg)
+                during(fd)
+                return result
+
+        tell.fcntl = Probed()
+        self.addCleanup(setattr, tell, "fcntl", real)
+
+        code, out, err = self.tell("Hopper", "hi")
+
+        self.assertEqual(started[0][0], 2, "the watcher left at once")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("when its current turn ends", out)
 
     def queue(self, state, *texts):
         paths = inbox.Paths(state)
@@ -543,6 +596,36 @@ class TellTest(unittest.TestCase):
         self.assertEqual(
             self.hook("prompt", stdin=io.StringIO("not json")), (0, "", ""))
 
+    # A hook's exit status is read by the CLI: 2 blocks a prompt or a Stop
+    # (hooks reference, "Exit code 2 behavior"), so every path but the
+    # watcher's wake exits 0 and names its error on stderr
+    # (docs/rules/style/host-tooling-has-style.md).
+
+    def test_a_hook_with_bad_arguments_exits_0(self):
+        for argv in (["--hook", "bogus"],
+                     ["--hook", "prompt", "--cli-pid", "x"],
+                     ["--hook", "watch", "--watch-seconds", "x"]):
+            with self.subTest(argv=argv):
+                err = io.StringIO()
+                code = tell.main(argv, io.StringIO(), err,
+                                 stdin=io.StringIO('{"session_id": "S1"}'))
+                self.assertEqual(code, 0)
+                self.assertIn("tell.py --hook", err.getvalue())
+
+    def test_a_hook_that_fails_unexpectedly_exits_0(self):
+        # A hook record that is no list of names: given() raises TypeError.
+        state = self.live()
+        self.queue(state, "first")
+        with open(state + ".hook", "w", encoding="utf-8") as f:
+            json.dump({"names": 5,
+                       "cli": tell.process_identity(os.getpid())}, f)
+
+        for event in ("prompt", "stop"):
+            with self.subTest(event=event):
+                code, out, err = self.hook(event, stop_hook_active=False)
+                self.assertEqual((code, out), (0, ""))
+                self.assertIn("TypeError", err)
+
     def test_the_watcher_wakes_the_cli_for_a_message_no_batch_holds(self):
         state = self.live()
         self.queue(state, "first")
@@ -566,7 +649,7 @@ class TellTest(unittest.TestCase):
     def test_a_second_watcher_leaves_at_once(self):
         state = self.live()
         self.queue(state, "first")
-        self.hold(state + ".watch")
+        self.hold_watch(state)
 
         self.assertEqual(self.hook("watch"), (0, "", ""))
         self.assertFalse(os.path.exists(state + ".watch.fired"))
@@ -647,11 +730,11 @@ class TellTest(unittest.TestCase):
         self.assertEqual(ready, [events], "the watcher ended before waiting")
         return started
 
-    def assert_ends_soon(self, state, thread, done):
-        """The watcher's thread ends within a bound (not a delay: it is met
-        at once or the test fails); a watcher still waiting is woken by a
-        message, so that the test ends."""
-        if not select.select([done], [], [], 60)[0]:
+    def assert_ends_soon(self, state, thread, done, bound=60):
+        """The watcher's thread ends within `bound` seconds (not a delay: it
+        is met at once or the test fails); a watcher still waiting is woken
+        by a message, so that the test ends."""
+        if not select.select([done], [], [], bound)[0]:
             self.queue(state, "end the watcher")
             thread.join()
             self.fail("the watcher outlived its session")
@@ -736,6 +819,15 @@ class TellTest(unittest.TestCase):
         self.assertEqual(end["command"], prefix + "end")
         self.assertNotIn("asyncRewake", end)
         self.assertLess(tell.WATCH_SECONDS, tell.WATCH_TIMEOUT)
+
+    def test_the_watcher_leaves_at_its_deadline_while_it_waits(self):
+        # A deadline that passes while the watcher waits, with no event: it
+        # leaves, as it must before the CLI's hook timeout.
+        state = self.live()
+        thread, results, done = self.watcher(os.getpid(), seconds=0.5)
+
+        self.assert_ends_soon(state, thread, done, bound=20)
+        self.assertEqual(results, [0])
 
     def test_the_watcher_ends_quietly_at_its_deadline(self):
         state = self.live()
