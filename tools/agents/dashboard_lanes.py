@@ -3487,7 +3487,8 @@ def effort_path(path, environ):
     """Expand a leading ~ against the injected environment's HOME.
 
     As os.path.expanduser, but reading `environ` (Env.environ), not the
-    process's; a ~user path is left as it is.
+    process's; a ~user path is left as it is. With no HOME, ~ is "/", as in
+    Env.from_environ, where os.path.expanduser would read the passwd home.
     """
     home = environ.get("HOME", "/")
     if path == "~":
@@ -3551,7 +3552,10 @@ MANUAL = {"show": show, "quota": quota, "ci": read_ci, "plan": plan,
 # stderr whatever it is given, and argparse exits 2 on a bad command line.
 def main(argv, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
          env=None, console_opener=urllib.request.urlopen):
-    """Run a hook or operator command (operators return their own exit code).
+    """Runs one subcommand; returns 0, but for two operators' own codes.
+
+    `console-balance` and `effort-report` return their own exit codes; every
+    other subcommand returns 0.
 
     `console_opener` is the HTTP opener `console-balance` reads the Console
     with (console_balance.fetch).
