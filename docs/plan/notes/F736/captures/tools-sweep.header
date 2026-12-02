@@ -1,5 +1,5 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_summary=short --test_output=errors //tools/...
 cwd: /home/russ/Sources/dircachefs/lanes/lane-17
-date: Wed Dec  2 09:43:52 AM UTC 2026
-source-commit: b62bce285c5463705677d5d4c720cf724874ab55
+date: Wed Dec  2 03:50:34 AM PST 2026
+source-commit: 24de619a3f530b6eba21e907342451cd6b32e82f
 exit: 0
