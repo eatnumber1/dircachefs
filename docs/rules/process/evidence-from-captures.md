@@ -52,6 +52,11 @@ quotes its capture or names its path, and pastes nothing from memory.
   test strengthened against a recorded mutation, 4a, or a note that
   reproduces a failure) may have one. A change whose documents and commit
   messages neither quote nor name test output commits none.
+  The limit is on captures of the change's own tests: a diagnostic run
+  that backs a causal claim the change states, such as a native run
+  showing the same failure to blame a third party (Saltzer's fcntl18
+  native run, row F1131), is evidence for that claim, committed as such,
+  and not counted against it (Main's reading, 2026-12-01, row F1308).
   The passing capture is not remade each round: step 4's gates show that
   the tip that lands passes (reviewed slices 5a.4). A later run may
   replace it, but never sits beside it; a block that quoted a replaced
