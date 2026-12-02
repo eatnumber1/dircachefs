@@ -55,17 +55,17 @@ NAMES = ("ANTHROPIC_BASE_URL", "ANTHROPIC_DEFAULT_HAIKU_MODEL",
 HOST_CREDENTIALS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
 
 
-def model_of(name):
+def model_of(name, prefix=API_PREFIX):
     """The MODEL of `api/MODEL[#EFFORT]`, or None for any other name. The
     effort is the claude CLI's, as in a chain entry max/MODEL#EFFORT
     (model_chain.parse_entry); it is no part of the model the forwarder
-    prices (F1152)."""
+    prices (F1152). `prefix` names the route, `ROUTE/`."""
     if not isinstance(name, str):
         return None
     name = name.strip()
-    if not name.startswith(API_PREFIX) or name == API_PREFIX:
+    if not name.startswith(prefix) or name == prefix:
         return None
-    return name[len(API_PREFIX):].partition("#")[0] or None
+    return name[len(prefix):].partition("#")[0] or None
 
 
 def refusal(model, ledger=api_credit.LEDGER, key_file=KEY_FILE,
@@ -104,10 +104,10 @@ def refusal(model, ledger=api_credit.LEDGER, key_file=KEY_FILE,
     return None
 
 
-def effort_of(name):
+def effort_of(name, prefix=API_PREFIX):
     """The EFFORT of `api/MODEL#EFFORT`, or None when the name has none or
-    is not on the route."""
-    if model_of(name) is None:
+    is not on the route `prefix` names."""
+    if model_of(name, prefix) is None:
         return None
     return name.strip().partition("#")[2] or None
 

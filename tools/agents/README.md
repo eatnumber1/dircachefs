@@ -3803,10 +3803,19 @@ add `--role ROLE` or `--pin-model REASON` ("Claude backend", below).
 - `--review-model M`: model for review sessions (default: same as `--model`
   when both are agy's; `haiku` with `--review-backend claude`; required for
   agy reviews of a claude or opencode worker, which are refused without it).
-- `--review-backend {agy,claude,opencode}` (default `agy`): which CLI runs
-  the review rounds. With `claude`, a review is a one-shot read-only
+- `--review-backend {agy,claude,opencode,api}` (default `agy`): which CLI
+  runs the review rounds. With `claude`, a review is a one-shot read-only
   `claude -p` ("Claude backend", below); with `opencode`, a one-shot
-  read-only `opencode run` ("OpenCode backend", below). Refused with
+  read-only `opencode run` ("OpenCode backend", below). With an API route
+  (`api`, foreman's `API_ROUTES`), it is the same `claude -p` on the API
+  credit, through a forwarder of its own as an `api/` worker's session is
+  (the forwarder in its environment, the key by its apiKeyHelper, the
+  host's Anthropic credentials dropped); `--review-model` must be
+  `api/MODEL[#EFFORT]` (the suffix is the CLI's `--effort`), else the run
+  is refused, exit 2. The credit's refusal is asked before the run, which
+  is refused with exit 2, and again before each review, which then fails
+  with its reason and calls no API; each review's cost in `tokens.json` is
+  what the credit ledger says its forwarder spent. Refused with
   `--single`.
 - `--compact-above PERCENT` (1 to 100; default 20): claude worker only
   (API included). Without `--role`, refused for another backend; a routed
@@ -6123,13 +6132,11 @@ Commands:
   review of a claude or opencode worker with no `--review-model`, so
   `--review ROLE` also prints `--review-backend` and `--review-model` of the
   reviewer `pick ROLE` chooses (a `max` reviewer's effort is dropped, foreman
-  has none for reviews). The pick passes over an `api/` entry of the role's
-  `models` or its `non_deciding` before it reads availability and cost, with
-  one line on stderr naming the entries passed over: foreman runs no review
-  on the API (F1163 is to add an api review backend). The pick's exit codes
-  and stderr are otherwise `pick`'s (3: the chain is exhausted or its
-  `models` are all `api/` entries, even beside a `non_deciding` entry that
-  is not, nothing on stdout; 2: an unknown or empty `--role` or `--review`
+  has no review effort flag). An `api/` reviewer prints `--review-backend
+  api` and its whole entry, `#EFFORT` included, as `--review-model`: foreman
+  runs that review on the API route. The pick's exit codes and stderr are
+  `pick`'s (3: the chain is exhausted, nothing on stdout; 2: an unknown or
+  empty `--role` or `--review`
   role, a role with no
   chain, an unreadable chain or state file). An entry that is not
   `provider/model[#variant]`, an `agy` entry with a variant, a `max` or

@@ -1954,6 +1954,11 @@ def _reserved_before(reservations, pid, argv, proc_root, position):
 # lock, which many joins at once hold in turn.
 EXTERNAL_TIMEOUT_S = 90
 
+# The API routes a review runs on (--review-backend ROUTE, --review-model
+# ROUTE/MODEL[#EFFORT]): each is the claude CLI through the forwarder of
+# api_route, reached by its prefix `ROUTE/`.
+API_ROUTES = ("api",)
+
 
 def entry_text_of(backend, model, effort):
     """`model` as the model_chain entry its backend runs, with the effort:
@@ -1980,11 +1985,11 @@ def route_entry(backend, model):
     `[1m]` window mark stripped: the route key the marks and pools of
     admission.py are keyed by (`max/NAME`, `api/NAME`, `agy/NAME`, the
     whole `provider/model`). entry_text_of is the same key with the
-    effort, for the entry text a launch records. The api backend's model
-    arrives without its api/ prefix; route_entry adds it."""
+    effort, for the entry text a launch records. An API route's model
+    arrives without its ROUTE/ prefix; route_entry adds it."""
     model = model.strip()
-    if backend == "api":
-        model = "api/" + model
+    if backend in API_ROUTES:
+        model = f"{backend}/{model}"
     return entry_text_of(backend, model, None).split("[")[0]
 
 
@@ -4470,8 +4475,13 @@ def run_claude_review(
     review_cwd,
     environ=os.environ,
     git_bin="git",
+    settings=None,
+    effort=None,
 ):
     """Runs a read-only review as a one-shot claude -p.
+
+    `settings` is the CLI's --settings value and `effort` its --effort, as
+    for a worker session; an API route's review gives both.
 
     Bash is not exposed to the reviewer, so the diff is taken here, by
     git_bin, and put in the prompt, which goes on
@@ -4522,6 +4532,10 @@ def run_claude_review(
         "--add-dir",
         lane,
     ]
+    if effort:
+        cmd += ["--effort", effort]
+    if settings:
+        cmd += ["--settings", settings]
     try:
         proc = start_child(
             cmd,
@@ -5288,7 +5302,11 @@ def run_foreman(
     haiku, run in the main repository, a directory claude trusts; see
     default_main_repo) or "opencode" (a one-shot read-only `opencode run`
     in the lane; review_model is required unless the worker is opencode,
-    whose model it then defaults to). The Claude weekly quota
+    whose model it then defaults to) or an API route of API_ROUTES, such as
+    "api": each review is the claude review on the credit, review_model
+    ROUTE/MODEL[#EFFORT] (else a refusal, exit 2), through a forwarder of
+    its own whose refusal is asked before the run and before each review,
+    with the same api_options. The Claude weekly quota
     is read through claude_usage_cmd (default: claude_usage.py in agents_dir)
     when any session is claude's, and agy's usage when any is agy's (the
     pool of each agy model: Gemini or Claude and GPT);
@@ -5332,7 +5350,8 @@ def run_foreman(
     exit 2, when the credit ledger is poisoned or has no credit left, the
     forwarder lives for the run, and the cost in tokens.json is the ledger's
     (api_route.SOURCE). api_options overrides ApiRoute's arguments (ledger,
-    key_file, upstream, now), for tests. Its reviews are not on the API.
+    key_file, upstream, now), for tests. Its reviews are on the API only
+    when review_backend names an API route (below).
 
     With deferred_dir, a run that is not a sweep's (no deferred_id) asks
     admission once, by joining its waiting set (admission_join, F1100: the
@@ -5433,6 +5452,7 @@ def run_foreman(
         agy_reviews = mode == "orchestrator" and review_backend == "agy"
         opencode_reviews = (mode == "orchestrator"
                             and review_backend == "opencode")
+        api_reviews = mode == "orchestrator" and review_backend in API_ROUTES
         if not review_model:
             if review_backend == "claude":
                 review_model = DEFAULT_CLAUDE_REVIEW_MODEL
@@ -5454,11 +5474,30 @@ def run_foreman(
                 review_model = model
         if opencode_reviews:
             review_model = review_model.strip()
+        review_prefix = f"{review_backend}/"
+        review_api_model = (api_route.model_of(review_model, review_prefix)
+                            if api_reviews else None)
+        if api_reviews and review_api_model is None:
+            why = (f"--review-backend {review_backend} needs --review-model "
+                   f"{review_prefix}MODEL[#EFFORT]; not starting.")
+            print(f"foreman: {why}", file=sys.stderr)
+            return end(2, f"refused: {why}")
         entries = [route_entry(route_name, model)]
-        if mode == "orchestrator":
+        if api_reviews:
+            entries.append(route_entry(review_backend, review_api_model))
+        elif mode == "orchestrator":
             entries.append(route_entry(review_backend, review_model))
         if not out_dir:
             out_dir = default_out_dir(step, environ=environ)
+
+        def review_route(name):
+            """An API review's own route: its run name and its forwarder's
+            log, in a directory of its own, for its token file."""
+            return api_route.ApiRoute(
+                review_api_model,
+                f"foreman-{step}-{name}-{os.getpid()}-{secrets.token_hex(4)}",
+                os.path.join(out_dir, f"{name}-api", "api_proxy.log"),
+                **(api_options or {}))
 
         with open(prompt_file, "r", encoding="utf-8") as f:
             worker_prompt = f.read()
@@ -5535,6 +5574,10 @@ def run_foreman(
                        == model_chain.CODEX_PROVIDER]
         uses_claude = (claude and not api) or claude_reviews
         why = (api_conflict or api.refusal()) if api else None
+        if not why and api_reviews:
+            # Asked again before each review (run_api_review); this is the
+            # run's refusal, before anything starts.
+            why = review_route("review").refusal()
         if why:
             print(f"foreman: {why}; not starting.", file=sys.stderr)
             return end(2, f"refused: {why}")
@@ -5837,6 +5880,8 @@ def run_foreman(
         if mode == "orchestrator":
             history = [] if history_check else ["off (--no-history-check)"]
         rounds = 0
+        # The routes the API reviews started (run_api_review), for the audit.
+        review_routes = []
         # The claude worker session's running total_cost_usd so far: each
         # turn's own cost is the difference.
         cost_so_far = 0.0
@@ -5862,17 +5907,25 @@ def run_foreman(
                     print(f"foreman: cannot read the API run's cost: {e}",
                           file=sys.stderr)
                     api_cost = None
-                audit_code, audit_text = api.audit()
+                api_sessions = [s for s in sessions if s["role"] != "review"]
+                for i, session in enumerate(api_sessions):
+                    session["cost_usd"] = api_cost if i == 0 else 0.0
+                    session["cost_source"] = api_route.SOURCE
+            if api_reviews:
+                # Each review's cost is its own route's (run_api_review).
+                for session in sessions:
+                    if session["role"] == "review":
+                        session["cost_source"] = api_route.SOURCE
+            # One audit of the credit ledger the run's routes share.
+            audited = api or (review_routes[-1] if review_routes else None)
+            if audited:
+                audit_code, audit_text = audited.audit()
                 if audit_code == 3:
                     # Poisoned: the route is closed; the failed run is how
                     # Main hears of it.
                     error = f"{error}; {audit_text}" if error else audit_text
                 elif audit_code:
                     print(f"foreman: {audit_text}", file=sys.stderr)
-                api_sessions = [s for s in sessions if s["role"] != "review"]
-                for i, session in enumerate(api_sessions):
-                    session["cost_usd"] = api_cost if i == 0 else 0.0
-                    session["cost_source"] = api_route.SOURCE
             meters = read_meters()
             ua = "".join(meters[:3]) + meters[4]
             router_sessions = [
@@ -5981,8 +6034,8 @@ def run_foreman(
                                  "runs include shared spending"
                                  if deepseek_group
                                  else api_route.SOURCE
-                                 if api and row_backend == "claude"
-                                 and worker_side
+                                 if any(s.get("cost_source")
+                                        == api_route.SOURCE for s in group)
                                  else None),
                 )
             return end(1, f"failed: {error}") if error else end(0, "done")
@@ -6106,8 +6159,52 @@ def run_foreman(
                     return False, directory_error
             return turn.ok, turn.error
 
+        def run_api_review(r, out_review):
+            """A claude -p review on the credit, through a forwarder of its
+            own, as an API worker's session runs: the route's refusal first,
+            then the forwarder around the session. The review's cost is what
+            the ledger says its route spent."""
+            route = review_route(f"review{r}")
+            why = route.refusal()
+            if why:
+                return fail_review(out_review, why, SessionUsage(
+                    model=review_api_model, backend="claude"))
+            os.makedirs(os.path.dirname(route.log_path), exist_ok=True)
+            review_routes.append(route)
+            try:
+                route.start()
+                review_environ = {
+                    k: v for k, v in environ.items()
+                    if k not in api_route.HOST_CREDENTIALS}
+                review_environ.update(route.env())
+                result = run_claude_review(
+                    claude_bin=claude_bin,
+                    review_model=review_api_model,
+                    base=base,
+                    worker_prompt=worker_prompt,
+                    out_review_path=out_review,
+                    lane=lane,
+                    review_cwd=review_cwd,
+                    environ=review_environ,
+                    git_bin=git_bin,
+                    settings=route.settings(),
+                    effort=api_route.effort_of(review_model, review_prefix),
+                )
+            finally:
+                # The forwarder first: it charges each request in flight.
+                route.stop()
+            try:
+                result[4].cost_usd = route.cost()
+            except api_credit.CreditError as e:
+                print(f"foreman: cannot read the API review's cost: {e}",
+                      file=sys.stderr)
+                result[4].cost_usd = None
+            return result
+
         def run_one_review(r):
             out_review = os.path.join(out_dir, f"review{r}.out")
+            if api_reviews:
+                return run_api_review(r, out_review)
             if opencode_reviews:
                 return run_opencode_review(
                     opencode_bin=opencode_bin,
@@ -6280,7 +6377,8 @@ def run_foreman(
                 launcher=lane_sandbox_launcher, lane=os.path.abspath(lane),
                 flags=[f"--bwrap={lane_sandbox_bwrap(lane_sandbox_launcher)}"]
                 + sandbox_flags,
-                api_names=tuple(api_route.NAMES) if api else ())
+                api_names=(tuple(api_route.NAMES) if api or api_reviews
+                           else ()))
         global _journal, _lane_sandbox
         journal = _journal = RunJournal(os.path.join(out_dir, JOURNAL_FILE))
         _lane_sandbox = sandbox
@@ -6564,12 +6662,14 @@ def main(argv, environ=os.environ, reexec=os.execvpe):
     )
     parser.add_argument(
         "--review-backend",
-        choices=("agy", "claude", "opencode"),
+        choices=("agy", "claude", "opencode") + API_ROUTES,
         default=None,
         help="Which CLI runs the review rounds: agy (default), claude (a "
-        "one-shot read-only claude -p on --review-model, default haiku) or "
+        "one-shot read-only claude -p on --review-model, default haiku), "
         "opencode (a one-shot read-only opencode run on --review-model, a "
-        "provider/model; required unless the worker is opencode)",
+        "provider/model; required unless the worker is opencode) or an API "
+        "route such as api (the same claude -p on the credit, through a "
+        "forwarder of its own; --review-model is ROUTE/MODEL[#EFFORT])",
     )
     parser.add_argument(
         "--compact-above",

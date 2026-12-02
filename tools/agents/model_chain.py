@@ -19,7 +19,8 @@ backend. The command `foreman-args ENTRY [--role ROLE] [--review ROLE]` prints
 the foreman flags for an entry; with --role ROLE it also prints --role
 ROLE, so foreman runs the pick of that chain and refuses a --model that
 isn't the pick (F1029, F1227); with --review the review flags of the
-reviewer `pick ROLE` chooses, passing over an `api/` entry (review_skip).
+reviewer `pick ROLE` chooses, an `api/` entry included (foreman's API
+review route).
 
 A chain entry of the `opencode-go` provider is also skipped by `pick` while a
 window of the Go plan (five-hour, week, month) is used up, read from OpenCode's
@@ -1215,34 +1216,12 @@ def meter_blocking(gates, model):
     return next((w for w in (g.blocking(model) for g in gates) if w), None)
 
 
-def pass_over(role, skip, err):
-    """Returns (models, passed): the entries of `role.models` that `skip`
-    lets run, and {entry: why} for every entry of the role's models and
-    non_deciding that it passes over, named in one line on `err`. With no
-    `skip`, every model runs and none is passed over."""
-    if skip is None:
-        return role.models, {}
-    passed = {m: why for m in role.models + role.non_deciding
-              if (why := skip(m)) is not None}
-    if passed:
-        err.write("pick: passed over "
-                  + "; ".join(f"{m} ({why})" for m, why in passed.items())
-                  + "\n")
-    return [m for m in role.models if m not in passed], passed
-
-
 def cmd_pick(args, chains, avail, now, out, err, gates, cost_path,
-             admission_view=None, skip=None):
+             admission_view=None):
     """Prints the entry `args.role` should run now, then its non-deciding
     entries. A role with tiers is ranked by pick_cost: by loss, with an
     entry admission refuses now (`admission_view`, a function of the
-    available entries: {entry: admission.pick_view}) ranked last.
-
-    `skip`, a function of an entry, gives why the caller cannot run it, or
-    None: such an entry, of the role's models or its non_deciding, is
-    passed over before availability and cost are read, with a line on
-    stderr (pass_over), and a chain whose models are all passed over is
-    exhausted."""
+    available entries: {entry: admission.pick_view}) ranked last."""
     if args.role not in ROLES:
         err.write(f"unknown role {args.role!r}; roles are {', '.join(ROLES)}\n")
         return EXIT_ERROR
@@ -1255,15 +1234,10 @@ def cmd_pick(args, chains, avail, now, out, err, gates, cost_path,
     # entry, as it always did, and so reads neither the cost data nor, past
     # that entry, the Go meter.
     weighed = role.tiers is not None or args.explain
-    models, passed = pass_over(role, skip, err)
-    if not models:
-        err.write(f"role {args.role}: no entry of its chain can run "
-                  "here; stop and report\n")
-        return EXIT_EXHAUSTED
     excluded = {}
     available = []
     deciding = args.role in DECIDING_ROLES
-    for model in models:
+    for model in role.models:
         blocked = avail.blocking(model, now, deciding)
         if blocked is not None:
             why = describe_mark(*blocked)
@@ -1326,8 +1300,7 @@ def cmd_pick(args, chains, avail, now, out, err, gates, cost_path,
         err.write(f"pick: {down}\n")
     out.write(choice.entry + "\n")
     for extra in role.non_deciding:
-        if (extra not in passed
-                and avail.blocking(extra, now, deciding=False) is None
+        if (avail.blocking(extra, now, deciding=False) is None
                 and meter_blocking(gates, extra) is None):
             out.write(f"non-deciding {extra}\n")
     if args.explain:
@@ -1404,29 +1377,17 @@ def foreman_flags(entry):
     return flags
 
 
-def review_skip(entry):
-    """Why foreman cannot run `entry` as a reviewer, or None.
-
-    foreman's --review-backend takes agy, claude or opencode: an API run's
-    reviews do not run on the API (foreman.run_foreman). Row F1163 is to
-    add an api review backend; until it lands the pick passes such an entry
-    over.
-    """
-    if provider_of(entry) == API_ROUTE:
-        return "no review runs on the API"
-    return None
-
-
 def cmd_foreman_args(args, out, err, review_pick=None):
     """Prints the flags for a worker entry; with --role ROLE also `--role
     ROLE`, so foreman runs the pick of that chain and refuses a --model
     that isn't the pick (F1029, F1227); with --review ROLE also the
-    review flags of the reviewer `review_pick(role, out, skip)` picks.
+    review flags of the reviewer `review_pick(role, out)` picks.
 
     foreman refuses an agy review of a claude or opencode worker with no
     --review-model, so a dispatch driven by the chain names the review too.
-    foreman has no review effort, so the reviewer's variant of a `max` entry
-    is dropped. The pick passes over an `api/` entry (review_skip).
+    foreman has no review effort flag, so the reviewer's variant of a `max`
+    entry is dropped; an `api/` entry is foreman's API review route, whose
+    --review-model keeps its #EFFORT.
     """
     try:
         entry = parse_entry(args.entry)
@@ -1442,12 +1403,15 @@ def cmd_foreman_args(args, out, err, review_pick=None):
     review = ""
     if args.review is not None:
         picked = io.StringIO()
-        code = review_pick(args.review, picked, review_skip)
+        code = review_pick(args.review, picked)
         if code != EXIT_OK:
             return code
         reviewer = parse_entry(picked.getvalue().splitlines()[0])
+        review_model = reviewer.model
+        if reviewer.backend == API_ROUTE and reviewer.effort:
+            review_model += f"#{reviewer.effort}"
         review = (f"--review-backend {reviewer.backend}\n"
-                  f"--review-model {reviewer.model}\n")
+                  f"--review-model {review_model}\n")
     role = f"--role {args.role}\n" if args.role is not None else ""
     out.write(foreman_flags(entry) + role + review)
     return EXIT_OK
@@ -1862,10 +1826,10 @@ def main(
         if args.command == "foreman-args":
             return cmd_foreman_args(
                 args, out, err,
-                lambda role, picked, skip: cmd_pick(
+                lambda role, picked: cmd_pick(
                     argparse.Namespace(role=role, explain=False),
                     chains, avail, now, picked, err, gates, cost_path,
-                    view, skip))
+                    view))
         if args.command == "show":
             return cmd_show(chains, avail, now, out)
         return cmd_from_error(
