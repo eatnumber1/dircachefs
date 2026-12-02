@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Fixture checks for the dashboard's independent effort sections."""
 
+import datetime
 import io
 import json
 import os
@@ -181,6 +182,21 @@ class EffortTest(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertEqual(out.getvalue(), "")
             self.assertIn("effort report:", err.getvalue())
+
+    def test_omitted_until_defaults_to_now(self):
+        out, err = io.StringIO(), io.StringIO()
+        code = dashboard_lanes.main(
+            ["effort-report", "--since", "2026-11-27T08:00:00Z",
+             "--pools-history", self.history, "--decisions-log",
+             self.decisions, "--sessions", self.root, "--efforts",
+             self.roster],
+            stdout=out, stderr=err)
+        self.assertEqual((code, err.getvalue()), (0, ""))
+        end = out.getvalue().splitlines()[0].split(" .. ")[1]
+        when = datetime.datetime.fromisoformat(end)
+        self.assertLessEqual(
+            (datetime.datetime.now(datetime.timezone.utc) - when)
+            .total_seconds(), 600)
 
     def test_usage_and_help_return_through_injected_streams(self):
         for args, expected in (([], 2), (["--unknown"], 2), (["--help"], 0)):
