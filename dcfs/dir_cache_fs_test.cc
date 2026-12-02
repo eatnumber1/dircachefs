@@ -11203,5 +11203,72 @@ TEST_F(DirCacheFSTest, ReadWithoutPassthroughReadsTheBackingFile) {
   EXPECT_EQ(Release(f, fh).error, 0);
 }
 
+// A declined READ whose flags carry O_DIRECT goes through a descriptor of
+// the open's own, reopened from the shared one with the request's access
+// mode (DirCacheFS::IoFd), and that reopen is an open the backing may
+// refuse: here, of a file made immutable after its writable open, with
+// EPERM. Natively the descriptor opened before the flag reads on after an
+// F_SETFL O_DIRECT. This pins a difference that
+// docs/plan/notes/per-open-flags.md records ("Left as they were"), not a
+// goal.
+TEST_F(DirCacheFSTest, ADirectReadWhoseReopenTheBackingRefusesFails) {
+  constexpr std::string_view kData = "hello world";
+  WriteFile(Path("f"), kData);
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor native,
+                       backing::Openat(DirFd::Cwd(), Path("f"), O_RDWR));
+  int flags = 0;
+  ASSERT_THAT(backing::Ioctl(native, FS_IOC_GETFLAGS, &flags), IsOk());
+  const int immutable = flags | FS_IMMUTABLE_FL;
+  ASSERT_THAT(backing::Ioctl(native, FS_IOC_SETFLAGS, &immutable), IsOk());
+  OutOfBand(f);
+  absl::Cleanup mutable_again = [&] {
+    EXPECT_THAT(backing::Ioctl(native, FS_IOC_SETFLAGS, &flags), IsOk());
+    OutOfBand(f);
+  };
+
+  // The backing's own answer.
+  ASSERT_OK_AND_ASSIGN(int native_flags, syscalls::fcntl(native, F_GETFL));
+  EXPECT_THAT(syscalls::fcntl(native, F_SETFL, native_flags | O_DIRECT),
+              IsOk());
+  // chosen: a page, the most any block device asks of a direct buffer's
+  // address (block/blk-settings.c:blk_validate_limits, Linux v7.3-rc7).
+  constexpr size_t kAlignment = 4096;
+  std::unique_ptr<char[], decltype(&std::free)> buf(
+      static_cast<char *>(std::aligned_alloc(kAlignment, kAlignment)),
+      &std::free);
+  EXPECT_THAT(backing::Pread(native, buf.get(), kAlignment, 0),
+              IsOkAndHolds(kData.size()));
+
+  auto fuse_read = [&](int request_flags) {
+    struct fuse_read_in in = {};
+    in.fh = fh;
+    in.offset = 0;
+    in.size = kAlignment;
+    in.flags = static_cast<uint32_t>(request_flags);
+    return Send(FUSE_READ, static_cast<uint64_t>(f), FuseBody(in));
+  };
+  Reply buffered = fuse_read(O_RDWR);
+  EXPECT_EQ(buffered.error, 0);
+  EXPECT_EQ(buffered.payload, kData);
+  EXPECT_EQ(fuse_read(O_RDWR | O_DIRECT).error, -EPERM);
+  // A WRITE's reopen is refused the same way.
+  struct fuse_write_in write_in = {};
+  write_in.fh = fh;
+  write_in.offset = 0;
+  write_in.size = static_cast<uint32_t>(kData.size());
+  write_in.flags = O_RDWR | O_DIRECT;
+  std::string write_body;
+  AppendBytes(write_body, write_in);
+  write_body.append(kData);
+  EXPECT_EQ(Send(FUSE_WRITE, static_cast<uint64_t>(f), write_body).error,
+            -EPERM);
+  std::move(mutable_again).Invoke();
+  EXPECT_EQ(Release(f, fh).error, 0);
+}
+
 }  // namespace
 }  // namespace dcfs
