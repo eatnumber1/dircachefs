@@ -1,0 +1,20 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //third_party/ltp:lock_cases_build_test --test_output=summary --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-74
+code: 1
+date: 2026-12-01T17:33:27-08:00
+note: //third_party/ltp:lock_cases_build_test on a RECONSTRUCTED tree, not a commit of the branch: 7aba4180e (the parent of 3eca096b9) plus third_party/ltp/BUILD.bazel taken from 3eca096b9 (the test), without third_party/ltp/BUILD.ltp (the :lock_cases target)
+---
+INFO: Invocation ID: e4ce509c-457a-487f-83f6-a4351107feb9
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //third_party/ltp:lock_cases_build_test (1 packages loaded, 0 targets configured)
+Analyzing: target //third_party/ltp:lock_cases_build_test (1 packages loaded, 0 targets configured)
+
+ERROR: /home/russ/.cache/bazel/_bazel_russ/6d0a27399d80a230edb65e8c99be9233/external/+http_archive+ltp/BUILD.bazel: no such target '@@+http_archive+ltp//:lock_cases': target 'lock_cases' not declared in package '' defined by /home/russ/.cache/bazel/_bazel_russ/6d0a27399d80a230edb65e8c99be9233/external/+http_archive+ltp/BUILD.bazel
+ERROR: /home/russ/Sources/dircachefs/lanes/lane-74/third_party/ltp/BUILD.bazel:19:11: no such target '@@+http_archive+ltp//:lock_cases': target 'lock_cases' not declared in package '' defined by /home/russ/.cache/bazel/_bazel_russ/6d0a27399d80a230edb65e8c99be9233/external/+http_archive+ltp/BUILD.bazel and referenced by '//third_party/ltp:lock_cases_build_test_0__deps'
+ERROR: Analysis of target '//third_party/ltp:lock_cases_build_test' failed; build aborted: Analysis failed
+INFO: Elapsed time: 3.173s, Critical Path: 0.06s
+INFO: 1 process: 1 internal.
+ERROR: Build did NOT complete successfully
+ERROR: No test targets were found, yet testing was requested
