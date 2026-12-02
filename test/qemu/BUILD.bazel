@@ -4032,13 +4032,13 @@ qemu_cc_test(
 # write (O_DIRECT, O_NOATIME and the sync flags), native against dcfs, on the
 # passthrough path and on the declined one (an overlayfs over an overlayfs,
 # as stacked_backing_test), on each backing file system.
-qemu_cc_test(
-    name = "per_open_flags_test_ext4",
-    size = "small",
+[qemu_cc_test(
+    name = "per_open_flags_test_" + fstype,
+    size = "small" if fstype == "ext4" else "medium",
     timeout = "moderate",
     srcs = ["guest/per_open_flags_test.cc"],
     dcfs = True,
-    disks = [("vdb", "ext4", "320M")],
+    disks = [("vdb", fstype, "320M")],
     modules = ["overlay"],
     deps = [
         ":guest",
@@ -4057,61 +4057,7 @@ qemu_cc_test(
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
-)
-
-qemu_cc_test(
-    name = "per_open_flags_test_xfs",
-    size = "medium",
-    timeout = "moderate",
-    srcs = ["guest/per_open_flags_test.cc"],
-    dcfs = True,
-    disks = [("vdb", "xfs", "320M")],
-    modules = ["overlay"],
-    deps = [
-        ":guest",
-        "//dcfs:backing_syscalls",
-        "//dcfs:status",
-        "//dcfs:syscalls",
-        "//dcfs/testonly:assert_ok_and_assign",
-        "@absl//absl/cleanup",
-        "@absl//absl/container:fixed_array",
-        "@absl//absl/functional:function_ref",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
-
-qemu_cc_test(
-    name = "per_open_flags_test_btrfs",
-    size = "medium",
-    timeout = "moderate",
-    srcs = ["guest/per_open_flags_test.cc"],
-    dcfs = True,
-    disks = [("vdb", "btrfs", "320M")],
-    modules = ["overlay"],
-    deps = [
-        ":guest",
-        "//dcfs:backing_syscalls",
-        "//dcfs:status",
-        "//dcfs:syscalls",
-        "//dcfs/testonly:assert_ok_and_assign",
-        "@absl//absl/cleanup",
-        "@absl//absl/container:fixed_array",
-        "@absl//absl/functional:function_ref",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest",
-        "@googletest//:gtest_main",
-    ],
-)
+) for fstype in ["ext4", "xfs", "btrfs"]]
 
 test_suite(
     name = "per_open_flags_test",
