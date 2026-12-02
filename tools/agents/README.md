@@ -1559,8 +1559,9 @@ draws; a model named twice is one model; it says `admitted: MODEL` for each;
 `--running-from-proc` counts the running foreman processes, one job each
 whatever its models, leaving out `--exclude-pid` (foreman passes its own pid
 and its parent's). foreman.py does not start the job when admission
-refuses it. The run is refused, exit 2, when admission does not answer
-within 90 s (F485), when it exits 0 without the line `admitted: ENTRY`, and
+refuses it. A call into admission has no bound (F1305): it waits for the
+ledger's lock, however many joins hold it in turn. The run is refused,
+exit 2, when admission exits 0 without the line `admitted: ENTRY`, and
 when it exits 3 (`NOT_CAPACITY`: a file it cannot read, a poisoned ledger,
 an `api/` model of no pool, an unknown pool). Those checks are asked by a run
 under `--no-defer`, which is refused, exit 2, when admission exits 1 (a pool

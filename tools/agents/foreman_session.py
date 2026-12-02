@@ -145,10 +145,6 @@ UNKNOWN_COORDINATOR = tell.UNKNOWN_COORDINATOR
 DEFAULT_ADMISSION = shlex.join([
     sys.executable, "-I",
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "admission.py")])
-# A bound on the one call into admission, not a delay: a call that runs this
-# long is stuck and is no answer. The same bound as foreman's wait for
-# admission.py (EXTERNAL_TIMEOUT_S, 90 s, russ 2026-11-05, F485).
-ADMISSION_SECONDS = foreman.EXTERNAL_TIMEOUT_S
 BOOTSTRAP = "Do not call tools. Reply READY only."
 # foreman-6..11 coordinator turns (~/.cache/dcfs/foreman-N.session.json.turns.
 # jsonl `result` events: (cache_read+cache_creation)/num_turns per turn) have a
@@ -1055,8 +1051,8 @@ def admission_refusal(files, state, names, environ, *, claims):
     """Why admission does not admit the turn that reads `names`, or None:
     `admission.py check --model M --priority 3`, with --deciding when a
     message is deciding (is_deciding). A model of no pool is admitted. A command
-    that cannot run, does not answer in time or exits 0 without
-    `admitted: M` is no answer, and refuses (the drainer fails closed).
+    that cannot run or exits 0 without `admitted: M` is no answer, and
+    refuses (the drainer fails closed).
     `claims` is the turn's already-computed work claims.
     """
     deciding = deciding_by_role(files.state)
@@ -1087,9 +1083,11 @@ def admission_refusal(files, state, names, environ, *, claims):
         # the worker kind "job".
         cmd += ["--job-kind", admission_policy.WAITING_TURN_KIND]
     try:
+        # No bound, as foreman's calls into admission have none (F1305):
+        # the call waits for the ledger's lock.
         done = subprocess.run(cmd, env=environ, capture_output=True,
-                              text=True, timeout=ADMISSION_SECONDS)
-    except (OSError, subprocess.SubprocessError) as e:
+                              text=True)
+    except OSError as e:
         return f"admission gave no answer ({type(e).__name__})"
     if done.returncode != 0:
         return (done.stderr.strip()
@@ -1110,12 +1108,11 @@ def complete_reservation(environ):
     try:
         done = subprocess.run(
             cmd + ["reservation-complete", "--reservation-id", key],
-            env=environ, capture_output=True, text=True,
-            timeout=ADMISSION_SECONDS)
+            env=environ, capture_output=True, text=True)
         if done.returncode:
             report("reservation completion not recorded: "
                    + done.stderr.strip())
-    except (OSError, subprocess.SubprocessError) as error:
+    except OSError as error:
         report(f"reservation completion not recorded ({type(error).__name__})")
 
 

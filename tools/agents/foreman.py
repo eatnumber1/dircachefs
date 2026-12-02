@@ -1943,13 +1943,15 @@ def _reserved_before(reservations, pid, argv, proc_root, position):
     return bool(started) and started[0] < position
 
 
-# A bound on waiting for admission.py or the Workers AI meter, not a
-# measurement: the same 90 s russ approved for the read_* calls of
-# dashboard_lanes.py on 2026-11-05 (F485: one timeout per external call, no
-# retry). It is above the meter's own 15 s per socket operation
-# (cloudflare_meter.TIMEOUT_S, pinned in foreman_test), so a trickling reply
-# is cut off here, not left to the child. A miss is no answer: the job is
-# refused.
+# A bound on waiting for the Workers AI meter, whose read is a request to
+# another machine; not a measurement: the same 90 s russ approved for the
+# read_* calls of dashboard_lanes.py on 2026-11-05 (F485: one timeout per
+# external call, no retry). It is above the meter's own 15 s per socket
+# operation (cloudflare_meter.TIMEOUT_S, pinned in foreman_test), so a
+# trickling reply is cut off here, not left to the child. A miss is no
+# answer: the job is refused. A call into admission.py has no bound
+# (F1305): it asks nothing off this machine, and waits for the ledger's
+# lock, which many joins at once hold in turn.
 EXTERNAL_TIMEOUT_S = 90
 
 
@@ -2248,18 +2250,21 @@ def route_launch(args, argv, environ, reexec):
                       launch_argv=route.launch_argv)
 
 
-def run_external(cmd, environ, what):
-    """(result, None), or (None, why not): `cmd` run with
-    EXTERNAL_TIMEOUT_S. A command that cannot run or does not answer in time
-    is no answer."""
+def run_external(cmd, environ, what, bound=None):
+    """(result, None), or (None, why not): `cmd` run to its end.
+
+    With `bound`, a number of seconds, a command that has not answered
+    by then is stopped. A command that cannot run, or does not answer
+    within its bound, is no answer.
+    """
     try:
         return subprocess.run(
             list(cmd), env=environ, capture_output=True, text=True,
-            timeout=EXTERNAL_TIMEOUT_S), None
+            timeout=bound), None
     except OSError as e:
         return None, f"cannot run {what} ({e}), which is no answer"
     except subprocess.TimeoutExpired:
-        return None, (f"{what} did not answer within {EXTERNAL_TIMEOUT_S} s, "
+        return None, (f"{what} did not answer within {bound} s, "
                       "which is no answer")
 
 
@@ -2284,10 +2289,10 @@ def admission_refusal(admission_cmd, entries, priority, proc_root, environ,
     of the job's model_chain `entries` (route_entry; the worker's and the
     review's when it differs): the F430 ceilings and marks, the F494
     concurrency of their pools and the F941 reservations. This process and its
-    parent are not counted as running jobs. A command that cannot run, does
-    not answer in time, or exits 0 without `admitted: ENTRY` is no answer, and
-    refuses. Under a coordinator's session (DCFS_DISPATCHER_STATE) the check
-    is made as that coordinator: `--coordinator NAME`, `unknown` where the
+    parent are not counted as running jobs. A command that cannot run, or
+    exits 0 without `admitted: ENTRY`, is no answer, and refuses. Under a
+    coordinator's session (DCFS_DISPATCHER_STATE) the check is made as that
+    coordinator: `--coordinator NAME`, `unknown` where the
     roster does not name it. The turn's work claims it carries are the
     run's own (run_work_claims of `step` and `parent`). Each check is given
     its reservation's key, so the key is known whatever the answer. The
@@ -2348,7 +2353,7 @@ def _admission_checks(admission_cmd, entries, priority, proc_root, environ,
         # through which alone a running foreman counts (F1241).
         cmd += ["--reservation-id", key, "--hold-slot"]
         # Taken before the check runs: one that reserves and then fails or
-        # does not answer in time is released as well.
+        # does not say `admitted:` is released as well.
         taken.take([key])
         res, why = run_external(cmd, environ, "admission")
         if not why and res.returncode == 1:
@@ -2610,7 +2615,8 @@ def cloudflare_refusal(cloudflare_cmd, models, environ):
     if not any(m and provider_of(m).strip().lower() == CLOUDFLARE_PROVIDER
                for m in models):
         return None
-    res, why = run_external(cloudflare_cmd, environ, "the Workers AI meter")
+    res, why = run_external(cloudflare_cmd, environ, "the Workers AI meter",
+                            bound=EXTERNAL_TIMEOUT_S)
     if why:
         return why
     found = CLOUDFLARE_READING.search(res.stdout)

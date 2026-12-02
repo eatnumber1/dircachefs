@@ -67,11 +67,13 @@ import priority_class  # noqa: E402
 DEFAULT_DIR = "~/.cache/dcfs/deferred-launches"
 EXIT_DEFERRED = 4
 # A record a sweep has just started is not started again for this long. The
-# run asks admission once for each model of the job (up to two, 90 s each,
-# foreman.EXTERNAL_TIMEOUT_S) and then the Workers AI, Claude, agy, Go and
-# Plus meters, which take as long again; a run that is refused again clears
-# the claim (update_reason), so the bound only has to cover the runs that
-# pass.
+# run asks admission once for each model of the job, which waits for the
+# ledger's lock with no bound (F1305), and then the Workers AI, Claude, agy,
+# Go and Plus meters; a run that is refused again clears the claim
+# (update_reason). A run that waits longer than this may be started a second
+# time: the one that removes the record starts the job, and the other is
+# refused as cancelled (foreman.py, where a run that has passed its checks
+# removes its record).
 CLAIM_SECONDS = 600
 # The idle episodes already told of, by record (idle_pools).
 IDLE_TOLD = ".idle-told.json"

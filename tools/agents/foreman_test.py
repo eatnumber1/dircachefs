@@ -10984,8 +10984,8 @@ class OpencodeBackendTest(unittest.TestCase):
         (`key-NAME` without one) and then does acts.get(NAME, "admit"):
         "admit" says `admitted: NAME` and `reservation: ID`, as
         admission.py does; "refuse" exits 1 having reserved nothing;
-        "crash" exits 3 saying nothing; "hang" does not answer; "unsaid"
-        says `reservation: ID` and no `admitted:`.
+        "crash" exits 3 saying nothing; "unsaid" says `reservation: ID` and
+        no `admitted:`.
         `check --join-set` does `join`: "wait" exits 1 saying `waiting as
         entry ID`, as admission.py does when the decision leaves the job
         waiting; "warn" does too, after another line of admission's own;
@@ -10998,7 +10998,7 @@ class OpencodeBackendTest(unittest.TestCase):
         log = os.path.join(self.root, "admission.log")
         script = os.path.join(self.root, "fake_reserving_admission.py")
         lines = [
-            "import json, sys, time",
+            "import json, sys",
             "argv = sys.argv[1:]",
             "open(%r, 'a').write(json.dumps(argv) + '\\n')" % log,
             "if argv[0] == 'check' and '--join-set' in argv:",
@@ -11029,8 +11029,6 @@ class OpencodeBackendTest(unittest.TestCase):
             "        sys.exit(1)",
             "    if act == 'crash':",
             "        sys.exit(3)",
-            "    if act == 'hang':",
-            "        time.sleep(60)",
             "    if act != 'unsaid':",
             "        print('admitted: ' + name)",
             "    print('reservation: ' + key)",
@@ -11203,11 +11201,10 @@ class OpencodeBackendTest(unittest.TestCase):
 
     def test_a_check_that_reserves_and_does_not_answer_releases(self):
         # Foreman names the reservation before it asks, so a check that
-        # reserved and then failed, timed out or said no `admitted:` still
-        # has its key released.
-        for act in ("crash", "hang", "unsaid"):
-            with self.subTest(act=act), \
-                    mock.patch.object(foreman, "EXTERNAL_TIMEOUT_S", 1):
+        # reserved and then failed or said no `admitted:` still has its key
+        # released.
+        for act in ("crash", "unsaid"):
+            with self.subTest(act=act):
                 self._forget_admission_calls()
                 cmd = self._reserving_admission({"first": act})
                 why, held = self._refusal_with_held(cmd, ["first"])
@@ -11956,18 +11953,13 @@ class OpencodeBackendTest(unittest.TestCase):
         self.assertEqual(self._calls(), [], "nothing started")
 
     def test_a_check_that_gives_no_answer_is_refused_not_deferred(self):
-        # The join hangs; the withdraw that follows it removes the entry.
-        hang = [sys.executable, "-c", "import sys, time\n"
-                "sys.argv[1] == 'cancel' or time.sleep(3600)"]
         cases = {
             "admission exits 0 without admitted":
                 dict(admission_cmd=self._admission(0, silent=True)),
-            "admission hangs": dict(admission_cmd=hang),
             "go reserve unreadable": dict(env=True),
         }
         for name, kwargs in cases.items():
-            with self.subTest(name), mock.patch.object(
-                    foreman, "EXTERNAL_TIMEOUT_S", 0.5):
+            with self.subTest(name):
                 if kwargs.get("env"):
                     # Written now: the other cases overwrite the file.
                     code, err, records = self._deferring(
@@ -12314,13 +12306,6 @@ class OpencodeBackendTest(unittest.TestCase):
                     contextlib.redirect_stderr(err):
                 self.assertEqual(self._answer_once_freed(call), answer)
                 self.assertEqual(err.getvalue(), "")
-
-    def test_a_hung_admission_command_is_no_answer(self):
-        hang = [sys.executable, "-c", "import time; time.sleep(3600)"]
-        with mock.patch.object(foreman, "EXTERNAL_TIMEOUT_S", 0.5):
-            err = self._gate_refused(reserve_entry(10.0), admission_cmd=hang)
-
-        self.assertIn("did not answer", err)
 
     def test_the_callers_bound_is_above_the_meters_own(self):
         self.assertGreater(foreman.EXTERNAL_TIMEOUT_S,
