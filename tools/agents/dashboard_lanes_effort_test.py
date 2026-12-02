@@ -6,11 +6,13 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import dashboard_lanes
 
 
 class EffortTest(unittest.TestCase):
+    """Exercise operator output rather than internal aggregation helpers."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -23,12 +25,14 @@ class EffortTest(unittest.TestCase):
             "| b | Erlang (foreman-20; tests) |\n")
 
     def write(self, name, text):
+        """Write one source fixture, returning its operator-facing path."""
         path = os.path.join(self.root, name)
         with open(path, "w", encoding="utf-8") as stream:
             stream.write(text)
         return path
 
     def report(self, *extra):
+        """Invoke the public subcommand with isolated sources and a window."""
         out, err = io.StringIO(), io.StringIO()
         code = dashboard_lanes.main(
             ["effort-report", "--since", "2026-11-27T08:00:00Z",
@@ -38,6 +42,64 @@ class EffortTest(unittest.TestCase):
             stdout=out, stderr=err)
         self.assertEqual((code, err.getvalue()), (0, ""))
         return out.getvalue()
+
+    def test_invalid_history_record_names_affected_pool(self):
+        self.write("history.json", json.dumps([
+            None, {"pool": "Broken pool", "when": "bad", "used_pct": 40}]))
+        self.assertIn(
+            "Broken pool: unmeasurable: invalid history records",
+            self.report().splitlines())
+
+    def test_invalid_spend_is_not_measured_zero(self):
+        self.write("foreman-9.session.json.spend.jsonl", json.dumps({
+            "at": "2026-11-28T00:00:00Z", "usd": "bad"}))
+        self.assertIn(
+            "hopper (foreman-9): unmeasurable: no valid recorded turns; "
+            "1 invalid lines skipped", self.report().splitlines())
+
+    def test_home_expands_all_source_overrides(self):
+        self.write("history.json", json.dumps([
+            {"pool": "Home pool", "when": when, "used_pct": used}
+            for when, used in (("2026-11-28T00:00:00Z", 10),
+                               ("2026-11-28T01:00:00Z", 50))]))
+        with mock.patch.dict(os.environ, {"HOME": self.root}):
+            out = self.report(
+                "--pools-history", "~/history.json",
+                "--decisions-log", "~/decisions.jsonl",
+                "--sessions", "~", "--efforts", "~/roster.md")
+        self.assertIn(
+            "Home pool: measured 40.0 points (2 readings, "
+            "2026-11-28T00:00:00+00:00 .. 2026-11-28T01:00:00+00:00)",
+            out.splitlines())
+        self.assertIn("erlang (foreman-20): unmeasurable: no spend file",
+                      out.splitlines())
+        self.assertNotIn("decisions unavailable", out)
+
+    def test_home_expands_the_default_paths(self):
+        history_dir = os.path.join(self.root, ".cache", "dcfs-dashboard")
+        decisions_dir = os.path.join(self.root, ".cache", "dcfs")
+        os.makedirs(history_dir)
+        os.makedirs(decisions_dir)
+        with open(os.path.join(history_dir, "pools_history.json"), "w",
+                  encoding="utf-8") as stream:
+            stream.write(json.dumps([
+                {"pool": "Home pool", "when": when, "used_pct": used}
+                for when, used in (("2026-11-28T00:00:00Z", 10),
+                                   ("2026-11-28T01:00:00Z", 50))]))
+        with open(os.path.join(decisions_dir, "admission_decisions.jsonl"),
+                  "w", encoding="utf-8") as stream:
+            stream.write("")
+        with mock.patch.dict(os.environ, {"HOME": self.root}):
+            out, err = io.StringIO(), io.StringIO()
+            code = dashboard_lanes.main(
+                ["effort-report", "--since", "2026-11-27T08:00:00Z",
+                 "--until", "2026-11-29T12:00:00Z", "--efforts", self.roster],
+                stdout=out, stderr=err)
+        self.assertEqual((code, err.getvalue()), (0, ""))
+        self.assertIn(
+            "Home pool: measured 40.0 points (2 readings, "
+            "2026-11-28T00:00:00+00:00 .. 2026-11-28T01:00:00+00:00)",
+            out.getvalue().splitlines())
 
     def test_meter_reset_and_pool_without_window_readings(self):
         rows = [{"pool": "Claude week", "when": when, "used_pct": used,
@@ -51,8 +113,12 @@ class EffortTest(unittest.TestCase):
         self.write("history.json", json.dumps(rows))
         out = self.report()
         self.assertIn("1. Meter rise", out)
-        self.assertIn("Claude week: measured 40.0 points", out)
-        self.assertIn("Empty pool: unmeasurable: no readings", out)
+        self.assertIn(
+            "Claude week: measured 40.0 points (4 readings, "
+            "2026-11-27T09:00:00+00:00 .. 2026-11-29T11:00:00+00:00)",
+            out.splitlines())
+        self.assertIn("Empty pool: unmeasurable: no readings in the window",
+                      out.splitlines())
         self.assertNotIn("Admission-charged", out)
 
     def test_decisions_review_per_pool_owner_kind_and_torn_line(self):
@@ -88,7 +154,9 @@ class EffortTest(unittest.TestCase):
                 ("2026-11-30T00:00:00Z", 999))) + '\n{"at":')
         out = self.report()
         self.assertIn("3. Coordinators' draw", out)
-        self.assertIn("hopper (foreman-9): measured $3.75", out)
+        self.assertIn("hopper (foreman-9): measured $3.75 list price "
+                      "(2 recorded turns; 1 invalid lines skipped)",
+                      out.splitlines())
         self.assertIn("erlang (foreman-20): unmeasurable: no spend file", out)
         for note in ("list price", "not meter points", "Main", "Brooks",
                      "Concierge", "russ's own Max use", "unattributed",
