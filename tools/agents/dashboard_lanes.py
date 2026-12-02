@@ -3255,6 +3255,11 @@ def effort_jsonl(path, since, until):
 
 
 def effort_decisions(path, since, until):
+    """Return the admission-decisions section lines and the pools named.
+
+    The pools are the meter section's known pools: a decision may name a
+    pool the history file has not recorded yet.
+    """
     lines = [
         "2. Admission decisions",
         "Measured recorded decisions, not starts and not cost; admission "
@@ -3269,28 +3274,8 @@ def effort_decisions(path, since, until):
     except (OSError, UnicodeError) as error:
         lines.append("unmeasurable: decisions unavailable: %s" % error)
         return lines, set()
-    groups = {}
-    names = set()
-    for row in rows:
-        pools = row.get("pools")
-        if (type(row.get("admitted")) is not bool
-                or row.get("kind") not in ("job", "turn", "review")
-                or not isinstance(row.get("owner"), str)
-                or not isinstance(pools, list)
-                or any(not isinstance(pool, dict)
-                       or not isinstance(pool.get("name"), str)
-                       for pool in pools)):
-            skipped += 1
-            continue
-        pool_names = {pool["name"] for pool in pools}
-        names.update(pool_names)
-        for pool in sorted(pool_names) or ["(no pool)"]:
-            key = (pool, row["owner"], row["kind"])
-            counts, reasons = groups.setdefault(
-                key, (collections.Counter(), collections.Counter()))
-            counts["admitted" if row["admitted"] else "refused"] += 1
-            if not row["admitted"]:
-                reasons[str(row.get("reason") or "(no reason recorded)")] += 1
+    groups, names, invalid = effort_decision_groups(rows)
+    skipped += invalid
     for (pool, owner, kind), (counts, reasons) in sorted(groups.items()):
         common = "none"
         if reasons:
@@ -3310,7 +3295,40 @@ def effort_decisions(path, since, until):
     return lines, names
 
 
+def effort_decision_groups(rows):
+    """Group valid decision rows by (pool, owner, kind), counting invalids."""
+    groups = {}
+    names = set()
+    invalid = 0
+    for row in rows:
+        pools = row.get("pools")
+        if (type(row.get("admitted")) is not bool
+                or row.get("kind") not in ("job", "turn", "review")
+                or not isinstance(row.get("owner"), str)
+                or not isinstance(pools, list)
+                or any(not isinstance(pool, dict)
+                       or not isinstance(pool.get("name"), str)
+                       for pool in pools)):
+            invalid += 1
+            continue
+        pool_names = {pool["name"] for pool in pools}
+        names.update(pool_names)
+        for pool in sorted(pool_names) or ["(no pool)"]:
+            key = (pool, row["owner"], row["kind"])
+            counts, reasons = groups.setdefault(
+                key, (collections.Counter(), collections.Counter()))
+            counts["admitted" if row["admitted"] else "refused"] += 1
+            if not row["admitted"]:
+                reasons[str(row.get("reason") or "(no reason recorded)")] += 1
+    return groups, names, invalid
+
+
 def effort_meter(path, since, until, known_pools):
+    """Return the meter-rise section lines for one pools-history file.
+
+    A pool whose rows are invalid or out of window is named as
+    unmeasurable, so a broken record does not vanish into a count.
+    """
     lines = [
         "1. Meter rise",
         "Measured points: sum of positive differences between consecutive "
@@ -3325,25 +3343,15 @@ def effort_meter(path, since, until, known_pools):
             raise ValueError("history is not a list")
     except (OSError, ValueError, UnicodeError) as error:
         return lines + ["unmeasurable: history unavailable: %s" % error]
-    readings = {name: [] for name in known_pools}
-    skipped = 0
-    for row in rows:
-        try:
-            name = row["pool"]
-            if not isinstance(name, str):
-                raise ValueError("pool is not a name")
-            when = effort_time(row["when"])
-            used = float(row["used_pct"])
-            if not math.isfinite(used) or not 0 <= used <= 100:
-                raise ValueError("invalid percentage")
-        except (KeyError, ValueError, TypeError, AttributeError):
-            skipped += 1
-            continue
+    readings, broken, skipped = effort_meter_readings(
+        rows, since, until, known_pools)
+    for name in broken:
         readings.setdefault(name, [])
-        if since <= when <= until:
-            readings[name].append((when, used))
     for name, values in sorted(readings.items()):
         values.sort(key=lambda value: value[0])
+        if not values and name in broken:
+            lines.append("%s: unmeasurable: invalid history records" % name)
+            continue
         if len(values) < 2:
             why = "no readings" if not values else "only one reading"
             lines.append("%s: unmeasurable: %s in the window" % (name, why))
@@ -3360,7 +3368,45 @@ def effort_meter(path, since, until, known_pools):
     return lines
 
 
+def effort_meter_readings(rows, since, until, known_pools):
+    """Collect in-window readings per pool; name pools with invalid rows.
+
+    A row's pool name is read before the rest of the row is validated,
+    so a torn or bad row still names the pool it broke.
+    """
+    readings = {name: [] for name in known_pools}
+    broken = set()
+    skipped = 0
+    for row in rows:
+        name = None
+        if isinstance(row, dict):
+            pool = row.get("pool")
+            if isinstance(pool, str):
+                name = pool
+        try:
+            if name is None:
+                raise ValueError("pool is not a name")
+            when = effort_time(row["when"])
+            used = float(row["used_pct"])
+            if not math.isfinite(used) or not 0 <= used <= 100:
+                raise ValueError("invalid percentage")
+        except (KeyError, ValueError, TypeError, AttributeError):
+            skipped += 1
+            if name is not None:
+                broken.add(name)
+            continue
+        readings.setdefault(name, [])
+        if since <= when <= until:
+            readings[name].append((when, used))
+    return readings, broken, skipped
+
+
 def effort_spend(directory, efforts, since, until):
+    """Return the coordinators' draw section lines from the spend files.
+
+    Each foreman's turns are summed at list price; a file whose rows are
+    all invalid is unmeasurable, never a measured zero.
+    """
     lines = [
         "3. Coordinators' draw",
         "Measured dollars at CLI list price (costUSD summed over each "
@@ -3379,33 +3425,7 @@ def effort_spend(directory, efforts, since, until):
     paths.update(glob.glob(os.path.join(
         directory, "foreman-*.session.json.spend.jsonl")))
     for path in sorted(paths):
-        number = tell.foreman_number(path)
-        name = next((name for name, n in roster.items()
-                     if str(n) == number), "unknown")
-        label = "%s (foreman-%s)" % (name, number)
-        try:
-            rows, skipped = effort_jsonl(path, since, until)
-        except FileNotFoundError:
-            lines.append(label + ": unmeasurable: no spend file")
-            continue
-        except (OSError, UnicodeError) as error:
-            lines.append(label + ": unmeasurable: spend unavailable: %s"
-                         % error)
-            continue
-        amounts = []
-        for row in rows:
-            try:
-                usd = float(row["usd"])
-                if not math.isfinite(usd) or usd < 0:
-                    raise ValueError("invalid dollars")
-            except (KeyError, ValueError, TypeError):
-                skipped += 1
-                continue
-            amounts.append(usd)
-        lines.append("%s: measured $%s list price (%d recorded turns; "
-                     "%d invalid lines skipped)" % (
-                         label, round(math.fsum(amounts), 6), len(amounts),
-                         skipped))
+        lines.append(effort_spend_line(path, roster, since, until))
     if not paths:
         lines.append("unmeasurable: no coordinator spend files "
                      "or roster entries")
@@ -3419,6 +3439,37 @@ def effort_spend(directory, efforts, since, until):
         "No estimated figures: the records do not justify an attribution rate.",
     ]
     return lines
+
+
+def effort_spend_line(path, roster, since, until):
+    """Sum one foreman's in-window spend rows into one report line."""
+    number = tell.foreman_number(path)
+    name = next((name for name, n in roster.items()
+                 if str(n) == number), "unknown")
+    label = "%s (foreman-%s)" % (name, number)
+    try:
+        rows, skipped = effort_jsonl(path, since, until)
+    except FileNotFoundError:
+        return label + ": unmeasurable: no spend file"
+    except (OSError, UnicodeError) as error:
+        return label + ": unmeasurable: spend unavailable: %s" % error
+    amounts = []
+    for row in rows:
+        try:
+            usd = float(row["usd"])
+            if not math.isfinite(usd) or usd < 0:
+                raise ValueError("invalid dollars")
+        except (KeyError, ValueError, TypeError):
+            skipped += 1
+            continue
+        amounts.append(usd)
+    if not amounts:
+        why = ("no valid recorded turns; %d invalid lines skipped" % skipped
+               if skipped else "no recorded turns in the window")
+        return label + ": unmeasurable: " + why
+    return ("%s: measured $%s list price (%d recorded turns; "
+            "%d invalid lines skipped)" % (
+                label, round(math.fsum(amounts), 6), len(amounts), skipped))
 
 
 def effort_report(argv, stdout, stderr):
