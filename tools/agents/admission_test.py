@@ -3057,6 +3057,119 @@ class LineRuleTest(unittest.TestCase):
             second, "admission: pools open to a worker's job now: "
             "Gemini week, Gemini five-hour")
 
+    # F1309: the pools a refusal names as open are those a worker's job
+    # could start on: not one whose providers are all marked, and not one
+    # with no slot free.
+
+    LATER = "2026-11-05T00:00:00Z"
+    EARLIER = "2026-11-04T00:00:00Z"
+
+    def told_open(self, marks, *argv, pools="", readings=()):
+        """What a refusal of a job on Claude week says after its reason.
+
+        The pools are Claude week, over its line; Plus, a weekly pool of
+        the provider openai; Two routes, a weekly pool of agy/claude and
+        agy/gpt; Free, which has no meter and is marked as opencode; and
+        Local, which has no meter and one slot, of the provider yubaba.
+        `marks` is the marks file's text; `pools` is more of the pools
+        file's, and `readings` are later readings.
+        """
+        with open(self.pools, "w", encoding="utf-8") as f:
+            f.write('[[pool]]\nname = "Claude week"\nkind = "weekly"\n\n'
+                    '[[pool]]\nname = "Plus"\nkind = "weekly"\n'
+                    'providers = ["openai"]\n\n'
+                    '[[pool]]\nname = "Two routes"\nkind = "weekly"\n'
+                    'routes = ["agy/claude", "agy/gpt"]\n\n'
+                    '[[pool]]\nname = "Free"\nkind = "daily"\n'
+                    'meter = "availability_mark"\nmark = "opencode"\n\n'
+                    '[[pool]]\nname = "Local"\nkind = "session"\n'
+                    'meter = "availability_mark"\nmark = "yubaba"\n'
+                    'providers = ["yubaba"]\nconcurrency = 1\n' + pools)
+        with open(self.history, "w", encoding="utf-8") as f:
+            json.dump([reading("Claude week", 0, 71.0),
+                       reading("Plus", 1, 10.0),
+                       reading("Two routes", 0, 10.0), *readings], f)
+        path = os.path.join(os.path.dirname(self.pools), "marks.json")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(marks)
+        err = io.StringIO()
+        code = admission.main(
+            ["check", "--pools", self.pools, "--history", self.history,
+             "--reservations", self.ledger, "--availability", path,
+             "--now", "2026-11-04T12:00:00Z", "--pool", "Claude week",
+             "--priority", "3", *argv], io.StringIO(), err)
+        self.assertEqual(code, 1)
+        return err.getvalue().splitlines()[1:]
+
+    @staticmethod
+    def marked(*keys, until=LATER):
+        """A marks file's text: each of `keys` marked until `until`."""
+        return json.dumps({"marks": {
+            key: {"until": until, "reason": "quota"} for key in keys}})
+
+    OPEN = "admission: pools open to a worker's job now: "
+    NO_METER = ("admission: open only because no meter reads it, until a "
+                "refusal marks it: %s")
+
+    def test_every_pool_under_its_line_with_no_mark_is_told_open(self):
+        self.assertEqual(
+            self.told_open(self.marked()),
+            [self.OPEN + "Plus, Two routes, Free, Local",
+             self.NO_METER % "Free, Local"])
+
+    def test_a_pool_whose_provider_is_marked_is_not_told_open(self):
+        self.assertEqual(
+            self.told_open(self.marked("openai", "opencode")),
+            [self.OPEN + "Two routes, Local", self.NO_METER % "Local"])
+
+    def test_a_mark_that_has_ended_hides_no_pool(self):
+        self.assertEqual(
+            self.told_open(self.marked("openai", until=self.EARLIER))[0],
+            self.OPEN + "Plus, Two routes, Free, Local")
+
+    def test_a_pool_with_one_route_unmarked_is_told_open(self):
+        self.assertEqual(
+            self.told_open(self.marked("agy/claude"))[0],
+            self.OPEN + "Plus, Two routes, Free, Local")
+
+    def test_a_pool_with_every_route_marked_is_not_told_open(self):
+        self.assertEqual(
+            self.told_open(self.marked("agy"))[0],
+            self.OPEN + "Plus, Free, Local")
+
+    def test_a_pool_with_no_slot_free_is_not_told_open(self):
+        self.assertEqual(
+            self.told_open(self.marked(), "--running", "yubaba/model"),
+            [self.OPEN + "Plus, Two routes, Free",
+             self.NO_METER % "Free"])
+
+    def test_with_no_meterless_pool_open_nothing_is_said_of_meters(self):
+        self.assertEqual(
+            self.told_open(self.marked("opencode", "yubaba")),
+            [self.OPEN + "Plus, Two routes"])
+
+    # A job on a provider draws every pool of it: a five-hour window that
+    # is open is no place to start while the week beside it refuses.
+    FIVE_HOUR = ('\n[[pool]]\nname = "Plus five-hour"\nkind = "session"\n'
+                 'providers = ["openai"]\n')
+
+    def test_a_pool_is_told_open_with_the_pools_drawn_beside_it(self):
+        self.assertEqual(
+            self.told_open(self.marked(), pools=self.FIVE_HOUR)[0],
+            self.OPEN + "Plus, Two routes, Free, Local, Plus five-hour")
+
+    def test_a_pool_beside_one_that_refuses_is_not_told_open(self):
+        self.assertEqual(
+            self.told_open(self.marked(), pools=self.FIVE_HOUR,
+                           readings=[reading("Plus", 0, 100.0)])[0],
+            self.OPEN + "Two routes, Free, Local")
+
+    def test_marks_that_cannot_be_read_are_said_and_no_pool_is_named(self):
+        said, = self.told_open("{")
+
+        self.assertIn("admission: cannot read the marks (", said)
+        self.assertIn("so the pools open now are not named", said)
+
     def test_a_turn_is_admitted_within_ten_points_of_its_line(self):
         code, _, err = self.check("Claude week", 80.0, "--turn", "cold")
         self.assertEqual((code, err), (0, ""))

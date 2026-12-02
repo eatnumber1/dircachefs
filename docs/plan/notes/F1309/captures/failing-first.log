@@ -1,0 +1,176 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=errors --test_summary=short //tools/agents:admission_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-104
+code: d23106079 with the tests-only commit's tools/agents/admission_test.py
+exit: 3
+date: 2026-12-02T11:02:32Z
+---
+INFO: Invocation ID: cc680234-0511-4a82-b976-2dc919dda27e
+INFO: Checking for file changes...
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:admission_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:admission_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:admission_test (0 packages loaded, 0 targets configured).
+[2 / 3] Testing //tools/agents:admission_test; 1s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:admission_test; 7s disk-cache, linux-sandbox
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+INFO: From Testing //tools/agents:admission_test:
+==================== Test output for //tools/agents:admission_test:
+.....................................................F.FFF.....FF.F...................................................................................................................................................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report}
+                         ...
+admission_test.py: error: unrecognized arguments: --join
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report}
+                         ...
+admission_test.py: error: unrecognized arguments: --no 2026-11-04T12:00:00+00:00
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report}
+                         ...
+admission_test.py: error: unrecognized arguments: --no x
+............................................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+.....
+======================================================================
+FAIL: test_a_pool_beside_one_that_refuses_is_not_told_open (__main__.LineRuleTest.test_a_pool_beside_one_that_refuses_is_not_told_open)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2585/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 3162, in test_a_pool_beside_one_that_refuses_is_not_told_open
+    self.assertEqual(
+AssertionError: "admi[18 chars]to a worker's job now: Two routes, Free, Local, Plus five-hour" != "admi[18 chars]to a worker's job now: Two routes, Free, Local"
+- admission: pools open to a worker's job now: Two routes, Free, Local, Plus five-hour
+?                                                                     ----------------
++ admission: pools open to a worker's job now: Two routes, Free, Local
+
+
+======================================================================
+FAIL: test_a_pool_whose_provider_is_marked_is_not_told_open (__main__.LineRuleTest.test_a_pool_whose_provider_is_marked_is_not_told_open)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2585/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 3121, in test_a_pool_whose_provider_is_marked_is_not_told_open
+    self.assertEqual(
+AssertionError: Lists differ: ["adm[37 chars]now: Plus, Two routes, Free, Local"] != ["adm[37 chars]now: Two routes, Local", 'admission: open only[56 chars]cal']
+
+First differing element 0:
+"admission: pools open to a worker's job now: Plus, Two routes, Free, Local"
+"admission: pools open to a worker's job now: Two routes, Local"
+
+Second list contains 1 additional elements.
+First extra element 1:
+'admission: open only because no meter reads it, until a refusal marks it: Local'
+
+- ["admission: pools open to a worker's job now: Plus, Two routes, Free, Local"]
+?                                                ------            ------      ^
+
++ ["admission: pools open to a worker's job now: Two routes, Local",
+?                                                                  ^
+
++  'admission: open only because no meter reads it, until a refusal marks it: '
++  'Local']
+
+======================================================================
+FAIL: test_a_pool_with_every_route_marked_is_not_told_open (__main__.LineRuleTest.test_a_pool_with_every_route_marked_is_not_told_open)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2585/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 3136, in test_a_pool_with_every_route_marked_is_not_told_open
+    self.assertEqual(
+AssertionError: "admission: pools open to a worker's job now: Plus, Two routes, Free, Local" != "admission: pools open to a worker's job now: Plus, Free, Local"
+- admission: pools open to a worker's job now: Plus, Two routes, Free, Local
+?                                                    ------------
++ admission: pools open to a worker's job now: Plus, Free, Local
+
+
+======================================================================
+FAIL: test_a_pool_with_no_slot_free_is_not_told_open (__main__.LineRuleTest.test_a_pool_with_no_slot_free_is_not_told_open)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2585/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 3141, in test_a_pool_with_no_slot_free_is_not_told_open
+    self.assertEqual(
+AssertionError: Lists differ: ["adm[59 chars] Free, Local"] != ["adm[59 chars] Free", 'admission: open only because no meter[38 chars]ree']
+
+First differing element 0:
+"admission: pools open to a worker's job now: Plus, Two routes, Free, Local"
+"admission: pools open to a worker's job now: Plus, Two routes, Free"
+
+Second list contains 1 additional elements.
+First extra element 1:
+'admission: open only because no meter reads it, until a refusal marks it: Free'
+
+- ["admission: pools open to a worker's job now: Plus, Two routes, Free, Local"]
+?                                                                       --------
+
++ ["admission: pools open to a worker's job now: Plus, Two routes, Free",
+?                                                                      +
+
++  'admission: open only because no meter reads it, until a refusal marks it: '
++  'Free']
+
+======================================================================
+FAIL: test_every_pool_under_its_line_with_no_mark_is_told_open (__main__.LineRuleTest.test_every_pool_under_its_line_with_no_mark_is_told_open)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2585/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 3115, in test_every_pool_under_its_line_with_no_mark_is_told_open
+    self.assertEqual(
+AssertionError: Lists differ: ["adm[67 chars]ocal"] != ["adm[67 chars]ocal", 'admission: open only because no meter [44 chars]cal']
+
+Second list contains 1 additional elements.
+First extra element 1:
+'admission: open only because no meter reads it, until a refusal marks it: Free, Local'
+
+- ["admission: pools open to a worker's job now: Plus, Two routes, Free, Local"]
+?                                                                              ^
+
++ ["admission: pools open to a worker's job now: Plus, Two routes, Free, Local",
+?                                                                              ^
+
++  'admission: open only because no meter reads it, until a refusal marks it: '
++  'Free, Local']
+
+======================================================================
+FAIL: test_marks_that_cannot_be_read_are_said_and_no_pool_is_named (__main__.LineRuleTest.test_marks_that_cannot_be_read_are_said_and_no_pool_is_named)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2585/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 3170, in test_marks_that_cannot_be_read_are_said_and_no_pool_is_named
+    self.assertIn("admission: cannot read the marks (", said)
+AssertionError: 'admission: cannot read the marks (' not found in "admission: pools open to a worker's job now: Plus, Two routes, Free, Local"
+
+======================================================================
+FAIL: test_with_no_meterless_pool_open_nothing_is_said_of_meters (__main__.LineRuleTest.test_with_no_meterless_pool_open_nothing_is_said_of_meters)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2585/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 3147, in test_with_no_meterless_pool_open_nothing_is_said_of_meters
+    self.assertEqual(
+AssertionError: Lists differ: ["admission: pools open to a worker's job now: Plus, Two routes, Free, Local"] != ["admission: pools open to a worker's job now: Plus, Two routes"]
+
+First differing element 0:
+"admission: pools open to a worker's job now: Plus, Two routes, Free, Local"
+"admission: pools open to a worker's job now: Plus, Two routes"
+
+- ["admission: pools open to a worker's job now: Plus, Two routes, Free, Local"]
+?                                                                -------------
+
++ ["admission: pools open to a worker's job now: Plus, Two routes"]
+
+----------------------------------------------------------------------
+Ran 263 tests in 6.294s
+
+FAILED (failures=7)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:admission_test up-to-date:
+  bazel-bin/tools/agents/admission_test
+INFO: Elapsed time: 10.359s, Critical Path: 7.58s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:admission_test                                            FAILED in 7.3s
+  /home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
