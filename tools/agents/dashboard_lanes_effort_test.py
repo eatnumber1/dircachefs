@@ -1,15 +1,16 @@
 # SPDX-License-Identifier: MIT
 """Fixture checks for the dashboard's independent effort sections."""
 
-import datetime
 import io
 import json
 import os
 import tempfile
 import unittest
-from unittest import mock
 
 import dashboard_lanes
+
+# The time Env.now gives: the end of the window when --until is omitted.
+NOW = "2026-11-30T00:00:00Z"
 
 
 class EffortTest(unittest.TestCase):
@@ -24,6 +25,11 @@ class EffortTest(unittest.TestCase):
         self.roster = self.write(
             "roster.md", "| a | Hopper (foreman-9; tools) |\n"
             "| b | Erlang (foreman-20; tests) |\n")
+        # HOME and the clock come from the injected Env, not the process.
+        self.env = dashboard_lanes.Env(
+            dashboard_dir=self.root, lanes_root=self.root,
+            agents_dir=self.root, proc_root=self.root,
+            environ={"HOME": self.root}, now=lambda: NOW)
 
     def write(self, name, text):
         """Write one source fixture, returning its operator-facing path."""
@@ -34,13 +40,17 @@ class EffortTest(unittest.TestCase):
 
     def report(self, *extra):
         """Invoke the public subcommand with isolated sources and a window."""
+        return self.run_report(
+            "--until", "2026-11-29T12:00:00Z", "--pools-history",
+            self.history, "--decisions-log", self.decisions,
+            "--sessions", self.root, "--efforts", self.roster, *extra)
+
+    def run_report(self, *args):
+        """Invoke the subcommand from --since on with the injected Env."""
         out, err = io.StringIO(), io.StringIO()
         code = dashboard_lanes.main(
-            ["effort-report", "--since", "2026-11-27T08:00:00Z",
-             "--until", "2026-11-29T12:00:00Z", "--pools-history",
-             self.history, "--decisions-log", self.decisions,
-             "--sessions", self.root, "--efforts", self.roster, *extra],
-            stdout=out, stderr=err)
+            ["effort-report", "--since", "2026-11-27T08:00:00Z", *args],
+            stdout=out, stderr=err, env=self.env)
         self.assertEqual((code, err.getvalue()), (0, ""))
         return out.getvalue()
 
@@ -75,16 +85,18 @@ class EffortTest(unittest.TestCase):
             {"pool": "Home pool", "when": when, "used_pct": used}
             for when, used in (("2026-11-28T00:00:00Z", 10),
                                ("2026-11-28T01:00:00Z", 50))]))
-        with mock.patch.dict(os.environ, {"HOME": self.root}):
-            out = self.report(
-                "--pools-history", "~/history.json",
-                "--decisions-log", "~/decisions.jsonl",
-                "--sessions", "~", "--efforts", "~/roster.md")
+        self.write("foreman-9.session.json.spend.jsonl", json.dumps({
+            "at": "2026-11-28T00:00:00Z", "usd": 1.25}))
+        out = self.report(
+            "--pools-history", "~/history.json",
+            "--decisions-log", "~/decisions.jsonl",
+            "--sessions", "~", "--efforts", "~/roster.md")
         self.assertIn(
             "Home pool: measured 40.0 points (2 readings, "
             "2026-11-28T00:00:00+00:00 .. 2026-11-28T01:00:00+00:00)",
             out.splitlines())
-        self.assertIn("erlang (foreman-20): unmeasurable: no spend file",
+        self.assertIn("hopper (foreman-9): measured $1.25 list price "
+                      "(1 recorded turn; 0 invalid lines skipped)",
                       out.splitlines())
         self.assertNotIn("decisions unavailable", out)
 
@@ -102,17 +114,21 @@ class EffortTest(unittest.TestCase):
         with open(os.path.join(decisions_dir, "admission_decisions.jsonl"),
                   "w", encoding="utf-8") as stream:
             stream.write("")
-        with mock.patch.dict(os.environ, {"HOME": self.root}):
-            out, err = io.StringIO(), io.StringIO()
-            code = dashboard_lanes.main(
-                ["effort-report", "--since", "2026-11-27T08:00:00Z",
-                 "--until", "2026-11-29T12:00:00Z", "--efforts", self.roster],
-                stdout=out, stderr=err)
-        self.assertEqual((code, err.getvalue()), (0, ""))
+        with open(os.path.join(decisions_dir,
+                               "foreman-9.session.json.spend.jsonl"),
+                  "w", encoding="utf-8") as stream:
+            stream.write(json.dumps({"at": "2026-11-28T00:00:00Z",
+                                     "usd": 2.5}))
+        out = self.run_report("--until", "2026-11-29T12:00:00Z",
+                              "--efforts", self.roster)
         self.assertIn(
             "Home pool: measured 40.0 points (2 readings, "
             "2026-11-28T00:00:00+00:00 .. 2026-11-28T01:00:00+00:00)",
-            out.getvalue().splitlines())
+            out.splitlines())
+        self.assertNotIn("decisions unavailable", out)
+        self.assertIn("hopper (foreman-9): measured $2.5 list price "
+                      "(1 recorded turn; 0 invalid lines skipped)",
+                      out.splitlines())
 
     def test_meter_reset_and_pool_without_window_readings(self):
         rows = [{"pool": "Claude week", "when": when, "used_pct": used,
@@ -149,11 +165,14 @@ class EffortTest(unittest.TestCase):
         self.write("decisions.jsonl", "\n".join(rows) + '\n{"at":')
         out = self.report()
         self.assertIn("2. Admission decisions", out)
-        self.assertIn("Claude week | Hopper | review: measured admitted=0 "
-                      "refused=2; commonest refusals: over line (2)", out)
-        self.assertIn("Session | Hopper | job: measured admitted=1 refused=0",
-                      out)
-        for note in ("1 invalid line skipped", "lower bound", "not starts",
+        for line in (
+                "Claude week | Hopper | review: measured admitted=0 "
+                "refused=2; commonest refusals: over line (2)",
+                "Session | Hopper | job: measured admitted=1 refused=0; "
+                "commonest refusals: none",
+                "1 invalid line skipped (including a torn last line)."):
+            self.assertIn(line, out.splitlines())
+        for note in ("lower bound", "not starts",
                      "not cost", "judgments, not jobs", "dropped silently",
                      "2026-11-29 04:19 PST"):
             self.assertIn(note, out)
@@ -170,7 +189,8 @@ class EffortTest(unittest.TestCase):
         self.assertIn("hopper (foreman-9): measured $3.75 list price "
                       "(2 recorded turns; 1 invalid line skipped)",
                       out.splitlines())
-        self.assertIn("erlang (foreman-20): unmeasurable: no spend file", out)
+        self.assertIn("erlang (foreman-20): unmeasurable: no spend file",
+                      out.splitlines())
         for note in ("list price", "not meter points", "Main", "Brooks",
                      "Concierge", "russ's own Max use", "unattributed",
                      "drainer turns", "303f58f61"):
@@ -190,31 +210,26 @@ class EffortTest(unittest.TestCase):
             out, err = io.StringIO(), io.StringIO()
             code = dashboard_lanes.main(
                 ["effort-report", "--since", "2026-11-27T08:00:00Z", *extra],
-                stdout=out, stderr=err)
+                stdout=out, stderr=err, env=self.env)
             self.assertEqual(code, 1)
             self.assertEqual(out.getvalue(), "")
             self.assertIn("effort report:", err.getvalue())
 
     def test_omitted_until_defaults_to_now(self):
-        out, err = io.StringIO(), io.StringIO()
-        code = dashboard_lanes.main(
-            ["effort-report", "--since", "2026-11-27T08:00:00Z",
-             "--pools-history", self.history, "--decisions-log",
-             self.decisions, "--sessions", self.root, "--efforts",
-             self.roster],
-            stdout=out, stderr=err)
-        self.assertEqual((code, err.getvalue()), (0, ""))
-        end = out.getvalue().splitlines()[0].split(" .. ")[1]
-        when = datetime.datetime.fromisoformat(end)
-        self.assertLessEqual(
-            (datetime.datetime.now(datetime.timezone.utc) - when)
-            .total_seconds(), 600)
+        out = self.run_report(
+            "--pools-history", self.history, "--decisions-log",
+            self.decisions, "--sessions", self.root, "--efforts", self.roster)
+        self.assertEqual(
+            out.splitlines()[0],
+            "effort report 2026-11-27T08:00:00+00:00 .. "
+            "2026-11-30T00:00:00+00:00")
 
     def test_usage_and_help_return_through_injected_streams(self):
         for args, expected in (([], 2), (["--unknown"], 2), (["--help"], 0)):
             out, err = io.StringIO(), io.StringIO()
             code = dashboard_lanes.main(
-                ["effort-report", *args], stdout=out, stderr=err)
+                ["effort-report", *args], stdout=out, stderr=err,
+                env=self.env)
             self.assertEqual(code, expected)
             stream = out if expected == 0 else err
             self.assertIn("usage: dashboard_lanes effort-report",

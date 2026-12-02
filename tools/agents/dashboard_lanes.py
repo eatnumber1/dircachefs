@@ -3477,8 +3477,26 @@ def effort_spend_line(path, roster, since, until):
         effort_count(skipped, "invalid line"))
 
 
-def effort_report(argv, stdout, stderr):
-    """Read independent records without taking the dashboard write lock."""
+def effort_path(path, environ):
+    """Expand a leading ~ against the injected environment's HOME.
+
+    As os.path.expanduser, but reading `environ` (Env.environ), not the
+    process's; a ~user path is left as it is.
+    """
+    home = environ.get("HOME", "/")
+    if path == "~":
+        return home
+    if path.startswith("~/"):
+        return os.path.join(home, path[2:])
+    return path
+
+
+def effort_report(argv, stdout, stderr, env):
+    """Read independent records without taking the dashboard write lock.
+
+    `env` gives HOME for the ~ of the paths (Env.environ) and the time an
+    omitted --until stands for (Env.now).
+    """
     parser = argparse.ArgumentParser(prog="dashboard_lanes effort-report")
     parser.add_argument("--since", required=True)
     parser.add_argument("--until")
@@ -3496,22 +3514,21 @@ def effort_report(argv, stdout, stderr):
             return error.code
     try:
         since = effort_time(args.since)
-        until = (effort_time(args.until) if args.until else
-                 datetime.datetime.now(datetime.timezone.utc))
+        until = effort_time(args.until or env.now())
         if until < since:
             raise ValueError("--until precedes --since")
     except ValueError as error:
         stderr.write("effort report: %s\n" % error)
         return 1
     decisions, pools = effort_decisions(
-        os.path.expanduser(args.decisions_log), since, until)
+        effort_path(args.decisions_log, env.environ), since, until)
     lines = ["effort report %s .. %s" % (since.isoformat(), until.isoformat()),
              ""]
-    lines += effort_meter(os.path.expanduser(args.pools_history), since,
-                          until, pools)
+    lines += effort_meter(effort_path(args.pools_history, env.environ),
+                          since, until, pools)
     lines += [""] + decisions + [""]
-    lines += effort_spend(os.path.expanduser(args.sessions),
-                          os.path.expanduser(args.efforts), since, until)
+    lines += effort_spend(effort_path(args.sessions, env.environ),
+                          effort_path(args.efforts, env.environ), since, until)
     stdout.write("\n".join(lines) + "\n")
     return 0
 
@@ -3539,8 +3556,6 @@ def main(argv, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
     file of the wrong type or unreadable) is reported in one line on stderr
     and the hook succeeds silently.
     """
-    if argv[:1] == ["effort-report"]:
-        return effort_report(argv[1:], stdout, stderr)
     if argv[:1] == ["console-balance"]:
         # An operator command, not a hook, so outside the blanket except
         # below: the audit's own exit code (3 poisoned, 2 expired, 1 a
@@ -3550,6 +3565,8 @@ def main(argv, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
             argv[1:], opener=console_opener, stdout=stdout, stderr=stderr)
     env = env or Env.from_environ(os.environ)
     env.stderr = stderr
+    if argv[:1] == ["effort-report"]:
+        return effort_report(argv[1:], stdout, stderr, env)
     try:
         if argv[0] == ORCHESTRATOR_READER:
             # Not under the dashboard lock: it takes it for the ledger write.
