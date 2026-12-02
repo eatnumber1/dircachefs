@@ -4,8 +4,9 @@
 # system is not listed: xfstests' own _require_* checks make it "not run". These
 # are tests that cannot be run in this guest at all (they fail on the native
 # file system too, or need a stand-alone coreutils program, or race an unmount
-# against a mount of the same device, or depend on a key the guest's one IPC
-# namespace shares with its daemons, or act on the raw scratch block device).
+# against a mount of the same device, or trip on the SysV semaphore that the
+# guest's syslogd holds in the IPC namespace they share, or act on the raw
+# scratch block device).
 # Tests that take most of the limit or more through dcfs are in
 # xfstests.slow, not here.
 generic/452 needs a stand-alone ls: Alpine's coreutils is one multi-call binary, and the test links to it under another name (fails natively too)
