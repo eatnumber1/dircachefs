@@ -3526,9 +3526,10 @@ message numbers left in older sentences name a message in one inbox only.
    main since row F1282, but admission does not read it until F948 and
    F1100 land: until then the classes and work priorities in admission's
    code are the order of its walk, and the ranking file orders each
-   foreman's own open rows (Main, 2026-12-01, row F1282). An outage is
-   russ or Main putting an item at the top of the order; an open outage
-   row changes no decision of admission.
+   foreman's own open rows (row F1282, from Main's order of 2026-11-30;
+   how a foreman reads it is in `docs/plan/efforts/README.md`, "Live
+   state"). An outage is russ or Main putting an item at the top of the
+   order; an open outage row changes no decision of admission.
 2. **Priority belongs to the work item** (its row or change), not to the
    launcher or the role. Whoever launches a job for an item, the job has
    the item's priority. Quota-control work and every other prerequisite
@@ -3621,25 +3622,24 @@ message numbers left in older sentences name a message in one inbox only.
     ignore the ids of closed rows, and the tool prunes them on its next
     commit, so `tools/repo_shape.py` refuses a malformed line (not a bare
     id) but not the id of a closed row. The one other writer of the file
-    is principle 11's break-glass binary, whose commit also adds an
-    emergency row and does not go through land; neither the tool's
-    refusals, land's refusal nor `tools/repo_shape.py`'s line check may
-    refuse it. A new row is unranked, last until Main ranks it. A re-rank
+    is principle 11's break-glass binary, which prepends an emergency
+    row's id from the day the binary is built (Main, 2026-12-01, row
+    F1282); its commit also adds that row and does not go through land,
+    and neither the tool's refusals, land's refusal nor
+    `tools/repo_shape.py`'s line check may refuse it. A new row is
+    unranked, last until Main ranks it. A re-rank
     by the tool then cannot change a work item, so it needs no review. Row
     F1197 includes a test that a branch reviewed before a re-rank and a
     prune on main still lands with its verdicts carried (Main 831 and
     833). Until that tool and its checks are on main, a re-rank is
     reviewed before it lands, through land like any change: the rules
     foreman lands each new order from russ or Main as a change of its own
-    (Main, 2026-12-01, row F1282). So the file has two writers, the rules
-    foreman (the tool, once it is on main) and the break-glass binary,
-    which prepends an emergency row's id from the day the binary is built
-    (Main, 2026-12-01, row F1282). Where the
-    order itself holds back the work a re-rank would raise (the deadlock
-    russ named, Main 830), Main opens an ordinary outage row for that
-    work, not an emergency row of 11, so it never takes 11's path: Main
-    lands it directly (rows F1000 and F1025 cover that rows-only change,
-    not an edit of `priority_classes.toml`). Using an outage row
+    (Main, 2026-12-01, row F1282). Where the order itself holds back the
+    work a re-rank would raise (the deadlock russ named, Main 830), Main
+    opens an ordinary outage row for that work, not an emergency row of
+    11, so it never takes 11's path: Main lands it directly (rows F1000
+    and F1025 cover that rows-only change, not an edit of
+    `docs/plan/ranking.tsv`). Using an outage row
     for this is Main's reading (2026-11-20, in a message with no number),
     not russ's words. The row exempts nothing in admission, which since
     2026-11-29 holds no job back for another's priority
