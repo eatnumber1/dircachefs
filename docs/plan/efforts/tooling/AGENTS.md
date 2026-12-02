@@ -47,13 +47,13 @@ helper, and the C++ port of foreman (F108). Reports to Main.
 
 Before a turn ends, one holds: a run is in flight (its completion notice
 wakes me); I have said in one line what blocks me (a review, a quota, russ,
-another foreman); or the queue is empty (Main, 2026-11-01). Row F1282 moves
-this ruling to a rule file of its own.
+another foreman); or the queue is empty (Main, 2026-11-01).
 
 ## Design notes
 
-- `docs/plan/notes/foreman-session-design-2026-11-01.md`
-- `formal/README-foreman-inbox.md`, `tools/agents/README.md`
+- [foreman session design](/docs/plan/notes/foreman-session-design-2026-11-01.md)
+- [foreman inbox model](/formal/README-foreman-inbox.md),
+  [tools/agents/README.md](/tools/agents/README.md)
 
 ## Live state
 

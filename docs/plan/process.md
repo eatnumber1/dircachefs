@@ -2121,6 +2121,17 @@ puts the rule's one sentence (`RULE_SUMMARY`) in every worker prompt.
   which a shell wrote, against russ's request. The rule then read as the
   orchestrator's alone, and the rewrite stopped a lane. The rules foreman
   reported editing rule files the same way.
+- **Read files with the Read tool, not cat, sed or head in Bash** (Main,
+  2026-12-01, row F1313: "Read files with the Read tool, not cat, sed or head
+  in Bash; sessions with no approval surface refuse Bash reads."). In
+  Church's reading (2026-12-01, not Main's words): a session with no one to
+  approve its calls is refused a Bash call that reads a file even when the
+  file is one it may read, and a refusal stops it ([stop on
+  denial](/docs/rules/process/stop-on-denial.md)).
+
+  Why (Main's account, row F1313): in the week before 2026-12-01, three
+  coordinators (Hopper, Floyd and Milner) were refused Bash reads or copies
+  of files they were allowed to read, and stopped.
 - **russ's pronouns are he/him** (russ, 2026-11-20: "My pronouns are
   he/him"). "He", "him" and "his" for russ are his stated pronouns, so a
   reviewer does not flag them as a guess.

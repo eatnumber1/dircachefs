@@ -107,7 +107,13 @@ what follows. Phase entries retain the scope and prerequisites.
 
 **Follow-up rows** are ordered in [order.tsv](order.tsv), one row id per
 line, highest priority first (Main, 2026-11-30, row F1282). The text below
-orders plan steps only.
+orders plan steps only. It is one shared file by Main's choice (one order
+of work, row F1282), and independent changes do not routinely edit it
+([no conflict files](/docs/rules/process/no-conflict-files.md)): only a
+new order from Main changes it, landed as a change of its own by the rules
+foreman, and no step's branch touches it. A new row needs no edit, since
+an owner's rows not listed are read after the list by number, and neither
+does a closed row, since only open rows are read.
 
 **Current dispatch order:** use the numbered priority list above the
 milestone table, not the former M0 detail index below. Completed records

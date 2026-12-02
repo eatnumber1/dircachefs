@@ -50,14 +50,14 @@ Live state is never written into it; each foreman reads it where it lives:
   [order.tsv](/docs/plan/order.tsv) whose file in `docs/plan/followups/`
   names you as owner, in that file's order, then your other open rows by
   number. A row listed with no file yet is written before its work starts.
-  Row F1283 adds `tools/agents/followups.py owned NAME` to print this.
+  A command to print this, `tools/agents/followups.py owned NAME`, is not
+  yet built (row F1283).
 - Your lanes: `~/.cache/dcfs/lane-owners.md`.
 - Your branches, runs and waits: your handoff file, outside the repository.
 - Main's messages override all three.
 
-Read files with the Read tool, not cat, sed or head in Bash; sessions with
-no approval surface refuse Bash reads (Main, 2026-12-01: three coordinators,
-Hopper, Floyd and Milner, were refused that week and stopped).
+Read files with the Read tool, not Bash: [read tool not
+Bash](/docs/rules/process/read-tool-not-bash.md).
 
 ## Backlogs (no foreman yet)
 
