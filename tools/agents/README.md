@@ -1934,8 +1934,9 @@ detached grandchild outlives a oneshot unit; until F824 landed neither a
 deferred launch nor a deferred coordinator was woken from the timer. A
 foreman run's end starts one too (`--sweep-cmd`, below, says which ends),
 and two sweeps can overlap: each holds the lock in the deferred folder over
-the idle telling and the record walk, not over the waiting-set starter (which works on
-admission's ledger and touches no record), so no record is claimed twice
+the idle telling and the record walk, not over the waiting-set starter
+(which works on admission's ledger and touches no record), so no record is
+claimed twice
 (`deferred_launch_test.py:test_two_sweeps_over_one_record_start_it_once`)
 and no idle episode told twice
 (`deferred_launch_test.py:test_a_sweep_holds_the_folders_lock_while_it_tells`).

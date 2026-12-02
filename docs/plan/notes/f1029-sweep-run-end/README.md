@@ -35,9 +35,10 @@ The reviewed history is unchanged; every repair is a commit on top.
    `foreman_test.py:test_a_no_defer_run_sweeps_an_existing_deferred_directory`.
 6. **Which refusals sweep.** The `--sweep-cmd` help and its item in
    `tools/agents/README.md` list the ends that sweep, and the README item
-   says why a stop does not; `sweep_at_run_end`'s docstring names its callers; the
-   comment of `foreman_test.py:test_a_refused_run_starts_a_sweep_too` says
-   which refusals sweep.
+   says why a stop does not; `sweep_at_run_end`'s docstring names its
+   callers; the comment of
+   `foreman_test.py:test_a_refused_run_starts_a_sweep_too` says which
+   refusals sweep.
 7. **The sweep's report is read without a timer.** `foreman_test.py:_reported`
    blocks on the fifo; Bazel's test timeout ends a sweep that never runs.
 8. **The zombie check waits for the exit.**
