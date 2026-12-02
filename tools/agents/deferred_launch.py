@@ -287,9 +287,11 @@ def _remove(dir_, ident):
 
 
 def remove(dir_, ident):
-    """Whether record `ident` existed, with the folder's lock (LOCK) held
-    over the removal: a sweep's load and claim of the record must not
-    interleave with it, or the claim's write would put the record back."""
+    """Whether record `ident` existed.
+
+    The folder's lock (LOCK) is held over the removal: a sweep's load and
+    claim of the record must not interleave with it, or the claim's write
+    would put the record back."""
     with _folder_lock(dir_):
         return _remove(dir_, ident)
 
@@ -323,10 +325,11 @@ def _update_reason(dir_, ident, reason, now, entries=None, environ=None):
 
 
 def update_reason(dir_, ident, reason, now, entries=None, environ=None):
-    """Whether record `ident` existed; refresh its reason and resolved
-    demand, with the folder's lock (LOCK) held over the load and the write:
-    the write must not replace a record a sweep or cancel has loaded, or
-    put one back that they have ended.
+    """Whether record `ident` existed; refresh its reason and resolved demand.
+
+    The folder's lock (LOCK) is held over the load and the write: the write
+    must not replace a record a sweep or cancel has loaded, or put one back
+    that they have ended.
 
     A re-picked role may draw different pools. Its previous tried_state
     describes the old demand and must not suppress the new pick's turn.
@@ -380,8 +383,9 @@ def launcher_class(rec):
 
 @contextlib.contextmanager
 def _folder_lock(dir_):
-    """Holds the folder's LOCK exclusively. A deleted folder is not made
-    again: nothing is locked then."""
+    """Holds the folder's LOCK exclusively.
+
+    A deleted folder is not made again: nothing is locked then."""
     try:
         lock = open(os.path.join(dir_, LOCK), "a", encoding="utf-8")
     except FileNotFoundError:
@@ -394,11 +398,12 @@ def _folder_lock(dir_):
 
 def sweep(dir_, now, entry_gone, start, tell, pools, state, running=(),
           err=None, to_main=None):
-    """Tells of the idle pools and walks the records, with the folder's lock
-    (LOCK) held over both: two overlapping sweeps (the refresh unit and a
-    run's end) must not both tell of one idle episode or start a record
-    twice. Returns the lines: "ID\tidle POOL" for each idle pool told
-    (idle_pools), then "ID\twhat" for each record (_sweep)."""
+    """Tells of the idle pools and walks the records.
+
+    The folder's lock (LOCK) is held over both: two overlapping sweeps (the
+    refresh unit and a run's end) must not both tell of one idle episode or
+    start a record twice. Returns the lines: "ID\tidle POOL" for each idle
+    pool told (idle_pools), then "ID\twhat" for each record (_sweep)."""
     with _folder_lock(dir_):
         lines = ["%s\tidle %s" % (ident, name)
                  for ident, name, _ in idle_pools(dir_, now, pools, state,

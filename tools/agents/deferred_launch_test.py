@@ -55,9 +55,11 @@ def blocked_child(directory):
 
 
 def chains_file(home, entries):
-    """The chains file in `home` that lists `entries` under dcfs-mechanical,
-    over the seed (the seed's chains list none of the tests' entries); empty
-    when there is nothing to list, so that the seed stands."""
+    """The chains file in `home` that lists `entries` under dcfs-mechanical.
+
+    It goes over the seed (the seed's chains list none of the tests'
+    entries); it is empty when there is nothing to list, so that the seed
+    stands."""
     path = os.path.join(home, "chains.toml")
     with open(path, "w", encoding="utf-8") as f:
         if entries:

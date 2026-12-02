@@ -3923,9 +3923,11 @@ else:
         self.assertEqual(command[3:], ["--dir", dl, "sweep"])
 
     def _gated_sweep(self):
-        """(the write end that gates a real sweep, the fifo it reports on,
-        the marker file the sweep checks, the file the sweep touches when it
-        runs): the sweep command writes `ok` to the fifo when the marker
+        """Starts a gated real sweep; returns (gate, fifo, marker, ran).
+
+        They are the write end that gates the sweep, the fifo it reports on,
+        the marker file the sweep checks and the file the sweep touches when
+        it runs. The sweep command writes `ok` to the fifo when the marker
         exists, `early` when it does not."""
         fifo = os.path.join(self.root, "reported")
         marker = os.path.join(self.root, "released")
@@ -3940,10 +3942,11 @@ else:
         return gate, fifo, marker, ran
 
     def _reported(self, fifo):
-        """What the sweep wrote to the fifo: a blocking read, which ends
-        when the sweep writes and closes it. A sweep that never runs leaves
-        the read open, and Bazel's test timeout fails the test (no timer of
-        the test's own: docs/rules/style/no-timers.md)."""
+        """What the sweep wrote to the fifo, by a blocking read.
+
+        The read ends when the sweep writes and closes it. A sweep that
+        never runs leaves the read open, and Bazel's test timeout fails the
+        test (no timer of the test's own: docs/rules/style/no-timers.md)."""
         with open(fifo, encoding="utf-8") as f:
             return f.read()
 

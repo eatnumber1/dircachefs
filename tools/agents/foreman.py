@@ -2200,9 +2200,11 @@ def launch_route(args, argv, environ):
 
 
 def early_refusal(args, environ, message):
-    """Exit 2 for a refusal before the run starts. A run a sweep started
-    ends its record and wakes the launcher once, and starts a sweep: its
-    bucket's turn must not be wasted. Nothing retries it."""
+    """Exit 2 for a refusal before the run starts.
+
+    A run a sweep started ends its record and wakes the launcher once, and
+    starts a sweep: its bucket's turn must not be wasted. Nothing retries
+    it."""
     print(f"foreman: {message}", file=sys.stderr)
     if args.deferred_id:
         drop_deferred_record(args, environ)
@@ -6383,17 +6385,20 @@ def restart_argv(argv):
 
 
 def deferred_folder(args, environ):
-    """The folder of deferred launches: --deferred-dir, else the default
-    under HOME. It is where a sweep looks, whatever this run's own launch
-    mode."""
+    """The folder of deferred launches.
+
+    It is --deferred-dir, else the default under HOME. It is where a sweep
+    looks, whatever this run's own launch mode."""
     return args.deferred_dir or os.path.join(
         environ.get("HOME") or os.path.expanduser("~"),
         ".cache", "dcfs", "deferred-launches")
 
 
 def deferred_dir_of(args, environ):
-    """Where this run keeps its own deferred launch, or None under
-    --no-defer, which never leaves one."""
+    """Where this run keeps deferred launches, or None under --no-defer.
+
+    The run keeps only its own deferred launch there; --no-defer never
+    leaves one."""
     if args.no_defer:
         return None
     return deferred_folder(args, environ)
@@ -6420,11 +6425,12 @@ def finish(args, outcome, environ):
 
 
 def sweep_command(args, environ):
-    """The command that starts the deferred launches a run's end may have
-    made startable, or None when there is nothing to sweep: --sweep-cmd as
-    given, else `deferred_launch.py sweep` over the deferred folder when it
-    exists. A --no-defer run sweeps too: it does not defer itself, but its
-    end frees capacity for the launches others deferred."""
+    """The sweep command, or None when there is nothing to sweep.
+
+    It starts the deferred launches a run's end may have made startable:
+    --sweep-cmd as given, else `deferred_launch.py sweep` over the deferred
+    folder when it exists. A --no-defer run sweeps too: it does not defer
+    itself, but its end frees capacity for the launches others deferred."""
     if args.sweep_cmd:
         return shlex.split(args.sweep_cmd)
     directory = deferred_folder(args, environ)
@@ -6447,6 +6453,7 @@ _SWEEP_SCRIPT = 'cat >/dev/null; exec "$@" </dev/null'
 
 def start_sweep(command, environ):
     """Starts `command` detached and returns at once: it does not wait.
+
     The detached sweep waits for this process to exit (_SWEEP_SCRIPT), and
     then runs `command`: the ending foreman.py still counts as a running job
     in admission's /proc view until it exits, so a sweep that ran at once
@@ -6476,9 +6483,11 @@ def start_sweep(command, environ):
 
 
 def sweep_at_run_end(args, environ):
-    """A run's end frees quota the deferred launches wait for (F1029): start
-    a sweep, which start_sweep leaves waiting for this process to exit. An
-    event, not a timer; the sweep starts at most one launch per bucket.
+    """Starts a sweep at a run's end (F1029).
+
+    A run's end frees quota the deferred launches wait for. start_sweep
+    leaves the sweep waiting for this process to exit. An event, not a
+    timer; the sweep starts at most one launch per bucket.
 
     Callers: main, at the ends of run_foreman the --sweep-cmd help names
     (run_foreman returns a code, not whether the agent started, and a sweep
