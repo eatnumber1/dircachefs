@@ -36,7 +36,8 @@ The reviewed history is unchanged; every repair is a commit on top.
 6. **Which refusals sweep.** `main` sweeps at every end of `run_foreman` but
    a deferral, a refusal before the agent starts included (`run_foreman`
    returns a code, not whether the agent started), and `early_refusal` and
-   the branch check sweep only for a sweep's re-run (`--deferred-id`). The
+   `main`'s branch check, both before `run_foreman`, sweep only for a
+   sweep's re-run (`--deferred-id`). The
    `--sweep-cmd` help, `tools/agents/README.md`, `sweep_at_run_end`'s
    docstring and the comment of
    `foreman_test.py:test_a_refused_run_starts_a_sweep_too` say so.
@@ -47,28 +48,31 @@ The reviewed history is unchanged; every repair is a commit on top.
    `os.waitid(P_PID, pid, WEXITED | WNOWAIT)` before it reads `/proc`, since
    the pipe closes in `exit_files` before `exit_notify` makes the zombie
    (kernel/exit.c, `do_exit`, linux v7.3-rc7).
-9. **`sweep_at_run_end`'s docstring** names its two callers, `main` and
-   `early_refusal`, and says the returned raw fd must neither be closed nor
+9. **`sweep_at_run_end`'s docstring** names its callers: `main` at the end
+   of `run_foreman` and at the branch check's refusal, and `early_refusal`;
+   it says the returned raw fd must neither be closed nor
    kept: process exit, not object lifetime, releases the sweep.
 
 ## Evidence
 
 All captures are under `docs/plan/notes/f1029-sweep-run-end/captures/`; each
-header names its command, cwd, exit status, date and head commit.
+header names its command, cwd, exit status, date and `head:` commit.
 
-- `writer-lock-red.log`: the two writer-lock tests of the first
-  implementation failing, as they were written then (a timed wait). Those
-  tests were replaced; it is not evidence for the tip.
 - `foreman-sweep-red.log`: the two tests of items 4 and 5 failing on the
-  code before the fix.
+  code before the fix, the failing capture of tests-only commit
+  "F1029: tools/agents: red tests for the sweep's pipe and --no-defer".
 - `lock-tests-mutation-red.log`: `deferred_launch_test` with the `flock`
   call of `_folder_lock` removed, which fails the six lock tests (the
   sweep's start, the cancel, `remove`, `update_reason`, two overlapping
   sweeps, the idle telling). It was a mutation of the working tree, reverted
-  after the run.
-- `tools-fast-pass.log`: `bazel test --config=fast //tools/...` at the fix,
-  which includes `deferred_launch_test`, `foreman_test` and
-  `model_chain_test`.
+  after the run; it is the failing capture of tests-only commit "F1029:
+  tools/agents: probe locks without timing verdicts".
+- `tools-presubmit-pass.log`: the one passing capture,
+  `bazel test --config=presubmit //tools/...`, run on the committed tree
+  its `head:` names, with `git status --short` empty. `--config=presubmit`
+  runs the small and medium tests, so it includes `foreman_test` (medium),
+  which `--config=fast` (small only) does not run, and `deferred_launch_test`
+  and `model_chain_test`.
 
 No failing capture exists for item 8: the race it removes is a matter of
 scheduling, and `exit_files` before `exit_notify` is what the kernel source
