@@ -73,6 +73,20 @@ class EffortTest(unittest.TestCase):
         self.assertEqual(
             lines, ["Mixed pool: unmeasurable: invalid history records"])
 
+    def test_bad_reading_outside_the_window_leaves_the_pool_measured(self):
+        self.write("history.json", json.dumps([
+            {"pool": "Old pool", "when": "2026-10-28T00:00:00Z",
+             "used_pct": 170},
+            {"pool": "Old pool", "when": "2026-11-28T00:00:00Z",
+             "used_pct": 10},
+            {"pool": "Old pool", "when": "2026-11-28T02:00:00Z",
+             "used_pct": 50}]))
+        lines = [line for line in self.report().splitlines()
+                 if line.startswith("Old pool:")]
+        self.assertEqual(lines, [
+            "Old pool: measured 40.0 points (2 readings, "
+            "2026-11-28T00:00:00+00:00 .. 2026-11-28T02:00:00+00:00)"])
+
     def test_invalid_spend_is_not_measured_zero(self):
         self.write("foreman-9.session.json.spend.jsonl", json.dumps({
             "at": "2026-11-28T00:00:00Z", "usd": "bad"}))
