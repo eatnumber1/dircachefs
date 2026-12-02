@@ -47,7 +47,7 @@ rules and design notes that bear on it, and a pointer here (row F1282).
 Live state is never written into it; each foreman reads it where it lives:
 
 - Your open rows, in order: the rows listed in
-  [order.tsv](/docs/plan/order.tsv) whose file in `docs/plan/followups/`
+  [ranking.tsv](/docs/plan/ranking.tsv) whose file in `docs/plan/followups/`
   names you as owner, in that file's order, then your other open rows by
   number. A row listed with no file yet is written before its work starts.
   A command to print this, `tools/agents/followups.py owned NAME`, is not
@@ -56,8 +56,8 @@ Live state is never written into it; each foreman reads it where it lives:
 - Your branches, runs and waits: your handoff file, outside the repository.
 - Main's messages override all three.
 
-Read files with the Read tool, not Bash: [read tool not
-Bash](/docs/rules/process/read-tool-not-bash.md).
+Reading files: [Read tool, not Bash, to print a
+file](/docs/rules/process/read-tool-not-bash.md).
 
 ## Backlogs (no foreman yet)
 

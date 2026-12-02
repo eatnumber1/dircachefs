@@ -499,8 +499,8 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Foreground commands](/docs/rules/process/foreground-commands.md)
 - [Quiet output](/docs/rules/process/quiet-output.md)
 - [Edit tool not scripts](/docs/rules/process/edit-tool-not-scripts.md)
-- [Read tool not Bash for reading
-  files](/docs/rules/process/read-tool-not-bash.md)
+- [Read tool, not Bash, to print a
+  file](/docs/rules/process/read-tool-not-bash.md)
 - [Pronouns](/docs/rules/process/russ-pronouns.md)
 
 ## The foreman is frozen (russ, 2026-10-28)

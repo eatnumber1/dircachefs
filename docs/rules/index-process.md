@@ -327,8 +327,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   file-edit tool, not a script (russ, 2026-10-09; the reach to every author is
   Main's reading, row F1142).
   [process](/docs/rules/process/edit-tool-not-scripts.md)
-- Read files with the Read tool, not cat, sed or head in Bash, since sessions
-  with no approval surface refuse Bash reads (Main, 2026-12-01, row F1313).
+- Read a file with the Read tool, not a Bash command whose only output is the
+  file's text (cat, head, tail, less, more, sed -n), since sessions with no
+  approval surface refuse Bash reads (Main, 2026-12-01, row F1313).
   [process](/docs/rules/process/read-tool-not-bash.md)
 - russ's pronouns are he/him (russ, 2026-11-20: "My pronouns are he/him"); "he"
   for russ is stated, not guessed; and a pronoun guessed from a name is not a
