@@ -251,6 +251,20 @@ class EffortTest(unittest.TestCase):
             "effort report 2026-11-27T08:00:00+00:00 .. "
             "2026-11-30T00:00:00+00:00")
 
+    def test_omitted_until_reads_a_string_now(self):
+        # Env.now may be a string as well as a callable.
+        self.env = dashboard_lanes.Env(
+            dashboard_dir=self.root, lanes_root=self.root,
+            agents_dir=self.root, proc_root=self.root,
+            environ={"HOME": self.root}, now=NOW)
+        out = self.run_report(
+            "--pools-history", self.history, "--decisions-log",
+            self.decisions, "--sessions", self.root, "--efforts", self.roster)
+        self.assertEqual(
+            out.splitlines()[0],
+            "effort report 2026-11-27T08:00:00+00:00 .. "
+            "2026-11-30T00:00:00+00:00")
+
     def test_usage_and_help_return_through_injected_streams(self):
         for args, expected in (([], 2), (["--unknown"], 2), (["--help"], 0)):
             out, err = io.StringIO(), io.StringIO()
