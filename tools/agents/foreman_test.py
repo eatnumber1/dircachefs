@@ -5,6 +5,7 @@ import argparse
 import ast
 import contextlib
 import datetime
+import errno
 import faulthandler
 import fnmatch
 import inspect
@@ -3881,6 +3882,43 @@ else:
                 foreman.subprocess, "Popen", side_effect=OSError("no sh")):
             REAL_START_SWEEP(["sweep"], fake_environ())
         self.assertIn("foreman: sweep:", stderr.getvalue())
+
+    def test_a_sweep_start_that_raises_closes_both_pipe_ends(self):
+        # start_sweep opens a pipe and returns its write end only when the
+        # sweep started; any exception from Popen (here not an OSError, which
+        # is only reported) must leave neither end open
+        # (docs/rules/style/python-release-on-error.md).
+        real_pipe = os.pipe
+        ends = []
+
+        def pipe():
+            ends.extend(real_pipe())
+            return tuple(ends[-2:])
+
+        with mock.patch.object(foreman.os, "pipe", pipe), \
+                mock.patch.object(foreman.subprocess, "Popen",
+                                  side_effect=ValueError("bad stdin")):
+            with self.assertRaises(ValueError):
+                REAL_START_SWEEP(["sweep"], fake_environ())
+        self.assertEqual(len(ends), 2)
+        for fd in ends:
+            with self.assertRaises(OSError) as closed:
+                os.fstat(fd)
+            self.assertEqual(closed.exception.errno, errno.EBADF)
+
+    def test_a_no_defer_run_sweeps_an_existing_deferred_directory(self):
+        # F1029: a run that may not wait (--no-defer) still frees what the
+        # deferred launches wait for when it ends, so its end sweeps the
+        # directory when it exists. --no-defer only stops this run from
+        # deferring itself.
+        dl = os.path.join(self.root, "dl")
+        os.makedirs(dl)
+        ret, started = self._sweeps_started(
+            write_fake_wake(self.root), read_only=False,
+            extra=["--no-defer", "--deferred-dir", dl])
+        self.assertEqual(ret, 0)
+        (command,) = started
+        self.assertEqual(command[3:], ["--dir", dl, "sweep"])
 
     def _gated_sweep(self):
         """(the write end that gates a real sweep, the fifo it reports on,
