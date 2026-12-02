@@ -1174,8 +1174,12 @@ change (the kernel sends FUSE_FSYNC after a sync write), so the formal
 model and 12.21's register are unchanged. The setuid decline the research
 named is gone from the code; the decline left is the kernel's ELOOP for a
 backing stacked too deep, which the test uses. Not done: the caller's
-buffer address is invisible to dcfs, so a misaligned buffer is served
-(README, Limitations).
+buffer address is invisible to dcfs (`fs/fuse/file.c:fuse_get_user_pages`,
+Linux v7.3-rc7), so a buffer that ext4 and xfs refuse natively with EINVAL
+for its address (not a multiple of the device's `dma_alignment` plus one:
+`fs/iomap/direct-io.c:iomap_dio_bio_iter_one`, pinned by
+`test/qemu/guest/kernel_facts_test.cc:ODirectPassthroughTest.BehavesLikeTheBacking`)
+is served (README, Limitations).
 
 ## 23.16 Passthrough required at mount (russ, 2026-10-18: passthrough ruling; CANCELLED 2026-10-18)
 

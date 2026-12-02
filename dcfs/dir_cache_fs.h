@@ -187,7 +187,7 @@ class DirCacheFS : private events::Bookkeeping {
   // Step 23.4. copy_file_range(2) between two open files: the backing
   // filesystem's own copy on their shared backing fds (on btrfs and xfs, a
   // reflink where it can), with the destination's write-through
-  // bookkeeping (as a fallback Write: phase 1, the copy, refreshes).
+  // bookkeeping (as a declined Write: phase 1, the copy, refreshes).
   absl::Status CopyFileRange(FuseRequest &req, fuse_ino_t ino_in, off_t off_in,
                              fuse_file_info &fi_in, fuse_ino_t ino_out,
                              off_t off_out, fuse_file_info &fi_out, size_t len,
@@ -639,15 +639,19 @@ class DirCacheFS : private events::Bookkeeping {
     // The passthrough backing id fuse_passthrough_open() returned when this
     // BackingFile was created (0 if the kernel did not grant
     // FUSE_CAP_PASSTHROUGH, or the open otherwise failed to register one --
-    // every open of this inode then falls back to Read()/Write() serving
-    // the data through `fd` themselves).
+    // every open of this inode is then declined, and Read()/Write() serve
+    // the data themselves, through `fd` or the open's own descriptor
+    // (IoFd)).
     int backing_id = 0;
     // Whether `fd` was opened O_RDWR (true) or MakeBackingFile had to fall
     // back to O_RDONLY (false: an immutable/append-only file, or a
     // read-only backing filesystem -- see MakeBackingFile). A write through
-    // a read-only `fd` (fallback Write(), or Fallocate()) then fails with
-    // whatever the real syscall reports (typically EBADF), exactly as it
-    // would against the backing filesystem directly.
+    // a read-only `fd` (a declined Write() that IoFd sends to the shared
+    // descriptor, or Fallocate()) then fails with whatever the real syscall
+    // reports (typically EBADF), exactly as it would against the backing
+    // filesystem directly; a declined Write() through the open's own
+    // descriptor (IoFd, for O_DIRECT or O_NOATIME) has that open's access
+    // mode.
     bool writable = false;
     // Number of writable OpenFile handles currently referencing this
     // BackingFile (a subset of `refs`). While it is nonzero the inode is in
@@ -672,7 +676,7 @@ class DirCacheFS : private events::Bookkeeping {
     // docs/design.md, "Caller credentials", gives the kernel's order and what
     // else sets it.
     bool capability_removed = false;
-    // The descriptor fallback writes, fallocate and copy_file_range use: a
+    // The descriptor declined writes, fallocate and copy_file_range use: a
     // reference into this entry, valid until its map next changes.
     const FileDescriptor &WriteFd() const {
       return write_fd.has_value() ? *write_fd : fd;

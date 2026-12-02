@@ -1911,7 +1911,7 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
       }
       return allowed.status();
     }
-    // A read-only shared fd cannot carry what dcfs writes itself (fallback
+    // A read-only shared fd cannot carry what dcfs writes itself (declined
     // writes, fallocate, copy_file_range: review L1); this open's
     // descriptor can, so it becomes the inode's write fd (WriteFd) -- if
     // there is none yet, or it replaces one opened O_APPEND by one without
@@ -1951,9 +1951,9 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
 
   if (backing_id > 0) fi.backing_id = backing_id;
   // A passthrough open must drop any stale page cache for this file
-  // (fi.keep_cache = 0 is also correct, if redundant, on the fallback
+  // (fi.keep_cache = 0 is also correct, if redundant, on the declined
   // path). Leave fi.direct_io at its default 0 -- passthrough requires the
-  // default cache mode, and the fallback path benefits from the normal
+  // default cache mode, and the declined path benefits from the normal
   // page cache like any other file.
   fi.keep_cache = 0;
 
@@ -2142,7 +2142,7 @@ absl::Status DirCacheFS::Flush(FuseRequest &req, fuse_ino_t ino,
         << "Flush on inode " << id << " with no BackingFile";
     RecordHeldAttrs(id, backing_it->second.fd, "Flush");
   } else {
-    // The passthrough (or fallback Write()) writes this open may have made
+    // The passthrough (or declined Write()) writes this open may have made
     // are invisible to the cache until now; record their effect on
     // size/mtime/ctime/etc. right away. The attributes nevertheless stay
     // marked unknown (see BeginWriting) until the Release() of the last
@@ -3072,7 +3072,7 @@ absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, fuse_ino_t ino_in,
   ASSIGN_OR_RETURN(Credentials caller, req.Caller());
   const FileDescriptor &out_fd = out_backing->second.WriteFd();
 
-  // Phase 1, as a fallback Write: the destination's attributes and the
+  // Phase 1, as a declined Write: the destination's attributes and the
   // xattrs a write removes (none for a removed object, which has no row:
   // see Setattr). The destination is open for writing, so its attributes
   // stay unknown until its last release anyway.

@@ -278,8 +278,9 @@ absl::StatusOr<std::vector<std::string>> Noatime(const Where &where) {
 // One aligned page written to a new file, by an open or a write flag that asks
 // for a synchronous write or by neither, and whether the backing file then has
 // a dirty page: a synchronous write has written its data back before it
-// returns. Called with periodic writeback off (see SyncWritesTest), so a page
-// a plain write dirtied stays dirty.
+// returns. Called with periodic writeback off (dirty_writeback_centisecs 0,
+// set in PerOpenFlagsTest::ExpectSyncWritesWrittenBack), so a page a plain
+// write dirtied stays dirty.
 absl::StatusOr<std::vector<std::string>> SyncWrites(const Where &where) {
   struct Case {
     std::string_view name;

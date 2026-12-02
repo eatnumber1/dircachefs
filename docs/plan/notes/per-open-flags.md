@@ -131,9 +131,14 @@ The nine of `include/uapi/linux/fs.h` (`RWF_SUPPORTED`), all checked first by
   A direct request is one `pread` or `pwrite` through a page-aligned bounce
   buffer, so the backing's EINVAL for a misaligned offset or length comes
   back unchanged. The bounce buffer hides the caller's memory alignment: a
-  misaligned buffer is EINVAL natively on ext4 and xfs, and served through
-  dcfs (the kernel copies the caller's pages into the request, so dcfs
-  never sees their address).
+  buffer misaligned for the device's `dma_alignment` is EINVAL natively on
+  ext4 and xfs (`fs/iomap/direct-io.c:iomap_dio_bio_iter_one` through
+  `block/bio.c:bio_iov_iter_get_pages`;
+  `test/qemu/guest/kernel_facts_test.cc:ODirectPassthroughTest.BehavesLikeTheBacking`),
+  and served through dcfs: the kernel pins the caller's pages into the
+  FUSE request (`fs/fuse/file.c:fuse_get_user_pages`) and copies them to
+  or from dcfs's buffer only as dcfs reads the request or writes its reply
+  (`fs/fuse/dev.c:fuse_copy_args`), so dcfs never sees their address.
 - **Sync flags:** no change. The kernel's FUSE_FSYNC after each sync write
   (fact 6) is as durable as the native write, which
   `SyncWritesAreWrittenBackBeforeTheyReturn` pins by the backing's dirty

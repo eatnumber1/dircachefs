@@ -1378,8 +1378,18 @@ recovery protocol, concurrency, and the test strategy.
   passthrough dcfs reads and writes through a descriptor opened with the
   caller's O_DIRECT, and follows `F_SETFL`, so the backing's alignment
   rules apply to the offset and the length, but not to the caller's buffer
-  address, which the kernel does not pass to dcfs: a misaligned buffer is
-  EINVAL natively on ext4 and xfs and works through dcfs.
+  address, which the kernel does not pass to dcfs (it pins the caller's
+  pages and copies them to or from dcfs's own buffer:
+  `fs/fuse/file.c:fuse_get_user_pages`, `fs/fuse/dev.c:fuse_copy_args`,
+  Linux v7.3-rc7). Natively on ext4 and xfs, a buffer whose address is not
+  a multiple of the device's DMA alignment (its queue's `dma_alignment`
+  plus one: 512 bytes unless the driver asks for more,
+  `block/blk-settings.c:blk_validate_limits`) is EINVAL
+  (`fs/iomap/direct-io.c:iomap_dio_bio_iter_one` through
+  `block/bio.c:bio_iov_iter_get_pages`; pinned by
+  `test/qemu/guest/kernel_facts_test.cc:ODirectPassthroughTest.BehavesLikeTheBacking`);
+  through dcfs it is served, through the bounce buffer of
+  `dcfs/backing.cc:ReadFile` and `WriteFile`.
 - **inotify and fanotify on the mount see only changes made through the
   mount.** A change made on the backing raises no event on the mount, as
   the exclusive-access rule above implies.

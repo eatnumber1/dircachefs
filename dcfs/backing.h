@@ -175,9 +175,12 @@ absl::Status FillHeldAttrs(Context &ctx, InodeId id, const FileDescriptor &fd,
 // for a descriptor opened O_DIRECT: exactly one pread(2) or pwrite(2) of the
 // whole request, through a buffer aligned for any block device, so the
 // backing's own rules for direct I/O judge the request's offset and length
-// (EINVAL for a misaligned one on ext4 and xfs, a buffered fallback on
-// btrfs) as they would the client's, and a short transfer is returned as
-// it is: a second call at the unaligned offset after it would be refused.
+// as they would the client's (Linux v7.3-rc7: EINVAL for a misaligned one
+// on ext4 and xfs, fs/iomap/direct-io.c:iomap_dio_bio_iter; a buffered
+// fallback on btrfs, fs/btrfs/direct-io.c:check_direct_IO; pinned by
+// test/qemu/guest/kernel_facts_test.cc:ODirectPassthroughTest), and a
+// short transfer is returned as it is: a second call at the unaligned
+// offset after it would be refused.
 enum class FileIo { kBuffered, kDirect };
 
 // Reads up to `size` bytes at `offset` from `fd` (a real, non-O_PATH fd
