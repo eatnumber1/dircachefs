@@ -1931,16 +1931,20 @@ alone for `CLAIM_SECONDS` (600), which covers the usual wait of the run for
 admission, so a second sweep does not start it again meanwhile. The claim is
 no bound on that wait (F1305: a call into admission waits for the ledger's
 lock with no bound), and a run that waits longer may be started a second
-time; the job still starts once, since the run that passes its checks removes
-the record before it starts the job and a run that finds the record gone is
-refused as cancelled. That run removes its record when it passes every
-capacity check, and rewrites the reason when it is refused again. A pool that
-has been removed from `pools.toml` admits the model (a model of no pool is
-admitted, an `api/` model of no pool is not: admission exits 3 and the run is
-refused), so the next sweep starts it. A re-run whose record was cancelled
-meanwhile is refused (exit 2) and records nothing; a re-run that is refused
-for good or crashes ends its record and wakes the launcher once; a re-run that
-is deferred again does not wake the launcher. `list` prints the records.
+time. The job still starts once (`formal/deferred_record.tla`): the run that
+removes the record starts the job, a run that finds the record gone is
+refused as cancelled, and neither a sweep's claim nor a refused run's reason
+is written over a record removed meanwhile (the folder's lock, `LOCK`, is
+held from a record's load to its write, and over the removal). That run
+removes its record when it passes every capacity check, and rewrites the
+reason when it is refused again. A
+pool that has been removed from `pools.toml` admits the model (a model of no
+pool is admitted, an `api/` model of no pool is not: admission exits 3 and
+the run is refused), so the next sweep starts it. A re-run whose record was
+cancelled meanwhile is refused (exit 2) and records nothing; a re-run that
+is refused for good or crashes ends its record and wakes the launcher once;
+a re-run that is deferred again does not wake the launcher. `list` prints
+the records.
 
 Before the records, the sweep is the starter of admission's waiting set
 (F1100, `start_admitted`): it runs `admission.py decide`, which reserves

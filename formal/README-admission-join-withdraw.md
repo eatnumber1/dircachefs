@@ -65,7 +65,7 @@ own `admission.py cancel` for the ledger's lock. That wait has no bound
 (F1305), and the mark is assumed to outlast it. The case where it would
 not, a holder of the ledger's lock that stays stuck for the seven days,
 is the open item of `docs/plan/followups/F1305.tsv`. The model never
-drops it. A starter that dies before it starts K loses it
+drops the mark. A starter that dies before it starts K loses it
 as it loses any entry it reserved; `WF_vars(Start)` assumes it does not.
 
 ## Invariants

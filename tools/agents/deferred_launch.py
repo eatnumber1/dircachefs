@@ -33,7 +33,10 @@ record when it passes every check and rewrites the reason when it is refused
 again. A record just tried is left alone for
 CLAIM_SECONDS, which covers the usual wait of its run for admission and is
 no bound on it (the comment at CLAIM_SECONDS): a run that waits longer may
-be started again, and the job still starts once.
+be started again. The job still starts once (formal/deferred_record.tla):
+the run that removes the record starts it, and the folder's lock (LOCK),
+held from a record's load to its write, lets no claim or reason be written
+over a record removed meanwhile.
 
 The sweep is also the starter of admission's waiting set (F1100,
 start_admitted): before the records, it runs admission's decide and starts
@@ -71,12 +74,11 @@ EXIT_DEFERRED = 4
 # A record a sweep has just started is not started again for this long: the
 # usual wait of its run for admission and the meters. It bounds nothing
 # (F1305: a call into admission has no bound), so a run that waits longer
-# may be started a second time; the job still starts once, as the run that
-# passes its checks removes the record (remove, one unlink) before it
-# starts the job and a run that finds it gone is refused as cancelled
-# (tools/agents/README.md, "deferred_launch.py: a full pool defers a
-# launch, it does not refuse it"). A run that is refused again clears the
-# claim (update_reason).
+# may be started a second time. The job still starts once
+# (formal/deferred_record.tla): the run that removes the record starts it,
+# a run that finds it gone is refused as cancelled, and under the folder's
+# lock (LOCK) no claim or reason is written over a record removed since
+# its load. A run that is refused again clears the claim (update_reason).
 CLAIM_SECONDS = 600
 # The idle episodes already told of, by record (idle_pools).
 IDLE_TOLD = ".idle-told.json"
@@ -485,9 +487,9 @@ def _try(dir_, rec, buckets, view, now, started, start, tell, busy="waits"):
     if buckets & started:
         return rec["id"], busy
     started |= buckets
-    # Claim the record before the run: a second sweep inside its admission
-    # window must not start it twice. The view it is tried on is kept, so
-    # that a refusal (update_reason) can be told from a changed bucket.
+    # Claim the record before the run, for the usual wait of the run (the
+    # comment at CLAIM_SECONDS). The view it is tried on is kept, so that
+    # a refusal (update_reason) can be told from a changed bucket.
     rec["tried_at"] = now
     rec["tried_state"] = view
     write(dir_, rec)
