@@ -705,18 +705,14 @@ class DirCacheFS : private events::Bookkeeping {
   };
 
   // The descriptor a declined READ or WRITE of `open` goes through, given
-  // the request's flags (fi.flags: the file's f_flags at the request,
-  // fs/fuse/file.c:fuse_read_args_fill and fuse_write_flags, Linux
-  // v7.3-rc7). With none of kOwnFdFlags, the inode's shared descriptor
-  // (WriteFd for a write). With some, `open`'s own: a reopen of the shared
-  // one with them, the request's access mode and O_APPEND, the flags the
-  // kernel opens its own backing file with on the passthrough path
-  // (fs/fuse/passthrough.c:fuse_passthrough_open), so the backing does as
-  // it would for the client; reopened when an F_SETFL changed them. The
-  // reopen is at the request, not at the open, so a backing that refuses
-  // it (O_DIRECT where it has no direct I/O, which natively refuses the
-  // open or the F_SETFL with EINVAL; an access mode it refuses since the
-  // open) fails the READ or WRITE instead
+  // the request's flags (fi.flags, the file's f_flags at the request:
+  // kernel_facts_test.cc:FuseRequestFactsTest). With none of kOwnFdFlags,
+  // the inode's shared descriptor (WriteFd for a write); with some, `open`'s
+  // own, reopened from the shared one with them, the request's access mode
+  // and O_APPEND, as the kernel opens its backing file on the passthrough
+  // path (fs/fuse/passthrough.c:fuse_passthrough_open, Linux v7.3-rc7), and
+  // again when an F_SETFL changed them. The reopen is at the request, so a
+  // backing that refuses it fails the READ or WRITE, not the open
   // (docs/plan/notes/per-open-flags.md, "A reopen the backing refuses").
   absl::StatusOr<std::reference_wrapper<const FileDescriptor>> IoFd(
       OpenFile &open, const BackingFile &backing, int request_flags,

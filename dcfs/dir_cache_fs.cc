@@ -1980,7 +1980,9 @@ backing::FileIo FileIoOf(int request_flags) {
 // O_NOATIME (no access time). The sync flags need no descriptor: the kernel
 // follows a sync write with a FUSE_FSYNC (fs/fuse/file.c:
 // fuse_cache_write_iter's generic_write_sync, Linux v7.3-rc7), which Fsync
-// serves; test/qemu/guest/per_open_flags_test.cc pins all three.
+// serves; test/qemu/guest/per_open_flags_test.cc pins all three against the
+// backing, and test/qemu/guest/kernel_facts_test.cc's FuseRequestFactsTest
+// pins the FUSE_FSYNC and that each request carries the file's flags.
 constexpr int kOwnFdFlags = O_DIRECT | O_NOATIME;
 
 }  // namespace

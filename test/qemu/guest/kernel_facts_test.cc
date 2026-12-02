@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 // What the kernel and dcfs do for O_DIRECT and inotify, the kernel's rules
 // for setuid, setgid, file capabilities and the user namespace that dcfs
-// relies on, what becomes of a killed process's files and flocks, and what a
-// stopped ext4 or shut-down xfs answers fsync and syncfs, pinned.
+// relies on, what becomes of a killed process's files and flocks, what a
+// stopped ext4 or shut-down xfs answers fsync and syncfs, and which requests a
+// FUSE file without passthrough sends for a sync write and with which flags,
+// pinned.
 //
 // Each test states a fact about the kernel that dcfs relies on, or that its
 // users meet, and fails when the fact stops being true, so that a kernel
@@ -41,12 +43,15 @@
 #include <sys/poll.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
+#include <sys/uio.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
 // <signal.h> brings <unistd.h> (bits/sigstksz.h), which is then where
 // include-cleaner finds ssize_t and gid_t, not <sys/types.h>.
 #include <unistd.h>
 
+#include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstdint>
 #include <cstdlib>
@@ -56,10 +61,12 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #include "absl/base/no_destructor.h"
+#include "absl/base/thread_annotations.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/fixed_array.h"
 #include "absl/functional/function_ref.h"
@@ -71,7 +78,9 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "absl/synchronization/mutex.h"
 #include "absl/types/optional_ref.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -1388,6 +1397,345 @@ TEST(FuseDeviceFactsTest, AReplyWithNoPendingRequestFailsWithEnoent) {
   out.unique = kUnknownUnique;
   absl::StatusOr<size_t> written = backing::Write(device, &out, sizeof(out));
   EXPECT_EQ(StatusToErrno(written.status()), ENOENT);
+}
+
+// ---------------------------------------------------------------------------
+// The requests of a FUSE file without passthrough or a writeback cache
+//
+// What dcfs's declined path (DirCacheFS::Read, Write and Fsync) relies on, seen
+// by a server of the test's own on /dev/fuse, so that dcfs is out of the loop:
+// the INIT reply grants no capability, so there is no writeback cache, and the
+// OPEN reply no backing id, so there is no passthrough, as on dcfs's declined
+// path. At Linux v7.3-rc7:
+// - A sync write is a FUSE_WRITE followed by a FUSE_FSYNC before the write
+//   returns: fs/fuse/file.c:fuse_cache_write_iter sends the WRITE
+//   (fuse_perform_write, or fuse_direct_IO for IOCB_DIRECT), then calls
+//   include/linux/fs.h:generic_write_sync, which for a dsync kiocb calls
+//   fs/sync.c:vfs_fsync_range and so fs/fuse/file.c:fuse_fsync, with
+//   FUSE_FSYNC_FDATASYNC (fuse_fsync_common) unless IOCB_SYNC.
+// - Every READ and WRITE carries the file's f_flags at the time of the request
+//   (fs/fuse/file.c:fuse_read_args_fill; fuse_send_write through
+//   fuse_write_flags, which adds O_DSYNC and O_SYNC for a sync kiocb), so a
+//   flag F_SETFL set (fs/fcntl.c:setfl) is in the next request.
+// ---------------------------------------------------------------------------
+
+// The one file the recording server serves, in its root.
+constexpr std::string_view kRecordedFile = "f";
+// The file's node id (the root's is FUSE_ROOT_ID).
+constexpr uint64_t kRecordedFileNode = 2;
+// chosen: the usual modes of a directory and of a file.
+constexpr mode_t kRecordedRootMode = S_IFDIR | 0755;
+constexpr mode_t kRecordedFileMode = S_IFREG | 0644;
+// The file's size as the server reports it: a page, so that a READ inside it
+// reaches the server (fs/fuse/file.c:fuse_direct_IO answers one at or past
+// i_size itself).
+constexpr uint64_t kRecordedFileSize = kPage;
+// The largest WRITE the server takes, and so the size of its request buffer
+// (fs/fuse/dev.c:fuse_dev_do_read refuses a buffer smaller than a WRITE's
+// headers plus max_write).
+constexpr uint32_t kMaxWrite = 128 * 1024;
+
+// "READ O_DIRECT|O_NOATIME"-style text of a request `opcode_name` and those of
+// its `flags` that dcfs's declined path acts on (dir_cache_fs.cc, kOwnFdFlags,
+// and the sync flags); the name alone when it has none of them.
+std::string RequestRecord(std::string_view opcode_name, uint32_t flags) {
+  std::vector<std::string_view> names;
+  if ((flags & O_DIRECT) != 0) names.emplace_back("O_DIRECT");
+  if ((flags & O_NOATIME) != 0) names.emplace_back("O_NOATIME");
+  if ((flags & O_SYNC) == O_SYNC) {
+    names.emplace_back("O_SYNC");
+  } else if ((flags & O_DSYNC) != 0) {
+    names.emplace_back("O_DSYNC");
+  }
+  if (names.empty()) return std::string(opcode_name);
+  return absl::StrCat(opcode_name, " ", absl::StrJoin(names, "|"));
+}
+
+// A FUSE server, on a thread of its own, of a root directory holding one
+// regular file. It records each READ, WRITE and FSYNC with the flags the
+// kernel sent, and records it before it replies, so a syscall that waited for
+// a request's reply returns after the record is made.
+class RecordingFuseServer {
+ public:
+  // Mounts the server at `mountpoint`, an empty directory.
+  static absl::StatusOr<std::unique_ptr<RecordingFuseServer>> Mount(
+      std::string mountpoint) {
+    RETURN_IF_ERROR(Mkdir(mountpoint));
+    ASSIGN_OR_RETURN(FileDescriptor device,
+                     backing::Openat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+    std::string data = testonly::FuseMountData(device);
+    RETURN_IF_ERROR(
+        backing::Mount("recording-fact", mountpoint, "fuse", 0, data.c_str()));
+    return std::unique_ptr<RecordingFuseServer>(
+        new RecordingFuseServer(std::move(mountpoint), std::move(device)));
+  }
+
+  RecordingFuseServer(const RecordingFuseServer &) = delete;
+  RecordingFuseServer &operator=(const RecordingFuseServer &) = delete;
+  RecordingFuseServer(RecordingFuseServer &&) = delete;
+  RecordingFuseServer &operator=(RecordingFuseServer &&) = delete;
+
+  // Unmounts, which aborts the connection (fs/fuse/inode.c:fuse_conn_destroy),
+  // so the server's next read of the device fails and its thread ends.
+  ~RecordingFuseServer() {
+    EXPECT_THAT(backing::Umount2(mountpoint_, 0), IsOk());
+    serving_.join();
+    // What the server recorded after the test's last Take(): a failure.
+    for (const std::string &record : Take()) ADD_FAILURE() << record;
+    EXPECT_THAT(backing::Unlinkat(DirFd::Cwd(), mountpoint_, AT_REMOVEDIR),
+                IsOk());
+  }
+
+  // The path of the served file.
+  std::string File() const { return Path(mountpoint_, kRecordedFile); }
+
+  // The records made since the last call, in order.
+  std::vector<std::string> Take() {
+    absl::MutexLock lock(mutex_);
+    return std::exchange(records_, {});
+  }
+
+ private:
+  RecordingFuseServer(std::string mountpoint, FileDescriptor device)
+      : mountpoint_(std::move(mountpoint)),
+        device_(std::move(device)),
+        serving_([this] { Serve(); }) {}
+
+  void Record(std::string record) {
+    absl::MutexLock lock(mutex_);
+    records_.push_back(std::move(record));
+  }
+
+  // Serves until the device is gone (ENODEV once the connection is aborted).
+  void Serve() {
+    absl::FixedArray<char> buffer(sizeof(fuse_in_header) +
+                                  sizeof(fuse_write_in) + kMaxWrite);
+    while (true) {
+      absl::StatusOr<size_t> n =
+          backing::Read(device_, buffer.data(), buffer.size());
+      if (!n.ok()) {
+        if (StatusToErrno(n.status()) != ENODEV) {
+          Record(absl::StrCat("read of the device failed: ", n.status()));
+        }
+        return;
+      }
+      if (*n < sizeof(fuse_in_header)) {
+        Record(absl::StrCat("a request of ", *n, " bytes"));
+        return;
+      }
+      fuse_in_header header = {};
+      std::memcpy(&header, buffer.data(), sizeof(header));
+      Answer(header, std::span<const char>(buffer.data() + sizeof(header),
+                                           *n - sizeof(header)));
+    }
+  }
+
+  // The request body `body` read as a `T` (zeroed past its end).
+  template <typename T>
+  static T BodyAs(std::span<const char> body) {
+    T value = {};
+    std::memcpy(&value, body.data(), std::min(sizeof(value), body.size()));
+    return value;
+  }
+
+  static fuse_attr AttrOf(uint64_t node) {
+    fuse_attr attr = {};
+    attr.ino = node;
+    attr.nlink = 1;
+    attr.blksize = kPage;
+    if (node == FUSE_ROOT_ID) {
+      attr.mode = kRecordedRootMode;
+    } else {
+      attr.mode = kRecordedFileMode;
+      attr.size = kRecordedFileSize;
+    }
+    return attr;
+  }
+
+  void Answer(const fuse_in_header &header, std::span<const char> body) {
+    // chosen: an hour, longer than any test, so the kernel asks again for
+    // neither the name nor the attributes.
+    constexpr uint64_t kValidSeconds = 3600;
+    switch (header.opcode) {
+      case FUSE_INIT: {
+        auto in = BodyAs<fuse_init_in>(body);
+        fuse_init_out out = {};
+        out.major = FUSE_KERNEL_VERSION;
+        out.minor = std::min<uint32_t>(in.minor, FUSE_KERNEL_MINOR_VERSION);
+        out.max_readahead = in.max_readahead;
+        out.max_write = kMaxWrite;
+        out.time_gran = 1;
+        Reply(header, &out, sizeof(out));
+        return;
+      }
+      case FUSE_LOOKUP: {
+        std::string_view name(body.data(), body.size());
+        name = name.substr(0, name.find('\0'));
+        if (header.nodeid != FUSE_ROOT_ID || name != kRecordedFile) {
+          ReplyError(header, ENOENT);
+          return;
+        }
+        fuse_entry_out out = {};
+        out.nodeid = kRecordedFileNode;
+        out.generation = 1;
+        out.entry_valid = kValidSeconds;
+        out.attr_valid = kValidSeconds;
+        out.attr = AttrOf(kRecordedFileNode);
+        Reply(header, &out, sizeof(out));
+        return;
+      }
+      case FUSE_GETATTR:
+      case FUSE_SETATTR: {
+        fuse_attr_out out = {};
+        out.attr_valid = kValidSeconds;
+        out.attr = AttrOf(header.nodeid);
+        Reply(header, &out, sizeof(out));
+        return;
+      }
+      case FUSE_OPEN: {
+        fuse_open_out out = {};
+        out.fh = 1;
+        Reply(header, &out, sizeof(out));
+        return;
+      }
+      case FUSE_READ: {
+        auto in = BodyAs<fuse_read_in>(body);
+        Record(RequestRecord("READ", in.flags));
+        uint64_t end =
+            std::min<uint64_t>(in.offset + in.size, kRecordedFileSize);
+        std::string data(end > in.offset ? end - in.offset : 0, 'r');
+        Reply(header, data.data(), data.size());
+        return;
+      }
+      case FUSE_WRITE: {
+        auto in = BodyAs<fuse_write_in>(body);
+        Record(RequestRecord("WRITE", in.flags));
+        fuse_write_out out = {};
+        out.size = in.size;
+        Reply(header, &out, sizeof(out));
+        return;
+      }
+      case FUSE_FSYNC: {
+        auto in = BodyAs<fuse_fsync_in>(body);
+        Record((in.fsync_flags & FUSE_FSYNC_FDATASYNC) != 0 ? "FSYNC fdatasync"
+                                                            : "FSYNC fsync");
+        Reply(header, nullptr, 0);
+        return;
+      }
+      case FUSE_FLUSH:
+      case FUSE_RELEASE:
+        Reply(header, nullptr, 0);
+        return;
+      // No reply is read for these (fs/fuse/dev.c:fuse_dev_do_write).
+      case FUSE_FORGET:
+      case FUSE_BATCH_FORGET:
+      case FUSE_INTERRUPT:
+        return;
+      default:
+        ReplyError(header, ENOSYS);
+        return;
+    }
+  }
+
+  void Reply(const fuse_in_header &header, const void *out, size_t size) {
+    fuse_out_header reply = {};
+    reply.len = static_cast<uint32_t>(sizeof(reply) + size);
+    reply.unique = header.unique;
+    std::string bytes(reinterpret_cast<const char *>(&reply), sizeof(reply));
+    bytes.append(static_cast<const char *>(out), size);
+    WriteReply(header, bytes);
+  }
+
+  void ReplyError(const fuse_in_header &header, int error) {
+    fuse_out_header reply = {};
+    reply.len = sizeof(reply);
+    reply.error = -error;
+    reply.unique = header.unique;
+    WriteReply(header, std::string(reinterpret_cast<const char *>(&reply),
+                                   sizeof(reply)));
+  }
+
+  void WriteReply(const fuse_in_header &header, const std::string &bytes) {
+    absl::StatusOr<size_t> written =
+        backing::Write(device_, bytes.data(), bytes.size());
+    // ENOENT: the request was interrupted or aborted meanwhile.
+    if (!written.ok() && StatusToErrno(written.status()) != ENOENT) {
+      Record(absl::StrCat("reply to opcode ", header.opcode,
+                          " failed: ", written.status()));
+    }
+  }
+
+  const std::string mountpoint_;
+  const FileDescriptor device_;
+  absl::Mutex mutex_;
+  std::vector<std::string> records_ ABSL_GUARDED_BY(mutex_);
+  // Last, so that it starts once the members it uses are made.
+  std::thread serving_;
+};
+
+// Writes one byte at 0 of the server's file, opened with `open_flags`, by
+// pwritev2(2) with `rwf_flags`, and returns the records made by the time the
+// write returned (the descriptor still open, so no FLUSH or RELEASE yet), or
+// the open's or the write's error as the one record.
+std::vector<std::string> WriteOneByte(RecordingFuseServer &server,
+                                      int open_flags, int rwf_flags) {
+  absl::StatusOr<FileDescriptor> fd =
+      syscalls::open(server.File(), O_WRONLY | open_flags);
+  if (!fd.ok()) return {absl::StrCat("open: ", fd.status())};
+  char byte = 'w';
+  struct iovec iov = {.iov_base = &byte, .iov_len = 1};
+  absl::StatusOr<size_t> written =
+      syscalls::pwritev2(*fd, std::span(&iov, 1), 0, rwf_flags);
+  if (!written.ok()) return {absl::StrCat("pwritev2: ", written.status())};
+  return server.Take();
+}
+
+TEST(FuseRequestFactsTest, ASyncWriteIsFollowedByAnFsyncBeforeItReturns) {
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<RecordingFuseServer> server,
+      RecordingFuseServer::Mount(Path(TestTmp(), "recording_sync")));
+  // The control: a plain write is a WRITE alone.
+  EXPECT_THAT(WriteOneByte(*server, 0, 0), ElementsAre("WRITE"));
+  EXPECT_THAT(WriteOneByte(*server, O_DSYNC, 0),
+              ElementsAre("WRITE O_DSYNC", "FSYNC fdatasync"));
+  EXPECT_THAT(WriteOneByte(*server, O_SYNC, 0),
+              ElementsAre("WRITE O_SYNC", "FSYNC fsync"));
+  EXPECT_THAT(WriteOneByte(*server, 0, RWF_DSYNC),
+              ElementsAre("WRITE O_DSYNC", "FSYNC fdatasync"));
+  EXPECT_THAT(WriteOneByte(*server, 0, RWF_SYNC),
+              ElementsAre("WRITE O_SYNC", "FSYNC fsync"));
+}
+
+TEST(FuseRequestFactsTest, AReadOrWriteCarriesTheFlagsTheFileHasThen) {
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<RecordingFuseServer> server,
+      RecordingFuseServer::Mount(Path(TestTmp(), "recording_setfl")));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                       syscalls::open(server->File(), O_RDWR));
+  // chosen: any length inside the file; FUSE's direct I/O asks no alignment
+  // (fs/fuse/file.c:fuse_direct_IO).
+  constexpr size_t kBytes = 100;
+  std::array<char, kBytes> buf = {};
+  // A buffered write is written through as it is made (fs/fuse/file.c:
+  // fuse_perform_write); a buffered read could be served from the page cache,
+  // so the reads below are direct.
+  EXPECT_THAT(backing::Pwrite(fd, buf.data(), kBytes, 0), IsOkAndHolds(kBytes));
+  EXPECT_THAT(server->Take(), ElementsAre("WRITE"));
+
+  ASSERT_OK_AND_ASSIGN(int flags, syscalls::fcntl(fd, F_GETFL));
+  ASSERT_THAT(syscalls::fcntl(fd, F_SETFL, flags | O_DIRECT), IsOk());
+  EXPECT_THAT(backing::Pread(fd, buf.data(), kBytes, 0), IsOkAndHolds(kBytes));
+  EXPECT_THAT(backing::Pwrite(fd, buf.data(), kBytes, 0), IsOkAndHolds(kBytes));
+  EXPECT_THAT(server->Take(), ElementsAre("READ O_DIRECT", "WRITE O_DIRECT"));
+
+  ASSERT_THAT(syscalls::fcntl(fd, F_SETFL, flags | O_DIRECT | O_NOATIME),
+              IsOk());
+  EXPECT_THAT(backing::Pread(fd, buf.data(), kBytes, 0), IsOkAndHolds(kBytes));
+  EXPECT_THAT(server->Take(), ElementsAre("READ O_DIRECT|O_NOATIME"));
+
+  ASSERT_THAT(syscalls::fcntl(fd, F_SETFL, flags), IsOk());
+  EXPECT_THAT(backing::Pwrite(fd, buf.data(), kBytes, 0), IsOkAndHolds(kBytes));
+  EXPECT_THAT(server->Take(), ElementsAre("WRITE"));
 }
 
 // The mount, and the check that the guest never ran short of memory: the

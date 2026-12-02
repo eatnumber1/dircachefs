@@ -48,7 +48,8 @@ backing descriptor of dcfs's.
    `fi.flags` (`lib/fuse_lowlevel.c:_do_read`, `_do_write`, at the pin,
    3.18.2). A shared
    mapping's writeback (`fuse_writepages`, through `fuse_write_args_fill`)
-   sends flags 0.
+   sends flags 0. Pinned natively, by a FUSE server of the test's own:
+   `test/qemu/guest/kernel_facts_test.cc:FuseRequestFactsTest.AReadOrWriteCarriesTheFlagsTheFileHasThen`.
 5. On the passthrough path, a synchronous read or write gives the backing
    kiocb the backing file's own flags plus the FUSE kiocb's
    `BACKING_IOCB_MASK` (`NOWAIT|HIPRI|DSYNC|SYNC|APPEND`;
@@ -68,7 +69,8 @@ backing descriptor of dcfs's.
    `fs/fuse/file.c:fuse_fsync`: a FUSE_FSYNC (with `FUSE_FSYNC_FDATASYNC`
    unless `IOCB_SYNC`) before the write returns. `DirCacheFS::Fsync` answers
    it with an fsync or fdatasync of the shared descriptor, then makes the
-   cache durable.
+   cache durable. Pinned natively:
+   `test/qemu/guest/kernel_facts_test.cc:FuseRequestFactsTest.ASyncWriteIsFollowedByAnFsyncBeforeItReturns`.
 7. Nothing in the FUSE O_DIRECT path checks alignment
    (`fs/fuse/file.c:fuse_direct_IO`, `fuse_direct_io`, `__fuse_direct_read`;
    `mm/filemap.c:generic_file_read_iter`, `generic_file_direct_write`): a
