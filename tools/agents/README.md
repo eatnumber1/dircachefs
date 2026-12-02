@@ -1935,9 +1935,9 @@ time. The job still starts once (`formal/deferred_record.tla`): the run that
 removes the record starts the job, a run that finds the record gone is
 refused as cancelled, and neither a sweep's claim nor a refused run's reason
 is written over a record removed meanwhile (the folder's lock, `LOCK`, is
-held from a record's load to its write, and over the removal). That run
-removes its record when it passes every capacity check, and rewrites the
-reason when it is refused again. A
+held from a record's load to its write, and over the removal). A run a
+sweep started removes its record when it passes every capacity check, and
+rewrites the reason when it is refused again. A
 pool that has been removed from `pools.toml` admits the model (a model of no
 pool is admitted, an `api/` model of no pool is not: admission exits 3 and
 the run is refused), so the next sweep starts it. A re-run whose record was

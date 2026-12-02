@@ -15,14 +15,21 @@ stands for starts at most once.
   record gone is refused as cancelled and starts nothing.
 - A run that is refused for capacity rewrites the record's reason
   (`deferred_launch.update_reason`), which clears the claim.
-- `deferred_launch.py cancel ID` removes the record.
+- Four removals start nothing, and the model's `Cancel` stands for all
+  of them: `deferred_launch.py cancel ID`; the sweep's end of a record
+  whose entry is on no chain any more (`sweep`, "ended"); `_try`'s, when
+  the run cannot be started (`OSError`); and `foreman.py`'s
+  `drop_deferred_record`, when a run is refused for good or crashes in a
+  way foreman catches.
 
 The claim keeps a later sweep off the record for `CLAIM_SECONDS`. A run's
 wait for admission has no bound (F1305: a call into admission waits for
 the ledger's lock), so the claim bounds nothing, and the model lets a
 sweep start a run of the record whenever the sweep holds a copy of it:
 several runs of one record may be checking at once. Three runs are
-enough for every variant.
+enough for every variant: `"refusalWriteBack"` needs three (one that is
+refused, one that starts the job, and the one the next sweep starts),
+and `"sweepWriteBack"` and the design need two.
 
 ## The variants
 
@@ -50,10 +57,23 @@ enough for every variant.
 The record's contents: the model has only whether the file exists. Two
 writes of one record that both find it there are ordered by the lock and
 the later one stands, which changes when the record is next tried and
-never whether the job starts. A run's checks are one step, and a run that
-neither passes nor is refused (it dies) leaves the record as it is, as a
-run that never takes its next step does. The waiting set's reservations,
-which a sweep also starts, are admission's and have their own models.
+never whether the job starts. A run's checks are one step. A run that is
+killed before it can act leaves the record as it is, as a run that never
+takes its next step does; a run that crashes in a way foreman catches
+removes the record (`drop_deferred_record`), which is the model's
+`Cancel`. The waiting set's reservations, which a sweep also starts, are
+admission's and have their own models.
+
+Sweeps are not serialised (`sweep` takes no lock), and the model has one
+`sweep` variable. It stands for any number of sweeps at once: in
+`"recheck"` a claim depends only on whether the record exists when it is
+written under the lock, so two sweeps that load and then both claim reach
+the states of one sweep that loads and claims twice.
+
+`SweepClaim` starts the run in the claim's step, while `_try` calls
+`start` after `rewrite` has let the lock go. The two differ by a stutter:
+the run's next step needs the run to exist, and starting it touches
+nothing the other steps read.
 
 ## Invariants
 

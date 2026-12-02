@@ -78,7 +78,10 @@ RefuseWrite(r) == /\ pc[r] = "refusing"
                   /\ pc' = [pc EXCEPT ![r] = "refused"]
                   /\ UNCHANGED <<sweep, starts>>
 
-(* `deferred_launch.py cancel`: the record goes and nothing starts.      *)
+(* Every removal that starts nothing: `deferred_launch.py cancel`, the   *)
+(* sweep's end of a record whose entry is on no chain, _try's when the   *)
+(* run cannot be started, and foreman.py's drop_deferred_record on a     *)
+(* refusal for good or a crash it catches.                               *)
 Cancel == /\ file
           /\ file' = FALSE
           /\ UNCHANGED <<sweep, pc, starts>>
