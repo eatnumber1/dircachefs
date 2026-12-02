@@ -1,0 +1,29 @@
+Starting local Bazel server (9.2.0) and connecting to it...
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+.....F......
+======================================================================
+FAIL: test_invalid_record_beside_valid_readings_names_the_pool (__main__.EffortTest.test_invalid_record_beside_valid_readings_names_the_pool)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_effort_test.runfiles/_main/tools/agents/dashboard_lanes_effort_test.py", line 63, in test_invalid_record_beside_valid_readings_names_the_pool
+    self.assertEqual(
+AssertionError: Lists differ: ['Mixed pool: measured 40.0 points (2 readings, 2026-11[45 chars]00)'] != ['Mixed pool: unmeasurable: invalid history records']
+
+First differing element 0:
+'Mixed pool: measured 40.0 points (2 readings, 2026-11[44 chars]:00)'
+'Mixed pool: unmeasurable: invalid history records'
+
++ ['Mixed pool: unmeasurable: invalid history records']
+- ['Mixed pool: measured 40.0 points (2 readings, 2026-11-28T00:00:00+00:00 .. '
+-  '2026-11-28T02:00:00+00:00)']
+
+----------------------------------------------------------------------
+Ran 12 tests in 0.022s
+
+FAILED (failures=1)
+FAIL: //tools/agents:dashboard_lanes_effort_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_effort_test/test.log)
+//tools/agents:dashboard_lanes_effort_test                               FAILED in 0.5s
+  /home/russ/.cache/bazel/_bazel_russ/3f14fab94f3ec8fc5b1827901ba443ab/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_effort_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
