@@ -13,6 +13,9 @@
 // //test/qemu:ltp_locks_initramfs_test fails on from the built initramfs),
 // a case that could not be run, or one that produced no verdict.
 
+// include-cleaner attributes S_IXUSR, S_IXGRP and S_IXOTH to this header,
+// not <sys/stat.h>.
+#include <fcntl.h>
 #include <sys/stat.h>
 
 #include "test/qemu/guest/guest.h"
