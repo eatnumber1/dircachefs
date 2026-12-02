@@ -1,0 +1,78 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //test/qemu:kernel_facts_btrfs_commit_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-95
+exit: 3
+date: 2026-12-01T17:31:47-08:00
+---
+INFO: Invocation ID: a39f8e37-459a-40d2-b77e-dda5bc91b1e7
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //test/qemu:kernel_facts_btrfs_commit_test (0 packages loaded, 0 targets configured)
+Analyzing: target //test/qemu:kernel_facts_btrfs_commit_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //test/qemu:kernel_facts_btrfs_commit_test (0 packages loaded, 0 targets configured).
+[1 / 5] Compiling test/qemu/guest/kernel_facts_btrfs_commit_test.cc; 0s disk-cache, linux-sandbox
+[2 / 5] [Prepa] Linking test/qemu/kernel_facts_btrfs_commit_test_bin
+[2 / 5] Linking test/qemu/kernel_facts_btrfs_commit_test_bin; 1s disk-cache, linux-sandbox
+[3 / 5] [Prepa] Executing genrule //test/qemu:kernel_facts_btrfs_commit_test_initramfs
+[4 / 5] [Prepa] runfiles for //test/qemu:kernel_facts_btrfs_commit_test
+[5 / 6] Testing //test/qemu:kernel_facts_btrfs_commit_test; 1s local, disk-cache
+[5 / 6] Testing //test/qemu:kernel_facts_btrfs_commit_test; 9s local, disk-cache
+FAIL: //test/qemu:kernel_facts_btrfs_commit_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/975c8656c408aa21f706312261d218b7/execroot/_main/bazel-out/k8-fastbuild/testlogs/test/qemu/kernel_facts_btrfs_commit_test/test.log)
+[5 / 6] 1 / 1 tests, 1 failed; Testing //test/qemu:kernel_facts_btrfs_commit_test; 10s local, disk-cache
+INFO: From Testing //test/qemu:kernel_facts_btrfs_commit_test:
+==================== Test output for //test/qemu:kernel_facts_btrfs_commit_test:
+run-qemu.sh: guest timeout 1740 s (TEST_TIMEOUT 1800, TIMEOUT unset)
+boot: kernel 6.18.66-0-virt
+Running main() from gmock_main.cc
+[==========] Running 4 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 4 tests from BtrfsCommitFactsTest
+[ RUN      ] BtrfsCommitFactsTest.WaitingForTheRunningTransidDoesNotForceIt
+test/qemu/guest/kernel_facts_btrfs_commit_test.cc:252: Failure
+Expected: (after - before) < (absl::Seconds(kShortCommitSeconds - 1)), actual: 5.385624147s vs 4s
+
+[  FAILED  ] BtrfsCommitFactsTest.WaitingForTheRunningTransidDoesNotForceIt (5464 ms)
+[ RUN      ] BtrfsCommitFactsTest.ZeroDoesNotWaitForARunningTransaction
+test/qemu/guest/kernel_facts_btrfs_commit_test.cc:269: Failure
+Value of: Generation(root_)
+Expected: is OK and has a value that is equal to 12
+  Actual: 11
+
+[  FAILED  ] BtrfsCommitFactsTest.ZeroDoesNotWaitForARunningTransaction (26 ms)
+[ RUN      ] BtrfsCommitFactsTest.StartSyncForcesACommitAndStartsNoTransaction
+[       OK ] BtrfsCommitFactsTest.StartSyncForcesACommitAndStartsNoTransaction (31 ms)
+[ RUN      ] BtrfsCommitFactsTest.AnUnprivilegedUserMayForceAndAwaitACommit
+[       OK ] BtrfsCommitFactsTest.AnUnprivilegedUserMayForceAndAwaitACommit (20 ms)
+[----------] 4 tests from BtrfsCommitFactsTest (5616 ms total)
+
+[----------] Global test environment tear-down
+[==========] 4 tests from 1 test suite ran. (5641 ms total)
+[  PASSED  ] 2 tests.
+[  FAILED  ] 2 tests, listed below:
+[  FAILED  ] BtrfsCommitFactsTest.WaitingForTheRunningTransidDoesNotForceIt
+[  FAILED  ] BtrfsCommitFactsTest.ZeroDoesNotWaitForARunningTransaction
+
+ 2 FAILED TESTS
+COST cpu_us=67609 reads=0 writes=57 sectors_read=0 sectors_written=1424 flushes=10 dcfs_reads=0 dcfs_writes=14 dcfs_read_bytes=0 dcfs_write_bytes=147456 dcfs_vfs_reads=? dcfs_vfs_read_bytes=? dcfs_vfs_writes=? dcfs_vfs_write_bytes=?
+MEM total=156576 min_avail=84536 peak_used=72040 peak_cached=33696 peak_anon=1368 peak_shmem=33424 peak_ramdisks=0 peak_shmem_other=33424 peak_slab=15268 dcfs_hwm=0 top=run:470:8036 samples=40 up=7.40 reclaim_scans=0 slabs_scanned=0
+DCFS-TEST-EXIT=1
+[    7.851318] reboot: Restarting system
+run-qemu.sh: load-starved: the host had a task waiting for a CPU for 20% or more of this run's wall time (host CPU pressure 3.7 s (38% of the wall)): a timeout or a slow run here is the host's load
+
+run-qemu.sh: time: guest wall 9.5 s, host CPU 5.1 s (user 3.8, system 1.3), host CPU pressure 3.7 s (38% of the wall)
+run-qemu.sh: cost: dcfs CPU 0.068 s (context: no line for //test/qemu:kernel_facts_btrfs_commit_test in cpu_budgets.txt)
+run-qemu.sh: cost: disk I/O 0 reads, 57 writes, 0 sectors read, 1424 sectors written, 10 flushes; dcfs caused 0 reads (0 bytes), 14 writes (147456 bytes) (no line for //test/qemu:kernel_facts_btrfs_commit_test in io_budgets.txt)
+run-qemu.sh: guest memory: -m 192, MemTotal 152 MiB, peak in use 70 MiB, lowest MemAvailable 82 MiB
+== RESULT: FAIL (see /home/russ/.cache/bazel/_bazel_russ/975c8656c408aa21f706312261d218b7/execroot/_main/bazel-out/k8-fastbuild/testlogs/test/qemu/kernel_facts_btrfs_commit_test/test.outputs/serial.log; host CPU pressure 3.7 s (38% of the wall), IO pressure 0.2 s (3% of the wall)) [load-starved] ==
+================================================================================
+INFO: Found 1 test target...
+Target //test/qemu:kernel_facts_btrfs_commit_test up-to-date:
+  bazel-bin/test/qemu/kernel_facts_btrfs_commit_test
+INFO: Elapsed time: 29.172s, Critical Path: 26.54s
+INFO: 6 processes: 2 internal, 3 linux-sandbox, 2 local.
+INFO: Build completed, 1 test FAILED, 6 total actions
+//test/qemu:kernel_facts_btrfs_commit_test                               FAILED in 10.9s
+  /home/russ/.cache/bazel/_bazel_russ/975c8656c408aa21f706312261d218b7/execroot/_main/bazel-out/k8-fastbuild/testlogs/test/qemu/kernel_facts_btrfs_commit_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

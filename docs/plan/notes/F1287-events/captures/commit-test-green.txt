@@ -1,0 +1,64 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //test/qemu:kernel_facts_btrfs_commit_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-95
+exit: 0
+date: 2026-12-01T17:31:47-08:00
+---
+INFO: Invocation ID: 53f9f3f2-fd3e-4091-9aca-ecb18269bb2c
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //test/qemu:kernel_facts_btrfs_commit_test (4 packages loaded)
+Analyzing: target //test/qemu:kernel_facts_btrfs_commit_test (4 packages loaded, 6 targets configured)
+Analyzing: target //test/qemu:kernel_facts_btrfs_commit_test (4 packages loaded, 10 targets configured)
+
+Analyzing: target //test/qemu:kernel_facts_btrfs_commit_test (17 packages loaded, 13 targets configured)
+
+Analyzing: target //test/qemu:kernel_facts_btrfs_commit_test (50 packages loaded, 13 targets configured)
+
+Analyzing: target //test/qemu:kernel_facts_btrfs_commit_test (109 packages loaded, 609 targets configured)
+
+Analyzing: target //test/qemu:kernel_facts_btrfs_commit_test (119 packages loaded, 1625 targets configured)
+
+Analyzing: target //test/qemu:kernel_facts_btrfs_commit_test (151 packages loaded, 3505 targets configured)
+
+Analyzing: target //test/qemu:kernel_facts_btrfs_commit_test (154 packages loaded, 4772 targets configured)
+
+Analyzing: target //test/qemu:kernel_facts_btrfs_commit_test (171 packages loaded, 5449 targets configured)
+
+Analyzing: target //test/qemu:kernel_facts_btrfs_commit_test (178 packages loaded, 7809 targets configured)
+
+Analyzing: target //test/qemu:kernel_facts_btrfs_commit_test (179 packages loaded, 7996 targets configured)
+
+Analyzing: target //test/qemu:kernel_facts_btrfs_commit_test (179 packages loaded, 8176 targets configured)
+
+INFO: Analyzed target //test/qemu:kernel_facts_btrfs_commit_test (181 packages loaded, 8204 targets configured, 1 aspect application).
+[7 / 21] checking cached actions
+[22 / 171] [Prepa] Reticulating //test/qemu:mkmodules_bin build data [for tool]
+[29 / 175] checking cached actions
+[373 / 1,130] [Prepa] Writing script test/qemu/kernel_facts_btrfs_commit_lib.cppmap
+[397 / 1,131] checking cached actions
+[915 / 1,131] [Scann] Compiling test/qemu/guest/kernel_facts_btrfs_commit_test.cc
+[1,037 / 1,131] [Prepa] Compiling test/qemu/guest/kernel_facts_btrfs_commit_test.cc
+[1,127 / 1,131] Compiling test/qemu/guest/kernel_facts_btrfs_commit_test.cc; 0s disk-cache
+[1,127 / 1,131] Compiling test/qemu/guest/kernel_facts_btrfs_commit_test.cc; 1s disk-cache, linux-sandbox
+[1,127 / 1,131] Compiling test/qemu/guest/kernel_facts_btrfs_commit_test.cc; 5s disk-cache, linux-sandbox
+[1,128 / 1,131] checking cached actions
+[1,128 / 1,131] [Prepa] Linking test/qemu/kernel_facts_btrfs_commit_test_bin
+[1,128 / 1,131] Linking test/qemu/kernel_facts_btrfs_commit_test_bin; 0s disk-cache
+[1,128 / 1,131] Linking test/qemu/kernel_facts_btrfs_commit_test_bin; 0s disk-cache, linux-sandbox
+[1,129 / 1,131] checking cached actions
+[1,129 / 1,131] Executing genrule //test/qemu:kernel_facts_btrfs_commit_test_initramfs; 0s disk-cache, linux-sandbox
+[1,130 / 1,131] [Prepa] runfiles for //test/qemu:kernel_facts_btrfs_commit_test
+[1,131 / 1,132] Testing //test/qemu:kernel_facts_btrfs_commit_test; 0s local, disk-cache
+[1,131 / 1,132] Testing //test/qemu:kernel_facts_btrfs_commit_test; 11s local, disk-cache
+[1,131 / 1,132] Testing //test/qemu:kernel_facts_btrfs_commit_test; 22s local, disk-cache
+INFO: Found 1 test target...
+Target //test/qemu:kernel_facts_btrfs_commit_test up-to-date:
+  bazel-bin/test/qemu/kernel_facts_btrfs_commit_test
+INFO: Elapsed time: 95.024s, Critical Path: 52.32s
+INFO: 9 processes: 1123 action cache hit, 1 disk cache hit, 4 internal, 3 linux-sandbox, 2 local.
+INFO: Build completed successfully, 9 total actions
+//test/qemu:kernel_facts_btrfs_commit_test                               PASSED in 22.0s
+
+Executed 1 out of 1 test: 1 test passes.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

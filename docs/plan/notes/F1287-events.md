@@ -3,18 +3,21 @@
 Status: written by a writing worker (claude-sonnet-5-5) from kernel source
 read at Linux v6.18 and v6.12 and from one guest test. It has not been
 through the fact-check of
-[research notes](/docs/rules/process/research-notes-fact-checked.md); the
-head therefore carries no `Researched by:` line yet.
+[research notes](/docs/rules/process/research-notes-fact-checked.md) by a
+model of another family; the head therefore carries no `Researched by:` or
+`Fact-checked by:` line yet (the check `research_notes_fact_checked` fails a
+note with the first and not the second).
 
 Question: which event can the dcfs daemon wait on that says the backing
 filesystem (ext4, xfs, btrfs) finished a journal or transaction commit, or
-writeback; and does each rest on a documented API? The maintainer's rule: a
-kernel fact is relied on only when no documented API gives the feature, no
-redesign avoids it, and kernel-facts tests are built.
+writeback; and does each rest on a documented API? A kernel invariant dcfs
+relies on is pinned by a test
+([kernel invariants are pinned](/docs/rules/style/kernel-invariants-pinned.md),
+russ, 2026-10-18); the guest test below is that pin. No rule file says that
+a documented API must be preferred to a kernel fact, so this note claims no
+such ordering: it reports, per source, whether a documented API exists.
 
-This note replaces `.review/foreman/research.md` (a research report) and
-`.review/foreman/webfetch-check.md` (a check of it by web fetch, which counts
-for nothing). Every claim below was re-read by `git show vX:PATH` or
+Every claim below was re-read by `git show vX:PATH` or
 `git grep -n PATTERN vX -- PATH` in `~/Sources/linux` (tags v6.18 and v6.12;
 the working tree is 7.3-rc7 and was not used), or shown by the guest test of
 `test/qemu/guest/kernel_facts_btrfs_commit_test.cc`. A claim read in one
@@ -28,10 +31,11 @@ running transaction, without `BTRFS_IOC_START_SYNC`, if given the running
 transaction's id; given 0 it does not wait for a running transaction at all.
 The id comes from `BTRFS_IOC_FS_INFO` with `BTRFS_FS_INFO_FLAG_GENERATION`
 (no commit forced). None of the four ioctls checks a capability in the
-kernel source. Waiting does not change when the commit happens. Only the
-names of the ioctls are documented (a header with `#define`s and no
-description); the one documented API with text is the sysfs/`FS_INFO` flag
-comment. The guest test shows all of it.
+kernel source (v6.18; v6.12 for WAIT_SYNC only). Waiting does not change when
+the commit happens. Only the names of the ioctls are documented (a header with
+`#define`s and no description); the one documented API with text is the
+`FS_INFO` flag comment in the uapi header `include/uapi/linux/btrfs.h`. The
+guest test shows all of it.
 
 **B. ext4.** Fast commit is off on the filesystems the repository makes
 (its `mke2fs.conf` does not list `fast_commit`) and so on the guest's disks.
@@ -55,8 +59,9 @@ kernel's BPF documentation says they are not a stable ABI.
 
 `fs/btrfs/ioctl.c:btrfs_ioctl` dispatches `BTRFS_IOC_SYNC`,
 `BTRFS_IOC_START_SYNC`, `BTRFS_IOC_WAIT_SYNC` and `BTRFS_IOC_FS_INFO` with no
-`capable()` or `ns_capable()` check on any of the four (read in both
-versions). The file descriptor decides which filesystem.
+`capable()` or `ns_capable()` check on any of the four (read at v6.18; at
+v6.12 only `btrfs_ioctl_wait_sync` was re-read, the other three handlers
+were not). The file descriptor decides which filesystem.
 
 - `fs/btrfs/ioctl.c:btrfs_ioctl_wait_sync`: `u64 transid = 0;` (comment: "By
   default wait for the current transaction."), overwritten from the user
@@ -144,9 +149,12 @@ print format is `%pU: root=%llu(%s) gen=%llu`. It is emitted at four sites
 (`fs/btrfs/transaction.c:btrfs_commit_transaction`, `:cleanup_transaction`,
 `fs/btrfs/disk-io.c:warn_about_uncommitted_trans`, `:btrfs_cleanup_transaction`;
 the same four at v6.12), so it also fires for a transaction that was torn
-down, not committed. In `btrfs_commit_transaction` it is the last statement:
-the last-committed id is set and the waiters are woken before it fires, and
-`generation` can be the next transaction's (see above).
+down, not committed. In `btrfs_commit_transaction` it is traced after the
+last-committed id is set, the state is `COMPLETED` and the waiters are woken
+(`wake_up` of `commit_wait`); `btrfs_scrub_continue`, the reset of
+`current->journal_info` and the free of the handle follow it (v6.18). So a
+waiter can return before the event is traced, and `generation` can be the
+next transaction's (see above).
 
 ### Fsync and the event
 
@@ -160,9 +168,10 @@ fsync is durable with no transaction commit and no event; it falls back to
 - `include/uapi/linux/btrfs.h` (v6.18, v6.12): `BTRFS_IOC_SYNC` is
   `_IO(BTRFS_IOCTL_MAGIC, 8)`, `BTRFS_IOC_START_SYNC` is
   `_IOR(BTRFS_IOCTL_MAGIC, 24, __u64)`, `BTRFS_IOC_WAIT_SYNC` is
-  `_IOW(BTRFS_IOCTL_MAGIC, 22, __u64)`. No comment describes them: **only the
-  names exist.** `BTRFS_IOC_FS_INFO` is `_IOR(BTRFS_IOCTL_MAGIC, 31, ...)`;
-  the flag has the comment "Request information about filesystem generation".
+  `_IOW(BTRFS_IOCTL_MAGIC, 22, __u64)`. No comment describes them (the line above each `#define` is
+  another ioctl's): **only the names exist.** `BTRFS_IOC_FS_INFO` is `_IOR(BTRFS_IOCTL_MAGIC, 31, ...)`;
+  the flag has the comment "Request information about filesystem generation"
+  (read verbatim in both versions).
 - `Documentation/` of both versions names none of the ioctls, and
   `Documentation/filesystems/btrfs.rst` points to the external
   `https://btrfs.readthedocs.io` (not fetched, not read: unverified). No page
@@ -198,27 +207,41 @@ events; time is only a lower bound). The cases:
    running id, the commit event follows without waiting for the interval, and
    it starts no transaction when none runs.
 4. `AnUnprivilegedUserMayForceAndAwaitACommit`: a child with uid 1000 and no
-   groups gets 0 from `START_SYNC` and `WAIT_SYNC`.
+   groups gets the generation from `FS_INFO` and succeeds with `START_SYNC`
+   and `WAIT_SYNC`. It calls three of the four ioctls; `BTRFS_IOC_SYNC` is
+   not tried, so for it "no capability check" rests on the source alone.
 
-Failing first, with two deliberately wrong expectations (the wait is
-shorter than `commit - 1` seconds; the generation after the second change is
-`transid + 1`), `bazel test //test/qemu:kernel_facts_btrfs_commit_test`:
+The test pins existing kernel behaviour, so no code of dcfs failed first. What
+shows the test can fail is a run with two deliberately wrong expectations (the
+wait is shorter than `commit - 1` seconds; the generation after the second
+change is `transid + 1`), made with the final test source and then reverted:
+`bazel test //test/qemu:kernel_facts_btrfs_commit_test` fails two of the four
+tests, and the other two pass (the line numbers are those of that run's
+source, which is not committed).
 
-```text
-[ RUN      ] BtrfsCommitFactsTest.WaitingForTheRunningTransidDoesNotForceIt
-kernel_facts_btrfs_commit_test.cc:246: Failure
-Expected: (after - before) < (absl::Seconds(kShortCommitSeconds - 1)),
-  actual: 5.456360702s vs 4s
+```capture=docs/plan/notes/F1287-events/captures/commit-test-red.txt
+test/qemu/guest/kernel_facts_btrfs_commit_test.cc:252: Failure
+Expected: (after - before) < (absl::Seconds(kShortCommitSeconds - 1)), actual: 5.385624147s vs 4s
+
+[  FAILED  ] BtrfsCommitFactsTest.WaitingForTheRunningTransidDoesNotForceIt (5464 ms)
 [ RUN      ] BtrfsCommitFactsTest.ZeroDoesNotWaitForARunningTransaction
-kernel_facts_btrfs_commit_test.cc:264: Failure
+test/qemu/guest/kernel_facts_btrfs_commit_test.cc:269: Failure
+Value of: Generation(root_)
 Expected: is OK and has a value that is equal to 12
   Actual: 11
-2 FAILED TESTS (the other two passed)
-```text
+```
 
-With the right expectations all four cases pass (PASSED in 9.7 s; the
-guest's console shows no kernel warning). The run was done once; no repeat
-for flakiness was done (see "Unverified").
+With the right expectations all four cases pass, in a run that was executed,
+not served from the cache (Bazel's line shows `Testing ...; 22s local`; the
+capture holds all of Bazel's output):
+
+```capture=docs/plan/notes/F1287-events/captures/commit-test-green.txt
+//test/qemu:kernel_facts_btrfs_commit_test                               PASSED in 22.0s
+```
+
+The passing run was done once; no repeat for flakiness was done (see
+"Unverified"). Bazel's output for a passing test does not include the guest's
+console, so this note does not say whether the guest logged a kernel warning.
 
 ## Question B: ext4
 
@@ -232,16 +255,22 @@ return (only the `goto`s `start_journal_io` and `restart_loop`), so the event
 also fires after the journal aborted (`jbd2_journal_abort` is called from
 inside it); it does not say the commit succeeded.
 `fs/jbd2/journal.c:kjournald2` commits only when `j_commit_sequence` differs
-from `j_commit_request`; the timer sets a request only for a running
-transaction, so an idle journal emits nothing. Paths that make data durable
-without it (v6.18; the same code at v6.12):
+from `j_commit_request`. The commit timer (`commit_timeout`) only wakes
+`kjournald2`; the thread then sets `j_commit_request` itself, for the running
+transaction and only when its `t_expires` has passed. With no running
+transaction nothing sets a request, so an idle journal emits nothing. Paths
+that make data durable without it (v6.18; where v6.12 differs, the text says
+so):
 
 1. **Fast commit.** `fs/ext4/fsync.c:ext4_sync_file` calls
    `ext4_fsync_journal`, which for a regular file calls
    `fs/ext4/fast_commit.c:ext4_fc_commit`. With the
    `EXT4_MOUNT2_JOURNAL_FAST_COMMIT` option it takes
    `jbd2_fc_begin_commit`, writes the fast-commit blocks, waits
-   (`jbd2_fc_wait_bufs`) and ends with `jbd2_fc_end_commit`; the running
+   (`jbd2_fc_wait_bufs`) and ends with `jbd2_fc_end_commit`. (v6.12 differs:
+   its `ext4_fc_commit` has no I/O-priority code, and its
+   `jbd2_fc_begin_commit` also calls `jbd2_journal_lock_updates`. Neither
+   changes when `jbd2_end_commit` fires: still not on this path.) The running
    transaction stays running and is committed in full later (by the commit
    timer, a full area, or an ineligible change:
    `Documentation/filesystems/ext4/journal.rst`, section "Journal (jbd2)":
@@ -258,20 +287,29 @@ without it (v6.18; the same code at v6.12):
    `jbd2_fc_begin_commit` returns `-EALREADY` and `ext4_fc_commit` returns 0
    after a `SKIPPED` stop event. In both, `fdatasync` of an overwrite whose
    transaction is committed is made durable by `ext4_sync_file`'s
-   `blkdev_issue_flush` (`needs_barrier` is set because
-   `jbd2_trans_will_send_data_barrier` is false for a committed transaction):
-   no jbd2 event.
+   `blkdev_issue_flush`: `fs/ext4/fsync.c:ext4_fsync_journal` sets
+   `needs_barrier` only when `JBD2_BARRIER` is in `journal->j_flags` (the
+   default; the `nobarrier` mount option clears it, and then no flush is
+   issued at all) and `jbd2_trans_will_send_data_barrier` is false, which it is
+   for a committed transaction. No jbd2 event.
 3. **No journal.** `ext4_fsync_nojournal` writes the buffers and flushes: no
    jbd2 event at all.
 4. **Direct I/O with `O_DSYNC`.** `fs/iomap/direct-io.c:iomap_dio_bio_iter`
-   sends a pure overwrite as `REQ_FUA` when the device supports FUA or has
-   no volatile cache, and `iomap_dio_rw` then clears `IOMAP_DIO_NEED_SYNC`,
-   so `ext4_sync_file` is not called. Needed: `IOMAP_DIO_WRITE_THROUGH`, set
-   only for `O_DSYNC` (not `O_SYNC`: `IOCB_SYNC`), and no `IOMAP_F_DIRTY`
-   (`fs/ext4/inode.c:ext4_inode_datasync_dirty`). ext4 uses it
+   sends a pure overwrite as `REQ_FUA`, and `iomap_dio_rw` then clears
+   `IOMAP_DIO_NEED_SYNC`, so `ext4_sync_file` is not called. At v6.18 the
+   conditions are: the mapping is `IOMAP_MAPPED` and not `IOMAP_F_NEW`, and
+   `fs/iomap/direct-io.c:iomap_dio_can_use_fua` holds: neither
+   `IOMAP_F_SHARED` nor `IOMAP_F_DIRTY` is set, `IOMAP_DIO_WRITE_THROUGH` is
+   set, and the device has no volatile write cache or supports FUA
+   (`bdev_write_cache`, `bdev_fua`). `IOMAP_DIO_WRITE_THROUGH` is set only for
+   `O_DSYNC`, not `O_SYNC` (`IOCB_SYNC`). `IOMAP_F_DIRTY` comes from
+   `fs/ext4/inode.c:ext4_inode_datasync_dirty`. v6.12 has the same
+   conditions inline in `iomap_dio_bio_iter` (`use_fua`, under
+   `iomap->type == IOMAP_MAPPED` after the `IOMAP_F_NEW` test). ext4 uses it
    (`fs/ext4/file.c:ext4_dio_write_iter`, `iomap_dio_rw`), as does xfs
-   (`fs/xfs/xfs_file.c:xfs_file_dio_write_aligned`). v6.12 has the same
-   decision in `iomap_dio_bio_iter` as `use_fua`.
+   (`fs/xfs/xfs_file.c:xfs_file_dio_write_aligned`); xfs
+   reports `IOMAP_F_SHARED` for a copy-on-write mapping
+   (`fs/xfs/xfs_iomap.c`, v6.18), which rules FUA out there.
 5. **`sync_fs`.** `fs/ext4/super.c:ext4_sync_fs` starts and waits for a full
    commit (`jbd2_journal_start_commit`, `jbd2_log_wait_commit`), so it does
    emit the event (when a transaction has something to commit).
@@ -281,7 +319,10 @@ without it (v6.18; the same code at v6.12):
 `fs/ext4/super.c` sets `EXT4_MOUNT2_JOURNAL_FAST_COMMIT` when the
 `fast_commit` feature is in the superblock (the guard
 `ext4_has_feature_fast_commit`), and clears it for
-`data=journal` and for a mount with no journal. `Documentation` says "This
+`data=journal` and for a mount with no journal. With `CONFIG_EXT4_DEBUG` the
+mount option `fc_debug_force` (`fs/ext4/super.c:Opt_fc_debug_force`) sets the
+same option; no mount in `test/` or `dcfs/` passes it (searched), and whether
+the guest kernel has `CONFIG_EXT4_DEBUG` was not read. `Documentation` says "This
 feature needs to be enabled at mkfs time"
 (`Documentation/filesystems/ext4/journal.rst`, v6.18). The repository's
 `third_party/e2fsprogs/mke2fs.conf` lists the ext4 features
@@ -338,12 +379,21 @@ known to this note.
   (`Documentation/admin-guide/xfs.rst`, default 3000 = 30 s), and when
   `xfs_log_need_covered` says so it logs a dummy superblock transaction
   (`xfs_sync_sb`) to cover the log; those produce callbacks and so the event,
-  at most twice after activity, until the log is covered. A covered idle log
-  emits none. (Inferred from the code; not run.)
+  at most twice after activity, until the log is covered. Once the log is
+  covered, `xfs_log_need_covered` is false and the worker takes its other
+  branch, `xfs_log_force(mp, 0)`, which writes out an iclog only if something
+  is pending, so a covered idle log emits none. (Inferred from the code; the
+  "twice" is not traced through the covering states; not run.)
 - Failure: `xlog_ioend_work` forces a shutdown on an I/O error and still calls
-  `xlog_state_done_syncing`, which reaches `xlog_state_do_callback`, which
-  loops over `xlog_state_do_iclog_callbacks` even when the log is shut down;
-  the event may therefore fire after a failed log write (inferred, not run).
+  `xlog_state_done_syncing`, but that does not set `XLOG_STATE_DONE_SYNC` on a
+  shut-down log, so the iclog whose write failed stays `XLOG_STATE_SYNCING`;
+  `xlog_state_iodone_process_iclog` stops at a `SYNCING` iclog, so the event
+  is not traced for it. Its callbacks run through
+  `xlog_state_shutdown_callbacks` (from `xlog_force_shutdown`), which calls
+  `xlog_cil_process_committed` and does not trace `xlog_iclog_callbacks_done`.
+  The event can still fire for another iclog that had already reached
+  `DONE_SYNC`. Same at v6.12 (read by the kernel check from the code; not
+  run).
 - `fs/xfs/xfs_file.c:xfs_file_fsync` makes data durable by a log force when
   the inode has a log item, and by `blkdev_issue_flush` when no log force
   happened (an overwrite under `fdatasync`/`O_DSYNC`): then no iclog event.
@@ -449,8 +499,9 @@ unless a cell says otherwise.
   `https://btrfs.readthedocs.io`.
 - The behaviour after a btrfs abort and the "waiter released with no commit"
   case (code reading only; no fault injection was run in a guest).
-- The xfs idle-covering events and the event after a failed log write
-  (inferred from the code, not run).
+- The xfs idle-covering events, including the "at most twice" count, and the
+  absence of the event for the iclog whose write failed (read from the code,
+  not run).
 - `btrfs_reconfigure` and `start_transaction` were read at v6.18; the
   reconfigure call to `sync_filesystem` and the thread wake were also seen at
   v6.12, `start_transaction`'s `BTRFS_FS_ERROR` test was not re-read there.
