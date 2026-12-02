@@ -1,0 +1,2 @@
+2026-12-01	F1290	14	rules-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/process/rules-review.md	docs/rules/process/evidence-from-captures.md:40	the dropped max(1, N) is dated to Church's 2026-11-27 reading, and F1252 credits Main with a drop Main left conditional	no	fixed a59fcfdeb
+2026-12-01	F1290	14	rules-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/agents/rules-homed-once.md	docs/rules/process/reviewed-slices.md:162	3a restates evidence-from-captures' count and its exemption, a copy that already drifted once	no	fixed a59fcfdeb

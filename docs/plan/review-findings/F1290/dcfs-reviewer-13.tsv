@@ -1,0 +1,1 @@
+2026-12-01	F1290	13	dcfs-reviewer/claude-opus-5-5/default	blocker	correctness		docs/rules/process/reviewed-slices.md:162	"count grows by one and an earlier one stays" is false when the change had no tests-only commit (limit max(1, N) stays 1)	no	fixed 44535a20b

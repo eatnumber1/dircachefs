@@ -1,0 +1,5 @@
+2026-12-01	F1290	14	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	commit-hygiene	docs/rules/process/reviewed-slices.md		44535a20b's body says "two long lines are wrapped", but the patch wraps no line over 80 columns	no	fixed a59fcfdeb
+2026-12-01	F1290	14	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	docs		docs/rules/process/reviewed-slices.md:151	says foreman runs test_first_tool after each round without citing where that is stated	no	fixed a59fcfdeb
+2026-12-01	F1290	14	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	docs	docs/rules/style/prose-style.md	docs/plan/followups/F1251.tsv:1	"as one does that commits the split's red capture" has no clear antecedent for "one"	no	fixed a59fcfdeb
+2026-12-01	F1290	14	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	docs	docs/rules/style/prose-style.md	docs/rules/process/evidence-from-captures.md:45	the list of tests-only commits can read a slice's first as one a fix round adds	no	fixed a59fcfdeb
+2026-12-01	F1290	14	dcfs-style-reviewer/claude-sonnet-5-5/default	remark	commit-hygiene			fd3b7f16a and df65f071e cite Main's message numbers; style-only in reviewed messages, stand	no	noted

@@ -1,0 +1,2 @@
+2026-12-01	F1290	12	rules-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/style/cite-by-symbol.md	docs/rules/process/evidence-from-captures.md:60	backs: FILE:LINE goes stale unchecked; Main gave file:line only as an example; the path clause is unmarked reading	could	fixed ef387ef30
+2026-12-01	F1290	12	rules-reviewer/claude-opus-5-5/default	blocker	commit-hygiene	docs/rules/process/reviewed-slices.md		df65f071e's body cites a row F1131 that does not exist and no later Corrections paragraph names it	no	fixed ef387ef30

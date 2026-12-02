@@ -1,0 +1,1 @@
+2026-12-01	F1290	14	dcfs-reviewer/claude-opus-5-5/default	blocker	correctness	docs/rules/process/rules-review.md	docs/rules/process/evidence-from-captures.md:56	"a note's reproduction" is beyond Main's ruling yet credited to Main, and lets a change add an uncounted failing capture	no	fixed a59fcfdeb

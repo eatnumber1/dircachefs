@@ -1,0 +1,2 @@
+2026-12-01	F1290	12	dcfs-reviewer/claude-opus-5-5/default	blocker	correctness		docs/rules/process/reviewed-slices.md:147	split needs the tip's tree unchanged yet its red capture is a committed file, and a refused change may already hold its one capture	no	fixed ef387ef30
+2026-12-01	F1290	12	dcfs-reviewer/claude-opus-5-5/default	blocker	style-other	docs/rules/style/cite-by-symbol.md	docs/rules/process/evidence-from-captures.md:58	backs: FILE:LINE cites this repository by line in a committed capture, with no stated exception	could	fixed ef387ef30

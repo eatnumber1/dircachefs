@@ -1,0 +1,1 @@
+2026-12-01	F1290	13	rules-reviewer/claude-opus-5-5/default	blocker	correctness	docs/rules/process/rules-review.md	docs/rules/process/reviewed-slices.md:161	split's count sentence is false for a change with no tests-only commit, contradicting F1252's max(1, N); unmarked reading	no	fixed 44535a20b
