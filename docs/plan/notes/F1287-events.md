@@ -31,11 +31,11 @@ running transaction, without `BTRFS_IOC_START_SYNC`, if given the running
 transaction's id; given 0 it does not wait for a running transaction at all.
 The id comes from `BTRFS_IOC_FS_INFO` with `BTRFS_FS_INFO_FLAG_GENERATION`
 (no commit forced). None of the four ioctls checks a capability in the
-kernel source (v6.18; v6.12 for WAIT_SYNC only). Waiting does not change when
-the commit happens. Only the names of the ioctls are documented (a header with
-`#define`s and no description); the one documented API with text is the
-`FS_INFO` flag comment in the uapi header `include/uapi/linux/btrfs.h`. The
-guest test shows all of it.
+kernel source (v6.18 and v6.12, all four handlers). Waiting does not change
+when the commit happens. Only the names of the ioctls are documented (a
+header with `#define`s and no description); the one documented API with text
+is the `FS_INFO` flag comment in the uapi header
+`include/uapi/linux/btrfs.h`. The guest test shows all of it.
 
 **B. ext4.** Fast commit is off on the filesystems the repository makes
 (its `mke2fs.conf` does not list `fast_commit`) and so on the guest's disks.
@@ -55,13 +55,15 @@ kernel's BPF documentation says they are not a stable ABI.
 
 ## Question A: btrfs
 
-### What each ioctl does (v6.18 and v6.12, same code)
+### What each ioctl does (v6.18 and v6.12)
 
 `fs/btrfs/ioctl.c:btrfs_ioctl` dispatches `BTRFS_IOC_SYNC`,
 `BTRFS_IOC_START_SYNC`, `BTRFS_IOC_WAIT_SYNC` and `BTRFS_IOC_FS_INFO` with no
-`capable()` or `ns_capable()` check on any of the four (read at v6.18; at
-v6.12 only `btrfs_ioctl_wait_sync` was re-read, the other three handlers
-were not). The file descriptor decides which filesystem.
+`capable()` or `ns_capable()` check on any of the four. The dispatch and the
+handlers `btrfs_ioctl_start_sync`, `btrfs_ioctl_wait_sync` and
+`btrfs_ioctl_fs_info` were read at both v6.18 and v6.12 and have none; the
+`BTRFS_IOC_SYNC` case of `btrfs_ioctl` has none at either version. The file
+descriptor decides which filesystem.
 
 - `fs/btrfs/ioctl.c:btrfs_ioctl_wait_sync`: `u64 transid = 0;` (comment: "By
   default wait for the current transaction."), overwritten from the user
@@ -215,14 +217,21 @@ events; time is only a lower bound). The cases:
 The test pins existing kernel behaviour, so no code of dcfs failed first. What
 shows the test can fail is a run with two deliberately wrong expectations (the
 wait is shorter than `commit - 1` seconds; the generation after the second
-change is `transid + 1`), made with the final test source and then reverted:
-`bazel test //test/qemu:kernel_facts_btrfs_commit_test` fails two of the four
-tests, and the other two pass (the line numbers are those of that run's
-source, which is not committed).
+change is `transid + 1`). The run was made on the test source of commit
+865627f3e (the source of the tip) with those two lines changed
+(`EXPECT_GE` to `EXPECT_LT` at line 250, `IsOkAndHolds(transid)` to
+`IsOkAndHolds(transid + 1)` at line 267) and the change then reverted, so the
+line numbers are those of that run and the mutated source is not committed.
+`bazel test --nocache_test_results //test/qemu:kernel_facts_btrfs_commit_test`
+fails two of the four tests, and the other two pass. The capture was written
+by a shell script that writes the header, then appends the output of the
+Bazel command (a redirection, not a hand edit), on 2026-12-01 at 18:56
+(-08:00); the guest console's carriage returns were
+removed in that pipeline with `tr -d '\r'` and nothing else was changed.
 
 ```capture=docs/plan/notes/F1287-events/captures/commit-test-red.txt
 [ RUN      ] BtrfsCommitFactsTest.ZeroDoesNotWaitForARunningTransaction
-test/qemu/guest/kernel_facts_btrfs_commit_test.cc:269: Failure
+test/qemu/guest/kernel_facts_btrfs_commit_test.cc:267: Failure
 Value of: Generation(root_)
 Expected: is OK and has a value that is equal to 12
   Actual: 11
@@ -239,11 +248,14 @@ the 4 s bound; the summary names both:
 ```
 
 With the right expectations all four cases pass, in a run that was executed,
-not served from the cache (Bazel's line shows `Testing ...; 22s local`; the
-capture holds all of Bazel's output):
+not served from the cache (`--nocache_test_results`; Bazel's line shows
+`Testing ...; 9s disk-cache, local`; the capture holds all of Bazel's output).
+It is a separate run, made at 19:23 on the same day on the tip's test source
+(865627f3e) with only `docs/testing.md` changed, with the same carriage
+return removal:
 
 ```capture=docs/plan/notes/F1287-events/captures/commit-test-green.txt
-//test/qemu:kernel_facts_btrfs_commit_test                               PASSED in 22.0s
+//test/qemu:kernel_facts_btrfs_commit_test                               PASSED in 9.6s
 ```
 
 The passing run was done once; no repeat for flakiness was done (see
@@ -399,8 +411,9 @@ known to this note.
   `xlog_state_shutdown_callbacks` (from `xlog_force_shutdown`), which calls
   `xlog_cil_process_committed` and does not trace `xlog_iclog_callbacks_done`.
   The event can still fire for another iclog that had already reached
-  `DONE_SYNC`. Same at v6.12 (read by the kernel check from the code; not
-  run).
+  `DONE_SYNC`. Same at v6.12 (`fs/xfs/xfs_log.c:xlog_ioend_work`,
+  `xlog_state_done_syncing`, `xlog_state_iodone_process_iclog` and
+  `xlog_state_shutdown_callbacks` read at v6.12 and v6.18; not run).
 - `fs/xfs/xfs_file.c:xfs_file_fsync` makes data durable by a log force when
   the inode has a log item, and by `blkdev_issue_flush` when no log force
   happened (an overwrite under `fdatasync`/`O_DSYNC`): then no iclog event.
@@ -513,7 +526,8 @@ unless a cell says otherwise.
   reconfigure call to `sync_filesystem` and the thread wake were also seen at
   v6.12, `start_transaction`'s `BTRFS_FS_ERROR` test was not re-read there.
 - A repeat of the guest test for flakiness (one passing run only).
-- That Alpine's linux-virt 6.18.59 is the same as the v6.18 tag in the code
+- That Alpine's linux-virt 6.18.66-0-virt (the guest's `uname`, in
+  `commit-test-red.txt`) is the same as the v6.18 tag in the code
   read here (the tree and the Alpine package differ by stable patches).
 - Whether the maintainer's production ext4 disks have `fast_commit`.
 - Poll support of `/sys/fs/btrfs`, `/sys/fs/xfs` files beyond the absence of
