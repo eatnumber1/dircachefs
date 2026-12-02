@@ -1,0 +1,484 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=errors --nocache_test_results --test_summary=short --test_filter=BurstWalkTest //tools/agents:admission_test
+cwd: /tmp/claude-1000/-home-russ-Sources-dircachefs/e1064f16-88ad-474f-b8c1-95ae908c5b68/scratchpad/wt-base
+code: 0f7459ddc with tools/agents/admission_test.py of 9c48fc7c6
+exit: 3
+date: 2026-12-02T00:18:05Z
+---
+INFO: Invocation ID: cc355b50-3739-4d44-b328-e32c41f83826
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:admission_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:admission_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:admission_test (0 packages loaded, 8 targets configured).
+[10 / 11] Testing //tools/agents:admission_test; 0s linux-sandbox
+[10 / 11] Testing //tools/agents:admission_test; 6s disk-cache, linux-sandbox
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+INFO: From Testing //tools/agents:admission_test:
+==================== Test output for //tools/agents:admission_test:
+......................FFFFEE.....................................................................................................EEE.EEEEEEEEEE.EEEEEE....EEEEEEEEEEEE......................................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report}
+                         ...
+admission_test.py: error: unrecognized arguments: --join
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report}
+                         ...
+admission_test.py: error: unrecognized arguments: --no 2026-11-04T12:00:00+00:00
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report}
+                         ...
+admission_test.py: error: unrecognized arguments: --no x
+............................................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+.....
+======================================================================
+ERROR: test_sharing_changes_no_decision (__main__.BurstWalkTest.test_sharing_changes_no_decision)
+The walk decides as one that reads everything again for each
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 3957, in test_sharing_changes_no_decision
+    mock.patch.object(admission, "_probe", whole):
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/unittest/mock.py", line 1467, in __enter__
+    original, local = self.get_original()
+                      ^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/unittest/mock.py", line 1437, in get_original
+    raise AttributeError(
+AttributeError: <module 'admission' from '/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission.py'> does not have the attribute '_probe'
+
+======================================================================
+ERROR: test_unreadable_readings_are_unreadable_for_each_entry (__main__.BurstWalkTest.test_unreadable_readings_are_unreadable_for_each_entry)
+A pool's readings that cannot be read are not kept as read.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 3962, in test_unreadable_readings_are_unreadable_for_each_entry
+    history = admission.WalkHistory(
+              ^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'admission' has no attribute 'WalkHistory'
+
+======================================================================
+ERROR: test_a_turn_is_admitted_within_its_allowance (__main__.QuotaLineCoordinatorTest.test_a_turn_is_admitted_within_its_allowance)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2854, in test_a_turn_is_admitted_within_its_allowance
+    judged(LINE_WEEK, [line_reading(59, 84)], True))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_a_turn_over_its_allowance_is_refused (__main__.QuotaLineCoordinatorTest.test_a_turn_over_its_allowance_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2859, in test_a_turn_over_its_allowance_is_refused
+    why = judged(LINE_WEEK, [line_reading(60, 84)], True)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_the_allowance_does_not_pass_line_end (__main__.QuotaLineCoordinatorTest.test_the_allowance_does_not_pass_line_end)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2864, in test_the_allowance_does_not_pass_line_end
+    judged(LINE_WEEK, [line_reading(99.5, 1)], True))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_a_refusal_says_when_the_earlier_line_opens (__main__.QuotaLineEarlyTest.test_a_refusal_says_when_the_earlier_line_opens)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2960, in test_a_refusal_says_when_the_earlier_line_opens
+    why = judged(self.EARLY, [line_reading(60, 84)])
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_an_early_end_that_cannot_be_is_refused_on_its_own_pool (__main__.QuotaLineEarlyTest.test_an_early_end_that_cannot_be_is_refused_on_its_own_pool)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2965, in test_an_early_end_that_cannot_be_is_refused_on_its_own_pool
+    why = judged(dict(LINE_WEEK, line_early_hours=bad),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_the_line_is_at_its_end_from_then_to_the_reset (__main__.QuotaLineEarlyTest.test_the_line_is_at_its_end_from_then_to_the_reset)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2953, in test_the_line_is_at_its_end_from_then_to_the_reset
+    self.assertIsNone(judged(self.EARLY, [line_reading(99, left)]))
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_the_line_rises_over_the_shortened_window (__main__.QuotaLineEarlyTest.test_the_line_rises_over_the_shortened_window)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2946, in test_the_line_rises_over_the_shortened_window
+    self.assertIsNotNone(judged(LINE_WEEK, rows))
+                         ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_a_negative_offset_lowers_it (__main__.QuotaLineOffsetTest.test_a_negative_offset_lowers_it)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2913, in test_a_negative_offset_lowers_it
+    self.assertIsNone(judged(LINE_WEEK, rows))
+                      ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_an_offset_adds_to_a_turns_allowance (__main__.QuotaLineOffsetTest.test_an_offset_adds_to_a_turns_allowance)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2918, in test_an_offset_adds_to_a_turns_allowance
+    self.assertIsNotNone(judged(LINE_WEEK, rows, True))
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_an_offset_does_not_pass_line_end (__main__.QuotaLineOffsetTest.test_an_offset_does_not_pass_line_end)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2925, in test_an_offset_does_not_pass_line_end
+    judged(dict(LINE_WEEK, line_offset=50), rows))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_an_offset_raises_the_line_for_a_workers_job (__main__.QuotaLineOffsetTest.test_an_offset_raises_the_line_for_a_workers_job)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2903, in test_an_offset_raises_the_line_for_a_workers_job
+    self.assertIsNotNone(judged(LINE_WEEK, rows))
+                         ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_an_offset_that_is_no_number_refuses_its_own_pool (__main__.QuotaLineOffsetTest.test_an_offset_that_is_no_number_refuses_its_own_pool)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2928, in test_an_offset_that_is_no_number_refuses_its_own_pool
+    why = judged(dict(LINE_WEEK, line_offset="high"),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_a_turn_twenty_five_over_is_admitted_this_week_only (__main__.QuotaLineRaisedAllowanceTest.test_a_turn_twenty_five_over_is_admitted_this_week_only)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2885, in test_a_turn_twenty_five_over_is_admitted_this_week_only
+    self.assertIsNone(judged(LINE_WEEK, rows, True, this_week))
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_a_daily_pool_is_not_paced (__main__.QuotaLineShortWindowTest.test_a_daily_pool_is_not_paced)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2985, in test_a_daily_pool_is_not_paced
+    judged(LINE_DAILY, [line_reading(97, 23)]))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_a_reading_with_no_reset_is_not_paced (__main__.QuotaLineShortWindowTest.test_a_reading_with_no_reset_is_not_paced)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2996, in test_a_reading_with_no_reset_is_not_paced
+    judged(LINE_WEEK, [line_reading(50, None)]))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_a_session_pool_is_not_paced (__main__.QuotaLineShortWindowTest.test_a_session_pool_is_not_paced)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2981, in test_a_session_pool_is_not_paced
+    judged(LINE_SESSION, [line_reading(97, 4.9)]))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_a_used_up_short_window_is_refused (__main__.QuotaLineShortWindowTest.test_a_used_up_short_window_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2988, in test_a_used_up_short_window_is_refused
+    self.assertIn("used up", judged(LINE_SESSION, [line_reading(100, 3)]))
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_a_used_up_short_window_that_ended_admits (__main__.QuotaLineShortWindowTest.test_a_used_up_short_window_that_ended_admits)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2992, in test_a_used_up_short_window_that_ended_admits
+    judged(LINE_SESSION, [line_reading(100, -0.1)]))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_a_zero_length_window_is_not_paced (__main__.QuotaLineShortWindowTest.test_a_zero_length_window_is_not_paced)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 3001, in test_a_zero_length_window_is_not_paced
+    judged(pool, [line_reading(50, 84)]))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_a_reading_not_yet_taken_is_not_read (__main__.QuotaLineWorkerTest.test_a_reading_not_yet_taken_is_not_read)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2823, in test_a_reading_not_yet_taken_is_not_read
+    self.assertIsNone(judged(LINE_WEEK, [later]))
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_a_stale_reading_refuses_its_own_pool (__main__.QuotaLineWorkerTest.test_a_stale_reading_refuses_its_own_pool)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2837, in test_a_stale_reading_refuses_its_own_pool
+    why = judged(LINE_WEEK, [line_reading(10, 84, age_minutes=25 * 60)])
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_a_window_start_admits (__main__.QuotaLineWorkerTest.test_a_window_start_admits)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2812, in test_a_window_start_admits
+    judged(LINE_WEEK, [line_reading(0, 168)]))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_an_ended_window_is_a_new_one_at_zero (__main__.QuotaLineWorkerTest.test_an_ended_window_is_a_new_one_at_zero)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2819, in test_an_ended_window_is_a_new_one_at_zero
+    judged(LINE_WEEK, [line_reading(100, -1)]))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_at_the_line_is_admitted (__main__.QuotaLineWorkerTest.test_at_the_line_is_admitted)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2802, in test_at_the_line_is_admitted
+    judged(LINE_WEEK, [line_reading(49.5, 84)]))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_never_over_line_end (__main__.QuotaLineWorkerTest.test_never_over_line_end)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2846, in test_never_over_line_end
+    why = judged(LINE_WEEK, [line_reading(99.5, 0.01)])
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_no_reading_admits (__main__.QuotaLineWorkerTest.test_no_reading_admits)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2815, in test_no_reading_admits
+    self.assertIsNone(judged(LINE_WEEK, []))
+                      ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_of_two_readings_taken_at_once_the_later_listed_judges (__main__.QuotaLineWorkerTest.test_of_two_readings_taken_at_once_the_later_listed_judges)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2833, in test_of_two_readings_taken_at_once_the_later_listed_judges
+    self.assertIsNotNone(judged(LINE_WEEK, rows))
+                         ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_over_the_line_is_refused_and_says_when_it_opens (__main__.QuotaLineWorkerTest.test_over_the_line_is_refused_and_says_when_it_opens)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2805, in test_over_the_line_is_refused_and_says_when_it_opens
+    why = judged(LINE_WEEK, [line_reading(60, 84)])
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_the_latest_reading_judges (__main__.QuotaLineWorkerTest.test_the_latest_reading_judges)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2827, in test_the_latest_reading_judges
+    self.assertIsNone(judged(LINE_WEEK, rows))
+                      ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_under_the_line_is_admitted (__main__.QuotaLineWorkerTest.test_under_the_line_is_admitted)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2798, in test_under_the_line_is_admitted
+    judged(LINE_WEEK, [line_reading(40, 84)]))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_used_up_is_refused_whatever_the_line (__main__.QuotaLineWorkerTest.test_used_up_is_refused_whatever_the_line)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2842, in test_used_up_is_refused_whatever_the_line
+    why = judged(LINE_WEEK, [line_reading(100, 1)])
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2767, in judged
+    pool, admission.line_reading(history, pool["name"], now),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: line_reading() takes 2 positional arguments but 3 were given
+
+======================================================================
+FAIL: test_a_walk_copies_no_breach_record (__main__.BurstWalkTest.test_a_walk_copies_no_breach_record)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 3925, in test_a_walk_copies_no_breach_record
+    self.assertEqual(self.walk_counts(6)["breaches"], 0)
+AssertionError: 6 != 0
+
+======================================================================
+FAIL: test_a_walk_lists_the_processes_no_more_for_more_entries (__main__.BurstWalkTest.test_a_walk_lists_the_processes_no_more_for_more_entries)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 3917, in test_a_walk_lists_the_processes_no_more_for_more_entries
+    self.assertEqual(self.walk_counts(6)["proc"],
+AssertionError: 6 != 2
+
+======================================================================
+FAIL: test_a_walk_parses_the_history_no_more_for_more_entries (__main__.BurstWalkTest.test_a_walk_parses_the_history_no_more_for_more_entries)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 3921, in test_a_walk_parses_the_history_no_more_for_more_entries
+    self.assertEqual(self.walk_counts(6)["times"],
+AssertionError: 3276 != 1092
+
+======================================================================
+FAIL: test_a_walk_reads_the_history_file_once (__main__.BurstWalkTest.test_a_walk_reads_the_history_file_once)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 3914, in test_a_walk_reads_the_history_file_once
+    self.assertEqual(self.walk_counts(6)["history"], 1)
+AssertionError: 6 != 1
+
+----------------------------------------------------------------------
+Ran 253 tests in 5.302s
+
+FAILED (failures=4, errors=33)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:admission_test up-to-date:
+  bazel-bin/tools/agents/admission_test
+INFO: Elapsed time: 8.645s, Critical Path: 6.67s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:admission_test                                            FAILED in 6.2s
+  /home/russ/.cache/bazel/_bazel_russ/151df4893d922e578c383b1485d4e33e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
