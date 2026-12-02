@@ -1,0 +1,34 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //tools:repo_shape_test --test_output=summary --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-74
+code: 3
+date: 2026-12-01T16:52:23-08:00
+note: //tools:repo_shape_test at 0043d7903, the parent of 8f248c9e3 (retaken for the failing-first claim of 8f248c9e3)
+---
+INFO: Invocation ID: ef1c4d95-cd93-4298-a2c2-ede3108abb67
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools:repo_shape_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools:repo_shape_test (0 packages loaded, 0 targets configured)
+
+Analyzing: target //tools:repo_shape_test (11 packages loaded, 1948 targets configured)
+
+INFO: Analyzed target //tools:repo_shape_test (11 packages loaded, 1948 targets configured).
+[5 / 10] Creating runfiles tree bazel-out/k8-fastbuild/bin/tools/repo_shape_test.runfiles; 0s local
+[7 / 10] checking cached actions
+[7 / 10] [Prepa] Expanding template tools/_repo_shape_test_stage2_bootstrap.py
+[9 / 10] [Prepa] runfiles for //tools:repo_shape_test
+[10 / 11] Testing //tools:repo_shape_test; 1s linux-sandbox
+[10 / 11] Testing //tools:repo_shape_test; 11s linux-sandbox
+[10 / 11] Testing //tools:repo_shape_test; 39s disk-cache, linux-sandbox
+FAIL: //tools:repo_shape_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/6d0a27399d80a230edb65e8c99be9233/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/repo_shape_test/test.log)
+INFO: Found 1 test target...
+Target //tools:repo_shape_test up-to-date:
+  bazel-bin/tools/repo_shape_test
+INFO: Elapsed time: 46.875s, Critical Path: 40.25s
+INFO: 11 processes: 1 disk cache hit, 9 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 11 total actions
+//tools:repo_shape_test                                                  FAILED in 38.8s
+  /home/russ/.cache/bazel/_bazel_russ/6d0a27399d80a230edb65e8c99be9233/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/repo_shape_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
