@@ -6,18 +6,23 @@
 
 NAME is a foreman's name from the table of docs/plan/efforts/README.md
 (Hopper, Lamport, ...), or its `foreman-N`. Every coordinator in the table is
-reached the same way, through its inbox, headless or interactive (F1299): the
-sender never picks the transport. A coordinator marked interactive
-(`"mode": "interactive"` in its session file, set by hand) is a live Claude
-Code session of russ's; no drainer reads its inbox, its hooks do (`tell.py
---hook`, below), and tell says who reads the message:
+reached the same way, through its inbox, headless or interactive: tell picks
+the transport (Main's instruction in row F1299, answering russ's question of
+2026-12-01, "Shouldn't messaging be using the inbox anyway?"). A coordinator
+marked interactive (`"mode": "interactive"` in its session file, set by hand)
+is a live Claude Code session of russ's; no drainer reads its inbox, its hooks
+do (`tell.py --hook`, below), and tell says who reads the message:
   queued; ... woken to read it      exit 0: its watcher holds STATE.watch
   queued; ... when its turn ends    exit 0: its watcher fired for a CLI that
                                     lives, whose Stop hook reads the inbox
-  queued, but nothing wakes ...     exit 4: the session is closed, or idle
-                                    past its watcher; read at russ's next
-                                    prompt there, or by a drainer once the
-                                    session is headless again
+  queued, but no reader ... runs    exit 4: the session is closed, idle
+                                    past its watcher, or its hooks are not
+                                    applied; read at russ's next prompt
+                                    there, or by a drainer once the session
+                                    is headless again. Until the hooks are
+                                    applied, a message that cannot wait
+                                    goes by SendMessage to that session
+                                    (docs/rules/process/escalate-to-main.md)
 A headless coordinator's message is read by the drainer foreman_session.py
 starts: exit 0.
 NAME "Main" (any case) is Main's session, not a foreman (F972): the message,
@@ -52,14 +57,16 @@ read it: the CLI runs the next hook only after), and give the CLI every
 message still queued, tagged when it may repeat one an ended CLI process was
 given: as additionalContext, or at Stop as a block whose reason is the batch
 (not while the CLI already continues for a Stop hook). `watch` (asyncRewake,
-at SessionStart, UserPromptSubmit and Stop) holds STATE.watch, waits on the
-inbox (inotify) and on the CLI's exit (a pidfd) and, when a message is queued
-that no batch holds, exits 2, which wakes an idle CLI; its turn's Stop hook
-then gives the message. `end` (SessionEnd: /clear, /resume, exit) ends the
+at SessionStart, UserPromptSubmit and Stop) holds a lock on STATE.watch
+(tell only tests it), waits on the inbox (inotify) and on the CLI's exit (a
+pidfd) and, when a message is queued that no batch holds, exits 2, which wakes
+an idle CLI; its turn's Stop hook then gives the message. Any error exits 0,
+named on stderr. `end` (SessionEnd: /clear, /resume, exit) ends the
 watcher of the same CLI, which a CLI that lives on would not end.
 """
 
 import argparse
+import contextlib
 import ctypes
 import fcntl
 import json
@@ -164,10 +171,7 @@ def tell_main(args, environ, stderr, popen):
     return 0
 
 
-# The tag of a message an ended reader was given and may not have acted on;
-# foreman_session.py's drainer tags with it too.
-MAY_REPEAT = ("may repeat one you already read; if you acted on it, do not "
-              "act again")
+MAY_REPEAT = inbox.MAY_REPEAT
 # The live reader's files beside STATE: the batch the last reader hook gave
 # and the CLI process it gave it to; the watcher's lock; and the CLI its last
 # wake was for.
@@ -182,24 +186,33 @@ WATCH_END = ".watch.end"
 # "Maximum delay value"). The CLI enforces it on an asyncRewake hook (the
 # hooks reference, "Run hooks in the background"), so the watcher leaves a
 # minute before.
+#
+# This deadline is a timeout, which docs/rules/style/no-timers.md permits
+# only where the thing waited for cannot signal. The CLI's kill at the hook
+# timeout cannot: it is no event the watcher can wait on (the hooks
+# reference names none), and a killed watcher leaves its owner record behind.
+# Every other end is an event the watcher waits on: its CLI's exit (a
+# pidfd), the end hook's record (inotify) and a message (inotify). The
+# duration bounds how long a watcher of a CLI that neither exits nor ends
+# its session waits with no message: under the hook timeout, so that the
+# watcher, not the CLI's kill, ends it.
 WATCH_TIMEOUT = 14 * 24 * 3600
 WATCH_SECONDS = WATCH_TIMEOUT - 60
 # The processes between the CLI and its hook: the hooks reference runs a
 # command hook through a shell.
 SHELLS = frozenset(("sh", "bash", "dash", "zsh"))
-# include/uapi/linux/inotify.h (Linux v6.8): a name linked into the inbox
-# (linkat) is IN_CREATE, one renamed into it IN_MOVED_TO. man 7 inotify: "a
-# buffer of size sizeof(struct inotify_event) + NAME_MAX + 1 will be
-# sufficient to read at least one event".
-IN_MOVED_TO = 0x00000080
-IN_CREATE = 0x00000100
-# struct inotify_event (man 7 inotify): wd, mask, cookie, len, then len bytes
-# of name, NUL-padded. A read returns whole events, as many as fit.
-INOTIFY_EVENT = struct.Struct("iIII")
-INOTIFY_READ_SIZE = 64 * (INOTIFY_EVENT.size + 255 + 1)
-# man 3 dlopen: a NULL filename's handle searches the C library among the
-# objects loaded at startup; use_errno keeps errno (the ctypes docs).
-LIBC = ctypes.CDLL(None, use_errno=True)
+# The watcher's lock on STATE.watch is an open file description lock (man 2
+# fcntl, "Open file description locks (non-POSIX)"; Python's fcntl module
+# names the commands, its docs: "Changed in version 3.9: On Linux >= 3.15,
+# the fcntl module exposes the F_OFD_GETLK, F_OFD_SETLK and F_OFD_SETLKW
+# constants"). Unlike flock(2), it can be tested without being taken:
+# F_OFD_GETLK reports a conflicting lock and takes none, so tell's look at it
+# never makes a watcher that starts meanwhile think another runs.
+# struct flock (man 2 fcntl), x86-64: l_type and l_whence (short), l_start
+# and l_len (off_t), l_pid (pid_t, 0 for an OFD lock), padded to 32 bytes.
+# l_len 0 covers the whole file.
+FLOCK = struct.Struct("hhqqi4x")
+WHOLE_FILE = FLOCK.pack(fcntl.F_WRLCK, os.SEEK_SET, 0, 0, 0)
 
 
 def proc_stat(pid):
@@ -273,29 +286,16 @@ def given(state, cli):
     return set(record.get("names", ())) if record.get("cli") == cli else set()
 
 
-def read_mark(state):
-    try:
-        with open(state + ".mark", encoding="utf-8") as f:
-            return set(f.read().split())
-    except FileNotFoundError:
-        return set()
-
-
 def batch_text(paths, state, names, repeated):
     """One block per message, as a drainer's turn prompt has them
-    (foreman_session.prompt_of)."""
-    blocks = []
-    for name in names:
-        with open(os.path.join(paths.inbox, name), encoding="utf-8",
-                  errors="surrogateescape") as f:
-            blocks.append("message %d%s:\n%s" % (
-                int(name), " " + MAY_REPEAT if name in repeated else "",
-                f.read()))
+    (inbox.message_block)."""
     return "\n\n".join([
         "tell: the inbox of your coordinator session (%s) holds these "
         "messages, sent to you with tools/agents/tell.py; they count as read "
-        "once you have them, so act on them as on a turn's" % state]
-        + blocks)
+        "once you have them, so act on them as on a turn's" % state] + [
+            inbox.message_block(int(name), name in repeated,
+                                inbox.read_message(paths, name))
+            for name in names])
 
 
 def read_live(state, cli, give):
@@ -313,7 +313,7 @@ def read_live(state, cli, give):
                       if os.path.exists(os.path.join(paths.inbox, name)))
         if held:
             inbox.remove(paths, held)
-        mark = read_mark(state) - confirm
+        mark = inbox.read_mark(state + ".mark") - confirm
         names = [name for name in inbox.listing(paths)
                  if name not in confirm]
         if give and names:
@@ -350,20 +350,27 @@ def wake(state, cli, stderr):
     return True
 
 
+def lock_watch(fd):
+    """Takes the watcher's lock on STATE.watch, open as `fd`, without
+    waiting; BlockingIOError when another watcher holds it (man 2 fcntl,
+    F_OFD_SETLK: "If a conflicting lock is held on the file, then return -1
+    and set errno to EAGAIN"). The lock goes with the last descriptor of
+    that open, at the latest when its process dies."""
+    fcntl.fcntl(fd, fcntl.F_OFD_SETLK, WHOLE_FILE)
+
+
+def watch_held(fd):
+    """Whether a watcher holds the lock on STATE.watch, open as `fd`. Takes
+    no lock (man 2 fcntl, F_OFD_GETLK: when the lock could be placed,
+    "fcntl() does not actually place it, but returns F_UNLCK in the l_type
+    field")."""
+    found = fcntl.fcntl(fd, fcntl.F_OFD_GETLK, WHOLE_FILE)
+    return FLOCK.unpack(found)[0] != fcntl.F_UNLCK
+
+
 def add_watch(notify, path, mask):
-    if LIBC.inotify_add_watch(notify, os.fsencode(path), mask) < 0:
+    if inbox.LIBC.inotify_add_watch(notify, os.fsencode(path), mask) < 0:
         raise OSError(ctypes.get_errno(), "inotify_add_watch")
-
-
-def event_names(data):
-    """The names of the inotify events in `data` (man 7 inotify)."""
-    names, at = [], 0
-    while at + INOTIFY_EVENT.size <= len(data):
-        length = INOTIFY_EVENT.unpack_from(data, at)[3]
-        at += INOTIFY_EVENT.size
-        names.append(data[at:at + length].rstrip(b"\0"))
-        at += length
-    return names
 
 
 def unlink_if(path, key, value):
@@ -375,16 +382,57 @@ def unlink_if(path, key, value):
             pass
 
 
+def watch_events(state):
+    """An inotify descriptor watching the inbox for a message and STATE's
+    directory for the end hook's record, which is renamed into place
+    (inbox.write_durably)."""
+    notify = inbox.LIBC.inotify_init1(inbox.IN_CLOEXEC)
+    if notify < 0:
+        raise OSError(ctypes.get_errno(), "inotify_init1")
+    try:
+        os.makedirs(inbox.Paths(state).inbox, exist_ok=True)
+        add_watch(notify, inbox.Paths(state).inbox,
+                  inbox.IN_CREATE | inbox.IN_MOVED_TO)
+        add_watch(notify, os.path.dirname(state), inbox.IN_MOVED_TO)
+    except OSError:
+        os.close(notify)
+        raise
+    return notify
+
+
+def wait_for_wake(state, cli, deadline, fds, nonce, stderr):
+    """The watcher's loop: True once a message waits that no batch holds;
+    False when the CLI exits (its pidfd is ready), the end hook names this
+    watcher's `nonce`, or the deadline passes."""
+    notify, pidfd = fds
+    end_name = os.fsencode(os.path.basename(state + WATCH_END))
+    while not wake(state, cli, stderr):
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return False
+        ready = select.select([notify, pidfd], [], [], left)[0]
+        if pidfd in ready:
+            return False
+        if notify not in ready:
+            # The deadline passed: the next pass leaves.
+            continue
+        if end_name in inbox.event_names(
+                os.read(notify, inbox.INOTIFY_READ_SIZE)) and \
+                read_json(state + WATCH_END).get("nonce") == nonce:
+            return False
+    return True
+
+
 def watch(state, cli, seconds, stderr):
     """The watcher hook: 2 once a message waits that no batch holds, else 0
     when the CLI exits, the end hook of its CLI runs (its session ended),
-    another watcher runs, or `seconds` pass. It lets go of STATE.watch
+    another watcher runs, or `seconds` pass. It lets go of its lock
     before its last look, so that a sender that found the lock held has its
     message seen."""
     lock = os.open(state + WATCH_LOCK, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC,
                    0o600)
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        lock_watch(lock)
     except BlockingIOError:
         os.close(lock)
         return 0
@@ -392,51 +440,30 @@ def watch(state, cli, seconds, stderr):
     # Names this watcher to the end hook: an end record of an earlier
     # watcher, of a session of this CLI that ended before it, has another.
     nonce = os.urandom(16).hex()
-    end_name = os.fsencode(os.path.basename(state + WATCH_END))
-    notify = pidfd = None
+    fds = []
     try:
-        notify = LIBC.inotify_init1(os.O_CLOEXEC)
-        if notify < 0:
-            raise OSError(ctypes.get_errno(), "inotify_init1")
-        os.makedirs(inbox.Paths(state).inbox, exist_ok=True)
-        add_watch(notify, inbox.Paths(state).inbox, IN_CREATE | IN_MOVED_TO)
-        # The end record is renamed into place (inbox.write_durably).
-        add_watch(notify, os.path.dirname(state), IN_MOVED_TO)
+        fds.append(watch_events(state))
         # Bazel's hermetic Python has no os.pidfd_open: the raw syscall.
         try:
-            pidfd = liveness_scan.syscall(liveness_scan.SYS_PIDFD_OPEN,
-                                          cli[0], 0)
+            fds.append(liveness_scan.syscall(liveness_scan.SYS_PIDFD_OPEN,
+                                             cli[0], 0))
         except ProcessLookupError:
             return 0
         if process_identity(cli[0]) != cli:
             return 0
         inbox.write_durably(state + WATCH_OWNER,
                             json.dumps({"cli": cli, "nonce": nonce}))
-        first = True
-        while True:
-            if wake(state, cli, stderr):
-                return 2
-            if first:
-                # The last wake was served: its turn's Stop hook ran, or
-                # this watcher would not hold the lock.
-                first = False
-                try:
-                    os.unlink(state + WATCH_FIRED)
-                except FileNotFoundError:
-                    pass
-            left = deadline - time.monotonic()
-            if left <= 0:
-                break
-            ready = select.select([notify, pidfd], [], [], left)[0]
-            if pidfd in ready:
-                return 0
-            if end_name in event_names(os.read(notify, INOTIFY_READ_SIZE)) \
-                    and read_json(state + WATCH_END).get("nonce") == nonce:
-                return 0
+        # The last wake was served: its turn's Stop hook ran, or this
+        # watcher would not hold the lock.
+        try:
+            os.unlink(state + WATCH_FIRED)
+        except FileNotFoundError:
+            pass
+        if wait_for_wake(state, cli, deadline, fds, nonce, stderr):
+            return 2
     finally:
-        for fd in (notify, pidfd):
-            if fd is not None and fd >= 0:
-                os.close(fd)
+        for fd in fds:
+            os.close(fd)
         # This watcher holds the lock: no other writes these.
         unlink_if(state + WATCH_END, "nonce", nonce)
         unlink_if(state + WATCH_OWNER, "nonce", nonce)
@@ -455,9 +482,9 @@ def end(state, cli):
                             json.dumps({"nonce": owner["nonce"]}))
 
 
-def hook(argv, stdout, stderr, stdin):
-    """tell.py --hook EVENT: see the module docstring. Exits 0 but for the
-    watcher's wake (2); an error is named on stderr and gives nothing."""
+def hook_arguments(argv, stderr):
+    """tell.py --hook's arguments; argparse's SystemExit when they are bad,
+    its message on `stderr`."""
     parser = argparse.ArgumentParser(prog="tell.py --hook")
     parser.add_argument("event", choices=("prompt", "stop", "watch", "end"))
     parser.add_argument("--state-dir", default=DEFAULT_STATE_DIR)
@@ -466,7 +493,32 @@ def hook(argv, stdout, stderr, stdin):
                         help="the CLI process (default: the nearest "
                         "ancestor that is no shell)")
     parser.add_argument("--watch-seconds", type=float, default=WATCH_SECONDS)
-    args = parser.parse_args(argv)
+    with contextlib.redirect_stderr(stderr):
+        return parser.parse_args(argv)
+
+
+def hook(argv, stdout, stderr, stdin):
+    """tell.py --hook EVENT: see the module docstring. Exits 0 but for the
+    watcher's wake (2), whatever fails: a hook's other exits block or show
+    an error in every session of the repository (hooks reference, "Exit
+    code 2 behavior"), so an error is named on stderr and gives nothing."""
+    try:
+        return run_hook(hook_arguments(argv, stderr), stdout, stderr, stdin)
+    except SystemExit:
+        print("tell.py --hook: bad arguments %s: nothing read"
+              % shlex.join(argv), file=stderr)
+    except OSError as error:
+        print("tell.py --hook: the inbox was not read: %s" % error,
+              file=stderr)
+    except Exception as error:  # noqa: BLE001 - any failure exits 0.
+        print("tell.py --hook: %s: %s: nothing read"
+              % (type(error).__name__, error), file=stderr)
+    return 0
+
+
+def run_hook(args, stdout, stderr, stdin):
+    """The hook `args.event` for the session the hook input names; 0 at
+    once for a session that is no named coordinator."""
     # Who the session is comes first: no file is made and nothing printed
     # for a session that is no named coordinator.
     try:
@@ -477,23 +529,16 @@ def hook(argv, stdout, stderr, stdin):
         return 0
     state = coordinator_state(os.path.expanduser(args.state_dir),
                               args.efforts, payload.get("session_id"))
-    if state is None:
+    cli = state and process_identity(args.cli_pid or cli_process())
+    if not cli:
         return 0
-    cli = process_identity(args.cli_pid or cli_process())
-    if cli is None:
+    if args.event == "watch":
+        return watch(state, cli, args.watch_seconds, stderr)
+    if args.event == "end":
+        end(state, cli)
         return 0
-    try:
-        if args.event == "watch":
-            return watch(state, cli, args.watch_seconds, stderr)
-        if args.event == "end":
-            end(state, cli)
-            return 0
-        text = read_live(state, cli, args.event == "prompt" or
-                         not payload.get("stop_hook_active"))
-    except OSError as error:
-        print("tell: the inbox of %s was not read: %s" % (state, error),
-              file=stderr)
-        return 0
+    text = read_live(state, cli, args.event == "prompt" or
+                     not payload.get("stop_hook_active"))
     if text is None:
         return 0
     if args.event == "prompt":
@@ -509,15 +554,16 @@ def reach(state):
     """How the live session of `state` reads a message just queued: "woken"
     while its watcher waits, "turn" when the watcher fired for a CLI that
     lives (its turn's Stop hook reads the inbox), else None: nothing wakes
-    it."""
+    it. The look takes no lock (watch_held), so a watcher that starts
+    meanwhile still runs."""
     try:
-        fd = os.open(state + WATCH_LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+        fd = os.open(state + WATCH_LOCK, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC,
+                     0o600)
     except OSError:
         return None
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        return "woken"
+        if watch_held(fd):
+            return "woken"
     finally:
         os.close(fd)
     cli = read_json(state + WATCH_FIRED).get("cli")
@@ -638,8 +684,11 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr, environ=None,
         print("tell: queued for %s, but no reader of its live session runs "
               "(it is closed, idle past its watcher, or its hooks are not "
               "installed): nothing reads the message until one does, or "
-              "until a drainer does once the session is headless; if it "
-              "cannot wait, say so in your turn text" % args.name,
+              "until a drainer does once the session is headless. Until "
+              "the live reader's hooks are applied "
+              "(docs/plan/notes/live-reader-hooks-2026-12-01.md), a message "
+              "that cannot wait goes by SendMessage to that live session "
+              "(docs/rules/process/escalate-to-main.md)" % args.name,
               file=stderr)
         return 4
     return 0

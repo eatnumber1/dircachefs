@@ -15,9 +15,11 @@ other modules here it imports only liveness_scan, which imports none of
 them, so each of them can import it.
 """
 
+import ctypes
 import fcntl
 import os
 import re
+import struct
 import sys
 
 # python3 -I leaves the script's directory off sys.path:
@@ -39,6 +41,28 @@ MAIN = "main"
 # their drainers without them).
 SENDER_ONLY = (liveness_scan.SUPPRESS, "DCFS_JOB", "DCFS_TURN_RESERVATION",
                "DCFS_TURN_ORIGINS")
+# The tag of a message an ended reader was given and may not have acted on
+# (formal/README-foreman-inbox.md, answer 6): a drainer's turn prompt
+# (foreman_session.prompt_of) and the live reader (tell.py --hook) both tag
+# with it.
+MAY_REPEAT = ("may repeat one you already read; if you acted on it, do not "
+              "act again")
+# include/uapi/linux/inotify.h (Linux v6.8): a name linked into a directory
+# (linkat) is IN_CREATE, one renamed into it IN_MOVED_TO; IN_CLOEXEC is
+# O_CLOEXEC.
+IN_MOVED_TO = 0x00000080
+IN_CREATE = 0x00000100
+IN_CLOEXEC = os.O_CLOEXEC
+# struct inotify_event (man 7 inotify): wd, mask, cookie, len, then len bytes
+# of name, NUL-padded. A read returns whole events, as many as fit; "a buffer
+# of size sizeof(struct inotify_event) + NAME_MAX + 1 will be sufficient to
+# read at least one event", and this one holds 64 such.
+INOTIFY_EVENT = struct.Struct("iIII")
+INOTIFY_READ_SIZE = 64 * (INOTIFY_EVENT.size + 255 + 1)
+# man 3 dlopen: a NULL filename's handle searches "the main program, followed
+# by all shared objects loaded at program startup", the C library among them;
+# use_errno keeps errno (the ctypes docs, "Loading shared libraries").
+LIBC = ctypes.CDLL(None, use_errno=True)
 
 
 class Paths:
@@ -186,3 +210,37 @@ def remove(paths, names):
     for name in names:
         os.unlink(os.path.join(paths.inbox, name))
     fsync_directory(paths.inbox)
+
+
+def event_names(data):
+    """The names of the inotify events in `data`, one read's worth (man 7
+    inotify)."""
+    names, at = [], 0
+    while at + INOTIFY_EVENT.size <= len(data):
+        length = INOTIFY_EVENT.unpack_from(data, at)[3]
+        at += INOTIFY_EVENT.size
+        names.append(data[at:at + length].rstrip(b"\0"))
+        at += length
+    return names
+
+
+def read_mark(path):
+    """The names in the mark file `path`: those a reader gave and has not
+    deleted (formal/README-foreman-inbox.md, answer 6)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return set(f.read().split())
+    except FileNotFoundError:
+        return set()
+
+
+def read_message(paths, name):
+    with open(os.path.join(paths.inbox, name), encoding="utf-8",
+              errors="surrogateescape") as f:
+        return f.read()
+
+
+def message_block(key, repeated, text):
+    """A message as a reader gives it: its id, the MAY_REPEAT tag when
+    `repeated`, then its text."""
+    return f"message {key}{' ' + MAY_REPEAT if repeated else ''}:\n{text}"

@@ -15,12 +15,12 @@ import json
 import os
 import select
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
 import threading
 
+import inbox
 import liveness_scan
 import python_script
 
@@ -28,19 +28,9 @@ import python_script
 # for never came. A send and a turn of the fake take milliseconds.
 HANG_GUARD_SECONDS = 60
 
-# include/uapi/linux/inotify.h (~/Sources/linux, v6.8): IN_CLOEXEC is
-# O_CLOEXEC.
+# include/uapi/linux/inotify.h (~/Sources/linux, v6.8). The other inotify
+# constants and the C library are inbox.py's.
 IN_CLOSE_WRITE = 0x00000008
-IN_CLOEXEC = os.O_CLOEXEC
-# man 7 inotify: struct inotify_event is int wd, then uint32_t mask, cookie
-# and len, then the name.
-INOTIFY_EVENT = "iIII"
-# man 7 inotify: "a buffer of size sizeof(struct inotify_event) + NAME_MAX + 1
-# will be sufficient to read at least one event"; NAME_MAX is 255
-# (include/uapi/linux/limits.h).
-INOTIFY_READ_SIZE = struct.calcsize(INOTIFY_EVENT) + 255 + 1
-# man 3 dlopen: a NULL filename's handle finds the C library's functions.
-LIBC = ctypes.CDLL(None, use_errno=True)
 
 # The fake coordinator of make_fake; KIND is claude, agy or opencode.
 FAKE_CLI = r'''import json, os, queue, signal, sys, threading
@@ -426,33 +416,25 @@ def inbox_texts(state):
 def watch_closes(test, directory):
     """An inotify descriptor (man 7 inotify) that reports each close of a
     file of `directory` that was open for writing (IN_CLOSE_WRITE)."""
-    watch = LIBC.inotify_init1(IN_CLOEXEC)
+    watch = inbox.LIBC.inotify_init1(inbox.IN_CLOEXEC)
     if watch < 0:
         raise OSError(ctypes.get_errno(), "inotify_init1")
     test.addCleanup(os.close, watch)
-    if LIBC.inotify_add_watch(watch, os.fsencode(directory),
-                              IN_CLOSE_WRITE) < 0:
+    if inbox.LIBC.inotify_add_watch(watch, os.fsencode(directory),
+                                    IN_CLOSE_WRITE) < 0:
         raise OSError(ctypes.get_errno(), "inotify_add_watch", directory)
     return watch
 
 
 def wait_closed(test, watch, name):
     """Waits until the watch reports a close of `name`, a file of its
-    directory. A read(2) returns whole events: a struct inotify_event, then
-    the `len` bytes of the name, null-padded (man 7 inotify)."""
+    directory (inbox.event_names reads the events)."""
     while True:
         ready, _, _ = select.select([watch], [], [], HANG_GUARD_SECONDS)
         test.assertTrue(ready, f"{name} was never closed")
-        events = os.read(watch, INOTIFY_READ_SIZE)
-        offset = 0
-        while offset < len(events):
-            _, _, _, length = struct.unpack_from(INOTIFY_EVENT, events,
-                                                 offset)
-            offset += struct.calcsize(INOTIFY_EVENT)
-            closed = events[offset:offset + length].rstrip(b"\0")
-            offset += length
-            if closed == os.fsencode(name):
-                return
+        if os.fsencode(name) in inbox.event_names(
+                os.read(watch, inbox.INOTIFY_READ_SIZE)):
+            return
 
 
 def drain_log(state):

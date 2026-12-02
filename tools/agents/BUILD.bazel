@@ -319,6 +319,7 @@ py_library(
         ":foreman_lib",
         ":liveness_scan_lib",
         ":python_script",
+        ":tell_lib",
     ],
 )
 

@@ -696,10 +696,10 @@ class TellTest(unittest.TestCase):
         # once its inotify watch is in place: the IN_DELETE of that file is
         # the signal that a link from now on reaches it only through the
         # watch (man 7 inotify).
-        events = foreman_session.LIBC.inotify_init1(os.O_CLOEXEC)
+        events = inbox.LIBC.inotify_init1(os.O_CLOEXEC)
         self.assertGreaterEqual(events, 0)
         self.addCleanup(os.close, events)
-        self.assertGreaterEqual(foreman_session.LIBC.inotify_add_watch(
+        self.assertGreaterEqual(inbox.LIBC.inotify_add_watch(
             events, os.fsencode(self.state), IN_DELETE), 0)
         # A bound, not a delay: a watcher that misses the link ends at its
         # deadline with 0, and the test fails instead of hanging.
@@ -707,7 +707,7 @@ class TellTest(unittest.TestCase):
 
         ready = select.select([events, done], [], [])[0]
         self.assertEqual(ready, [events], "the watcher ended before waiting")
-        os.read(events, foreman_session.INOTIFY_READ_SIZE)
+        os.read(events, inbox.INOTIFY_READ_SIZE)
         self.queue(state, "first")
         thread.join()
 
@@ -720,10 +720,10 @@ class TellTest(unittest.TestCase):
         that file says that it waits."""
         with open(state + ".watch.fired", "w", encoding="utf-8") as f:
             f.write("{}")
-        events = foreman_session.LIBC.inotify_init1(os.O_CLOEXEC)
+        events = inbox.LIBC.inotify_init1(os.O_CLOEXEC)
         self.assertGreaterEqual(events, 0)
         self.addCleanup(os.close, events)
-        self.assertGreaterEqual(foreman_session.LIBC.inotify_add_watch(
+        self.assertGreaterEqual(inbox.LIBC.inotify_add_watch(
             events, os.fsencode(self.state), IN_DELETE), 0)
         started = self.watcher(cli)
         ready = select.select([events, started[2]], [], [])[0]

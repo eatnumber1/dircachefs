@@ -151,8 +151,7 @@ DEFAULT_ADMISSION = shlex.join([
 ADMISSION_SECONDS = foreman.EXTERNAL_TIMEOUT_S
 BOOTSTRAP = "Do not call tools. Reply READY only."
 # What a turn is told of a message whose name the old mark held (answer 6).
-# The live reader (tell.py --hook) tags with it too.
-MAY_REPEAT = tell.MAY_REPEAT
+MAY_REPEAT = inbox.MAY_REPEAT
 # foreman-6..11 coordinator turns (~/.cache/dcfs/foreman-N.session.json.turns.
 # jsonl `result` events: (cache_read+cache_creation)/num_turns per turn) have a
 # median context of 425k-663k tokens per API call and a p90 of 780k-900k
@@ -173,19 +172,6 @@ COORDINATOR_AUTO_COMPACT_WINDOW_TOKENS = 300_000
 CLAUDE_CROSS_SESSION_TOOLS = ("SendMessage", "ListAgents", "ToolSearch")
 # include/uapi/linux/prctl.h (~/Sources/linux, v6.8).
 PR_SET_PDEATHSIG = 1
-# A name linked into a directory (linkat) is IN_CREATE, one renamed in
-# IN_MOVED_TO; IN_CLOEXEC is O_CLOEXEC:
-# include/uapi/linux/inotify.h:37-38,72 (Linux v6.8, IN_MOVED_TO, IN_CREATE,
-# IN_CLOEXEC). man 7 inotify: "a buffer of size sizeof(struct inotify_event) +
-# NAME_MAX + 1 will be sufficient to read at least one event".
-IN_MOVED_TO = 0x00000080
-IN_CREATE = 0x00000100
-IN_CLOEXEC = os.O_CLOEXEC
-INOTIFY_READ_SIZE = 16 + 255 + 1
-# man 3 dlopen: a NULL filename's handle searches "the main program, followed
-# by all shared objects loaded at program startup", the C library among them;
-# use_errno keeps errno (the ctypes docs, "Loading shared libraries").
-LIBC = ctypes.CDLL(None, use_errno=True)
 
 
 def read_event(backend):
@@ -528,14 +514,6 @@ def read_legacy(files, reported):
         return None
 
 
-def read_mark(files):
-    try:
-        with open(files.mark, encoding="utf-8") as f:
-            return set(f.read().split())
-    except FileNotFoundError:
-        return set()
-
-
 def reload_from_main(files, lock, bins):
     """Before each batch of turns (so also before the first), re-executes
     main's copy of this file when the running one is another (a drainer a
@@ -672,13 +650,14 @@ class LiveFeed:
         """Takes the CLI's stdin and starts watching the inbox, before the
         first batch is written, so that no message links unseen."""
         self.stdin = stdin
-        inotify = LIBC.inotify_init1(IN_CLOEXEC)
+        inotify = inbox.LIBC.inotify_init1(inbox.IN_CLOEXEC)
         if inotify < 0:
             raise OSError(ctypes.get_errno(), "inotify_init1")
         try:
             os.makedirs(self.files.inbox, exist_ok=True)
-            if LIBC.inotify_add_watch(inotify, os.fsencode(self.files.inbox),
-                                      IN_CREATE | IN_MOVED_TO) < 0:
+            if inbox.LIBC.inotify_add_watch(
+                    inotify, os.fsencode(self.files.inbox),
+                    inbox.IN_CREATE | inbox.IN_MOVED_TO) < 0:
                 raise OSError(ctypes.get_errno(), "inotify_add_watch")
             self.wake = os.pipe()
             self.thread = threading.Thread(
@@ -700,7 +679,7 @@ class LiveFeed:
                 ready, _, _ = select.select([inotify, self.wake[0]], [], [])
                 if self.wake[0] in ready:
                     return
-                os.read(inotify, INOTIFY_READ_SIZE)
+                os.read(inotify, inbox.INOTIFY_READ_SIZE)
                 self.deliver()
         except (OSError, ValueError) as e:
             report(f"live delivery stopped: {e}")
@@ -743,7 +722,7 @@ class LiveFeed:
             names, legacy, keys = batch(self.files, self.reported)
             if keys <= self.unread:
                 return False
-            old_mark = read_mark(self.files)
+            old_mark = inbox.read_mark(self.files.mark)
             write_durably(self.files.mark,
                           "".join(key + "\n" for key in sorted(keys)))
             prompt = prompt_of(self.files, names, legacy, keys & old_mark)
@@ -1243,7 +1222,7 @@ def drain_held(files, environ, bins, unread, reported):
             os.unlink(files.deferred)
         except FileNotFoundError:
             pass
-        old_mark = read_mark(files)
+        old_mark = inbox.read_mark(files.mark)
         write_durably(files.mark, "".join(key + "\n" for key in sorted(keys)))
         completed = False
 
@@ -1321,13 +1300,11 @@ def prompt_of(files, names, legacy, repeated):
     blocks = [(f"pending-{i}", LEGACY in repeated, text)
               for i, text in enumerate(legacy or (), 1)]
     for name in names:
-        with open(os.path.join(files.inbox, name), encoding="utf-8",
-                  errors="surrogateescape") as f:
-            blocks.append((str(int(name)), name in repeated, f.read()))
+        blocks.append((str(int(name)), name in repeated,
+                       inbox.read_message(files, name)))
     note = spend_note(files)
     return "\n\n".join(([note] if note else []) + [
-        f"message {key}{' ' + MAY_REPEAT if repeat else ''}:\n{text}"
-        for key, repeat, text in blocks])
+        inbox.message_block(*block) for block in blocks])
 
 
 def ack(files, names, legacy):
@@ -1687,9 +1664,10 @@ class Turn:
         turn = os.open(self.files.turn, os.O_RDWR | os.O_CREAT, 0o600)
 
         def take_turn():
-            if LIBC.prctl(PR_SET_PDEATHSIG, ctypes.c_ulong(signal.SIGKILL),
-                          ctypes.c_ulong(0), ctypes.c_ulong(0),
-                          ctypes.c_ulong(0)):
+            if inbox.LIBC.prctl(PR_SET_PDEATHSIG,
+                                ctypes.c_ulong(signal.SIGKILL),
+                                ctypes.c_ulong(0), ctypes.c_ulong(0),
+                                ctypes.c_ulong(0)):
                 raise OSError(ctypes.get_errno(), "prctl(PR_SET_PDEATHSIG)")
             if os.getppid() != drainer:
                 raise OSError("the drainer died before the turn started")
