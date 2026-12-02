@@ -56,27 +56,18 @@
 //tools:weakens_test                                            (cached) PASSED in 2.9s
 //tools/agents:admission_adversary_test                         (cached) PASSED in 0.7s
 //tools/agents:admission_reservations_test                      (cached) PASSED in 1.1s
-//tools/agents:admission_test                                   (cached) PASSED in 5.6s
-//tools/agents:api_audit_test                                   (cached) PASSED in 1.6s
 //tools/agents:api_credit_adversary_test                        (cached) PASSED in 0.3s
 //tools/agents:api_credit_test                                  (cached) PASSED in 0.8s
 //tools/agents:api_prices_test                                  (cached) PASSED in 0.3s
 //tools/agents:api_proxy_test                                   (cached) PASSED in 4.8s
 //tools/agents:api_route_test                                   (cached) PASSED in 0.6s
 //tools/agents:atomic_file_test                                 (cached) PASSED in 1.7s
-//tools/agents:bash_guard_adversary_test                        (cached) PASSED in 1.6s
-//tools/agents:bazel_gate_test                                  (cached) PASSED in 11.4s
-  Stats over 4 runs: max = 11.4s, min = 9.2s, avg = 10.3s, dev = 0.9s
 //tools/agents:citation_screen_test                             (cached) PASSED in 2.7s
 //tools/agents:claude_usage_test                                (cached) PASSED in 1.3s
 //tools/agents:cloudflare_meter_test                            (cached) PASSED in 0.8s
 //tools/agents:codex_meter_test                                 (cached) PASSED in 1.6s
 //tools/agents:console_balance_test                             (cached) PASSED in 0.4s
-//tools/agents:cost_model_test                                  (cached) PASSED in 2.6s
-//tools/agents:cost_reserve_test                                (cached) PASSED in 1.1s
 //tools/agents:cron_install_test                                (cached) PASSED in 4.3s
-//tools/agents:dashboard_lanes_test                             (cached) PASSED in 12.7s
-//tools/agents:dashboard_test                                   (cached) PASSED in 7.2s
 //tools/agents:deferred_launch_test                             (cached) PASSED in 7.5s
 //tools/agents:followups_test                                   (cached) PASSED in 5.3s
 //tools/agents:foreman_children_test                            (cached) PASSED in 0.2s
@@ -92,15 +83,10 @@
 //tools/agents:foreman_owner_test                               (cached) PASSED in 0.2s
 //tools/agents:foreman_preflight_test                           (cached) PASSED in 0.6s
 //tools/agents:foreman_prompt_test                              (cached) PASSED in 1.3s
-//tools/agents:foreman_session_test                             (cached) PASSED in 53.5s
 //tools/agents:foreman_wait_test                                (cached) PASSED in 0.2s
 //tools/agents:gate_adversary_test                              (cached) PASSED in 2.2s
-//tools/agents:gate_queue_test                                  (cached) PASSED in 0.4s
 //tools/agents:gemini_watchdog_test                             (cached) PASSED in 1.1s
-//tools/agents:harness_report_test                              (cached) PASSED in 3.1s
 //tools/agents:hermetic_home_test                               (cached) PASSED in 0.2s
-//tools/agents:install_lane_sandbox_test                        (cached) PASSED in 1.0s
-//tools/agents:land_test                                        (cached) PASSED in 192.3s
 //tools/agents:lane_acceptance_main_test                        (cached) PASSED in 10.0s
 //tools/agents:lane_acceptance_runner_test                      (cached) PASSED in 1.7s
 //tools/agents:lane_acceptance_test                             (cached) PASSED in 2.2s
@@ -109,27 +95,12 @@
 //tools/agents:lane_sandbox_launcher_test                       (cached) PASSED in 2.3s
 //tools/agents:live_briefs_test                                 (cached) PASSED in 0.6s
 //tools/agents:liveness_scan_test                               (cached) PASSED in 0.4s
-//tools/agents:liveness_stall_test                              (cached) PASSED in 5.3s
-//tools/agents:merge_lane_data_test                             (cached) PASSED in 0.6s
-//tools/agents:merge_lane_test                                  (cached) PASSED in 73.9s
-//tools/agents:merge_lane_unbounded_test                        (cached) PASSED in 4.7s
-//tools/agents:model_chain_test                                 (cached) PASSED in 2.0s
 //tools/agents:ollama_meter_test                                (cached) PASSED in 0.2s
 //tools/agents:opencode_go_test                                 (cached) PASSED in 1.3s
 //tools/agents:pick_cost_test                                   (cached) PASSED in 0.2s
-//tools/agents:pool_draws_test                                  (cached) PASSED in 1.2s
-//tools/agents:pool_price_test                                  (cached) PASSED in 1.1s
-//tools/agents:premerge_set_test                                (cached) PASSED in 3.6s
-//tools/agents:premerge_test                                    (cached) PASSED in 35.5s
 //tools/agents:priority_class_test                              (cached) PASSED in 0.3s
-//tools/agents:python_script_test                               (cached) PASSED in 0.9s
-//tools/agents:quota_reading_test                               (cached) PASSED in 0.5s
-//tools/agents:quota_share_test                                 (cached) PASSED in 0.6s
 //tools/agents:research_check_test                              (cached) PASSED in 0.5s
 //tools/agents:review_findings_test                             (cached) PASSED in 1.2s
-//tools/agents:review_verdict_test                              (cached) PASSED in 53.5s
-//tools/agents:screen_driver_test                               (cached) PASSED in 22.8s
-//tools/agents:setup_lane_test                                  (cached) PASSED in 2.7s
 //tools/agents:site_edit_test                                   (cached) PASSED in 0.5s
 //tools/agents:slice_score_test                                 (cached) PASSED in 1.0s
 //tools/agents:spool_client_test                                (cached) PASSED in 1.8s
@@ -139,10 +110,7 @@
 //tools/agents:spool_runner_main_test                           (cached) PASSED in 2.5s
 //tools/agents:spool_runner_test                                (cached) PASSED in 5.9s
 //tools/agents:stale_branches_test                              (cached) PASSED in 1.9s
-//tools/agents:sweeps_test                                      (cached) PASSED in 15.4s
-//tools/agents:tell_test                                        (cached) PASSED in 1.7s
 //tools/agents:test_sh_listing_test                             (cached) PASSED in 9.8s
-//tools/agents:wake_orchestrator_test                           (cached) PASSED in 1.7s
 //tools/badges:badge_json_test                                  (cached) PASSED in 0.8s
 //tools/dedup:ir_dups_test                                      (cached) PASSED in 0.7s
 //tools/dedup:ir_groups_test                                    (cached) PASSED in 0.6s
@@ -169,20 +137,52 @@
 //tools/warnings:external_no_exceptions_googletest_test         (cached) PASSED in 0.2s
 //tools/warnings:no_exceptions_exec_test                        (cached) PASSED in 0.1s
 //tools/warnings:no_exceptions_test                             (cached) PASSED in 0.1s
-//tools:format_test                                                      PASSED in 9.4s
+//tools:format_test                                                      PASSED in 7.1s
 //tools:google_stubs_current_test                                        PASSED in 0.3s
-//tools:gpl_link_test                                                    PASSED in 0.4s
-//tools:repo_shape_self_check_test                                       PASSED in 36.9s
-//tools:repo_shape_test                                                  PASSED in 31.0s
-//tools:test_scope_test                                                  PASSED in 1.1s
-//tools:totw_citations_test                                              PASSED in 0.8s
-//tools/agents:agent_guard_test                                          PASSED in 1.0s
-//tools/agents:bash_guard_test                                           PASSED in 3.3s
-//tools/agents:cold_boot_test                                            PASSED in 8.3s
-//tools/agents:dashboard_docs_test                                       PASSED in 1.5s
+//tools:gpl_link_test                                                    PASSED in 0.3s
+//tools:repo_shape_self_check_test                                       PASSED in 27.9s
+//tools:repo_shape_test                                                  PASSED in 32.0s
+//tools:test_scope_test                                                  PASSED in 0.7s
+//tools:totw_citations_test                                              PASSED in 0.5s
+//tools/agents:admission_test                                            PASSED in 6.4s
+//tools/agents:agent_guard_test                                          PASSED in 0.7s
+//tools/agents:api_audit_test                                            PASSED in 0.8s
+//tools/agents:bash_guard_adversary_test                                 PASSED in 1.6s
+//tools/agents:bash_guard_test                                           PASSED in 3.0s
+//tools/agents:cold_boot_test                                            PASSED in 3.9s
+//tools/agents:cost_model_test                                           PASSED in 1.4s
+//tools/agents:cost_reserve_test                                         PASSED in 0.8s
+//tools/agents:dashboard_docs_test                                       PASSED in 0.8s
 //tools/agents:dashboard_lanes_effort_test                               PASSED in 0.4s
-//tools/agents:direct_invocation_test                                    PASSED in 6.0s
-//tools/diff_coverage:no_input_dir_test                                  PASSED in 5.1s
+//tools/agents:dashboard_lanes_test                                      PASSED in 10.5s
+//tools/agents:dashboard_test                                            PASSED in 3.8s
+//tools/agents:direct_invocation_test                                    PASSED in 6.4s
+//tools/agents:foreman_session_test                                      PASSED in 48.9s
+//tools/agents:gate_queue_test                                           PASSED in 0.3s
+//tools/agents:harness_report_test                                       PASSED in 2.9s
+//tools/agents:install_lane_sandbox_test                                 PASSED in 0.7s
+//tools/agents:land_test                                                 PASSED in 133.5s
+//tools/agents:liveness_stall_test                                       PASSED in 4.4s
+//tools/agents:merge_lane_data_test                                      PASSED in 0.5s
+//tools/agents:merge_lane_test                                           PASSED in 39.2s
+//tools/agents:merge_lane_unbounded_test                                 PASSED in 3.1s
+//tools/agents:model_chain_test                                          PASSED in 1.9s
+//tools/agents:pool_draws_test                                           PASSED in 0.7s
+//tools/agents:pool_price_test                                           PASSED in 0.7s
+//tools/agents:premerge_set_test                                         PASSED in 3.0s
+//tools/agents:premerge_test                                             PASSED in 31.5s
+//tools/agents:python_script_test                                        PASSED in 0.9s
+//tools/agents:quota_reading_test                                        PASSED in 0.4s
+//tools/agents:quota_share_test                                          PASSED in 0.4s
+//tools/agents:review_verdict_test                                       PASSED in 38.9s
+//tools/agents:screen_driver_test                                        PASSED in 13.2s
+//tools/agents:setup_lane_test                                           PASSED in 1.7s
+//tools/agents:sweeps_test                                               PASSED in 13.2s
+//tools/agents:tell_test                                                 PASSED in 1.5s
+//tools/agents:wake_orchestrator_test                                    PASSED in 1.4s
+//tools/diff_coverage:no_input_dir_test                                  PASSED in 3.0s
+//tools/agents:bazel_gate_test                                           PASSED in 8.9s
+  Stats over 4 runs: max = 8.9s, min = 6.7s, avg = 8.0s, dev = 0.8s
 
-Executed 14 out of 184 tests: 184 tests pass.
+Executed 45 out of 184 tests: 184 tests pass.
 There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
