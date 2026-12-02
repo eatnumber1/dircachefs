@@ -3326,8 +3326,9 @@ def effort_decision_groups(rows):
 def effort_meter(path, since, until, known_pools):
     """Return the meter-rise section lines for one pools-history file.
 
-    A pool whose rows are invalid or out of window is named as
-    unmeasurable, so a broken record does not vanish into a count.
+    A pool with any invalid row, or with fewer than two in-window readings,
+    is named as unmeasurable, so a broken record does not vanish into a
+    count: a dropped reading could only lower the pool's rise.
     """
     lines = [
         "1. Meter rise",
@@ -3349,7 +3350,7 @@ def effort_meter(path, since, until, known_pools):
         readings.setdefault(name, [])
     for name, values in sorted(readings.items()):
         values.sort(key=lambda value: value[0])
-        if not values and name in broken:
+        if name in broken:
             lines.append("%s: unmeasurable: invalid history records" % name)
             continue
         if len(values) < 2:
