@@ -18,6 +18,8 @@ the newer kernel; the F1131 passing run was taken at 11:18 that day.
   (the Append test).
 - generic/130 alone on native ext4 (no dcfs), 6.18.66: 3 of 3 fail with
   the same Append diff.
+- generic/130 alone on native xfs and btrfs, 6.18.66: 2 of 2 fail each
+  with the Append case (`.review/g130-native-xfs-btrfs.log`).
 - Shard 6 at main's tip: fails.
 
 Runs: `.review/f1335-g130-alone-run{1,2,3}.log`,
@@ -37,7 +39,10 @@ Runs: `.review/f1335-g130-alone-run{1,2,3}.log`,
 Boot the xfstests guest and run generic/130 on native ext4. It fails
 without dcfs.
 
-## Decision wanted (Brooks, Main)
+## Decision (Brooks, Main)
 
-List generic/130 as an expected failure with this note as its cause, or
-pin the Alpine package set so the kernel stops moving.
+Pinning is out (third_party/alpine/README.md). generic/130 is listed in
+`test/qemu/guest/xfstests.excluded` for every file system. The kernel
+commit between 6.18.65 and 6.18.66 is not yet named: the stable
+changelog fetch was refused by admission, and ~/Sources/linux has no
+6.18.y tags.

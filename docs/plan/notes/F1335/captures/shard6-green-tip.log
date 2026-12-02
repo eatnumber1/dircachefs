@@ -1,0 +1,33 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //test/qemu:xfstests_6_test_ext4
+cwd: /home/russ/Sources/dircachefs/lanes/lane-74
+code: 0
+date: 2026-12-02T11:41:05-08:00
+note: xfstests shard 6 ext4 with generic/130 excluded
+---
+INFO: Invocation ID: cc665e72-80fb-42cb-abf1-6b45f9937af6
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //test/qemu:xfstests_6_test_ext4 (1 packages loaded, 0 targets configured)
+Analyzing: target //test/qemu:xfstests_6_test_ext4 (1 packages loaded, 0 targets configured)
+
+Analyzing: target //test/qemu:xfstests_6_test_ext4 (1 packages loaded, 324 targets configured)
+
+INFO: Analyzed target //test/qemu:xfstests_6_test_ext4 (1 packages loaded, 324 targets configured).
+[940 / 942] Executing genrule //test/qemu:xfstests_rootfs; 0s disk-cache, linux-sandbox
+[941 / 942] [Prepa] runfiles for //test/qemu:xfstests_6_test_ext4
+[942 / 943] Testing //test/qemu:xfstests_6_test_ext4; 1s local, disk-cache
+[942 / 943] Testing //test/qemu:xfstests_6_test_ext4; 11s local, disk-cache
+[942 / 943] Testing //test/qemu:xfstests_6_test_ext4; 41s local, disk-cache
+[942 / 943] Testing //test/qemu:xfstests_6_test_ext4; 101s local, disk-cache
+[942 / 943] Testing //test/qemu:xfstests_6_test_ext4; 121s local, disk-cache
+INFO: Found 1 test target...
+Target //test/qemu:xfstests_6_test_ext4 up-to-date:
+  bazel-bin/test/qemu/xfstests_6_test_ext4
+INFO: Elapsed time: 132.253s, Critical Path: 128.92s
+INFO: 5 processes: 473 action cache hit, 1 disk cache hit, 2 internal, 1 linux-sandbox, 2 local.
+INFO: Build completed successfully, 5 total actions
+//test/qemu:xfstests_6_test_ext4                                         PASSED in 121.8s
+
+Executed 1 out of 1 test: 1 test passes.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
