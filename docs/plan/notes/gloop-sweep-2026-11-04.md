@@ -241,12 +241,12 @@ a drop-in" (docs/abseil-utilities.md).
    out by their own conditions (tools/tests-only scope, named-header
    restrictions, or nothing today). The conditional rows that still carry such
    sites (including endian, intrusive_list and circularbuffer) need their
-   per-API inventory first; requesting allow lines for them would buy nothing
-   (rows 1-21 serve "nothing today" or a handful of sites, except rows 6 and
-   17, which cite more matching sites; row 17's 233 lines count Abseil uses
-   already in the tree, not sites gloop would serve. Rows 4 and 21 cite counts
-   too (InodeId sites; lines of a grep this note marks UNVERIFIED), but each
-   cell says "nothing today").
+   per-API inventory first; requesting allow lines for them would buy nothing,
+   because rows 1-21 serve nothing today or a handful of sites, except rows 6
+   and 17, which cite more matching sites. Row 17's 233 lines count Abseil
+   uses already in the tree, not sites gloop would serve. Rows 4 and 21 cite
+   counts too (InodeId sites; lines of a grep this note marks UNVERIFIED), but
+   each cell says "nothing today".
 4. The negative result is itself the finding: the big-user helpers were job 1's,
    and they conflicted; this sweep's clean targets are either second copies of
    Abseil (which "reach for Abseil before writing a helper" already covers,
