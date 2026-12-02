@@ -69,8 +69,10 @@ admission's and have their own models.
 Sweeps are not serialised (`sweep` takes no lock), and the model has one
 `sweep` variable. It stands for any number of sweeps at once: in
 `"recheck"` a claim depends only on whether the record exists when it is
-written under the lock, so two sweeps that load and then both claim reach
-the states of one sweep that loads again before each claim that writes.
+written under the lock. A claim that finds the record gone writes
+nothing, starts no run and in the model changes only `sweep`; so sweeps
+that load and then claim reach, on `file`, `pc` and `starts`, the states
+of one sweep that loads again just before each claim that writes.
 
 `SweepClaim` starts the run in the claim's step, while `_try` calls
 `start` after `rewrite` has let the lock go. The two differ by a stutter:
