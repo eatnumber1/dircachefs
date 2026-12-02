@@ -1,12 +1,14 @@
 # F1287(c): events that say the backing filesystem committed or wrote back
 
 Status: written by a writing worker (claude-sonnet-5-5) from kernel source
-read at Linux v6.18 and v6.12 and from one guest test. It has not been
+read at Linux v6.18 and v6.12 and from one guest test. It has not yet been
 through the fact-check of
 [research notes](/docs/rules/process/research-notes-fact-checked.md) by a
-model of another family; the head therefore carries no `Researched by:` or
-`Fact-checked by:` line yet (the check `research_notes_fact_checked` fails a
-note with the first and not the second).
+model of another family, which is the orchestrator's step. The head carries
+neither `Researched by:` nor `Fact-checked by:` yet: the check
+`research_notes_fact_checked` fails a note with the first line and not the
+second, so the commit that adds `Fact-checked by:` adds both (researched by
+claude/claude-sonnet-5-5).
 
 Question: which event can the dcfs daemon wait on that says the backing
 filesystem (ext4, xfs, btrfs) finished a journal or transaction commit, or
@@ -219,9 +221,11 @@ shows the test can fail is a run with two deliberately wrong expectations (the
 wait is shorter than `commit - 1` seconds; the generation after the second
 change is `transid + 1`). The run was made on the test source of commit
 865627f3e (the source of the tip) with those two lines changed
-(`EXPECT_GE` to `EXPECT_LT` at line 250, `IsOkAndHolds(transid)` to
-`IsOkAndHolds(transid + 1)` at line 267) and the change then reverted, so the
-line numbers are those of that run and the mutated source is not committed.
+(in `WaitingForTheRunningTransidDoesNotForceIt`, `EXPECT_GE` became
+`EXPECT_LT`; in `ZeroDoesNotWaitForARunningTransaction`, the generation check
+`IsOkAndHolds(transid)` became `IsOkAndHolds(transid + 1)`) and the change then
+reverted, so the line numbers in the capture are those of that run and the
+mutated source is not committed.
 `bazel test --nocache_test_results //test/qemu:kernel_facts_btrfs_commit_test`
 fails two of the four tests, and the other two pass. The capture was written
 by a shell script that writes the header, then appends the output of the
