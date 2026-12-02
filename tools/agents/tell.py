@@ -183,33 +183,30 @@ WATCH_END = ".watch.end"
 # The watcher hook's timeout in the proposed hooks: 14 days, under the
 # 2^31 - 1 ms (24.8 days) a JavaScript timer holds (MDN, setTimeout(),
 # "Maximum delay value"). The CLI enforces it on an asyncRewake hook (the
-# hooks reference, "Run hooks in the background"), so the watcher leaves a
-# minute before.
-#
-# This deadline is a timeout, which docs/rules/style/no-timers.md permits
-# only where the thing waited for cannot signal. The CLI's kill at the hook
-# timeout cannot: it is no event the watcher can wait on (the hooks
-# reference names none), and a killed watcher leaves its owner record behind.
-# Every other end is an event the watcher waits on: its CLI's exit (a
-# pidfd), the end hook's record (inotify) and a message (inotify). The
-# duration bounds how long a watcher of a CLI that neither exits nor ends
-# its session waits with no message: under the hook timeout, so that the
-# watcher, not the CLI's kill, ends it.
+# hooks reference, "Run hooks in the background").
 WATCH_TIMEOUT = 14 * 24 * 3600
+# The watcher leaves a minute before that timeout: a timer, which
+# docs/rules/style/no-timers.md permits only where the thing waited for
+# cannot signal. The CLI's kill at the hook timeout cannot (the hooks
+# reference names no event for it), and a killed watcher leaves its owner
+# record behind. Every other end is an event the watcher waits on: its CLI's
+# exit (a pidfd), the end hook's record and a message (inotify). So only a
+# watcher whose CLI neither exits nor ends its session, with no message,
+# reaches this deadline, and it, not the CLI's kill, ends the watch.
 WATCH_SECONDS = WATCH_TIMEOUT - 60
 # The processes between the CLI and its hook: the hooks reference runs a
 # command hook through a shell.
 SHELLS = frozenset(("sh", "bash", "dash", "zsh"))
 # The watcher's lock on STATE.watch is an open file description lock (man 2
-# fcntl, "Open file description locks (non-POSIX)"; Python's fcntl module
-# names the commands, its docs: "Changed in version 3.9: On Linux >= 3.15,
-# the fcntl module exposes the F_OFD_GETLK, F_OFD_SETLK and F_OFD_SETLKW
-# constants"). Unlike flock(2), it can be tested without being taken:
-# F_OFD_GETLK reports a conflicting lock and takes none, so tell's look at it
-# never makes a watcher that starts meanwhile think another runs.
+# fcntl, "Open file description locks (non-POSIX)"). Unlike flock(2), it can
+# be tested without being taken: F_OFD_GETLK reports a conflicting lock and
+# takes none, so tell's look never makes a starting watcher think another
+# runs. The hermetic Python's fcntl module lacks the two commands; their
+# values are include/uapi/asm-generic/fcntl.h's (Linux v7.3-rc7).
+F_OFD_GETLK = 36
+F_OFD_SETLK = 37
 # struct flock (man 2 fcntl), x86-64: l_type and l_whence (short), l_start
-# and l_len (off_t), l_pid (pid_t, 0 for an OFD lock), padded to 32 bytes.
-# l_len 0 covers the whole file.
+# and l_len (off_t, l_len 0 is the whole file), l_pid (0 for an OFD lock).
 FLOCK = struct.Struct("hhqqi4x")
 WHOLE_FILE = FLOCK.pack(fcntl.F_WRLCK, os.SEEK_SET, 0, 0, 0)
 
@@ -355,7 +352,7 @@ def lock_watch(fd):
     F_OFD_SETLK: "If a conflicting lock is held on the file, then return -1
     and set errno to EAGAIN"). The lock goes with the last descriptor of
     that open, at the latest when its process dies."""
-    fcntl.fcntl(fd, fcntl.F_OFD_SETLK, WHOLE_FILE)
+    fcntl.fcntl(fd, F_OFD_SETLK, WHOLE_FILE)
 
 
 def watch_held(fd):
@@ -363,7 +360,7 @@ def watch_held(fd):
     no lock (man 2 fcntl, F_OFD_GETLK: when the lock could be placed,
     "fcntl() does not actually place it, but returns F_UNLCK in the l_type
     field")."""
-    found = fcntl.fcntl(fd, fcntl.F_OFD_GETLK, WHOLE_FILE)
+    found = fcntl.fcntl(fd, F_OFD_GETLK, WHOLE_FILE)
     return FLOCK.unpack(found)[0] != fcntl.F_UNLCK
 
 

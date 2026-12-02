@@ -101,7 +101,7 @@ test/qemu/guest/sync_point_cost_test.cc 17
 test/qemu/guest/sync_point_counts.cc 29
 test/qemu/guest/sync_point_counts_test.cc 14
 third_party/alpine/bwrap_test.py 10
-tools/agents/foreman_session.py 2
+tools/agents/foreman_session.py 1
 tools/agents/testonly/session_fixture.py 1
 tools/kernel_bugs/btrfs_failed_inode_read/README.md 1
 tools/nfs_stock_trace.cc 2
