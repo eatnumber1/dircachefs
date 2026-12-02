@@ -1163,6 +1163,20 @@ backing's O_DIRECT rules are not carried through.
 Owner: dcfs-implementer. Numbered 23.15 because 23.14 is named above as
 the follow-up for 23.13's sub-items (7) and (9).
 
+As built (2026-12-01, branch step-23-15): the audit is
+`docs/plan/notes/per-open-flags.md`. Its gaps on the declined path were
+O_DIRECT and O_NOATIME: `DirCacheFS::IoFd` now serves a READ or WRITE
+whose request flags carry either through a descriptor of the open's own,
+reopened with them (and again when an F_SETFL changes them or O_APPEND),
+and `backing::ReadFile` and `backing::WriteFile` move a direct request in
+one call through a page-aligned bounce buffer. The sync flags needed no
+change (the kernel sends FUSE_FSYNC after a sync write), so the formal
+model and 12.21's register are unchanged. The setuid decline the research
+named is gone from the code; the decline left is the kernel's ELOOP for a
+backing stacked too deep, which the test uses. Not done: the caller's
+buffer address is invisible to dcfs, so a misaligned buffer is served
+(README, Limitations).
+
 ## 23.16 Passthrough required at mount (russ, 2026-10-18: passthrough ruling; CANCELLED 2026-10-18)
 
 CANCELLED 2026-10-18. russ's ruling: "I choose C: we clearly have to keep

@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <linux/capability.h>
 #include <linux/limits.h>
+#include <linux/mman.h>
 #include <linux/prctl.h>
 #include <linux/stat.h>
 #include <poll.h>
@@ -556,6 +557,16 @@ absl::Status mincore(void *addr, size_t length, unsigned char *vec) {
   return absl::OkStatus();
 }
 
+absl::Status cachestat(const FileDescriptor &fd,
+                       const struct cachestat_range &range,
+                       struct cachestat &cstat, unsigned int flags) {
+  if (::syscall(SYS_cachestat, FdAccess::Get(fd), &range, &cstat, flags) ==
+      -1) {
+    return ErrnoToStatus(errno, "cachestat");
+  }
+  return absl::OkStatus();
+}
+
 absl::Status msync(void *addr, size_t length, int flags) {
   if (::msync(addr, length, flags) == -1) return ErrnoToStatus(errno, "msync");
   return absl::OkStatus();
@@ -964,6 +975,17 @@ absl::StatusOr<size_t> pwritev(const FileDescriptor &fd,
                          absl::StrCat("pwritev(", FdAccess::Get(fd), ")"));
   }
   return static_cast<size_t>(nbytes);
+}
+
+absl::StatusOr<size_t> pwritev2(const FileDescriptor &fd,
+                                std::span<const struct iovec> iov, off_t offset,
+                                int flags) {
+  ssize_t nbytes = ::pwritev2(FdAccess::Get(fd), iov.data(),
+                              static_cast<int>(iov.size()), offset, flags);
+  if (nbytes == -1) {
+    return ErrnoToStatus(errno, "pwritev2");
+  }
+  return nbytes;
 }
 
 absl::StatusOr<size_t> write(const FileDescriptor &fd, const void *buf,

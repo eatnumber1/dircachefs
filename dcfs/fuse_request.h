@@ -127,15 +127,15 @@ class FuseRequest {
   // An ioctl's result: `result` (0) and its output buffer.
   absl::Status ReplyIoctl(int result, std::string_view buf);
 
-  // Wraps fuse_passthrough_open(): tells the kernel to serve reads and
-  // writes on this open directly against `fd` instead of routing them
-  // through us. The returned int is the backing
-  // id to report in fi.backing_id when positive; 0 means the kernel did
-  // not grant FUSE_CAP_PASSTHROUGH or this open otherwise failed to set
-  // it up -- that is a normal outcome for the caller to fall back on, not
-  // a C++-level error (only a dead request, a bug, produces a non-ok
-  // status). Unlike the Reply* methods this does not consume the
-  // request -- a Reply* call must still follow.
+  // Wraps fuse_passthrough_open(): the kernel serves this open's reads and
+  // writes itself, through its own backing file on `fd`'s object opened with
+  // the client's flags, not through `fd`
+  // (fs/fuse/passthrough.c:fuse_passthrough_open, Linux v7.3-rc7). Returns
+  // the backing id for fi.backing_id when positive; 0 means the kernel did
+  // not grant FUSE_CAP_PASSTHROUGH or could not set this open up, a normal
+  // outcome to fall back on (only a dead request, a bug, gives a non-ok
+  // status). Unlike the Reply* methods this does not consume the request: a
+  // Reply* call must still follow.
   absl::StatusOr<int> PassthroughOpen(const FileDescriptor &fd);
 
   // Wraps fuse_passthrough_close(), undoing a PassthroughOpen() that

@@ -8,6 +8,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -692,7 +693,25 @@ class DirCacheFS : private events::Bookkeeping {
   struct OpenFile {
     InodeId ino = 0;
     bool writable = false;
+    // The open's own backing descriptor, made by IoFd for a declined READ
+    // or WRITE whose flags carry one of kOwnFdFlags, and the request flags
+    // it was opened with.
+    std::optional<FileDescriptor> own_fd;
+    int own_fd_flags = 0;
   };
+
+  // The descriptor a declined READ or WRITE of `open` goes through, given
+  // the request's flags (fi.flags: the file's f_flags at the request,
+  // fs/fuse/file.c:fuse_read_args_fill and fuse_write_flags, Linux
+  // v7.3-rc7). With none of kOwnFdFlags, the inode's shared descriptor
+  // (WriteFd for a write). With some, `open`'s own: a reopen of the shared
+  // one with them, the request's access mode and O_APPEND, the flags the
+  // kernel opens its own backing file with on the passthrough path
+  // (fs/fuse/passthrough.c:fuse_passthrough_open), so the backing does as
+  // it would for the client; reopened when an F_SETFL changed them.
+  absl::StatusOr<std::reference_wrapper<const FileDescriptor>> IoFd(
+      OpenFile &open, const BackingFile &backing, int request_flags,
+      bool write);
 
   // Opens a fresh shared backing descriptor for `id` (not yet in
   // backing_files_) and registers it for passthrough: O_RDWR if possible,

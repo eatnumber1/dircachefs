@@ -25,6 +25,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -1219,8 +1220,46 @@ absl::Status FillHeldAttrs(Context &ctx, InodeId id, const FileDescriptor &fd,
   }());
 }
 
+namespace {
+
+// chosen: a page, 4 KiB on x86-64 (arch/Kconfig:HAVE_PAGE_SIZE_4KB, which
+// x86 selects), the most any block device can ask of a direct I/O buffer's
+// address: block/blk-settings.c:blk_validate_limits refuses a dma_alignment
+// above PAGE_SIZE (Linux v7.3-rc7).
+constexpr size_t kDirectIoAlignment = 4096;
+
+// A buffer of `size` bytes whose address is a multiple of
+// kDirectIoAlignment, for one direct transfer. The kernel copies a client's
+// pages into the FUSE request, so the client's own buffer address never
+// reaches dcfs: the backing judges only the request's offset and length.
+class DirectIoBuffer {
+ public:
+  explicit DirectIoBuffer(size_t size)
+      : storage_(size + kDirectIoAlignment - 1) {
+    void *start = storage_.data();
+    size_t space = storage_.size();
+    // Never null: `storage_` has room for `size` bytes at any alignment.
+    bytes_ = std::span<char>(
+        static_cast<char *>(std::align(kDirectIoAlignment, size, start, space)),
+        size);
+  }
+
+  std::span<char> bytes() const { return bytes_; }
+
+ private:
+  absl::FixedArray<char> storage_;
+  std::span<char> bytes_;
+};
+
+}  // namespace
+
 absl::StatusOr<std::string> ReadFile(const FileDescriptor &fd, size_t size,
-                                     off_t offset) {
+                                     off_t offset, FileIo io) {
+  if (io == FileIo::kDirect) {
+    DirectIoBuffer buf(size);
+    ASSIGN_OR_RETURN(size_t n, Pread(fd, buf.bytes().data(), size, offset));
+    return std::string(buf.bytes().data(), n);
+  }
   absl::FixedArray<char> buf(size);
   size_t total = 0;
   while (total < size) {
@@ -1234,7 +1273,15 @@ absl::StatusOr<std::string> ReadFile(const FileDescriptor &fd, size_t size,
 
 absl::StatusOr<size_t> WriteFile(const Credentials &caller,
                                  const FileDescriptor &fd,
-                                 std::span<const char> buf, off_t offset) {
+                                 std::span<const char> buf, off_t offset,
+                                 FileIo io) {
+  if (io == FileIo::kDirect) {
+    DirectIoBuffer bounce(buf.size());
+    absl::c_copy(buf, bounce.bytes().begin());
+    return AsCallerKeepingCapFsetid(caller, [&] {
+      return Pwrite(fd, bounce.bytes().data(), buf.size(), offset);
+    });
+  }
   return AsCallerKeepingCapFsetid(caller, [&]() -> absl::StatusOr<size_t> {
     size_t total = 0;
     while (total < buf.size()) {

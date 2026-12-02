@@ -13,6 +13,7 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -1768,13 +1769,16 @@ absl::StatusOr<DirCacheFS::BackingFile> DirCacheFS::MakeBackingFile(
     ASSIGN_OR_RETURN(fd, open_node(O_RDONLY | O_CLOEXEC));
   }
 
-  // Ask the kernel to serve reads/writes directly against `fd`. A 0
-  // backing_id means either the kernel never granted FUSE_CAP_PASSTHROUGH
-  // (logged once at Init) or this registration otherwise failed; either way
-  // it is not a dcfs-level error -- Read()/Write() below fall back to
-  // serving the data themselves. This is called at most once per inode
-  // (see BackingFile's comment): every later Open()/Create() of the same
-  // inode reuses the backing_id this call returns.
+  // Ask the kernel to serve reads and writes itself, through its own
+  // backing file on `fd`'s object, opened with each client's flags
+  // (fs/fuse/passthrough.c:fuse_passthrough_open, Linux v7.3-rc7): `fd`
+  // names the object; no client I/O goes through it. A 0 backing_id means
+  // either the kernel never granted FUSE_CAP_PASSTHROUGH (logged once at
+  // Init) or this registration otherwise failed; either way it is not a
+  // dcfs-level error -- Read()/Write() below serve the data themselves.
+  // This is called at most once per inode (see BackingFile's comment):
+  // every later Open()/Create() of the same inode reuses the backing_id
+  // this call returns.
   ASSIGN_OR_RETURN(int backing_id, req.PassthroughOpen(*fd));
 
   return BackingFile{
@@ -1816,9 +1820,10 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
   RET_CHECK(!(fi.flags & O_TRUNC))
       << "O_TRUNC open reached DirCacheFS::Open for inode " << id;
 
-  // One shared backing fd serves every open of this inode, whatever access
-  // mode each one asks for (see BackingFile's comment): reuse it if some
-  // other open of `id` is already outstanding, else create it fresh.
+  // One shared backing fd is registered for every open of this inode,
+  // whatever access mode each one asks for (see BackingFile's comment):
+  // reuse it if some other open of `id` is already outstanding, else
+  // create it fresh.
   auto backing_it = backing_files_.find(id);
   int backing_id = 0;
   bool writable = (fi.flags & O_ACCMODE) != O_RDONLY;
@@ -1959,9 +1964,48 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
   return req.ReplyOpen(fi);
 }
 
+namespace {
+
+// How a declined READ or WRITE with these flags moves its bytes: as one
+// direct transfer when the client's file is O_DIRECT (IoFd then gave an
+// O_DIRECT descriptor).
+backing::FileIo FileIoOf(int request_flags) {
+  return (request_flags & O_DIRECT) != 0 ? backing::FileIo::kDirect
+                                         : backing::FileIo::kBuffered;
+}
+
+// The flags of a declined READ or WRITE that a backing descriptor must
+// carry for the backing to treat the request as it would the client's:
+// O_DIRECT (its alignment rules and its bypass of the page cache) and
+// O_NOATIME (no access time). The sync flags need no descriptor: the kernel
+// follows a sync write with a FUSE_FSYNC (fs/fuse/file.c:
+// fuse_cache_write_iter's generic_write_sync, Linux v7.3-rc7), which Fsync
+// serves; test/qemu/guest/per_open_flags_test.cc pins all three.
+constexpr int kOwnFdFlags = O_DIRECT | O_NOATIME;
+
+}  // namespace
+
+absl::StatusOr<std::reference_wrapper<const FileDescriptor>> DirCacheFS::IoFd(
+    OpenFile &open, const BackingFile &backing, int request_flags, bool write) {
+  if ((request_flags & kOwnFdFlags) == 0) {
+    return std::cref(write ? backing.WriteFd() : backing.fd);
+  }
+  // O_APPEND too, because an F_SETFL may turn it off while O_DIRECT stays:
+  // a descriptor kept with it would append a write the kernel placed.
+  int own = request_flags & (O_ACCMODE | O_APPEND | kOwnFdFlags);
+  if (!open.own_fd.has_value() || open.own_fd_flags != own) {
+    BackingCall("ReopenFd");
+    ASSIGN_OR_RETURN(
+        open.own_fd,
+        backing::ReopenFd(backing.fd, own | O_CLOEXEC | O_NOCTTY | O_NONBLOCK));
+    open.own_fd_flags = own;
+  }
+  return std::cref(*open.own_fd);
+}
+
 absl::Status DirCacheFS::Read(FuseRequest &req, fuse_ino_t ino, size_t size,
                               off_t off, fuse_file_info &fi) {
-  // The fallback path: only reached when Open() did not get passthrough
+  // The declined path: only reached when Open() did not get passthrough
   // for this inode (or, per fuse_passthrough_open()'s contract, in the
   // unlikely case the kernel sends READ anyway despite passthrough).
   auto it = open_files_.find(fi.fh);
@@ -1969,18 +2013,21 @@ absl::Status DirCacheFS::Read(FuseRequest &req, fuse_ino_t ino, size_t size,
   auto backing_it = backing_files_.find(it->second.ino);
   RET_CHECK(backing_it != backing_files_.end())
       << "Read on inode " << it->second.ino << " with no BackingFile";
+  ASSIGN_OR_RETURN(std::reference_wrapper<const FileDescriptor> fd,
+                   IoFd(it->second, backing_it->second, fi.flags,
+                        /*write=*/false));
   BackingCall("ReadFile");
   ASSIGN_OR_RETURN(std::string buf,
-                   backing::ReadFile(backing_it->second.fd, size, off));
+                   backing::ReadFile(fd.get(), size, off, FileIoOf(fi.flags)));
   return req.ReplyBuf(buf);
 }
 
 absl::Status DirCacheFS::Write(FuseRequest &req, fuse_ino_t ino,
                                std::span<const char> buf, off_t off,
                                fuse_file_info &fi) {
-  // The fallback path: with passthrough granted, writes go straight from
-  // the kernel to the shared backing fd and WRITE is never sent for this
-  // inode; only reached when Open() did not get passthrough for it.
+  // The declined path: with passthrough granted, the kernel writes through
+  // its own backing file and WRITE is never sent for this inode; only
+  // reached when Open() did not get passthrough for it.
   auto it = open_files_.find(fi.fh);
   RET_CHECK(it != open_files_.end()) << "Write on unknown handle " << fi.fh;
   InodeId id = it->second.ino;
@@ -2012,11 +2059,13 @@ absl::Status DirCacheFS::Write(FuseRequest &req, fuse_ino_t ino,
 
   // Phase 2: the write itself, against the shared fd (EBADF if it is
   // O_RDONLY -- see MakeBackingFile -- exactly as the kernel would report
-  // for a write against a read-only fd).
+  // for a write against a read-only fd) or the open's own (IoFd).
+  ASSIGN_OR_RETURN(std::reference_wrapper<const FileDescriptor> fd,
+                   IoFd(it->second, backing_it->second, fi.flags,
+                        /*write=*/true));
   BackingCall("WriteFile");
-  ASSIGN_OR_RETURN(
-      size_t n,
-      backing::WriteFile(caller, backing_it->second.WriteFd(), buf, off));
+  ASSIGN_OR_RETURN(size_t n, backing::WriteFile(caller, fd.get(), buf, off,
+                                                FileIoOf(fi.flags)));
 
   // Phase 3: nothing yet -- Flush/Release/Fsync (below) pick up the fresh
   // size/mtime/ctime, not every individual write.

@@ -1201,9 +1201,11 @@ before then re-checks it at the next start (and forgets it if the backing
 filesystem lost it), and writing to a file just created costs no extra
 fsync of the cache's WAL.
 
-**File contents** go through FUSE passthrough on one shared backing file
-per inode. While a file is open for writing, its cached attributes stay
-unknown and are answered from a `statx` of the open file.
+**File contents** go through FUSE passthrough: the kernel reads and writes
+its own backing file, opened with the caller's flags, and dcfs registers one
+shared descriptor per inode to name it. While a file is open for writing,
+its cached attributes stay unknown and are answered from a `statx` of the
+open file.
 
 **Future.** The code is deliberately synchronous and single-threaded
 today, but follows rules (an explicit context everywhere, no transaction
@@ -1369,9 +1371,15 @@ recovery protocol, concurrency, and the test strategy.
   reveals them (when it reopens an object by handle, or lists a
   directory), then logs a warning and adopts what it sees. Anything
   answered purely from the cache notices nothing and stays stale.
-- **O_DIRECT works through passthrough.** The backing file is opened with
-  the caller's flags, so O_DIRECT is direct as natively. (The fallback
-  path, and the fcntl toggle, are tracked in the plan: 23.15 and 17.6.)
+- **O_DIRECT is direct, with one gap per path.** With passthrough the
+  kernel opens its backing file with the caller's flags, so O_DIRECT is
+  direct as natively, but an `F_SETFL` that turns it on or off later does
+  not reach that backing file (tracked in the plan: 17.6). Without
+  passthrough dcfs reads and writes through a descriptor opened with the
+  caller's O_DIRECT, and follows `F_SETFL`, so the backing's alignment
+  rules apply to the offset and the length, but not to the caller's buffer
+  address, which the kernel does not pass to dcfs: a misaligned buffer is
+  EINVAL natively on ext4 and xfs and works through dcfs.
 - **inotify and fanotify on the mount see only changes made through the
   mount.** A change made on the backing raises no event on the mount, as
   the exclusive-access rule above implies.

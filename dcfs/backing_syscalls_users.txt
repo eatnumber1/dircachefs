@@ -89,6 +89,9 @@
 //test/qemu:flight_reader_test_bin
 //test/qemu:flight_recorder_kill_test_bin
 //test/qemu:flight_recorder_test_bin
+//test/qemu:per_open_flags_test_btrfs_bin
+//test/qemu:per_open_flags_test_ext4_bin
+//test/qemu:per_open_flags_test_xfs_bin
 //test/qemu:rename_crash_test_bin
 //test/qemu:rename_observer_test_bin
 //test/qemu:rename_observer_test_btrfs_bin

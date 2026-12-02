@@ -35,6 +35,16 @@
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 
+// cachestat's types, from <linux/mman.h>, which syscalls.cc includes. Not
+// included here: it defines again the PROT_* and MAP_* macros of
+// <sys/mman.h>, and with it here misc-include-cleaner found <sys/mman.h>
+// unused, and PROT_READ and MAP_SHARED provided by no direct include, in
+// dcfs/backing_test.cc and test/qemu/guest/kernel_facts_test.cc.
+// NOLINTNEXTLINE(readability-identifier-naming): the kernel's name.
+struct cachestat_range;
+// NOLINTNEXTLINE(readability-identifier-naming): the kernel's name.
+struct cachestat;
+
 namespace dcfs::syscalls {
 
 absl::Status close(FileDescriptor fd);
@@ -240,6 +250,13 @@ absl::Status munmap(void *addr, size_t length);
 // msync(2): synchronize the mapped range, with MS_SYNC or MS_ASYNC.
 absl::Status msync(void *addr, size_t length, int flags);
 absl::Status mincore(void *addr, size_t length, unsigned char *vec);
+// cachestat(2): how many pages of `range` of `fd`'s file are in the page
+// cache, dirty, under writeback and evicted (struct cachestat,
+// <linux/mman.h>). No libc wrapper exists; `flags` must be 0. Documented
+// at mm/filemap.c:SYSCALL_DEFINE4(cachestat) (Linux v7.3-rc7).
+absl::Status cachestat(const FileDescriptor &fd,
+                       const struct cachestat_range &range,
+                       struct cachestat &cstat, unsigned int flags);
 
 // inotify_init1(2) (IN_CLOEXEC is added to `flags`) and inotify_add_watch(2):
 // the watch descriptor.
@@ -393,6 +410,10 @@ absl::StatusOr<size_t> pwrite(const FileDescriptor &fd, const void *buf,
 absl::StatusOr<size_t> pwritev(const FileDescriptor &fd,
                                const struct iovec *iov, int iovcnt,
                                off_t offset);
+// pwritev2(2) with the per-call RWF_* `flags`.
+absl::StatusOr<size_t> pwritev2(const FileDescriptor &fd,
+                                std::span<const struct iovec> iov, off_t offset,
+                                int flags);
 absl::StatusOr<size_t> write(const FileDescriptor &fd, const void *buf,
                              size_t count);
 

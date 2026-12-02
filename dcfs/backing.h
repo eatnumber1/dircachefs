@@ -170,27 +170,37 @@ absl::Status RefreshAttrsFromFd(Context &ctx, InodeId id,
 absl::Status FillHeldAttrs(Context &ctx, InodeId id, const FileDescriptor &fd,
                            struct statx *fetched = nullptr);
 
-// Reads up to `size` bytes at `offset` from `fd` (a real, non-O_PATH fd
-// already open on the node -- see DirCacheFS::Open's OpenNode call),
-// looping over short reads until `size` bytes have been read or EOF. The
-// fallback DirCacheFS::Read uses when the kernel did not grant
-// FUSE_CAP_PASSTHROUGH for this open, so `fd` is not reopened here: unlike
-// every other backing:: function this one takes an fd instead of an
-// InodeId, because the caller already has one open and identity-verified.
-absl::StatusOr<std::string> ReadFile(const FileDescriptor &fd, size_t size,
-                                     off_t offset);
+// How ReadFile and WriteFile move the bytes. kBuffered loops over short
+// transfers until all of them are moved (or, for a read, EOF). kDirect is
+// for a descriptor opened O_DIRECT: exactly one pread(2) or pwrite(2) of the
+// whole request, through a buffer aligned for any block device, so the
+// backing's own rules for direct I/O judge the request's offset and length
+// (EINVAL for a misaligned one on ext4 and xfs, a buffered fallback on
+// btrfs) as they would the client's, and a short transfer is returned as
+// it is: a second call at the unaligned offset after it would be refused.
+enum class FileIo { kBuffered, kDirect };
 
-// As ReadFile, for the write side: writes all of `buf` to `fd` at `offset`,
-// looping over short writes. The fallback DirCacheFS::Write uses; with
-// FUSE_CAP_PASSTHROUGH granted the kernel writes directly against `fd` and
-// this is never called. Returns the number of bytes written (always
-// `buf.size()` on success; a short write only happens on an error, which is
-// then returned instead). Runs as the caller keeping CAP_FSETID
-// (backing.cc's AsCallerKeepingCapFsetid), so it removes no setuid or
-// setgid itself: the kernel's SETATTR before it did (DirCacheFS::Setattr).
+// Reads up to `size` bytes at `offset` from `fd` (a real, non-O_PATH fd
+// already open on the node -- see DirCacheFS::Open's OpenNode call). The
+// declined path's DirCacheFS::Read, when the kernel registered no
+// passthrough for this open, so `fd` is not reopened here: unlike every
+// other backing:: function this one takes an fd instead of an InodeId,
+// because the caller already has one open and identity-verified.
+absl::StatusOr<std::string> ReadFile(const FileDescriptor &fd, size_t size,
+                                     off_t offset, FileIo io);
+
+// As ReadFile, for the write side: writes `buf` to `fd` at `offset`. The
+// declined path's DirCacheFS::Write; with passthrough the kernel writes
+// through its own backing file and this is never called. Returns the
+// number of bytes written (with kBuffered always `buf.size()` on success;
+// a short write only happens on an error, which is then returned instead).
+// Runs as the caller keeping CAP_FSETID (backing.cc's
+// AsCallerKeepingCapFsetid), so it removes no setuid or setgid itself: the
+// kernel's SETATTR before it did (DirCacheFS::Setattr).
 absl::StatusOr<size_t> WriteFile(const Credentials &caller,
                                  const FileDescriptor &fd,
-                                 std::span<const char> buf, off_t offset);
+                                 std::span<const char> buf, off_t offset,
+                                 FileIo io);
 
 // fallocate(2) on `fd` (as ReadFile/WriteFile, an already-open, identity
 // verified real fd -- DirCacheFS::Fallocate's shared per-inode backing fd).
