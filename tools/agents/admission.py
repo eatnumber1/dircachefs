@@ -987,9 +987,11 @@ def refusal_advice(args, ledger, key, job, pools, history, running, now,
 
     The slots are those `ledger` holds on every pool of the job's login,
     counted as the decision counted its own (set_slots, on a copy of
-    `job`). The lines are advice and the refusal stands without them: a
-    pool they cannot judge, such as one whose config_dir is no path, is
-    said in one line, and nothing is raised.
+    `job`). The lines are advice and the refusal stands without them:
+    when a pool cannot be judged, such as one whose config_dir is no
+    path, the one line returned says that the open pools could not be
+    named, with the error's type and text and no pool's name, and
+    nothing is raised.
     """
     try:
         mine = account_pools(pools, args.account)
@@ -2032,9 +2034,11 @@ def _check(args, stdout, stderr, replay):
                 running + job["admitted_running"], locked_now, key, owner,
                 provider, holder=holder, hold_slots=args.hold_slot)
             # Under the same lock as the decision, whose slots it counts.
-            advice = [] if decision.admitted else refusal_advice(
-                args, ledger, key, job, pools, history, running,
-                locked_now, holder)
+            advice = []
+            if not decision.admitted:
+                advice = refusal_advice(
+                    args, ledger, key, job, pools, history, running,
+                    locked_now, holder)
     except (OSError, ValueError, KeyError, TypeError) as error:
         print("admission: reservation accounting gave no answer (%s: %s): "
               "refused" % (type(error).__name__, error), file=stderr)
