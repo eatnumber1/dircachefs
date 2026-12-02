@@ -1,0 +1,4 @@
+2026-12-01	F1317	2	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	docs		docs/rules/process/test-weakening.md:82	"not yet on main" and "is to hold" go false when F1131 lands and no row records who edits the bullet then	no	fixed 270cce04c
+2026-12-01	F1317	2	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	docs	docs/rules/style/no-round-narration.md	docs/plan/followups/F1317.tsv:1	row retold the first draft before quoting Main's ruling	no	fixed 270cce04c
+2026-12-01	F1317	2	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	docs		docs/plan/followups/F1317.tsv:1	"now naming" in the Done: sentence had no clear subject	no	fixed 270cce04c
+2026-12-01	F1317	2	dcfs-style-reviewer/claude-sonnet-5-5/default	remark	commit-hygiene			dd50ef629's body narrates the review; style-only in a reviewed message, stands	no	noted

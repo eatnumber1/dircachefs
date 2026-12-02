@@ -1,0 +1,2 @@
+2026-12-01	F1317	1	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	docs		docs/rules/process/test-weakening.md:82	bullet cited row F1131 and files under third_party/pynfs/ that neither base nor tip has	no	fixed dd50ef629
+2026-12-01	F1317	1	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	docs		docs/plan/followups/F1317.tsv:1	row cited row F1316 for the local patch, but no F1316.tsv exists	could	fixed dd50ef629

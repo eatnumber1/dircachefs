@@ -1,0 +1,2 @@
+2026-12-01	F1317	1	rules-reviewer/claude-opus-5-5/default	blocker	correctness	docs/rules/checklist-rules-reviewer.md	docs/rules/process/test-weakening.md:82	BUILD.bazel a whole-file member, wider than the ruling; the pynfs guest test target left unclassified by the BUILD bullet	no	fixed dd50ef629
+2026-12-01	F1317	1	rules-reviewer/claude-opus-5-5/default	remark	commit-hygiene			subject process: F1317: starts with a row id, not a plan step; style-only, stands	no	noted

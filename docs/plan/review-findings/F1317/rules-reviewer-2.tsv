@@ -1,0 +1,2 @@
+2026-12-01	F1317	2	rules-reviewer/claude-opus-5-5/default	blocker	correctness	docs/rules/checklist-rules-reviewer.md	docs/rules/process/test-weakening.md:114	"the guest test that runs the pynfs suite" is singular and no check can resolve it; key on labels instead	could	fixed 270cce04c
+2026-12-01	F1317	2	rules-reviewer/claude-opus-5-5/default	remark	commit-hygiene			subjects process: F1317: style-only, stand	no	noted

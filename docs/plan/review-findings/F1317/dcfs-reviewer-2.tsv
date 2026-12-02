@@ -1,0 +1,2 @@
+2026-12-01	F1317	2	dcfs-reviewer/claude-opus-5-5/default	blocker	commit-hygiene	docs/rules/process/reviewed-slices.md		dd50ef629's Corrections left b3e520d40's present-tense claim that //test/qemu:pynfs_test exists standing	no	fixed 270cce04c
+2026-12-01	F1317	2	dcfs-reviewer/claude-opus-5-5/default	remark	commit-hygiene			subjects process: F1317: start with a row id; style-only, stand	no	noted

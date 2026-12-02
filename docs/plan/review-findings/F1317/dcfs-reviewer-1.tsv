@@ -1,0 +1,2 @@
+2026-12-01	F1317	1	dcfs-reviewer/claude-opus-5-5/default	blocker	correctness		docs/rules/process/test-weakening.md:82	bullet described pynfs files and a target not in the tree as present; rows F1131 and F1316 did not resolve	no	fixed dd50ef629
+2026-12-01	F1317	1	dcfs-reviewer/claude-opus-5-5/default	blocker	correctness		docs/rules/process/test-weakening.md:88	third_party/pynfs/BUILD.bazel made a whole-file member, unlike the formal/ bullet and the per-target BUILD bullet	no	fixed dd50ef629
