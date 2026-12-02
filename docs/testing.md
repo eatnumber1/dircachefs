@@ -177,8 +177,8 @@ tools), 7 warning-flag compile and link tests, 25 Starlark analysis tests
 (the macros' refusals and the TLC resource classes). By location: 76 under
 `//dcfs`, 289 under `//test/qemu`, 274 under `//formal`, 57 under `//tools`,
 28 under `//third_party`, 4 under `//man`. Of the 728, 96 are tagged `manual`
-and run only when named (below). The `e2e` tag marks the 243 targets that boot
-a guest.
+and run only when named (below; the query of 2026-12-01 finds 340). The
+`e2e` tag marks the 243 targets that boot a guest.
 
 | Where | What runs | Source |
 |---|---|---|
@@ -195,7 +195,7 @@ a guest.
 | CI `osv` | dependency vulnerability scan | `ci.yml:1125` |
 | Weekly `noisy` | the suite with the quiet kernel's determinism removed, `fault_ace_mixed_long_test_<fs>` seeded by run number, `kernel_facts_test_<fs>` and, on btrfs, `kernel_facts_btrfs_commit_test`; six runners; a report of findings, not a gate | `ci.yml:1292` |
 | Weekly mutation | about 340 C++ mutants over six shards and 90 TLA+ mutants over three | `.github/workflows/mutation.yml` |
-| By name only | the 97 `manual` targets: 24 slow xfstests shards, 18 native xfstests shards, 16 full SibylFS shards, 6 `xfstests_dev*`, `stress_random_test_<fs>`, the kernel-bug reproducers, `bench_write_test`, 14 TLC bisections of the state-merging `VIEW`, and the four weekly ones above (`kernel_facts`, `kernel_facts_btrfs_commit`, `fault_ace_mixed_long`, `noisy_kernel_test`) | `bazel query 'attr(tags, manual, tests(//...))'` |
+| By name only | the 340 `manual` targets, measured with the query on the right on 2026-12-01: 217 under `//formal` (14 `atime_view_*` TLC bisections of the state-merging `VIEW`, 82 `combined_*`, 114 `known_bug_*`, 7 `gate_*`), 5 under `//third_party/tlaplus`, 1 under `//tools/agents` and 117 under `//test/qemu`: 61 slow xfstests shards, 18 native xfstests shards, 16 full SibylFS shards, 6 `xfstests_dev*`, 3 `stress_random_test_<fs>`, 2 kernel-bug reproducers, `bench_write_test`, `sync_point_cost_test`, `memory_selection_test_unit_fixture_test`, and the four weekly families above (`kernel_facts` 3, `kernel_facts_btrfs_commit`, `fault_ace_mixed_long` 3, `noisy_kernel_test`) | `bazel query 'attr(tags, manual, tests(//...))'` |
 
 CI runs only on pushes to main and on pull requests (`ci.yml:96-98`); steps
 merge locally first, after the orchestrator has run the tier russ expects for
@@ -1245,7 +1245,7 @@ checkout.
 # Test counts by tier (728 total at the time of writing)
 for s in small medium large enormous; do
   bazel query "attr(size, $s, tests(//...))" | wc -l; done
-bazel query 'attr(tags, manual, tests(//...))' | wc -l          # 96
+bazel query 'attr(tags, manual, tests(//...))' | wc -l  # 96; 340 on 2026-12-01
 bazel query 'kind(_tlc_test, //...)' | wc -l                     # 219
 bazel query 'kind("_tla_trace.*", //...)' | wc -l                # 77
 
@@ -1264,6 +1264,8 @@ bazel test //dcfs:dir_cache_fs_trace_test //test/qemu:trace_crash_test
 bazel test //test/qemu:pjdfstest_test_ext4 //test/qemu:sibylfs_test_ext4
 bazel test //test/qemu:kernel_facts_test_ext4 \
            //test/qemu:kernel_facts_test_xfs //test/qemu:kernel_facts_test_btrfs
+# manual, btrfs only, weekly: the btrfs commit facts
+bazel test //test/qemu:kernel_facts_btrfs_commit_test
 .github/ci/test.sh --tag=xfstests-ext4      # slow; CI runs it per backing fs
 
 # Crash and fault tests
