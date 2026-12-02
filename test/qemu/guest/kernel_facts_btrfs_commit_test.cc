@@ -122,9 +122,9 @@ class CommitEvents {
  public:
   absl::Status Open() {
     ASSIGN_OR_RETURN(
-        pipe_, backing::Openat(DirFd::Cwd(),
-                               testonly::Path(kInstance, "trace_pipe"),
-                               O_RDONLY));
+        pipe_,
+        backing::Openat(DirFd::Cwd(), testonly::Path(kInstance, "trace_pipe"),
+                        O_RDONLY));
     return absl::OkStatus();
   }
 
@@ -141,8 +141,7 @@ class CommitEvents {
         continue;
       }
       std::array<char, kReadSize> buf = {};
-      ASSIGN_OR_RETURN(size_t n,
-                       backing::Read(pipe_, buf.data(), buf.size()));
+      ASSIGN_OR_RETURN(size_t n, backing::Read(pipe_, buf.data(), buf.size()));
       if (n == 0) return absl::InternalError("trace_pipe ended");
       pending_.append(buf.data(), n);
     }
@@ -230,8 +229,7 @@ class BtrfsCommitFactsTest : public ::testing::Test {
     ASSERT_OK_AND_ASSIGN(std::string fsid, Fsid(root_));
     EXPECT_THAT(line, HasSubstr(fsid));
     EXPECT_THAT(line, HasSubstr("btrfs-transacti"));
-    EXPECT_THAT(EventGeneration(line),
-                IsOkAndHolds(::testing::Ge(transid)));
+    EXPECT_THAT(EventGeneration(line), IsOkAndHolds(::testing::Ge(transid)));
   }
 
   FileDescriptor root_;

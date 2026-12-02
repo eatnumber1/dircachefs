@@ -168,9 +168,10 @@ fsync is durable with no transaction commit and no event; it falls back to
 - `include/uapi/linux/btrfs.h` (v6.18, v6.12): `BTRFS_IOC_SYNC` is
   `_IO(BTRFS_IOCTL_MAGIC, 8)`, `BTRFS_IOC_START_SYNC` is
   `_IOR(BTRFS_IOCTL_MAGIC, 24, __u64)`, `BTRFS_IOC_WAIT_SYNC` is
-  `_IOW(BTRFS_IOCTL_MAGIC, 22, __u64)`. No comment describes them (the line above each `#define` is
-  another ioctl's): **only the names exist.** `BTRFS_IOC_FS_INFO` is `_IOR(BTRFS_IOCTL_MAGIC, 31, ...)`;
-  the flag has the comment "Request information about filesystem generation"
+  `_IOW(BTRFS_IOCTL_MAGIC, 22, __u64)`. No comment describes them (the line
+  above each `#define` is another ioctl's): **only the names exist.**
+  `BTRFS_IOC_FS_INFO` is `_IOR(BTRFS_IOCTL_MAGIC, 31, ...)`; the flag has the
+  comment "Request information about filesystem generation"
   (read verbatim in both versions).
 - `Documentation/` of both versions names none of the ioctls, and
   `Documentation/filesystems/btrfs.rst` points to the external
@@ -220,15 +221,21 @@ tests, and the other two pass (the line numbers are those of that run's
 source, which is not committed).
 
 ```capture=docs/plan/notes/F1287-events/captures/commit-test-red.txt
-test/qemu/guest/kernel_facts_btrfs_commit_test.cc:252: Failure
-Expected: (after - before) < (absl::Seconds(kShortCommitSeconds - 1)), actual: 5.385624147s vs 4s
-
-[  FAILED  ] BtrfsCommitFactsTest.WaitingForTheRunningTransidDoesNotForceIt (5464 ms)
 [ RUN      ] BtrfsCommitFactsTest.ZeroDoesNotWaitForARunningTransaction
 test/qemu/guest/kernel_facts_btrfs_commit_test.cc:269: Failure
 Value of: Generation(root_)
 Expected: is OK and has a value that is equal to 12
   Actual: 11
+```
+
+The first failure, in the same capture, reports the wait it measured against
+the 4 s bound; the summary names both:
+
+```capture=docs/plan/notes/F1287-events/captures/commit-test-red.txt
+[  PASSED  ] 2 tests.
+[  FAILED  ] 2 tests, listed below:
+[  FAILED  ] BtrfsCommitFactsTest.WaitingForTheRunningTransidDoesNotForceIt
+[  FAILED  ] BtrfsCommitFactsTest.ZeroDoesNotWaitForARunningTransaction
 ```
 
 With the right expectations all four cases pass, in a run that was executed,
@@ -322,8 +329,8 @@ so):
 `data=journal` and for a mount with no journal. With `CONFIG_EXT4_DEBUG` the
 mount option `fc_debug_force` (`fs/ext4/super.c:Opt_fc_debug_force`) sets the
 same option; no mount in `test/` or `dcfs/` passes it (searched), and whether
-the guest kernel has `CONFIG_EXT4_DEBUG` was not read. `Documentation` says "This
-feature needs to be enabled at mkfs time"
+the guest kernel has `CONFIG_EXT4_DEBUG` was not read. `Documentation` says
+"This feature needs to be enabled at mkfs time"
 (`Documentation/filesystems/ext4/journal.rst`, v6.18). The repository's
 `third_party/e2fsprogs/mke2fs.conf` lists the ext4 features
 `has_journal`, `extent`, `huge_file`, `flex_bg`, `metadata_csum`,
