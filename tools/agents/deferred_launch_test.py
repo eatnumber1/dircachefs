@@ -114,7 +114,7 @@ class DeferredLaunchTest(unittest.TestCase):
 
         def start(rec):
             with open(os.path.join(self.dir, deferred_launch.LOCK),
-                      "w") as other:
+                      "w", encoding="utf-8") as other:
                 try:
                     fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
@@ -139,7 +139,7 @@ class DeferredLaunchTest(unittest.TestCase):
 
         def tell(rec, message):
             with open(os.path.join(self.dir, deferred_launch.LOCK),
-                      "w") as other:
+                      "w", encoding="utf-8") as other:
                 try:
                     fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
@@ -163,7 +163,7 @@ class DeferredLaunchTest(unittest.TestCase):
 
         def probe(*args, **kwargs):
             with open(os.path.join(self.dir, deferred_launch.LOCK),
-                      "w") as other:
+                      "w", encoding="utf-8") as other:
                 try:
                     fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
@@ -189,7 +189,7 @@ class DeferredLaunchTest(unittest.TestCase):
 
         def probe(*args, **kwargs):
             with open(os.path.join(self.dir, deferred_launch.LOCK),
-                      "w") as other:
+                      "w", encoding="utf-8") as other:
                 try:
                     fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
@@ -1622,7 +1622,7 @@ class IdlePoolTest(unittest.TestCase):
 
         def tell(rec, message):
             with open(os.path.join(self.dir, deferred_launch.LOCK),
-                      "w") as other:
+                      "w", encoding="utf-8") as other:
                 try:
                     fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:

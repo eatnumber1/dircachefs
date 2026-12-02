@@ -1,0 +1,33 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //tools/agents:foreman_test //tools/agents:deferred_launch_test //tools/agents:model_chain_test --test_output=errors
+cwd: /home/russ/Sources/dircachefs/lanes/lane-150
+exit: 0
+date: 2026-12-01T23:28:01-08:00
+head: a3b1b185706a01680fbf50439b209abb1e9af684
+note: tree: commit a3b1b1857 plus the fix commit's changes, uncommitted when run
+---
+INFO: Invocation ID: 14a4faa2-277e-4903-af3a-937b318e30c2
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 3 targets (0 packages loaded, 0 targets configured)
+Analyzing: 3 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 3 targets (0 packages loaded, 0 targets configured).
+[3 / 4] 2 / 3 tests; Testing //tools/agents:foreman_test; 0s disk-cache, linux-sandbox
+[3 / 4] 2 / 3 tests; Testing //tools/agents:foreman_test; 11s disk-cache, linux-sandbox
+[3 / 4] 2 / 3 tests; Testing //tools/agents:foreman_test; 41s disk-cache, linux-sandbox
+[3 / 4] 2 / 3 tests; Testing //tools/agents:foreman_test; 101s disk-cache, linux-sandbox
+[3 / 4] 2 / 3 tests; Testing //tools/agents:foreman_test; 161s disk-cache, linux-sandbox
+[3 / 4] 2 / 3 tests; Testing //tools/agents:foreman_test; 221s disk-cache, linux-sandbox
+[3 / 4] 2 / 3 tests; Testing //tools/agents:foreman_test; 281s disk-cache, linux-sandbox
+[3 / 4] 2 / 3 tests; Testing //tools/agents:foreman_test; 341s disk-cache, linux-sandbox
+[3 / 4] 2 / 3 tests; Testing //tools/agents:foreman_test; 349s disk-cache, linux-sandbox
+INFO: Found 3 test targets...
+INFO: Elapsed time: 351.474s, Critical Path: 349.36s
+INFO: 2 processes: 2 action cache hit, 1 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 2 total actions
+//tools/agents:deferred_launch_test                             (cached) PASSED in 4.3s
+//tools/agents:model_chain_test                                 (cached) PASSED in 1.9s
+//tools/agents:foreman_test                                              PASSED in 348.9s
+
+Executed 1 out of 3 tests: 3 tests pass.

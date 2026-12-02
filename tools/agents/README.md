@@ -1933,8 +1933,9 @@ acceptance check (docs/rules/process/host-acceptance-check.md) that a
 detached grandchild outlives a oneshot unit; until F824 landed neither a
 deferred launch nor a deferred coordinator was woken from the timer. A
 foreman run's end starts one too (`--sweep-cmd`), and two sweeps can
-overlap: each holds the lock in the deferred folder for the whole sweep,
-the idle telling and the walk, so no record is claimed twice
+overlap: each holds the lock in the deferred folder over the idle telling
+and the record walk, not over the waiting-set starter (which works on
+admission's ledger and touches no record), so no record is claimed twice
 (`deferred_launch_test.py:test_two_sweeps_over_one_record_start_it_once`)
 and no idle episode told twice
 (`deferred_launch_test.py:test_a_sweep_holds_the_folders_lock_while_it_tells`).
@@ -3695,11 +3696,14 @@ add `--role ROLE` or `--pin-model REASON` ("Claude backend", below).
   last argument.
 - `--sweep-cmd CMD`: the command that starts the deferred launches a run's end
   may have made startable (F1029). Default: `deferred_launch.py sweep` over the
-  deferred directory, when it exists. foreman starts it detached, after the
-  wake, when a run that started ends (finished, failed, crashed or refused
-  after it started), and on a refusal before the run starts when the run is a
-  sweep's re-run (`--deferred-id`), whose bucket's turn must not be wasted;
-  not on a deferral or an interrupt. foreman does not wait for the sweep: the
+  deferred directory, when it exists, whether or not this run is `--no-defer`
+  (that flag only stops the run from deferring itself). foreman starts it
+  detached, after the wake, at every end of the run but a deferral (finished,
+  failed, crashed or refused, a refusal before the agent starts included:
+  `run_foreman` returns a code, not whether the agent started), and on an
+  early refusal (before `run_foreman`) only when the run is a sweep's re-run
+  (`--deferred-id`), whose bucket's turn must not be wasted; not on a
+  deferral or an interrupt. foreman does not wait for the sweep: the
   sweep waits for this run to exit (`foreman.py`'s `_SWEEP_SCRIPT`). An
   explicit `--sweep-cmd` is the caller's own command, like `--wake-cmd`.
 - `--detach`: the whole run starts in its own session and process group

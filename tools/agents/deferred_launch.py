@@ -37,10 +37,10 @@ The sweep is also the starter of admission's waiting set (F1100,
 start_admitted): before the records, it runs admission's decide and starts
 each launch the decision reserved, as foreman.py with `--detach` and
 `--reservation-id KEY`, and waits for that foreman to exit. main runs
-admit_waiting (start_admitted waits for the foreman it starts) before sweep
-acquires LOCK: that foreman's remove/update_reason must take LOCK while the
-wait runs, so holding it there would deadlock. Only after the starter
-returns does main read the ledger and call sweep.
+admit_waiting (start_admitted waits for each foreman it starts), then reads
+the ledger, then calls sweep, which takes LOCK: the starter works on
+admission's ledger and touches no record, and the ledger read must follow
+the starter's decision, which writes it.
 
 Before it tries the records, the sweep tells of idle pools (F971,
 idle_pools): a free pool, or a perishable one in its last ramp, that
@@ -75,16 +75,15 @@ EXIT_DEFERRED = 4
 CLAIM_SECONDS = 600
 # The idle episodes already told of, by record (idle_pools).
 IDLE_TOLD = ".idle-told.json"
-# The lock sweep holds over the idle telling and record walk, and the record
-# writers hold over their load and write (remove, update_reason), and the
-# cancel over its load, removal and tell: the load of a record, the claim
-# (`tried_at`) and the start must not interleave with another sweep's, or the
-# job runs twice, a claim is lost, two sweeps tell of one idle episode, or a
-# rewrite replaces a record a sweep has loaded or put one back that has
-# ended. main runs admit_waiting before taking this lock: start_admitted
-# waits for the foreman it starts, whose remove/update_reason must take it,
-# so holding it there would deadlock. A holder never takes it again, so the
-# inner writers (_remove, _update_reason) assume it is held.
+# The lock sweep holds over the idle telling and the record walk, the record
+# writers over their load and write (remove, update_reason) and cancel over
+# its load, removal and tell: a record's load, claim (`tried_at`) and start
+# must not interleave with another sweep's, or the job runs twice, a claim
+# is lost, two sweeps tell of one idle episode, or a rewrite replaces a
+# record a sweep has loaded or puts back one that has ended. main takes it
+# after admit_waiting and the ledger read, which touch no record. A holder
+# never takes it again, so the inner writers (_remove, _update_reason)
+# assume it is held.
 LOCK = ".sweep.lock"
 # The environment of the launcher that a re-run needs, so that its end wakes
 # the launcher and not the sweep's own unit.

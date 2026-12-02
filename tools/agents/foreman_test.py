@@ -3727,10 +3727,12 @@ else:
         self.assertEqual(started, [[sweep]])
 
     def test_a_refused_run_starts_a_sweep_too(self):
-        # F1029: a refusal that foreman's own checks make after the run has
-        # started (paid_api_refusal, exit 2) is a run end: it starts a sweep.
-        # A refusal of an early check starts one only for a sweep's re-run
-        # (--deferred-id), whose bucket's turn must not be wasted.
+        # F1029: a refusal that run_foreman makes before the agent starts
+        # (paid_api_refusal, exit 2: "not starting") is a run end to main,
+        # which gets a code and cannot tell it from a later one: it starts
+        # a sweep. A refusal before run_foreman (an early check) starts one
+        # only for a sweep's re-run (--deferred-id), whose bucket's turn must
+        # not be wasted.
         sweep = os.path.join(self.root, "sweep.sh")
         ret, started = self._sweeps_started(
             write_fake_wake(self.root), read_only=False,
@@ -3938,31 +3940,18 @@ else:
         return gate, fifo, marker, ran
 
     def _reported(self, fifo):
-        """What the sweep wrote: a bounded read (a reader thread, joined
-        with a 30 s timeout), so a sweep that never runs fails the test
-        instead of hanging: never released, nothing writes the fifo and
-        nothing closes the gate, so the read cannot signal. 30 s is under
-        the 300 s Bazel gives a medium test (bazel.build/reference/
-        test-encyclopedia, "Test sizes"), and the real sweep, a local sh
-        script, reports in milliseconds."""
-        reported = []
-
-        def read():
-            with open(fifo, encoding="utf-8") as f:
-                reported.append(f.read())
-
-        reader = threading.Thread(target=read, daemon=True)
-        reader.start()
-        reader.join(timeout=30)
-        if reader.is_alive():
-            self.fail("the sweep never reported")
-        return reported[0]
+        """What the sweep wrote to the fifo: a blocking read, which ends
+        when the sweep writes and closes it. A sweep that never runs leaves
+        the read open, and Bazel's test timeout fails the test (no timer of
+        the test's own: docs/rules/style/no-timers.md)."""
+        with open(fifo, encoding="utf-8") as f:
+            return f.read()
 
     def test_an_exited_unreaped_run_releases_the_sweep(self):
         # The pipe closes when the process exits, not when it is reaped
         # (kill(pid, 0) succeeds on a zombie). The report comes before
-        # holder.wait (the cleanup): the sweep ran, so the holder had
-        # exited, and nothing has reaped it since, so it is a zombie.
+        # holder.wait (the cleanup): the sweep ran, so the holder has
+        # closed the pipe, and nothing reaps it before the checks below.
         gate, fifo, marker, _ = self._gated_sweep()
         open(marker, "w", encoding="utf-8").close()
         holder = subprocess.Popen([sys.executable, "-c", "pass"],
@@ -3971,6 +3960,11 @@ else:
         os.close(gate)
 
         self.assertEqual(self._reported(fifo), "ok\n")
+        # do_exit calls exit_files, which closes the pipe, before
+        # exit_notify, which makes the process a zombie (kernel/exit.c in
+        # linux v7.3-rc7, do_exit), so the report can come first: wait for
+        # the exit without reaping, then the state is Z.
+        os.waitid(os.P_PID, holder.pid, os.WEXITED | os.WNOWAIT)
         with open("/proc/%d/stat" % holder.pid, encoding="utf-8") as f:
             self.assertEqual(f.read().rsplit(")", 1)[1].split()[0], "Z")
 

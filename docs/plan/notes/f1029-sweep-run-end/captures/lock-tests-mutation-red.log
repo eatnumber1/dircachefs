@@ -1,0 +1,114 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //tools/agents:deferred_launch_test --test_output=errors
+cwd: /home/russ/Sources/dircachefs/lanes/lane-150
+exit: 3
+date: 2026-12-01T21:41:18-08:00
+head: a3b1b185706a01680fbf50439b209abb1e9af684
+note: head with _folder_lock's flock call removed (uncommitted mutation, reverted after): the lock tests must fail
+---
+INFO: Invocation ID: 9d83adad-103d-435b-b7f5-43c9f1d85e8a
+INFO: Checking for file changes...
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:deferred_launch_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:deferred_launch_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:deferred_launch_test (0 packages loaded, 2 targets configured).
+[10 / 11] [Prepa] Testing //tools/agents:deferred_launch_test
+[10 / 11] Testing //tools/agents:deferred_launch_test; 1s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:deferred_launch_test; 7s disk-cache, linux-sandbox
+FAIL: //tools/agents:deferred_launch_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/713f3f6a86bb87fdbc9c217af34ef344/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/deferred_launch_test/test.log)
+INFO: From Testing //tools/agents:deferred_launch_test:
+==================== Test output for //tools/agents:deferred_launch_test:
+..................F................F............F..........F......F..............F........................................
+======================================================================
+FAIL: test_a_cancel_holds_the_folders_lock_while_it_tells (__main__.DeferredLaunchTest.test_a_cancel_holds_the_folders_lock_while_it_tells)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/713f3f6a86bb87fdbc9c217af34ef344/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 152, in test_a_cancel_holds_the_folders_lock_while_it_tells
+    self.assertEqual(held, [ident])
+AssertionError: Lists differ: [] != ['dl-1000000-76c9ff']
+
+Second list contains 1 additional elements.
+First extra element 0:
+'dl-1000000-76c9ff'
+
+- []
++ ['dl-1000000-76c9ff']
+
+======================================================================
+FAIL: test_a_sweep_holds_the_folders_lock_while_it_starts_a_job (__main__.DeferredLaunchTest.test_a_sweep_holds_the_folders_lock_while_it_starts_a_job)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/713f3f6a86bb87fdbc9c217af34ef344/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 130, in test_a_sweep_holds_the_folders_lock_while_it_starts_a_job
+    self.assertEqual(len(held), 1)
+AssertionError: 0 != 1
+
+======================================================================
+FAIL: test_remove_waits_for_the_folders_lock (__main__.DeferredLaunchTest.test_remove_waits_for_the_folders_lock)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/713f3f6a86bb87fdbc9c217af34ef344/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 201, in test_remove_waits_for_the_folders_lock
+    self.assertEqual(held, [ident])
+AssertionError: Lists differ: [] != ['dl-1000000-637f38']
+
+Second list contains 1 additional elements.
+First extra element 0:
+'dl-1000000-637f38'
+
+- []
++ ['dl-1000000-637f38']
+
+======================================================================
+FAIL: test_two_sweeps_over_one_record_start_it_once (__main__.DeferredLaunchTest.test_two_sweeps_over_one_record_start_it_once)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/713f3f6a86bb87fdbc9c217af34ef344/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 231, in test_two_sweeps_over_one_record_start_it_once
+    self.assertEqual(len(started), 1)
+AssertionError: 2 != 1
+
+======================================================================
+FAIL: test_update_reason_waits_for_the_folders_lock (__main__.DeferredLaunchTest.test_update_reason_waits_for_the_folders_lock)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/713f3f6a86bb87fdbc9c217af34ef344/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 176, in test_update_reason_waits_for_the_folders_lock
+    self.assertEqual(held, [ident])
+AssertionError: Lists differ: [] != ['dl-1000000-11053e']
+
+Second list contains 1 additional elements.
+First extra element 0:
+'dl-1000000-11053e'
+
+- []
++ ['dl-1000000-11053e']
+
+======================================================================
+FAIL: test_a_sweep_holds_the_folders_lock_while_it_tells (__main__.IdlePoolTest.test_a_sweep_holds_the_folders_lock_while_it_tells)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/713f3f6a86bb87fdbc9c217af34ef344/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 1634, in test_a_sweep_holds_the_folders_lock_while_it_tells
+    self.assertEqual(held, [ident])
+AssertionError: Lists differ: [] != ['dl-1794720000-3f9f8c']
+
+Second list contains 1 additional elements.
+First extra element 0:
+'dl-1794720000-3f9f8c'
+
+- []
++ ['dl-1794720000-3f9f8c']
+
+----------------------------------------------------------------------
+Ran 122 tests in 6.324s
+
+FAILED (failures=6)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:deferred_launch_test up-to-date:
+  bazel-bin/tools/agents/deferred_launch_test
+INFO: Elapsed time: 11.933s, Critical Path: 8.50s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:deferred_launch_test                                      FAILED in 7.1s
+  /home/russ/.cache/bazel/_bazel_russ/713f3f6a86bb87fdbc9c217af34ef344/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/deferred_launch_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

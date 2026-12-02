@@ -6382,13 +6382,21 @@ def restart_argv(argv):
     return list(RESTART_PREFIX) + kept + list(rest)
 
 
-def deferred_dir_of(args, environ):
-    """Where this run keeps deferred launches, or None under --no-defer."""
-    if args.no_defer:
-        return None
+def deferred_folder(args, environ):
+    """The folder of deferred launches: --deferred-dir, else the default
+    under HOME. It is where a sweep looks, whatever this run's own launch
+    mode."""
     return args.deferred_dir or os.path.join(
         environ.get("HOME") or os.path.expanduser("~"),
         ".cache", "dcfs", "deferred-launches")
+
+
+def deferred_dir_of(args, environ):
+    """Where this run keeps its own deferred launch, or None under
+    --no-defer, which never leaves one."""
+    if args.no_defer:
+        return None
+    return deferred_folder(args, environ)
 
 
 def drop_deferred_record(args, environ):
@@ -6414,12 +6422,13 @@ def finish(args, outcome, environ):
 def sweep_command(args, environ):
     """The command that starts the deferred launches a run's end may have
     made startable, or None when there is nothing to sweep: --sweep-cmd as
-    given, else `deferred_launch.py sweep` over the deferred directory when
-    it exists."""
+    given, else `deferred_launch.py sweep` over the deferred folder when it
+    exists. A --no-defer run sweeps too: it does not defer itself, but its
+    end frees capacity for the launches others deferred."""
     if args.sweep_cmd:
         return shlex.split(args.sweep_cmd)
-    directory = deferred_dir_of(args, environ)
-    if not directory or not os.path.isdir(directory):
+    directory = deferred_folder(args, environ)
+    if not os.path.isdir(directory):
         return None
     return [sys.executable, "-I",
             os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -6448,27 +6457,36 @@ def start_sweep(command, environ):
     (it is not inheritable, and Popen closes it in every child), or None
     when the sweep cannot start, which is only reported."""
     read_end, write_end = os.pipe()
+    started = False
     try:
         subprocess.Popen(
             ["sh", "-c", _SWEEP_SCRIPT, "sh"] + command, env=environ,
             stdin=read_end,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             start_new_session=True)
+        started = True
     except OSError as e:
-        os.close(write_end)
         print(f"foreman: sweep: {e}", file=sys.stderr)
         return None
     finally:
         os.close(read_end)
+        if not started:
+            os.close(write_end)
     return write_end
 
 
 def sweep_at_run_end(args, environ):
     """A run's end frees quota the deferred launches wait for (F1029): start
     a sweep, which start_sweep leaves waiting for this process to exit. An
-    event, not a timer; the sweep starts at most one launch per bucket, and
-    a launch it starts that is deferred again ends without a sweep: main
-    starts one only for an end that is not a deferral.
+    event, not a timer; the sweep starts at most one launch per bucket.
+
+    Callers: main, at every end of run_foreman but a deferral (finished,
+    failed, crashed, or refused, a refusal before the agent starts
+    included: run_foreman returns a code, not whether the agent started,
+    and a sweep that finds nothing freed costs one walk of the folder);
+    and early_refusal, only for a sweep's re-run (--deferred-id), whose
+    bucket's turn must not be wasted. A launch deferred again frees
+    nothing, so it starts none.
 
     Returns start_sweep's write end (None when there is no sweep). The
     caller must neither close nor keep this raw fd: leave it open until
@@ -6710,11 +6728,12 @@ def main(argv, environ=os.environ, reexec=os.execvpe):
         default=None,
         help="Command that starts the deferred launches a run's end may have "
         "made startable, run detached once this run has exited, after the "
-        "wake, when a run that started ends: finished, failed, crashed or "
-        "refused after it started, and on a refusal before it starts when "
-        "the run is a sweep's re-run (--deferred-id), but not on a deferral "
-        "or an interrupt (default: python3 -I deferred_launch.py sweep "
-        "beside this file, when the deferred directory exists)",
+        "wake, at every end of the run (finished, failed, crashed, or "
+        "refused, a refusal before the agent starts included) and on an "
+        "early refusal of a sweep's re-run (--deferred-id), but not on a "
+        "deferral or an interrupt, and under --no-defer too (default: "
+        "python3 -I deferred_launch.py sweep beside this file, when the "
+        "deferred directory exists)",
     )
     parser.add_argument(
         "--wake-cmd",
