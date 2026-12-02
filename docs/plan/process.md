@@ -3847,10 +3847,11 @@ first.
   session is woken to read the message, reads it when its turn ends, or has no
   reader running (exit 4: the message stays queued). Row F1299
   (`docs/plan/followups/F1299.tsv`) is Main's instruction that `tell.py NAME`
-  delivers to every coordinator and chooses the transport itself; it answers russ's question of 2026-12-01, "Shouldn't
-  messaging be using the inbox anyway?", and `tools/agents/README.md`, "tell",
-  gives the route and the `--outage` options. The hooks are a proposal until
-  russ, or Main on his word, applies them, a dated step of
+  delivers to every coordinator and chooses the transport itself; it answers
+  russ's question of 2026-12-01, "Shouldn't messaging be using the inbox
+  anyway?", and `tools/agents/README.md`, "tell", gives the route and the
+  `--outage` options. The hooks are a proposal until russ, or Main on his
+  word, applies them, a dated step of
   `docs/plan/notes/live-reader-hooks-2026-12-01.md`. Until then every send to an
   interactive coordinator exits 4, and a message that cannot wait goes, after
   that exit 4, by `SendMessage` to that live session, as before F1299 (Main,

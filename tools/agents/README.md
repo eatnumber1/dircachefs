@@ -1416,9 +1416,9 @@ fail closed. The design is the model `formal/foreman_inbox_live.tla`
   known bug `probeLock` is a probe that took the lock). It blocks on an
   inotify watch of `STATE.inbox/` and of the state directory, and a pidfd of
   its CLI (man 2 pidfd_open), with no timer but its deadline (the CLI's kill
-  at the hook timeout cannot signal it). When a message waits that no batch holds, it
-  records the wake in `STATE.watch.fired` and exits 2 with a line that names
-  no message; the woken turn's Stop hook gives the messages.
+  at the hook timeout cannot signal it). When a message waits that no batch
+  holds, it records the wake in `STATE.watch.fired` and exits 2 with a line
+  that names no message; the woken turn's Stop hook gives the messages.
 - What ends the watcher, so that it never outlives its session: its CLI's
   exit (the pidfd); the end of its session while the CLI lives on, at `/clear`
   or `/resume` of another session (`end`, below); a message to wake for; and,
