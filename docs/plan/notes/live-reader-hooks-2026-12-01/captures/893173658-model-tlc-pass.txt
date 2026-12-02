@@ -1,0 +1,42 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //formal:foreman_inbox_live_test //formal:foreman_inbox_live_reach_redelivered_test //formal:foreman_inbox_live_reach_stop_gives_test //formal:known_bug_foreman_inbox_live_ackOnDeliver_test //formal:known_bug_foreman_inbox_live_noEpoch_test //formal:known_bug_foreman_inbox_live_noLock_test //formal:known_bug_foreman_inbox_live_noWatch_test //formal:limitation_foreman_inbox_live_expiry_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-64
+date: 2026-12-01T12:32:17-08:00
+source commit: f6f9561fd8fd6bf74e295efb8332c8ec5b0fffea (tree 4 tracked changes)
+Another command (pid=3621) is running. Waiting for it to complete on the server (server_pid=1616)...
+INFO: Invocation ID: 4be7a126-e109-4ed5-86ed-583351bc056c
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 8 targets (1 packages loaded, 0 targets configured)
+Analyzing: 8 targets (1 packages loaded, 3 targets configured)
+
+INFO: Analyzed 8 targets (4 packages loaded, 139 targets configured).
+[33 / 41] checking cached actions
+[41 / 49] Testing //formal:known_bug_foreman_inbox_live_noLock_test; 0s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[41 / 49] Testing //formal:known_bug_foreman_inbox_live_noLock_test; 3s disk-cache, linux-sandbox ... (4 actions, 3 running)
+[43 / 49] 2 / 8 tests; Testing //formal:known_bug_foreman_inbox_live_noWatch_test; 1s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[43 / 49] 2 / 8 tests; Testing //formal:known_bug_foreman_inbox_live_noWatch_test; 2s disk-cache, linux-sandbox ... (4 actions, 3 running)
+[44 / 49] 3 / 8 tests; Testing //formal:known_bug_foreman_inbox_live_noWatch_test; 4s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[44 / 49] 3 / 8 tests; Testing //formal:known_bug_foreman_inbox_live_noWatch_test; 5s disk-cache, linux-sandbox ... (4 actions, 3 running)
+[46 / 49] 5 / 8 tests; Testing //formal:limitation_foreman_inbox_live_expiry_test; 1s disk-cache, linux-sandbox ... (3 actions, 2 running)
+[46 / 49] 5 / 8 tests; Testing //formal:limitation_foreman_inbox_live_expiry_test; 2s disk-cache, linux-sandbox ... (3 actions running)
+[47 / 49] 6 / 8 tests; Testing //formal:limitation_foreman_inbox_live_expiry_test; 4s disk-cache, linux-sandbox ... (2 actions running)
+[47 / 49] 6 / 8 tests; Testing //formal:limitation_foreman_inbox_live_expiry_test; 5s disk-cache, linux-sandbox ... (2 actions running)
+[48 / 49] 7 / 8 tests; Testing //formal:foreman_inbox_live_test; 4s disk-cache, linux-sandbox
+[48 / 49] 7 / 8 tests; Testing //formal:foreman_inbox_live_test; 12s disk-cache, linux-sandbox
+INFO: Found 8 test targets...
+INFO: Elapsed time: 66.627s, Critical Path: 15.44s
+INFO: 17 processes: 32 action cache hit, 9 internal, 16 linux-sandbox.
+INFO: Build completed successfully, 17 total actions
+//formal:foreman_inbox_live_reach_redelivered_test                       PASSED in 3.1s
+//formal:foreman_inbox_live_reach_stop_gives_test                        PASSED in 2.7s
+//formal:foreman_inbox_live_test                                         PASSED in 12.5s
+//formal:known_bug_foreman_inbox_live_ackOnDeliver_test                  PASSED in 2.8s
+//formal:known_bug_foreman_inbox_live_noEpoch_test                       PASSED in 3.3s
+//formal:known_bug_foreman_inbox_live_noLock_test                        PASSED in 3.1s
+//formal:known_bug_foreman_inbox_live_noWatch_test                       PASSED in 5.9s
+//formal:limitation_foreman_inbox_live_expiry_test                       PASSED in 5.5s
+
+Executed 8 out of 8 tests: 8 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
+exit: 0

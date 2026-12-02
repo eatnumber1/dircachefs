@@ -1,0 +1,67 @@
+Starting local Bazel server (9.2.0) and connecting to it...
+INFO: Invocation ID: e0906401-3575-43a4-8081-f23760e58265
+Computing main repo mapping: 
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading: formal
+Loading: 0 packages loaded
+    currently loading: formal
+Analyzing: 12 targets (1 packages loaded)
+Analyzing: 12 targets (5 packages loaded)
+Analyzing: 12 targets (5 packages loaded, 6 targets configured)
+Analyzing: 12 targets (5 packages loaded, 6 targets configured)
+
+Analyzing: 12 targets (6 packages loaded, 9 targets configured)
+
+Analyzing: 12 targets (27 packages loaded, 10 targets configured)
+
+Analyzing: 12 targets (91 packages loaded, 145 targets configured)
+
+Analyzing: 12 targets (112 packages loaded, 1034 targets configured)
+
+Analyzing: 12 targets (116 packages loaded, 2511 targets configured)
+
+INFO: Analyzed 12 targets (117 packages loaded, 3216 targets configured).
+[29 / 46] Expanding template formal/foreman_inbox_live_expiry_report_test.sh; 0s local
+[49 / 61] [Prepa] runfiles for //formal:known_bug_foreman_inbox_live_probeLock_test
+[61 / 73] Testing //formal:known_bug_foreman_inbox_live_ackOnDeliver_test; 1s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[61 / 73] Testing //formal:known_bug_foreman_inbox_live_ackOnDeliver_test; 3s disk-cache, linux-sandbox ... (4 actions, 3 running)
+[62 / 73] 1 / 12 tests; Testing //formal:limitation_foreman_inbox_live_expiry_test; 5s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[62 / 73] 1 / 12 tests; Testing //formal:limitation_foreman_inbox_live_expiry_test; 6s disk-cache, linux-sandbox ... (4 actions, 3 running)
+[63 / 73] 2 / 12 tests; Testing //formal:known_bug_foreman_inbox_live_noWatch_test; 4s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[63 / 73] 2 / 12 tests; Testing //formal:known_bug_foreman_inbox_live_noWatch_test; 6s disk-cache, linux-sandbox ... (4 actions, 3 running)
+[65 / 73] 4 / 12 tests; Testing //formal:foreman_inbox_live_expiry_report_test; 1s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[65 / 73] 4 / 12 tests; Testing //formal:foreman_inbox_live_expiry_report_test; 2s disk-cache, linux-sandbox ... (4 actions, 3 running)
+[66 / 73] 5 / 12 tests; Testing //formal:foreman_inbox_live_expiry_report_test; 4s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[66 / 73] 5 / 12 tests; Testing //formal:foreman_inbox_live_expiry_report_test; 8s disk-cache, linux-sandbox ... (4 actions, 3 running)
+[67 / 73] 6 / 12 tests; Testing //formal:foreman_inbox_live_expiry_report_test; 9s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[67 / 73] 6 / 12 tests; Testing //formal:foreman_inbox_live_expiry_report_test; 10s disk-cache, linux-sandbox ... (4 actions, 3 running)
+[68 / 73] 7 / 12 tests; Testing //formal:foreman_inbox_live_expiry_report_test; 12s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[69 / 73] 8 / 12 tests; Testing //formal:foreman_inbox_live_expiry_report_test; 13s disk-cache, linux-sandbox ... (4 actions, 2 running)
+[70 / 73] 9 / 12 tests; Testing //formal:foreman_inbox_live_reach_stop_gives_test; 1s disk-cache, linux-sandbox ... (3 actions, 2 running)
+[71 / 73] 10 / 12 tests; Testing //formal:known_bug_foreman_inbox_live_noEpoch_test; 1s disk-cache, linux-sandbox ... (2 actions running)
+[72 / 73] 11 / 12 tests; Testing //formal:foreman_inbox_live_test; 1s disk-cache, linux-sandbox
+[72 / 73] 11 / 12 tests; Testing //formal:foreman_inbox_live_test; 13s disk-cache, linux-sandbox
+[72 / 73] 11 / 12 tests; Testing //formal:foreman_inbox_live_test; 43s disk-cache, linux-sandbox
+[72 / 73] 11 / 12 tests; Testing //formal:foreman_inbox_live_test; 68s disk-cache, linux-sandbox
+INFO: Found 12 test targets...
+INFO: Elapsed time: 113.721s, Critical Path: 70.09s
+INFO: 41 processes: 32 action cache hit, 29 internal, 24 linux-sandbox.
+INFO: Build completed successfully, 41 total actions
+//formal:foreman_inbox_live_expiry_report_test                           PASSED in 13.4s
+//formal:foreman_inbox_live_reach_redelivered_test                       PASSED in 2.2s
+//formal:foreman_inbox_live_reach_stop_gives_test                        PASSED in 1.8s
+//formal:foreman_inbox_live_reach_told_turn_test                         PASSED in 2.6s
+//formal:foreman_inbox_live_test                                         PASSED in 68.2s
+//formal:known_bug_foreman_inbox_live_ackOnDeliver_test                  PASSED in 3.6s
+//formal:known_bug_foreman_inbox_live_noEpoch_test                       PASSED in 2.1s
+//formal:known_bug_foreman_inbox_live_noLock_test                        PASSED in 3.5s
+//formal:known_bug_foreman_inbox_live_noWatch_test                       PASSED in 6.6s
+//formal:known_bug_foreman_inbox_live_probeLock_test                     PASSED in 5.3s
+//formal:known_bug_foreman_inbox_live_staleFired_test                    PASSED in 2.2s
+//formal:limitation_foreman_inbox_live_expiry_test                       PASSED in 6.8s
+
+Executed 12 out of 12 tests: 12 tests pass.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
