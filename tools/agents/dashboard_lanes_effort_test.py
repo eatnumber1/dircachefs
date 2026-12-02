@@ -68,7 +68,7 @@ class EffortTest(unittest.TestCase):
             "at": "2026-11-28T00:00:00Z", "usd": "bad"}))
         self.assertIn(
             "hopper (foreman-9): unmeasurable: no valid recorded turns; "
-            "1 invalid lines skipped", self.report().splitlines())
+            "1 invalid line skipped", self.report().splitlines())
 
     def test_home_expands_all_source_overrides(self):
         self.write("history.json", json.dumps([
@@ -168,7 +168,7 @@ class EffortTest(unittest.TestCase):
         out = self.report()
         self.assertIn("3. Coordinators' draw", out)
         self.assertIn("hopper (foreman-9): measured $3.75 list price "
-                      "(2 recorded turns; 1 invalid lines skipped)",
+                      "(2 recorded turns; 1 invalid line skipped)",
                       out.splitlines())
         self.assertIn("erlang (foreman-20): unmeasurable: no spend file", out)
         for note in ("list price", "not meter points", "Main", "Brooks",

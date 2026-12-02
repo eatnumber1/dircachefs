@@ -3226,6 +3226,11 @@ def effort_time(text):
     return when if when.tzinfo else when.replace(tzinfo=datetime.timezone.utc)
 
 
+def effort_count(count, noun):
+    """Count a noun, singular for one: "1 invalid line", "2 invalid lines"."""
+    return "%d %s%s" % (count, noun, "" if count == 1 else "s")
+
+
 def effort_jsonl(path, since, until):
     """Return window records and an explicit count of invalid lines.
 
@@ -3286,8 +3291,8 @@ def effort_decisions(path, since, until):
     if not groups:
         lines.append("No recorded decisions in the window; "
                      "not proof of no work.")
-    lines.append("%d invalid line%s skipped (including a torn last line)." % (
-        skipped, "" if skipped == 1 else "s"))
+    lines.append("%s skipped (including a torn last line)."
+                 % effort_count(skipped, "invalid line"))
     return lines, names
 
 
@@ -3361,7 +3366,8 @@ def effort_meter(path, since, until, known_pools):
     if not readings:
         lines.append("unmeasurable: no readings or known pools")
     if skipped:
-        lines.append("%d invalid history rows skipped." % skipped)
+        lines.append("%s skipped." % effort_count(skipped,
+                                                  "invalid history row"))
     return lines
 
 
@@ -3461,12 +3467,14 @@ def effort_spend_line(path, roster, since, until):
             continue
         amounts.append(usd)
     if not amounts:
-        why = ("no valid recorded turns; %d invalid lines skipped" % skipped
+        why = ("no valid recorded turns; %s skipped"
+               % effort_count(skipped, "invalid line")
                if skipped else "no recorded turns in the window")
         return label + ": unmeasurable: " + why
-    return ("%s: measured $%s list price (%d recorded turns; "
-            "%d invalid lines skipped)" % (
-                label, round(math.fsum(amounts), 6), len(amounts), skipped))
+    return "%s: measured $%s list price (%s; %s skipped)" % (
+        label, round(math.fsum(amounts), 6),
+        effort_count(len(amounts), "recorded turn"),
+        effort_count(skipped, "invalid line"))
 
 
 def effort_report(argv, stdout, stderr):
