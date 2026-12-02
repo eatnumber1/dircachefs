@@ -1235,7 +1235,9 @@ constexpr size_t kDirectIoAlignment = 4096;
 // and copies them to or from dcfs's buffer on /dev/fuse only as dcfs reads
 // the request or writes its reply (fs/fuse/dev.c:fuse_copy_args, from
 // fuse_dev_do_read and fuse_copy_out_args; Linux v7.3-rc7). So the backing
-// judges only the request's offset and length.
+// judges only the request's offset and length. The destructor is declared
+// because clang-tidy's cppcoreguidelines-special-member-functions asks for
+// all five special members once one is.
 class DirectIoBuffer {
  public:
   explicit DirectIoBuffer(size_t size)
@@ -1252,6 +1254,7 @@ class DirectIoBuffer {
   DirectIoBuffer &operator=(const DirectIoBuffer &) = delete;
   DirectIoBuffer(DirectIoBuffer &&) = delete;
   DirectIoBuffer &operator=(DirectIoBuffer &&) = delete;
+  ~DirectIoBuffer() = default;
 
   std::span<char> bytes() const { return bytes_; }
 

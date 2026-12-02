@@ -11222,7 +11222,7 @@ TEST_F(DirCacheFSTest, ADirectReadWhoseReopenTheBackingRefusesFails) {
                        backing::Openat(DirFd::Cwd(), Path("f"), O_RDWR));
   int flags = 0;
   ASSERT_THAT(backing::Ioctl(native, FS_IOC_GETFLAGS, &flags), IsOk());
-  const int immutable = flags | FS_IMMUTABLE_FL;
+  int immutable = flags | FS_IMMUTABLE_FL;
   ASSERT_THAT(backing::Ioctl(native, FS_IOC_SETFLAGS, &immutable), IsOk());
   OutOfBand(f);
   absl::Cleanup mutable_again = [&] {

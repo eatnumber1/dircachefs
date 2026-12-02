@@ -21,7 +21,7 @@
 #include <sys/statfs.h>
 #include <sys/syslog.h>
 #include <sys/types.h>
-#include <sys/uio.h>
+#include <sys/uio.h>  // IWYU pragma: keep (struct iovec)
 #include <syslog.h>
 
 #include <cerrno>
@@ -943,8 +943,7 @@ TEST_F(SyscallsTest, Cachestat) {
   struct cachestat cstat = {};
   EXPECT_THAT(syscalls::cachestat(file_, range, cstat, 0), IsOk());
   EXPECT_EQ(cstat.nr_cache, 1u);
-  EXPECT_EQ(StatusToErrno(syscalls::cachestat(file_, range, cstat, 1)),
-            EINVAL);
+  EXPECT_EQ(StatusToErrno(syscalls::cachestat(file_, range, cstat, 1)), EINVAL);
 }
 
 // pwritev2(2) writes at the offset it is given; a descriptor not open for
@@ -952,14 +951,14 @@ TEST_F(SyscallsTest, Cachestat) {
 TEST_F(SyscallsTest, Pwritev2) {
   ASSERT_THAT(backing::Ftruncate(file_, 0), IsOk());
   char data[] = "abc";
-  struct iovec iov[] = {{.iov_base = data, .iov_len = 3}};
+  struct iovec iov[] = {{.iov_base = data, .iov_len = sizeof(data) - 1}};
   EXPECT_THAT(syscalls::pwritev2(file_, iov, 2, 0), IsOkAndHolds(3u));
   ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstat(file_));
   EXPECT_EQ(st.st_size, 5);
   ASSERT_OK_AND_ASSIGN(FileDescriptor read_only,
                        backing::Openat(tmpdir_, "test_file", O_RDONLY));
-  EXPECT_EQ(
-      StatusToErrno(syscalls::pwritev2(read_only, iov, 0, 0).status()), EBADF);
+  EXPECT_EQ(StatusToErrno(syscalls::pwritev2(read_only, iov, 0, 0).status()),
+            EBADF);
 }
 
 TEST_F(SyscallsTest, InotifyInitAndAddWatch) {
