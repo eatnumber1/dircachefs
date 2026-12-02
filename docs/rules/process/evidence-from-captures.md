@@ -11,7 +11,7 @@ slice: [evidence]
 title: Quoted evidence comes from a committed capture
 index: process
 index_order: 145
-index_text: Command output quoted in a committed document is a byte-exact excerpt of a capture file committed beside it, in a fence whose info string is capture=PATH, never retyped; a Bazel capture records whether each test ran or was cached (Main, 2026-11-06, F597); russ, 2026-11-27, row F1250: "One test capture per change" (Church's reading: of the captures that run Bazel tests, at most one failing capture per tests-only commit, one if the change has none, and one passing capture).
+index_text: Command output quoted in a committed document is a byte-exact excerpt of a capture file committed beside it, in a fence whose info string is capture=PATH, never retyped; a Bazel capture records whether each test ran or was cached (Main, 2026-11-06, F597); russ, 2026-11-27, row F1250: "One test capture per change" (Church's reading: of the captures that run Bazel tests, at most one failing capture per tests-only commit, one if the change has none, and one passing capture); a diagnostic run that backs a causal claim the change states, its header marked purpose: diagnostic, is not counted (Main's reading, 2026-12-01, row F1308).
 ---
 
 **Command output quoted in a committed document is copied, byte for byte,
@@ -55,8 +55,13 @@ quotes its capture or names its path, and pastes nothing from memory.
   The limit is on captures of the change's own tests: a diagnostic run
   that backs a causal claim the change states, such as a native run
   showing the same failure to blame a third party (Saltzer's fcntl18
-  native run, row F1131), is evidence for that claim, committed as such,
-  and not counted against it (Main's reading, 2026-12-01, row F1308).
+  native run, the case row F1308 records), is evidence for that claim,
+  committed as such, and not counted against it (Main's reading,
+  2026-12-01, row F1308). Committed as such means its header, written by
+  whatever makes the capture, also has the lines `purpose: diagnostic`
+  and `backs: FILE:LINE`, naming the claim it supports, which cites the
+  capture's path (Main's ruling of 2026-12-01 and Hopper's field names,
+  row F1308).
   The passing capture is not remade each round: step 4's gates show that
   the tip that lands passes (reviewed slices 5a.4). A later run may
   replace it, but never sits beside it; a block that quoted a replaced
@@ -65,8 +70,9 @@ quotes its capture or names its path, and pastes nothing from memory.
   counts the test captures a change adds, by their headers' exit status,
   is row F1252 of `docs/plan/followups/`, which also refuses a test
   capture whose path no `capture=` marker, no other line of the tip and
-  no commit message of the change names; reviewers enforce the clause
-  until it lands.
+  no commit message of the change names, skips a capture marked
+  `purpose: diagnostic` and checks that its `backs:` line exists and
+  cites it; reviewers enforce the clause until it lands.
 
 Why: Brooks's S1 worker retyped command output into its report. A quoted
 diff was not the patch it applied and named a symbol that does not exist; a

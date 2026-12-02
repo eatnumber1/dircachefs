@@ -96,14 +96,18 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       ruling of 2026-11-28, recorded in row F1275. That a message a tool
       would act wrongly on may be reworded, and that a commit may be split
       when `test_first_tool` refuses a reviewed branch, are Main's rulings
-      of 2026-12-01, recorded in row F1294. The test-first
+      of 2026-12-01, recorded in row F1294; the split's keep-ref path, the
+      hashes it rebuilds and the FIXES-APPLIED it ends are the author's
+      reading (Church's, 2026-12-01). The test-first
       bullet, the keep refs under `refs/keep/<branch>/`, the hashes of
       commits a reword rebuilds, which verdicts carry and the empty commit
       are the author's reading (Church's, 2026-11-27), which Main asked the
       rule to give.
       - Test first is met by the first round's history, the one judged:
         its slice's tests-only first commit is what `test_first_tool` and
-        4a read, and fixes on top do not move it. A fix that needs a new
+        4a read, and fixes on top do not move it; after a split (below),
+        it is met by the split's tests-only commit, which the tool then
+        reads. A fix that needs a new
         failing test adds a tests-only commit and then the fix commit, both
         on top, and the fix commit's message quotes the failure, as [test
         first](/docs/rules/style/test-first.md) asks, and names the path of
@@ -140,16 +144,19 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
         of the commit judged (`nits_fixed_problem`); a reword that rebuilds
         that commit or one of its ancestors ends it, and the reviewer of
         record confirms the fixes again.
-      - A second rewrite is allowed: when `test_first_tool`, a history check
-        land runs (4a), refuses a reviewed branch, a commit may be split
-        into a tests-only commit followed by the code (Main's ruling of
-        2026-12-01, row F1294). The tests-only commit has a real red
-        capture, as [evidence from
-        captures](/docs/rules/process/evidence-from-captures.md) asks; the
-        tip's tree is unchanged; and the old tip is kept under
-        `refs/keep/<branch>/`. Verdicts recorded by tree then carry, and as
-        after a reword no tracked text cites the hash of a commit the split
-        rebuilds, and a standing FIXES-APPLIED on a rebuilt commit ends.
+      - A second rewrite is allowed: when `test_first_tool`, the history
+        check foreman runs after each round and the orchestrator runs
+        before merge (4a), refuses a reviewed branch, a commit may be split
+        into a tests-only commit followed by the code, with a real red
+        capture of the tests-only commit, the tip's tree unchanged and the
+        old tip kept in a keep ref; verdicts recorded by tree then carry
+        (Main's ruling of 2026-12-01, row F1294). The red capture is the one
+        failing capture [evidence from
+        captures](/docs/rules/process/evidence-from-captures.md) allows a
+        tests-only commit. The keep ref is under `refs/keep/<branch>/`, and,
+        as after a reword, no tracked text cites the hash of a commit the
+        split rebuilds, and a standing FIXES-APPLIED on a rebuilt commit
+        ends (the author's reading, Church's, 2026-12-01).
       - A finding that an earlier commit's message is false, where no
         history check demands a reword, no rebase made it false and no tool
         would act wrongly on it, is
@@ -183,8 +190,8 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       named; an empty commit, which has no patch, matches by being empty in
       its place);
       and no line the change adds cites a hash (seven to forty hex digits)
-      of an old commit that a reword the check accepted rebuilt, the old
-      commits it compared in place. Citing other commits kept under
+      of an old commit that a reword or split the check accepted rebuilt,
+      the old commits it compared. Citing other commits kept under
       `refs/keep/<branch>/`, such as a mutant or a red that a note cites,
       or a rebase's old hashes, is allowed. Until it lands, and for the
       commits it names, reviewers enforce 3a; a reorder that also changes
