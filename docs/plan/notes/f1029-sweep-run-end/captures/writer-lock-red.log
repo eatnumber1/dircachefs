@@ -1,0 +1,50 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast //tools/agents:deferred_launch_test --test_output=errors
+cwd: /home/russ/Sources/dircachefs/lanes/lane-150
+exit: 3
+date: 2026-11-30T04:01:12-08:00
+source-commit: 519a497bdb6480df23b9d7eceb5e769bc0729531 (plus the two new lock tests, uncommitted)
+INFO: Invocation ID: 53adb742-fdf8-4561-804c-5c9925ddf6ca
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:deferred_launch_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:deferred_launch_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:deferred_launch_test (0 packages loaded, 0 targets configured).
+[2 / 3] Testing //tools/agents:deferred_launch_test; 1s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:deferred_launch_test; 3s disk-cache, linux-sandbox
+FAIL: //tools/agents:deferred_launch_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/713f3f6a86bb87fdbc9c217af34ef344/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/deferred_launch_test/test.log)
+INFO: From Testing //tools/agents:deferred_launch_test:
+==================== Test output for //tools/agents:deferred_launch_test:
+................................................F.................F.......................................................
+======================================================================
+FAIL: test_remove_waits_for_the_folders_lock (__main__.DeferredLaunchTest.test_remove_waits_for_the_folders_lock)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/713f3f6a86bb87fdbc9c217af34ef344/sandbox/linux-sandbox/12/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 202, in test_remove_waits_for_the_folders_lock
+    self.assertFalse(done.wait(1.0))
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_update_reason_waits_for_the_folders_lock (__main__.DeferredLaunchTest.test_update_reason_waits_for_the_folders_lock)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/713f3f6a86bb87fdbc9c217af34ef344/sandbox/linux-sandbox/12/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/deferred_launch_test.runfiles/_main/tools/agents/deferred_launch_test.py", line 174, in test_update_reason_waits_for_the_folders_lock
+    self.assertFalse(done.wait(1.0))
+AssertionError: True is not false
+
+----------------------------------------------------------------------
+Ran 122 tests in 2.847s
+
+FAILED (failures=2)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:deferred_launch_test up-to-date:
+  bazel-bin/tools/agents/deferred_launch_test
+INFO: Elapsed time: 3.717s, Critical Path: 3.38s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:deferred_launch_test                                      FAILED in 3.2s
+  /home/russ/.cache/bazel/_bazel_russ/713f3f6a86bb87fdbc9c217af34ef344/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/deferred_launch_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
