@@ -1,14 +1,16 @@
 # F1287(c): events that say the backing filesystem committed or wrote back
 
+Researched by: claude/claude-sonnet-5-5
+Fact-checked by: agy/gemini-4-hydrogen-medium (2026-12-01): CHECKED, 43
+claims supported, 0 not supported, 0 cannot tell, on the note at 505d28ff5
+(run hamming-f1287i-factcheck)
+
 Status: written by a writing worker (claude-sonnet-5-5) from kernel source
-read at Linux v6.18 and v6.12 and from one guest test. It has not yet been
-through the fact-check of
-[research notes](/docs/rules/process/research-notes-fact-checked.md) by a
-model of another family, which is the orchestrator's step. The head carries
-neither `Researched by:` nor `Fact-checked by:` yet: the check
-`research_notes_fact_checked` fails a note with the first line and not the
-second, so the commit that adds `Fact-checked by:` adds both (researched by
-claude/claude-sonnet-5-5).
+read at Linux v6.18 and v6.12 and from one guest test, and fact-checked by a
+model of another family as
+[research notes](/docs/rules/process/research-notes-fact-checked.md) asks.
+The only changes after the checked text are this head and the red-run
+paragraph, which names the two mutated tests instead of their line numbers.
 
 Question: which event can the dcfs daemon wait on that says the backing
 filesystem (ext4, xfs, btrfs) finished a journal or transaction commit, or
