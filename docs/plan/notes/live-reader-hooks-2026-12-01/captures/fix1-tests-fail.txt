@@ -1,82 +1,21 @@
-command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:tell_test
-cwd: /home/russ/Sources/dircachefs/lanes/lane-64/.review/wt-58f
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=streamed --nocache_test_results //tools/agents:tell_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-64
 exit: 3
-date: 2026-12-02T03:32:18-08:00
-source commit: 58f92148e2e5730aac446e7bba7b0da49367cb8c (0 tracked changes)
+date: 2026-12-02T07:03:19-08:00
+source commit: 665217d08fe1cca73ddc0ab698655e32cfb86794 (0 tracked changes)
 ---
-Starting local Bazel server (9.2.0) and connecting to it...
-INFO: Invocation ID: d33a72ad-2c4a-4735-bf53-e21a872645b8
+INFO: Invocation ID: b21148a4-04d0-45f3-9e54-9d4805aa1b7a
+INFO: Checking for file changes...
 Computing main repo mapping: 
-WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
 Loading: 
 Loading: 0 packages loaded
-Loading: 0 packages loaded
-    currently loading: tools/agents
-Loading: 0 packages loaded
-    currently loading: tools/agents
-Analyzing: target //tools/agents:tell_test (1 packages loaded)
-Analyzing: target //tools/agents:tell_test (2 packages loaded)
-Analyzing: target //tools/agents:tell_test (5 packages loaded, 6 targets configured)
-Analyzing: target //tools/agents:tell_test (5 packages loaded, 7 targets configured)
+Analyzing: target //tools/agents:tell_test (1 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:tell_test (1 packages loaded, 0 targets configured)
 
-Analyzing: target //tools/agents:tell_test (5 packages loaded, 7 targets configured)
-
-Analyzing: target //tools/agents:tell_test (7 packages loaded, 10 targets configured)
-
-Analyzing: target //tools/agents:tell_test (15 packages loaded, 16 targets configured)
-
-Analyzing: target //tools/agents:tell_test (40 packages loaded, 16 targets configured)
-
-Analyzing: target //tools/agents:tell_test (87 packages loaded, 16 targets configured)
-
-Analyzing: target //tools/agents:tell_test (104 packages loaded, 369 targets configured)
-
-Analyzing: target //tools/agents:tell_test (113 packages loaded, 886 targets configured)
-
-Analyzing: target //tools/agents:tell_test (113 packages loaded, 1566 targets configured)
-
-Analyzing: target //tools/agents:tell_test (131 packages loaded, 1849 targets configured)
-
-Analyzing: target //tools/agents:tell_test (134 packages loaded, 2197 targets configured)
-
-Analyzing: target //tools/agents:tell_test (134 packages loaded, 5246 targets configured)
-
-Analyzing: target //tools/agents:tell_test (134 packages loaded, 5267 targets configured)
-
-Analyzing: target //tools/agents:tell_test (134 packages loaded, 5267 targets configured)
-
-Analyzing: target //tools/agents:tell_test (134 packages loaded, 5267 targets configured)
-
-Analyzing: target //tools/agents:tell_test (134 packages loaded, 5267 targets configured)
-
-Analyzing: target //tools/agents:tell_test (134 packages loaded, 5267 targets configured)
-
-Analyzing: target //tools/agents:tell_test (134 packages loaded, 5267 targets configured)
-
-Analyzing: target //tools/agents:tell_test (134 packages loaded, 5267 targets configured)
-
-Analyzing: target //tools/agents:tell_test (134 packages loaded, 5267 targets configured)
-
-Analyzing: target //tools/agents:tell_test (134 packages loaded, 5267 targets configured)
-
-Analyzing: target //tools/agents:tell_test (134 packages loaded, 5267 targets configured)
-
-Analyzing: target //tools/agents:tell_test (134 packages loaded, 5267 targets configured)
-
-Analyzing: target //tools/agents:tell_test (134 packages loaded, 5267 targets configured)
-
-Analyzing: target //tools/agents:tell_test (134 packages loaded, 5267 targets configured)
-
-INFO: Analyzed target //tools/agents:tell_test (139 packages loaded, 5428 targets configured).
+INFO: Analyzed target //tools/agents:tell_test (2 packages loaded, 67 targets configured).
 [1 / 1] no actions running
-[8 / 10] checking cached actions
-[8 / 10] [Prepa] Reticulating //tools/agents:tell_test build data
-[10 / 11] Testing //tools/agents:tell_test; 0s disk-cache, linux-sandbox
-[10 / 11] Testing //tools/agents:tell_test; 10s disk-cache, linux-sandbox
-[10 / 11] Testing //tools/agents:tell_test; 23s disk-cache, linux-sandbox
-FAIL: //tools/agents:tell_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/tell_test/test.log)
-INFO: From Testing //tools/agents:tell_test:
-==================== Test output for //tools/agents:tell_test:
+[10 / 11] Testing //tools/agents:tell_test; 0s linux-sandbox
 ...E....EEusage: tell.py --hook [-h] [--state-dir STATE_DIR] [--efforts EFFORTS]
                       [--cli-pid CLI_PID] [--watch-seconds WATCH_SECONDS]
                       {prompt,stop,watch,end}
@@ -94,9 +33,9 @@ E.....E.....FF.E..............................F..
 ERROR: test_a_failed_send_to_an_interactive_foreman_fails_the_tell (__main__.TellTest.test_a_failed_send_to_an_interactive_foreman_fails_the_tell)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 373, in test_a_failed_send_to_an_interactive_foreman_fails_the_tell
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 373, in test_a_failed_send_to_an_interactive_foreman_fails_the_tell
     self.hold_watch(self.live())
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 290, in hold_watch
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 290, in hold_watch
     tell.lock_watch(fd)
     ^^^^^^^^^^^^^^^
 AttributeError: module 'tell' has no attribute 'lock_watch'
@@ -105,22 +44,22 @@ AttributeError: module 'tell' has no attribute 'lock_watch'
 ERROR: test_a_hook_that_fails_unexpectedly_exits_0 (__main__.TellTest.test_a_hook_that_fails_unexpectedly_exits_0) (event='prompt')
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 625, in test_a_hook_that_fails_unexpectedly_exits_0
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 625, in test_a_hook_that_fails_unexpectedly_exits_0
     code, out, err = self.hook(event, stop_hook_active=False)
                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 314, in hook
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 314, in hook
     code = tell.main(
            ^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 544, in main
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 544, in main
     return hook(argv[1:], stdout, stderr, stdin)
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 491, in hook
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 491, in hook
     text = read_live(state, cli, args.event == "prompt" or
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 311, in read_live
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 311, in read_live
     confirm = given(state, cli)
               ^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 273, in given
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 273, in given
     return set(record.get("names", ())) if record.get("cli") == cli else set()
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 TypeError: 'int' object is not iterable
@@ -129,22 +68,22 @@ TypeError: 'int' object is not iterable
 ERROR: test_a_hook_that_fails_unexpectedly_exits_0 (__main__.TellTest.test_a_hook_that_fails_unexpectedly_exits_0) (event='stop')
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 625, in test_a_hook_that_fails_unexpectedly_exits_0
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 625, in test_a_hook_that_fails_unexpectedly_exits_0
     code, out, err = self.hook(event, stop_hook_active=False)
                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 314, in hook
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 314, in hook
     code = tell.main(
            ^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 544, in main
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 544, in main
     return hook(argv[1:], stdout, stderr, stdin)
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 491, in hook
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 491, in hook
     text = read_live(state, cli, args.event == "prompt" or
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 311, in read_live
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 311, in read_live
     confirm = given(state, cli)
               ^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 273, in given
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 273, in given
     return set(record.get("names", ())) if record.get("cli") == cli else set()
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 TypeError: 'int' object is not iterable
@@ -153,46 +92,46 @@ TypeError: 'int' object is not iterable
 ERROR: test_a_hook_with_bad_arguments_exits_0 (__main__.TellTest.test_a_hook_with_bad_arguments_exits_0) (argv=['--hook', 'bogus'])
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1943, in _parse_known_args2
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1943, in _parse_known_args2
     namespace, args = self._parse_known_args(args, namespace, intermixed)
                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2188, in _parse_known_args
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2188, in _parse_known_args
     stop_index = consume_positionals(start_index)
                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2141, in consume_positionals
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2141, in consume_positionals
     take_action(action, args)
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2003, in take_action
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2003, in take_action
     argument_values = self._get_values(action, argument_strings)
                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2514, in _get_values
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2514, in _get_values
     self._check_value(action, value)
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2573, in _check_value
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2573, in _check_value
     raise ArgumentError(action, msg % args)
 argparse.ArgumentError: argument event: invalid choice: 'bogus' (choose from prompt, stop, watch, end)
 
 During handling of the above exception, another exception occurred:
 
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 610, in test_a_hook_with_bad_arguments_exits_0
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 610, in test_a_hook_with_bad_arguments_exits_0
     code = tell.main(argv, io.StringIO(), err,
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 544, in main
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 544, in main
     return hook(argv[1:], stdout, stderr, stdin)
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 469, in hook
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 469, in hook
     args = parser.parse_args(argv)
            ^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1904, in parse_args
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1904, in parse_args
     args, argv = self.parse_known_args(args, namespace)
                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1914, in parse_known_args
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1914, in parse_known_args
     return self._parse_known_args2(args, namespace, intermixed=False)
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1945, in _parse_known_args2
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1945, in _parse_known_args2
     self.error(str(err))
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2650, in error
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2650, in error
     self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2637, in exit
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2637, in exit
     _sys.exit(status)
 SystemExit: 2
 
@@ -200,7 +139,7 @@ SystemExit: 2
 ERROR: test_a_hook_with_bad_arguments_exits_0 (__main__.TellTest.test_a_hook_with_bad_arguments_exits_0) (argv=['--hook', 'prompt', '--cli-pid', 'x'])
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2546, in _get_value
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2546, in _get_value
     result = type_func(arg_string)
              ^^^^^^^^^^^^^^^^^^^^^
 ValueError: invalid literal for int() with base 10: 'x'
@@ -208,47 +147,47 @@ ValueError: invalid literal for int() with base 10: 'x'
 During handling of the above exception, another exception occurred:
 
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1943, in _parse_known_args2
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1943, in _parse_known_args2
     namespace, args = self._parse_known_args(args, namespace, intermixed)
                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2184, in _parse_known_args
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2184, in _parse_known_args
     start_index = consume_optional(start_index)
                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2113, in consume_optional
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2113, in consume_optional
     take_action(action, args, option_string)
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2003, in take_action
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2003, in take_action
     argument_values = self._get_values(action, argument_strings)
                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2513, in _get_values
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2513, in _get_values
     value = self._get_value(action, arg_string)
             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2558, in _get_value
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2558, in _get_value
     raise ArgumentError(action, msg % args)
 argparse.ArgumentError: argument --cli-pid: invalid int value: 'x'
 
 During handling of the above exception, another exception occurred:
 
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 610, in test_a_hook_with_bad_arguments_exits_0
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 610, in test_a_hook_with_bad_arguments_exits_0
     code = tell.main(argv, io.StringIO(), err,
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 544, in main
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 544, in main
     return hook(argv[1:], stdout, stderr, stdin)
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 469, in hook
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 469, in hook
     args = parser.parse_args(argv)
            ^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1904, in parse_args
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1904, in parse_args
     args, argv = self.parse_known_args(args, namespace)
                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1914, in parse_known_args
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1914, in parse_known_args
     return self._parse_known_args2(args, namespace, intermixed=False)
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1945, in _parse_known_args2
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1945, in _parse_known_args2
     self.error(str(err))
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2650, in error
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2650, in error
     self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2637, in exit
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2637, in exit
     _sys.exit(status)
 SystemExit: 2
 
@@ -256,7 +195,7 @@ SystemExit: 2
 ERROR: test_a_hook_with_bad_arguments_exits_0 (__main__.TellTest.test_a_hook_with_bad_arguments_exits_0) (argv=['--hook', 'watch', '--watch-seconds', 'x'])
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2546, in _get_value
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2546, in _get_value
     result = type_func(arg_string)
              ^^^^^^^^^^^^^^^^^^^^^
 ValueError: could not convert string to float: 'x'
@@ -264,47 +203,47 @@ ValueError: could not convert string to float: 'x'
 During handling of the above exception, another exception occurred:
 
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1943, in _parse_known_args2
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1943, in _parse_known_args2
     namespace, args = self._parse_known_args(args, namespace, intermixed)
                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2184, in _parse_known_args
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2184, in _parse_known_args
     start_index = consume_optional(start_index)
                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2113, in consume_optional
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2113, in consume_optional
     take_action(action, args, option_string)
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2003, in take_action
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2003, in take_action
     argument_values = self._get_values(action, argument_strings)
                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2513, in _get_values
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2513, in _get_values
     value = self._get_value(action, arg_string)
             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2558, in _get_value
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2558, in _get_value
     raise ArgumentError(action, msg % args)
 argparse.ArgumentError: argument --watch-seconds: invalid float value: 'x'
 
 During handling of the above exception, another exception occurred:
 
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 610, in test_a_hook_with_bad_arguments_exits_0
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 610, in test_a_hook_with_bad_arguments_exits_0
     code = tell.main(argv, io.StringIO(), err,
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 544, in main
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 544, in main
     return hook(argv[1:], stdout, stderr, stdin)
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 469, in hook
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell.py", line 469, in hook
     args = parser.parse_args(argv)
            ^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1904, in parse_args
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1904, in parse_args
     args, argv = self.parse_known_args(args, namespace)
                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1914, in parse_known_args
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1914, in parse_known_args
     return self._parse_known_args2(args, namespace, intermixed=False)
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1945, in _parse_known_args2
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1945, in _parse_known_args2
     self.error(str(err))
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2650, in error
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2650, in error
     self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2637, in exit
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2637, in exit
     _sys.exit(status)
 SystemExit: 2
 
@@ -312,9 +251,9 @@ SystemExit: 2
 ERROR: test_a_second_watcher_leaves_at_once (__main__.TellTest.test_a_second_watcher_leaves_at_once)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 652, in test_a_second_watcher_leaves_at_once
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 652, in test_a_second_watcher_leaves_at_once
     self.hold_watch(state)
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 290, in hold_watch
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 290, in hold_watch
     tell.lock_watch(fd)
     ^^^^^^^^^^^^^^^
 AttributeError: module 'tell' has no attribute 'lock_watch'
@@ -323,9 +262,9 @@ AttributeError: module 'tell' has no attribute 'lock_watch'
 ERROR: test_an_interactive_foreman_with_a_watcher_is_woken (__main__.TellTest.test_an_interactive_foreman_with_a_watcher_is_woken)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 346, in test_an_interactive_foreman_with_a_watcher_is_woken
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 346, in test_an_interactive_foreman_with_a_watcher_is_woken
     self.hold_watch(state)
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 290, in hold_watch
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 290, in hold_watch
     tell.lock_watch(fd)
     ^^^^^^^^^^^^^^^
 AttributeError: module 'tell' has no attribute 'lock_watch'
@@ -334,7 +273,7 @@ AttributeError: module 'tell' has no attribute 'lock_watch'
 FAIL: test_a_watcher_that_starts_during_the_probe_still_runs (__main__.TellTest.test_a_watcher_that_starts_during_the_probe_still_runs)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 417, in test_a_watcher_that_starts_during_the_probe_still_runs
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 417, in test_a_watcher_that_starts_during_the_probe_still_runs
     self.assertEqual(started[0][0], 2, "the watcher left at once")
 AssertionError: 0 != 2 : the watcher left at once
 
@@ -342,7 +281,7 @@ AssertionError: 0 != 2 : the watcher left at once
 FAIL: test_an_interactive_foreman_is_queued_and_told_nothing_wakes_it (__main__.TellTest.test_an_interactive_foreman_is_queued_and_told_nothing_wakes_it)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 339, in test_an_interactive_foreman_is_queued_and_told_nothing_wakes_it
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 339, in test_an_interactive_foreman_is_queued_and_told_nothing_wakes_it
     self.assertIn("SendMessage", err)
 AssertionError: 'SendMessage' not found in 'tell: queued for Hopper, but no reader of its live session runs (it is closed, idle past its watcher, or its hooks are not installed): nothing reads the message until one does, or until a drainer does once the session is headless; if it cannot wait, say so in your turn text\n'
 
@@ -350,24 +289,25 @@ AssertionError: 'SendMessage' not found in 'tell: queued for Hopper, but no read
 FAIL: test_the_watcher_leaves_at_its_deadline_while_it_waits (__main__.TellTest.test_the_watcher_leaves_at_its_deadline_while_it_waits)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 829, in test_the_watcher_leaves_at_its_deadline_while_it_waits
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 829, in test_the_watcher_leaves_at_its_deadline_while_it_waits
     self.assert_ends_soon(state, thread, done, bound=20)
-  File "/home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 740, in assert_ends_soon
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 740, in assert_ends_soon
     self.fail("the watcher outlived its session")
 AssertionError: the watcher outlived its session
 
 ----------------------------------------------------------------------
-Ran 58 tests in 22.076s
+Ran 58 tests in 25.244s
 
 FAILED (failures=3, errors=8)
-================================================================================
+[10 / 11] Testing //tools/agents:tell_test; 27s linux-sandbox, disk-cache
+FAIL: //tools/agents:tell_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/tell_test/test.log)
 INFO: Found 1 test target...
 Target //tools/agents:tell_test up-to-date:
   bazel-bin/tools/agents/tell_test
-INFO: Elapsed time: 598.476s, Critical Path: 24.23s
-INFO: 11 processes: 1 disk cache hit, 9 internal, 2 linux-sandbox.
-INFO: Build completed, 1 test FAILED, 11 total actions
-//tools/agents:tell_test                                                 FAILED in 22.9s
-  /home/russ/.cache/bazel/_bazel_russ/44db896d1202b710c4e2dbe735119905/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/tell_test/test.log
+INFO: Elapsed time: 32.520s, Critical Path: 28.06s
+INFO: 5 processes: 6 action cache hit, 4 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 5 total actions
+//tools/agents:tell_test                                                 FAILED in 27.2s
+  /home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/tell_test/test.log
 
 Executed 1 out of 1 test: 1 fails locally.

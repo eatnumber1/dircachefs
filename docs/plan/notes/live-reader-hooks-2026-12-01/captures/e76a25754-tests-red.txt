@@ -1,0 +1,433 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=streamed --nocache_test_results //tools/agents:tell_test //tools/agents:foreman_session_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-64
+exit: 3
+date: 2026-12-02T06:26:53-08:00
+source commit: e76a25754f6f4012f183ae63ee5fa032ec4e8961 (0 tracked changes)
+---
+Starting local Bazel server (9.2.0) and connecting to it...
+INFO: Invocation ID: ac5e4e02-e89e-498b-9428-30dd8d5f2074
+Computing main repo mapping: 
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading: tools/agents
+Analyzing: 2 targets (1 packages loaded)
+Analyzing: 2 targets (5 packages loaded, 6 targets configured)
+Analyzing: 2 targets (5 packages loaded, 6 targets configured)
+
+Analyzing: 2 targets (6 packages loaded, 7 targets configured)
+
+Analyzing: 2 targets (30 packages loaded, 16 targets configured)
+
+Analyzing: 2 targets (96 packages loaded, 187 targets configured)
+
+Analyzing: 2 targets (113 packages loaded, 1210 targets configured)
+
+Analyzing: 2 targets (137 packages loaded, 1811 targets configured)
+
+Analyzing: 2 targets (142 packages loaded, 2997 targets configured)
+
+Analyzing: 2 targets (154 packages loaded, 5454 targets configured)
+
+Analyzing: 2 targets (169 packages loaded, 5935 targets configured)
+
+Analyzing: 2 targets (169 packages loaded, 5983 targets configured)
+[3 / 10] Creating runfiles tree bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles; 0s local
+Analyzing: 2 targets (169 packages loaded, 6005 targets configured)
+[5 / 10] checking cached actions
+INFO: Analyzed 2 targets (169 packages loaded, 6005 targets configured).
+[6 / 19] checking cached actions
+[6 / 20] [Prepa] Creating source manifest for //tools/agents:foreman_session_test
+[21 / 164] checking cached actions
+[149 / 283] [Prepa] runfiles for //tools/agents:tell_test
+[150 / 283] checking cached actions
+[282 / 283] [Prepa] runfiles for //tools/agents:foreman_session_test
+[283 / 284] Testing //tools/agents:foreman_session_test; 1s linux-sandbox
+....foreman_session: comply refusal rule-no-direct-test-run, turn continues
+.foreman_session: comply refusal rule-no-direct-test-run, turn continues
+.......foreman_session: deferred: first; the messages stay queued until admission admits the turn
+foreman_session: deferred: again; the messages stay queued until admission admits the turn
+./home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py:697: ResourceWarning: unclosed file <_io.TextIOWrapper name=5 mode='w' encoding='utf-8'>
+  feed.stdin = Stdin()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.foreman_session: comply refusal rule-no-direct-test-run, turn continues
+......foreman_session: code: cd54a54aba22 12 /home/russ/Sources/dircachefs/lanes/lane-64/.review/tmp/tmpbqixnjey/tmpkvmqtqz8/tools/agents/foreman_session.py
+...foreman_session: code: e3b0c44298fc 12 /home/russ/Sources/dircachefs/lanes/lane-64/.review/tmp/tmpeg2dcmn2/foreman_session.py
+...........foreman_session: code: e3b0c44298fc 12 /home/russ/Sources/dircachefs/lanes/lane-64/.review/tmp/tmpeqjih_o6/foreman_session.py
+...........................foreman_session: deferred: first; the messages stay queued until admission admits the turn
+foreman_session: deferred: second; the messages stay queued until admission admits the turn
+......F............................./home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session.py:730: ResourceWarning: unclosed file <_io.TextIOWrapper name=6 mode='w' encoding='utf-8'>
+  return self._deliver()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+....foreman_session: ack of a streamed batch failed: disk
+..../home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py:777: ResourceWarning: unclosed file <_io.TextIOWrapper name=6 mode='w' encoding='utf-8'>
+  feed.stdin = None
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.foreman_session: a turn failed while a wakeup is held or background tasks are running: stdin stays open, the CLI is not ended
+...........................................................................
+======================================================================
+FAIL: test_a_send_to_an_interactive_session_is_queued_for_its_hooks (__main__.InboxTest.test_a_send_to_an_interactive_session_is_queued_for_its_hooks)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/foreman_session_test.runfiles/_main/tools/agents/foreman_session_test.py", line 1295, in test_a_send_to_an_interactive_session_is_queued_for_its_hooks
+    self.assertEqual((done.returncode, done.stderr), (0, ""))
+AssertionError: Tuples differ: (3, "foreman_session: /home/russ/Sources/d[161 chars]>\n") != (0, '')
+
+First differing element 0:
+3
+0
+
++ (0, '')
+- (3,
+-  'foreman_session: '
+-  '/home/russ/Sources/dircachefs/lanes/lane-64/.review/tmp/tmpob6r9_id/claude.json '
+-  "is an interactive session, nothing reads its inbox: 'm1' not queued; use "
+-  'SendMessage to <session name>\n')
+
+----------------------------------------------------------------------
+Ran 181 tests in 54.147s
+
+FAILED (failures=1)
+[283 / 284] Testing //tools/agents:foreman_session_test; 55s linux-sandbox, disk-cache
+FAIL: //tools/agents:foreman_session_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/foreman_session_test/test.log)
+[284 / 285] 1 / 2 tests, 1 failed; Testing //tools/agents:tell_test; 1s linux-sandbox
+...F..EEEEEE...EE.EEFFEF...............E.E.EEEEEEEException in thread Thread-1 (watch):
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 505, in watch
+    results.append(tell.main(
+                   ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'stdin'
+FException in thread Thread-2 (watch):
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/threading.py", line 1075, in _bootstrap_inner
+F    self.run()
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 505, in watch
+    results.append(tell.main(
+                   ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'stdin'
+E
+======================================================================
+ERROR: test_a_hook_of_a_session_no_live_coordinator_has_does_nothing (__main__.TellTest.test_a_hook_of_a_session_no_live_coordinator_has_does_nothing) (event='prompt')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 445, in test_a_hook_of_a_session_no_live_coordinator_has_does_nothing
+    self.assertEqual(self.hook(event, stop_hook_active=False),
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 295, in hook
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'stdin'
+
+======================================================================
+ERROR: test_a_hook_of_a_session_no_live_coordinator_has_does_nothing (__main__.TellTest.test_a_hook_of_a_session_no_live_coordinator_has_does_nothing) (event='stop')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 445, in test_a_hook_of_a_session_no_live_coordinator_has_does_nothing
+    self.assertEqual(self.hook(event, stop_hook_active=False),
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 295, in hook
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'stdin'
+
+======================================================================
+ERROR: test_a_hook_of_a_session_no_live_coordinator_has_does_nothing (__main__.TellTest.test_a_hook_of_a_session_no_live_coordinator_has_does_nothing) (event='watch')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 445, in test_a_hook_of_a_session_no_live_coordinator_has_does_nothing
+    self.assertEqual(self.hook(event, stop_hook_active=False),
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 295, in hook
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'stdin'
+
+======================================================================
+ERROR: test_a_hook_of_a_session_no_live_coordinator_has_does_nothing (__main__.TellTest.test_a_hook_of_a_session_no_live_coordinator_has_does_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 447, in test_a_hook_of_a_session_no_live_coordinator_has_does_nothing
+    self.assertEqual(self.hook("prompt", session="S9"), (0, "", ""))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 295, in hook
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'stdin'
+
+======================================================================
+ERROR: test_a_hook_reads_nothing_while_a_drainer_holds_the_lock (__main__.TellTest.test_a_hook_reads_nothing_while_a_drainer_holds_the_lock)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 434, in test_a_hook_reads_nothing_while_a_drainer_holds_the_lock
+    self.assertEqual(self.hook("prompt"), (0, "", ""))
+                     ^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 295, in hook
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'stdin'
+
+======================================================================
+ERROR: test_a_hook_with_no_state_directory_or_bad_input_does_nothing (__main__.TellTest.test_a_hook_with_no_state_directory_or_bad_input_does_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 452, in test_a_hook_with_no_state_directory_or_bad_input_does_nothing
+    self.assertEqual(self.hook("prompt"), (0, "", ""))
+                     ^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 295, in hook
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'stdin'
+
+======================================================================
+ERROR: test_a_new_cli_gets_what_an_ended_one_was_given_as_a_repeat (__main__.TellTest.test_a_new_cli_gets_what_an_ended_one_was_given_as_a_repeat)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 421, in test_a_new_cli_gets_what_an_ended_one_was_given_as_a_repeat
+    self.hook("prompt", cli=self.cli())
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 295, in hook
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'stdin'
+
+======================================================================
+ERROR: test_a_second_watcher_leaves_at_once (__main__.TellTest.test_a_second_watcher_leaves_at_once)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 482, in test_a_second_watcher_leaves_at_once
+    self.assertEqual(self.hook("watch"), (0, "", ""))
+                     ^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 295, in hook
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'stdin'
+
+======================================================================
+ERROR: test_a_stop_hook_already_continuing_only_confirms (__main__.TellTest.test_a_stop_hook_already_continuing_only_confirms)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 407, in test_a_stop_hook_already_continuing_only_confirms
+    self.hook("stop", stop_hook_active=False)
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 295, in hook
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'stdin'
+
+======================================================================
+ERROR: test_a_watcher_clears_the_last_wake_when_it_starts (__main__.TellTest.test_a_watcher_clears_the_last_wake_when_it_starts)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 490, in test_a_watcher_clears_the_last_wake_when_it_starts
+    json.dump({"cli": tell.process_identity(os.getpid())}, f)
+                      ^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tell' has no attribute 'process_identity'
+
+======================================================================
+ERROR: test_an_interactive_foreman_whose_watcher_fired_reads_at_turn_end (__main__.TellTest.test_an_interactive_foreman_whose_watcher_fired_reads_at_turn_end)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 330, in test_an_interactive_foreman_whose_watcher_fired_reads_at_turn_end
+    json.dump({"cli": tell.process_identity(os.getpid())}, f)
+                      ^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tell' has no attribute 'process_identity'
+
+======================================================================
+ERROR: test_the_next_hook_of_the_same_cli_deletes_what_was_given (__main__.TellTest.test_the_next_hook_of_the_same_cli_deletes_what_was_given)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 378, in test_the_next_hook_of_the_same_cli_deletes_what_was_given
+    self.hook("prompt")
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 295, in hook
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'stdin'
+
+======================================================================
+ERROR: test_the_prompt_hook_gives_the_queued_messages_and_keeps_them (__main__.TellTest.test_the_prompt_hook_gives_the_queued_messages_and_keeps_them)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 360, in test_the_prompt_hook_gives_the_queued_messages_and_keeps_them
+    code, out, err = self.hook("prompt")
+                     ^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 295, in hook
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'stdin'
+
+======================================================================
+ERROR: test_the_settings_run_the_readers_and_the_watcher (__main__.TellTest.test_the_settings_run_the_readers_and_the_watcher) (event='UserPromptSubmit')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 571, in test_the_settings_run_the_readers_and_the_watcher
+    ours = {h["command"]: h for g in hooks[event]
+                                     ~~~~~^^^^^^^
+KeyError: 'UserPromptSubmit'
+
+======================================================================
+ERROR: test_the_settings_run_the_readers_and_the_watcher (__main__.TellTest.test_the_settings_run_the_readers_and_the_watcher) (event='Stop')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 571, in test_the_settings_run_the_readers_and_the_watcher
+    ours = {h["command"]: h for g in hooks[event]
+                                     ~~~~~^^^^^^^
+KeyError: 'Stop'
+
+======================================================================
+ERROR: test_the_settings_run_the_readers_and_the_watcher (__main__.TellTest.test_the_settings_run_the_readers_and_the_watcher) (event='SessionStart')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 571, in test_the_settings_run_the_readers_and_the_watcher
+    ours = {h["command"]: h for g in hooks[event]
+                                     ~~~~~^^^^^^^
+KeyError: 'SessionStart'
+
+======================================================================
+ERROR: test_the_settings_run_the_readers_and_the_watcher (__main__.TellTest.test_the_settings_run_the_readers_and_the_watcher)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 580, in test_the_settings_run_the_readers_and_the_watcher
+    self.assertLess(tell.WATCH_SECONDS, tell.WATCH_TIMEOUT)
+                    ^^^^^^^^^^^^^^^^^^
+AttributeError: module 'tell' has no attribute 'WATCH_SECONDS'
+
+======================================================================
+ERROR: test_the_stop_hook_blocks_with_what_came_during_the_turn (__main__.TellTest.test_the_stop_hook_blocks_with_what_came_during_the_turn)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 389, in test_the_stop_hook_blocks_with_what_came_during_the_turn
+    self.hook("prompt")
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 295, in hook
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'stdin'
+
+======================================================================
+ERROR: test_the_watcher_does_not_wake_for_what_was_given (__main__.TellTest.test_the_watcher_does_not_wake_for_what_was_given)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 473, in test_the_watcher_does_not_wake_for_what_was_given
+    self.hook("prompt")
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 295, in hook
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'stdin'
+
+======================================================================
+ERROR: test_the_watcher_ends_quietly_at_its_deadline (__main__.TellTest.test_the_watcher_ends_quietly_at_its_deadline)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 584, in test_the_watcher_ends_quietly_at_its_deadline
+    self.assertEqual(self.hook("watch"), (0, "", ""))
+                     ^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 295, in hook
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'stdin'
+
+======================================================================
+ERROR: test_the_watcher_wakes_the_cli_for_a_message_no_batch_holds (__main__.TellTest.test_the_watcher_wakes_the_cli_for_a_message_no_batch_holds)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 461, in test_the_watcher_wakes_the_cli_for_a_message_no_batch_holds
+    code, out, err = self.hook("watch")
+                     ^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 295, in hook
+    code = tell.main(
+           ^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'stdin'
+
+======================================================================
+FAIL: test_a_failed_send_to_an_interactive_foreman_fails_the_tell (__main__.TellTest.test_a_failed_send_to_an_interactive_foreman_fails_the_tell)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 350, in test_a_failed_send_to_an_interactive_foreman_fails_the_tell
+    self.assertEqual(self.tell("Hopper", "hi")[0], 1)
+AssertionError: 2 != 1
+
+======================================================================
+FAIL: test_a_watcher_that_fired_for_a_dead_cli_wakes_nothing (__main__.TellTest.test_a_watcher_that_fired_for_a_dead_cli_wakes_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 342, in test_a_watcher_that_fired_for_a_dead_cli_wakes_nothing
+    self.assertEqual(self.tell("Hopper", "hi")[0], 4)
+AssertionError: 2 != 4
+
+======================================================================
+FAIL: test_an_interactive_foreman_is_queued_and_told_nothing_wakes_it (__main__.TellTest.test_an_interactive_foreman_is_queued_and_told_nothing_wakes_it)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 311, in test_an_interactive_foreman_is_queued_and_told_nothing_wakes_it
+    self.assertEqual(code, 4)
+AssertionError: 2 != 4
+
+======================================================================
+FAIL: test_an_interactive_foreman_with_a_watcher_is_woken (__main__.TellTest.test_an_interactive_foreman_with_a_watcher_is_woken)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 322, in test_an_interactive_foreman_with_a_watcher_is_woken
+    self.assertEqual((code, err), (0, ""))
+AssertionError: Tuples differ: (2, 'tell: Hopper is in interactive mode, [67 chars]n\n') != (0, '')
+
+First differing element 0:
+2
+0
+
++ (0, '')
+- (2,
+-  'tell: Hopper is in interactive mode, a live session: not queued; reach it '
+-  'with SendMessage to its session\n')
+
+======================================================================
+FAIL: test_the_watcher_ends_with_its_cli (__main__.TellTest.test_the_watcher_ends_with_its_cli)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 554, in test_the_watcher_ends_with_its_cli
+    self.assertEqual(results, [0])
+AssertionError: Lists differ: [] != [0]
+
+Second list contains 1 additional elements.
+First extra element 0:
+0
+
+- []
++ [0]
+?  +
+
+
+======================================================================
+FAIL: test_the_watcher_wakes_for_a_message_linked_while_it_waits (__main__.TellTest.test_the_watcher_wakes_for_a_message_linked_while_it_waits)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 536, in test_the_watcher_wakes_for_a_message_linked_while_it_waits
+    self.assertEqual(ready, [events], "the watcher ended before waiting")
+AssertionError: Lists differ: [5] != [4]
+
+First differing element 0:
+5
+4
+
+- [5]
++ [4] : the watcher ended before waiting
+
+----------------------------------------------------------------------
+Ran 47 tests in 0.827s
+
+FAILED (failures=6, errors=21)
+FAIL: //tools/agents:tell_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/tell_test/test.log)
+INFO: Found 2 test targets...
+INFO: Elapsed time: 110.081s, Critical Path: 57.05s
+INFO: 10 processes: 275 action cache hit, 8 internal, 4 linux-sandbox.
+INFO: Build completed, 2 tests FAILED, 10 total actions
+//tools/agents:foreman_session_test                                      FAILED in 55.6s
+  /home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/foreman_session_test/test.log
+//tools/agents:tell_test                                                 FAILED in 1.7s
+  /home/russ/.cache/bazel/_bazel_russ/68d4f2541d6b938743829ed257de8c05/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/tell_test/test.log
+
+Executed 2 out of 2 tests: 2 fail locally.

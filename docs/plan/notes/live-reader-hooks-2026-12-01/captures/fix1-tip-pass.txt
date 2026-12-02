@@ -1,37 +1,70 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=errors //tools/... //formal:foreman_inbox_live_expiry_report_test //formal:foreman_inbox_live_reach_redelivered_test //formal:foreman_inbox_live_reach_stop_gives_test //formal:foreman_inbox_live_reach_told_turn_test //formal:foreman_inbox_live_test //formal:known_bug_foreman_inbox_live_ackOnDeliver_test //formal:known_bug_foreman_inbox_live_noEpoch_test //formal:known_bug_foreman_inbox_live_noLock_test //formal:known_bug_foreman_inbox_live_noWatch_test //formal:known_bug_foreman_inbox_live_probeLock_test //formal:known_bug_foreman_inbox_live_staleFired_test //formal:limitation_foreman_inbox_live_expiry_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-64
 exit: 0
-date: 2026-12-02T05:45:26-08:00
-source commit: d8e9d4112aa1ff5b6d380df6ff1c46cf2aa79bb5 (0 tracked changes)
+date: 2026-12-02T07:23:00-08:00
+source commit: c68b39654b96c92c2ac83c7d4f7a31b14210ada6 (0 tracked changes)
 ---
-INFO: Invocation ID: 7ca69e60-2825-479e-ac48-79843481f27e
-INFO: Checking for file changes...
+INFO: Invocation ID: a3901585-97aa-460a-93e7-b9297c5984a6
 Computing main repo mapping: 
 Loading: 
 Loading: 0 packages loaded
-Analyzing: 514 targets (0 packages loaded, 0 targets configured)
-Analyzing: 514 targets (0 packages loaded, 0 targets configured)
+Analyzing: 514 targets (15 packages loaded, 0 targets configured)
+Analyzing: 514 targets (15 packages loaded, 0 targets configured)
 
-INFO: Analyzed 514 targets (0 packages loaded, 0 targets configured).
-[134 / 262] 49 / 194 tests; Testing //tools/agents:agent_guard_test; 1s linux-sandbox ... (4 actions, 2 running)
-[208 / 309] 83 / 194 tests; Testing //tools/agents:bash_guard_test; 2s linux-sandbox ... (4 actions, 2 running)
-[208 / 309] 83 / 194 tests; Testing //tools/agents:bash_guard_test; 3s linux-sandbox ... (4 actions, 3 running)
-[213 / 309] 88 / 194 tests; Testing //tools/agents:cold_boot_test; 3s local ... (4 actions, 2 running)
-[241 / 322] 105 / 194 tests; Testing //tools:repo_shape_self_check_test; 3s linux-sandbox ... (4 actions, 3 running)
-[359 / 420] 128 / 194 tests; Testing //tools:repo_shape_self_check_test; 4s linux-sandbox ... (4 actions, 2 running)
-[359 / 420] 128 / 194 tests; Testing //tools:repo_shape_self_check_test; 9s linux-sandbox ... (4 actions, 3 running)
-[377 / 420] 146 / 194 tests; Testing //tools:repo_shape_self_check_test; 11s linux-sandbox ... (4 actions, 2 running)
-[377 / 420] 146 / 194 tests; Testing //tools:repo_shape_self_check_test; 20s linux-sandbox ... (4 actions, 2 running)
-[377 / 420] 146 / 194 tests; Testing //tools:repo_shape_self_check_test; 26s linux-sandbox ... (4 actions, 3 running)
-[416 / 442] 169 / 194 tests; Testing //tools:repo_shape_test; 17s linux-sandbox ... (4 actions, 3 running)
-[440 / 442] 192 / 194 tests; Testing //tools:repo_shape_test; 19s linux-sandbox ... (2 actions running)
-[440 / 442] 192 / 194 tests; Testing //tools:repo_shape_test; 20s linux-sandbox ... (2 actions running)
-[441 / 442] 193 / 194 tests; Testing //tools:repo_shape_test; 22s linux-sandbox
-[441 / 442] 193 / 194 tests; Testing //tools:repo_shape_test; 25s disk-cache, linux-sandbox
+Analyzing: 514 targets (42 packages loaded, 1318 targets configured, 4 aspect applications)
+[7 / 7] no actions running
+Analyzing: 514 targets (88 packages loaded, 1982 targets configured, 7 aspect applications)
+[7 / 9] checking cached actions
+Analyzing: 514 targets (132 packages loaded, 3078 targets configured, 10 aspect applications)
+[7 / 9] checking cached actions
+Analyzing: 514 targets (153 packages loaded, 3469 targets configured, 24 aspect applications)
+[7 / 9] checking cached actions
+Analyzing: 514 targets (192 packages loaded, 6353 targets configured, 32 aspect applications)
+[7 / 9] checking cached actions
+Analyzing: 514 targets (226 packages loaded, 6512 targets configured, 33 aspect applications)
+[18 / 21] checking cached actions
+Analyzing: 514 targets (277 packages loaded, 6602 targets configured, 75 aspect applications)
+[18 / 23] checking cached actions
+Analyzing: 514 targets (291 packages loaded, 6739 targets configured, 268 aspect applications)
+[18 / 23] checking cached actions
+Analyzing: 514 targets (292 packages loaded, 6912 targets configured, 395 aspect applications)
+[18 / 23] checking cached actions
+Analyzing: 514 targets (296 packages loaded, 6978 targets configured, 395 aspect applications)
+[18 / 23] checking cached actions
+Analyzing: 514 targets (296 packages loaded, 7093 targets configured, 483 aspect applications)
+[28 / 36] checking cached actions
+Analyzing: 514 targets (296 packages loaded, 7110 targets configured, 560 aspect applications)
+[28 / 36] checking cached actions
+INFO: Analyzed 514 targets (296 packages loaded, 7117 targets configured, 597 aspect applications).
+[301 / 376] checking cached actions
+[789 / 1,586] checking cached actions
+[1,085 / 2,029] checking cached actions
+[1,520 / 3,429] checking cached actions
+[1,952 / 3,629] [Prepa] Reticulating //tools/diff_coverage:diff_coverage_test build data
+[2,423 / 4,123] 7 / 194 tests; [Prepa] Reticulating //tools/agents:api_credit_model_test build data
+[2,876 / 4,606] 7 / 194 tests; [Prepa] Reticulating //tools:gitignore_test build data
+[3,278 / 5,194] 9 / 194 tests; Testing //tools:gpl_link_test; 0s linux-sandbox ... (2 actions, 1 running)
+[3,400 / 5,276] 21 / 194 tests; Testing //tools:gpl_link_test; 1s linux-sandbox ... (2 actions, 1 running)
+[4,146 / 5,571] 41 / 194 tests; checking cached actions
+[4,443 / 5,595] 59 / 194 tests; Testing //tools/diff_coverage:no_input_dir_test; 0s linux-sandbox
+[5,143 / 5,658] 60 / 194 tests; Testing //tools/diff_coverage:no_input_dir_test; 3s linux-sandbox
+[5,449 / 5,695] 76 / 194 tests; Testing //tools:test_scope_test; 0s linux-sandbox ... (3 actions, 2 running)
+[5,543 / 5,699] 80 / 194 tests; Testing //tools/agents:dashboard_docs_test; 1s linux-sandbox, disk-cache ... (3 actions running)
+[5,615 / 5,709] 113 / 194 tests; Testing //tools/agents:bash_guard_test; 2s linux-sandbox ... (3 actions running)
+[5,648 / 5,714] 128 / 194 tests; Testing //tools/agents:bash_guard_test; 3s linux-sandbox ... (4 actions, 3 running)
+[5,696 / 5,714] 176 / 194 tests; Testing //tools/agents:cold_boot_test; 2s local ... (4 actions, 2 running)
+[5,696 / 5,714] 176 / 194 tests; Testing //tools/agents:cold_boot_test; 4s local ... (4 actions, 3 running)
+[5,711 / 5,714] 191 / 194 tests; Testing //tools:repo_shape_test; 3s linux-sandbox ... (3 actions, 2 running)
+[5,711 / 5,714] 191 / 194 tests; Testing //tools:repo_shape_test; 14s linux-sandbox ... (3 actions, 2 running)
+[5,711 / 5,714] 191 / 194 tests; Testing //tools:repo_shape_test; 26s linux-sandbox ... (3 actions running)
+[5,712 / 5,714] 192 / 194 tests; Testing //tools:repo_shape_self_check_test; 25s linux-sandbox ... (2 actions running)
+[5,712 / 5,714] 192 / 194 tests; Testing //tools:repo_shape_self_check_test; 26s linux-sandbox, disk-cache ... (2 actions running)
+[5,713 / 5,714] 193 / 194 tests; Testing //tools:format_test; 4s linux-sandbox
+[5,713 / 5,714] 193 / 194 tests; Testing //tools:format_test; 5s linux-sandbox, disk-cache
 INFO: Found 320 targets and 194 test targets...
-INFO: Elapsed time: 42.511s, Critical Path: 32.91s
-INFO: 13 processes: 195 action cache hit, 4 disk cache hit, 1 internal, 17 linux-sandbox, 2 local.
-INFO: Build completed successfully, 13 total actions
+INFO: Elapsed time: 69.132s, Critical Path: 32.72s
+INFO: 101 processes: 5370 action cache hit, 89 disk cache hit, 6 internal, 17 linux-sandbox, 2 local.
+INFO: Build completed successfully, 101 total actions
 //formal:foreman_inbox_live_expiry_report_test                  (cached) PASSED in 10.0s
 //formal:foreman_inbox_live_reach_redelivered_test              (cached) PASSED in 1.7s
 //formal:foreman_inbox_live_reach_stop_gives_test               (cached) PASSED in 1.7s
@@ -215,18 +248,18 @@ INFO: Build completed successfully, 13 total actions
 //tools/warnings:external_no_exceptions_googletest_test         (cached) PASSED in 0.2s
 //tools/warnings:no_exceptions_exec_test                        (cached) PASSED in 0.1s
 //tools/warnings:no_exceptions_test                             (cached) PASSED in 0.1s
-//tools:format_test                                                      PASSED in 6.3s
-//tools:google_stubs_current_test                                        PASSED in 0.2s
+//tools:format_test                                                      PASSED in 6.0s
+//tools:google_stubs_current_test                                        PASSED in 0.3s
 //tools:gpl_link_test                                                    PASSED in 0.3s
-//tools:repo_shape_self_check_test                                       PASSED in 26.2s
-//tools:repo_shape_test                                                  PASSED in 25.5s
-//tools:test_scope_test                                                  PASSED in 0.5s
-//tools:totw_citations_test                                              PASSED in 1.0s
-//tools/agents:agent_guard_test                                          PASSED in 0.7s
-//tools/agents:bash_guard_test                                           PASSED in 3.2s
+//tools:repo_shape_self_check_test                                       PASSED in 26.4s
+//tools:repo_shape_test                                                  PASSED in 26.7s
+//tools:test_scope_test                                                  PASSED in 0.8s
+//tools:totw_citations_test                                              PASSED in 0.7s
+//tools/agents:agent_guard_test                                          PASSED in 0.8s
+//tools/agents:bash_guard_test                                           PASSED in 3.4s
 //tools/agents:cold_boot_test                                            PASSED in 4.2s
-//tools/agents:dashboard_docs_test                                       PASSED in 0.7s
-//tools/diff_coverage:no_input_dir_test                                  PASSED in 2.3s
+//tools/agents:dashboard_docs_test                                       PASSED in 1.3s
+//tools/diff_coverage:no_input_dir_test                                  PASSED in 4.2s
 
 Executed 12 out of 194 tests: 194 tests pass.
 There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
