@@ -76,6 +76,12 @@ quotes its capture or names its path, and pastes nothing from memory.
   repository by line, and that FILE cites the path were the author's
   reading (Church's), which Main confirmed on 2026-12-01 (row F1332: "Cite
   by path, and let the file cite the capture").
+  A capture committed before these fields existed is marked by adding
+  the two header lines in one commit on top that changes no captured
+  line and whose message names the files and says that exactly those
+  two lines were added to each header: that is marking, not editing
+  (Main's ruling of 2026-12-03, row F1332, for Saltzer's F1335 A/B
+  captures).
   Step 4's gates show that the tip that lands passes (reviewed slices
   5a.4), so a change states that its tests pass without a capture.
   Passing captures already committed stay: evidence is never deleted,
