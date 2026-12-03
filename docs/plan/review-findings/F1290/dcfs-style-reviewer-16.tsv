@@ -1,0 +1,2 @@
+2026-12-02	F1290	16	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	commit-hygiene	docs/rules/process/reviewed-slices.md	abd0fdbb0	Corrections paragraph wrongly lists 625b65537 and omits 72c9632a4 and 11491ac5a, whose bodies still name row F1308	no	fixed 92536d5dc
+2026-12-02	F1290	16	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	commit-hygiene	docs/rules/process/reviewed-slices.md	abd0fdbb0	says F1332.tsv is added with its text unchanged, though its source column gains a sentence on the renumbering	no	fixed 92536d5dc

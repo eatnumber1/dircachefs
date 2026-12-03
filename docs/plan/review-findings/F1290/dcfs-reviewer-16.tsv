@@ -1,0 +1,2 @@
+2026-12-02	F1290	16	dcfs-reviewer/agy/gemini-4-carbon-medium	blocker	commit-hygiene	docs/rules/process/reviewed-slices.md	abd0fdbb0	Corrections paragraph wrongly lists 625b65537, omits 72c9632a4 and 11491ac5a, and the body says F1332's text is unchanged though a sentence was added	no	fixed 92536d5dc
+2026-12-02	F1290	16	dcfs-reviewer/agy/gemini-4-carbon-medium	blocker	commit-hygiene	docs/rules/process/reviewed-slices.md	e253a8820	body names rows F1290, F1294 and F1308 after the rebase, where F1308 is Toueg's row; it means F1332	no	fixed 92536d5dc
