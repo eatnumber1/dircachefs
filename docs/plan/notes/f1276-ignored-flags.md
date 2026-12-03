@@ -78,10 +78,11 @@ tests: drop the bound that fed --cost-bound-points". Later commits
 changed the test files again: "agents: F1276: tests and README say what
 they pin, not the history" rewrote the new tests' comments and the
 backslash `with` (the capture's traceback still shows the old form),
-and "agents: F1276: tests: delete the judgement table no test called"
+"agents: F1276: tests: delete the judgement table no test called"
 and "agents: F1276: tests: admission_test keeps shutil, which
-others use" changed `admission_test.py`; none of them changes what the
-three tests assert. The scratch commit is kept at
+others use" changed `admission_test.py`, and "agents: F1276: tests:
+join's docstring prices nothing" changed only `join`'s docstring in it;
+none of them changes what the three tests assert. The scratch commit is kept at
 `refs/keep/f1276-ignored-flags/scratch-landed-tests-red` in lane 29's
 repository. The three new tests fail there and nothing else does
 (`captures/red_landed_tests.log`); the `admission_test` one fails at
@@ -101,6 +102,12 @@ commit before the capture's, as its header records):
 Executed 187 out of 187 tests: 187 tests pass.
 ```
 
+The header's c89f4f8a8 is that commit as it was before "agents: F1276:
+tests: join's docstring prices nothing" was reworded to carry its
+`Weakens:` trailer, with the same tree 9ffda26a2996; it is kept at
+`refs/keep/f1276-ignored-flags/pre-reword-659003d82` in lane 29's
+repository.
+
 The code commit deletes six tests of the flags (three in
 `foreman_test`, three in `foreman_session_test`): five asserted that a
 flag was passed, and `foreman_test`'s
@@ -110,4 +117,5 @@ launched passed no `--dispatching-turn`. It also deletes
 `test_no_job_is_exempt`. Its `Weakens:` trailer names them, with a
 reason that says all six asserted the flags' presence; the corrected
 reason is set beside it in "plan: F1276: two commit messages
-corrected", for Main to judge.
+corrected", and Main accepted it on 2026-12-01, as "plan: F1276: Main
+judged the corrected flag cleanup reason" records.
