@@ -280,7 +280,8 @@ existing check, a `new` one, `none` for judgment, `not-style` for a
 correctness finding. Gemini 4 Neon low drafted it, and its
 `draft_rule` and `draft_class` columns keep the draft; I checked each row
 against the rule files, `tools/repo_shape.py` and
-`.github/ci/commit_subjects.sh`, and changed 6
+`.github/ci/commit_subjects.sh`. The draft wrote `existing` where the TSV
+writes `extend`, counted as the same, so 6 rows changed in substance
 ([captures/draft-changes.txt](f1160-late-findings/captures/draft-changes.txt)).
 The counts by rule are derived from it
 ([captures/late-by-rule.txt](f1160-late-findings/captures/late-by-rule.txt)):
