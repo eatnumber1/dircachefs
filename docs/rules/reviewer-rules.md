@@ -15,6 +15,8 @@ the guide. A rule a check enforces is in
 
 - [Verdicts that carry over doc-only
   commits](/docs/rules/process/doc-only-verdicts.md)
+- [Verdicts that carry over a rebase with identical
+  lines](/docs/rules/process/identical-line-rebases.md)
 - [A finding that widens a change's scope widens its
   row](/docs/rules/process/scope-in-the-row.md)
 
