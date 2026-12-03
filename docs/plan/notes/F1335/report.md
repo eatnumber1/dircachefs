@@ -57,10 +57,11 @@ These runs were made in lane-74 and are scratch, not evidence here:
 
 ## Not run
 
-- A shard 6 run at a8e506f34, the main commit the F1131 xfstests capture
-  was taken at, to compare the guest image and kernel digests of the
-  two runs: that capture does not record the kernel version, so they
-  cannot be compared.
+- A shard 6 run at edce62cbb, the main commit the F1131 xfstests capture
+  (`docs/plan/notes/F1131/captures/xfstests-all18-green.log`) was taken at
+  (its note: edce62cbb's code equals a8e506f34's), to compare the guest image
+  and kernel digests of the two runs: that capture does not record the kernel
+  version, so they cannot be compared.
 - The investigation's own unknowns are listed in it.
 
 ## Reproducer
@@ -74,7 +75,7 @@ and run it with `--test_output=all`: the target passes even when the
 test fails, and the line `xfstests: generic/130 fail` shows the result.
 Without `xfstests_native=1` it runs through dcfs. It fails without dcfs.
 
-## Decision (Brooks and Main, 2026-12-02; russ, 2026-12-02)
+## Decision (Brooks and Main, 2026-12-02; russ, 2026-12-02; Brooks, 2026-12-03)
 
 Pinning is out (third_party/alpine/README.md). Brooks and Main proposed
 listing generic/130 in `test/qemu/guest/xfstests.excluded` for every

@@ -9,9 +9,12 @@ away from Alpine."
 ## Answer
 
 The native failure is not a package regression, and busybox plays no part. Of
-the packages that moved (report.md lists them), only linux-virt was tested:
-the linux-virt swap below changed the dcfs result and not the native one, and
-no busybox applet runs in the step.
+the packages that moved (report.md lists them), only linux-virt was swapped.
+All four runs below used the 2026-12-01 fetch for every other repository
+(only `alpine_linux_virt` is overridden), so qemu, xen-libs, libcrypto3 and
+libssl3 had the same versions in all four and cannot explain the difference
+between the kernels. The linux-virt swap changed the dcfs result and not the
+native one, and no busybox applet runs in the step.
 
 - **Native (no dcfs), the test fails on both kernels.** The guest's libc,
   Alpine v3.24's musl 1.2.6-r3, implements `pwrite()` and `pwritev()` as
@@ -90,7 +93,7 @@ the main repository."
 | 6.18.65-0-virt | fail: [capture](captures/g130-native-ext4-6.18.65.log) | **pass**: [capture](captures/g130-dcfs-ext4-6.18.65.log) |
 | 6.18.66-0-virt | fail: [capture](captures/g130-native-ext4-6.18.66.log) | fail: [capture](captures/g130-dcfs-ext4-6.18.66.log) |
 
-Every failure is the same Append diff (quoted under (a)). The dcfs pass on
+Every failure has the same Append diff, as under (a). The dcfs pass on
 6.18.65 reads `xfstests: generic/130 pass 15s` and
 `SUMMARY fstype=ext4 native=0 tests=1 pass=1 fail=0`. Each cell is a single
 run, on ext4 only. xfs and btrfs were not rerun here; report.md has them
@@ -130,12 +133,10 @@ $XFS_IO_PROG -a -c "pwrite -S 0x61 0 10" \
     $SCRATCH_MNT/append | _filter_xfs_io_unique
 ```
 
-Each failing run's diff is the same. This is from
-[g130-native-ext4-6.18.66.log](captures/g130-native-ext4-6.18.66.log):
-
-The diff is the `Append test` hunk of that capture: the expected 23 bytes
-(`append to me` then ten `a`) against 13 bytes (`aaaaaaaaaame.`).
-
+Each failing run's diff is the same. In the `Append test` hunk of
+[g130-native-ext4-6.18.66.log](captures/g130-native-ext4-6.18.66.log) the
+expected output is 23 bytes (`append to me` then ten `a`) and the actual
+output is 13 bytes (the ten `a` first, then `me.`).
 
 The 13 bytes "append to me\n" are written correctly, and then the 10 bytes
 of 0x61 land at offset 0 instead of offset 13.
@@ -162,10 +163,9 @@ that `MODULE.bazel` declares.
 
 xfs_io writes the data, through libc. Alpine's musl is
 `root/lib/ld-musl-x86_64.so.1` of `alpine_xfstests_tools`, disassembled
-with the host's objdump. It shows this in
-[musl-1.2.6-r3-pwrite.objdump.log](captures/musl-1.2.6-r3-pwrite.objdump.log):
-
-The disassembly is in the capture, from offset 6bad3 to 6bb28 of `pwrite`.
+with the host's objdump. The disassembly of `pwrite`, offsets 6bad3 to 6bb28,
+is in
+[musl-1.2.6-r3-pwrite.objdump.log](captures/musl-1.2.6-r3-pwrite.objdump.log).
 
 Reading it:
 
@@ -294,7 +294,8 @@ are about append (the first is quoted whole in
   line, the same in both dcfs runs:
   `dcfs_writes=6 dcfs_write_bytes=8192`. These are not FUSE WRITE requests.
   They are the block I/O charged to the cgroup of the processes that run
-  dcfs's code, read from its `io.stat` (`test/qemu/guest/cost_lib.sh:cost_cgroup_io`;
+  dcfs's code, read from its `io.stat`
+  (`test/qemu/guest/cost_lib.sh:cost_cgroup_io`;
   `test/qemu/README.md`, "I/O of the disks"). That dcfs wrote anything
   fits the `DirCacheFS::Write` path, and so counts against passthrough.
   But generic/130 asks for more than 6.5 MB of writes (one `pwrite`
