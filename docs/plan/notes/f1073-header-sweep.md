@@ -18,12 +18,17 @@ and they carry no capture header.
 - `left.txt`: the candidates the sweep did not change (4 files), the
   output of
 
-      grep -vxF -f changed.txt candidates.txt
+  ```bash
+  grep -vxF -f changed.txt candidates.txt
+  ```
 
   run in `data/`; the sweep's worker wrote it with that command, which the
   commit's body does not quote. The four are `docs/licenses.md`, which
   `tools/rules_gen.py` writes, and three records under `docs/plan/` that
-  quote the id below their own header.
+  carry no SPDX header of their own and quote
+  `SPDX-License-Identifier: MIT` only in their text (a quoted commit
+  subject, prose, the quoted contents of files), so the sweep had no
+  header line to change.
 
 They were first committed under `captures/` and moved here because a file
 there must be a capture with its header
