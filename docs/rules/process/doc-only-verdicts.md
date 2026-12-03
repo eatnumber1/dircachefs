@@ -10,7 +10,7 @@ layout: block
 title: Verdicts that carry over doc-only commits
 index: process
 index_order: 102
-index_text: A correctness MERGE carries over commits that change only Markdown outside the rules or a plan row's what column (russ, 2026-12-02: "Ok to verdicts carrying across commits that touch only documentation"; row F1328), and such a commit that applies the style seat's supplied replacement text verbatim counts as that seat's MERGE (russ, 2026-12-02: "Ok to your proposed changes to remove bottlenecks"; row F1329); land checks both (Main's rulings of 2026-12-02).
+index_text: A correctness MERGE carries over commits that change only Markdown that no tool, test or agent reads or a plan row's what column (russ, 2026-12-02: "Ok to verdicts carrying across commits that touch only documentation"; row F1328), and such a commit that applies the style seat's supplied replacement text verbatim counts as that seat's MERGE (russ, 2026-12-02: "Ok to your proposed changes to remove bottlenecks"; row F1329); land is to check both, and until rows F1328 and F1329 are done no correctness verdict carries and a FIXES-APPLIED delta read checks the supplied text (Main's rulings of 2026-12-02).
 ---
 
 **Verdicts carry over doc-only commits** (russ, 2026-12-02, relayed by
@@ -26,17 +26,26 @@ only fixes the wording of a document, after the correctness seat has said
 its substance holds, costs every seat again. That both are one rule, in
 two clauses, is Main's ruling of 2026-12-02 (row F1329).
 
-A doc-only commit changes only Markdown files (`*.md`), none of them a
-rule file or a template under `docs/rules/` or a file `tools/rules_gen.py`
-writes: those are rule changes, which keep the rules seat. A comment or a
-docstring is in a code file, so a commit that changes one is not doc-only
-(Main's reading, 2026-12-02, row F1328). It may also change the wording of
-existing plan rows, `docs/plan/followups/*.tsv` and no other `.tsv` file,
-in the one column no tool acts on: the `what` column
-(`tools/agents/followups.py:COLUMNS`), save its leading `russ asks` marker,
-which `tools/agents/dashboard.py:QUESTION_MARKER` reads. A change to any
-other column (the id, date, owner, trigger and status, which the tools
-read), or a row added or removed, is behaviour, and the verdict does not
+A doc-only commit changes only Markdown files (`*.md`) that no tool, test
+or agent reads as input: none under `docs/rules/`, `.claude/` or
+`.opencode/`, no root `CLAUDE.md` or `OPENCODE.md`, none in a `testdata`
+directory or named by a `BUILD.bazel` file, none whose path a file under
+`tools/` names (such as `docs/coverage.md`, which
+`tools/diff_coverage/diff_coverage_run.py` reads), and none a file
+`tools/rules_gen.py` writes. A change under `docs/rules/` may be a rule
+change, which keeps the rules seat; the others are inputs to code or to
+agents, which the correctness seat judges (the author's reading, Church's,
+2026-12-02, of russ's "touch only documentation" beside his "Docs are code
+for agents" of 2026-11-05). A comment or a docstring is in a code file,
+so a commit that changes one is not doc-only (Main's reading, 2026-12-02,
+row F1328). It may also change the wording of existing plan rows,
+`docs/plan/followups/*.tsv` and no other `.tsv` file, in the `what`
+column (`tools/agents/followups.py:COLUMNS`), which tools only display,
+save a leading `russ asks (YYYY-MM-DD HH:MM): ` prefix, which
+`tools/agents/dashboard.py:QUESTION_WHAT` parses: the commit neither
+adds, removes nor changes that prefix. A change to any other column (the
+id, date, owner, trigger and status, which the tools read), or a row
+added or removed, is behaviour, and the verdict does not
 carry (Main's ruling, 2026-12-02, row F1329, at the Concierge's request;
 the columns are the author's reading of the code, Church's, 2026-12-02).
 
@@ -60,10 +69,18 @@ the columns are the author's reading of the code, Church's, 2026-12-02).
 
 `tools/agents:land` prints each verdict it carried, the tree it was
 recorded on and the paths changed since. Hopper builds both checks in land
-and `tools/agents/review_verdict.py` (rows F1328 and F1329). Until they
-land, land carries no verdict this way, and the supplied-text clause is
-met by the reviewer of record's FIXES-APPLIED delta read
+and `tools/agents/review_verdict.py` (rows F1328 and F1329). Until rows
+F1328 and F1329 are done, `tools/agents:land` carries no verdict this way,
+and the supplied-text clause is met by the reviewer of record's
+FIXES-APPLIED delta read
 ([reviewed slices](/docs/rules/process/reviewed-slices.md) 5a.3), which
 confirms that the commit applies the supplied texts verbatim and nothing
 else; land's check replaces that read (the Concierge's reading,
-2026-12-02, row F1329, which Main accepted the same day).
+2026-12-02, row F1329, which Main accepted the same day). When land's
+check lands, the correctness carry joins the two carries [review-seat
+scheduling](/docs/rules/process/review-seat-scheduling.md) lists (a
+recorded rebase, a mechanical carry) and is an exception to [reviewed
+slices](/docs/rules/process/reviewed-slices.md) 5a.3's "any other change
+needs another round" and to [step
+review](/docs/rules/process/step-review.md)'s verdict on the final tree;
+until then those rules stand as written.

@@ -23,6 +23,7 @@ Lamport named.
 The fold that fixes such a finding also edits the change's row under
 `docs/plan/followups/`, naming the invariant or the file by path, in the
 same commit as the fix or in a commit of the same round. A finding that
-only corrects work already in the row's scope needs no row edit (the
-author's reading, Church's, 2026-12-02). A reviewer who finds a fold that
-widened the scope and left the row alone raises a finding.
+only corrects work already in the row's scope needs no row edit. A
+reviewer who finds a fold that widened the scope and left the row alone
+raises a finding. This paragraph is the author's reading of Main's words
+(Church's, 2026-12-02).
