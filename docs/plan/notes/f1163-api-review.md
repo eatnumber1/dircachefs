@@ -46,7 +46,7 @@ is:
   reviews.
 
 The worker's route and each review's are made by one function,
-`foreman.run_api_route`, and the CLI's environment on the route by one
+`foreman.session_api_route`, and the CLI's environment on the route by one
 method, `ApiRoute.cli_environ`. The lane sandbox passes the forwarder's
 variables in when the reviews use the API, as it does for an `api/`
 worker.
@@ -83,29 +83,20 @@ test saw it, since a worker makes one call and nothing asks the ledger
 after it. A run with API reviews asks it again before the second
 review, which then refused.
 
-Every small and medium test of `//tools/...` passes
-(`captures/green.log`, run with `--test_size_filters=small,medium` so
-that `foreman_test` runs too, at "agents: F1163: README: one code span
-per line", as its header records; the commits after it change only the
-plan):
-
-```capture=docs/plan/notes/f1163-api-review/captures/green.log
-Executed 187 out of 187 tests: 187 tests pass.
-```
-
-The captures' headers name cb9f806cf and 6115ead2f: the tests commit
-was reworded after them to carry a `Weakens:` trailer, which the
-weakens check asked for, and the commits above it were re-parented with
-their trees unchanged, so each header's tree is still its commit's.
-The branch before the reword is kept in lane 180's repository
+The capture's header names cb9f806cf: the tests commit was reworded
+after it to carry a `Weakens:` trailer, which the weakens check asked
+for, with its tree unchanged, so the header's tree is still its
+commit's. The branch before the reword is kept in lane 180's repository
 (`~/Sources/dircachefs/lanes/lane-180`) at
 `refs/keep/f1163-api-review/pre-reword-d09718886`.
 
 ### A run counts once as unaudited
 
-The review found that each review's route counted the run again. The
-tests ("agents: F1163: tests: a run with API reviews counts once as
-unaudited") fail on the code before the fix
+Each review's route counted the run as unaudited again, so a run of an
+`api/` worker and two API reviews counted 3, `MAX_UNAUDITED`; a run now
+counts once, at its first route. The tests ("agents: F1163: tests: a
+run with API reviews counts once as unaudited") fail on the code before
+the fix
 (`captures/red_unaudited.log`, `foreman_test` alone): a run of an `api/`
 worker and two API reviews counted 3, and a run whose reviews alone are
 on the credit counted 2.
@@ -116,14 +107,10 @@ Executed 1 out of 1 test: 1 fails locally.
 
 After the fix ("agents: F1163: a run with API reviews counts once as
 unaudited"), every small and medium test of `//tools/...` passes
-(`captures/green_tip.log`, at "plan: F1163: the note's opening wraps",
-the commit before the capture's, as its header records):
+(`captures/green_tip.log`, run with `--test_size_filters=small,medium`
+so that `foreman_test` runs too, at "plan: F1163: the note's opening
+wraps", as its header records):
 
 ```capture=docs/plan/notes/f1163-api-review/captures/green_tip.log
 Executed 187 out of 187 tests: 187 tests pass.
 ```
-
-A run before it at the same commit had one failure, `spool_git_test`,
-a timeout at its 60-second limit with the host's load average near 29;
-it passed alone in 46 seconds, and this change touches neither the test
-nor what it tests.
