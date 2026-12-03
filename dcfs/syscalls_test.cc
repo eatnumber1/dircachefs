@@ -21,7 +21,6 @@
 #include <sys/statfs.h>
 #include <sys/syslog.h>
 #include <sys/types.h>
-#include <sys/uio.h>  // IWYU pragma: keep (struct iovec)
 #include <syslog.h>
 
 #include <cerrno>
