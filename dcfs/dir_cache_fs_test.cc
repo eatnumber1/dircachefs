@@ -11203,15 +11203,15 @@ TEST_F(DirCacheFSTest, ReadWithoutPassthroughReadsTheBackingFile) {
   EXPECT_EQ(Release(f, fh).error, 0);
 }
 
-// A declined READ whose flags carry O_DIRECT goes through a descriptor of
-// the open's own, reopened from the shared one with the request's access
-// mode (DirCacheFS::IoFd), and that reopen is an open the backing may
-// refuse: here, of a file made immutable after its writable open, with
-// EPERM. Natively the descriptor opened before the flag reads on after an
-// F_SETFL O_DIRECT. This pins a difference that
+// A declined READ or WRITE whose flags carry O_DIRECT goes through a
+// descriptor of the open's own, reopened from the shared one with the
+// request's access mode (DirCacheFS::IoFd), and that reopen is an open
+// the backing may refuse: here, of a file made immutable after its
+// writable open, with EPERM. Natively the descriptor opened before the
+// flag reads on after an F_SETFL O_DIRECT. This pins a difference that
 // docs/plan/notes/per-open-flags.md records ("Left as they were"), not a
 // goal.
-TEST_F(DirCacheFSTest, ADirectReadWhoseReopenTheBackingRefusesFails) {
+TEST_F(DirCacheFSTest, ADirectReadOrWriteWhoseReopenTheBackingRefusesFails) {
   constexpr std::string_view kData = "hello world";
   WriteFile(Path("f"), kData);
   Start();

@@ -158,7 +158,7 @@ The nine of `include/uapi/linux/fs.h` (`RWF_SUPPORTED`), all checked first by
   EINVAL. The same holds for any reopen the backing refuses after the open
   allowed it: of a file made immutable since a writable open, the reopen
   is EPERM, where the native descriptor reads on
-  (`dcfs/dir_cache_fs_test.cc:DirCacheFSTest.ADirectReadWhoseReopenTheBackingRefusesFails`).
+  (`dcfs/dir_cache_fs_test.cc:DirCacheFSTest.ADirectReadOrWriteWhoseReopenTheBackingRefusesFails`).
   A reopen at the open would refuse an `O_DIRECT` open as natively, but
   not the `F_SETFL`, which no FUSE request carries, and no backing the
   tests can serve on the declined path refuses `O_DIRECT` (tmpfs does
