@@ -68,8 +68,13 @@ quotes its capture or names its path, and pastes nothing from memory.
   `command:` runs Bazel tests (`bazel test` or `bazel coverage`, the
   commands whose captures keep Bazel's per-target lines, above). A change
   commits at most one failing test capture for each of its tests-only
-  commits, and at most one passing test capture; not a capture per review
-  round. Of the tests-only commits, a slice's first
+  commits, and no passing test capture; not a capture per review round.
+  That no passing capture is committed is russ's ruling (russ,
+  2026-12-02, relayed by the Concierge, row F1327: "Ok to dropping the
+  committed passing capture", to the Concierge's proposal that land's
+  presubmit already shows that the tip that lands passes, so a committed
+  passing capture proves nothing land does not). Of the tests-only
+  commits, a slice's first
   ([reviewed slices](/docs/rules/process/reviewed-slices.md) 5a.1), each a
   fix round adds (3a), each a split adds (3a) may have its one failing
   capture; a change with no tests-only commit has none (Main's ruling of
@@ -96,11 +101,11 @@ quotes its capture or names its path, and pastes nothing from memory.
   repository by line, and that FILE cites the path were the author's
   reading (Church's), which Main confirmed on 2026-12-01 (row F1332: "Cite
   by path, and let the file cite the capture").
-  The passing capture is not remade each round: step 4's gates show that
-  the tip that lands passes (reviewed slices 5a.4). A later run may
-  replace it, but never sits beside it; a block that quoted a replaced
-  capture is requoted from the new capture or deleted, since a marker
-  must name a committed capture. Why: reviewed slices 3a. A check that
+  Step 4's gates show that the tip that lands passes (reviewed slices
+  5a.4), so a change states that its tests pass without a capture.
+  Passing captures already committed stay: evidence is never deleted,
+  and russ's words ruled nothing on them (the Concierge's reading,
+  2026-12-02, row F1327). Why: reviewed slices 3a. A check that
   counts the test captures a change adds, by their headers' exit status,
   is row F1252 of `docs/plan/followups/`, which also refuses a test
   capture whose path no `capture=` marker, no other line of the tip and
