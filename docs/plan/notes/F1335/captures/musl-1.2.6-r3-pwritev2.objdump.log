@@ -1,0 +1,51 @@
+command: objdump -d --disassemble=pwritev2 /home/russ/.cache/bazel/_bazel_russ/6d0a27399d80a230edb65e8c99be9233/external/+alpine_package+alpine_xfstests_tools/root/lib/ld-musl-x86_64.so.1
+cwd: /home/russ/Sources/dircachefs/lanes/lane-74
+code: 0
+date: 2026-12-02T23:37:38-08:00
+note: F1335 investigation: pwritev2 in Alpine v3.24 musl 1.2.6-r3 (same library as musl-1.2.6-r3-pwrite.objdump.log)
+---
+
+/home/russ/.cache/bazel/_bazel_russ/6d0a27399d80a230edb65e8c99be9233/external/+alpine_package+alpine_xfstests_tools/root/lib/ld-musl-x86_64.so.1:     file format elf64-x86-64
+
+
+Disassembly of section .plt:
+
+Disassembly of section .text:
+
+0000000000044738 <pwritev2>:
+   44738:	48 83 ec 08          	sub    $0x8,%rsp
+   4473c:	49 89 f2             	mov    %rsi,%r10
+   4473f:	48 89 c8             	mov    %rcx,%rax
+   44742:	45 85 c0             	test   %r8d,%r8d
+   44745:	75 3e                	jne    44785 <pwritev2+0x4d>
+   44747:	48 83 f9 ff          	cmp    $0xffffffffffffffff,%rcx
+   4474b:	74 2f                	je     4477c <pwritev2+0x44>
+   4474d:	48 83 ec 08          	sub    $0x8,%rsp
+   44751:	49 89 c1             	mov    %rax,%r9
+   44754:	48 63 ca             	movslq %edx,%rcx
+   44757:	48 63 f7             	movslq %edi,%rsi
+   4475a:	6a 00                	push   $0x0
+   4475c:	bf 28 01 00 00       	mov    $0x128,%edi
+   44761:	49 c1 f9 20          	sar    $0x20,%r9
+   44765:	49 89 c0             	mov    %rax,%r8
+   44768:	4c 89 d2             	mov    %r10,%rdx
+   4476b:	e8 c6 1e 02 00       	call   66636 <tcsetwinsize+0x10f>
+   44770:	48 83 c4 18          	add    $0x18,%rsp
+   44774:	48 89 c7             	mov    %rax,%rdi
+   44777:	e9 a5 e8 ff ff       	jmp    43021 <fetestexcept+0x2c8>
+   4477c:	48 83 c4 08          	add    $0x8,%rsp
+   44780:	e9 d5 79 02 00       	jmp    6c15a <writev>
+   44785:	48 83 ec 08          	sub    $0x8,%rsp
+   44789:	4d 63 c0             	movslq %r8d,%r8
+   4478c:	49 89 c1             	mov    %rax,%r9
+   4478f:	48 63 ca             	movslq %edx,%rcx
+   44792:	41 50                	push   %r8
+   44794:	48 63 f7             	movslq %edi,%rsi
+   44797:	49 c1 f9 20          	sar    $0x20,%r9
+   4479b:	bf 48 01 00 00       	mov    $0x148,%edi
+   447a0:	49 89 c0             	mov    %rax,%r8
+   447a3:	4c 89 d2             	mov    %r10,%rdx
+   447a6:	e8 8b 1e 02 00       	call   66636 <tcsetwinsize+0x10f>
+   447ab:	48 83 c4 18          	add    $0x18,%rsp
+   447af:	48 89 c7             	mov    %rax,%rdi
+   447b2:	e9 6a e8 ff ff       	jmp    43021 <fetestexcept+0x2c8>

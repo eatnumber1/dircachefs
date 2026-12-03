@@ -1,0 +1,55 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --nocache_test_results --test_output=all --override_repository=alpine_linux_virt=/home/russ/.cache/bazel/_bazel_russ/f2c5ce515485b02a0e8ae74ac27a3421/external/+alpine_package+alpine_linux_virt //test/qemu:xfstests_dev_test_ext4
+cwd: /home/russ/Sources/dircachefs/lanes/lane-74
+code: 0
+date: 2026-12-02T23:31:10-08:00
+note: F1335 investigation A/B: generic/130 alone through dcfs on ext4 with only the kernel moved back: alpine_linux_virt overridden to the 6.18.65-r0 repository fetched 2026-11-30 18:22 (output base f2c5ce51), everything else as this lane's fetch of 2026-12-01 21:35; cmdline of xfstests_dev_test_* temporarily set to xfstests_run=generic/130 xfstests_timeout=120, not committed
+---
+INFO: Invocation ID: 6464f0a0-272f-441c-8dab-a365c3c06823
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //test/qemu:xfstests_dev_test_ext4 (1 packages loaded, 0 targets configured)
+Analyzing: target //test/qemu:xfstests_dev_test_ext4 (1 packages loaded, 3 targets configured)
+
+INFO: Analyzed target //test/qemu:xfstests_dev_test_ext4 (1 packages loaded, 309 targets configured).
+[1 / 1] no actions running
+[565 / 566] Testing //test/qemu:xfstests_dev_test_ext4; 0s local
+[565 / 566] Testing //test/qemu:xfstests_dev_test_ext4; 11s local
+[565 / 566] Testing //test/qemu:xfstests_dev_test_ext4; 22s disk-cache, local
+INFO: From Testing //test/qemu:xfstests_dev_test_ext4:
+==================== Test output for //test/qemu:xfstests_dev_test_ext4:
+run-qemu.sh: guest timeout 3540 s (TEST_TIMEOUT 3600, TIMEOUT unset)
+boot: kernel 6.18.65-0-virt
+xfstests.sh: kernel 6.18.65-0-virt
+xfstests.sh: backing file system: ext4
+TEST xfstests-fusectl PASS
+TEST xfstests-lists PASS
+xfstests.sh: normal set, shard /: 1 tests, limit 120s each
+xfstests: batch of 1: generic/130 (resetting the scratch device)
+xfstests: scratch device reset
+/tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests.sh: line 42: /bin/cost_report: not found
+xfstests: generic/130 pass 15s dcfs-cpu=0.225s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests.sh: SUMMARY fstype=ext4 native=0 tests=1 pass=1 fail=0 notrun=0 timeout=0 seconds=15
+xfstests: slowest: 15 generic/130
+COST cpu_us=225002 reads=3698 writes=2214 sectors_read=33846 sectors_written=115848 flushes=121 dcfs_reads=1 dcfs_writes=6 dcfs_read_bytes=4096 dcfs_write_bytes=8192 dcfs_vfs_reads=? dcfs_vfs_read_bytes=? dcfs_vfs_writes=? dcfs_vfs_write_bytes=?
+MEM total=994884 min_avail=749096 peak_used=245788 peak_cached=109252 peak_anon=9456 peak_shmem=72744 peak_ramdisks=0 peak_shmem_other=72744 peak_slab=15808 dcfs_hwm=0 top=mount.fuse.dcfs:754:7036 samples=111 up=18.86 reclaim_scans=0 slabs_scanned=0
+ALL-TESTS-PASSED
+[   19.217617] reboot: Restarting system
+
+run-qemu.sh: time: guest wall 21.0 s, host CPU 30.7 s (user 25.9, system 4.8), host CPU pressure 2.9 s (14% of the wall)
+run-qemu.sh: cost: dcfs CPU 0.225 s (context: no line for //test/qemu:xfstests_dev_test_ext4 in cpu_budgets.txt)
+run-qemu.sh: cost: disk I/O 3698 reads, 2214 writes, 33846 sectors read, 115848 sectors written, 121 flushes; dcfs caused 1 reads (4096 bytes), 6 writes (8192 bytes) (no line for //test/qemu:xfstests_dev_test_ext4 in io_budgets.txt)
+run-qemu.sh: guest memory: -m 1024, MemTotal 971 MiB, peak in use 240 MiB, lowest MemAvailable 731 MiB
+== RESULT: PASS ==
+================================================================================
+INFO: Found 1 test target...
+Target //test/qemu:xfstests_dev_test_ext4 up-to-date:
+  bazel-bin/test/qemu/xfstests_dev_test_ext4
+INFO: Elapsed time: 27.385s, Critical Path: 22.75s
+INFO: 4 processes: 459 action cache hit, 1 disk cache hit, 2 internal, 2 local.
+INFO: Build completed successfully, 4 total actions
+//test/qemu:xfstests_dev_test_ext4                                       PASSED in 22.6s
+
+Executed 1 out of 1 test: 1 test passes.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

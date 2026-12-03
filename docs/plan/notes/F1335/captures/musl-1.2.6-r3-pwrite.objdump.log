@@ -1,0 +1,79 @@
+command: objdump -d --disassemble=pwrite /home/russ/.cache/bazel/_bazel_russ/6d0a27399d80a230edb65e8c99be9233/external/+alpine_package+alpine_xfstests_tools/root/lib/ld-musl-x86_64.so.1
+cwd: /home/russ/Sources/dircachefs/lanes/lane-74
+code: 0
+date: 2026-12-02T23:37:13-08:00
+note: F1335 investigation: pwrite in Alpine v3.24 musl 1.2.6-r3 (the guest's libc, from this lane's alpine_xfstests_tools repository, fetched 2026-12-01 21:35), disassembled with the host's objdump
+---
+
+/home/russ/.cache/bazel/_bazel_russ/6d0a27399d80a230edb65e8c99be9233/external/+alpine_package+alpine_xfstests_tools/root/lib/ld-musl-x86_64.so.1:     file format elf64-x86-64
+
+
+Disassembly of section .plt:
+
+Disassembly of section .text:
+
+000000000006ba92 <pwrite>:
+   6ba92:	41 56                	push   %r14
+   6ba94:	48 89 c8             	mov    %rcx,%rax
+   6ba97:	41 55                	push   %r13
+   6ba99:	48 c1 f8 20          	sar    $0x20,%rax
+   6ba9d:	49 89 d5             	mov    %rdx,%r13
+   6baa0:	41 54                	push   %r12
+   6baa2:	49 89 f4             	mov    %rsi,%r12
+   6baa5:	55                   	push   %rbp
+   6baa6:	89 fd                	mov    %edi,%ebp
+   6baa8:	53                   	push   %rbx
+   6baa9:	48 c7 c3 fe ff ff ff 	mov    $0xfffffffffffffffe,%rbx
+   6bab0:	48 83 ec 10          	sub    $0x10,%rsp
+   6bab4:	48 83 f9 ff          	cmp    $0xffffffffffffffff,%rcx
+   6bab8:	48 89 34 24          	mov    %rsi,(%rsp)
+   6babc:	48 0f 45 d9          	cmovne %rcx,%rbx
+   6bac0:	48 0f 44 c1          	cmove  %rcx,%rax
+   6bac4:	48 63 f7             	movslq %edi,%rsi
+   6bac7:	48 89 54 24 08       	mov    %rdx,0x8(%rsp)
+   6bacc:	48 89 e2             	mov    %rsp,%rdx
+   6bacf:	48 83 ec 08          	sub    $0x8,%rsp
+   6bad3:	6a 20                	push   $0x20
+   6bad5:	bf 48 01 00 00       	mov    $0x148,%edi
+   6bada:	49 89 c1             	mov    %rax,%r9
+   6badd:	49 89 d8             	mov    %rbx,%r8
+   6bae0:	b9 01 00 00 00       	mov    $0x1,%ecx
+   6bae5:	e8 4c ab ff ff       	call   66636 <tcsetwinsize+0x10f>
+   6baea:	5e                   	pop    %rsi
+   6baeb:	5f                   	pop    %rdi
+   6baec:	83 f8 a1             	cmp    $0xffffffa1,%eax
+   6baef:	74 0f                	je     6bb00 <pwrite+0x6e>
+   6baf1:	83 f8 da             	cmp    $0xffffffda,%eax
+   6baf4:	74 0a                	je     6bb00 <pwrite+0x6e>
+   6baf6:	48 63 f8             	movslq %eax,%rdi
+   6baf9:	e8 23 75 fd ff       	call   43021 <fetestexcept+0x2c8>
+   6bafe:	eb 3c                	jmp    6bb3c <pwrite+0xaa>
+   6bb00:	31 c0                	xor    %eax,%eax
+   6bb02:	be 03 00 00 00       	mov    $0x3,%esi
+   6bb07:	89 ef                	mov    %ebp,%edi
+   6bb09:	e8 5e 6e fd ff       	call   4296c <fcntl>
+   6bb0e:	f6 c4 04             	test   $0x4,%ah
+   6bb11:	75 36                	jne    6bb49 <pwrite+0xb7>
+   6bb13:	48 83 ec 08          	sub    $0x8,%rsp
+   6bb17:	4c 89 e9             	mov    %r13,%rcx
+   6bb1a:	4c 89 e2             	mov    %r12,%rdx
+   6bb1d:	45 31 c9             	xor    %r9d,%r9d
+   6bb20:	6a 00                	push   $0x0
+   6bb22:	49 89 d8             	mov    %rbx,%r8
+   6bb25:	48 63 f5             	movslq %ebp,%rsi
+   6bb28:	bf 12 00 00 00       	mov    $0x12,%edi
+   6bb2d:	e8 04 ab ff ff       	call   66636 <tcsetwinsize+0x10f>
+   6bb32:	48 89 c7             	mov    %rax,%rdi
+   6bb35:	e8 e7 74 fd ff       	call   43021 <fetestexcept+0x2c8>
+   6bb3a:	5a                   	pop    %rdx
+   6bb3b:	59                   	pop    %rcx
+   6bb3c:	48 83 c4 10          	add    $0x10,%rsp
+   6bb40:	5b                   	pop    %rbx
+   6bb41:	5d                   	pop    %rbp
+   6bb42:	41 5c                	pop    %r12
+   6bb44:	41 5d                	pop    %r13
+   6bb46:	41 5e                	pop    %r14
+   6bb48:	c3                   	ret
+   6bb49:	48 c7 c7 a1 ff ff ff 	mov    $0xffffffffffffffa1,%rdi
+   6bb50:	e8 cc 74 fd ff       	call   43021 <fetestexcept+0x2c8>
+   6bb55:	eb e5                	jmp    6bb3c <pwrite+0xaa>

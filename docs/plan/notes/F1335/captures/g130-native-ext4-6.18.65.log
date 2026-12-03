@@ -1,0 +1,78 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --nocache_test_results --test_output=all --override_repository=alpine_linux_virt=/home/russ/.cache/bazel/_bazel_russ/f2c5ce515485b02a0e8ae74ac27a3421/external/+alpine_package+alpine_linux_virt //test/qemu:xfstests_dev_native_test_ext4
+cwd: /home/russ/Sources/dircachefs/lanes/lane-74
+code: 0
+date: 2026-12-02T23:11:26-08:00
+note: F1335 investigation A/B: generic/130 alone on native ext4 with only the kernel moved back: alpine_linux_virt overridden to the 6.18.65-r0 repository fetched 2026-11-30 18:22 (output base f2c5ce51), everything else as this lane's fetch of 2026-12-01 21:35 (busybox-static 1.37.0-r32); same temporary cmdline edit, not committed
+---
+INFO: Invocation ID: e794a21d-6c31-40c2-9a74-66f078849364
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //test/qemu:xfstests_dev_native_test_ext4 (3 packages loaded, 2 targets configured)
+Analyzing: target //test/qemu:xfstests_dev_native_test_ext4 (3 packages loaded, 7 targets configured)
+
+Analyzing: target //test/qemu:xfstests_dev_native_test_ext4 (60 packages loaded, 421 targets configured)
+
+Analyzing: target //test/qemu:xfstests_dev_native_test_ext4 (88 packages loaded, 2411 targets configured)
+
+Analyzing: target //test/qemu:xfstests_dev_native_test_ext4 (100 packages loaded, 7505 targets configured)
+
+Analyzing: target //test/qemu:xfstests_dev_native_test_ext4 (114 packages loaded, 8535 targets configured)
+
+INFO: Analyzed target //test/qemu:xfstests_dev_native_test_ext4 (114 packages loaded, 8729 targets configured).
+[1 / 1] no actions running
+[249 / 667] [Prepa] Reticulating //test/qemu:mkmodules_bin build data [for tool]
+[368 / 904] [Prepa] Executing genrule //test/qemu:modules_ext4_fuse_virtio_blk_cpio
+[942 / 943] Testing //test/qemu:xfstests_dev_native_test_ext4; 0s local
+[942 / 943] Testing //test/qemu:xfstests_dev_native_test_ext4; 11s local
+[942 / 943] Testing //test/qemu:xfstests_dev_native_test_ext4; 32s disk-cache, local
+INFO: From Testing //test/qemu:xfstests_dev_native_test_ext4:
+==================== Test output for //test/qemu:xfstests_dev_native_test_ext4:
+run-qemu.sh: guest timeout 3540 s (TEST_TIMEOUT 3600, TIMEOUT unset)
+boot: kernel 6.18.65-0-virt
+xfstests.sh: kernel 6.18.65-0-virt
+xfstests.sh: backing file system: ext4
+TEST xfstests-fusectl PASS
+TEST xfstests-lists PASS
+xfstests.sh: normal set, shard /: 1 tests, limit 120s each
+xfstests: batch of 1: generic/130 (resetting the scratch device)
+xfstests: scratch device reset
+/tests/xfstests.sh: line 42: /bin/cost_report: not found
+/tests/xfstests.sh: line 42: /bin/cost_report: not found
+xfstests: generic/130 fail 24s dcfs-cpu=0.000s reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0
+xfstests:   > @@ -122,9 +122,8 @@
+xfstests:   >  Append test
+xfstests:   >  wrote 10/10 bytes at offset 0
+xfstests:   >  XXX Bytes, X ops; XX:XX:XX.X (XXX YYY/sec and XXX ops/sec)
+xfstests:   > -00000000:  61 70 70 65 6e 64 20 74 6f 20 6d 65 0a 61 61 61  append.to.me.aaa
+xfstests:   > -00000010:  61 61 61 61 61 61 61  aaaaaaa
+xfstests:   > -read 23/24 bytes at offset 0
+xfstests:   > +00000000:  61 61 61 61 61 61 61 61 61 61 6d 65 0a  aaaaaaaaaame.
+xfstests:   > +read 13/24 bytes at offset 0
+xfstests:   >  XXX Bytes, X ops; XX:XX:XX.X (XXX YYY/sec and XXX ops/sec)
+xfstests:   >  
+xfstests:   >  Small Vector Async
+xfstests.sh: SUMMARY fstype=ext4 native=1 tests=1 pass=0 fail=1 notrun=0 timeout=0 seconds=24
+xfstests: slowest: 24 generic/130
+COST cpu_us=0 reads=3849 writes=2871 sectors_read=50986 sectors_written=350616 flushes=135 dcfs_reads=0 dcfs_writes=0 dcfs_read_bytes=0 dcfs_write_bytes=0 dcfs_vfs_reads=? dcfs_vfs_read_bytes=? dcfs_vfs_writes=? dcfs_vfs_write_bytes=?
+MEM total=994884 min_avail=751628 peak_used=243256 peak_cached=108040 peak_anon=6376 peak_shmem=70288 peak_ramdisks=0 peak_shmem_other=70288 peak_slab=15916 dcfs_hwm=0 top=bash:569:3756 samples=159 up=28.61 reclaim_scans=0 slabs_scanned=0
+ALL-TESTS-PASSED
+[   28.980921] reboot: Restarting system
+run-qemu.sh: load-starved: the host had a task waiting for a CPU for 20% or more of this run's wall time (host CPU pressure 10.1 s (33% of the wall)): a timeout or a slow run here is the host's load
+
+run-qemu.sh: time: guest wall 30.9 s, host CPU 38.5 s (user 32.5, system 6.1), host CPU pressure 10.1 s (33% of the wall)
+run-qemu.sh: cost: dcfs CPU 0.000 s (context: no line for //test/qemu:xfstests_dev_native_test_ext4 in cpu_budgets.txt)
+run-qemu.sh: cost: disk I/O 3849 reads, 2871 writes, 50986 sectors read, 350616 sectors written, 135 flushes; dcfs caused 0 reads (0 bytes), 0 writes (0 bytes) (no line for //test/qemu:xfstests_dev_native_test_ext4 in io_budgets.txt)
+run-qemu.sh: guest memory: -m 1024, MemTotal 971 MiB, peak in use 237 MiB, lowest MemAvailable 734 MiB
+== RESULT: PASS [load-starved] ==
+================================================================================
+INFO: Found 1 test target...
+Target //test/qemu:xfstests_dev_native_test_ext4 up-to-date:
+  bazel-bin/test/qemu/xfstests_dev_native_test_ext4
+INFO: Elapsed time: 43.625s, Critical Path: 32.61s
+INFO: 5 processes: 938 action cache hit, 2 disk cache hit, 2 internal, 2 local.
+INFO: Build completed successfully, 5 total actions
+//test/qemu:xfstests_dev_native_test_ext4                                PASSED in 32.0s
+
+Executed 1 out of 1 test: 1 test passes.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

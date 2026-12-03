@@ -1,0 +1,76 @@
+command: objdump -d --disassemble=pwritev /home/russ/.cache/bazel/_bazel_russ/6d0a27399d80a230edb65e8c99be9233/external/+alpine_package+alpine_xfstests_tools/root/lib/ld-musl-x86_64.so.1
+cwd: /home/russ/Sources/dircachefs/lanes/lane-74
+code: 0
+date: 2026-12-02T23:37:36-08:00
+note: F1335 investigation: pwritev in Alpine v3.24 musl 1.2.6-r3 (same library as musl-1.2.6-r3-pwrite.objdump.log)
+---
+
+/home/russ/.cache/bazel/_bazel_russ/6d0a27399d80a230edb65e8c99be9233/external/+alpine_package+alpine_xfstests_tools/root/lib/ld-musl-x86_64.so.1:     file format elf64-x86-64
+
+
+Disassembly of section .plt:
+
+Disassembly of section .text:
+
+000000000006bb57 <pwritev>:
+   6bb57:	41 57                	push   %r15
+   6bb59:	48 89 c8             	mov    %rcx,%rax
+   6bb5c:	41 56                	push   %r14
+   6bb5e:	48 c1 f8 20          	sar    $0x20,%rax
+   6bb62:	49 89 f6             	mov    %rsi,%r14
+   6bb65:	41 55                	push   %r13
+   6bb67:	41 89 fd             	mov    %edi,%r13d
+   6bb6a:	41 54                	push   %r12
+   6bb6c:	49 c7 c4 fe ff ff ff 	mov    $0xfffffffffffffffe,%r12
+   6bb73:	55                   	push   %rbp
+   6bb74:	48 63 ea             	movslq %edx,%rbp
+   6bb77:	48 89 f2             	mov    %rsi,%rdx
+   6bb7a:	48 63 f7             	movslq %edi,%rsi
+   6bb7d:	53                   	push   %rbx
+   6bb7e:	bf 48 01 00 00       	mov    $0x148,%edi
+   6bb83:	48 83 ec 10          	sub    $0x10,%rsp
+   6bb87:	48 83 f9 ff          	cmp    $0xffffffffffffffff,%rcx
+   6bb8b:	48 0f 44 c1          	cmove  %rcx,%rax
+   6bb8f:	6a 20                	push   $0x20
+   6bb91:	4c 0f 45 e1          	cmovne %rcx,%r12
+   6bb95:	48 89 e9             	mov    %rbp,%rcx
+   6bb98:	49 89 c1             	mov    %rax,%r9
+   6bb9b:	4d 89 e0             	mov    %r12,%r8
+   6bb9e:	48 89 c3             	mov    %rax,%rbx
+   6bba1:	e8 90 aa ff ff       	call   66636 <tcsetwinsize+0x10f>
+   6bba6:	5a                   	pop    %rdx
+   6bba7:	59                   	pop    %rcx
+   6bba8:	83 f8 a1             	cmp    $0xffffffa1,%eax
+   6bbab:	74 0e                	je     6bbbb <pwritev+0x64>
+   6bbad:	83 f8 da             	cmp    $0xffffffda,%eax
+   6bbb0:	74 09                	je     6bbbb <pwritev+0x64>
+   6bbb2:	48 63 f8             	movslq %eax,%rdi
+   6bbb5:	48 83 c4 08          	add    $0x8,%rsp
+   6bbb9:	eb 3a                	jmp    6bbf5 <pwritev+0x9e>
+   6bbbb:	31 c0                	xor    %eax,%eax
+   6bbbd:	be 03 00 00 00       	mov    $0x3,%esi
+   6bbc2:	44 89 ef             	mov    %r13d,%edi
+   6bbc5:	e8 a2 6d fd ff       	call   4296c <fcntl>
+   6bbca:	f6 c4 04             	test   $0x4,%ah
+   6bbcd:	75 35                	jne    6bc04 <pwritev+0xad>
+   6bbcf:	48 83 ec 08          	sub    $0x8,%rsp
+   6bbd3:	bf 28 01 00 00       	mov    $0x128,%edi
+   6bbd8:	49 89 d9             	mov    %rbx,%r9
+   6bbdb:	4d 89 e0             	mov    %r12,%r8
+   6bbde:	6a 00                	push   $0x0
+   6bbe0:	48 89 e9             	mov    %rbp,%rcx
+   6bbe3:	4c 89 f2             	mov    %r14,%rdx
+   6bbe6:	49 63 f5             	movslq %r13d,%rsi
+   6bbe9:	e8 48 aa ff ff       	call   66636 <tcsetwinsize+0x10f>
+   6bbee:	48 83 c4 18          	add    $0x18,%rsp
+   6bbf2:	48 89 c7             	mov    %rax,%rdi
+   6bbf5:	5b                   	pop    %rbx
+   6bbf6:	5d                   	pop    %rbp
+   6bbf7:	41 5c                	pop    %r12
+   6bbf9:	41 5d                	pop    %r13
+   6bbfb:	41 5e                	pop    %r14
+   6bbfd:	41 5f                	pop    %r15
+   6bbff:	e9 1d 74 fd ff       	jmp    43021 <fetestexcept+0x2c8>
+   6bc04:	48 c7 c7 a1 ff ff ff 	mov    $0xffffffffffffffa1,%rdi
+   6bc0b:	48 83 c4 08          	add    $0x8,%rsp
+   6bc0f:	eb e4                	jmp    6bbf5 <pwritev+0x9e>
