@@ -1,0 +1,6 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=streamed --nocache_test_results //tools/agents:dashboard_lanes_effort_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-17/.review/wt-f736e-parent/tree
+date: Wed Dec  2 08:51:19 PM PST 2026
+source-commit: 1b953972d43fe97828fcfb58b2575bd288f67f61
+note: 1b953972d's test_one_invalid_history_row_is_counted_singular added to 90d33d74c's dashboard_lanes_effort_test.py and run on 90d33d74c's tree (ed9064866's parent), in a scratch worktree, uncached; nothing of that worktree is committed
+exit: 3

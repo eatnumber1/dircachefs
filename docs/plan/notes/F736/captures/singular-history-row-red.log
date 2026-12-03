@@ -1,0 +1,115 @@
+Starting local Bazel server (9.2.0) and connecting to it...
+... still trying to connect to local Bazel server (310) after 10 seconds ...
+INFO: Invocation ID: 9c5abe24-df69-4a57-9c6e-064be8e34616
+Computing main repo mapping: 
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+WARNING: Streamed test output requested. All tests will be run without sharding, one at a time
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading: tools/agents
+Loading: 0 packages loaded
+    currently loading: tools/agents
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (1 packages loaded)
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (1 packages loaded)
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (5 packages loaded)
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (5 packages loaded, 6 targets configured)
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (5 packages loaded, 6 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (5 packages loaded, 7 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (6 packages loaded, 10 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (11 packages loaded, 13 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (26 packages loaded, 16 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (42 packages loaded, 16 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (69 packages loaded, 16 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (86 packages loaded, 16 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (96 packages loaded, 117 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (100 packages loaded, 289 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (111 packages loaded, 444 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (113 packages loaded, 1114 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (113 packages loaded, 1563 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (128 packages loaded, 1708 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (131 packages loaded, 1823 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (133 packages loaded, 2330 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (133 packages loaded, 5044 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (133 packages loaded, 5226 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (133 packages loaded, 5226 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (133 packages loaded, 5226 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (133 packages loaded, 5226 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (133 packages loaded, 5226 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (133 packages loaded, 5226 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (133 packages loaded, 5226 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (133 packages loaded, 5226 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (133 packages loaded, 5226 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (133 packages loaded, 5226 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (133 packages loaded, 5226 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (133 packages loaded, 5226 targets configured)
+
+Analyzing: target //tools/agents:dashboard_lanes_effort_test (135 packages loaded, 5366 targets configured)
+
+INFO: Analyzed target //tools/agents:dashboard_lanes_effort_test (138 packages loaded, 5387 targets configured).
+[6 / 10] [Prepa] Creating runfiles tree bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_effort_test.runfiles
+[7 / 10] [Prepa] Writing repo mapping manifest for //tools/agents:dashboard_lanes_effort_test
+[8 / 10] checking cached actions
+[8 / 10] [Prepa] Reticulating //tools/agents:dashboard_lanes_effort_test build data
+...........F.
+======================================================================
+FAIL: test_one_invalid_history_row_is_counted_singular (__main__.EffortTest.test_one_invalid_history_row_is_counted_singular)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/a38d6bb30db032b047d3ae9bb1297f9b/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/dashboard_lanes_effort_test.runfiles/_main/tools/agents/dashboard_lanes_effort_test.py", line 71, in test_one_invalid_history_row_is_counted_singular
+    self.assertEqual(lines, ["1 invalid history row skipped."])
+AssertionError: Lists differ: ['1 invalid history rows skipped.'] != ['1 invalid history row skipped.']
+
+First differing element 0:
+'1 invalid history rows skipped.'
+'1 invalid history row skipped.'
+
+- ['1 invalid history rows skipped.']
+?                        -
+
++ ['1 invalid history row skipped.']
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.031s
+
+FAILED (failures=1)
+[10 / 11] Testing //tools/agents:dashboard_lanes_effort_test; 0s disk-cache, linux-sandbox
+FAIL: //tools/agents:dashboard_lanes_effort_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/a38d6bb30db032b047d3ae9bb1297f9b/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_effort_test/test.log)
+INFO: Found 1 test target...
+Target //tools/agents:dashboard_lanes_effort_test up-to-date:
+  bazel-bin/tools/agents/dashboard_lanes_effort_test
+INFO: Elapsed time: 791.294s, Critical Path: 2.17s
+INFO: 11 processes: 1 disk cache hit, 9 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 11 total actions
+//tools/agents:dashboard_lanes_effort_test                               FAILED in 0.6s
+  /home/russ/.cache/bazel/_bazel_russ/a38d6bb30db032b047d3ae9bb1297f9b/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/dashboard_lanes_effort_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
