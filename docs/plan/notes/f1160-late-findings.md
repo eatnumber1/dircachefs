@@ -209,6 +209,82 @@ style finding 1 raised it, citing line 3, and round-5 style finding 1
 again, citing line 1. Nothing here shows why such items come back;
 ruling (b)'s third part is meant to stop them.
 
+## Slicing the style seat (F1304)
+
+Main asked (row F1304) whether a style seat given fewer rules catches more
+of the 47 late findings in round 1. Each change's round-1 style brief was
+run again on `claude-haiku-5-5` with the style rules split by section into
+1, 2, 4 and 8 slices, one seat per slice, counting the union of the seats;
+with ruling (b)'s brief on 8 slices; and, as controls, two plain reruns
+and (b) on one seat. Each cell is one run
+([captures/slices.txt](f1160-late-findings/captures/slices.txt)):
+
+| Cell | F1085 | F1146 | F1149 | F1155 | F1157 | Of 47 |
+|---|---|---|---|---|---|---|
+| 1 seat | 3 | 0 | 3 | 2 | 1 | 9 |
+| 1 seat, rerun | 3 | 1 | 1 | 2 | 0 | 7 |
+| 1 seat, rerun | 1 | 0 | 1 | 0 | 1 | 3 |
+| 2 slices | 2 | 1 | 3 | 3 | 1 | 10 |
+| 4 slices | 1 | 1 | 5 | 1 | 0 | 8 |
+| 8 slices | 2 | 1 | 5 | 3 | 1 | 12 |
+| (b), 1 seat | 2 | 1 | 3 | 0 | 1 | 7 |
+| (b), 8 slices | 3 | 1 | 6 | 5 | 0 | 15 |
+
+Three runs of one brief caught 9, 7 and 3, so one run per cell cannot
+tell a knee from noise, and none is claimed. Main asked for four more
+runs per cell, to report the mean and range, and for the share of each
+cell's findings that are false or duplicates. Those runs wait on the
+Claude week: from 2026-12-01 admission held 82 of them over its line,
+and their waits ended unstarted; the other 8 had no answer from its join.
+Row F1304 holds them open.
+
+**The late findings by rule.** Resampling accepts variance, and russ's
+standing rule, relayed by Main for F1304, is that reviews do not sample:
+every rule every time, so mechanize a rule or narrow the slice. So the
+fix this note proposes is the list below: each late finding by the rule
+it breaks, and whether a check could enforce it
+([captures/late-by-rule.txt](f1160-late-findings/captures/late-by-rule.txt);
+a draft by Gemini 4 Neon low, checked by me against the rule files,
+`tools/repo_shape.py` and `.github/ci/commit_subjects.sh`).
+
+| Rule | Late | Extend a check | New check | Judgment |
+|---|---|---|---|---|
+| Google Python guide | 9 | | 8 | 1 |
+| comments-are-facts | 8 | | | 8 |
+| commit-body | 4 | 1 | | 3 |
+| prose-style | 4 | | 2 | 2 |
+| evidence-from-captures | 3 | 1 | 1 | 1 |
+| no-round-narration | 2 | | | 2 |
+| numbers-cite-their-source | 2 | | | 2 |
+| ported-test-names | 2 | | | 2 |
+| where-things-go | 2 | | | 2 |
+| function-shape | 2 | | | 2 |
+| comments-length | 1 | 1 | | |
+| freeze-python | 1 | 1 | | |
+| bazel-comments | 1 | | 1 | |
+| markdown-style | 1 | | 1 | |
+| comments-explain-why | 1 | | | 1 |
+| kernel-citation-form | 1 | | | 1 |
+| report-only-observed | 1 | | | 1 |
+| Correctness, not style | 2 | | | |
+| Total | 47 | 4 | 13 | 28 |
+
+17 of the 47 can be enforced by a check:
+
+- Four by extending one. `long_comment_blocks` does not read `.tla`
+  comments, though `tla_comment_lines` exists; `commit_subjects.sh` does
+  not ask for a body; `python_frozen` reads tracked `.py` files only, so a
+  `.py.txt` capture escapes it; `evidence_from_captures` checks only the
+  files a `capture=` block quotes.
+- Thirteen by a new one, eight of them a Python linter run on Google's
+  rules. Two need a rule line first (a lowercase "russ", an even wrap),
+  as no rule says either.
+
+28 need judgment and stay with the seat. Half of the comments-are-facts
+eight are one pattern, prose stating a tracked setting's current value
+(`pace_week_pools` on or off), which a narrow check could flag. Two of
+the 47 are correctness findings raised in the style seat.
+
 ## Rulings (Main to Knuth, 2026-11-20)
 
 These reached me as messages from Main, which are not in the repository.

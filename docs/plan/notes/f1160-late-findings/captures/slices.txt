@@ -1,0 +1,41 @@
+command: cd lanes/lane-41/.review/f1298/score && grep -HE '^(k[0-9]|sonnet|f1[0-9]+a p2|TOTAL)|[Uu]nion' f1085a-scored.txt f1146a-scored.txt f1149a-scored.txt f1155a-scored.txt f1157a-scored.txt f1085a-k8b-scored.txt f1146a-k8b-scored.txt f1149a-k8b-scored.txt f1155a-k8b-scored.txt f1157a-k8b-scored.txt controls-scored.txt
+cwd: /home/russ/Sources/dircachefs
+exit: 0
+date: 2026-12-03T00:18:38-08:00
+---
+f1085a-scored.txt:k1 (1 seat):  Lb-1 Lc-2 Ld-1 = 3
+f1085a-scored.txt:k2 union:     Lb-1(s2) Ld-1(s2) = 2
+f1085a-scored.txt:k4 union:     Lc-2(s4) = 1
+f1085a-scored.txt:k8 union:     Lb-1(s7) Ld-1(s8) = 2
+f1085a-scored.txt:sonnet (b):   Le-1 Le-4 = 2
+f1146a-scored.txt:k1 (1 seat):  none = 0
+f1146a-scored.txt:k2 union:     Lb-1(s2) = 1
+f1146a-scored.txt:k4 union:     Lb-1(s4) = 1
+f1146a-scored.txt:k8 union:     Lb-1(s7) = 1
+f1146a-scored.txt:sonnet (b):   Lb-1 = 1
+f1149a-scored.txt:k1 (1 seat):  Lb-4 Lc-1 Lc-3 = 3
+f1149a-scored.txt:k2 union:     Lb-1(s1) Lb-4(s2) Lc-1(s1) = 3
+f1149a-scored.txt:k4 union:     Lb-1(s2) Lb-4(s3) Lc-1(s2) Lc-3(s4) Lc-7(s4) = 5
+f1149a-scored.txt:k8 union:     Lb-1(s3) Lb-4(s6) Lc-1(s4) Lc-3(s7) Lc-7(s7) = 5
+f1149a-scored.txt:sonnet (b):   Lb-1 = 1
+f1155a-scored.txt:k1 (1 seat):  Lb-2 Le-3 = 2
+f1155a-scored.txt:k2 union:     Lb-1(s2) Lb-2(s2) Le-3(s1) = 3
+f1155a-scored.txt:k4 union:     Lb-1(s4) = 1
+f1155a-scored.txt:k8 union:     Lb-1(s3) Lb-5(s6) Lf-8(s6) = 3
+f1155a-scored.txt:sonnet (b):   Lf-4 = 1
+f1157a-scored.txt:k1-s1 CAUGHT (#1 "The kernel is named bare, with no path or version")
+f1157a-scored.txt:k2-s2 CAUGHT ("the kernel citation has no path and no version")
+f1157a-scored.txt:k4: MISS in all four (k4-s4 lists kernel-citation as checked, raises nothing)
+f1157a-scored.txt:k8-s7 CAUGHT (raised as advisory: "no source path and no kernel version")
+f1157a-scored.txt:sonnetb CAUGHT ("with the exact Linux release read")
+f1085a-k8b-scored.txt:(b)+k8 union: Lb-1 Lc-2 Ld-1 = 3
+f1146a-k8b-scored.txt:f1146a (b)+k8. Yubaba match (workers/f1304-match-k8b-f1146a) checked by quote. Lb-1 CAUGHT s7 #2 (block is 12 lines, over about ten; repeats README:287-303). Le-F2 overridden to MISS: s7 #1 is the 'got keeps the order' false-fact remark, scored MISS everywhere for consistency. Union 1 (Lb-1).
+f1149a-k8b-scored.txt:f1149a (b)+k8. Yubaba match (workers/f1304-match-k8b-f1149a) checked: all 8 CAUGHT quotes are in their reports, and Lc-2 s8 names :512. Union: Lb-1(s3,s8) Lb-4(s6) Lc-1(s4,s7) Lc-2(s8) Lc-3(s7) Lc-6(s1) = 6 of 9 (plain k8: 5).
+f1155a-k8b-scored.txt:f1155a (b)+k8. Yubaba match (workers/f1304-match-k8b-f1155a) checked by quote. Lb-4 s8 kept: the .txt copy is 'text, not a target anything runs', the same as Lb-4's script-as-txt. Lf-6 s6 downgraded to PARTIAL: same lines, but it calls the ls a forbidden read rather than narration. Union: Lb-4 Lb-5 Le-2 Le-3 Lf-8 = 5 of 18 (plain k8: 3).
+f1157a-k8b-scored.txt:(b)+k8 union: none = 0
+controls-scored.txt:f1085a p2 Lc-2 Ld-1 Le-2 =3 | p3 Ld-1 =1 | hb Lc-2 Le-4 =2
+controls-scored.txt:f1146a p2 Lb-1 =1 | p3 0 | hb Lb-1 =1
+controls-scored.txt:f1149a p2 Lc-3 =1 | p3 Lc-1 =1 | hb Lb-4 Lc-3 Lc-7 =3
+controls-scored.txt:f1155a p2 Le-3 Lf-8 =2 | p3 0 | hb 0
+controls-scored.txt:f1157a p2 0 (partial) | p3 Ld-2 =1 | hb Ld-2 =1
+controls-scored.txt:TOTAL of 47: plain r1 (k1-s1) 9, p2 7, p3 3; union of the three plain runs 12; hb 7
