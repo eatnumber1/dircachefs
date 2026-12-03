@@ -57,9 +57,10 @@ These runs were made in lane-74 and are scratch, not evidence here:
 
 ## Not run
 
-- A shard 6 run at edce62cbb, the main commit the F1131 xfstests capture
+- A shard 6 run at edce62cbb, the lane commit the F1131 xfstests capture
   (`docs/plan/notes/F1131/captures/xfstests-all18-green.log`) was taken at
-  (its note: edce62cbb's code equals a8e506f34's), to compare the guest image
+  (on main as 91c81f0db, same subject; the capture's note says its code
+  equals a8e506f34's, which I did not check), to compare the guest image
   and kernel digests of the two runs: that capture does not record the kernel
   version, so they cannot be compared.
 - The investigation's own unknowns are listed in it.

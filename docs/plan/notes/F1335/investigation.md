@@ -135,8 +135,8 @@ $XFS_IO_PROG -a -c "pwrite -S 0x61 0 10" \
 
 Each failing run's diff is the same. In the `Append test` hunk of
 [g130-native-ext4-6.18.66.log](captures/g130-native-ext4-6.18.66.log) the
-expected output is 23 bytes (`append to me` then ten `a`) and the actual
-output is 13 bytes (the ten `a` first, then `me.`).
+expected output is 23 bytes ("append to me", a newline, then ten `a`) and
+the actual output is 13 bytes (ten `a`, then "me" and a newline).
 
 The 13 bytes "append to me\n" are written correctly, and then the 10 bytes
 of 0x61 land at offset 0 instead of offset 13.
