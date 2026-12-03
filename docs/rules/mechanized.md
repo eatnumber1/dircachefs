@@ -7,7 +7,7 @@
 |---|---|
 | [Rule index](/docs/rules/agents/rule-index.md) | `repo_shape:rule_index`, `repo_shape:rule_indexes_stale` |
 | [A guest has four virtio devices](/docs/rules/design/design-virtio-device-limit.md) | `//test/qemu:refusals_test` |
-| [GPL is never linked](/docs/rules/licenses/gpl-no-linking.md) | `//tools:gpl_link_test` |
+| [No AGPL, and no GPL beyond the ledger, is linked](/docs/rules/licenses/gpl-no-linking.md) | `//tools:gpl_link_test` |
 | [SPDX licenses](/docs/rules/licenses/spdx-licenses.md) | `repo_shape:spdx_licenses` |
 | [Followups file](/docs/rules/orchestrator/followups-file.md) | `repo_shape:followups_shape` |
 | [Broken main blocks merges](/docs/rules/process/broken-main-blocks-merges.md) | `//tools/agents:merge_lane_test`, `//tools/agents:merge_lane_unbounded_test`, `//tools/agents:premerge_test`, `//tools/agents:premerge_set_test` |

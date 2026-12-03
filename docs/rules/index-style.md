@@ -145,13 +145,19 @@ the whole guide on one page.
   like this"); it covers what the repository links or loads.
   [style 3](/docs/rules/style/one-copy-of-each-library.md),
   [style 3](/docs/rules/style/third-party-unmodified.md)
-- Every file we wrote has an SPDX header (step 7.8) naming an allowed licence; a
-  non-MIT one is listed in `tools/third_party_files.txt`.
+- Every file we wrote has an SPDX header (step 7.8) naming an allowed licence;
+  ours is `PolyForm-Noncommercial-1.0.0` (russ, 2026-11-18: "All code that I own
+  in dcfs should be relicensed to PolyForm Noncommercial 1.0.0"), any other, MIT
+  included, is listed in `tools/third_party_files.txt`.
   [licenses](/docs/rules/licenses/spdx-licenses.md)
-- GPL code is never linked into a shipped binary (russ, 2026-11-01: "GPL code is
-  fine as long as we don't link against it"); every external repo or target
-  declares its licence in `tools/licenses.json` and `//tools:gpl_link_test`
-  walks the link inputs. [licenses](/docs/rules/licenses/gpl-no-linking.md)
+- A shipped binary links no AGPL and no GPL that `tools/licenses_violations.txt`
+  does not list (russ, 2026-11-01: "GPL code is fine as long as we don't link
+  against it"); every external repo or target declares its licence in
+  `tools/licenses.json` and `//tools:gpl_link_test` walks the link inputs;
+  static GPL and LGPL linking is a violation (LGPL: russ, 2026-11-02, "fails if
+  any LGPL library gets linked in a static build"), listed in the ledger for now
+  (russ, 2026-11-18: "keep a ledger of them").
+  [licenses](/docs/rules/licenses/gpl-no-linking.md)
 - Third-party test-only code may be checked into the repository, still pinned,
   as long as no GPL code reaches the dcfs binary (russ, 2026-11-19: "checking in
   other licensed code into the repo is allowed"); in Main's reading (2026-11-19,
