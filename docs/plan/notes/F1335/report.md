@@ -66,3 +66,7 @@ failure. If necessary we can exempt it only until we move away from
 Alpine". F1338 lists it as a test to re-enable at the switch. The cause is in
 docs/plan/notes/F1335/investigation.md (Alpine's musl, not a package
 that moved).
+
+Whether dcfs without passthrough opens the backing file with the
+caller's `O_APPEND` and so appends where a native `RWF_NOAPPEND` write
+does not is row F1348 (owner Ritchie).
