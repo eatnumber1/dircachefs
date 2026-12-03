@@ -3,6 +3,8 @@ cwd: /home/russ/Sources/dircachefs/lanes/lane-74
 code: 0
 date: 2026-12-03T00:20:37-08:00
 note: F1335 investigation: fetch the 6.18.66 stable changelog; response headers, body saved to .review/cl66
+purpose: diagnostic
+backs: docs/plan/notes/F1335/investigation.md
 ---
 HTTP/2 200 
 server: nginx

@@ -3,6 +3,8 @@ cwd: /home/russ/Sources/dircachefs/lanes/lane-74
 code: 0
 date: 2026-12-02T22:57:39-08:00
 note: F1335 investigation: generic/130 alone on native ext4, Alpine linux-virt 6.18.66-r0 and busybox-static 1.37.0-r32 (this lane's fetch of 2026-12-01 21:35); cmdline of xfstests_dev_native_test_* temporarily set to xfstests_run=generic/130 xfstests_timeout=120 xfstests_native=1, not committed
+purpose: diagnostic
+backs: docs/plan/notes/F1335/investigation.md
 ---
 INFO: Invocation ID: cd337593-e455-494e-a12c-606c291a7d46
 Computing main repo mapping: 

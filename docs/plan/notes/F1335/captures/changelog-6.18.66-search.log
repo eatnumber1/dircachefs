@@ -3,6 +3,8 @@ cwd: /home/russ/Sources/dircachefs/lanes/lane-74
 code: 0
 date: 2026-12-03T00:21:05-08:00
 note: F1335 investigation: the search of ChangeLog-6.18.66 cited in investigation.md (c); each matching commit's commit line, subject and upstream line, then its matching lines, with line numbers
+purpose: diagnostic
+backs: docs/plan/notes/F1335/investigation.md
 ---
 11125: commit b41dab7140528ed820090e2f03782dc676521088
 11129:     coda: honor the append state of each write

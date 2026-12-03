@@ -3,6 +3,8 @@ cwd: /home/russ/Sources/dircachefs/lanes/lane-74
 code: 0
 date: 2026-12-02T23:36:07-08:00
 note: F1335 investigation A/B: generic/130 alone through dcfs on ext4, Alpine linux-virt 6.18.66-r0 (this lane's fetch of 2026-12-01 21:35, no override); cmdline of xfstests_dev_test_* temporarily set to xfstests_run=generic/130 xfstests_timeout=120, not committed
+purpose: diagnostic
+backs: docs/plan/notes/F1335/investigation.md
 ---
 INFO: Invocation ID: b1694f72-6baf-4e2a-aa15-40d3ba27d0dd
 INFO: Checking for file changes...

@@ -3,6 +3,8 @@ cwd: /home/russ/Sources/dircachefs/lanes/lane-74
 code: 0
 date: 2026-12-02T23:37:13-08:00
 note: F1335 investigation: pwrite in Alpine v3.24 musl 1.2.6-r3 (the guest's libc, from this lane's alpine_xfstests_tools repository, fetched 2026-12-01 21:35), disassembled with the host's objdump
+purpose: diagnostic
+backs: docs/plan/notes/F1335/investigation.md
 ---
 
 /home/russ/.cache/bazel/_bazel_russ/6d0a27399d80a230edb65e8c99be9233/external/+alpine_package+alpine_xfstests_tools/root/lib/ld-musl-x86_64.so.1:     file format elf64-x86-64

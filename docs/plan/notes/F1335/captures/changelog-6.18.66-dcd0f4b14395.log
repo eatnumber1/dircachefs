@@ -3,6 +3,8 @@ cwd: /home/russ/Sources/dircachefs/lanes/lane-74
 code: 0
 date: 2026-12-03T00:21:14-08:00
 note: F1335 investigation: the whole ChangeLog-6.18.66 entry of dcd0f4b14395, quoted in investigation.md (c)
+purpose: diagnostic
+backs: docs/plan/notes/F1335/investigation.md
 ---
 commit dcd0f4b14395ad9a0e102d8da5d2765d17e43ed0
 Author: Chris Mason <mason@kernel.org>
