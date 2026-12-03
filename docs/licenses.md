@@ -475,10 +475,11 @@ violations for now, but keep a ledger of them. We will need to address them
 later."). That LGPL linked into a static build is a violation is russ's
 earlier ruling (russ, 2026-11-02, row F437: "Let's add a test that fails if
 any LGPL library gets linked in a static build."). What follows is a reading
-of the 2026-11-18 words, not russ's words (the first clause follows F1073's
-brief, "a new one must be added"; the rest is Church's reading, 2026-11-18): a
-new link of GPL or LGPL code is admitted by a row, AGPL (which the ruling does
-not name) still fails, and the list is meant to shrink as the rows' work lands.
+of the 2026-11-18 words, not russ's words (the first clause follows row
+F1073's slice (e), "so a new one fails until it is added"; the rest is
+Church's reading, 2026-11-18): a new link of GPL or LGPL code is admitted by
+a row, AGPL (which the ruling does not name) still fails, and the list is
+meant to shrink as the rows' work lands.
 Until then (russ: "for now"), GPL and LGPL code linked statically into a shipped
 binary is a violation that is listed, not failed. `.bazelrc` sets
 `--dynamic_mode=off`, so every Bazel `cc_library` a shipped binary reaches is
@@ -520,7 +521,8 @@ and `docs/plan/decisions.md`'s "third-party source is not checked in unless
 unavoidable". Checked-in code is still pinned: it is a copy of a named
 upstream at a named version, as `tools/carried_copies.txt` records one. It is
 the general form of what
-[GPL is never linked](/docs/rules/licenses/gpl-no-linking.md) settles for
+[No AGPL, and no GPL beyond the ledger, is linked](/docs/rules/licenses/gpl-no-linking.md)
+settles for
 xfstests and the other GPL software used but not linked: test-only code is
 declared and never linked into a shipped binary.
 
@@ -532,15 +534,17 @@ project would either keep its distributable files out or let in files the
 repository has no right to copy; row F1133 records the case that raised it.
 
 A checked-in third-party copy declares its licence in `tools/licenses.json`,
-as [GPL is never linked](/docs/rules/licenses/gpl-no-linking.md) (russ,
-2026-11-01) requires of every external repository or target, with an entry
-per target or file where the copy mixes licences: without its own entry a
-file resolves to the longest matching prefix, and a GPL file under a
+as
+[No AGPL, and no GPL beyond the ledger, is linked](/docs/rules/licenses/gpl-no-linking.md)
+(russ, 2026-11-01) requires of every external repository or target, with an
+entry per target or file where the copy mixes licences: without its own entry
+a file resolves to the longest matching prefix, and a GPL file under a
 permissive prefix, or under the repository's own `@@//` entry, would pass the
 link check below.
 
 Mechanized: none. The linking condition is
-[GPL is never linked](/docs/rules/licenses/gpl-no-linking.md)'s, and
+[No AGPL, and no GPL beyond the ledger, is linked](/docs/rules/licenses/gpl-no-linking.md)'s,
+and
 `//tools:gpl_link_test` checks it. `tools/repo_shape.py`'s `spdx_licenses`
 requires an SPDX header on every file written for dcfs and holds each headed
 file's licence to `tools/licenses_allowed.txt`, a GPL or LGPL one only with
