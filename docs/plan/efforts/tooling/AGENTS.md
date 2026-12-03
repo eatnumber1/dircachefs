@@ -5,10 +5,11 @@ it. Marker for a load check: FOREMAN5-INDEX-LOADED.
 
 ## Scope
 
-The Bazel gate (`tools/agents/bazel_gate.py`, `formal/gate.tla`), the
-foreman session inbox (`tools/agents/foreman_session.py`), `land` and the
-merge gate (`tools/agents/land.py`, `tools/agents/merge_lane.py`), the
-merge queue (`tools/agents/merge_queue.py`), verdict records
+The Bazel gate (`tools/agents/bazel_gate.py`, `formal/gate.tla`) and its
+`capture` subcommand, the capture helper (F1209), the foreman session inbox
+(`tools/agents/foreman_session.py`), `land` and the merge gate
+(`tools/agents/land.py`, `tools/agents/merge_lane.py`), the merge queue
+(`tools/agents/merge_queue.py`), verdict records
 (`tools/agents/review_verdict.py`), the history checks (`tools/weakens.cc`,
 `tools/test_first.cc`), and the C++ port of foreman (F108). Reports to
 Main.
