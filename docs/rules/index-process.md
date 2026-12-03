@@ -83,12 +83,12 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   and until rows F1328 and F1329 are done no correctness verdict carries and a
   FIXES-APPLIED delta read checks the supplied text (Main's rulings of
   2026-12-02). [process](/docs/rules/process/doc-only-verdicts.md)
-- Land carries every recorded verdict across a rebase that had no conflict,
+- Land is to carry every recorded verdict across a rebase that merges clean,
   whose added and removed lines are byte-identical to the reviewed tree's and
   whose presubmit is green (russ, 2026-12-03: "Accept identical-line rebases";
   row F1328); any conflict or changed line needs a review of the new tree, and
-  until row F1328's clause is built the carries the tools already make stand.
-  [process](/docs/rules/process/identical-line-rebases.md)
+  until row F1328's rebase clause is built, the carries the tools already make
+  stand. [process](/docs/rules/process/identical-line-rebases.md)
 - When a review finding pulls a new invariant or file into a change's scope, the
   author adds it to the change's row in the same fold, so a search of rows for
   that file finds it (Main's ruling, 2026-12-02, row F1334).
