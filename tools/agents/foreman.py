@@ -1983,12 +1983,12 @@ def route_entry(backend, model):
     effort, for the entry text a launch records. The api backend's model
     arrives without its api/ prefix; route_entry adds it."""
     model = model.strip()
-    if backend == model_chain.API_ROUTE:
-        model = api_route.API_PREFIX + model
+    if backend == "api":
+        model = "api/" + model
     return entry_text_of(backend, model, None).split("[")[0]
 
 
-def run_api_route(model, step, session, log_dir, api_options):
+def session_api_route(model, step, session, log_dir, api_options):
     """The ApiRoute of one session of a foreman run on the credit: the
     worker's (`session` None) or a review's (`session` its name, such as
     review1). Its run name is unique to the session, and its forwarder's
@@ -5399,7 +5399,7 @@ def run_foreman(
             suffix = api_route.effort_of(model)
             api_conflict = api_route.conflict(model, effort)
             effort = effort or suffix
-            api = run_api_route(
+            api = session_api_route(
                 api_route.model_of(model), step, None,
                 out_dir or default_out_dir(step, environ=environ),
                 api_options)
@@ -5459,8 +5459,7 @@ def run_foreman(
         agy_reviews = mode == "orchestrator" and review_backend == "agy"
         opencode_reviews = (mode == "orchestrator"
                             and review_backend == "opencode")
-        api_reviews = (mode == "orchestrator"
-                       and review_backend == model_chain.API_ROUTE)
+        api_reviews = mode == "orchestrator" and review_backend == "api"
         if not review_model:
             if review_backend == "claude":
                 review_model = DEFAULT_CLAUDE_REVIEW_MODEL
@@ -5486,7 +5485,7 @@ def run_foreman(
                             if api_reviews else None)
         if api_reviews and review_api_model is None:
             why = (f"--review-backend {review_backend} needs --review-model "
-                   f"{api_route.API_PREFIX}MODEL[#EFFORT]; not starting.")
+                   "api/MODEL[#EFFORT]; not starting.")
             print(f"foreman: {why}", file=sys.stderr)
             return end(2, f"refused: {why}")
         entries = [route_entry(route_name, model)]
@@ -5500,9 +5499,9 @@ def run_foreman(
         def review_route(name):
             """An API review's own route, its forwarder's log and token file
             in a directory of its own."""
-            return run_api_route(review_api_model, step, name,
-                                 os.path.join(out_dir, f"{name}-api"),
-                                 api_options)
+            return session_api_route(review_api_model, step, name,
+                                     os.path.join(out_dir, f"{name}-api"),
+                                     api_options)
 
         with open(prompt_file, "r", encoding="utf-8") as f:
             worker_prompt = f.read()
@@ -6664,7 +6663,7 @@ def main(argv, environ=os.environ, reexec=os.execvpe):
     )
     parser.add_argument(
         "--review-backend",
-        choices=("agy", "claude", "opencode", model_chain.API_ROUTE),
+        choices=("agy", "claude", "opencode", "api"),
         default=None,
         help="Which CLI runs the review rounds: agy (default), claude (a "
         "one-shot read-only claude -p on --review-model, default haiku), "

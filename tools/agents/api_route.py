@@ -152,8 +152,7 @@ class ApiRoute:
     def start(self, count=True):
         """Starts the forwarder. With `count`, the run is counted as
         unaudited first, so a run that dies before its audit stays counted
-        (api_audit.note_unaudited); a run of several routes counts at its
-        first only."""
+        (api_audit.note_unaudited)."""
         if count:
             api_audit.note_unaudited(self.ledger)
         self.proxy = api_proxy.Proxy(
