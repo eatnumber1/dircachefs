@@ -1639,7 +1639,8 @@ diffs, tracebacks, test summaries and timings. A report that is not committed
 quotes its capture or names its path, and pastes nothing from memory.
 
 - **The capture.** Made by `tee`, never by hand, save the marking of an old
-  capture below; a capture helper is row F1351, not yet on main.
+  capture below; a capture helper is row F1351, which was not on main on
+  2026-12-03.
   Its header records the command, the working directory, the exit status and
   the date. A Bazel test capture also keeps Bazel's own per-target lines in
   its body, which say whether a test ran or was served from the cache
@@ -1662,17 +1663,19 @@ quotes its capture or names its path, and pastes nothing from memory.
   commands whose captures keep Bazel's per-target lines, above). A change
   commits at most one failing test capture for each of its tests-only
   commits; not a capture per review round. Why: reviewed slices 3a. It
-  commits no passing capture of a test that land's presubmit runs, a small
-  or medium test (`tools/agents/premerge.py:PRESUBMIT_SIZES`): that is
-  russ's ruling (russ, 2026-12-02, relayed by the Concierge, row F1327:
+  commits no passing capture whose tests are all ones land's presubmit
+  runs, the small and medium tests not tagged `manual`
+  (`tools/agents/merge_lane.py:presubmit_tests`): that is russ's ruling
+  (russ, 2026-12-02, relayed by the Concierge, row F1327:
   "Ok to dropping the committed passing capture", to the Concierge's
   proposal that land's presubmit already shows that the tip that lands
   passes, so a committed passing capture proves nothing land does not). A
-  large or enormous test, such as an xfstests batch, is not run by the
-  presubmit, so the premise does not reach it: a change may commit one
-  passing capture of such tests, as the clause allowed before row F1327,
-  since nothing else shows that they passed (Church's reading and Main's
-  ruling, 2026-12-03, row F1327). Of the tests-only
+  large, enormous or `manual` test, such as an xfstests batch, is not run
+  by the presubmit, so the premise does not reach it: a change may commit
+  one passing capture whose tests include such a test, as the clause
+  allowed before row F1327, since nothing else shows that they passed
+  (Church's reading and Main's ruling, 2026-12-03, row F1327). Of the
+  tests-only
   commits, a slice's first
   ([reviewed slices](/docs/rules/process/reviewed-slices.md) 5a.1), each a
   fix round adds (3a), each a split adds (3a) may have its one failing
@@ -1707,7 +1710,7 @@ quotes its capture or names its path, and pastes nothing from memory.
   marking, not editing, and the one exception to a header written by
   whatever makes the capture (Main's ruling of 2026-12-03, row F1332).
   Step 4's gates show that the tip that lands passes (reviewed slices
-  5a.4), so a change says its small and medium tests pass and commits no
+  5a.4), so a change says the tests its presubmit runs pass and commits no
   capture of that run. Passing captures already committed stay: evidence
   is never deleted, and russ's words ruled nothing on them (the
   Concierge's reading, 2026-12-02, row F1327). A check that
@@ -1715,10 +1718,11 @@ quotes its capture or names its path, and pastes nothing from memory.
   is row F1252 of `docs/plan/followups/`, which also refuses a test
   capture whose path no `capture=` marker, no other line of the tip and
   no commit message of the change names, skips a capture marked
-  `purpose: diagnostic`, checks that its `backs:` file is tracked and
-  cites the capture's path, and refuses a commit that changes a capture
-  present at the change's base in any way but adding those two header
-  lines; reviewers enforce the clause until it lands.
+  `purpose: diagnostic`, checks that the `backs:` file of every marked
+  capture, one the change adds or one at its base that it marks, is
+  tracked and cites the capture's path, and refuses a commit that changes
+  or deletes a capture present at the change's base in any way but adding
+  those two header lines; reviewers enforce the clause until it lands.
 
 Why: Brooks's S1 worker retyped command output into its report. A quoted
 diff was not the patch it applied and named a symbol that does not exist; a
