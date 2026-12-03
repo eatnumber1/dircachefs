@@ -227,7 +227,7 @@ its labels map to the rows below:
 | `k2`, `k4`, `k8` | 2, 4, 8 slices | claude-haiku-5-5 |
 | `hb` | (b), 1 seat | claude-haiku-5-5 |
 | `(b)+k8`, `k8b` | (b), 8 slices | claude-haiku-5-5 |
-| `sonnet (b)`, `sonnetb` | (b), 1 seat | claude-sonnet-5-5 |
+| `sonnet (b)`, `sonnetb` | (b), 1 seat, Sonnet | claude-sonnet-5-5 |
 
 The model of each of the 135 runs is in
 [captures/slice-models.txt](f1160-late-findings/captures/slice-models.txt):
@@ -257,8 +257,8 @@ tell a knee from noise, and none is claimed. Main then asked, the same
 day, for four more runs per cell, to report the mean and range, and for
 the share of each cell's findings that are false or duplicates. Four
 more runs of the 23 seats of each change (1 + 2 + 4 + 8, and 8 for (b))
-over five changes are 460 runs. The launcher started 90 and its log
-ends there; none of the 90 ran
+over five changes are 460 runs. The launcher's log ends at its 90th
+start, and none of the 90 ran
 ([captures/repeat-runs.txt](f1160-late-findings/captures/repeat-runs.txt)).
 82 ended waiting in admission's queue, refused while the Claude week
 stood over its line, and 8 did not start because admission did not
@@ -277,10 +277,12 @@ Each late finding, the rule it breaks and whether a check could enforce
 it is a row of
 [late-by-rule.tsv](f1160-late-findings/late-by-rule.tsv): `extend` an
 existing check, a `new` one, `none` for judgment, `not-style` for a
-correctness finding. Gemini 4 Neon low drafted it; I checked each row
+correctness finding. Gemini 4 Neon low drafted it, and its
+`draft_rule` and `draft_class` columns keep the draft; I checked each row
 against the rule files, `tools/repo_shape.py` and
-`.github/ci/commit_subjects.sh`, and changed eight. The counts by rule
-are derived from it
+`.github/ci/commit_subjects.sh`, and changed 6
+([captures/draft-changes.txt](f1160-late-findings/captures/draft-changes.txt)).
+The counts by rule are derived from it
 ([captures/late-by-rule.txt](f1160-late-findings/captures/late-by-rule.txt)):
 
 | Rule | Late | Extend a check | New check | Judgment |
@@ -318,9 +320,10 @@ are derived from it
   parameters) and F1149 Lc-2 by a formatter. Two need a rule line first
   (a lowercase "russ", an even wrap), as no rule says either.
 
-28 need judgment and stay with the seat. Half of the comments-are-facts
-eight are one pattern, prose stating a tracked setting's current value
-(`pace_week_pools` on or off), which a narrow check could flag. Two of
+28 need judgment and stay with the seat. Four of the comments-are-facts
+eight, F1085 Lb-1, Le-1, Le-2 and Lg-2, are one pattern, prose stating a
+tracked setting's current value (`pace_week_pools` on or off), which a
+narrow check could flag. Two of
 the 47 are correctness findings raised in the style seat.
 
 ## Rulings (Main to Knuth, 2026-11-20)

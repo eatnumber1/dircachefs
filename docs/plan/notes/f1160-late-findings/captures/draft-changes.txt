@@ -1,0 +1,12 @@
+command: awk -F'\t' 'NR>1 && ($3!=$6 || $4!=($7=="existing"?"extend":$7)) {n++; print $1, $2, $6" -> "$3, $7" -> "$4} END {print n" of "NR-1" rows differ from the draft (its existing is extend)"}' docs/plan/notes/f1160-late-findings/late-by-rule.tsv
+cwd: /home/russ/Sources/dircachefs/lanes/lane-15
+exit: 0
+date: 2026-12-03T08:24:42-08:00
+---
+F1146 Le-F6 docs/rules/style/commit-body.md -> docs/rules/style/commit-body.md new -> extend
+F1149 Ld-2 docs/rules/style/python-style.md -> docs/rules/style/function-shape.md new -> none
+F1155 Lb-4 docs/rules/style/freeze-python.md -> docs/rules/style/freeze-python.md new -> extend
+F1155 Lb-5 none -> none none -> not-style
+F1155 Ld-1 none -> none none -> not-style
+F1157 Ld-2 docs/rules/style/kernel-citation-form.md -> docs/rules/style/kernel-citation-form.md existing -> none
+6 of 47 rows differ from the draft (its existing is extend)

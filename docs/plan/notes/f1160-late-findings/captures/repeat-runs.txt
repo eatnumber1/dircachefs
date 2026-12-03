@@ -1,10 +1,14 @@
 command: bash ~/.cache/dcfs/foreman-13/jobs/F1304/admission.sh
 cwd: /home/russ/Sources/dircachefs
 exit: 0
-date: 2026-12-03T07:56:41-08:00
+date: 2026-12-03T08:24:43-08:00
 ---
 total 460
 launched: 90
+launch.log: 93 lines; its last 3:
+foreman: launched 3528352; results /home/russ/.cache/dcfs/foreman-13/jobs/F1304/
+foreman: launched 3528514; results /home/russ/.cache/dcfs/foreman-13/jobs/F1304/
+foreman: launched 3528540; results /home/russ/.cache/dcfs/foreman-13/jobs/F1304/
 run directories: 90
 summary.md written: 0
 processes alive: 0
