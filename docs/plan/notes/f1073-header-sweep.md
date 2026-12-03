@@ -3,10 +3,13 @@
 
 The four files in `f1073-header-sweep/data/` are the outputs of the header
 sweep of row F1073, slice (b), on branch relicense-fresh (2026-12-02, on
-main at 73662f929). They are data, not captures: they were written by the
+main at 73662f929). They are data, not captures, and carry no capture
+header. Three of them, `excluded.txt`, `candidates.txt` and
+`changed.txt`, were written under `f1073-header-sweep/captures/` by the
 `>` redirections of the command that the commit "F1073: relicense our
 files' SPDX headers to PolyForm-Noncommercial-1.0.0" quotes in its body,
-and they carry no capture header.
+and were since moved to `data/`; the fourth, `left.txt`, was written by
+the grep given below.
 
 - `excluded.txt`: the paths of `tools/third_party_files.txt` and the
   `unmodified` or `modified` rows of `tools/carried_copies.txt`, which the
