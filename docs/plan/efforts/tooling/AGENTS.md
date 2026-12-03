@@ -8,9 +8,10 @@ it. Marker for a load check: FOREMAN5-INDEX-LOADED.
 The Bazel gate (`tools/agents/bazel_gate.py`, `formal/gate.tla`), the
 foreman session inbox (`tools/agents/foreman_session.py`), `land` and the
 merge gate (`tools/agents/land.py`, `tools/agents/merge_lane.py`), the
-merge queue, verdict records (`tools/agents/review_verdict.py`), the
-history checks (`tools/weakens.cc`, `tools/test_first.cc`), the capture
-helper, and the C++ port of foreman (F108). Reports to Main.
+merge queue (`tools/agents/merge_queue.py`), verdict records
+(`tools/agents/review_verdict.py`), the history checks (`tools/weakens.cc`,
+`tools/test_first.cc`), and the C++ port of foreman (F108). Reports to
+Main.
 
 ## Rules that bear on it
 
@@ -21,7 +22,9 @@ helper, and the C++ port of foreman (F108). Reports to Main.
   [fleet services run from main](/docs/rules/process/fleet-services-run-from-main.md).
 - Bazel:
   [everything through Bazel](/docs/rules/style/everything-through-bazel.md),
-  [Bazel with KVM](/docs/rules/process/bazel-kvm.md).
+  [Bazel with KVM](/docs/rules/process/bazel-kvm.md),
+  [every Bazel client through the
+  gate](/docs/rules/process/every-bazel-client-through-the-gate.md).
 - Routing and delegation:
   [route before dispatch](/docs/rules/process/route-before-dispatch.md),
   [model choice](/docs/rules/process/model-choice.md),
@@ -31,8 +34,6 @@ helper, and the C++ port of foreman (F108). Reports to Main.
   [live quota](/docs/rules/process/live-quota-readings.md).
 - Order of work:
   [scheduling principles](/docs/rules/process/scheduling-principles.md).
-- Idle with work queued:
-  [spend perishable quota](/docs/rules/process/spend-perishable-quota.md).
 - `foreman.py`: [foreman.py freeze](/docs/rules/process/foreman-py-freeze.md).
 - Shell: [C++ over shell](/docs/rules/style/cpp-over-shell.md).
 - Review and merge:

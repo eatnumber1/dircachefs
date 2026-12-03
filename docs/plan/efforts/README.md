@@ -44,7 +44,8 @@ stay local. Handoffs are dated snapshots, not replacements for current rules.
 
 An effort's `AGENTS.md` holds only what stays true: its scope, links to the
 rules and design notes that bear on it, and a pointer here (row F1282).
-Live state is never written into it; each foreman reads it where it lives:
+Live state is not to be written into it (row F1282 rewrites the prompts that
+still hold some); each foreman reads it where it lives:
 
 - Your open rows, in order: the rows listed in
   [ranking.tsv](/docs/plan/ranking.tsv) whose file in `docs/plan/followups/`

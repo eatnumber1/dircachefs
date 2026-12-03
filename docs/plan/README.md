@@ -110,7 +110,6 @@ per line, highest priority first (row F1282). What it orders, who writes
 it (the rules foreman, on a new order from russ or Main, and the
 break-glass binary) and what reads it are in principles 1, 9, 10 and 11
 of the [scheduling principles](/docs/rules/process/scheduling-principles.md).
-The text below orders plan steps only.
 
 **Current dispatch order:** use the numbered priority list above the
 milestone table, not the former M0 detail index below. Completed records
