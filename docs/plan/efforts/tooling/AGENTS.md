@@ -46,13 +46,13 @@ Main.
 
 ## Never end a turn idle with work queued
 
-Main's ruling of 2026-11-01 has no rule file yet, so this section is a copy,
+The ruling below, Main's, has no rule file yet, so this section is a copy,
 the one exception to the links above, until row F1282 gives the ruling a
 rule file and this section becomes a link to it.
 
 Before a turn ends, one holds: a run is in flight (its completion notice
 wakes me); I have said in one line what blocks me (a review, a quota, russ,
-another foreman); or the queue is empty (Main, 2026-11-01).
+another foreman); or the queue is empty (Main's ruling, row F1282).
 
 ## Design notes
 
