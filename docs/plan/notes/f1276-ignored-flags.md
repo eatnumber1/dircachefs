@@ -92,21 +92,24 @@ the same `assertRaises`, with "SystemExit not raised":
 Executed 3 out of 3 tests: 3 fail locally.
 ```
 
-They pass on the rebased branch, where every small and medium test of
-`//tools/...` passes (`captures/green_tip.log`, run with
-`--test_size_filters=small,medium` so that `foreman_test` runs too, at
-"plan: F1276: the note and the row say what was run and asked", the
-commit before the capture's, as its header records):
+They pass on the branch as rebased onto 853ac68c5, where every small
+and medium test of `//tools/...` passes (`captures/green_tip.log`, run
+with `--test_size_filters=small,medium` so that `foreman_test` runs too,
+at c89f4f8a8, tree 9ffda26a2996, as its header records):
 
 ```capture=docs/plan/notes/f1276-ignored-flags/captures/green_tip.log
 Executed 187 out of 187 tests: 187 tests pass.
 ```
 
-The header's c89f4f8a8 is that commit as it was before "agents: F1276:
-tests: join's docstring prices nothing" was reworded to carry its
-`Weakens:` trailer, with the same tree 9ffda26a2996; it is kept at
+c89f4f8a8 is "plan: F1276: the note and the row say what was run and
+asked" as it was before "agents: F1276: tests: join's docstring prices
+nothing" was reworded to carry its `Weakens:` trailer; it is kept at
 `refs/keep/f1276-ignored-flags/pre-reword-659003d82` in lane 29's
-repository.
+repository, and the branch on 853ac68c5 with every commit since at
+`refs/keep/f1276-ignored-flags/pre-land-rebase-3597a958a`. The branch
+was then rebased onto main at 73662f929, so the tree of each commit here
+also holds main's changes since 853ac68c5; `land.py`'s gates run the
+tests at the tip that lands.
 
 The code commit deletes six tests of the flags (three in
 `foreman_test`, three in `foreman_session_test`): five asserted that a
