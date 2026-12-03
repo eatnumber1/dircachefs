@@ -2683,8 +2683,9 @@ flight (an open reserve) lets any drop pass as spend to come, so such an audit
 judges nothing (`busy`), not even a first reading. A run is counted as
 unaudited when its route starts (`ApiRoute.start`), so a run that dies before
 its audit stays counted (a foreman run whose reviews are on the credit too
-counts once, at its first route); only an audit that returns `baseline` or `ok` clears
-the count (`busy`, `short`, `stale`, an expired login, exit 2, or an
+counts once, at its first route); only an audit that returns `baseline`
+or `ok` clears the count (`busy`, `short`, `stale`, an expired login,
+exit 2, or an
 unreadable page, exit 1, only warn). After three unaudited runs
 `ApiRoute.refusal()` refuses to start another, naming the last verdict. A
 `busy` is usually no pause since the last run (the ledger is quiet after
@@ -3808,8 +3809,9 @@ add `--role ROLE` or `--pin-model REASON` ("Claude backend", below).
   runs the review rounds. With `claude`, a review is a one-shot read-only
   `claude -p` ("Claude backend", below); with `opencode`, a one-shot
   read-only `opencode run` ("OpenCode backend", below). With `api`, it is
-  the same `claude -p` on the API credit, through a forwarder of its own as an `api/` worker's session is
-  (the forwarder in its environment, the key by its apiKeyHelper, the
+  the same `claude -p` on the API credit, through a forwarder of its own
+  as an `api/` worker's session is (the forwarder in its environment,
+  the key by its apiKeyHelper, the
   host's Anthropic credentials dropped); `--review-model` must be
   `api/MODEL[#EFFORT]` (the suffix is the CLI's `--effort`), else the run
   is refused, exit 2. The credit's refusal is asked before the run, which
