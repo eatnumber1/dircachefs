@@ -1251,6 +1251,7 @@ class ModelChainTest(unittest.TestCase):
             (0, "--backend opencode\n--model pa/mid\n"
                 "--review-backend api\n"
                 "--review-model api/claude-opus-5-5#medium\n"))
+        self.assertNotIn("api/", err)
 
     def test_foreman_args_review_with_the_chain_exhausted_prints_nothing(self):
         self.mark("pa")
