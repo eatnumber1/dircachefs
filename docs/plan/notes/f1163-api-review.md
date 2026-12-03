@@ -56,11 +56,11 @@ chain's `api/` entry is picked like any other, and
 `foreman-args --review` prints `--review-backend api` with the whole
 entry, `#EFFORT` included, as `--review-model`.
 
-The row named three `model_chain` tests to turn. Two are turned,
-`tools/agents/model_chain_test.py:test_foreman_args_review_picks_an_api_reviewer`
-and
-`tools/agents/model_chain_test.py:test_foreman_args_review_of_api_entries_only_picks_the_first`;
-the third, `test_review_pick_passes_over_a_non_deciding_api_entry`,
+The row named three `model_chain` tests to turn. Two are turned, both in
+`tools/agents/model_chain_test.py`:
+`test_foreman_args_review_picks_an_api_reviewer` and
+`test_foreman_args_review_of_api_entries_only_picks_the_first`; the
+third, `test_review_pick_passes_over_a_non_deciding_api_entry`,
 tested `review_skip` itself and goes with it, under the code commit's
 `Weakens:` trailer.
 
