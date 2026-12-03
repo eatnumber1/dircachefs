@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """llvm-sim finds the same logic written differently.
 
 The fixture holds `SumScaled` and `AccumulateWeighted` (the same logic, other

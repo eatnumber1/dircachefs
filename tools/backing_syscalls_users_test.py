@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The //dcfs:backing_syscalls dependents golden (plan step 26.7).
 
 The real graph against the golden must match; a graph with one more

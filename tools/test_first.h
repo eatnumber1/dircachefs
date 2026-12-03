@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The test-first check (plan step 25.52): a slice's first commit changes only
 // tests, with which the failing capture and the change's own row may ride, and
 // the tests that commit adds or changes fail there and pass at the slice's

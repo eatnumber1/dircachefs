@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Compile the fixture with its actual cc_library command and expect rejection.
 
 Like bazel-skylib's lib/unittest.bzl, _action_retrieving_aspect_impl, an

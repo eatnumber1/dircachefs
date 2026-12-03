@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Reads the Ollama Pro included allowance (a perishable monthly credit).
 
 Ollama's API docs (docs.ollama.com/cloud) give no balance endpoint; this one

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Preflight of a lane over real git repositories: the checkout bug and the
 // dirty-tree bug of formal/README-foreman.md, and "nothing is written before
 // the decision".

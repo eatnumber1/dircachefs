@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------- MODULE ForemanInboxTrace -------------------------
 (***************************************************************************)
 (* Normalized-event trace contract of the inbox (foreman_inbox.tla). No    *)

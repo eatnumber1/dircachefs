@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Mutation operators over TLA+ source (plan step 12.13).
 
 There is no parser: a conjunct-aware token scanner. The source is masked

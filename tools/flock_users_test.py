@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The //dcfs:syscalls_flock dependents golden (plan step 26.46).
 
 //dcfs:flock_users (a genquery of the direct dependents of the flock(2)

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A step's share of a pool's weekly quota, from the ledger and the meter.
 
 The one conversion behind the dashboard's cost panel ("% of week"), its

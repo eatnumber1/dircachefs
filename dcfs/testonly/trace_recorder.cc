@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #define FUSE_USE_VERSION FUSE_MAKE_VERSION(3, 18)
 
 #include "dcfs/testonly/trace_recorder.h"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Merge a lane's branch into the main checkout, fast-forward only.
 
     bazel run //tools/agents:merge_lane -- --lane N --branch BRANCH

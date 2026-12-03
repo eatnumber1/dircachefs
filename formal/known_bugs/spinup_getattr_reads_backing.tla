@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------- MODULE spinup_getattr_reads_backing --------------------
 (***************************************************************************)
 (* Not the code (step 25.28g): a getattr of D that refreshes D's          *)

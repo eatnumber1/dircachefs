@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A local forwarder that lets a sandboxed Claude CLI use the Anthropic API
 key without ever holding it (plan step F611).
 

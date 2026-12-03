@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The backing filesystem's door, and its poisoned state (docs/style.md 1.6b,
 // the poisoned subsystem). Every syscall that reaches the backing filesystem
 // is made by a function of backing_syscalls.h (dcfs::backing), and each passes

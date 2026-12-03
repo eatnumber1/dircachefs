@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Mutation operators over clang's AST-JSON (plan step 26.5d).
 
 Each operator is a small class with a `name` and a `visit(node, ctx)` that

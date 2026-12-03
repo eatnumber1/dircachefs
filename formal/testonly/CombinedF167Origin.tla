@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 --------------------------- MODULE CombinedF167Origin ---------------------------
 (***************************************************************************)
 (* Scenario 2, the origin of F167 (docs/plan/followups.tsv): "Arose when   *)

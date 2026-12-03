@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The calls qemu_test, qemu_test_matrix and qemu_cc_test refuse.
 
 Each function returns the refusal message, or None for an acceptable call; the

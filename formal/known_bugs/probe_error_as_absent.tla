@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 -------------------- MODULE probe_error_as_absent --------------------
 (***************************************************************************)
 (* A failed probe taken for absence: a lookup whose probe                  *)

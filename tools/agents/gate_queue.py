@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The order in which bazel_gate.py's claims reach admission.
 
 A claim takes a ticket and calls for admission when no live ticket of its

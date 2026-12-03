@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Who may depend on //dcfs:backing_syscalls (plan step 26.7).
 
 //dcfs:backing_syscalls_users (a genquery of the direct dependents of the

@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------- MODULE reply_after_failed_syscall --------------------
 (***************************************************************************)
 (* A mutation result the backing filesystem never gave (step 12.7b): a     *)

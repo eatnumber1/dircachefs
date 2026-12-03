@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Tests of the test-first command as a program (tools/test_first_main.cc): its
 // flags, exit codes and environment, with a fake git and bazel on PATH.
 #include <fcntl.h>

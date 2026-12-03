@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Writes one stub rule file per section of the pinned Google style guides.
 
     bazel run //tools:google_stubs -- --write    (or --check)

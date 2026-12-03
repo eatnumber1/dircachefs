@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The umount helper (umount.fuse.dcfs) with real daemons (docs/design.md,
 // "Unmount"): it returns only once the cache database of the mount it
 // unmounted is free, also when the daemon was killed; it says nothing on

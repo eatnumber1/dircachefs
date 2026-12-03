@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """What each role and model costs and delivers, measured from the ledger.
 
     cost_model.py data [--since T] [--until T] [--json]

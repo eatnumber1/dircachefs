@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """foreman's `api/MODEL` route: the Claude CLI on the Anthropic API through
 the local spend-capped forwarder, api_proxy.py (plan step F633, slice M2 of
 the model-routes effort).

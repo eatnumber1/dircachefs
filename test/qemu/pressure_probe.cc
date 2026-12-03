@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What run-qemu.sh asks of the host's pressure stall information (PSI), in
 // the modes of main() below. The CPU file is $DCFS_PRESSURE_FILE (else
 // /proc/pressure/cpu), the IO file $DCFS_IO_PRESSURE_FILE (else

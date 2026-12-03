@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The history checks over real git repositories: a main repository with the
 // checker scripts, a lane cloned from it, and a fake `bazel` that records where
 // and how it ran.

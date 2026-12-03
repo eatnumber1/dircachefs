@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Runs a model screen: one blind review per corpus unit (F816).
 
 Each unit's TIP, with the unit's mutant folded in when it has one, is

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests that the Alpine package checks refuse what they must (step 24.1).
 
 A tampered APKINDEX and a tampered .apk are refused (signature, control

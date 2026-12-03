@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # dcfs step 12.18b: SibylFS (third_party/sibylfs) as a differential second
 # oracle. SibylFS is a 2015 executable specification of POSIX file systems:
 # the guest runs scripts of its pinned test suite on a file system with

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Host-side test of the trace_pipe_raw page decoder, on pages built by hand
 // from the format of the pinned kernel (ring_buffer.c, v6.18.59): the worked
 // example of the survey of that format (a print event, a TIME_EXTEND and a

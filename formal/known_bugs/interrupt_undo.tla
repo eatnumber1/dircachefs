@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 --------------------------- MODULE interrupt_undo ---------------------------
 (***************************************************************************)
 (* Not a historical bug (Phase 22): an interrupt before the syscall that   *)

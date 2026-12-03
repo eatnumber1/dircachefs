@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Repository-shape rules (plan step 26.13).
 
 Each function takes the root of a source tree and returns a list of problems

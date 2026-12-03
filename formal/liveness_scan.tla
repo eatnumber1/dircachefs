@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 -------------------------- MODULE liveness_scan --------------------------
 (***************************************************************************)
 (* The edge-triggered report of the liveness scan, for one (foreman and    *)

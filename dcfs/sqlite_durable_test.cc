@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // Connection::MakeDurable's fsync of the WAL, seen through a link-time fake
 // of fsync (-Wl,--wrap=fsync, in a target of its own): SQLite's unix VFS

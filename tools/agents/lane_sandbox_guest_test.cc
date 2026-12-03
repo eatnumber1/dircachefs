@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // lane_sandbox_launcher end to end with the pinned bubblewrap, in a QEMU
 // guest where the test is root: what the command sees, what it does not, and
 // that killing the launcher ends everything inside, a daemonized process too.

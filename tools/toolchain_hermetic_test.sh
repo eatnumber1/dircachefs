@@ -1,5 +1,5 @@
 #!/bin/bash
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Step 7.1b: nothing a C/C++ action takes from outside the Bazel workspace
 # comes from the host but glibc's runtime (third_party/llvm/README.md).
 # $1 is the probe tools/cc_toolchain_probe.txt, which the genrule of that name

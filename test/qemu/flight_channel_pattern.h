@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The bytes the flight recorder's channel tests send from the guest and check
 // on the host (docs/plan/notes/kernel-tracing-2026-10-31.md, S1.1): every byte
 // value, 0x00, 0x0a and 0x0d included (a tty in cooked mode would change them),

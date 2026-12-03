@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The test-weakening check of a slice (followup F282), from a lane:
 //
 //   bazel run //tools:weakens_tool -- --first=REV --last=REV

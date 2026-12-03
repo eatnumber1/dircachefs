@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Checks a range of commits for changes to the files only russ may change
 // (tools/gated_files.h):
 //

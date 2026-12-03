@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The run owner in the modes of a run (RunMode): what the worker is told, what
 // a run leaves when it ends (tokens.json, summary.md, report.md, the ledger row
 // and the dashboard refresh) and when it fails. The CLI is a fake `opencode`

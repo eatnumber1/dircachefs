@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """lists.bzl is what the pinned main.mk says.
 
 The Bazel build cannot read main.mk, so its source lists are copied into

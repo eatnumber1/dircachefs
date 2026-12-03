@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------ MODULE atime_matrix_pending_without_row ------------------
 (***************************************************************************)
 (* Not the code (step 25.28g): a "dcfs" writer that records the access's   *)

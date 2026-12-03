@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What the tests that run lane_sandbox_launcher in a QEMU guest share: a
 // host root made of a directory, entered like switch_root does, the launcher
 // run in it (as root) with its output and its bubblewrap status stream read

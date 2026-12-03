@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for api_prices.py (plan step F611): one test per model, against the
 figures read from the pricing page on 2026-11-07 (typed here from that
 reading, not computed)."""

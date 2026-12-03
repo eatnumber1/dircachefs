@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The test fixture built from the pinned tree runs SQLite's own test files.
 
 On the host and in a scratch directory: it needs neither root nor a kernel.

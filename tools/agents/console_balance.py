@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Reads the Anthropic API credit balance from the Console's billing page,
 with the cookies of russ's own browser session (plan step F633).
 

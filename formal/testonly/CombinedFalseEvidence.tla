@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------- MODULE CombinedFalseEvidence -------------------------
 (***************************************************************************)
 (* Scenario 7, false evidence: `b` breaks t1 (b1) and brings t1's result,  *)

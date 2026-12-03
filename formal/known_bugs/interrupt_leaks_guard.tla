@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------------- MODULE interrupt_leaks_guard ------------------------
 (***************************************************************************)
 (* Not a historical bug (Phase 22): an interrupted mutation that returns   *)

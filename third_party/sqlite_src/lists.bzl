@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """SQLite 3.53.4's main.mk lists, for the test fixture (third_party/sqlite_src/README.md).
 
 SQLITE_SRC is main.mk's SRC without the files the build generates

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Duplicate code by LLVM IR similarity: clang, then llvm-sim.
 
 `run` compiles one C++ file to optimized IR with the pinned clang and gives

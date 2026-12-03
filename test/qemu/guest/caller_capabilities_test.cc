@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Setuid, setgid and file capabilities through dcfs where the answer turns on
 // capabilities rather than on ids: the daemon's own (a daemon without
 // CAP_SYS_PTRACE, one in a child user namespace) and a caller's in its user

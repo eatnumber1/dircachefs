@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The lock file and the cache link the daemon makes for umount.fuse.dcfs to
 // find what to wait on, and what the helper makes of the link. Waiting for a
 // real daemon, and what the helper does around a real unmount, are

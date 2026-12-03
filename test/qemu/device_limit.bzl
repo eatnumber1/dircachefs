@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Targets that need more than four virtio-mmio devices, and how many.
 
 A microvm guest has four usable virtio-mmio slots (refusals.bzl:

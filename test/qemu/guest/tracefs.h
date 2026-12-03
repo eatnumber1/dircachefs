@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Tracefs helpers for guest tests
 // (docs/plan/notes/kernel-tracing-2026-10-31.md, S1.1): ensure tracefs is
 // mounted, write control files, and create/remove tracefs instances.

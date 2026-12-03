@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The merge runner's real Operations (spool_git.h) over real git repositories
 // in a QEMU guest: a main checkout, a lane cloned from it with a step branch,
 // and the runner's own clone (plan note

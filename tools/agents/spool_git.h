@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The merge runner's real Operations: git and merge_lane run as child
 // processes against the main checkout, the lanes and the runner's own clone
 // (plan note docs/plan/notes/lane-containment-deploy-2026-10-31.md, section

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The LTP lock cases (F1131) against dcfs: every case binary the BUILD
 // ships at /test/data (the 29 lock cases of the MAP table that
 // third_party/ltp/BUILD.ltp builds; what each asserts is the MAP in

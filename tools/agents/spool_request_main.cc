@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // spool_request --spool=DIR --kind=KIND --lane=N --branch=B [--name=NAME]
 // Asks the merge spool for one operation (spool_client.h): it submits the
 // request and waits for the answer, and prints the answer's reason and output

@@ -1,5 +1,5 @@
 #!/bin/bash
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Self-check of the SibylFS differential test's own logic (step 12.18b): the
 # real guest/lib.sh and guest/sibylfs_lib.sh functions that guest/sibylfs.sh
 # calls, over canned input, under the guest's busybox ash and awk (Alpine's,

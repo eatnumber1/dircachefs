@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # dcfs step 2 acceptance test: cache database permissions.
 #
 # Before this step, main.cc created the cache database mode 0644 after

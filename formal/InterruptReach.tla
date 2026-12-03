@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 --------------------------- MODULE InterruptReach ---------------------------
 (***************************************************************************)
 (* Step 22.5: evidence that every interruption point is reached by an      *)

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The style checks over some files or targets, for the inner loop.
 
 `bazel run //tools:style_check -- dcfs/backing.cc dcfs/backing.h //dcfs:status`

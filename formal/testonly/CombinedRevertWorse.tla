@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------------- MODULE CombinedRevertWorse ----------------------------
 (***************************************************************************)
 (* Scenario 9, the revert is inadmissible because the culprit also fixed   *)

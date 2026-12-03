@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The guest of a sanitizer build says so on its kernel command line
 // (dcfs_sanitizer=asan or =ubsan), which is what run-qemu.sh reads to leave a
 // sanitizer run out of the I/O budgets (guest/strace_lib.sh,

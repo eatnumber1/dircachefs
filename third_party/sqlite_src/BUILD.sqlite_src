@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # BUILD file for @sqlite_src (see MODULE.bazel's http_archive and
 # third_party/sqlite_src/README.md): the canonical SQLite source tree, from
 # which SQLite's own test fixture (`testfixture`, main.mk's rule) is built.

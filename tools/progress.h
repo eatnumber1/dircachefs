@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #ifndef TOOLS_PROGRESS_H_
 #define TOOLS_PROGRESS_H_
 

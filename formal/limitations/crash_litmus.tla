@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------------- MODULE crash_litmus ----------------------------
 (***************************************************************************)
 (* What the backing filesystem's crash consistency leaves to the caller    *)

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for the helpers of common, rules and derive_queries (step 25.27).
 
 The tests of use a and use c are in the model half, which is not on main

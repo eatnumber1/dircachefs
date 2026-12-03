@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The monthly Anthropic API credit: what our own API runs have spent of it
 (plan step F611).
 

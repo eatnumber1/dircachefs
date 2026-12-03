@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The scoped style check (`bazel run //tools:style_check -- FILE...`).
 
 Three groups of tests: the verdict over canned tool outputs

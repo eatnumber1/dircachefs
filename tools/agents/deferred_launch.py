@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Launches that foreman.py deferred instead of refusing (F750 follow-up).
 
 A capacity refusal of foreman's own (the quota windows of Gemini, Claude,

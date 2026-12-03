@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # The coordinators whose turns are deciding by role (admission.py check
 # --deciding): a turn of one asks as deciding whatever its messages say. Only
 # a class 1 coordinator's deciding turn skips the burn check

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """qemu_test(name, guest_script, disks): a dcfs QEMU end-to-end test.
 
 Boots the shared dcfs QEMU initramfs (:initramfs_checked for the small and

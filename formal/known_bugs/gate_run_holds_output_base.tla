@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 --------------------- MODULE gate_run_holds_output_base ---------------------
 (***************************************************************************)
 (* Known bug, not the code: a `bazel run` whose client is its program      *)

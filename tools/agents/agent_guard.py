@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Make a subagent of Claude Code's Agent tool pass admission first (F531).
 
 A foreman's subagents (review agents and the like) run on the Claude pools

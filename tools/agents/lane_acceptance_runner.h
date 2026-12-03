@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The production Runner of lane_acceptance: runs each command in the sandbox
 // by starting the real lane_sandbox_launcher (argv from LauncherArgv) as the
 // invoking user, and the kill path by killing a launcher that holds a daemon

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: MIT */
+/* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 */
 /*
  * crash_states - the crash states of the cache database's disk, for
  * guest/sqlite_durability.sh (plan step 12.14): reads a dm-log-writes log,

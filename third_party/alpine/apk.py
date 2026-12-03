@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Alpine APKINDEX and .apk verification, resolution and unpacking.
 
 Plan step 24.1 (docs/plan/phases/24-alpine-series-pins.md). Run by

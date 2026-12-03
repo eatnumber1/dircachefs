@@ -1,5 +1,5 @@
 #!/bin/bash
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Prints the combined lcov report of `bazel coverage` (REPORT) cut to our
 # code: the records of dcfs/, bench/ and tools/ files, and nothing that
 # measured no line (test files and scripts Bazel lists with LF:0). It is the

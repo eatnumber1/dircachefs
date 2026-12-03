@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Checks that the rendered Google style guides hold known section headings
 (plan step 25.29).
 

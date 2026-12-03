@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Mechanical checks of the TLA+ model (plan step 12.27, items 1 to 3).
 
 Each check reads what SANY and TLC's own configuration reader make of a

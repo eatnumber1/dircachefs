@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------------- MODULE borndirty_fill_rule_b ------------------------
 (***************************************************************************)
 (* Not the code (step 23.11): the audit's second candidate rule for G5, a  *)

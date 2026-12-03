@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Test of the disk-cache steps of the CI workflows (run 40418654162).
 
 Every hosted job died with "No space left on device" while restoring

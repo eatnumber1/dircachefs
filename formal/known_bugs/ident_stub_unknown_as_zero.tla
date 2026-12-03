@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 --------------------- MODULE ident_stub_unknown_as_zero ---------------------
 (***************************************************************************)
 (* SetRefused stores 0 (the epoch; ZeroBt, no object's) for an unknown     *)

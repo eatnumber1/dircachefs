@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 -------------------- MODULE rename_whiteout_records_absent --------------------
 (***************************************************************************)
 (* Not historical (followups row F321): a RENAME_WHITEOUT's phase 3        *)

@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Read-only smoke test for dcfs.
 #
 # Mounts a small tree twice-listed: pass 1 exercises the initial backing-

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Repositories and subprocess instrumentation for the outage-row tests
 (F1233)."""
 

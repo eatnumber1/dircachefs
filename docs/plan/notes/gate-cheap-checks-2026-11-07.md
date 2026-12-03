@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
 # Cheap checks before the slot (F632, open)
 
 S2 (dc3b2db1, 2026-11-07) waited over an hour in the gate, ran the full

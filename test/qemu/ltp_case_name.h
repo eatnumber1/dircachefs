@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #ifndef TEST_QEMU_LTP_CASE_NAME_H_
 #define TEST_QEMU_LTP_CASE_NAME_H_
 

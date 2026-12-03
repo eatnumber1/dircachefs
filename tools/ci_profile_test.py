@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests of ci_profile.py, the CI profile summary (step 26.16).
 
 The committed fixture (ci_profile_testdata/fast_profile.json) is a trimmed

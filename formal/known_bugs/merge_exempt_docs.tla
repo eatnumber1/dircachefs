@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 -------------------------- MODULE merge_exempt_docs --------------------------
 (***************************************************************************)
 (* Known bug, not the code (BugExemptDocs): the tool exempts docs-only     *)

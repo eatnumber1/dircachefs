@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------------ MODULE CombinedPile ------------------------------
 (***************************************************************************)
 (* Scenario 5, merges piled onto a red test (F167's guard "a cap on       *)

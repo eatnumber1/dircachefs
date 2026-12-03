@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests of the inbox of foreman_session.py (formal/README-foreman-inbox.md),
 with real processes: every send is a foreman_session.py process, the drainer
 is the one it starts and the coordinator is a fake CLI (session_fixture).

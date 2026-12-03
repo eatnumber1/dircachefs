@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------ MODULE readdirplus_unlocked ------------------------
 (***************************************************************************)
 (* Known bug: formal/ finding readdirplus_unlocked (found by this model,  *)

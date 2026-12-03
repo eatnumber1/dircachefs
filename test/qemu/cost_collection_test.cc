@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>

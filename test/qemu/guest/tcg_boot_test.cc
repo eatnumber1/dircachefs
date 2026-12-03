@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The guest boots under TCG when the host asks for it: with DCFS_FORCE_TCG=1
 // in the test's environment, run-qemu.sh logs "using tcg" and tells the guest
 // so on the kernel command line (dcfs_accel=tcg, set in the same branch), so

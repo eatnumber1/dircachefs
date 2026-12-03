@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Every tracked C and C++ file is formatted (plan step 7.6a).
 
 The check runs over the real source tree (found through MODULE.bazel's

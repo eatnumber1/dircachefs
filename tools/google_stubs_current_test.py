@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The stub rule files of the real tree are current with the pinned Google
 guides (tools/google_stubs.py).
 

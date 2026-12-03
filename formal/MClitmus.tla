@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------------ MODULE MClitmus ------------------------------
 (***************************************************************************)
 (* Litmus tests of the backing filesystem's crash consistency through dcfs *)

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Reads the clang-tidy and clang-query outputs of //tools:style_checks_test.
 
 //tools:style_checks.bzl runs the two tools over our C++ as Bazel actions and

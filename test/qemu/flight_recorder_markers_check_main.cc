@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The host side of the flight recorder's guest test
 // (test/qemu/guest/flight_recorder_test.cc), run by run-qemu.sh
 // (--flight-check): flight_recorder_check's `--qemu-args LOG` and `--check

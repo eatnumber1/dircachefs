@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------ MODULE recovery_clears_dirty ------------------------
 (***************************************************************************)
 (* The start takes the recovered rows out of the dirty set when its probe  *)

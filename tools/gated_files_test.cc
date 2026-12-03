@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Tests of the russ-gated files check (tools/gated_files.h) and its command
 // (tools/gated_files_cli.h) over a scripted git: the histories in
 // tools/testdata/gated_files/ are the check's self-check (known-bad ones it

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Review findings ledger and analysis tool.
 
 Maintains docs/plan/review-findings/, one file per review (F854), and

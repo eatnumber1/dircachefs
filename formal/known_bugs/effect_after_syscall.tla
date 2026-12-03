@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------- MODULE effect_after_syscall ----------------------
 (***************************************************************************)
 (* An effect point too late (step 12.7): crash F3's create, whose phase 1  *)

@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------------- MODULE rename_end_releases_e -----------------------
 (***************************************************************************)
 (* P6-S7: Mutation::End releases E's guard after every mutation, also one  *)

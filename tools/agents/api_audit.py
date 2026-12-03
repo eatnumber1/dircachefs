@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The audit of the API credit ledger against the Console, after each API
 run (plan step F633).
 

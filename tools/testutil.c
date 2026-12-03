@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: MIT */
+/* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 */
 /*
  * testutil - small helpers for the dcfs QEMU guest tests, for syscalls
  * busybox's own applets can't drive precisely enough:

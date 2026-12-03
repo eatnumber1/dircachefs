@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Queues a message in another foreman's inbox, by name (F522).
 
     tell.py NAME MESSAGE

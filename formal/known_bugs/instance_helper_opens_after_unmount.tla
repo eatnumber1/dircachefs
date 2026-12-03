@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------- MODULE instance_helper_opens_after_unmount ------------------
 (***************************************************************************)
 (* Known bug, not the code: a helper that opens the database through the   *)

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """An inbox: a directory of messages, one file each, and the drainer's lock.
 
 The part of a coordinator's inbox (foreman_session.py) that Main's inbox

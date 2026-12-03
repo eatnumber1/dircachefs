@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Prints a golden file (test/qemu/guest/golden.h) as the running kernel
 // expects it, for guest/strace_lib.sh's strace_golden:
 //

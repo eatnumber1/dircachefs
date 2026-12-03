@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # The evidence for what an NFS client mount offers dcfs as a backing
 # filesystem, measured on the guest's own kernel (no dcfs runs here). The
 # design in docs/design.md ("Backings without a filesystem UUID") rests on

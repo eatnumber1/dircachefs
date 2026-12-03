@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // A fault for trace validation (formal/README.md, "Trace validation"): a
 // rename whose phase 3 (the new name linked to the source, the old one
 // absent) and Mutation::End run right after its phase 1, before its backing

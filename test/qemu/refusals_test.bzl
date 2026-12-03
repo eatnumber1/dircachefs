@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Pins every refusal of qemu_test, qemu_test_matrix and qemu_cc_test.
 
 One skylib unit test per refusal, each asserting the exact message

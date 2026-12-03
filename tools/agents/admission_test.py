@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for admission: whether a job may start now, from a pool's line,
 its concurrency limit and the jobs already running."""
 

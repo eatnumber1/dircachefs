@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The action that prints the report: llvm-link's module, llvm-sim's JSON and
 the per-file modules in, the text out.
 

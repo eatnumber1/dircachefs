@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // A fault for trace validation (formal/README.md, "Trace validation"; step
 // 22.5): an interruption point that sees the request's interrupt (and
 // reports it, ProtocolEvents::Interrupted) but whose caller carries on to its

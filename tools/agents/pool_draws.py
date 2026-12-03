@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Which step drew how many tokens from which pool, and when (F615).
 
 Reads the foreman runs' tokens.json (~/.cache/dcfs/foreman-runs/*/) and

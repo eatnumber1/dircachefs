@@ -1,5 +1,5 @@
 #!/bin/bash
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Prepares a CI runner (a GitHub-hosted ubuntu-24.04 or an `act` job
 # container, see third_party/act/README.md) for `bazel test`:
 #

@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
 > Written by the temporary orchestrator (Gemini) on 2026-10-12 in /tmp; moved
 > here 2026-10-16 under russ's "capture everything in the repository" rule.
 > Its rules name that harness's tools (`manage_subagents`, `schedule`); the

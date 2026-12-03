@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The journal line is the one formal/ForemanTrace.tla replays and
 // tools/agents/foreman.py writes.
 #include "tools/agents/foreman_journal.h"

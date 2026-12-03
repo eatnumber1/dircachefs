@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What the test-first check (tools/test_first.h) knows about the tests of the
 // repository, read from the genquery targets Bazel builds before the tool runs
 // (//tools:test_graph and //tools:test_list), so the tool does not ask

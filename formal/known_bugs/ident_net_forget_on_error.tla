@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 --------------------- MODULE ident_net_forget_on_error ---------------------
 (***************************************************************************)
 (* Step 14.10: a row forgotten on any error from the backing, not only on  *)

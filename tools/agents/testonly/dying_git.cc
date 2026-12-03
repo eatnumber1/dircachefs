@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // A git for spool_git_test that is killed by a signal. Run as the runner's git,
 // it sends itself SIGKILL, as an out-of-memory kill would, when its arguments
 // hold the word in the environment variable DYING_GIT_MATCH; with that unset

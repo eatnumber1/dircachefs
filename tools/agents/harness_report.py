@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Generated harness measurements report.
 
 Generates a Markdown report from dispatch_ledger.tsv (in $DCFS_DASHBOARD_DIR)

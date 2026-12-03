@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Fault-injection tests for the xattr and group reads in dcfs/backing.cc: the
 // value or the list of xattrs can grow between the size query and the read
 // that follows (and a thread's group list between getgroups(2)'s count and

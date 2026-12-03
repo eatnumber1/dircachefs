@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The Anthropic API prices api_proxy.py charges by, in dollars per million
 tokens (plan step F611).
 

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Reads how many Workers AI neurons today's UTC day has used.
 
 The free allowance is 10,000 neurons a day, reset at 00:00 UTC (Cloudflare,

@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------------- MODULE spinup_limits ----------------------------
 (***************************************************************************)
 (* What the backing disk's spin-ups are not (spinup.tla). Each             *)

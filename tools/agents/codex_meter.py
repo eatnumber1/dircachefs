@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Reads the ChatGPT Plus usage meter.
 
 `read_status` takes the active ChatGPT credential from OpenCode's own database

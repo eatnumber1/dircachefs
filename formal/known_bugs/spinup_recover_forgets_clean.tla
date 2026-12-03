@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 -------------------- MODULE spinup_recover_forgets_clean --------------------
 (***************************************************************************)
 (* Not the code (step 25.28g): a recovery that forgets D's attributes      *)

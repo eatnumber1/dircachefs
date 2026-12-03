@@ -1,5 +1,5 @@
 #!/bin/bash
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Says whether this runner, and the guests of its tests, see a hardware
 # performance counter (a PMU), which decides whether the CPU budgets can count
 # instructions instead of CPU time (plan step 26.36; test/qemu/README.md,

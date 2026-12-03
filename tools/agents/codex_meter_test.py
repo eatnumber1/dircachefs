@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for codex_meter.py.
 
 The parsing runs on testdata/codex_wham_usage.json, a response recorded from

@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 --------------------- MODULE rename_no_retry_progress ---------------------
 (***************************************************************************)
 (* Not historical (P6 S1, docs/plan/notes/                                 *)

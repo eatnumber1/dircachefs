@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------- MODULE borndirty_fill_unmarked -----------------------
 (***************************************************************************)
 (* The code today (step 23.11, the audit's G5), without the kernel's lock: *)

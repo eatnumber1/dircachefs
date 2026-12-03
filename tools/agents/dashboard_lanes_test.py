@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for dashboard_lanes: hook events to the lanes file.
 
 Every test runs on temporary directories standing in for the dashboard

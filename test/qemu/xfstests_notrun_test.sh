@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Self-check of scripts/xfstests-notrun.sh (step 26.17 changed the line it
 # reads): a serial log in the form guest/xfstests.sh prints now gives the "not
 # run" tests with their reasons, digits as N, and nothing else; a line in any

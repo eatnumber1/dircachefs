@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Host-side test of pressure_probe, the program run-qemu.sh asks for a run's
 // pressure notes (--begin, --end, --verdict), and of how it reads the "some"
 // total of a PSI file through them.

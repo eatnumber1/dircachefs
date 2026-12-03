@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #ifndef DCFS_PROTOCOL_EVENTS_H_
 #define DCFS_PROTOCOL_EVENTS_H_
 

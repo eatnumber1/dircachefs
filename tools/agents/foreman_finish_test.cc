@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The texts and command lines a run ends with (foreman_finish.h), against the
 // shapes foreman.py wrote.
 #include "tools/agents/foreman_finish.h"

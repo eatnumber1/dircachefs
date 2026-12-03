@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------------- MODULE CombinedRevertRace ----------------------------
 (***************************************************************************)
 (* Scenario 8, a revert and a forward fix race (Main's proposal, russ      *)

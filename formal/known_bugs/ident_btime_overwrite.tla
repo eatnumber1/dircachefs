@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------------- MODULE ident_btime_overwrite ------------------------
 (***************************************************************************)
 (* UpsertInode's match writes a probe's unknown birth time over the row's  *)

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The diff-coverage check as one command:
 
   bazel run //tools/diff_coverage:check -- --base=REV [--head=REV]

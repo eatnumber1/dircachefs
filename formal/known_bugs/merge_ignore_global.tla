@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 -------------------------- MODULE merge_ignore_global --------------------------
 (***************************************************************************)
 (* Known bug, not the code (BugIgnoreGlobal): the tool reads the record    *)

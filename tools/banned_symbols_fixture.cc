@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Known-bad input of //tools:banned_symbols_self_check_test (plan step 26.8):
 // a tiny program that calls realpath(3) and sleep(3), which
 // tools/banned_symbols.txt bans, refers to usleep(3) from data alone (no

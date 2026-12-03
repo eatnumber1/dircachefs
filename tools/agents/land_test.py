@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for land, over fake repositories (lane_fixture).
 
 The presubmit and both merge_lane steps are not run: the copy of

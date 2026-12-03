@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The command's exit contract (tools/weakens_main.cc), over a fake git on PATH.
 #include <fcntl.h>
 

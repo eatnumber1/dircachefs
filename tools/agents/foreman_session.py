@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Create or message a persistent coordinator, not a bounded --single job.
 
 Usage: foreman_session.py [--deciding] STATE_FILE [MESSAGE]

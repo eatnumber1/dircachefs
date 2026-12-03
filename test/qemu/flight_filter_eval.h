@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What an ftrace event filter admits, for the filters the flight recorder
 // installs (test/qemu/guest/flight_recorder.h, FlightSchedSwitchFilter):
 // `field == value` and `field != value` (a number, or a "string" compared

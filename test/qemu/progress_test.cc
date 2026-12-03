@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Unit test of testutil progress: the line the boot scripts print to mark a
 // step, in the format `date +%s.%N` gave the shell.
 

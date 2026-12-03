@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for panel parsing, finding claude, and serialized PTY lifetimes."""
 
 import codecs

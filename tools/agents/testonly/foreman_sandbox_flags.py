@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Writes the lane_sandbox_launcher flags that foreman.py gives a run's CLIs
 (foreman.lane_sandbox_flags), one per line, for the paths of a guest test's
 fixture: lane_sandbox_guest_test makes every directory and file they name and

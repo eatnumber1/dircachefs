@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // dcfs benchmarks (phase 10): google/benchmark cases run inside the QEMU
 // guest (test/qemu/guest/bench_*.sh start it), plus two helper subcommands
 // the guest scripts use:

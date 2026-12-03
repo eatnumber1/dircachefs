@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load(":flags_test.bzl", "flags_test")
 load(":no_exceptions_test.bzl", "no_exceptions_test")

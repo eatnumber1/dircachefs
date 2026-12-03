@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Self-check of tools/style_checks.py (plan step 25.21).
 
 Canned clang-tidy and clang-query outputs and fixture sources: the parsers,

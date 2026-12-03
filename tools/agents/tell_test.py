@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for tell: a foreman's name to its inbox, from the table of
 docs/plan/efforts/README.md."""
 

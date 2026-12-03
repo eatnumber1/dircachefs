@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------ MODULE instance_helper_waits_on_lock_file ------------------
 (***************************************************************************)
 (* Known bug: the code before step 26.46. The umount helper waited on the  *)

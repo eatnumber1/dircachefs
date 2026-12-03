@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The differential setid harness of 17.2f: its registry, checks and phases.
 // Every case of the cross product runs on a directory of the backing file
 // system itself

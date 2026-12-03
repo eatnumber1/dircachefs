@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Indexes the published Tips of the Week of the pinned abseil.github.io
 (plan step 25.32).
 

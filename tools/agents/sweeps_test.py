@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for sweeps: the foreman runner and the processes are fakes, the
 repositories and directories are real ones under a temporary HOME."""
 

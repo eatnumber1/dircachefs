@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The access-time matrix's configurations.
 
 Every design of atime_matrix.tla (atime_designs) in every cell of the

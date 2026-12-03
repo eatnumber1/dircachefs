@@ -1,5 +1,5 @@
 #!/bin/bash
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Check Git's message-file argument with the same rules as CI.
 # githooks(5): Git runs commit-msg from the worktree root.
 set -euo pipefail

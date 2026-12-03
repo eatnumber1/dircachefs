@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Test of the checked-in .gitignore's entry for a lane's private .review/
 directory (rule worker-readable-scratch).
 

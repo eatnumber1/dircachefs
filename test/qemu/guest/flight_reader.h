@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The guest flight reader (docs/plan/notes/kernel-tracing-2026-10-31.md,
 // S1.2): drains every CPU's trace_pipe_raw of a tracefs instance into the
 // FLT1 frames of test/qemu/flight_stream.h on a file descriptor. No threads,

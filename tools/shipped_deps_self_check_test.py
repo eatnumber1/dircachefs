@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Self-check of the shipped-dependency golden (plan steps 26.1 and 26.9).
 
 The real comparison over the real graph and a golden with one line removed

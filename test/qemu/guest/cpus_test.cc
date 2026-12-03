@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The guest's vCPU count as the guest sees it (docs/plan/notes/
 // kernel-tracing-2026-10-31.md, S1.1 test 3): the flight recorder's per-CPU
 // page test needs a guest with at least two vCPUs, and qemu_cc_test's cpus

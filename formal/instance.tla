@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------------ MODULE instance ------------------------------
 (***************************************************************************)
 (* The end of one dcfs instance and the start of the next (step 12.30):    *)

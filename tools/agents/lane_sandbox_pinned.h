@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Where the launcher finds the pinned bubblewrap: the bubblewrap-static of
 // @alpine_bubblewrap (third_party/alpine), in the launcher's runfiles.
 

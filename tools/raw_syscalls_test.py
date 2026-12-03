@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Fails on a raw libc syscall call outside dcfs/syscalls.cc (docs/style.md).
 
 Every syscall goes through dcfs/syscalls.h, which turns the failure into a

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The pinned SQLite source tree is the release the BCR amalgamation is.
 
 @sqlite_src (the canonical sqlite-src zip, third_party/sqlite_src/README.md)

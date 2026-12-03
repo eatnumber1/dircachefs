@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Checks the citations of a research note.
 
 A research note (docs/plan/notes/) cites a fetched URL or a repository

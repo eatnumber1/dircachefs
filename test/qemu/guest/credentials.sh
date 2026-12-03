@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # dcfs step 4.7 acceptance test: backing operations take on the FUSE
 # caller's identity.
 #

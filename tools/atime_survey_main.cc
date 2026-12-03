@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Writes formal/atime_results.bzl, on standard output, from the logs of a
 // survey of the access-time matrix (formal/atime_matrix.bzl says how to run
 // one):

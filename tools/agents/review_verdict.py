@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The review verdicts of a tree (tools/agents/README.md, "review_verdict").
 
     python3 -I tools/agents/review_verdict.py record --commit ID \\

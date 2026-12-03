@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The recorder's sched_switch filter (test/qemu/guest/flight_recorder.h,
 // FlightSchedSwitchFilter) must keep the kill test's hung task's switch
 // whatever runs next (the kill test lost it when khvcd, or the recorder itself,

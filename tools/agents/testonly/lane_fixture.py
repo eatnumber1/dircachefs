@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Fake main checkout and lane clone for the lane script tests.
 
 The layout is the real one under a temporary HOME: the main checkout in

@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # dcfs step 3.5 acceptance test: daemon lifecycle and CLI.
 #
 # Exercises main.cc's command-line validation, startup ordering (source

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Whether a job or a coordinator's turn may start now (F1276).
 
     admission.py check (--pool NAME | --model MODEL ...) --priority N

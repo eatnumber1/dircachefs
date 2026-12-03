@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------- MODULE ident_btime_zero_unknown ----------------------
 (***************************************************************************)
 (* A known birth time of 0 (the epoch; ZeroBt is o1's) is taken as         *)

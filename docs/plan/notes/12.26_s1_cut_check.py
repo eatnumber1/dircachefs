@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """One-off migration check for step 12.26 item 5 slice S1 (the dcfs.tla cut).
 
 Reads the ten TLA+ modules in formal/, verifies every module's wrapper

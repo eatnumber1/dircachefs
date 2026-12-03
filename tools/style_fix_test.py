@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Unit tests of style_fix.py: the changed-line ranges of a diff, the flags
 file's parsing, and the choice of one flags file per source (25.23)."""
 

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Prints the report of duplicate function groups (the action of
 ir_dups_report in ir.bzl).
 

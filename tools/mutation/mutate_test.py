@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests of the mutation tester (mutate.py): sampling, equivalents, reports,
 the per-push mode, `run` end to end with a fake bazel. The operators are
 tested on a real AST in operators_test.py."""

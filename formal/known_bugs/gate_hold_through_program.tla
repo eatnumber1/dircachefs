@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 --------------------- MODULE gate_hold_through_program ----------------------
 (***************************************************************************)
 (* Known bug, not the code: a gate that holds a `bazel run`'s units for    *)

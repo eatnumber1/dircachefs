@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Unit tests for foreman.py (Gemini lane foreman)."""
 
 import argparse

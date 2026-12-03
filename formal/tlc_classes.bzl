@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Resource classes of the TLC tests //formal declares in loops (step 12.25).
 
 The classes are //third_party/tlaplus:tlc.bzl's TLC_CLASSES. A target that is

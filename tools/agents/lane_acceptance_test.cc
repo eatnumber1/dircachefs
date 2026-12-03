@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The logic of lane_acceptance (lane_acceptance.h) in a QEMU guest, with a fake
 // Runner: the digest and the staleness decision, the record line, the refusal
 // as root, the confinement of the scratch, and the aggregation of the checks

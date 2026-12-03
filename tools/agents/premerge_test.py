@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for premerge.py and its use by bazel_gate.py (tools/agents/README.md,
 "The pre-merge record").
 

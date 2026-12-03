@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------------- MODULE ident -------------------------------
 (***************************************************************************)
 (* The identity model: what a nodeid and its FUSE generation stand for,   *)

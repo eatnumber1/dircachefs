@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Names the file in each local function of an LLVM IR module.
 
     ir_localize --source dcfs/a.cc --in RAW.ll --out FILE.ll

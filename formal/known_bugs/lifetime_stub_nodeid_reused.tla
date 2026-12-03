@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 -------------------- MODULE lifetime_stub_nodeid_reused ---------------------
 (***************************************************************************)
 (* Found by this model (formerly findings/), fixed in step 12.4b: a stub's *)

@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
 # F1078: what follows a background task's end
 
 `captures/idle_order.txt` counts every time a stream's background task list

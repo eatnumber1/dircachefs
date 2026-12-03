@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------- MODULE dcfs_ns_mutations --------------------------
 EXTENDS dcfs_phase1
 (* Create (DirCacheFS::CreateChild; Mknod, Mkdir, Symlink, Create), and   *)

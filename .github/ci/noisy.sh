@@ -1,5 +1,5 @@
 #!/bin/bash
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Step 26.14e: one `bazel test` of the noisy job, reported as findings.
 #
 #   noisy.sh NAME [--targets=LABEL,LABEL...] [test.sh or bazel arguments...]

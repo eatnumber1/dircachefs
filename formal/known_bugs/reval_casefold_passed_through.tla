@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 -------------------- MODULE reval_casefold_passed_through --------------------
 (***************************************************************************)
 (* Known bug: review M1 of Phase 23, fixed in step 23.7. DirCacheFS::Ioctl *)

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Pure transitions of formal/merge_queue.tla (F1080); land owns the I/O.
 
 The reviewed tip is part of a member's identity. The model fixes branches

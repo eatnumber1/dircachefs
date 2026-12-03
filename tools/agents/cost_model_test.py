@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for cost_model data: what each role and model costs and delivers.
 
 The fixture is testdata/cost_model/. Its Claude week resets

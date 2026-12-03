@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------- MODULE quiet_pc_counted --------------------------
 (***************************************************************************)
 (* Not a bug of the code (step 22.5): a premise of QuietStepsUncounted.    *)

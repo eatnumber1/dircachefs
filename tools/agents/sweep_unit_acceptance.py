@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Host acceptance check (docs/rules/process/host-acceptance-check.md): a
 detached grandchild of a sweep outlives the oneshot unit that started the
 sweep (F824).

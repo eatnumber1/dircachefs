@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------- MODULE stop_clear_skipped -------------------------
 (***************************************************************************)
 (* Not the code (step 12.12a, a premise for CleanMeansNoDirty): the clean  *)

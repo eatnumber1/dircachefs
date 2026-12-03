@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The clang-tidy check inventory against the pinned clang-tidy.
 
 The inventory is the table of docs/plan/notes/clang-tidy-inventory-*.md: one

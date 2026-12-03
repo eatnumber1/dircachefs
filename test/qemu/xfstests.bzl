@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """xfstests_test: a QEMU test of the xfstests generic tests (step 17.1).
 
 Every target that runs xfstests goes through this macro, so that it always has

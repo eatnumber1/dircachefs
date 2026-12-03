@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The guest flight reader (docs/plan/notes/kernel-tracing-2026-10-31.md,
 // S1.2) against real kernel pages: markers pinned to each of the guest's
 // two vCPUs are written to trace_marker, DrainFlightPages is drained into a

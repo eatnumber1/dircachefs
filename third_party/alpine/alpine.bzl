@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Repository rules for packages from an Alpine release branch (step 24.1).
 
     alpine_package(

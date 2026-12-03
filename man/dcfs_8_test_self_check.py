@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Self-check of man/dcfs_8_test.py (step 26.1).
 
 Runs the real dcfs_8_test.py, as a subprocess with this interpreter, over

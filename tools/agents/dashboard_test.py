@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for dashboard: the collectors, the state file and the text view.
 
 Every test runs on temporary directories standing in for the dashboard

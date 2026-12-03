@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // lane_acceptance as a program (lane_acceptance_main.cc), in a QEMU guest:
 // started as an ordinary user (it refuses root), over a launcher and a
 // bubblewrap that are shell scripts and a git that prints nothing, so that it

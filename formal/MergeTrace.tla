@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------------ MODULE MergeTrace -------------------------------
 (***************************************************************************)
 (* Trace validation for the merge gate model (mergegate.tla): is a        *)

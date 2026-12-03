@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 --------------------- MODULE rename_sync_clears_dirty ---------------------
 (***************************************************************************)
 (* Model finding sync_during_mutation (fixed in plan step R4) for a rename *)

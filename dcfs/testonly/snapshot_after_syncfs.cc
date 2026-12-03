@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // A fault for trace validation (formal/README.md, "Trace validation"): a
 // sync point whose snapshot (cache::BeginSync) is taken after its syncfs
 // calls, as if BeginSync had been moved below the syncfs loop in

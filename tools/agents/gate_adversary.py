@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Test helpers that attack a gate (plan step F797).
 
 A gate is a function that admits or refuses: it returns a truthy value to

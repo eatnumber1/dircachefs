@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """What a perishable pool keeps for deciding reviews until its reset.
 
     cost_model.py reserve POOL [--days N] [--state FILE] [--json]

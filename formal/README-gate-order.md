@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
 # gate_order: who the Bazel gate admits next
 
 `gate_order.tla` models the order in which `tools/agents/bazel_gate.py`

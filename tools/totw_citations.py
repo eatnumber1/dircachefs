@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Every Tip of the Week number we cite is a published tip (plan step 25.32).
 
 A number cited from memory that does not exist fails. Checked: docs/style.md,

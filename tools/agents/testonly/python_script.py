@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A fake program written in Python, for the tests that put one on a PATH or
 hand one to the code under test as the program to run.
 

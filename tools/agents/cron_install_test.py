@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for cron_install: a fake `crontab` program keeps its table in a
 file under a temporary directory; the real crontab is never touched."""
 

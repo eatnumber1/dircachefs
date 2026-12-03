@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Formats the tracked C and C++ files with the pinned clang-format.
 
 `bazel run //tools:format` rewrites the files in place (clang-format -i);

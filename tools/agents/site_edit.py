@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Lists the sites of a rule that a mechanical edit fixes.
 
 Plan steps 25.97, 25.97b and 25.97c. A "site" is one finding of a rule, such as

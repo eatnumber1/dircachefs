@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Which follow-ups of docs/plan/followups/ have fired.
 
 Usage: followups.py fired [--repo DIR]

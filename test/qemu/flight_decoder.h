@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Decoder of the binary pages that per_cpu/cpuN/trace_pipe_raw returns, in the
 // ring buffer's format at the pinned kernel v6.18.59 (the note
 // docs/plan/notes/kernel-tracing-2026-10-31.md, S1.1 test 3; the layout is

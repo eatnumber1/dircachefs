@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The test-weakening check (followup F282): every commit of a slice lists the
 // test cases it deletes and the expected values it changes, and the slice is
 // refused unless each such commit carries a `Weakens:` trailer with a reason

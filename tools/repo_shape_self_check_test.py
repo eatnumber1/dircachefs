@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Self-check of the repository-shape rules (plan steps 26.1 and 26.13).
 
 Fixture trees with a missing README, an unreferenced script, an unlisted

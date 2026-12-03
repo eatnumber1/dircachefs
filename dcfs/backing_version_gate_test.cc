@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <linux/magic.h>
 #include <sys/statfs.h>
 #include <sys/utsname.h>

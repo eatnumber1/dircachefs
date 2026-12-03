@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The liveness scan: state predicates over files and processes.
 
 Defined in docs/plan/notes/liveness-scan-2026-11-07.md; the tests are in

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The stand-in for merge_lane in spool_git_test, run by the merge runner as
 //   merge_lane_fake GIT LANES [--check] --lane N --branch B
 // in the runner's checkout (the test's GitPaths.merge_lane is

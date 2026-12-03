@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Cache-write share of each assistant message against the idle gap before it.
 
     python3 -I cache-gaps-2026-11-09.py [GLOB ...]

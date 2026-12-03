@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Step 8.1: the coverage gate (CI coverage job only).
 #
 #   coverage_gate.sh <coverage.lcov> <baseline file>

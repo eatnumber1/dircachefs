@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """No Alpine package is resolved against an index fetched earlier (F895).
 
 A package repository fetches the signed index itself, in the same fetch that

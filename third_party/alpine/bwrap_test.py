@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests the bubblewrap that @alpine_bubblewrap exposes (F207, slice 1).
 
 The launcher of F207 runs agents under Alpine's `bubblewrap-static`, so what

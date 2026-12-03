@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------- MODULE ident_probe_by_name_gen_first -------------------
 (***************************************************************************)
 (* As ident_probe_by_name_handle_first, with the generation read before    *)

@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Does this guest see a hardware instruction counter (a virtual PMU)?
 # `testutil pmu` opens perf_event_open's instructions counter, runs a
 # fixed amount of work and prints what it read; this script says so in the log

@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------------------- MODULE MClifetime -----------------------------
 (***************************************************************************)
 (* The model-checking root module of the lifetime model (lifetime.tla):   *)

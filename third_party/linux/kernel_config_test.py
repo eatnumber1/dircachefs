@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Checks Alpine's linux-virt kernel for every option the tests need.
 
 Step 24.2. required_options.txt lists, each with the reason, the kernel

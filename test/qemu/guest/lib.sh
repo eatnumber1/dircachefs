@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Shared helpers for the dcfs QEMU guest test scripts (test/qemu/guest/*.sh).
 #
 # Installed at /tests/lib.sh alongside every guest script (it matches the

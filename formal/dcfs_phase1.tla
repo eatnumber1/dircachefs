@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------------- MODULE dcfs_phase1 -----------------------------
 EXTENDS dcfs_ns_reads
 (***************************************************************************)

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """What one more unit of use costs in each pool now, in one unit.
 
     cost_model.py price [--days N] [--state FILE] [--json]

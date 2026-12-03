@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What a process can wait on for a btrfs transaction commit, pinned
 // (docs/plan/notes/F1287-events.md): BTRFS_IOC_FS_INFO names the newest
 // transaction, BTRFS_IOC_WAIT_SYNC of that transid returns at its commit

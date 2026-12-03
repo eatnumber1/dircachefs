@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests live-brief selection with a real, isolated Git object database."""
 
 from pathlib import Path

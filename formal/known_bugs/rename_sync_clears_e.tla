@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------------- MODULE rename_sync_clears_e -----------------------
 (***************************************************************************)
 (* P6-S7: a sync point clears E's dirty row without testing E's guard (the *)

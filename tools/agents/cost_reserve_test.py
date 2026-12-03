@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for cost_reserve: the points a perishable pool keeps for reviews.
 
 Every figure is worked out by hand from one pool read at 2026-10-24T00:00Z:

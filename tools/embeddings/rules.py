@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Loads the rule files of docs/rules/ (step 25.27-exp, uses a and c).
 
 A rule file is Markdown with a front-matter block; tools/rules_gen.py

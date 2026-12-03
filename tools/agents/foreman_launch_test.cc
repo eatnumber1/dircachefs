@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // `foreman launch` and `foreman stop` against the lifecycle of
 // formal/foreman.tla, with fake workers (shell command lines). The tests run
 // the foreman binary, so the launcher is a process that ends while its run

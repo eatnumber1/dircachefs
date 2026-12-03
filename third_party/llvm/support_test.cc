@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // The Support library built from the pinned llvm-project source
 // (third_party/llvm/README.md, "The source overlay") links into a guest test

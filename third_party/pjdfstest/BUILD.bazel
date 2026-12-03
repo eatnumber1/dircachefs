@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 exports_files([
     "BUILD.pjdfstest",
     "0001-linux-portability.patch",

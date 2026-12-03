@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // SHA-256 against the vectors of FIPS 180-4 / NIST's example values.
 #include "third_party/debian/sha256.h"
 

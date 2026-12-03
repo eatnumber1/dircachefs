@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------- MODULE effect_before_syscall ----------------------
 (***************************************************************************)
 (* An effect point too early (step 12.7): a mutation's phase 1 that        *)

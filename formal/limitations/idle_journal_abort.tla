@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 --------------------------- MODULE idle_journal_abort ---------------------------
 (***************************************************************************)
 (* A limitation: a backing ext4 whose journal aborted while idle, so       *)

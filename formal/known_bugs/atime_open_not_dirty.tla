@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------------- MODULE atime_open_not_dirty -----------------------
 (***************************************************************************)
 (* Not the code (step 23.8): a cold read-only open does not mark the       *)

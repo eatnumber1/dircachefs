@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Runs the unit tests of the Bazel gate with the gate's trace on, then has TLC
 // check each test's trace against formal/GateTrace.tla (formal/README.md,
 // "Trace validation of the gate"). //formal:trace.bzl's tla_gate_trace_test

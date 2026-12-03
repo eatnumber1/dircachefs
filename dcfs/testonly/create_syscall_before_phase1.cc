@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // A fault for trace validation (formal/README.md, "Trace validation"): a
 // create whose phase-2 syscall is started before its phase 1, as if the
 // syscall (with MutationSyscallStarting, which precedes it) had been moved

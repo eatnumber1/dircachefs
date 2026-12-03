@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Keep the lanes table and code size panel of the dashboard current.
 
 Claude Code hooks call this tool with the hook's JSON on stdin; it records

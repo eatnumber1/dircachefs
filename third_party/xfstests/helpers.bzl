@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The xfstests src/ programs built for the guest (step 17.1)."""
 
 # The src/ programs built from one file (src/Makefile's TARGETS and

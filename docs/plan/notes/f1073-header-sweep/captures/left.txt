@@ -1,0 +1,4 @@
+docs/licenses.md
+docs/plan/notes/embeddings-benchmark-2026-10-24/data/use_a_queries.jsonl
+docs/plan/notes/model-trial-2026-10-21/runs/T3-opencode_big-pickle.txt
+docs/plan/phases/07-toolchain-coverage-warnings-ubsan.md

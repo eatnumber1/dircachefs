@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test/qemu/guest/sync_point_counts.h"
 
 #include <cstddef>

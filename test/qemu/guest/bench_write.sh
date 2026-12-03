@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Write and SetidWrite benchmarks with the daemons' request log on, then the
 # requests served by operation (step 17.2c). See bench.sh.
 BENCH_ARGS="--entries=100 --slow_entries=50 --big=50 --dirty=10"

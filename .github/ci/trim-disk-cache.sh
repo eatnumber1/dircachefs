@@ -1,5 +1,5 @@
 #!/bin/bash
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Usage: trim-disk-cache.sh DIR MAX_BYTES
 # Deletes the least recently used entries of Bazel's disk cache DIR (ac/, cas/)
 # until they occupy at most MAX_BYTES on disk (find's %b, 512-byte blocks: a

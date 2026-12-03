@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for pool_price: what one more unit of use costs in each pool now.
 
 The unit is the pool-point: one percent of a weekly pool's allowance. The

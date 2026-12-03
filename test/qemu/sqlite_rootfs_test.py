@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Checks the contents and modes of //test/qemu:sqlite_rootfs (F360 slice 2b-i).
 
 Host-side: it reads the ext4 image file with Alpine's unprivileged `debugfs -R`

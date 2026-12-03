@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The verdict on a SQLite test file (docs/plan/notes/
 // sqlite-testfixture-design-2026-10-31.md, "What counts as a dcfs failure").
 // Each test names its input and the expected output. The output lines parsed

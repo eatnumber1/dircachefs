@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 

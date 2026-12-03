@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------- MODULE durability_sync_point_skips_checkpoint ----------------
 (***************************************************************************)
 (* Known bug: step 25.28's periodic checkpoint. It ran at a request's      *)

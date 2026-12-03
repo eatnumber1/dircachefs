@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------ MODULE rename_e_not_dirty ------------------------
 (***************************************************************************)
 (* P6-S7: phase 1 of a rename across D and E makes E's attributes unknown  *)

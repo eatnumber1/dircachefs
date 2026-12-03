@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # BUILD file for @tcl (see MODULE.bazel's http_archive and
 # third_party/tcl/README.md): Tcl 8.6.18 as a static library and a tclsh, built
 # for SQLite's test fixture (third_party/sqlite_src). The autoconf build is not

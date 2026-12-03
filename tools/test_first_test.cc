@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Unit tests of the test-first check (tools/test_first.h) over a scripted
 // runner: no git and no Bazel is run.
 #include "tools/test_first.h"

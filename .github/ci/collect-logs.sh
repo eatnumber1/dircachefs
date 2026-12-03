@@ -1,5 +1,5 @@
 #!/bin/bash
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copies every test's log, result and guest console (test.outputs/) out of
 # bazel-testlogs, a symlink into the output base that actions/upload-artifact
 # would not follow, into ./ci-test-logs/<label>. Called by test.sh right

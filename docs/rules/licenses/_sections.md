@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
 # Licences: what dcfs uses and what that obliges
 
 dcfs's own code is under PolyForm Noncommercial 1.0.0 (`LICENSE`: "Required

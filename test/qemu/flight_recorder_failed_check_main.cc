@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The host side of the test of a guest whose flight recorder fails
 // (test/qemu/guest/flight_recorder_failed_test.cc): the same two calls as
 // flight_recorder_check, and `--check` wants the file empty, since a recorder

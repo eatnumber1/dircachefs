@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # shellcheck shell=sh
 # What a test costs (step 26.17): budgets in counts and CPU time, not wall time,
 # which is the host's load as much as the test's. Sourced by guest/init, which

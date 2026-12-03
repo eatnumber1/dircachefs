@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 --------------------------- MODULE gate_full_starved ---------------------------
 (***************************************************************************)
 (* Known bug: the starvation of 2026-10-31, in the model. The gate as it   *)

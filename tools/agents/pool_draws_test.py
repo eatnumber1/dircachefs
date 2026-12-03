@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for pool_draws: which step drew how many tokens from which pool,
 and when, from the foreman runs' tokens.json."""
 

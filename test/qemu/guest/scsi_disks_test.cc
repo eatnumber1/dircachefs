@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Disks behind the guest's one virtio-scsi controller (run-qemu.sh, a disk-spec
 // named sd<letter>) are found by their LUN, not by the kernel's name: the
 // kernel names SCSI disks in the order their asynchronous probes finish, so

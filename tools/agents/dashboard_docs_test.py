@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests that dashboard reads the real plan files as they are written.
 
 dashboard_test.py checks the parsers on fixtures; this checks the files they

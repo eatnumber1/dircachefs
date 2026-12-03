@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // A guest whose flight recorder failed still passes: the command line says
 // dcfs_flight_recorder=fail (qemu_cc_test `flight_recorder = "fail"`), so
 // init's recorder fails at once. The test shows that it did (the failure file

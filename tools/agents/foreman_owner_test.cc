@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The run owner when the kernel will not let it reap a child that has
 // exited: the run must still end and release the lane.
 #include "tools/agents/foreman_owner.h"

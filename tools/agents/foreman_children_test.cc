@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The child table's file and the handle that a recycled pid does not match.
 #include "tools/agents/foreman_children.h"
 

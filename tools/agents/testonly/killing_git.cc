@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // A git for spool_runner_main_test that kills the merge runner right after the
 // runner's git moved main. Run as the runner's git,
 //   killing_git ARGS... -C REPOSITORY ARGS...

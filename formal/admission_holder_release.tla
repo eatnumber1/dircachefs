@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------- MODULE admission_holder_release -------------------
 (* F1202: Ledger.release_dead (tools/agents/admission_reservations.py)   *)
 (* fails a reservation whose holder is dead and whose key K no running   *)

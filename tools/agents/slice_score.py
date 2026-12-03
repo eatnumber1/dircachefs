@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Keyed per-slice scoring of narrow screen runs (F577).
 
     slice_score.py KEYS RUNS TAG...

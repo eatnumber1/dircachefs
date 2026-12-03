@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // A fault for trace validation (formal/README.md, "Trace validation"): an
 // unlink whose unlinkat reports an error the model does not have (EBUSY),
 // which the code then ignores, carrying on as if the syscall had succeeded

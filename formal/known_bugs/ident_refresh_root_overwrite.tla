@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 -------------------- MODULE ident_refresh_root_overwrite --------------------
 (***************************************************************************)
 (* A WriteAttrs of the root row (the model's RefreshRoot) writes a root    *)

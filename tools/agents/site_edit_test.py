@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for site_edit.py (plan steps 25.97 and 25.97c): fakes for clang-tidy,
 clang-query and git; no real clang-tidy."""
 

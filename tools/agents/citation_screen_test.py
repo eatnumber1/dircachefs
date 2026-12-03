@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for citation_screen.py (plan step 25.106).
 
 Network-free: the model calls are fakes, the sources are fixtures built in

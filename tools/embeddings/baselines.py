@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The deterministic baselines of the embeddings benchmark (step 25.27-exp).
 
 Use 0: normalized-token winnowing and call-multiset Jaccard. Use a: BM25

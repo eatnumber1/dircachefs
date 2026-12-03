@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for python_script.py and for the launcher it installs (py_fake.cc): a
 fake program written in Python runs whatever the length of the interpreter's
 path, which on CI's runner is over the limit of a `#!` line (python_script.py's

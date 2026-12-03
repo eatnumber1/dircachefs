@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------ MODULE ident_stub_unmasked -------------------------
 (***************************************************************************)
 (* SetRefused stores a poisoned statx's dummy in the boundary's stub.      *)

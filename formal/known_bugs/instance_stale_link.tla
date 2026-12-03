@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------ MODULE instance_stale_link -------------------------
 (***************************************************************************)
 (* Known bug: step 26.46 before its owner check. A    *)

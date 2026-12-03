@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------------ MODULE merge_queue ------------------------------
 (***************************************************************************)
 (* A merge queue that tests queued branches together (F1080). The design,  *)

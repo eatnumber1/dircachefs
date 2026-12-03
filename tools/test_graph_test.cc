@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Tests of the test graph (tools/test_graph.h) over snippets of the XML that
 // `bazel query --output=xml` writes.
 #include "tools/test_graph.h"

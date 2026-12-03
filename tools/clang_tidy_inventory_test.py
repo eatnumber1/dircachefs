@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The clang-tidy check inventory lists every check of the pinned binary.
 
 Arguments: tidy=PATH (the pinned clang-tidy), table=PATH (the inventory),

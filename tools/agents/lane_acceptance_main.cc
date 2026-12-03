@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // lane_acceptance --record=FILE [--kvm] [--keep] [--scratch=DIR] [--commit=HEX]
 //                 [--allow_dirty]
 // lane_acceptance --stale --record=FILE

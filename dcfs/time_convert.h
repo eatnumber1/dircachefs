@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #ifndef DCFS_TIME_CONVERT_H_
 #define DCFS_TIME_CONVERT_H_
 

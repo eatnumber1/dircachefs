@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Derives the use a queries from docs/plan/review-findings/.
 
 `bazel run //tools/embeddings:derive_queries` writes, beside the note,

@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 -------------------------- MODULE reval_out_of_band --------------------------
 (***************************************************************************)
 (* What dcfs's exclusive-access rule buys (docs/design.md, "Assumptions"): *)

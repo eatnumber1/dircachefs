@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // spool_runner --spool=DIR --main_checkout=DIR --runner_checkout=DIR
 //     --lanes=DIR [--once]
 // The merge runner, the only writer of the main checkout (plan note

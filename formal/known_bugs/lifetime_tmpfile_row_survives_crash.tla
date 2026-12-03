@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------- MODULE lifetime_tmpfile_row_survives_crash -----------------
 (***************************************************************************)
 (* The bug before step 23.7 (review L5): an O_TMPFILE file's row, which    *)

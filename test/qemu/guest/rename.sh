@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # dcfs step 4.3 acceptance test: the remove/rename write-through ops
 # (unlink/rmdir/rename, including RENAME_NOREPLACE and RENAME_EXCHANGE) and
 # the inode-row lifetime rule (a row goes away once its backing nlink is 0

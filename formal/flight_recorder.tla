@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------------- MODULE flight_recorder ----------------------------
 (***************************************************************************)
 (* The flight recorder's capture channel (docs/plan/notes/kernel-tracing-  *)

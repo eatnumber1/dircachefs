@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The pieces of the duplicate report that need no compiler.
 
 Small hand-written IR and llvm-sim JSON: collapsing nested groups to maximal

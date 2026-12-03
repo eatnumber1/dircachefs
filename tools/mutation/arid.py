@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Arid nodes: code in which a mutant is noise (plan step 26.5d).
 
 A mutant inside a log statement, a diagnostic string or a testonly hook

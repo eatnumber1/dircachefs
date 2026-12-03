@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """`bazel run //tools/dedup:ir_dups -- --out FILE` writes the report to FILE.
 
 Bazel runs the binary in its runfiles, so a relative FILE is the caller's

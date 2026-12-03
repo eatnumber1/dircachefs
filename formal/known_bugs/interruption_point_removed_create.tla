@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------- MODULE interruption_point_removed_create ------------------
 (***************************************************************************)
 (* Not a historical bug (step 22.5): the interruption point before a       *)

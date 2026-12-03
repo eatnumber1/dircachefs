@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 --------------------------- MODULE merge_ignore_red ---------------------------
 (***************************************************************************)
 (* Known bug, not the code (BugIgnoreRed): the tool checks the merge's own *)

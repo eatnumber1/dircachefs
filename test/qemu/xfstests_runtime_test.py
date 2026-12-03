@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Self-check of the xfstests guest's runtime (step 17.1).
 
 The Alpine packages of @alpine_xfstests_tools are listed by name, not

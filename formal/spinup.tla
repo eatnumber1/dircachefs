@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------------- MODULE spinup -------------------------------
 (***************************************************************************)
 (* Spin-ups of the backing disk: does dcfs keep spun-down disks asleep for *)

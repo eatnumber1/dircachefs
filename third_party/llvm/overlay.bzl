@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """llvm_library(name, dep): a dependency on a library of the LLVM overlay
 (@llvm-project, MODULE.bazel `llvm_configure`) built with the overlay's
 optional dependencies switched off.

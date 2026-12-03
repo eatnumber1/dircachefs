@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // LauncherRunner (lane_acceptance_runner.h) in a QEMU guest, over fake
 // launchers (shell scripts): what it passes to the launcher, how it reads the
 // output, the status stream and the exit status, and the kill path with the

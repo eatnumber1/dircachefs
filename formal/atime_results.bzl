@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """What TLC printed for each access-time run (atime_matrix.bzl).
 
 Each entry is (violated, maxima, states, reached): the properties

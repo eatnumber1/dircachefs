@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for bash_guard.py (plan steps 25.67 and 25.45 item 6).
 
 Every refused command below is a known-bad fixture: the tool must refuse it,

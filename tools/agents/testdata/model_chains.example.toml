@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Example model chains (plan step 25.85), with placeholder names. Copy it to
 # ~/.config/dcfs/model_chains.toml and put your own providers and models in.
 # Each role lists models as provider/model#variant, first choice first.

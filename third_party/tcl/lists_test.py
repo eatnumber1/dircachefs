@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """sources.bzl is what the pinned Makefile.in says.
 
 Usage: lists_test.py MAKEFILE_IN SOURCES_BZL

@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------ MODULE ident_root_unmasked -------------------------
 (***************************************************************************)
 (* UpsertRoot stores a poisoned root statx's dummy in the root row.        *)

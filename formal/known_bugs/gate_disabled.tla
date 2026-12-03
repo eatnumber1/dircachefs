@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 --------------------------- MODULE gate_disabled ----------------------------
 (***************************************************************************)
 (* Known bug, not the code: the switch DCFS_BAZEL_GATE (gating_enabled)    *)

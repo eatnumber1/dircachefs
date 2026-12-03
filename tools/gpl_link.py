@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The GPL-no-linking resolver (docs/rules/licenses/gpl-no-linking.md).
 
 The table (tools/licenses.json) maps a label prefix to the SPDX id of the

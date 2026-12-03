@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Adapted from fuse-generation-qemu; that repo stays the LKML patch's test
 # suite.
 #

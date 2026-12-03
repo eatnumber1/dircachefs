@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # The merge runner as a systemd user service (plan note
 # docs/plan/notes/lane-containment-deploy-2026-10-31.md, section 5.5): the
 # only writer of the main checkout, serving the spool that the foremen's

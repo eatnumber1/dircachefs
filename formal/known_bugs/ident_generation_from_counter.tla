@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------- MODULE ident_generation_from_counter -------------------
 (***************************************************************************)
 (* A row's FUSE generation that follows from its id (a counter, so that    *)

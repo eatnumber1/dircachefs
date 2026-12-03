@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------- MODULE crash_f3_create_keeps_parent_attrs -----------------
 (***************************************************************************)
 (* Known bug: crash audit F3 (docs/plan/audits/crash.md; also races F6,   *)

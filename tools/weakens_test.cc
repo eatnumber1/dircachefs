@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Unit tests of the test-weakening check (tools/weakens.h) over a scripted
 // runner: no git is run.
 #include "tools/weakens.h"

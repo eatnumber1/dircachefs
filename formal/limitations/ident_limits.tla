@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------------- MODULE ident_limits ----------------------------
 (***************************************************************************)
 (* What the identity model (ident.tla) shows does not hold, each a         *)

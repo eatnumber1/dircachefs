@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------------------- MODULE RevalTrace -----------------------------
 (***************************************************************************)
 (* Trace validation for the revalidation model (reval.tla): is a recorded *)

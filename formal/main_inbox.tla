@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------------ MODULE main_inbox ------------------------------
 (***************************************************************************)
 (* F972: the message path to Main's session, as                            *)

@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # dcfs step 4.2 acceptance test: the create-family write-through ops
 # (mkdir/mknod/symlink/link/create).
 #

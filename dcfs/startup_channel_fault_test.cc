@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Step 15.2: ForkDaemon's parent side and its failure paths: a daemon that
 // reports ready, one that reports a failure, one that dies without a word
 // (exiting or killed), and one that cannot detach (a link-time wrap of

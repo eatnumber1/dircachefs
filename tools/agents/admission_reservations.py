@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Admission's reservation ledger and waiting set.
 
 A reservation holds its pools' slots from the decision that admits a job

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The helpers of guest.h, in a guest, against a real dcfs mount.
 #include "test/qemu/guest/guest.h"
 

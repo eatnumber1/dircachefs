@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------------- MODULE sync_mark_no_allowance -----------------------
 (***************************************************************************)
 (* Not the code, and not historical (step 25.28f): CleanNotBehind without  *)

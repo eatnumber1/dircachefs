@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <fcntl.h>
 #include <linux/bpf.h>
 #include <linux/perf_event.h>

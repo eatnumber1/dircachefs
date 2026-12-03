@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The TLC targets of the combined merge-gate model (formal/README.md)."""
 
 load("//third_party/tlaplus:tlc.bzl", "tlc_test")

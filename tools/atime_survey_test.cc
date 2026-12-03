@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The survey's reader and formal/atime_results.bzl's writer. The logs are
 // Bazel's --test_output=all text as a survey run prints it.
 #include "tools/atime_survey.h"

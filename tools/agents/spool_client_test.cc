@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The client of the merge spool (spool_client.h): it writes the request to
 // incoming/ID.json and waits for the answer answers/ID.json. The runner is
 // faked: a thread that writes the answer with WriteFileAtomically, the way the

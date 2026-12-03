@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for agent_guard (F531): the PreToolUse hook that makes a subagent of
 Claude Code's Agent tool pass admission before it draws the Claude pools."""
 

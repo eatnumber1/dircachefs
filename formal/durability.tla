@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------------------- MODULE durability -----------------------------
 (***************************************************************************)
 (* The cache's durability lag (step 25.28b): how old a cache commit a      *)

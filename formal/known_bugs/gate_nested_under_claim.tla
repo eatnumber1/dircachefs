@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------- MODULE gate_nested_under_claim -----------------------
 (***************************************************************************)
 (* Known bug, not the code (the code refuses, RefuseUnderClaim): a gate    *)

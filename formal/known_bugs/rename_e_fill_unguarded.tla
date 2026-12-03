@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------- MODULE rename_e_fill_unguarded ---------------------
 (***************************************************************************)
 (* P6-S7: RefreshAfterRename's fill of E's attributes ignores E's guard:   *)

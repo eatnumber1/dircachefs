@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------- MODULE ident_reinstate_unmasked ----------------------
 (***************************************************************************)
 (* cache::ReinstateInode (LINK of a removed record: the model's Relink)    *)

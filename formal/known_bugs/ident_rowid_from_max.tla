@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------ MODULE ident_rowid_from_max ------------------------
 (***************************************************************************)
 (* Row ids taken as MAX(id) + 1 (an INTEGER PRIMARY KEY without            *)

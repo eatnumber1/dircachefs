@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Test-only holds for the daemon's crash tests (test/qemu/guest/
 // rename_crash_test.cc), by link-time --wrap
 // (docs/rules/design/link-time-fault-injection.md) of `pwrite64` and

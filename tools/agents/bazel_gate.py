@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Host-wide weighted admission for Bazel clients.
 
 Run with python3 -I tools/agents/bazel_gate.py [bazel|bazelisk] ARGS.

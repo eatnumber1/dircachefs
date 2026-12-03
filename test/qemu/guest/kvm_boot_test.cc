@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The counterpart of tcg_boot_test: under the default accelerator the guest's
 // CPUID hypervisor signature is KVM's, so the signature that test reads tells
 // the two accelerators apart in both directions. A host without a usable

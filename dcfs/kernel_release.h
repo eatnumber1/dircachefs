@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What dcfs decides by the running kernel's release, uname(2)'s (as
 // "6.12.114-0-virt"), where the kernel's behavior cannot be probed: a probe
 // would have to stop the user's filesystem.

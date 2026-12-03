@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for liveness_stall: a foreman is stalled when a step of it has a
 MERGE verdict and is neither landing nor moving. The fixture is Floyd's and
 Dijkstra's case: MERGE recorded, no run, no commit, not landed."""

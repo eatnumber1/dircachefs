@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------------- MODULE CombinedNoRemedy ------------------------------
 (***************************************************************************)
 (* Scenario 10, no remedy is admissible, so the red must be escalated:     *)

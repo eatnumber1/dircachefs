@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------------- MODULE CombinedDeadlock ----------------------------
 (***************************************************************************)
 (* Scenario 1, the 2026-10-29 deadlock (docs/plan/notes/test-regime-       *)

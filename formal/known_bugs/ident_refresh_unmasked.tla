@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------------- MODULE ident_refresh_unmasked -----------------------
 (***************************************************************************)
 (* cache::UpdateAttr (the model's Refresh) stores a poisoned statx's dummy *)

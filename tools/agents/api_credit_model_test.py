@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A model check of the API credit's contract (plan step F633).
 
 The real code (api_credit, api_audit) is driven by random sequences of what

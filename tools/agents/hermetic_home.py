@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Test fixture: HOME is a temporary directory for the whole test module, so
 no default path under it (the API credit ledger, api_credit.LEDGER) reaches
 the real one. A test that forgets `--ledger` writes there, and the module's

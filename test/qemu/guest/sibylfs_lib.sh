@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # The SibylFS wrapper and the gates of its differential test (step 12.18b),
 # sourced by guest/sibylfs.sh and guest/sibylfs_selftest.sh after lib.sh, and
 # by test/qemu/sibylfs_lib_test.sh on the host.

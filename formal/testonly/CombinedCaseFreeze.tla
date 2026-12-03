@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------------- MODULE CombinedCaseFreeze ----------------------------
 (***************************************************************************)
 (* Scenario 11, the freeze per case: t1 has two cases, `c` breaks t1a      *)

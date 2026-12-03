@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // SessionLoop's FUSE_INIT callback, which tells the waiting mount.dcfs
 // wrapper that dcfs is serving, and the request unique it publishes around
 // each handler. A libfuse session with custom io

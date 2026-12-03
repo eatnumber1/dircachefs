@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Self-check of the pinned-guide reader and the section extractor
 (tools/pinned_guides.py, tools/google_section.py).
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Scheduled cleanup sweeps.
 
     python3 -I tools/agents/sweeps.py weekly [--dry-run]

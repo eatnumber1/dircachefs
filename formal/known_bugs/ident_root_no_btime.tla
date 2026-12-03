@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------ MODULE ident_root_no_btime -------------------------
 (***************************************************************************)
 (* The start's root check ignores the birth time, so a backing swapped in  *)

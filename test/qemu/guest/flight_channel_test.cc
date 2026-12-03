@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The flight recorder's channel, the first of S1.1's red tests
 // (docs/plan/notes/kernel-tracing-2026-10-31.md): the guest sends a pattern of
 // every byte value, in a stream far larger than the hvc driver's output

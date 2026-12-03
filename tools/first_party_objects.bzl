@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Collects the compiled objects of everything a binary links (step 26.8).
 
 `linked_objects(name, binary)` writes `<name>.txt`, one object path per line

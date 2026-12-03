@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------- MODULE interrupt_after_syscall -----------------------
 (***************************************************************************)
 (* Not a historical bug (Phase 22): a mutation interruptible after its     *)

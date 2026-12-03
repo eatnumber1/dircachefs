@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests of tlc.bzl's resource classes.
 
 Unit tests of the tags and of the class table, and analysis tests of what a

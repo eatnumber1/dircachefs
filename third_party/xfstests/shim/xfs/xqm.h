@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 /*
  * A stand-in for xfsprogs' <xfs/xqm.h>, written for this repository: the
  * kernel's own XFS quota interface (<linux/dqblk_xfs.h>) is all that

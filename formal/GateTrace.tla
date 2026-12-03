@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------------ MODULE GateTrace ------------------------------
 (***************************************************************************)
 (* Trace validation for the gate model (gate.tla): is a recorded run of    *)

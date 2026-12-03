@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Screens cited lines against their comments (plan step 25.106).
 
 25.45's checker shows that a cited kernel line exists, not that it says what

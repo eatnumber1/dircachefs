@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------------- MODULE ident_record_child_raw -----------------------
 (***************************************************************************)
 (* RecordChild compares the raw birth-time fields: a poisoned or unknown   *)

@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------------- MODULE reval_recheck_if_changed -----------------------
 (***************************************************************************)
 (* A fix the code declined (russ, step 23.7): re-check a writable open     *)

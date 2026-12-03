@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The flags defined in dcfs/main.cc and the README's Flags table agree."""
 import re
 import sys

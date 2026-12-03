@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Foreman: runs queued steps end to end on Gemini or Claude in a lane.
 
 Harness tool, not part of dcfs; see tools/agents/README.md. Drives worker

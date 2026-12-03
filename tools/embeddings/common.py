@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Paths and small helpers shared by the embeddings benchmark (step 25.27-exp).
 
 The tools run under `bazel run`, so the workspace is

@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------------ MODULE gate_order ------------------------------
 (***************************************************************************)
 (* Who bazel_gate.py admits next (tools/agents/gate_queue.py, `turn`).     *)

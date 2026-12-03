@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """api_credit's gates under attack (plan step F797): each must refuse every
 state of its marker, constant and clock that it does not recognise
 (gate_adversary.py), and fail with CreditError, not another exception."""

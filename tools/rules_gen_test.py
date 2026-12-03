@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Self-check of the rule-file generator (tools/rules_gen.py).
 
 Fixture trees hold a few rule files and a section template; the generator

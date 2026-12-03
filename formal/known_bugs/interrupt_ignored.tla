@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------- MODULE interrupt_ignored --------------------------
 (***************************************************************************)
 (* Not a historical bug (step 22.5): interruption points that never see    *)

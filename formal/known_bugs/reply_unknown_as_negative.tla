@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 -------------------- MODULE reply_unknown_as_negative --------------------
 (***************************************************************************)
 (* A stale negative (step 12.7b): a lookup whose population the fill guard *)

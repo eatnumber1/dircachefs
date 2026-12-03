@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Analysis tests of the warning flags on compile and link command lines.
 
 `.bazelrc` makes every warning in our code an error (`-Werror` for compiles,

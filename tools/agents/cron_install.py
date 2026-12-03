@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Install tools/agents/cron.tsv into the user's crontab (cold-boot slice 5).
 
 Usage: cron_install.py [--dry-run | --check] [--table PATH] [--repo DIR]

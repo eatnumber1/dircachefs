@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #ifndef DCFS_THIRD_PARTY_DEBIAN_SHA256_H_
 #define DCFS_THIRD_PARTY_DEBIAN_SHA256_H_
 

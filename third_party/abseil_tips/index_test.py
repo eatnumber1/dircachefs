@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Checks that the index of the pinned Tips of the Week holds known tips
 (plan step 25.32).
 

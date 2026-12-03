@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Reads the pinned Google style guides by section.
 
 The pinned copy is the google/styleguide archive Bazel fetches

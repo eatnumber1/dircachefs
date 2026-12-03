@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Main's inbox (F972): queue a message for Main's session and return.
 
 Main 657: "do as foremen's inboxes already do". A message is queued in

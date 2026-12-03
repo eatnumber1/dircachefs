@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The test-first command (tools/test_first_main.cc) without its flags and its
 // process: what it does with the values the flags gave.
 #ifndef DCFS_TOOLS_TEST_FIRST_CLI_H_

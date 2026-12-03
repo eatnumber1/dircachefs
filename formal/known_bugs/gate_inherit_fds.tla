@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 -------------------------- MODULE gate_inherit_fds --------------------------
 (***************************************************************************)
 (* Known bug, not the code: the gate's first design. The Bazel client      *)

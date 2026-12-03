@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Fails when a changed line or branch has no hit (step 25.39a).
 
   diff_coverage_check.py --lcov L --diff D --exemptions docs/coverage.md

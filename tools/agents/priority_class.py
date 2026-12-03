@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Fallback ranks from config/priority_classes.toml: 1, 2 or 3.
 
 Main 370/379: classes are temporary priority inputs, never budget shares.

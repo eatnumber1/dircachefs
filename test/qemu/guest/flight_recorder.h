@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The names the flight recorder (test/qemu/guest/flight_recorder.cc) and the
 // guest tests that look at it share.
 #ifndef TEST_QEMU_GUEST_FLIGHT_RECORDER_H_

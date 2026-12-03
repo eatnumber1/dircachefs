@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Host-side test of run-qemu.sh's verdict of a power cut's first boot (F317):
 // a boot the watchdog killed names the watchdog and the boot, and a failed
 // boot says the host's CPU and IO pressure. A fake qemu prints a canned serial

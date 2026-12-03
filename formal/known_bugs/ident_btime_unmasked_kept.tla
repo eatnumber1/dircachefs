@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 --------------------- MODULE ident_btime_unmasked_kept ----------------------
 (***************************************************************************)
 (* A listing's (or a lookup's) UpsertInode, through BindAttrs, writes a    *)

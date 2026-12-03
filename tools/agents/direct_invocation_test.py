@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Runs the scripts a wrapper starts as `python3 -I script`, the same way.
 
 Isolated mode leaves the script's own directory off sys.path, so a sibling

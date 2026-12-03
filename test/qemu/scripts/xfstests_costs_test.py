@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for xfstests_costs.py (step 26.17): the per-test cost lines of a dcfs
 run and of a native run (xfstests_native=1), put side by side."""
 

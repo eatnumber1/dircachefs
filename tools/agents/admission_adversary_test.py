@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """admission's concurrency gate under attack (plan step F798): a pool whose
 limit is of the wrong type must not admit, and must not crash (a crash is
 not a refusal: gate_adversary.py)."""

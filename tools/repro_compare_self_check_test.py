@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Self-check of the reproducible-build gate (step 26.12).
 
 repro_compare.py must accept identical builds and reject two builds of a

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for api_credit.py: the spend of the monthly API credit, from the
 cost each of our own API runs reported (plan step F611)."""
 

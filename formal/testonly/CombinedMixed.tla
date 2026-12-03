@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------------------- MODULE CombinedMixed -----------------------------
 (***************************************************************************)
 (* The mixed scenario: every kind of merge together, two large tests, and  *)

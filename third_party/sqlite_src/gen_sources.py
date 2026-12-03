@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The generated sources of SQLite's test fixture, by the steps of the tree's
 own main.mk (the rules named below), without make: lemon's parse.c, opcodes,
 the keyword hash, the combined tclsqlite, fts5.c and the amalgamation

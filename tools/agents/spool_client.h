@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #ifndef DCFS_TOOLS_AGENTS_SPOOL_CLIENT_H_
 #define DCFS_TOOLS_AGENTS_SPOOL_CLIENT_H_
 

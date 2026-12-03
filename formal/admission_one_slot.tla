@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------ MODULE admission_one_slot ------------------------
 (* Simultaneous launches under a limit of Limit running jobs, one or two *)
 (* (F1241, F1260). Each launch is a foreman.py process from its Launch   *)

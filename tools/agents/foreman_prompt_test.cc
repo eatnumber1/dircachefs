@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The prompt a worker of a run gets (foreman_prompt.h).
 #include "tools/agents/foreman_prompt.h"
 

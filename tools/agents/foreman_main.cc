@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The foreman in C++ (docs/plan/notes/foreman-cpp-design-2026-10-27.md):
 //   foreman launch --lane=DIR --branch=NAME --step=ID --runs=DIR [flags]
 //   foreman stop --runs=DIR --run=ID

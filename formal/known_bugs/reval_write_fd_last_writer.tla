@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 --------------------- MODULE reval_write_fd_last_writer ---------------------
 (***************************************************************************)
 (* Known bug: review L-a of step 23.7 (fixed there). Every allowed         *)

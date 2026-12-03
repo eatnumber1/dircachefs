@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Mission Control, the second dashboard (plan step 25.94).
 
 Two views of the project, Ops (are the pools on track, what is waiting on russ,

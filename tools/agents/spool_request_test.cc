@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // spool_request as a program (spool_request_main.cc): its flags, its exit
 // codes, and that it submits a request and waits for the answer. The runner is
 // faked: a thread that watches incoming/ and answers the request, the way the

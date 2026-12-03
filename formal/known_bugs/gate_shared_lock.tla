@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 -------------------------- MODULE gate_shared_lock --------------------------
 (***************************************************************************)
 (* Known bug, not the code: units locked with LOCK_SH, not LOCK_EX         *)

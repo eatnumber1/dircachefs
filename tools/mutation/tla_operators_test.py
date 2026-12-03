@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests of the TLA+ mutation operators (tla_operators.py, plan step 12.13)
 on tools/mutation/testdata/snippets.tla, constructs copied from
 formal/dcfs.tla, and on the real formal/dcfs.tla (sanity checks)."""

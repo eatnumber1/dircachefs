@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Land reviewed branches through an exact-tree merge queue (F1080).
 
     python3 -I lanes/lane-N.gate/tools/agents/land.py --lane N --branch BRANCH

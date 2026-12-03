@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 -------------------------- MODULE mergegate_combined --------------------------
 (***************************************************************************)
 (* Every merge gate together, and the culprit pipeline. The gate rule is   *)

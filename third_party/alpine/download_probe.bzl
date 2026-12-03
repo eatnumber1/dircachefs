@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A repository that shows how Bazel treats a download with no sha256 (F895).
 
 `download_cache_test` reads what it recorded. It downloads one file:// URL

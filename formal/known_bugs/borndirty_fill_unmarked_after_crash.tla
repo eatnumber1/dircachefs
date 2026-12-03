@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------- MODULE borndirty_fill_unmarked_after_crash -----------------
 (***************************************************************************)
 (* The code today (step 23.11): the same rule as borndirty_fill_unmarked,  *)

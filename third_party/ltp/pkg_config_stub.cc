@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 //
 // The pkg-config stub of the LTP pin (third_party/ltp/BUILD.ltp): the
 // genrule :configure_run copies this binary to the front of the PATH of

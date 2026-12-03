@@ -1,5 +1,5 @@
 #!/bin/bash
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Enable tracked hooks locally; run with bazel run //tools:install_hooks.
 set -euo pipefail
 

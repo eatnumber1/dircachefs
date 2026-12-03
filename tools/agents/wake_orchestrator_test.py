@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for wake_orchestrator: routing by the switch file, the failure
 paths and the log. The subprocess runner is injected; no real claude or
 opencode runs.

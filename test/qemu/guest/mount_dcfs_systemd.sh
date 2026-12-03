@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # dcfs step 15.6 acceptance test: mount.dcfs through util-linux's mount(8),
 # fstab and systemd (phase 15, decision 14).
 #

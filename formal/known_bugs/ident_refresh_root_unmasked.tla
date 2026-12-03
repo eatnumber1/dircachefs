@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 -------------------- MODULE ident_refresh_root_unmasked ---------------------
 (***************************************************************************)
 (* A WriteAttrs of the root row (RefreshAttrs of the root, through         *)

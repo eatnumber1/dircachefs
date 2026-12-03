@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // lane_sandbox_launcher [flags] -- COMMAND [ARGS...]
 // Runs COMMAND in one lane's sandbox (lane_sandbox.h): the process becomes
 // bubblewrap, so its exit status is the command's and killing it kills

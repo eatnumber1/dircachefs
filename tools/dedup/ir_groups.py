@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """From llvm-sim's groups of one linked module to a report of function groups.
 
 llvm-sim (see ir_sim.py) numbers the instructions of one module and names

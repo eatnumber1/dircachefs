@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The command's exit contract (tools/atime_survey_main.cc): a relative path,
 // an unreadable log or a log holding no run produces no file, exit 2; a
 // survey's log is the file on standard output.

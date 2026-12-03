@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The packages that hold tests: the scope of //tools:test_graph.
 
 A genquery's scope takes labels, not package patterns, so each package with

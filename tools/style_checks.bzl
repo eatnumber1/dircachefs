@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """clang-tidy and clang-query over our C++ with the build's own flags (25.21).
 
 `style_findings(name, targets)` applies an aspect to each cc_library,

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Overlay for @sibylfs_src (MODULE.bazel; third_party/sibylfs/README.md): the
 # SibylFS model's Lem source, a reading reference for formal/Ideal.tla.
 # Nothing builds or runs it: `bazel build //third_party/sibylfs:spec_source`

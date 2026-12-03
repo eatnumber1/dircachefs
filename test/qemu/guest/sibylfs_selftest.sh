@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # dcfs step 12.18b: the checks of the differential test's parts that need the
 # real SibylFS tools and root (guest/sibylfs_lib.sh), with no dcfs: the
 # wrapper must turn the checker's verdict line into an exit status and tell

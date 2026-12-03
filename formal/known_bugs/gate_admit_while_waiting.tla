@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------- MODULE gate_admit_while_waiting ----------------------
 (***************************************************************************)
 (* Known bug: the gate before 2026-10-31. A claim that did not fit let go  *)

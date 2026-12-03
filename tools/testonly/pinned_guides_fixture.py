@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A fixture stand-in for the pinned google/styleguide archive, with the
 anchor forms of the real cppguide.html, pyguide.md and shellguide.md."""
 

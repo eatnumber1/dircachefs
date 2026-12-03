@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 -------------------- MODULE rename_phase1_not_durable --------------------
 (***************************************************************************)
 (* Crash audit F1 (docs/plan/audits/crash.md; crash_f1_phase1_not_durable) *)

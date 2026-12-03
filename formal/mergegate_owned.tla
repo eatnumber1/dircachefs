@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 --------------------------- MODULE mergegate_owned ---------------------------
 (***************************************************************************)
 (* Policy extension, not merge_lane's recorded interface. A group is the   *)

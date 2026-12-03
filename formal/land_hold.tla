@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------------ MODULE land_hold ------------------------------
 (***************************************************************************)
 (* A land keeps its place against main (tools/agents/land.py; F549).       *)

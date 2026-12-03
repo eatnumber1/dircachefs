@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The two calls run-qemu.sh makes of a flight check binary (--flight-check):
 // `--qemu-args LOG` prints the QEMU arguments of the channel, `--check LOG`
 // hands the boot's file to the binary's check. The file is flight.raw beside

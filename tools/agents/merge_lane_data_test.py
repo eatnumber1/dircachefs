@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The pinned Google guides that //tools/agents:merge_lane gets as data.
 
 argv: --pinned-file=<rlocationpath of cppguide.html>, the argument the binary

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // lane_sandbox_launcher as a program (lane_sandbox_main.cc): its flags, its
 // exit codes, and that it becomes bubblewrap. The bubblewrap here is a shell
 // script that prints what it was run with, so these tests need no namespace;

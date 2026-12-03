@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Where do the slow xfstests cases spend their time? (step 26.17, for 17.3)
 
 guest/xfstests.sh prints a line per test:

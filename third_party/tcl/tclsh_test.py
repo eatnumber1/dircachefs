@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The Tcl built from the pinned source (third_party/tcl/README.md) runs.
 
 What SQLite's test fixture needs of Tcl: 8.5 or later (F279: main.mk's

@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # dcfs --help and --version, run under the installed name `dcfs` (Abseil's
 # --help only lists flags from files it thinks are "main" files, by default
 # those named after the program, so the installed name used to matter).

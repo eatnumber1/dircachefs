@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """SBOMs and OSV ignore checks for dcfs (plan step 5.3).
 
 OSV-Scanner does not read MODULE.bazel.lock, so the pins are written out as

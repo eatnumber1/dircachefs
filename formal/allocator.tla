@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------------------- MODULE allocator -----------------------------
 (***************************************************************************)
 (* dashboard_lanes.py: allocation, drain and delayed clerk commits. Each    *)

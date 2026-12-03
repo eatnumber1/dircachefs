@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for the pinned llvm-project source and its Bazel overlay wiring.
 
 The source archive (`llvm-raw`) and the toolchain tarball (`dcfs_llvm`) are

@@ -1,5 +1,5 @@
 #!/bin/bash
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Self-check of .github/ci/trim-disk-cache.sh: over a disk cache whose entries
 # have known sizes and mtimes, the least recently used files go first until
 # the cache fits the limit, Bazel's own order (DiskCacheGarbageCollector:

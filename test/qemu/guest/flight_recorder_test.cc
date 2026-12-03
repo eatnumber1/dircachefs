@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The flight recorder in a guest
 // (docs/plan/notes/kernel-tracing-2026-10-31.md): init started the recorder
 // before this test, which only writes markers to its trace_marker from each of

@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------- MODULE sync_by_file_fsync -------------------------
 (***************************************************************************)
 (* Not the code, and not historical (step 12.8): a sync point after the    *)

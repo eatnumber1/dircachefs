@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------ MODULE phase1_reads_every_guard_event ------------------
 (***************************************************************************)
 (* The phase-1 verification of an unlink and a rename as the code had it   *)

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The only way to an int out of a FileDescriptor (docs/style.md 1.2,
 // ownership): FileDescriptor::operator* and Release take an FdKey, which
 // only FdAccess can make, and FdAccess is for the syscall layer and the

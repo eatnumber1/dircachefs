@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------- MODULE rename_phase3_before_syscall -------------------
 (***************************************************************************)
 (* Not historical (P6 S1, docs/plan/notes/                                 *)

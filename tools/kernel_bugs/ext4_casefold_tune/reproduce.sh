@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Reproduces a Linux kernel NULL pointer dereference in ext4: after
 # EXT4_IOC_SET_TUNE_SB_PARAM (6.18+) turned the casefold feature on under a
 # mounted filesystem, listing a directory marked casefold (chattr +F) oopses

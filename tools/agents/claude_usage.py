@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Print Claude Code's /usage panel as plain text (step 26.29).
 
 Drives an interactive `claude` in a pseudo-terminal and prints the panel it

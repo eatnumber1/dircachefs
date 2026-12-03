@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Every package that defines a test is a test root of //tools:test_graph:
 // listed in TEST_ROOT_PACKAGES (tools/test_roots.bzl) with an `every_test`
 // suite, which is the genquery's scope. A package with tests that is in

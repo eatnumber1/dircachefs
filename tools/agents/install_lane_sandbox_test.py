@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for install_lane_sandbox.py: the launcher and its bubblewrap are
 copied where foreman.py looks for them by default, and foreman trusts what it
 finds there."""

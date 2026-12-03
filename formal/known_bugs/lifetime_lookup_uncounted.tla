@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------- MODULE lifetime_lookup_uncounted -------------------
 (***************************************************************************)
 (* Not the code (step 12.12a, a premise for ForgetKnown): an entry reply   *)

@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 --------------- MODULE atime_matrix_direct_without_onoatime ---------------
 (***************************************************************************)
 (* Not the code (step 25.28g): "dcfs-direct" opening its own file without  *)

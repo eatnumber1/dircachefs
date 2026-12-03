@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Host-side test of run-qemu.sh's mkfs wiring (R3, L5): the scratch disks are
 # formatted by the pinned, Bazel-built mkfs tools passed with --mke2fs /
 # --mke2fs-conf / --mkfs-xfs / --mkfs-btrfs, never by a host mkfs.* found on

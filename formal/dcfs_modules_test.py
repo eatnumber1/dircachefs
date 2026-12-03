@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Structural check of the ten-module dcfs.tla chain (step 12.26, section 4.3).
 
 Checks that:

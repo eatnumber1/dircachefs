@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------ MODULE rename_stale_source ------------------------
 (***************************************************************************)
 (* Known bug: formal/ finding rename_stale_source (found by this model,   *)

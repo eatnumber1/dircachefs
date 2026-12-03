@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 -------------------- MODULE admission_join_withdraw --------------------
 (* F1100: the cleanup of a join to admission's waiting set that gave no  *)
 (* answer (tools/agents/foreman.py:admission_join), which leaves no      *)

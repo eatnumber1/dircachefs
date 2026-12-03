@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Refuse the Bash commands our process rules forbid (plan step 25.67).
 
 Claude Code runs this tool as a PreToolUse hook on Bash and Monitor: it reads

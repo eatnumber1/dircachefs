@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for console_balance.py: the Console billing page, read with russ's
 own cookies (plan step F633). No test reaches the network or holds a real
 cookie."""

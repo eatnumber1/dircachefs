@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Optimized LLVM IR of our C++, one Bazel action per source file.
 
 `ir_modules_here()` (at the end of a BUILD file) applies `ir_aspect` to each

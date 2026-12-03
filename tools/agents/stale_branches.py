@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Verifies a lane clone's stale local branches before anyone deletes them.
 
 Every local branch except the checked-out one, `main` and the `keep/` ones is

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for screen_driver: blind model-screen runs on git-archive snapshots."""
 
 import contextlib

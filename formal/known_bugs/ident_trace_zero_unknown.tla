@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------- MODULE ident_trace_zero_unknown ----------------------
 (***************************************************************************)
 (* The trace recorder takes a known birth time of 0 (the epoch; ZeroBt is  *)

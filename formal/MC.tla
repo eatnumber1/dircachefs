@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 --------------------------------- MODULE MC ---------------------------------
 (***************************************************************************)
 (* The model-checking root module: the configurations (MC_small.cfg,      *)

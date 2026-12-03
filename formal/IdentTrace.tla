@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------------------- MODULE IdentTrace -----------------------------
 (***************************************************************************)
 (* Trace validation for the identity model (ident.tla): is a recorded      *)

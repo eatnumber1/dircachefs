@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests of the tlc_test runner (tlc_test_runner.sh.tpl, plan step 12.28):
 the template is expanded with a fake `java` that stands in for TLC, so the
 test controls what "TLC" prints and when it exits."""

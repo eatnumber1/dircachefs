@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/mount_dcfs.h"
 
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)

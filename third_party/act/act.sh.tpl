@@ -1,5 +1,5 @@
 #!/bin/bash
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # nektos/act with this repository's settings (see README.md):
 #
 #   bazel run //third_party/act -- -j fast

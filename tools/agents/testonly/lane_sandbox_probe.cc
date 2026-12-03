@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The program lane_sandbox_guest_test runs inside the sandbox, to see what the
 // sandbox shows it. One subcommand per question, one line per answer on
 // standard output:

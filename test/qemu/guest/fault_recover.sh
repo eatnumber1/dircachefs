@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # dcfs step 11.3: a failed BACKING operation leaves the record unknown (never
 # cached as having succeeded), goes back to the caller as an error, and the
 # cache is consistent once the device recovers (design.md, "The write-through

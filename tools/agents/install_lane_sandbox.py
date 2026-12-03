@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Installs lane_sandbox_launcher and its pinned bubblewrap where no lane
 sandbox can write, for foreman.py's default wrap (deploy note, item 15: a
 launcher a sandbox can write runs later runs unwrapped):

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #ifndef DCFS_FILE_HANDLE_H_
 #define DCFS_FILE_HANDLE_H_
 

@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------- MODULE instance_stale_link_holder_pid -------------------
 (***************************************************************************)
 (* Known bug: the candidate design of the 26.46 review                     *)

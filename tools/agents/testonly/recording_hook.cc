@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // A git hook for spool_git_test that records that it ran. The test links each
 // hook's name (post-merge, reference-transaction) to this program; git runs it
 // by that path, so the last part of the name it is run by is the hook's. It

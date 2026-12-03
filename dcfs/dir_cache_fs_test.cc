@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // DirCacheFS driven through forged FUSE requests, for interleavings that
 // only coroutines can produce in the daemon itself.
 //

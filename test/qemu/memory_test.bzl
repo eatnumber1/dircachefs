@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Analysis regressions for guest RAM selection.
 
 Uses skylib analysistest's extra_target_under_test_aspects to inspect the

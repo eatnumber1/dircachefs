@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 -------------------------------- MODULE gate --------------------------------
 (***************************************************************************)
 (* The Bazel gate (tools/agents/bazel_gate.py, with its supervisor):       *)

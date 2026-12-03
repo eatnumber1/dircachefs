@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """What the tests of foreman_session.py share: a fake coordinator CLI, the
 hold of a turn on fifos, and the wait for a recipient's inbox to go quiet.
 

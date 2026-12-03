@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # dcfs step 4.1 acceptance test: Setattr (chmod/chown/truncate/utimes)
 # write-through.
 #

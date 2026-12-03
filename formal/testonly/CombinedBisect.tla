@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------------------- MODULE CombinedBisect -----------------------------
 (***************************************************************************)
 (* The bisection's bound: three changes of t1, the middle one of which     *)

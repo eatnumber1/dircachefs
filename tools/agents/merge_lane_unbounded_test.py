@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A test of merge_lane, run against fake repositories (lane_fixture)."""
 
 import unittest

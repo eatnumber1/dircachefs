@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------------ MODULE CombinedRace ------------------------------
 (***************************************************************************)
 (* Scenario 6, the candidate-tree race: the lane ran `fix` on `c` + `fix`, *)

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests of diff_coverage_check.py, the diff-coverage check (step 25.39a).
 
 The check reads Bazel's combined lcov, the `git diff -U0` of a commit range

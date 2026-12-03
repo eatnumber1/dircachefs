@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Tests of how the test-first check reads a BUILD file (tools/test_first.h,
 // ReadBuildFile) against the pinned buildozer itself, run in the guest on BUILD
 // files written there: what its print commands say is the model the check

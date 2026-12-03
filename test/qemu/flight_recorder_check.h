@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The host's verdict on a flight recorder stream
 // (docs/plan/notes/kernel-tracing-2026-10-31.md, S1.2, "When kept"): what the
 // file the virtconsole chardev wrote must hold for the run to have an answer.

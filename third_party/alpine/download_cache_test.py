@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A file:// download with no sha256 is fetched again, not served by URL (F895).
 
 alpine.bzl downloads the APKINDEX and the apks with no sha256 and relies on

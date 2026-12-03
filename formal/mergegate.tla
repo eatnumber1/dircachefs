@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------------ MODULE mergegate ------------------------------
 (***************************************************************************)
 (* The merge gate (tools/agents/merge_lane.py; docs/rules/process/         *)

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The flight recorder (docs/plan/notes/kernel-tracing-2026-10-31.md): sets up a
 // tracefs instance, streams its per-CPU trace_pipe_raw pages through hvc0 to
 // the host, and at SIGTERM sends the last pages, the counters and drains the

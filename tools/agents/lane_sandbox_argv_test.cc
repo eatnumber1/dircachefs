@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // BuildBwrapArgv: the argv bubblewrap is given for a Config, and the Configs
 // it refuses. Nothing here starts bubblewrap or needs a namespace; the guest
 // is for the fixture directories and symbolic links (the checks resolve

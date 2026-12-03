@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Host-side check of the initramfs of //test/qemu:ltp_locks_test_ext4
 // (F1131). Before a guest is booted it walks the built cpio archives -- the
 // genrule :ltp_locks_initramfs_cpio unwraps the two cpio.gz files, because

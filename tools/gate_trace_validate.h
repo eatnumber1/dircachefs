@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #ifndef TOOLS_GATE_TRACE_VALIDATE_H_
 #define TOOLS_GATE_TRACE_VALIDATE_H_
 

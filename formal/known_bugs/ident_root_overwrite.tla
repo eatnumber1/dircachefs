@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------ MODULE ident_root_overwrite ------------------------
 (***************************************************************************)
 (* UpsertRoot writes a root probe's unknown birth time over the root row's *)

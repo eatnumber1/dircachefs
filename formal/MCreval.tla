@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------------ MODULE MCreval ------------------------------
 (***************************************************************************)
 (* The model-checking root module of the revalidation model (reval.tla):  *)

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Weighted, crash-safe Bazel admission tests."""
 
 import concurrent.futures

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The launcher of a fake program written in Python (python_script.py). It is
 // installed under the fake's name (a link to it, or a copy) and, run, starts
 //   INTERPRETER NAME.py ARG...

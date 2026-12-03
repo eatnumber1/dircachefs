@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Which foremen are stalled (tools/agents/README.md, "liveness_stall").
 
     python3 -I tools/agents/liveness_stall.py --repo MAIN --lanes-dir DIR \\

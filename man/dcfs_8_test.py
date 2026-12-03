@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Checks the generated dcfs(8) page, read back by pandoc as plain text."""
 import re
 import sys

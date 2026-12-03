@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for api_proxy.py: the local forwarder that keeps the Anthropic API
 key out of the sandbox (plan step F611). A fake upstream stands in for
 api.anthropic.com; no test reaches the network or holds a real key."""

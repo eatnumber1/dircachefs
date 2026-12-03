@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """tlc_test: run the TLC model checker on a TLA+ specification as a test.
 
 TLC runs on the host (it needs neither root nor kernel control, so the

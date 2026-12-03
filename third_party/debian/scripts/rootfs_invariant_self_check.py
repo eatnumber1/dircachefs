@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Self-check of rootfs_invariant_test.py (step 26.1).
 
 Builds a small synthetic tar and its image with the real mkrootfs.py and

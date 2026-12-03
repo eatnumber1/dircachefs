@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Applies one clang-tidy check to the given files, under the build's flags.
 
 `bazel run //tools:style_fix -- --check=misc-include-cleaner [paths]`

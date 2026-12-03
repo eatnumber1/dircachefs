@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The opencode backend against the recorded outputs in testdata/opencode_*
 // and the behaviour of tools/agents/foreman.py it replaces.
 #include "tools/agents/foreman_opencode.h"

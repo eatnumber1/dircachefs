@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Host self-check of coverage objects in qemu_cc_test.bzl and qemu_test.bzl.
 
 Under `bazel coverage` the guest's profile of a binary the test starts is

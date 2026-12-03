@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/agents/spool_client.h"
 
 // include-cleaner looks for POLLIN in <sys/poll.h>.

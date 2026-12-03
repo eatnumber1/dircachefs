@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # dcfs step 5.3 acceptance test: dcfs actually exported over real NFSv4,
 # not just a synthetic fhtest client.
 #

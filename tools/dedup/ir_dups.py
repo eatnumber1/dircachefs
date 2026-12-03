@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """`bazel run //tools/dedup:ir_dups -- --out FILE`: copies the report of
 duplicate function groups over //dcfs and //bench (built by Bazel, one action
 per source file, see ir.bzl) to FILE.

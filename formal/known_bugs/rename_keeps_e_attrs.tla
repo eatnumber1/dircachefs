@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------------- MODULE rename_keeps_e_attrs -----------------------
 (***************************************************************************)
 (* P6-S7: phase 1 of a rename across D and E marks E dirty but leaves E's  *)

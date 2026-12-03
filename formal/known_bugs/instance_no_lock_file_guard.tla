@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 --------------------- MODULE instance_no_lock_file_guard ----------------------
 (***************************************************************************)
 (* Known bug, not the code: a start that makes its link without waiting    *)

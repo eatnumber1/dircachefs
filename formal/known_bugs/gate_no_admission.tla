@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------- MODULE gate_no_admission --------------------------
 (***************************************************************************)
 (* Known bug, not the code: a claim without admission (BugNoAdmission).    *)

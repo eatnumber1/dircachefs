@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The second of S1.1's red tests
 // (docs/plan/notes/kernel-tracing-2026-10-31.md): the channel's file survives
 // the end of QEMU. The guest sends the pattern, waits for the output to drain,

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The listing of .github/ci/test.sh: the targets a `--shard` run tests.
 
 A listing that is empty because something failed, or because it ran on nothing,

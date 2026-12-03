@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------- MODULE borndirty_trusts_any_row ----------------------
 (***************************************************************************)
 (* Not the code (step 23.11): BeginWriting (the model's fset) takes the    *)

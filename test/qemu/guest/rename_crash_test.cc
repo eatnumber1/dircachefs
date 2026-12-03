@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The cross-directory T3 crash cases of
 // docs/plan/notes/p6-rename-tests-design-2026-10-31.md
 // (model cell RenameCrashAtomic): a power cut while dcfs is held at a point of

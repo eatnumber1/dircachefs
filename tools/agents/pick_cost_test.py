@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for pick_cost.py: the choice among a role's available entries.
 
 Every figure is worked out by hand. An entry costs `price x per_merge` pool

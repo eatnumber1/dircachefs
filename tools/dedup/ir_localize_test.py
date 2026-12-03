@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A local function carries its file in its name, at its definition and uses.
 
 The three-file case is the one a per-collision counter gets wrong: after

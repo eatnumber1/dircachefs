@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------- MODULE spinup_sync_without_due ----------------------
 (***************************************************************************)
 (* Not the code (step 25.28g): a periodic sync point that runs whatever    *)

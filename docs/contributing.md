@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 -->
 # Setting up to contribute
 
 A new contributor's path from a fresh clone to a working lane. `README.md`

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Model chains for the dcfs agent roles (plan step 25.85).
 
 A chain is, for one role, an ordered list of `provider/model#variant`, first

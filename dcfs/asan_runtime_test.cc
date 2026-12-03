@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Self-check of the ASan build (step 7.1, review): the sanitizer's C++
 // runtime is linked, so ASan reports the C++-only errors. Only built under
 // --config=asan (see BUILD.bazel).

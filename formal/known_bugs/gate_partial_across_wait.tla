@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------- MODULE gate_partial_across_wait ----------------------
 (***************************************************************************)
 (* Known bug, a candidate fix, not the code. A claim that does not fit     *)

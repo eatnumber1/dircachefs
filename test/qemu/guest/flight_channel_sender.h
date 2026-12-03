@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What the flight recorder's channel tests share
 // (docs/plan/notes/kernel-tracing-2026-10-31.md, S1.1): open the first
 // virtconsole port (hvc0) in raw mode, send the pattern of

@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------------------- MODULE gate_stream -----------------------------
 (***************************************************************************)
 (* A stream of light invocations beside a full-budget one (the incident of *)

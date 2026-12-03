@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #ifndef TOOLS_STRESS_PHASE_H_
 #define TOOLS_STRESS_PHASE_H_
 

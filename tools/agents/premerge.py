@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The pre-merge record (tools/agents/README.md, "The pre-merge record").
 
 The lane's pre-merge tier is `bazel test --config=presubmit //...` with no

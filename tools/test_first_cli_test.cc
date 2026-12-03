@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Tests of the test-first command's behaviour (tools/test_first_cli.h): exit
 // codes, usage, --workspace and the text it prints, over a scripted runner.
 #include "tools/test_first_cli.h"

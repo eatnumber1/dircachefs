@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The one-lane sandbox: what bubblewrap (third_party/alpine: Alpine's
 // bubblewrap-static, verified by bwrap_test) is given to run a command on the
 // host's root filesystem, read-only, with the one lane's checkout and the

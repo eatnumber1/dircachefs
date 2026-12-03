@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """No AGPL, and no GPL beyond the ledger, is linked
 (docs/rules/licenses/gpl-no-linking.md, F419).
 

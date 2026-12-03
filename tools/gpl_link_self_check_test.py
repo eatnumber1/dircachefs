@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Self-check of the GPL-no-linking walk (plan step 26.1 pattern).
 
 Runs the resolver against the real tools/licenses.json, so the test fails

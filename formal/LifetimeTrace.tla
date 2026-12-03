@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------------- MODULE LifetimeTrace ----------------------------
 (***************************************************************************)
 (* Trace validation for the lifetime model (lifetime.tla): is a recorded  *)

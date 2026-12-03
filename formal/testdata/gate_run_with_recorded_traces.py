@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A "test" for //formal:trace.bzl's tla_gate_trace_test: it copies each
 gate_recorded_*.jsonl beside it into the directory $DCFS_BAZEL_GATE_TRACE_DIR
 names (under the name without the prefix), then runs

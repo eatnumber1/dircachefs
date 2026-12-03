@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------------------- MODULE dcfs_atime -----------------------------
 EXTENDS dcfs_interrupt
 (***************************************************************************)

@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 -------------------- MODULE ident_net_unconfirmed_estale --------------------
 (***************************************************************************)
 (* Step 14.10's review (H1): a row forgotten on an ESTALE the parent check *)

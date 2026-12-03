@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // A backing read error during a cold lookup (formal/MC_probe_fail.cfg: a
 // lookup's probe of the backing filesystem may fail, and the lookup then
 // records nothing and replies EIO). The backing filesystem sits on a

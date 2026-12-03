@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/subprocess.h"
 
 // setenv(3) and clearenv(3): misc-include-cleaner attributes them to this C

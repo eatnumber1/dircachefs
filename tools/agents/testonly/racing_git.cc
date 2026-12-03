@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // A git for spool_git_test that races the merge runner. Run as
 //   racing_git ARGS... fetch ... REPOSITORY REF
 // it first moves REF of the repository REPOSITORY back to its parent, as the

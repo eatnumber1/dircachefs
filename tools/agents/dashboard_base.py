@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """What the dashboard and the cost model both read: times, the plan's files.
 
 The parsers of the dispatch ledger, the review findings and the plan README's

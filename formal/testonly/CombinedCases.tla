@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------------------- MODULE CombinedCases -----------------------------
 (***************************************************************************)
 (* Scenario 4, a worse merge inside a red test (F167's guard "results per  *)

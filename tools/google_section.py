@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Prints one section of the pinned Google style guides as Markdown.
 
     bazel run //tools:google_section -- cpp#Header_Files

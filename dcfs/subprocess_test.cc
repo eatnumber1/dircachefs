@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Tests of the helper that runs a program and reads its output, over the
 // programs the guest has (busybox's).
 #include "dcfs/subprocess.h"

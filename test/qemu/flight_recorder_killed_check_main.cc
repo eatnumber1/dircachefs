@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The host side of the flight recorder's kill test
 // (test/qemu/guest/flight_recorder_kill_test.cc), run by run-qemu.sh
 // (--flight-check): the file of a killed run holds the hung task's event

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Host-side test of the flight recorder's check
 // (test/qemu/flight_recorder_check.h): a hand-built stream of a two-CPU guest
 // passes, and each way the stream can fail to be an answer fails with its own

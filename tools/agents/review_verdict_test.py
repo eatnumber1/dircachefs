@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for review_verdict: the records of review verdicts by tree, what
 land makes of them, and the Reviewed-By trailers built from them."""
 

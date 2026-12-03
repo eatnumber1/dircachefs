@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for sbom.py: every pin has an SBOM entry, and the ignore checks."""
 
 import datetime

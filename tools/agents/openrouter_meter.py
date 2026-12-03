@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """OpenRouter's own dollars, not OpenCode's client-side estimate.
 
 API contracts (read 2026-10-24):

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The same-directory RenameObservedAtomic observer oracle in
 // docs/plan/notes/p6-rename-tests-design-2026-10-31.md (T2).
 

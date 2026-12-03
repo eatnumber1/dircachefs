@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for hermetic_home.py, the fixture that keeps the credit ledger
 tests off the real HOME (plan step F633)."""
 

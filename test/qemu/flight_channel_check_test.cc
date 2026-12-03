@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Host-side test of flight_channel_check, the program run-qemu.sh calls for
 // the flight recorder's channel (--qemu-args, --check, both taking the path of
 // the boot's serial log, serial.log for the default boot): the check must fail

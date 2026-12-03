@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """What each role and model costs and delivers, and how the pools stand.
 
 The functions take plain values (ledger rows, foreman's runs, meter readings,

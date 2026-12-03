@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 --------------------------- MODULE reval_no_recheck ---------------------------
 (***************************************************************************)
 (* Known bug: a writable open that shares a read-write backing fd took the *)

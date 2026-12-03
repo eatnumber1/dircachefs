@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Measurement protocol: docs/plan/notes/sync-point-counts-2026-11-07.md, S4.
 #include <bits/time.h>
 #include <fcntl.h>

@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------------- MODULE atime_matrix ----------------------------
 (***************************************************************************)
 (* The access-time designs against the backing mount's options (russ,      *)

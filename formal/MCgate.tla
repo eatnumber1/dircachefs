@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------------- MODULE MCgate -------------------------------
 (***************************************************************************)
 (* The gate model's configurations (MC_gate*.cfg) name the weights of the  *)

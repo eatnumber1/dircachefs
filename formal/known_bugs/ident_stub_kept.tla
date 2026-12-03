@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 -------------------------- MODULE ident_stub_kept ---------------------------
 (***************************************************************************)
 (* Not today's code: a guard against a fix that kept a stub's birth time   *)

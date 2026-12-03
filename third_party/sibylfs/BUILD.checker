@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Overlay for @sibylfs_checker (MODULE.bazel; third_party/sibylfs/README.md):
 # the prebuilt x86_64 binaries of the 2015-10-05 release. The guest runs
 # fs_test_posix (executes a script on a real file system and prints the trace

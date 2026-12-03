@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The flight recorder in a guest that is killed
 // (docs/plan/notes/kernel-tracing-2026-10-31.md, S1.2): a child takes the name
 // dcfs-hung and blocks in a read nobody answers, the test waits until the

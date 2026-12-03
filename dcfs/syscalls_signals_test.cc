@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The wrappers the flight recorder needs (uname, pthread_sigmask, signalfd and
 // pidfd_send_signal) of dcfs/syscalls.h, which dcfs/syscalls_test.cc has the
 // others of.

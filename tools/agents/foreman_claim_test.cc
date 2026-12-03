@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The lane claim of formal/foreman.tla's Admit and Refuse.
 #include "tools/agents/foreman_claim.h"
 

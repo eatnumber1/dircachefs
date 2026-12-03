@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Fixture of //tools/dedup:ir_sim_test: two functions with the same logic
 // under different names, local names and loop spellings, and one unrelated
 // function. Compiled alone, no includes, so the IR holds only these three.

@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 --------------------- MODULE ident_net_no_source_check ---------------------
 (***************************************************************************)
 (* Step 14.10: a start that does not compare the backing's identity with   *)

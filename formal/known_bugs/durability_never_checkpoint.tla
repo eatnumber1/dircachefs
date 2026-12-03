@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------- MODULE durability_never_checkpoint ----------------------
 (***************************************************************************)
 (* Known bug: the code before step 25.28. No sync point checkpointed the   *)

@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------------- MODULE reval -------------------------------
 (***************************************************************************)
 (* The revalidation model: what dcfs reuses across a change of the        *)

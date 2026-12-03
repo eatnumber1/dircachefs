@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tcl 8.6.18's sources and compile definitions, as unix/Makefile.in has them.
 
 The lists are the object lists of unix/Makefile.in (GENERIC_OBJS, OO_OBJS,

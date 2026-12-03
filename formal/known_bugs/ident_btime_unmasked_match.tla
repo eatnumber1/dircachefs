@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 --------------------- MODULE ident_btime_unmasked_match ---------------------
 (***************************************************************************)
 (* UpsertInode copies the statx birth-time field while STATX_BTIME is      *)

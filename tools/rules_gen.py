@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Generates the rule guides and indexes from the rule files.
 
 A rule is one Markdown file, docs/rules/<topic>/<name>.md, with front matter

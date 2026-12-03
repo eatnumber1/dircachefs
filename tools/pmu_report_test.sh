@@ -1,5 +1,5 @@
 #!/bin/bash
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Self-check of .github/ci/pmu.sh (plan step 26.36): over a tree shaped like
 # bazel-testlogs and a fake sysfs, it reports the guest's "pmu:" lines and
 # whether the host has a CPU PMU, in the log and the job summary, and never

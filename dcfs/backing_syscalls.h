@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The backing filesystem's door-guarded syscalls (docs/style.md 1.6b, 1.8):
 // each is `RETURN_IF_ERROR(BackingDoor())` and then the thin call of the same
 // name in dcfs::syscalls, so a poisoned door (backing_door.h) refuses every

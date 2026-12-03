@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The run owner with a backend (foreman_backend.h) that runs a CLI: the
 // opencode backend against a fake `opencode` executable, a script that prints
 // a recorded event stream (testdata/opencode_run_*.jsonl) and records how it

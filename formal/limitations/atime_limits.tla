@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 --------------------------- MODULE atime_limits ---------------------------
 (***************************************************************************)
 (* What step 23.8 does not deliver, stated as checked counterexamples     *)

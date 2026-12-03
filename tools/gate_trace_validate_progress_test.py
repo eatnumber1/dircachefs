@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """A blocked child must not hide the trace validator's current phase.
 
 F941/Main 388: FIFOs place observations before child completion, without a

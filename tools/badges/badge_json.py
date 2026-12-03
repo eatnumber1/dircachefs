@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The endpoint JSON of a README badge (plan step 26.28).
 
   badge_json.py coverage --input <gate output> --baseline <coverage_baseline.txt>

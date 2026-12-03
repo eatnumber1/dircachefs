@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // An object removed while something still refers to it (a process whose
 // working directory is removed, an O_PATH descriptor on a file that is then
 // unlinked) behaves as it does on the backing filesystem, not with ESTALE:

@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------------- MODULE CombinedTwoFixes ----------------------------
 (***************************************************************************)
 (* Scenario 3, two partial fixes: two independent bugs in one test, t1,    *)

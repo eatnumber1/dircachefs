@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------- MODULE lifetime_forget_multi_counted_as_one ----------------
 (***************************************************************************)
 (* A bug the code does not have: each entry of a FORGET_MULTI takes one    *)

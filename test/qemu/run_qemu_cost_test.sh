@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Host-side test of run-qemu.sh's cost report and I/O verdict: CPU time is
 # context, never a verdict (docs/rules/style/load-agnostic-tests.md and
 # docs/rules/style/deciding-measures.md). A fake qemu prints canned serial logs

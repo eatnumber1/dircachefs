@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Count rules: docs/plan/notes/sync-point-counts-2026-11-07.md, sections 1
 // and 4.
 #ifndef TEST_QEMU_GUEST_SYNC_POINT_COUNTS_H_

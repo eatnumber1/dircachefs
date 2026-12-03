@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: MIT */
+/* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 */
 /* Step 26.15: the two ioctls reproduce.sh needs that no stock tool issues.
  *
  *   casefold_helper enable <mountpoint>

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Wake the current dcfs orchestrator from cron.
 
 Usage: wake_orchestrator.py MESSAGE

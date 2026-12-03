@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------------ MODULE land_lock ------------------------------
 (***************************************************************************)
 (* Lands queue for main (tools/agents/land.py; F587).                      *)

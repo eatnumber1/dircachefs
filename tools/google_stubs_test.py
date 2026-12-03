@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Self-check of the Google stub generator (tools/google_stubs.py).
 
 A fixture archive (see pinned_guides_fixture.py) and a fixture audience table

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The banned-symbols gate over //dcfs:main_static (plan step 26.8)."""
 
 import sys

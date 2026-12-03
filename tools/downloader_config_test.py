@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Test of .bazelrc's downloader config (step 25.84): .bazelrc enables
 tools/bazel_downloader.cfg, and the config rewrites libpfm's registry host,
 which did not resolve on 2026-10-21, to downloads.sourceforge.net. Without

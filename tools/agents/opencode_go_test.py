@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for opencode_go.py.
 
 The parsing runs on testdata/opencode_go_status.json, a response recorded from

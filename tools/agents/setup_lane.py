@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Set up a lane for an agent: main fetched, the step branch checked out.
 
     bazel run //tools/agents:setup_lane -- --lane N --branch BRANCH

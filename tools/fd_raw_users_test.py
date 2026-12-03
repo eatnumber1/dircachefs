@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The //dcfs:fd_raw dependents golden.
 
 //dcfs:fd_raw_users (a genquery of the direct dependents of the passkey of

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The instance lock: one instance at a time takes it, a waiter sees it held
 // until the instance lets go, and /proc/locks names its holder. That the
 // umount helper waits for it end to end, killed daemon included, is

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The logic of lane_acceptance, the host-only acceptance check of the lane
 // sandbox (docs/plan/notes/lane-acceptance-2026-10-28.md): what each check
 // asks of a Runner (a way to run a command in the sandbox), how the answers

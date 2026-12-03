@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # dcfs step 11.6: the backing filesystem frozen (FIFREEZE, `testutil fsfreeze`):
 # what blocks, what does not, and what a freeze leaves behind.
 #

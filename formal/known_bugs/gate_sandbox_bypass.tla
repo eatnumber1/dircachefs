@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------ MODULE gate_sandbox_bypass -------------------------
 (***************************************************************************)
 (* Known bug, not the code: a Bazel client in a lane's sandbox (bwrap,     *)

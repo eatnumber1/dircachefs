@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------ MODULE sync_during_mutation ------------------------
 (***************************************************************************)
 (* Known bug: formal/ finding sync_during_mutation (found by this model,  *)

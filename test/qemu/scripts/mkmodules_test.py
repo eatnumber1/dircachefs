@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for mkmodules.py (step 24.2), on a synthetic module tree."""
 
 import gzip

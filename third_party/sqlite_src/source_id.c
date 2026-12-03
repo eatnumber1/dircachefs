@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: MIT */
+/* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0 */
 /* Prints the SQLITE_SOURCE_ID of the amalgamation dcfs itself links. */
 #include <stdio.h>
 

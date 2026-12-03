@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Cold boot from checked-in HEAD, without the caller's configuration.
 
 The contract and slice numbers are in

@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------ MODULE gate_unmetered_heavy ------------------------
 (***************************************************************************)
 (* Known bug, not the code: an invocation the gate does not price that is  *)

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Unit test of testutil waitexit with link-time fakes of
 // pidfd_open and poll.
 

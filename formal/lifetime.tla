@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------------ MODULE lifetime ------------------------------
 (***************************************************************************)
 (* The inode lifetime model: which nodeids the kernel holds, what dcfs    *)

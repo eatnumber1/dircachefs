@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """bash_guard under attack (plan step F798): a PreToolUse hook that crashes
 exits 1, which Claude Code does not treat as a block, so the guard fails
 open. No hook input, however malformed, may raise (gate_adversary.py)."""

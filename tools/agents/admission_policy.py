@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Work claims and the rank they give a job in admission's waiting set.
 
 A claim carries a priority, and optionally an expiry and the follow-up row

@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # dcfs step 12.14: the model's abstraction of the cache database's
 # durability, tested against what SQLite leaves on a disk that reorders
 # writes (formal/README.md, "Abstractions"; formal/dcfs.tla, Commit and

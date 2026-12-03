@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The spool_runner program in a guest: its usage, its lock, one pass over a
 // spool with --once, and a kill of the program in the middle of a merge.
 // GitOperations and the Runner are spool_git_test's and spool_runner_test's;

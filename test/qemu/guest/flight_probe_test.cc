@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What the flight recorder relies on, tried on the pinned kernel in a guest
 // (docs/plan/notes/kernel-tracing-2026-10-31.md, "Flight recorder design" and
 // "Unverified, and open"): a tracefs instance of its own, trace_clock

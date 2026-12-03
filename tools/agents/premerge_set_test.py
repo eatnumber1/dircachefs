@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The set that `bazel test --config=presubmit //...` runs, over the real graph.
 
 A hand-picked pre-merge set (`//tools/...` and

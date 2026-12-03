@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The kernel modules a QEMU test's initramfs carries (step 24.2).
 
 The test kernel is Alpine's linux-virt, whose drivers are mostly modules:

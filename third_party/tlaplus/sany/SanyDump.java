@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Dumps what the pinned TLA+ tools make of a specification, for
 // formal/spec_check: the semantic tree SANY builds of the module and
 // everything it extends, exported by SANY's own XMLExporter code, and what

@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------------ MODULE foreman ------------------------------
 (***************************************************************************)
 (* Lifecycle contract, not a refinement proof. Main receives the user's   *)

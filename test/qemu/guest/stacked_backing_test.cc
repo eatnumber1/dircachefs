@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // dcfs serves a backing the kernel refuses FUSE passthrough for. The kernel
 // refuses per backing file: FUSE_DEV_IOC_BACKING_OPEN fails with ELOOP when
 // the backing filesystem's s_stack_depth is at least the connection's

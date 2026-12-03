@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests of the Tip of the Week citation check (plan step 25.32).
 
 Unit tests run the check over fixture trees; the real-tree test runs it over

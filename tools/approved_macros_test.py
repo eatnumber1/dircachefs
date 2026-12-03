@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The approved macros list and .clang-tidy agree (plan step 25.58).
 
 Arguments: the list (tools/approved_macros.txt), .clang-tidy and

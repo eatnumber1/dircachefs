@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The model's own TLC runs pass the spec checks (plan step 12.27a).
 
 //formal:tlc_runs_query lists every `tlc_test` of //formal (spec, config,

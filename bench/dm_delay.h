@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // A device-mapper "delay" target over a block device, made through the
 // /dev/mapper/control ioctls (the guest has no dmsetup).
 #ifndef DCFS_BENCH_DM_DELAY_H_

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Self-check of the TLA+ spec checks (plan step 12.27a).
 
 Each check of spec_check.py (constants, frame, properties) runs over

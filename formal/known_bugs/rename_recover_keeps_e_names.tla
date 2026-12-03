@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------- MODULE rename_recover_keeps_e_names -------------------
 (***************************************************************************)
 (* Not the code (P6-S7, a premise for RecoveryForgetsDirty's clause for    *)

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Checks a slice of a step branch for test-first evidence (tools/test_first.h):
 //
 //   bazel run //tools:test_first_tool -- --first=REV --last=REV

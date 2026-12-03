@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ----------------------- MODULE fsync_skips_durable_point -----------------------
 (***************************************************************************)
 (* Not the code, and not historical (the 25.28b Opus review's S3): an      *)

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The pinned LLVM distribution with its own sysroot and runtime (7.1b).
 
     llvm_distribution(

@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 -------------------- MODULE sync_born_row_on_file_fsync ---------------------
 (***************************************************************************)
 (* Not the code, and not historical (step 25.28f's second Opus review,     *)

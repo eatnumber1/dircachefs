@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for api_route.py: foreman's api/MODEL route over api_proxy.py (plan
 step F633). A fake upstream and a sentinel key stand in for the network and
 the real key."""

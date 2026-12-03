@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests of diff_coverage_run.py, the one entry point of the diff-coverage
 check: `bazel run //tools/diff_coverage:check -- --base=REV`.
 

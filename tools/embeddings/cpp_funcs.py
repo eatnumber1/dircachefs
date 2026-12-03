@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Extracts function definitions from C++ sources, step 25.27-exp use 0.
 
 There is no clang on this host, so this is a comment- and string-aware

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The choice of a model from a role's available chain entries by each
 entry's loss (F965, Main 431-433).
 

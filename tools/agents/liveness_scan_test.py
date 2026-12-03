@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Tests for liveness_scan: the predicates P1 to P7 over fixture session
 directories and process tables, and the dedup of their findings.
 

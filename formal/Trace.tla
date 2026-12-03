@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------------- MODULE Trace --------------------------------
 (***************************************************************************)
 (* Trace validation: is a recorded run of dcfs a behavior of the model?    *)

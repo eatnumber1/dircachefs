@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Guest test of the trace_pipe_raw decoder on real kernel pages
 // (docs/plan/notes/kernel-tracing-2026-10-31.md, S1.1 test 3): two writers
 // pinned to different vCPUs write known markers to trace_marker spanning

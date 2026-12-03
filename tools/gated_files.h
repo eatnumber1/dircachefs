@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The check of the russ-gated files (plan step 25.62): a range of commits may
 // change a file that only russ may change (tools/gated_files.txt) only if a
 // commit message of the range carries his approval for that file. The coverage

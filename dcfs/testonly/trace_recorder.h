@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #ifndef DCFS_TESTONLY_TRACE_RECORDER_H_
 #define DCFS_TESTONLY_TRACE_RECORDER_H_
 

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Self-check of the banned-symbols gate (plan steps 26.1 and 26.8).
 
 Runs the real checker and the real deny list over a tiny program that calls

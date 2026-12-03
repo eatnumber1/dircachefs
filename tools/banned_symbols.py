@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Banned symbols in the shipped binary (plan step 26.8).
 
 The deny list (banned_symbols.txt) names symbols the shipped binary must not

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The differential oracle of
 // docs/plan/notes/p6-rename-tests-design-2026-10-31.md section 4 (T1): each
 // case builds one fixture twice, in a new directory of the dcfs mount and in a

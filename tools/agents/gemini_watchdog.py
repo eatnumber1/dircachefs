@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Mechanical liveness watchdog for Gemini (Antigravity) subagents.
 
 Harness tool, not part of dcfs; see tools/agents/README.md. Monitors
