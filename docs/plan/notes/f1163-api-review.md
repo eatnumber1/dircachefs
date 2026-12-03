@@ -7,9 +7,10 @@ entry
 (`review_skip`). So the credit's entries in the reviewer chains, such as
 `api/claude-opus-5-5` in `[dcfs-reviewer]` of the maintainer's local chain
 file (`~/.config/dcfs/model_chains.toml`, outside the repository), were
-never picked. The Concierge asked for the row's work on 2026-12-01, with russ's words of that day: "Treat this like any other
-quota pool (agy, nvidia, ollama, etc), and make it fully integrated into
-our tooling." The Concierge's two requirements (not russ's words): the
+never picked. The Concierge asked for the row's work on 2026-12-01,
+with russ's words of that day: "Treat this like any other quota pool
+(agy, nvidia, ollama, etc), and make it fully integrated into our
+tooling." The Concierge's two requirements (not russ's words): the
 forwarder's cap applies to a review as to a worker, and `review_skip`
 goes away with its test. Main put the row next after F1276's cleanup
 (2026-12-01, not russ's words).
