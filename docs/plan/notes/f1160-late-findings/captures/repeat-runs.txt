@@ -1,0 +1,14 @@
+command: bash ~/.cache/dcfs/foreman-13/jobs/F1304/admission.sh
+cwd: /home/russ/Sources/dircachefs
+exit: 0
+date: 2026-12-03T07:56:41-08:00
+---
+total 460
+launched: 90
+run directories: 90
+summary.md written: 0
+processes alive: 0
+last line of each run.log, counted:
+      8 admission's join did not answer within 90 s, which is no answer; not starting.
+     17 waiting as entry ID: Claude week 2 is at 25.0%, over its line of 23.8%: refused; it opens about T
+     65 waiting as entry ID: Claude week 2 is at 26.0%, over its line of 23.8%: refused; it opens about T

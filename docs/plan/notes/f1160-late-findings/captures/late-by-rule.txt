@@ -1,76 +1,24 @@
-command: cat ~/.cache/dcfs/foreman-13/jobs/F1304/classify/verified.md
-cwd: /home/russ/Sources/dircachefs
+command: tail -n +2 docs/plan/notes/f1160-late-findings/late-by-rule.tsv | awk -F'\t' '{r=$3; sub(/^docs\/rules\/[a-z]+\//,"",r); sub(/\.md$/,"",r); if (r ~ /^python-[0-9]/) r="google-python"; n[r]++; c[r" "$4]++; t[$4]++} END {for (r in n) printf "%d %s extend=%d new=%d none=%d not-style=%d\n", n[r], r, c[r" extend"], c[r" new"], c[r" none"], c[r" not-style"]; printf "total extend=%d new=%d none=%d not-style=%d\n", t["extend"], t["new"], t["none"], t["not-style"]}' | sort -k1,1nr -k2
+cwd: /home/russ/Sources/dircachefs/lanes/lane-15
 exit: 0
-date: 2026-12-03T00:18:42-08:00
+date: 2026-12-03T07:57:22-08:00
 ---
-# F1304: the 47 late findings by rule and check (verified)
-
-Draft: Gemini 4 Neon low, workers/f1304-classify/report.md (103k tokens).
-Checked by Knuth against lane-41 at a4317feb2: every cited rule file
-exists; every "existing" claim read in tools/repo_shape.py or
-.github/ci/commit_subjects.sh.
-
-Classes: extend = a check for the rule exists and has a gap that would
-catch it; new = no check, one could be written; none = needs judgment;
-not-style = a correctness finding raised in the style seat.
-
-## Changes to the draft
-
-- F1146 Lb-1: extend, confirmed. comment_source (repo_shape.py:2099)
-  takes no .tla, and tla_comment_lines (:2335) already exists, so
-  long_comment_blocks can read TLA+ comments.
-- F1146 Le-F6: new -> extend. commit_subjects.sh checks subjects, body
-  width and the trailer, not that a body exists; commit-body.md says the
-  body "says why".
-- F1155 Lb-4: new -> extend. python_frozen (:5142) reads tracked .py
-  files only, so five_hour.py.txt escapes it.
-- F1155 Lf-1: extend, confirmed. evidence_from_captures (:4937) checks
-  only files a capture= block quotes, not every file in captures/.
-- F1157 Ld-2: existing -> none. The citation has a version ("v6.18");
-  kernel_citation_form does not check versions, and whether v6.18 is
-  the release read is not checkable.
-- F1149 Ld-2: new -> none, and rule python-style.md -> function-shape.md.
-  python-style.md says nothing of out-parameters; it is the same
-  out-parameter as Lc-3.
-- F1149 Lc-5: kept new (a type checker), but the rule mapping is weak:
-  Google 3.19.8 is about annotating variables, not rebinding parameters.
-- F1149 Lc-2: new, and python-style.md already plans the fix: "a
-  formatter pinned through Bazel joins //tools:format_test in phase 7".
-- F1085 Le-4: new, but no rule says "russ" is lowercase; prose-style.md
-  shows it only by example "(russ, 2026-10-06)". It needs a rule line.
-- F1085 Lc-2: new, but markdown-style.md bounds the width (80) and says
-  nothing of uneven wrap. It needs a rule line before a check.
-- F1155 Lb-1, Lb-2, Lb-3: new (pylint with Google's pylintrc), but they
-  are in the .py.txt file, so a linter sees them only after Lb-4's fix.
-
-## Ranked by rule
-
-| Rule | Count | extend | new | none |
-|---|---|---|---|---|
-| Google Python guide (3.2, 3.4, 3.11, 3.13, 3.16, 3.16.1, 3.18, 3.19.8, 2.2) | 9 | | 8 | 1 |
-| comments-are-facts | 8 | | | 8 |
-| commit-body | 4 | 1 | | 3 |
-| prose-style | 4 | | 2 | 2 |
-| evidence-from-captures | 3 | 1 | 1 | 1 |
-| no-round-narration | 2 | | | 2 |
-| numbers-cite-their-source | 2 | | | 2 |
-| ported-test-names | 2 | | | 2 |
-| where-things-go | 2 | | | 2 |
-| function-shape | 2 | | | 2 |
-| not style (correctness) | 2 | | | |
-| comments-length | 1 | 1 | | |
-| freeze-python | 1 | 1 | | |
-| bazel-comments | 1 | | 1 | |
-| markdown-style | 1 | | 1 | |
-| comments-explain-why | 1 | | | 1 |
-| kernel-citation-form | 1 | | | 1 |
-| report-only-observed | 1 | | | 1 |
-| Total | 47 | 4 | 13 | 28 |
-
-17 of 47 can be mechanized (4 by extending a check, 13 by a new one);
-28 need judgment; 2 are correctness findings.
-
-Within comments-are-facts, 4 of 8 (F1085 Lb-1, Le-1, Le-2, Lg-2) are
-one pattern: prose stating a tracked setting's current value
-(pace_week_pools on/off). A narrow check could flag a line naming a key
-of config/*.toml beside on/off/true/false.
+9 google-python extend=0 new=8 none=1 not-style=0
+8 comments-are-facts extend=0 new=0 none=8 not-style=0
+4 commit-body extend=1 new=0 none=3 not-style=0
+4 prose-style extend=0 new=2 none=2 not-style=0
+3 evidence-from-captures extend=1 new=1 none=1 not-style=0
+2 function-shape extend=0 new=0 none=2 not-style=0
+2 none extend=0 new=0 none=0 not-style=2
+2 no-round-narration extend=0 new=0 none=2 not-style=0
+2 numbers-cite-their-source extend=0 new=0 none=2 not-style=0
+2 ported-test-names extend=0 new=0 none=2 not-style=0
+2 where-things-go extend=0 new=0 none=2 not-style=0
+1 bazel-comments extend=0 new=1 none=0 not-style=0
+1 comments-explain-why extend=0 new=0 none=1 not-style=0
+1 comments-length extend=1 new=0 none=0 not-style=0
+1 freeze-python extend=1 new=0 none=0 not-style=0
+1 kernel-citation-form extend=0 new=0 none=1 not-style=0
+1 markdown-style extend=0 new=1 none=0 not-style=0
+1 report-only-observed extend=0 new=0 none=1 not-style=0
+total extend=4 new=13 none=28 not-style=2

@@ -1,0 +1,48 @@
+change	finding	rule	class	why
+F1085	Lb-1	docs/rules/style/comments-are-facts.md	none	judging whether a docstring states a mutable setting's current value rather than a durable fact requires semantic judgment
+F1085	Lb-2	docs/rules/style/comments-explain-why.md	none	judging whether a comment clearly and accurately describes what a test setup reads requires understanding the code and prose
+F1085	Lc-2	docs/rules/style/markdown-style.md	new	a paragraph-reflow check flagging short orphan lines that fit on the preceding line within 80 columns
+F1085	Ld-1	docs/rules/style/prose-style.md	new	a regex matching adjacent duplicated words (\b(\w+)\s+\1\b) in Markdown prose outside code spans and fences
+F1085	Le-1	docs/rules/style/comments-are-facts.md	none	checking whether a prose claim about a tracked setting's value matches the config file requires semantic understanding
+F1085	Le-2	docs/rules/style/comments-are-facts.md	none	judging whether a TLA+ config comment accurately states why pacing does not apply requires understanding the model and config
+F1085	Le-4	docs/rules/style/prose-style.md	new	a regex matching capitalized \bRuss\b in tracked Markdown prose outside quotes and code
+F1085	Le-5	docs/rules/style/where-things-go.md	none	comparing a prose deletion list in a rule file against a followups TSV row's prose description requires semantic judgment
+F1085	Lf-2	docs/rules/style/comments-are-facts.md	none	deciding whether dates mentioned in prose across changed files refer to the same event and conflict requires semantic judgment
+F1085	Lf-4	docs/rules/style/commit-body.md	none	checking whether a commit body's summary accurately describes what the diff did (reworded vs kept unchanged) requires judgment
+F1085	Lf-5	docs/rules/style/commit-body.md	none	verifying a commit body's universal claim ("every pacing-off line is gone") against the tree requires semantic judgment
+F1085	Lg-2	docs/rules/style/comments-are-facts.md	none	deciding whether a README bullet states a mutable setting's present-tense value without a date requires semantic judgment
+F1085	Lg-4	docs/rules/style/commit-body.md	none	checking whether a commit body accurately describes diff edits (removed vs reworded) requires semantic judgment
+F1146	Lb-1	docs/rules/style/comments-length.md	extend	repo_shape long_comment_blocks: comment_source takes no .tla, though tla_comment_lines exists
+F1146	Lc-F6	docs/rules/process/evidence-from-captures.md	none	matching a prose measurement in a commit body against a TSV row and checking for an unquoted capture requires semantic judgment
+F1146	Le-F1	docs/rules/style/comments-are-facts.md	none	deciding whether two prose cross-references in a TLA+ file and README contradict each other requires reading both
+F1146	Le-F2	docs/rules/style/comments-are-facts.md	none	deciding whether a comment ambiguously names a variable kept by a TLA+ view requires understanding the model
+F1146	Le-F5	docs/rules/style/bazel-comments.md	new	a check flagging a file path token broken across consecutive # comment lines in BUILD files
+F1146	Le-F6	docs/rules/style/commit-body.md	extend	commit_subjects.sh checks subjects, body width and the trailer, not that a body exists
+F1149	Lb-1	docs/rules/google/python-3-2-line-length.md	new	a Python tokenizer check flagging a trailing backslash \ used for explicit line continuation
+F1149	Lb-4	docs/rules/style/numbers-cite-their-source.md	none	judging whether a numeric constant is a domain bound needing a source citation and whether its comment cites one requires judgment
+F1149	Lc-1	docs/rules/google/python-3-18-function-length.md	new	a Python AST check flagging def bodies exceeding 40 lines (with a shrinking allowlist)
+F1149	Lc-2	docs/rules/google/python-3-4-indentation.md	new	a Python formatter check (e.g. yapf or ruff format --check) enforcing consistent closing-paren placement
+F1149	Lc-3	docs/rules/style/function-shape.md	none	deciding whether a mutable parameter is a hidden second output channel vs an intentional sink requires design judgment
+F1149	Lc-5	docs/rules/google/python-3-19-8-typing-variables.md	new	a Python AST or static type check flagging rebinding a function parameter to a different type
+F1149	Lc-6	docs/rules/style/ported-test-names.md	none	verifying whether a test's English name ("after midnight") matches the timestamp scenario in its body requires semantic judgment
+F1149	Lc-7	docs/rules/style/ported-test-names.md	none	judging whether a test name records change history ("before the fix") rather than behavior requires semantic judgment
+F1149	Ld-2	docs/rules/style/function-shape.md	none	the same out-parameter as Lc-3: whether it is a hidden second output is design judgment
+F1155	Lb-1	docs/rules/google/python-3-13-imports-formatting.md	new	a Python AST/linter check flagging multi-module import a, b statements and unused imports
+F1155	Lb-2	docs/rules/google/python-3-11-files-sockets-and-similar-stateful-resources.md	new	a Python AST check flagging open(...) calls outside a with statement
+F1155	Lb-3	docs/rules/google/python-3-16-1-names-to-avoid.md	new	a Python AST check flagging 1-2 character variable names outside allowed loop/comprehension/math contexts
+F1155	Lb-4	docs/rules/style/freeze-python.md	extend	repo_shape python_frozen reads tracked .py files only, so a .py.txt capture escapes it
+F1155	Lb-5	none	not-style	a correctness finding raised in the style seat
+F1155	Ld-1	none	not-style	a correctness finding raised in the style seat
+F1155	Le-2	docs/rules/google/python-2-2-imports.md	new	a Python AST check flagging attribute access mod.other_mod where other_mod is an imported module re-exported on mod
+F1155	Le-3	docs/rules/google/python-3-16-naming.md	none	judging whether a singular variable name (pool) is misleading for a list requires natural-language judgment
+F1155	Le-4	docs/rules/process/evidence-from-captures.md	new	a check verifying that commit hashes cited in a note or its captures exist in the branch's git rev-list history
+F1155	Le-5	docs/rules/style/no-round-narration.md	none	distinguishing review-round narrative from legitimate dated notes or retaken-measurement facts requires semantic judgment
+F1155	Lf-1	docs/rules/process/evidence-from-captures.md	extend	repo_shape evidence_from_captures checks only files a capture= block quotes, not every file in captures/
+F1155	Lf-3	docs/rules/style/prose-style.md	none	judging whether a parenthetical phrase after a full stop is stray or malformed prose requires judgment
+F1155	Lf-4	docs/rules/process/report-only-observed.md	none	verifying whether a prose claim ("only MiniMax has room") contradicts numbers in a capture file requires semantic comprehension
+F1155	Lf-5	docs/rules/style/prose-style.md	none	checking whether a forward prose reference ("quoted after this list") is fulfilled by the following section requires semantic judgment
+F1155	Lf-6	docs/rules/style/no-round-narration.md	none	deciding whether a paragraph narrates ephemeral session access rather than durable findings requires judgment
+F1155	Lf-7	docs/rules/style/comments-are-facts.md	none	deciding whether a comment states a transient test-coverage fact that will go stale requires semantic judgment
+F1155	Lf-8	docs/rules/style/numbers-cite-their-source.md	none	deciding whether a numeric literal is a domain constant needing a citation or named symbol requires semantic judgment
+F1155	Lf-9	docs/rules/style/where-things-go.md	none	deciding whether three prose descriptions duplicate the same behavior specification requires semantic judgment
+F1157	Ld-2	docs/rules/style/kernel-citation-form.md	none	the citation has a version (v6.18); whether it is the release read is not checkable

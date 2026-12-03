@@ -211,13 +211,34 @@ ruling (b)'s third part is meant to stop them.
 
 ## Slicing the style seat (F1304)
 
-Main asked (row F1304) whether a style seat given fewer rules catches more
-of the 47 late findings in round 1. Each change's round-1 style brief was
-run again on `claude-haiku-5-5` with the style rules split by section into
-1, 2, 4 and 8 slices, one seat per slice, counting the union of the seats;
-with ruling (b)'s brief on 8 slices; and, as controls, two plain reruns
-and (b) on one seat. Each cell is one run
-([captures/slices.txt](f1160-late-findings/captures/slices.txt)):
+Main asked on 2026-12-01 (row F1304) whether a style seat given fewer
+rules catches more of the 47 late findings in round 1. Each change's
+round-1 style brief was run again with the style rules split by section
+into 1, 2, 4 and 8 slices, one seat per slice, counting the union of the
+seats; with ruling (b)'s brief on 8 slices; and, as controls, two plain
+reruns and (b) on one seat. Each cell is one run
+([captures/slices.txt](f1160-late-findings/captures/slices.txt)), and
+its labels map to the rows below:
+
+| Label in the capture | Cell | Model |
+|---|---|---|
+| `k1` | 1 seat | claude-haiku-5-5 |
+| `p2`, `p3` | 1 seat, rerun | claude-haiku-5-5 |
+| `k2`, `k4`, `k8` | 2, 4, 8 slices | claude-haiku-5-5 |
+| `hb` | (b), 1 seat | claude-haiku-5-5 |
+| `(b)+k8`, `k8b` | (b), 8 slices | claude-haiku-5-5 |
+| `sonnet (b)`, `sonnetb` | (b), 1 seat | claude-sonnet-5-5 |
+
+The model of each of the 135 runs is in
+[captures/slice-models.txt](f1160-late-findings/captures/slice-models.txt):
+130 answered on `claude-haiku-5-5` and 5 on `claude-sonnet-5-5`; the CLI
+reports one Sonnet run, F1146's, as Sonnet and Haiku both. The Sonnet runs
+are (b)'s brief on one Sonnet seat, run for ruling (b) and scored on the
+same findings.
+The runs are outside the repository, under
+`~/.cache/dcfs/foreman-13/jobs/` (`F1298/haiku`, `F1304/haiku` and
+`F1160-b`), and the scored copies of their reports under
+`lanes/lane-41/.review/f1298/score/`.
 
 | Cell | F1085 | F1146 | F1149 | F1155 | F1157 | Of 47 |
 |---|---|---|---|---|---|---|
@@ -229,23 +250,38 @@ and (b) on one seat. Each cell is one run
 | 8 slices | 2 | 1 | 5 | 3 | 1 | 12 |
 | (b), 1 seat | 2 | 1 | 3 | 0 | 1 | 7 |
 | (b), 8 slices | 3 | 1 | 6 | 5 | 0 | 15 |
+| (b), 1 seat, Sonnet | 2 | 1 | 1 | 1 | 1 | 6 |
 
 Three runs of one brief caught 9, 7 and 3, so one run per cell cannot
-tell a knee from noise, and none is claimed. Main asked for four more
-runs per cell, to report the mean and range, and for the share of each
-cell's findings that are false or duplicates. Those runs wait on the
-Claude week: from 2026-12-01 admission held 82 of them over its line,
-and their waits ended unstarted; the other 8 had no answer from its join.
-Row F1304 holds them open.
+tell a knee from noise, and none is claimed. Main then asked, the same
+day, for four more runs per cell, to report the mean and range, and for
+the share of each cell's findings that are false or duplicates. Four
+more runs of the 23 seats of each change (1 + 2 + 4 + 8, and 8 for (b))
+over five changes are 460 runs. The launcher started 90 and its log
+ends there; none of the 90 ran
+([captures/repeat-runs.txt](f1160-late-findings/captures/repeat-runs.txt)).
+82 ended waiting in admission's queue, refused while the Claude week
+stood over its line, and 8 did not start because admission did not
+answer within 90 s. Row F1304 holds the repeats open.
 
-**The late findings by rule.** Resampling accepts variance, and russ's
-standing rule, relayed by Main for F1304, is that reviews do not sample:
-every rule every time, so mechanize a rule or narrow the slice. So the
-fix this note proposes is the list below: each late finding by the rule
-it breaks, and whether a check could enforce it
-([captures/late-by-rule.txt](f1160-late-findings/captures/late-by-rule.txt);
-a draft by Gemini 4 Neon low, checked by me against the rule files,
-`tools/repo_shape.py` and `.github/ci/commit_subjects.sh`).
+**The late findings by rule.** Main's wording, on 2026-12-01, of what
+Main called russ's standing rule: "reviews must not sample. Every rule
+every time, so mechanize the rule or narrow the slice, never accept
+variance." Resampling accepts variance, so Main asked for this list as
+the fix. russ's own words for it are not on file, and no rule file homes
+it; the nearest is
+[mechanize-rules](/docs/rules/style/mechanize-rules.md). Row F1304
+carries homing it.
+
+Each late finding, the rule it breaks and whether a check could enforce
+it is a row of
+[late-by-rule.tsv](f1160-late-findings/late-by-rule.tsv): `extend` an
+existing check, a `new` one, `none` for judgment, `not-style` for a
+correctness finding. Gemini 4 Neon low drafted it; I checked each row
+against the rule files, `tools/repo_shape.py` and
+`.github/ci/commit_subjects.sh`, and changed eight. The counts by rule
+are derived from it
+([captures/late-by-rule.txt](f1160-late-findings/captures/late-by-rule.txt)):
 
 | Rule | Late | Extend a check | New check | Judgment |
 |---|---|---|---|---|
@@ -254,17 +290,17 @@ a draft by Gemini 4 Neon low, checked by me against the rule files,
 | commit-body | 4 | 1 | | 3 |
 | prose-style | 4 | | 2 | 2 |
 | evidence-from-captures | 3 | 1 | 1 | 1 |
+| function-shape | 2 | | | 2 |
 | no-round-narration | 2 | | | 2 |
 | numbers-cite-their-source | 2 | | | 2 |
 | ported-test-names | 2 | | | 2 |
 | where-things-go | 2 | | | 2 |
-| function-shape | 2 | | | 2 |
+| bazel-comments | 1 | | 1 | |
+| comments-explain-why | 1 | | | 1 |
 | comments-length | 1 | 1 | | |
 | freeze-python | 1 | 1 | | |
-| bazel-comments | 1 | | 1 | |
-| markdown-style | 1 | | 1 | |
-| comments-explain-why | 1 | | | 1 |
 | kernel-citation-form | 1 | | | 1 |
+| markdown-style | 1 | | 1 | |
 | report-only-observed | 1 | | | 1 |
 | Correctness, not style | 2 | | | |
 | Total | 47 | 4 | 13 | 28 |
@@ -276,9 +312,11 @@ a draft by Gemini 4 Neon low, checked by me against the rule files,
   not ask for a body; `python_frozen` reads tracked `.py` files only, so a
   `.py.txt` capture escapes it; `evidence_from_captures` checks only the
   files a `capture=` block quotes.
-- Thirteen by a new one, eight of them a Python linter run on Google's
-  rules. Two need a rule line first (a lowercase "russ", an even wrap),
-  as no rule says either.
+- Thirteen by a new one, eight of them Python tooling on Google's rules:
+  six by a linter, F1149 Lc-5 by a type checker (its rule fits it
+  loosely: Google 3.19.8 is about annotating variables, not rebinding
+  parameters) and F1149 Lc-2 by a formatter. Two need a rule line first
+  (a lowercase "russ", an even wrap), as no rule says either.
 
 28 need judgment and stay with the seat. Half of the comments-are-facts
 eight are one pattern, prose stating a tracked setting's current value
