@@ -177,8 +177,9 @@ absl::Status FillHeldAttrs(Context &ctx, InodeId id, const FileDescriptor &fd,
 // rules judge its offset and length as they would the client's (Linux
 // v7.3-rc7: EINVAL on ext4 and xfs, fs/iomap/direct-io.c:iomap_dio_bio_iter;
 // buffered on btrfs, fs/btrfs/direct-io.c:check_direct_IO; pinned by
-// kernel_facts_test.cc:ODirectPassthroughTest), and returns a short transfer
-// as it is: a second call at the unaligned offset would be refused.
+// test/qemu/guest/kernel_facts_test.cc:ODirectPassthroughTest), and returns a
+// short transfer as it is: a second call at the unaligned offset would be
+// refused.
 enum class FileIo { kBuffered, kDirect };
 
 // Reads up to `size` bytes at `offset` from `fd` (a real, non-O_PATH fd

@@ -706,14 +706,14 @@ class DirCacheFS : private events::Bookkeeping {
 
   // The descriptor a declined READ or WRITE of `open` goes through, given
   // the request's flags (fi.flags, the file's f_flags at the request:
-  // kernel_facts_test.cc:FuseRequestFactsTest). With none of kOwnFdFlags,
-  // the inode's shared descriptor (WriteFd for a write); with some, `open`'s
-  // own, reopened from the shared one with them, the request's access mode
-  // and O_APPEND, as the kernel opens its backing file on the passthrough
-  // path (fs/fuse/passthrough.c:fuse_passthrough_open, Linux v7.3-rc7), and
-  // again when an F_SETFL changed them. The reopen is at the request, so a
-  // backing that refuses it fails the READ or WRITE, not the open
-  // (docs/plan/notes/per-open-flags.md, "A reopen the backing refuses").
+  // test/qemu/guest/kernel_facts_test.cc:FuseRequestFactsTest). With none of
+  // kOwnFdFlags, the inode's shared descriptor (WriteFd for a write); with
+  // some, `open`'s own, reopened from the shared one with them, the request's
+  // access mode and O_APPEND, as the kernel opens its backing file on the
+  // passthrough path (fs/fuse/passthrough.c:fuse_passthrough_open, Linux
+  // v7.3-rc7), and again when an F_SETFL changed them. The reopen is at the
+  // request, so a backing that refuses it fails the READ or WRITE, not the
+  // open (docs/plan/notes/per-open-flags.md, "A reopen the backing refuses").
   absl::StatusOr<std::reference_wrapper<const FileDescriptor>> IoFd(
       OpenFile &open, const BackingFile &backing, int request_flags,
       bool write);
