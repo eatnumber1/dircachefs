@@ -4,9 +4,10 @@ A foreman run's review rounds could not spend the Anthropic API credit:
 `--review-backend` took agy, claude or opencode, and
 `model_chain.py foreman-args --review` passed over every `api/` reviewer
 entry
-(`review_skip`). So the credit's only chain entry, `api/claude-opus-5-5`
-in `[dcfs-reviewer]`, was never picked. The Concierge asked for the row
-on 2026-12-01, with russ's words of that day: "Treat this like any other
+(`review_skip`). So the credit's entries in the reviewer chains, such as
+`api/claude-opus-5-5` in `[dcfs-reviewer]` of the maintainer's local chain
+file (`~/.config/dcfs/model_chains.toml`, outside the repository), were
+never picked. The Concierge asked for the row's work on 2026-12-01, with russ's words of that day: "Treat this like any other
 quota pool (agy, nvidia, ollama, etc), and make it fully integrated into
 our tooling." The Concierge's two requirements (not russ's words): the
 forwarder's cap applies to a review as to a worker, and `review_skip`
@@ -15,9 +16,8 @@ goes away with its test. Main put the row next after F1276's cleanup
 
 ## The change
 
-`foreman.py`'s `--review-backend` takes an API route, a name of
-`API_ROUTES` (`api` today), and `--review-model` must then be
-`ROUTE/MODEL[#EFFORT]`; any other review model is refused, exit 2. Each
+`foreman.py`'s `--review-backend` takes `api`, and `--review-model` must
+then be `api/MODEL[#EFFORT]`; any other review model is refused, exit 2. Each
 review is the one-shot `claude -p` review (`run_claude_review`) on the
 credit, through a forwarder of its own, as an `api/` worker's session
 is:
@@ -36,15 +36,19 @@ is:
 - the review's cost is what the ledger says its route spent, and the
   ledger rows of any session that used the ledger name it as their cost
   source. The ledger is audited once at the end when a worker or a
-  review used it.
+  review used it;
+- the run counts once as unaudited, however many of its sessions are on
+  the credit: at the worker's route when the worker is on it, else at
+  the first review's (`ApiRoute.start(count=...)`). `api_audit` refuses
+  the route after `MAX_UNAUDITED` (3) runs with no Console reading, so a
+  count per route would shut it after one run of a worker and two
+  reviews.
 
-The lane sandbox passes the forwarder's variables in when the reviews
-use the API, as it does for an `api/` worker.
-
-`api_route.model_of` and `effort_of` take the route's prefix, default
-`api/`. Kleinrock is building a second route for the second account's
-credit (`api2/`); it is one more name in `API_ROUTES` and whatever
-`ApiRoute` it needs. Kleinrock was told this shape on 2026-12-01.
+The worker's route and each review's are made by one function,
+`foreman.run_api_route`, and the CLI's environment on the route by one
+method, `ApiRoute.cli_environ`. The lane sandbox passes the forwarder's
+variables in when the reviews use the API, as it does for an `api/`
+worker.
 
 `model_chain.py` drops `review_skip`, `pass_over` and `cmd_pick`'s
 `skip`; `cmd_pick` is as it was before F1152 added them. A reviewer
@@ -52,8 +56,10 @@ chain's `api/` entry is picked like any other, and
 `foreman-args --review` prints `--review-backend api` with the whole
 entry, `#EFFORT` included, as `--review-model`.
 
-The row named three `model_chain` tests to turn. Two are turned
-(`..._picks_an_api_reviewer` and `..._of_api_entries_only_picks_the_first`);
+The row named three `model_chain` tests to turn. Two are turned,
+`tools/agents/model_chain_test.py:test_foreman_args_review_picks_an_api_reviewer`
+and
+`tools/agents/model_chain_test.py:test_foreman_args_review_of_api_entries_only_picks_the_first`;
 the third, `test_review_pick_passes_over_a_non_deciding_api_entry`,
 tested `review_skip` itself and goes with it, under the code commit's
 `Weakens:` trailer.
@@ -93,3 +99,16 @@ their trees unchanged, so each header's tree is still its commit's.
 The branch before the reword is kept in lane 180's repository
 (`~/Sources/dircachefs/lanes/lane-180`) at
 `refs/keep/f1163-api-review/pre-reword-d09718886`.
+
+### A run counts once as unaudited
+
+The review found that each review's route counted the run again. The
+tests ("agents: F1163: tests: a run with API reviews counts once as
+unaudited") fail on the code before the fix
+(`captures/red_unaudited.log`, `foreman_test` alone): a run of an `api/`
+worker and two API reviews counted 3, and a run whose reviews alone are
+on the credit counted 2.
+
+```capture=docs/plan/notes/f1163-api-review/captures/red_unaudited.log
+Executed 1 out of 1 test: 1 fails locally.
+```
