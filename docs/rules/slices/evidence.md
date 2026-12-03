@@ -47,8 +47,8 @@ diffs, tracebacks, test summaries and timings. A report that is not committed
 quotes its capture or names its path, and pastes nothing from memory.
 
 - **The capture.** Made by `tee`, never by hand, save the marking of an old
-  capture below; a capture helper is row F1351, which was not on main on
-  2026-12-03.
+  capture below; a capture helper is to come by row F1351, which was not on
+  main on 2026-12-03.
   Its header records the command, the working directory, the exit status and
   the date. A Bazel test capture also keeps Bazel's own per-target lines in
   its body, which say whether a test ran or was served from the cache
