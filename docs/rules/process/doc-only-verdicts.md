@@ -28,7 +28,11 @@ two clauses, is Main's ruling of 2026-12-02 (row F1329).
 
 A doc-only commit changes only Markdown files (`*.md`) that no tool, test
 or agent reads as input: none under `docs/rules/`, `.claude/` or
-`.opencode/`, no root `CLAUDE.md` or `OPENCODE.md`, none in a `testdata`
+`.opencode/`, no `AGENTS.md`, `CLAUDE.md` or `OPENCODE.md` in any
+directory, none under `docs/plan/efforts/` (whose `AGENTS.md` and
+`README.md` files `tools/agents/live_briefs.py:collect` reads by
+directory, whose `AGENTS.md` files are foremen's standing instructions,
+and where that tool writes the briefs), none in a `testdata`
 directory or named by a `BUILD.bazel` file, none whose path a file under
 `tools/` names (such as `docs/coverage.md`, which
 `tools/diff_coverage/diff_coverage_run.py` reads), and none a file
@@ -76,10 +80,12 @@ FIXES-APPLIED delta read
 ([reviewed slices](/docs/rules/process/reviewed-slices.md) 5a.3), which
 confirms that the commit applies the supplied texts verbatim and nothing
 else; land's check replaces that read (the Concierge's reading,
-2026-12-02, row F1329, which Main accepted the same day). When land's
-check lands, the correctness carry joins the two carries [review-seat
-scheduling](/docs/rules/process/review-seat-scheduling.md) lists (a
-recorded rebase, a mechanical carry) and is an exception to [reviewed
+2026-12-02, row F1329, which Main accepted the same day). When land
+checks a clause (row F1328 or F1329), the MERGE it carries, the
+correctness seat's or the supplied-text one, joins the two carries
+[review-seat scheduling](/docs/rules/process/review-seat-scheduling.md)
+lists (a recorded rebase, a mechanical carry) and is an exception to
+[reviewed
 slices](/docs/rules/process/reviewed-slices.md) 5a.3's "any other change
 needs another round" and to [step
 review](/docs/rules/process/step-review.md)'s verdict on the final tree;
