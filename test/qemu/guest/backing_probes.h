@@ -20,10 +20,10 @@
 
 namespace dcfs {
 
-// The x86-64 page size. PAGE_SHIFT is 12 for 4 KiB pages
-// (arch/Kconfig:1357-1359, Linux v6.18), which x86 offers
-// (arch/x86/Kconfig:274, select HAVE_PAGE_SIZE_4KB); a multiple of every
-// logical block size the test disks have.
+// The x86-64 page size: arch/Kconfig:PAGE_SHIFT is 12 for 4 KiB pages
+// (arch/Kconfig:HAVE_PAGE_SIZE_4KB, which arch/x86/Kconfig:X86 selects,
+// Linux v7.3-rc7); a multiple of every logical block size the test disks
+// have.
 inline constexpr size_t kPage = 4096;
 
 // `dir` and `name` joined by a slash.
@@ -63,7 +63,7 @@ absl::StatusOr<size_t> ResidentPages(std::string_view path, size_t length);
 // `root`, named `name`, and returns its merged directory. nfs_export=on lets
 // dcfs open files by handle. An overlayfs over the test disk has stack depth
 // 1 and gets passthrough; one over that has depth 2, which the kernel refuses
-// (fuse_backing_open, fs/fuse/backing.c:111-114, Linux v7.3-rc7).
+// (fs/fuse/backing.c:fuse_backing_open, Linux v7.3-rc7).
 absl::StatusOr<std::string> Overlay(std::string_view root,
                                     std::string_view name,
                                     std::string_view lower);

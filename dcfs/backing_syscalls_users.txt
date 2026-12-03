@@ -41,6 +41,7 @@
 //test/qemu:flight_channel_sender
 //test/qemu:flight_reader
 //test/qemu:flight_recorder
+//test/qemu:backing_probes
 //test/qemu:guest
 //test/qemu:guest_test_bin
 //test/qemu:kernel_facts_btrfs_commit_lib

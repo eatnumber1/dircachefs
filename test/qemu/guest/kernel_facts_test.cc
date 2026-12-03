@@ -296,14 +296,14 @@ absl::StatusOr<std::vector<std::string>> ClearODirect(
                    CreateSparse(Path(dir, name), O_DIRECT, kSize));
   std::vector<std::string> steps;
   ASSIGN_OR_RETURN(int flags, syscalls::fcntl(fd, F_GETFL));
-  steps.push_back(absl::StrCat("opened with O_DIRECT: ",
-                               YesNo((flags & O_DIRECT) != 0)));
+  steps.push_back(
+      absl::StrCat("opened with O_DIRECT: ", YesNo((flags & O_DIRECT) != 0)));
   steps.push_back(
       absl::StrCat("F_SETFL without O_DIRECT: ",
                    Outcome(syscalls::fcntl(fd, F_SETFL, flags & ~O_DIRECT))));
   ASSIGN_OR_RETURN(int after, syscalls::fcntl(fd, F_GETFL));
-  steps.push_back(absl::StrCat("F_GETFL has O_DIRECT: ",
-                               YesNo((after & O_DIRECT) != 0)));
+  steps.push_back(
+      absl::StrCat("F_GETFL has O_DIRECT: ", YesNo((after & O_DIRECT) != 0)));
   AlignedBuffer buf = MakeAlignedBuffer(kSize);
   steps.push_back(absl::StrCat(
       "pwrite 16 pages: ", Outcome(backing::Pwrite(fd, buf.get(), kSize, 0))));
