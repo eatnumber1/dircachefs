@@ -100,6 +100,13 @@ class EffortTest(unittest.TestCase):
             "Old pool: measured 40.0 points (2 readings, "
             "2026-11-28T00:00:00+00:00 .. 2026-11-28T02:00:00+00:00)"])
 
+    def test_one_invalid_history_row_is_counted_singular(self):
+        self.write("history.json", json.dumps([
+            {"pool": "Lone pool", "when": "bad", "used_pct": 40}]))
+        lines = [line for line in self.report().splitlines()
+                 if "invalid history row" in line]
+        self.assertEqual(lines, ["1 invalid history row skipped."])
+
     def test_invalid_spend_is_not_measured_zero(self):
         self.write("foreman-9.session.json.spend.jsonl", json.dumps({
             "at": "2026-11-28T00:00:00Z", "usd": "bad"}))
