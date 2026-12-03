@@ -1,0 +1,1 @@
+2026-12-02	F1317	5	dcfs-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/process/track-review-findings.md	docs/plan/review-findings/F1317/dcfs-reviewer-3.tsv:1	the none rows of dcfs-reviewer-3 and rules-reviewer-3 drop the note on the process: F1317: subjects that the rw3 reports make and earlier rounds record as a remark	no	fixed 44b8d3f01
