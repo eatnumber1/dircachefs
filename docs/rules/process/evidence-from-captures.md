@@ -11,7 +11,7 @@ slice: [evidence]
 title: Quoted evidence comes from a committed capture
 index: process
 index_order: 145
-index_text: Command output quoted in a committed document is a byte-exact excerpt of a capture file committed beside it, in a fence whose info string is capture=PATH, never retyped; a Bazel capture records whether each test ran or was cached (Main, 2026-11-06, F597); russ, 2026-11-27, row F1250: "One test capture per change" (Church's reading: of the captures that run Bazel tests, at most one failing capture per tests-only commit; none for a change with none, Main's ruling of 2026-12-01); no passing capture of a test land's presubmit runs is committed (russ, 2026-12-02, row F1327: "Ok to dropping the committed passing capture"); that passing captures already committed stay is the Concierge's reading, and that a test presubmit does not run may still have one passing capture is Church's (row F1327); a run that backs another claim the change states (a diagnostic run, a mutation red), its header marked purpose: diagnostic, is not counted, and evidence is never deleted to satisfy the count (Main's reading and ruling, 2026-12-01, row F1332).
+index_text: Command output quoted in a committed document is a byte-exact excerpt of a capture file committed beside it, in a fence whose info string is capture=PATH, never retyped; a Bazel capture records whether each test ran or was cached (Main, 2026-11-06, F597); russ, 2026-11-27, row F1250: "One test capture per change" (Church's reading: of the captures that run Bazel tests, at most one failing capture per tests-only commit; none for a change with none, Main's ruling of 2026-12-01); no passing capture of a test land's presubmit runs is committed (russ, 2026-12-02, row F1327: "Ok to dropping the committed passing capture"); that passing captures already committed stay is the Concierge's reading, and that a test presubmit does not run may still have one passing capture is Church's reading and Main's ruling (2026-12-03, row F1327); a run that backs another claim the change states (a diagnostic run, a mutation red), its header marked purpose: diagnostic, is not counted, and evidence is never deleted to satisfy the count (Main's reading and ruling, 2026-12-01, row F1332).
 ---
 
 **Command output quoted in a committed document is copied, byte for byte,
@@ -53,8 +53,9 @@ quotes its capture or names its path, and pastes nothing from memory.
   passes, so a committed passing capture proves nothing land does not). A
   large or enormous test, such as an xfstests batch, is not run by the
   presubmit, so the premise does not reach it: a change may commit one
-  passing capture of such tests, as the clause allowed before row F1327
-  (Church's reading, 2026-12-03, row F1327). Of the tests-only
+  passing capture of such tests, as the clause allowed before row F1327,
+  since nothing else shows that they passed (Church's reading and Main's
+  ruling, 2026-12-03, row F1327). Of the tests-only
   commits, a slice's first
   ([reviewed slices](/docs/rules/process/reviewed-slices.md) 5a.1), each a
   fix round adds (3a), each a split adds (3a) may have its one failing
