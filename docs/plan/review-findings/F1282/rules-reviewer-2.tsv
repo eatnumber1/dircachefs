@@ -1,0 +1,1 @@
+2026-12-01	F1282	2	rules-reviewer/claude-opus-5-5/default	blocker	docs		docs/rules/process/scheduling-principles.md:63	Landing ranking.tsv makes principles 1, 9, 10 and 11 and F1198's clause false, and the interim writer and the file's order are homed only in the plan README	no	fixed f126656a9

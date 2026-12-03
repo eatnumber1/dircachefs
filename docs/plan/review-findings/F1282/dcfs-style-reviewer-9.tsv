@@ -1,0 +1,1 @@
+2026-12-02	F1282	9	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	docs	docs/rules/process/docs-are-code.md	docs/plan/efforts/tooling/AGENTS.md:3-4	Line 3 says each fact has one home and this file links it, but the idle-ruling section copies Main's ruling and links nothing that homes it	no	fixed 036ded1b0

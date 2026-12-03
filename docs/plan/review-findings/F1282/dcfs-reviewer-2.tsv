@@ -1,0 +1,2 @@
+2026-11-30	F1282	2	dcfs-reviewer/claude-opus-5-5/default	blocker	docs		docs/plan/followups/F1247.tsv:1	The scope line names 'rename and docstring cases' the row never defines, and the Main ruling and its date have no source in the tree	no	fixed 0ee72dda3
+2026-11-30	F1282	2	dcfs-reviewer/claude-opus-5-5/default	blocker	docs		docs/plan/efforts/tooling/AGENTS.md:52	The design note is a bare path in backticks, so its date sits outside any link and the rewritten prompt would fail the check row F1283 specifies	could	fixed 048c708ef

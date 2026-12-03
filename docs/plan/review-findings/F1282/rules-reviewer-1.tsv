@@ -1,0 +1,2 @@
+2026-12-01	F1282	1	rules-reviewer/claude-opus-5-5/default	blocker	docs		docs/rules/process/read-tool-not-bash.md:10	The title bans every Bash read while the body names only cat, sed and head, so the coverage of tail, less, grep and git show is untellable	could	fixed bbd9b0446
+2026-12-01	F1282	1	rules-reviewer/claude-opus-5-5/default	blocker	docs		docs/plan/efforts/README.md:59-60	The section restates the rule beside its link in wider words, not Bash for all of Bash, and every foreman prompt reads this section	no	fixed bbd9b0446

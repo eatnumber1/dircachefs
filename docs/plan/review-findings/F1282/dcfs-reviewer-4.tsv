@@ -1,0 +1,1 @@
+2026-12-01	F1282	4	dcfs-reviewer/claude-opus-5-5/default	blocker	commit-hygiene		commit:0ee72dda3	The Corrections line names 4738461e4 as the commit that said priority_classes.toml orders rows, but that text came from 3143135fa	no	fixed a6d6266b3
