@@ -100,6 +100,7 @@
 #include "fuse_kernel.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/backing_probes.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -124,53 +125,6 @@ const std::string &Native() {
   static const absl::NoDestructor<std::string> kNative(
       absl::StrCat(Src(), "/native"));
   return *kNative;
-}
-// The x86-64 page size. PAGE_SHIFT is 12 for 4 KiB pages
-// (arch/Kconfig:1357-1359, Linux v6.18), which x86 offers
-// (arch/x86/Kconfig:274, select HAVE_PAGE_SIZE_4KB).
-constexpr size_t kPage = 4096;
-
-std::string Path(std::string_view dir, std::string_view name) {
-  return absl::StrCat(dir, "/", name);
-}
-
-// "-1 EINVAL"-style text for a syscall result.
-template <typename T>
-std::string Outcome(const absl::StatusOr<T> &result) {
-  if (result.ok()) return absl::StrCat(*result);
-  int err = StatusToErrno(result.status());
-  if (err == EINVAL) return "-1 EINVAL";
-  return absl::StrCat("-1 errno ", err);
-}
-
-// A page-aligned buffer holding a recognisable pattern, for O_DIRECT.
-using AlignedBuffer = std::unique_ptr<char[], decltype(&std::free)>;
-
-AlignedBuffer MakeAlignedBuffer(size_t size) {
-  // chosen: the letters a to z, so that the pattern repeats every 26 bytes.
-  constexpr size_t kLetters = 26;
-  AlignedBuffer buf(static_cast<char *>(std::aligned_alloc(kPage, size)),
-                    &std::free);
-  for (size_t i = 0; i < size; ++i) {
-    buf[i] = static_cast<char>('a' + (i % kLetters));
-  }
-  return buf;
-}
-
-// The number of pages of `path`'s first `length` bytes that are in its page
-// cache. mincore(2) on a file mapping reports page cache residency and a
-// mapping makes no page resident until it is touched, so nothing here changes
-// the answer.
-absl::StatusOr<size_t> ResidentPages(std::string_view path, size_t length) {
-  ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_RDONLY));
-  ASSIGN_OR_RETURN(
-      void *map, syscalls::mmap(nullptr, length, PROT_READ, MAP_SHARED, fd, 0));
-  absl::Cleanup unmap = [&] { syscalls::munmap(map, length).IgnoreError(); };
-  absl::FixedArray<unsigned char> vec(length / kPage);
-  RETURN_IF_ERROR(syscalls::mincore(map, length, vec.data()));
-  size_t resident = 0;
-  for (unsigned char page : vec) resident += page & 1;
-  return resident;
 }
 
 // Creates a `size`-byte sparse file at `path` and opens it with `flags` (a
@@ -226,9 +180,9 @@ absl::StatusOr<std::vector<std::string>> DirectIoSession(
   steps.push_back(
       absl::StrCat("pread 8192 at 0: ",
                    Outcome(backing::Pread(fd, in.get(), 2 * kPage, 0))));
-  steps.push_back(absl::StrCat(
-      "read back equals written: ",
-      std::memcmp(in.get(), out.get(), 2 * kPage) == 0 ? "yes" : "no"));
+  steps.push_back(
+      absl::StrCat("read back equals written: ",
+                   YesNo(std::memcmp(in.get(), out.get(), 2 * kPage) == 0)));
   steps.push_back(absl::StrCat(
       "pwrite 4096 at 1: ", Outcome(backing::Pwrite(fd, out.get(), kPage, 1))));
   steps.push_back(absl::StrCat(
@@ -343,13 +297,13 @@ absl::StatusOr<std::vector<std::string>> ClearODirect(
   std::vector<std::string> steps;
   ASSIGN_OR_RETURN(int flags, syscalls::fcntl(fd, F_GETFL));
   steps.push_back(absl::StrCat("opened with O_DIRECT: ",
-                               (flags & O_DIRECT) != 0 ? "yes" : "no"));
+                               YesNo((flags & O_DIRECT) != 0)));
   steps.push_back(
       absl::StrCat("F_SETFL without O_DIRECT: ",
                    Outcome(syscalls::fcntl(fd, F_SETFL, flags & ~O_DIRECT))));
   ASSIGN_OR_RETURN(int after, syscalls::fcntl(fd, F_GETFL));
   steps.push_back(absl::StrCat("F_GETFL has O_DIRECT: ",
-                               (after & O_DIRECT) != 0 ? "yes" : "no"));
+                               YesNo((after & O_DIRECT) != 0)));
   AlignedBuffer buf = MakeAlignedBuffer(kSize);
   steps.push_back(absl::StrCat(
       "pwrite 16 pages: ", Outcome(backing::Pwrite(fd, buf.get(), kSize, 0))));

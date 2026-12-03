@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: MIT
+#include "test/qemu/guest/backing_probes.h"
+
+#include <fcntl.h>
+#include <sys/mman.h>
+
+#include <cstddef>
+#include <cstdlib>
+#include <string>
+#include <string_view>
+
+#include "absl/cleanup/cleanup.h"
+#include "absl/container/fixed_array.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/syscalls.h"
+#include "test/qemu/guest/guest.h"
+
+namespace dcfs {
+
+std::string Path(std::string_view dir, std::string_view name) {
+  return absl::StrCat(dir, "/", name);
+}
+
+std::string YesNo(bool b) { return b ? "yes" : "no"; }
+
+AlignedBuffer MakeAlignedBuffer(size_t size) {
+  // chosen: the letters a to z, so that the pattern repeats every 26 bytes.
+  constexpr size_t kLetters = 26;
+  AlignedBuffer buf(static_cast<char *>(std::aligned_alloc(kPage, size)),
+                    &std::free);
+  for (size_t i = 0; i < size; ++i) {
+    buf[i] = static_cast<char>('a' + (i % kLetters));
+  }
+  return buf;
+}
+
+absl::StatusOr<size_t> ResidentPages(std::string_view path, size_t length) {
+  ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_RDONLY));
+  ASSIGN_OR_RETURN(
+      void *map, syscalls::mmap(nullptr, length, PROT_READ, MAP_SHARED, fd, 0));
+  absl::Cleanup unmap = [&] { syscalls::munmap(map, length).IgnoreError(); };
+  absl::FixedArray<unsigned char> vec(length / kPage);
+  RETURN_IF_ERROR(syscalls::mincore(map, length, vec.data()));
+  size_t resident = 0;
+  for (unsigned char page : vec) resident += page & 1;
+  return resident;
+}
+
+absl::StatusOr<std::string> Overlay(std::string_view root,
+                                    std::string_view name,
+                                    std::string_view lower) {
+  const std::string upper = absl::StrCat(root, "/", name, "_upper");
+  const std::string work = absl::StrCat(root, "/", name, "_work");
+  std::string merged = absl::StrCat(root, "/", name);
+  RETURN_IF_ERROR(Mkdir(upper));
+  RETURN_IF_ERROR(Mkdir(work));
+  RETURN_IF_ERROR(Mkdir(merged));
+  const std::string options =
+      absl::StrCat("lowerdir=", lower, ",upperdir=", upper, ",workdir=", work,
+                   ",index=on,nfs_export=on");
+  RETURN_IF_ERROR(
+      backing::Mount("overlay", merged, "overlay", 0, options.c_str()));
+  return merged;
+}
+
+}  // namespace dcfs

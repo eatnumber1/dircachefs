@@ -32,12 +32,9 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
-#include "absl/cleanup/cleanup.h"
-#include "absl/container/fixed_array.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -46,11 +43,11 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
-#include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/backing_probes.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -58,60 +55,6 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::testing::ElementsAre;
-
-// chosen: one 4 KiB page (PAGE_SHIFT 12, arch/Kconfig:HAVE_PAGE_SIZE_4KB, which
-// x86 selects), a multiple of every logical block size the test disks have.
-constexpr size_t kPage = 4096;
-
-std::string Path(std::string_view dir, std::string_view name) {
-  return absl::StrCat(dir, "/", name);
-}
-
-std::string YesNo(bool b) { return b ? "yes" : "no"; }
-
-// A syscall's result as text: the value (yes or no for a bool), or the
-// errno's name.
-template <typename T>
-std::string Outcome(const absl::StatusOr<T> &result) {
-  if (!result.ok()) {
-    return absl::StrCat("-1 ",
-                        ErrnoToErrorName(StatusToErrno(result.status())));
-  }
-  if constexpr (std::is_same_v<T, bool>) {
-    return YesNo(*result);
-  } else {
-    return absl::StrCat(*result);
-  }
-}
-
-// A page-aligned buffer holding a recognisable pattern, for O_DIRECT.
-using AlignedBuffer = std::unique_ptr<char[], decltype(&std::free)>;
-
-AlignedBuffer MakeAlignedBuffer(size_t size) {
-  // chosen: the letters a to z, so that the pattern repeats every 26 bytes.
-  constexpr size_t kLetters = 26;
-  AlignedBuffer buf(static_cast<char *>(std::aligned_alloc(kPage, size)),
-                    &std::free);
-  for (size_t i = 0; i < size; ++i) {
-    buf[i] = static_cast<char>('a' + (i % kLetters));
-  }
-  return buf;
-}
-
-// The number of pages of `path`'s first `length` bytes that are in its page
-// cache: mincore(2) of a mapping that nothing touches, so the check makes no
-// page resident itself.
-absl::StatusOr<size_t> ResidentPages(std::string_view path, size_t length) {
-  ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_RDONLY));
-  ASSIGN_OR_RETURN(
-      void *map, syscalls::mmap(nullptr, length, PROT_READ, MAP_SHARED, fd, 0));
-  absl::Cleanup unmap = [&] { syscalls::munmap(map, length).IgnoreError(); };
-  absl::FixedArray<unsigned char> vec(length / kPage);
-  RETURN_IF_ERROR(syscalls::mincore(map, length, vec.data()));
-  size_t resident = 0;
-  for (unsigned char page : vec) resident += page & 1;
-  return resident;
-}
 
 // Whether `path` has a dirty page in its page cache (cachestat(2)).
 absl::StatusOr<bool> HasDirtyPages(std::string_view path) {
@@ -310,25 +253,6 @@ absl::StatusOr<std::vector<std::string>> SyncWrites(const Where &where) {
   return steps;
 }
 
-// Mounts an overlayfs of `lower` over a fresh upper layer under `root`, named
-// `name`, as stacked_backing_test.cc does, and returns its merged directory.
-absl::StatusOr<std::string> Overlay(std::string_view root,
-                                    std::string_view name,
-                                    std::string_view lower) {
-  std::string upper = absl::StrCat(root, "/", name, "_upper");
-  std::string work = absl::StrCat(root, "/", name, "_work");
-  std::string merged = absl::StrCat(root, "/", name);
-  RETURN_IF_ERROR(Mkdir(upper));
-  RETURN_IF_ERROR(Mkdir(work));
-  RETURN_IF_ERROR(Mkdir(merged));
-  std::string options =
-      absl::StrCat("lowerdir=", lower, ",upperdir=", upper, ",workdir=", work,
-                   ",index=on,nfs_export=on");
-  RETURN_IF_ERROR(
-      backing::Mount("overlay", merged, "overlay", 0, options.c_str()));
-  return merged;
-}
-
 enum class IoPath { kPassthrough, kDeclined };
 
 // A backing for `path` under `root`, dcfs mounted over it, and where a
@@ -381,11 +305,6 @@ class Served {
   Where served_;
   std::unique_ptr<DcfsMount> mount_;
 };
-
-// What libfuse logs for the passthrough registration the kernel refused with
-// ELOOP (strerror(ELOOP)), as stacked_backing_test.cc checks.
-constexpr std::string_view kRefusal =
-    "passthrough_open: Too many levels of symbolic links";
 
 // The tests are TEST_F, one per path, rather than TEST_P over IoPath: gtest's
 // TEST_P makes TestBody public, which misc-override-with-different-visibility

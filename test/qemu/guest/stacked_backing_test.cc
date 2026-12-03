@@ -29,6 +29,7 @@
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/backing_probes.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -36,30 +37,6 @@ namespace {
 
 using ::testing::HasSubstr;
 using ::testing::Not;
-
-// What libfuse logs for the ioctl that failed with ELOOP (strerror(ELOOP)).
-constexpr std::string_view kRefusal =
-    "passthrough_open: Too many levels of symbolic links";
-
-// Mounts an overlayfs of `lower` (a directory) over a fresh upper layer under
-// `root`, named `name`, and returns its merged directory. nfs_export=on lets
-// dcfs open files by handle.
-absl::StatusOr<std::string> Overlay(std::string_view root,
-                                    std::string_view name,
-                                    std::string_view lower) {
-  const std::string upper = absl::StrCat(root, "/", name, "_upper");
-  const std::string work = absl::StrCat(root, "/", name, "_work");
-  std::string merged = absl::StrCat(root, "/", name);
-  RETURN_IF_ERROR(Mkdir(upper));
-  RETURN_IF_ERROR(Mkdir(work));
-  RETURN_IF_ERROR(Mkdir(merged));
-  const std::string options =
-      absl::StrCat("lowerdir=", lower, ",upperdir=", upper, ",workdir=", work,
-                   ",index=on,nfs_export=on");
-  RETURN_IF_ERROR(
-      backing::Mount("overlay", merged, "overlay", 0, options.c_str()));
-  return merged;
-}
 
 // The same operations on a file under `dir`, and what each one answered: a
 // write, a fallocate that extends the file, a punched hole, a truncate and
