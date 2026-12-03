@@ -8,7 +8,10 @@ away from Alpine."
 
 ## Answer
 
-Neither package that moved has a regression, and busybox plays no part.
+The native failure is not a package regression, and busybox plays no part. Of
+the packages that moved (report.md lists them), only linux-virt was tested:
+the linux-virt swap below changed the dcfs result and not the native one, and
+no busybox applet runs in the step.
 
 - **Native (no dcfs), the test fails on both kernels.** The guest's libc,
   Alpine v3.24's musl 1.2.6-r3, implements `pwrite()` and `pwritev()` as
@@ -128,19 +131,11 @@ $XFS_IO_PROG -a -c "pwrite -S 0x61 0 10" \
 ```
 
 Each failing run's diff is the same. This is from
-[g130-native-ext4-6.18.66.log](captures/g130-native-ext4-6.18.66.log), with
-the runner's `xfstests:   > ` prefix taken off each line:
+[g130-native-ext4-6.18.66.log](captures/g130-native-ext4-6.18.66.log):
 
-```text
- Append test
- wrote 10/10 bytes at offset 0
- XXX Bytes, X ops; XX:XX:XX.X (XXX YYY/sec and XXX ops/sec)
--00000000:  61 70 70 65 6e 64 20 74 6f 20 6d 65 0a 61 61 61  append.to.me.aaa
--00000010:  61 61 61 61 61 61 61  aaaaaaa
--read 23/24 bytes at offset 0
-+00000000:  61 61 61 61 61 61 61 61 61 61 6d 65 0a  aaaaaaaaaame.
-+read 13/24 bytes at offset 0
-```
+The diff is the `Append test` hunk of that capture: the expected 23 bytes
+(`append to me` then ten `a`) against 13 bytes (`aaaaaaaaaame.`).
+
 
 The 13 bytes "append to me\n" are written correctly, and then the 10 bytes
 of 0x61 land at offset 0 instead of offset 13.
@@ -170,28 +165,9 @@ xfs_io writes the data, through libc. Alpine's musl is
 with the host's objdump. It shows this in
 [musl-1.2.6-r3-pwrite.objdump.log](captures/musl-1.2.6-r3-pwrite.objdump.log):
 
-```text
-   6bad3:	6a 20                	push   $0x20
-   6bad5:	bf 48 01 00 00       	mov    $0x148,%edi
-   ...
-   6bae5:	e8 4c ab ff ff       	call   66636 <tcsetwinsize+0x10f>
-   6baea:	5e                   	pop    %rsi
-   6baeb:	5f                   	pop    %rdi
-   6baec:	83 f8 a1             	cmp    $0xffffffa1,%eax
-   6baef:	74 0f                	je     6bb00 <pwrite+0x6e>
-   6baf1:	83 f8 da             	cmp    $0xffffffda,%eax
-   6baf4:	74 0a                	je     6bb00 <pwrite+0x6e>
-   ...
-   6bb02:	be 03 00 00 00       	mov    $0x3,%esi
-   6bb07:	89 ef                	mov    %ebp,%edi
-   6bb09:	e8 5e 6e fd ff       	call   4296c <fcntl>
-   6bb0e:	f6 c4 04             	test   $0x4,%ah
-   6bb11:	75 36                	jne    6bb49 <pwrite+0xb7>
-   ...
-   6bb28:	bf 12 00 00 00       	mov    $0x12,%edi
-```
+The disassembly is in the capture, from offset 6bad3 to 6bb28 of `pwrite`.
 
-Reading the excerpt:
+Reading it:
 
 - Syscall 0x148 is 328, which is `pwritev2` in
   `arch/x86/entry/syscalls/syscall_64.tbl` (Linux v7.3-rc7: "328 64
@@ -316,9 +292,9 @@ are about append (the first is quoted whole in
 
   The one number in the captures that bears on the grant is in the `COST`
   line, the same in both dcfs runs:
-  `dcfs_writes=6 dcfs_write_bytes=8192`. These are not FUSE WRITE requests. They are the
-  block I/O charged to the cgroup of the processes that run dcfs's code,
-  read from its `io.stat` (`test/qemu/guest/cost_lib.sh:cost_cgroup_io`;
+  `dcfs_writes=6 dcfs_write_bytes=8192`. These are not FUSE WRITE requests.
+  They are the block I/O charged to the cgroup of the processes that run
+  dcfs's code, read from its `io.stat` (`test/qemu/guest/cost_lib.sh:cost_cgroup_io`;
   `test/qemu/README.md`, "I/O of the disks"). That dcfs wrote anything
   fits the `DirCacheFS::Write` path, and so counts against passthrough.
   But generic/130 asks for more than 6.5 MB of writes (one `pwrite`
@@ -341,22 +317,12 @@ out.
 ## (d) The split
 
 A busybox applet swap does not apply, because no applet runs in the step.
-The split that separates the two packages is the linux-virt swap above: it
-moves the kernel and its modules together and keeps busybox r32 and the
-rest of the userland. coreutils was not needed for it.
+The split that separates linux-virt from busybox is the linux-virt swap
+above: it moves the kernel and its modules together and keeps busybox r32
+and the rest of the userland. coreutils was not needed for it.
 
 ## Corrections to report.md
 
-- report.md says the newer packages came with "the fetch of 2026-12-01
-  21:34". Output bases on this machine first show linux-virt 6.18.66-r0 in a
-  fetch of 2026-12-01 00:02, still with busybox-static 1.37.0-r31. busybox
-  r32 first shows in a fetch of 05:13 (the mtimes of each base's
-  `resolved.json`).
-- report.md says "Which of the two packages causes it, and the change in it,
-  is not yet named". The linux-virt swap changed only the dcfs result, and
-  a kernel change that would explain it is named above, as a hypothesis.
-  The native failure is musl's. musl did not move: it is 1.2.6-r3 in the
-  bases fetched 2026-11-24, 2026-11-30 and 2026-12-01.
 - The exclusion commit d0b93c56b has the subject "exclude generic/130, it
   fails natively on 6.18.66". It also fails natively on 6.18.65.
 

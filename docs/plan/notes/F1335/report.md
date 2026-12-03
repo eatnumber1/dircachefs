@@ -13,11 +13,14 @@ and g130-native-ext4-6.18.66.log, so dcfs does not cause it.
 
 ## What changed outside the tree
 
-The Alpine packages follow the branch v3.24, so the fetch of 2026-12-01
-21:34 got newer ones than the fetch of 2026-11-28 that the F1131 passing
-run used. Comparing every package of the resolved.json of each
-alpine_package repository in the two output bases (these files are
-outside the tree), these changed and no other:
+The Alpine packages follow the branch v3.24, so a later fetch got newer
+ones than the fetch of 2026-11-28 that the F1131 passing run used.
+Compared, package by package, are the resolved.json files of every
+alpine_package repository in two Bazel output bases under
+`~/.cache/bazel/_bazel_russ/` (outside the tree and not captured):
+`78421544cb2185fc8a80191305c3f3a3` (written 2026-11-28, lane-59's) and
+`6d0a27399d80a230edb65e8c99be9233` (written 2026-12-01 21:35, lane-74's).
+These changed and no other:
 
 - linux-virt 6.18.65-r0 to 6.18.66-r0
 - busybox-static 1.37.0-r31 to 1.37.0-r32
@@ -54,8 +57,10 @@ These runs were made in lane-74 and are scratch, not evidence here:
 
 ## Not run
 
-- A shard 6 run at a8e506f34 beside the F1131 capture: the capture does
-  not record the kernel version, so the digests cannot be compared.
+- A shard 6 run at a8e506f34, the main commit the F1131 xfstests capture
+  was taken at, to compare the guest image and kernel digests of the
+  two runs: that capture does not record the kernel version, so they
+  cannot be compared.
 - The investigation's own unknowns are listed in it.
 
 ## Reproducer
@@ -77,12 +82,15 @@ file system. russ, 2026-12-02, via Brooks: "Please have an agent
 investigate the generic/130 failure. If necessary we can exempt it only
 until we move away from Alpine". That is permission for an exemption
 only if necessary and only until the move, not a ruling that it stands.
-The investigation (2026-12-03) found the cause in Alpine's musl, so the
-exemption is necessary while the guest is Alpine; the comment says so
-and states the condition. Row F1338 (Brooks's, the choice of Alpine)
-lists it as a test to re-enable at the switch; that row is not in this
-tree.
+The investigation (2026-12-03) found the cause in Alpine's musl. Brooks
+judged the exemption necessary on 2026-12-03, on that finding, because
+the cause is the guest's libc and not dcfs, and the Alpine package set
+cannot be pinned (his message of that day: the exclusion stays "until
+we leave Alpine", with the musl cause). The comment states the
+condition. Row F1338 (Brooks's, the choice of Alpine) lists it as a
+test to re-enable at the switch; that row is not in this tree.
 
-Whether dcfs without passthrough opens the backing file with the
-caller's `O_APPEND` and so appends where a native `RWF_NOAPPEND` write
-does not is row F1348 (owner Ritchie; not in this tree).
+Open: dcfs keeps `O_APPEND` on the backing file it opens (investigation
+(c)). Whether a write that asks for no append then appends when
+passthrough is not granted is row F1348, owned by Ritchie; that row is
+not in this tree.
