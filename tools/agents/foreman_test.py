@@ -6248,6 +6248,25 @@ class ClaudeBackendTest(unittest.TestCase):
         self.assertEqual([s["cost_source"] for s in sessions],
                          [api_route.SOURCE] * 2)
 
+    def test_a_run_with_api_reviews_counts_once_as_unaudited(self):
+        # api_audit.MAX_UNAUDITED counts runs: a worker and two reviews on
+        # the API are one run, as a run of an api/ worker alone is. The
+        # first review's defects make a second.
+        self.assertEqual(self._api_review_run(
+            env=self._defects(), model="api/claude-opus-5-5",
+            api_options={"audit": lambda ledger: (1, "cannot audit")}), 0)
+
+        self.assertEqual(len(self._api_calls()), 3)
+        self.assertEqual(api_audit.load(self.ledger)["unaudited"], 1)
+
+    def test_a_run_with_only_api_reviews_counts_once_as_unaudited(self):
+        self.assertEqual(self._api_review_run(
+            env=self._defects(),
+            api_options={"audit": lambda ledger: (1, "cannot audit")}), 0)
+
+        self.assertEqual(len(self._api_calls()), 3)
+        self.assertEqual(api_audit.load(self.ledger)["unaudited"], 1)
+
     def test_a_refusing_credit_refuses_an_api_review_run_before_it_starts(
             self):
         err = io.StringIO()
