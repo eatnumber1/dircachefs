@@ -187,7 +187,7 @@ gap: admission | formal/admission_one_slot.tla models the limit on running jobs,
 # sweeps and the runs they start read, rewrite and remove.
 # formal/deferred_record.tla models one record: its job starts at most once.
 deferred_launch | tools/agents/deferred_launch.py | formal/deferred_record.tla | -
-gap: deferred_launch | deferred_launch.py emits no events a trace spec could replay; //tools/agents:foreman_test and //tools/agents:deferred_launch_test drive a record's removal against its writes
+gap: deferred_launch | deferred_launch.py emits no events a trace spec could replay; //tools/agents:deferred_launch_test checks that sweep, cancel, update_reason and remove hold the folder's lock (deferred_launch.LOCK), and //tools/agents:foreman_test runs two reruns' removals of one record
 
 # The admission reservation ledger: one JSON file rewritten under a flock at
 # every check. formal/admission_holder_release.tla models the release of a

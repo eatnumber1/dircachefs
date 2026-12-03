@@ -45,9 +45,10 @@ the first removal finds it, whatever the number of runs.
   removal. The lock spans the load, so in the code no removal comes
   between a load and the write that follows it, and the writes make no
   check of their own: every behaviour of the code is one of this
-  variant's in which each write follows its load at once and finds the
-  record there. The variant allows more, a removal between a load and
-  its write, and the invariants hold there too. So the removal is the
+  variant's in which no removal comes between a write and the load
+  before it, so each write finds the record there. The variant allows
+  more, a removal between a load and its write, and the invariants hold
+  there too. So the removal is the
   one step that decides: of the runs that pass, the first to remove the
   record starts the job, and no write brings the record back.
 - `"sweepWriteBack"` writes the sweep's claim from the copy the sweep
