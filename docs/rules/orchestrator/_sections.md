@@ -224,14 +224,12 @@ is dropped (`foreman.py:main`). The entry's flags:
 Add `--review ROLE` (usually `dcfs-reviewer`) to print also
 `--review-backend` and `--review-model` of the reviewer that `pick ROLE`
 chooses: foreman refuses an agy review of a claude or opencode worker with no
-`--review-model`. The pick passes over an `api/` entry of the reviewer chain,
-with a line on stderr, since foreman runs no review on the API (until F1163
-adds an api review backend). Exit 2 means the entry is not valid, an unknown
-`--role` was named, or, with `--review`, an unknown role, a role with no chain
-or an unreadable chain file; with `--review`, exit 3 means the reviewer
-chain is exhausted, or its
-`models` are all `api/` entries, even beside a `non_deciding` entry that is
-not.
+`--review-model`. An `api/` reviewer prints `--review-backend api` and its
+whole entry, `#EFFORT` included, as `--review-model`: foreman runs that review
+on the API credit. Exit 2 means the entry is not valid, an unknown `--role` was
+named, or, with `--review`, an unknown role, a role with no chain or an
+unreadable chain file; with `--review`, exit 3 means the reviewer chain is
+exhausted.
 
 ### Claude Code features
 
