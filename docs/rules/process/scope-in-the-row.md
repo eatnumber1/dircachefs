@@ -9,7 +9,7 @@ order: 30
 layout: block
 title: A finding that widens a change's scope widens its row
 index: process
-index_order: 103
+index_order: 104
 index_text: When a review finding pulls a new invariant or file into a change's scope, the author adds it to the change's row in the same fold, so a search of rows for that file finds it (Main's ruling, 2026-12-02, row F1334).
 ---
 
