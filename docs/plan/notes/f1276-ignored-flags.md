@@ -107,9 +107,10 @@ nothing" was reworded to carry its `Weakens:` trailer; it is kept at
 `refs/keep/f1276-ignored-flags/pre-reword-659003d82` in lane 29's
 repository, and the branch on 853ac68c5 with every commit since at
 `refs/keep/f1276-ignored-flags/pre-land-rebase-3597a958a`. The branch
-was then rebased onto main at 73662f929, so the tree of each commit here
-also holds main's changes since 853ac68c5; `land.py`'s gates run the
-tests at the tip that lands.
+was then rebased onto main to land, first at 73662f929 (that tip kept
+at `refs/keep/f1276-ignored-flags/pre-land-rebase-b85dd38f2`) and again
+at 6f6914dcc, so the tree of each commit here also holds main's changes
+since 853ac68c5; `land.py`'s gates run the tests at the tip that lands.
 
 The code commit deletes six tests of the flags (three in
 `foreman_test`, three in `foreman_session_test`): five asserted that a
