@@ -105,9 +105,10 @@ the sanitizer configurations (the same section says why).
 
 generic/130 is in `xfstests.excluded` because its Append test fails with no
 dcfs on this guest's Alpine (docs/plan/notes/F1335/report.md). It is due back
-either at the Alpine switch (row F1338) or when an xfstests or xfsprogs release
-fixes it, whichever is first; the upstream ledger entry is row 2 of
-docs/plan/notes/upstream-patches.md.
+either at the Alpine switch (row F1338) or when the xfstests pin moves to a
+release that passes it (step 6 below), whichever is first; the upstream ledger
+entry is row 2 of docs/plan/notes/upstream-patches.md, and row F1356 owns
+choosing the upstream.
 
 ## What is left out, and the tests it turns into "not run"
 
@@ -183,9 +184,10 @@ Declared in `MODULE.bazel` (`http_archive` `xfstests`).
    with `helpers.bzl`: add the ones that need nothing beyond libc, say in the
    README's table what the others cost).
 6. Rerun generic/130 without its exclusion (see "The runtime"): if it passes,
-   delete it from `xfstests.excluded`. Run `//test/qemu:stress_short_test_ext4` (the set of features fsx disables
-   in `guest/stress.sh` may change), `//test/qemu:sqlite_durability_test`
-   (replay-log's options) and the three xfstests suites
+   delete it from `xfstests.excluded`. Run `//test/qemu:stress_short_test_ext4`
+   (the set of features fsx disables in `guest/stress.sh` may change),
+   `//test/qemu:sqlite_durability_test` (replay-log's options) and the three
+   xfstests suites
    (`xfstests_test_ext4`, `_xfs`, `_btrfs`). New tests change what runs: the
    gate then reports each test that is new in the group list as an unlisted
    failure or "not run"; list them with their reasons in
