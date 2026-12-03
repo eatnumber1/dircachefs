@@ -16,16 +16,22 @@ Neither package that moved has a regression, and busybox plays no part.
   writes at offset 0 even though the file is open with `O_APPEND`. musl was
   1.2.6-r3 throughout the window, and generic/130 fails natively on
   6.18.65 as it does on 6.18.66.
-- **Through dcfs, the result changed with the kernel.** Linux 6.18.66
-  carries "backing-file: pass RWF_NOAPPEND to synchronous writes"
-  (dcd0f4b14395, upstream afa735786a89). dcfs writes through FUSE
-  passthrough, and passthrough writes go through `fs/backing-file.c`. Up to
-  6.18.65, that path dropped `RWF_NOAPPEND`, so the backing file, opened
-  with `O_APPEND`, appended. The test passed through dcfs because of that
-  kernel bug. On 6.18.66 dcfs writes at offset 0, as native ext4 does. The
-  kernel A/B below shows that the kernel moved the result. That this commit
-  is the change inside the kernel rests on its changelog message, the only
-  one in 6.18.66 about this path; its 6.18.y diff was not read.
+- **Through dcfs, the result changed with the linux-virt package.** Linux
+  6.18.66 carries "backing-file: pass RWF_NOAPPEND to synchronous writes"
+  (dcd0f4b14395, upstream afa735786a89). dcfs asks for FUSE passthrough. In
+  the local Linux tree (v7.3-rc7, not 6.18.y), a `pwritev2` syscall builds
+  a synchronous kiocb, and a passthrough write takes the synchronous branch
+  of `fs/backing-file.c`, the branch that this commit fixes (paths and symbols
+  under (c)). Up to 6.18.65, that branch dropped `RWF_NOAPPEND`, so the
+  backing file, opened with `O_APPEND`, appended. The test passed through
+  dcfs because of that kernel bug. On 6.18.66 dcfs writes at offset 0, as
+  native ext4 does. The A/B below swaps the whole linux-virt package, so the
+  kernel or its modules (`fuse.ko` among them) moved the result. Unverified:
+  that the same path holds in 6.18.y (its source was not read), that dcfs
+  was granted passthrough in these runs (the captures do not show dcfs's
+  log), and that this commit is the change (it rests on the commit's
+  changelog message, the only one in 6.18.66 about this path; its 6.18.y
+  diff was not read).
 
 dcfs now does what the backing does
 ([behave like the backing](/docs/rules/design/behave-like-backing.md)).
@@ -44,8 +50,18 @@ cmdline of `xfstests_dev_native_test_*` (native) or `xfstests_dev_test_*`
 `xfstests_run=generic/130 xfstests_timeout=120` (plus `xfstests_native=1`
 for native) for the runs and reverted afterwards, never committed. The
 userland in every run is this lane's Alpine fetch of 2026-12-01 21:35
-(busybox-static 1.37.0-r32, musl 1.2.6-r3, xfsprogs 7.0.1-r0). Only the
-kernel varies. The 6.18.65 runs use
+(busybox-static 1.37.0-r32, musl 1.2.6-r3, xfsprogs 7.0.1-r0). What varies
+is the whole linux-virt package: the kernel and its modules. The guest's
+modules come from the same repository: the genrule
+`//test/qemu:modules_ext4_fuse_virtio_blk_cpio` (made by `modules_cpio` in
+`test/qemu/modules.bzl`) packs the ext4, fuse and virtio_blk modules from
+`//third_party/linux:package`, whose source is `@alpine_linux_virt//:root`
+(`third_party/linux/BUILD.bazel`), and the native 6.18.65 capture shows
+that genrule rebuilt. So the modules, `fuse.ko` among them, are a second
+variable beside the kernel image; the A/B does not separate them. The
+notes of the 6.18.65 captures say "only the kernel moved back"; read that
+as the whole linux-virt repository (captures are not edited). busybox and
+the rest of the userland stay at r32. The 6.18.65 runs use
 `--override_repository=alpine_linux_virt=<dir>`, where `<dir>` is the
 `alpine_linux_virt` repository that another output base fetched on
 2026-11-30 at 18:22. Its `BUILD.bazel` is identical to today's, and its
@@ -66,10 +82,31 @@ Every failure is the same Append diff (quoted under (a)). The dcfs pass on
 run, on ext4 only. xfs and btrfs were not rerun here; report.md has them
 failing natively on 6.18.66.
 
+Three captures (native on both kernels, dcfs on 6.18.66) carry
+`run-qemu.sh: load-starved` (host CPU pressure 28 % to 37 % of the wall)
+and end `== RESULT: PASS [load-starved] ==`. That line, like Bazel's
+`PASSED`, is the dev target's exit, which is 0 even when a test fails
+(each capture has `code: 0`). The verdicts in the table come from each
+capture's `xfstests: generic/130 pass|fail` line and its
+`xfstests.sh: SUMMARY` line, and every failure is a content diff, not a
+timeout (`timeout=0`). The load could slow a run but not change the bytes
+read back, so the verdicts do not rest on timing.
+
 ## (a) The step, its diff and the binary
 
-The test is `tests/generic/130` of the xfstests in the `@xfstests`
-http_archive (read from this lane's output base). The Append test runs:
+Where the sources outside the repository were read:
+
+- xfstests v2026.05.17 (the `xfstests` http_archive of `MODULE.bazel`, with
+  the repository's patch applied), read as Bazel extracted it, under
+  `external/+http_archive+xfstests/` in this lane's output base.
+- Alpine's packages, read the same way, under
+  `external/+alpine_package+<name>/root/` in that output base.
+- Linux, read in a local clone checked out at v7.3-rc7 (`git describe`).
+  That is not 6.18.y, the guest's kernel: every kernel citation below is
+  to v7.3-rc7.
+
+The test is `tests/generic/130` of xfstests v2026.05.17. The Append test is
+the block that begins `echo "Append test"`:
 
 ```bash
 echo "Append test"
@@ -103,20 +140,23 @@ The step runs these programs:
   `#! /bin/bash`, from Alpine's bash 5.3.9-r1.
 - `xfs_io`: xfsprogs 7.0.1-r0, `/usr/sbin/xfs_io`. `objdump -T` lists
   `pwrite`, `pwritev` and `pwritev2` among its undefined (libc) symbols.
-- `_filter_xfs_io_unique` (`common/filter`): `common_line_filter`, which is
-  perl, piped into `_filter_xfs_io`, which is `sed`. sed is Alpine's GNU sed
+- `common/filter:_filter_xfs_io_unique` (xfstests v2026.05.17):
+  `common/filter:common_line_filter`, which is perl, piped into
+  `common/filter:_filter_xfs_io`, which is `sed`. sed is Alpine's GNU sed
   4.9-r2.
 
 No busybox applet runs in the step. The image puts busybox at
 `/bin/busybox` "with a link for every applet that no Alpine package
-supplies" (the docstring of `test/qemu/scripts/mkxfstests_rootfs.py`;
-`stage_busybox` skips every name already in `bin`, `sbin`, `usr/bin` or
-`usr/sbin`). bash, perl, sed and xfsprogs are all Alpine packages of
-`alpine_xfstests_tools` (`MODULE.bazel`).
+supplies" (the module docstring of
+`test/qemu/scripts/mkxfstests_rootfs.py`;
+`test/qemu/scripts/mkxfstests_rootfs.py:stage_busybox` skips every name
+already in `bin`, `sbin`, `usr/bin` or `usr/sbin`). bash, perl, sed and
+xfsprogs are all Alpine packages of the `alpine_xfstests_tools` repository
+that `MODULE.bazel` declares.
 
-xfs_io writes the data, through libc. Alpine's musl
-(`root/lib/ld-musl-x86_64.so.1` of `alpine_xfstests_tools`, disassembled with
-the host's objdump) shows this in
+xfs_io writes the data, through libc. Alpine's musl is
+`root/lib/ld-musl-x86_64.so.1` of `alpine_xfstests_tools`, disassembled
+with the host's objdump. It shows this in
 [musl-1.2.6-r3-pwrite.objdump.log](captures/musl-1.2.6-r3-pwrite.objdump.log):
 
 ```text
@@ -143,10 +183,10 @@ the host's objdump) shows this in
 Reading the excerpt:
 
 - Syscall 0x148 is 328, which is `pwritev2` in
-  `arch/x86/entry/syscalls/syscall_64.tbl` ("328 64 pwritev2
-  sys_pwritev2", Linux v7.3-rc7). It is called with one iovec and the flag
-  0x20, which is `RWF_NOAPPEND` in `include/uapi/linux/fs.h` ("per-IO
-  negation of O_APPEND", Linux v7.3-rc7).
+  `arch/x86/entry/syscalls/syscall_64.tbl` (Linux v7.3-rc7: "328 64
+  pwritev2 sys_pwritev2"). It is called with one iovec and the flag 0x20,
+  which is `include/uapi/linux/fs.h:RWF_NOAPPEND` ("per-IO negation of
+  O_APPEND").
 - If the call fails with -95 (`EOPNOTSUPP`) or -38 (`ENOSYS`), the code
   runs `fcntl(fd, F_GETFL)`. On an `O_APPEND` fd (0x400) it returns
   `EOPNOTSUPP`; otherwise it calls syscall 0x12, `pwrite64`.
@@ -191,8 +231,9 @@ from commit b52cea3aa8201f39769a614bd1a3d422eafc8a1c. The page does not show
 the diff.
 
 The diff no longer matters for this failure. No busybox applet runs in the
-Append step (see (a)). The kernel-only A/B in the table kept busybox at r32,
-yet dcfs passes on 6.18.65 and fails on 6.18.66, and native fails on both.
+Append step (see (a)). The linux-virt A/B in the table (kernel and modules)
+kept busybox at r32, yet dcfs passes on 6.18.65 and fails on 6.18.66, and
+native fails on both.
 
 ## (c) Linux 6.18.65 to 6.18.66
 
@@ -223,25 +264,52 @@ and `pwrite` finds two commits about append:
   `FUSE_CAP_PASSTHROUGH`, and `DirCacheFS::MakeBackingFile` gets a
   `backing_id` from `req.PassthroughOpen`), and it opens the backing file
   with the caller's `O_APPEND`: `DirCacheFS::OpenInode` keeps
-  `fi.flags & (O_ACCMODE | O_APPEND)`. In the local tree, Linux v7.3-rc7,
-  `fs/backing-file.c` still defines `BACKING_IOCB_MASK` as
-  `(IOCB_NOWAIT | IOCB_HIPRI | IOCB_DSYNC | IOCB_SYNC | IOCB_APPEND)`,
-  without the flag, so that tree predates the fix. The 6.18.y diff of the
-  commit was not read, only its changelog message.
+  `fi.flags & (O_ACCMODE | O_APPEND)` and leaves `fi.direct_io` at 0.
+
+  That a passthrough `pwritev2` is a synchronous write, read in Linux
+  v7.3-rc7 (not 6.18.y):
+
+  - `fs/read_write.c:sys_pwritev2` (`SYSCALL_DEFINE6(pwritev2, ...)`)
+    calls `do_pwritev`, then `vfs_writev`, then `do_iter_readv_writev`.
+    That function calls `init_sync_kiocb`, whose initializer leaves
+    `ki_complete` zero (`include/linux/fs.h:init_sync_kiocb`), then
+    `kiocb_set_rw_flags`, then the file's `write_iter`.
+  - On a FUSE file, `fs/fuse/file.c:fuse_file_write_iter` calls
+    `fuse_passthrough_write_iter` when the file has a passthrough backing
+    file and is neither DAX nor `FOPEN_DIRECT_IO`. That function
+    (`fs/fuse/passthrough.c:fuse_passthrough_write_iter`) calls
+    `backing_file_write_iter` with `iocb->ki_flags`.
+  - `fs/backing-file.c:do_backing_file_write_iter` tests
+    `is_sync_kiocb(iocb)`, which is `ki_complete == NULL`
+    (`include/linux/fs.h:is_sync_kiocb`). On that branch it calls
+    `vfs_iter_write` with `iocb_to_rw_flags(flags)`, which keeps only the
+    bits of `fs/backing-file.c:BACKING_IOCB_MASK`:
+    `(IOCB_NOWAIT | IOCB_HIPRI | IOCB_DSYNC | IOCB_SYNC | IOCB_APPEND)`,
+    without the flag, so this tree predates the fix. The asynchronous
+    branch sets the new kiocb's `ki_flags` to the caller's flags instead.
+
+  Not read: the same functions in 6.18.y, and the commit's 6.18.y diff;
+  only its changelog message was read. The captures do not show whether
+  the kernel granted dcfs passthrough in these runs (`DirCacheFS::Init`
+  logs it, but that log is not in the test output). If
+  it was not granted, the write took `DirCacheFS::Write` (see
+  "Left unknown"), and this commit would not explain the dcfs half.
 - b41dab714052, "coda: honor the append state of each write": this touches
   coda only.
 
 No other commit matched. The changelog shows commit messages, not diffs, so
 a commit whose message names none of these terms would not have been found.
-The kernel A/B shows that native ext4 behaves the same on both kernels, so
-no such commit changes the native result. For the dcfs result, an unmatched
-commit acting with or instead of dcd0f4b14395 is not ruled out.
+The linux-virt A/B shows that native ext4 behaves the same on both
+kernels, so no such commit changes the native result. For the dcfs result,
+an unmatched commit acting with or instead of dcd0f4b14395 is not ruled
+out.
 
 ## (d) The split
 
 A busybox applet swap does not apply, because no applet runs in the step.
-The split that separates the two packages is the kernel swap above: it moves
-the kernel alone and keeps busybox r32. coreutils was not needed for it.
+The split that separates the two packages is the linux-virt swap above: it
+moves the kernel and its modules together and keeps busybox r32 and the
+rest of the userland. coreutils was not needed for it.
 
 ## Corrections to report.md
 
@@ -265,7 +333,17 @@ the kernel alone and keeps busybox r32. coreutils was not needed for it.
   guest was not checked against an older musl.
 - The call xfs_io 7.0.1 makes (see (a)): source not read.
 - Behaviour under glibc was not run. The guest has no glibc userland.
-- The 6.18.y diff of dcd0f4b14395 was not read.
+- The 6.18.y diff of dcd0f4b14395 was not read, nor the 6.18.y
+  passthrough write path. The synchronous path under (c) was read in
+  v7.3-rc7 only.
+- Whether dcfs was granted passthrough in these runs: its log line is not
+  in the captures.
+- Whether the kernel image or the modules of linux-virt (`fuse.ko` among
+  them) carry the change: the A/B swaps both together. In Linux v7.3-rc7,
+  `fs/Makefile` builds `backing-file.o` only under `CONFIG_FS_STACK`, which
+  `fs/Kconfig` declares as a `bool`, so the fixed file would sit in the
+  image, not in `fuse.ko`. That was not checked in 6.18.y or in Alpine's
+  config.
 - One question for dcfs is outside this step and untested. In the fallback,
   non-passthrough path (`dcfs/dir_cache_fs.cc:DirCacheFS::Write`, reached
   only when passthrough was not granted), the backing fd is opened with the
