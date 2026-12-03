@@ -1,0 +1,57 @@
+command: awk -v re=O_APPEND|IOCB_APPEND|RWF_|kiocb|generic_write_checks|f_iocb_flags|read_write[.]c|ki_pos|i_size|pwrite function flush() { if (buf != "") printf "%d: %s\n%d: %s\n%d: %s\n%s\n", n, c, n + 4, s, n + 6, u, buf; buf = "" } /^commit / { flush(); c = $0; n = NR } NR == n + 4 { s = $0 } NR == n + 6 { u = $0 } $0 ~ re && NR != n + 4 { buf = buf NR ": " $0 "\n" } END { flush() } .review/cl66/ChangeLog-6.18.66
+cwd: /home/russ/Sources/dircachefs/lanes/lane-74
+code: 0
+date: 2026-12-03T00:21:05-08:00
+note: F1335 investigation: the search of ChangeLog-6.18.66 cited in investigation.md (c); each matching commit's commit line, subject and upstream line, then its matching lines, with line numbers
+---
+11125: commit b41dab7140528ed820090e2f03782dc676521088
+11129:     coda: honor the append state of each write
+11131:     commit 87ea037a9166a5842356ce68e3585fc6e756603b upstream.
+11133:     coda_open() adds O_APPEND to the container file's f_flags after it has
+11134:     been opened, without updating its cached f_iocb_flags. An O_APPEND write
+11138:     Pass RWF_APPEND or RWF_NOAPPEND to vfs_iter_write() according to the
+11139:     incoming IOCB_APPEND state. This also honors changes made with F_SETFL
+
+11815: commit dcd0f4b14395ad9a0e102d8da5d2765d17e43ed0
+11819:     backing-file: pass RWF_NOAPPEND to synchronous writes
+11821:     commit afa735786a89bde4959db52f20e3579de54ec740 upstream.
+11823:     pwritev2() with RWF_NOAPPEND ignores the offset and appends the data on
+11824:     an overlayfs or FUSE passthrough file that was opened with O_APPEND, and
+11833:     The flag works for the file that the user opened: kiocb_set_rw_flags()
+11834:     clears IOCB_APPEND in the write's kiocb. It also copies RWF_NOAPPEND
+11835:     into ki_flags, as it does with every RWF_ flag.
+11842:     vfs_iter_write(), which sets up a new kiocb for the backing file. That
+11843:     kiocb starts out with IOCB_APPEND set. vfs_iter_write() is only given
+11844:     the flags of the user's kiocb that are in BACKING_IOCB_MASK, and
+11845:     RWF_NOAPPEND is not one of them. So nothing clears IOCB_APPEND again,
+11848:     An asynchronous write reuses the flags of the user's kiocb and is not
+11851:     Reproduced by calling pwritev2() with RWF_NOAPPEND at offset 0, on an
+11852:     overlayfs file and on a FUSE passthrough file opened with O_APPEND: the
+11855:     Fix this by adding RWF_NOAPPEND to BACKING_IOCB_MASK.
+11857:     Fixes: 73fa7547c70b ("vfs: add RWF_NOAPPEND flag for pwritev2")
+
+24429: commit eb58cce05d6f3d32adbd2e339084a5f2d52d7816
+24433:     fs: reject negative offsets for SEEK_DATA and SEEK_HOLE in default_llseek()
+24435:     [ Upstream commit 7a5783cfac71b3c12e7fb1c2894dd4538d57d513 ]
+24438:     the signed loff_t offset directly against inode->i_size:
+24440:             if (offset >= inode->i_size) {
+24449:             offset = inode->i_size;
+24453:     default_llseek() to update file->f_pos and return inode->i_size instead of
+24458:     Read the inode size once via i_size_read(inode) after acquiring the inode
+
+24526: commit 22916b61e6df80c4b85a3771ad49dde262aa5d6c
+24530:     iov_iter: take an unsigned long segment count in import_iovec()
+24532:     [ Upstream commit 965e5e451146a19f69523fbcbc73d07e401a3775 ]
+24549:     pwritev(), process_vm_readv(), process_vm_writev() and vectored aio
+
+27267: commit 01a81e1de660c69e8ec699c5cce16984ce8bc940
+27271:     block: partitions: reject GPT entries with starting_lba > ending_lba
+27273:     [ Upstream commit 7e3801d12ebabaa3db6e2685ccc80b6e6f6d1ff7 ]
+27287:     the signed i_size, which turns negative.
+
+31867: commit 8674ea44a73310632e8426048cad02df7762feda
+31871:     btrfs: fix fiemap merging compressed extents
+31873:     [ Upstream commit 980fbbd041ac2538fdbe7cfda4253dfc28fdcad1 ]
+31894:       xfs_io -f -c "pwrite 0 128K" $MNT/foo
+31905:       xfs_io -c "pwrite 128K 128K" $MNT/foo
+

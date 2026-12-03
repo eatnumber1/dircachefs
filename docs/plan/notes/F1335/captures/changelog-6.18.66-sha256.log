@@ -1,0 +1,8 @@
+command: sha256sum .review/cl66/ChangeLog-6.18.66 .review/ChangeLog-6.18.66.txt
+cwd: /home/russ/Sources/dircachefs/lanes/lane-74
+code: 0
+date: 2026-12-03T00:20:39-08:00
+note: F1335 investigation: sha256 of today's fetch and of the earlier scratch copy that was searched
+---
+5f7cc688fd1f27e2213b5a4e6332e4171af7f5a73b843e150e99d61301b7951a  .review/cl66/ChangeLog-6.18.66
+5f7cc688fd1f27e2213b5a4e6332e4171af7f5a73b843e150e99d61301b7951a  .review/ChangeLog-6.18.66.txt

@@ -1,0 +1,27 @@
+command: curl -sS -D - -o .review/cl66/ChangeLog-6.18.66 https://cdn.kernel.org/pub/linux/kernel/v6.x/ChangeLog-6.18.66
+cwd: /home/russ/Sources/dircachefs/lanes/lane-74
+code: 0
+date: 2026-12-03T00:20:37-08:00
+note: F1335 investigation: fetch the 6.18.66 stable changelog; response headers, body saved to .review/cl66
+---
+HTTP/2 200 
+server: nginx
+content-type: text/plain; charset=utf-8
+last-modified: Mon, 30 Nov 2026 12:10:21 GMT
+x-frame-options: DENY
+x-content-type-options: nosniff
+referrer-policy: same-origin
+content-security-policy: default-src 'self' *.kernel.org; img-src https: data:
+accept-ranges: bytes
+age: 11838
+date: Thu, 03 Dec 2026 08:20:37 GMT
+via: 1.1 varnish
+x-served-by: cache-pao-kpao1770037-PAO
+x-cache: HIT
+x-cache-hits: 0
+x-timer: S1796286037.073700,VS0,VE1
+vary: Accept-Encoding
+strict-transport-security: max-age=31557600
+alt-svc: h3=":443";ma=86400,h3-29=":443";ma=86400,h3-27=":443";ma=86400
+content-length: 1691025
+

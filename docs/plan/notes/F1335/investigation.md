@@ -16,31 +16,42 @@ Neither package that moved has a regression, and busybox plays no part.
   writes at offset 0 even though the file is open with `O_APPEND`. musl was
   1.2.6-r3 throughout the window, and generic/130 fails natively on
   6.18.65 as it does on 6.18.66.
-- **Through dcfs, the result changed with the linux-virt package.** Linux
-  6.18.66 carries "backing-file: pass RWF_NOAPPEND to synchronous writes"
-  (dcd0f4b14395, upstream afa735786a89). dcfs asks for FUSE passthrough. In
-  the local Linux tree (v7.3-rc7, not 6.18.y), a `pwritev2` syscall builds
-  a synchronous kiocb, and a passthrough write takes the synchronous branch
-  of `fs/backing-file.c`, the branch that this commit fixes (paths and symbols
-  under (c)). Up to 6.18.65, that branch dropped `RWF_NOAPPEND`, so the
-  backing file, opened with `O_APPEND`, appended. The test passed through
-  dcfs because of that kernel bug. On 6.18.66 dcfs writes at offset 0, as
-  native ext4 does. The A/B below swaps the whole linux-virt package, so the
-  kernel or its modules (`fuse.ko` among them) moved the result. Unverified:
-  that the same path holds in 6.18.y (its source was not read), that dcfs
-  was granted passthrough in these runs (the captures do not show dcfs's
-  log), and that this commit is the change (it rests on the commit's
-  changelog message, the only one in 6.18.66 about this path; its 6.18.y
-  diff was not read).
+- **Through dcfs, the result changed with the linux-virt package. Why is a
+  hypothesis.** Observed: generic/130 passes through dcfs on 6.18.65 and
+  fails on 6.18.66 with the native diff. The A/B below swaps the whole
+  linux-virt package, so the kernel or its modules (`fuse.ko` among them)
+  moved the result.
+
+  The hypothesis: Linux 6.18.66 carries "backing-file: pass RWF_NOAPPEND
+  to synchronous writes" (dcd0f4b14395, upstream afa735786a89). dcfs asks
+  for FUSE passthrough. In the local Linux tree (v7.3-rc7, not 6.18.y), a
+  `pwritev2` syscall builds a synchronous kiocb, and a passthrough write
+  takes the synchronous branch of `fs/backing-file.c`, the branch that this
+  commit fixes (paths and symbols under (c)). Up to 6.18.65 that branch
+  dropped `RWF_NOAPPEND`, so the backing file, opened with `O_APPEND`,
+  appended, and the test passed through dcfs because of the kernel bug.
+
+  Not shown: that the kernel granted dcfs passthrough in these runs. The
+  captures lack dcfs's log line that says whether it was granted. Both dcfs
+  captures carry `dcfs_writes=6 dcfs_write_bytes=8192` in their `COST`
+  line: dcfs's own processes wrote to the disks. Until a run logs the
+  grant, that counter stands as evidence against the hypothesis (what it
+  measures, and why it does not settle the question, is under (c)). Also
+  unverified: that the same path holds in 6.18.y (its source was not read),
+  and that this commit is the change (it rests on the commit's changelog
+  message, the only one in 6.18.66 about this path; its 6.18.y diff was not
+  read).
 
 dcfs now does what the backing does
 ([behave like the backing](/docs/rules/design/behave-like-backing.md)).
 The expected output of generic/130 assumes that a positional write to an
 `O_APPEND` file appends. musl's `pwrite` does not do that. Pinning
-linux-virt to 6.18.65 would bring shard 6 back to green only through the
-kernel bug. This is not a kernel regression, so there is no upstream kernel
-report to write. The exemption fits russ's "until we move away from Alpine":
-the cause is Alpine's libc. I did not run the test under another libc.
+linux-virt to 6.18.65 would bring shard 6 back to green only through
+whatever 6.18.65 did differently, the kernel bug if the hypothesis holds.
+Whatever moved made dcfs give the native result, not diverge from it, so
+there is no kernel regression and no upstream kernel report to write. The
+exemption fits russ's "until we move away from Alpine": the cause is
+Alpine's libc. I did not run the test under another libc.
 
 ## The runs
 
@@ -238,17 +249,24 @@ native fails on both.
 ## (c) Linux 6.18.65 to 6.18.66
 
 The source is the stable changelog,
-https://cdn.kernel.org/pub/linux/kernel/v6.x/ChangeLog-6.18.66. A web read of
-it this session returned HTTP 200 but only its first 39,928 characters. The
-whole text that I searched is a copy that an earlier run in this lane
-downloaded to its scratch directory (2026-12-02 11:11, 1,691,025 bytes). It
-begins with "commit 2c7bb1d0212c..." / "Linux 6.18.66" and holds 986
-commits. That copy is not in the tree, and I did not compare it byte for
-byte with the server's.
+https://cdn.kernel.org/pub/linux/kernel/v6.x/ChangeLog-6.18.66. It was
+fetched again on 2026-12-03 with `curl`: HTTP 200, 1,691,025 bytes,
+last modified Mon, 30 Nov 2026 12:10:21 GMT
+([headers](captures/changelog-6.18.66-fetch.log)). Its sha256 is
+`5f7cc688fd1f27e2213b5a4e6332e4171af7f5a73b843e150e99d61301b7951a`, the
+same as that of the copy an earlier run in this lane downloaded on
+2026-12-02 and first searched
+([capture](captures/changelog-6.18.66-sha256.log)). It holds 986 commits.
 
 Searching it for `O_APPEND`, `IOCB_APPEND`, `RWF_`, `kiocb`,
 `generic_write_checks`, `f_iocb_flags`, `read_write.c`, `ki_pos`, `i_size`
-and `pwrite` finds two commits about append:
+and `pwrite` matches six commits
+([capture](captures/changelog-6.18.66-search.log): each commit's header
+lines, then its matching lines, with line numbers in the changelog). Four
+match only on the words `i_size` or `pwrite` and are not about append
+(`default_llseek()`, `import_iovec()`, GPT partitions, btrfs fiemap). Two
+are about append (the first is quoted whole in
+[this capture](captures/changelog-6.18.66-dcd0f4b14395.log)):
 
 - **dcd0f4b14395ad9a0e102d8da5d2765d17e43ed0**, "backing-file: pass
   RWF_NOAPPEND to synchronous writes" (upstream afa735786a89): "pwritev2()
@@ -259,7 +277,8 @@ and `pwrite` finds two commits about append:
   That kiocb starts out with IOCB_APPEND set. vfs_iter_write() is only given
   the flags of the user's kiocb that are in BACKING_IOCB_MASK, and
   RWF_NOAPPEND is not one of them. ... Fix this by adding RWF_NOAPPEND to
-  BACKING_IOCB_MASK." This is the dcfs half of the table. dcfs asks for
+  BACKING_IOCB_MASK." If dcfs's writes take passthrough, this is the dcfs
+  half of the table. dcfs asks for
   passthrough (`dcfs/dir_cache_fs.cc:DirCacheFS::Init` sets
   `FUSE_CAP_PASSTHROUGH`, and `DirCacheFS::MakeBackingFile` gets a
   `backing_id` from `req.PassthroughOpen`), and it opens the backing file
@@ -294,11 +313,26 @@ and `pwrite` finds two commits about append:
   logs it, but that log is not in the test output). If
   it was not granted, the write took `DirCacheFS::Write` (see
   "Left unknown"), and this commit would not explain the dcfs half.
+
+  The one number in the captures that bears on the grant is in the `COST`
+  line, the same in both dcfs runs:
+  `dcfs_writes=6 dcfs_write_bytes=8192`. These are not FUSE WRITE requests. They are the
+  block I/O charged to the cgroup of the processes that run dcfs's code,
+  read from its `io.stat` (`test/qemu/guest/cost_lib.sh:cost_cgroup_io`;
+  `test/qemu/README.md`, "I/O of the disks"). That dcfs wrote anything
+  fits the `DirCacheFS::Write` path, and so counts against passthrough.
+  But generic/130 asks for more than 6.5 MB of writes (one `pwrite`
+  alone is 6,553,600 bytes), and only 8,192 bytes were charged to dcfs.
+  Whether writeback of pages that dcfs would dirty through its backing fd
+  is charged to its cgroup was not checked, nor what dcfs's 6 writes were.
+  So the counter does not settle the question; it stays open evidence
+  against the hypothesis until a run logs the grant.
 - b41dab714052, "coda: honor the append state of each write": this touches
   coda only.
 
-No other commit matched. The changelog shows commit messages, not diffs, so
-a commit whose message names none of these terms would not have been found.
+No other commit about append matched. The changelog shows commit messages,
+not diffs, so a commit whose message names none of these terms would not
+have been found.
 The linux-virt A/B shows that native ext4 behaves the same on both
 kernels, so no such commit changes the native result. For the dcfs result,
 an unmatched commit acting with or instead of dcd0f4b14395 is not ruled
@@ -319,9 +353,10 @@ rest of the userland. coreutils was not needed for it.
   r32 first shows in a fetch of 05:13 (the mtimes of each base's
   `resolved.json`).
 - report.md says "Which of the two packages causes it, and the change in it,
-  is not yet named". The kernel change is named above, and it changed only
-  the dcfs result. The native failure is musl's. musl did not move: it is
-  1.2.6-r3 in the bases fetched 2026-11-24, 2026-11-30 and 2026-12-01.
+  is not yet named". The linux-virt swap changed only the dcfs result, and
+  a kernel change that would explain it is named above, as a hypothesis.
+  The native failure is musl's. musl did not move: it is 1.2.6-r3 in the
+  bases fetched 2026-11-24, 2026-11-30 and 2026-12-01.
 - The exclusion commit d0b93c56b has the subject "exclude generic/130, it
   fails natively on 6.18.66". It also fails natively on 6.18.65.
 
@@ -337,7 +372,9 @@ rest of the userland. coreutils was not needed for it.
   passthrough write path. The synchronous path under (c) was read in
   v7.3-rc7 only.
 - Whether dcfs was granted passthrough in these runs: its log line is not
-  in the captures.
+  in the captures, and their `dcfs_writes=6` counts against it (see (c)).
+  A rerun that keeps dcfs's `FUSE_CAP_PASSTHROUGH` log line would settle
+  it; none was made.
 - Whether the kernel image or the modules of linux-virt (`fuse.ko` among
   them) carry the change: the A/B swaps both together. In Linux v7.3-rc7,
   `fs/Makefile` builds `backing-file.o` only under `CONFIG_FS_STACK`, which
