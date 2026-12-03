@@ -4,12 +4,14 @@
 The four files in `f1073-header-sweep/data/` are the outputs of the header
 sweep of row F1073, slice (b), on branch relicense-fresh (2026-12-02, on
 main at 73662f929). They are data, not captures, and carry no capture
-header. Three of them, `excluded.txt`, `candidates.txt` and
-`changed.txt`, were written under `f1073-header-sweep/captures/` by the
-`>` redirections of the command that the commit "F1073: relicense our
-files' SPDX headers to PolyForm-Noncommercial-1.0.0" quotes in its body,
-and were since moved to `data/`; the fourth, `left.txt`, was written by
-the grep given below.
+header. All four were added under `f1073-header-sweep/captures/` by the
+commit "F1073: relicense our files' SPDX headers to
+PolyForm-Noncommercial-1.0.0" (719b9f0b7), and moved unchanged to `data/`
+by "process: F1073: cite rows, not messages, and the ledger rule's title"
+(f866a4c1f). Three of them, `excluded.txt`, `candidates.txt` and
+`changed.txt`, were written by the `>` redirections of the command that
+719b9f0b7 quotes in its body. No record says how `left.txt` was made; the
+grep given below reproduces it.
 
 - `excluded.txt`: the paths of `tools/third_party_files.txt` and the
   `unmodified` or `modified` rows of `tools/carried_copies.txt`, which the
@@ -18,15 +20,15 @@ the grep given below.
   `SPDX-License-Identifier: MIT`, less the excluded paths (1,570 files).
 - `changed.txt`: the files the sweep changed, `git diff --name-only` after
   it ran (1,566 files).
-- `left.txt`: the candidates the sweep did not change (4 files), the
-  output of
+- `left.txt`: the candidates the sweep did not change (4 files). Run in
+  `data/`,
 
   ```bash
   grep -vxF -f changed.txt candidates.txt
   ```
 
-  run in `data/`; the sweep's worker wrote it with that command, which the
-  commit's body does not quote. The four are `docs/licenses.md`, which
+  gives the same four lines; 719b9f0b7's body does not quote the command
+  that made it. The four are `docs/licenses.md`, which
   `tools/rules_gen.py` writes, and three records under `docs/plan/` that
   carry no SPDX header of their own and quote
   `SPDX-License-Identifier: MIT` only in their text (a quoted commit
