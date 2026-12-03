@@ -25,15 +25,15 @@ carry every verdict recorded on the reviewed tree to the rebased tip when
    into the reviewed commit, merges clean and gives the rebased tip's tree
    (`git merge-tree --write-tree`, as
    `tools/agents/review_verdict.py:reproduces` runs it);
-2. the branch's added and removed lines, compared as `git diff -U0` gives
-   them and as `git patch-id --verbatim` gives it, which strips no
-   whitespace, are byte-identical to the reviewed tree's; and
+2. the branch's added and removed lines, as `git diff -U0` gives them, are
+   byte-identical to the reviewed tree's, compared by
+   `git patch-id --verbatim` of that diff, which strips no whitespace; and
 3. land's presubmit on the rebased tip is green.
 
 A rebase with a conflict, or with any added or removed line changed, still
 needs a review of the new tree, as
-[reviewed slices](/docs/rules/process/reviewed-slices.md) 3a says. Land
-prints each verdict it carried, the tree it was recorded on and why it
+[reviewed slices](/docs/rules/process/reviewed-slices.md) 3a says. Land is
+to print each verdict it carried, the tree it was recorded on and why it
 carried. Why (Main's account, 2026-12-03, row F1328): a rebase that moves
 only main's lines around the branch's costs every seat a round today, and two
 of the Concierge's three lands on 2026-12-03 were refused that way.
@@ -44,8 +44,8 @@ lists (a recorded rebase, a mechanical carry) and differs from them in what
 it asks. The mechanical carry also compares the changed lines without
 context (`tools/agents/review_verdict.py:delta_id`), but asks besides that
 main's change touch no line within the three context lines of the branch's
-hunks; `--rebased-from` compares a patch-id taken with its context; this one
-asks a green presubmit instead. It is an exception to
+hunks. The recorded rebase (`--rebased-from`) compares a patch-id taken with
+its context. This one asks for a green presubmit instead. It is an exception to
 [reviewed slices](/docs/rules/process/reviewed-slices.md) 3a's patch-id taken
 with context and to [step review](/docs/rules/process/step-review.md)'s
 verdict on the final tree. Hopper builds it in land and
