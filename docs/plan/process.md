@@ -671,7 +671,7 @@ the columns are the author's reading of the code, Church's, 2026-12-02).
   texts for the same lines, leave an ordinary round (the Concierge's
   reading, 2026-12-02, row F1329).
 
-`tools/agents:land` prints each verdict it carried, the tree it was
+`tools/agents:land` is to print each verdict it carried, the tree it was
 recorded on and the paths changed since. Hopper builds both checks in land
 and `tools/agents/review_verdict.py` (rows F1328 and F1329). Until rows
 F1328 and F1329 are done, `tools/agents:land` carries no verdict this way,
