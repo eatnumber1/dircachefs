@@ -47,9 +47,10 @@ These runs were made in lane-74 and are scratch, not evidence here:
   command was denied, and the A/B was not retried.
 - A shard 6 run at a8e506f34 beside the F1131 capture: the capture does
   not record the kernel version, so the digests cannot be compared.
-- Which package causes the failure: not yet named. For linux-virt, the
-  stable changelog fetch was refused by admission and ~/Sources/linux
-  has no 6.18.y tags. For busybox r32 nothing was looked at.
+- Which package causes the failure: answered by
+  docs/plan/notes/F1335/investigation.md, which supersedes this note's
+  cause: the native failure is musl's `RWF_NOAPPEND` in `pwrite()` and
+  holds on 6.18.65 too; busybox plays no part.
 
 ## Reproducer
 
@@ -62,5 +63,6 @@ Pinning is out (third_party/alpine/README.md). generic/130 is listed in
 `test/qemu/guest/xfstests.excluded` for every file system, temporarily:
 russ, 2026-12-02: "Please have an agent investigate the generic/130
 failure. If necessary we can exempt it only until we move away from
-Alpine". F1338 lists it as a test to re-enable at the switch. Which of the
-two packages causes it, and the change in it, is not yet named.
+Alpine". F1338 lists it as a test to re-enable at the switch. The cause is in
+docs/plan/notes/F1335/investigation.md (Alpine's musl, not a package
+that moved).
