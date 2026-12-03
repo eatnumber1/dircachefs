@@ -37,8 +37,8 @@ These runs were made in lane-74 and are scratch, not evidence here:
   the same diff.
 - generic/130 alone on native xfs and btrfs, 6.18.66: 2 of 2 fail each.
   These ran `xfstests_dev_native_test_{xfs,btrfs}` with its cmdline
-  edited to `xfstests_run=generic/130 xfstests_timeout=120
-  xfstests_native=1`; the edit was not committed.
+  edited to run generic/130 alone natively (xfstests_run=generic/130,
+  xfstests_timeout=120, xfstests_native=1); the edit was not committed.
 
 ## Not run
 
@@ -59,5 +59,8 @@ without dcfs.
 ## Decision (Brooks, Main, 2026-12-02)
 
 Pinning is out (third_party/alpine/README.md). generic/130 is listed in
-`test/qemu/guest/xfstests.excluded` for every file system. Which of the
+`test/qemu/guest/xfstests.excluded` for every file system, temporarily:
+russ, 2026-12-02: "Please have an agent investigate the generic/130
+failure. If necessary we can exempt it only until we move away from
+Alpine". F1338 lists it as a test to re-enable at the switch. Which of the
 two packages causes it, and the change in it, is not yet named.
