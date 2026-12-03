@@ -61,10 +61,11 @@ violations for now, but keep a ledger of them. We will need to address them
 later."). That LGPL linked into a static build is a violation is russ's
 earlier ruling (russ, 2026-11-02, row F437: "Let's add a test that fails if
 any LGPL library gets linked in a static build."). What follows is a reading
-of the 2026-11-18 words, not russ's words (the first clause follows F1073's
-brief, "a new one must be added"; the rest is Church's reading, 2026-11-18): a
-new link of GPL or LGPL code is admitted by a row, AGPL (which the ruling does
-not name) still fails, and the list is meant to shrink as the rows' work lands.
+of the 2026-11-18 words, not russ's words (the first clause follows row
+F1073's slice (e), "so a new one fails until it is added"; the rest is
+Church's reading, 2026-11-18): a new link of GPL or LGPL code is admitted by
+a row, AGPL (which the ruling does not name) still fails, and the list is
+meant to shrink as the rows' work lands.
 Until then (russ: "for now"), GPL and LGPL code linked statically into a shipped
 binary is a violation that is listed, not failed. `.bazelrc` sets
 `--dynamic_mode=off`, so every Bazel `cc_library` a shipped binary reaches is
