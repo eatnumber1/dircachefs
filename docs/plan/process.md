@@ -1670,8 +1670,9 @@ quotes its capture or names its path, and pastes nothing from memory.
   passes, so a committed passing capture proves nothing land does not). A
   large or enormous test, such as an xfstests batch, is not run by the
   presubmit, so the premise does not reach it: a change may commit one
-  passing capture of such tests, as the clause allowed before row F1327
-  (Church's reading, 2026-12-03, row F1327). Of the tests-only
+  passing capture of such tests, as the clause allowed before row F1327,
+  since nothing else shows that they passed (Church's reading and Main's
+  ruling, 2026-12-03, row F1327). Of the tests-only
   commits, a slice's first
   ([reviewed slices](/docs/rules/process/reviewed-slices.md) 5a.1), each a
   fix round adds (3a), each a split adds (3a) may have its one failing

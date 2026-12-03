@@ -108,10 +108,11 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   presubmit runs is committed (russ, 2026-12-02, row F1327: "Ok to dropping the
   committed passing capture"); that passing captures already committed stay is
   the Concierge's reading, and that a test presubmit does not run may still have
-  one passing capture is Church's (row F1327); a run that backs another claim
-  the change states (a diagnostic run, a mutation red), its header marked
-  purpose: diagnostic, is not counted, and evidence is never deleted to satisfy
-  the count (Main's reading and ruling, 2026-12-01, row F1332).
+  one passing capture is Church's reading and Main's ruling (2026-12-03, row
+  F1327); a run that backs another claim the change states (a diagnostic run, a
+  mutation red), its header marked purpose: diagnostic, is not counted, and
+  evidence is never deleted to satisfy the count (Main's reading and ruling,
+  2026-12-01, row F1332).
   [process](/docs/rules/process/evidence-from-captures.md)
 - A coordinator claims a lane in `~/.cache/dcfs/lane-owners.md` before using it
   and records its return; a lane with an open claim is never taken without its
