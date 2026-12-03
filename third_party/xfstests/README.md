@@ -103,6 +103,12 @@ position (`guest/xfstests_<n>.sh`); each shard's outcomes are held to
 (test/qemu/README.md, "xfstests (Phase 17)"). The shards are incompatible with
 the sanitizer configurations (the same section says why).
 
+generic/130 is in `xfstests.excluded` because its Append test fails with no
+dcfs on this guest's Alpine (docs/plan/notes/F1335/report.md). It is due back
+either at the Alpine switch (row F1338) or when an xfstests or xfsprogs release
+fixes it, whichever is first; the upstream ledger entry is row 2 of
+docs/plan/notes/upstream-patches.md.
+
 ## What is left out, and the tests it turns into "not run"
 
 The first column is how many of the 738 tests that run were "not run" for the
@@ -176,7 +182,8 @@ Declared in `MODULE.bazel` (`http_archive` `xfstests`).
    and new programs in `src/Makefile` (compare its TARGETS and LINUX_TARGETS
    with `helpers.bzl`: add the ones that need nothing beyond libc, say in the
    README's table what the others cost).
-6. Run `//test/qemu:stress_short_test_ext4` (the set of features fsx disables
+6. Rerun generic/130 without its exclusion (see "The runtime"): if it passes,
+   delete it from `xfstests.excluded`. Run `//test/qemu:stress_short_test_ext4` (the set of features fsx disables
    in `guest/stress.sh` may change), `//test/qemu:sqlite_durability_test`
    (replay-log's options) and the three xfstests suites
    (`xfstests_test_ext4`, `_xfs`, `_btrfs`). New tests change what runs: the
