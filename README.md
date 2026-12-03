@@ -1645,9 +1645,9 @@ recovery protocol, concurrency, and the test strategy.
 - [`docs/explainers/keeping-the-disk-asleep.md`](docs/explainers/keeping-the-disk-asleep.md):
   a plain-language account of one design question (a file's access time
   waking a sleeping disk), worked through with formal models, measurements
-  and explicit decisions before any code was written. It is an example of
-  how dcfs is designed: carefully and deliberately, not by accepting quick
-  AI output.
+  and explicit decisions, each design modelled before its code. It is an
+  example of how dcfs is designed: carefully and deliberately, not by
+  accepting quick AI output.
 - [`test/qemu/README.md`](test/qemu/README.md): the QEMU test
   infrastructure.
 - Background: https://russ.har.mn/blog/2026-04-09/fuse-loopback-is-incomplete

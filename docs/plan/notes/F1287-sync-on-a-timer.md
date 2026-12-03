@@ -1,6 +1,7 @@
 # Sync on a timer, not on the next request
 
-Preserved from the page published on claude.ai, as of 2026-12-02 (row F1345).
+Preserved from the HTML page published on claude.ai as of 2026-12-02
+(row F1345).
 
 dcfs -- row F1287 -- proposal for russ -- 2026-12-01 -- Brooks
 

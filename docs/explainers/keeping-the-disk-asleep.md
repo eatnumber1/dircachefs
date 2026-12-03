@@ -1,6 +1,7 @@
-# Keeping the Disk Asleep
+# Keeping the disk asleep
 
-Preserved from the page published on claude.ai, as of 2026-12-02 (row F1345).
+Preserved from the HTML page "Keeping the Disk Asleep", published on
+claude.ai, as of 2026-12-02 (row F1345).
 
 What Russ has been working on
 
