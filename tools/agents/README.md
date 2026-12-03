@@ -2682,7 +2682,8 @@ hears of it. The first audit only records a baseline. A request still in
 flight (an open reserve) lets any drop pass as spend to come, so such an audit
 judges nothing (`busy`), not even a first reading. A run is counted as
 unaudited when its route starts (`ApiRoute.start`), so a run that dies before
-its audit stays counted; only an audit that returns `baseline` or `ok` clears
+its audit stays counted (a foreman run whose reviews are on the credit too
+counts once, at its first route); only an audit that returns `baseline` or `ok` clears
 the count (`busy`, `short`, `stale`, an expired login, exit 2, or an
 unreadable page, exit 1, only warn). After three unaudited runs
 `ApiRoute.refusal()` refuses to start another, naming the last verdict. A
@@ -3806,17 +3807,18 @@ add `--role ROLE` or `--pin-model REASON` ("Claude backend", below).
 - `--review-backend {agy,claude,opencode,api}` (default `agy`): which CLI
   runs the review rounds. With `claude`, a review is a one-shot read-only
   `claude -p` ("Claude backend", below); with `opencode`, a one-shot
-  read-only `opencode run` ("OpenCode backend", below). With an API route
-  (`api`, foreman's `API_ROUTES`), it is the same `claude -p` on the API
-  credit, through a forwarder of its own as an `api/` worker's session is
+  read-only `opencode run` ("OpenCode backend", below). With `api`, it is
+  the same `claude -p` on the API credit, through a forwarder of its own as an `api/` worker's session is
   (the forwarder in its environment, the key by its apiKeyHelper, the
   host's Anthropic credentials dropped); `--review-model` must be
   `api/MODEL[#EFFORT]` (the suffix is the CLI's `--effort`), else the run
   is refused, exit 2. The credit's refusal is asked before the run, which
   is refused with exit 2, and again before each review, which then fails
   with its reason and calls no API; each review's cost in `tokens.json` is
-  what the credit ledger says its forwarder spent. Refused with
-  `--single`.
+  what the credit ledger says its forwarder spent. The run counts once as
+  unaudited (`api_audit`), however many of its sessions are on the credit:
+  at the worker's route when the worker is on it, else at the first
+  review's. Refused with `--single`.
 - `--compact-above PERCENT` (1 to 100; default 20): claude worker only
   (API included). Without `--role`, refused for another backend; a routed
   run drops it when its pick is not Claude. In orchestrator mode foreman sends
