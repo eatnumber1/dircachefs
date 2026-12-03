@@ -1,5 +1,5 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=streamed --nocache_test_results //tools/agents:dashboard_lanes_effort_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-17
 date: Wed Dec  2 09:21:45 AM UTC 2026
-source-commit: 7721e5cf03b42a8617202a2680b9a870eef80c3e
+source-commit: a582c2afaed9ccb6142dd3acdcf0e5da8272f2f2
 exit: 3

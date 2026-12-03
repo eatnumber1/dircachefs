@@ -1,6 +1,6 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=streamed --nocache_test_results //tools/agents:dashboard_lanes_effort_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-17
 date: Wed Dec  2 02:24:25 AM PST 2026
-source-commit: 380d14afc9a489658637bd7016465ba839cdad2b
-note: 380d14afc's dashboard_lanes_effort_test.py run on bd08e065c's dashboard_lanes.py (380d14afc's parent), the rest of the tree at cc737eaa0
+source-commit: ed906486650f24e9b465ce7ccdfeb3b2d5d5782d
+note: ed9064866's dashboard_lanes_effort_test.py run on 90d33d74c's dashboard_lanes.py (ed9064866's parent), the rest of the tree at a912121c4
 exit: 3

@@ -1,6 +1,6 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=errors //tools/agents:dashboard_lanes_effort_test
 cwd: /home/russ/Sources/dircachefs/lanes/lane-17
 date: Wed Dec  2 02:15:28 AM UTC 2026
-source-commit: c3e0c46dc5ff593fc0bfc39abddb034a67843690
-note: run on d107bc29e42a5b5dc32ad63edd704ed0e7261527 with c3e0c46dc's tests not yet committed
+source-commit: 891946e028d645a914c2a856219bb16a87a309cc
+note: run on d107bc29e42a5b5dc32ad63edd704ed0e7261527 with 891946e02's tests not yet committed
 exit: 3
