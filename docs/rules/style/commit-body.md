@@ -26,11 +26,12 @@ row F1275). Each such line is indented (it starts with a space, a tab or
 `>`), which `.github/ci/commit_subjects.sh` exempts from the 72 columns
 (Main, 2026-11-28, row F1275). Its final trailer block includes the
 model's `Co-Authored-By` trailer naming the model that actually wrote the
-commit (russ, 2026-10-18): a Haiku clerk writes `Co-Authored-By: Claude
-Haiku 5.5 <noreply@anthropic.com>`, a Sonnet implementer `Claude Sonnet
-5.5`. Other trailers may stand in that block before or after it, such as
-the `Claude-Session:` line the harness adds after it (Main's ruling,
-2026-12-04, row F1364); `.github/ci/commit_subjects.sh` requires the
+commit (russ, 2026-10-18): a Haiku clerk writes
+`Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>`, a Sonnet
+implementer `Claude Sonnet 5.5`. Other trailers may stand in that block
+before or after it, such as the `Claude-Session:` line the harness adds
+after it (Main's ruling, 2026-12-04, row F1364);
+`.github/ci/commit_subjects.sh` requires the
 `Co-Authored-By` line in an agent commit and accepts other trailers beside
 it, a `Claude-Session:` line at any width and any other within 72
 columns.
