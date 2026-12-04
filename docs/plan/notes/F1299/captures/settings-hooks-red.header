@@ -1,0 +1,5 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=streamed --nocache_test_results //tools/agents:tell_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-150
+date: Fri Dec  4 07:09:11 AM PST 2026
+source-commit: d73a0d7b0898061382085a10d5c85ce80fbabdb6
+exit: 3
