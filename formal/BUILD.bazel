@@ -537,6 +537,7 @@ tlc_test(
 # bazel-testlogs/formal/<test>/test.log; merge_small, merge,
 # merge_liveness_muts, nolock_small and rename_nolock checked against
 # them on 2026-11-19.
+
 # Every invariant in the smallest bounds: 6,700 states, depth 32, 7 s.
 tlc_test(
     name = "merge_small_test",
