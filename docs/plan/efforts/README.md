@@ -39,6 +39,7 @@ stay local. Handoffs are dated snapshots, not replacements for current rules.
 | review-pipeline | Fagan (foreman-19) |
 | review-and-land | Hamming (foreman-26; reviews and lands, from 2026-11-08) |
 | orchestrator-process | Weinberg (foreman-27; read-only post-review of Main's transcript; from 2026-11-14) |
+| quota-architecture | Concierge (foreman-29; an interactive session of russ's; from 2026-12-04) |
 
 ## Live state
 

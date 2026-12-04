@@ -24,6 +24,8 @@
 # Main, 2026-11-27 (F552): Backus, mechanization, to class 1; class 2 went
 # unserved under pacing, and the mechanization backlog (F552, F553, F554,
 # F764, F906) cuts review rounds.
+# Church, 2026-12-04 (F1282): the Concierge, foreman-29 of the roster, listed
+# in class 3, the class it had as a name in no list; Main may move it.
 
 # Tests and product correctness, and the queue that reviews and lands them.
 class1 = ["Hoare", "McKeeman", "Knuth", "Brooks", "Liskov", "Gray",
@@ -32,4 +34,4 @@ class1 = ["Hoare", "McKeeman", "Knuth", "Brooks", "Liskov", "Gray",
 class2 = ["Hopper", "Church", "Fagan", "Dijkstra", "Floyd", "Milner",
           "Weinberg", "McCarthy"]
 # Coordination and pools.
-class3 = ["Lamport", "Toueg", "Corbato", "Kleinrock", "Erlang"]
+class3 = ["Lamport", "Toueg", "Corbato", "Kleinrock", "Erlang", "Concierge"]
