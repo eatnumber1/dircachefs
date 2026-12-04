@@ -1,0 +1,39 @@
+INFO: Invocation ID: 59ea755d-e5de-4090-b680-7a6c8d6376fc
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:tell_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:tell_test (0 packages loaded, 0 targets configured)
+
+Analyzing: target //tools/agents:tell_test (0 packages loaded, 8 targets configured)
+
+INFO: Analyzed target //tools/agents:tell_test (0 packages loaded, 8 targets configured).
+[10 / 11] Testing //tools/agents:tell_test; 0s linux-sandbox, disk-cache
+[10 / 11] Testing //tools/agents:tell_test; 4s linux-sandbox, disk-cache
+FAIL: //tools/agents:tell_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/713f3f6a86bb87fdbc9c217af34ef344/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/tell_test/test.log)
+INFO: From Testing //tools/agents:tell_test:
+==================== Test output for //tools/agents:tell_test:
+......................F....................................
+======================================================================
+FAIL: test_an_interactive_foreman_is_queued_and_told_nothing_wakes_it (__main__.TellTest.test_an_interactive_foreman_is_queued_and_told_nothing_wakes_it)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/713f3f6a86bb87fdbc9c217af34ef344/sandbox/linux-sandbox/3/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 339, in test_an_interactive_foreman_is_queued_and_told_nothing_wakes_it
+    self.assertIn("not restarted since the live reader's hooks", err)
+AssertionError: "not restarted since the live reader's hooks" not found in "tell: queued for Hopper, but no reader of its live session runs (it is closed, idle past its watcher, or its hooks are not installed): nothing reads the message until one does, or until a drainer does once the session is headless. Until the live reader's hooks are applied (docs/plan/notes/live-reader-hooks-2026-12-01.md), a message that cannot wait goes by SendMessage to that live session (docs/rules/process/escalate-to-main.md)\n"
+
+----------------------------------------------------------------------
+Ran 59 tests in 3.268s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:tell_test up-to-date:
+  bazel-bin/tools/agents/tell_test
+INFO: Elapsed time: 8.163s, Critical Path: 5.29s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:tell_test                                                 FAILED in 4.6s
+  /home/russ/.cache/bazel/_bazel_russ/713f3f6a86bb87fdbc9c217af34ef344/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/tell_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

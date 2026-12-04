@@ -43,7 +43,7 @@ IN_DELETE = 0x00000200
 ABSENT = object()
 # The settings the harness reads.
 SETTINGS = ".claude/settings.json"
-# The live reader's hooks (F1299), as .claude/settings.json is to hold them.
+# The live reader's hooks (F1299), which .claude/settings.json holds.
 PROPOSED_HOOKS = "docs/plan/notes/live-reader-hooks-2026-12-01/hooks.json"
 
 
@@ -323,7 +323,8 @@ class TellTest(unittest.TestCase):
 
     def test_an_interactive_foreman_is_queued_and_told_nothing_wakes_it(self):
         # No watcher runs and none fired for a live CLI: the session is
-        # closed, idle past its watcher, or its hooks are not installed.
+        # closed, idle past its watcher, or not restarted since the live
+        # reader's hooks were added to the settings.
         # Nothing reads the message until a reader runs, or until a drainer
         # does once the session is headless; the sender is told so, not
         # that it was delivered.
@@ -332,13 +333,18 @@ class TellTest(unittest.TestCase):
         code, _, err = self.tell("Hopper", "hi")
 
         self.assertEqual(code, 4)
-        # Nothing promises a reader: the hooks may not be installed at all.
+        # Nothing promises a reader: the session may not have loaded the
+        # hooks.
         self.assertIn("no reader of its live session runs", err)
-        self.assertIn("its hooks are not installed", err)
+        self.assertIn("not restarted since the live reader's hooks", err)
         self.assertNotIn("is read at", err)
-        # Until the hooks are applied (docs/plan/notes/live-reader-hooks-
-        # 2026-12-01.md), a message that cannot wait goes by SendMessage to
-        # the live session (docs/rules/process/escalate-to-main.md).
+        # The settings hold the hooks, so tell calls them no proposal. Until
+        # every interactive coordinator session has restarted
+        # (docs/plan/notes/live-reader-hooks-2026-12-01.md), a message that
+        # cannot wait goes by SendMessage to the live session
+        # (docs/rules/process/escalate-to-main.md).
+        self.assertNotIn("hooks are applied", err)
+        self.assertIn("has restarted", err)
         self.assertIn("SendMessage", err)
         self.assertIn("live-reader-hooks-2026-12-01.md", err)
         call, = self.calls()
