@@ -686,6 +686,10 @@ py_test(
     name = "api_credit_model_test",
     size = "medium",
     timeout = "moderate",
+    # One of its six tests a shard: in one process they took over 50 s of
+    # CPU and timed out under load (F1357). The test honours TEST_TOTAL_SHARDS
+    # (load_tests).
+    shard_count = 6,
     srcs = ["api_credit_model_test.py"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
