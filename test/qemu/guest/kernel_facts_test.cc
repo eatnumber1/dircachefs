@@ -38,7 +38,6 @@
 #include <signal.h>
 #include <sys/file.h>
 #include <sys/inotify.h>
-#include <sys/mman.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 #include <sys/poll.h>
 #include <sys/stat.h>
@@ -53,8 +52,8 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <optional>
@@ -1391,8 +1390,9 @@ constexpr uint64_t kRecordedFileSize = kPage;
 constexpr uint32_t kMaxWrite = 128 * 1024;
 
 // "READ O_DIRECT|O_NOATIME"-style text of a request `opcode_name` and those of
-// its `flags` that dcfs's declined path acts on (dir_cache_fs.cc, kOwnFdFlags,
-// and the sync flags); the name alone when it has none of them.
+// its `flags` that dcfs's declined path acts on
+// (dcfs/dir_cache_fs.cc:kOwnFdFlags, and the sync flags); the name alone when
+// it has none of them.
 std::string RequestRecord(std::string_view opcode_name, uint32_t flags) {
   std::vector<std::string_view> names;
   if ((flags & O_DIRECT) != 0) names.emplace_back("O_DIRECT");

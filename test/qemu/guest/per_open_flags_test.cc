@@ -5,11 +5,12 @@
 // over a directory of the test disk: the kernel opens its own backing file
 // with the caller's flags (fs/fuse/passthrough.c:fuse_passthrough_open). The
 // declined path is dcfs over an overlayfs over an overlayfs, which the kernel
-// refuses passthrough to (stacked_backing_test.cc says why), so dcfs serves
-// READ and WRITE itself. Each scenario runs on a directory of the backing and
-// on one served by dcfs, and the two answers must be the same; each test also
-// states the backing's own answer, so that agreement cannot be two failures
-// alike. The audit of every flag is docs/plan/notes/per-open-flags.md.
+// refuses passthrough to (test/qemu/guest/backing_probes.h:Overlay says why),
+// so dcfs serves READ and WRITE itself. Each scenario runs on a directory of
+// the backing and on one served by dcfs, and the two answers must be the same;
+// each test also states the backing's own answer, so that agreement cannot be
+// two failures alike. The audit of every flag is
+// docs/plan/notes/per-open-flags.md.
 //
 // What is read back is the backing file on the test disk (for the declined
 // path, the overlay's upper layer): its page cache residency (mincore(2)), its
@@ -20,13 +21,11 @@
 #include <fcntl.h>
 #include <linux/magic.h>
 #include <linux/mman.h>
-#include <sys/mman.h>
 #include <sys/statfs.h>
 #include <sys/uio.h>
 
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <memory>
