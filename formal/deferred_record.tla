@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ------------------------- MODULE deferred_record -------------------------
 (* F1305: one deferred launch's record                                   *)
 (* (tools/agents/deferred_launch.py), the sweeps that start runs of it   *)

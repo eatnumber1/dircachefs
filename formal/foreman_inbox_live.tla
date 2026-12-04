@@ -1,4 +1,4 @@
-\* SPDX-License-Identifier: MIT
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 -------------------------- MODULE foreman_inbox_live --------------------------
 (***************************************************************************)
 (* F1299: the interactive reader of a coordinator's inbox, beside its      *)
