@@ -570,6 +570,11 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Repository-changing tools live in
   tools/](/docs/rules/process/repository-tools.md)
 
+## Questions for russ, and rulings (russ, 2026-10-17)
+
+- [Every question to russ has a
+  row](/docs/rules/process/russ-questions-ledger.md)
+
 ## Using Gemini through `agy` (2026-10-16)
 
 - [Delegate down](/docs/rules/process/delegate-down.md)
