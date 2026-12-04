@@ -16,13 +16,14 @@ do (`tell.py --hook`, below), and tell says who reads the message:
   queued; ... when its turn ends    exit 0: its watcher fired for a CLI that
                                     lives, whose Stop hook reads the inbox
   queued, but no reader ... runs    exit 4: the session is closed, idle
-                                    past its watcher, or its hooks are not
-                                    installed; nothing reads the message
-                                    until one does, or until a drainer
-                                    does once the session is headless.
-                                    Until the hooks are applied, a message
-                                    that cannot wait goes by SendMessage
-                                    to that session
+                                    past its watcher, or not restarted
+                                    since the hooks were added; nothing
+                                    reads the message until one does, or
+                                    until a drainer does once the session
+                                    is headless. Until every interactive
+                                    coordinator session has restarted, a
+                                    message that cannot wait goes by
+                                    SendMessage to that session
                                     (docs/rules/process/escalate-to-main.md)
 A headless coordinator's message is read by the drainer foreman_session.py
 starts: exit 0.
@@ -43,10 +44,11 @@ valid ones are listed. See README.md in this directory ("tell").
 
     tell.py --hook prompt|stop|watch|end
 
-The hooks proposed for .claude/settings.json
-(docs/plan/notes/live-reader-hooks-2026-12-01.md), which once applied every
-Claude Code session in the repository runs: the reader of an interactive
-coordinator's inbox (formal/foreman_inbox_live.tla). Each reads the hook's
+The hooks of .claude/settings.json
+(docs/plan/notes/live-reader-hooks-2026-12-01.md), which every Claude Code
+session in the repository runs, an interactive session only once restarted:
+the reader of an interactive coordinator's inbox
+(formal/foreman_inbox_live.tla). Each reads the hook's
 JSON on stdin and ends at once, having done nothing, unless its `session_id`
 is the `session` of the session file of a coordinator of the efforts table
 marked interactive: russ's own sessions, a headless turn and a worker are
@@ -181,7 +183,7 @@ WATCH_FIRED = ".watch.fired"
 # The running watcher, {cli, nonce}, and the end hook's word to it, {nonce}.
 WATCH_OWNER = ".watch.owner"
 WATCH_END = ".watch.end"
-# The watcher hook's timeout in the proposed hooks: 14 days, under the
+# The watcher hook's timeout in .claude/settings.json: 14 days, under the
 # 2^31 - 1 ms (24.8 days) a JavaScript timer holds (MDN, setTimeout(),
 # "Maximum delay value"). The CLI enforces it on an asyncRewake hook (the
 # hooks reference, "Run hooks in the background").
@@ -679,10 +681,11 @@ def main(argv, stdout=sys.stdout, stderr=sys.stderr, environ=None,
               "current turn ends" % args.name, file=stdout)
     else:
         print("tell: queued for %s, but no reader of its live session runs "
-              "(it is closed, idle past its watcher, or its hooks are not "
-              "installed): nothing reads the message until one does, or "
-              "until a drainer does once the session is headless. Until "
-              "the live reader's hooks are applied "
+              "(it is closed, idle past its watcher, or not restarted since "
+              "the live reader's hooks were added to .claude/settings.json): "
+              "nothing reads the message until one does, or until a drainer "
+              "does once the session is headless. Until every interactive "
+              "coordinator session has restarted "
               "(docs/plan/notes/live-reader-hooks-2026-12-01.md), a message "
               "that cannot wait goes by SendMessage to that live session "
               "(docs/rules/process/escalate-to-main.md)" % args.name,

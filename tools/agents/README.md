@@ -1334,7 +1334,7 @@ its inbox (`tell.py --hook`, below), and tell says who reads the message:
 |---|---|---|
 | `queued for X; its live session is woken to read it` | 0 | its watcher hook waits (holds `STATE.watch`) |
 | `queued for X; its live session reads it when its current turn ends` | 0 | its watcher woke a CLI that still runs; that turn's Stop hook reads the inbox |
-| `queued for X, but no reader of its live session runs ...` (stderr) | 4 | no watcher runs and none woke a CLI that lives: the session is closed, idle past its watcher (14 days), or its hooks are not installed; nothing reads the message until a reader hook runs there, or a drainer once the session is headless again. Until the hooks are applied, the text names the fallback: a message that cannot wait goes by `SendMessage` to the live session ([escalate to Main](/docs/rules/process/escalate-to-main.md)) |
+| `queued for X, but no reader of its live session runs ...` (stderr) | 4 | no watcher runs and none woke a CLI that lives: the session is closed, idle past its watcher (14 days), or it has not been restarted since the hooks were added; nothing reads the message until a reader hook runs there, or a drainer once the session is headless again. Until every interactive coordinator session has restarted, the text names the fallback: a message that cannot wait goes by `SendMessage` to the live session ([escalate to Main](/docs/rules/process/escalate-to-main.md)) |
 | `tell: no foreman named ...` (stderr) | 2 | a name the table does not list |
 
 tell names a reader only while one is there when it looks: a watcher that
@@ -1386,12 +1386,13 @@ python3 -I tools/agents/tell.py --hook prompt|stop|watch|end [--state-dir DIR]
     [--efforts FILE]
 ```
 
-The hooks are proposed, not applied: the hooks block of
-`docs/plan/notes/live-reader-hooks-2026-12-01/hooks.json` is merged into
-`.claude/settings.json` by russ, or by Main on his word, once F1299 lands
-(`docs/plan/notes/live-reader-hooks-2026-12-01.md` gives the step); no worker
-writes a settings file (Main, 2026-12-01). Once applied, every Claude Code
-session of the repository runs them, with main's copy of `tell.py`. Each reads
+The hooks are in `.claude/settings.json`, the hooks block of
+`docs/plan/notes/live-reader-hooks-2026-12-01/hooks.json`, added by Main on
+russ's word (2026-12-04: "Yes go ahead and edit settings.json";
+`docs/plan/notes/live-reader-hooks-2026-12-01.md`); no worker writes a
+settings file (Main, 2026-12-01). Every Claude Code session of the repository
+runs them, with main's copy of `tell.py`, an interactive session only once
+restarted. Each reads
 the hook's JSON on stdin and ends at once, having made no file and printed
 nothing, unless the input's `session_id` (Claude Code hooks reference,
 https://code.claude.com/docs/en/hooks, "Common input fields": "Current session
@@ -1455,7 +1456,7 @@ fail closed. The design is the model `formal/foreman_inbox_live.tla`
   may list the inbox before the reader's batch is recorded: it then wakes a
   busy CLI for messages it is being given, which costs a short turn and
   loses nothing.
-- Once the hooks are applied, an interactive session runs them only once
+- An interactive session runs the hooks only once
   restarted (`claude --resume ID`, without `--fork-session`, keeps the
   `session` that STATE names).
 

@@ -456,7 +456,7 @@ py_test(
     srcs = ["tell_test.py"],
     data = [
         "//:docs/plan/efforts/README.md",
-        # The live reader's hooks, and the settings that are to hold them.
+        # The live reader's hooks, and the settings that hold them.
         "//:.claude/settings.json",
         "//:docs/plan/notes/live-reader-hooks-2026-12-01/hooks.json",
     ],
