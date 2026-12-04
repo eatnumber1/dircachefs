@@ -75,9 +75,8 @@ violation. The ledger is `tools/licenses_violations.txt`, one row per (binary,
 library, licence) with the reason and the F number of the row that removes it,
 and `//tools:gpl_link_test` keeps it current both ways: a violation with no row
 fails ("add it to the ledger"), and a row whose violation no longer occurs fails
-("remove it"). A row is removed when its violation is (the test fails a stale
-row). Each binary is walked on its own (`link_inputs_*` genqueries, one per
-`SHIPPED_BINARIES` entry), because a row names the binary. LGPL linked
+("remove it"). Each binary is walked on its own (`link_inputs_*` genqueries,
+one per `SHIPPED_BINARIES` entry), because a row names the binary. LGPL linked
 dynamically is not a violation and is not listed (`main` uses the host's glibc
 dynamically).
 

@@ -2,9 +2,10 @@
 """No AGPL, and no GPL beyond the ledger, is linked
 (docs/rules/licenses/gpl-no-linking.md, F419).
 
-Walks the link inputs of every shipped binary (//tools:shipped_link_inputs:
-deps() of every cc_binary that is not testonly, a conservative superset of
-the link inputs) against tools/licenses.json: every label must declare a
+Walks the link inputs of every shipped binary (the union of the
+//tools:link_inputs_* genqueries, one per shipped binary: deps() of every
+cc_binary that is not testonly, a conservative superset of the link
+inputs) against tools/licenses.json: every label must declare a
 licence (the longest matching prefix wins) and no declared AGPL id, and no
 GPL id the ledger does not list, may be linked (GPL-2.0 WITH
 Linux-syscall-note, the kernel UAPI headers, is the only GPL id that
@@ -35,11 +36,16 @@ class GplLinkTest(unittest.TestCase):
     def setUp(self):
         with open(ARGS["table"], encoding="utf-8") as f:
             self.decl, self.exempt = gpl_link.load_table(f.read())
-        with open(ARGS["labels"], encoding="utf-8") as f:
-            self.labels = [line for line in f.read().splitlines()
-                           if line.strip()]
+        # The link inputs of each shipped binary, by binary, and their union.
+        self.inputs = {}
+        for binary, path in ARGS.get("inputs", []):
+            with open(path, encoding="utf-8") as f:
+                self.inputs[binary] = [line for line in f.read().splitlines()
+                                       if line.strip()]
+        self.labels = sorted(
+            {label for labels in self.inputs.values() for label in labels})
         # A genquery that returned nothing (an empty SHIPPED_BINARIES, a
-        # broken labels= argument) must not pass the walk vacuously: a check
+        # broken inputs= argument) must not pass the walk vacuously: a check
         # that ran on nothing gives no answer.
         self.assertTrue(self.labels, "no link inputs were queried")
         # The known shipped binaries must appear: the walk runs on the
@@ -55,8 +61,7 @@ class GplLinkTest(unittest.TestCase):
                 build, gpl_link.find_shipped_binaries(ROOT["root"])))
 
     def test_every_link_input_is_declared_and_allowed(self):
-        problems = gpl_link.walk(
-            self.labels, self.decl, self.exempt, ledgered=True)
+        problems = gpl_link.walk(self.labels, self.decl, self.exempt)
         self.assertEqual([], problems)
 
     def test_the_ledger_is_the_violations_of_the_shipped_binaries(self):
@@ -67,10 +72,7 @@ class GplLinkTest(unittest.TestCase):
             entries, problems = gpl_link.parse_ledger(f.read())
         self.assertEqual([], problems)
         found = set()
-        for binary, path in ARGS["inputs"]:
-            with open(path, encoding="utf-8") as f:
-                labels = [line for line in f.read().splitlines()
-                          if line.strip()]
+        for binary, labels in self.inputs.items():
             self.assertTrue(labels, "no link inputs of %s" % binary)
             found |= gpl_link.violations(
                 gpl_link.canonical(binary), labels, self.decl, self.exempt)
@@ -83,7 +85,7 @@ def main():
     rest = []
     for arg in sys.argv[1:]:
         key, sep, value = arg.partition("=")
-        if sep and key in ("table", "labels", "build_binaries", "ledger"):
+        if sep and key in ("table", "build_binaries", "ledger"):
             ARGS[key] = value
         elif sep and key == "inputs":
             binary, _, path = value.partition("|")

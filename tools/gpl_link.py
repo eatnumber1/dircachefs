@@ -7,10 +7,11 @@ it; the longest matching prefix wins, so a repository that mixes licences is
 declared per target or per file. A prefix that ends in a name character
 names the target or file itself, not a longer name that begins with it
 (_prefix_matches), so a permissive prefix cannot mask a GPL file. A label
-that matches no prefix is undeclared and a failure. The allowed ids are the
-permissive licences, the LGPL ids of ALLOWED (LGPL-2.0-only, LGPL-2.1-only
-and LGPL-2.1-or-later) and the kernel UAPI id GPL-2.0 WITH
-Linux-syscall-note; every other GPL and AGPL id is forbidden in a link input.
+that matches no prefix is undeclared and a failure. The allowed ids are our
+own PolyForm-Noncommercial-1.0.0, the permissive licences, the LGPL ids of
+ALLOWED (LGPL-2.0-only, LGPL-2.1-only and LGPL-2.1-or-later) and the kernel
+UAPI id GPL-2.0 WITH Linux-syscall-note; every other GPL and AGPL id is
+forbidden in a link input.
 The ledger (tools/licenses_violations.txt) is the exception russ ruled on
 2026-11-18: GPL and LGPL code linked statically into a shipped binary is a
 violation that is listed, not failed; an unlisted one fails and a listed one
@@ -113,18 +114,12 @@ def classify(spdx):
     return "unknown"
 
 
-def linkage_kind(spdx):
-    """'gpl' or 'lgpl' for an id whose static linking is a ledger entry
-    (russ, 2026-11-18: "GPL and LGPL static linking violations"), else
-    None. The kernel UAPI id is allowed, and AGPL is not named by the
-    ruling: it stays a failure."""
-    if spdx == "GPL-2.0 WITH Linux-syscall-note" or spdx.startswith("AGPL"):
-        return None
-    if spdx.startswith("LGPL"):
-        return "lgpl"
-    if spdx.startswith("GPL"):
-        return "gpl"
-    return None
+def takes_ledger(spdx):
+    """Whether static linking of an id is a ledger entry (russ, 2026-11-18:
+    "GPL and LGPL static linking violations"). The kernel UAPI id is
+    allowed, and AGPL is not named by the ruling: it stays a failure."""
+    return (spdx != "GPL-2.0 WITH Linux-syscall-note"
+            and spdx.startswith(("GPL", "LGPL")))
 
 
 def library_of(label):
@@ -141,17 +136,18 @@ def violations(binary, labels, decl, exempt):
     found = set()
     for label in set(labels):
         status, value = resolve(label, decl, exempt)
-        if status == "declared" and linkage_kind(value):
+        if status == "declared" and takes_ledger(value):
             found.add((canonical(binary), library_of(label), value))
     return found
 
 
-def walk(labels, decl, exempt, ledgered=False):
+def walk(labels, decl, exempt):
     """The problem lines of a set of link-input labels: an empty list when
     clean. An undeclared label is a failure (declare it); a forbidden id is
-    a failure (the GPL-no-linking rule) unless ledgered is set and the id is
-    one the ledger takes (GPL, not AGPL: violations finds those); an unknown
-    id is a failure (allow it or forbid it on purpose)."""
+    a failure (the GPL-no-linking rule) unless it is one the ledger takes
+    (GPL, not AGPL: violations finds those, and compare_ledger fails one
+    the ledger does not list); an unknown id is a failure (allow it or
+    forbid it on purpose)."""
     problems = []
     for label in sorted(set(labels)):
         status, value = resolve(label, decl, exempt)
@@ -161,7 +157,7 @@ def walk(labels, decl, exempt, ledgered=False):
                 "(declare it)" % label)
         elif status == "declared":
             verdict = classify(value)
-            if verdict == "forbidden" and ledgered and linkage_kind(value):
+            if verdict == "forbidden" and takes_ledger(value):
                 continue
             if verdict == "forbidden":
                 problems.append(
@@ -176,20 +172,15 @@ def walk(labels, decl, exempt, ledgered=False):
     return problems
 
 
-def _cc_binary_rules(text):
-    """The (name, testonly) pairs of the cc_binary rules of a BUILD file's
-    text: a rule starts at a line of its own `cc_binary(` and ends at a line
-    of its own `)` (buildifier's layout, which the buildozer gate keeps), so
-    a name or a testonly in a comment or a string does not count; testonly
-    is True when the body sets testonly to True or 1."""
-    return [(name, testonly) for name, testonly, _ in _cc_binary_bodies(text)]
-
-
 def _cc_binary_bodies(text):
-    """The (name, testonly, static) triples of _cc_binary_rules; static is
-    True when a line of the body asks for the fully_static_link feature or
-    the -static link option, which takes the sysroot's libc.a (the default
-    is a dynamic libc)."""
+    """The (name, testonly, static) triples of the cc_binary rules of a
+    BUILD file's text: a rule starts at a line of its own `cc_binary(` and
+    ends at a line of its own `)` (buildifier's layout, which the buildozer
+    gate keeps), so a name or a testonly in a comment or a string does not
+    count; testonly is True when the body sets testonly to True or 1; static
+    is True when a line of the body asks for the fully_static_link feature
+    or the -static link option, which takes the sysroot's libc.a (the
+    default is a dynamic libc)."""
     rules = []
     static = False
     name = None
@@ -217,6 +208,10 @@ def _cc_binary_bodies(text):
 
 
 def _shipped(root, want_static):
+    """The sorted labels of the cc_binary rules that are not testonly in the
+    BUILD files under root, only the static ones when want_static is set.
+    bazel-* and dot directories are skipped, as Bazel's own package
+    discovery does (build outputs and non-packages, not source)."""
     shipped = []
     for dirpath, dirnames, names in os.walk(root):
         dirnames[:] = [
@@ -250,9 +245,8 @@ def find_shipped_binaries(root):
     """The labels of the cc_binary rules that are not testonly, walking the
     BUILD files of the tree (the shipped binaries, F419): //tools:gpl_link_test
     checks them against the SHIPPED_BINARIES list of tools/BUILD.bazel, so a
-    new shipped binary is walked without an edit to the list going unnoticed.
-    bazel-* and dot directories are skipped, as Bazel's own package discovery
-    does (build outputs and non-packages, not source)."""
+    new shipped binary is walked without an edit to the list going unnoticed
+    (_shipped says which directories the walk skips)."""
     return _shipped(root, False)
 
 

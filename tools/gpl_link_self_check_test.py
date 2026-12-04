@@ -2,9 +2,10 @@
 """Self-check of the GPL-no-linking walk (plan step 26.1 pattern).
 
 Runs the resolver against the real tools/licenses.json, so the test fails
-when the table stops being able to fail: a GPL or AGPL declaration must
-still fail the walk, the kernel UAPI id must still be allowed, the longest
-prefix must still win, and an undeclared label must still be a failure.
+when the table stops being able to fail: a GPL declaration must still fail
+as a violation the ledger does not list and an AGPL one the walk, the
+kernel UAPI id must still be allowed, the longest prefix must still win,
+and an undeclared label must still be a failure.
 """
 
 import os
@@ -24,13 +25,24 @@ def write(root, path, text=""):
         f.write(text)
 
 
+def unlisted_problems(labels, decl, exempt):
+    """What //tools:gpl_link_test reports for a shipped binary with these
+    link inputs and an empty ledger: the walk's lines, and a violation
+    with no ledger row."""
+    found = gpl_link.violations("@@//synthetic:bin", labels, decl, exempt)
+    return "\n".join(gpl_link.walk(labels, decl, exempt)
+                     + [gpl_link.compare_ledger([], found, [])])
+
+
 class GplLinkSelfCheckTest(unittest.TestCase):
 
     def setUp(self):
         with open(ARGS["table"], encoding="utf-8") as f:
             self.decl, self.exempt = gpl_link.load_table(f.read())
 
-    def test_every_gpl_or_agpl_declaration_fails_the_walk(self):
+    def test_every_gpl_or_agpl_declaration_fails(self):
+        # A GPL id fails as a violation with no ledger row; an AGPL id,
+        # which the ledger does not take, fails the walk.
         gpl_or_agpl = sorted(
             (prefix, spdx) for prefix, spdx in self.decl.items()
             if spdx.startswith("GPL") or spdx.startswith("AGPL"))
@@ -38,7 +50,7 @@ class GplLinkSelfCheckTest(unittest.TestCase):
         # the table must still be able to fail on a linked GPL.
         self.assertTrue(
             gpl_or_agpl,
-            "the table declares no GPL or AGPL id: the walk could not fail "
+            "the table declares no GPL or AGPL id: the check could not fail "
             "on a linked GPL")
         for prefix, spdx in gpl_or_agpl:
             # /synthetic, not synthetic: a prefix that ends in a name
@@ -53,11 +65,11 @@ class GplLinkSelfCheckTest(unittest.TestCase):
             self.assertEqual(
                 "forbidden", gpl_link.classify(spdx),
                 "%s must classify forbidden" % spdx)
-            problems = "\n".join(
-                gpl_link.walk([label], self.decl, self.exempt))
-            self.assertIn(label, problems, "the walk must name %s" % label)
+            problems = unlisted_problems([label], self.decl, self.exempt)
+            self.assertIn(gpl_link.library_of(label), problems,
+                          "the check must name the library of %s" % label)
             self.assertIn(spdx, problems,
-                          "the walk must name the id %s" % spdx)
+                          "the check must name the id %s" % spdx)
 
     def test_the_kernel_uapi_id_is_allowed(self):
         self.assertEqual(
@@ -118,8 +130,8 @@ class GplLinkSelfCheckTest(unittest.TestCase):
         decl["@@r+//:libtool.c"] = "GPL-2.0-only"
         status, value = gpl_link.resolve(label, decl, {})
         self.assertEqual(("declared", "GPL-2.0-only"), (status, value))
-        problems = "\n".join(gpl_link.walk([label], decl, {}))
-        self.assertIn(label, problems)
+        problems = unlisted_problems([label], decl, {})
+        self.assertIn("@@r+", problems)
         self.assertIn("GPL-2.0-only", problems)
 
     def test_an_exempt_and_decl_tie_goes_to_decl(self):
@@ -131,7 +143,7 @@ class GplLinkSelfCheckTest(unittest.TestCase):
         exempt = {"@@r+//:lib": "a label with no linked code"}
         status, value = gpl_link.resolve("@@r+//:lib", decl, exempt)
         self.assertEqual(("declared", "GPL-2.0-only"), (status, value))
-        problems = "\n".join(gpl_link.walk(["@@r+//:lib"], decl, exempt))
+        problems = unlisted_problems(["@@r+//:lib"], decl, exempt)
         self.assertIn("GPL-2.0-only", problems)
 
     def test_undeclared_is_a_failure(self):
@@ -246,13 +258,10 @@ class GplLinkSelfCheckTest(unittest.TestCase):
         labels = ["@@g+//:x.c", "@@a+//:y.c", "@@k+//:z.h"]
         found = gpl_link.violations("@@//dcfs:main", labels, decl, {})
         self.assertEqual({("@@//dcfs:main", "@@g+", "GPL-2.0-only")}, found)
-        problems = "\n".join(
-            gpl_link.walk(labels, decl, {}, ledgered=True))
+        problems = "\n".join(gpl_link.walk(labels, decl, {}))
         self.assertIn("@@a+//:y.c", problems)
         self.assertNotIn("@@g+", problems)
         self.assertNotIn("@@k+", problems)
-        self.assertIn("@@g+//:x.c", "\n".join(
-            gpl_link.walk(labels, decl, {})))
 
     def test_glibc_rows_follow_the_static_binaries(self):
         # glibc has no Bazel label (a sysroot input), so its rows are kept
