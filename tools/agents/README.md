@@ -1604,10 +1604,9 @@ it is, completes each reservation it holds
 (`admission.py reservation-complete`), which frees its slots; a
 reservation left open would be failed once its holder exits. A
 record such a run leaves on one of foreman's own refusals has no
-`--reservation-id`, so its re-run asks admission again. An abbreviation of
-the flag (`--reservation`) is not removed from the record; row F1029, part 3
-(f1029-chain-routing, not yet on main), is to close that, by setting
-`allow_abbrev=False` on foreman's parser. Foreman names each check's
+`--reservation-id`, so its re-run asks admission again. Foreman's parser takes
+the exact spellings only (`allow_abbrev=False`), so an abbreviation of the
+flag (`--reservation`) is refused. Foreman names each check's
 reservation (`--reservation-id`) before it asks. When a run ends before its job
 starts, by a refusal (a later
 model's check, the meters, the Go reserve, a cancelled deferred launch, a
