@@ -157,6 +157,12 @@ absl::StatusOr<dcfs::FileDescriptor> Program(const std::string &path,
     }
     ++i;
   }
+  // cost_bpf.c calls bpf_probe_read_kernel and bpf_probe_read_kernel_str,
+  // which kernel/trace/bpf_trace.c marks gpl_only, so the program loads
+  // only under a license string that
+  // include/linux/license.h:license_is_gpl_compatible accepts. "Dual
+  // MIT/GPL" is one, and it is cost_bpf.c's licence, MIT OR GPL-2.0, which
+  // russ ruled on 2026-12-04 in place of PolyForm Noncommercial.
   constexpr char kLicense[] = "Dual MIT/GPL";
   union bpf_attr attr = {};
   attr.prog_type = BPF_PROG_TYPE_KPROBE;

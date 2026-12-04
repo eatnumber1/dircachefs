@@ -1140,7 +1140,10 @@ SPDX_PATHS = frozenset({"test/qemu/guest/init"})
 SPDX_FIXTURES = re.compile(
     r"(^|/)[^/]*(testdata|fixtures)[^/]*/|^tools/style_matchers/"
     r"|^tools/mutation/fixture")
-SPDX_ID_RE = re.compile(r"SPDX-License-Identifier:\s*(\S+)")
+# The whole licence expression: ids joined by AND, OR or WITH, so that
+# "MIT OR GPL-2.0" is not read as its first id.
+SPDX_ID_RE = re.compile(
+    r"SPDX-License-Identifier:\s*(\S+(?:\s+(?:AND|OR|WITH)\s+\S+)*)")
 SPDX_ALLOWED_LIST = ("tools", "licenses_allowed.txt")
 THIRD_PARTY_LIST = ("tools", "third_party_files.txt")
 COPYLEFT = ("GPL-", "LGPL-")
@@ -1158,7 +1161,8 @@ def spdx_wanted(path):
 
 
 def spdx_header(text):
-    """The licence id on line 1 (line 2 after a shebang), or None."""
+    """The licence expression on line 1 (line 2 after a shebang), or
+    None."""
     lines = text.splitlines()
     if lines and lines[0].startswith("#!"):
         lines = lines[1:]

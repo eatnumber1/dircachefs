@@ -1,4 +1,12 @@
-// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-License-Identifier: MIT OR GPL-2.0
+// Not PolyForm Noncommercial like the rest of dcfs (russ, 2026-12-04, as
+// Main relayed it): the program calls bpf_probe_read_kernel and
+// bpf_probe_read_kernel_str (read_kernel and read_string below), which
+// kernel/trace/bpf_trace.c marks gpl_only, so it loads only under a
+// license string that include/linux/license.h:license_is_gpl_compatible
+// accepts. cost_attribution_main.cc loads it as "Dual MIT/GPL", which is
+// this header's licence. It is test code, never shipped
+// (tools/third_party_files.txt, docs/licenses.md).
 #include "cost_bpf.h"
 
 typedef unsigned long long u64;
