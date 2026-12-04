@@ -87,7 +87,9 @@ for each path, whose names end in `Passthrough` and `Declined`; a name that
 already ends in `Declined` runs on that path only. In both tables, `unit`
 names are tests in `dcfs/dir_cache_fs_test.cc`; `guest` `X.sh` `name` is the
 check `name` in `test/qemu/guest/X.sh` (`guest` `X.sh` alone, the whole
-script); and `DirCacheFS::` members are in `dcfs/dir_cache_fs.cc`.
+script); `guest` `X.cc` `Suite.Test` is that test in `test/qemu/guest/X.cc`
+(`guest` `X.cc` `Suite`, the whole suite); and `DirCacheFS::` members are in
+`dcfs/dir_cache_fs.cc`.
 
 | Flag | Passthrough | Declined | Test |
 |---|---|---|---|
@@ -96,7 +98,7 @@ script); and `DirCacheFS::` members are in `dcfs/dir_cache_fs.cc`.
 | `O_ASYNC` | no effect: only `fs/fcntl.c:setfl` and `fs/file_table.c:__fput` read it, and only to call an `f_op->fasync` neither file has | the same | none |
 | `O_CLOEXEC` | kernel: stripped by `build_open_flags`, a descriptor flag | the same | none needed (FUSE never sees it) |
 | `O_CREAT`, `O_EXCL` | kernel, then FUSE_CREATE (`fs/fuse/dir.c:fuse_atomic_open`) to `DirCacheFS::Create`, which creates with `fi.flags` (`dcfs/backing.cc:CreateAt`) | the same | unit `DirCacheFSTest.CreateWhoseObjectWasSeenRepliesEexist`; guest `create.sh` `create-excl` |
-| `O_DIRECT` | the backing file has it: the backing filesystem does direct I/O and its alignment rules | **gap, fixed by this step**: dcfs read and wrote through its buffered shared descriptor, so no backing alignment error came back and the backing's page cache filled. Now dcfs serves a request whose flags carry `O_DIRECT` through a descriptor of the open's own, opened with them at the first such request; on a backing without direct I/O the open succeeds and the I/O fails (below) | `per_open_flags_test` `ODirectReadsAndWritesBehaveLikeTheBacking`, `ODirectBySetflBehavesLikeTheBackingDeclined`; `test/qemu/guest/kernel_facts_test.cc:ODirectPassthroughTest` |
+| `O_DIRECT` | the backing file has it: the backing filesystem does direct I/O and its alignment rules | **gap, fixed by this step**: dcfs read and wrote through its buffered shared descriptor, so no backing alignment error came back and the backing's page cache filled. Now dcfs serves a request whose flags carry `O_DIRECT` through a descriptor of the open's own, opened with them at the first such request; on a backing without direct I/O the open succeeds and the I/O fails (below) | `per_open_flags_test` `ODirectReadsAndWritesBehaveLikeTheBacking`, `ODirectBySetflBehavesLikeTheBackingDeclined`; guest `kernel_facts_test.cc` `ODirectPassthroughTest` |
 | `O_DIRECTORY` | kernel (`build_open_flags`, `fs/namei.c:do_open`) | the same | none needed |
 | `O_DSYNC`, `O_SYNC` | the backing file has them: each write syncs on the backing | kernel: fact 6, a FUSE_FSYNC after each write, so dcfs need not act on the flag | `per_open_flags_test` `SyncWritesAreWrittenBackBeforeTheyReturn` |
 | `O_LARGEFILE` | kernel: forced by the open syscalls (`fs/open.c`, `force_o_largefile`); `fs/open.c:generic_file_open` checks it | the same | none needed |
@@ -104,7 +106,7 @@ script); and `DirCacheFS::` members are in `dcfs/dir_cache_fs.cc`.
 | `O_NOCTTY` | kernel: cleared before FUSE sees it | the same | none needed |
 | `O_NOFOLLOW` | kernel (`build_open_flags`, `fs/namei.c:may_open`) | the same | none needed |
 | `O_NONBLOCK` | no effect on a regular file's I/O (`include/linux/fs.h:iocb_flags` maps no flag from it); at open it makes a lease break non-blocking (`include/linux/filelock.h:break_lease`) | the same at open; dcfs's own reopens add it (`DirCacheFS::OpenInode`) | none |
-| `O_PATH` | kernel: no FUSE open | the same | guest `test/qemu/guest/removed_test.cc:RemovedTest.AnUnlinkedOpathFileAnswersAsTheBackingDoes` |
+| `O_PATH` | kernel: no FUSE open | the same | guest `removed_test.cc` `RemovedTest.AnUnlinkedOpathFileAnswersAsTheBackingDoes` |
 | `O_TMPFILE` | kernel, then FUSE_TMPFILE (`fs/fuse/dir.c:fuse_tmpfile`) to `DirCacheFS::Tmpfile`; the kernel's backing file has the caller's flags | dcfs's shared descriptor has only `O_RDWR` and `O_EXCL` from them (`dcfs/backing.cc:TmpfileAt`); the request flags (fact 4) still reach `Read` and `Write`, so `O_DIRECT` and `O_NOATIME` are served as for any open | unit `DirCacheFSTest.TmpfileLinkedIntoANameIsACreate`; guest `copy.sh` |
 | `O_TRUNC` | kernel: a SETATTR after the open (fact 3; `fs/namei.c:handle_truncate`) | the same | guest `write.sh` `write-truncate-open` |
 
