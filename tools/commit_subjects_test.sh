@@ -173,6 +173,14 @@ accepts_message "26.13: short" "Did the work.
 
 Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_x"
+# Other trailers may share the final block, before or after Co-Authored-By
+# (row F1364).
+accepts_message "26.13: short" "Did the work.
+
+Reported-By: Hamming
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)
+Claude-Session: https://claude.ai/code/session_x"
 rejects_message "agents: short" "Did the work." \
   "missing Co-Authored-By trailer: abc1234 agents: short"
 accepts_message "agents: F985: an agent instruction edit" "Did the work.
