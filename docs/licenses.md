@@ -489,9 +489,8 @@ violation. The ledger is `tools/licenses_violations.txt`, one row per (binary,
 library, licence) with the reason and the F number of the row that removes it,
 and `//tools:gpl_link_test` keeps it current both ways: a violation with no row
 fails ("add it to the ledger"), and a row whose violation no longer occurs fails
-("remove it"). A row is removed when its violation is (the test fails a stale
-row). Each binary is walked on its own (`link_inputs_*` genqueries, one per
-`SHIPPED_BINARIES` entry), because a row names the binary. LGPL linked
+("remove it"). Each binary is walked on its own (`link_inputs_*` genqueries,
+one per `SHIPPED_BINARIES` entry), because a row names the binary. LGPL linked
 dynamically is not a violation and is not listed (`main` uses the host's glibc
 dynamically).
 
@@ -570,7 +569,18 @@ covers `.cc .h .c .py .sh
 `SPDX_*`). Every covered file has an SPDX header (step 7.8) on line 1 (line 2
 after a shebang), naming a licence in `tools/licenses_allowed.txt`; every header
 other than `PolyForm-Noncommercial-1.0.0`, MIT included, is listed in
-`tools/third_party_files.txt` with a provenance.
+`tools/third_party_files.txt` with a provenance. The gate reads a header's
+whole licence expression (ids joined by `AND`, `OR` or `WITH`).
+
+One file of ours is not PolyForm: `test/qemu/cost_bpf.c` is
+`MIT OR GPL-2.0` (russ's ruling of 2026-12-04, as Main relayed it). The BPF
+program calls `bpf_probe_read_kernel` and `bpf_probe_read_kernel_str`,
+which the kernel marks `gpl_only` (`kernel/trace/bpf_trace.c`), so it
+loads only under a licence string that `license_is_gpl_compatible`
+(`include/linux/license.h`) accepts; its loader declares
+`"Dual MIT/GPL"`, which this licence matches. It is test code, never
+shipped in dcfs, and is listed in `tools/third_party_files.txt` with role
+test-only.
 
 Outside the gate and without headers, by design: Markdown, `*.txt` lists,
 `*.cfg` model configurations, `*.query` matchers, fixture and testdata
