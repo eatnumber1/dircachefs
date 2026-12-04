@@ -2393,7 +2393,13 @@ backing filesystem's stack depth is at or above the connection's
 backing on an overlayfs over a disk (depth 1) gets passthrough and one on an
 overlayfs over an overlayfs (depth 2) does not (libfuse logs the
 refusal; `test/qemu/guest/stacked_backing_test.cc`). Where the kernel refuses
-passthrough, `Read` and `Write` serve the data through the same descriptor.
+passthrough, `Read` and `Write` serve the data through that shared descriptor
+(a write through `BackingFile::WriteFd`), except a request whose flags carry
+`O_DIRECT` or `O_NOATIME`: `DirCacheFS::IoFd` serves it through a descriptor of
+the open's own, reopened with those flags, because the backing treats I/O by
+the flags of the descriptor it goes through
+(`docs/plan/notes/per-open-flags.md`; pinned by
+`test/qemu/guest/per_open_flags_test.cc:PerOpenFlagsTest`).
 That fallback is the supported path for those files, not a stopgap, and it
 needs its own tests and model coverage.
 

@@ -1371,7 +1371,7 @@ recovery protocol, concurrency, and the test strategy.
   reveals them (when it reopens an object by handle, or lists a
   directory), then logs a warning and adopts what it sees. Anything
   answered purely from the cache notices nothing and stays stale.
-- **O_DIRECT is direct, with one gap per path.** With passthrough the
+- **O_DIRECT is direct, with gaps.** With passthrough the
   kernel opens its backing file with the caller's flags, so O_DIRECT is
   direct as natively, but an `F_SETFL` that turns it on or off later does
   not reach that backing file (tracked in the plan: 17.6). Without
@@ -1389,7 +1389,15 @@ recovery protocol, concurrency, and the test strategy.
   `block/bio.c:bio_iov_iter_get_pages`; pinned by
   `test/qemu/guest/kernel_facts_test.cc:ODirectPassthroughTest.BehavesLikeTheBacking`);
   through dcfs it is served, through the bounce buffer of
-  `dcfs/backing.cc:ReadFile` and `WriteFile`.
+  `dcfs/backing.cc:ReadFile` and `WriteFile`. Also without passthrough,
+  dcfs reopens the file with O_DIRECT at the first READ or WRITE that
+  carries it, not at the open, so a reopen the backing refuses fails that
+  I/O. On a backing without direct I/O, the open and the `F_SETFL`
+  succeed where natively they are EINVAL (`fs/open.c:do_dentry_open`,
+  `fs/fcntl.c:setfl`), and each such READ and WRITE then fails with
+  EINVAL. On a file made immutable since a writable open, such a READ is
+  EPERM where the native descriptor reads on
+  (`dcfs/dir_cache_fs_test.cc:DirCacheFSTest.ADirectReadOrWriteWhoseReopenTheBackingRefusesFails`).
 - **inotify and fanotify on the mount see only changes made through the
   mount.** A change made on the backing raises no event on the mount, as
   the exclusive-access rule above implies.

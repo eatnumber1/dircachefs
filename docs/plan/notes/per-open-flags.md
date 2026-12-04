@@ -82,9 +82,12 @@ backing descriptor of dcfs's.
 "Kernel" means the VFS or FUSE decides before dcfs sees a request. Tests:
 `per_open_flags_test` is
 `test/qemu/guest/per_open_flags_test.cc:PerOpenFlagsTest`, run on ext4, xfs
-and btrfs. A test name below is the stem of two tests, one for each path,
-whose names end in `Passthrough` and `Declined`; a name that already ends in
-`Declined` runs on that path only.
+and btrfs. A `per_open_flags_test` name below is the stem of two tests, one
+for each path, whose names end in `Passthrough` and `Declined`; a name that
+already ends in `Declined` runs on that path only. In both tables, `unit`
+names are tests in `dcfs/dir_cache_fs_test.cc`; `guest` `X.sh` `name` is the
+check `name` in `test/qemu/guest/X.sh` (`guest` `X.sh` alone, the whole
+script); and `DirCacheFS::` members are in `dcfs/dir_cache_fs.cc`.
 
 | Flag | Passthrough | Declined | Test |
 |---|---|---|---|
@@ -101,7 +104,7 @@ whose names end in `Passthrough` and `Declined`; a name that already ends in
 | `O_NOCTTY` | kernel: cleared before FUSE sees it | the same | none needed |
 | `O_NOFOLLOW` | kernel (`build_open_flags`, `fs/namei.c:may_open`) | the same | none needed |
 | `O_NONBLOCK` | no effect on a regular file's I/O (`include/linux/fs.h:iocb_flags` maps no flag from it); at open it makes a lease break non-blocking (`include/linux/filelock.h:break_lease`) | the same at open; dcfs's own reopens add it (`DirCacheFS::OpenInode`) | none |
-| `O_PATH` | kernel: no FUSE open | the same | guest `removed_test.cc:RemovedTest.AnUnlinkedOpathFileAnswersAsTheBackingDoes` |
+| `O_PATH` | kernel: no FUSE open | the same | guest `test/qemu/guest/removed_test.cc:RemovedTest.AnUnlinkedOpathFileAnswersAsTheBackingDoes` |
 | `O_TMPFILE` | kernel, then FUSE_TMPFILE (`fs/fuse/dir.c:fuse_tmpfile`) to `DirCacheFS::Tmpfile`; the kernel's backing file has the caller's flags | dcfs's shared descriptor has only `O_RDWR` and `O_EXCL` from them (`dcfs/backing.cc:TmpfileAt`); the request flags (fact 4) still reach `Read` and `Write`, so `O_DIRECT` and `O_NOATIME` are served as for any open | unit `DirCacheFSTest.TmpfileLinkedIntoANameIsACreate`; guest `copy.sh` |
 | `O_TRUNC` | kernel: a SETATTR after the open (fact 3; `fs/namei.c:handle_truncate`) | the same | guest `write.sh` `write-truncate-open` |
 
