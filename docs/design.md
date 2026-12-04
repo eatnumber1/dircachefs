@@ -1212,6 +1212,9 @@ set, and unknown otherwise. The table is an ordinary rowid table on
 purpose: the readdir cursor is a dentry's rowid, and updating an existing
 entry in place (rather than deleting and reinserting it) keeps its rowid,
 so a reader part way through a listing never sees an unchanged name twice.
+That holds for a cache handle; once F818's code step lands, a stream
+handle's offsets are the backing's `d_off` cookies, never rowids (see
+"Offsets across calls" under Population policy).
 An index on `inode` supports looking entries up by child.
 
 Two partial indexes serve the directory-wide questions a readdir request
@@ -1348,8 +1351,9 @@ directory. A failed mutation (an `rmdir` that gets `ENOTEMPTY`, a `mkdir`
 that gets `EEXIST`) re-resolves its names the same way, so the common
 failures cost one probe rather than a relist.
 
-**Readdir** serves a listing recorded in the cache, or, under the merge,
-the one it read (see "Offsets across calls" below for the offsets):
+**Readdir** serves a listing recorded in the cache, or, once F818's code
+step lands, on a stream handle, what it read (see "Offsets across calls"
+below for the two handle kinds):
 `DirCacheFS::ListCached` populates an incomplete directory
 once and checks again (if a mutation in flight still keeps the directory
 from being listable, see the merge below). It takes the reply's entries
@@ -1363,8 +1367,7 @@ dentries with the children's inode rows (`cache::ListDir`), so a child whose
 attributes are valid arrives with them (plain READDIR needs only the inode
 number and type; READDIRPLUS the whole entry, through the same
 `FreshAttr` as any other entry), and only a child with unknown attributes
-(or a stub) is read, and refreshed, per entry afterwards. Until F818's code
-step gives each handle its own listing, the query reads
+(or a stub) is read, and refreshed, per entry afterwards. The query reads
 only as many rows as the reply can hold at its smallest entry (about 26 for
 a 4 KiB READDIRPLUS reply), not the cache's usual 64, and goes on a batch at
 a time if more fit. Attributes are therefore read at listing time: under
@@ -1404,34 +1407,47 @@ the known bugs `listing_merge_unguarded`, `listing_merge_unstamped` and
   [`directories`](#directories)); a name left unknown keeps it from being
   listable (`cache::IsDirComplete`) until a probe or a later listing
   resolves it.
-- **The reply.** A readdir whose population still leaves the directory not
-  listable replies the listing it read, the backing filesystem's own answer
-  during the request, without waiting and without populating again. POSIX
+- **The reply.** A readdir from offset 0 whose population still leaves the
+  directory not listable replies the listing it read, the backing
+  filesystem's own answer during the request, without waiting and without
+  populating again; the handle is then a stream handle (below). POSIX
   leaves it unspecified whether a listing returns a name added to or
   removed from the directory after the `opendir` (`readdir(3p)`), and on
   the backing filesystem itself a listing of several `getdents64` calls may
   see such a change between them: Linux holds the directory's lock shared
-  for one call only (`fs/readdir.c:85`, `iterate_dir`, Linux v6.18).
-- **Offsets across calls.** A listing runs over several `READDIR` calls on
-  one handle, each from the offset the last returned, and must give each
-  entry the handle's listing holds exactly once, whether a call found the
-  directory listable or not. Rowid offsets cannot carry that across an
-  unrecorded reply, whose names have no rowids, nor across a call that
-  finds the directory listable after one that did not. So a handle keeps
-  the listing it took at its call from offset 0 (the `opendir`, or a
-  `rewinddir`): the cache's rows if the directory was listable, else the
-  listing it read, each name with what it is (its inode, or for an
-  unrecorded name the probe's inode number and type). Every later call of
-  the handle serves from that listing, its offsets the entries' places in
-  it, so a handle never mixes offset spaces. A name added or removed after
-  the `opendir` or `rewinddir` is then not seen, which POSIX allows
-  (`readdir(3p)`). An entry with no inode row goes into a `READDIRPLUS`
-  reply with node id 0, which the kernel lists and does not link
-  (`fs/fuse/readdir.c:150`, `fuse_direntplus_link`, Linux v6.18); a later lookup
-  resolves it. The cost: each open handle holds its whole listing in memory
-  until it is released, and its first call reads every row, not only the
-  rows one reply can hold. The model's readdir is one reply, so the
-  property across calls is the code step's to test (F818).
+  for one call only (`fs/readdir.c:iterate_dir`, Linux v6.18).
+- **Offsets across calls: two handle kinds** (once F818's code step lands;
+  today every handle's offsets are rowids, and a reply the cache cannot
+  give is `EAGAIN`). A listing runs over several `READDIR` calls on one
+  handle, each from the offset the last returned. Rowid offsets cannot
+  carry an unrecorded reply, whose names have no rowids, and a handle that
+  read a cookie as a rowid, or a rowid as a cookie, would repeat or skip
+  an unchanged name. So a handle's offset space is fixed at its call from
+  offset 0 (the `opendir`, or a `rewinddir`) and never changes, with phase
+  22's two handle kinds
+  ([22-cancellation.md](/docs/plan/phases/22-cancellation.md), items 1
+  and 6). A handle whose call from offset 0 found the directory listable
+  is a *cache handle*: it serves every call from the cache in rowid order
+  from its offset, as today. A later call that finds the directory not
+  listable populates it first, and the merge records what it may and
+  leaves out the names a mutation is in flight on, so a name added or
+  removed after the `opendir` may or may not be returned, which POSIX
+  allows (`readdir(3p)`, quoted under
+  [Behave like the backing](#behave-like-the-backing-only-faster)). A
+  handle whose call from offset 0 found the directory not listable is a
+  *stream handle*: it replies what it read, its offsets the backing's own
+  `d_off` cookies on its own backing descriptor, and every later call
+  reads on from its cookie with `getdents64`, never from the cache, even
+  once the directory is listable. Neither kind holds a listing: a cache
+  handle holds a rowid, a stream handle a descriptor and a cookie
+  ([Bounded memory](#bounded-memory), no exception). An entry with no
+  inode row goes into a `READDIRPLUS` reply with node id 0, which the
+  kernel lists and does not link (`fs/fuse/readdir.c:fuse_direntplus_link`,
+  Linux v6.18); a later lookup resolves it. The
+  model is `formal/readdir_handles.tla`: across a handle's calls each
+  name no mutation touched is replied exactly once (`EachUnchangedOnce`),
+  and a handle never changes kind (`HandleKeepsSpace`); a handle that
+  changes space fails (`known_bugs/readdir_handles_converts`).
 - **Liveness.** Every readdir and every mutation of the directory replies
   (the model's `ReaddirReplies` and `MutationReplies`), but only under
   strong fairness: the database writer must be fair between a mutation's phase 3
@@ -2253,9 +2269,10 @@ VFS. The code already follows the rules that make that safe:
     record something about inode `id` only if, at commit time and in the
     commit's transaction, no mutation of `id` is in flight and none began
     or ended since the snapshot. Otherwise it records nothing and answers
-    its own caller from what it read. Under the merge (F818), a directory
-    population's record of D's own names is guarded per name instead of by
-    D's guard; each child's row stays under that child's guard.
+    its own caller from what it read. Once F818's code step lands, a
+    directory population's record of the directory's own names will be
+    guarded per name instead of by the directory's guard; each child's row
+    stays under that child's guard.
 
   The guard lives in memory, not in the database: it protects only
   in-process concurrency (a crash makes everything a mutation touched
@@ -2315,9 +2332,9 @@ mutation instead. The retries are not real retries yet: when the resolve
 is a cache hit, nothing suspends between the attempts, so an overlapping
 mutation still in flight makes every attempt fail at once (`EAGAIN`,
 which `rename(2)` and `unlink(2)` callers do not expect). The coroutine
-design needs "wait until the overlapping mutation ends" in both places
-(a listing waits for no mutation to end). The status macros embed
-`return` and will need `co_return` variants.
+design needs "wait until the overlapping mutation ends" in both places,
+`Rename` and `RemoveChild` (a listing waits for none). The status macros
+embed `return` and will need `co_return` variants.
 
 ## Cancellation
 
@@ -2444,9 +2461,10 @@ never waits for a mutation of the directory to end, and never holds one
 back from starting (the merge, russ, 2026-11-18: "I agree to the no-hold
 listing design"; [Population policy](#population-policy), F818); how a
 listing's commit and a mutation's phase 3 share the database writer under
-coroutines is open (22.2b). Under the merge a handle's later calls serve
-the listing its first call took, so the offset it continues from is a
-place in that listing: "Offsets across calls" there.)
+coroutines is open (22.2b). Once F818's code step lands, the offset a
+handle continues from is in the space its call from offset 0 fixed: a
+rowid for a cache handle, the backing's `d_off` cookie on the handle's
+own descriptor for a stream handle; "Offsets across calls" there.)
 
 **One rule for what follows a model request.** After the model's request
 has replied, the code may still read the backing filesystem for other
@@ -4127,22 +4145,28 @@ checks what each request replies, in SibylFS's terms (call, effect,
 return): a mutation's effect is its backing syscall and nothing else, and
 it replies that syscall's result; an answer (an entry, a negative entry,
 attributes) is one the backing filesystem gave at some instant between the
-request's arrival and its reply; a listing is what the backing filesystem's
-own `getdents64` calls returned during the request, which the model takes at
-one instant, its read being one step (`PDRead`): over several calls a
-rename between two can give both names or neither, and POSIX leaves a
-change during a listing unspecified (`readdir(3p)`). Once F818's code
-step lands, a handle's later calls serve the listing its call from offset 0
-took (Readdir under [Population policy](#population-policy)), which the
-model's one-reply readdir does not reach; `EAGAIN` and `EINTR` come only
-from a request whose syscall, if any, did not succeed. Variants
+request's arrival and its reply; a listing is one the backing filesystem
+gave at some instant in the request's window, served from the cache
+(`CacheNeverWrong`) or read during the request, a read being what the
+`getdents64` calls returned, taken as one step (`PDRead`): over several
+calls a rename between two can give both names or neither, and POSIX
+leaves a change during a listing unspecified (`readdir(3p)`). The model's
+readdir is one reply; a handle's offsets across calls, once F818's code
+step lands (a cache handle in rowid space, a stream handle on the
+backing's `d_off` cookies, its kind fixed by its call from offset 0:
+Readdir under [Population policy](#population-policy)), are the separate
+model `formal/readdir_handles.tla`. `EAGAIN` and `EINTR` come only from a
+request whose syscall, if any, did not succeed. Variants
 that put back the historical bugs (from the audits: crash F1 and F3,
 tri-state F1 and F4; found by the model: the gaps below, once fixed) must
 produce counterexamples. `bazel test //formal/...`
 runs all of it; `formal/README.md` explains the model, what it leaves out,
 and how to read a counterexample.
 
-The model describes the code as it is. It found three gaps that only today's
+The model describes the code as it is, but for the readdir merge, which it
+checks ahead of F818's code step: today's `EAGAIN` for a directory still
+not listable is only `ListingMerges <- ListingAsToday` in
+`formal/Trace.cfg`. It found three gaps that only today's
 single thread and the kernel's per-directory lock kept unreachable, all
 fixed since (plan step R4), and each now a known-bug variant: a sync point
 cleared the dirty rows of mutations still in flight (see
