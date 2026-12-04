@@ -143,6 +143,16 @@ class QueueState:
         self.waiting = [m for m in self.waiting if m not in members]
         self.limit = self.batch_size
 
+    def retip(self, old, new):
+        """The ejected commit `old` is now `new`: the same change under
+        another id (land rewrote its message, F1360), which stays refused
+        (enqueue). A commit that was not ejected changes nothing."""
+        if not isinstance(new, str) or not new:
+            raise ValueError("a tip must be a nonempty string")
+        for entry in self.ejected:
+            if entry["tip"] == old:
+                entry["tip"] = new
+
     def record(self):
         """The persisted form of the state, a copy that from_record reads."""
         return copy.deepcopy({"version": 1, "batch_size": self.batch_size,

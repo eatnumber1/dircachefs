@@ -1303,6 +1303,44 @@ def run_review(number, name, lane_dir, log_path, branch, dashboard, stdout):
         new[:12], old[:12], tree[:12]))
 
 
+def unwrite_trailers(env, lane_dir, member, stdout):
+    """Rewrites the tip `member`, which did not land, without the
+    Reviewed-By trailers step 2 wrote on it (F1360).
+
+    Left on it, they stand on an earlier commit once its author commits a
+    fix on top, and after a rebase no record of that commit's tree gives
+    them (check_earlier_trailers). Nothing is rewritten while the queue
+    holds the commit, which it knows by this id, when it landed, or when
+    the branch is no longer checked out at it. The queue's entry of an
+    ejected commit and its receipt follow it to the new id, so that a
+    retry with nothing changed is refused as before. The whole is under
+    the queue's lock: no admission sees the commit between its two ids."""
+    log = os.path.join(lane_dir, STEP_LOG % REVIEW)
+    branch, tip = member["branch"], member["tip"]
+    with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+        receipt = queue_outcome(env, member)
+        if member in state.waiting or (receipt and receipt.get("ok")):
+            return
+        on = run_git(lane_dir, log, "a", "symbolic-ref", "--short", "HEAD")
+        if on.returncode != 0 or on.stdout.strip() != branch:
+            return
+        if git_out(2, REVIEW, lane_dir, log, "rev-parse",
+                   "HEAD").strip() != tip:
+            return
+        raw = git_out(2, REVIEW, lane_dir, log, "cat-file", "commit", "HEAD")
+        message = raw.partition("\n\n")[2]
+        wanted = review_verdict.with_trailers(lane_dir, message, [])
+        if wanted == message:
+            return
+        old, new = rewrite_tip(2, REVIEW, lane_dir, log, branch, wanted, [])
+        state.retip(old, new)
+        if receipt:
+            queue_outcome(env, dict(member, tip=new), receipt)
+    stdout.write("land: review: the tip is %s, was %s: it did not land, and "
+                 "is without the Reviewed-By trailers land wrote\n"
+                 % (new[:12], old[:12]))
+
+
 def run_presubmit(number, name, lane_dir, log_path):
     """Step 3: the gate checkout at origin/main, then the presubmit in the
     lane with that checkout's harness; a status other than 0 fails the step,
@@ -1560,6 +1598,8 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
     """
     lane_dir = os.path.join(env.lanes_root, "lane-" + lane)
     ancestor_log = os.path.join(lane_dir, STEP_LOG % ANCESTOR)
+    # The commit this process queued or found queued, once there is one.
+    member = None
     try:
         if dry_run:
             # F867: the checks of step 1 and nothing else, for a branch not
@@ -1640,6 +1680,15 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
         tail = log_tail(failed.log)
         if tail:
             stderr.write(tail)
+        if member is not None:
+            # After the tail: the rewrite adds to step 2's log.
+            try:
+                unwrite_trailers(env, lane_dir, member, stdout)
+            except (StepFailed, OSError, ValueError,
+                    review_verdict.RecordError,
+                    subprocess.CalledProcessError) as error:
+                stderr.write("land: the tip keeps its Reviewed-By trailers: "
+                             "%s\n" % getattr(error, "why", error))
         return 1
     except (OSError, ValueError, review_verdict.RecordError) as error:
         stderr.write("land: queue refused: %s\n" % error)
