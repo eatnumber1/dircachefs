@@ -81,15 +81,16 @@ it and the paragraph after the list) are Church's reading, not russ's words
   helper is excluded above even when the helper is a member: it checks the
   harness, and the dcfs tests that use the helper still check dcfs;
 - every file under `third_party/pynfs/`, but its `README.md` and its
-  `BUILD.bazel` (the next bullet). Row F1131's change, Saltzer's and not
-  yet on `main`, adds that directory; row F1323 puts this bullet in the
-  present tense when that change lands. The directory is to hold what decides
-  the verdict of the guest test that runs the pinned pynfs suite against
-  an NFS export of dcfs: the outcomes accepted as the same with and without
-  dcfs, the list of tests it runs, the runner, and any local patch of the
-  suite; so a weakening there weakens a dcfs test (Main's ruling of
-  2026-12-01, relayed by Saltzer, row F1317: third_party/pynfs "is a dcfs
-  test suite and belongs in the test-weakening members"). The tests of
+  `BUILD.bazel` (the next bullet). Row F1131's pynfs change, Saltzer's
+  (branch `f1131-pynfs`) and not yet on `main`, adds that directory; row
+  F1323 puts this bullet in the present tense when that change lands. The
+  directory is to hold what decides the verdict of the guest test that runs
+  the pinned pynfs suite against an NFS export of dcfs: the outcomes
+  accepted as the same with and without dcfs, the list of tests it runs,
+  the runner, and any local patch of the suite; so a weakening there
+  weakens a dcfs test (Main's ruling of 2026-12-01, relayed by Saltzer, row
+  F1317: third_party/pynfs "is a dcfs test suite and belongs in the
+  test-weakening members"). The tests of
   the runner's own code are members too, unlike a test of a helper under
   `test/qemu/guest/`: they pin how the runner judges an outcome against
   the accepted ones, and loosening them weakens the suite as an edit of
