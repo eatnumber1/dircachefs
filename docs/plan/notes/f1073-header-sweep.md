@@ -6,12 +6,13 @@ sweep of row F1073, slice (b), on branch relicense-fresh (2026-12-02, on
 main at 73662f929). They are data, not captures, and carry no capture
 header. All four were added under `f1073-header-sweep/captures/` by the
 commit "F1073: relicense our files' SPDX headers to
-PolyForm-Noncommercial-1.0.0" (719b9f0b7), and moved unchanged to `data/`
-by "process: F1073: cite rows, not messages, and the ledger rule's title"
-(f866a4c1f). Three of them, `excluded.txt`, `candidates.txt` and
+PolyForm-Noncommercial-1.0.0", the sweep commit, and moved unchanged to
+`data/` by "process: F1073: cite rows, not messages, and the ledger rule's
+title". This note names commits by subject, since the branch is rebased
+before it lands. Three of the files, `excluded.txt`, `candidates.txt` and
 `changed.txt`, were written by the `>` redirections of the command that
-719b9f0b7 quotes in its body. No record says how `left.txt` was made; the
-grep given below reproduces it.
+the sweep commit quotes in its body. No record says how `left.txt` was
+made; the grep given below reproduces it.
 
 - `excluded.txt`: the paths of `tools/third_party_files.txt` and the
   `unmodified` or `modified` rows of `tools/carried_copies.txt`, which the
@@ -27,8 +28,8 @@ grep given below reproduces it.
   grep -vxF -f changed.txt candidates.txt
   ```
 
-  gives the same four lines; 719b9f0b7's body does not quote the command
-  that made it. The four are `docs/licenses.md`, which
+  gives the same four lines; the sweep commit's body does not quote the
+  command that made it. The four are `docs/licenses.md`, which
   `tools/rules_gen.py` writes, and three records under `docs/plan/` that
   carry no SPDX header of their own and quote
   `SPDX-License-Identifier: MIT` only in their text (a quoted commit
@@ -38,3 +39,9 @@ grep given below reproduces it.
 They were first committed under `captures/` and moved here because a file
 there must be a capture with its header
 (`docs/rules/process/evidence-from-captures.md`, "The capture").
+
+These lists cover the first sweep only. On 2026-12-04, with the branch
+rebased onto main, the same command relicensed the 15 files main had
+added since 73662f929, in "F1073: relicense the headers main added since
+the sweep"; that commit's body gives its counts, and its lists were not
+committed.
