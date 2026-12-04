@@ -461,12 +461,12 @@ class DirCacheFS : private events::Bookkeeping {
   // it, recorded in the cache only (cache::TouchAtime). A failure is logged.
   void StampAtime(InodeId id);
 
-  // Phase 3 for writes made through the shared backing fd `fd` of `id`
-  // (Flush/Fsync/Release): backing::RefreshAttrsFromFd. A failure is logged
-  // at ERROR and the attributes are left (re-marked) unknown, never
-  // returned: none of those ops may skip its bookkeeping, or fail the
-  // caller's close(2)/fsync(2), over a cache refresh. `op` names the caller
-  // in the log line.
+  // Phase 3 for writes to `id`, whichever descriptor made them
+  // (Flush/Fsync/Release, CopyFileRange): backing::RefreshAttrsFromFd through
+  // `fd`. A failure is logged at ERROR and the attributes are left
+  // (re-marked) unknown, never returned: none of those ops may skip its
+  // bookkeeping, or fail the caller's close(2)/fsync(2), over a cache
+  // refresh. `op` names the caller in the log line.
   void RecordWrittenAttrs(InodeId id, const FileDescriptor &fd,
                           std::string_view op);
 
@@ -646,12 +646,11 @@ class DirCacheFS : private events::Bookkeeping {
     // Whether `fd` was opened O_RDWR (true) or MakeBackingFile had to fall
     // back to O_RDONLY (false: an immutable/append-only file, or a
     // read-only backing filesystem -- see MakeBackingFile). A write through
-    // a read-only `fd` (a declined Write() that IoFd sends to the shared
-    // descriptor, or Fallocate()) then fails with whatever the real syscall
-    // reports (typically EBADF), exactly as it would against the backing
-    // filesystem directly; a declined Write() through the open's own
-    // descriptor (IoFd, for O_DIRECT or O_NOATIME) has that open's access
-    // mode.
+    // a read-only `fd` (a declined write without kOwnFdFlags, or
+    // Fallocate()) then fails with whatever the real syscall reports
+    // (typically EBADF), exactly as it would against the backing filesystem
+    // directly; a declined Write() through the open's own descriptor (IoFd,
+    // for O_DIRECT or O_NOATIME) has that open's access mode.
     bool writable = false;
     // Number of writable OpenFile handles currently referencing this
     // BackingFile (a subset of `refs`). While it is nonzero the inode is in

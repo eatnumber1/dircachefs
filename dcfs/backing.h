@@ -184,21 +184,23 @@ enum class FileIo { kBuffered, kDirect };
 
 // Reads up to `size` bytes at `offset` from `fd` (a real, non-O_PATH fd
 // already open on the node -- see DirCacheFS::Open's OpenNode call). The
-// declined path's DirCacheFS::Read, when the kernel registered no
-// passthrough for this open, so `fd` is not reopened here: unlike every
-// other backing:: function this one takes an fd instead of an InodeId,
-// because the caller already has one open and identity-verified.
+// caller is the declined path's DirCacheFS::Read, used when the kernel
+// registered no passthrough for this open; it gets `fd` from
+// DirCacheFS::IoFd. `fd` is not reopened here: unlike every other backing::
+// function this one takes an fd instead of an InodeId, because the caller
+// already has one open and identity-verified.
 absl::StatusOr<std::string> ReadFile(const FileDescriptor &fd, size_t size,
                                      off_t offset, FileIo io);
 
 // As ReadFile, for the write side: writes `buf` to `fd` at `offset`. The
-// declined path's DirCacheFS::Write; with passthrough the kernel writes
-// through its own backing file and this is never called. Returns the
-// number of bytes written (with kBuffered always `buf.size()` on success;
-// a short write only happens on an error, which is then returned instead).
-// Runs as the caller keeping CAP_FSETID (backing.cc's
-// AsCallerKeepingCapFsetid), so it removes no setuid or setgid itself: the
-// kernel's SETATTR before it did (DirCacheFS::Setattr).
+// caller is the declined path's DirCacheFS::Write, which gets `fd` from
+// DirCacheFS::IoFd; with passthrough the kernel writes through its own
+// backing file and this is never called. Returns the number of bytes
+// written (with kBuffered always `buf.size()` on success; a short write only
+// happens on an error, which is then returned instead).
+// Runs as the caller keeping CAP_FSETID
+// (dcfs/backing.cc:AsCallerKeepingCapFsetid), so it removes no setuid or
+// setgid itself: the kernel's SETATTR before it did (DirCacheFS::Setattr).
 absl::StatusOr<size_t> WriteFile(const Credentials &caller,
                                  const FileDescriptor &fd,
                                  std::span<const char> buf, off_t offset,
