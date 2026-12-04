@@ -26,7 +26,9 @@
 // residency is read with mincore(2) on a mapping, which looks at the page
 // cache without faulting a page in (mm/mincore.c:162 mincore_pte_range).
 
-// include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
+// <sys/uio.h> only includes this header, which defines struct iovec, with no
+// `IWYU pragma: export` (glibc's sys/uio.h), so misc-include-cleaner
+// (tools/style_checks_test.py) rejects a use of the struct without it.
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
 #include <linux/capability.h>
