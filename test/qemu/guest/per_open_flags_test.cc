@@ -18,6 +18,8 @@
 // v7.3-rc7; the guest runs Alpine's 6.18, and these tests are the check that
 // it agrees.
 
+// include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
+#include <bits/types/struct_iovec.h>
 #include <fcntl.h>
 #include <linux/magic.h>
 #include <linux/mman.h>

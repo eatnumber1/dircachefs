@@ -26,6 +26,8 @@
 // residency is read with mincore(2) on a mapping, which looks at the page
 // cache without faulting a page in (mm/mincore.c:162 mincore_pte_range).
 
+// include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
+#include <bits/types/struct_iovec.h>
 #include <fcntl.h>
 #include <linux/capability.h>
 #include <linux/magic.h>
