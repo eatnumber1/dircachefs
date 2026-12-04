@@ -53,8 +53,8 @@ and point to it.
 - **Never push, publish or send anything outside the repository** unless the
   maintainer asks. ([process](/docs/rules/process/never-push.md))
 - **Commit subjects start with the plan step**, e.g. `3.2: third_party/linux:
-  build the pinned kernel with Bazel`, and end with a Co-Authored-By trailer
-  naming the model that wrote the commit.
+  build the pinned kernel with Bazel`, and their final trailer block
+  includes a Co-Authored-By trailer naming the model that wrote the commit.
   ([style 7](/docs/rules/style/commit-subject.md))
 - **Delegate menial chunks through foreman**, by the `dcfs-foreman` skill
   (`.claude/skills/dcfs-foreman/SKILL.md`), on the model the role chain's

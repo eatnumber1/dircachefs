@@ -181,8 +181,9 @@ the whole guide on one page.
   [style 7](/docs/rules/style/markdown-style.md)
 - Commit subjects start with the plan step, or the followups row that owns a
   change outside a step (Church's reading, 2026-11-07); the body says why and
-  ends with the Co-Authored-By trailer of the model that wrote the commit (russ,
-  2026-10-18). [style 7](/docs/rules/style/commit-subject.md),
+  its final trailer block includes the Co-Authored-By trailer of the model that
+  wrote the commit (russ, 2026-10-18).
+  [style 7](/docs/rules/style/commit-subject.md),
   [style 7](/docs/rules/style/commit-body.md)
 - Commit bodies, plan notes, rows and rule files do not narrate review rounds;
   their history lives in the review records (russ, 2026-11-20: "Neither"; Main's
