@@ -402,6 +402,20 @@ class QueueStateTest(unittest.TestCase):
         state.enqueue("0", "step-0", "new-reviewed-tip")
         self.assertEqual(state.waiting[0]["tip"], "new-reviewed-tip")
 
+    def test_an_ejected_entry_follows_its_commit_to_a_new_id(self):
+        # F1360: land rewrites an ejected tip without its trailers; the
+        # same change under its new id is still the ejected one.
+        state = self.queue(1)
+        state.apply(state.start_test("main"), "main", False, "//pkg:bad")
+        state.retip("tip-0", "tip-0-rewritten")
+        state.retip("no-such-tip", "other")
+        self.assertEqual([entry["tip"] for entry in state.ejected],
+                         ["tip-0-rewritten"])
+        with self.assertRaisesRegex(ValueError, "tip was already ejected"):
+            state.enqueue("0", "step-0", "tip-0-rewritten")
+        with self.assertRaisesRegex(ValueError, "nonempty"):
+            state.retip("tip-0-rewritten", "")
+
     def test_invalid_invalidation_inputs_preserve_the_test(self):
         for base, tips in ((None, {}), ("", {}), (1, {}),
                            ("main", []), ("main", ""), ("main", 0)):
@@ -3129,6 +3143,71 @@ class LandTest(LandFixture):
 
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(git(self.lane, "rev-parse", "HEAD"), tip)
+
+    def eject_own_member(self):
+        """A land whose singleton fails //pkg:broken: step-1 is ejected.
+        The failure is that land's alone: the next land's presubmit
+        passes."""
+        result = self.land(bad_path="tools/agents/bazel_gate.py")
+        del os.environ["LAND_FAKE_BAD_PATH"]
+        return result
+
+    def test_an_ejected_tip_loses_the_trailers_land_wrote(self):
+        # F1360: the tip land gave its trailers did not land, and a commit
+        # on top would leave them on an earlier commit, where a rebase
+        # makes them ones no record of its tree gives.
+        before = git(self.lane, "log", "-1", "--format=%T %P %B", "HEAD")
+        written = self.message() + "\n\n" + TRAILERS
+
+        code, out, err = self.eject_own_member()
+
+        self.assertEqual(code, 1)
+        self.assertEqual(git(self.lane, "log", "-1", "--format=%T %P %B",
+                             "HEAD"), before)
+        tip = git(self.lane, "rev-parse", "HEAD")
+        self.assertIn("land: review: the tip is %s, was " % tip[:12], out)
+        self.assertIn("without the Reviewed-By trailers", out)
+        # The commit land queued is still there, with its trailers.
+        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as src:
+            (ejected,) = json.load(src)["ejected"]
+        self.assertEqual(ejected["tip"], tip)
+        self.assertEqual(git(self.lane, "log", "-1", "--format=%B",
+                             "HEAD@{1}"), written)
+
+    def test_a_fix_on_an_ejected_tip_lands_after_main_moves(self):
+        self.eject_own_member()
+        commit(self.lane, "1.2: the fix", name="fix")
+        self.review_both()
+        commit(self.main, "1.9: main moves", name="moved")
+
+        code, out, err = self.land(real_merge=True)
+
+        self.assertEqual((code, err), (0, ""), out)
+        git(self.main, "cat-file", "-e", "HEAD:fix")
+
+    def test_an_unchanged_retry_of_an_ejected_tip_is_refused_as_before(self):
+        # Main, 2026-12-04: "a trailer strip mustn't be a way round" the
+        # queue's refusal of a commit it ejected.
+        self.eject_own_member()
+        ran = len(self.ran())
+
+        code, out, err = self.land()
+
+        # The rewritten tip answers with the receipt of the commit it was.
+        self.assertEqual(code, 1, out)
+        self.assertIn("land: step 3 (presubmit) failed: step-1 failed "
+                      "//pkg:broken; log ", err)
+        self.assertEqual(len(self.ran()), ran)
+
+    def test_a_tip_still_in_the_queue_keeps_its_trailers(self):
+        # An infrastructure failure ejects nothing: the queue still holds
+        # the commit, by the id it has with its trailers.
+        written = self.message() + "\n\n" + TRAILERS
+
+        code, out, err = self.land(fail="presubmit")
+
+        self.assertEqual(code, 1)
+        self.assertEqual(self.message(), written)
 
     def test_a_typed_trailer_on_an_earlier_commit_is_refused(self):
         git(self.lane, "commit", "-q", "--amend", "-m",

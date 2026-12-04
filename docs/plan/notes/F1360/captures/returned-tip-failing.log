@@ -1,0 +1,82 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=presubmit //tools/agents:land_test --test_output=errors
+cwd: /home/russ/Sources/dircachefs/lanes/lane-103
+code: three tests fail before the fix
+exit: 3
+date: 2026-12-04T11:06:38Z
+---
+INFO: Invocation ID: bf281a4f-7a2b-41df-b450-672b384c8536
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:land_test (0 packages loaded, 0 targets configured).
+[2 / 3] Testing //tools/agents:land_test; 1s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 11s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 41s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 101s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 161s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 211s disk-cache, linux-sandbox
+FAIL: //tools/agents:land_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log)
+INFO: From Testing //tools/agents:land_test:
+==================== Test output for //tools/agents:land_test:
+......................................F.............................................F...............................................................E...........................
+======================================================================
+ERROR: test_an_ejected_entry_follows_its_commit_to_a_new_id (__main__.QueueStateTest.test_an_ejected_entry_follows_its_commit_to_a_new_id)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/sandbox/linux-sandbox/274/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 410, in test_an_ejected_entry_follows_its_commit_to_a_new_id
+    state.retip("tip-0", "tip-0-rewritten")
+    ^^^^^^^^^^^
+AttributeError: 'QueueState' object has no attribute 'retip'
+
+======================================================================
+FAIL: test_a_fix_on_an_ejected_tip_lands_after_main_moves (__main__.LandTest.test_a_fix_on_an_ejected_tip_lands_after_main_moves)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/sandbox/linux-sandbox/274/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 3113, in test_a_fix_on_an_ejected_tip_lands_after_main_moves
+    self.assertEqual((code, err), (0, ""), out)
+AssertionError: Tuples differ: (1, 'land: step 2 (review) failed: commit [655 chars]0\n') != (0, '')
+
+First differing element 0:
+1
+0
+
+Diff is 814 characters long. Set self.maxDiff to None to see it. : land: step 1 (ancestor) started
+land: step 1 (ancestor) done in 0.0s
+land: regate: main moved; the branch is rebased, d12ad0d88b20 was 591e660733e8, 2 verdict records carried
+land: step 1 (ancestor) started
+land: step 1 (ancestor) done in 0.1s
+land: step 2 (review) started
+land: step 2 (review) done in 0.0s
+
+
+======================================================================
+FAIL: test_an_ejected_tip_loses_the_trailers_land_wrote (__main__.LandTest.test_an_ejected_tip_loses_the_trailers_land_wrote)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/sandbox/linux-sandbox/274/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 3093, in test_an_ejected_tip_loses_the_trailers_land_wrote
+    self.assertEqual(git(self.lane, "log", "-1", "--format=%T %P %B",
+AssertionError: '7ffa[91 chars] gate\n\nReviewed-By: claude-opus-5-5 (dcfs-re[69 chars]RGE)' != '7ffa[91 chars] gate'
+  7ffa1f3c36ca6864ce3a3a8a40841922b1bf59db b69ee2b81a1407f3129493db63d51b14bc5a2398 1.2: the fake gate
+- 
+- Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)
+- Reviewed-By: claude-opus-5-5 (dcfs-style-reviewer, MERGE)
+
+
+----------------------------------------------------------------------
+Ran 176 tests in 210.290s
+
+FAILED (failures=2, errors=1)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:land_test up-to-date:
+  bazel-bin/tools/agents/land_test
+INFO: Elapsed time: 212.347s, Critical Path: 211.20s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:land_test                                                 FAILED in 211.0s
+  /home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
