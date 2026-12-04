@@ -41,7 +41,9 @@ README = """# Efforts and backlogs
 IN_DELETE = 0x00000200
 # A hook payload with no session_id.
 ABSENT = object()
-# The hooks F1299 proposes for .claude/settings.json, which no harness reads.
+# The settings the harness reads.
+SETTINGS = ".claude/settings.json"
+# The live reader's hooks (F1299), as .claude/settings.json is to hold them.
 PROPOSED_HOOKS = "docs/plan/notes/live-reader-hooks-2026-12-01/hooks.json"
 
 
@@ -788,14 +790,27 @@ class TellTest(unittest.TestCase):
 
         self.assertEqual(results, [0])
 
+    def test_the_settings_hooks_are_the_proposed_hooks_and_the_guards(self):
+        # .claude/settings.json holds the live reader's hooks as hooks.json
+        # gives them, beside the PreToolUse guards it holds of its own.
+        root = os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.abspath(tell.__file__))))
+        with open(os.path.join(root, PROPOSED_HOOKS), encoding="utf-8") as f:
+            proposed = json.load(f)["hooks"]
+        with open(os.path.join(root, SETTINGS), encoding="utf-8") as f:
+            settings = json.load(f)["hooks"]
+        guards = {"PreToolUse": settings.get("PreToolUse")}
+        self.assertEqual(settings, {**proposed, **guards})
+        self.assertEqual([g["matcher"] for g in settings["PreToolUse"]],
+                         ["Bash|Monitor", "Agent"])
+
     def test_the_proposed_hooks_run_the_readers_and_the_watcher(self):
         # The hooks reference (https://code.claude.com/docs/en/hooks):
         # UserPromptSubmit's additionalContext and Stop's block reach the
         # model; asyncRewake "wakes Claude on exit code 2", and the CLI
         # still enforces the hook's timeout, so the watcher leaves before
-        # it; SessionEnd ends it. The hooks are a proposal that russ or Main
-        # applies to .claude/settings.json once F1299 lands; no test needs
-        # the real settings to hold them.
+        # it; SessionEnd ends it. The test above holds the real settings to
+        # these hooks.
         root = os.path.dirname(os.path.dirname(os.path.dirname(
             os.path.abspath(tell.__file__))))
         with open(os.path.join(root, PROPOSED_HOOKS), encoding="utf-8") as f:

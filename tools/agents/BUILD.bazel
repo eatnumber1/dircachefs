@@ -456,7 +456,8 @@ py_test(
     srcs = ["tell_test.py"],
     data = [
         "//:docs/plan/efforts/README.md",
-        # The hooks F1299 proposes, not the settings any harness reads.
+        # The live reader's hooks, and the settings that are to hold them.
+        "//:.claude/settings.json",
         "//:docs/plan/notes/live-reader-hooks-2026-12-01/hooks.json",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,

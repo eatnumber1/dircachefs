@@ -6,7 +6,7 @@ exports_files([
     ".bazelrc",  # //tools:downloader_config_test (25.84)
     ".clang-format",  # //tools:format (7.6a)
     ".clang-tidy",  # //tools:style_checks_test (25.21)
-    ".claude/settings.json",  # //tools/agents:foreman_test
+    ".claude/settings.json",  # //tools/agents:foreman_test, tell_test
     ".github/ci/collect-logs.sh",  # //tools:collect_logs_test (26.22)
     ".github/ci/commit_subjects.sh",  # //tools:commit_subjects_test (26.13)
     ".github/ci/filter_lcov.sh",  # //tools/agents:premerge_test
