@@ -1422,7 +1422,9 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
               "BSD-3-Clause | copied permissive code, listed in "
               "third_party_files.txt\n"
               "GPL-2.0-only | test-only patches to GPL code, listed with role "
-              "test-only\n")
+              "test-only\n"
+              "MIT OR GPL-2.0 | a BPF program of ours that calls GPL-only "
+              "helpers\n")
         write(self.root, "tools/third_party_files.txt",
               "# path | licence | role | provenance\n" + "".join(third_party))
         for path, text in files.items():
@@ -1492,6 +1494,29 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
             third_party=["tools/g.c | GPL-2.0-only | shipped | a patch\n"])
         self.assertEqual(1, len(problems), problems)
         self.assertIn("GPL-2.0-only and must have role test-only", problems[0])
+
+    def test_spdx_a_listed_dual_licence_expression_passes(self):
+        # russ, 2026-12-04: test/qemu/cost_bpf.c is "MIT OR GPL-2.0", the
+        # licence it declares to the kernel. The gate reads the whole
+        # expression, not its first id, and a stray MIT elsewhere still
+        # fails.
+        bpf = "/* SPDX-License-Identifier: MIT OR GPL-2.0 */\n"
+        row = "test/qemu/b.c | MIT OR GPL-2.0 | test-only | ours\n"
+        self.assertEqual([], self.spdx_problems(
+            {"test/qemu/b.c": bpf}, third_party=[row]))
+        problems = self.spdx_problems(
+            {"test/qemu/b.c": bpf,
+             "dcfs/x.cc": "// SPDX-License-Identifier: MIT\nint x;\n"},
+            third_party=[row])
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("dcfs/x.cc: is MIT but is not listed", problems[0])
+
+    def test_spdx_a_dual_licence_listed_as_its_first_id_is_reported(self):
+        problems = self.spdx_problems(
+            {"test/qemu/b.c": "// SPDX-License-Identifier: MIT OR GPL-2.0\n"},
+            third_party=["test/qemu/b.c | MIT | test-only | ours\n"])
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("is MIT OR GPL-2.0, listed as MIT", problems[0])
 
     def test_spdx_licence_not_in_the_allowed_list_is_reported(self):
         problems = self.spdx_problems(
