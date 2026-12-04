@@ -1,0 +1,23 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=all --ui_event_filters=+info --nocache_test_results --test_summary=short //tools/agents:api_credit_model_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: 2effa5202, tree 4e44f651052b
+exit: 0
+date: 2026-12-04T18:40:05Z
+---
+INFO: Invocation ID: e48f4d27-09af-4b87-8532-8f8079299a4f
+INFO: Analyzed target //tools/agents:api_credit_model_test (0 packages loaded, 11 targets configured).
+INFO: From Testing //tools/agents:api_credit_model_test:
+==================== Test output for //tools/agents:api_credit_model_test:
+......
+----------------------------------------------------------------------
+Ran 6 tests in 190.230s
+
+OK
+================================================================================
+INFO: Found 1 test target...
+INFO: Elapsed time: 198.145s, Critical Path: 192.34s
+INFO: 2 processes: 9 action cache hit, 1 internal, 2 linux-sandbox.
+INFO: Build completed successfully, 2 total actions
+//tools/agents:api_credit_model_test                                     PASSED in 191.7s
+
+Executed 1 out of 1 test: 1 test passes.

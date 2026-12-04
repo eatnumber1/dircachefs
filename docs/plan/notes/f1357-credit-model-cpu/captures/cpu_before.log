@@ -1,0 +1,14 @@
+command: python3 -I .review/f1357_cpu.py /home/russ/Sources/dircachefs/lanes/lane-29 /home/russ/Sources/dircachefs/lanes/lane-29/.review/f1357old
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: 4d9efdcee, tree e987b2f29d60
+exit: 0
+date: 2026-12-04T19:06:51Z
+---
+timing /home/russ/Sources/dircachefs/lanes/lane-29/.review/f1357old/api_credit_model_test.py
+    9.3 s  ok  ContractTest.test_a_console_that_lags_cannot_be_trusted_before_it_settles
+   13.6 s  ok  ContractTest.test_a_console_that_lags_past_the_settle_time_overdraws
+    0.6 s  ok  ContractTest.test_a_real_gap_with_a_current_console_is_caught
+    4.4 s  ok  ContractTest.test_mutants_of_the_confirmation_rule_are_caught
+   16.8 s  ok  ContractTest.test_the_purchased_balance_is_never_reached
+    5.5 s  ok  LiveValueTest.test_the_balance_never_goes_below_zero_at_the_live_value
+   50.2 s  total CPU (user plus sys)

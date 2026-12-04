@@ -1,0 +1,87 @@
+command: bash -c cat .review/f1357_cpu.py .review/f1357_shards.sh; echo ===; bash .review/f1357_shards.sh "$PWD"
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: 4d9efdcee, tree e987b2f29d60
+exit: 0
+date: 2026-12-04T19:05:40Z
+---
+"""Scratch (F1357): each api_credit_model_test test's CPU time, user plus
+sys of this process (resource.getrusage), which host load does not change.
+
+Usage: python3 -I f1357_cpu.py LANE [TEST_DIR]
+TEST_DIR holds the api_credit_model_test.py to time (default: the lane's
+tools/agents); api_credit and api_audit come from the lane's tools/agents.
+"""
+import os
+import resource
+import sys
+import unittest
+
+lane = sys.argv[1]
+sys.path.insert(0, os.path.join(lane, "tools", "agents"))
+if len(sys.argv) > 2:
+    sys.path.insert(0, sys.argv[2])
+import api_credit_model_test as m  # noqa: E402
+
+print("timing", os.path.abspath(m.__file__))
+
+
+def cpu():
+    r = resource.getrusage(resource.RUSAGE_SELF)
+    return r.ru_utime + r.ru_stime
+
+
+def flat(suite):
+    for test in suite:
+        if isinstance(test, unittest.TestSuite):
+            yield from flat(test)
+        else:
+            yield test
+
+
+m.setUpModule()
+total = 0.0
+try:
+    if True:
+        for test in flat(unittest.TestLoader().loadTestsFromModule(m)):
+            before = cpu()
+            result = unittest.TestResult()
+            test.run(result)
+            spent = cpu() - before
+            total += spent
+            print("%7.1f s  %s  %s" % (
+                spent, "ok" if result.wasSuccessful() else "FAIL",
+                test.id().split(".", 1)[1]))
+            for _, text in result.failures + result.errors:
+                print(text)
+finally:
+    m.tearDownModule()
+print("%7.1f s  total CPU (user plus sys)" % total)
+# Scratch (F1357): each shard of api_credit_model_test, as Bazel runs it
+# (TEST_TOTAL_SHARDS, TEST_SHARD_INDEX), timed by f1357_cpu.py in CPU time.
+# Usage: bash f1357_shards.sh LANE
+lane=$1
+for index in 0 1 2 3 4 5; do
+  echo "shard $index of 6"
+  TEST_TOTAL_SHARDS=6 TEST_SHARD_INDEX=$index \
+    TEST_SHARD_STATUS_FILE="$lane/.review/tmp/f1357-shard-status" \
+    python3 -I "$lane/.review/f1357_cpu.py" "$lane" | grep -v '^timing'
+done
+===
+shard 0 of 6
+   13.6 s  ok  ContractTest.test_a_console_that_lags_cannot_be_trusted_before_it_settles
+   13.6 s  total CPU (user plus sys)
+shard 1 of 6
+   16.3 s  ok  ContractTest.test_a_console_that_lags_past_the_settle_time_overdraws
+   16.3 s  total CPU (user plus sys)
+shard 2 of 6
+    0.7 s  ok  ContractTest.test_a_real_gap_with_a_current_console_is_caught
+    0.7 s  total CPU (user plus sys)
+shard 3 of 6
+    5.2 s  ok  ContractTest.test_mutants_of_the_confirmation_rule_are_caught
+    5.2 s  total CPU (user plus sys)
+shard 4 of 6
+   16.8 s  ok  ContractTest.test_the_purchased_balance_is_never_reached
+   16.8 s  total CPU (user plus sys)
+shard 5 of 6
+    4.6 s  ok  LiveValueTest.test_the_balance_never_goes_below_zero_at_the_live_value
+    4.6 s  total CPU (user plus sys)

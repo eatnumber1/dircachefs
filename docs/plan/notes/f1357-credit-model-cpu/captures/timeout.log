@@ -1,0 +1,24 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=all --ui_event_filters=+info --nocache_test_results --test_summary=short //tools/agents:api_credit_model_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-29
+code: 1bb1d78ec, tree eb48a91f42ea
+exit: 3
+date: 2026-12-04T17:43:07Z
+---
+INFO: Invocation ID: a0ffbab0-ca6e-441e-8e97-fcb063379d04
+INFO: Checking for file changes...
+INFO: Analyzed target //tools/agents:api_credit_model_test (0 packages loaded, 0 targets configured).
+
+TIMEOUT: //tools/agents:api_credit_model_test (Summary)
+      /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/api_credit_model_test/test.log
+INFO: From Testing //tools/agents:api_credit_model_test:
+==================== Test output for //tools/agents:api_credit_model_test:
+....-- Test timed out at 2026-12-04 17:43:06 UTC --
+================================================================================
+INFO: Found 1 test target...
+INFO: Elapsed time: 322.410s, Critical Path: 305.81s
+INFO: 2 processes: 1 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 2 total actions
+//tools/agents:api_credit_model_test                                    TIMEOUT in 300.1s
+  /home/russ/.cache/bazel/_bazel_russ/a6c59a638b7710876d1f08899abbbc7e/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/api_credit_model_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
