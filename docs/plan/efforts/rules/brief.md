@@ -70,9 +70,9 @@ keeps anything mid-slice.
   ownerless failures. Other foremen with
   `python3 -I tools/agents/tell.py NAME MESSAGE`
   ([escalate to Main](/docs/rules/process/escalate-to-main.md) gives the
-  route, its exit codes and the `SendMessage` fallback on exit 4 until the
-  live reader's hooks are applied). Every turn ends with a run in flight, a
-  stated blocker or an empty queue.
+  route, its exit codes and the `SendMessage` fallback on exit 4 until every
+  coordinator has restarted with the live reader's hooks). Every turn ends
+  with a run in flight, a stated blocker or an empty queue.
 - Standing rules: `AGENTS.md` ("Always") and the process index carry them;
   comply-type refusals are Church's to settle, with a one-line report.
 

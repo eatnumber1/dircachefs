@@ -87,5 +87,6 @@ through `tools/agents:land`. Labour goes to free routes through
 `model_chain.py pick`. Messages go to Brooks with
 `python3 -I tools/agents/tell.py Brooks MESSAGE` (Brooks is interactive;
 [escalate to Main](/docs/rules/process/escalate-to-main.md) gives the
-`SendMessage` fallback on exit 4 until the live reader's hooks are applied);
+`SendMessage` fallback on exit 4 until every coordinator has restarted with
+the live reader's hooks);
 to Main only through Brooks.

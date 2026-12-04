@@ -4317,28 +4317,29 @@ first.
   its inbox, a coordinator running in the background included, though
   `ListAgents` does not list it, and one russ talks to live
   (`"mode": "interactive"`) too: that session's hooks read the same inbox, once
-  they are applied, and act in no other session (russ, 2026-12-01, relayed by
-  Main, row F1299: "Yes, coordinators only"), and tell.py says whether the
-  session is woken to read the message, reads it when its turn ends, or has no
-  reader running (exit 4: the message stays queued). Row F1299
+  it has restarted with them, and act in no other session (russ, 2026-12-01,
+  relayed by Main, row F1299: "Yes, coordinators only"), and tell.py says
+  whether the session is woken to read the message, reads it when its turn ends,
+  or has no reader running (exit 4: the message stays queued). Row F1299
   (`docs/plan/followups/F1299.tsv`) is Main's instruction that `tell.py NAME`
   delivers to every coordinator and chooses the transport itself; it answers
   russ's question of 2026-12-01, "Shouldn't messaging be using the inbox
   anyway?", and `tools/agents/README.md`, "tell", gives the route and the
-  `--outage` options. The hooks are a proposal until russ, or Main on his
-  word, applies them, a dated step of
-  `docs/plan/notes/live-reader-hooks-2026-12-01.md`. Until then every send to an
-  interactive coordinator exits 4, and a message that cannot wait goes, after
-  that exit 4, by `SendMessage` to that live session, as before F1299 (Main,
-  2026-12-01, row F1299: "the SendMessage fallback on exit 4 until the hooks
-  are applied is fine"). Once they are applied, that route ends, and on exit 4
-  you say in your turn text that the message waits. That tell.py reaches every
-  foreman by name is Main's too (Main, 2026-11-24, row F1233: "The one-liner
-  (that tell.py reaches every foreman by name) goes to Church through the rules
-  seat"; the prompt, in the author's account: Dijkstra believed he could not
-  reach Hamming or Erlang, since `ListAgents` did not show them). Send what you
-  hold in one message, with the facts and the decision you need, and send
-  nothing when you hold nothing.
+  `--outage` options. The hooks are in `.claude/settings.json` (russ,
+  2026-12-04: "Yes go ahead and edit settings.json"), and an interactive session
+  runs them only once restarted, a step of
+  `docs/plan/notes/live-reader-hooks-2026-12-01.md`. Until every interactive
+  coordinator session has restarted, a send to one that has not exits 4, and a
+  message that cannot wait goes, after that exit 4, by `SendMessage` to that
+  live session, as before F1299 (Main, 2026-12-01, row F1299: "the SendMessage
+  fallback on exit 4 until the hooks are applied is fine"). Once every one has
+  restarted, that route ends, and on exit 4 you say in your turn text that the
+  message waits. That tell.py reaches every foreman by name is Main's too (Main,
+  2026-11-24, row F1233: "The one-liner (that tell.py reaches every foreman by
+  name) goes to Church through the rules seat"; the prompt, in the author's
+  account: Dijkstra believed he could not reach Hamming or Erlang, since
+  `ListAgents` did not show them). Send what you hold in one message, with the
+  facts and the decision you need, and send nothing when you hold nothing.
 
   **A permission refusal whose fix is to comply with the rule it cites is the
   foreman's to settle** (Main, 2026-11-03, from two of Milner's denials that

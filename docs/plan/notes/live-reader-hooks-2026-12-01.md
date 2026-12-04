@@ -1,4 +1,9 @@
-# The live reader's hooks: a proposal for `.claude/settings.json` (2026-12-01)
+# The live reader's hooks in `.claude/settings.json` (2026-12-01)
+
+**Status (2026-12-04): applied.** `.claude/settings.json` holds the hooks.
+russ, 2026-12-04: "Yes go ahead and edit settings.json"; Main added them, and
+`tell_test` holds the settings to `hooks.json`. An interactive session runs
+them only once restarted (step 3 below).
 
 Row F1299 is Main's instruction that `tools/agents/tell.py NAME` deliver to
 every coordinator and choose the transport itself; it answers russ's question
@@ -8,7 +13,7 @@ through its inbox, which that live Claude Code session's hooks read
 (`tools/agents/README.md`, "tell" and "The live reader"; the model
 `formal/foreman_inbox_live.tla`). The hooks that run the reader are in
 `live-reader-hooks-2026-12-01/hooks.json` beside this note, a file that no
-harness reads. The branch carries them for review only.
+harness reads; the settings hold a copy of its `hooks`.
 
 **russ's decision** (2026-12-01, relayed by Main): russ chose "Yes,
 coordinators only". Main: "the hooks go in, but the watcher exits at once in
@@ -20,7 +25,7 @@ it."
 
 ## What the hooks do
 
-Every Claude Code session of the repository would run them, with the main
+Every Claude Code session of the repository runs them, with the main
 checkout's `tell.py` (the command spelling of the guards' hooks):
 
 | Event | Command | What it does for a named coordinator |
@@ -49,41 +54,24 @@ The CLI's kill at that timeout cannot signal the watcher, so its own deadline
 is the one timer it has (`docs/rules/style/no-timers.md`; `WATCH_SECONDS` in
 `tell.py` says so).
 
-Nothing depends on the hooks being applied. Before they are, no watcher runs,
-and every send to an interactive coordinator exits 4 with "no reader of its
-live session runs (it is closed, idle past its watcher, or its hooks are not
-installed)" and the interim route: a message that cannot wait goes by
+Nothing depends on a session having loaded the hooks. In one that has not, no
+watcher runs, and every send to it, if it is an interactive coordinator, exits
+4 with "no reader of its live session runs (it is closed, idle past its
+watcher, or not restarted since the live reader's hooks were added to
+.claude/settings.json)" and the interim route: a message that cannot wait goes by
 `SendMessage` to that live session, as before F1299 (Main, 2026-12-01, row
 F1299: "the SendMessage fallback on exit 4 until the hooks are applied is
 fine"; `docs/rules/process/escalate-to-main.md`). tell names a reader only
 while one is there when it looks (the model's `ReportTrue`; `tell_test`); what
-happens after it looked is in `tools/agents/README.md`, "tell". No test reads
-the real settings for these hooks.
+happens after it looked is in `tools/agents/README.md`, "tell". `tell_test`
+holds the real settings' hooks to `hooks.json` and the `PreToolUse` guards.
 
-## The step to apply it, after F1299 lands
+## The steps after F1299 lands
 
-russ, or Main on his word, and nobody else:
-
-1. In a lane on main's tip, on a new branch, merge the proposal's `hooks`
-   into the settings. `.claude/settings.json` had only `PreToolUse` under
-   `hooks` when this was written; check that it still has none of the four
-   events, since jq's `+=` on objects replaces a key that both hold
-   (`man jq`, jq 1.7, "Addition: +": "Objects are added by merging, that is,
-   inserting all the key-value pairs from both objects into a single combined
-   object. If both objects contain a value for the same key, the object on the
-   right of the + wins"; "Arithmetic update-assignment": `a op= b` is
-   "equivalent to a |= . op b"; `--slurpfile` "reads all the JSON texts in the
-   named file and binds an array of the parsed JSON values to the given global
-   variable"):
-
-   ```sh
-   jq --slurpfile p docs/plan/notes/live-reader-hooks-2026-12-01/hooks.json \
-       '.hooks += $p[0].hooks' .claude/settings.json >| .review/settings.json
-   mv .review/settings.json .claude/settings.json
-   ```
-
-2. Commit it as `F1299: .claude: run tell.py's live-reader hooks` and land it
-   through `tools/agents:land`.
+1. Done, 2026-12-04: Main merged the `hooks` of `hooks.json` into
+   `.claude/settings.json` on russ's word; `PreToolUse` is unchanged.
+2. The commit `F1299: .claude: the settings hold the live reader's hooks`
+   lands through `tools/agents:land`.
 3. Restart each interactive coordinator session so that it loads the hooks,
    with `claude --resume ID`, without `--fork-session`, so that it keeps the
    `session` its state file names.
@@ -93,10 +81,3 @@ russ, or Main on his word, and nobody else:
    text of `tools/agents/tell.py` (and its test), and give the step's date
    here. Until then a send to a coordinator not yet
    restarted exits 4, as before, and the fallback holds.
-
-**This step was never run**, not even as a dry run on a copy: no worker
-reads, copies, merges or writes `.claude/settings.json` (Main, 2026-12-01),
-so neither the `jq` command above nor its result has been checked. russ or
-Main checks it when applying it: that the merged file is valid JSON, that it
-keeps the `PreToolUse` hooks it had, and that its four new events hold
-exactly the entries of `hooks.json`.

@@ -18,8 +18,8 @@ task.
   `python3 -I tools/agents/tell.py NAME MESSAGE`, never through Main; tell.py
   reaches, by name and through the inbox, every coordinator of the efforts
   table, background or interactive, a background one though `ListAgents` does
-  not list it, and exits 4 when no reader of a live session runs; until the live
-  reader's hooks are applied
+  not list it, and exits 4 when no reader of a live session runs; until every
+  interactive coordinator session has restarted with the live reader's hooks
   (`docs/plan/notes/live-reader-hooks-2026-12-01.md`), a message that cannot
   wait goes on exit 4 by `SendMessage` to that live session; a refusal whose fix
   is to comply with its rule is the foreman's to settle (Main, 2026-11-02,
