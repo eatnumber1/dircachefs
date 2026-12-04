@@ -673,8 +673,9 @@ tlc_test(
 # F818, a handle's offsets across READDIR calls (readdir_handles.tla;
 # README.md, "A handle's offsets across calls"): phase 22's two handle
 # kinds. The known bug: a handle that changes offset space between calls
-# replies an unchanged name twice. Not yet run (the Bazel hold of
-# 2026-11-19).
+# replies an unchanged name twice. Counts and times of 2026-11-29, each
+# run alone (TLC's dates, UTC).
+# The known bug: 2,817 states, depth 5, at the violation, 2 s.
 tlc_test(
     name = "known_bug_readdir_handles_converts_test",
     resources = "small",
@@ -685,7 +686,8 @@ tlc_test(
     spec = "readdir_handles.tla",
 )
 
-# The control: EachUnchangedOnce, HandleKeepsSpace and CacheNeverWrong.
+# The control: EachUnchangedOnce, HandleKeepsSpace and CacheNeverWrong:
+# 399,727 states, depth 21, 15 s.
 tlc_test(
     name = "readdir_handles_test",
     resources = "small",
@@ -696,7 +698,7 @@ tlc_test(
 )
 
 # The reach witness: a population changes the cache between two calls of
-# a cache handle.
+# a cache handle: 18,055 states, depth 7, at the violation, 3 s.
 tlc_test(
     name = "readdir_handles_reach_test",
     resources = "small",

@@ -753,9 +753,9 @@ cells); there is no `rewinddir` or `seekdir`.
 
 | Configuration | Test (tier) | Checks | States | Time |
 |---|---|---|---|---|
-| `MC_readdir_handles.cfg` | `readdir_handles_test` (small) | 3 names, 2 mutations, 2 handles one after another; `EachUnchangedOnce` (a name no mutation touched since the handle's call from offset 0 is replied at most once, and by EOF exactly once if present, never if absent), `HandleKeepsSpace`, `CacheNeverWrong` | not yet run (the Bazel hold of 2026-11-19) | |
-| `MC_readdir_handles_reach.cfg` | `readdir_handles_reach_test` (small) | the reach witness: a population changes the cache between two calls of a cache handle (`PopulateBetweenCacheCallsUnreached`, expected violated) | not yet run | |
-| `known_bugs/readdir_handles_converts.cfg` | `known_bug_readdir_handles_converts_test` (small) | `Bug = "converts"`: each call picks its space anew (the cache's if D is listable then, else the backing's) and reads the handle's offset in it; expected: `EachUnchangedOnce` fails (a stream handle replies a name, a population records D with new rowids, and the next call reads the cookie as a rowid and replies the name again) | not yet run | |
+| `MC_readdir_handles.cfg` | `readdir_handles_test` (small) | 3 names, 2 mutations, 2 handles one after another; `EachUnchangedOnce` (a name no mutation touched since the handle's call from offset 0 is replied at most once, and by EOF exactly once if present, never if absent), `HandleKeepsSpace`, `CacheNeverWrong` | 399,727, depth 21 | 15 s (2026-11-29) |
+| `MC_readdir_handles_reach.cfg` | `readdir_handles_reach_test` (small) | the reach witness: a population changes the cache between two calls of a cache handle (`PopulateBetweenCacheCallsUnreached`, expected violated) | 18,055, depth 7, at the violation | 3 s (2026-11-29) |
+| `known_bugs/readdir_handles_converts.cfg` | `known_bug_readdir_handles_converts_test` (small) | `Bug = "converts"`: each call picks its space anew (the cache's if D is listable then, else the backing's) and reads the handle's offset in it; expected: `EachUnchangedOnce` fails (a stream handle replies a name, a population records D with new rowids, and the next call reads the cookie as a rowid and replies the name again) | 2,817, depth 5, at the violation | 2 s (2026-11-29) |
 
 ### The backing filesystem's crash consistency
 
