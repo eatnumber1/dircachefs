@@ -1005,7 +1005,7 @@ the known bugs `listing_merge_unguarded`, `listing_merge_unstamped` and
   removed from the directory after the `opendir` (`readdir(3p)`), and on
   the backing filesystem itself a listing of several `getdents64` calls may
   see such a change between them: Linux holds the directory's lock shared
-  for one call only (`fs/readdir.c:85`, `iterate_dir`, Linux v6.18).
+  for one call only (`fs/readdir.c:iterate_dir`, Linux v6.18).
 - **Offsets across calls: two handle kinds** (once F818's code step lands;
   today every handle's offsets are rowids, and a reply the cache cannot
   give is `EAGAIN`). A listing runs over several `READDIR` calls on one
@@ -1032,8 +1032,8 @@ the known bugs `listing_merge_unguarded`, `listing_merge_unstamped` and
   handle holds a rowid, a stream handle a descriptor and a cookie
   ([Bounded memory](#bounded-memory), no exception). An entry with no
   inode row goes into a `READDIRPLUS` reply with node id 0, which the
-  kernel lists and does not link (`fs/fuse/readdir.c:150`,
-  `fuse_direntplus_link`, Linux v6.18); a later lookup resolves it. The
+  kernel lists and does not link (`fs/fuse/readdir.c:fuse_direntplus_link`,
+  Linux v6.18); a later lookup resolves it. The
   model is `formal/readdir_handles.tla`: across a handle's calls each
   name no mutation touched is replied exactly once (`EachUnchangedOnce`),
   and a handle never changes kind (`HandleKeepsSpace`); a handle that
