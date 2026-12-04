@@ -81,9 +81,10 @@ it and the paragraph after the list) are Church's reading, not russ's words
   helper is excluded above even when the helper is a member: it checks the
   harness, and the dcfs tests that use the helper still check dcfs;
 - every file under `third_party/pynfs/`, but its `README.md` and its
-  `BUILD.bazel` (the next bullet). Row F1131's pynfs change, Saltzer's
-  (branch `f1131-pynfs`) and not yet on `main`, adds that directory; row
-  F1323 puts this bullet in the present tense when that change lands. The
+  `BUILD.bazel` and `.bzl` files (the next bullet). Step F1131's pynfs
+  change, Saltzer's (branch `f1131-pynfs`) and not yet on `main`, adds
+  that directory; row F1323 puts this bullet in the present tense when
+  that change lands. The
   directory is to hold what decides the verdict of the guest test that runs
   the pinned pynfs suite against an NFS export of dcfs: the outcomes
   accepted as the same with and without dcfs, the list of tests it runs,
@@ -95,8 +96,8 @@ it and the paragraph after the list) are Church's reading, not russ's words
   `test/qemu/guest/`: they pin how the runner judges an outcome against
   the accepted ones, and loosening them weakens the suite as an edit of
   those outcomes does (Main, 2026-12-01, row F1317). That the rest of the
-  directory counts, and `README.md` and `BUILD.bazel` do not, is Church's
-  reading;
+  directory counts, and `README.md`, `BUILD.bazel` and `.bzl` files do
+  not, is Church's reading;
 - every file under `formal/` (models, configurations, trace logs,
   `formal/known_bugs/`, `formal/limitations/`, `formal/coverage/`,
   `formal/trace_tests/`, `dcfs_modules_test.py`), but its `BUILD.bazel` and
