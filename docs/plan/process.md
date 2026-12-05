@@ -1737,8 +1737,9 @@ from the orchestrator on 2026-10-31).
   and its deciding round stands only when a MERGE of Opus (recorded as
   `claude-opus-5` or later, with the route `max-`, `agy-` or `api-` and an
   effort suffix at most, e.g. `max-claude-opus-5-5-high`; the bar is per
-  model, and a route is how the same model is billed, Main's reading of
-  2026-12-05 and not russ's words) or of a model that holds
+  model, and a route is how the same model is billed: Main's reading,
+  2026-12-05, `docs/plan/followups/F1373.tsv`, not russ's words) or of a
+  model that holds
   status `deciding` for every slice of `docs/plan/slice-screen.tsv` on main
   (tests, errors, facts, evidence) stands for the tree, or of a model that
   `docs/plan/deciding-grants.tsv` on main seats by russ's grant (russ,

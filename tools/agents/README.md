@@ -2301,7 +2301,9 @@ it prints `SEND ROLE: sent to ENTRY, run DIR` for each, and for the other
 seats the line `next` prints. A MERGE of a model that may not decide a step
 alone (`docs/rules/process/one-review-bar.md`) is followed by a review of
 one that may: when that is the deciding seat's latest verdict, and the seat
-is `SEND`, or `DONE` with a bar that refuses the tree, `send` sends the seat
+is `SEND`, or `DONE`, once every seat is `DONE`, with a bar that refuses
+the tree (a seat that said MERGE is sent nothing before then,
+`docs/rules/process/review-seat-scheduling.md`), `send` sends the seat
 to `model_chain.py pick ROLE --only ENTRY ...`, the entries being those
 `model_chain.py show` lists for the role, not as non-deciding, whose model
 is Opus, holds a grant or holds `deciding` for every slice. A seat with no
