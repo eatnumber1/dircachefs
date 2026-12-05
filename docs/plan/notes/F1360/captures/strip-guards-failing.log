@@ -1,0 +1,105 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast //tools/agents:land_test --test_output=errors
+cwd: /home/russ/Sources/dircachefs/lanes/lane-103
+code: 1d28ea000 with this land_test.py
+exit: 3
+date: 2026-12-05T01:27:45Z
+---
+INFO: Invocation ID: 8c33e5ae-4107-4893-86cb-7be0c2916d4b
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:land_test (1 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:land_test (1 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:land_test (1 packages loaded, 39 targets configured).
+[10 / 11] Testing //tools/agents:land_test; 1s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 11s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 41s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 101s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 104s disk-cache, linux-sandbox
+FAIL: //tools/agents:land_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log)
+INFO: From Testing //tools/agents:land_test:
+==================== Test output for //tools/agents:land_test:
+...................................................F............................FFF..................................................................................................
+======================================================================
+FAIL: test_a_landed_tip_whose_receipt_is_gone_keeps_its_trailers (__main__.LandTest.test_a_landed_tip_whose_receipt_is_gone_keeps_its_trailers)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/sandbox/linux-sandbox/241/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 3169, in test_a_landed_tip_whose_receipt_is_gone_keeps_its_trailers
+    self.assertEqual((git(self.lane, "rev-parse", "HEAD"), said),
+AssertionError: Tuples differ: ('046eafab3da10ae456672f0ca2e73675a5358215'[126 chars]e\n') != ('857db33906221a6b475ae6662d5ee60eeb7df327', '')
+
+First differing element 0:
+'046eafab3da10ae456672f0ca2e73675a5358215'
+'857db33906221a6b475ae6662d5ee60eeb7df327'
+
++ ('857db33906221a6b475ae6662d5ee60eeb7df327', '')
+- ('046eafab3da10ae456672f0ca2e73675a5358215',
+-  'land: review: the tip is 046eafab3da1, was 857db3390622: it did not land, '
+-  'and is without the Reviewed-By trailers land wrote\n')
+
+======================================================================
+FAIL: test_a_strip_that_cannot_move_the_receipt_puts_the_tip_back (__main__.LandTest.test_a_strip_that_cannot_move_the_receipt_puts_the_tip_back)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/sandbox/linux-sandbox/241/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 3234, in test_a_strip_that_cannot_move_the_receipt_puts_the_tip_back
+    self.assertEqual(self.message(), written)
+AssertionError: '1.2: the fake gate' != '1.2: the fake gate\n\nReviewed-By: claude-opus-5-5 (dcfs-re[69 chars]RGE)'
+  1.2: the fake gate
++ 
++ Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)
++ Reviewed-By: claude-opus-5-5 (dcfs-style-reviewer, MERGE)
+
+
+======================================================================
+FAIL: test_a_stripped_tips_receipt_and_log_move_to_its_new_id (__main__.LandTest.test_a_stripped_tips_receipt_and_log_move_to_its_new_id)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/sandbox/linux-sandbox/241/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 3210, in test_a_stripped_tips_receipt_and_log_move_to_its_new_id
+    self.assertEqual(
+AssertionError: Lists differ: ['9b507b6c3bcde8ad57ca512b07987bfa471151bc.[98 chars]son'] != ['f808bf0ab431bd497a7826d1f34264832097ca13.[49 chars]log']
+
+First differing element 0:
+'9b507b6c3bcde8ad57ca512b07987bfa471151bc.json'
+'f808bf0ab431bd497a7826d1f34264832097ca13.json'
+
+First list contains 1 additional elements.
+First extra element 2:
+'f808bf0ab431bd497a7826d1f34264832097ca13.json'
+
+- ['9b507b6c3bcde8ad57ca512b07987bfa471151bc.json',
+-  '9b507b6c3bcde8ad57ca512b07987bfa471151bc.log',
+-  'f808bf0ab431bd497a7826d1f34264832097ca13.json']
+? ^                                               ^
+
++ ['f808bf0ab431bd497a7826d1f34264832097ca13.json',
+? ^                                               ^
+
++  'f808bf0ab431bd497a7826d1f34264832097ca13.log']
+
+======================================================================
+FAIL: test_a_tip_no_land_queued_is_not_rewritten (__main__.LandTest.test_a_tip_no_land_queued_is_not_rewritten)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/sandbox/linux-sandbox/241/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 3184, in test_a_tip_no_land_queued_is_not_rewritten
+    self.assertEqual(git(self.lane, "rev-parse", "HEAD"), tip)
+AssertionError: '6cf1e957c850bd4aa423c1a8ed69f89d10fc3319' != 'f193dff912126bcf6dc3a361ebe86cb7e85f4fdd'
+- 6cf1e957c850bd4aa423c1a8ed69f89d10fc3319
++ f193dff912126bcf6dc3a361ebe86cb7e85f4fdd
+
+
+----------------------------------------------------------------------
+Ran 181 tests in 103.973s
+
+FAILED (failures=4)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:land_test up-to-date:
+  bazel-bin/tools/agents/land_test
+INFO: Elapsed time: 105.158s, Critical Path: 104.61s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:land_test                                                 FAILED in 104.5s
+  /home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

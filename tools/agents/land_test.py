@@ -702,7 +702,8 @@ class LandTest(LandFixture):
              bad_path=None, branch="step-1", bad_status=None,
              refuse_lane=None):
         wanted = {"LAND_FAKE_CALLS": self.calls, "LAND_FAKE_OUT": self.out,
-                  "LAND_FAKE_LANE": self.lane, "LAND_FAKE_FAIL": ""}
+                  "LAND_FAKE_LANE": self.lane, "LAND_FAKE_FAIL": "",
+                  "LAND_FAKE_BAD_PATH": ""}
         if fail:
             wanted["LAND_FAKE_FAIL"] = fail
         if move:
@@ -3146,11 +3147,30 @@ class LandTest(LandFixture):
 
     def eject_own_member(self):
         """A land whose singleton fails //pkg:broken: step-1 is ejected.
-        The failure is that land's alone: the next land's presubmit
-        passes."""
-        result = self.land(bad_path="tools/agents/bazel_gate.py")
-        del os.environ["LAND_FAKE_BAD_PATH"]
-        return result
+
+        The failure is that land's alone: the next land names no failing
+        path, and its presubmit passes."""
+        return self.land(bad_path="tools/agents/bazel_gate.py")
+
+    def member(self):
+        """The queue's identity of step-1 at the lane's HEAD."""
+        return {"lane": "3", "branch": "step-1",
+                "tip": git(self.lane, "rev-parse", "HEAD")}
+
+    def unwrite(self, member):
+        """What land.unwrite_trailers prints for `member`."""
+        os.makedirs(os.path.join(self.lane, land.LOG_DIR), exist_ok=True)
+        out = io.StringIO()
+        land.unwrite_trailers(self.env, self.lane, member, out)
+        return out.getvalue()
+
+    def typed_tip(self):
+        """step-1's member after its tip is given a trailer typed by hand:
+        a commit that carries one and that no land queued."""
+        git(self.lane, "commit", "-q", "--amend", "-m",
+            "1.2: the fake gate\n\n"
+            "Reviewed-By: someone (dcfs-reviewer, MERGE)")
+        return self.member()
 
     def test_an_ejected_tip_loses_the_trailers_land_wrote(self):
         # F1360: the tip land gave its trailers did not land, and a commit
@@ -3208,6 +3228,87 @@ class LandTest(LandFixture):
 
         self.assertEqual(code, 1)
         self.assertEqual(self.message(), written)
+
+    def test_a_landed_tip_whose_receipt_is_gone_keeps_its_trailers(self):
+        # Receipts are pruned (write_queue_outcome): that a commit landed
+        # is read from main as well, or a commit main holds is rewritten.
+        self.assertEqual(self.land(real_merge=True)[0], 0)
+        member = self.member()
+        os.unlink(land.queue_outcome_path(self.env, member))
+
+        said = self.unwrite(member)
+
+        self.assertEqual((git(self.lane, "rev-parse", "HEAD"), said),
+                         (member["tip"], ""))
+
+    def test_a_tip_no_land_queued_is_not_rewritten(self):
+        # A land that fails before it queues its commit wrote nothing on
+        # it: a trailer on that commit is its author's, here one that step
+        # 2 finds no verdict for.
+        self.assertEqual(self.land()[0], 0)
+        commit(self.lane, "1.2: more", name="more")
+        tip = self.typed_tip()["tip"]
+
+        code, out, err = self.land()
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: step 2 (review) failed: ", err)
+        self.assertEqual(git(self.lane, "rev-parse", "HEAD"), tip)
+
+    def test_only_a_branch_checked_out_at_the_tip_is_rewritten(self):
+        member = self.typed_tip()
+        git(self.lane, "checkout", "-q", "-b", "other")
+
+        said = self.unwrite(member)
+
+        self.assertEqual((git(self.lane, "rev-parse", "step-1"), said),
+                         (member["tip"], ""))
+        git(self.lane, "checkout", "-q", "step-1")
+        commit(self.lane, "1.2: more", name="more")
+        head = git(self.lane, "rev-parse", "HEAD")
+
+        said = self.unwrite(member)
+
+        self.assertEqual((git(self.lane, "rev-parse", "HEAD"), said),
+                         (head, ""))
+
+    def test_a_stripped_tips_receipt_and_log_move_to_its_new_id(self):
+        # One receipt, not two: a second would take another of the few
+        # places receipts are kept in, and the old one's log would go
+        # with the old one.
+        self.eject_own_member()
+
+        tip = git(self.lane, "rev-parse", "HEAD")
+        self.assertEqual(
+            sorted(os.listdir(self.env.path("merge_queue_results"))),
+            [tip + ".json", tip + ".log"])
+
+    def test_a_strip_that_cannot_move_the_receipt_puts_the_tip_back(self):
+        # The branch, the queue's entry and the receipt change together or
+        # not at all, and land says which.
+        written = self.message() + "\n\n" + TRAILERS
+        results = self.env.path("merge_queue_results")
+        rewrite_tip = land.rewrite_tip
+
+        def then_close_the_receipts(*args):
+            moved = rewrite_tip(*args)
+            if not args[-1]:  # the strip, which writes no trailers
+                os.chmod(results, 0o500)
+                self.addCleanup(os.chmod, results, 0o700)
+            return moved
+
+        with mock.patch.object(land, "rewrite_tip", then_close_the_receipts):
+            code, out, err = self.eject_own_member()
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: the tip keeps its Reviewed-By trailers: ", err)
+        self.assertNotIn("without the Reviewed-By trailers", out)
+        self.assertEqual(self.message(), written)
+        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as src:
+            (ejected,) = json.load(src)["ejected"]
+        self.assertEqual(ejected["tip"], git(self.lane, "rev-parse", "HEAD"))
+        self.assertEqual(sorted(os.listdir(results)),
+                         [ejected["tip"] + ".json", ejected["tip"] + ".log"])
 
     def test_a_typed_trailer_on_an_earlier_commit_is_refused(self):
         git(self.lane, "commit", "-q", "--amend", "-m",
