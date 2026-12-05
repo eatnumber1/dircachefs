@@ -9,7 +9,7 @@ They are read-only."
 ## Provisional standing: quota architect
 
 The two sections below, "Role" and "Read-only", describe the standing
-role. From 2026-11-29 until the quota work finishes, this section stands
+role. From 2026-12-01 until the quota work finishes, this section stands
 over them where they differ
 ([concierge is read-only](/docs/rules/process/concierge-read-only.md)).
 

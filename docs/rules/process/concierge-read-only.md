@@ -10,7 +10,7 @@ layout: bullet
 title: The Concierge is read-only and messages without asking
 index: process
 index_order: 810
-index_text: The Concierge (russ's question-answering assistant) is not an orchestrator and is read-only: it changes nothing in the repository or the lanes and writes no shared state beyond the message it sends with `tell.py`; it messages foremen and Main without asking russ and sends no deciding or `--outage` message (russ, 2026-11-16 and 2026-11-17; Main's reading, 2026-11-17).
+index_text: The Concierge (russ's question-answering assistant) is not an orchestrator and is read-only (provisionally not, until the quota work russ deputized it for finishes; russ, 2026-12-01): it changes nothing in the repository or the lanes and writes no shared state beyond the message it sends with `tell.py`; it messages foremen and Main without asking russ and sends no deciding or `--outage` message (russ, 2026-11-16 and 2026-11-17; Main's reading, 2026-11-17).
 ---
 
 **The Dircachefs Concierge is russ's assistant, not an orchestrator, and it is
@@ -20,12 +20,14 @@ foremen / orchestrators, but change nothing in the repository. They are
 read-only."). Its prompt is `docs/plan/concierge.md`.
 
 **Provisionally it is not read-only** (russ, 2026-12-01, to the Concierge,
-after he revoked the exemptions of his deputizing it quota architect on
-2026-11-29: "You are provisionally not read only until the quota work I
-deputized you for finishes"). Until then it is a foreman with work, the
-effort `quota-architecture` of the efforts README, under every rule a foreman
-is under: test first, review, and every change through `tools/agents/land.py`.
-When that work finishes it tells russ, and the paragraph above holds again.
+after he deputized it quota architect on 2026-11-29 and, on 2026-12-01,
+revoked the exemptions he had given with that: "You are provisionally not
+read only until the quota work I deputized you for finishes"). Until then
+it is a foreman with work, the effort `quota-architecture` of the efforts
+README, under every rule a foreman is under: test first, review, and every
+change through `tools/agents/land.py`. When that work finishes it tells
+russ, and the paragraph above and the list under "How to apply" hold again;
+until then that list describes the standing role, not the provisional one.
 `docs/plan/concierge.md` says the same to the Concierge.
 
 **It messages foremen and Main without asking russ** (russ, 2026-11-16: "You

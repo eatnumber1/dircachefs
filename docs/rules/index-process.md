@@ -604,11 +604,12 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   proposes the adjusted text (russ, 2026-11-05 and 2026-11-06).
   [process](/docs/rules/process/rules-review.md)
 - The Concierge (russ's question-answering assistant) is not an orchestrator and
-  is read-only: it changes nothing in the repository or the lanes and writes no
-  shared state beyond the message it sends with `tell.py`; it messages foremen
-  and Main without asking russ and sends no deciding or `--outage` message
-  (russ, 2026-11-16 and 2026-11-17; Main's reading, 2026-11-17).
-  [process](/docs/rules/process/concierge-read-only.md)
+  is read-only (provisionally not, until the quota work russ deputized it for
+  finishes; russ, 2026-12-01): it changes nothing in the repository or the lanes
+  and writes no shared state beyond the message it sends with `tell.py`; it
+  messages foremen and Main without asking russ and sends no deciding or
+  `--outage` message (russ, 2026-11-16 and 2026-11-17; Main's reading,
+  2026-11-17). [process](/docs/rules/process/concierge-read-only.md)
 
 - Docker on this machine is production (russ, 2026-10-06): the rule is in the
   maintainer's `AGENTS.local.md`, not the repository.

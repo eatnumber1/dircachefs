@@ -4229,12 +4229,14 @@ first.
   read-only."). Its prompt is `docs/plan/concierge.md`.
 
   **Provisionally it is not read-only** (russ, 2026-12-01, to the Concierge,
-  after he revoked the exemptions of his deputizing it quota architect on
-  2026-11-29: "You are provisionally not read only until the quota work I
-  deputized you for finishes"). Until then it is a foreman with work, the
-  effort `quota-architecture` of the efforts README, under every rule a foreman
-  is under: test first, review, and every change through `tools/agents/land.py`.
-  When that work finishes it tells russ, and the paragraph above holds again.
+  after he deputized it quota architect on 2026-11-29 and, on 2026-12-01,
+  revoked the exemptions he had given with that: "You are provisionally not
+  read only until the quota work I deputized you for finishes"). Until then
+  it is a foreman with work, the effort `quota-architecture` of the efforts
+  README, under every rule a foreman is under: test first, review, and every
+  change through `tools/agents/land.py`. When that work finishes it tells
+  russ, and the paragraph above and the list under "How to apply" hold again;
+  until then that list describes the standing role, not the provisional one.
   `docs/plan/concierge.md` says the same to the Concierge.
 
   **It messages foremen and Main without asking russ** (russ, 2026-11-16: "You
