@@ -8,6 +8,7 @@ import math
 import os
 import random
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -2739,12 +2740,12 @@ class SendTest(Repo):
         self.picks = os.path.join(self.tmp, "picks.json")
         self.pick({REVIEWER: DEEPSEEK_ENTRY, STYLE: KIMI_ENTRY})
         self.commands = []
-        for name, text in (("chain", FAKE_CHAIN), ("foreman", FAKE_FOREMAN)):
-            path = os.path.join(self.tmp, name + ".py")
+        for name, text in (("model-chain", FAKE_CHAIN),
+                           ("foreman", FAKE_FOREMAN)):
+            path = os.path.join(self.tmp, name.replace("-", "_") + ".py")
             write(path, text)
-            self.commands += ["--%s-cmd" % {
-                "chain": "model-chain"}.get(name, name),
-                "%s -I %s" % (review_verdict.sys.executable, path)]
+            self.commands += ["--%s-cmd" % name,
+                              "%s -I %s" % (sys.executable, path)]
         self.environ = {
             "DCFS_DASHBOARD_DIR": self.dashboard, "FAKE_CALLS": self.calls,
             "FAKE_PICKS": self.picks, "FAKE_REPORT": "VERDICT: FIX\n",
@@ -2768,18 +2769,18 @@ class SendTest(Repo):
         return code, out.getvalue(), err.getvalue()
 
     def seat(self, role=REVIEWER, entry=DEEPSEEK_ENTRY, label="r1",
-             brief="Review it.\n", **environ):
+             brief="Review it.\n", commit_id=None, **environ):
         run = os.path.join(self.runs, "%s-%s" % (label, role))
         os.makedirs(run, exist_ok=True)
         write(os.path.join(run, review_verdict.BRIEF_FILE), brief)
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.dict(os.environ, dict(self.environ, **environ)):
-            code = review_verdict.main(
-                ["seat", "--repo", self.repo, "--main", "main", "--run", run,
-                 "--role", role, "--entry", entry, "--step", label + "-seat",
-                 *self.commands],
-                environ=dict(self.environ, **environ), stdout=out,
-                stderr=err, now=lambda: self.now)
+        code = review_verdict.main(
+            ["seat", "--repo", self.repo, "--main", "main", "--run", run,
+             "--commit", commit_id or self.second,
+             "--role", role, "--entry", entry, "--step", label + "-seat",
+             *self.commands],
+            environ=dict(self.environ, **environ), stdout=out,
+            stderr=err, now=lambda: self.now)
         return code, out.getvalue(), err.getvalue(), run
 
     def foreman_calls(self):
@@ -2810,12 +2811,15 @@ class SendTest(Repo):
                                (STYLE, KIMI_ENTRY))):
             run = os.path.join(self.runs, "r1-" + role)
             self.assertEqual(
-                argv[:3] + argv[3:4],
-                [review_verdict.sys.executable, "-I",
+                argv[:4],
+                [sys.executable, "-I",
                  os.path.abspath(review_verdict.__file__), "seat"])
+            # The commit is the one whose exports the seat reads, by its
+            # id: HEAD may have moved by the time the seat starts.
             self.assertEqual(
                 argv[4:],
                 ["--repo", self.repo, "--main", "main", "--run", run,
+                 "--commit", self.second,
                  "--role", role, "--entry", entry, "--step", "r1-" + role,
                  *self.commands])
             # Its own session: the seat outlives the command that sent it.
@@ -3013,6 +3017,49 @@ class SendTest(Repo):
         self.assertIn("the tree moved while the run read it", err)
         self.assertEqual(
             review_verdict.read_entries(self.dashboard, self.tree), [])
+
+    def test_a_seat_whose_lane_left_its_commit_reviews_nothing(self):
+        # `send` exported the first commit; the author has committed since.
+        # A review of those exports would be recorded for a tree the seat
+        # did not read, so none starts.
+        code, out, err, run = self.seat(commit_id=self.first)
+
+        self.assertEqual(code, 1)
+        self.assertIn("is no longer at %s" % self.first, err)
+        self.assertEqual(self.foreman_calls(), [])
+        self.assertFalse(os.path.exists(
+            os.path.join(run, review_verdict.RUN_NOTE)))
+
+    def test_a_tip_that_cannot_be_exported_sends_nothing_and_keeps_the_label(
+            self):
+        # tarfile's "data" filter refuses a link that leaves the folder
+        # (https://docs.python.org/3/library/tarfile.html#tarfile.data_filter).
+        os.symlink("/etc/hostname", os.path.join(self.repo, "link"))
+        git(self.repo, "add", "link")
+        git(self.repo, "commit", "-q", "-m", "1.2: a link out of the tree")
+
+        code, out, err = self.send()
+
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("cannot be exported", err)
+        self.assertEqual(self.spawned, [])
+        self.assertFalse(os.path.exists(
+            os.path.join(self.repo, ".review", "r1")))
+
+    def test_a_relative_out_is_the_senders_not_the_lanes(self):
+        # The seat runs with the lane as its directory: a relative folder
+        # would be another one there.
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.tmp)
+        self.runs = "relative-runs"
+
+        self.assertEqual(self.send()[0], 0)
+
+        run = os.path.join(self.tmp, "relative-runs", "r1-" + REVIEWER)
+        (argv, _), _ = self.spawned
+        self.assertEqual(argv[argv.index("--run") + 1], run)
+        self.assertTrue(os.path.isfile(
+            os.path.join(run, review_verdict.BRIEF_FILE)))
 
 
 if __name__ == "__main__":
