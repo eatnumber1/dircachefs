@@ -1357,8 +1357,11 @@ def unwrite_trailers(env, lane_dir, member, stdout):
     between its two ids. The branch, the entry and the receipt change
     together: when the strip ends early, by a failure or an interrupt, the
     branch is put back, then the receipt, and what ended it is raised, for
-    land to say that the tip keeps its trailers. A receipt that cannot be
-    put back is said on `stdout`; the branch and the queue still agree."""
+    land to say that the tip keeps its trailers. A branch that cannot be
+    put back (it moved on, or its ref cannot be written) raises
+    StripNotUndone in its place, and land says that; a receipt that cannot
+    be put back is said on `stdout`. An interrupt inside rewrite_tip, after
+    its ref moved and before it returned, is not undone."""
     log = os.path.join(lane_dir, STEP_LOG % REVIEW)
     branch, tip = member["branch"], member["tip"]
     git_out(2, REVIEW, lane_dir, log, "fetch", "--quiet", "origin")
@@ -1383,14 +1386,13 @@ def unwrite_trailers(env, lane_dir, member, stdout):
             move_queue_outcome(env, member, dict(member, tip=moved[1]))
     except BaseException:
         # Whatever ended it, an interrupt included: the queue's file was
-        # not written, or the receipt not moved, so the commit keeps the
-        # id the queue knows it by. The branch first, as moving a ref
-        # writes no new data and so does not fail with a full disk.
+        # not written, or the receipt not moved, so the queue knows the
+        # commit by its old id. The branch first, as it is what land's
+        # message is about; the receipt goes back whether or not the
+        # branch did, since the queue's entry names the old id.
         if moved is not None:
             try:
-                git_out(2, REVIEW, lane_dir, log, "update-ref", "-m",
-                        "land: the strip of the trailers is undone",
-                        "refs/heads/" + branch, moved[0], moved[1])
+                undo_strip(lane_dir, log, branch, moved)
             finally:
                 try:
                     move_queue_outcome(env, dict(member, tip=moved[1]),
@@ -1402,6 +1404,27 @@ def unwrite_trailers(env, lane_dir, member, stdout):
     stdout.write("land: review: the tip is %s, was %s: it did not land, and "
                  "is without the Reviewed-By trailers land wrote\n"
                  % (moved[1][:12], moved[0][:12]))
+
+
+class StripNotUndone(StepFailed):
+    """A strip of the trailers ended early and its branch could not be
+    put back: the branch is not at the commit the queue knows."""
+
+
+def undo_strip(lane_dir, log, branch, moved):
+    """Puts `branch` back from the stripped commit to the one with its
+    trailers, `moved` being (that one, the stripped one). StripNotUndone
+    when git refuses, as it does when the branch has moved on since or
+    the ref cannot be written."""
+    try:
+        git_out(2, REVIEW, lane_dir, log, "update-ref", "-m",
+                "land: the strip of the trailers is undone",
+                "refs/heads/" + branch, moved[0], moved[1])
+    except StepFailed as failed:
+        raise StripNotUndone(
+            2, REVIEW, "the branch is no longer at %s, or could not be "
+            "moved back to %s, which is the id the queue knows: %s" % (
+                moved[1][:12], moved[0][:12], failed.why), log)
 
 
 def run_presubmit(number, name, lane_dir, log_path):
@@ -1755,6 +1778,9 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
             # After the tail: the rewrite adds to step 2's log.
             try:
                 unwrite_trailers(env, lane_dir, member, stdout)
+            except StripNotUndone as error:
+                stderr.write("land: the strip of the trailers was not "
+                             "undone: %s\n" % error.why)
             except (StepFailed, OSError, ValueError,
                     review_verdict.RecordError) as error:
                 stderr.write("land: the tip keeps its Reviewed-By trailers: "

@@ -1239,7 +1239,10 @@ landed (by its receipt, or by main's history when the receipt is pruned),
 from a branch no longer checked out at the commit, from a commit a land
 refused before queueing it, or after a "queue refused" failure. When the
 strip ends early, by a failure or an interrupt, the branch is put back, then
-the receipt, and land says that the tip keeps its trailers.
+the receipt, and land says that the tip keeps its trailers. When git will
+not move the branch back (it has moved on since, or its ref cannot be
+written), land says instead that the strip was not undone and which id the
+queue knows.
 
 **What is main's and what is the branch's (F417).** `<lane>.gate` is the
 persistent detached worktree beside the lane, at origin/main. Main's copies
