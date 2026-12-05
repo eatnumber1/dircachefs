@@ -2882,6 +2882,41 @@ class SendTest(Repo):
             self.assertIn("JOB-COMPLETE", brief, role)
             self.assertNotIn("as the last line, alone", brief)
 
+    def test_the_authors_answers_reach_every_seat_of_the_round(self):
+        # A finding the author declines, or a question, is answered where
+        # the seat reads it: no coordinator carries it.
+        answers = os.path.join(self.tmp, "answers.md")
+        write(answers, "Finding 2 is declined: the commit was sent.\n")
+
+        self.assertEqual(self.send("--answers", answers)[0], 0)
+
+        for role in (REVIEWER, STYLE):
+            with open(os.path.join(self.runs, "r1-" + role,
+                                   review_verdict.BRIEF_FILE),
+                      encoding="utf-8") as f:
+                brief = f.read()
+            self.assertIn("The author's answers to earlier findings", brief)
+            self.assertIn("Finding 2 is declined: the commit was sent.",
+                          brief)
+
+    def test_a_brief_without_answers_has_no_section_for_them(self):
+        self.assertEqual(self.send()[0], 0)
+
+        with open(os.path.join(self.runs, "r1-" + REVIEWER,
+                               review_verdict.BRIEF_FILE),
+                  encoding="utf-8") as f:
+            self.assertNotIn("The author's answers", f.read())
+
+    def test_answers_that_cannot_be_read_send_nothing(self):
+        code, out, err = self.send(
+            "--answers", os.path.join(self.tmp, "no-such-file"))
+
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("no-such-file", err)
+        self.assertEqual(self.spawned, [])
+        self.assertFalse(os.path.exists(
+            os.path.join(self.repo, ".review", "r1")))
+
     def test_a_later_round_gets_the_difference_from_the_commit_it_read(self):
         self.recorded(commit_id=self.first, verdict="FIX")
         self.style(commit_id=self.first)

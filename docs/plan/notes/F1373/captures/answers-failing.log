@@ -1,0 +1,93 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast //tools/agents:review_verdict_test --test_output=errors
+cwd: /home/russ/Sources/dircachefs/lanes/lane-104
+code: dc32c5076 with this review_verdict_test.py
+exit: 3
+date: 2026-12-05T05:00:05Z
+---
+INFO: Invocation ID: 24ec13b7-eab5-4e18-8301-9734720fcd02
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:review_verdict_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:review_verdict_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:review_verdict_test (0 packages loaded, 0 targets configured).
+[2 / 3] Testing //tools/agents:review_verdict_test; 1s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:review_verdict_test; 11s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:review_verdict_test; 31s disk-cache, linux-sandbox
+FAIL: //tools/agents:review_verdict_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/review_verdict_test/test.log)
+INFO: From Testing //tools/agents:review_verdict_test:
+==================== Test output for //tools/agents:review_verdict_test:
+..................................................................................................................................................................................................usage: review_verdict_test.py record [-h] --commit COMMIT [--model MODEL]
+                                     [--role ROLE] [--route ROUTE]
+                                     [--verdict {MERGE,NITS-FIXED,FIX,BLOCK}]
+                                     [--round ROUND] [--reviewed REVIEWED]
+                                     [--rebased-from REBASED_FROM]
+                                     [--repo REPO] [--main MAIN]
+review_verdict_test.py record: error: argument --verdict: invalid choice: 'APPROVE' (choose from MERGE, NITS-FIXED, FIX, BLOCK)
+......................usage: review_verdict_test.py [-h]
+                              {record,record-run,note-run,show,next,send,seat}
+                              ...
+review_verdict_test.py: error: unrecognized arguments: --answers /tmp/tmpugm713m9/no-such-file
+E.....usage: review_verdict_test.py [-h]
+                              {record,record-run,note-run,show,next,send,seat}
+                              ...
+review_verdict_test.py: error: unrecognized arguments: --answers /tmp/tmpm7pq8oc0/answers.md
+E............
+======================================================================
+ERROR: test_answers_that_cannot_be_read_send_nothing (__main__.SendTest.test_answers_that_cannot_be_read_send_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/341/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2911, in test_answers_that_cannot_be_read_send_nothing
+    code, out, err = self.send(
+                     ^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/341/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2764, in send
+    code = review_verdict.main(
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/341/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict.py", line 1907, in main
+    args = parser.parse_args(argv)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1908, in parse_args
+    self.error(msg)
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2650, in error
+    self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2637, in exit
+    _sys.exit(status)
+SystemExit: 2
+
+======================================================================
+ERROR: test_the_authors_answers_reach_every_seat_of_the_round (__main__.SendTest.test_the_authors_answers_reach_every_seat_of_the_round)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/341/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2891, in test_the_authors_answers_reach_every_seat_of_the_round
+    self.assertEqual(self.send("--answers", answers)[0], 0)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/341/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2764, in send
+    code = review_verdict.main(
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/341/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict.py", line 1907, in main
+    args = parser.parse_args(argv)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 1908, in parse_args
+    self.error(msg)
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2650, in error
+    self.exit(2, _('%(prog)s: error: %(message)s\n') % args)
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/argparse.py", line 2637, in exit
+    _sys.exit(status)
+SystemExit: 2
+
+----------------------------------------------------------------------
+Ran 235 tests in 31.441s
+
+FAILED (errors=2)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:review_verdict_test up-to-date:
+  bazel-bin/tools/agents/review_verdict_test
+INFO: Elapsed time: 32.427s, Critical Path: 32.08s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:review_verdict_test                                       FAILED in 31.9s
+  /home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/review_verdict_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
