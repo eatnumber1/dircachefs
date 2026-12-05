@@ -2710,9 +2710,16 @@ FAKE_CHAIN = """\
 import json, os, sys
 if "--role" in sys.argv:
     sys.exit("foreman-args --role adds a flag a deciding review refuses")
-if sys.argv[1] == "pick":
+if os.environ.get("FAKE_CHAIN_CALLS"):
+    with open(os.environ["FAKE_CHAIN_CALLS"], "a", encoding="utf-8") as f:
+        f.write(json.dumps(sys.argv[1:]) + "\\n")
+if sys.argv[1] == "show":
     with open(os.environ["FAKE_PICKS"], encoding="utf-8") as f:
-        entry = json.load(f).get(sys.argv[2])
+        sys.stdout.write(json.load(f)["show"])
+elif sys.argv[1] == "pick":
+    with open(os.environ["FAKE_PICKS"], encoding="utf-8") as f:
+        entry = json.load(f).get(
+            "among" if "--only" in sys.argv else sys.argv[2])
     if entry is None:
         sys.stderr.write("role %s: every model is exhausted\\n" % sys.argv[2])
         sys.exit(2)
@@ -2736,6 +2743,20 @@ sys.exit(int(os.environ.get("FAKE_STATUS", "0")))
 """
 
 DEEPSEEK_ENTRY = "opencode-go/deepseek-v4-pro"
+AGY_OPUS_ENTRY = "agy/claude-opus-5-5-medium"
+API_OPUS_ENTRY = "api/claude-opus-5-5"
+# What `model_chain.py show` prints of two roles, as cmd_show writes it.
+SHOWN = """\
+dcfs-style-reviewer:
+  1. agy/claude-opus-5-5-high [subscription] available
+dcfs-reviewer:
+  1. opencode-go/deepseek-v4-pro [paid] available
+  2. agy/claude-opus-5-5-medium [subscription] available
+  3. api/claude-opus-5-5 [paid] exhausted api until cleared (a reason)
+  4. non-deciding max/claude-opus-5-5 [subscription] available
+dcfs-rules-reviewer:
+  1. max/claude-opus-5-5#medium [subscription] available
+"""
 KIMI_ENTRY = "opencode-go/kimi-k3"
 
 
@@ -2982,6 +3003,82 @@ class SendTest(Repo):
         self.assertNotIn("delta-", brief)
         self.assertFalse(os.path.exists(os.path.join(
             self.repo, ".review", "r1", "delta-%s.diff" % REVIEWER)))
+
+    def decider_round(self):
+        """Sends a round with a chain of three entries that Opus is two of,
+        and returns what `send` gave and how the chain tool was called."""
+        self.pick({REVIEWER: DEEPSEEK_ENTRY, STYLE: KIMI_ENTRY,
+                   "among": API_OPUS_ENTRY, "show": SHOWN})
+        asked = os.path.join(self.tmp, "chain-calls.jsonl")
+        self.environ["FAKE_CHAIN_CALLS"] = asked
+        result = self.send()
+        if not os.path.exists(asked):
+            return result, []
+        with open(asked, encoding="utf-8") as f:
+            return result, [json.loads(line) for line in f]
+
+    def test_a_merge_that_may_not_decide_is_followed_by_one_that_may(self):
+        # one-review-bar.md: a MERGE of a model that holds no deciding
+        # status does not decide a step, so both seats DONE is NO MERGE
+        # until a model that may decide has read the tree.
+        self.recorded(model=review_verdict.run_model(DEEPSEEK_ENTRY))
+        self.style()
+
+        (code, out, err), asked = self.decider_round()
+
+        self.assertEqual((code, err), (0, ""))
+        run = os.path.join(self.runs, "r1-" + REVIEWER)
+        self.assertEqual(out.splitlines(), [
+            "SEND %s: sent to %s, run %s" % (REVIEWER, API_OPUS_ENTRY, run),
+            "DONE " + STYLE])
+        self.assertEqual(
+            [argv[argv.index("--entry") + 1] for argv, _ in self.spawned],
+            [API_OPUS_ENTRY])
+        # The pick is among the role's deciding entries whose model may
+        # decide alone: neither the DeepSeek entry, nor the one the chain
+        # lists as non-deciding, nor another role's.
+        self.assertEqual(asked, [
+            ["show"],
+            ["pick", REVIEWER, "--only", AGY_OPUS_ENTRY,
+             "--only", API_OPUS_ENTRY]])
+
+    def test_a_tip_after_such_a_merge_goes_to_a_model_that_may_decide(self):
+        # The cheaper model found nothing on the earlier commit: a second
+        # round by it on the tip would end where the first did.
+        self.recorded(commit_id=self.first,
+                      model=review_verdict.run_model(DEEPSEEK_ENTRY))
+        self.style(commit_id=self.first)
+
+        (code, out, err), asked = self.decider_round()
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(
+            [argv[argv.index("--entry") + 1] for argv, _ in self.spawned],
+            [API_OPUS_ENTRY, KIMI_ENTRY])
+        self.assertIn(["pick", STYLE], asked)
+
+    def test_a_merge_of_opus_is_not_sent_again(self):
+        self.recorded()
+        self.style()
+
+        (code, out, err), asked = self.decider_round()
+
+        self.assertEqual((code, err, self.spawned), (0, "", []))
+        self.assertEqual(out.splitlines(), [
+            "DONE " + REVIEWER, "DONE " + STYLE, review_verdict.MAY_MERGE])
+
+    def test_a_chain_with_no_entry_that_may_decide_sends_nothing(self):
+        self.recorded(model=review_verdict.run_model(DEEPSEEK_ENTRY))
+        self.style()
+        self.pick({"show": "dcfs-reviewer:\n  1. %s [paid] available\n"
+                   % DEEPSEEK_ENTRY})
+
+        code, out, err = self.send()
+
+        self.assertEqual((code, self.spawned), (1, []))
+        self.assertIn(
+            "SEND %s: not sent: no entry of the chain of %s is of a model "
+            "that may decide alone" % (REVIEWER, REVIEWER), err)
 
     def test_a_later_round_gets_the_difference_from_the_commit_it_read(self):
         self.recorded(commit_id=self.first, verdict="FIX")

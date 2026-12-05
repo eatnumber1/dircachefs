@@ -1,0 +1,159 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast //tools/agents:review_verdict_test //tools/agents:model_chain_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-104
+code: 414a49d56's review_verdict.py and model_chain.py with this commit's review_verdict_test.py and model_chain_test.py
+exit: 3
+date: 2026-12-05T17:42:15Z
+---
+INFO: Invocation ID: 064fc801-f13c-407e-a281-9a6095b718f5
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 2 targets (0 packages loaded, 0 targets configured).
+[2 / 4] Testing //tools/agents:model_chain_test; 1s disk-cache, linux-sandbox ... (2 actions running)
+FAIL: //tools/agents:model_chain_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/model_chain_test/test.log)
+INFO: From Testing //tools/agents:model_chain_test:
+==================== Test output for //tools/agents:model_chain_test:
+usage: model_chain_test.py [-h] [--chains CHAINS] [--state STATE]
+                           [--dashboard-state DASHBOARD_STATE]
+                           {pick,exhausted,clear,show,foreman-args,catalogue,from-error}
+                           ...
+model_chain_test.py: error: unrecognized arguments: --no-such-flag
+....................................................................................................................................................................................usage: model_chain_test.py [-h] [--chains CHAINS] [--state STATE]
+                           [--dashboard-state DASHBOARD_STATE]
+                           {pick,exhausted,clear,show,foreman-args,catalogue,from-error}
+                           ...
+model_chain_test.py: error: unrecognized arguments: --only pb/large#medium --only pa/big#medium
+F..usage: model_chain_test.py [-h] [--chains CHAINS] [--state STATE]
+                           [--dashboard-state DASHBOARD_STATE]
+                           {pick,exhausted,clear,show,foreman-args,catalogue,from-error}
+                           ...
+model_chain_test.py: error: unrecognized arguments: --only pz/none
+F..................................................................
+======================================================================
+FAIL: test_pick_only_among_the_entries_it_is_given (__main__.ModelChainTest.test_pick_only_among_the_entries_it_is_given)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/155/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 275, in test_pick_only_among_the_entries_it_is_given
+    self.assertEqual((code, out, err), (0, "pb/large#medium\n", ""))
+AssertionError: Tuples differ: (2, '', '') != (0, 'pb/large#medium\n', '')
+
+First differing element 0:
+2
+0
+
+- (2, '', '')
++ (0, 'pb/large#medium\n', '')
+
+======================================================================
+FAIL: test_pick_refuses_an_only_that_is_no_entry_of_the_chain (__main__.ModelChainTest.test_pick_refuses_an_only_that_is_no_entry_of_the_chain)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/155/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 281, in test_pick_refuses_an_only_that_is_no_entry_of_the_chain
+    self.assertEqual(
+AssertionError: '' != 'pick: --only pz/none is no entry of the chain of dcfs-implementer\n'
++ pick: --only pz/none is no entry of the chain of dcfs-implementer
+
+
+----------------------------------------------------------------------
+Ran 250 tests in 1.021s
+
+FAILED (failures=2)
+================================================================================
+[3 / 4] 1 / 2 tests, 1 failed; Testing //tools/agents:review_verdict_test; 2s disk-cache, linux-sandbox
+[3 / 4] 1 / 2 tests, 1 failed; Testing //tools/agents:review_verdict_test; 11s disk-cache, linux-sandbox
+[3 / 4] 1 / 2 tests, 1 failed; Testing //tools/agents:review_verdict_test; 31s disk-cache, linux-sandbox
+FAIL: //tools/agents:review_verdict_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/review_verdict_test/test.log)
+INFO: From Testing //tools/agents:review_verdict_test:
+==================== Test output for //tools/agents:review_verdict_test:
+...................................................................................................................................................................................................usage: review_verdict_test.py record [-h] --commit COMMIT [--model MODEL]
+                                     [--role ROLE] [--route ROUTE]
+                                     [--verdict {MERGE,NITS-FIXED,FIX,BLOCK}]
+                                     [--round ROUND] [--reviewed REVIEWED]
+                                     [--rebased-from REBASED_FROM]
+                                     [--repo REPO] [--main MAIN]
+review_verdict_test.py record: error: argument --verdict: invalid choice: 'APPROVE' (choose from MERGE, NITS-FIXED, FIX, BLOCK)
+...........F....F......F.......................
+======================================================================
+FAIL: test_a_chain_with_no_entry_that_may_decide_sends_nothing (__main__.SendTest.test_a_chain_with_no_entry_that_may_decide_sends_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/156/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 3078, in test_a_chain_with_no_entry_that_may_decide_sends_nothing
+    self.assertEqual((code, self.spawned), (1, []))
+AssertionError: Tuples differ: (0, []) != (1, [])
+
+First differing element 0:
+0
+1
+
+- (0, [])
+?  ^
+
++ (1, [])
+?  ^
+
+
+======================================================================
+FAIL: test_a_merge_that_may_not_decide_is_followed_by_one_that_may (__main__.SendTest.test_a_merge_that_may_not_decide_is_followed_by_one_that_may)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/156/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 3031, in test_a_merge_that_may_not_decide_is_followed_by_one_that_may
+    self.assertEqual(out.splitlines(), [
+AssertionError: Lists differ: ['DONE dcfs-reviewer', 'DONE dcfs-style-rev[354 chars]oes'] != ['SEND dcfs-reviewer: sent to api/claude-op[75 chars]wer']
+
+First differing element 0:
+'DONE dcfs-reviewer'
+'SEND dcfs-reviewer: sent to api/claude-op[46 chars]ewer'
+
+First list contains 1 additional elements.
+First extra element 2:
+'NO MERGE: the deciding verdict of dcfs-reviewer (round 1) stands on the MERGE of opencode-go-deepseek-v4-pro, which may not decide a step alone: it holds no deciding status in docs/plan/slice-screen.tsv for tests, errors, facts, evidence (one bar for every path, docs/rules/process/one-review-bar.md); review the tree with Opus or a model that does'
+
+- ['DONE dcfs-reviewer',
++ ['SEND dcfs-reviewer: sent to api/claude-opus-5-5, run '
++  '/tmp/tmpd5tvodma/runs/r1-dcfs-reviewer',
+-  'DONE dcfs-style-reviewer',
+?                            ^
+
++  'DONE dcfs-style-reviewer']
+?                            ^
+
+-  'NO MERGE: the deciding verdict of dcfs-reviewer (round 1) stands on the '
+-  'MERGE of opencode-go-deepseek-v4-pro, which may not decide a step alone: it '
+-  'holds no deciding status in docs/plan/slice-screen.tsv for tests, errors, '
+-  'facts, evidence (one bar for every path, '
+-  'docs/rules/process/one-review-bar.md); review the tree with Opus or a model '
+-  'that does']
+
+======================================================================
+FAIL: test_a_tip_after_such_a_merge_goes_to_a_model_that_may_decide (__main__.SendTest.test_a_tip_after_such_a_merge_goes_to_a_model_that_may_decide)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/156/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 3055, in test_a_tip_after_such_a_merge_goes_to_a_model_that_may_decide
+    self.assertEqual(
+AssertionError: Lists differ: ['opencode-go/deepseek-v4-pro', 'opencode-go/kimi-k3'] != ['api/claude-opus-5-5', 'opencode-go/kimi-k3']
+
+First differing element 0:
+'opencode-go/deepseek-v4-pro'
+'api/claude-opus-5-5'
+
+- ['opencode-go/deepseek-v4-pro', 'opencode-go/kimi-k3']
++ ['api/claude-opus-5-5', 'opencode-go/kimi-k3']
+
+----------------------------------------------------------------------
+Ran 242 tests in 31.136s
+
+FAILED (failures=3)
+================================================================================
+INFO: Found 2 test targets...
+INFO: Elapsed time: 32.053s, Critical Path: 31.80s
+INFO: 4 processes: 2 internal, 4 linux-sandbox.
+INFO: Build completed, 2 tests FAILED, 4 total actions
+//tools/agents:model_chain_test                                          FAILED in 1.8s
+  /home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/model_chain_test/test.log
+//tools/agents:review_verdict_test                                       FAILED in 31.7s
+  /home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/review_verdict_test/test.log
+
+Executed 2 out of 2 tests: 2 fail locally.

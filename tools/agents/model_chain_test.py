@@ -268,6 +268,20 @@ class ModelChainTest(unittest.TestCase):
         code, out, err = self.pick("dcfs-implementer")
         self.assertEqual((code, out, err), (0, "pa/mid#medium\n", ""))
 
+    def test_pick_only_among_the_entries_it_is_given(self):
+        code, out, err = self.run_tool(
+            "pick", "dcfs-implementer", "--only", "pb/large#medium",
+            "--only", "pa/big#medium")
+        self.assertEqual((code, out, err), (0, "pb/large#medium\n", ""))
+
+    def test_pick_refuses_an_only_that_is_no_entry_of_the_chain(self):
+        code, out, err = self.run_tool(
+            "pick", "dcfs-implementer", "--only", "pz/none")
+        self.assertEqual((code, out), (2, ""))
+        self.assertEqual(
+            err, "pick: --only pz/none is no entry of the chain of "
+            "dcfs-implementer\n")
+
     def test_pick_skips_exhausted_model(self):
         self.mark("pa/mid#medium", "2026-10-22T00:00:00Z")
         code, out, _ = self.pick("dcfs-implementer")
