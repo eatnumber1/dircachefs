@@ -3366,6 +3366,29 @@ class LandTest(LandFixture):
         self.assertEqual(self.ejected_tip(),
                          git(self.lane, "rev-parse", "HEAD"))
 
+    def test_an_undo_that_cannot_move_the_branch_back_says_so(self):
+        # The branch moved on between the strip and its undo (a commit on
+        # top), so the undo's update-ref is refused: the branch is not at
+        # the commit with the trailers, and land must not say that it is.
+        calls = []
+
+        def fails_after_a_commit(env, member, renamed):
+            calls.append(renamed["tip"])
+            if len(calls) == 1:
+                commit(self.lane, "1.2: meanwhile", name="meanwhile")
+                raise OSError("no space left")
+
+        with mock.patch.object(land, "move_queue_outcome",
+                               fails_after_a_commit):
+            code, out, err = self.eject_own_member()
+
+        self.assertEqual(code, 1)
+        self.assertNotIn("keeps its Reviewed-By trailers", err)
+        self.assertIn("land: the strip of the trailers was not undone: the "
+                      "branch is no longer at %s" % calls[0][:12], err)
+        self.assertEqual(git(self.lane, "log", "-1", "--format=%s"),
+                         "1.2: meanwhile")
+
     def test_a_receipt_that_cannot_be_written_anew_stays_whole(self):
         # The new receipt is written before the log moves: a failure
         # leaves the old receipt beside the log it names.

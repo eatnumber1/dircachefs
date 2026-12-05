@@ -1,0 +1,61 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast //tools/agents:land_test --test_output=errors
+cwd: /home/russ/Sources/dircachefs/lanes/lane-103
+code: 48f13e801 with this land_test.py
+exit: 3
+date: 2026-12-05T14:48:29Z
+---
+Starting local Bazel server (9.2.0) and connecting to it...
+INFO: Invocation ID: 19946481-dd6e-4ebf-8857-688032228aba
+Computing main repo mapping: 
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading: tools/agents
+Analyzing: target //tools/agents:land_test (5 packages loaded)
+Analyzing: target //tools/agents:land_test (5 packages loaded, 6 targets configured)
+Analyzing: target //tools/agents:land_test (5 packages loaded, 6 targets configured)
+
+Analyzing: target //tools/agents:land_test (6 packages loaded, 10 targets configured)
+
+Analyzing: target //tools/agents:land_test (87 packages loaded, 16 targets configured)
+
+Analyzing: target //tools/agents:land_test (113 packages loaded, 1451 targets configured)
+
+Analyzing: target //tools/agents:land_test (134 packages loaded, 2655 targets configured)
+
+INFO: Analyzed target //tools/agents:land_test (139 packages loaded, 5402 targets configured).
+[2 / 10] checking cached actions
+[9 / 10] [Prepa] runfiles for //tools/agents:land_test
+[10 / 11] Testing //tools/agents:land_test; 1s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 10s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 40s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 100s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 107s disk-cache, linux-sandbox
+FAIL: //tools/agents:land_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log)
+INFO: From Testing //tools/agents:land_test:
+==================== Test output for //tools/agents:land_test:
+...............................................................................................F.........................................................................................
+======================================================================
+FAIL: test_an_undo_that_cannot_move_the_branch_back_says_so (__main__.LandTest.test_an_undo_that_cannot_move_the_branch_back_says_so)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 3314, in test_an_undo_that_cannot_move_the_branch_back_says_so
+    self.assertNotIn("keeps its Reviewed-By trailers", err)
+AssertionError: 'keeps its Reviewed-By trailers' unexpectedly found in "land: step 3 (presubmit) failed: step-1 failed //pkg:broken; log /tmp/tmp6fg9dgws/Sources/dircachefs/lanes/lane-3/.review/land-queue-failure.log\n/tmp/tmp6fg9dgws/Sources/dircachefs/lanes/lane-3/.git\n$ git checkout -q --force --detach origin/main\n$ python3 -I /tmp/tmp6fg9dgws/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel test --config=presubmit //... --ui_event_filters=+info,+stdout,+stderr,+fail --test_output=errors\n//pkg:broken FAILED\n$ git fetch --quiet origin\n$ git rev-parse origin/main\n656ac29fe7d0356a6c4cba898f9690b651adb2b6\n$ git worktree prune\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/tmp/tmp6fg9dgws/Sources/dircachefs/lanes/lane-3\n/tmp/tmp6fg9dgws/Sources/dircachefs/lanes/lane-3/.git\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/tmp/tmp6fg9dgws/Sources/dircachefs/lanes/lane-3.gate\n/tmp/tmp6fg9dgws/Sources/dircachefs/lanes/lane-3/.git\n$ git checkout -q --force --detach origin/main\n$ git status --porcelain\n$ git symbolic-ref --short HEAD\nstep-1\n$ git rev-parse --verify refs/heads/step-1\n842ea69646b91286da56481bda9b8a15ca3b9ee6\nland: the tip keeps its Reviewed-By trailers: git update-ref failed: fatal: update_ref failed for ref 'refs/heads/step-1': cannot lock ref 'refs/heads/step-1': is at eaaf11590f4614f3875277d74335398abcec886e but expected 2ca04a04855117bf93771156e90405cb8cf2fd59\n"
+
+----------------------------------------------------------------------
+Ran 185 tests in 107.357s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:land_test up-to-date:
+  bazel-bin/tools/agents/land_test
+INFO: Elapsed time: 123.548s, Critical Path: 108.56s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:land_test                                                 FAILED in 107.9s
+  /home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
