@@ -940,6 +940,16 @@ def standing_merges(repo, directory, main, role, rounds, commit=None,
     return merges
 
 
+def may_decide(model, held, granted):
+    """Whether a MERGE of `model` meets BAR_RULE alone: Opus, a model
+    GRANT_TABLE seats (`granted`, granted_models), or one that holds
+    `deciding` for every one of SLICES (`held`, deciding_slices)."""
+    if is_opus(model) or model in granted:
+        return True
+    return bool(SLICES) and all(name in held.get(model, ())
+                                for name in SLICES)
+
+
 def bar_problem(repo, directory, main, role, rounds, commit=None,
                 tables=None):
     """Why the deciding verdict of `role` (its `rounds`, passing) may not
@@ -955,17 +965,14 @@ def bar_problem(repo, directory, main, role, rounds, commit=None,
     tables = main if tables is None else tables
     held = deciding_slices(repo, tables) if merges else {}
     granted = granted_models(repo, tables) if merges else set()
-    if any(entry["model"] in granted for entry in merges):
+    if any(may_decide(entry["model"], held, granted) for entry in merges):
         return None
     last = rounds[-1]
     lacking = list(SLICES)
     for entry in merges:
-        missing = [name for name in SLICES
-                   if name not in held.get(entry["model"], ())]
-        if SLICES and not missing:
-            return None
         if entry["model"] == last["model"]:
-            lacking = missing or lacking
+            lacking = [name for name in SLICES
+                       if name not in held.get(entry["model"], ())] or lacking
     return ("the deciding verdict of %s (round %d) stands on the MERGE of "
             "%s, which may not decide a step alone: it holds no deciding "
             "status in %s for %s (one bar for every path, %s); review the "
@@ -1562,44 +1569,35 @@ def run_tool(command, args, environ):
                           capture_output=True, text=True, check=False)
 
 
-def may_decide(model, held, granted):
-    """Whether a MERGE of `model` meets BAR_RULE alone, as bar_problem
-    judges it: Opus, a model GRANT_TABLE seats (`granted`), or one that
-    holds `deciding` for every one of SLICES (`held`, deciding_slices)."""
-    return (is_opus(model) or model in granted
-            or bool(SLICES) and all(name in held.get(model, ())
-                                    for name in SLICES))
-
-
 def deciders_wanted(repo, directory, tip, main, states):
     """The seats of `states` (seat_states of `tip`) that only a model
     that may decide alone moves on, and those among them that are DONE.
 
     The deciding seat is one when its latest verdict passes and is of a
     model that may not decide alone (may_decide): as SEND, since a second
-    round of such a model would end where its first did, and as DONE when
-    the bar refuses what stands for the tree (bar_problem), which a carry
-    or an earlier MERGE of Opus may meet."""
-    latest = seat_verdicts(repo, directory, tip, main)
-    wanted, done = set(), set()
-    for role, state, _ in states:
-        if role != DECIDING_ROLE or role not in latest \
-                or state not in (SEND, DONE):
-            continue
-        entry = latest[role][1]
-        if entry["verdict"] not in PASSING or may_decide(
-                entry["model"], deciding_slices(repo, main),
-                granted_models(repo, main)):
-            continue
-        if state == DONE:
-            rounds = rounds_by_role(read_entries(
-                directory, resolve(repo, tip, "tree"))).get(role)
-            if not rounds or bar_problem(
-                    repo, directory, main, role, rounds) is None:
-                continue
-            done.add(role)
-        wanted.add(role)
-    return wanted, done
+    round of such a model would end where its first did, and as DONE once
+    every seat is DONE (a seat that said MERGE is sent nothing before,
+    review-seat-scheduling.md) and the bar refuses what stands for the
+    tree (bar_problem), which a carry or an earlier MERGE of Opus may
+    meet."""
+    found = seat_verdicts(repo, directory, tip, main).get(DECIDING_ROLE)
+    state = {role: state for role, state, _ in states}.get(DECIDING_ROLE)
+    if found is None or state not in (SEND, DONE):
+        return set(), set()
+    entry = found[1]
+    if entry["verdict"] not in PASSING or may_decide(
+            entry["model"], deciding_slices(repo, main),
+            granted_models(repo, main)):
+        return set(), set()
+    if state == SEND:
+        return {DECIDING_ROLE}, set()
+    rounds = rounds_by_role(read_entries(
+        directory, resolve(repo, tip, "tree"))).get(DECIDING_ROLE)
+    if not rounds or any(other != DONE for _, other, _ in states):
+        return set(), set()
+    if bar_problem(repo, directory, main, DECIDING_ROLE, rounds) is None:
+        return set(), set()
+    return {DECIDING_ROLE}, {DECIDING_ROLE}
 
 
 # A line of `model_chain.py show` for an entry of a role's chain, as
@@ -1632,6 +1630,17 @@ def deciding_entries(command, role, repo, main, environ):
             "no entry of the chain of %s is of a model that may decide "
             "alone (%s)" % (role, BAR_RULE))
     return entries
+
+
+def seat_entry(args, environ, repo, role, deciders):
+    """The chain entry the seat of `role` runs on now: the chain's pick,
+    among its entries that may decide alone (deciding_entries) for a seat
+    of `deciders`. RecordError when there is none."""
+    among = ()
+    if role in deciders:
+        among = deciding_entries(args.model_chain_cmd, role, repo,
+                                 args.main, environ)
+    return picked_entry(args.model_chain_cmd, role, environ, among)
 
 
 def picked_entry(command, role, environ, among=()):
@@ -1764,19 +1773,9 @@ def read_answers(path):
             raise RecordError("%s is not UTF-8 text: %s" % (path, error))
 
 
-def planned_round(repo, directory, folder, args, answered):
-    """The round `send` sends for the HEAD of `repo`.
-
-    (the tip; what `next` prints, as {role: line} and its last line or
-    None; the seats to send, as (role, the commit its latest verdict is on
-    and the tip is not, or None); each one's run folder, {role: path}; the
-    seats to send to a model that may decide alone, deciders_wanted).
-    The seats are those `next` lists as SEND, when the author has
-    `answered` those it lists as FIX, a round that reads the answers on
-    the same tree (review-seat-scheduling.md), and a DONE one that
-    deciders_wanted names. RecordError for a checkout
-    with uncommitted changes to tracked files, and, when there is a seat
-    to send, for a label whose folders are there already."""
+def committed_tip(repo):
+    """The HEAD of `repo`. RecordError for a checkout with uncommitted
+    changes to tracked files."""
     status, changes = git(repo, "status", "--porcelain",
                           "--untracked-files=no")
     if status != 0:
@@ -1785,7 +1784,23 @@ def planned_round(repo, directory, folder, args, answered):
         raise RecordError(
             "%s has changes that are not committed: a seat reads the "
             "commit, and its verdict is recorded for the lane's tree" % repo)
-    tip = resolve(repo, "HEAD", "commit")
+    return resolve(repo, "HEAD", "commit")
+
+
+def planned_round(repo, directory, folder, args, answered):
+    """The round `send` sends for the HEAD of `repo`.
+
+    (the tip; what `next` prints, as {role: line} and its last line or
+    None; the seats to send, as (role, the commit its latest verdict is on
+    and the tip is not, or None); each one's run folder, {role: path}; the
+    seats to send to a model that may decide alone, deciders_wanted).
+    The seats are those `next` lists as SEND, when the author has
+    `answered`, those it lists as FIX, a round that reads the answers on
+    the same tree (review-seat-scheduling.md), and a DONE one that
+    deciders_wanted names. RecordError for a checkout
+    with uncommitted changes to tracked files, and, when there is a seat
+    to send, for a label whose folders are there already."""
+    tip = committed_tip(repo)
     states, waiting = seat_states(repo, directory, tip, args.main)
     sent = (SEND, FIX) if answered else (SEND,)
     deciders, done = deciders_wanted(repo, directory, tip, args.main, states)
@@ -1805,12 +1820,12 @@ def planned_round(repo, directory, folder, args, answered):
         raise RecordError(
             "label %s was used (%s is there): a round is sent once, so "
             "name a new label to send another" % (args.label, used[0]))
-    return (tip, seat_lines(states, waiting),
-            # NO MERGE is not the last word of a round that sends the seat
-            # the bar waits for.
-            None if done else merge_line(repo, directory, tip, args.main,
-                                         states),
-            seats, runs, deciders)
+    last = None
+    if not done:
+        # NO MERGE is not the last word of a round that sends the seat the
+        # bar waits for.
+        last = merge_line(repo, directory, tip, args.main, states)
+    return tip, seat_lines(states, waiting), last, seats, runs, deciders
 
 
 def exported_base(repo, folder, tip, main, seats):
@@ -1871,10 +1886,7 @@ def cmd_send(args, environ, stdout, stderr, spawn):
     code = 0
     for role, previous in seats:
         try:
-            among = deciding_entries(
-                args.model_chain_cmd, role, repo, args.main,
-                environ) if role in deciders else ()
-            entry = picked_entry(args.model_chain_cmd, role, environ, among)
+            entry = seat_entry(args, environ, repo, role, deciders)
             start_seat(args, environ, spawn, repo, tip, role, entry,
                        runs[role], seat_brief(role, folder, branch, tip,
                                               base, args.main, previous,
@@ -1884,12 +1896,10 @@ def cmd_send(args, environ, stdout, stderr, spawn):
             stderr.write("SEND %s: not sent: %s\n" % (role, error))
             code = 1
             continue
+        said = "SEND %s: sent" % role
         if lines[role].startswith(FIX):
-            lines[role] = "FIX %s: answers sent to %s, run %s" % (
-                role, entry, runs[role])
-        else:
-            lines[role] = "SEND %s: sent to %s, run %s" % (
-                role, entry, runs[role])
+            said = "FIX %s: answers sent" % role
+        lines[role] = "%s to %s, run %s" % (said, entry, runs[role])
 
     said = list(lines.values()) + ([last] if last else [])
     if said:
