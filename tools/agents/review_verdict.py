@@ -1531,8 +1531,11 @@ did not read; every check you could not do or finish, and why; every
 tool call that was refused, with its text. Write `none` only after going
 through your checks one by one.
 
-End with the verdict as the last line, alone: `VERDICT: MERGE` or
-`VERDICT: FIX`. No other line of the report is read for it.
+End the report with the verdict on a line of its own: `VERDICT: MERGE`
+or `VERDICT: FIX`. No other line of the report is read for it. Then print
+the launcher's completion line, JOB-COMPLETE, as its own instruction
+asks: it comes after the verdict and is no part of the report, and a run
+that ends without it is recorded as failed.
 """
 
 
