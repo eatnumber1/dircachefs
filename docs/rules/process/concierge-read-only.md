@@ -19,6 +19,15 @@ an assistant for me. I'll be using them for questions. They can message other
 foremen / orchestrators, but change nothing in the repository. They are
 read-only."). Its prompt is `docs/plan/concierge.md`.
 
+**Provisionally it is not read-only** (russ, 2026-12-01, to the Concierge,
+after he revoked the exemptions of his deputizing it quota architect on
+2026-11-29: "You are provisionally not read only until the quota work I
+deputized you for finishes"). Until then it is a foreman with work, the
+effort `quota-architecture` of the efforts README, under every rule a foreman
+is under: test first, review, and every change through `tools/agents/land.py`.
+When that work finishes it tells russ, and the paragraph above holds again.
+`docs/plan/concierge.md` says the same to the Concierge.
+
 **It messages foremen and Main without asking russ** (russ, 2026-11-16: "You
 don't need my permission to message others."; russ, 2026-11-17: "Message
 without asking me").
