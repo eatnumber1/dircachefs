@@ -686,11 +686,17 @@ py_test(
     name = "api_credit_model_test",
     size = "medium",
     timeout = "moderate",
-    # One of its six tests a shard: in one process they took over 50 s of
-    # CPU and timed out under load (F1357). The test honours TEST_TOTAL_SHARDS
-    # (load_tests).
+    # One test a shard: in one process they took over 50 s of CPU and timed
+    # out under load (F1357). The test honours TEST_TOTAL_SHARDS (load_tests).
     shard_count = 6,
-    srcs = ["api_credit_model_test.py"],
+    srcs = [
+        "api_credit_model_test.py",
+        # Bazel's test sharding, shared with bazel_gate_test; no new library,
+        # as Python is frozen (docs/rules/style/freeze-python.md).
+        "testonly/test_shards.py",
+    ],
+    main = "api_credit_model_test.py",
+    imports = ["testonly"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":api_audit_lib",
@@ -1203,7 +1209,14 @@ py_test(
     # About 100 tests start subprocesses: 73 s in one process on the host
     # (F1109). The test honours TEST_TOTAL_SHARDS (load_tests).
     shard_count = 4,
-    srcs = ["bazel_gate_test.py"],
+    srcs = [
+        "bazel_gate_test.py",
+        # Bazel's test sharding, shared with api_credit_model_test; no new
+        # library, as Python is frozen (docs/rules/style/freeze-python.md).
+        "testonly/test_shards.py",
+    ],
+    main = "bazel_gate_test.py",
+    imports = ["testonly"],
     # //formal:trace_gate_test runs this test with the gate's trace on.
     visibility = ["//formal:__pkg__"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,

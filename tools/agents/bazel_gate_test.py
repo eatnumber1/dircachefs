@@ -21,6 +21,7 @@ from unittest import mock
 # Isolated host runs exclude adjacent modules, as in bash_guard.py.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import bash_guard  # noqa: E402
+import test_shards  # noqa: E402
 
 
 WRAPPER = "python3 -I tools/agents/bazel_gate.py "
@@ -2518,33 +2519,9 @@ class ExecLoopTest(unittest.TestCase):
             self.args_file.read_text(encoding="utf-8").split(), ["version"])
 
 
-def _tests(suite):
-    for test in suite:
-        if isinstance(test, unittest.TestSuite):
-            yield from _tests(test)
-        else:
-            yield test
-
-
-def load_tests(loader, tests, pattern):
-    """Bazel's test sharding: a shard runs the tests whose position in the
-    sorted list is its index modulo the shard count, and touches the status
-    file to say the test supports sharding. Without the variables, all run.
-    Sharding keeps each shard's time (about 100 subprocess tests, F1109)
-    inside the limit without raising it.
-    https://bazel.build/reference/test-encyclopedia#test-sharding"""
-    total = int(os.environ.get("TEST_TOTAL_SHARDS", "0"))
-    if not total:
-        return tests
-    status = os.environ.get("TEST_SHARD_STATUS_FILE")
-    if status:
-        pathlib.Path(status).touch()
-    index = int(os.environ["TEST_SHARD_INDEX"])
-    chosen = sorted(_tests(tests), key=lambda test: test.id())
-    suite = unittest.TestSuite()
-    suite.addTests(test for position, test in enumerate(chosen)
-                   if position % total == index)
-    return suite
+# Sharding keeps each shard's time (about 100 subprocess tests, F1109) inside
+# the limit without raising it.
+load_tests = test_shards.load_tests
 
 
 if __name__ == "__main__":

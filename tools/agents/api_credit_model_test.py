@@ -44,6 +44,7 @@ from unittest import mock
 import api_audit
 import api_credit
 import hermetic_home
+import test_shards
 
 UTC = datetime.timezone.utc
 START = datetime.datetime(2026, 11, 7, 1, 0, 0, tzinfo=UTC)
@@ -57,8 +58,9 @@ MODEL_SETTLE = 1800
 # settle time, the lag the contract is run at; 2 * LAG_SETTLE_SECONDS is
 # run by the overdraw test.
 LAG_SECONDS = MODEL_SETTLE // 2
-# Each sequence does more than before (requests left in flight, orphans), so
-# there are fewer of them to keep the test inside its timeout.
+# Enough sequences that the limits bind in many of them: the purchased-balance
+# test asks for refusals of both kinds, and for credit refusals in more than
+# one sequence in 20 that nothing poisoned.
 SEQUENCES = 100
 OPS = 60
 
@@ -425,36 +427,10 @@ class ContractTest(unittest.TestCase):
                             seed, gap, verdict.text))
 
 
-def _tests(suite):
-    for test in suite:
-        if isinstance(test, unittest.TestSuite):
-            yield from _tests(test)
-        else:
-            yield test
-
-
-def load_tests(loader, tests, pattern):
-    """Bazel's test sharding, as bazel_gate_test's: a shard runs the tests
-    whose position in the sorted list is its index modulo the shard count,
-    and touches the status file to say the test supports sharding. Without
-    the variables, all run. In one process the tests took over 50 s of CPU
-    and timed out at 300 s on a loaded host; one test a shard keeps every
-    sequence and seed, and the largest shard takes about a third of that
-    (F1357, docs/plan/notes/f1357-credit-model-cpu.md).
-    https://bazel.build/reference/test-encyclopedia#test-sharding"""
-    total = int(os.environ.get("TEST_TOTAL_SHARDS", "0"))
-    if not total:
-        return tests
-    status = os.environ.get("TEST_SHARD_STATUS_FILE")
-    if status:
-        with open(status, "a", encoding="utf-8"):
-            pass
-    index = int(os.environ["TEST_SHARD_INDEX"])
-    chosen = sorted(_tests(tests), key=lambda test: test.id())
-    suite = unittest.TestSuite()
-    suite.addTests(test for position, test in enumerate(chosen)
-                   if position % total == index)
-    return suite
+# One test a shard: in one process the tests took over 50 s of CPU and timed
+# out on a loaded host, and every sequence and seed stays (F1357,
+# docs/plan/notes/f1357-credit-model-cpu.md).
+load_tests = test_shards.load_tests
 
 
 if __name__ == "__main__":
