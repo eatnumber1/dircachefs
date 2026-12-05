@@ -2298,7 +2298,14 @@ and committed (`--repo`, default the current checkout). For each seat that
 `next` lists as `SEND` for HEAD it asks `model_chain.py pick ROLE` for the
 entry, writes the seat's brief, and starts the seat in a session of its own;
 it prints `SEND ROLE: sent to ENTRY, run DIR` for each, and for the other
-seats the line `next` prints. A seat with no model to run is
+seats the line `next` prints. A MERGE of a model that may not decide a step
+alone (`docs/rules/process/one-review-bar.md`) is followed by a review of
+one that may: when that is the deciding seat's latest verdict, and the seat
+is `SEND`, or `DONE` with a bar that refuses the tree, `send` sends the seat
+to `model_chain.py pick ROLE --only ENTRY ...`, the entries being those
+`model_chain.py show` lists for the role, not as non-deciding, whose model
+is Opus, holds a grant or holds `deciding` for every slice. A seat with no
+model to run is
 `SEND ROLE: not sent: ...` on stderr, and the exit status is 1. Seats have
 no shell, so before starting them `send` writes what they read to
 `.review/NAME/` of the lane: `tip/` (the tip's tree), `rules/` (main's
@@ -6190,9 +6197,13 @@ with `--model`, only reported without it).
 
 Commands:
 
-- `pick ROLE [--explain]`: prints the first available model, or for a role that
+- `pick ROLE [--explain] [--only ENTRY ...]`: prints the first available
+  model, or for a role that
   declares `tiers` the available model of least loss ("Cost-based pick",
   below); then one `non-deciding MODEL` line per available extra.
+  With `--only` (repeatable) the pick is among those entries of the chain
+  and no other; an `--only` that is no entry of the chain is an error
+  (exit 2).
   `--explain` adds the figures of every entry after those lines. When it does
   not take the first entry it writes
   `pick: skipped A (reason); B (reason)` to stderr, so a fallback is never

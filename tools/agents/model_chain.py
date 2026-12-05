@@ -1251,7 +1251,8 @@ def meter_blocking(gates, model):
 def cmd_pick(args, chains, avail, now, out, err, gates, cost_path,
              admission_view=None):
     """Prints the entry `args.role` should run now, then its non-deciding
-    entries. A role with tiers is ranked by pick_cost: by loss, with an
+    entries. With `args.only`, the chain is those of its entries, in its
+    order. A role with tiers is ranked by pick_cost: by loss, with an
     entry admission refuses now (`admission_view`, a function of the
     available entries: {entry: admission.pick_view}) ranked last."""
     if args.role not in ROLES:
@@ -1269,7 +1270,14 @@ def cmd_pick(args, chains, avail, now, out, err, gates, cost_path,
     excluded = {}
     available = []
     deciding = args.role in DECIDING_ROLES
+    stray = [entry for entry in args.only if entry not in role.models]
+    if stray:
+        err.write(f"pick: --only {stray[0]} is no entry of the chain of "
+                  f"{args.role}\n")
+        return EXIT_ERROR
     for model in role.models:
+        if args.only and model not in args.only:
+            continue
         blocked = avail.blocking(model, now, deciding)
         if blocked is not None:
             why = describe_mark(*blocked)
@@ -1727,6 +1735,14 @@ def build_parser():
         help="after the model, print each candidate's price, cost per merge, "
         "penalty and total, and why the winner won",
     )
+    pick.add_argument(
+        "--only",
+        action="append",
+        default=[],
+        metavar="ENTRY",
+        help="pick among these entries of the chain and no other; "
+        "repeatable",
+    )
     exhausted = sub.add_parser("exhausted", help="mark a provider or model")
     exhausted.add_argument(
         "target", help="PROVIDER or PROVIDER/MODEL[#VARIANT]"
@@ -1860,7 +1876,7 @@ def main(
             return cmd_foreman_args(
                 args, out, err,
                 lambda role, picked: cmd_pick(
-                    argparse.Namespace(role=role, explain=False),
+                    argparse.Namespace(role=role, explain=False, only=[]),
                     chains, avail, now, picked, err, gates, cost_path,
                     view))
         if args.command == "show":

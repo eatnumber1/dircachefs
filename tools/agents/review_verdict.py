@@ -1562,11 +1562,85 @@ def run_tool(command, args, environ):
                           capture_output=True, text=True, check=False)
 
 
-def picked_entry(command, role, environ):
+def may_decide(model, held, granted):
+    """Whether a MERGE of `model` meets BAR_RULE alone, as bar_problem
+    judges it: Opus, a model GRANT_TABLE seats (`granted`), or one that
+    holds `deciding` for every one of SLICES (`held`, deciding_slices)."""
+    return (is_opus(model) or model in granted
+            or bool(SLICES) and all(name in held.get(model, ())
+                                    for name in SLICES))
+
+
+def deciders_wanted(repo, directory, tip, main, states):
+    """The seats of `states` (seat_states of `tip`) that only a model
+    that may decide alone moves on, and those among them that are DONE.
+
+    The deciding seat is one when its latest verdict passes and is of a
+    model that may not decide alone (may_decide): as SEND, since a second
+    round of such a model would end where its first did, and as DONE when
+    the bar refuses what stands for the tree (bar_problem), which a carry
+    or an earlier MERGE of Opus may meet."""
+    latest = seat_verdicts(repo, directory, tip, main)
+    wanted, done = set(), set()
+    for role, state, _ in states:
+        if role != DECIDING_ROLE or role not in latest \
+                or state not in (SEND, DONE):
+            continue
+        entry = latest[role][1]
+        if entry["verdict"] not in PASSING or may_decide(
+                entry["model"], deciding_slices(repo, main),
+                granted_models(repo, main)):
+            continue
+        if state == DONE:
+            rounds = rounds_by_role(read_entries(
+                directory, resolve(repo, tip, "tree"))).get(role)
+            if not rounds or bar_problem(
+                    repo, directory, main, role, rounds) is None:
+                continue
+            done.add(role)
+        wanted.add(role)
+    return wanted, done
+
+
+# A line of `model_chain.py show` for an entry of a role's chain, as
+# model_chain.cmd_show writes it.
+SHOWN_ENTRY = re.compile(r"  \d+\. (non-deciding )?(\S+) \[")
+
+
+def deciding_entries(command, role, repo, main, environ):
+    """The entries of the chain of `role` whose model may decide alone
+    (may_decide), in the chain's order, the ones it lists as non-deciding
+    left out: read from `model_chain.py show` (`command` runs
+    model_chain.py). RecordError when show fails or the chain has none."""
+    done = run_tool(command, ["show"], environ)
+    if done.returncode != 0:
+        raise RecordError("no model: " + (
+            " ".join(done.stderr.split())
+            or "model_chain.py show exited %d" % done.returncode))
+    held, granted = deciding_slices(repo, main), granted_models(repo, main)
+    entries, mine = [], False
+    for line in done.stdout.splitlines():
+        if not line.startswith(" "):
+            mine = line == role + ":"
+            continue
+        shown = SHOWN_ENTRY.match(line)
+        if mine and shown and not shown.group(1) and may_decide(
+                run_model(shown.group(2)), held, granted):
+            entries.append(shown.group(2))
+    if not entries:
+        raise RecordError(
+            "no entry of the chain of %s is of a model that may decide "
+            "alone (%s)" % (role, BAR_RULE))
+    return entries
+
+
+def picked_entry(command, role, environ, among=()):
     """The chain entry `role` should run now: the first line of
-    `model_chain.py pick ROLE` (`command` runs model_chain.py).
-    RecordError, with what pick said, when it names none."""
-    done = run_tool(command, ["pick", role], environ)
+    `model_chain.py pick ROLE` (`command` runs model_chain.py), the pick
+    being among the entries `among` when it names any. RecordError, with
+    what pick said, when it names none."""
+    only = [word for entry in among for word in ("--only", entry)]
+    done = run_tool(command, ["pick", role, *only], environ)
     lines = done.stdout.splitlines()
     if done.returncode != 0 or not lines:
         raise RecordError("no model: " + (
@@ -1695,10 +1769,12 @@ def planned_round(repo, directory, folder, args, answered):
 
     (the tip; what `next` prints, as {role: line} and its last line or
     None; the seats to send, as (role, the commit its latest verdict is on
-    and the tip is not, or None); each one's run folder, {role: path}).
-    The seats are those `next` lists as SEND and, when the author has
-    `answered`, those it lists as FIX: a round that reads the answers on
-    the same tree (review-seat-scheduling.md). RecordError for a checkout
+    and the tip is not, or None); each one's run folder, {role: path}; the
+    seats to send to a model that may decide alone, deciders_wanted).
+    The seats are those `next` lists as SEND, when the author has
+    `answered` those it lists as FIX, a round that reads the answers on
+    the same tree (review-seat-scheduling.md), and a DONE one that
+    deciders_wanted names. RecordError for a checkout
     with uncommitted changes to tracked files, and, when there is a seat
     to send, for a label whose folders are there already."""
     status, changes = git(repo, "status", "--porcelain",
@@ -1712,10 +1788,12 @@ def planned_round(repo, directory, folder, args, answered):
     tip = resolve(repo, "HEAD", "commit")
     states, waiting = seat_states(repo, directory, tip, args.main)
     sent = (SEND, FIX) if answered else (SEND,)
+    deciders, done = deciders_wanted(repo, directory, tip, args.main, states)
     # A seat whose latest verdict is on the tip itself has no difference
     # to read.
     seats = [(role, commit if commit != tip else None)
-             for role, state, commit in states if state in sent]
+             for role, state, commit in states
+             if state in sent or role in done]
     # Absolute: a seat runs in the lane, where a relative folder of the
     # sender's would be another one.
     runs = {role: os.path.join(os.path.abspath(args.out),
@@ -1728,7 +1806,11 @@ def planned_round(repo, directory, folder, args, answered):
             "label %s was used (%s is there): a round is sent once, so "
             "name a new label to send another" % (args.label, used[0]))
     return (tip, seat_lines(states, waiting),
-            merge_line(repo, directory, tip, args.main, states), seats, runs)
+            # NO MERGE is not the last word of a round that sends the seat
+            # the bar waits for.
+            None if done else merge_line(repo, directory, tip, args.main,
+                                         states),
+            seats, runs, deciders)
 
 
 def exported_base(repo, folder, tip, main, seats):
@@ -1776,7 +1858,7 @@ def cmd_send(args, environ, stdout, stderr, spawn):
     folder = os.path.join(repo, EXPORT_DIR, args.label)
     try:
         answers = read_answers(args.answers)
-        tip, lines, last, seats, runs = planned_round(
+        tip, lines, last, seats, runs, deciders = planned_round(
             repo, premerge.dashboard_dir(environ), folder, args,
             answers is not None)
         if seats:
@@ -1789,7 +1871,10 @@ def cmd_send(args, environ, stdout, stderr, spawn):
     code = 0
     for role, previous in seats:
         try:
-            entry = picked_entry(args.model_chain_cmd, role, environ)
+            among = deciding_entries(
+                args.model_chain_cmd, role, repo, args.main,
+                environ) if role in deciders else ()
+            entry = picked_entry(args.model_chain_cmd, role, environ, among)
             start_seat(args, environ, spawn, repo, tip, role, entry,
                        runs[role], seat_brief(role, folder, branch, tip,
                                               base, args.main, previous,
