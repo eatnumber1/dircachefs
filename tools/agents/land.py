@@ -161,6 +161,29 @@ def queue_outcome(env, member, outcome=None):
         return None
 
 
+def move_queue_outcome(env, member, renamed):
+    """Moves the receipt of `member` to `renamed`, its commit's new id.
+
+    The log beside the receipt (NAME.log) moves with it, and a receipt
+    that names that log names it where it now is. It is a move and no
+    second receipt, which would take another of the few places
+    write_queue_outcome keeps. A member with no receipt has none after."""
+    old, new = (os.path.splitext(queue_outcome_path(env, each))[0]
+                for each in (member, renamed))
+    with dashboard_lanes.lock(env, "merge_queue.results.lock"):
+        try:
+            with open(old + ".json", encoding="utf-8") as source:
+                outcome = json.load(source)
+        except FileNotFoundError:
+            return
+        if os.path.exists(old + ".log"):
+            os.replace(old + ".log", new + ".log")
+        if outcome.get("log") == old + ".log":
+            outcome["log"] = new + ".log"
+        premerge.write_json(new + ".json", outcome)
+        os.unlink(old + ".json")
+
+
 def clear_failed_outcome(env, member):
     """Forget a failure receipt of this commit when it is admitted again, so
     that an old refusal is not read back as the answer to the new
@@ -1286,59 +1309,85 @@ def run_review(number, name, lane_dir, log_path, branch, dashboard, stdout):
     if problem is not None:
         raise StepFailed(number, name, problem, log_path)
     check_earlier_trailers(number, name, lane_dir, log_path, dashboard)
+    for line in trailers:
+        stdout.write("land: review: %s\n" % line)
+    try:
+        moved = retrailer_tip(number, name, lane_dir, log_path, branch,
+                              trailers)
+    except review_verdict.RecordError as error:
+        raise StepFailed(number, name, str(error), log_path)
+    if moved is not None:
+        stdout.write("land: review: the tip is %s, was %s (tree %s kept)\n"
+                     % (moved[1][:12], moved[0][:12], tree[:12]))
+
+
+def retrailer_tip(number, name, lane_dir, log_path, branch, trailers):
+    """Makes `trailers` the Reviewed-By trailers of the branch's tip.
+
+    (the old tip, the new one) of rewrite_tip, or None where the tip's
+    message has exactly those already and nothing is rewritten. Step 2
+    writes the records' trailers so, and unwrite_trailers none."""
     raw = git_out(number, name, lane_dir, log_path, "cat-file", "commit",
                   "HEAD")
     message = raw.partition("\n\n")[2]
-    try:
-        wanted = review_verdict.with_trailers(lane_dir, message, trailers)
-    except review_verdict.RecordError as error:
-        raise StepFailed(number, name, str(error), log_path)
-    for line in trailers:
-        stdout.write("land: review: %s\n" % line)
+    wanted = review_verdict.with_trailers(lane_dir, message, trailers)
     if wanted == message:
-        return
-    old, new = rewrite_tip(number, name, lane_dir, log_path, branch, wanted,
-                           trailers)
-    stdout.write("land: review: the tip is %s, was %s (tree %s kept)\n" % (
-        new[:12], old[:12], tree[:12]))
+        return None
+    return rewrite_tip(number, name, lane_dir, log_path, branch, wanted,
+                       trailers)
 
 
 def unwrite_trailers(env, lane_dir, member, stdout):
-    """Rewrites the tip `member`, which did not land, without the
-    Reviewed-By trailers step 2 wrote on it (F1360).
+    """Strips the trailers step 2 wrote from `member`, which did not land.
 
-    Left on it, they stand on an earlier commit once its author commits a
-    fix on top, and after a rebase no record of that commit's tree gives
-    them (check_earlier_trailers). Nothing is rewritten while the queue
-    holds the commit, which it knows by this id, when it landed, or when
-    the branch is no longer checked out at it. The queue's entry of an
-    ejected commit and its receipt follow it to the new id, so that a
-    retry with nothing changed is refused as before. The whole is under
-    the queue's lock: no admission sees the commit between its two ids."""
+    Left on the tip, they stand on an earlier commit once its author
+    commits a fix on top, and after a rebase no record of that commit's
+    tree gives them (check_earlier_trailers; F1360). Nothing is rewritten
+    while the queue holds the commit, which it knows by this id; when it
+    landed, which its receipt says or, a receipt being pruned, main's
+    history as just fetched; or when the branch is no longer checked out
+    at it.
+
+    The queue's entry of an ejected commit and its receipt follow it to
+    the new id, so that a retry with nothing changed is refused as before.
+    The whole is under the queue's lock: no admission sees the commit
+    between its two ids. The branch, the entry and the receipt change
+    together: when one cannot, the others are put back and the failure is
+    raised, for land to say that the tip keeps its trailers."""
     log = os.path.join(lane_dir, STEP_LOG % REVIEW)
     branch, tip = member["branch"], member["tip"]
-    with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
-        receipt = queue_outcome(env, member)
-        if member in state.waiting or (receipt and receipt.get("ok")):
-            return
-        on = run_git(lane_dir, log, "a", "symbolic-ref", "--short", "HEAD")
-        if on.returncode != 0 or on.stdout.strip() != branch:
-            return
-        if git_out(2, REVIEW, lane_dir, log, "rev-parse",
-                   "HEAD").strip() != tip:
-            return
-        raw = git_out(2, REVIEW, lane_dir, log, "cat-file", "commit", "HEAD")
-        message = raw.partition("\n\n")[2]
-        wanted = review_verdict.with_trailers(lane_dir, message, [])
-        if wanted == message:
-            return
-        old, new = rewrite_tip(2, REVIEW, lane_dir, log, branch, wanted, [])
-        state.retip(old, new)
-        if receipt:
-            queue_outcome(env, dict(member, tip=new), receipt)
+    git_out(2, REVIEW, lane_dir, log, "fetch", "--quiet", "origin")
+    moved = None
+    try:
+        with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+            receipt = queue_outcome(env, member)
+            if (member in state.waiting or (receipt and receipt.get("ok"))
+                    or tip_is_landed(lane_dir, tip, "origin/main", log)):
+                return
+            on = run_git(lane_dir, log, "a", "symbolic-ref", "--short",
+                         "HEAD")
+            if on.returncode != 0 or on.stdout.strip() != branch:
+                return
+            if git_out(2, REVIEW, lane_dir, log, "rev-parse",
+                       "HEAD").strip() != tip:
+                return
+            moved = retrailer_tip(2, REVIEW, lane_dir, log, branch, [])
+            if moved is None:
+                return
+            state.retip(*moved)
+            move_queue_outcome(env, member, dict(member, tip=moved[1]))
+    except (StepFailed, OSError, ValueError):
+        if moved is not None:
+            # The queue's file was not written, or the receipt not moved:
+            # the commit keeps the id both know it by.
+            move_queue_outcome(env, dict(member, tip=moved[1]), member)
+            git_out(2, REVIEW, lane_dir, log, "update-ref", "-m",
+                    "land: the strip of the trailers is undone",
+                    "refs/heads/" + branch, moved[0], moved[1])
+        raise
     stdout.write("land: review: the tip is %s, was %s: it did not land, and "
                  "is without the Reviewed-By trailers land wrote\n"
-                 % (new[:12], old[:12]))
+                 % (moved[1][:12], moved[0][:12]))
 
 
 def run_presubmit(number, name, lane_dir, log_path):
@@ -1594,11 +1643,18 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
     """Admit through ancestor/review, then observe this commit's queue result.
 
     Only pre-admission staleness rebases the author. Once admitted, batch
-    integration and invalidation never rewrite an author's branch.
+    integration and invalidation never rewrite an author's branch. A land
+    that fails on a commit it queued, or found in the queue's keeping,
+    which neither landed nor is still queued, rewrites the tip once more,
+    without the trailers step 2 wrote (unwrite_trailers). A failure that
+    is no step's (the queue's file or a record cannot be read: "queue
+    refused") strips nothing, as nothing is known of the commit.
     """
     lane_dir = os.path.join(env.lanes_root, "lane-" + lane)
     ancestor_log = os.path.join(lane_dir, STEP_LOG % ANCESTOR)
-    # The commit this process queued or found queued, once there is one.
+    # The commit this process found in the queue's keeping or queued itself,
+    # None until then: a land that fails before it wrote no trailers on
+    # the tip, and strips none (unwrite_trailers).
     member = None
     try:
         if dry_run:
@@ -1619,7 +1675,7 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
             if on.returncode == 0 and on.stdout.strip() == branch:
                 tip = git_out(1, ANCESTOR, lane_dir, ancestor_log,
                               "rev-parse", "HEAD").strip()
-                member = {"lane": lane, "branch": branch, "tip": tip}
+                found = {"lane": lane, "branch": branch, "tip": tip}
                 # Main's land first: this process's merge_queue.json writes
                 # are those of the land it started on
                 # (docs/rules/process/fleet-services-run-from-main.md).
@@ -1627,15 +1683,16 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
                         "fetch", "--quiet", "origin")
                 hand_over(lane_dir, ancestor_log, argv, stdout, reexec)
                 with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
-                    admitted = member in state.waiting
+                    admitted = found in state.waiting
                     ejected = next((old for old in state.ejected
                                     if old["tip"] == tip), None)
-                receipt = queue_outcome(env, member)
+                receipt = queue_outcome(env, found)
                 # Only these answer for the commit. Any other failure
                 # receipt (an invalidation, a construction refusal, an
                 # ejection since pruned) is the past: admit it again.
                 if admitted or ejected is not None or (
                         receipt is not None and receipt.get("ok")):
+                    member = found
                     # Restart must not rebase a frozen admitted tip before
                     # reconciling an ff that may already have happened.
                     queued_tips(env, [member], ancestor_log)

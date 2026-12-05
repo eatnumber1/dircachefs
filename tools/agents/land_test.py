@@ -195,7 +195,8 @@ def started_text(sources, name):
 
 
 class QueueStateTest(unittest.TestCase):
-    """Pure transitions of formal/merge_queue.tla (including bug controls)."""
+    """Pure transitions of formal/merge_queue.tla (including bug controls),
+    and retip, which is outside the model."""
 
     def queue(self, count=4):
         state = merge_queue.QueueState(batch_size=4)

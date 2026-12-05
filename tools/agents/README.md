@@ -1223,6 +1223,20 @@ An attributed construction refusal returns only its named member to the
 author with a receipt and `needs-fix`; unrelated members continue. A valid
 targetless batch diagnostic still permits a split, but cannot blame a
 singleton. Missing or invalid diagnostics stop as infrastructure errors.
+
+A land that fails on a commit that neither landed nor is still queued
+rewrites the tip without the `Reviewed-By` trailers its step 2 wrote
+(F1360, `unwrite_trailers`), and prints the two ids: left there, they would
+stand on an earlier commit once the author commits a fix on top. Under the
+queue's lock, the queue's entry of an ejected commit takes the new id
+(`QueueState.retip`, which is no action of `formal/merge_queue.tla`) and its
+receipt and log move to it, so an unchanged retry is refused as before.
+Nothing is stripped from a commit the queue still holds, from one that
+landed (by its receipt, or by main's history when the receipt is pruned),
+from a branch no longer checked out at the commit, from a commit a land
+refused before queueing it, or after a "queue refused" failure. When the
+strip cannot be recorded, the branch is put back and land says that the tip
+keeps its trailers.
 The state files, recovery protocol, batch-size choice and
 remaining trace gap are in
 `docs/plan/notes/merge-queue-design-2026-11-21.md`.
@@ -2464,7 +2478,9 @@ verdicts and the pre-merge record are keyed by and the parents that keep it
 a fast-forward of main, and moves the branch with `git update-ref`, giving
 the old tip as the expected value. `git commit-tree` runs no hook, and only
 the message changes. A tip that already carries exactly the trailers is left
-alone, so a second land run makes no new commit. The pre-merge record, the
+alone, so a second land run makes no new commit. A tip that did not land
+is rewritten the same way without them ("land", above; F1360). The
+pre-merge record, the
 diff-coverage part and merge_lane read the tree and the merge base, which
 the rewrite keeps; the commit id of the tip is the one thing that changes,
 before the presubmit runs, and only the tip's: the `.git-blame-ignore-revs`

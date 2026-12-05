@@ -3,6 +3,8 @@
 
 The reviewed tip is part of a member's identity. The model fixes branches
 at Enqueue; changing a real branch therefore requires a fresh admission.
+One method is no transition of the model: retip, which gives an ejected
+commit its new id. The model has no commit ids (row F1360).
 """
 
 import copy
@@ -144,9 +146,11 @@ class QueueState:
         self.limit = self.batch_size
 
     def retip(self, old, new):
-        """The ejected commit `old` is now `new`: the same change under
-        another id (land rewrote its message, F1360), which stays refused
-        (enqueue). A commit that was not ejected changes nothing."""
+        """Gives the ejected commit `old` its new id, `new`.
+
+        It is the same change under another id (land rewrote its message,
+        F1360) and stays refused (enqueue). A commit that was not ejected
+        changes nothing. No action of formal/merge_queue.tla."""
         if not isinstance(new, str) or not new:
             raise ValueError("a tip must be a nonempty string")
         for entry in self.ejected:
