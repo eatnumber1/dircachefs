@@ -13,6 +13,8 @@
         --commit HEAD --role ROLE --model MODEL [--main REV]
     python3 -I tools/agents/review_verdict.py record-run --run DIR \\
         [--main REV]
+    python3 -I tools/agents/review_verdict.py send --label NAME \\
+        [--repo LANE] [--main REV] [--out DIR] [--wake-cmd CMD]
 
 A step merges after its review (docs/rules/process/step-review.md). A
 foreman records each review round's verdict here, by the git tree of the
@@ -25,7 +27,9 @@ it voids the pre-merge record; a rebase that keeps the patch carries it
 (--rebased-from), and one that main's change is independent of (a record
 names its delta_id and base) needs no record at all (mechanical_carry).
 `next` says which reviewer seat to send a tip to and which to
-hold (docs/rules/process/review-seat-scheduling.md).
+hold (docs/rules/process/review-seat-scheduling.md), and `send` sends
+that round: one `seat` per seat, which notes its run, runs the review and
+records its verdict, with no coordinator between (F1373).
 """
 
 import argparse
@@ -33,8 +37,10 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
+import tarfile
 
 # python3 -I leaves the script's directory off sys.path:
 # https://docs.python.org/3/using/cmdline.html#cmdoption-I
@@ -1270,6 +1276,32 @@ def seat_states(repo, directory, tip, main):
             for role, state, commit in states], waiting
 
 
+def seat_lines(states, waiting):
+    """What `next` prints of each seat: {role: its line}, in the order of
+    `states` (seat_states)."""
+    lines = {}
+    for role, state, commit in states:
+        if state == HOLD:
+            lines[role] = "HOLD %s: MERGE on %s, waits for %s" % (
+                role, commit[:12], ", ".join(waiting))
+        elif state == FIX:
+            lines[role] = "FIX %s: author fixes or answers first" % role
+        else:
+            lines[role] = "%s %s" % (state, role)
+    return lines
+
+
+def merge_line(repo, directory, tip, main, states):
+    """The last line of `next` when every seat is DONE, else None.
+
+    DONE is the seat's, not land's: the bar of the deciding round and a
+    NITS-FIXED stand only when judge passes them."""
+    if not all(state == DONE for _, state, _ in states):
+        return None
+    why, _ = judge(repo, directory, tip, main)
+    return MAY_MERGE if why is None else NO_MERGE + why
+
+
 def cmd_next(args, environ, stdout, stderr):
     repo = repo_of(args.repo)
     tip = resolve(repo, args.commit, "commit") if repo else None
@@ -1277,29 +1309,15 @@ def cmd_next(args, environ, stdout, stderr):
         stderr.write("review_verdict: %s is no commit of %s\n" %
                      (args.commit, repo or args.repo or os.getcwd()))
         return 1
+    directory = premerge.dashboard_dir(environ)
     try:
-        states, waiting = seat_states(
-            repo, premerge.dashboard_dir(environ), tip, args.main)
+        states, waiting = seat_states(repo, directory, tip, args.main)
     except RecordError as error:
         stderr.write("review_verdict: %s\n" % error)
         return 1
-    lines = []
-    for role, state, commit in states:
-        if state == HOLD:
-            lines.append("HOLD %s: MERGE on %s, waits for %s" % (
-                role, commit[:12], ", ".join(waiting)))
-        elif state == FIX:
-            lines.append("FIX %s: author fixes or answers first" % role)
-        else:
-            lines.append("%s %s" % (state, role))
-
-    if all(state == DONE for _, state, _ in states):
-        # DONE is the seat's, not land's: the bar of the deciding round and
-        # a NITS-FIXED stand only when judge passes them.
-        why, _ = judge(repo, premerge.dashboard_dir(environ), tip,
-                       args.main)
-        lines.append(MAY_MERGE if why is None else NO_MERGE + why)
-    stdout.write("\n".join(lines) + "\n")
+    lines = list(seat_lines(states, waiting).values())
+    last = merge_line(repo, directory, tip, args.main, states)
+    stdout.write("\n".join(lines + ([last] if last else [])) + "\n")
     return 0
 
 
@@ -1454,8 +1472,297 @@ def cmd_record_run(args, environ, stdout, stderr, now):
     return 0
 
 
+# Sending a round with no coordinator's session between a branch and its
+# seats (F1373; on 2026-12-04 the review coordinator's turns were refused
+# for a day while admission admitted the reviewers' models). `send` starts
+# a `seat` for each seat `next` lists as SEND; a seat is the three steps
+# of "A run records its own verdict" (tools/agents/README.md).
+BRIEF_FILE = "brief.md"
+EXPORT_DIR = ".review"
+SEAT_LOG = "seat.log"
+# The index each seat reads first, of main's rules.
+SEAT_RULES = {
+    DECIDING_ROLE: "docs/rules/reviewer-correctness.md",
+    STYLE_ROLE: "docs/rules/reviewer-style-review.md",
+    "dcfs-fact-checker": "docs/rules/reviewer-fact-check.md",
+}
+# What of main a seat is given as the rules in force.
+RULE_PATHS = ("AGENTS.md", "docs/rules")
+DELTA = "delta-%s.diff"
+
+BRIEF = """\
+You are the {role} seat of a review round: a deciding review, read-only.
+You have no shell and no git. Run nothing, and say in your report that
+you ran nothing.
+
+Read first {rules}
+and the rule files it lists. The rules in force are main's, under
+{folder}/rules; the branch's own copies of them do not count.
+
+The change is branch {branch} at {tip},
+on the base {base}
+(its merge base with {main}). Its commit messages say what it is for.
+
+What to read, all under {folder}:
+- tip/: every file of the tip, as committed.
+- branch.diff: the whole change against the base.
+- commits.diff: each commit's own patch, oldest first, for the checks of
+  one commit (a tests-only commit before its fix, what a message claims).
+- log: the commit messages.
+- files: the changed paths. tree: every path of the tip.
+- rules/: main's AGENTS.md and docs/rules.
+{delta}
+Read the whole of branch.diff in every round, never a sample of it. A
+later round's difference file only says which lines are new.
+
+Search with Glob and Grep rooted at {folder}/tip
+or {folder}/rules, never at the lane or at
+{folder} itself: a root that wide times out. A finding
+that a path does not exist cites the file tree.
+
+Report each finding as `file:line | what is wrong | the fix`. Every
+finding blocks. A remark that blocks nothing is labelled a remark and
+names no broken rule (docs/rules/process/every-finding-blocks.md).
+
+Before the verdict, write a section headed Access: for each export and
+each changed file and rule file, `read all of X: yes` or the lines you
+did not read; every check you could not do or finish, and why; every
+tool call that was refused, with its text. Write `none` only after going
+through your checks one by one.
+
+End with the verdict as the last line, alone: `VERDICT: MERGE` or
+`VERDICT: FIX`. No other line of the report is read for it.
+"""
+
+
+def beside(script):
+    """The command that runs `script` of this file's directory."""
+    return "%s -I %s" % (shlex.quote(sys.executable), shlex.quote(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), script)))
+
+
+def run_tool(command, args, environ):
+    """Runs `command`, a command line, with `args` added, and returns the
+    finished process with its output as text."""
+    return subprocess.run(shlex.split(command) + list(args), env=environ,
+                          capture_output=True, text=True, check=False)
+
+
+def picked_entry(command, role, environ):
+    """The chain entry `role` should run now: the first line of
+    `model_chain.py pick ROLE` (`command` runs model_chain.py).
+    RecordError, with what pick said, when it names none."""
+    done = run_tool(command, ["pick", role], environ)
+    lines = done.stdout.splitlines()
+    if done.returncode != 0 or not lines:
+        raise RecordError("no model: " + (
+            " ".join(done.stderr.split())
+            or "model_chain.py pick exited %d" % done.returncode))
+    return lines[0]
+
+
+def export_tree(repo, rev, paths, folder):
+    """Writes the files of `rev` under `folder`, which it makes: all of
+    them, or those under `paths`. RecordError when git cannot give them."""
+    os.makedirs(folder)
+    archive = subprocess.Popen(
+        ["git", "-C", repo, "archive", "--format=tar", rev, "--", *paths],
+        stdout=subprocess.PIPE)
+    with archive, tarfile.open(fileobj=archive.stdout, mode="r|") as files:
+        files.extractall(folder, filter="data")
+    if archive.returncode != 0:
+        raise RecordError("git archive %s exited %d in %s" % (
+            rev, archive.returncode, repo))
+
+
+def export_text(repo, path, *args):
+    """Writes what `git ARGS` prints in `repo` to `path`. RecordError when
+    git fails."""
+    status, out = git_bytes(repo, *args)
+    if status != 0:
+        raise RecordError("git %s exited %d in %s" % (
+            " ".join(args), status, repo))
+    with open(path, "wb") as f:
+        f.write(out)
+
+
+def export_round(repo, folder, tip, base, main, seats):
+    """Writes into `folder` what the seats of a round read, having no shell.
+
+    The tip's tree; main's rules (RULE_PATHS, those main has); the
+    branch's diff against `base`, each commit's patch, the log, the changed
+    paths and every path of the tip; and for each of `seats`, (role, the
+    commit its latest verdict is on, or None), the diff since that commit
+    (DELTA)."""
+    export_tree(repo, tip, (), os.path.join(folder, "tip"))
+    status, rules = git(repo, "ls-tree", "--name-only", main, "--",
+                        *RULE_PATHS)
+    if status != 0:
+        raise RecordError("git ls-tree %s exited %d in %s" % (
+            main, status, repo))
+    # git archive fails on a path the commit lacks, and with no path it
+    # gives the whole tree.
+    if rules.split():
+        export_tree(repo, main, rules.split(), os.path.join(folder, "rules"))
+    else:
+        os.makedirs(os.path.join(folder, "rules"))
+
+    for name, args in (
+            ("branch.diff", ("diff", base, tip)),
+            ("commits.diff", ("log", "--reverse", "-p",
+                              "%s..%s" % (base, tip))),
+            ("log", ("log", "%s..%s" % (base, tip))),
+            ("files", ("diff", "--name-only", base, tip)),
+            ("tree", ("ls-tree", "-r", "--name-only", tip))):
+        export_text(repo, os.path.join(folder, name), *args)
+    for role, previous in seats:
+        if previous is not None:
+            export_text(repo, os.path.join(folder, DELTA % role),
+                        "diff", previous, tip)
+
+
+def seat_brief(role, folder, branch, tip, base, main, previous):
+    """The brief of `role`'s review of `tip`, whose exports are in
+    `folder`; `previous` is the commit its latest verdict is on, or None
+    in its first round."""
+    delta = ""
+    if previous is not None:
+        delta = ("- %s: the change since %s, the commit this seat's last\n"
+                 "  verdict is on.\n" % (DELTA % role, previous))
+    return BRIEF.format(
+        role=role, folder=folder, branch=branch or "(detached)", tip=tip,
+        base=base, main=main, delta=delta,
+        rules=os.path.join(folder, "rules", SEAT_RULES[role]))
+
+
+def cmd_send(args, environ, stdout, stderr, spawn):
+    repo = checkout_of(args.repo, stderr)
+    if repo is None:
+        return 1
+    directory = premerge.dashboard_dir(environ)
+    folder = os.path.join(repo, EXPORT_DIR, args.label)
+    try:
+        status, changes = git(repo, "status", "--porcelain",
+                              "--untracked-files=no")
+        if status != 0:
+            raise RecordError("git status exited %d in %s" % (status, repo))
+        if changes:
+            raise RecordError(
+                "%s has changes that are not committed: a seat reads the "
+                "commit, and its verdict is recorded for the lane's tree" %
+                repo)
+        tip = resolve(repo, "HEAD", "commit")
+        states, waiting = seat_states(repo, directory, tip, args.main)
+        lines = seat_lines(states, waiting)
+        seats = [(role, commit) for role, state, commit in states
+                 if state == SEND]
+        runs = {role: os.path.join(args.out, "%s-%s" % (args.label, role))
+                for role, _ in seats}
+        if seats:
+            used = [path for path in [folder, *runs.values()]
+                    if os.path.exists(path)]
+            if used:
+                raise RecordError(
+                    "label %s was used (%s is there): a round is sent "
+                    "once, so name a new label to send another" % (
+                        args.label, used[0]))
+            status, base = git(repo, "merge-base", args.main, tip)
+            if status != 0:
+                raise RecordError("%s and %s have no merge base in %s" % (
+                    args.main, tip, repo))
+            export_round(repo, folder, tip, base, args.main, seats)
+    except (RecordError, OSError) as error:
+        stderr.write("review_verdict: %s\n" % error)
+        return 1
+
+    _, branch = git(repo, "branch", "--show-current")
+    passed_on = ["--model-chain-cmd", args.model_chain_cmd,
+                 "--foreman-cmd", args.foreman_cmd]
+    if args.wake_cmd:
+        passed_on += ["--wake-cmd", args.wake_cmd]
+    code = 0
+    for role, previous in seats:
+        try:
+            entry = picked_entry(args.model_chain_cmd, role, environ)
+            os.makedirs(runs[role])
+            with open(os.path.join(runs[role], BRIEF_FILE), "w",
+                      encoding="utf-8") as f:
+                f.write(seat_brief(role, folder, branch, tip, base,
+                                   args.main, previous))
+            # A session of its own: the seat outlives this command.
+            with open(os.path.join(runs[role], SEAT_LOG), "wb") as log:
+                spawn([sys.executable, "-I", os.path.abspath(__file__),
+                       "seat", "--repo", repo, "--main", args.main,
+                       "--run", runs[role], "--role", role,
+                       "--entry", entry,
+                       "--step", "%s-%s" % (args.label, role), *passed_on],
+                      stdin=subprocess.DEVNULL, stdout=log,
+                      stderr=subprocess.STDOUT, start_new_session=True,
+                      env=environ, cwd=repo)
+        except (RecordError, OSError) as error:
+            lines.pop(role)
+            stderr.write("SEND %s: not sent: %s\n" % (role, error))
+            code = 1
+            continue
+        lines[role] = "SEND %s: sent to %s, run %s" % (
+            role, entry, runs[role])
+
+    last = merge_line(repo, directory, tip, args.main, states)
+    said = list(lines.values()) + ([last] if last else [])
+    if said:
+        stdout.write("\n".join(said) + "\n")
+    return code
+
+
+def cmd_seat(args, environ, stdout, stderr, now):
+    repo = checkout_of(args.repo, stderr)
+    if repo is None:
+        return 1
+    code = main(["note-run", "--repo", repo, "--main", args.main,
+                 "--run", args.run, "--commit", "HEAD",
+                 "--role", args.role, "--model", args.entry],
+                environ, stdout, stderr, now)
+    if code != 0:
+        return code
+
+    # Without --role: foreman-args would add foreman's --role, which
+    # foreman.py refuses beside --deciding-review (a deciding review names
+    # its own entry).
+    flags = run_tool(args.model_chain_cmd, ["foreman-args", args.entry],
+                     environ)
+    if flags.returncode != 0:
+        stderr.write("review_verdict: model_chain.py foreman-args exited "
+                     "%d: %s\n" % (flags.returncode,
+                                   " ".join(flags.stderr.split())))
+        return 1
+    # --no-defer: a deferred launch would be run again by a sweep, with
+    # nobody left to record its verdict. A refusal is this seat's end, and
+    # a later `send` under a new label sends the seat again.
+    command = shlex.split(args.foreman_cmd) + [
+        "--single", "--read-only", "--deciding-review", "--no-defer",
+        *flags.stdout.split(), "--out", args.run]
+    if args.wake_cmd:
+        command += ["--wake-cmd", args.wake_cmd]
+    command += [args.step, repo, os.path.join(args.run, BRIEF_FILE)]
+    stdout.flush()
+    stderr.flush()
+    try:
+        status = subprocess.run(command, env=environ, cwd=repo,
+                                check=False).returncode
+    except OSError as error:
+        stderr.write("review_verdict: foreman.py did not start: %s\n" %
+                     error)
+        return 1
+    if status != 0:
+        stderr.write("review_verdict: foreman.py exited %d: no verdict is "
+                     "recorded\n" % status)
+        return status
+    return main(["record-run", "--repo", repo, "--main", args.main,
+                 "--run", args.run], environ, stdout, stderr, now)
+
+
 def main(argv, environ=None, stdout=sys.stdout, stderr=sys.stderr,
-         now=premerge.utc_now):
+         now=premerge.utc_now, spawn=subprocess.Popen):
     environ = os.environ if environ is None else environ
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -1498,14 +1805,53 @@ def main(argv, environ=None, stdout=sys.stdout, stderr=sys.stderr,
         "next", help="which review seats to send a tip to, and which to hold")
     next_seats.add_argument("--commit", required=True,
                             help="the tip: a commit or ref")
-    for command in (record, run, note, show, next_seats):
+    send = commands.add_parser(
+        "send", help="start the review round `next` lists for the "
+        "checkout's HEAD: one seat per seat listed as SEND")
+    send.add_argument("--label", required=True,
+                      help="the round's name, used once: its exports go "
+                      "to %s/LABEL of the checkout and each seat's run to "
+                      "LABEL-ROLE under --out" % EXPORT_DIR)
+    send.add_argument("--out", default=os.path.join(
+        environ.get("HOME") or os.path.expanduser("~"), ".cache", "dcfs",
+        "foreman-runs"), help="where the runs' folders go (default: "
+        "~/.cache/dcfs/foreman-runs)")
+    seat = commands.add_parser(
+        "seat", help="one seat of a round, as `send` starts it: note-run, "
+        "the review by foreman.py, record-run")
+    seat.add_argument("--run", required=True,
+                      help="the run's folder, which holds its %s" %
+                      BRIEF_FILE)
+    seat.add_argument("--role", required=True, choices=ROLES)
+    seat.add_argument("--entry", required=True,
+                      help="the chain entry that reviews")
+    seat.add_argument("--step", required=True,
+                      help="the step name foreman.py is given")
+    for command in (send, seat):
+        command.add_argument("--model-chain-cmd",
+                             default=beside("model_chain.py"),
+                             help="the command that runs model_chain.py "
+                             "(default: the one beside this file)")
+        command.add_argument("--foreman-cmd", default=beside("foreman.py"),
+                             help="the command that runs foreman.py "
+                             "(default: the one beside this file)")
+        command.add_argument("--wake-cmd", default=None,
+                             help="passed to foreman.py as its --wake-cmd, "
+                             "which it runs at the review's end (default: "
+                             "foreman.py's own)")
+    every = (record, run, note, show, next_seats, send, seat)
+    for command in every:
         command.add_argument("--repo", default=None,
                              help="the checkout (default: the current one)")
-    for command in (record, run, note, show, next_seats):
+    for command in every:
         command.add_argument("--main", default=DEFAULT_MAIN,
                              help="the branch the step merges into "
                              "(default: %s)" % DEFAULT_MAIN)
     args = parser.parse_args(argv)
+    if args.command == "send":
+        return cmd_send(args, environ, stdout, stderr, spawn)
+    if args.command == "seat":
+        return cmd_seat(args, environ, stdout, stderr, now)
     if args.command == "record":
         return cmd_record(args, environ, stdout, stderr, now)
     if args.command == "next":

@@ -2691,9 +2691,13 @@ class RecordRunTest(Repo):
 
 # What stands in for model_chain.py: `pick ROLE` prints the entry the file
 # FAKE_PICKS gives the role (exit 2, as an exhausted chain, when it gives
-# none), and `foreman-args ENTRY --role ROLE` the flags of that entry.
+# none), and `foreman-args ENTRY` the flags of that entry. With --role it
+# fails: the real one would add foreman's --role, which foreman.py
+# refuses beside --deciding-review.
 FAKE_CHAIN = """\
 import json, os, sys
+if "--role" in sys.argv:
+    sys.exit("foreman-args --role adds a flag a deciding review refuses")
 if sys.argv[1] == "pick":
     with open(os.environ["FAKE_PICKS"], encoding="utf-8") as f:
         entry = json.load(f).get(sys.argv[2])
@@ -2982,7 +2986,10 @@ class SendTest(Repo):
             review_verdict.read_entries(self.dashboard, self.tree), [])
 
     def test_a_held_seat_starts_no_review(self):
-        self.style()
+        # MERGE on the first commit, while the correctness seat has read
+        # nothing: held. (MERGE on the tip would be DONE, which note-run
+        # does not refuse.)
+        self.style(commit_id=self.first)
 
         code, out, err, run = self.seat(role=STYLE, entry=KIMI_ENTRY)
 

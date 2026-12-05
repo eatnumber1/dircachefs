@@ -2260,6 +2260,8 @@ python3 -I tools/agents/review_verdict.py next --commit TIP [--main REV]
 python3 -I tools/agents/review_verdict.py note-run --run DIR --commit HEAD \
     --role ROLE --model MODEL [--main REV]
 python3 -I tools/agents/review_verdict.py record-run --run DIR [--main REV]
+python3 -I tools/agents/review_verdict.py send --label NAME [--repo LANE] \
+    [--main REV] [--out DIR] [--wake-cmd CMD]
 ```
 
 `record` writes `review/<tree>/<role>-<round>.json` in the dashboard
@@ -2289,6 +2291,36 @@ last line `MAY MERGE`, or `NO MERGE: <why>` when land's check refuses the tip.
 Whoever sends review rounds runs it before each round
 ([review-seat-scheduling](../../docs/rules/process/review-seat-scheduling.md)
 says whom to send); `note-run` refuses a run of a seat listed as `HOLD`.
+
+`send` sends that round, with no coordinator's session between a branch
+and its seats (F1373). Run it in the author's lane, the branch checked out
+and committed (`--repo`, default the current checkout). For each seat that
+`next` lists as `SEND` for HEAD it asks `model_chain.py pick ROLE` for the
+entry, writes the seat's brief, and starts the seat in a session of its own;
+it prints `SEND ROLE: sent to ENTRY, run DIR` for each, and for the other
+seats the line `next` prints. A seat with no model to run is
+`SEND ROLE: not sent: ...` on stderr, and the exit status is 1. Seats have
+no shell, so before starting them `send` writes what they read to
+`.review/NAME/` of the lane: `tip/` (the tip's tree), `rules/` (main's
+`AGENTS.md` and `docs/rules`: a branch is judged by the rules in force),
+`branch.diff`, `commits.diff` (each commit's patch, oldest first), `log`,
+`files`, `tree`, and `delta-ROLE.diff` for a seat with an earlier verdict
+(the diff since the commit that verdict is on). Each run's folder is
+`NAME-ROLE` under `--out` (default `~/.cache/dcfs/foreman-runs`): `brief.md`,
+`seat.log`, and what foreman.py leaves, `report.md` among them, which the
+author reads; nothing merges the seats' reports. A label is used once: a
+second `send` with it is refused, so a round is not sent twice. A lane with
+uncommitted changes to tracked files is refused.
+
+A seat is `review_verdict.py seat`, which `send` starts and nobody types:
+the three steps of the next paragraph in one process, `note-run`, then
+`foreman.py --single --read-only --deciding-review --no-defer` with the
+flags `model_chain.py foreman-args ENTRY` prints, then `record-run`, each
+only when the one before exited 0. `--no-defer`: a deferred launch would be
+run again by a sweep with nobody left to record its verdict, so a refused
+review ends the seat, and a `send` under a new label sends it again.
+`--wake-cmd` is passed to foreman.py. Not sent by `send`, as `next` does
+not list them: a rules review and a first fact check.
 
 **A run records its own verdict.** The launcher of a deciding review runs
 three commands in one task that runs in the background, and `foreman.py`
