@@ -1,0 +1,93 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast //tools/agents:land_test --test_output=errors
+cwd: /home/russ/Sources/dircachefs/lanes/lane-103
+code: a94d39e05 with this land_test.py
+exit: 3
+date: 2026-12-05T06:10:10Z
+---
+Starting local Bazel server (9.2.0) and connecting to it...
+INFO: Invocation ID: d4b104fb-820d-49e4-b866-cbfe5ae81a88
+Computing main repo mapping: 
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:land_test (1 packages loaded)
+Analyzing: target //tools/agents:land_test (5 packages loaded, 6 targets configured)
+Analyzing: target //tools/agents:land_test (5 packages loaded, 6 targets configured)
+
+Analyzing: target //tools/agents:land_test (8 packages loaded, 10 targets configured)
+
+Analyzing: target //tools/agents:land_test (106 packages loaded, 451 targets configured)
+
+Analyzing: target //tools/agents:land_test (130 packages loaded, 1818 targets configured)
+
+Analyzing: target //tools/agents:land_test (136 packages loaded, 5297 targets configured)
+
+INFO: Analyzed target //tools/agents:land_test (139 packages loaded, 5402 targets configured).
+[7 / 10] checking cached actions
+[9 / 10] [Prepa] runfiles for //tools/agents:land_test
+[10 / 11] Testing //tools/agents:land_test; 1s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 11s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 41s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 101s disk-cache, linux-sandbox
+FAIL: //tools/agents:land_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log)
+INFO: From Testing //tools/agents:land_test:
+==================== Test output for //tools/agents:land_test:
+......................................................................FF...........F....................................................................................................
+======================================================================
+FAIL: test_a_receipt_that_cannot_be_put_back_does_not_keep_the_tip (__main__.LandTest.test_a_receipt_that_cannot_be_put_back_does_not_keep_the_tip)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 3289, in test_a_receipt_that_cannot_be_put_back_does_not_keep_the_tip
+    self.assertIn("land: the tip keeps its Reviewed-By trailers: no "
+AssertionError: 'land: the tip keeps its Reviewed-By trailers: no space left for the queue' not found in 'land: step 3 (presubmit) failed: step-1 failed //pkg:broken; log /tmp/tmp5wrpg0vu/Sources/dircachefs/lanes/lane-3/.review/land-queue-failure.log\n/tmp/tmp5wrpg0vu/Sources/dircachefs/lanes/lane-3/.git\n$ git checkout -q --force --detach origin/main\n$ python3 -I /tmp/tmp5wrpg0vu/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel test --config=presubmit //... --ui_event_filters=+info,+stdout,+stderr,+fail --test_output=errors\n//pkg:broken FAILED\n$ git fetch --quiet origin\n$ git rev-parse origin/main\n6aba4cb5a841fa159d670dda50c72d258403b0ca\n$ git worktree prune\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/tmp/tmp5wrpg0vu/Sources/dircachefs/lanes/lane-3\n/tmp/tmp5wrpg0vu/Sources/dircachefs/lanes/lane-3/.git\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/tmp/tmp5wrpg0vu/Sources/dircachefs/lanes/lane-3.gate\n/tmp/tmp5wrpg0vu/Sources/dircachefs/lanes/lane-3/.git\n$ git checkout -q --force --detach origin/main\n$ git status --porcelain\n$ git symbolic-ref --short HEAD\nstep-1\n$ git rev-parse --verify refs/heads/step-1\nf1e46858c9678e595964a6e43c658b3a011ec54e\nland: the tip keeps its Reviewed-By trailers: no space left to move it back\n'
+
+======================================================================
+FAIL: test_a_receipt_that_cannot_be_written_anew_stays_whole (__main__.LandTest.test_a_receipt_that_cannot_be_written_anew_stays_whole)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 3313, in test_a_receipt_that_cannot_be_written_anew_stays_whole
+    self.assertEqual(sorted(os.listdir(results)), before)
+AssertionError: Lists differ: ['bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.[49 chars]son'] != ['d2eb4c09a32c39153c7a634cdb6f34c903893a3f.[49 chars]log']
+
+First differing element 0:
+'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.log'
+'d2eb4c09a32c39153c7a634cdb6f34c903893a3f.json'
+
+- ['bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.log',
+-  'd2eb4c09a32c39153c7a634cdb6f34c903893a3f.json']
+? ^                                               ^
+
++ ['d2eb4c09a32c39153c7a634cdb6f34c903893a3f.json',
+? ^                                               ^
+
++  'd2eb4c09a32c39153c7a634cdb6f34c903893a3f.log']
+
+======================================================================
+FAIL: test_a_strip_that_is_interrupted_puts_the_tip_back (__main__.LandTest.test_a_strip_that_is_interrupted_puts_the_tip_back)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 3259, in test_a_strip_that_is_interrupted_puts_the_tip_back
+    self.assertEqual(self.message(), written)
+AssertionError: '1.2: the fake gate' != '1.2: the fake gate\n\nReviewed-By: claude-opus-5-5 (dcfs-re[69 chars]RGE)'
+  1.2: the fake gate
++ 
++ Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)
++ Reviewed-By: claude-opus-5-5 (dcfs-style-reviewer, MERGE)
+
+
+----------------------------------------------------------------------
+Ran 184 tests in 101.923s
+
+FAILED (failures=3)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:land_test up-to-date:
+  bazel-bin/tools/agents/land_test
+[11 / 11] 1 / 1 tests, 1 failed; no actions running
+INFO: Elapsed time: 114.281s, Critical Path: 102.89s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:land_test                                                 FAILED in 102.4s
+  /home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

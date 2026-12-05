@@ -3311,6 +3311,79 @@ class LandTest(LandFixture):
         self.assertEqual(sorted(os.listdir(results)),
                          [ejected["tip"] + ".json", ejected["tip"] + ".log"])
 
+    def ejected_tip(self):
+        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as src:
+            (ejected,) = json.load(src)["ejected"]
+        return ejected["tip"]
+
+    def test_a_strip_that_is_interrupted_puts_the_tip_back(self):
+        # An interrupt is no OSError: the undo runs for whatever ends the
+        # strip, and puts the branch back before anything that can fail.
+        written = self.message() + "\n\n" + TRAILERS
+
+        def interrupted(env, member, renamed):
+            raise KeyboardInterrupt
+
+        with mock.patch.object(land, "move_queue_outcome", interrupted), \
+                self.assertRaises(KeyboardInterrupt):
+            self.eject_own_member()
+
+        self.assertEqual(self.message(), written)
+        self.assertEqual(self.ejected_tip(),
+                         git(self.lane, "rev-parse", "HEAD"))
+
+    def test_a_receipt_that_cannot_be_put_back_does_not_keep_the_tip(self):
+        # The queue's file cannot be written after the receipt moved, and
+        # then the receipt cannot be moved back either (a full disk fails
+        # both): the branch still returns to the id the queue knows, and
+        # land says what it could not undo.
+        written = self.message() + "\n\n" + TRAILERS
+        move, write_json = land.move_queue_outcome, land.premerge.write_json
+        moved = []
+
+        def once(env, member, renamed):
+            if moved:
+                raise OSError("no space left to move it back")
+            moved.append(renamed["tip"])
+            move(env, member, renamed)
+
+        def no_queue_write(path, value):
+            if moved and path == self.env.path(land.QUEUE_RECORD):
+                raise OSError("no space left for the queue")
+            return write_json(path, value)
+
+        with mock.patch.object(land, "move_queue_outcome", once), \
+                mock.patch.object(land.premerge, "write_json",
+                                  no_queue_write):
+            code, out, err = self.eject_own_member()
+
+        self.assertEqual(code, 1)
+        self.assertIn("land: the tip keeps its Reviewed-By trailers: no "
+                      "space left for the queue", err)
+        self.assertIn("land: review: the receipt stays at %s: no space left "
+                      "to move it back" % moved[0][:12], out)
+        self.assertEqual(self.message(), written)
+        self.assertEqual(self.ejected_tip(),
+                         git(self.lane, "rev-parse", "HEAD"))
+
+    def test_a_receipt_that_cannot_be_written_anew_stays_whole(self):
+        # The new receipt is written before the log moves: a failure
+        # leaves the old receipt beside the log it names.
+        self.eject_own_member()
+        member = self.member()
+        results = self.env.path("merge_queue_results")
+        before = sorted(os.listdir(results))
+
+        def refused(path, value):
+            raise OSError("no space left")
+
+        with mock.patch.object(land.premerge, "write_json", refused), \
+                self.assertRaises(OSError):
+            land.move_queue_outcome(self.env, member,
+                                    dict(member, tip="b" * 40))
+
+        self.assertEqual(sorted(os.listdir(results)), before)
+
     def test_a_typed_trailer_on_an_earlier_commit_is_refused(self):
         git(self.lane, "commit", "-q", "--amend", "-m",
             "1.2: the fake gate\n\n"
