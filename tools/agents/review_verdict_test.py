@@ -2689,5 +2689,324 @@ class RecordRunTest(Repo):
         self.assertIsNone(self.judge()[0])
 
 
+# What stands in for model_chain.py: `pick ROLE` prints the entry the file
+# FAKE_PICKS gives the role (exit 2, as an exhausted chain, when it gives
+# none), and `foreman-args ENTRY --role ROLE` the flags of that entry.
+FAKE_CHAIN = """\
+import json, os, sys
+if sys.argv[1] == "pick":
+    with open(os.environ["FAKE_PICKS"], encoding="utf-8") as f:
+        entry = json.load(f).get(sys.argv[2])
+    if entry is None:
+        sys.stderr.write("role %s: every model is exhausted\\n" % sys.argv[2])
+        sys.exit(2)
+    print(entry)
+    print("non-deciding some/other-model")
+else:
+    print("--backend opencode")
+    print("--model " + sys.argv[2])
+"""
+
+# What stands in for foreman.py: it appends its arguments to FAKE_CALLS,
+# leaves FAKE_REPORT as report.md under --out and exits FAKE_STATUS.
+FAKE_FOREMAN = """\
+import json, os, sys
+with open(os.environ["FAKE_CALLS"], "a", encoding="utf-8") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\\n")
+out = sys.argv[sys.argv.index("--out") + 1]
+with open(os.path.join(out, "report.md"), "w", encoding="utf-8") as f:
+    f.write(os.environ["FAKE_REPORT"])
+sys.exit(int(os.environ.get("FAKE_STATUS", "0")))
+"""
+
+DEEPSEEK_ENTRY = "opencode-go/deepseek-v4-pro"
+KIMI_ENTRY = "opencode-go/kimi-k3"
+
+
+class SendTest(Repo):
+    """`send` starts the round `next` lists, and `seat` is one seat of it:
+    the note, the review and its record, with no coordinator between."""
+
+    def setUp(self):
+        super().setUp()
+        self.tmp = os.path.dirname(self.dashboard)
+        self.runs = os.path.join(self.tmp, "runs")
+        self.calls = os.path.join(self.tmp, "calls.jsonl")
+        self.picks = os.path.join(self.tmp, "picks.json")
+        self.pick({REVIEWER: DEEPSEEK_ENTRY, STYLE: KIMI_ENTRY})
+        self.commands = []
+        for name, text in (("chain", FAKE_CHAIN), ("foreman", FAKE_FOREMAN)):
+            path = os.path.join(self.tmp, name + ".py")
+            write(path, text)
+            self.commands += ["--%s-cmd" % {
+                "chain": "model-chain"}.get(name, name),
+                "%s -I %s" % (review_verdict.sys.executable, path)]
+        self.environ = {
+            "DCFS_DASHBOARD_DIR": self.dashboard, "FAKE_CALLS": self.calls,
+            "FAKE_PICKS": self.picks, "FAKE_REPORT": "VERDICT: FIX\n",
+            "PATH": os.environ["PATH"], **GIT_IDENTITY}
+        self.spawned = []
+
+    def pick(self, picks):
+        write(self.picks, json.dumps(picks))
+
+    def spawn(self, argv, **kwargs):
+        self.spawned.append((argv, kwargs))
+        return mock.Mock(pid=4242)
+
+    def send(self, *extra, label="r1"):
+        out, err = io.StringIO(), io.StringIO()
+        code = review_verdict.main(
+            ["send", "--repo", self.repo, "--main", "main", "--label", label,
+             "--out", self.runs, *self.commands, *extra],
+            environ=self.environ, stdout=out, stderr=err,
+            now=lambda: self.now, spawn=self.spawn)
+        return code, out.getvalue(), err.getvalue()
+
+    def seat(self, role=REVIEWER, entry=DEEPSEEK_ENTRY, label="r1",
+             brief="Review it.\n", **environ):
+        run = os.path.join(self.runs, "%s-%s" % (label, role))
+        os.makedirs(run, exist_ok=True)
+        write(os.path.join(run, review_verdict.BRIEF_FILE), brief)
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, dict(self.environ, **environ)):
+            code = review_verdict.main(
+                ["seat", "--repo", self.repo, "--main", "main", "--run", run,
+                 "--role", role, "--entry", entry, "--step", label + "-seat",
+                 *self.commands],
+                environ=dict(self.environ, **environ), stdout=out,
+                stderr=err, now=lambda: self.now)
+        return code, out.getvalue(), err.getvalue(), run
+
+    def foreman_calls(self):
+        try:
+            with open(self.calls, encoding="utf-8") as f:
+                return [json.loads(line) for line in f]
+        except FileNotFoundError:
+            return []
+
+    def export(self, name, label="r1"):
+        path = os.path.join(self.repo, ".review", label, name)
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+
+    def test_send_starts_every_seat_that_next_lists_as_send(self):
+        code, out, err = self.send()
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(
+            out.splitlines(),
+            ["SEND %s: sent to %s, run %s" % (
+                role, entry, os.path.join(self.runs, "r1-" + role))
+             for role, entry in ((REVIEWER, DEEPSEEK_ENTRY),
+                                 (STYLE, KIMI_ENTRY))])
+        self.assertEqual(len(self.spawned), 2)
+        for (argv, kwargs), (role, entry) in zip(
+                self.spawned, ((REVIEWER, DEEPSEEK_ENTRY),
+                               (STYLE, KIMI_ENTRY))):
+            run = os.path.join(self.runs, "r1-" + role)
+            self.assertEqual(
+                argv[:3] + argv[3:4],
+                [review_verdict.sys.executable, "-I",
+                 os.path.abspath(review_verdict.__file__), "seat"])
+            self.assertEqual(
+                argv[4:],
+                ["--repo", self.repo, "--main", "main", "--run", run,
+                 "--role", role, "--entry", entry, "--step", "r1-" + role,
+                 *self.commands])
+            # Its own session: the seat outlives the command that sent it.
+            self.assertTrue(kwargs["start_new_session"])
+            self.assertEqual(kwargs["stdin"], subprocess.DEVNULL)
+            self.assertTrue(os.path.isfile(os.path.join(run, "seat.log")))
+
+    def test_send_exports_what_a_seat_without_a_shell_reads(self):
+        write(os.path.join(self.repo, "docs/rules/a-rule.md"), "branch's\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "1.2: a rule of the branch")
+        git(self.repo, "checkout", "-q", "main")
+        write(os.path.join(self.repo, "docs/rules/a-rule.md"), "main's\n")
+        write(os.path.join(self.repo, "AGENTS.md"), "agents\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "1.1: main's rules")
+        git(self.repo, "checkout", "-q", "step")
+        tip = git(self.repo, "rev-parse", "HEAD")
+        base = git(self.repo, "merge-base", "main", "HEAD")
+
+        self.assertEqual(self.send()[0], 0)
+
+        # The tip as committed, and the rules as main has them: a branch
+        # is judged by the rules in force, not by its own.
+        self.assertEqual(self.export("tip/docs/rules/a-rule.md"), "branch's\n")
+        self.assertEqual(self.export("rules/docs/rules/a-rule.md"),
+                         "main's\n")
+        self.assertEqual(self.export("rules/AGENTS.md"), "agents\n")
+        self.assertEqual(
+            self.export("branch.diff"),
+            git(self.repo, "diff", base, tip) + "\n")
+        self.assertIn("1.2: first", self.export("commits.diff"))
+        self.assertLess(self.export("commits.diff").index("1.2: first"),
+                        self.export("commits.diff").index("1.2: second"))
+        self.assertEqual(self.export("files").split(),
+                         ["docs/rules/a-rule.md", "file"])
+        self.assertIn("docs/rules/a-rule.md", self.export("tree").split())
+        self.assertIn("1.2: a rule of the branch", self.export("log"))
+
+    def test_the_brief_names_the_commits_the_exports_and_the_last_line(self):
+        self.assertEqual(self.send()[0], 0)
+
+        folder = os.path.join(self.repo, ".review", "r1")
+        for role, rules in (
+                (REVIEWER, "docs/rules/reviewer-correctness.md"),
+                (STYLE, "docs/rules/reviewer-style-review.md")):
+            with open(os.path.join(self.runs, "r1-" + role,
+                                   review_verdict.BRIEF_FILE),
+                      encoding="utf-8") as f:
+                brief = f.read()
+            for said in (role, self.second, self.base, folder,
+                         os.path.join(folder, "rules", rules),
+                         "VERDICT: MERGE", "VERDICT: FIX"):
+                self.assertIn(said, brief, role)
+            # A first round has no earlier commit to compare with.
+            self.assertNotIn("delta-", brief)
+
+    def test_a_later_round_gets_the_difference_from_the_commit_it_read(self):
+        self.recorded(commit_id=self.first, verdict="FIX")
+        self.style(commit_id=self.first)
+
+        code, out, err = self.send()
+
+        self.assertEqual((code, err), (0, ""))
+        name = "delta-%s.diff" % REVIEWER
+        self.assertEqual(self.export(name),
+                         git(self.repo, "diff", self.first, self.second)
+                         + "\n")
+        with open(os.path.join(self.runs, "r1-" + REVIEWER,
+                               review_verdict.BRIEF_FILE),
+                  encoding="utf-8") as f:
+            self.assertIn(name, f.read())
+
+    def test_send_sends_nothing_to_a_seat_that_is_held_or_done(self):
+        # The style seat said MERGE on the first commit: it is held while
+        # the correctness seat has yet to read anything.
+        self.style(commit_id=self.first)
+
+        code, out, err = self.send()
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(
+            out.splitlines(),
+            ["SEND %s: sent to %s, run %s" % (
+                REVIEWER, DEEPSEEK_ENTRY,
+                os.path.join(self.runs, "r1-" + REVIEWER)),
+             "HOLD %s: MERGE on %s, waits for %s" % (
+                 STYLE, self.first[:12], REVIEWER)])
+        self.assertEqual([argv[argv.index("--role") + 1]
+                          for argv, _ in self.spawned], [REVIEWER])
+
+    def test_send_with_every_seat_done_sends_nothing_and_says_so(self):
+        self.recorded()
+        self.style()
+
+        code, out, err = self.send()
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.splitlines(),
+                         ["DONE " + REVIEWER, "DONE " + STYLE, "MAY MERGE"])
+        self.assertEqual(self.spawned, [])
+        self.assertFalse(os.path.exists(os.path.join(self.repo, ".review")))
+
+    def test_a_label_that_was_used_is_refused_and_nothing_is_sent(self):
+        self.assertEqual(self.send()[0], 0)
+        self.spawned = []
+
+        code, out, err = self.send()
+
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("label r1 was used", err)
+        self.assertEqual(self.spawned, [])
+
+    def test_a_seat_whose_chain_gives_no_model_is_not_sent(self):
+        self.pick({STYLE: KIMI_ENTRY})
+
+        code, out, err = self.send()
+
+        self.assertEqual(code, 1)
+        self.assertEqual(out.splitlines(), [
+            "SEND %s: sent to %s, run %s" % (
+                STYLE, KIMI_ENTRY, os.path.join(self.runs, "r1-" + STYLE))])
+        self.assertIn("SEND %s: not sent: no model: role %s: every model is "
+                      "exhausted" % (REVIEWER, REVIEWER), err)
+        self.assertEqual([argv[argv.index("--role") + 1]
+                          for argv, _ in self.spawned], [STYLE])
+
+    def test_send_of_a_tree_with_changes_not_committed_is_refused(self):
+        # A seat reads the commit; its record is of the lane's tree.
+        write(os.path.join(self.repo, "file"), "edited\n")
+
+        code, out, err = self.send()
+
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("has changes that are not committed", err)
+        self.assertEqual(self.spawned, [])
+
+    def test_a_seat_notes_its_run_reviews_and_records_the_verdict(self):
+        code, out, err, run = self.seat()
+
+        self.assertEqual((code, err), (0, ""))
+        (argv,) = self.foreman_calls()
+        self.assertEqual(argv, [
+            "--single", "--read-only", "--deciding-review", "--no-defer",
+            "--backend", "opencode", "--model", DEEPSEEK_ENTRY,
+            "--out", run, "r1-seat", self.repo,
+            os.path.join(run, review_verdict.BRIEF_FILE)])
+        entry = self.read_entry()
+        self.assertEqual(
+            (entry["verdict"], entry["model"], entry["commit"],
+             entry["round"]),
+            ("FIX", "opencode-go-deepseek-v4-pro", self.second, 1))
+
+    def test_a_seat_passes_the_wake_command_on_to_foreman(self):
+        self.commands += ["--wake-cmd", "true"]
+
+        self.assertEqual(self.seat()[0], 0)
+
+        (argv,) = self.foreman_calls()
+        self.assertEqual(argv[argv.index("--wake-cmd") + 1], "true")
+
+    def test_a_review_that_fails_records_nothing(self):
+        code, out, err, run = self.seat(FAKE_STATUS="2")
+
+        self.assertEqual(code, 2)
+        self.assertIn("foreman.py exited 2: no verdict is recorded", err)
+        self.assertEqual(
+            review_verdict.read_entries(self.dashboard, self.tree), [])
+
+    def test_a_held_seat_starts_no_review(self):
+        self.style()
+
+        code, out, err, run = self.seat(role=STYLE, entry=KIMI_ENTRY)
+
+        self.assertEqual(code, 1)
+        self.assertIn("is held until", err)
+        self.assertEqual(self.foreman_calls(), [])
+
+    def test_a_tree_that_moved_under_the_review_is_not_recorded(self):
+        moved = FAKE_FOREMAN.replace(
+            "sys.exit(", "import subprocess\n"
+            "subprocess.run(['git', 'commit', '-q', '--allow-empty', '-m',"
+            " '1.2: moved'], check=True, cwd=sys.argv[-2])\n"
+            "open(os.path.join(sys.argv[-2], 'file'), 'w').write('3')\n"
+            "subprocess.run(['git', 'commit', '-qam', '1.2: third'],"
+            " check=True, cwd=sys.argv[-2])\nsys.exit(")
+        write(os.path.join(self.tmp, "foreman.py"), moved)
+
+        code, out, err, run = self.seat()
+
+        self.assertEqual(code, 1)
+        self.assertIn("the tree moved while the run read it", err)
+        self.assertEqual(
+            review_verdict.read_entries(self.dashboard, self.tree), [])
+
+
 if __name__ == "__main__":
     unittest.main()

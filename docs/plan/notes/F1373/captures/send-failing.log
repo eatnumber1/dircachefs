@@ -1,0 +1,223 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast //tools/agents:review_verdict_test --test_output=errors
+cwd: /home/russ/Sources/dircachefs/lanes/lane-104
+code: cfe36ab62 with this review_verdict_test.py
+exit: 3
+date: 2026-12-05T03:52:09Z
+---
+Starting local Bazel server (9.2.0) and connecting to it...
+INFO: Invocation ID: 406e2110-562c-45ce-88ef-4d3b8bb6782d
+Computing main repo mapping: 
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:review_verdict_test (1 packages loaded)
+Analyzing: target //tools/agents:review_verdict_test (5 packages loaded, 6 targets configured)
+Analyzing: target //tools/agents:review_verdict_test (5 packages loaded, 6 targets configured)
+
+Analyzing: target //tools/agents:review_verdict_test (16 packages loaded, 16 targets configured)
+
+Analyzing: target //tools/agents:review_verdict_test (99 packages loaded, 324 targets configured)
+
+Analyzing: target //tools/agents:review_verdict_test (132 packages loaded, 1831 targets configured)
+
+Analyzing: target //tools/agents:review_verdict_test (136 packages loaded, 5375 targets configured)
+
+INFO: Analyzed target //tools/agents:review_verdict_test (139 packages loaded, 5399 targets configured).
+[8 / 10] [Prepa] Reticulating //tools/agents:review_verdict_test build data
+[10 / 11] Testing //tools/agents:review_verdict_test; 0s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:review_verdict_test; 11s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:review_verdict_test; 29s disk-cache, linux-sandbox
+FAIL: //tools/agents:review_verdict_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/review_verdict_test/test.log)
+INFO: From Testing //tools/agents:review_verdict_test:
+==================== Test output for //tools/agents:review_verdict_test:
+..................................................................................................................................................................................................usage: review_verdict_test.py record [-h] --commit COMMIT [--model MODEL]
+                                     [--role ROLE] [--route ROUTE]
+                                     [--verdict {MERGE,NITS-FIXED,FIX,BLOCK}]
+                                     [--round ROUND] [--reviewed REVIEWED]
+                                     [--rebased-from REBASED_FROM]
+                                     [--repo REPO] [--main MAIN]
+review_verdict_test.py record: error: argument --verdict: invalid choice: 'APPROVE' (choose from MERGE, NITS-FIXED, FIX, BLOCK)
+..........EEEEEEEEEEEEEE...........
+======================================================================
+ERROR: test_a_held_seat_starts_no_review (__main__.SendTest.test_a_held_seat_starts_no_review)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2987, in test_a_held_seat_starts_no_review
+    code, out, err, run = self.seat(role=STYLE, entry=KIMI_ENTRY)
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2770, in seat
+    write(os.path.join(run, review_verdict.BRIEF_FILE), brief)
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'review_verdict' has no attribute 'BRIEF_FILE'
+
+======================================================================
+ERROR: test_a_label_that_was_used_is_refused_and_nothing_is_sent (__main__.SendTest.test_a_label_that_was_used_is_refused_and_nothing_is_sent)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2919, in test_a_label_that_was_used_is_refused_and_nothing_is_sent
+    self.assertEqual(self.send()[0], 0)
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2759, in send
+    code = review_verdict.main(
+           ^^^^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'spawn'
+
+======================================================================
+ERROR: test_a_later_round_gets_the_difference_from_the_commit_it_read (__main__.SendTest.test_a_later_round_gets_the_difference_from_the_commit_it_read)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2876, in test_a_later_round_gets_the_difference_from_the_commit_it_read
+    code, out, err = self.send()
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2759, in send
+    code = review_verdict.main(
+           ^^^^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'spawn'
+
+======================================================================
+ERROR: test_a_review_that_fails_records_nothing (__main__.SendTest.test_a_review_that_fails_records_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2977, in test_a_review_that_fails_records_nothing
+    code, out, err, run = self.seat(FAKE_STATUS="2")
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2770, in seat
+    write(os.path.join(run, review_verdict.BRIEF_FILE), brief)
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'review_verdict' has no attribute 'BRIEF_FILE'
+
+======================================================================
+ERROR: test_a_seat_notes_its_run_reviews_and_records_the_verdict (__main__.SendTest.test_a_seat_notes_its_run_reviews_and_records_the_verdict)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2953, in test_a_seat_notes_its_run_reviews_and_records_the_verdict
+    code, out, err, run = self.seat()
+                          ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2770, in seat
+    write(os.path.join(run, review_verdict.BRIEF_FILE), brief)
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'review_verdict' has no attribute 'BRIEF_FILE'
+
+======================================================================
+ERROR: test_a_seat_passes_the_wake_command_on_to_foreman (__main__.SendTest.test_a_seat_passes_the_wake_command_on_to_foreman)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2971, in test_a_seat_passes_the_wake_command_on_to_foreman
+    self.assertEqual(self.seat()[0], 0)
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2770, in seat
+    write(os.path.join(run, review_verdict.BRIEF_FILE), brief)
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'review_verdict' has no attribute 'BRIEF_FILE'
+
+======================================================================
+ERROR: test_a_seat_whose_chain_gives_no_model_is_not_sent (__main__.SendTest.test_a_seat_whose_chain_gives_no_model_is_not_sent)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2931, in test_a_seat_whose_chain_gives_no_model_is_not_sent
+    code, out, err = self.send()
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2759, in send
+    code = review_verdict.main(
+           ^^^^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'spawn'
+
+======================================================================
+ERROR: test_a_tree_that_moved_under_the_review_is_not_recorded (__main__.SendTest.test_a_tree_that_moved_under_the_review_is_not_recorded)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 3003, in test_a_tree_that_moved_under_the_review_is_not_recorded
+    code, out, err, run = self.seat()
+                          ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2770, in seat
+    write(os.path.join(run, review_verdict.BRIEF_FILE), brief)
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'review_verdict' has no attribute 'BRIEF_FILE'
+
+======================================================================
+ERROR: test_send_exports_what_a_seat_without_a_shell_reads (__main__.SendTest.test_send_exports_what_a_seat_without_a_shell_reads)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2835, in test_send_exports_what_a_seat_without_a_shell_reads
+    self.assertEqual(self.send()[0], 0)
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2759, in send
+    code = review_verdict.main(
+           ^^^^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'spawn'
+
+======================================================================
+ERROR: test_send_of_a_tree_with_changes_not_committed_is_refused (__main__.SendTest.test_send_of_a_tree_with_changes_not_committed_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2946, in test_send_of_a_tree_with_changes_not_committed_is_refused
+    code, out, err = self.send()
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2759, in send
+    code = review_verdict.main(
+           ^^^^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'spawn'
+
+======================================================================
+ERROR: test_send_sends_nothing_to_a_seat_that_is_held_or_done (__main__.SendTest.test_send_sends_nothing_to_a_seat_that_is_held_or_done)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2893, in test_send_sends_nothing_to_a_seat_that_is_held_or_done
+    code, out, err = self.send()
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2759, in send
+    code = review_verdict.main(
+           ^^^^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'spawn'
+
+======================================================================
+ERROR: test_send_starts_every_seat_that_next_lists_as_send (__main__.SendTest.test_send_starts_every_seat_that_next_lists_as_send)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2794, in test_send_starts_every_seat_that_next_lists_as_send
+    code, out, err = self.send()
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2759, in send
+    code = review_verdict.main(
+           ^^^^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'spawn'
+
+======================================================================
+ERROR: test_send_with_every_seat_done_sends_nothing_and_says_so (__main__.SendTest.test_send_with_every_seat_done_sends_nothing_and_says_so)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2910, in test_send_with_every_seat_done_sends_nothing_and_says_so
+    code, out, err = self.send()
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2759, in send
+    code = review_verdict.main(
+           ^^^^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'spawn'
+
+======================================================================
+ERROR: test_the_brief_names_the_commits_the_exports_and_the_last_line (__main__.SendTest.test_the_brief_names_the_commits_the_exports_and_the_last_line)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2855, in test_the_brief_names_the_commits_the_exports_and_the_last_line
+    self.assertEqual(self.send()[0], 0)
+                     ^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2759, in send
+    code = review_verdict.main(
+           ^^^^^^^^^^^^^^^^^^^^
+TypeError: main() got an unexpected keyword argument 'spawn'
+
+----------------------------------------------------------------------
+Ran 229 tests in 29.047s
+
+FAILED (errors=14)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:review_verdict_test up-to-date:
+  bazel-bin/tools/agents/review_verdict_test
+INFO: Elapsed time: 42.404s, Critical Path: 30.07s
+INFO: 4 processes: 7 action cache hit, 1 disk cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 4 total actions
+//tools/agents:review_verdict_test                                       FAILED in 29.5s
+  /home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/review_verdict_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
