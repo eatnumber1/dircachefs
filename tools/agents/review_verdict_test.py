@@ -2917,6 +2917,53 @@ class SendTest(Repo):
         self.assertFalse(os.path.exists(
             os.path.join(self.repo, ".review", "r1")))
 
+    def test_answers_that_are_no_text_send_nothing(self):
+        # Not UTF-8: reading it raises a ValueError, which is no OSError.
+        answers = os.path.join(self.tmp, "answers.bin")
+        with open(answers, "wb") as f:
+            f.write(b"declined \xff\xfe\n")
+
+        code, out, err = self.send("--answers", answers)
+
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("answers.bin", err)
+        self.assertEqual(self.spawned, [])
+
+    def test_answers_are_a_round_for_a_seat_that_said_fix_on_this_tree(self):
+        # review-seat-scheduling.md: a seat whose FIX is on the tip's tree
+        # is sent nothing until the author has fixed or answered, and "a
+        # round that reads those answers on the same tree is sent to it".
+        self.recorded(verdict="FIX")
+        self.style()
+        answers = os.path.join(self.tmp, "answers.md")
+        write(answers, "Finding 1 is declined, for this reason.\n")
+
+        code, out, err = self.send()
+
+        self.assertEqual((code, err, self.spawned), (0, "", []))
+        self.assertEqual(out.splitlines(), [
+            "FIX %s: author fixes or answers first" % REVIEWER,
+            "DONE " + STYLE])
+
+        code, out, err = self.send("--answers", answers)
+
+        self.assertEqual((code, err), (0, ""))
+        run = os.path.join(self.runs, "r1-" + REVIEWER)
+        self.assertEqual(out.splitlines(), [
+            "FIX %s: answers sent to %s, run %s" % (
+                REVIEWER, DEEPSEEK_ENTRY, run),
+            "DONE " + STYLE])
+        self.assertEqual([argv[argv.index("--role") + 1]
+                          for argv, _ in self.spawned], [REVIEWER])
+        with open(os.path.join(run, review_verdict.BRIEF_FILE),
+                  encoding="utf-8") as f:
+            brief = f.read()
+        self.assertIn("Finding 1 is declined, for this reason.", brief)
+        # The seat read this very commit: there is no difference to show.
+        self.assertNotIn("delta-", brief)
+        self.assertFalse(os.path.exists(os.path.join(
+            self.repo, ".review", "r1", "delta-%s.diff" % REVIEWER)))
+
     def test_a_later_round_gets_the_difference_from_the_commit_it_read(self):
         self.recorded(commit_id=self.first, verdict="FIX")
         self.style(commit_id=self.first)

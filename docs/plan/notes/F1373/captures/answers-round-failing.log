@@ -1,0 +1,79 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast //tools/agents:review_verdict_test --test_output=errors
+cwd: /home/russ/Sources/dircachefs/lanes/lane-104
+code: be78e0629 with this review_verdict_test.py
+exit: 3
+date: 2026-12-05T05:55:31Z
+---
+INFO: Invocation ID: 96338022-d6b1-40b7-b0c9-cc798c1c9d94
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:review_verdict_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:review_verdict_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:review_verdict_test (0 packages loaded, 7 targets configured).
+[10 / 11] Testing //tools/agents:review_verdict_test; 1s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:review_verdict_test; 11s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:review_verdict_test; 30s disk-cache, linux-sandbox
+FAIL: //tools/agents:review_verdict_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/review_verdict_test/test.log)
+INFO: From Testing //tools/agents:review_verdict_test:
+==================== Test output for //tools/agents:review_verdict_test:
+..................................................................................................................................................................................................usage: review_verdict_test.py record [-h] --commit COMMIT [--model MODEL]
+                                     [--role ROLE] [--route ROUTE]
+                                     [--verdict {MERGE,NITS-FIXED,FIX,BLOCK}]
+                                     [--round ROUND] [--reviewed REVIEWED]
+                                     [--rebased-from REBASED_FROM]
+                                     [--repo REPO] [--main MAIN]
+review_verdict_test.py record: error: argument --verdict: invalid choice: 'APPROVE' (choose from MERGE, NITS-FIXED, FIX, BLOCK)
+......................FE...................
+======================================================================
+ERROR: test_answers_that_are_no_text_send_nothing (__main__.SendTest.test_answers_that_are_no_text_send_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2926, in test_answers_that_are_no_text_send_nothing
+    code, out, err = self.send("--answers", answers)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2764, in send
+    code = review_verdict.main(
+           ^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict.py", line 1942, in main
+    return cmd_send(args, environ, stdout, stderr, spawn)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict.py", line 1752, in cmd_send
+    answers = f.read()
+              ^^^^^^^^
+  File "<frozen codecs>", line 322, in decode
+UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 9: invalid start byte
+
+======================================================================
+FAIL: test_answers_are_a_round_for_a_seat_that_said_fix_on_this_tree (__main__.SendTest.test_answers_are_a_round_for_a_seat_that_said_fix_on_this_tree)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/408/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2952, in test_answers_are_a_round_for_a_seat_that_said_fix_on_this_tree
+    self.assertEqual(out.splitlines(), [
+AssertionError: Lists differ: ['FIX dcfs-reviewer: author fixes or answers first', 'DONE dcfs-style-reviewer'] != ['FIX dcfs-reviewer: answers sent to opencode-go/deepseek-v4-pr[70 chars]wer']
+
+First differing element 0:
+'FIX dcfs-reviewer: author fixes or answers first'
+'FIX dcfs-reviewer: answers sent to opencode-go/deepseek-v4-pr[41 chars]ewer'
+
+- ['FIX dcfs-reviewer: author fixes or answers first', 'DONE dcfs-style-reviewer']
++ ['FIX dcfs-reviewer: answers sent to opencode-go/deepseek-v4-pro, run '
++  '/tmp/tmpwr676d71/runs/r1-dcfs-reviewer',
++  'DONE dcfs-style-reviewer']
+
+----------------------------------------------------------------------
+Ran 237 tests in 30.033s
+
+FAILED (failures=1, errors=1)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:review_verdict_test up-to-date:
+  bazel-bin/tools/agents/review_verdict_test
+INFO: Elapsed time: 31.121s, Critical Path: 30.70s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:review_verdict_test                                       FAILED in 30.6s
+  /home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/review_verdict_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
