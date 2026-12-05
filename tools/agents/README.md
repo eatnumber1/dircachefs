@@ -2261,7 +2261,7 @@ python3 -I tools/agents/review_verdict.py note-run --run DIR --commit HEAD \
     --role ROLE --model MODEL [--main REV]
 python3 -I tools/agents/review_verdict.py record-run --run DIR [--main REV]
 python3 -I tools/agents/review_verdict.py send --label NAME [--repo LANE] \
-    [--main REV] [--out DIR] [--wake-cmd CMD]
+    [--main REV] [--out DIR] [--answers FILE] [--wake-cmd CMD]
 ```
 
 `record` writes `review/<tree>/<role>-<round>.json` in the dashboard
@@ -2314,6 +2314,9 @@ uncommitted changes to tracked files is refused. So is a tip that cannot be
 exported whole (git fails, or the tip holds a link that leaves its tree,
 which Python's tarfile "data" filter refuses): nothing is sent and the
 label stays free. A relative `--out` is the sender's, made absolute.
+`--answers FILE` puts the file's text into every seat's brief, as the
+author's answers to earlier findings (one it declines and why, an answer to
+a seat's question) for the seat to check: no coordinator carries them.
 
 A seat is `review_verdict.py seat`, which `send` starts and nobody types.
 `send` gives it the id of the commit it exported (`--commit`), and a seat

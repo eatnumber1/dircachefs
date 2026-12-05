@@ -14,7 +14,8 @@
     python3 -I tools/agents/review_verdict.py record-run --run DIR \\
         [--main REV]
     python3 -I tools/agents/review_verdict.py send --label NAME \\
-        [--repo LANE] [--main REV] [--out DIR] [--wake-cmd CMD]
+        [--repo LANE] [--main REV] [--out DIR] [--answers FILE] \\
+        [--wake-cmd CMD]
 
 A step merges after its review (docs/rules/process/step-review.md). A
 foreman records each review round's verdict here, by the git tree of the
@@ -1521,7 +1522,7 @@ or {folder}/rules, never at the lane or at
 {folder} itself: a root that wide times out. A finding
 that a path does not exist cites the file tree.
 
-Report each finding as `file:line | what is wrong | the fix`. Every
+{answers}Report each finding as `file:line | what is wrong | the fix`. Every
 finding blocks. A remark that blocks nothing is labelled a remark and
 names no broken rule (docs/rules/process/every-finding-blocks.md).
 
@@ -1639,10 +1640,22 @@ def export_round(repo, folder, tip, base, main, seats):
                         "diff", previous, tip)
 
 
-def seat_brief(role, folder, branch, tip, base, main, previous):
+ANSWERS = """\
+The author's answers to earlier findings follow, between the two rules.
+They are the author's claims, for you to check like any other: a finding
+the author declines stands or falls by your reading of its reason.
+----
+{text}
+----
+
+"""
+
+
+def seat_brief(role, folder, branch, tip, base, main, previous, answers):
     """The brief of `role`'s review of `tip`, whose exports are in
     `folder`; `previous` is the commit its latest verdict is on, or None
-    in its first round."""
+    in its first round; `answers` is what the author says of earlier
+    findings, or None."""
     delta = ""
     if previous is not None:
         delta = ("- %s: the change since %s, the commit this seat's last\n"
@@ -1650,6 +1663,8 @@ def seat_brief(role, folder, branch, tip, base, main, previous):
     return BRIEF.format(
         role=role, folder=folder, branch=branch or "(detached)", tip=tip,
         base=base, main=main, delta=delta,
+        answers=("" if answers is None
+                 else ANSWERS.format(text=answers.strip())),
         rules=os.path.join(folder, "rules", SEAT_RULES[role]))
 
 
@@ -1732,6 +1747,10 @@ def cmd_send(args, environ, stdout, stderr, spawn):
         return 1
     folder = os.path.join(repo, EXPORT_DIR, args.label)
     try:
+        answers = None
+        if args.answers is not None:
+            with open(args.answers, encoding="utf-8") as f:
+                answers = f.read()
         tip, lines, last, seats, runs = planned_round(
             repo, premerge.dashboard_dir(environ), folder, args)
         if seats:
@@ -1747,7 +1766,8 @@ def cmd_send(args, environ, stdout, stderr, spawn):
             entry = picked_entry(args.model_chain_cmd, role, environ)
             start_seat(args, environ, spawn, repo, tip, role, entry,
                        runs[role], seat_brief(role, folder, branch, tip,
-                                              base, args.main, previous))
+                                              base, args.main, previous,
+                                              answers))
         except (RecordError, OSError) as error:
             lines.pop(role)
             stderr.write("SEND %s: not sent: %s\n" % (role, error))
@@ -1779,7 +1799,20 @@ def cmd_seat(args, environ, stdout, stderr, now):
                 environ, stdout, stderr, now)
     if code != 0:
         return code
+    stdout.flush()
+    stderr.flush()
+    code = seat_review(args, environ, repo, stderr)
+    if code != 0:
+        return code
+    return main(["record-run", "--repo", repo, "--main", args.main,
+                 "--run", args.run], environ, stdout, stderr, now)
 
+
+def seat_review(args, environ, repo, stderr):
+    """Runs the review of the seat `args` names, by foreman.py in `repo`,
+    which leaves report.md in the run's folder. The status to end the
+    seat with: 0 for a review that finished, else what failed is said on
+    `stderr`."""
     # Without --role: foreman-args would add foreman's --role, which
     # foreman.py refuses beside --deciding-review (a deciding review names
     # its own entry).
@@ -1799,8 +1832,6 @@ def cmd_seat(args, environ, stdout, stderr, now):
     if args.wake_cmd:
         command += ["--wake-cmd", args.wake_cmd]
     command += [args.step, repo, os.path.join(args.run, BRIEF_FILE)]
-    stdout.flush()
-    stderr.flush()
     try:
         status = subprocess.run(command, env=environ, cwd=repo,
                                 check=False).returncode
@@ -1811,9 +1842,7 @@ def cmd_seat(args, environ, stdout, stderr, now):
     if status != 0:
         stderr.write("review_verdict: foreman.py exited %d: no verdict is "
                      "recorded\n" % status)
-        return status
-    return main(["record-run", "--repo", repo, "--main", args.main,
-                 "--run", args.run], environ, stdout, stderr, now)
+    return status
 
 
 def main(argv, environ=None, stdout=sys.stdout, stderr=sys.stderr,
@@ -1871,6 +1900,10 @@ def main(argv, environ=None, stdout=sys.stdout, stderr=sys.stderr,
         environ.get("HOME") or os.path.expanduser("~"), ".cache", "dcfs",
         "foreman-runs"), help="where the runs' folders go (default: "
         "~/.cache/dcfs/foreman-runs)")
+    send.add_argument("--answers", default=None, metavar="FILE",
+                      help="what the author says of earlier findings (one "
+                      "it declines and why, an answer to a question): its "
+                      "text goes into every seat's brief")
     seat = commands.add_parser(
         "seat", help="one seat of a round, as `send` starts it: note-run, "
         "the review by foreman.py, record-run")
