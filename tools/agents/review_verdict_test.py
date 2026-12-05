@@ -2703,9 +2703,11 @@ class RecordRunTest(Repo):
 
 # What stands in for model_chain.py: `pick ROLE` prints the entry the file
 # FAKE_PICKS gives the role (exit 2, as an exhausted chain, when it gives
-# none), and `foreman-args ENTRY` the flags of that entry. With --role it
-# fails: the real one would add foreman's --role, which foreman.py
-# refuses beside --deciding-review.
+# none), `pick ROLE --only ...` the entry it gives as "among", `show` the
+# text it gives as "show", and `foreman-args ENTRY` the flags of that
+# entry. With --role it fails: the real one would add foreman's --role,
+# which foreman.py refuses beside --deciding-review. Each call's arguments
+# are a line of the file FAKE_CHAIN_CALLS names, when it names one.
 FAKE_CHAIN = """\
 import json, os, sys
 if "--role" in sys.argv:
@@ -2745,7 +2747,7 @@ sys.exit(int(os.environ.get("FAKE_STATUS", "0")))
 DEEPSEEK_ENTRY = "opencode-go/deepseek-v4-pro"
 AGY_OPUS_ENTRY = "agy/claude-opus-5-5-medium"
 API_OPUS_ENTRY = "api/claude-opus-5-5"
-# What `model_chain.py show` prints of two roles, as cmd_show writes it.
+# What `model_chain.py show` prints of three roles, as cmd_show writes it.
 SHOWN = """\
 dcfs-style-reviewer:
   1. agy/claude-opus-5-5-high [subscription] available
@@ -3005,8 +3007,9 @@ class SendTest(Repo):
             self.repo, ".review", "r1", "delta-%s.diff" % REVIEWER)))
 
     def decider_round(self):
-        """Sends a round with a chain of three entries that Opus is two of,
-        and returns what `send` gave and how the chain tool was called."""
+        """Sends a round with a chain of three deciding entries, two of
+        them Opus, and a fourth that is non-deciding; returns what `send`
+        gave and how the chain tool was called."""
         self.pick({REVIEWER: DEEPSEEK_ENTRY, STYLE: KIMI_ENTRY,
                    "among": API_OPUS_ENTRY, "show": SHOWN})
         asked = os.path.join(self.tmp, "chain-calls.jsonl")
@@ -3056,6 +3059,20 @@ class SendTest(Repo):
             [argv[argv.index("--entry") + 1] for argv, _ in self.spawned],
             [API_OPUS_ENTRY, KIMI_ENTRY])
         self.assertIn(["pick", STYLE], asked)
+
+    def test_such_a_merge_on_the_tip_waits_for_the_other_seats(self):
+        # review-seat-scheduling.md: "After a reviewer says MERGE, send it
+        # nothing until every other seat has said MERGE". The model that
+        # may decide reads the tree once the style seat is DONE.
+        self.recorded(model=review_verdict.run_model(DEEPSEEK_ENTRY))
+
+        (code, out, err), _ = self.decider_round()
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(
+            [argv[argv.index("--role") + 1] for argv, _ in self.spawned],
+            [STYLE])
+        self.assertEqual(out.splitlines()[0], "DONE " + REVIEWER)
 
     def test_a_merge_of_opus_is_not_sent_again(self):
         self.recorded()
