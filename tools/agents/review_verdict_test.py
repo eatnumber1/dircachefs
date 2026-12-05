@@ -973,6 +973,17 @@ class OneBarTest(Repo):
 
             self.assertIsNone(self.judge(tip)[0], model)
 
+    def test_opus_by_the_api_route_is_opus(self):
+        # api/claude-opus-5-5 is the same model as max/ and agy/ by
+        # another billing route, and a deciding entry of dcfs-reviewer's
+        # chain: as `send` records a seat that ran on it (run_model).
+        for model in (review_verdict.run_model("api/claude-opus-5-5"),
+                      "api-claude-opus-5-5-medium"):
+            tip = self.step_touching("tools/%s.py" % model)
+            self.deciding(commit_id=tip, model=model)
+
+            self.assertIsNone(self.judge(tip)[0], model)
+
     def test_a_trailing_newline_does_not_make_an_opus_id(self):
         self.assertFalse(review_verdict.is_opus("claude-opus-5-5\n"))
 
@@ -2881,6 +2892,14 @@ class SendTest(Repo):
             # reviewer leave it out (run f1328s1-dcfs-reviewer).
             self.assertIn("JOB-COMPLETE", brief, role)
             self.assertNotIn("as the last line, alone", brief)
+            # reviewed-slices.md 3a, which a seat does not apply unasked:
+            # it returned FIX for the wording of bodies already reviewed.
+            self.assertIn(
+                "A style-only fault in the message of a reviewed commit, "
+                "one no history check refuses, that states nothing false "
+                "and that no tool would act wrongly on (row F1294), stands",
+                " ".join(brief.split()), role)
+            self.assertIn("is not a finding", brief, role)
 
     def test_the_authors_answers_reach_every_seat_of_the_round(self):
         # A finding the author declines, or a question, is answered where
