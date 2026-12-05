@@ -2876,6 +2876,11 @@ class SendTest(Repo):
                 self.assertIn(said, brief, role)
             # A first round has no earlier commit to compare with.
             self.assertNotIn("delta-", brief)
+            # foreman.py asks every worker for a last line JOB-COMPLETE
+            # and fails a run without it: "the verdict last" alone made a
+            # reviewer leave it out (run f1328s1-dcfs-reviewer).
+            self.assertIn("JOB-COMPLETE", brief, role)
+            self.assertNotIn("as the last line, alone", brief)
 
     def test_a_later_round_gets_the_difference_from_the_commit_it_read(self):
         self.recorded(commit_id=self.first, verdict="FIX")

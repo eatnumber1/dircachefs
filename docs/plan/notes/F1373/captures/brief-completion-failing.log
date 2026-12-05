@@ -1,0 +1,51 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast //tools/agents:review_verdict_test --test_output=errors
+cwd: /home/russ/Sources/dircachefs/lanes/lane-104
+code: 810c443b3 with this review_verdict_test.py
+exit: 3
+date: 2026-12-05T04:24:48Z
+---
+INFO: Invocation ID: 4e1a40de-156c-4267-8acb-1fb819352b6d
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:review_verdict_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:review_verdict_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:review_verdict_test (0 packages loaded, 0 targets configured).
+[2 / 3] Testing //tools/agents:review_verdict_test; 1s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:review_verdict_test; 11s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:review_verdict_test; 35s disk-cache, linux-sandbox
+FAIL: //tools/agents:review_verdict_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/review_verdict_test/test.log)
+INFO: From Testing //tools/agents:review_verdict_test:
+==================== Test output for //tools/agents:review_verdict_test:
+..................................................................................................................................................................................................usage: review_verdict_test.py record [-h] --commit COMMIT [--model MODEL]
+                                     [--role ROLE] [--route ROUTE]
+                                     [--verdict {MERGE,NITS-FIXED,FIX,BLOCK}]
+                                     [--round ROUND] [--reviewed REVIEWED]
+                                     [--rebased-from REBASED_FROM]
+                                     [--repo REPO] [--main MAIN]
+review_verdict_test.py record: error: argument --verdict: invalid choice: 'APPROVE' (choose from MERGE, NITS-FIXED, FIX, BLOCK)
+..........................F...........
+======================================================================
+FAIL: test_the_brief_names_the_commits_the_exports_and_the_last_line (__main__.SendTest.test_the_brief_names_the_commits_the_exports_and_the_last_line)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/278/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 2882, in test_the_brief_names_the_commits_the_exports_and_the_last_line
+    self.assertIn("JOB-COMPLETE", brief, role)
+AssertionError: 'JOB-COMPLETE' not found in "You are the dcfs-reviewer seat of a review round: a deciding review, read-only.\nYou have no shell and no git. Run nothing, and say in your report that\nyou ran nothing.\n\nRead first /tmp/tmpmrk8cazj/repo/.review/r1/rules/docs/rules/reviewer-correctness.md\nand the rule files it lists. The rules in force are main's, under\n/tmp/tmpmrk8cazj/repo/.review/r1/rules; the branch's own copies of them do not count.\n\nThe change is branch step at be9cf04f1146dce627b270d822edb673d9000c82,\non the base e7aa2b745bec1d5b920215ab700bc682c200d272\n(its merge base with main). Its commit messages say what it is for.\n\nWhat to read, all under /tmp/tmpmrk8cazj/repo/.review/r1:\n- tip/: every file of the tip, as committed.\n- branch.diff: the whole change against the base.\n- commits.diff: each commit's own patch, oldest first, for the checks of\n  one commit (a tests-only commit before its fix, what a message claims).\n- log: the commit messages.\n- files: the changed paths. tree: every path of the tip.\n- rules/: main's AGENTS.md and docs/rules.\n\nRead the whole of branch.diff in every round, never a sample of it. A\nlater round's difference file only says which lines are new.\n\nSearch with Glob and Grep rooted at /tmp/tmpmrk8cazj/repo/.review/r1/tip\nor /tmp/tmpmrk8cazj/repo/.review/r1/rules, never at the lane or at\n/tmp/tmpmrk8cazj/repo/.review/r1 itself: a root that wide times out. A finding\nthat a path does not exist cites the file tree.\n\nReport each finding as `file:line | what is wrong | the fix`. Every\nfinding blocks. A remark that blocks nothing is labelled a remark and\nnames no broken rule (docs/rules/process/every-finding-blocks.md).\n\nBefore the verdict, write a section headed Access: for each export and\neach changed file and rule file, `read all of X: yes` or the lines you\ndid not read; every check you could not do or finish, and why; every\ntool call that was refused, with its text. Write `none` only after going\nthrough your checks one by one.\n\nEnd with the verdict as the last line, alone: `VERDICT: MERGE` or\n`VERDICT: FIX`. No other line of the report is read for it.\n" : dcfs-reviewer
+
+----------------------------------------------------------------------
+Ran 232 tests in 34.809s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:review_verdict_test up-to-date:
+  bazel-bin/tools/agents/review_verdict_test
+INFO: Elapsed time: 36.024s, Critical Path: 35.51s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:review_verdict_test                                       FAILED in 35.4s
+  /home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/review_verdict_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
