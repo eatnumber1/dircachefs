@@ -109,10 +109,11 @@ GRANT_ENDS = ("slice-screen",)
 GRANT_WORDS = re.compile(r"russ, [0-9]{4}-[0-9]{2}-[0-9]{2}\b")
 # Opus holds the seat that no screen has measured (the rulings this bar
 # replaces, F493 and F532, left Opus the deciding reviewer). The id is the
-# chain entry as the records hold it: an optional route (`max-`, `agy-`),
-# claude-opus 5 or later, an effort suffix at most. A longer name that merely
-# contains "opus" is not Opus.
-OPUS = re.compile(r"(max-|agy-)?claude-opus-([5-9]|[1-9][0-9]+)(-[0-9]+)*"
+# chain entry as the records hold it: an optional route (`max-`, `agy-`,
+# `api-`: the same model by another billing route), claude-opus 5 or later,
+# an effort suffix at most. A longer name that merely contains "opus" is
+# not Opus.
+OPUS = re.compile(r"(max-|agy-|api-)?claude-opus-([5-9]|[1-9][0-9]+)(-[0-9]+)*"
                   r"(-(low|medium|high|xhigh|max))?")
 
 
@@ -1525,6 +1526,14 @@ that a path does not exist cites the file tree.
 {answers}Report each finding as `file:line | what is wrong | the fix`. Every
 finding blocks. A remark that blocks nothing is labelled a remark and
 names no broken rule (docs/rules/process/every-finding-blocks.md).
+
+The wording of a commit message that an earlier round of this review
+already read is not a finding. docs/rules/process/reviewed-slices.md 3a
+says: "A style-only fault in the message of a reviewed commit, one no
+history check refuses, that states nothing false and that no tool would
+act wrongly on (row F1294), stands". Commits no round has read yet
+follow the rules as written, and a message that states something false
+is a finding in any commit.
 
 Before the verdict, write a section headed Access: for each export and
 each changed file and rule file, `read all of X: yes` or the lines you
