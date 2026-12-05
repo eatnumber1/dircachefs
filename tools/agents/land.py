@@ -176,11 +176,14 @@ def move_queue_outcome(env, member, renamed):
                 outcome = json.load(source)
         except FileNotFoundError:
             return
-        if os.path.exists(old + ".log"):
-            os.replace(old + ".log", new + ".log")
         if outcome.get("log") == old + ".log":
             outcome["log"] = new + ".log"
+        # The new receipt first: whatever step fails after it, the move
+        # the other way finds a receipt to move, and until it is written
+        # the old one stands beside its log.
         premerge.write_json(new + ".json", outcome)
+        if os.path.exists(old + ".log"):
+            os.replace(old + ".log", new + ".log")
         os.unlink(old + ".json")
 
 
@@ -1352,8 +1355,10 @@ def unwrite_trailers(env, lane_dir, member, stdout):
     the new id, so that a retry with nothing changed is refused as before.
     The whole is under the queue's lock: no admission sees the commit
     between its two ids. The branch, the entry and the receipt change
-    together: when one cannot, the others are put back and the failure is
-    raised, for land to say that the tip keeps its trailers."""
+    together: when the strip ends early, by a failure or an interrupt, the
+    branch is put back, then the receipt, and what ended it is raised, for
+    land to say that the tip keeps its trailers. A receipt that cannot be
+    put back is said on `stdout`; the branch and the queue still agree."""
     log = os.path.join(lane_dir, STEP_LOG % REVIEW)
     branch, tip = member["branch"], member["tip"]
     git_out(2, REVIEW, lane_dir, log, "fetch", "--quiet", "origin")
@@ -1376,14 +1381,23 @@ def unwrite_trailers(env, lane_dir, member, stdout):
                 return
             state.retip(*moved)
             move_queue_outcome(env, member, dict(member, tip=moved[1]))
-    except (StepFailed, OSError, ValueError):
+    except BaseException:
+        # Whatever ended it, an interrupt included: the queue's file was
+        # not written, or the receipt not moved, so the commit keeps the
+        # id the queue knows it by. The branch first, as moving a ref
+        # writes no new data and so does not fail with a full disk.
         if moved is not None:
-            # The queue's file was not written, or the receipt not moved:
-            # the commit keeps the id both know it by.
-            move_queue_outcome(env, dict(member, tip=moved[1]), member)
-            git_out(2, REVIEW, lane_dir, log, "update-ref", "-m",
-                    "land: the strip of the trailers is undone",
-                    "refs/heads/" + branch, moved[0], moved[1])
+            try:
+                git_out(2, REVIEW, lane_dir, log, "update-ref", "-m",
+                        "land: the strip of the trailers is undone",
+                        "refs/heads/" + branch, moved[0], moved[1])
+            finally:
+                try:
+                    move_queue_outcome(env, dict(member, tip=moved[1]),
+                                       member)
+                except OSError as error:
+                    stdout.write("land: review: the receipt stays at %s: "
+                                 "%s\n" % (moved[1][:12], error))
         raise
     stdout.write("land: review: the tip is %s, was %s: it did not land, and "
                  "is without the Reviewed-By trailers land wrote\n"
@@ -1742,8 +1756,7 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
             try:
                 unwrite_trailers(env, lane_dir, member, stdout)
             except (StepFailed, OSError, ValueError,
-                    review_verdict.RecordError,
-                    subprocess.CalledProcessError) as error:
+                    review_verdict.RecordError) as error:
                 stderr.write("land: the tip keeps its Reviewed-By trailers: "
                              "%s\n" % getattr(error, "why", error))
         return 1

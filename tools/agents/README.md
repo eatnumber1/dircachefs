@@ -1223,6 +1223,9 @@ An attributed construction refusal returns only its named member to the
 author with a receipt and `needs-fix`; unrelated members continue. A valid
 targetless batch diagnostic still permits a split, but cannot blame a
 singleton. Missing or invalid diagnostics stop as infrastructure errors.
+The state files, recovery protocol, batch-size choice and
+remaining trace gap are in
+`docs/plan/notes/merge-queue-design-2026-11-21.md`.
 
 A land that fails on a commit that neither landed nor is still queued
 rewrites the tip without the `Reviewed-By` trailers its step 2 wrote
@@ -1235,11 +1238,8 @@ Nothing is stripped from a commit the queue still holds, from one that
 landed (by its receipt, or by main's history when the receipt is pruned),
 from a branch no longer checked out at the commit, from a commit a land
 refused before queueing it, or after a "queue refused" failure. When the
-strip cannot be recorded, the branch is put back and land says that the tip
-keeps its trailers.
-The state files, recovery protocol, batch-size choice and
-remaining trace gap are in
-`docs/plan/notes/merge-queue-design-2026-11-21.md`.
+strip ends early, by a failure or an interrupt, the branch is put back, then
+the receipt, and land says that the tip keeps its trailers.
 
 **What is main's and what is the branch's (F417).** `<lane>.gate` is the
 persistent detached worktree beside the lane, at origin/main. Main's copies
