@@ -2317,6 +2317,11 @@ label stays free. A relative `--out` is the sender's, made absolute.
 `--answers FILE` puts the file's text into every seat's brief, as the
 author's answers to earlier findings (one it declines and why, an answer to
 a seat's question) for the seat to check: no coordinator carries them.
+With `--answers`, a seat listed as `FIX` is sent too, as
+`FIX ROLE: answers sent to ENTRY, run DIR`: a round that reads the answers
+on the same tree, which
+[review-seat-scheduling](../../docs/rules/process/review-seat-scheduling.md)
+allows. A file that cannot be read as UTF-8 text sends nothing.
 
 A seat is `review_verdict.py seat`, which `send` starts and nobody types.
 `send` gives it the id of the commit it exported (`--commit`), and a seat

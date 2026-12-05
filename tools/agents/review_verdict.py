@@ -1668,14 +1668,30 @@ def seat_brief(role, folder, branch, tip, base, main, previous, answers):
         rules=os.path.join(folder, "rules", SEAT_RULES[role]))
 
 
-def planned_round(repo, directory, folder, args):
+def read_answers(path):
+    """The text of the author's answers in the file `path`, or None when
+    no file is named. OSError when it cannot be opened, RecordError when
+    it is not UTF-8 text."""
+    if path is None:
+        return None
+    with open(path, encoding="utf-8") as f:
+        try:
+            return f.read()
+        except UnicodeDecodeError as error:
+            raise RecordError("%s is not UTF-8 text: %s" % (path, error))
+
+
+def planned_round(repo, directory, folder, args, answered):
     """The round `send` sends for the HEAD of `repo`.
 
     (the tip; what `next` prints, as {role: line} and its last line or
     None; the seats to send, as (role, the commit its latest verdict is on
-    or None); each one's run folder, {role: path}). RecordError for a
-    checkout with uncommitted changes to tracked files, and, when there is
-    a seat to send, for a label whose folders are there already."""
+    and the tip is not, or None); each one's run folder, {role: path}).
+    The seats are those `next` lists as SEND and, when the author has
+    `answered`, those it lists as FIX: a round that reads the answers on
+    the same tree (review-seat-scheduling.md). RecordError for a checkout
+    with uncommitted changes to tracked files, and, when there is a seat
+    to send, for a label whose folders are there already."""
     status, changes = git(repo, "status", "--porcelain",
                           "--untracked-files=no")
     if status != 0:
@@ -1686,8 +1702,11 @@ def planned_round(repo, directory, folder, args):
             "commit, and its verdict is recorded for the lane's tree" % repo)
     tip = resolve(repo, "HEAD", "commit")
     states, waiting = seat_states(repo, directory, tip, args.main)
-    seats = [(role, commit) for role, state, commit in states
-             if state == SEND]
+    sent = (SEND, FIX) if answered else (SEND,)
+    # A seat whose latest verdict is on the tip itself has no difference
+    # to read.
+    seats = [(role, commit if commit != tip else None)
+             for role, state, commit in states if state in sent]
     # Absolute: a seat runs in the lane, where a relative folder of the
     # sender's would be another one.
     runs = {role: os.path.join(os.path.abspath(args.out),
@@ -1747,12 +1766,10 @@ def cmd_send(args, environ, stdout, stderr, spawn):
         return 1
     folder = os.path.join(repo, EXPORT_DIR, args.label)
     try:
-        answers = None
-        if args.answers is not None:
-            with open(args.answers, encoding="utf-8") as f:
-                answers = f.read()
+        answers = read_answers(args.answers)
         tip, lines, last, seats, runs = planned_round(
-            repo, premerge.dashboard_dir(environ), folder, args)
+            repo, premerge.dashboard_dir(environ), folder, args,
+            answers is not None)
         if seats:
             base = exported_base(repo, folder, tip, args.main, seats)
     except (RecordError, OSError) as error:
@@ -1773,8 +1790,12 @@ def cmd_send(args, environ, stdout, stderr, spawn):
             stderr.write("SEND %s: not sent: %s\n" % (role, error))
             code = 1
             continue
-        lines[role] = "SEND %s: sent to %s, run %s" % (
-            role, entry, runs[role])
+        if lines[role].startswith(FIX):
+            lines[role] = "FIX %s: answers sent to %s, run %s" % (
+                role, entry, runs[role])
+        else:
+            lines[role] = "SEND %s: sent to %s, run %s" % (
+                role, entry, runs[role])
 
     said = list(lines.values()) + ([last] if last else [])
     if said:
