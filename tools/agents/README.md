@@ -2310,9 +2310,14 @@ no shell, so before starting them `send` writes what they read to
 `seat.log`, and what foreman.py leaves, `report.md` among them, which the
 author reads; nothing merges the seats' reports. A label is used once: a
 second `send` with it is refused, so a round is not sent twice. A lane with
-uncommitted changes to tracked files is refused.
+uncommitted changes to tracked files is refused. So is a tip that cannot be
+exported whole (git fails, or the tip holds a link that leaves its tree,
+which Python's tarfile "data" filter refuses): nothing is sent and the
+label stays free. A relative `--out` is the sender's, made absolute.
 
-A seat is `review_verdict.py seat`, which `send` starts and nobody types:
+A seat is `review_verdict.py seat`, which `send` starts and nobody types.
+`send` gives it the id of the commit it exported (`--commit`), and a seat
+whose lane is no longer at that commit starts no review. Otherwise it is
 the three steps of the next paragraph in one process, `note-run`, then
 `foreman.py --single --read-only --deciding-review --no-defer` with the
 flags `model_chain.py foreman-args ENTRY` prints, then `record-run`, each

@@ -38,6 +38,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -1563,16 +1564,30 @@ def picked_entry(command, role, environ):
 
 def export_tree(repo, rev, paths, folder):
     """Writes the files of `rev` under `folder`, which it makes: all of
-    them, or those under `paths`. RecordError when git cannot give them."""
+    them, or those under `paths`. RecordError when git cannot give them
+    all, or when one cannot be written under `folder` (tarfile's data
+    filter: a link that leaves it)."""
     os.makedirs(folder)
     archive = subprocess.Popen(
         ["git", "-C", repo, "archive", "--format=tar", rev, "--", *paths],
         stdout=subprocess.PIPE)
-    with archive, tarfile.open(fileobj=archive.stdout, mode="r|") as files:
-        files.extractall(folder, filter="data")
-    if archive.returncode != 0:
-        raise RecordError("git archive %s exited %d in %s" % (
-            rev, archive.returncode, repo))
+    refused = None
+    with archive:
+        try:
+            with tarfile.open(fileobj=archive.stdout, mode="r|") as files:
+                files.extractall(folder, filter="data")
+        except tarfile.TarError as error:
+            # An archive git did not write (it then exits with its own
+            # status), or a member the data filter refuses, such as a
+            # link that leaves the folder.
+            refused = error
+    # A git that fails after whole members leaves a stream tarfile reads
+    # to its end: only the status says that files are missing.
+    if refused is not None or archive.returncode != 0:
+        raise RecordError(
+            "%s cannot be exported from %s: %s (git archive exited %d)" % (
+                rev, repo, refused or "the archive is not whole",
+                archive.returncode))
 
 
 def export_text(repo, path, *args):
@@ -1635,70 +1650,101 @@ def seat_brief(role, folder, branch, tip, base, main, previous):
         rules=os.path.join(folder, "rules", SEAT_RULES[role]))
 
 
+def planned_round(repo, directory, folder, args):
+    """The round `send` sends for the HEAD of `repo`.
+
+    (the tip; what `next` prints, as {role: line} and its last line or
+    None; the seats to send, as (role, the commit its latest verdict is on
+    or None); each one's run folder, {role: path}). RecordError for a
+    checkout with uncommitted changes to tracked files, and, when there is
+    a seat to send, for a label whose folders are there already."""
+    status, changes = git(repo, "status", "--porcelain",
+                          "--untracked-files=no")
+    if status != 0:
+        raise RecordError("git status exited %d in %s" % (status, repo))
+    if changes:
+        raise RecordError(
+            "%s has changes that are not committed: a seat reads the "
+            "commit, and its verdict is recorded for the lane's tree" % repo)
+    tip = resolve(repo, "HEAD", "commit")
+    states, waiting = seat_states(repo, directory, tip, args.main)
+    seats = [(role, commit) for role, state, commit in states
+             if state == SEND]
+    # Absolute: a seat runs in the lane, where a relative folder of the
+    # sender's would be another one.
+    runs = {role: os.path.join(os.path.abspath(args.out),
+                               "%s-%s" % (args.label, role))
+            for role, _ in seats}
+    used = [path for path in [folder, *runs.values()]
+            if os.path.exists(path)]
+    if seats and used:
+        raise RecordError(
+            "label %s was used (%s is there): a round is sent once, so "
+            "name a new label to send another" % (args.label, used[0]))
+    return (tip, seat_lines(states, waiting),
+            merge_line(repo, directory, tip, args.main, states), seats, runs)
+
+
+def exported_base(repo, folder, tip, main, seats):
+    """Exports the round of `seats` into `folder` (export_round) and
+    returns the merge base it is read against. RecordError or OSError
+    when it cannot; the folder is then removed, so that the label of a
+    round that was never sent stays free."""
+    status, base = git(repo, "merge-base", main, tip)
+    if status != 0:
+        raise RecordError("%s and %s have no merge base in %s" % (
+            main, tip, repo))
+    try:
+        export_round(repo, folder, tip, base, main, seats)
+    except (RecordError, OSError):
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    return base
+
+
+def start_seat(args, environ, spawn, repo, tip, role, entry, run, brief):
+    """Starts the seat of `role` on `entry` in a session of its own, which
+    outlives this command: `run` is made, with `brief` and the seat's log
+    in it."""
+    os.makedirs(run)
+    with open(os.path.join(run, BRIEF_FILE), "w", encoding="utf-8") as f:
+        f.write(brief)
+    passed_on = ["--model-chain-cmd", args.model_chain_cmd,
+                 "--foreman-cmd", args.foreman_cmd]
+    if args.wake_cmd:
+        passed_on += ["--wake-cmd", args.wake_cmd]
+    with open(os.path.join(run, SEAT_LOG), "wb") as log:
+        spawn([sys.executable, "-I", os.path.abspath(__file__), "seat",
+               "--repo", repo, "--main", args.main, "--run", run,
+               "--commit", tip, "--role", role, "--entry", entry,
+               "--step", "%s-%s" % (args.label, role), *passed_on],
+              stdin=subprocess.DEVNULL, stdout=log,
+              stderr=subprocess.STDOUT, start_new_session=True,
+              env=environ, cwd=repo)
+
+
 def cmd_send(args, environ, stdout, stderr, spawn):
     repo = checkout_of(args.repo, stderr)
     if repo is None:
         return 1
-    directory = premerge.dashboard_dir(environ)
     folder = os.path.join(repo, EXPORT_DIR, args.label)
     try:
-        status, changes = git(repo, "status", "--porcelain",
-                              "--untracked-files=no")
-        if status != 0:
-            raise RecordError("git status exited %d in %s" % (status, repo))
-        if changes:
-            raise RecordError(
-                "%s has changes that are not committed: a seat reads the "
-                "commit, and its verdict is recorded for the lane's tree" %
-                repo)
-        tip = resolve(repo, "HEAD", "commit")
-        states, waiting = seat_states(repo, directory, tip, args.main)
-        lines = seat_lines(states, waiting)
-        seats = [(role, commit) for role, state, commit in states
-                 if state == SEND]
-        runs = {role: os.path.join(args.out, "%s-%s" % (args.label, role))
-                for role, _ in seats}
+        tip, lines, last, seats, runs = planned_round(
+            repo, premerge.dashboard_dir(environ), folder, args)
         if seats:
-            used = [path for path in [folder, *runs.values()]
-                    if os.path.exists(path)]
-            if used:
-                raise RecordError(
-                    "label %s was used (%s is there): a round is sent "
-                    "once, so name a new label to send another" % (
-                        args.label, used[0]))
-            status, base = git(repo, "merge-base", args.main, tip)
-            if status != 0:
-                raise RecordError("%s and %s have no merge base in %s" % (
-                    args.main, tip, repo))
-            export_round(repo, folder, tip, base, args.main, seats)
+            base = exported_base(repo, folder, tip, args.main, seats)
     except (RecordError, OSError) as error:
         stderr.write("review_verdict: %s\n" % error)
         return 1
 
     _, branch = git(repo, "branch", "--show-current")
-    passed_on = ["--model-chain-cmd", args.model_chain_cmd,
-                 "--foreman-cmd", args.foreman_cmd]
-    if args.wake_cmd:
-        passed_on += ["--wake-cmd", args.wake_cmd]
     code = 0
     for role, previous in seats:
         try:
             entry = picked_entry(args.model_chain_cmd, role, environ)
-            os.makedirs(runs[role])
-            with open(os.path.join(runs[role], BRIEF_FILE), "w",
-                      encoding="utf-8") as f:
-                f.write(seat_brief(role, folder, branch, tip, base,
-                                   args.main, previous))
-            # A session of its own: the seat outlives this command.
-            with open(os.path.join(runs[role], SEAT_LOG), "wb") as log:
-                spawn([sys.executable, "-I", os.path.abspath(__file__),
-                       "seat", "--repo", repo, "--main", args.main,
-                       "--run", runs[role], "--role", role,
-                       "--entry", entry,
-                       "--step", "%s-%s" % (args.label, role), *passed_on],
-                      stdin=subprocess.DEVNULL, stdout=log,
-                      stderr=subprocess.STDOUT, start_new_session=True,
-                      env=environ, cwd=repo)
+            start_seat(args, environ, spawn, repo, tip, role, entry,
+                       runs[role], seat_brief(role, folder, branch, tip,
+                                              base, args.main, previous))
         except (RecordError, OSError) as error:
             lines.pop(role)
             stderr.write("SEND %s: not sent: %s\n" % (role, error))
@@ -1707,7 +1753,6 @@ def cmd_send(args, environ, stdout, stderr, spawn):
         lines[role] = "SEND %s: sent to %s, run %s" % (
             role, entry, runs[role])
 
-    last = merge_line(repo, directory, tip, args.main, states)
     said = list(lines.values()) + ([last] if last else [])
     if said:
         stdout.write("\n".join(said) + "\n")
@@ -1718,8 +1763,15 @@ def cmd_seat(args, environ, stdout, stderr, now):
     repo = checkout_of(args.repo, stderr)
     if repo is None:
         return 1
+    # The seat reads the exports of --commit. A lane that has left it would
+    # end with a record refused (read_run), after a review nobody can use.
+    if resolve(repo, "HEAD", "commit") != args.commit:
+        stderr.write("review_verdict: %s is no longer at %s, the commit "
+                     "this round was sent for: no review starts\n" % (
+                         repo, args.commit))
+        return 1
     code = main(["note-run", "--repo", repo, "--main", args.main,
-                 "--run", args.run, "--commit", "HEAD",
+                 "--run", args.run, "--commit", args.commit,
                  "--role", args.role, "--model", args.entry],
                 environ, stdout, stderr, now)
     if code != 0:
@@ -1822,6 +1874,9 @@ def main(argv, environ=None, stdout=sys.stdout, stderr=sys.stderr,
     seat.add_argument("--run", required=True,
                       help="the run's folder, which holds its %s" %
                       BRIEF_FILE)
+    seat.add_argument("--commit", required=True,
+                      help="the id of the commit whose exports the seat "
+                      "reads, which the checkout must still be at")
     seat.add_argument("--role", required=True, choices=ROLES)
     seat.add_argument("--entry", required=True,
                       help="the chain entry that reviews")
