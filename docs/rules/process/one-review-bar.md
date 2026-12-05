@@ -17,8 +17,10 @@ index_text: One review bar for every path: a model decides a step alone only if 
 dcfs/ and formal/ to a different review bar than the rest of our code? I want
 a high quality bar everywhere."): every step needs a `dcfs-reviewer` round,
 and its deciding round stands only when a MERGE of Opus (recorded as
-`claude-opus-5` or later, with the route `max-` or `agy-` and an effort
-suffix at most, e.g. `max-claude-opus-5-5-high`) or of a model that holds
+`claude-opus-5` or later, with the route `max-`, `agy-` or `api-` and an
+effort suffix at most, e.g. `max-claude-opus-5-5-high`; the bar is per
+model, and a route is how the same model is billed, Main's reading of
+2026-12-05 and not russ's words) or of a model that holds
 status `deciding` for every slice of `docs/plan/slice-screen.tsv` on main
 (tests, errors, facts, evidence) stands for the tree, or of a model that
 `docs/plan/deciding-grants.tsv` on main seats by russ's grant (russ,
