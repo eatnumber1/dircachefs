@@ -2264,6 +2264,12 @@ python3 -I tools/agents/review_verdict.py send --label NAME [--repo LANE] \
     [--main REV] [--out DIR] [--answers FILE] [--wake-cmd CMD]
 ```
 
+`send` also runs as
+`bazel run //tools/agents:review_verdict -- send --repo LANE --label NAME`:
+`bazel run` starts the tool in its runfiles, so `--repo` names the lane, and
+the target declares model_chain.py and foreman.py, which `send` and its
+seats run from beside review_verdict.py.
+
 `record` writes `review/<tree>/<role>-<round>.json` in the dashboard
 directory (`DCFS_DASHBOARD_DIR`, default `~/.cache/dcfs-dashboard`), beside
 `premerge/<tree>.json` and keyed the same way (`premerge.record_path`): the

@@ -1588,7 +1588,14 @@ py_binary(
     srcs = ["review_verdict.py"],
     main = "review_verdict.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":review_verdict_lib"],
+    # `send` and `seat` run model_chain.py (whose pick asks admission) and
+    # foreman.py from beside review_verdict.py.
+    deps = [
+        ":admission_lib",
+        ":foreman_lib",
+        ":model_chain_lib",
+        ":review_verdict_lib",
+    ],
 )
 
 py_test(
