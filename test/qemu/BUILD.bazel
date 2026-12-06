@@ -346,6 +346,7 @@ genrule(
           "$(location @dcfs_llvm//:bin/llvm-objcopy) -O binary " +
           "--only-section=vfs_write_return $(@D)/cost_bpf.o " +
           "$(location cost_bpf_vfs_write_return.bin)",
+    testonly = 1,
     tools = ["@dcfs_llvm//:bin/clang", "@dcfs_llvm//:bin/llvm-objcopy"],
     visibility = ["//visibility:public"],
 )
