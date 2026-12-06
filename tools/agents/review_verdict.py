@@ -74,6 +74,9 @@ MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 ROLES = ("dcfs-reviewer", "dcfs-style-reviewer", "dcfs-fact-checker")
 STYLE_ROLE = "dcfs-style-reviewer"
 DECIDING_ROLE = "dcfs-reviewer"
+# The seats whose review foreman.py takes --deciding-review for: those of
+# model_chain.DECIDING_ROLES that are seats here.
+DECIDING_REVIEWS = (DECIDING_ROLE, STYLE_ROLE)
 # A trailer line: a key of letters, digits and `-`, then the separator
 # (git-interpret-trailers(1): no whitespace before or inside the key, any
 # spaces and tabs after it). A line that starts with whitespace continues
@@ -1573,31 +1576,40 @@ def deciders_wanted(repo, directory, tip, main, states):
     """The seats of `states` (seat_states of `tip`) that only a model
     that may decide alone moves on, and those among them that are DONE.
 
-    The deciding seat is one when its latest verdict passes and is of a
-    model that may not decide alone (may_decide): as SEND, since a second
-    round of such a model would end where its first did, and as DONE once
-    every seat is DONE (a seat that said MERGE is sent nothing before,
-    review-seat-scheduling.md) and the bar refuses what stands for the
-    tree (bar_problem), which a carry or an earlier MERGE of Opus may
-    meet."""
+    The deciding seat is one when its latest verdict passes and the bar
+    refuses what stands for that verdict's tree (bar_refuses), a
+    NITS-FIXED counting as the MERGE it reviewed: as SEND, since a second
+    round of a model that may not decide alone would end where its first
+    did, and as DONE once every seat is DONE (a seat that said MERGE is
+    sent nothing before, review-seat-scheduling.md)."""
     found = seat_verdicts(repo, directory, tip, main).get(DECIDING_ROLE)
     state = {role: state for role, state, _ in states}.get(DECIDING_ROLE)
     if found is None or state not in (SEND, DONE):
         return set(), set()
-    entry = found[1]
-    if entry["verdict"] not in PASSING or may_decide(
-            entry["model"], deciding_slices(repo, main),
-            granted_models(repo, main)):
+    if found[1]["verdict"] not in PASSING:
         return set(), set()
-    if state == SEND:
-        return {DECIDING_ROLE}, set()
+    if state == DONE and any(other != DONE for _, other, _ in states):
+        return set(), set()
+    judged = tip if state == DONE else found[0]
     rounds = rounds_by_role(read_entries(
-        directory, resolve(repo, tip, "tree"))).get(DECIDING_ROLE)
-    if not rounds or any(other != DONE for _, other, _ in states):
+        directory, resolve(repo, judged, "tree"))).get(DECIDING_ROLE)
+    if not rounds or not bar_refuses(repo, directory, main, rounds, judged):
         return set(), set()
-    if bar_problem(repo, directory, main, DECIDING_ROLE, rounds) is None:
-        return set(), set()
-    return {DECIDING_ROLE}, {DECIDING_ROLE}
+    return {DECIDING_ROLE}, {DECIDING_ROLE} if state == DONE else set()
+
+
+def bar_refuses(repo, directory, main, rounds, commit):
+    """Whether the bar refuses what stands for `commit` in the deciding
+    seat's `rounds` (bar_problem). A NITS-FIXED among them that does not
+    stand (standing_merges) is no MERGE the bar refuses: False, unless
+    git could not tell, which is no answer (RecordError)."""
+    try:
+        return bar_problem(repo, directory, main, DECIDING_ROLE, rounds,
+                           commit) is not None
+    except RecordError as error:
+        if premerge.NO_ANSWER in str(error):
+            raise
+        return False
 
 
 # A line of `model_chain.py show` for an entry of a role's chain, as
@@ -1664,26 +1676,30 @@ def export_tree(repo, rev, paths, folder):
     all, or when one cannot be written under `folder` (tarfile's data
     filter: a link that leaves it)."""
     os.makedirs(folder)
-    archive = subprocess.Popen(
-        ["git", "-C", repo, "archive", "--format=tar", rev, "--", *paths],
-        stdout=subprocess.PIPE)
-    refused = None
-    with archive:
-        try:
-            with tarfile.open(fileobj=archive.stdout, mode="r|") as files:
-                files.extractall(folder, filter="data")
-        except tarfile.TarError as error:
-            # An archive git did not write (it then exits with its own
-            # status), or a member the data filter refuses, such as a
-            # link that leaves the folder.
-            refused = error
-    # A git that fails after whole members leaves a stream tarfile reads
-    # to its end: only the status says that files are missing.
-    if refused is not None or archive.returncode != 0:
-        raise RecordError(
-            "%s cannot be exported from %s: %s (git archive exited %d)" % (
-                rev, repo, refused or "the archive is not whole",
-                archive.returncode))
+    try:
+        archive = subprocess.Popen(
+            ["git", "-C", repo, "archive", "--format=tar", rev, "--", *paths],
+            stdout=subprocess.PIPE)
+        refused = None
+        with archive:
+            try:
+                with tarfile.open(fileobj=archive.stdout, mode="r|") as files:
+                    files.extractall(folder, filter="data")
+            except tarfile.TarError as error:
+                # An archive git did not write (it then exits with its own
+                # status), or a member the data filter refuses, such as a
+                # link that leaves the folder.
+                refused = error
+        # A git that fails after whole members leaves a stream tarfile reads
+        # to its end: only the status says that files are missing.
+        if refused is not None or archive.returncode != 0:
+            raise RecordError(
+                "%s cannot be exported from %s: %s (git archive exited %d)" % (
+                    rev, repo, refused or "the archive is not whole",
+                    archive.returncode))
+    except BaseException:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
 
 
 def export_text(repo, path, *args):
@@ -1831,15 +1847,15 @@ def planned_round(repo, directory, folder, args, answered):
 def exported_base(repo, folder, tip, main, seats):
     """Exports the round of `seats` into `folder` (export_round) and
     returns the merge base it is read against. RecordError or OSError
-    when it cannot; the folder is then removed, so that the label of a
-    round that was never sent stays free."""
+    when it cannot; the folder is removed then, and on an interrupt, so
+    that the label of a round that was never sent stays free."""
     status, base = git(repo, "merge-base", main, tip)
     if status != 0:
         raise RecordError("%s and %s have no merge base in %s" % (
             main, tip, repo))
     try:
         export_round(repo, folder, tip, base, main, seats)
-    except (RecordError, OSError):
+    except BaseException:
         shutil.rmtree(folder, ignore_errors=True)
         raise
     return base
@@ -1848,42 +1864,53 @@ def exported_base(repo, folder, tip, main, seats):
 def start_seat(args, environ, spawn, repo, tip, role, entry, run, brief):
     """Starts the seat of `role` on `entry` in a session of its own, which
     outlives this command: `run` is made, with `brief` and the seat's log
-    in it."""
-    os.makedirs(run)
-    with open(os.path.join(run, BRIEF_FILE), "w", encoding="utf-8") as f:
-        f.write(brief)
+    in it, and removed when the seat does not start."""
     passed_on = ["--model-chain-cmd", args.model_chain_cmd,
                  "--foreman-cmd", args.foreman_cmd]
     if args.wake_cmd:
         passed_on += ["--wake-cmd", args.wake_cmd]
-    with open(os.path.join(run, SEAT_LOG), "wb") as log:
-        spawn([sys.executable, "-I", os.path.abspath(__file__), "seat",
-               "--repo", repo, "--main", args.main, "--run", run,
-               "--commit", tip, "--role", role, "--entry", entry,
-               "--step", "%s-%s" % (args.label, role), *passed_on],
-              stdin=subprocess.DEVNULL, stdout=log,
-              stderr=subprocess.STDOUT, start_new_session=True,
-              env=environ, cwd=repo)
-
-
-def cmd_send(args, environ, stdout, stderr, spawn):
-    repo = checkout_of(args.repo, stderr)
-    if repo is None:
-        return 1
-    folder = os.path.join(repo, EXPORT_DIR, args.label)
+    os.makedirs(run)
     try:
-        answers = read_answers(args.answers)
-        tip, lines, last, seats, runs, deciders = planned_round(
-            repo, premerge.dashboard_dir(environ), folder, args,
-            answers is not None)
-        if seats:
-            base = exported_base(repo, folder, tip, args.main, seats)
-    except (RecordError, OSError) as error:
-        stderr.write("review_verdict: %s\n" % error)
-        return 1
+        with open(os.path.join(run, BRIEF_FILE), "w",
+                  encoding="utf-8") as f:
+            f.write(brief)
+        with open(os.path.join(run, SEAT_LOG), "wb") as log:
+            spawn([sys.executable, "-I", os.path.abspath(__file__), "seat",
+                   "--repo", repo, "--main", args.main, "--run", run,
+                   "--commit", tip, "--role", role, "--entry", entry,
+                   "--step", "%s-%s" % (args.label, role), *passed_on],
+                  stdin=subprocess.DEVNULL, stdout=log,
+                  stderr=subprocess.STDOUT, start_new_session=True,
+                  env=environ, cwd=repo)
+    except BaseException:
+        shutil.rmtree(run, ignore_errors=True)
+        raise
 
-    _, branch = git(repo, "branch", "--show-current")
-    code = 0
+
+# A round's label: one file name, which is a folder of EXPORT_DIR and the
+# start of each run folder's name.
+LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+def round_folder(repo, label):
+    """The folder of `repo` the round `label` is exported into.
+    RecordError for a label that is no file name: ".." would name the
+    checkout itself."""
+    if LABEL.fullmatch(label) is None:
+        raise RecordError(
+            "--label %r is no name of a round: a letter or a digit, then "
+            "letters, digits, dots, underscores and hyphens" % label)
+    return os.path.join(repo, EXPORT_DIR, label)
+
+
+def start_seats(args, environ, spawn, repo, folder, plan, stderr):
+    """Starts each seat of the round `plan` (planned_round's, then the
+    merge base, the branch and the answers) and says in the plan's lines
+    where each went. Returns how many did not start, each said on
+    `stderr`; when none started, `folder` is removed, so that the label
+    of a round that was never sent stays free."""
+    tip, lines, _, seats, runs, deciders, base, branch, answers = plan
+    failed = 0
     for role, previous in seats:
         try:
             entry = seat_entry(args, environ, repo, role, deciders)
@@ -1894,17 +1921,41 @@ def cmd_send(args, environ, stdout, stderr, spawn):
         except (RecordError, OSError) as error:
             lines.pop(role)
             stderr.write("SEND %s: not sent: %s\n" % (role, error))
-            code = 1
+            failed += 1
             continue
         said = "SEND %s: sent" % role
         if lines[role].startswith(FIX):
             said = "FIX %s: answers sent" % role
         lines[role] = "%s to %s, run %s" % (said, entry, runs[role])
+    if seats and failed == len(seats):
+        shutil.rmtree(folder, ignore_errors=True)
+    return failed
 
+
+def cmd_send(args, environ, stdout, stderr, spawn):
+    repo = checkout_of(args.repo, stderr)
+    if repo is None:
+        return 1
+    base = None
+    try:
+        folder = round_folder(repo, args.label)
+        answers = read_answers(args.answers)
+        plan = planned_round(repo, premerge.dashboard_dir(environ), folder,
+                             args, answers is not None)
+        tip, lines, last, seats = plan[:4]
+        if seats:
+            base = exported_base(repo, folder, tip, args.main, seats)
+    except (RecordError, OSError) as error:
+        stderr.write("review_verdict: %s\n" % error)
+        return 1
+
+    _, branch = git(repo, "branch", "--show-current")
+    failed = start_seats(args, environ, spawn, repo, folder,
+                         (*plan, base, branch, answers), stderr)
     said = list(lines.values()) + ([last] if last else [])
     if said:
         stdout.write("\n".join(said) + "\n")
-    return code
+    return 1 if failed else 0
 
 
 def cmd_seat(args, environ, stdout, stderr, now):
@@ -1933,30 +1984,45 @@ def cmd_seat(args, environ, stdout, stderr, now):
                  "--run", args.run], environ, stdout, stderr, now)
 
 
+def seat_command(args, environ, repo, stderr):
+    """foreman.py's command for the review of the seat `args` names, or
+    None, said on `stderr`, when model_chain.py gives no flags for its
+    entry."""
+    # A deciding review names its own entry: foreman.py refuses --role
+    # beside --deciding-review, and refuses --deciding-review for a model
+    # of no reviewer chain, which the fact checker's may be.
+    kind, role = [], ["--role", args.role]
+    if args.role in DECIDING_REVIEWS:
+        kind, role = ["--deciding-review"], []
+    flags = run_tool(args.model_chain_cmd,
+                     ["foreman-args", args.entry, *role], environ)
+    if flags.returncode != 0:
+        stderr.write("review_verdict: model_chain.py foreman-args exited "
+                     "%d: %s\n" % (flags.returncode,
+                                   " ".join(flags.stderr.split())))
+        return None
+    # --no-defer: a deferred launch would be run again by a sweep, with
+    # nobody left to record its verdict. A refusal is this seat's end, and
+    # a later `send` under a new label sends the seat again.
+    # --detached-run: the seat is in a session of its own (start_seat),
+    # and without the flag foreman.py refuses a run whose environment
+    # names a foreman session, as the turn that ran `send` does.
+    command = shlex.split(args.foreman_cmd) + [
+        "--single", "--read-only", "--no-defer", "--detached-run", *kind,
+        *flags.stdout.split(), "--out", args.run]
+    if args.wake_cmd:
+        command += ["--wake-cmd", args.wake_cmd]
+    return command + [args.step, repo, os.path.join(args.run, BRIEF_FILE)]
+
+
 def seat_review(args, environ, repo, stderr):
     """Runs the review of the seat `args` names, by foreman.py in `repo`,
     which leaves report.md in the run's folder. The status to end the
     seat with: 0 for a review that finished, else what failed is said on
     `stderr`."""
-    # Without --role: foreman-args would add foreman's --role, which
-    # foreman.py refuses beside --deciding-review (a deciding review names
-    # its own entry).
-    flags = run_tool(args.model_chain_cmd, ["foreman-args", args.entry],
-                     environ)
-    if flags.returncode != 0:
-        stderr.write("review_verdict: model_chain.py foreman-args exited "
-                     "%d: %s\n" % (flags.returncode,
-                                   " ".join(flags.stderr.split())))
+    command = seat_command(args, environ, repo, stderr)
+    if command is None:
         return 1
-    # --no-defer: a deferred launch would be run again by a sweep, with
-    # nobody left to record its verdict. A refusal is this seat's end, and
-    # a later `send` under a new label sends the seat again.
-    command = shlex.split(args.foreman_cmd) + [
-        "--single", "--read-only", "--deciding-review", "--no-defer",
-        *flags.stdout.split(), "--out", args.run]
-    if args.wake_cmd:
-        command += ["--wake-cmd", args.wake_cmd]
-    command += [args.step, repo, os.path.join(args.run, BRIEF_FILE)]
     try:
         status = subprocess.run(command, env=environ, cwd=repo,
                                 check=False).returncode

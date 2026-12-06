@@ -2300,7 +2300,8 @@ entry, writes the seat's brief, and starts the seat in a session of its own;
 it prints `SEND ROLE: sent to ENTRY, run DIR` for each, and for the other
 seats the line `next` prints. A MERGE of a model that may not decide a step
 alone (`docs/rules/process/one-review-bar.md`) is followed by a review of
-one that may: when that is the deciding seat's latest verdict, and the seat
+one that may: when that is the deciding seat's latest verdict (a NITS-FIXED
+counts as the MERGE it reviewed, whatever model wrote it), and the seat
 is `SEND`, or `DONE`, once every seat is `DONE`, with a bar that refuses
 the tree (a seat that said MERGE is sent nothing before then,
 `docs/rules/process/review-seat-scheduling.md`), `send` sends the seat
@@ -2317,8 +2318,12 @@ no shell, so before starting them `send` writes what they read to
 (the diff since the commit that verdict is on). Each run's folder is
 `NAME-ROLE` under `--out` (default `~/.cache/dcfs/foreman-runs`): `brief.md`,
 `seat.log`, and what foreman.py leaves, `report.md` among them, which the
-author reads; nothing merges the seats' reports. A label is used once: a
-second `send` with it is refused, so a round is not sent twice. A lane with
+author reads; nothing merges the seats' reports. A label is one file name
+(a letter or a digit, then letters, digits, dots, underscores and hyphens),
+and is used once: a second `send` with it is refused, so a round is not
+sent twice. A round of which no seat started (no model, or the seat's
+process could not start) leaves no folder, and its label stays free. A lane
+with
 uncommitted changes to tracked files is refused. So is a tip that cannot be
 exported whole (git fails, or the tip holds a link that leaves its tree,
 which Python's tarfile "data" filter refuses): nothing is sent and the
@@ -2336,11 +2341,16 @@ A seat is `review_verdict.py seat`, which `send` starts and nobody types.
 `send` gives it the id of the commit it exported (`--commit`), and a seat
 whose lane is no longer at that commit starts no review. Otherwise it is
 the three steps of the next paragraph in one process, `note-run`, then
-`foreman.py --single --read-only --deciding-review --no-defer` with the
-flags `model_chain.py foreman-args ENTRY` prints, then `record-run`, each
-only when the one before exited 0. `--no-defer`: a deferred launch would be
-run again by a sweep with nobody left to record its verdict, so a refused
-review ends the seat, and a `send` under a new label sends it again.
+`foreman.py --single --read-only --no-defer --detached-run --deciding-review`
+with the flags `model_chain.py foreman-args ENTRY` prints, then
+`record-run`, each only when the one before exited 0. A fact check is no
+deciding review: its seat runs without `--deciding-review`, with the flags
+of `foreman-args ENTRY --role dcfs-fact-checker`. `--no-defer`: a deferred
+launch would be run again by a sweep with nobody left to record its
+verdict, so a refused review ends the seat, and a `send` under a new label
+sends it again. `--detached-run`: the seat is in a session of its own, and
+foreman.py refuses a run without it when a foreman session's turn ran
+`send`.
 `--wake-cmd` is passed to foreman.py. Not sent by `send`, as `next` does
 not list them: a rules review and a first fact check.
 

@@ -1166,7 +1166,8 @@ def read_cost_facts(path, role):
 
 def explain_lines(role_name, role, choice, excluded, source):
     """The lines `pick --explain` prints after the entry: the figures of
-    every entry of the chain, in order, and why the winner won."""
+    every entry of the chain that was a candidate, in order, and why the
+    winner won."""
     if role.tiers is None:
         head = "no tiers declared"
     else:
@@ -1176,7 +1177,8 @@ def explain_lines(role_name, role, choice, excluded, source):
     for model in role.models:
         if model in excluded:
             lines.append(f"  {model}: excluded ({excluded[model]})")
-        else:
+        elif model in rows:
+            # An entry --only left out is in neither.
             lines.append("  " + pick_cost.row_text(rows[model]))
     lines.append(f"  chosen {choice.entry}: {choice.why}")
     return lines
