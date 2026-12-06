@@ -3389,6 +3389,84 @@ class LandTest(LandFixture):
         self.assertEqual(git(self.lane, "log", "-1", "--format=%s"),
                          "1.2: meanwhile")
 
+    def test_an_undo_refused_with_no_log_to_write_still_says_so(self):
+        # The undo's update-ref is refused (a commit on top) and the
+        # step's log cannot be written either: the log's failure must not
+        # stand in for git's, or land says the tip keeps its trailers.
+        log = os.path.join(self.lane, land.STEP_LOG % land.REVIEW)
+        calls = []
+
+        def fails_after_a_commit(env, member, renamed):
+            calls.append(renamed["tip"])
+            if len(calls) == 1:
+                commit(self.lane, "1.2: meanwhile", name="meanwhile")
+                os.chmod(log, 0o400)
+                self.addCleanup(os.chmod, log, 0o600)
+                raise OSError("no space left")
+
+        with mock.patch.object(land, "move_queue_outcome",
+                               fails_after_a_commit):
+            code, out, err = self.eject_own_member()
+
+        self.assertEqual(code, 1)
+        self.assertNotIn("keeps its Reviewed-By trailers", err)
+        self.assertIn("land: the strip of the trailers was not undone", err)
+
+    def test_an_undo_of_a_strip_runs_under_the_queues_lock(self):
+        # No admission may see the branch at the stripped id while the
+        # queue knows the other one.
+        undo, move = land.undo_strip, land.move_queue_outcome
+        held, calls = [], []
+
+        def refused_once(env, member, renamed):
+            calls.append(renamed["tip"])
+            if len(calls) == 1:
+                raise OSError("no space left")
+            move(env, member, renamed)
+
+        def probing(*args):
+            with open(self.env.path("lock"), "a", encoding="utf-8") as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    held.append(True)
+            return undo(*args)
+
+        with mock.patch.object(land, "move_queue_outcome", refused_once), \
+                mock.patch.object(land, "undo_strip", probing):
+            code, out, err = self.eject_own_member()
+
+        self.assertIn("land: the tip keeps its Reviewed-By trailers", err)
+        self.assertEqual(held, [True])
+
+    def test_an_interrupt_after_the_queue_is_written_undoes_nothing(self):
+        # The queue's file holds the stripped id: putting the branch and
+        # the receipt back would leave the queue knowing a commit the
+        # branch is not at, and a retry of the old one unrefused.
+        move, write_json = land.move_queue_outcome, land.premerge.write_json
+        moved = []
+
+        def noted(env, member, renamed):
+            move(env, member, renamed)
+            moved.append(renamed["tip"])
+
+        def then_interrupted(path, value):
+            write_json(path, value)
+            if moved and path == self.env.path(land.QUEUE_RECORD):
+                raise KeyboardInterrupt
+
+        with mock.patch.object(land, "move_queue_outcome", noted), \
+                mock.patch.object(land.premerge, "write_json",
+                                  then_interrupted), \
+                self.assertRaises(KeyboardInterrupt):
+            self.eject_own_member()
+
+        self.assertEqual(git(self.lane, "rev-parse", "HEAD"), moved[0])
+        self.assertEqual(self.ejected_tip(), moved[0])
+        self.assertEqual(
+            sorted(os.listdir(self.env.path("merge_queue_results"))),
+            [moved[0] + ".json", moved[0] + ".log"])
+
     def test_a_receipt_that_cannot_be_written_anew_stays_whole(self):
         # The new receipt is written before the log moves: a failure
         # leaves the old receipt beside the log it names.

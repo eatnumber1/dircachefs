@@ -1,0 +1,72 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=presubmit --test_output=errors //tools/agents:land_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-103
+code: 49323caf4-plus-tests
+exit: 3
+date: 2026-12-06T11:22:35Z
+---
+INFO: Invocation ID: 0cda4d56-b69a-421a-8fb0-fb33bd391cb4
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:land_test (0 packages loaded, 9 targets configured).
+[10 / 11] Testing //tools/agents:land_test; 1s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 11s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 41s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 101s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 124s disk-cache, linux-sandbox
+FAIL: //tools/agents:land_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log)
+INFO: From Testing //tools/agents:land_test:
+==================== Test output for //tools/agents:land_test:
+............................................................................................F...FF..........................................................................................
+======================================================================
+FAIL: test_an_interrupt_after_the_queue_is_written_undoes_nothing (__main__.LandTest.test_an_interrupt_after_the_queue_is_written_undoes_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/sandbox/linux-sandbox/29/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 3392, in test_an_interrupt_after_the_queue_is_written_undoes_nothing
+    self.assertEqual(git(self.lane, "rev-parse", "HEAD"), moved[0])
+AssertionError: 'f730999963aa0609d50a6a3aab8f8281aecabf93' != '6e60beb11c7e5e3181d67d0956c20d14f9e3fffb'
+- f730999963aa0609d50a6a3aab8f8281aecabf93
++ 6e60beb11c7e5e3181d67d0956c20d14f9e3fffb
+
+
+======================================================================
+FAIL: test_an_undo_of_a_strip_runs_under_the_queues_lock (__main__.LandTest.test_an_undo_of_a_strip_runs_under_the_queues_lock)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/sandbox/linux-sandbox/29/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 3368, in test_an_undo_of_a_strip_runs_under_the_queues_lock
+    self.assertEqual(held, [True])
+AssertionError: Lists differ: [] != [True]
+
+Second list contains 1 additional elements.
+First extra element 0:
+True
+
+- []
++ [True]
+
+======================================================================
+FAIL: test_an_undo_refused_with_no_log_to_write_still_says_so (__main__.LandTest.test_an_undo_refused_with_no_log_to_write_still_says_so)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/sandbox/linux-sandbox/29/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 3340, in test_an_undo_refused_with_no_log_to_write_still_says_so
+    self.assertNotIn("keeps its Reviewed-By trailers", err)
+AssertionError: 'keeps its Reviewed-By trailers' unexpectedly found in "land: step 3 (presubmit) failed: step-1 failed //pkg:broken; log /tmp/tmpfv8g0x06/Sources/dircachefs/lanes/lane-3/.review/land-queue-failure.log\n/tmp/tmpfv8g0x06/Sources/dircachefs/lanes/lane-3/.git\n$ git checkout -q --force --detach origin/main\n$ python3 -I /tmp/tmpfv8g0x06/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel test --config=presubmit //... --ui_event_filters=+info,+stdout,+stderr,+fail --test_output=errors\n//pkg:broken FAILED\n$ git fetch --quiet origin\n$ git rev-parse origin/main\n70052d1383623e3200fdb723bae15058640d1b42\n$ git worktree prune\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/tmp/tmpfv8g0x06/Sources/dircachefs/lanes/lane-3\n/tmp/tmpfv8g0x06/Sources/dircachefs/lanes/lane-3/.git\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/tmp/tmpfv8g0x06/Sources/dircachefs/lanes/lane-3.gate\n/tmp/tmpfv8g0x06/Sources/dircachefs/lanes/lane-3/.git\n$ git checkout -q --force --detach origin/main\n$ git status --porcelain\n$ git symbolic-ref --short HEAD\nstep-1\n$ git rev-parse --verify refs/heads/step-1\n9fc3ac379be2437c1d62986e051aacad59046d68\nland: the tip keeps its Reviewed-By trailers: [Errno 13] Permission denied: '/tmp/tmpfv8g0x06/Sources/dircachefs/lanes/lane-3/.review/land-review.log'\n"
+
+----------------------------------------------------------------------
+Ran 188 tests in 124.342s
+
+FAILED (failures=3)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:land_test up-to-date:
+  bazel-bin/tools/agents/land_test
+INFO: Elapsed time: 125.674s, Critical Path: 125.13s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:land_test                                                 FAILED in 125.0s
+  /home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
