@@ -109,28 +109,33 @@ CHECK = "check"
 MERGE = "merge"
 
 
-@contextlib.contextmanager
-def queue_transaction(env, batch_size):
-    """Read/modify/write admissions under the existing dashboard lock.
+def read_queue(env, batch_size):
+    """The queue's state as its file holds it, read under the dashboard
+    lock by its caller.
 
     A missing file is Init; corrupt or unreadable state is no answer.
     Loading does not perform Restart: ordinary Enqueue callers must not
     discard another runner's current test or its split level.
     """
-    initial = merge_queue.QueueState(batch_size)
+    try:
+        with open(env.path(QUEUE_RECORD), encoding="utf-8") as source:
+            record = json.load(source)
+    except FileNotFoundError:
+        return merge_queue.QueueState(batch_size)
+    state = merge_queue.QueueState.from_record(record)
+    if state.batch_size != batch_size:
+        raise ValueError("persisted merge queue batch size differs")
+    return state
+
+
+@contextlib.contextmanager
+def queue_transaction(env, batch_size):
+    """Read/modify/write admissions under the existing dashboard lock
+    (read_queue)."""
     with dashboard_lanes.lock(env):
-        path = env.path(QUEUE_RECORD)
-        try:
-            with open(path, encoding="utf-8") as source:
-                record = json.load(source)
-        except FileNotFoundError:
-            state = initial
-        else:
-            state = merge_queue.QueueState.from_record(record)
-            if state.batch_size != batch_size:
-                raise ValueError("persisted merge queue batch size differs")
+        state = read_queue(env, batch_size)
         yield state
-        premerge.write_json(path, state.record())
+        premerge.write_json(env.path(QUEUE_RECORD), state.record())
 
 
 def queue_outcome_path(env, member):
@@ -1349,61 +1354,79 @@ def unwrite_trailers(env, lane_dir, member, stdout):
     while the queue holds the commit, which it knows by this id; when it
     landed, which its receipt says or, a receipt being pruned, main's
     history as just fetched; or when the branch is no longer checked out
-    at it.
+    at it (strip_is_due).
 
     The queue's entry of an ejected commit and its receipt follow it to
     the new id, so that a retry with nothing changed is refused as before.
-    The whole is under the queue's lock: no admission sees the commit
-    between its two ids. The branch, the entry and the receipt change
-    together: when the strip ends early, by a failure or an interrupt, the
-    branch is put back, then the receipt, and what ended it is raised, for
-    land to say that the tip keeps its trailers. A branch that cannot be
-    put back (it moved on, or its ref cannot be written) raises
-    StripNotUndone in its place, and land says that; a receipt that cannot
-    be put back is said on `stdout`. An interrupt inside rewrite_tip, after
-    its ref moved and before it returned, is not undone."""
+    The whole, its undo included, is under the queue's lock: no admission
+    sees the commit between its two ids. A strip that ends early, by a
+    failure or an interrupt, before the queue's file holds the new id is
+    undone (restore_strip) and what ended it is raised. An interrupt
+    inside rewrite_tip, after its ref moved and before it returned, is not
+    undone."""
     log = os.path.join(lane_dir, STEP_LOG % REVIEW)
-    branch, tip = member["branch"], member["tip"]
     git_out(2, REVIEW, lane_dir, log, "fetch", "--quiet", "origin")
-    moved = None
-    try:
-        with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
-            receipt = queue_outcome(env, member)
-            if (member in state.waiting or (receipt and receipt.get("ok"))
-                    or tip_is_landed(lane_dir, tip, "origin/main", log)):
-                return
-            on = run_git(lane_dir, log, "a", "symbolic-ref", "--short",
-                         "HEAD")
-            if on.returncode != 0 or on.stdout.strip() != branch:
-                return
-            if git_out(2, REVIEW, lane_dir, log, "rev-parse",
-                       "HEAD").strip() != tip:
-                return
-            moved = retrailer_tip(2, REVIEW, lane_dir, log, branch, [])
-            if moved is None:
-                return
+    with dashboard_lanes.lock(env):
+        state = read_queue(env, QUEUE_BATCH_SIZE)
+        if not strip_is_due(env, lane_dir, member, state, log):
+            return
+        moved = retrailer_tip(2, REVIEW, lane_dir, log, member["branch"], [])
+        if moved is None:
+            return
+        try:
             state.retip(*moved)
             move_queue_outcome(env, member, dict(member, tip=moved[1]))
-    except BaseException:
-        # Whatever ended it, an interrupt included: the queue's file was
-        # not written, or the receipt not moved, so the queue knows the
-        # commit by its old id. The branch first, as it is what land's
-        # message is about; the receipt goes back whether or not the
-        # branch did, since the queue's entry names the old id.
-        if moved is not None:
-            try:
-                undo_strip(lane_dir, log, branch, moved)
-            finally:
-                try:
-                    move_queue_outcome(env, dict(member, tip=moved[1]),
-                                       member)
-                except OSError as error:
-                    stdout.write("land: review: the receipt stays at %s: "
-                                 "%s\n" % (moved[1][:12], error))
-        raise
+            premerge.write_json(env.path(QUEUE_RECORD), state.record())
+        except BaseException:
+            if not queue_names(env, moved[1]):
+                restore_strip(env, lane_dir, log, member, moved, stdout)
+            raise
     stdout.write("land: review: the tip is %s, was %s: it did not land, and "
                  "is without the Reviewed-By trailers land wrote\n"
                  % (moved[1][:12], moved[0][:12]))
+
+
+def strip_is_due(env, lane_dir, member, state, log):
+    """Whether unwrite_trailers strips `member`'s tip: the queue (`state`)
+    does not hold it, it did not land, and its branch is checked out at
+    it."""
+    receipt = queue_outcome(env, member)
+    if (member in state.waiting or (receipt and receipt.get("ok"))
+            or tip_is_landed(lane_dir, member["tip"], "origin/main", log)):
+        return False
+    on = run_git(lane_dir, log, "a", "symbolic-ref", "--short", "HEAD")
+    if on.returncode != 0 or on.stdout.strip() != member["branch"]:
+        return False
+    return git_out(2, REVIEW, lane_dir, log, "rev-parse",
+                   "HEAD").strip() == member["tip"]
+
+
+def queue_names(env, tip):
+    """Whether the queue's file holds `tip` as an ejected commit. A file
+    that cannot be read holds nothing: its write did not finish."""
+    try:
+        with open(env.path(QUEUE_RECORD), encoding="utf-8") as source:
+            ejected = json.load(source)["ejected"]
+        return any(entry["tip"] == tip for entry in ejected)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def restore_strip(env, lane_dir, log, member, moved, stdout):
+    """Undoes a strip that ended before the queue's file held the new
+    id, so that the queue knows the commit by its old one: the branch
+    first (undo_strip), as it is what land's message is about, then the
+    receipt, which goes back whether or not the branch did, since the
+    queue's entry names the old id. A branch that cannot be put back
+    raises StripNotUndone; a receipt that cannot is said on `stdout`."""
+    try:
+        undo_strip(lane_dir, log, member["branch"], moved)
+    finally:
+        try:
+            move_queue_outcome(env, dict(member, tip=moved[1]), member)
+        except OSError as error:
+            stdout.write("land: review: the receipt stays at %s: %s\n" % (
+                moved[1][:12], error))
 
 
 class StripNotUndone(StepFailed):
@@ -1415,16 +1438,29 @@ def undo_strip(lane_dir, log, branch, moved):
     """Puts `branch` back from the stripped commit to the one with its
     trailers, `moved` being (that one, the stripped one). StripNotUndone
     when git refuses, as it does when the branch has moved on since or
-    the ref cannot be written."""
+    the ref cannot be written, or cannot be run. The command and what
+    git said go to the step's `log` when that can be written; a log that
+    cannot hides neither git's refusal nor what ended the strip."""
+    args = ["update-ref", "-m", "land: the strip of the trailers is undone",
+            "refs/heads/" + branch, moved[0], moved[1]]
     try:
-        git_out(2, REVIEW, lane_dir, log, "update-ref", "-m",
-                "land: the strip of the trailers is undone",
-                "refs/heads/" + branch, moved[0], moved[1])
-    except StepFailed as failed:
+        result = subprocess.run(["git", *args], cwd=lane_dir,
+                                capture_output=True, text=True, check=False)
+        why = result.stderr.strip() or status_why(result.returncode)
+        refused, said = result.returncode != 0, result.stderr
+    except OSError as error:
+        why = said = "git did not run: %s" % error
+        refused = True
+    try:
+        with open(log, "a", encoding="utf-8") as record:
+            record.write("$ git %s\n%s" % (" ".join(args), said))
+    except OSError:
+        pass
+    if refused:
         raise StripNotUndone(
             2, REVIEW, "the branch is no longer at %s, or could not be "
             "moved back to %s, which is the id the queue knows: %s" % (
-                moved[1][:12], moved[0][:12], failed.why), log)
+                moved[1][:12], moved[0][:12], why), log)
 
 
 def run_presubmit(number, name, lane_dir, log_path):

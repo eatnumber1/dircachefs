@@ -1238,11 +1238,13 @@ Nothing is stripped from a commit the queue still holds, from one that
 landed (by its receipt, or by main's history when the receipt is pruned),
 from a branch no longer checked out at the commit, from a commit a land
 refused before queueing it, or after a "queue refused" failure. When the
-strip ends early, by a failure or an interrupt, the branch is put back, then
-the receipt, and land says that the tip keeps its trailers. When git will
-not move the branch back (it has moved on since, or its ref cannot be
-written), land says instead that the strip was not undone and which id the
-queue knows.
+strip ends early, by a failure or an interrupt, before the queue's file
+holds the new id, the branch is put back, then the receipt, still under the
+queue's lock, and land says that the tip keeps its trailers; once the file
+holds the new id nothing is put back. When git will not move the branch
+back (it has moved on since, its ref cannot be written, or git cannot run),
+land says instead that the strip was not undone and which id the queue
+knows, whether or not the step's log could be written.
 
 **What is main's and what is the branch's (F417).** `<lane>.gate` is the
 persistent detached worktree beside the lane, at origin/main. Main's copies
