@@ -596,8 +596,28 @@ def start_queue_batch(env, owner, base, log):
         return state.start_test(base)
 
 
+def runner_wait_line(env):
+    """What a land says before it waits for the queue's runner: the batch
+    the runner tests, and what becomes of this land's commit if the land
+    ends while it waits (F1384)."""
+    with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
+        current = state.current
+    tested = "no batch yet"
+    if current is not None:
+        tested = "the batch of %s on %s" % (
+            ", ".join("lane-%s %s" % (member["lane"], member["branch"])
+                      for member in current["members"]),
+            current["base"][:12])
+    return ("land: waiting for the queue's runner, another land: it tests "
+            "%s. This land's commit stays queued if this land ends, and "
+            "lands with its batch: run land again only with the tip "
+            "unchanged\n" % tested)
+
+
 def drain_queue(env, owner, stdout, flock):
     """One exclusive runner; each iteration is a model action, not a retry.
+    A land that finds another runner says what it waits for
+    (runner_wait_line) and waits for the runner's lock.
 
     StartTest/Apply/Invalidate consume a batch snapshot. Infrastructure and
     no-answer statuses stop the runner. Reject (a presubmit failure naming a
@@ -608,7 +628,12 @@ def drain_queue(env, owner, stdout, flock):
     os.makedirs(env.dashboard_dir, exist_ok=True)
     runner = env.path("merge_queue.runner.lock")
     with open(runner, "a", encoding="utf-8") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            stdout.write(runner_wait_line(env))
+            stdout.flush()
+            fcntl.flock(handle, fcntl.LOCK_EX)
         journal = env.path("merge_queue_landing.json")
         log = os.path.join(owner, STEP_LOG % PRESUBMIT)
         restart_queue(env, owner, journal, log)

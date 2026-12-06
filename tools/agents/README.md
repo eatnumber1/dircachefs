@@ -1135,6 +1135,17 @@ Each step's commands write both streams to
 command, as `> .review/land-NAME.log 2>&1` writes; that is the evidence
 a failure quotes. There are no model calls, timers, polling or infrastructure
 retry loops. Queue iterations are the actions of `formal/merge_queue.tla`.
+A land whose commit another land's batch holds waits for that runner's lock
+(`merge_queue.runner.lock`), for as long as the batch's presubmit takes,
+which is hours for a full tree. Before it waits it prints a line that starts
+`land: waiting for the queue's runner` and names the members and the base of
+the batch under test (F1384). A land that ends while it
+waits (a caller's limit, a closed session) loses nothing: its commit stays
+queued and the runner lands it with its batch, and its receipt says how it
+ended. Run land again only with the tip unchanged, which joins the wait
+again; a new tip replaces the queued one and the batch under test is tested
+again from the start
+([land runs detached](../../docs/rules/process/land-runs-detached.md)).
 The runner never pushes. Only pre-admission staleness rebases the author;
 after admission, integration never rewrites that frozen reviewed source.
 
