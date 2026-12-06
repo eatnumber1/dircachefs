@@ -1,0 +1,54 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=presubmit --test_output=errors //tools/agents:land_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-113
+code: cfe36ab62-plus-tests
+exit: 3
+date: 2026-12-06T13:21:53Z
+---
+INFO: Invocation ID: 69ce9655-a397-49af-8bc4-6df86d955570
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:land_test (3 packages loaded, 45 targets configured).
+[10 / 11] Testing //tools/agents:land_test; 1s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 11s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 41s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:land_test; 98s disk-cache, linux-sandbox
+FAIL: //tools/agents:land_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/470ea5809254531c3d7740719b9be4ae/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log)
+INFO: From Testing //tools/agents:land_test:
+==================== Test output for //tools/agents:land_test:
+...............................................F..................................E..........................................................................................
+======================================================================
+ERROR: test_a_waiting_land_names_the_batch_under_test (__main__.LandTest.test_a_waiting_land_names_the_batch_under_test)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/470ea5809254531c3d7740719b9be4ae/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 2971, in test_a_waiting_land_names_the_batch_under_test
+    land.runner_wait_line(self.env),
+    ^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'land' has no attribute 'runner_wait_line'
+
+======================================================================
+FAIL: test_a_land_that_waits_for_the_runner_says_what_it_waits_for (__main__.LandTest.test_a_land_that_waits_for_the_runner_says_what_it_waits_for)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/470ea5809254531c3d7740719b9be4ae/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 2958, in test_a_land_that_waits_for_the_runner_says_what_it_waits_for
+    self.assertIn(
+AssertionError: "land: waiting for the queue's runner, another land: it tests no batch yet. This land's commit stays queued if this land ends, and lands with its batch: run land again only with the tip unchanged\n" not found in 'land: step 1 (ancestor) started\nland: step 1 (ancestor) done in 0.0s\nland: step 2 (review) started\nland: review: Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)\nland: review: Reviewed-By: claude-opus-5-5 (dcfs-style-reviewer, MERGE)\nland: review: the tip is 45b80477c905, was 6042d874a074 (tree 7ffa1f3c36ca kept)\nland: step 2 (review) done in 0.0s\nland: step 3 (presubmit) started\nland: step 3 (presubmit) done in 0.1s\nland: step 4 (check) started\nland: step 4 (check) done in 0.2s\nland: step 5 (merge) started\nland: step 5 (merge) done in 0.2s\nland: held the land lock for 0.4s\nmerged step-1 of lane-3 into main: aaaaaaaa..bbbbbbbb (2 commits)\n'
+
+----------------------------------------------------------------------
+Ran 173 tests in 98.020s
+
+FAILED (failures=1, errors=1)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:land_test up-to-date:
+  bazel-bin/tools/agents/land_test
+INFO: Elapsed time: 99.920s, Critical Path: 99.21s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:land_test                                                 FAILED in 98.6s
+  /home/russ/.cache/bazel/_bazel_russ/470ea5809254531c3d7740719b9be4ae/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

@@ -2931,6 +2931,49 @@ class LandTest(LandFixture):
         self.assertEqual([call["argv"] for call in self.ran()],
                          [self.PRESUBMIT, self.CHECK, self.MERGE])
 
+    def test_a_land_that_waits_for_the_runner_says_what_it_waits_for(self):
+        # F1384: a land whose commit another land's batch holds waited on
+        # the runner's lock for hours and printed nothing, and was taken
+        # for hung.
+        runner = self.env.path("merge_queue.runner.lock")
+        os.makedirs(os.path.dirname(runner), exist_ok=True)
+        other = open(runner, "a", encoding="utf-8")
+        self.addCleanup(other.close)
+        fcntl.flock(other.fileno(), fcntl.LOCK_EX)
+        real = fcntl.flock
+
+        def flock(fd, how):
+            # The land's blocking call for the runner's lock: the other
+            # runner ends, then the call blocks in the kernel.
+            name = os.readlink("/proc/self/fd/%d" % (
+                fd if isinstance(fd, int) else fd.fileno()))
+            if name == runner and how == fcntl.LOCK_EX:
+                real(other.fileno(), fcntl.LOCK_UN)
+            return real(fd, how)
+
+        with mock.patch.object(land.fcntl, "flock", flock):
+            code, out, err = self.land()
+
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertIn(
+            "land: waiting for the queue's runner, another land: it tests "
+            "no batch yet. This land's commit stays queued if this land "
+            "ends, and lands with its batch: run land again only with the "
+            "tip unchanged\n", out)
+
+    def test_a_waiting_land_names_the_batch_under_test(self):
+        tip = "a" * 40
+        with land.queue_transaction(self.env, land.QUEUE_BATCH_SIZE) as state:
+            state.enqueue("70", "step-9", tip)
+            state.start_test("b" * 40)
+
+        self.assertEqual(
+            land.runner_wait_line(self.env),
+            "land: waiting for the queue's runner, another land: it tests "
+            "the batch of lane-70 step-9 on bbbbbbbbbbbb. This land's "
+            "commit stays queued if this land ends, and lands with its "
+            "batch: run land again only with the tip unchanged\n")
+
     def test_a_failure_shows_the_last_20_lines_of_the_log(self):
         code, out, err = self.land(fail="presubmit", lines=30)
 
