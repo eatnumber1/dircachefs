@@ -47,10 +47,11 @@ the wording quoted.
 - **7 CI inputs:** the four `actions/*` (MIT), osv-scanner's action and
   Bazelisk (Apache-2.0), the runner images (unverified).
 - **No GPL-only code is linked into dcfs** (only GPL-with-syscall-note
-  headers, compile time); `//tools:gpl_link_test` fails the build if a GPL or
-  AGPL label reaches a shipped binary's link inputs. Three LGPL-2.1 libraries
-  are (libfuse, libnuma, and glibc in `main_static`), which is what a shipped
-  binary has to deal with.
+  headers, compile time); `//tools:gpl_link_test` fails the build if an AGPL
+  label, or a GPL or LGPL one that `tools/licenses_violations.txt` does not
+  list, reaches a shipped binary's link inputs. Three LGPL-2.1 libraries are
+  linked (libfuse, libnuma, and glibc, static in the binaries that ledger
+  lists), which is what a shipped binary has to deal with.
 - **Three open questions** are at the end; the three the no-linking ruling
   settled are noted there too.
 
