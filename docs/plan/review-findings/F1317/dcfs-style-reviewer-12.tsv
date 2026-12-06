@@ -1,0 +1,5 @@
+2026-12-04	F1317	12	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	docs		docs/rules/process/test-weakening.md:83	the pynfs bullet made a .bzl file under third_party/pynfs/ a member while the BUILD bullet makes it one only through its test targets	no	fixed 3880594d5
+2026-12-04	F1317	12	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	docs		docs/rules/process/test-weakening.md:84	"row F1131" cites a row that does not exist; F1131 is a step (also F1317.tsv, F1323.tsv and f568895e0's message)	no	fixed 3880594d5
+2026-12-04	F1317	12	dcfs-style-reviewer/claude-sonnet-5-5/default	remark	docs		docs/plan/review-findings/F1317/	rw11's three style findings have no ledger rows yet	no	noted
+2026-12-04	F1317	12	dcfs-style-reviewer/claude-sonnet-5-5/default	remark	docs		docs/plan/process.md:684	the generated file is stale at f568895e0 and current from 8339f7054	no	noted
+2026-12-04	F1317	12	dcfs-style-reviewer/claude-sonnet-5-5/default	remark	commit-hygiene		f568895e0	"Main now holds", opening a sentence, can read as the coordinator rather than the branch	no	noted

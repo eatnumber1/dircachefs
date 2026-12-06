@@ -1,0 +1,2 @@
+2026-12-06	F1317	5	rules-reviewer/claude-opus-5-5/medium	blocker	commit-hygiene	docs/rules/process/reviewed-slices.md	b7742e51f	the bodies of b7742e51f, 6fb55180e and be7999d1d call F1131 a row; 3880594d5's Corrections covered only f568895e0	no	fixed f9fa039a9
+2026-12-06	F1317	5	rules-reviewer/claude-opus-5-5/medium	remark	docs		docs/plan/review-findings/F1317/	ledger rows for rounds 8 to 13 are not yet recorded	no	noted

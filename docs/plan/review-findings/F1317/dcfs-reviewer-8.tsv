@@ -1,0 +1,1 @@
+2026-12-03	F1317	8	dcfs-reviewer/claude-opus-5-5/default	blocker	docs	docs/rules/process/track-review-findings.md	docs/plan/review-findings/F1317/dcfs-style-reviewer-6.tsv:1	the false finding's row had category commit-hygiene, but it is a finding on a ledger row, docs as in round 5	could	fixed 819b76e87

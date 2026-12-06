@@ -1,0 +1,2 @@
+2026-12-06	F1317	13	dcfs-style-reviewer/claude-sonnet-5-5/high	blocker	docs		docs/rules/process/test-weakening.md:84	the pynfs bullet points to "the next bullet", the formal/ one; the BUILD bullet classifies those files	no	fixed f9fa039a9
+2026-12-06	F1317	13	dcfs-style-reviewer/claude-sonnet-5-5/high	remark	docs		docs/plan/review-findings/F1317/	the ledger gap of rounds 8 to 13, nothing new	no	noted

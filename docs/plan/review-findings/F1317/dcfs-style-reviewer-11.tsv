@@ -1,0 +1,3 @@
+2026-12-03	F1317	11	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	docs		docs/rules/process/test-weakening.md:84	"Row F1131's change ... adds that directory" no longer picks out one change once F1131's LTP lock tests are on main	no	fixed f568895e0
+2026-12-03	F1317	11	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	docs		docs/plan/followups/F1317.tsv:1	"Row F1131 is Saltzer's, on Saltzer's branch f1131-pynfs and not yet on main" is false once part of F1131 is on main	no	fixed f568895e0
+2026-12-03	F1317	11	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	docs		docs/plan/followups/F1323.tsv:1	the trigger "when row F1131 lands" is ambiguous once part of F1131 has landed	no	fixed f568895e0
