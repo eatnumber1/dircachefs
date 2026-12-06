@@ -1148,7 +1148,8 @@ SPDX_ALLOWED_LIST = ("tools", "licenses_allowed.txt")
 THIRD_PARTY_LIST = ("tools", "third_party_files.txt")
 COPYLEFT = ("GPL-", "LGPL-")
 # The licence of the code russ owns (russ, 2026-11-18); every other id is
-# copied code, listed in tools/third_party_files.txt.
+# copied code or one of the few files of ours kept under another licence,
+# listed in tools/third_party_files.txt.
 OURS_SPDX = "PolyForm-Noncommercial-1.0.0"
 
 
@@ -1233,7 +1234,8 @@ def spdx_licenses(root, tracked=None):
     """Every file we wrote has an SPDX header whose licence is allowed, and
     a licence other than PolyForm-Noncommercial-1.0.0 (OURS_SPDX; MIT
     included) is listed in tools/third_party_files.txt with the same
-    licence; a GPL or LGPL one only with role test-only. The unmodified
+    licence; one with a GPL or LGPL id anywhere in its expression only
+    with role test-only. The unmodified
     copies of tools/carried_copies.txt carry their upstream's
     header, if any, and are skipped. `tracked` is git's list (`git ls-files
     -co --exclude-standard`) unless given."""
@@ -1286,7 +1288,9 @@ def spdx_licenses(root, tracked=None):
                 "make its row in tools/third_party_files.txt say %s" %
                 licence,
                 SPDX_FILE))
-        elif licence.startswith(COPYLEFT) and role != "test-only":
+        elif role != "test-only" and any(
+                i.startswith(COPYLEFT)
+                for i in re.split(r"\s+(?:AND|OR|WITH)\s+", licence)):
             problems.append(problem(
                 path,
                 "is %s and must have role test-only in "
