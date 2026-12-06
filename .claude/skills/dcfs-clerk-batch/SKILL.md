@@ -47,7 +47,8 @@ The clerk is `dcfs-mechanical` at effort low
 6. Commit on your clerk branch (not `main`) and merge it through `merge_lane`.
    Subject `plan: clerk batch: <short summary>` within 72 columns
    ([`rule-commit-subject`](/docs/rules/style/commit-subject.md)),
-   body ending with the Co-Authored-By trailer naming your model
+   a body as the commit-body rule says (its final trailer block includes
+   the Co-Authored-By trailer naming your model)
    ([`rule-commit-body`](/docs/rules/style/commit-body.md)). Run
    `bash .github/ci/commit_subjects.sh origin/main..main`.
 7. Report the commit hash, the subject gate's result, and every item you
