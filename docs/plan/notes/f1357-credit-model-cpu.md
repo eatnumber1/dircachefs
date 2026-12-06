@@ -5,8 +5,7 @@ drives `api_credit` and `api_audit` through random sequences, and its six
 tests ran in one Python process. Its verdict depended on host load, against
 `docs/rules/style/load-agnostic-tests.md`: the captures under
 `docs/plan/notes/` show it passing in 68.2 s to 287.6 s and timing out at
-300.1 s and 300.5 s. Main put the row ahead of F1276's charges slice on
-2026-12-04 (row F1357 records Main's words).
+300.1 s and 300.5 s.
 
 Fewer sequences or shorter walks would weaken the test to make it faster,
 which the [test-first rule](/docs/rules/style/test-first.md) forbids, so the
