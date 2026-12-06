@@ -2407,8 +2407,8 @@ trace event, as one that is no fast-forward does.
 
 **The trailers.** land writes, in step 2, one trailer per review round: for
 each role its first round and its deciding one (one trailer when they are the
-same round), ordered by round and then role, before the body's last line,
-its Co-Authored-By trailer
+same round), ordered by round and then role, at the start of the body's
+final trailer block, which holds its Co-Authored-By trailer
 ([commit-body](../../docs/rules/style/commit-body.md)):
 
 ```

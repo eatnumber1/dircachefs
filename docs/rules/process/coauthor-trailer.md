@@ -15,6 +15,7 @@ index_text: The trailer names the model that wrote the commit (russ, 2026-10-18)
 
 **The trailer names the model that wrote the commit** (russ, 2026-10-18:
 "Whichever model is the author should be listed as co-author.").
-(Orchestrator's reading:) a brief says "end with a Co-Authored-By trailer
-naming your model" (plus the session line), and never pastes a fixed trailer.
+(Orchestrator's reading:) a brief says "include a Co-Authored-By trailer
+naming your model in the final trailer block" (plus the session line), and
+never pastes a fixed trailer.
 The orchestrator's own commits carry its model (style 7).

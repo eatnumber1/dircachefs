@@ -1064,8 +1064,9 @@ def reviewed_by(message):
 def with_trailers(repo, message, trailers):
     """`message` without the Reviewed-By trailers of its trailer block
     (split_trailer_block; the subject and the body are text, whatever they
-    say) and with `trailers`, in order, at the start of the block, so that a
-    Co-Authored-By stays last (docs/rules/style/commit-body.md). By
+    say) and with `trailers`, in order, at the start of the block, ahead of
+    the Co-Authored-By and any Claude-Session: line the block ends with
+    (docs/rules/style/commit-body.md puts the Co-Authored-By in that block). By
     git-interpret-trailers(1): `--where start` puts a trailer at the start
     of the block and `--where after` just after the last one of its key,
     `--if-exists add` keeps two rounds whose trailers read the same,
@@ -1097,7 +1098,8 @@ def with_trailers(repo, message, trailers):
         raise RecordError(
             "git interpret-trailers did not put the Reviewed-By trailers in "
             "the message's last paragraph of trailers; end the message with "
-            "its trailers alone (a Co-Authored-By line)")
+            "a paragraph of trailers alone, its Co-Authored-By among them "
+            "(docs/rules/style/commit-body.md)")
     return out
 
 
