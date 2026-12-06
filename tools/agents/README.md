@@ -3691,7 +3691,11 @@ The README's shape makes some of it approximate, and the panels say so.
 The `questions` section is russ's questions and their answers, read from
 `docs/plan/followups/` (no private tracker). A question is a row
 whose `what` starts with the marker `russ asks (YYYY-MM-DD HH:MM): ` and
-then the question; its owner is who must answer or act. It is answered when
+then the question; its owner is who must answer or act. The marker serves
+both directions, told apart by the owner: a question russ asked is owned by
+the agent that answers it, and a question to russ is owned by `russ` and
+answered in his words ([every question to russ has a
+row](../../docs/rules/process/russ-questions-ledger.md)). It is answered when
 its status is `done: answered YYYY-MM-DD HH:MM: <answer>`, partial when the
 status is `open: partial: <text>`, and open when it is `open` or empty;
 a row closed any other way (superseded, obsolete) is not listed.

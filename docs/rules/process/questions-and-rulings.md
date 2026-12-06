@@ -22,12 +22,12 @@ scroll way up in our conversation to see? Maybe on the dashboard?"
 - A non-obvious case gets a provisional ruling, applied at once so the
   step proceeds, and a question row for russ to confirm or change it
   ([every question to russ has a
-  row](/docs/rules/process/russ-questions-ledger.md), which holds the
-  recommendation and the ruling); a change is then carried into the code.
+  row](/docs/rules/process/russ-questions-ledger.md)); a change is then
+  carried into the code.
   Reviewers propose the ruling with the question instead of blocking on
   it.
 - (Church's reading, 2026-12-04, row F1363:) the rows take the place of
   the dashboard table, which goes with most of the dashboard (russ,
-  2026-12-01: "I think we can drop most of the other info in the
-  dashboard"); a reply to russ still names what is new among them in one
-  line.
+  2026-12-01, to Main, recorded in row F1363: "I think we can drop most of
+  the other info in the dashboard, or redesign it."); a reply to russ
+  still names what is new among them in one line.

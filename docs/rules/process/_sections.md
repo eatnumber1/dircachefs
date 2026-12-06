@@ -252,7 +252,6 @@ orchestrator's notes (2026-10-18) so that they are in the repository:
 ## Questions for russ, and rulings (russ, 2026-10-17)
 
 <!-- rules: questions-and-rulings -->
-<!-- rules: russ-questions-ledger -->
 
 Recorded user-visible btime divergences under
 [behave like the backing](/docs/rules/design/behave-like-backing.md).
