@@ -242,9 +242,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   row or committed file that records it, never by message number, since each
   coordinator's inbox numbers its own messages (Main, 2026-11-22, row F1224).
   [process](/docs/rules/process/cite-relays-by-row.md)
-- Every question put to russ gets a follow-up row first, by whoever asks, closed
-  with his words (russ, 2026-12-04).
-  [process](/docs/rules/process/russ-questions-ledger.md)
+- Every question put to russ and left open has one follow-up row, written by the
+  agent that frames it and closed with his words (russ, 2026-12-04, relayed by
+  Main, row F1363). [process](/docs/rules/process/russ-questions-ledger.md)
 - An agent neither researches nor rules on a provider's terms; it names the
   question and sends it to Main, who asks russ, and his judgment stands (russ,
   2026-11-07, relayed by Main: "Whenever there is a question in the future of
@@ -310,8 +310,8 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   the Bazel gate, so the machine-wide limit on concurrent Bazel runs holds
   (russ, 2026-10-31: "Ok to your rule", relayed by Main).
   [process](/docs/rules/process/every-bazel-client-through-the-gate.md)
-- Keep a list of failures for russ, pointing at the rows of his open questions,
-  and keep going with what does not need him.
+- Keep a list of failures for russ (his open questions are their own rows), and
+  keep going with what does not need him.
   [process](/docs/rules/process/needs-russ-list.md),
   [process](/docs/rules/process/keep-going-when-away.md)
 - The orchestrator's context is the expensive one (russ, 2026-10-17): clerk
