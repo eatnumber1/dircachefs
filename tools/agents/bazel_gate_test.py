@@ -1980,6 +1980,7 @@ sys.exit(0 if result.wasSuccessful() else 1)
             # the path, by the resolved path of the test file.
             for module in source.resolve().parent.glob("*.py"):
                 shutil.copy(module, copy / module.name)
+            shutil.copy(test_shards.__file__, copy / "test_shards.py")
             if replacement is not None:
                 text = (copy / "bazel_gate.py").read_text(encoding="utf-8")
                 old, new = replacement
