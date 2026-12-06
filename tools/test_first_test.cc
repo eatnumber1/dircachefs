@@ -656,6 +656,114 @@ TEST(CheckTest, RejectsAFirstCommitThatTouchesCode) {
   EXPECT_THAT(runner.calls, Not(Contains(StartsWith("bazel"))));
 }
 
+// The exit status of a test run that failed, as a capture's header has it.
+constexpr int kFailedExit = 3;
+
+// A capture as docs/rules/process/evidence-from-captures.md describes it,
+// whose header records `exit_status`.
+std::string CaptureText(int exit_status) {
+  return absl::StrCat(
+      "command: bazel test //dcfs:foo_test\ncwd: /ws\nexit: ", exit_status,
+      "\ndate: 2026-12-06T00:00:00Z\n---\n"
+      "exit: 7\n//dcfs:foo_test FAILED\n");
+}
+
+// HappyRunner whose first commit, with the subject `subject`, also adds
+// `extra` (lines of `git diff-tree --name-status`), and whose capture
+// docs/plan/notes/F12/captures/red.log records `exit_status`.
+ScriptedRunner EvidenceRunner(std::string_view extra, int exit_status,
+                              std::string_view subject = "F12: dcfs: tests") {
+  ScriptedRunner runner = HappyRunner();
+  runner.answers[std::string("git diff-tree --no-commit-id --name-status -r "
+                             "--no-renames --root ") +
+                 kFirstSha] = Exit(0, absl::StrCat("A\tdcfs/foo_test.cc\n"
+                                                   "A\tdcfs/testdata/case.txt\n"
+                                                   "M\tdcfs/BUILD.bazel\n",
+                                                   extra));
+  runner.answers[absl::StrCat("git log -1 --format=%s ", kFirstSha)] =
+      Exit(0, absl::StrCat(subject, "\n"));
+  runner.answers[absl::StrCat("git show ", kFirstSha,
+                              ":docs/plan/notes/F12/captures/red.log")] =
+      Exit(0, CaptureText(exit_status));
+  return runner;
+}
+
+TEST(CheckTest, AcceptsAFailingCaptureAndTheChangesOwnRowBesideTheTests) {
+  // Neither changes behaviour: the capture is the evidence of the red, and
+  // the row is the record of the work.
+  ScriptedRunner runner = EvidenceRunner(
+      "A\tdocs/plan/notes/F12/captures/red.log\n"
+      "A\tdocs/plan/followups/F12.tsv\n",
+      kFailedExit);
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons, IsEmpty());
+  EXPECT_THAT(report.targets, ElementsAre("//dcfs:foo_test"));
+}
+
+TEST(CheckTest, RejectsACaptureWhoseHeaderRecordsNoFailure) {
+  // The body's "exit: 7" is no header field.
+  ScriptedRunner runner =
+      EvidenceRunner("A\tdocs/plan/notes/F12/captures/red.log\n", 0);
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("docs/plan/notes/F12/captures/red.log")));
+}
+
+TEST(CheckTest, RejectsALogOutsideACapturesDirectory) {
+  ScriptedRunner runner = EvidenceRunner(
+      "A\tdocs/plan/notes/F12/red.log\n"
+      "A\tdocs/captures/red.log\n",
+      kFailedExit);
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("docs/plan/notes/F12/red.log"),
+                          HasSubstr("docs/captures/red.log")));
+}
+
+TEST(CheckTest, RejectsTheRowOfAnotherChange) {
+  ScriptedRunner runner = EvidenceRunner(
+      "A\tdocs/plan/followups/F13.tsv\n"
+      "M\tdocs/plan/followups/F1.tsv\n"
+      "A\tdocs/plan/followups/F12.md\n",
+      kFailedExit);
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("docs/plan/followups/F13.tsv"),
+                          HasSubstr("docs/plan/followups/F1.tsv"),
+                          HasSubstr("docs/plan/followups/F12.md")));
+}
+
+TEST(CheckTest, RejectsARowWhenTheSubjectNamesNone) {
+  ScriptedRunner runner =
+      EvidenceRunner("A\tdocs/plan/followups/F12.tsv\n", kFailedExit,
+                     "3.2: dcfs: tests of F12");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("docs/plan/followups/F12.tsv")));
+}
+
+TEST(CheckTest, RejectsADeletedCaptureAndADeletedRow) {
+  ScriptedRunner runner = EvidenceRunner(
+      "D\tdocs/plan/notes/F12/captures/red.log\n"
+      "D\tdocs/plan/followups/F12.tsv\n",
+      kFailedExit);
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("docs/plan/notes/F12/captures/red.log"),
+                          HasSubstr("docs/plan/followups/F12.tsv")));
+}
+
+TEST(CheckTest, RejectsAFirstCommitOfEvidenceAlone) {
+  ScriptedRunner runner = EvidenceRunner("", kFailedExit);
+  runner.answers[std::string("git diff-tree --no-commit-id --name-status -r "
+                             "--no-renames --root ") +
+                 kFirstSha] = Exit(0,
+                                   "A\tdocs/plan/notes/F12/captures/red.log\n"
+                                   "A\tdocs/plan/followups/F12.tsv\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+}
+
 TEST(CheckTest, RejectsAFirstCommitWithNoFiles) {
   ScriptedRunner runner = HappyRunner();
   runner.answers[std::string("git diff-tree --no-commit-id --name-status -r "
