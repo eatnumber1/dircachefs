@@ -709,6 +709,38 @@ TEST(CheckTest, RejectsACaptureWhoseHeaderRecordsNoFailure) {
               ElementsAre(HasSubstr("docs/plan/notes/F12/captures/red.log")));
 }
 
+TEST(CheckTest, RejectsACaptureWhoseHeaderHasNoReadableExitStatus) {
+  // No exit field before the header's end, one that is no number, and a
+  // file with neither a field nor a header's end.
+  for (std::string_view text :
+       {"command: x\n---\nexit: 7\n", "exit: seven\n---\n", "a log\n"}) {
+    ScriptedRunner runner = EvidenceRunner(
+        "A\tdocs/plan/notes/F12/captures/red.log\n", kFailedExit);
+    runner.answers[absl::StrCat("git show ", kFirstSha,
+                                ":docs/plan/notes/F12/captures/red.log")] =
+        Exit(0, std::string(text));
+    ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+    EXPECT_THAT(report.reasons,
+                ElementsAre(HasSubstr("docs/plan/notes/F12/captures/red.log")))
+        << text;
+  }
+}
+
+TEST(CheckTest, RejectsAPathThatIsNoFileOfANotesCaptures) {
+  // A note with no directory, a captures directory of no note, and one
+  // with no file in it.
+  ScriptedRunner runner = EvidenceRunner(
+      "A\tdocs/plan/notes/F12\n"
+      "A\tdocs/plan/notes//captures/x.log\n"
+      "A\tdocs/plan/notes/F12/captures/\n",
+      kFailedExit);
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("docs/plan/notes/F12,"),
+                          HasSubstr("docs/plan/notes//captures/x.log"),
+                          HasSubstr("docs/plan/notes/F12/captures/,")));
+}
+
 TEST(CheckTest, RejectsALogOutsideACapturesDirectory) {
   ScriptedRunner runner = EvidenceRunner(
       "A\tdocs/plan/notes/F12/red.log\n"
