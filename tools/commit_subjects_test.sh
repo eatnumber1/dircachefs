@@ -168,7 +168,7 @@ Example:
 rejects_message "26.13: short" "Did the work.
 
 Claude-Session: https://claude.ai/code/session_x" \
-  "missing Co-Authored-By trailer: abc1234 26.13: short"
+  "missing Co-Authored-By trailer in the final trailer block: abc1234 26.13"
 accepts_message "26.13: short" "Did the work.
 
 Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
@@ -181,8 +181,25 @@ Reported-By: Hamming
 Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
 Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)
 Claude-Session: https://claude.ai/code/session_x"
+# The Co-Authored-By trailer is in the final trailer block: one in an
+# earlier paragraph does not count (row F1364).
+rejects_message "26.13: short" "Did the work.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+
+More text after it.
+
+Claude-Session: https://claude.ai/code/session_x" \
+  "missing Co-Authored-By trailer in the final trailer block: abc1234"
+# A trailer other than Co-Authored-By and Claude-Session is held to 72
+# columns.
+rejects_message "26.13: short" "Did the work.
+
+Reported-By: $(filler 61)
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>" \
+  "body line 3 is 74 columns (max 72)"
 rejects_message "agents: short" "Did the work." \
-  "missing Co-Authored-By trailer: abc1234 agents: short"
+  "missing Co-Authored-By trailer in the final trailer block: abc1234 agents"
 accepts_message "agents: F985: an agent instruction edit" "Did the work.
 
 Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>"
