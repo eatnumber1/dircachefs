@@ -2282,6 +2282,14 @@ class CostPickTest(unittest.TestCase):
         self.assertIn("  pb/large#medium: excluded (pb/large#medium until "
                       "cleared (test))", out)
 
+    def test_explain_with_only_has_no_line_for_an_entry_left_out(self):
+        self.implementer(facts(1.0, 3.0), facts(0.0, 3.0), facts(0.2, 4.0))
+        code, out, err = self.pick(
+            "dcfs-implementer", "--explain", "--only", "pa/mid#medium")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.splitlines()[0], "pa/mid#medium")
+        self.assertNotIn("pb/large#medium", out)
+
     def test_explain_says_what_is_unmeasured(self):
         self.implementer(
             facts(None, 3.0, price_why="no reading of the pool"),

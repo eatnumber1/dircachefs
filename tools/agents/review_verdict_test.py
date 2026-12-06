@@ -2705,13 +2705,11 @@ class RecordRunTest(Repo):
 # FAKE_PICKS gives the role (exit 2, as an exhausted chain, when it gives
 # none), `pick ROLE --only ...` the entry it gives as "among", `show` the
 # text it gives as "show", and `foreman-args ENTRY` the flags of that
-# entry. With --role it fails: the real one would add foreman's --role,
-# which foreman.py refuses beside --deciding-review. Each call's arguments
-# are a line of the file FAKE_CHAIN_CALLS names, when it names one.
+# entry, with foreman's --role when it is given one, as the real one adds
+# it. Each call's arguments are a line of the file FAKE_CHAIN_CALLS names,
+# when it names one.
 FAKE_CHAIN = """\
 import json, os, sys
-if "--role" in sys.argv:
-    sys.exit("foreman-args --role adds a flag a deciding review refuses")
 if os.environ.get("FAKE_CHAIN_CALLS"):
     with open(os.environ["FAKE_CHAIN_CALLS"], "a", encoding="utf-8") as f:
         f.write(json.dumps(sys.argv[1:]) + "\\n")
@@ -2730,6 +2728,8 @@ elif sys.argv[1] == "pick":
 else:
     print("--backend opencode")
     print("--model " + sys.argv[2])
+    if "--role" in sys.argv:
+        print("--role " + sys.argv[sys.argv.index("--role") + 1])
 """
 
 # What stands in for foreman.py: it appends its arguments to FAKE_CALLS,
@@ -2760,6 +2760,7 @@ dcfs-rules-reviewer:
   1. max/claude-opus-5-5#medium [subscription] available
 """
 KIMI_ENTRY = "opencode-go/kimi-k3"
+FACT_CHECKER = "dcfs-fact-checker"
 
 
 class SendTest(Repo):
@@ -3096,6 +3097,64 @@ class SendTest(Repo):
         self.assertIn(
             "SEND %s: not sent: no entry of the chain of %s is of a model "
             "that may decide alone" % (REVIEWER, REVIEWER), err)
+        # No seat was sent, so the label is free for the round that is.
+        self.assertFalse(os.path.exists(
+            os.path.join(self.repo, ".review", "r1")))
+
+    def test_an_opus_nits_fixed_of_such_a_merge_does_not_decide(self):
+        # one-review-bar.md: a NITS-FIXED counts as the MERGE it
+        # reviewed, never as a verdict of its own model.
+        self.style(commit_id=self.first)
+        self.recorded(commit_id=self.first,
+                      model=review_verdict.run_model(DEEPSEEK_ENTRY))
+        self.style()
+        self.recorded("--reviewed", self.first, model=OPUS,
+                      verdict="NITS-FIXED")
+
+        (code, out, err), _ = self.decider_round()
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(
+            [argv[argv.index("--entry") + 1] for argv, _ in self.spawned],
+            [API_OPUS_ENTRY])
+
+    def test_a_label_that_is_no_file_name_is_refused(self):
+        # ".." would name the checkout itself as the round's folder.
+        for label in ("..", ".", "", "-x", "a/b"):
+            code, out, err = self.send("--label=" + label)
+
+            self.assertEqual((code, out, self.spawned), (1, "", []), label)
+            self.assertIn("is no name of a round", err, label)
+            self.assertFalse(os.path.exists(
+                os.path.join(self.repo, ".review")), label)
+
+    def test_a_round_interrupted_while_exported_leaves_its_label_free(self):
+        def interrupted(repo, folder, *rest):
+            os.makedirs(folder)
+            raise KeyboardInterrupt
+
+        with mock.patch.object(review_verdict, "export_round", interrupted):
+            with self.assertRaises(KeyboardInterrupt):
+                self.send()
+
+        self.assertFalse(os.path.exists(
+            os.path.join(self.repo, ".review", "r1")))
+
+    def test_a_seat_that_cannot_start_leaves_no_run_behind(self):
+        def refused(argv, **kwargs):
+            raise OSError("no more processes")
+
+        self.spawn = refused
+
+        code, out, err = self.send()
+
+        self.assertEqual(code, 1)
+        self.assertIn("not sent: no more processes", err)
+        for role in (REVIEWER, STYLE):
+            self.assertFalse(os.path.exists(
+                os.path.join(self.runs, "r1-" + role)), role)
+        self.assertFalse(os.path.exists(
+            os.path.join(self.repo, ".review", "r1")))
 
     def test_a_later_round_gets_the_difference_from_the_commit_it_read(self):
         self.recorded(commit_id=self.first, verdict="FIX")
@@ -3183,9 +3242,9 @@ class SendTest(Repo):
         self.assertEqual((code, err), (0, ""))
         (argv,) = self.foreman_calls()
         self.assertEqual(argv, [
-            "--single", "--read-only", "--deciding-review", "--no-defer",
-            "--backend", "opencode", "--model", DEEPSEEK_ENTRY,
-            "--out", run, "r1-seat", self.repo,
+            "--single", "--read-only", "--no-defer", "--detached-run",
+            "--deciding-review", "--backend", "opencode",
+            "--model", DEEPSEEK_ENTRY, "--out", run, "r1-seat", self.repo,
             os.path.join(run, review_verdict.BRIEF_FILE)])
         entry = self.read_entry()
         self.assertEqual(
@@ -3200,6 +3259,19 @@ class SendTest(Repo):
 
         (argv,) = self.foreman_calls()
         self.assertEqual(argv[argv.index("--wake-cmd") + 1], "true")
+
+    def test_a_fact_check_seat_is_no_deciding_review(self):
+        # foreman.py refuses --deciding-review for a model of no
+        # reviewer chain, and the fact checker's chain is none.
+        code, out, err, run = self.seat(role=FACT_CHECKER, entry=KIMI_ENTRY)
+
+        self.assertEqual((code, err), (0, ""))
+        (argv,) = self.foreman_calls()
+        self.assertEqual(argv, [
+            "--single", "--read-only", "--no-defer", "--detached-run",
+            "--backend", "opencode", "--model", KIMI_ENTRY,
+            "--role", FACT_CHECKER, "--out", run, "r1-seat", self.repo,
+            os.path.join(run, review_verdict.BRIEF_FILE)])
 
     def test_a_review_that_fails_records_nothing(self):
         code, out, err, run = self.seat(FAKE_STATUS="2")

@@ -1,0 +1,203 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=presubmit --test_output=errors //tools/agents:review_verdict_test //tools/agents:model_chain_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-104
+code: b8bbe8865-plus-tests
+exit: 3
+date: 2026-12-06T09:46:48Z
+---
+INFO: Invocation ID: 73e08982-17f1-4b34-ba4c-c9951bab6c26
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+Analyzing: 2 targets (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed 2 targets (0 packages loaded, 0 targets configured).
+[1 / 3] Testing //tools/agents:model_chain_test; 0s disk-cache, linux-sandbox ... (2 actions running)
+[1 / 3] Testing //tools/agents:model_chain_test; 3s disk-cache, linux-sandbox ... (2 actions running)
+FAIL: //tools/agents:model_chain_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/model_chain_test/test.log)
+INFO: From Testing //tools/agents:model_chain_test:
+==================== Test output for //tools/agents:model_chain_test:
+usage: model_chain_test.py [-h] [--chains CHAINS] [--state STATE]
+                           [--dashboard-state DASHBOARD_STATE]
+                           {pick,exhausted,clear,show,foreman-args,catalogue,from-error}
+                           ...
+model_chain_test.py: error: unrecognized arguments: --no-such-flag
+......................................................................E....................................................................................................................................................................................
+======================================================================
+ERROR: test_explain_with_only_has_no_line_for_an_entry_left_out (__main__.CostPickTest.test_explain_with_only_has_no_line_for_an_entry_left_out)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 2247, in test_explain_with_only_has_no_line_for_an_entry_left_out
+    code, out, err = self.pick(
+                     ^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1904, in pick
+    return self.run_tool("pick", role, *flags)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 1896, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain.py", line 1840, in main
+    return cmd_pick(
+           ^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain.py", line 1316, in cmd_pick
+    "\n".join(explain_lines(args.role, role, choice, excluded, source))
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain.py", line 1148, in explain_lines
+    lines.append("  " + pick_cost.row_text(rows[model]))
+                                           ~~~~^^^^^^^
+KeyError: 'pb/large#medium'
+
+----------------------------------------------------------------------
+Ran 251 tests in 2.125s
+
+FAILED (errors=1)
+================================================================================
+[2 / 3] 1 / 2 tests, 1 failed; Testing //tools/agents:review_verdict_test; 4s disk-cache, linux-sandbox
+[2 / 3] 1 / 2 tests, 1 failed; Testing //tools/agents:review_verdict_test; 15s disk-cache, linux-sandbox
+[2 / 3] 1 / 2 tests, 1 failed; Testing //tools/agents:review_verdict_test; 45s disk-cache, linux-sandbox
+[2 / 3] 1 / 2 tests, 1 failed; Testing //tools/agents:review_verdict_test; 105s disk-cache, linux-sandbox
+[2 / 3] 1 / 2 tests, 1 failed; Testing //tools/agents:review_verdict_test; 124s disk-cache, linux-sandbox
+FAIL: //tools/agents:review_verdict_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/review_verdict_test/test.log)
+INFO: From Testing //tools/agents:review_verdict_test:
+==================== Test output for //tools/agents:review_verdict_test:
+...................................................................................................................................................................................................usage: review_verdict_test.py record [-h] --commit COMMIT [--model MODEL]
+                                     [--role ROLE] [--route ROUTE]
+                                     [--verdict {MERGE,NITS-FIXED,FIX,BLOCK}]
+                                     [--round ROUND] [--reviewed REVIEWED]
+                                     [--rebased-from REBASED_FROM]
+                                     [--repo REPO] [--main MAIN]
+review_verdict_test.py record: error: argument --verdict: invalid choice: 'APPROVE' (choose from MERGE, NITS-FIXED, FIX, BLOCK)
+...........FF.F......FF.F.....F......................
+======================================================================
+FAIL: test_a_chain_with_no_entry_that_may_decide_sends_nothing (__main__.SendTest.test_a_chain_with_no_entry_that_may_decide_sends_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/6/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 3101, in test_a_chain_with_no_entry_that_may_decide_sends_nothing
+    self.assertFalse(os.path.exists(
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_a_fact_check_seat_is_no_deciding_review (__main__.SendTest.test_a_fact_check_seat_is_no_deciding_review)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/6/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 3270, in test_a_fact_check_seat_is_no_deciding_review
+    self.assertEqual(argv, [
+AssertionError: Lists differ: ['--s[21 chars], '--deciding-review', '--no-defer', '--backen[190 chars].md'] != ['--s[21 chars], '--no-defer', '--detached-run', '--backend',[218 chars].md']
+
+First differing element 2:
+'--deciding-review'
+'--no-defer'
+
+Second list contains 2 additional elements.
+First extra element 13:
+'/tmp/tmp0xgvopcd/repo'
+
+  ['--single',
+   '--read-only',
+-  '--deciding-review',
+   '--no-defer',
++  '--detached-run',
+   '--backend',
+   'opencode',
+   '--model',
+   'opencode-go/kimi-k3',
++  '--role',
++  'dcfs-fact-checker',
+   '--out',
+   '/tmp/tmp0xgvopcd/runs/r1-dcfs-fact-checker',
+   'r1-seat',
+   '/tmp/tmp0xgvopcd/repo',
+   '/tmp/tmp0xgvopcd/runs/r1-dcfs-fact-checker/brief.md']
+
+======================================================================
+FAIL: test_a_label_that_is_no_file_name_is_refused (__main__.SendTest.test_a_label_that_is_no_file_name_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/6/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 3126, in test_a_label_that_is_no_file_name_is_refused
+    self.assertEqual((code, out, self.spawned), (1, "", []), label)
+AssertionError: Tuples differ: (0, 'SEND dcfs-reviewer: sent to opencode-[3940 chars]'})]) != (1, '', [])
+
+First differing element 0:
+0
+1
+
+Diff is 4614 characters long. Set self.maxDiff to None to see it. : ..
+
+======================================================================
+FAIL: test_a_round_interrupted_while_exported_leaves_its_label_free (__main__.SendTest.test_a_round_interrupted_while_exported_leaves_its_label_free)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/6/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 3140, in test_a_round_interrupted_while_exported_leaves_its_label_free
+    self.assertFalse(os.path.exists(
+AssertionError: True is not false
+
+======================================================================
+FAIL: test_a_seat_notes_its_run_reviews_and_records_the_verdict (__main__.SendTest.test_a_seat_notes_its_run_reviews_and_records_the_verdict)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/6/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 3244, in test_a_seat_notes_its_run_reviews_and_records_the_verdict
+    self.assertEqual(argv, [
+AssertionError: Lists differ: ['--s[21 chars], '--deciding-review', '--no-defer', '--backen[190 chars].md'] != ['--s[21 chars], '--no-defer', '--detached-run', '--deciding-[208 chars].md']
+
+First differing element 2:
+'--deciding-review'
+'--no-defer'
+
+Second list contains 1 additional elements.
+First extra element 13:
+'/tmp/tmptz6mfvuh/runs/r1-dcfs-reviewer/brief.md'
+
+  ['--single',
+   '--read-only',
++  '--no-defer',
++  '--detached-run',
+   '--deciding-review',
+-  '--no-defer',
+   '--backend',
+   'opencode',
+   '--model',
+   'opencode-go/deepseek-v4-pro',
+   '--out',
+   '/tmp/tmptz6mfvuh/runs/r1-dcfs-reviewer',
+   'r1-seat',
+   '/tmp/tmptz6mfvuh/repo',
+   '/tmp/tmptz6mfvuh/runs/r1-dcfs-reviewer/brief.md']
+
+======================================================================
+FAIL: test_a_seat_that_cannot_start_leaves_no_run_behind (__main__.SendTest.test_a_seat_that_cannot_start_leaves_no_run_behind)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/6/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 3154, in test_a_seat_that_cannot_start_leaves_no_run_behind
+    self.assertFalse(os.path.exists(
+AssertionError: True is not false : dcfs-reviewer
+
+======================================================================
+FAIL: test_an_opus_nits_fixed_of_such_a_merge_does_not_decide (__main__.SendTest.test_an_opus_nits_fixed_of_such_a_merge_does_not_decide)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/6/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 3117, in test_an_opus_nits_fixed_of_such_a_merge_does_not_decide
+    self.assertEqual(
+AssertionError: Lists differ: [] != ['api/claude-opus-5-5']
+
+Second list contains 1 additional elements.
+First extra element 0:
+'api/claude-opus-5-5'
+
+- []
++ ['api/claude-opus-5-5']
+
+----------------------------------------------------------------------
+Ran 248 tests in 123.226s
+
+FAILED (failures=7)
+================================================================================
+INFO: Found 2 test targets...
+INFO: Elapsed time: 126.651s, Critical Path: 124.85s
+INFO: 3 processes: 1 internal, 4 linux-sandbox.
+INFO: Build completed, 2 tests FAILED, 3 total actions
+//tools/agents:model_chain_test                                          FAILED in 3.5s
+  /home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/model_chain_test/test.log
+//tools/agents:review_verdict_test                                       FAILED in 124.5s
+  /home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/review_verdict_test/test.log
+
+Executed 2 out of 2 tests: 2 fail locally.
