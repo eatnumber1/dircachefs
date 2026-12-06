@@ -1495,11 +1495,22 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
         self.assertEqual(1, len(problems), problems)
         self.assertIn("GPL-2.0-only and must have role test-only", problems[0])
 
+    def test_spdx_an_expression_with_a_gpl_id_listed_as_build_is_reported(self):
+        # Any GPL or LGPL id of the expression needs role test-only, not
+        # only its first.
+        bpf = "/* SPDX-License-Identifier: MIT OR GPL-2.0 */\n"
+        problems = self.spdx_problems(
+            {"test/qemu/b.c": bpf},
+            third_party=["test/qemu/b.c | MIT OR GPL-2.0 | build | ours\n"])
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("MIT OR GPL-2.0 and must have role test-only",
+                      problems[0])
+
     def test_spdx_a_listed_dual_licence_expression_passes(self):
-        # russ, 2026-12-04: test/qemu/cost_bpf.c is "MIT OR GPL-2.0", the
-        # licence it declares to the kernel. The gate reads the whole
-        # expression, not its first id, and a stray MIT elsewhere still
-        # fails.
+        # russ's ruling, 2026-12-04, row F1380: test/qemu/cost_bpf.c is
+        # "MIT OR GPL-2.0", the licence it declares to the kernel. The
+        # gate reads the whole expression, not its first id, and a stray
+        # MIT elsewhere still fails.
         bpf = "/* SPDX-License-Identifier: MIT OR GPL-2.0 */\n"
         row = "test/qemu/b.c | MIT OR GPL-2.0 | test-only | ours\n"
         self.assertEqual([], self.spdx_problems(
