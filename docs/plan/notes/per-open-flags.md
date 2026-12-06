@@ -76,6 +76,13 @@ backing descriptor of dcfs's.
    `mm/filemap.c:generic_file_read_iter`, `generic_file_direct_write`): a
    misaligned O_DIRECT request reaches dcfs as it was made. A READ at or past
    the FUSE inode's size is answered 0 by the kernel (`fuse_direct_IO`).
+8. On Linux, pwrite(2) on an `O_APPEND` descriptor appends regardless of its
+   offset ([pwrite(2), BUGS](https://man7.org/linux/man-pages/man2/pwrite.2.html#BUGS)).
+   Read in Linux v7.3-rc7: `fs/read_write.c:ksys_pwrite64` calls `vfs_write`
+   and `new_sync_write`; `include/linux/fs.h:init_sync_kiocb` takes the file's
+   flags (`iocb_flags` maps `O_APPEND` to `IOCB_APPEND`), and
+   `fs/read_write.c:generic_write_checks_count` sets the offset to EOF.
+   This is source-derived, not a test of the declined append exceptions below.
 
 ## open(2) flags
 
@@ -94,7 +101,7 @@ script); `guest` `X.cc` `Suite.Test` is that test in `test/qemu/guest/X.cc`
 | Flag | Passthrough | Declined | Test |
 |---|---|---|---|
 | `O_RDONLY`, `O_WRONLY`, `O_RDWR` | kernel (`fs/namei.c:may_open`); the backing file has the caller's mode; dcfs refuses an immutable or append-only file at open (`DirCacheFS::OpenInode`) | kernel and the same `OpenInode`; dcfs serves the I/O on its shared descriptor, `O_RDWR` unless the backing refused that (`DirCacheFS::MakeBackingFile`) | unit `DirCacheFSTest.WritableOpenOfAnImmutableFileIsRefused`, `DirCacheFSTest.WritableOpenOfAnAppendOnlyFileNeedsOAppend`; guest `write.sh` |
-| `O_APPEND` | the backing file has it and `IOCB_APPEND` is forwarded: the backing filesystem appends | kernel: `fs/read_write.c:generic_write_checks_count` sets the offset to the FUSE inode's size, and dcfs writes there (a `write_fd` kept for an append-only file appends itself, `BackingFile::write_fd_appends`) | unit `DirCacheFSTest.AnAppendingWriterKeepsTheFirstWritersFd`; guest `write.sh` `write-append-echo` (passthrough); `per_open_flags_test` `ODirectAppendBySetflBehavesLikeTheBackingDeclined` (declined, with `O_DIRECT`) |
+| `O_APPEND` | the backing file has it and `IOCB_APPEND` is forwarded: the backing filesystem appends | kernel: `fs/read_write.c:generic_write_checks_count` sets the offset to the FUSE inode's size, and dcfs writes there, except when the descriptor appends itself (fact 8): an append-only file's `write_fd`, or the open's own descriptor with `O_APPEND` for `O_DIRECT` or `O_NOATIME` (`DirCacheFS::IoFd`) | unit `DirCacheFSTest.AnAppendingWriterKeepsTheFirstWritersFd`; guest `write.sh` `write-append-echo` (passthrough); `per_open_flags_test` `ODirectAppendBySetflBehavesLikeTheBackingDeclined` (declined, with `O_DIRECT`) |
 | `O_ASYNC` | no effect: only `fs/fcntl.c:setfl` and `fs/file_table.c:__fput` read it, and only to call an `f_op->fasync` neither file has | the same | none |
 | `O_CLOEXEC` | kernel: stripped by `build_open_flags`, a descriptor flag | the same | none needed (FUSE never sees it) |
 | `O_CREAT`, `O_EXCL` | kernel, then FUSE_CREATE (`fs/fuse/dir.c:fuse_atomic_open`) to `DirCacheFS::Create`, which creates with `fi.flags` (`dcfs/backing.cc:CreateAt`) | the same | unit `DirCacheFSTest.CreateWhoseObjectWasSeenRepliesEexist`; guest `create.sh` `create-excl` |
@@ -121,7 +128,7 @@ The nine of `include/uapi/linux/fs.h` (`RWF_SUPPORTED`), all checked first by
 | `RWF_DSYNC`, `RWF_SYNC` | forwarded: the backing syncs | kernel: fact 6, a FUSE_FSYNC after the write | `per_open_flags_test` `SyncWritesAreWrittenBackBeforeTheyReturn` |
 | `RWF_NOWAIT`, `RWF_ATOMIC`, `RWF_DONTCACHE` | kernel: EOPNOTSUPP (fact 1) | the same | none |
 | `RWF_APPEND` | forwarded: the backing appends | kernel: the offset is the FUSE inode's size, as `O_APPEND` | none |
-| `RWF_NOAPPEND` | a synchronous write on an `O_APPEND` file still appends: the backing file's own `IOCB_APPEND` stays (fact 5); an asynchronous one does not | kernel: the offset is the caller's; dcfs writes there, except through an append-only file's `write_fd` | none |
+| `RWF_NOAPPEND` | a synchronous write on an `O_APPEND` file still appends: the backing file's own `IOCB_APPEND` stays (fact 5); an asynchronous one does not | kernel: the offset is the caller's; dcfs writes there, except through an append-only file's `write_fd` or the open's own `O_APPEND` descriptor for `O_DIRECT` or `O_NOATIME` (`DirCacheFS::IoFd`): these append (fact 8) | none |
 | `RWF_NOSIGNAL` | not forwarded; only pipes and sockets read it | no effect on a regular file | none |
 
 ## What the step changed, and what it leaves
@@ -148,9 +155,9 @@ The nine of `include/uapi/linux/fs.h` (`RWF_SUPPORTED`), all checked first by
   (`fs/fuse/dev.c:fuse_copy_args`), so dcfs never sees their address.
 - **Sync flags:** no change. The kernel's FUSE_FSYNC after each sync write
   (fact 6) is as durable as the native write, which
-  `SyncWritesAreWrittenBackBeforeTheyReturn` pins by the backing's dirty
-  pages (cachestat(2)). The formal model is unchanged: dcfs does not act on a
-  sync flag itself.
+  `per_open_flags_test` `SyncWritesAreWrittenBackBeforeTheyReturn` pins by
+  the backing's dirty pages (cachestat(2)). The formal model is unchanged:
+  dcfs does not act on a sync flag itself.
 - **A reopen the backing refuses, declined:** dcfs opens the open's own
   descriptor at the first READ or WRITE whose flags need it
   (`DirCacheFS::IoFd`), not at the open. Where the backing cannot do
@@ -171,7 +178,9 @@ The nine of `include/uapi/linux/fs.h` (`RWF_SUPPORTED`), all checked first by
   no `s_export_op` in `fs/ramfs/inode.c`), so the reopen stays where the
   request is.
 - **Left as they were:** the declined reopen at the request, not the open
-  (above), `RWF_NOAPPEND` through an append-only file's `write_fd`, the
-  declined `O_APPEND` offset taken from the FUSE inode's size (stale if the
-  backing grew behind dcfs), and no test for `O_ASYNC`, `O_NONBLOCK`,
-  `RWF_HIPRI` or `RWF_NOSIGNAL`, which change nothing on a regular file.
+  (above), and declined appends: an append-only file's `write_fd` or the
+  open's own `O_APPEND` descriptor for `O_DIRECT` or `O_NOATIME` appends even
+  with `RWF_NOAPPEND` (fact 8); otherwise the declined `O_APPEND` offset is
+  the FUSE inode's size (stale if the backing grew behind dcfs). No test for
+  `O_ASYNC`, `O_NONBLOCK`, `RWF_HIPRI` or `RWF_NOSIGNAL`, which change nothing
+  on a regular file.

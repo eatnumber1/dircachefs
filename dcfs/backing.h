@@ -182,13 +182,10 @@ absl::Status FillHeldAttrs(Context &ctx, InodeId id, const FileDescriptor &fd,
 // refused.
 enum class FileIo { kBuffered, kDirect };
 
-// Reads up to `size` bytes at `offset` from `fd` (a real, non-O_PATH fd
-// already open on the node -- see DirCacheFS::Open's OpenNode call). The
-// caller is the declined path's DirCacheFS::Read, used when the kernel
-// registered no passthrough for this open; it gets `fd` from
-// DirCacheFS::IoFd. `fd` is not reopened here: unlike every other backing::
-// function this one takes an fd instead of an InodeId, because the caller
-// already has one open and identity-verified.
+// Reads up to `size` bytes at `offset` from `fd`. The caller is the declined
+// path's DirCacheFS::Read, used when the kernel registered no passthrough for
+// this open; it gets `fd` from DirCacheFS::IoFd. `fd` is not reopened here:
+// the caller already has it open and identity-verified.
 absl::StatusOr<std::string> ReadFile(const FileDescriptor &fd, size_t size,
                                      off_t offset, FileIo io);
 

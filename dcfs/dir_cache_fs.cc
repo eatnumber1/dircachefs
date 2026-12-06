@@ -1911,8 +1911,8 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
       }
       return allowed.status();
     }
-    // A read-only shared fd cannot carry what dcfs writes itself (declined
-    // writes, fallocate, copy_file_range: review L1); this open's
+    // A read-only shared fd cannot carry declined writes without
+    // kOwnFdFlags, fallocate or copy_file_range (review L1); this open's
     // descriptor can, so it becomes the inode's write fd (WriteFd) -- if
     // there is none yet, or it replaces one opened O_APPEND by one without
     // (review L-a): copy_file_range refuses an O_APPEND destination, and a
@@ -2060,9 +2060,9 @@ absl::Status DirCacheFS::Write(FuseRequest &req, fuse_ino_t ino,
     return interrupted;
   }
 
-  // Phase 2: the write itself, against the shared fd (EBADF if it is
-  // O_RDONLY -- see MakeBackingFile -- exactly as the kernel would report
-  // for a write against a read-only fd) or the open's own (IoFd).
+  // Phase 2: IoFd selects WriteFd() or the open's own descriptor. WriteFd()
+  // is O_RDONLY only if MakeBackingFile fell back and no write_fd was kept;
+  // a write through that descriptor fails with the syscall's EBADF.
   ASSIGN_OR_RETURN(std::reference_wrapper<const FileDescriptor> fd,
                    IoFd(it->second, backing_it->second, fi.flags,
                         /*write=*/true));

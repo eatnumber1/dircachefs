@@ -2712,10 +2712,12 @@ Step 23.4.
   it. When the shared descriptor is read-only and the open is allowed, that
   reopened descriptor becomes the inode's write descriptor (the first
   writer's; an `O_APPEND` one gives way to one without, review L-a; it
-  goes with the last writable open), which fallback writes,
-  `fallocate` and `copy_file_range` use (review L1: they got `EBADF`). (Passthrough opens its own
-  backing file with the caller's flags, from dcfs's descriptor's path, and
-  without that check.)
+  goes with the last writable open), which fallback writes without
+  `O_DIRECT` or `O_NOATIME`, `fallocate` and `copy_file_range` use (review L1:
+  they got `EBADF`). Fallback writes with either flag use the open's own
+  descriptor (`dcfs/dir_cache_fs.cc:DirCacheFS::IoFd`). Passthrough opens its
+  own backing file with the caller's flags, from dcfs's descriptor's path,
+  and without that check.
 - **`O_TMPFILE`** (`DirCacheFS::Tmpfile`, `FUSE_TMPFILE`): an unnamed file
   made in the backing directory with `openat(".", O_TMPFILE | O_RDWR)`, as
   the caller, and recorded as a row without a dentry

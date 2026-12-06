@@ -461,11 +461,11 @@ class DirCacheFS : private events::Bookkeeping {
   // it, recorded in the cache only (cache::TouchAtime). A failure is logged.
   void StampAtime(InodeId id);
 
-  // Phase 3 for writes to `id`, whichever descriptor made them
-  // (Flush/Fsync/Release, CopyFileRange): backing::RefreshAttrsFromFd through
-  // `fd`. A failure is logged at ERROR and the attributes are left
-  // (re-marked) unknown, never returned: none of those ops may skip its
-  // bookkeeping, or fail the caller's close(2)/fsync(2), over a cache
+  // Phase 3 for writes to `id` by any descriptor, called by Flush, Fsync,
+  // Release and CopyFileRange: backing::RefreshAttrsFromFd through `fd`.
+  // A failure is logged at ERROR and the attributes are left (re-marked)
+  // unknown, never returned: none of those ops may skip its bookkeeping, or
+  // fail the caller's close(2)/fsync(2)/copy_file_range(2), over a cache
   // refresh. `op` names the caller in the log line.
   void RecordWrittenAttrs(InodeId id, const FileDescriptor &fd,
                           std::string_view op);
@@ -640,8 +640,8 @@ class DirCacheFS : private events::Bookkeeping {
     // BackingFile was created (0 if the kernel did not grant
     // FUSE_CAP_PASSTHROUGH, or the open otherwise failed to register one --
     // every open of this inode is then declined, and Read()/Write() serve
-    // the data themselves, through `fd` or the open's own descriptor
-    // (IoFd)).
+    // the data themselves, through `fd` (WriteFd() for a write) or the
+    // open's own descriptor (IoFd)).
     int backing_id = 0;
     // Whether `fd` was opened O_RDWR (true) or MakeBackingFile had to fall
     // back to O_RDONLY (false: an immutable/append-only file, or a
@@ -675,8 +675,9 @@ class DirCacheFS : private events::Bookkeeping {
     // docs/design.md, "Caller credentials", gives the kernel's order and what
     // else sets it.
     bool capability_removed = false;
-    // The descriptor declined writes, fallocate and copy_file_range use: a
-    // reference into this entry, valid until its map next changes.
+    // The descriptor for declined writes without kOwnFdFlags, fallocate and
+    // copy_file_range: a reference into this entry, valid until its map
+    // next changes.
     const FileDescriptor &WriteFd() const {
       return write_fd.has_value() ? *write_fd : fd;
     }
