@@ -4234,10 +4234,14 @@ first.
   read only until the quota work I deputized you for finishes"). Until then
   it is a foreman with work, the effort `quota-architecture` of the efforts
   README, under every rule a foreman is under: test first, review, and every
-  change through `tools/agents/land.py`. When that work finishes it tells
-  russ, and the paragraph above and the list under "How to apply" hold again;
-  until then that list describes the standing role, not the provisional one.
-  `docs/plan/concierge.md` says the same to the Concierge.
+  change through `tools/agents/land.py`; when that work finishes it tells
+  russ (the Concierge's reading, 2026-12-04, from the efforts table's row and
+  russ's 2026-12-02 "It's normal for foremen to get more lanes as needed.",
+  not russ's words). Then the paragraph above and the first item under "How
+  to apply" hold again; until then that item describes the standing role,
+  not the provisional one. The other items, and the "Messaging" section of
+  `docs/plan/concierge.md`, hold throughout. `docs/plan/concierge.md` says
+  the same to the Concierge.
 
   **It messages foremen and Main without asking russ** (russ, 2026-11-16: "You
   don't need my permission to message others."; russ, 2026-11-17: "Message
