@@ -1,0 +1,53 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=presubmit --test_output=errors //tools/agents:review_verdict_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-104
+code: 72599ce37-plus-test
+exit: 3
+date: 2026-12-06T10:33:05Z
+---
+INFO: Invocation ID: 21343661-e9cf-4732-b9c4-3bfd38e0ad3e
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:review_verdict_test (1 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:review_verdict_test (1 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:review_verdict_test (1 packages loaded, 37 targets configured).
+[14 / 15] [Prepa] runfiles for //tools/agents:review_verdict_test
+[15 / 16] Testing //tools/agents:review_verdict_test; 1s disk-cache, linux-sandbox
+[15 / 16] Testing //tools/agents:review_verdict_test; 10s disk-cache, linux-sandbox
+[15 / 16] Testing //tools/agents:review_verdict_test; 40s disk-cache, linux-sandbox
+[15 / 16] Testing //tools/agents:review_verdict_test; 74s disk-cache, linux-sandbox
+FAIL: //tools/agents:review_verdict_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/review_verdict_test/test.log)
+INFO: From Testing //tools/agents:review_verdict_test:
+==================== Test output for //tools/agents:review_verdict_test:
+...................................................................................................................................................................................................usage: review_verdict_test.py record [-h] --commit COMMIT [--model MODEL]
+                                     [--role ROLE] [--route ROUTE]
+                                     [--verdict {MERGE,NITS-FIXED,FIX,BLOCK}]
+                                     [--round ROUND] [--reviewed REVIEWED]
+                                     [--rebased-from REBASED_FROM]
+                                     [--repo REPO] [--main MAIN]
+review_verdict_test.py record: error: argument --verdict: invalid choice: 'APPROVE' (choose from MERGE, NITS-FIXED, FIX, BLOCK)
+.........................................F............
+======================================================================
+FAIL: test_the_binary_carries_the_scripts_a_round_runs (__main__.SendTest.test_the_binary_carries_the_scripts_a_round_runs)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/193/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 3269, in test_the_binary_carries_the_scripts_a_round_runs
+    self.assertTrue(os.path.exists(path), script)
+AssertionError: False is not true : model_chain.py
+
+----------------------------------------------------------------------
+Ran 249 tests in 73.584s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:review_verdict_test up-to-date:
+  bazel-bin/tools/agents/review_verdict_test
+INFO: Elapsed time: 77.807s, Critical Path: 75.35s
+INFO: 6 processes: 10 action cache hit, 5 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 6 total actions
+//tools/agents:review_verdict_test                                       FAILED in 74.7s
+  /home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/review_verdict_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

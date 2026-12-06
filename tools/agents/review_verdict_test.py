@@ -7,6 +7,7 @@ import json
 import math
 import os
 import random
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -3259,6 +3260,13 @@ class SendTest(Repo):
 
         (argv,) = self.foreman_calls()
         self.assertEqual(argv[argv.index("--wake-cmd") + 1], "true")
+
+    def test_the_binary_carries_the_scripts_a_round_runs(self):
+        # `bazel run //tools/agents:review_verdict -- send` runs from the
+        # binary's runfiles, where only what the target declares is.
+        for script in ("model_chain.py", "admission.py", "foreman.py"):
+            path = shlex.split(review_verdict.beside(script))[-1]
+            self.assertTrue(os.path.exists(path), script)
 
     def test_a_fact_check_seat_is_no_deciding_review(self):
         # foreman.py refuses --deciding-review for a model of no

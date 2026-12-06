@@ -1596,6 +1596,8 @@ py_test(
     size = "small",
     timeout = "moderate",
     srcs = ["review_verdict_test.py"],
+    # The binary, for the scripts `send` runs beside it under `bazel run`.
+    data = [":review_verdict"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":lane_fixture",
