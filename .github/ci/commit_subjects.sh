@@ -14,8 +14,9 @@
 # Also (docs/style.md 7, "Commit subject" and "Commit body"): a subject and
 # every body line are at most 72 columns, except a body line that is indented
 # (starts with a space or a tab), quoted with `>`, contains a URL, or is a
-# trailer. An agent commit (its body has a `Claude-Session:` line, or its
-# subject is `agents:`) ends with a `Co-Authored-By:` trailer. Columns are bytes
+# `Co-Authored-By:` or `Claude-Session:` line. An agent commit (its body has a
+# `Claude-Session:` line, or its subject is `agents:`) has a `Co-Authored-By:`
+# line in its final paragraph, its final trailer block. Columns are bytes
 # (LC_ALL=C), which is the same as columns while names and messages are
 # ASCII.
 #
@@ -45,6 +46,7 @@ readonly MAX_COLUMNS=72
 check_commit() {
   local hash=$1 subject=$2 body=$3
   local LC_ALL=C line number=0 bad=0 has_trailer=0 has_session=0
+  local after_blank=0
   if [[ ! "${subject}" =~ ${PATTERN} ]]; then
     echo "commit ${hash}: subject does not start with a plan step (N.M:)" \
       "or one of" \
@@ -65,6 +67,14 @@ check_commit() {
   fi
   while IFS= read -r line; do
     number=$((number + 1))
+    # A paragraph after a blank line starts a new block: only a
+    # Co-Authored-By in the final block counts.
+    if [[ -z "${line}" ]]; then
+      after_blank=1
+    elif ((after_blank)); then
+      after_blank=0
+      has_trailer=0
+    fi
     case "${line}" in
       Co-Authored-By:*) has_trailer=1 ;;
       Claude-Session:*) has_session=1 ;;
@@ -81,7 +91,8 @@ check_commit() {
   done <<<"${body}"
   if ((has_session)) || [[ "${subject}" == agents:* ]]; then
     if ((!has_trailer)); then
-      echo "missing Co-Authored-By trailer: ${hash} ${subject}" >&2
+      echo "missing Co-Authored-By trailer in the final trailer block:" \
+        "${hash} ${subject}" >&2
       bad=1
     fi
   fi
