@@ -24,17 +24,18 @@ the wrap, as fenced code is in Markdown
 excerpt cannot be wrapped (Main's ruling, 2026-11-28, not russ's words;
 row F1275). Each such line is indented (it starts with a space, a tab or
 `>`), which `.github/ci/commit_subjects.sh` exempts from the 72 columns
-(Main, 2026-11-28, row F1275). Its final trailer block includes the
-model's `Co-Authored-By` trailer naming the model that actually wrote the
-commit (russ, 2026-10-18): a Haiku clerk writes
+(Main, 2026-11-28, row F1275). A commit body's final trailer block
+includes the model's `Co-Authored-By` trailer naming the model that
+actually wrote the commit (russ, 2026-10-18, on the model; the block it
+stands in is Main's ruling, 2026-12-04, not russ's words, row F1364): a
+Haiku clerk writes
 `Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>`, a Sonnet
 implementer `Claude Sonnet 5.5`. Other trailers may stand in that block
 before or after it, such as the `Claude-Session:` line the harness adds
-after it (Main's ruling, 2026-12-04, row F1364);
-`.github/ci/commit_subjects.sh` requires the
-`Co-Authored-By` line in an agent commit and accepts other trailers beside
-it, a `Claude-Session:` line at any width and any other within 72
-columns.
+after it (row F1364). `.github/ci/commit_subjects.sh` requires the
+`Co-Authored-By` line in the final paragraph of an agent commit and
+accepts other trailers beside it, a `Claude-Session:` line at any width
+and any other within 72 columns.
 A commit that weakens a test carries a `Weakens:` trailer
 (docs/rules/process/test-weakening.md).
 The `Reviewed-By:` trailers of a step's tip are land's, built from the
