@@ -427,9 +427,9 @@ class ContractTest(unittest.TestCase):
                             seed, gap, verdict.text))
 
 
-# One test a shard: in one process the tests took over 50 s of CPU and timed
-# out on a loaded host, and every sequence and seed stays (F1357,
-# docs/plan/notes/f1357-credit-model-cpu.md).
+# Sharded by test (shard_count in BUILD.bazel): in one process the tests took
+# over 50 s of CPU and timed out on a loaded host, and every sequence and seed
+# stays (F1357, docs/plan/notes/f1357-credit-model-cpu.md).
 load_tests = test_shards.load_tests
 
 

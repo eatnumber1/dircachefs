@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Bazel's test sharding for a unittest module.
+"""Bazel's test sharding for a unittest module (F1357).
 
 A test module that Bazel shards (`shard_count` on its target) binds
 

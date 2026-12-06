@@ -686,8 +686,10 @@ py_test(
     name = "api_credit_model_test",
     size = "medium",
     timeout = "moderate",
-    # One test a shard: in one process they took over 50 s of CPU and timed
-    # out under load (F1357). The test honours TEST_TOTAL_SHARDS (load_tests).
+    # Sharded by test: in one process the tests took over 50 s of CPU and
+    # timed out under load (F1357). shard_count is the number of tests, so
+    # each shard runs one: add a shard with a test. The test honours
+    # TEST_TOTAL_SHARDS (load_tests).
     shard_count = 6,
     srcs = [
         "api_credit_model_test.py",
