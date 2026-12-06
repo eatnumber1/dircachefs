@@ -17,3 +17,11 @@ index_text: Test first: write the test, show it failing on the current code, the
 **Test first.** Write the test, run it on the unchanged code, quote the
 failure in the commit message, then fix. Never weaken a test to make it
 faster or pass (`AGENTS.md`).
+
+The commit that adds the test changes no behaviour, so that the test fails
+against the code as it was. It may carry the capture of that failure
+([evidence from captures](/docs/rules/process/evidence-from-captures.md)) and
+the change's own follow-up row, the one its subject starts with: neither
+changes behaviour, and `tools/test_first.cc` accepts both and no other file
+that is not a test file (Main's ruling, 2026-12-06,
+`docs/plan/followups/F1381.tsv`, not russ's words).

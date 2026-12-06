@@ -1312,15 +1312,73 @@ absl::Status RunStages(CommandRunner &runner, const TestGraph &graph,
   return absl::OkStatus();
 }
 
+constexpr std::string_view kNotesTree = "docs/plan/notes/";
+constexpr std::string_view kCapturesDirectory = "/captures/";
+constexpr std::string_view kRowsTree = "docs/plan/followups/";
+constexpr std::string_view kRowSuffix = ".tsv";
+constexpr std::string_view kExitField = "exit: ";
+constexpr std::string_view kHeaderEnd = "---";
+
+// Whether `path` is a file of a captures directory of a note:
+// docs/plan/notes/NAME/captures/FILE
+// (docs/rules/process/evidence-from-captures.md, "Where it lives").
+bool IsCapturePath(std::string_view path) {
+  if (!absl::ConsumePrefix(&path, kNotesTree)) return false;
+  size_t name = path.find('/');
+  return name != std::string_view::npos && name != 0 &&
+         path.substr(name).starts_with(kCapturesDirectory) &&
+         path.size() > name + kCapturesDirectory.size();
+}
+
+// Whether the header of the capture `text` records an exit status other
+// than 0: its field "exit: N" before the line that ends the header.
+bool RecordsAFailure(std::string_view text) {
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
+    if (line == kHeaderEnd) return false;
+    int status = 0;
+    if (absl::ConsumePrefix(&line, kExitField)) {
+      return absl::SimpleAtoi(line, &status) && status != 0;
+    }
+  }
+  return false;
+}
+
+// Whether `change` of the commit `first` is evidence that may ride with the
+// tests: a capture whose header records a failure, or the follow-up row the
+// commit's subject starts with (docs/rules/style/test-first.md). Neither
+// changes behaviour, so the tests still fail against the code as it was.
+absl::StatusOr<bool> IsEvidence(CommandRunner &runner, const std::string &first,
+                                const Change &change) {
+  if (change.status == 'D') return false;
+  if (IsCapturePath(change.path)) {
+    ASSIGN_OR_RETURN(std::string text,
+                     Capture(runner, {"git", "show",
+                                      absl::StrCat(first, ":", change.path)}));
+    return RecordsAFailure(text);
+  }
+  std::string_view row = change.path;
+  if (!absl::ConsumePrefix(&row, kRowsTree) ||
+      !absl::ConsumeSuffix(&row, kRowSuffix)) {
+    return false;
+  }
+  ASSIGN_OR_RETURN(std::string subject,
+                   Capture(runner, {"git", "log", "-1", "--format=%s", first}));
+  return std::string_view(subject).starts_with(absl::StrCat(row, ": "));
+}
+
 // Records one changed file of the first commit in `changes`, or a reason in
 // `report` when it may not change there.
 absl::Status AddChange(CommandRunner &runner, const Change &change,
                        Changes &changes, Report &report) {
   const bool starlark = change.path.ends_with(".bzl");
   if (!IsTestFile(change.path)) {
-    report.reasons.push_back(absl::StrCat("the first commit touches ",
-                                          change.path,
-                                          ", which is not a test file"));
+    ASSIGN_OR_RETURN(bool evidence, IsEvidence(runner, report.first, change));
+    if (!evidence) {
+      report.reasons.push_back(absl::StrCat(
+          "the first commit touches ", change.path,
+          ", which is not a test file (nor a capture whose header records a "
+          "failure, nor the row its subject starts with)"));
+    }
   } else if (change.status == 'D' && starlark) {
     report.reasons.push_back(
         absl::StrCat("deleting a Starlark test file is no tests-first slice (",
