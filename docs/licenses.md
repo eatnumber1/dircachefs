@@ -50,10 +50,11 @@ the wording quoted.
 - **7 CI inputs:** the four `actions/*` (MIT), osv-scanner's action and
   Bazelisk (Apache-2.0), the runner images (unverified).
 - **No GPL-only code is linked into dcfs** (only GPL-with-syscall-note
-  headers, compile time); `//tools:gpl_link_test` fails the build if a GPL or
-  AGPL label reaches a shipped binary's link inputs. Three LGPL-2.1 libraries
-  are (libfuse, libnuma, and glibc in `main_static`), which is what a shipped
-  binary has to deal with.
+  headers, compile time); `//tools:gpl_link_test` fails the build if an AGPL
+  label, or a GPL or LGPL one that `tools/licenses_violations.txt` does not
+  list, reaches a shipped binary's link inputs. Three LGPL-2.1 libraries are
+  linked (libfuse, libnuma, and glibc, static in the binaries that ledger
+  lists), which is what a shipped binary has to deal with.
 - **Three open questions** are at the end; the three the no-linking ruling
   settled are noted there too.
 
@@ -570,17 +571,21 @@ covers `.cc .h .c .py .sh
 after a shebang), naming a licence in `tools/licenses_allowed.txt`; every header
 other than `PolyForm-Noncommercial-1.0.0`, MIT included, is listed in
 `tools/third_party_files.txt` with a provenance. The gate reads a header's
-whole licence expression (ids joined by `AND`, `OR` or `WITH`).
+whole licence expression (ids joined by `AND`, `OR` or `WITH`), and a file
+whose expression has a GPL or LGPL id anywhere in it must have role
+test-only there.
 
 One file of ours is not PolyForm: `test/qemu/cost_bpf.c` is
-`MIT OR GPL-2.0` (russ's ruling of 2026-12-04, as Main relayed it). The BPF
+`MIT OR GPL-2.0` (russ's ruling of 2026-12-04, row F1380). The BPF
 program calls `bpf_probe_read_kernel` and `bpf_probe_read_kernel_str`,
-which the kernel marks `gpl_only` (`kernel/trace/bpf_trace.c`), so it
-loads only under a licence string that `license_is_gpl_compatible`
-(`include/linux/license.h`) accepts; its loader declares
-`"Dual MIT/GPL"`, which this licence matches. It is test code, never
-shipped in dcfs, and is listed in `tools/third_party_files.txt` with role
-test-only.
+which the kernel marks `gpl_only` (`kernel/trace/bpf_trace.c`, read in
+Linux v6.18, the guest's series), so it loads only under a licence string
+that `license_is_gpl_compatible` (`include/linux/license.h`) accepts; its
+loader declares `"Dual MIT/GPL"`, which this licence matches. It is test
+code, never shipped in dcfs: it is listed in `tools/third_party_files.txt`
+with role test-only, and the genrule that compiles it,
+`//test/qemu:cost_bpf`, is `testonly`, so no shipped target can depend on
+it.
 
 Outside the gate and without headers, by design: Markdown, `*.txt` lists,
 `*.cfg` model configurations, `*.query` matchers, fixture and testdata
