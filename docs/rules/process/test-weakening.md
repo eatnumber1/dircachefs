@@ -81,7 +81,7 @@ it and the paragraph after the list) are Church's reading, not russ's words
   helper is excluded above even when the helper is a member: it checks the
   harness, and the dcfs tests that use the helper still check dcfs;
 - every file under `third_party/pynfs/`, but its `README.md` and its
-  `BUILD.bazel` and `.bzl` files (the next bullet). Step F1131's pynfs
+  `BUILD.bazel` and `.bzl` files (the BUILD bullet below). Step F1131's pynfs
   change, Saltzer's (branch `f1131-pynfs`) and not yet on `main`, adds
   that directory; row F1323 puts this bullet in the present tense when
   that change lands. The
