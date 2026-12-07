@@ -34,9 +34,10 @@ which indexes to read for which task.
   prefix, and recovery re-probes what the dirty set names.
   [design](/docs/rules/design/daemon-crash-safe.md),
   [design](/docs/rules/design/power-loss-recovery.md)
-- Recovery rebuilds the state the previous run had (its holds, opens and dirty
-  rows), as far as dcfs can observe it, and from then on runs the normal code
-  paths, minimizing branching; a recovery-only branch states why that state
+- Recovery rebuilds the state the previous run had (such as its dirty set, open
+  files and written files' held descriptors), as far as dcfs can observe it, and
+  from then on runs the normal code paths, minimizing branching; a recovery-only
+  branch that a change adds or changes from 2026-12-07 on states why that state
   cannot be rebuilt (russ, 2026-12-07, row F1414: "reconstruct as much state as
   possible and use normal code paths as much as possible. (e.g. minimize
   branching)"). [design](/docs/rules/design/recovery-rebuilds-state.md)
