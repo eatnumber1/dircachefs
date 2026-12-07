@@ -360,9 +360,14 @@ class ModelChainTest(unittest.TestCase):
         self.assertIn("marked max@login:/home/u/.claude-2", out)
         self.assertIsNone(model_chain.Availability(self.state).blocking(
             "max/opus", self.now))
+
+    def test_a_non_deciding_mark_is_kept_under_its_login_too(self):
+        second = {"CLAUDE_CONFIG_DIR": "/home/u/.claude-2"}
+
         code, out, err = self.run_tool(
             "exhausted", "max", "--non-deciding-only", "--until", "cleared",
             "--reason", "reserve", environ=second)
+
         self.assertEqual((code, err), (0, ""))
 
     def test_expired_mark_no_longer_counts(self):
