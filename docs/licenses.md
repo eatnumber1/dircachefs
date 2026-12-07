@@ -547,9 +547,9 @@ Mechanized: none. The linking condition is
 [No AGPL, and no GPL beyond the ledger, is linked](/docs/rules/licenses/gpl-no-linking.md)'s,
 and
 `//tools:gpl_link_test` checks it. `tools/repo_shape.py`'s `spdx_licenses`
-requires an SPDX header on every file written for dcfs and holds each headed
-file's licence to `tools/licenses_allowed.txt`, a GPL or LGPL one only with
-role test-only; but it skips the unmodified copies of
+requires an SPDX header on every file `spdx_wanted` selects and holds each
+headed file's licence to `tools/licenses_allowed.txt`, a GPL or LGPL one only
+with role test-only; but it skips the unmodified copies of
 `tools/carried_copies.txt`, which is what a checked-in pin is, and the manifest
 requires a row only for C and C++ sources (`CARRIED_INVENTORIED`). So review
 checks that a checked-in file is used only by tests and, until row F1140 checks
@@ -581,8 +581,9 @@ One file of ours is not PolyForm: `test/qemu/cost_bpf.c` is
 program calls `bpf_probe_read_kernel` and `bpf_probe_read_kernel_str`,
 whose protos set `.gpl_only = true`
 (`kernel/trace/bpf_trace.c:bpf_probe_read_kernel_proto` and
-`kernel/trace/bpf_trace.c:bpf_probe_read_kernel_str_proto`, Linux v6.18;
-the guest runs 6.18.66), so it loads only under a licence string
+`kernel/trace/bpf_trace.c:bpf_probe_read_kernel_str_proto`, Linux v6.18,
+the release tag of the guest's pinned series), so it loads only under a
+licence string
 that `license_is_gpl_compatible` (`include/linux/license.h`) accepts; its
 loader declares `"Dual MIT/GPL"`, which this licence matches. It is test
 code, never shipped in dcfs: it is listed in `tools/third_party_files.txt`
@@ -590,7 +591,8 @@ with role test-only, and the genrule that compiles it,
 `//test/qemu:cost_bpf`, is `testonly`, so no shipped target can depend on
 it.
 
-Outside the gate and without headers, by design: Markdown, `*.txt` lists,
+Outside the gate, by design, so that no header is required or checked
+there, though some carry one: Markdown, `*.txt` lists,
 `*.cfg` model configurations, `*.query` matchers, fixture and testdata
 directories (sample inputs), `.claude/agents/` and `CLAUDE.md`, and
 `third_party/e2fsprogs/mke2fs.conf` (below).
