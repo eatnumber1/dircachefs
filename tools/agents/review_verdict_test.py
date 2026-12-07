@@ -3352,7 +3352,8 @@ class SendTest(Repo):
             "sys.exit(", "import subprocess\n"
             "subprocess.run(['git', 'commit', '-q', '--allow-empty', '-m',"
             " '1.2: moved'], check=True, cwd=sys.argv[-2])\n"
-            "open(os.path.join(sys.argv[-2], 'file'), 'w').write('3')\n"
+            "with open(os.path.join(sys.argv[-2], 'file'), 'w',"
+            " encoding='utf-8') as f:\n    f.write('3')\n"
             "subprocess.run(['git', 'commit', '-qam', '1.2: third'],"
             " check=True, cwd=sys.argv[-2])\nsys.exit(")
         write(os.path.join(self.tmp, "foreman.py"), moved)

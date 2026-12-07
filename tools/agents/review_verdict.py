@@ -1724,8 +1724,8 @@ def export_round(repo, folder, tip, base, main, seats):
     The tip's tree; main's rules (RULE_PATHS, those main has); the
     branch's diff against `base`, each commit's patch, the log, the changed
     paths and every path of the tip; and for each of `seats`, (role, the
-    commit its latest verdict is on, or None), the diff since that commit
-    (DELTA)."""
+    commit its latest verdict is on, or None when it has no verdict or its
+    latest is on the tip), the diff since that commit (DELTA)."""
     export_tree(repo, tip, (), os.path.join(folder, "tip"))
     status, rules = git(repo, "ls-tree", "--name-only", main, "--",
                         *RULE_PATHS)
@@ -1767,8 +1767,8 @@ the author declines stands or falls by your reading of its reason.
 def seat_brief(role, folder, branch, tip, base, main, previous, answers):
     """The brief of `role`'s review of `tip`, whose exports are in
     `folder`; `previous` is the commit its latest verdict is on, or None
-    in its first round; `answers` is what the author says of earlier
-    findings, or None."""
+    when it has no verdict or its latest is on the tip; `answers` is what
+    the author says of earlier findings, or None."""
     delta = ""
     if previous is not None:
         delta = ("- %s: the change since %s, the commit this seat's last\n"

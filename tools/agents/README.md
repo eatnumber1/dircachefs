@@ -2320,8 +2320,8 @@ no shell, so before starting them `send` writes what they read to
 `.review/NAME/` of the lane: `tip/` (the tip's tree), `rules/` (main's
 `AGENTS.md` and `docs/rules`: a branch is judged by the rules in force),
 `branch.diff`, `commits.diff` (each commit's patch, oldest first), `log`,
-`files`, `tree`, and `delta-ROLE.diff` for a seat with an earlier verdict
-(the diff since the commit that verdict is on). Each run's folder is
+`files`, `tree`, and `delta-ROLE.diff` for a seat whose latest verdict is on
+a commit other than the tip (the diff since that commit). Each run's folder is
 `NAME-ROLE` under `--out` (default `~/.cache/dcfs/foreman-runs`): `brief.md`,
 `seat.log`, and what foreman.py leaves, `report.md` among them, which the
 author reads; nothing merges the seats' reports. A label is one file name
