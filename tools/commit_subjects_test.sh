@@ -193,6 +193,15 @@ More text after it.
 Claude-Session: https://claude.ai/code/session_x" \
   "missing Co-Authored-By trailer in the final trailer block:"\
 " abc1234 26.13: short"
+# A last paragraph that opens with prose is no trailer block to git
+# (git-interpret-trailers(1)), so a Co-Authored-By line in it does not count.
+rejects_message "26.13: short" "Did the work.
+
+See the log.
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_x" \
+  "missing Co-Authored-By trailer in the final trailer block:"\
+" abc1234 26.13: short"
 # Being a trailer exempts only Co-Authored-By and Claude-Session from 72
 # columns.
 rejects_message "26.13: short" "Did the work.
