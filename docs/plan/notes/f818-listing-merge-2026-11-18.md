@@ -15,7 +15,7 @@ worker by the foreman Brooks in relay messages of 2026-11-18.
 > they happen on the backing, so a create then delete of the same record
 > is correct).
 
-## The proposal: the merge (report out5)
+## The proposal: the merge
 
 - **Per-name stamps** (`nseq`), set at a mutation's phase 1: each name of
   the directory the mutation names takes the new value of the fill clock.
@@ -25,8 +25,8 @@ worker by the foreman Brooks in relay messages of 2026-11-18.
   `rdBusy`, no mutation of x is in flight now, and x's stamp is no newer
   than the listing's snapshot.
 - **Other rows stay** as they are; the directory D is marked complete.
-- **The reply**: a readdir that still cannot be listed replies the listing
-  it read.
+- **The reply**: a readdir whose directory is still not listable replies
+  the listing it read.
 - **Liveness** needs strong fairness: the cell
   `formal/limitations/merge_weak_fairness` shows a stream of listings
   starving a mutation's phase 3 under weak fairness.
@@ -34,11 +34,9 @@ worker by the foreman Brooks in relay messages of 2026-11-18.
   - stamps on the database's rows: rejected, since they survive crashes
     and blow up the model's state;
   - reading again until no mutation interferes: starves;
-  - option (a), a listing that waits for the mutations of D and holds new
-    ones back: defeats itself, as the limitation cells
-    `listing_hold_defeated`, `blocker_hold_defeated` and
-    `readdir_retry_defeated` showed (in the history at 26cee4bc7 and the
-    commits beside it).
+  - a listing that waits for the mutations of D to end and holds new ones
+    back: defeats itself, as the model's limitation cells for it showed:
+    a stream of mutations or of listings starves a listing.
 
 ## russ's ruling (2026-11-18)
 

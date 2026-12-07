@@ -33,10 +33,12 @@ gave at some instant in the request's window, served from the cache
 `getdents64` calls returned, taken as one step (`PDRead`): over several
 calls a rename between two can give both names or neither, and POSIX
 leaves a change during a listing unspecified (`readdir(3p)`). The model's
-readdir is one reply; a handle's offsets across calls, once F818's code
-step lands (a cache handle in rowid space, a stream handle on the
-backing's `d_off` cookies, its kind fixed by its call from offset 0:
-Readdir under [Population policy](#population-policy)), are the separate
+readdir is one reply, with no offsets: where its own population left the
+directory listable it replies the cache's listing, an answer the backing
+also gave, where the design replies the listing it read so that a stream
+handle's first reply carries the backing's cookies; a handle's offsets
+across calls, once F818's code step lands ("Offsets across calls" under
+Readdir in [Population policy](#population-policy)), are the separate
 model `formal/readdir_handles.tla`. `EAGAIN` and `EINTR` come only from a
 request whose syscall, if any, did not succeed. Variants
 that put back the historical bugs (from the audits: crash F1 and F3,
@@ -47,8 +49,10 @@ and how to read a counterexample.
 
 The model describes the code as it is, but for the readdir merge, which it
 checks ahead of F818's code step: today's `EAGAIN` for a directory still
-not listable is only `ListingMerges <- ListingAsToday` in
-`formal/Trace.cfg`. It found three gaps that only today's
+not listable is `ListingMerges <- ListingAsToday` in `formal/Trace.cfg`,
+`formal/trace_tests/recover_clears_dirty_first.cfg` and the known bugs
+`readdir_reply_eagain` and `premise_listing_never_refused`. It found
+three gaps that only today's
 single thread and the kernel's per-directory lock kept unreachable, all
 fixed since (plan step R4), and each now a known-bug variant: a sync point
 cleared the dirty rows of mutations still in flight (see

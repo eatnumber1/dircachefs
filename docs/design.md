@@ -1090,8 +1090,8 @@ served.
   present/absent/unknown/refused state is the record the tri-state rule
   applies to. A probe that could not record its result (a concurrent
   mutation of the directory, possible only under coroutines) has no stub
-  to serve and answers `EAGAIN`. A listing records the names it may and
-  replies what it read (the merge, under
+  to serve and answers `EAGAIN`. Once F818's code step lands, a listing
+  records the names it may and replies what it read (the merge, under
   [Population policy](#population-policy); F818).
 - **Serving.** `ListDir` merges present names and stubs in rowid order
   (each half a range scan of its own partial index). `GETATTR`, `LOOKUP`
@@ -1353,11 +1353,12 @@ failures cost one probe rather than a relist.
 
 **Readdir** serves a listing recorded in the cache, or, once F818's code
 step lands, on a stream handle, what it read (see "Offsets across calls"
-below for the two handle kinds):
-`DirCacheFS::ListCached` populates an incomplete directory
-once and checks again (if a mutation in flight still keeps the directory
-from being listable, see the merge below). It takes the reply's entries
-from the cache right after the completeness check that vouches for them,
+below for the two handle kinds). Today `DirCacheFS::ListCached`
+populates an incomplete directory once and checks again; once F818's
+code step lands, a readdir that found the directory not listable replies
+the listing its population read and does not check again (the reply,
+under the merge below). A listing from the cache takes the reply's
+entries right after the completeness check that vouches for them,
 before any backing syscall ("." and "..", which may need `ParentOf` or an
 attribute refresh, come after): a name made unknown in between would
 otherwise be left out, since a listing skips
@@ -1407,11 +1408,16 @@ the known bugs `listing_merge_unguarded`, `listing_merge_unstamped` and
   [`directories`](#directories)); a name left unknown keeps it from being
   listable (`cache::IsDirComplete`) until a probe or a later listing
   resolves it.
-- **The reply.** A readdir from offset 0 that found the directory not
-  listable before any population of its own replies the listing it read,
-  the backing filesystem's own answer during the request, without waiting
-  and without populating again, whether or not its population left the
-  directory listable; the handle is a stream handle (below). POSIX
+- **The reply** (once F818's code step lands). A handle's first call from
+  offset 0 that found the directory not listable before any population
+  of its own replies the listing it read, the backing filesystem's own
+  answer during the request, without waiting and without populating
+  again, whether or not its population left the directory listable; the
+  handle is a stream handle (below), whose first reply carries the
+  backing's cookies. The model's readdir, one reply with no offsets,
+  replies the cache's listing instead when its population left the
+  directory listable ([The protocol model](#the-protocol-model) states
+  the difference). POSIX
   leaves it unspecified whether a listing returns a name added to or
   removed from the directory after the `opendir` (`readdir(3p)`), and on
   the backing filesystem itself a listing of several `getdents64` calls may
@@ -1436,8 +1442,8 @@ the known bugs `listing_merge_unguarded`, `listing_merge_unstamped` and
   removed after the `opendir` may or may not be returned, which POSIX
   allows (`readdir(3p)`, quoted under
   [Behave like the backing](#behave-like-the-backing-only-faster)). A
-  handle whose first call from offset 0 found it not listable is a
-  *stream handle*: it replies what it read, its offsets the backing's own
+  handle whose first call from offset 0 found it not listable before
+  any population of its own is a *stream handle*: it replies what it read, its offsets the backing's own
   `d_off` cookies on its own backing descriptor, and every later call
   reads on from its cookie with `getdents64`, never from the cache, even
   once the directory is listable. Neither kind holds a listing: a cache
@@ -1464,11 +1470,12 @@ the known bugs `listing_merge_unguarded`, `listing_merge_unstamped` and
   open that now, but I don't like the FIFO queue idea";
   [22.2b](/docs/plan/phases/22-cancellation.md)).
 
-The designs it replaces, a readdir that waited for the mutations of the
-directory to end and populated again, alone or holding new mutations
-back, let a stream of mutations or listings starve a listing, and made a
-mutation wait for a listing, a latency the backing directory never
-imposes (F818; their cells are in the history at `26cee4bc7`).
+A readdir that waited for the mutations of the directory to end and
+populated again, alone or holding new mutations back, would let a stream
+of mutations or listings starve a listing, and would make a mutation
+wait for a listing, a latency the backing directory never imposes
+(F818; [the proposal russ
+ruled on](/docs/plan/notes/f818-listing-merge-2026-11-18.md)).
 
 **What still touches the backing filesystem** when the cache is warm:
 opening a file (contents go through passthrough), any mutation, `statfs`
@@ -4154,10 +4161,12 @@ gave at some instant in the request's window, served from the cache
 `getdents64` calls returned, taken as one step (`PDRead`): over several
 calls a rename between two can give both names or neither, and POSIX
 leaves a change during a listing unspecified (`readdir(3p)`). The model's
-readdir is one reply; a handle's offsets across calls, once F818's code
-step lands (a cache handle in rowid space, a stream handle on the
-backing's `d_off` cookies, its kind fixed by its call from offset 0:
-Readdir under [Population policy](#population-policy)), are the separate
+readdir is one reply, with no offsets: where its own population left the
+directory listable it replies the cache's listing, an answer the backing
+also gave, where the design replies the listing it read so that a stream
+handle's first reply carries the backing's cookies; a handle's offsets
+across calls, once F818's code step lands ("Offsets across calls" under
+Readdir in [Population policy](#population-policy)), are the separate
 model `formal/readdir_handles.tla`. `EAGAIN` and `EINTR` come only from a
 request whose syscall, if any, did not succeed. Variants
 that put back the historical bugs (from the audits: crash F1 and F3,
@@ -4168,8 +4177,10 @@ and how to read a counterexample.
 
 The model describes the code as it is, but for the readdir merge, which it
 checks ahead of F818's code step: today's `EAGAIN` for a directory still
-not listable is only `ListingMerges <- ListingAsToday` in
-`formal/Trace.cfg`. It found three gaps that only today's
+not listable is `ListingMerges <- ListingAsToday` in `formal/Trace.cfg`,
+`formal/trace_tests/recover_clears_dirty_first.cfg` and the known bugs
+`readdir_reply_eagain` and `premise_listing_never_refused`. It found
+three gaps that only today's
 single thread and the kernel's per-directory lock kept unreachable, all
 fixed since (plan step R4), and each now a known-bug variant: a sync point
 cleared the dirty rows of mutations still in flight (see
