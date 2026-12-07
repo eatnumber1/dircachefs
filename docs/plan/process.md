@@ -470,8 +470,9 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
         new tests-only commit, and no earlier capture is deleted to make
         room for it (Main's ruling of 2026-12-01, row F1332: "Never delete
         evidence to satisfy a count"). The keep ref is under
-        `refs/keep/<branch>/`, and, as after a reword, no tracked text
-        cites the hash of a commit the split rebuilds, and a standing
+        `refs/keep/<branch>/`, and, as after a reword, no tracked text but
+        the captures and the note and row lines named below cites the hash
+        of a commit the split rebuilds, and a standing
         FIXES-APPLIED on a rebuilt commit ends
         (the author's reading, Church's, 2026-12-01). A capture (a file
         under a `captures/` directory) keeps its name, header and body as
@@ -479,23 +480,31 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
         made on, which the keep ref holds; the split never edits or renames
         a capture ([evidence from
         captures](/docs/rules/process/evidence-from-captures.md): made by
-        `tee`, never by hand). A capture, and a line of a note or a
-        follow-up row that names a capture's kept commit beside its rebuilt
-        one on that same line, are the only tracked text that may cite a
-        commit the split rebuilds. Evidence binds to the tree, not to the
-        commit hash: a capture whose header records a tree (the tree on its
-        `code:` line, or a `tree:` line) that is a prefix of the tree of a
-        commit at the new tip stands as that commit's evidence, and the
-        note or row that cites it says so, naming the kept commit and the
-        rebuilt one on one line. A capture whose recorded tree is no
-        commit's at the new tip, such as the red run of a tests-only commit
-        the split made, and a capture that records no tree, match no commit
-        and are run again with `tee` at the new commit. The split's own tip
-        keeps the old tip's tree; the captures run again and the edits to
-        notes and rows are committed on top, as the red capture is, so the
-        branch's tip then differs from the old tip only in them, never in
-        production or test code (Main's ruling of 2026-12-07 on row F1348,
-        as Main amended it the same day, row F1407).
+        `tee`, never by hand). A capture, and a line of a note (a file
+        under `docs/plan/notes/`) or a follow-up row
+        (`docs/plan/followups/`) that names a capture's kept commit beside
+        its rebuilt one on that same line, are the only tracked text that
+        may cite a commit the split rebuilds. Evidence binds to the tree,
+        not to the commit hash: a capture whose header records a tree (the
+        tree on its `code:` line, or a `tree:` line) that is a prefix of
+        the tree of a commit at the new tip stands as that commit's
+        evidence, and the note or row that cites it says so, naming the
+        kept commit and the rebuilt one on one line. A capture whose
+        recorded tree is no commit's at the new tip, such as the red run of
+        a tests-only commit the split made, a capture that records no tree,
+        and a capture whose header records edits on top of its tree
+        (`tree: X plus:`) match no commit and are run again with `tee` at
+        the new commit. A capture run again stands in for the one it
+        replaces in [evidence from
+        captures](/docs/rules/process/evidence-from-captures.md)' count of
+        failing captures, and the old one stays. A passing capture that
+        rule would not let a change commit is not run again; the note or
+        row says land's presubmit shows those tests pass. The split's own
+        tip keeps the old tip's tree; the captures run again and the edits
+        to notes and rows are committed on top, as the red capture is, so
+        the branch's tip then differs from the old tip only in them, never
+        in production or test code (Main's ruling of 2026-12-07 on row
+        F1348, as Main amended it twice the same day, row F1407).
       - A finding that an earlier commit's message is false, where no
         history check demands a reword, no rebase made it false and no tool
         would act wrongly on it, is
@@ -533,7 +542,8 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       reword or split the check accepted rebuilt, the old commits it
       compared, except, for the commits a split rebuilt, in a capture (a
       file under a `captures/` directory: its name, header and body) and
-      in a line of a note or a follow-up row that names a capture's kept
+      in a line of a file under `docs/plan/notes/` or
+      `docs/plan/followups/` that names a capture's kept
       commit beside its rebuilt one (row F1407). Citing other commits kept under
       `refs/keep/<branch>/`, such as a mutant or a red that a note cites,
       or a rebase's old hashes, is allowed. Until it lands, and for the
