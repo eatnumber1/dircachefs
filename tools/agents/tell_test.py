@@ -832,31 +832,70 @@ class TellTest(unittest.TestCase):
         # model; asyncRewake "wakes Claude on exit code 2", and the CLI
         # still enforces the hook's timeout, so the watcher leaves before
         # it; SessionEnd ends it. The test above holds the real settings to
-        # these hooks.
+        # these hooks. Every command fails open before Python starts (the
+        # next test): the path is computed and left when no file is there,
+        # and the readers turn any non-zero exit into 0, so only watch's
+        # exit 2, the wake, passes through.
         root = os.path.dirname(os.path.dirname(os.path.dirname(
             os.path.abspath(tell.__file__))))
         with open(os.path.join(root, LIVE_HOOKS), encoding="utf-8") as f:
             hooks = json.load(f)["hooks"]
-        prefix = ('python3 -I "${CLAUDE_PROJECT_DIR%%/lanes/*}"'
-                  "/tools/agents/tell.py --hook ")
+        path = ('t="${CLAUDE_PROJECT_DIR%%/lanes/*}"'
+                "/tools/agents/tell.py; [ -f \"$t\" ] || exit 0; ")
+        wake = path + 'exec python3 -I "$t" --hook watch'
+        reader = path + 'python3 -I "$t" --hook %s || exit 0'
         self.assertEqual(sorted(hooks), ["SessionEnd", "SessionStart",
                                          "Stop", "UserPromptSubmit"])
-        for event, reader in (("UserPromptSubmit", "prompt"),
-                              ("Stop", "stop"), ("SessionStart", None)):
+        for event, name in (("UserPromptSubmit", "prompt"),
+                            ("Stop", "stop"), ("SessionStart", None)):
             with self.subTest(event=event):
                 ours = {h["command"]: h for g in hooks[event]
                         for h in g["hooks"]}
-                watch = ours.pop(prefix + "watch")
+                watch = ours.pop(wake)
                 self.assertIs(watch["asyncRewake"], True)
                 self.assertEqual(watch["timeout"], tell.WATCH_TIMEOUT)
-                self.assertEqual(list(ours), [prefix + reader] if reader
+                self.assertEqual(list(ours), [reader % name] if name
                                  else [])
                 for hook in ours.values():
                     self.assertNotIn("asyncRewake", hook)
         end, = [h for g in hooks["SessionEnd"] for h in g["hooks"]]
-        self.assertEqual(end["command"], prefix + "end")
+        self.assertEqual(end["command"], reader % "end")
         self.assertNotIn("asyncRewake", end)
         self.assertLess(tell.WATCH_SECONDS, tell.WATCH_TIMEOUT)
+
+    def test_the_tell_commands_fail_open_before_python_starts(self):
+        # When the computed script path names no file -- CLAUDE_PROJECT_DIR
+        # unset, or a tree without tools/agents/tell.py (a checkout that is
+        # mid-checkout or predates the hooks, a clone under another path
+        # holding /lanes/) -- python3 itself exits 2 ("can't open file") and
+        # tell.py's catch-all in hook() never runs; per the hooks reference
+        # exit 2 blocks a UserPromptSubmit prompt and a Stop (the f1299i
+        # review round). Each command of hooks.json therefore fails open
+        # before Python starts, run here under sh like bash_guard_test's
+        # shell-expansion test; the equality test above holds the real
+        # settings to these commands, and the PreToolUse guards keep their
+        # deliberate exit 2 ("onFailure": "block").
+        root = os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.abspath(tell.__file__))))
+        with open(os.path.join(root, LIVE_HOOKS), encoding="utf-8") as f:
+            hooks = json.load(f)["hooks"]
+        commands = [h["command"] for groups in hooks.values()
+                    for g in groups for h in g["hooks"]]
+        empty = tempfile.TemporaryDirectory()
+        self.addCleanup(empty.cleanup)
+        agents = os.path.join(empty.name, "tree", "tools", "agents")
+        os.makedirs(agents)
+        for command in sorted(set(commands)):
+            for project in (None, os.path.dirname(os.path.dirname(agents))):
+                with self.subTest(command=command[-30:], project=project):
+                    env = {"PATH": os.environ.get("PATH", "")}
+                    if project is not None:
+                        env["CLAUDE_PROJECT_DIR"] = project
+                    done = subprocess.run(["sh", "-c", command],
+                                          capture_output=True, text=True,
+                                          check=False, env=env, timeout=60)
+                    self.assertNotEqual(done.returncode, 2,
+                                        (command, done.stderr))
 
     def test_the_watcher_leaves_at_its_deadline_while_it_waits(self):
         # A deadline that passes while the watcher waits, with no event: it
