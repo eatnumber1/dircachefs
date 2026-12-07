@@ -1335,8 +1335,8 @@ bool IsCapturePath(std::string_view path) {
 bool RecordsAFailure(std::string_view text) {
   for (std::string_view line : absl::StrSplit(text, '\n')) {
     if (line == kHeaderEnd) return false;
-    int status = 0;
     if (absl::ConsumePrefix(&line, kExitField)) {
+      int status = 0;
       return absl::SimpleAtoi(line, &status) && status != 0;
     }
   }
@@ -1402,8 +1402,9 @@ absl::Status AddChange(CommandRunner &runner, const Change &change,
   return absl::OkStatus();
 }
 
-// What the first commit touches: a reason in `report` for each file that is not
-// a test file (or for no file at all), and the test files a target can own.
+// What the first commit touches: a reason in `report` for each file that is
+// neither a test file nor evidence (IsEvidence), or for no file at all, and the
+// test files a target can own.
 absl::StatusOr<Changes> ClassifyFirstCommit(CommandRunner &runner,
                                             Report &report) {
   ASSIGN_OR_RETURN(std::vector<Change> changed,
@@ -1955,7 +1956,8 @@ absl::StatusOr<Report> Check(CommandRunner &runner, const Options &options) {
   if (!report.reasons.empty()) return report;
   if (changes.labels.empty() && changes.starlark_files.empty()) {
     report.reasons.emplace_back(
-        "the first commit changes no test file, only build files or deletions");
+        "the first commit changes no test file (only build files, deletions "
+        "or evidence)");
     return report;
   }
 

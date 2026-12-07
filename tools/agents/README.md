@@ -5784,8 +5784,8 @@ bazel run //tools:test_first_tool -- --first=REV --last=REV \
 it to the inner `bazel test` with `--bazel_flag=--config=fast`.
 
 - `--first=REV`: the slice's first commit, the one that adds or changes only
-  tests. `--last=REV`: the slice's last commit. Both are explicit because the
-  implementer's slice report already names them.
+  tests, with their evidence (below). `--last=REV`: the slice's last commit.
+  Both are explicit because the implementer's slice report already names them.
 - `--bazel_flag=FLAG[,FLAG...]`: added to `bazel test`, e.g.
   `--bazel_flag=--config=fast`. It is one comma-separated list, not repeatable
   (the last occurrence wins), so a flag value cannot contain a comma.

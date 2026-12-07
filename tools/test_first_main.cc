@@ -25,7 +25,8 @@
 // are looked up by name from other translation units
 // (absl::FindCommandLineFlag).
 ABSL_FLAG(std::string, first, "",
-          "The slice's first commit: only tests, which must fail there.");
+          "The slice's first commit: only tests and their evidence, and the "
+          "tests must fail there.");
 ABSL_FLAG(std::string, last, "",
           "The slice's last commit: the tests must pass there.");
 ABSL_FLAG(std::vector<std::string>, bazel_flag, {},

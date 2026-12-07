@@ -19,8 +19,10 @@ failure in the commit message, then fix. Never weaken a test to make it
 faster or pass (`AGENTS.md`).
 
 The commit that adds the test changes no behaviour, so that the test fails
-against the code as it was. It may carry the capture of that failure
-([evidence from captures](/docs/rules/process/evidence-from-captures.md)) and
+against the code as it was. It may carry the capture of that failure, a file
+of `docs/plan/notes/NAME/captures/` whose header records an exit status other
+than 0 ([evidence from captures](/docs/rules/process/evidence-from-captures.md)
+says what a capture is; a capture kept elsewhere is refused here), and
 the change's own follow-up row, the one its subject starts with: neither
 changes behaviour, and `tools/test_first.cc` accepts both and no other file
 that is not a test file (Main's ruling, 2026-12-06,

@@ -331,7 +331,9 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       changed lines or one subsystem, one or a few commits each. A step's
       failing test or model property is its first slice (test first).
       Each slice's first commit adds or changes only tests (test files, test
-      data, test-only helpers and the test targets' BUILD rules) and is named
+      data, test-only helpers and the test targets' BUILD rules; the evidence
+      that may ride with them is in
+      [test first](/docs/rules/style/test-first.md)) and is named
       in the slice report with the slice's last commit.
    2. After each slice the implementer reports. The orchestrator dispatches
       that slice's review over its diff only, in three passes: mechanical
@@ -559,7 +561,8 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       clean tree,
       `bazel run //tools:test_first_tool -- --first=<slice's first commit> --last=<slice's last commit> [--bazel_flag=--config=fast]`
       (`tools/agents/README.md`, "test_first_tool"). The slice merges only if it
-      prints `ACCEPTED` (exit 0): the first commit touches only test files, the
+      prints `ACCEPTED` (exit 0): the first commit touches only test files
+      and the evidence [test first](/docs/rules/style/test-first.md) allows, the
       tests that read them fail there (a build failure there is accepted and
       labelled `build failed`, and the reviewer confirms its quoted `ERROR:`
       lines name a symbol or target the code commit adds) and pass at the last

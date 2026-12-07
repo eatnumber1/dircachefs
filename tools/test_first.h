@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The test-first check (plan step 25.52): a slice's first commit changes only
-// tests, and the tests that commit adds or changes fail there and pass at the
-// slice's last commit. The logic only; the git and Bazel processes are run by
+// tests, with which the failing capture and the change's own row may ride, and
+// the tests that commit adds or changes fail there and pass at the slice's
+// last commit. The logic only; the git and Bazel processes are run by
 // a CommandRunner, so the unit tests script them.
 #ifndef DCFS_TOOLS_TEST_FIRST_H_
 #define DCFS_TOOLS_TEST_FIRST_H_
@@ -38,9 +39,10 @@ class CommandRunner {
       std::span<const std::string> argv) = 0;
 };
 
-// Whether a first commit may change `path`: a test, its data, its fixture (the
+// Whether `path` is a test file: a test, its data, its fixture (the
 // clang-query and clang-tidy fixtures of tools/style_matchers/ included) or its
-// Bazel target. The one list of what counts is in test_first.cc.
+// Bazel target. The one list of what counts is in test_first.cc. A first commit
+// may also carry evidence, which is no test file (test_first.cc, IsEvidence).
 bool IsTestFile(std::string_view path);
 
 // The failing tests named in the output of `bazel test --test_output=errors`:

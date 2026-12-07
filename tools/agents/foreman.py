@@ -4973,7 +4973,8 @@ def run_history_checks(lane, base, bash_bin, bazel_bin, git_bin="git",
     says why nothing ran (no commit above base). error says a command could
     not be started, the gate could not run Bazel (gate_failed) or git
     failed, which the worker cannot fix. The first
-    commit above base is the one test_first_tool expects to hold only tests;
+    commit above base is the one test_first_tool expects to hold only tests
+    and their evidence;
     a slice whose commits touch only docs/plan/ (a plan revision) has no
     test to run first and no test to weaken, so both checks are skipped
     (plan_only_slice).
