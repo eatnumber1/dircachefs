@@ -33,6 +33,11 @@ the guide. A rule a check enforces is in
 
 - [A power loss or kernel crash](/docs/rules/design/power-loss-recovery.md)
 
+## Recovery rebuilds state
+
+- [Recovery rebuilds state and runs the normal code
+  paths](/docs/rules/design/recovery-rebuilds-state.md)
+
 ## Sync points
 
 - [Sync points](/docs/rules/design/sync-points.md)
