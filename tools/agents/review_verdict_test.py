@@ -2942,7 +2942,12 @@ class SendTest(Repo):
                 "one no history check refuses, that states nothing false "
                 "and that no tool would act wrongly on (row F1294), stands",
                 " ".join(brief.split()), role)
-            self.assertIn("is not a finding", brief, role)
+            # The brief points at 3a's conditions and adds no rule of
+            # its own: a message fault stands only as 3a says.
+            self.assertNotIn("is not a finding", brief, role)
+            self.assertIn("docs/rules/process/reviewed-slices.md 3a says "
+                          "when the wording of a commit message that",
+                          " ".join(brief.split()), role)
 
     def test_the_authors_answers_reach_every_seat_of_the_round(self):
         # A finding the author declines, or a question, is answered where
