@@ -1812,18 +1812,24 @@ def committed_tip(repo):
 
 
 class Round(typing.NamedTuple):
-    """The round `send` sends (planned_round)."""
+    """The round `send` sends (planned_round).
+
+    Attributes:
+      tip: The commit the round reviews, the lane's HEAD.
+      lines: What `next` prints, as {role: line}.
+      last: The last line `next` prints, or None.
+      seats: The seats to send, each as (role, the commit its latest
+        verdict is on and the tip is not, or None).
+      runs: Each seat's run folder, as {role: path}.
+      deciders: The seats to send to a model that may decide alone
+        (deciders_wanted).
+    """
 
     tip: str
-    # What `next` prints: {role: line}, and its last line or None.
     lines: dict
     last: typing.Optional[str]
-    # (role, the commit its latest verdict is on and the tip is not, or
-    # None), for each seat to send.
     seats: list
-    # {role: its run folder}.
     runs: dict
-    # The seats to send to a model that may decide alone (deciders_wanted).
     deciders: set
 
 
@@ -1974,6 +1980,15 @@ def callers_path(environ, path):
 
 
 def cmd_send(args, environ, stdout, stderr, spawn):
+    """Sends the round `next` lists for the lane's HEAD.
+
+    Writes the round's exports under `.review/LABEL` in the lane and a
+    brief in each seat's run folder, then starts each seat with `spawn`
+    (subprocess.Popen's signature) in a session of its own, and prints
+    where each went and the states of the others. Returns 1 when the round
+    cannot be planned or exported, said on `stderr`, or when a seat did
+    not start; else 0.
+    """
     args.repo = callers_path(environ, args.repo)
     args.out = callers_path(environ, args.out)
     if args.answers is not None:
@@ -2003,6 +2018,12 @@ def cmd_send(args, environ, stdout, stderr, spawn):
 
 
 def cmd_seat(args, environ, stdout, stderr, now):
+    """Runs one seat of a round: note-run, the review, then record-run.
+
+    Each step runs only if the one before exited 0, and the status of the
+    first that did not is returned; 0 when the verdict is recorded. A lane
+    that is no longer at `--commit` starts no review and returns 1.
+    """
     repo = checkout_of(args.repo, stderr)
     if repo is None:
         return 1
