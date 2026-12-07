@@ -72,7 +72,7 @@ RenameOnlyRequests == {"rename"}
 PlainRenameOnly == {"none"}
 \* MC_interrupt_hung.cfg and MC_merge_hung.cfg (F818): listings, and the
 \* create whose syscall may never come (HungSpec).
-ReaddirWaitRequests == {"readdir", "readdirplus", "create"}
+ReaddirHungRequests == {"readdir", "readdirplus", "create"}
 \* The merge's configurations (F818, ListingMerges): listings, and the
 \* creates and unlinks whose records meet theirs; with renames, the
 \* mutation that names two names.
