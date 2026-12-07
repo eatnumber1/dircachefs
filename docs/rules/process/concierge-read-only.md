@@ -34,8 +34,9 @@ through `tools/agents/foreman.py`; when that work finishes it tells russ. Then
 hold again; until then that item describes the standing role, not the
 provisional one. The rest of that paragraph (russ's assistant, not an
 orchestrator), the other items, and the "Messaging" section of
-`docs/plan/concierge.md` hold throughout; "gives no orders" there concerns its
-messages to foremen and Main, not the brief of a worker or seat it dispatches.
+`docs/plan/concierge.md` hold throughout; "gives no orders" in the second item
+and "never give orders" in that section concern its messages to foremen and
+Main, not the brief of a worker or seat it dispatches.
 `docs/plan/concierge.md` says the same to the Concierge.
 
 **It messages foremen and Main without asking russ** (russ, 2026-11-16: "You

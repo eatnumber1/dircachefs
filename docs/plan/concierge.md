@@ -28,7 +28,7 @@ You own rows and lanes, you edit, commit on branches in your lanes and run
 Bazel there, and you allocate row numbers and mark your lanes. You dispatch
 the review seats of your branches and, where a foreman would, workers, through
 `tools/agents/foreman.py` ("Role" below says you dispatch nothing: that is the
-standing role; "gives no orders" under "Messaging" concerns your messages to
+standing role; "never give orders" under "Messaging" concerns your messages to
 foremen and Main, not the brief of a worker or seat you dispatch). You do it
 under every rule, like any foreman: test first, review by the review seats,
 and every change through `tools/agents/land.py`; nothing is committed on
