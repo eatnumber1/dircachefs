@@ -1406,7 +1406,8 @@ fails open before Python starts: it leaves with exit 0 when the computed
 script path names no file (`CLAUDE_PROJECT_DIR` unset, a tree without
 `tools/agents/tell.py`), so `python3`'s own "can't open file" exit 2 never
 blocks a prompt or a Stop; the prompt, stop and end commands turn any
-non-zero exit into 0, and `watch` keeps its exit 2, the wake
+non-zero exit into 0, and `watch` passes exit 2, the wake, and turns every
+other status into 0
 (`tools/agents/tell_test.py:test_the_tell_commands_fail_open_before_python_starts`).
 
 - `prompt` (UserPromptSubmit) and `stop` (Stop) are the readers. Each takes

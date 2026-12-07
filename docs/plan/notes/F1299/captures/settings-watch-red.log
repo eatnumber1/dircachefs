@@ -1,0 +1,81 @@
+Starting local Bazel server (9.2.0) and connecting to it...
+INFO: Invocation ID: 26ad4208-8f4f-42cf-bacd-0f04f982e6f1
+Computing main repo mapping: 
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+Loading: 
+Loading: 0 packages loaded
+Loading: 0 packages loaded
+    currently loading: tools/agents
+Loading: 0 packages loaded
+    currently loading: tools/agents
+Loading: 0 packages loaded
+    currently loading: tools/agents
+Analyzing: target //tools/agents:tell_test (1 packages loaded)
+Analyzing: target //tools/agents:tell_test (1 packages loaded)
+Analyzing: target //tools/agents:tell_test (2 packages loaded)
+Analyzing: target //tools/agents:tell_test (5 packages loaded)
+Analyzing: target //tools/agents:tell_test (5 packages loaded, 6 targets configured)
+Analyzing: target //tools/agents:tell_test (5 packages loaded, 6 targets configured)
+
+Analyzing: target //tools/agents:tell_test (5 packages loaded, 7 targets configured)
+
+Analyzing: target //tools/agents:tell_test (6 packages loaded, 10 targets configured)
+
+Analyzing: target //tools/agents:tell_test (8 packages loaded, 10 targets configured)
+
+Analyzing: target //tools/agents:tell_test (26 packages loaded, 16 targets configured)
+
+Analyzing: target //tools/agents:tell_test (56 packages loaded, 16 targets configured)
+
+Analyzing: target //tools/agents:tell_test (94 packages loaded, 87 targets configured)
+
+Analyzing: target //tools/agents:tell_test (104 packages loaded, 338 targets configured)
+
+Analyzing: target //tools/agents:tell_test (113 packages loaded, 752 targets configured)
+
+Analyzing: target //tools/agents:tell_test (113 packages loaded, 1560 targets configured)
+
+Analyzing: target //tools/agents:tell_test (132 packages loaded, 1857 targets configured)
+
+Analyzing: target //tools/agents:tell_test (134 packages loaded, 4420 targets configured)
+
+Analyzing: target //tools/agents:tell_test (135 packages loaded, 5147 targets configured)
+
+Analyzing: target //tools/agents:tell_test (136 packages loaded, 5412 targets configured)
+
+Analyzing: target //tools/agents:tell_test (139 packages loaded, 5429 targets configured)
+
+INFO: Analyzed target //tools/agents:tell_test (139 packages loaded, 5429 targets configured).
+[8 / 10] checking cached actions
+[9 / 10] [Prepa] runfiles for //tools/agents:tell_test
+[10 / 11] Testing //tools/agents:tell_test; 0s disk-cache
+[10 / 11] Testing //tools/agents:tell_test; 0s disk-cache, linux-sandbox
+[10 / 11] Testing //tools/agents:tell_test; 7s disk-cache, linux-sandbox
+FAIL: //tools/agents:tell_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/713f3f6a86bb87fdbc9c217af34ef344/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/tell_test/test.log)
+INFO: From Testing //tools/agents:tell_test:
+==================== Test output for //tools/agents:tell_test:
+.................................................F...........
+======================================================================
+FAIL: test_the_settings_hooks_are_the_proposed_hooks_and_the_guards (__main__.TellTest.test_the_settings_hooks_are_the_proposed_hooks_and_the_guards)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/713f3f6a86bb87fdbc9c217af34ef344/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/tell_test.runfiles/_main/tools/agents/tell_test.py", line 825, in test_the_settings_hooks_are_the_proposed_hooks_and_the_guards
+    self.assertEqual(settings, {**live, "PreToolUse": guards})
+AssertionError: {'PreToolUse': [{'matcher': 'Bash|Monitor',[1514 chars]}]}]} != {'SessionStart': [{'hooks': [{'type': 'comm[1595 chars]}]}]}
+Diff is 4302 characters long. Set self.maxDiff to None to see it.
+
+----------------------------------------------------------------------
+Ran 61 tests in 4.659s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:tell_test up-to-date:
+  bazel-bin/tools/agents/tell_test
+INFO: Elapsed time: 62.612s, Critical Path: 9.64s
+INFO: 3 processes: 8 action cache hit, 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:tell_test                                                 FAILED in 6.9s
+  /home/russ/.cache/bazel/_bazel_russ/713f3f6a86bb87fdbc9c217af34ef344/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/tell_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
