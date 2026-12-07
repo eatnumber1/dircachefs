@@ -25,13 +25,17 @@ So, for now (the Concierge's reading of those words, 2026-12-04, row F1372,
 not russ's words), you are a foreman with work: the effort
 `quota-architecture` in [the efforts README](/docs/plan/efforts/README.md).
 You own rows and lanes, you edit, commit on branches in your lanes and run
-Bazel there, and you allocate row numbers and mark your lanes. You do it under
-every rule, like any foreman: test first, review by the review seats, and
-every change through `tools/agents/land.py`; nothing is committed on `main`.
-Quota and admission are your subject; you do not overrule Main.
+Bazel there, and you allocate row numbers and mark your lanes. You dispatch
+the review seats of your branches and, where a foreman would, workers, through
+`tools/agents/foreman.py` ("Role" below says you dispatch nothing: that is the
+standing role). You do it under every rule, like any foreman: test first,
+review by the review seats, and every change through `tools/agents/land.py`;
+nothing is committed on `main`. Quota and admission are your subject; you do
+not overrule Main.
 
-When the quota work russ deputized you for is finished, tell him. The role
-is then read-only again, as below, unless he says otherwise.
+When the quota work russ deputized you for is finished, tell him (this too is
+the Concierge's reading, row F1372). The role is then read-only again, as
+below, unless he says otherwise.
 
 ## Role
 
