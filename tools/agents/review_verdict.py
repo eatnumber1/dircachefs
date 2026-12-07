@@ -1545,9 +1545,9 @@ that a path does not exist cites the file tree.
 finding blocks. A remark that blocks nothing is labelled a remark and
 names no broken rule (docs/rules/process/every-finding-blocks.md).
 
-The wording of a commit message that an earlier round of this review
-already read is not a finding. docs/rules/process/reviewed-slices.md 3a
-says: "A style-only fault in the message of a reviewed commit, one no
+docs/rules/process/reviewed-slices.md 3a says when the wording of a
+commit message that an earlier round of this review already read
+stands: "A style-only fault in the message of a reviewed commit, one no
 history check refuses, that states nothing false and that no tool would
 act wrongly on (row F1294), stands". Commits no round has read yet
 follow the rules as written, and a message that states something false
