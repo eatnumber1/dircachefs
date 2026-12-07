@@ -4,9 +4,12 @@
 # What a row means, and how it is kept current: that rule file.
 #
 # One file, not one per row (docs/rules/process/no-conflict-files.md):
-# few changes edit it. A row is added only by a change that links a new
-# GPL or LGPL library into a shipped binary, which that rule forbids, and
-# removed only by the change that ends the link (F437 owns both rows).
+# few changes edit it. A row comes only with a change that links GPL or
+# LGPL code statically into a shipped binary, a new fully static binary
+# included, since it takes glibc's libc.a; gpl-no-linking.md admits such
+# a link only with a row, and the list is meant to shrink. A row goes
+# with the change that ends its link: F437 closes the libfuse and numactl
+# rows, F438 the glibc rows.
 #
 # FORMAT, one row per (binary, library, licence):
 #   binary | library | licence | walk | closed by | reason

@@ -431,7 +431,8 @@ text) was planned in 7.8 and is not built.
 
 <!-- rules: spdx-licenses -->
 
-Outside the gate and without headers, by design: Markdown, `*.txt` lists,
+Outside the gate, by design, so that no header is required or checked
+there, though some carry one: Markdown, `*.txt` lists,
 `*.cfg` model configurations, `*.query` matchers, fixture and testdata
 directories (sample inputs), `.claude/agents/` and `CLAUDE.md`, and
 `third_party/e2fsprogs/mke2fs.conf` (below).
