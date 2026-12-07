@@ -261,10 +261,11 @@ WEAKENS_TARGET = "//tools:weakens_tool"
 BAZEL_GATE = "tools/agents/bazel_gate.py"
 # The one directory whose files alone make a slice plan-only: a plan
 # revision changes no code, so it has no test to run first, and
-# test_first_tool would refuse each file of the slice's first commit that
-# is neither a test file nor the evidence test first allows
-# (tools/test_first.cc, AddChange). Its IsTestFile already accepts every
-# test tree, so they need no exemption, and no other tree belongs here.
+# test_first_tool would refuse each file of the slice's first commit that is
+# neither a test file nor the evidence that docs/rules/style/test-first.md
+# allows (tools/test_first.cc, AddChange). Its IsTestFile already accepts
+# every test tree, so they need no exemption, and no other tree belongs
+# here.
 PLAN_DIR = "docs/plan/"
 
 # The end-of-work checklists (AGENTS.md, rule-end-of-work-checklists). The

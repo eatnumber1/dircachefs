@@ -33,8 +33,9 @@
 namespace dcfs::test_first {
 namespace {
 
-// The test files a slice's first commit may change; the evidence that may ride
-// with them is IsEvidence's.
+// The suffixes of a test's source file. They begin the lists of the test
+// files a slice's first commit may change (IsTestFile); the evidence that may
+// ride with those files is IsEvidence's.
 constexpr std::array<std::string_view, 3> kTestSuffixes = {
     "_test.cc", "_test.py", "_test.sh"};
 // A Starlark test file (skylib unittest and analysistest suites): the
