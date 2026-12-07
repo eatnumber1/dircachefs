@@ -1316,6 +1316,10 @@ constexpr std::string_view kNotesTree = "docs/plan/notes/";
 constexpr std::string_view kCapturesDirectory = "/captures/";
 constexpr std::string_view kRowsTree = "docs/plan/followups/";
 constexpr std::string_view kRowSuffix = ".tsv";
+// The kinds of subject that name their row after them
+// (docs/rules/style/commit-subject.md).
+constexpr std::array<std::string_view, 4> kRowOwnedKinds = {
+    "plan: ", "process: ", "notes: ", "agents: "};
 constexpr std::string_view kExitField = "exit: ";
 constexpr std::string_view kHeaderEnd = "---";
 
@@ -1343,9 +1347,26 @@ bool RecordsAFailure(std::string_view text) {
   return false;
 }
 
+// Whether `name` is a follow-up row's: "F" and one or more digits.
+bool IsRowName(std::string_view name) {
+  return absl::ConsumePrefix(&name, "F") && !name.empty() &&
+         absl::c_all_of(name,
+                        [](unsigned char c) { return absl::ascii_isdigit(c); });
+}
+
+// Whether `subject` names the follow-up row `row` as its owner: "F<n>: " at
+// its start, or right after the kind of a row-owned change
+// (docs/rules/style/commit-subject.md).
+bool OwnsRow(std::string_view subject, std::string_view row) {
+  for (std::string_view kind : kRowOwnedKinds) {
+    if (absl::ConsumePrefix(&subject, kind)) break;
+  }
+  return absl::ConsumePrefix(&subject, row) && subject.starts_with(": ");
+}
+
 // Whether `change` of the commit `first` is evidence that may ride with the
 // tests: a capture whose header records a failure, or the follow-up row the
-// commit's subject starts with (docs/rules/style/test-first.md). Neither
+// commit's subject names as its owner (docs/rules/style/test-first.md). Neither
 // changes behaviour, so the tests still fail against the code as it was.
 absl::StatusOr<bool> IsEvidence(CommandRunner &runner, const std::string &first,
                                 const Change &change) {
@@ -1361,9 +1382,10 @@ absl::StatusOr<bool> IsEvidence(CommandRunner &runner, const std::string &first,
       !absl::ConsumeSuffix(&row, kRowSuffix)) {
     return false;
   }
+  if (!IsRowName(row)) return false;
   ASSIGN_OR_RETURN(std::string subject,
                    Capture(runner, {"git", "log", "-1", "--format=%s", first}));
-  return std::string_view(subject).starts_with(absl::StrCat(row, ": "));
+  return OwnsRow(subject, row);
 }
 
 // Records one changed file of the first commit in `changes`, or a reason in

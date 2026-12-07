@@ -5,7 +5,8 @@ no is a finding, cited and given its fix like any other; a yes you did not check
 is a "suspect", not a "verified". The rules live where the links go; the
 [indexes](/docs/rules/agents/rule-index.md) list the rest.
 
-1. Does the first commit of the slice hold only tests, and does the quoted
+1. Does the first commit of the slice hold only tests and the evidence test
+   first allows, and does the quoted
    run show them failing on the unchanged code, with no test weakened?
    [test first](/docs/rules/style/test-first.md),
    [reviewed slices](/docs/rules/process/reviewed-slices.md)

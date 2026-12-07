@@ -2114,15 +2114,20 @@ necessary, but if you think one is necessary, come to me."
   failure in the commit message, then fix. Never weaken a test to make it
   faster or pass (`AGENTS.md`).
 
-  The commit that adds the test changes no behaviour, so that the test fails
-  against the code as it was. It may carry the capture of that failure, a file
-  of `docs/plan/notes/NAME/captures/` whose header records an exit status other
+  The commit that adds the test may carry the capture of its failure and the
+  change's own follow-up row (Main's ruling, 2026-12-06,
+  `docs/plan/followups/F1381.tsv`, not russ's words: "a tests-only commit adds
+  the test and changes no behaviour, so the red shows against the code before
+  the fix. A capture of that red, and the change's own followups row, change
+  no behaviour."; "Nothing else is newly allowed"). Which files those are is
+  the Concierge's reading, 2026-12-06, not Main's or russ's words, and it is
+  what `tools/test_first.cc` accepts: a capture is a file of
+  `docs/plan/notes/NAME/captures/` whose header records an exit status other
   than 0 ([evidence from captures](/docs/rules/process/evidence-from-captures.md)
-  says what a capture is; a capture kept elsewhere is refused here), and
-  the change's own follow-up row, the one its subject starts with: neither
-  changes behaviour, and `tools/test_first.cc` accepts both and no other file
-  that is not a test file (Main's ruling, 2026-12-06,
-  `docs/plan/followups/F1381.tsv`, not russ's words).
+  says what a capture is; one kept elsewhere is refused here), and the
+  change's own row is the one its subject names as its owner: `F<n>: ` at its
+  start, or right after `plan: `, `process: `, `notes: ` or `agents: `
+  ([commit subject](/docs/rules/style/commit-subject.md)).
 - **A test comment does not start with its step number.** The test name
   states the behavior and the commit names the step (russ, 2026-10-17).
   Existing prefixes go when the test is touched.
