@@ -2926,10 +2926,18 @@ class LandTest(LandFixture):
             thread.join()
 
         self.assertEqual((result, err.getvalue()), ([0], ""))
+        # The runner's lock, free, then the land lock, taken.
         self.assertEqual(calls, [fcntl.LOCK_EX | fcntl.LOCK_NB,
+                                 fcntl.LOCK_EX | fcntl.LOCK_NB,
                                  fcntl.LOCK_EX])
         self.assertEqual([call["argv"] for call in self.ran()],
                          [self.PRESUBMIT, self.CHECK, self.MERGE])
+
+    WAIT_LINE = (
+        "land: waiting for the queue's runner, another land: it tests %s. "
+        "If this land ends, its commit stays queued and is tested with its "
+        "batch while a land runs the queue: run land again only with the "
+        "tip unchanged\n")
 
     def test_a_land_that_waits_for_the_runner_says_what_it_waits_for(self):
         # F1384: a land whose commit another land's batch holds waited on
@@ -2940,39 +2948,57 @@ class LandTest(LandFixture):
         other = open(runner, "a", encoding="utf-8")
         self.addCleanup(other.close)
         fcntl.flock(other.fileno(), fcntl.LOCK_EX)
-        real = fcntl.flock
+        out, err = io.StringIO(), io.StringIO()
+        said = []
 
         def flock(fd, how):
-            # The land's blocking call for the runner's lock: the other
-            # runner ends, then the call blocks in the kernel.
-            name = os.readlink("/proc/self/fd/%d" % (
-                fd if isinstance(fd, int) else fd.fileno()))
-            if name == runner and how == fcntl.LOCK_EX:
-                real(other.fileno(), fcntl.LOCK_UN)
-            return real(fd, how)
+            # The land's blocking call for the runner's lock: what the land
+            # has said by then is kept, and the other runner's lock is
+            # released, so the call returns.
+            if how == fcntl.LOCK_EX and os.path.samestat(
+                    os.fstat(fd), os.stat(runner)):
+                said.append(out.getvalue())
+                fcntl.flock(other.fileno(), fcntl.LOCK_UN)
+            return fcntl.flock(fd, how)
 
-        with mock.patch.object(land.fcntl, "flock", flock):
-            code, out, err = self.land()
+        wanted = {"LAND_FAKE_CALLS": self.calls, "LAND_FAKE_OUT": self.out,
+                  "LAND_FAKE_LANE": self.lane}
+        with mock.patch.dict(os.environ, wanted):
+            code = land.main(
+                ["--lane", "3", "--branch", "step-1"], env=self.env,
+                stdout=out, stderr=err, reexec=self.reexec, flock=flock)
 
-        self.assertEqual((code, err), (0, ""), out)
-        self.assertIn(
-            "land: waiting for the queue's runner, another land: it tests "
-            "no batch yet. This land's commit stays queued if this land "
-            "ends, and lands with its batch: run land again only with the "
-            "tip unchanged\n", out)
+        self.assertEqual((code, err.getvalue()), (0, ""), out.getvalue())
+        self.assertEqual(len(said), 1)
+        self.assertIn(self.WAIT_LINE % (
+            "no batch now (none started yet, or a commit of its batch was "
+            "replaced)"), said[0])
 
-    def test_a_waiting_land_names_the_batch_under_test(self):
-        tip = "a" * 40
+    def test_a_waiting_land_names_every_member_of_the_batch_under_test(self):
         with land.queue_transaction(self.env, land.QUEUE_BATCH_SIZE) as state:
-            state.enqueue("70", "step-9", tip)
+            state.enqueue("70", "step-9", "a" * 40)
+            state.enqueue("71", "step-4", "c" * 40)
             state.start_test("b" * 40)
 
         self.assertEqual(
             land.runner_wait_line(self.env),
-            "land: waiting for the queue's runner, another land: it tests "
-            "the batch of lane-70 step-9 on bbbbbbbbbbbb. This land's "
-            "commit stays queued if this land ends, and lands with its "
-            "batch: run land again only with the tip unchanged\n")
+            self.WAIT_LINE % (
+                "the batch of lane-70 step-9, lane-71 step-4 on "
+                "bbbbbbbbbbbb"))
+
+    def test_a_waiting_land_names_no_batch_after_a_member_is_replaced(self):
+        # A new tip for a member of the batch under test drops the batch
+        # while its runner still tests it.
+        with land.queue_transaction(self.env, land.QUEUE_BATCH_SIZE) as state:
+            state.enqueue("70", "step-9", "a" * 40)
+            state.start_test("b" * 40)
+            state.invalidate("b" * 40, {"70": None})
+
+        self.assertEqual(
+            land.runner_wait_line(self.env),
+            self.WAIT_LINE % (
+                "no batch now (none started yet, or a commit of its batch "
+                "was replaced)"))
 
     def test_a_failure_shows_the_last_20_lines_of_the_log(self):
         code, out, err = self.land(fail="presubmit", lines=30)
