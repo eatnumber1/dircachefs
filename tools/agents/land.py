@@ -601,13 +601,14 @@ def runner_wait_line(env):
 
     It names the batch the runner tests, and says what becomes of this
     land's commit if the land ends while it waits. The queue names no batch
-    before the runner starts one and after a new tip replaced a commit of
-    the batch, which the runner may still be testing.
+    before the runner starts one and after a member of the batch was
+    dropped (a new tip replaced it, or its lane was found dirty, off its
+    branch or without its ref), which the runner may still be testing.
     """
     with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
         current = state.current
-    tested = ("no batch now (none started yet, or a commit of its batch "
-              "was replaced)")
+    tested = ("no batch now (none started, or a member of its batch was "
+              "dropped)")
     if current is not None:
         tested = "the batch of %s on %s" % (
             ", ".join("lane-%s %s" % (member["lane"], member["branch"])
@@ -615,13 +616,16 @@ def runner_wait_line(env):
             current["base"][:12])
     return ("land: waiting for the queue's runner, another land: it tests "
             "%s. If this land ends, its commit stays queued and is tested "
-            "with its batch while a land runs the queue: run land again "
-            "only with the tip unchanged\n" % tested)
+            "with its batch while a land runs the queue, as long as its "
+            "lane stays clean and on that branch: run land again only with "
+            "the tip unchanged\n" % tested)
 
 
 def wait_for_lock(handle, flock, stdout, waiting):
-    """Takes flock(2) on `handle`. A caller that finds it taken writes
-    `waiting()` and waits for it."""
+    """Takes flock(2) on `handle`.
+
+    If the lock is taken, writes `waiting()` to `stdout` before blocking.
+    """
     try:
         flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:

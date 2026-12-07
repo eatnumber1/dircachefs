@@ -1142,7 +1142,9 @@ which is hours for a full tree. Before it waits it prints a line that starts
 the batch under test, or says that it tests no batch now (F1384). A land
 that ends while it waits (a caller's limit, a closed session) loses nothing:
 its commit stays queued and is tested with its batch while a land runs the
-queue; when none does, run land again with the same tip. A receipt says how
+queue, as long as its lane stays clean and on that branch; otherwise the
+runner drops it. When no land runs the queue, run land again with the same
+tip. A receipt says how
 a commit's batch ended, and old receipts are pruned. To retry, run land with
 the tip unchanged, which joins the wait again; a new tip replaces the queued
 one, and when the replaced commit is in the batch under test, that batch is
