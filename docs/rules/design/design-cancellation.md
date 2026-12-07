@@ -137,9 +137,10 @@ back from starting (the merge, russ, 2026-11-18: "I agree to the no-hold
 listing design"; [Population policy](#population-policy), F818); how a
 listing's commit and a mutation's phase 3 share the database writer under
 coroutines is open (22.2b). Once F818's code step lands, the offset a
-handle continues from is in the space its call from offset 0 fixed: a
-rowid for a cache handle, the backing's `d_off` cookie on the handle's
-own descriptor for a stream handle; "Offsets across calls" there.)
+handle continues from is in the space its first call from offset 0
+fixed, which a `rewinddir` does not convert: a rowid for a cache handle,
+the backing's `d_off` cookie on the handle's own descriptor for a stream
+handle; "Offsets across calls" there.)
 
 **One rule for what follows a model request.** After the model's request
 has replied, the code may still read the backing filesystem for other

@@ -1407,10 +1407,11 @@ the known bugs `listing_merge_unguarded`, `listing_merge_unstamped` and
   [`directories`](#directories)); a name left unknown keeps it from being
   listable (`cache::IsDirComplete`) until a probe or a later listing
   resolves it.
-- **The reply.** A readdir from offset 0 whose population still leaves the
-  directory not listable replies the listing it read, the backing
-  filesystem's own answer during the request, without waiting and without
-  populating again; the handle is then a stream handle (below). POSIX
+- **The reply.** A readdir from offset 0 that found the directory not
+  listable before any population of its own replies the listing it read,
+  the backing filesystem's own answer during the request, without waiting
+  and without populating again, whether or not its population left the
+  directory listable; the handle is a stream handle (below). POSIX
   leaves it unspecified whether a listing returns a name added to or
   removed from the directory after the `opendir` (`readdir(3p)`), and on
   the backing filesystem itself a listing of several `getdents64` calls may
@@ -1422,19 +1423,20 @@ the known bugs `listing_merge_unguarded`, `listing_merge_unstamped` and
   handle, each from the offset the last returned. Rowid offsets cannot
   carry an unrecorded reply, whose names have no rowids, and a handle that
   read a cookie as a rowid, or a rowid as a cookie, would repeat or skip
-  an unchanged name. So a handle's offset space is fixed at its call from
-  offset 0 (the `opendir`, or a `rewinddir`) and never changes, with phase
-  22's two handle kinds
+  an unchanged name. So a handle's offset space is fixed at its first
+  call from offset 0 and never changes, with phase 22's two handle kinds
   ([22-cancellation.md](/docs/plan/phases/22-cancellation.md), items 1
-  and 6). A handle whose call from offset 0 found the directory listable
-  is a *cache handle*: it serves every call from the cache in rowid order
+  and 6): a `rewinddir` restarts a stream handle's stream at 0 without
+  converting it. A handle whose first call from offset 0 found the
+  directory listable before any population of its own is a *cache
+  handle*: it serves every call from the cache in rowid order
   from its offset, as today. A later call that finds the directory not
   listable populates it first, and the merge records what it may and
   leaves out the names a mutation is in flight on, so a name added or
   removed after the `opendir` may or may not be returned, which POSIX
   allows (`readdir(3p)`, quoted under
   [Behave like the backing](#behave-like-the-backing-only-faster)). A
-  handle whose call from offset 0 found the directory not listable is a
+  handle whose first call from offset 0 found it not listable is a
   *stream handle*: it replies what it read, its offsets the backing's own
   `d_off` cookies on its own backing descriptor, and every later call
   reads on from its cookie with `getdents64`, never from the cache, even
@@ -2462,9 +2464,10 @@ back from starting (the merge, russ, 2026-11-18: "I agree to the no-hold
 listing design"; [Population policy](#population-policy), F818); how a
 listing's commit and a mutation's phase 3 share the database writer under
 coroutines is open (22.2b). Once F818's code step lands, the offset a
-handle continues from is in the space its call from offset 0 fixed: a
-rowid for a cache handle, the backing's `d_off` cookie on the handle's
-own descriptor for a stream handle; "Offsets across calls" there.)
+handle continues from is in the space its first call from offset 0
+fixed, which a `rewinddir` does not convert: a rowid for a cache handle,
+the backing's `d_off` cookie on the handle's own descriptor for a stream
+handle; "Offsets across calls" there.)
 
 **One rule for what follows a model request.** After the model's request
 has replied, the code may still read the backing filesystem for other
