@@ -1424,7 +1424,9 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
               "GPL-2.0-only | test-only patches to GPL code, listed with role "
               "test-only\n"
               "MIT OR GPL-2.0 | a BPF program of ours that calls GPL-only "
-              "helpers\n")
+              "helpers\n"
+              "(GPL-2.0-only WITH Linux-syscall-note) OR MIT | an "
+              "expression with parentheses\n")
         write(self.root, "tools/third_party_files.txt",
               "# path | licence | role | provenance\n" + "".join(third_party))
         for path, text in files.items():
@@ -1504,6 +1506,17 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
             third_party=["test/qemu/b.c | MIT OR GPL-2.0 | build | ours\n"])
         self.assertEqual(1, len(problems), problems)
         self.assertIn("MIT OR GPL-2.0 and must have role test-only",
+                      problems[0])
+
+    def test_spdx_a_gpl_id_in_parentheses_listed_as_build_is_reported(self):
+        # SPDX groups with parentheses; a GPL id inside one still needs
+        # role test-only.
+        licence = "(GPL-2.0-only WITH Linux-syscall-note) OR MIT"
+        problems = self.spdx_problems(
+            {"tools/p.c": "/* SPDX-License-Identifier: %s */\n" % licence},
+            third_party=["tools/p.c | %s | build | copied\n" % licence])
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("%s and must have role test-only" % licence,
                       problems[0])
 
     def test_spdx_a_listed_dual_licence_expression_passes(self):
