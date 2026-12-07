@@ -76,20 +76,21 @@ Nothing depends on a session having loaded the hooks. In one that has not, no
 watcher runs, and every send to it, if it is an interactive coordinator, exits
 4 with "no reader of its live session runs (it is closed, idle past its
 watcher, or not restarted since the live reader's hooks were added to
-.claude/settings.json)" and the interim route: a message that cannot wait goes by
-`SendMessage` to that live session, as before F1299 (Main, 2026-12-01, row
-F1299: "the SendMessage fallback on exit 4 until the hooks are applied is
-fine"; `docs/rules/process/escalate-to-main.md`). tell names a reader only
-while one is there when it looks (the model's `ReportTrue`; `tell_test`); what
-happens after it looked is in `tools/agents/README.md`, "tell". `tell_test`
-holds the real settings' hooks to `hooks.json` and the `PreToolUse` guards.
+.claude/settings.json)" and the interim route: a message that cannot
+wait goes by `SendMessage` to that live session, as before F1299 (Main,
+2026-12-01, row F1299: "the SendMessage fallback on exit 4 until the
+hooks are applied is fine"; `docs/rules/process/escalate-to-main.md`).
+tell names a reader only while one is there when it looks (the model's
+`ReportTrue`; `tell_test`); what happens after it looked is in
+`tools/agents/README.md`, "tell". `tell_test` holds the real settings'
+hooks to `hooks.json` and the `PreToolUse` guards, entry for entry.
 
 ## The steps after F1299 lands
 
 1. Done, 2026-12-04: Main merged the `hooks` of `hooks.json` into
    `.claude/settings.json` on russ's word; `PreToolUse` is unchanged.
-2. The commit `F1299: .claude: the settings hold the live reader's hooks`
-   lands through `tools/agents:land`.
+2. Done, 2026-12-04 on the branch: commit `fa453b3a9` holds the settings
+   change, `F1299: .claude: the settings hold the live reader's hooks`.
 3. Restart each interactive coordinator session so that it loads the hooks,
    with `claude --resume ID`, without `--fork-session`, so that it keeps the
    `session` its state file names.
