@@ -1399,7 +1399,7 @@ absl::Status AddChange(CommandRunner &runner, const Change &change,
       report.reasons.push_back(absl::StrCat(
           "the first commit touches ", change.path,
           ", which is not a test file (nor a capture whose header records a "
-          "failure, nor the row its subject starts with)"));
+          "failure, nor the row its subject names as its owner)"));
     }
   } else if (change.status == 'D' && starlark) {
     report.reasons.push_back(
