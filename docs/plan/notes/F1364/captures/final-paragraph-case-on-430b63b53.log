@@ -1,9 +1,9 @@
 command: bash -c git\ show\ 430b63b53:.github/ci/commit_subjects.sh\ \>\|\ .review/f1364b/old.sh\ \&\&\ chmod\ +x\ .review/f1364b/old.sh\ \&\&\ printf\ \'abc1234\\t%s\\n%s\\n\\0\'\ \"26.13:\ short\"\ \"\$\(printf\ \'Did\ the\ work.\\n\\nCo-Authored-By:\ Claude\ Haiku\ 5.5\ \<noreply@anthropic.com\>\\n\\nMore\ text\ after\ it.\\n\\nClaude-Session:\ https://claude.ai/code/session_x\'\)\"\ \|\ .review/f1364b/old.sh\ --stdin-messages\;\ echo\ \"script\ exit:\ \$\?\"
-cwd: /home/russ/Sources/dircachefs/lanes/lane-24
-code: 0fc9d4a24
+cwd: /home/russ/Sources/dircachefs/lanes/lane-22
+code: 8cad8687e
 exit: 0
-date: 2026-12-06T21:40:18-08:00
-note: the middle-paragraph case of tools/commit_subjects_test.sh (Co-Authored-By in an earlier paragraph) fed to the script as it was before 9e510a13a
+date: 2026-12-07T01:10:30-08:00
+note: the middle-paragraph case of tools/commit_subjects_test.sh (Co-Authored-By in an earlier paragraph) fed to the script as it was before "F1364: ci: Co-Authored-By must be in the final trailer block"
 purpose: diagnostic
 backs: docs/plan/followups/F1364.tsv
 ---
