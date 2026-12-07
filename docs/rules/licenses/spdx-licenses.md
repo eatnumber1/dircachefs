@@ -30,7 +30,7 @@ whole licence expression (ids joined by `AND`, `OR` or `WITH`), and a file
 whose expression has a GPL or LGPL id anywhere in it, inside parentheses
 too, must have role test-only there.
 
-One file of ours is not PolyForm: `test/qemu/cost_bpf.c` is
+Two files of ours are not PolyForm alone. `test/qemu/cost_bpf.c` is
 `MIT OR GPL-2.0` (russ's ruling of 2026-12-04, row F1380). The BPF
 program calls `bpf_probe_read_kernel` and `bpf_probe_read_kernel_str`,
 whose protos set `.gpl_only = true`
@@ -44,3 +44,10 @@ code, never shipped in dcfs: it is listed in `tools/third_party_files.txt`
 with role test-only, and the genrule that compiles it,
 `//test/qemu:cost_bpf`, is `testonly`, so no shipped target can depend on
 it.
+
+`test/qemu/cost_bpf.h`, the wire layout that `cost_bpf.c` and its PolyForm
+loader `test/qemu/cost_attribution_main.cc` both include, is
+`MIT OR GPL-2.0 OR PolyForm-Noncommercial-1.0.0` (russ, 2026-12-07, row
+F1412: "Header becomes tri licensed as MIT GPL-2.0 and PolyForm"); a
+recipient may take it under any of the three. It is listed with role
+test-only too.
