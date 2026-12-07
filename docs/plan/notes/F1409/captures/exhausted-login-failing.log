@@ -1,0 +1,58 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast //tools/agents:model_chain_test --test_output=errors
+cwd: /home/russ/Sources/dircachefs/lanes/lane-105
+code: 377b05fb7
+exit: 3
+date: 2026-12-07T19:54:13Z
+---
+INFO: Invocation ID: 37ce0d19-4058-4857-8529-3bfeb273c6fd
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:model_chain_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:model_chain_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:model_chain_test (0 packages loaded, 0 targets configured).
+[2 / 3] Testing //tools/agents:model_chain_test; 0s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:model_chain_test; 3s disk-cache, linux-sandbox
+FAIL: //tools/agents:model_chain_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/model_chain_test/test.log)
+INFO: From Testing //tools/agents:model_chain_test:
+==================== Test output for //tools/agents:model_chain_test:
+usage: model_chain_test.py [-h] [--chains CHAINS] [--state STATE]
+                           [--dashboard-state DASHBOARD_STATE]
+                           {pick,exhausted,clear,show,foreman-args,catalogue,from-error}
+                           ...
+model_chain_test.py: error: unrecognized arguments: --no-such-flag
+......................................................................................................................E.....................................................................................................................................
+======================================================================
+ERROR: test_exhausted_marks_the_login_it_is_run_under (__main__.ModelChainTest.test_exhausted_marks_the_login_it_is_run_under)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/sandbox/linux-sandbox/1171/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 341, in test_exhausted_marks_the_login_it_is_run_under
+    code, out, err = self.run_tool(
+                     ^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/sandbox/linux-sandbox/1171/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 242, in run_tool
+    code = model_chain.main(
+           ^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/sandbox/linux-sandbox/1171/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain.py", line 1850, in main
+    return cmd_exhausted(args, avail, now, out, err)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/sandbox/linux-sandbox/1171/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain.py", line 1389, in cmd_exhausted
+    mark = avail.marks[key]
+           ~~~~~~~~~~~^^^^^
+KeyError: 'max'
+
+----------------------------------------------------------------------
+Ran 252 tests in 2.418s
+
+FAILED (errors=1)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:model_chain_test up-to-date:
+  bazel-bin/tools/agents/model_chain_test
+INFO: Elapsed time: 5.749s, Critical Path: 3.81s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:model_chain_test                                          FAILED in 3.5s
+  /home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/model_chain_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

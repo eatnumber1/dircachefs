@@ -349,6 +349,22 @@ class ModelChainTest(unittest.TestCase):
         code, out, _ = self.run_tool("clear", "max/opus", environ=second)
         self.assertEqual((code, out), (0, "cleared max/opus\n"))
 
+    def test_exhausted_marks_the_login_it_is_run_under(self):
+        second = {"CLAUDE_CONFIG_DIR": "/home/u/.claude-2"}
+
+        code, out, err = self.run_tool(
+            "exhausted", "max", "--until", "cleared", "--reason", "weekly",
+            environ=second)
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("marked max@login:/home/u/.claude-2", out)
+        self.assertIsNone(model_chain.Availability(self.state).blocking(
+            "max/opus", self.now))
+        code, out, err = self.run_tool(
+            "exhausted", "max", "--non-deciding-only", "--until", "cleared",
+            "--reason", "reserve", environ=second)
+        self.assertEqual((code, err), (0, ""))
+
     def test_expired_mark_no_longer_counts(self):
         self.mark("pa", "2026-10-21T13:00:00Z")
         self.assertEqual(self.pick("dcfs-implementer")[1], "pb/large#medium\n")
