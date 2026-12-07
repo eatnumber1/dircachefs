@@ -656,9 +656,6 @@ TEST(CheckTest, RejectsAFirstCommitThatTouchesCode) {
   EXPECT_THAT(runner.calls, Not(Contains(StartsWith("bazel"))));
 }
 
-// The exit status of a test run that failed, as a capture's header has it.
-constexpr int kFailedExit = 3;
-
 // A capture as docs/rules/process/evidence-from-captures.md describes it,
 // whose header records `exit_status`.
 std::string CaptureText(int exit_status) {
@@ -694,7 +691,7 @@ TEST(CheckTest, AcceptsAFailingCaptureAndTheChangesOwnRowBesideTheTests) {
   ScriptedRunner runner = EvidenceRunner(
       "A\tdocs/plan/notes/F12/captures/red.log\n"
       "A\tdocs/plan/followups/F12.tsv\n",
-      kFailedExit);
+      kBazelTestsFailed);
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_THAT(report.reasons, IsEmpty());
   EXPECT_THAT(report.targets, ElementsAre("//dcfs:foo_test"));
@@ -710,12 +707,13 @@ TEST(CheckTest, RejectsACaptureWhoseHeaderRecordsNoFailure) {
 }
 
 TEST(CheckTest, RejectsACaptureWhoseHeaderHasNoReadableExitStatus) {
-  // No exit field before the header's end, one that is no number, and a
-  // file with neither a field nor a header's end.
-  for (std::string_view text :
-       {"command: x\n---\nexit: 7\n", "exit: seven\n---\n", "a log\n"}) {
+  // No exit field before the header's end, one that is no number, a file
+  // with neither a field nor a header's end, and a field no header's end
+  // follows.
+  for (std::string_view text : {"command: x\n---\nexit: 7\n",
+                                "exit: seven\n---\n", "a log\n", "exit: 3\n"}) {
     ScriptedRunner runner = EvidenceRunner(
-        "A\tdocs/plan/notes/F12/captures/red.log\n", kFailedExit);
+        "A\tdocs/plan/notes/F12/captures/red.log\n", kBazelTestsFailed);
     runner.answers[absl::StrCat("git show ", kFirstSha,
                                 ":docs/plan/notes/F12/captures/red.log")] =
         Exit(0, std::string(text));
@@ -733,7 +731,7 @@ TEST(CheckTest, RejectsAPathThatIsNoFileOfANotesCaptures) {
       "A\tdocs/plan/notes/F12\n"
       "A\tdocs/plan/notes//captures/x.log\n"
       "A\tdocs/plan/notes/F12/captures/\n",
-      kFailedExit);
+      kBazelTestsFailed);
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_THAT(report.reasons,
               ElementsAre(HasSubstr("docs/plan/notes/F12,"),
@@ -745,7 +743,7 @@ TEST(CheckTest, RejectsALogOutsideACapturesDirectory) {
   ScriptedRunner runner = EvidenceRunner(
       "A\tdocs/plan/notes/F12/red.log\n"
       "A\tdocs/captures/red.log\n",
-      kFailedExit);
+      kBazelTestsFailed);
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_THAT(report.reasons,
               ElementsAre(HasSubstr("docs/plan/notes/F12/red.log"),
@@ -757,7 +755,7 @@ TEST(CheckTest, RejectsTheRowOfAnotherChange) {
       "A\tdocs/plan/followups/F13.tsv\n"
       "M\tdocs/plan/followups/F1.tsv\n"
       "A\tdocs/plan/followups/F12.md\n",
-      kFailedExit);
+      kBazelTestsFailed);
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_THAT(report.reasons,
               ElementsAre(HasSubstr("docs/plan/followups/F13.tsv"),
@@ -767,7 +765,7 @@ TEST(CheckTest, RejectsTheRowOfAnotherChange) {
 
 TEST(CheckTest, RejectsARowWhenTheSubjectNamesNone) {
   ScriptedRunner runner =
-      EvidenceRunner("A\tdocs/plan/followups/F12.tsv\n", kFailedExit,
+      EvidenceRunner("A\tdocs/plan/followups/F12.tsv\n", kBazelTestsFailed,
                      "3.2: dcfs: tests of F12");
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_THAT(report.reasons,
@@ -777,19 +775,19 @@ TEST(CheckTest, RejectsARowWhenTheSubjectNamesNone) {
 TEST(CheckTest, RejectsARowWhoseNameIsNoFollowUpNumber) {
   // A subject's step label and an empty label name no follow-up row.
   ScriptedRunner step = EvidenceRunner("A\tdocs/plan/followups/3.2.tsv\n",
-                                       kFailedExit, "3.2: dcfs: tests");
+                                       kBazelTestsFailed, "3.2: dcfs: tests");
   ASSERT_OK_AND_ASSIGN(Report report, Check(step, OptionsOf(step)));
   EXPECT_THAT(report.reasons,
               ElementsAre(HasSubstr("docs/plan/followups/3.2.tsv")));
 
   ScriptedRunner empty = EvidenceRunner("A\tdocs/plan/followups/.tsv\n",
-                                        kFailedExit, ": dcfs: tests");
+                                        kBazelTestsFailed, ": dcfs: tests");
   ASSERT_OK_AND_ASSIGN(report, Check(empty, OptionsOf(empty)));
   EXPECT_THAT(report.reasons,
               ElementsAre(HasSubstr("docs/plan/followups/.tsv")));
 
   ScriptedRunner letters = EvidenceRunner("A\tdocs/plan/followups/Fx.tsv\n",
-                                          kFailedExit, "Fx: dcfs: tests");
+                                          kBazelTestsFailed, "Fx: dcfs: tests");
   ASSERT_OK_AND_ASSIGN(report, Check(letters, OptionsOf(letters)));
   EXPECT_THAT(report.reasons,
               ElementsAre(HasSubstr("docs/plan/followups/Fx.tsv")));
@@ -800,7 +798,7 @@ TEST(CheckTest, AcceptsTheRowASubjectNamesAfterItsKind) {
   // "plan: F<n>: ", "process: F<n>: ", "notes: F<n>: " or "agents: F<n>: ".
   for (std::string_view kind : {"plan", "process", "notes", "agents"}) {
     ScriptedRunner runner =
-        EvidenceRunner("A\tdocs/plan/followups/F12.tsv\n", kFailedExit,
+        EvidenceRunner("A\tdocs/plan/followups/F12.tsv\n", kBazelTestsFailed,
                        absl::StrCat(kind, ": F12: dcfs: tests"));
     ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
     EXPECT_THAT(report.reasons, IsEmpty()) << kind;
@@ -809,7 +807,7 @@ TEST(CheckTest, AcceptsTheRowASubjectNamesAfterItsKind) {
 
 TEST(CheckTest, RejectsARowAfterAKindThatOwnsNoRow) {
   ScriptedRunner runner = EvidenceRunner("A\tdocs/plan/followups/F12.tsv\n",
-                                         kFailedExit, "dcfs: F12: tests");
+                                         kBazelTestsFailed, "dcfs: F12: tests");
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_THAT(report.reasons,
               ElementsAre(HasSubstr("docs/plan/followups/F12.tsv")));
@@ -823,7 +821,7 @@ TEST(CheckTest, RejectsADeletedCaptureAndADeletedRow) {
   ScriptedRunner runner = EvidenceRunner(
       "D\tdocs/plan/notes/F12/captures/red.log\n"
       "D\tdocs/plan/followups/F12.tsv\n",
-      kFailedExit);
+      kBazelTestsFailed);
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_THAT(report.reasons,
               ElementsAre(HasSubstr("docs/plan/notes/F12/captures/red.log"),
@@ -831,7 +829,7 @@ TEST(CheckTest, RejectsADeletedCaptureAndADeletedRow) {
 }
 
 TEST(CheckTest, RejectsAFirstCommitOfEvidenceAlone) {
-  ScriptedRunner runner = EvidenceRunner("", kFailedExit);
+  ScriptedRunner runner = EvidenceRunner("", kBazelTestsFailed);
   runner.answers[std::string("git diff-tree --no-commit-id --name-status -r "
                              "--no-renames --root ") +
                  kFirstSha] = Exit(0,
@@ -1334,8 +1332,8 @@ TEST(CheckErrorsTest, UnreadableDiffTree) {
 }
 
 TEST(CheckErrorsTest, ACaptureThatCannotBeShownIsNoVerdict) {
-  ScriptedRunner runner =
-      EvidenceRunner("A\tdocs/plan/notes/F12/captures/red.log\n", kFailedExit);
+  ScriptedRunner runner = EvidenceRunner(
+      "A\tdocs/plan/notes/F12/captures/red.log\n", kBazelTestsFailed);
   runner.answers[absl::StrCat("git show ", kFirstSha,
                               ":docs/plan/notes/F12/captures/red.log")] =
       Exit(kGitFatal, "bad object");
@@ -1345,7 +1343,7 @@ TEST(CheckErrorsTest, ACaptureThatCannotBeShownIsNoVerdict) {
 
 TEST(CheckErrorsTest, ASubjectThatCannotBeReadIsNoVerdict) {
   ScriptedRunner runner =
-      EvidenceRunner("A\tdocs/plan/followups/F12.tsv\n", kFailedExit);
+      EvidenceRunner("A\tdocs/plan/followups/F12.tsv\n", kBazelTestsFailed);
   runner.answers[absl::StrCat("git log -1 --format=%s ", kFirstSha)] =
       Exit(kGitFatal, "bad revision");
   EXPECT_THAT(Check(runner, OptionsOf(runner)),
