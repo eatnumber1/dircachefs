@@ -1,0 +1,5 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=errors //tools/agents:tell_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-150
+date: Mon Dec  7 02:33:20 AM PST 2026
+source-commit: 2158c0e2415d872df817a1ab7a3d566b2afd8265
+exit: 3
