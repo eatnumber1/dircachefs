@@ -33,7 +33,7 @@ namespace {
 // TEST_FIRST_TARGET and PLAN_DIR; kWeakensTarget has no foreman.py twin). A
 // slice whose commits touch only docs/plan/ is a plan revision: it changes no
 // code, so it has no test to run first, and test_first_tool would reject its
-// first commit as "not a test file" (tools/test_first.cc, AddChange).
+// first commit because it changes no test file (tools/test_first.cc, Check).
 constexpr std::string_view kSubjectsScript = ".github/ci/commit_subjects.sh";
 constexpr std::string_view kTestFirstTarget = "//tools:test_first_tool";
 constexpr std::string_view kWeakensTarget = "//tools:weakens_tool";

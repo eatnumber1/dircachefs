@@ -33,7 +33,8 @@
 namespace dcfs::test_first {
 namespace {
 
-// What a slice's first commit may change (the one list).
+// The test files a slice's first commit may change; the evidence that may ride
+// with them is IsEvidence's.
 constexpr std::array<std::string_view, 3> kTestSuffixes = {
     "_test.cc", "_test.py", "_test.sh"};
 // A Starlark test file (skylib unittest and analysistest suites): the
@@ -1337,11 +1338,12 @@ bool IsCapturePath(std::string_view path) {
 // Whether the header of the capture `text` records an exit status other
 // than 0: its field "exit: N" before the line that ends the header.
 bool RecordsAFailure(std::string_view text) {
+  bool failed = false;
   for (std::string_view line : absl::StrSplit(text, '\n')) {
-    if (line == kHeaderEnd) return false;
+    if (line == kHeaderEnd) return failed;
     if (absl::ConsumePrefix(&line, kExitField)) {
       int status = 0;
-      return absl::SimpleAtoi(line, &status) && status != 0;
+      failed = absl::SimpleAtoi(line, &status) && status != 0;
     }
   }
   return false;
