@@ -66,9 +66,8 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
     [never lower coverage](/docs/rules/style/never-lower-coverage.md),
     [coverage baseline](/docs/rules/process/coverage-baseline.md)
 11. Did `bazel test --config=fast //tools/...` pass on your diff, with
-    warnings as errors, and does
-    `python3 -I tools/agents/dashboard_lanes.py f-number rows .` exit 0 in
-    your lane?
+    warnings as errors, and did `f-number allocate` issue the number of
+    each followups row you add?
     [run the style
     checks](/docs/rules/process/agent-runs-style-checks.md),
     [warnings are errors](/docs/rules/style/warnings-are-errors.md),
