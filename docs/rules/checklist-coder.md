@@ -71,7 +71,7 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
     checks](/docs/rules/process/agent-runs-style-checks.md),
     [warnings are errors](/docs/rules/style/warnings-are-errors.md)
 12. Does each commit subject start with the plan step, and does each body say
-    why, show the failing-first run and end with the trailer naming the model
+    why, show the failing-first run and carry the trailer naming the model
     that wrote it?
     [commit subject](/docs/rules/style/commit-subject.md),
     [commit body](/docs/rules/style/commit-body.md),
