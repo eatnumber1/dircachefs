@@ -3,3 +3,5 @@ cwd: /home/russ/Sources/dircachefs/lanes/lane-150
 date: Mon Dec  7 11:38:26 AM PST 2026
 source-commit: a4fd8da0a with the uncommitted hooks.json of the next commit
 exit: 3
+purpose: diagnostic
+backs: docs/plan/notes/live-reader-hooks-2026-12-01.md

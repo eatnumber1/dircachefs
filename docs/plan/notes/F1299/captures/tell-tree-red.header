@@ -3,3 +3,5 @@ cwd: /home/russ/Sources/dircachefs/lanes/lane-150/.review/f1299-tree-red
 date: Mon Dec  7 09:17:35 AM PST 2026
 source-commit: e4ea316f0 with tools/agents/tell_test.py of 18516573e
 exit: 3
+purpose: diagnostic
+backs: docs/plan/notes/live-reader-hooks-2026-12-01.md
