@@ -2936,8 +2936,9 @@ class LandTest(LandFixture):
     WAIT_LINE = (
         "land: waiting for the queue's runner, another land: it tests %s. "
         "If this land ends, its commit stays queued and is tested with its "
-        "batch while a land runs the queue, as long as its lane stays clean "
-        "and on that branch: run land again only with the tip unchanged\n")
+        "batch while a land runs the queue, as long as its lane stays "
+        "clean, on that branch and at that tip: run land again only with "
+        "the tip unchanged\n")
 
     def test_a_land_that_waits_for_the_runner_says_what_it_waits_for(self):
         # F1384: a land whose commit another land's batch holds waited on
@@ -2986,9 +2987,10 @@ class LandTest(LandFixture):
                 "the batch of lane-70 step-9, lane-71 step-4 on "
                 "bbbbbbbbbbbb"))
 
-    def test_a_waiting_land_names_no_batch_after_a_member_is_replaced(self):
-        # A new tip for a member of the batch under test drops the batch
-        # while its runner still tests it.
+    def test_a_waiting_land_names_no_batch_after_a_member_is_dropped(self):
+        # A member of the batch under test that is dropped, here with no
+        # new tip, leaves the queue naming no batch while its runner may
+        # still be testing it.
         with land.queue_transaction(self.env, land.QUEUE_BATCH_SIZE) as state:
             state.enqueue("70", "step-9", "a" * 40)
             state.start_test("b" * 40)
