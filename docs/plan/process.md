@@ -3249,32 +3249,37 @@ a ledger so they're not lost".
 (Main's proposal, 2026-12-04, and the marker form Main agreed to, row
 F1363; not russ's words:)
 
-- The row has owner `russ`. Its `what` starts with
-  `russ asks (YYYY-MM-DD HH:MM): ` and the question, then names the asker,
-  the options and, where there is one, the provisional ruling
-  ([questions and rulings](/docs/rules/process/questions-and-rulings.md)).
-  Its status is `open`, or `open: partial: <text>` when russ has answered
-  part of it.
+- A question for russ is a follow-up row under `docs/plan/followups/`,
+  with owner `russ`. Its `what` starts with
+  `russ asks (YYYY-MM-DD HH:MM): ` and the question, then names the asker
+  and the options. Its status is `open`, or `open: partial: <text>` when
+  russ has answered part of it.
 - When russ answers, the row closes with the status
-  `done: answered YYYY-MM-DD HH:MM: <his words>`, quoted verbatim, and
-  whatever the answer changes is carried out under its own row or step.
+  `done: answered YYYY-MM-DD HH:MM: <his words>`, quoted verbatim.
 - The marker is the one `tools/agents/README.md` gives in its `questions`
-  section, which serves both directions: a question russ asked is owned by
+  section.
+
+(Church's reading, 2026-12-06, not russ's or Main's words, row F1363:)
+
+- The `what` also names the provisional ruling, where there is one
+  ([questions and rulings](/docs/rules/process/questions-and-rulings.md)).
+- The marker serves both directions: a question russ asked is owned by
   the agent that answers it, with that answer in `done:`; a question to
   russ is owned by `russ`, answered in his words. The owner tells them
   apart. A status word other than empty, `open` or `done` is neither open
   nor done to `tools/agents/followups.py`, so a question row uses none.
-
-(Church's reading, 2026-12-06, not russ's or Main's words, row F1363:)
-
+- Whatever russ's answer changes is carried out under its own row or
+  step, not in the question row.
 - A question to russ that is still unanswered when the asker's turn ends
-  has one row under `docs/plan/followups/`, committed before that turn
-  ends and landed like any other. The agent that first frames the
-  question writes the row; an agent that cannot commit (a read-only
-  reviewer) names the question in its report, and the agent that receives
-  the report writes the row. Main, relaying it, cites the row and adds
-  none. A question asked in conversation alone is lost when the session
-  ends.
+  has one row, committed before that turn ends and landed like any other.
+  The agent that first frames the question writes the row when it may
+  write follow-up rows. One that may not names the question in its
+  report, and the agent that receives the report writes the row: a
+  read-only reviewer, which cannot commit, and a step's implementing
+  agent, which writes only its step's "As built" notes under `docs/plan/`
+  ([where things go](/docs/rules/style/where-things-go.md)). Main,
+  relaying it, cites the row and adds none. A question asked in
+  conversation alone is lost when the session ends.
 - A question settled from a ratified principle ([principle settles
   question](/docs/rules/process/principle-settles-question.md)) or no
   longer needed closes with the status

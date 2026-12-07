@@ -244,7 +244,7 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/cite-relays-by-row.md)
 - Every question put to russ and left open has one follow-up row (russ,
   2026-12-04, relayed by Main: "you should keep a ledger so they're not lost";
-  the row's form and writer are not his words, row F1363).
+  when a row is due, its form and its writer are not his words, row F1363).
   [process](/docs/rules/process/russ-questions-ledger.md)
 - An agent neither researches nor rules on a provider's terms; it names the
   question and sends it to Main, who asks russ, and his judgment stands (russ,
