@@ -66,10 +66,13 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
     [never lower coverage](/docs/rules/style/never-lower-coverage.md),
     [coverage baseline](/docs/rules/process/coverage-baseline.md)
 11. Did `bazel test --config=fast //tools/...` pass on your diff, with
-    warnings as errors?
+    warnings as errors, and does
+    `python3 -I tools/agents/dashboard_lanes.py f-number rows .` exit 0 in
+    your lane?
     [run the style
     checks](/docs/rules/process/agent-runs-style-checks.md),
-    [warnings are errors](/docs/rules/style/warnings-are-errors.md)
+    [warnings are errors](/docs/rules/style/warnings-are-errors.md),
+    [followups numbers](/docs/rules/orchestrator/followups-file.md)
 12. Does each commit subject start with the plan step, and does each body say
     why, show the failing-first run and carry the trailer naming the model
     that wrote it?

@@ -349,6 +349,12 @@ except `console-balance`, which exits with `console_balance.py`'s code):
   digits after the first F of the step label and refuses a dispatch (exit 2,
   nothing started) with `unissued`, or with no answer; a label with no F
   number is not checked.
+- `f-number rows LANE`: the followups rows LANE's HEAD adds over its
+  `origin/main`, checked against `f_numbers.issued` as land checks them, so
+  an author finds a hand-picked number in the lane (F1413; the coder
+  checklist asks for it). Exit 0 when every new row is issued or there is
+  none, 1 naming each unissued row file, 2 `no answer` when the register is
+  missing (as in CI) or git fails. It reads only, so it takes no lock.
 
 The clerk rule: `stop` asks for a clerk when the queue is non-empty and either
 no agent is running or the queue holds 5 items (`CLERK_BATCH`), and the ask

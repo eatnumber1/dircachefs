@@ -3025,6 +3025,60 @@ def f_number_check(env, args):
     return "issued\n" if taken else "unissued\n"
 
 
+FOLLOWUP_ROW_FILE = re.compile(r"docs/plan/followups/(F\d+)\.tsv")
+
+
+def followup_rows_at(lane, rev):
+    """The ids of the followups row files at rev in the lane's clone."""
+    names = run_git(lane, "ls-tree", "--name-only", rev,
+                    "docs/plan/followups/")
+    return [match.group(1) for match in map(FOLLOWUP_ROW_FILE.fullmatch,
+                                            names.split("\n")) if match]
+
+
+def f_number_rows(env, args, stdout):
+    """Checks the followups rows a lane adds over its origin/main against
+    the register, as land does (land.py:followups_ids_problem), but in the
+    lane before review (F1413). The register is this host's, outside any
+    Bazel sandbox, hence a command here and not a test. Exit 0 when every
+    new row is issued, 1 when one is not, 2 when there is no answer: a
+    missing register (CI has none) or a git failure is never a pass.
+    """
+    if len(args) != 1:
+        raise ValueError("usage: f-number rows LANE")
+    lane = args[0]
+    try:
+        added = sorted(set(followup_rows_at(lane, "HEAD"))
+                       - set(followup_rows_at(lane, "origin/main")),
+                       key=lambda row_id: int(row_id[1:]))
+    except (OSError, subprocess.SubprocessError) as error:
+        stdout.write("no answer: git failed in %s: %s\n" % (lane, error))
+        return 2
+    if not added:
+        stdout.write("no new followups row\n")
+        return 0
+    register = env.path(F_ISSUED)
+    if not os.path.exists(register):
+        stdout.write("no answer: the register %s is missing\n" % register)
+        return 2
+    try:
+        issued = set(issued_f_numbers(env)) | set(F_SEEDED)
+    except (OSError, ValueError) as error:
+        stdout.write("no answer: the register %s cannot be read: %s\n"
+                     % (register, error))
+        return 2
+    unissued = [row_id for row_id in added if int(row_id[1:]) not in issued]
+    for row_id in unissued:
+        stdout.write(
+            "unissued: docs/plan/followups/%s.tsv: take a number from "
+            "`python3 -I tools/agents/dashboard_lanes.py f-number allocate "
+            "TEXT` and renumber the row\n" % row_id)
+    if unissued:
+        return 1
+    stdout.write("issued: %s\n" % ", ".join(added))
+    return 0
+
+
 def f_number(env, args):
     """Allocates the next free F number; the row is the branch's.
 
@@ -3552,10 +3606,10 @@ MANUAL = {"show": show, "quota": quota, "ci": read_ci, "plan": plan,
 # stderr whatever it is given, and argparse exits 2 on a bad command line.
 def main(argv, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
          env=None, console_opener=urllib.request.urlopen):
-    """Runs one subcommand; returns 0, but for two operators' own codes.
+    """Runs one subcommand; returns 0, but for three operators' own codes.
 
-    `console-balance` and `effort-report` return their own exit codes; every
-    other subcommand returns 0.
+    `console-balance`, `effort-report` and `f-number rows` return their own
+    exit codes; every other subcommand returns 0.
 
     `console_opener` is the HTTP opener `console-balance` reads the Console
     with (console_balance.fetch).
@@ -3577,6 +3631,10 @@ def main(argv, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
     env.stderr = stderr
     if argv[:1] == ["effort-report"]:
         return effort_report(argv[1:], stdout, stderr, env)
+    if argv[:2] == ["f-number", "rows"]:
+        # A check, not a hook: its exit code is the answer, so it is outside
+        # the blanket except below, and it only reads, so it takes no lock.
+        return f_number_rows(env, argv[2:], stdout)
     try:
         if argv[0] == ORCHESTRATOR_READER:
             # Not under the dashboard lock: it takes it for the ledger write.
