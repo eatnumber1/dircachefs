@@ -4778,12 +4778,15 @@ def lane_sandbox_writable_roots(lane, environ, out_dir):
     (main holds lanes/, and the lane may lie elsewhere), the launcher's own
     writable binds (the shared Bazel cache and disk cache at the defaults of
     lane_sandbox_main.cc's PopulateConfigDefaults, the gate slots),
-    lane_sandbox_flags's (the CLIs' directories, the dashboard) and the
-    runs' output: foreman's runs directory and this run's --out. An --out
-    another run named elsewhere is not known here."""
+    lane_sandbox_flags's (the CLIs' directories, the Claude login this
+    run is under, the dashboard) and the runs' output: foreman's runs
+    directory and this run's --out. An --out another run named elsewhere
+    is not known here, nor is the login of a run under another one."""
     home = environ.get("HOME", os.path.expanduser("~"))
     main = admission_policy.main_checkout_of(lane)
-    return [lane, main or default_main_repo(environ),
+    login = environ.get("CLAUDE_CONFIG_DIR")
+    return ([login] if login else []) + [
+            lane, main or default_main_repo(environ),
             os.path.join(home, ".cache", "bazel"),
             os.path.join(home, ".cache", "bazel-disk-cache"),
             str(bazel_gate.LOCK_DIRECTORY), premerge.dashboard_dir(environ),

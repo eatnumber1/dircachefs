@@ -954,8 +954,12 @@ def open_pools(pools, history, now, marks, running, slots):
                    if _draws(other) & _draws(pool))]
 
 
-def open_lines(pools, history, now, availability, running, slots):
+def open_lines(pools, history, now, availability, running, slots,
+               account=None):
     """What a refusal says of the pools open to a worker's job now.
+
+    The marks are those of the Claude login `account` (None is
+    DEFAULT_ACCOUNT), the login the pools were narrowed to.
 
     Lines for admission to print: the open_pools by name; those of them
     that no meter reads (a zero-length window, zero_windows), which have
@@ -963,7 +967,7 @@ def open_lines(pools, history, now, availability, running, slots):
     the marks file `availability` cannot be read, that and no pool.
     """
     try:
-        marks = model_chain.Availability(availability)
+        marks = model_chain.Availability(availability, account)
     except model_chain.ChainError as error:
         return ["cannot read the marks (%s), so the pools open now are not "
                 "named" % error]
@@ -999,7 +1003,8 @@ def refusal_advice(args, ledger, key, job, pools, history, running, now,
         return open_lines(
             mine, history, now,
             model_chain.state_path(args.availability, os.environ),
-            running + others["admitted_running"], others["reserved_slots"])
+            running + others["admitted_running"], others["reserved_slots"],
+            args.account)
     except Exception as error:
         # An isolation point: whatever the advice cannot do, the decision
         # it follows is made and is not undone or replaced by it.
