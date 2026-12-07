@@ -44,7 +44,7 @@ ABSENT = object()
 # The settings the harness reads.
 SETTINGS = ".claude/settings.json"
 # The live reader's hooks (F1299), which .claude/settings.json holds.
-PROPOSED_HOOKS = "docs/plan/notes/live-reader-hooks-2026-12-01/hooks.json"
+LIVE_HOOKS = "docs/plan/notes/live-reader-hooks-2026-12-01/hooks.json"
 
 
 class TellTest(unittest.TestCase):
@@ -798,15 +798,31 @@ class TellTest(unittest.TestCase):
 
     def test_the_settings_hooks_are_the_proposed_hooks_and_the_guards(self):
         # .claude/settings.json holds the live reader's hooks as hooks.json
-        # gives them, beside the PreToolUse guards it holds of its own.
+        # gives them, beside the PreToolUse guards it holds of its own,
+        # pinned here entry for entry: a guard whose command, timeout or
+        # onFailure changed would pass an equality that read the guards back
+        # from the settings file itself (the f1299i review round).
         root = os.path.dirname(os.path.dirname(os.path.dirname(
             os.path.abspath(tell.__file__))))
-        with open(os.path.join(root, PROPOSED_HOOKS), encoding="utf-8") as f:
-            proposed = json.load(f)["hooks"]
+        with open(os.path.join(root, LIVE_HOOKS), encoding="utf-8") as f:
+            live = json.load(f)["hooks"]
         with open(os.path.join(root, SETTINGS), encoding="utf-8") as f:
             settings = json.load(f)["hooks"]
-        guards = {"PreToolUse": settings.get("PreToolUse")}
-        self.assertEqual(settings, {**proposed, **guards})
+        guards = [
+            {"matcher": "Bash|Monitor",
+             "hooks": [{"type": "command",
+                        "command": "python3 -I "
+                                   "\"${CLAUDE_PROJECT_DIR%%/lanes/*}\""
+                                   "/tools/agents/bash_guard.py",
+                        "timeout": 10, "onFailure": "block"}]},
+            {"matcher": "Agent",
+             "hooks": [{"type": "command",
+                        "command": "python3 -I "
+                                   "\"${CLAUDE_PROJECT_DIR%%/lanes/*}\""
+                                   "/tools/agents/agent_guard.py",
+                        "timeout": 10, "onFailure": "block"}]},
+        ]
+        self.assertEqual(settings, {**live, "PreToolUse": guards})
         self.assertEqual([g["matcher"] for g in settings["PreToolUse"]],
                          ["Bash|Monitor", "Agent"])
 
@@ -819,7 +835,7 @@ class TellTest(unittest.TestCase):
         # these hooks.
         root = os.path.dirname(os.path.dirname(os.path.dirname(
             os.path.abspath(tell.__file__))))
-        with open(os.path.join(root, PROPOSED_HOOKS), encoding="utf-8") as f:
+        with open(os.path.join(root, LIVE_HOOKS), encoding="utf-8") as f:
             hooks = json.load(f)["hooks"]
         prefix = ('python3 -I "${CLAUDE_PROJECT_DIR%%/lanes/*}"'
                   "/tools/agents/tell.py --hook ")
