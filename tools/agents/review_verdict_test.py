@@ -561,6 +561,20 @@ class OneBarTest(Repo):
         self.assertIn("slice-screen.tsv is stale: rerun slice_score --write",
                       problem)
 
+    def test_a_stale_table_is_no_answer_of_whether_the_bar_refuses(self):
+        # A table that cannot be trusted says nothing of who may decide:
+        # the deciding seat must not go to an ordinary pick on its word.
+        self.screen(self.full_status(DEEPSEEK), scorer="0" * 64)
+        self.style()
+        self.deciding()
+        rounds = review_verdict.rounds_by_role(review_verdict.read_entries(
+            self.dashboard, self.tree))[REVIEWER]
+
+        with self.assertRaisesRegex(review_verdict.RecordError,
+                                    "slice-screen.tsv is stale"):
+            review_verdict.bar_refuses(self.repo, self.dashboard, "main",
+                                       rounds, self.second)
+
     def test_a_table_with_no_scorer_column_is_stale(self):
         self.commit_table("model\tslice\tstatus\n" + "".join(
             "%s\t%s\tdeciding\n" % (DEEPSEEK, name) for name in self.SLICES))
@@ -3157,6 +3171,29 @@ class SendTest(Repo):
         self.assertFalse(os.path.exists(
             os.path.join(self.repo, ".review", "r1")))
 
+    def test_an_interrupt_before_a_seat_starts_frees_the_label(self):
+        def interrupted(argv, **kwargs):
+            raise KeyboardInterrupt
+
+        self.spawn = interrupted
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.send()
+
+        self.assertFalse(os.path.exists(
+            os.path.join(self.repo, ".review", "r1")))
+
+    def test_only_a_deciding_seat_is_briefed_as_a_deciding_review(self):
+        # seat_command runs the fact checker without --deciding-review.
+        def brief(role):
+            return review_verdict.seat_brief(
+                role, "/folder", "step", self.second, self.first, "main",
+                None, None)
+
+        self.assertIn("a deciding review", brief(REVIEWER))
+        self.assertIn("a deciding review", brief(STYLE))
+        self.assertNotIn("deciding review", brief(FACT_CHECKER))
+
     def test_a_later_round_gets_the_difference_from_the_commit_it_read(self):
         self.recorded(commit_id=self.first, verdict="FIX")
         self.style(commit_id=self.first)
@@ -3360,6 +3397,32 @@ class SendTest(Repo):
         self.assertEqual(argv[argv.index("--run") + 1], run)
         self.assertTrue(os.path.isfile(
             os.path.join(run, review_verdict.BRIEF_FILE)))
+
+    def test_under_bazel_run_relative_paths_are_the_callers(self):
+        # `bazel run` starts the tool in its runfiles and names the
+        # caller's directory in BUILD_WORKING_DIRECTORY
+        # (bazel.build/docs/user-manual, "run").
+        self.environ["BUILD_WORKING_DIRECTORY"] = self.tmp
+        self.runs = "relative-runs"
+        write(os.path.join(self.tmp, "answers.md"), "Finding 1 is declined.")
+        self.recorded(verdict="FIX")
+        self.style()
+        out, err = io.StringIO(), io.StringIO()
+
+        code = review_verdict.main(
+            ["send", "--repo", os.path.relpath(self.repo, self.tmp),
+             "--main", "main", "--label", "r1", "--out", self.runs,
+             "--answers", "answers.md", *self.commands],
+            environ=self.environ, stdout=out, stderr=err,
+            now=lambda: self.now, spawn=self.spawn)
+
+        self.assertEqual((code, err.getvalue()), (0, ""))
+        run = os.path.join(self.tmp, "relative-runs", "r1-" + REVIEWER)
+        ((argv, _),) = self.spawned
+        self.assertEqual(argv[argv.index("--run") + 1], run)
+        with open(os.path.join(run, review_verdict.BRIEF_FILE),
+                  encoding="utf-8") as f:
+            self.assertIn("Finding 1 is declined.", f.read())
 
 
 if __name__ == "__main__":
