@@ -3166,8 +3166,10 @@ class LandTest(LandFixture):
         return out.getvalue()
 
     def typed_tip(self):
-        """step-1's member after its tip is given a trailer typed by hand:
-        a commit that carries one and that no land queued."""
+        """step-1's member after its tip is given a trailer typed by hand.
+
+        The commit carries a trailer and no land queued it.
+        """
         git(self.lane, "commit", "-q", "--amend", "-m",
             "1.2: the fake gate\n\n"
             "Reviewed-By: someone (dcfs-reviewer, MERGE)")

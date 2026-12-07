@@ -110,10 +110,10 @@ MERGE = "merge"
 
 
 def read_queue(env, batch_size):
-    """The queue's state as its file holds it, read under the dashboard
-    lock by its caller.
+    """The queue's state as its file holds it.
 
-    A missing file is Init; corrupt or unreadable state is no answer.
+    Its caller holds the dashboard lock. A missing file is Init; corrupt
+    or unreadable state is no answer.
     Loading does not perform Restart: ordinary Enqueue callers must not
     discard another runner's current test or its split level.
     """
@@ -130,8 +130,10 @@ def read_queue(env, batch_size):
 
 @contextlib.contextmanager
 def queue_transaction(env, batch_size):
-    """Read/modify/write admissions under the existing dashboard lock
-    (read_queue)."""
+    """Read, modify and write admissions under the dashboard lock.
+
+    The state is read_queue's.
+    """
     with dashboard_lanes.lock(env):
         state = read_queue(env, batch_size)
         yield state
@@ -1378,7 +1380,7 @@ def unwrite_trailers(env, lane_dir, member, stdout):
             move_queue_outcome(env, member, dict(member, tip=moved[1]))
             premerge.write_json(env.path(QUEUE_RECORD), state.record())
         except BaseException:
-            if not queue_names(env, moved[1]):
+            if not queue_holds_strip(env, moved, log):
                 restore_strip(env, lane_dir, log, member, moved, stdout)
             raise
     stdout.write("land: review: the tip is %s, was %s: it did not land, and "
@@ -1387,9 +1389,11 @@ def unwrite_trailers(env, lane_dir, member, stdout):
 
 
 def strip_is_due(env, lane_dir, member, state, log):
-    """Whether unwrite_trailers strips `member`'s tip: the queue (`state`)
-    does not hold it, it did not land, and its branch is checked out at
-    it."""
+    """Whether unwrite_trailers strips `member`'s tip.
+
+    It does when the queue (`state`) does not hold the tip, it did not
+    land, and its branch is checked out at it.
+    """
     receipt = queue_outcome(env, member)
     if (member in state.waiting or (receipt and receipt.get("ok"))
             or tip_is_landed(lane_dir, member["tip"], "origin/main", log)):
@@ -1401,20 +1405,29 @@ def strip_is_due(env, lane_dir, member, state, log):
                    "HEAD").strip() == member["tip"]
 
 
-def queue_names(env, tip):
-    """Whether the queue's file holds `tip` as an ejected commit. A file
-    that cannot be read holds nothing: its write did not finish."""
+def queue_holds_strip(env, moved, log):
+    """Whether the queue's file holds the stripped id as an ejected commit.
+
+    `moved` is (the id with its trailers, the stripped one). The file is
+    read by read_queue, under the lock its caller holds. A file that
+    cannot be read is no answer: StripNotUndone, and nothing is put back,
+    since the branch may be where the file says it is.
+    """
     try:
-        with open(env.path(QUEUE_RECORD), encoding="utf-8") as source:
-            ejected = json.load(source)["ejected"]
-        return any(entry["tip"] == tip for entry in ejected)
-    except (OSError, ValueError, KeyError, TypeError):
-        return False
+        ejected = read_queue(env, QUEUE_BATCH_SIZE).ejected
+    except (OSError, ValueError) as error:
+        raise StripNotUndone(
+            2, REVIEW, "the queue's file could not be read, so nothing was "
+            "put back: the branch is at %s, and the queue knew the commit "
+            "as %s: %s" % (moved[1][:12], moved[0][:12], error),
+            log) from error
+    return any(entry["tip"] == moved[1] for entry in ejected)
 
 
 def restore_strip(env, lane_dir, log, member, moved, stdout):
-    """Undoes a strip that ended before the queue's file held the new
-    id, so that the queue knows the commit by its old one: the branch
+    """Undoes a strip that ended before the queue's file held the new id.
+
+    The queue then knows the commit by its old one: the branch goes back
     first (undo_strip), as it is what land's message is about, then the
     receipt, which goes back whether or not the branch did, since the
     queue's entry names the old id. A branch that cannot be put back
@@ -1430,13 +1443,18 @@ def restore_strip(env, lane_dir, log, member, moved, stdout):
 
 
 class StripNotUndone(StepFailed):
-    """A strip of the trailers ended early and its branch could not be
-    put back: the branch is not at the commit the queue knows."""
+    """A strip of the trailers ended early and was not undone.
+
+    Its branch could not be put back, or the queue's file could not say
+    whether it should be: the branch may not be at the commit the queue
+    knows.
+    """
 
 
 def undo_strip(lane_dir, log, branch, moved):
-    """Puts `branch` back from the stripped commit to the one with its
-    trailers, `moved` being (that one, the stripped one). StripNotUndone
+    """Puts `branch` back from the stripped commit to the one with trailers.
+
+    `moved` is (that one, the stripped one). StripNotUndone
     when git refuses, as it does when the branch has moved on since or
     the ref cannot be written, or cannot be run. The command and what
     git said go to the step's `log` when that can be written; a log that
@@ -1717,17 +1735,19 @@ def land(env, lane, branch, stdout, stderr, argv=(), reexec=os.execvp,
 
     Only pre-admission staleness rebases the author. Once admitted, batch
     integration and invalidation never rewrite an author's branch. A land
-    that fails on a commit it queued, or found in the queue's keeping,
-    which neither landed nor is still queued, rewrites the tip once more,
-    without the trailers step 2 wrote (unwrite_trailers). A failure that
+    that fails once step 2 has passed, or once it found the queue holding,
+    having ejected or having landed the commit, on a commit which neither
+    landed nor is still queued, rewrites the tip once more, without the
+    trailers step 2 wrote (unwrite_trailers). A failure that
     is no step's (the queue's file or a record cannot be read: "queue
     refused") strips nothing, as nothing is known of the commit.
     """
     lane_dir = os.path.join(env.lanes_root, "lane-" + lane)
     ancestor_log = os.path.join(lane_dir, STEP_LOG % ANCESTOR)
-    # The commit this process found in the queue's keeping or queued itself,
-    # None until then: a land that fails before it wrote no trailers on
-    # the tip, and strips none (unwrite_trailers).
+    # The commit this process found in the queue's keeping, or the tip once
+    # step 2 has passed (before it is queued), None until then: a land that
+    # fails before it wrote no trailers on the tip, and strips none
+    # (unwrite_trailers).
     member = None
     try:
         if dry_run:

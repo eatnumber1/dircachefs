@@ -1237,7 +1237,7 @@ receipt and log move to it, so an unchanged retry is refused as before.
 Nothing is stripped from a commit the queue still holds, from one that
 landed (by its receipt, or by main's history when the receipt is pruned),
 from a branch no longer checked out at the commit, from a commit a land
-refused before queueing it, or after a "queue refused" failure. When the
+refused before its step 2 passed, or after a "queue refused" failure. When the
 strip ends early, by a failure or an interrupt, before the queue's file
 holds the new id, the branch is put back, then the receipt, still under the
 queue's lock, and land says that the tip keeps its trailers; once the file
