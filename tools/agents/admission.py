@@ -171,7 +171,7 @@ def pools_of(model, pools):
 
 # The Claude login a job runs under when its environment names none: the
 # CLI's own default configuration directory.
-DEFAULT_ACCOUNT = "~/.claude"
+DEFAULT_ACCOUNT = model_chain.DEFAULT_LOGIN
 
 
 def account_path(path):

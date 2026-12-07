@@ -777,8 +777,7 @@ def provider_kind(chains, provider):
     return chains.providers.get(provider, "paid")
 
 
-# The Claude login a job runs under when its CLAUDE_CONFIG_DIR names none
-# (admission.py DEFAULT_ACCOUNT).
+# The Claude login a job runs under when its CLAUDE_CONFIG_DIR names none.
 DEFAULT_LOGIN = "~/.claude"
 
 
@@ -1401,8 +1400,8 @@ def cmd_exhausted(args, avail, now, out, err):
     if args.non_deciding_only:
         key = non_deciding_key(args.target)
     avail.mark(key, until, args.reason)
-    mark = avail.marks[key]
-    out.write(f"marked {describe_mark(key, mark)}\n")
+    kept = avail.keyed(key)
+    out.write(f"marked {describe_mark(kept, avail.marks[kept])}\n")
     return EXIT_OK
 
 
