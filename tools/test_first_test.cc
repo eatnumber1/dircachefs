@@ -793,7 +793,9 @@ TEST(CheckTest, RejectsAFirstCommitOfEvidenceAlone) {
                                    "A\tdocs/plan/notes/F12/captures/red.log\n"
                                    "A\tdocs/plan/followups/F12.tsv\n");
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
-  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("changes no test file (only build files, "
+                                    "deletions or evidence)")));
 }
 
 TEST(CheckTest, RejectsAFirstCommitWithNoFiles) {
@@ -1284,6 +1286,25 @@ TEST(CheckErrorsTest, UnreadableDiffTree) {
   EXPECT_THAT(
       Check(runner, OptionsOf(runner)),
       StatusIs(absl::StatusCode::kInternal, HasSubstr("unreadable line")));
+}
+
+TEST(CheckErrorsTest, ACaptureThatCannotBeShownIsNoVerdict) {
+  ScriptedRunner runner =
+      EvidenceRunner("A\tdocs/plan/notes/F12/captures/red.log\n", kFailedExit);
+  runner.answers[absl::StrCat("git show ", kFirstSha,
+                              ":docs/plan/notes/F12/captures/red.log")] =
+      Exit(kGitFatal, "bad object");
+  EXPECT_THAT(Check(runner, OptionsOf(runner)),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 128")));
+}
+
+TEST(CheckErrorsTest, ASubjectThatCannotBeReadIsNoVerdict) {
+  ScriptedRunner runner =
+      EvidenceRunner("A\tdocs/plan/followups/F12.tsv\n", kFailedExit);
+  runner.answers[absl::StrCat("git log -1 --format=%s ", kFirstSha)] =
+      Exit(kGitFatal, "bad revision");
+  EXPECT_THAT(Check(runner, OptionsOf(runner)),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("exit 128")));
 }
 
 TEST(CheckErrorsTest, TestFileInNoBazelPackage) {
