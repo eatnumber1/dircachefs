@@ -43,7 +43,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
-import typing
+from typing import NamedTuple, Optional
 
 # python3 -I leaves the script's directory off sys.path:
 # https://docs.python.org/3/using/cmdline.html#cmdoption-I
@@ -947,9 +947,12 @@ def standing_merges(repo, directory, main, role, rounds, commit=None,
 
 
 def may_decide(model, held, granted):
-    """Whether a MERGE of `model` meets BAR_RULE alone: Opus, a model
-    GRANT_TABLE seats (`granted`, granted_models), or one that holds
-    `deciding` for every one of SLICES (`held`, deciding_slices)."""
+    """Whether a MERGE of `model` meets BAR_RULE alone.
+
+    It does for Opus, for a model GRANT_TABLE seats (`granted`,
+    granted_models), and for one that holds `deciding` for every one of
+    SLICES (`held`, deciding_slices).
+    """
     if is_opus(model) or model in granted:
         return True
     return bool(SLICES) and all(name in held.get(model, ())
@@ -1293,8 +1296,10 @@ def seat_states(repo, directory, tip, main):
 
 
 def seat_lines(states, waiting):
-    """What `next` prints of each seat: {role: its line}, in the order of
-    `states` (seat_states)."""
+    """What `next` prints of each seat, as {role: its line}.
+
+    The order is that of `states` (seat_states).
+    """
     lines = {}
     for role, state, commit in states:
         if state == HOLD:
@@ -1569,22 +1574,27 @@ def beside(script):
 
 
 def run_tool(command, args, environ):
-    """Runs `command`, a command line, with `args` added, and returns the
-    finished process with its output as text."""
+    """Runs `command`, a command line, with `args` added.
+
+    Returns the finished process, with its output as text.
+    """
     return subprocess.run(shlex.split(command) + list(args), env=environ,
                           capture_output=True, text=True, check=False)
 
 
 def deciders_wanted(repo, directory, tip, main, states):
-    """The seats of `states` (seat_states of `tip`) that only a model
-    that may decide alone moves on, and those among them that are DONE.
+    """The seats only a model that may decide alone moves on.
+
+    They are given as two sets of the seats of `states` (seat_states of
+    `tip`): those seats, and those among them that are DONE.
 
     The deciding seat is one when its latest verdict passes and the bar
     refuses what stands for that verdict's tree (bar_refuses), a
     NITS-FIXED counting as the MERGE it reviewed: as SEND, since a second
     round of a model that may not decide alone would end where its first
     did, and as DONE once every seat is DONE (a seat that said MERGE is
-    sent nothing before, review-seat-scheduling.md)."""
+    sent nothing before, review-seat-scheduling.md).
+    """
     found = seat_verdicts(repo, directory, tip, main).get(DECIDING_ROLE)
     state = {role: state for role, state, _ in states}.get(DECIDING_ROLE)
     if found is None or state not in (SEND, DONE):
@@ -1602,11 +1612,14 @@ def deciders_wanted(repo, directory, tip, main, states):
 
 
 def bar_refuses(repo, directory, main, rounds, commit):
-    """Whether the bar refuses what stands for `commit` in the deciding
-    seat's `rounds` (bar_problem). A NITS-FIXED among them that does not
-    stand (standing_merges) is no MERGE the bar refuses: False, unless
-    git could not tell, which is no answer (RecordError). A table the bar
-    cannot be read from (stale_check) is no answer either."""
+    """Whether the bar refuses what stands for `commit`.
+
+    What stands is read from the deciding seat's `rounds` (bar_problem). A
+    NITS-FIXED among them that does not stand (standing_merges) is no
+    MERGE the bar refuses: False, unless git could not tell, which is no
+    answer (RecordError). A table the bar cannot be read from
+    (stale_check) is no answer either.
+    """
     try:
         standing_merges(repo, directory, main, DECIDING_ROLE, rounds, commit)
     except RecordError as error:
@@ -1623,10 +1636,13 @@ SHOWN_ENTRY = re.compile(r"  \d+\. (non-deciding )?(\S+) \[")
 
 
 def deciding_entries(command, role, repo, main, environ):
-    """The entries of the chain of `role` whose model may decide alone
-    (may_decide), in the chain's order, the ones it lists as non-deciding
-    left out: read from `model_chain.py show` (`command` runs
-    model_chain.py). RecordError when show fails or the chain has none."""
+    """The entries of the chain of `role` whose model may decide alone.
+
+    They are in the chain's order (may_decide), the ones it lists as
+    non-deciding left out, and are read from `model_chain.py show`
+    (`command` runs model_chain.py). RecordError when show fails or the
+    chain has none.
+    """
     done = run_tool(command, ["show"], environ)
     if done.returncode != 0:
         raise RecordError("no model: " + (
@@ -1650,9 +1666,12 @@ def deciding_entries(command, role, repo, main, environ):
 
 
 def seat_entry(args, environ, repo, role, deciders):
-    """The chain entry the seat of `role` runs on now: the chain's pick,
-    among its entries that may decide alone (deciding_entries) for a seat
-    of `deciders`. RecordError when there is none."""
+    """The chain entry the seat of `role` runs on now.
+
+    It is the chain's pick, among its entries that may decide alone
+    (deciding_entries) for a seat of `deciders`. RecordError when there is
+    none.
+    """
     among = ()
     if role in deciders:
         among = deciding_entries(args.model_chain_cmd, role, repo,
@@ -1661,10 +1680,12 @@ def seat_entry(args, environ, repo, role, deciders):
 
 
 def picked_entry(command, role, environ, among=()):
-    """The chain entry `role` should run now: the first line of
-    `model_chain.py pick ROLE` (`command` runs model_chain.py), the pick
-    being among the entries `among` when it names any. RecordError, with
-    what pick said, when it names none."""
+    """The chain entry `role` should run now.
+
+    It is the first line of `model_chain.py pick ROLE` (`command` runs
+    model_chain.py), the pick being among the entries `among` when it
+    names any. RecordError, with what pick said, when it names none.
+    """
     only = [word for entry in among for word in ("--only", entry)]
     done = run_tool(command, ["pick", role, *only], environ)
     lines = done.stdout.splitlines()
@@ -1676,10 +1697,12 @@ def picked_entry(command, role, environ, among=()):
 
 
 def export_tree(repo, rev, paths, folder):
-    """Writes the files of `rev` under `folder`, which it makes: all of
-    them, or those under `paths`. RecordError when git cannot give them
-    all, or when one cannot be written under `folder` (tarfile's data
-    filter: a link that leaves it)."""
+    """Writes the files of `rev` under `folder`, which it makes.
+
+    All of them, or those under `paths`. RecordError when git cannot give
+    them all, or when one cannot be written under `folder` (tarfile's data
+    filter: a link that leaves it).
+    """
     os.makedirs(folder)
     try:
         archive = subprocess.Popen(
@@ -1708,8 +1731,10 @@ def export_tree(repo, rev, paths, folder):
 
 
 def export_text(repo, path, *args):
-    """Writes what `git ARGS` prints in `repo` to `path`. RecordError when
-    git fails."""
+    """Writes what `git ARGS` prints in `repo` to `path`.
+
+    RecordError when git fails.
+    """
     status, out = git_bytes(repo, *args)
     if status != 0:
         raise RecordError("git %s exited %d in %s" % (
@@ -1765,10 +1790,13 @@ the author declines stands or falls by your reading of its reason.
 
 
 def seat_brief(role, folder, branch, tip, base, main, previous, answers):
-    """The brief of `role`'s review of `tip`, whose exports are in
-    `folder`; `previous` is the commit its latest verdict is on, or None
-    when it has no verdict or its latest is on the tip; `answers` is what
-    the author says of earlier findings, or None."""
+    """The brief of `role`'s review of `tip`.
+
+    The round's exports are in `folder`. `previous` is the commit the
+    seat's latest verdict is on, or None when it has no verdict or its
+    latest is on the tip; `answers` is what the author says of earlier
+    findings, or None.
+    """
     delta = ""
     if previous is not None:
         delta = ("- %s: the change since %s, the commit this seat's last\n"
@@ -1785,9 +1813,11 @@ def seat_brief(role, folder, branch, tip, base, main, previous, answers):
 
 
 def read_answers(path):
-    """The text of the author's answers in the file `path`, or None when
-    no file is named. OSError when it cannot be opened, RecordError when
-    it is not UTF-8 text."""
+    """The text of the author's answers in the file `path`.
+
+    None when no file is named. OSError when it cannot be opened,
+    RecordError when it is not UTF-8 text.
+    """
     if path is None:
         return None
     with open(path, encoding="utf-8") as f:
@@ -1798,8 +1828,10 @@ def read_answers(path):
 
 
 def committed_tip(repo):
-    """The HEAD of `repo`. RecordError for a checkout with uncommitted
-    changes to tracked files."""
+    """The HEAD of `repo`.
+
+    RecordError for a checkout with uncommitted changes to tracked files.
+    """
     status, changes = git(repo, "status", "--porcelain",
                           "--untracked-files=no")
     if status != 0:
@@ -1811,7 +1843,7 @@ def committed_tip(repo):
     return resolve(repo, "HEAD", "commit")
 
 
-class Round(typing.NamedTuple):
+class Round(NamedTuple):
     """The round `send` sends (planned_round).
 
     Attributes:
@@ -1826,11 +1858,11 @@ class Round(typing.NamedTuple):
     """
 
     tip: str
-    lines: dict
-    last: typing.Optional[str]
-    seats: list
-    runs: dict
-    deciders: set
+    lines: dict[str, str]
+    last: Optional[str]
+    seats: list[tuple[str, Optional[str]]]
+    runs: dict[str, str]
+    deciders: set[str]
 
 
 def planned_round(repo, directory, folder, args, answered):
@@ -1872,10 +1904,12 @@ def planned_round(repo, directory, folder, args, answered):
 
 
 def exported_base(repo, folder, tip, main, seats):
-    """Exports the round of `seats` into `folder` (export_round) and
-    returns the merge base it is read against. RecordError or OSError
-    when it cannot; the folder is removed then, and on an interrupt, so
-    that the label of a round that was never sent stays free."""
+    """Exports the round of `seats` into `folder` (export_round).
+
+    Returns the merge base it is read against. RecordError or OSError when
+    it cannot; the folder is removed then, and on an interrupt, so that
+    the label of a round that was never sent stays free.
+    """
     status, base = git(repo, "merge-base", main, tip)
     if status != 0:
         raise RecordError("%s and %s have no merge base in %s" % (
@@ -1889,9 +1923,11 @@ def exported_base(repo, folder, tip, main, seats):
 
 
 def start_seat(args, environ, spawn, repo, tip, role, entry, run, brief):
-    """Starts the seat of `role` on `entry` in a session of its own, which
-    outlives this command: `run` is made, with `brief` and the seat's log
-    in it, and removed when the seat does not start."""
+    """Starts the seat of `role` on `entry` in a session of its own.
+
+    The session outlives this command. `run` is made, with `brief` and the
+    seat's log in it, and removed when the seat does not start.
+    """
     passed_on = ["--model-chain-cmd", args.model_chain_cmd,
                  "--foreman-cmd", args.foreman_cmd]
     if args.wake_cmd:
@@ -1921,8 +1957,10 @@ LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 def round_folder(repo, label):
     """The folder of `repo` the round `label` is exported into.
+
     RecordError for a label that is no file name: ".." would name the
-    checkout itself."""
+    checkout itself.
+    """
     if LABEL.fullmatch(label) is None:
         raise RecordError(
             "--label %r is no name of a round: a letter or a digit, then "
@@ -2050,9 +2088,11 @@ def cmd_seat(args, environ, stdout, stderr, now):
 
 
 def seat_command(args, environ, repo, stderr):
-    """foreman.py's command for the review of the seat `args` names, or
+    """foreman.py's command for the review of the seat `args` names.
+
     None, said on `stderr`, when model_chain.py gives no flags for its
-    entry."""
+    entry.
+    """
     # A deciding review names its own entry: foreman.py refuses --role
     # beside --deciding-review, and refuses --deciding-review for a model
     # of no reviewer chain, which the fact checker's may be.
@@ -2081,10 +2121,12 @@ def seat_command(args, environ, repo, stderr):
 
 
 def seat_review(args, environ, repo, stderr):
-    """Runs the review of the seat `args` names, by foreman.py in `repo`,
-    which leaves report.md in the run's folder. The status to end the
-    seat with: 0 for a review that finished, else what failed is said on
-    `stderr`."""
+    """Runs the review of the seat `args` names, by foreman.py in `repo`.
+
+    foreman.py leaves report.md in the run's folder. Returns the status to
+    end the seat with: 0 for a review that finished, else what failed is
+    said on `stderr`.
+    """
     command = seat_command(args, environ, repo, stderr)
     if command is None:
         return 1
@@ -2147,7 +2189,8 @@ def main(argv, environ=None, stdout=sys.stdout, stderr=sys.stderr,
                             help="the tip: a commit or ref")
     send = commands.add_parser(
         "send", help="start the review round `next` lists for the "
-        "checkout's HEAD: one seat per seat listed as SEND")
+        "checkout's HEAD: one seat per seat listed as SEND, a FIX seat "
+        "with --answers, and a DONE deciding seat the bar refuses")
     send.add_argument("--label", required=True,
                       help="the round's name, used once: its exports go "
                       "to %s/LABEL of the checkout and each seat's run to "

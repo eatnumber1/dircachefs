@@ -2780,8 +2780,11 @@ FACT_CHECKER = "dcfs-fact-checker"
 
 
 class SendTest(Repo):
-    """`send` starts the round `next` lists, and `seat` is one seat of it:
-    the note, the review and its record, with no coordinator between."""
+    """`send` starts the round `next` lists, and `seat` is one seat of it.
+
+    A seat is the note, the review and its record, with no coordinator
+    between.
+    """
 
     def setUp(self):
         super().setUp()
@@ -3024,9 +3027,12 @@ class SendTest(Repo):
             self.repo, ".review", "r1", "delta-%s.diff" % REVIEWER)))
 
     def decider_round(self):
-        """Sends a round with a chain of three deciding entries, two of
-        them Opus, and a fourth that is non-deciding; returns what `send`
-        gave and how the chain tool was called."""
+        """Sends a round with a chain of four entries.
+
+        Three are deciding entries, two of them Opus, and the fourth is
+        non-deciding. Returns what `send` gave and how the chain tool was
+        called.
+        """
         self.pick({REVIEWER: DEEPSEEK_ENTRY, STYLE: KIMI_ENTRY,
                    "among": API_OPUS_ENTRY, "show": SHOWN})
         asked = os.path.join(self.tmp, "chain-calls.jsonl")
