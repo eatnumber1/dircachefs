@@ -4644,6 +4644,82 @@ class FNumberTest(Fixture):
         self.assertEqual(self.queued(), [])
 
 
+class FNumberRowsTest(Fixture):
+    """f-number rows: the lane's own check of land's rule (F1413)."""
+
+    def setUp(self):
+        super().setUp()
+        self.commit_file("docs/plan/followups/F2.tsv", "F2\tx\n")
+        self.lane = os.path.join(self.lanes, "lane-9")
+        subprocess.check_call(
+            ["git", "clone", "-q", self.main_repo, self.lane])
+        for key, value in (("user.email", "test@example.com"),
+                           ("user.name", "test")):
+            subprocess.check_call(["git", "config", key, value],
+                                  cwd=self.lane)
+
+    def add_row(self, row_id):
+        path = os.path.join(self.lane, "docs/plan/followups/%s.tsv" % row_id)
+        self.write(path, "%s\tx\n" % row_id)
+        subprocess.check_call(["git", "add", "-A"], cwd=self.lane)
+        subprocess.check_call(["git", "commit", "-q", "-m", row_id],
+                              cwd=self.lane)
+
+    def register(self, *ids):
+        os.makedirs(self.dash, exist_ok=True)
+        self.write(self.env.path(dashboard_lanes.F_ISSUED),
+                   "".join(i + "\n" for i in ids))
+
+    def rows(self):
+        out, err = io.StringIO(), io.StringIO()
+        code = dashboard_lanes.main(
+            ["f-number", "rows", self.lane], stdin=io.StringIO(""),
+            stdout=out, stderr=err, env=self.env)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_an_issued_new_row_passes(self):
+        # F2, on origin/main, is in no register: rows from before the
+        # register existed pass, as land passes them.
+        self.register("F3")
+        self.add_row("F3")
+        self.assertEqual(self.rows(), (0, "issued: F3\n", ""))
+
+    def test_an_unissued_new_row_is_refused_by_name(self):
+        self.register("F4")
+        self.add_row("F3")
+        code, out, err = self.rows()
+        self.assertEqual((code, err), (1, ""))
+        self.assertEqual(
+            out,
+            "unissued: docs/plan/followups/F3.tsv: take a number from "
+            "`python3 -I tools/agents/dashboard_lanes.py f-number allocate "
+            "TEXT` and renumber the row\n")
+
+    def test_no_new_row_passes(self):
+        self.register()
+        self.assertEqual(self.rows(), (0, "no new followups row\n", ""))
+
+    def test_a_missing_register_is_no_answer(self):
+        # In CI, where no allocator ran, the answer is visibly absent and
+        # never a pass.
+        self.add_row("F3")
+        code, out, err = self.rows()
+        self.assertEqual((code, err), (2, ""))
+        self.assertEqual(
+            out, "no answer: the register %s is missing\n"
+            % self.env.path(dashboard_lanes.F_ISSUED))
+
+    def test_a_lane_without_origin_main_is_no_answer(self):
+        self.register("F3")
+        self.add_row("F3")
+        subprocess.check_call(["git", "remote", "remove", "origin"],
+                              cwd=self.lane)
+        code, out, _ = self.rows()
+        self.assertEqual(code, 2)
+        self.assertTrue(out.startswith("no answer: git failed in %s"
+                                       % self.lane), out)
+
+
 class ConsoleBalanceCommandTest(unittest.TestCase):
     """`console-balance` hands its arguments to console_balance.main and
     returns its code, so the hand audit the API credit's refusal asks for
