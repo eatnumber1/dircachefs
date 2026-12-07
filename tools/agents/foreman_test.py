@@ -5765,6 +5765,20 @@ class LaneSandboxTest(unittest.TestCase):
         self.assertEqual(resolve(None, environ, self.lane, out),
                          (installed, bwrap, None))
 
+    def test_a_jobs_login_directory_is_one_a_sandbox_can_write(self):
+        # F1409: the login's directory is a read-write bind of the run,
+        # so a launcher under it is one a worker could replace.
+        home = os.path.join(self.root, "home")
+        login = os.path.join(home, ".claude-2")
+        environ = {"HOME": home, "CLAUDE_CONFIG_DIR": login}
+
+        roots = foreman.lane_sandbox_writable_roots(
+            self.lane, environ, os.path.join(self.root, "runs", "S1"))
+
+        self.assertIn(login, roots)
+        self.assertIsNotNone(foreman.sandbox_writable_refusal(
+            os.path.join(login, "bin", "lane_sandbox_launcher"), roots))
+
     def test_a_launcher_a_lane_sandbox_can_write_is_refused(self):
         # Deploy note, item 15: a worker that can write the launcher or its
         # bwrap can put a stub there that runs every later run unwrapped,

@@ -2309,6 +2309,24 @@ class ModelTest(unittest.TestCase):
         self.assertIsNone(other)
         self.assertIn("weekly limit", default)
 
+    def test_the_pools_told_open_go_by_the_marks_of_the_jobs_login(self):
+        # F1409: a refused job of the second login was told its open
+        # pools by the default login's marks.
+        pools = [weekly("Claude week 2", providers=["claude"])]
+        with tempfile.TemporaryDirectory() as tmp:
+            marks = os.path.join(tmp, "marks.json")
+            with open(marks, "w", encoding="utf-8") as f:
+                json.dump({"marks": {"max": {
+                    "until": None, "reason": "weekly limit"}}}, f)
+
+            default = admission.open_lines(pools, {}, NOW, marks, [], {})
+            other = admission.open_lines(
+                pools, {}, NOW, marks, [], {}, "/home/u/.claude-2")
+
+        self.assertEqual(default, [])
+        self.assertEqual(
+            other[0], "pools open to a worker's job now: Claude week 2")
+
     def test_an_agy_model_mark_refuses_the_agy_entry(self):
         with tempfile.TemporaryDirectory() as tmp:
             marks = os.path.join(tmp, "marks.json")
