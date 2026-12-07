@@ -10,7 +10,7 @@ layout: block
 title: Recovery rebuilds state and runs the normal code paths
 index: protocol
 index_order: 135
-index_text: Recovery rebuilds the state the previous run had (its holds, opens and dirty rows), as far as dcfs can observe it, and from then on runs the normal code paths, minimizing branching; a recovery-only branch states why that state cannot be rebuilt (russ, 2026-12-07, row F1414: "reconstruct as much state as possible and use normal code paths as much as possible. (e.g. minimize branching)").
+index_text: Recovery rebuilds the state the previous run had (such as its dirty set, open files and written files' held descriptors), as far as dcfs can observe it, and from then on runs the normal code paths, minimizing branching; a recovery-only branch that a change adds or changes from 2026-12-07 on states why that state cannot be rebuilt (russ, 2026-12-07, row F1414: "reconstruct as much state as possible and use normal code paths as much as possible. (e.g. minimize branching)").
 ---
 
 **Recovery rebuilds the state the previous run had, as far as dcfs can
@@ -19,12 +19,30 @@ observe it, and from then on runs the normal code paths** (russ,
 principle here being to reconstruct as much state as possible and use
 normal code paths as much as possible. (e.g. minimize branching)"; asked
 by Brooks whether later recovery work is held to it, russ said "Yes";
-relayed by Brooks and Main). The state is the previous run's holds, opens
-and dirty rows. A recovery-only branch, a path that only recovery takes,
-needs a stated reason why that state cannot be rebuilt.
+relayed by Brooks and Main). The state includes:
 
-(The paragraph above is Brooks's starting text, adjusted by Church; the
-quoted words are russ's.)
+- the dirty set, the `dirty` table
+  ([power-loss recovery](/docs/rules/design/power-loss-recovery.md));
+- the open files, the inodes with an open handle
+  (`dcfs/context.h:Context::open_files`);
+- the held descriptors of written files
+  (`dcfs/dir_cache_fs.h:DirCacheFS::written_`; design.md, "mmap after
+  close (held-fd workaround)").
+
+A removed object's descriptor is not in it: the previous run's exit
+closed it, and with no link left there is nothing to reopen.
+
+The rule binds recovery work that a change adds or changes from
+2026-12-07 on: a recovery-only branch that such a change adds or changes,
+a path that only recovery takes, needs a stated reason why that state
+cannot be rebuilt. Today's recovery (`cache::RecoverDirty`,
+`ProbeRecoveredRows`) keeps the dirty rows and rebuilds no opens or held
+descriptors; 25.28g's crash repair is the first work held to the rule
+(row F1414).
+
+(The text above is Brooks's starting text, adjusted by Church, and the
+binding to work from 2026-12-07 on is Church's reading of russ's "Yes" to
+"later recovery work"; the quoted words are russ's.)
 
 russ gave two examples, on 25.28g:
 
