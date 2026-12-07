@@ -2487,7 +2487,8 @@ reviewer's verdict passes. What keeps a record from being wrong by accident:
 **One bar.** judge also holds the rule of
 [one-review-bar](../../docs/rules/process/one-review-bar.md). Every tree needs a
 `dcfs-reviewer` round, and it stands only when a MERGE of Opus (`claude-opus-5`
-or later, with the route `max-` or `agy-` and an effort suffix at most), or of a
+or later, with the route `max-`, `agy-` or `api-` and an effort suffix at
+most), or of a
 model that holds `deciding` for every slice (tests, errors, facts, evidence) in
 `docs/plan/slice-screen.tsv` on main, or of a model russ granted the seat in
 `docs/plan/deciding-grants.tsv` on main (`granted_models`, F942), stands for
