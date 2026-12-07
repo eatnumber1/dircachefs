@@ -5,6 +5,13 @@ russ, 2026-12-04: "Yes go ahead and edit settings.json"; Main added them, and
 `tell_test` holds the settings to `hooks.json`. An interactive session runs
 them only once restarted (step 3 below).
 
+2026-12-07: `hooks.json`'s commands fail open before Python starts (the
+f1299i review of the branch: when the computed script path names no file,
+`python3` itself exits 2, which blocks a prompt and a stop). Main applies
+the same commands to `.claude/settings.json`, no worker writing a settings
+file (Main, 2026-12-01), and `tell_test` holds the two equal, so its
+settings equality test stays red until then.
+
 Row F1299 is Main's instruction that `tools/agents/tell.py NAME` deliver to
 every coordinator and choose the transport itself; it answers russ's question
 of 2026-12-01, "Shouldn't messaging be using the inbox anyway?". `tell.py NAME`
@@ -34,6 +41,17 @@ checkout's `tell.py` (the command spelling of the guards' hooks):
 | UserPromptSubmit | `tell.py --hook prompt` (timeout 10 s), and `watch` | gives the queued messages as `additionalContext` |
 | Stop | `tell.py --hook stop` (timeout 10 s), and `watch` | gives what came during the turn as a block whose reason is the batch |
 | SessionEnd | `tell.py --hook end` (the default timeout, 1.5 s) | ends the watcher of the same CLI process |
+
+Every command fails open before Python starts: it computes the script
+path, `t="${CLAUDE_PROJECT_DIR%%/lanes/*}"/tools/agents/tell.py`, and
+leaves with exit 0 when no file is there, `CLAUDE_PROJECT_DIR` unset or a
+tree that has no `tools/agents/tell.py` (a checkout that is mid-checkout
+or predates the hooks, a clone under another path holding `/lanes/`), so
+`python3` never answers with its own "can't open file" exit 2, which per
+the hooks reference would block a UserPromptSubmit prompt and a Stop (the
+f1299i review of the branch). The prompt, stop and end commands also turn
+any non-zero exit of `python3` into 0; `watch` keeps its exit, the wake
+(`tools/agents/tell_test.py:test_the_tell_commands_fail_open_before_python_starts`).
 
 In every other session each command ends at once, having made no file and
 printed nothing: the session is named by the hook input's `session_id`

@@ -843,7 +843,7 @@ class TellTest(unittest.TestCase):
         path = ('t="${CLAUDE_PROJECT_DIR%%/lanes/*}"'
                 "/tools/agents/tell.py; [ -f \"$t\" ] || exit 0; ")
         wake = path + 'exec python3 -I "$t" --hook watch'
-        reader = path + 'python3 -I "$t" --hook %s || exit 0'
+        reader = path + 'python3 -I "$t" --hook '
         self.assertEqual(sorted(hooks), ["SessionEnd", "SessionStart",
                                          "Stop", "UserPromptSubmit"])
         for event, name in (("UserPromptSubmit", "prompt"),
@@ -854,12 +854,13 @@ class TellTest(unittest.TestCase):
                 watch = ours.pop(wake)
                 self.assertIs(watch["asyncRewake"], True)
                 self.assertEqual(watch["timeout"], tell.WATCH_TIMEOUT)
-                self.assertEqual(list(ours), [reader % name] if name
+                self.assertEqual(list(ours),
+                                 [reader + name + " || exit 0"] if name
                                  else [])
                 for hook in ours.values():
                     self.assertNotIn("asyncRewake", hook)
         end, = [h for g in hooks["SessionEnd"] for h in g["hooks"]]
-        self.assertEqual(end["command"], reader % "end")
+        self.assertEqual(end["command"], reader + "end || exit 0")
         self.assertNotIn("asyncRewake", end)
         self.assertLess(tell.WATCH_SECONDS, tell.WATCH_TIMEOUT)
 

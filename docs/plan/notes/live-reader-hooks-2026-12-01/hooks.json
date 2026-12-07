@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"${CLAUDE_PROJECT_DIR%%/lanes/*}\"/tools/agents/tell.py --hook watch",
+            "command": "t=\"${CLAUDE_PROJECT_DIR%%/lanes/*}\"/tools/agents/tell.py; [ -f \"$t\" ] || exit 0; exec python3 -I \"$t\" --hook watch",
             "asyncRewake": true,
             "timeout": 1209600
           }
@@ -17,12 +17,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"${CLAUDE_PROJECT_DIR%%/lanes/*}\"/tools/agents/tell.py --hook prompt",
+            "command": "t=\"${CLAUDE_PROJECT_DIR%%/lanes/*}\"/tools/agents/tell.py; [ -f \"$t\" ] || exit 0; python3 -I \"$t\" --hook prompt || exit 0",
             "timeout": 10
           },
           {
             "type": "command",
-            "command": "python3 -I \"${CLAUDE_PROJECT_DIR%%/lanes/*}\"/tools/agents/tell.py --hook watch",
+            "command": "t=\"${CLAUDE_PROJECT_DIR%%/lanes/*}\"/tools/agents/tell.py; [ -f \"$t\" ] || exit 0; exec python3 -I \"$t\" --hook watch",
             "asyncRewake": true,
             "timeout": 1209600
           }
@@ -34,12 +34,12 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"${CLAUDE_PROJECT_DIR%%/lanes/*}\"/tools/agents/tell.py --hook stop",
+            "command": "t=\"${CLAUDE_PROJECT_DIR%%/lanes/*}\"/tools/agents/tell.py; [ -f \"$t\" ] || exit 0; python3 -I \"$t\" --hook stop || exit 0",
             "timeout": 10
           },
           {
             "type": "command",
-            "command": "python3 -I \"${CLAUDE_PROJECT_DIR%%/lanes/*}\"/tools/agents/tell.py --hook watch",
+            "command": "t=\"${CLAUDE_PROJECT_DIR%%/lanes/*}\"/tools/agents/tell.py; [ -f \"$t\" ] || exit 0; exec python3 -I \"$t\" --hook watch",
             "asyncRewake": true,
             "timeout": 1209600
           }
@@ -51,7 +51,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"${CLAUDE_PROJECT_DIR%%/lanes/*}\"/tools/agents/tell.py --hook end"
+            "command": "t=\"${CLAUDE_PROJECT_DIR%%/lanes/*}\"/tools/agents/tell.py; [ -f \"$t\" ] || exit 0; python3 -I \"$t\" --hook end || exit 0"
           }
         ]
       }

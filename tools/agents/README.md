@@ -1401,7 +1401,13 @@ the efforts table, marked interactive, names as its `session`. russ's own
 sessions, Main's, a headless turn and a worker are no such session; an input
 with no `session_id`, one that is not JSON and a table that cannot be read
 fail closed. The design is the model `formal/foreman_inbox_live.tla`
-(`formal/README-foreman-inbox.md`, "The live reader").
+(`formal/README-foreman-inbox.md`, "The live reader"). Each command also
+fails open before Python starts: it leaves with exit 0 when the computed
+script path names no file (`CLAUDE_PROJECT_DIR` unset, a tree without
+`tools/agents/tell.py`), so `python3`'s own "can't open file" exit 2 never
+blocks a prompt or a Stop; the prompt, stop and end commands turn any
+non-zero exit into 0, and `watch` keeps its exit 2, the wake
+(`tools/agents/tell_test.py:test_the_tell_commands_fail_open_before_python_starts`).
 
 - `prompt` (UserPromptSubmit) and `stop` (Stop) are the readers. Each takes
   the session lock `STATE.lock` without waiting (a drainer that holds it reads
