@@ -774,6 +774,47 @@ TEST(CheckTest, RejectsARowWhenTheSubjectNamesNone) {
               ElementsAre(HasSubstr("docs/plan/followups/F12.tsv")));
 }
 
+TEST(CheckTest, RejectsARowWhoseNameIsNoFollowUpNumber) {
+  // A subject's step label and an empty label name no follow-up row.
+  ScriptedRunner step = EvidenceRunner("A\tdocs/plan/followups/3.2.tsv\n",
+                                       kFailedExit, "3.2: dcfs: tests");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(step, OptionsOf(step)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("docs/plan/followups/3.2.tsv")));
+
+  ScriptedRunner empty = EvidenceRunner("A\tdocs/plan/followups/.tsv\n",
+                                        kFailedExit, ": dcfs: tests");
+  ASSERT_OK_AND_ASSIGN(report, Check(empty, OptionsOf(empty)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("docs/plan/followups/.tsv")));
+
+  ScriptedRunner letters = EvidenceRunner("A\tdocs/plan/followups/Fx.tsv\n",
+                                          kFailedExit, "Fx: dcfs: tests");
+  ASSERT_OK_AND_ASSIGN(report, Check(letters, OptionsOf(letters)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("docs/plan/followups/Fx.tsv")));
+}
+
+TEST(CheckTest, AcceptsTheRowASubjectNamesAfterItsKind) {
+  // docs/rules/style/commit-subject.md: a row-owned change's subject is
+  // "plan: F<n>: ", "process: F<n>: ", "notes: F<n>: " or "agents: F<n>: ".
+  for (std::string_view kind : {"plan", "process", "notes", "agents"}) {
+    ScriptedRunner runner =
+        EvidenceRunner("A\tdocs/plan/followups/F12.tsv\n", kFailedExit,
+                       absl::StrCat(kind, ": F12: dcfs: tests"));
+    ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+    EXPECT_THAT(report.reasons, IsEmpty()) << kind;
+  }
+}
+
+TEST(CheckTest, RejectsARowAfterAKindThatOwnsNoRow) {
+  ScriptedRunner runner = EvidenceRunner("A\tdocs/plan/followups/F12.tsv\n",
+                                         kFailedExit, "dcfs: F12: tests");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("docs/plan/followups/F12.tsv")));
+}
+
 TEST(CheckTest, RejectsADeletedCaptureAndADeletedRow) {
   ScriptedRunner runner = EvidenceRunner(
       "D\tdocs/plan/notes/F12/captures/red.log\n"
