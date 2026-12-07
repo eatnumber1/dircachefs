@@ -45,13 +45,14 @@ F1363; not russ's words:)
 - Whatever russ's answer changes is carried out under its own row or
   step, not in the question row.
 - A question to russ that is still unanswered when the asker's turn ends
-  has one row, committed before that turn ends and landed like any other.
-  The agent that first frames the question writes the row when it may
-  write follow-up rows. One that may not names the question in its
-  report, and the agent that receives the report writes the row: a
-  read-only reviewer, which cannot commit, and a step's implementing
-  agent, which writes only its step's "As built" notes under `docs/plan/`
-  ([where things go](/docs/rules/style/where-things-go.md)). Main,
+  has one row, committed before the turn of the agent that writes it
+  ends, and landed like any other. The agent that first frames the
+  question writes the row when it may write follow-up rows. One that may
+  not (a read-only reviewer, which cannot commit, or a step's
+  implementing agent, which writes only its step's "As built" notes
+  under `docs/plan/`, [where things
+  go](/docs/rules/style/where-things-go.md)) names the question in its
+  report, and the agent that receives the report writes the row. Main,
   relaying it, cites the row and adds none. A question asked in
   conversation alone is lost when the session ends.
 - A question settled from a ratified principle ([principle settles
