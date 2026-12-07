@@ -168,7 +168,8 @@ Example:
 rejects_message "26.13: short" "Did the work.
 
 Claude-Session: https://claude.ai/code/session_x" \
-  "missing Co-Authored-By trailer in the final trailer block: abc1234 26.13"
+  "missing Co-Authored-By trailer in the final trailer block:"\
+" abc1234 26.13: short"
 accepts_message "26.13: short" "Did the work.
 
 Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
@@ -190,7 +191,8 @@ Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
 More text after it.
 
 Claude-Session: https://claude.ai/code/session_x" \
-  "missing Co-Authored-By trailer in the final trailer block: abc1234"
+  "missing Co-Authored-By trailer in the final trailer block:"\
+" abc1234 26.13: short"
 # A trailer other than Co-Authored-By and Claude-Session is held to 72
 # columns.
 rejects_message "26.13: short" "Did the work.
@@ -199,7 +201,8 @@ Reported-By: $(filler 61)
 Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>" \
   "body line 3 is 74 columns (max 72)"
 rejects_message "agents: short" "Did the work." \
-  "missing Co-Authored-By trailer in the final trailer block: abc1234 agents"
+  "missing Co-Authored-By trailer in the final trailer block:"\
+" abc1234 agents: short"
 accepts_message "agents: F985: an agent instruction edit" "Did the work.
 
 Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>"
