@@ -1420,8 +1420,8 @@ def queue_holds_strip(env, moved, log):
     except (OSError, ValueError) as error:
         raise StripNotUndone(
             2, REVIEW, "the queue's file could not be read, so nothing was "
-            "put back: the branch is at %s, and the queue knew the commit "
-            "as %s: %s" % (moved[1][:12], moved[0][:12], error),
+            "put back: the branch is at %s, and the commit's id before the "
+            "strip was %s: %s" % (moved[1][:12], moved[0][:12], error),
             log) from error
     return any(entry["tip"] == moved[1] for entry in ejected)
 
@@ -1429,7 +1429,8 @@ def queue_holds_strip(env, moved, log):
 def restore_strip(env, lane_dir, log, member, moved, stdout):
     """Undoes a strip that ended before the queue's file held the new id.
 
-    The queue then knows the commit by its old one: the branch goes back
+    A queue that holds the commit then holds it by its old id: the branch
+    goes back
     first (undo_strip), as it is what land's message is about, then the
     receipt, which goes back whether or not the branch did, since the
     queue's entry names the old id. A branch that cannot be put back
@@ -1479,7 +1480,8 @@ def undo_strip(lane_dir, log, branch, moved):
     if refused:
         raise StripNotUndone(
             2, REVIEW, "the branch is no longer at %s, or could not be "
-            "moved back to %s, which is the id the queue knows: %s" % (
+            "moved back to %s, which is the id the commit had before the "
+            "strip: %s" % (
                 moved[1][:12], moved[0][:12], why), log)
 
 

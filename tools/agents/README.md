@@ -1237,17 +1237,18 @@ receipt and log move to it, so an unchanged retry is refused as before.
 Nothing is stripped from a commit the queue still holds, from one that landed
 (by its receipt, or by main's history when the receipt is pruned), from a
 branch no longer checked out at the commit, from a commit a land refused
-before its step 2 passed, or after a "queue refused" failure. When the strip
-ends early, by a failure or an interrupt, before the queue's file holds the
-new id, the branch is put back, then the receipt, still under the queue's
+before its step 2 passed (unless that land found the queue holding it, having
+ejected it or having landed it), or after a "queue refused" failure. When the
+strip ends early, by a failure or an interrupt, before the queue's file holds
+the new id, the branch is put back, then the receipt, still under the queue's
 lock; after a failure land says that the tip keeps its trailers. An interrupt
 gets no such line: when the undo goes through it is raised on out of land.
 Once the file holds the new id nothing is put back. When the queue's file
 cannot be read, nothing is put back either, and land says that the strip was
 not undone and names both ids. When git will not move the branch back (it has
 moved on since, its ref cannot be written, or git cannot run), land says
-instead that the strip was not undone and which id the queue knows, whether or
-not the step's log could be written.
+instead that the strip was not undone and which id the commit had before the
+strip, whether or not the step's log could be written.
 
 **What is main's and what is the branch's (F417).** `<lane>.gate` is the
 persistent detached worktree beside the lane, at origin/main. Main's copies
@@ -2480,19 +2481,18 @@ and gives no trailer on the tip.
 
 land merges fast-forward only (merge_lane), so there is no merge commit to
 carry them; the tip is rewritten instead. land builds it with
-`git commit-tree` from the tip's own tree and parents, its author (name,
-email and date) and its committer's name and email, so it has the tree the
-verdicts and the pre-merge record are keyed by and the parents that keep it
-a fast-forward of main, and moves the branch with `git update-ref`, giving
-the old tip as the expected value. `git commit-tree` runs no hook, and only
-the message changes. A tip that already carries exactly the trailers is left
-alone, so a second land run makes no new commit. A tip that did not land
-is rewritten the same way without them ("land", above; F1360). The
-pre-merge record, the
-diff-coverage part and merge_lane read the tree and the merge base, which
-the rewrite keeps; the commit id of the tip is the one thing that changes,
-before the presubmit runs, and only the tip's: the `.git-blame-ignore-revs`
-entries name commits below it.
+`git commit-tree` from the tip's own tree and parents, its author (name, email
+and date) and its committer's name and email, so it has the tree the verdicts
+and the pre-merge record are keyed by and the parents that keep it a
+fast-forward of main, and moves the branch with `git update-ref`, giving the
+old tip as the expected value. `git commit-tree` runs no hook, and only the
+message changes. A tip that already carries exactly the trailers is left
+alone, so a second land run makes no new commit. When land strips a tip's
+trailers ("land", above, says when; F1360), it rewrites the tip the same way.
+The pre-merge record, the diff-coverage part and merge_lane read the tree and
+the merge base, which the rewrite keeps; the commit id of the tip is the one
+thing that changes, before the presubmit runs, and only the tip's: the
+`.git-blame-ignore-revs` entries name commits below it.
 
 A `Reviewed-By` on a commit below the tip (a tip land rewrote, with a
 commit on top since) stands when a record of that commit's tree gives it;
