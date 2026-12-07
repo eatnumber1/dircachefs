@@ -1,0 +1,2 @@
+2026-12-06	F1317	13	dcfs-reviewer/claude-opus-5-5/default	blocker	commit-hygiene	docs/rules/process/reviewed-slices.md	docs/plan/review-findings/F1317/dcfs-reviewer-7.tsv:2	7101ce11e's body says the hashes are the branch's current ones, but the row names a39d3a72e, the pre-rebase hash of 5649cc459	no	open
+2026-12-06	F1317	13	dcfs-reviewer/claude-opus-5-5/default	remark	commit-hygiene		14efb476c	the regeneration commit has a trailer and no body; style-only, it stands	no	noted
