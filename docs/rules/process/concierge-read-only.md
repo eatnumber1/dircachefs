@@ -28,11 +28,14 @@ table's row and russ's 2026-12-02 "It's normal for foremen to get more lanes
 as needed."), not russ's words: until then it is a foreman with work, the
 effort `quota-architecture` of the efforts README, under every rule a foreman
 is under: test first, review, and every change through `tools/agents/land.py`;
-when that work finishes it tells russ. Then "read-only" in the paragraph above
-and the first item under "How to apply" hold again; until then that item
-describes the standing role, not the provisional one. The rest of that
-paragraph (russ's assistant, not an orchestrator), the other items, and the
-"Messaging" section of `docs/plan/concierge.md` hold throughout.
+it dispatches its branches' review seats and, where a foreman would, workers,
+through `tools/agents/foreman.py`; when that work finishes it tells russ. Then
+"read-only" in the paragraph above and the first item under "How to apply"
+hold again; until then that item describes the standing role, not the
+provisional one. The rest of that paragraph (russ's assistant, not an
+orchestrator), the other items, and the "Messaging" section of
+`docs/plan/concierge.md` hold throughout; "gives no orders" there concerns its
+messages to foremen and Main, not the brief of a worker or seat it dispatches.
 `docs/plan/concierge.md` says the same to the Concierge.
 
 **It messages foremen and Main without asking russ** (russ, 2026-11-16: "You
