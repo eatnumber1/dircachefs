@@ -2293,6 +2293,22 @@ class ModelTest(unittest.TestCase):
 
         self.assertIn("weekly 4% left", why)
 
+    def test_a_claude_mark_of_the_default_login_spares_another(self):
+        # F1409: admission judges a job by the pools of its login
+        # (account_pools), and by the marks of that login too.
+        with tempfile.TemporaryDirectory() as tmp:
+            marks = os.path.join(tmp, "marks.json")
+            with open(marks, "w", encoding="utf-8") as f:
+                json.dump({"marks": {"max": {
+                    "until": None, "reason": "weekly limit"}}}, f)
+
+            other = admission.mark_refusal(
+                "opus", marks, True, NOW, "/home/u/.claude-2")
+            default = admission.mark_refusal("opus", marks, True, NOW, None)
+
+        self.assertIsNone(other)
+        self.assertIn("weekly limit", default)
+
     def test_an_agy_model_mark_refuses_the_agy_entry(self):
         with tempfile.TemporaryDirectory() as tmp:
             marks = os.path.join(tmp, "marks.json")

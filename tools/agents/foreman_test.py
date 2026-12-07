@@ -5046,6 +5046,31 @@ class LaneSandboxTest(unittest.TestCase):
                                  ["/dev/kvm"] if present else [])
                 self.assertEqual(asked, ["/dev/kvm"])
 
+    def test_a_job_sees_the_claude_login_it_runs_under(self):
+        # F1409: a job admitted under a second login (CLAUDE_CONFIG_DIR)
+        # ran under the default one, since the launcher passed neither the
+        # variable nor the directory in.
+        home = self._home(dirs=(".claude", ".claude-2"))
+        login = os.path.join(home, ".claude-2")
+        env = {"PATH": "/usr/bin", "CLAUDE_CONFIG_DIR": login}
+
+        self.assertIn("CLAUDE_CONFIG_DIR",
+                      foreman.lane_sandbox_env_names(env, self.lane))
+        flags = foreman.lane_sandbox_flags(self.lane, home, self.main, [],
+                                           config_dir=login)
+        self.assertIn(login, flag_list(flags, "rw_dirs"))
+        self.assertIn(os.path.join(home, ".claude"),
+                      flag_list(flags, "rw_dirs"))
+
+    def test_the_default_login_is_bound_once(self):
+        home = self._home(dirs=(".claude",))
+        login = os.path.join(home, ".claude")
+
+        flags = foreman.lane_sandbox_flags(self.lane, home, self.main, [],
+                                           config_dir=login)
+
+        self.assertEqual(flag_list(flags, "rw_dirs"), [login])
+
     def test_only_a_character_device_counts_as_a_device(self):
         # The launcher refuses a listed path that is not a character device
         # (lane_sandbox.cc ResolveDevice): the default check is the same, so

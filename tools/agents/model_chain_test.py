@@ -295,6 +295,46 @@ class ModelChainTest(unittest.TestCase):
         code, out, _ = self.pick("dcfs-implementer")
         self.assertEqual((code, out), (0, "pb/large#medium\n"))
 
+    def test_a_claude_mark_is_its_logins_alone(self):
+        # F1409: the first login's weekly limit marked `max`, and closed
+        # every Claude job of the second login too.
+        second = "/home/u/.claude-2"
+        first = model_chain.Availability(self.state)
+        first.mark("max", None, "weekly limit")
+
+        there = model_chain.Availability(self.state, second)
+        self.assertIsNone(there.blocking("max/opus", self.now))
+        self.assertIsNotNone(model_chain.Availability(
+            self.state, "~/.claude").blocking("max/opus", self.now))
+
+        there.mark("max/opus", None, "its own limit")
+        self.assertIsNotNone(model_chain.Availability(
+            self.state, second).blocking("max/opus#high", self.now))
+        self.assertIsNone(model_chain.Availability(
+            self.state, "/home/u/.claude-3").blocking("max/sonnet", self.now))
+
+    def test_a_mark_of_another_provider_covers_every_login(self):
+        model_chain.Availability(self.state).mark("pa", None, "credit")
+
+        there = model_chain.Availability(self.state, "/home/u/.claude-2")
+
+        self.assertIsNotNone(there.blocking("pa/mid", self.now))
+
+    def test_from_error_marks_the_login_the_job_ran_under(self):
+        second = {"CLAUDE_CONFIG_DIR": "/home/u/.claude-2"}
+
+        code, out, _ = self.run_tool(
+            "from-error", "--model", "max/opus", "HTTP 429", environ=second)
+
+        self.assertEqual(code, 0, out)
+        self.assertIsNone(model_chain.Availability(self.state).blocking(
+            "max/opus", self.now))
+        self.assertIsNotNone(model_chain.Availability(
+            self.state, "/home/u/.claude-2").blocking("max/opus", self.now))
+        # clear names the mark the same way.
+        code, out, _ = self.run_tool("clear", "max/opus", environ=second)
+        self.assertEqual((code, out), (0, "cleared max/opus\n"))
+
     def test_expired_mark_no_longer_counts(self):
         self.mark("pa", "2026-10-21T13:00:00Z")
         self.assertEqual(self.pick("dcfs-implementer")[1], "pb/large#medium\n")

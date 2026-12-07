@@ -1,0 +1,124 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast //tools/agents:foreman_test //tools/agents:model_chain_test //tools/agents:admission_test --test_output=errors
+cwd: /home/russ/Sources/dircachefs/lanes/lane-105
+code: 82e971f93
+exit: 3
+date: 2026-12-07T19:21:56Z
+---
+Starting local Bazel server (9.2.0) and connecting to it...
+INFO: Invocation ID: 22d63165-5b5a-4ba2-8f2a-8ad00a035bdd
+Computing main repo mapping: 
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 3 targets (1 packages loaded)
+Analyzing: 3 targets (5 packages loaded, 6 targets configured)
+Analyzing: 3 targets (5 packages loaded, 6 targets configured)
+
+Analyzing: 3 targets (12 packages loaded, 14 targets configured)
+
+Analyzing: 3 targets (101 packages loaded, 276 targets configured)
+
+Analyzing: 3 targets (127 packages loaded, 1742 targets configured)
+
+Analyzing: 3 targets (150 packages loaded, 5334 targets configured)
+
+Analyzing: 3 targets (169 packages loaded, 6005 targets configured)
+[1 / 12] checking cached actions
+INFO: Analyzed 3 targets (169 packages loaded, 6076 targets configured).
+[21 / 28] checking cached actions
+[157 / 292] [Prepa] runfiles for //tools/agents:model_chain_test
+[159 / 294] checking cached actions
+[159 / 294] [Prepa] Testing //tools/agents:admission_test
+[159 / 294] Testing //tools/agents:admission_test; 1s disk-cache, linux-sandbox ... (2 actions running)
+FAIL: //tools/agents:model_chain_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/model_chain_test/test.log)
+INFO: From Testing //tools/agents:model_chain_test:
+==================== Test output for //tools/agents:model_chain_test:
+usage: model_chain_test.py [-h] [--chains CHAINS] [--state STATE]
+                           [--dashboard-state DASHBOARD_STATE]
+                           {pick,exhausted,clear,show,foreman-args,catalogue,from-error}
+                           ...
+model_chain_test.py: error: unrecognized arguments: --no-such-flag
+.......................................................................................E....E............................................................F.................................................................................................
+======================================================================
+ERROR: test_a_claude_mark_is_its_logins_alone (__main__.ModelChainTest.test_a_claude_mark_is_its_logins_alone)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 305, in test_a_claude_mark_is_its_logins_alone
+    there = model_chain.Availability(self.state, second)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: Availability.__init__() takes 2 positional arguments but 3 were given
+
+======================================================================
+ERROR: test_a_mark_of_another_provider_covers_every_login (__main__.ModelChainTest.test_a_mark_of_another_provider_covers_every_login)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 319, in test_a_mark_of_another_provider_covers_every_login
+    there = model_chain.Availability(self.state, "/home/u/.claude-2")
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: Availability.__init__() takes 2 positional arguments but 3 were given
+
+======================================================================
+FAIL: test_from_error_marks_the_login_the_job_ran_under (__main__.ModelChainTest.test_from_error_marks_the_login_the_job_ran_under)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 330, in test_from_error_marks_the_login_the_job_ran_under
+    self.assertIsNone(model_chain.Availability(self.state).blocking(
+AssertionError: ('max/opus', {'reason': 'rate limited (HTTP 429)', 'until': '2026-10-21T13:00:00Z'}) is not None
+
+----------------------------------------------------------------------
+Ran 251 tests in 1.065s
+
+FAILED (failures=1, errors=2)
+================================================================================
+[160 / 294] 1 / 2 tests, 1 failed; Testing //tools/agents:admission_test; 2s disk-cache, linux-sandbox
+[164 / 294] 1 / 2 tests, 1 failed; Testing //tools/agents:admission_test; 3s disk-cache, linux-sandbox ... (2 actions, 1 running)
+[164 / 294] 1 / 2 tests, 1 failed; Testing //tools/agents:admission_test; 6s disk-cache, linux-sandbox ... (2 actions, 1 running)
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+INFO: From Testing //tools/agents:admission_test:
+==================== Test output for //tools/agents:admission_test:
+...........................................................................E..............................................................................................................................................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report}
+                         ...
+admission_test.py: error: unrecognized arguments: --join
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report}
+                         ...
+admission_test.py: error: unrecognized arguments: --no 2026-11-04T12:00:00+00:00
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report}
+                         ...
+admission_test.py: error: unrecognized arguments: --no x
+............................................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+.....
+======================================================================
+ERROR: test_a_claude_mark_of_the_default_login_spares_another (__main__.ModelTest.test_a_claude_mark_of_the_default_login_spares_another)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2305, in test_a_claude_mark_of_the_default_login_spares_another
+    other = admission.mark_refusal(
+            ^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: mark_refusal() takes 4 positional arguments but 5 were given
+
+----------------------------------------------------------------------
+Ran 267 tests in 6.080s
+
+FAILED (errors=1)
+================================================================================
+[286 / 294] 2 / 2 tests, 2 failed; [Prepa] Compiling tools/agents/testonly/py_fake.cc; 5s ... (2 actions, 0 running)
+INFO: Found 1 target and 2 test targets...
+INFO: Elapsed time: 32.129s, Critical Path: 7.40s
+INFO: 11 processes: 283 action cache hit, 5 disk cache hit, 4 internal, 4 linux-sandbox.
+INFO: Build completed, 2 tests FAILED, 11 total actions
+//tools/agents:admission_test                                            FAILED in 6.9s
+  /home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+//tools/agents:model_chain_test                                          FAILED in 1.8s
+  /home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/model_chain_test/test.log
+
+Executed 2 out of 2 tests: 2 fail locally.
