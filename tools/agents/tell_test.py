@@ -866,16 +866,14 @@ class TellTest(unittest.TestCase):
 
     def test_the_tell_commands_fail_open_before_python_starts(self):
         # When the computed script path names no file -- CLAUDE_PROJECT_DIR
-        # unset, or a tree without tools/agents/tell.py (a checkout that is
-        # mid-checkout or predates the hooks, a clone under another path
-        # holding /lanes/) -- python3 itself exits 2 ("can't open file") and
-        # tell.py's catch-all in hook() never runs; per the hooks reference
-        # exit 2 blocks a UserPromptSubmit prompt and a Stop (the f1299i
-        # review round). Each command of hooks.json therefore fails open
-        # before Python starts, run here under sh like bash_guard_test's
-        # shell-expansion test; the equality test above holds the real
-        # settings to these commands, and the PreToolUse guards keep their
-        # deliberate exit 2 ("onFailure": "block").
+        # unset, or a tree without tools/agents/tell.py (mid-checkout, a
+        # clone under another /lanes/ path) -- python3 itself exits 2
+        # ("can't open file") before tell.py's catch-all in hook() runs,
+        # and exit 2 blocks a UserPromptSubmit prompt and a Stop (hooks
+        # reference; the f1299i review). Each command of hooks.json fails
+        # open before Python starts, run here under sh like bash_guard
+        # test's shell-expansion test; the equality test above holds the
+        # settings to these commands, and the guards keep their exit 2.
         root = os.path.dirname(os.path.dirname(os.path.dirname(
             os.path.abspath(tell.__file__))))
         with open(os.path.join(root, LIVE_HOOKS), encoding="utf-8") as f:
