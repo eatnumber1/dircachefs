@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Bazel's test sharding for a unittest module (F1357).
 
 A test module that Bazel shards (`shard_count` on its target) binds

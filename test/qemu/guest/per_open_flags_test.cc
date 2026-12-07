@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The open and write flags that change how the backing file does a read or a
 // write (O_DIRECT, O_NOATIME, O_SYNC, O_DSYNC, RWF_SYNC, RWF_DSYNC), through
 // dcfs and natively, on both of dcfs's I/O paths. The passthrough path is dcfs
