@@ -107,10 +107,11 @@ hooks to `hooks.json` and the `PreToolUse` guards, entry for entry.
 
 1. Done, 2026-12-04: Main merged the `hooks` of `hooks.json` into
    `.claude/settings.json` on russ's word; `PreToolUse` is unchanged.
-2. Done on the branch: commit `fa453b3a9` (2026-12-04), `F1299: .claude:
-   the settings hold the live reader's hooks`, and commit `1d48e76e6`
-   (2026-12-07), `F1299: .claude: the live reader's hooks fail open, as
-   hooks.json says`, hold the settings changes.
+2. Done on the branch: two commits hold the settings changes, `fa453b3a9`
+   (2026-12-04),
+   `F1299: .claude: the settings hold the live reader's hooks`, and
+   `1d48e76e6` (2026-12-07),
+   `F1299: .claude: the live reader's hooks fail open, as hooks.json says`.
 3. Restart each interactive coordinator session so that it loads the hooks,
    with `claude --resume ID`, without `--fork-session`, so that it keeps the
    `session` its state file names.

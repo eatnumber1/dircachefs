@@ -872,11 +872,9 @@ class TellTest(unittest.TestCase):
         # runs, and exit 2 blocks a UserPromptSubmit prompt and a Stop
         # (hooks reference). Each command of hooks.json runs here under sh,
         # as tools/agents/bash_guard_test.py:test_the_hooks_run_the_main_checkouts_guards
-        # runs its shell-expansion test. Each tree sits under TEST_TMPDIR
-        # and its path must hold no /lanes/, from which the command would
-        # strip it to the main checkout's tell.py. The stubs that exit 2 and
-        # 1 show a reader turning every non-zero exit into 0 and watch
-        # passing tell.py's 2 alone.
+        # runs its shell-expansion test. A tree path holding /lanes/ would
+        # be stripped to the main checkout's tell.py. Stubs exiting 2 and 1
+        # show the readers turn both into 0 and watch passes the 2 alone.
         root = os.path.dirname(os.path.dirname(os.path.dirname(
             os.path.abspath(tell.__file__))))
         with open(os.path.join(root, LIVE_HOOKS), encoding="utf-8") as f:
