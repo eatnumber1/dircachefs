@@ -193,8 +193,9 @@ More text after it.
 Claude-Session: https://claude.ai/code/session_x" \
   "missing Co-Authored-By trailer in the final trailer block:"\
 " abc1234 26.13: short"
-# A last paragraph that opens with prose is no trailer block to git
-# (git-interpret-trailers(1)), so a Co-Authored-By line in it does not count.
+# git reads a paragraph that mixes prose and trailers as a trailer block only
+# if one of the trailers is git-generated or configured
+# (git-interpret-trailers(1)); neither of these is, so neither counts.
 rejects_message "26.13: short" "Did the work.
 
 See the log.
@@ -219,4 +220,34 @@ Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>"
 accepts_message "26.13: short" "Did the work."
 rejects_message "F1012: plan: x" "Plain body." \
   "reserved prefix word 'plan:' must precede 'F1012:' (use 'plan: F1012: ...')"
+# A Co-Authored-By line right under the subject is in the title paragraph,
+# no trailer block to git (git-interpret-trailers(1)).
+rejects_message "agents: short" \
+  "Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>" \
+  "missing Co-Authored-By trailer in the final trailer block:"\
+" abc1234 agents: short"
+# A `---` line in a body does not end the message (--no-divider,
+# git-interpret-trailers(1)), so the trailers after it still count.
+accepts_message "agents: short" "Did the work.
+
+---
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>"
+# A git that fails is reported as such, not as a missing trailer.
+fake_bin="${TEST_TMPDIR}/fake-git-bin"
+mkdir -p "${fake_bin}"
+printf '#!/bin/sh\nexit 1\n' >"${fake_bin}/git"
+chmod +x "${fake_bin}/git"
+if out=$(message "agents: short" "Did the work.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>" |
+  PATH="${fake_bin}:${PATH}" "${script}" --stdin-messages 2>&1); then
+  echo "FAIL: accepted a message though git failed" >&2
+  exit 1
+fi
+if [[ "${out}" != *"git interpret-trailers failed: abc1234 agents: short"* ]]
+then
+  echo "FAIL: wrong failure when git fails: ${out}" >&2
+  exit 1
+fi
 echo "PASS"
