@@ -3,6 +3,11 @@
 #
 # What a row means, and how it is kept current: that rule file.
 #
+# One file, not one per row (docs/rules/process/no-conflict-files.md):
+# few changes edit it. A row is added only by a change that links a new
+# GPL or LGPL library into a shipped binary, which that rule forbids, and
+# removed only by the change that ends the link (F437 owns both rows).
+#
 # FORMAT, one row per (binary, library, licence):
 #   binary | library | licence | walk | closed by | reason
 # binary: the shipped cc_binary (SHIPPED_BINARIES of tools/BUILD.bazel).

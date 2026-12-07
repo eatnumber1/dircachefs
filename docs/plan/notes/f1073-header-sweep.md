@@ -44,4 +44,9 @@ These lists cover the first sweep only. On 2026-12-04, with the branch
 rebased onto main, the same command relicensed the 15 files main had
 added since 73662f929, in "F1073: relicense the headers main added since
 the sweep"; that commit's body gives its counts, and its lists were not
-committed.
+committed. On 2026-12-07, rebased again, the branch relicensed four more
+files main had added with an MIT header, in "F1073: relicense four files
+main added since the base": `test/qemu/guest/backing_probes.cc`,
+`test/qemu/guest/backing_probes.h`,
+`test/qemu/guest/per_open_flags_test.cc` and
+`tools/agents/testonly/test_shards.py`.

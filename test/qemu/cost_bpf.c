@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT OR GPL-2.0
 // Not PolyForm Noncommercial like the rest of dcfs (russ's ruling,
 // 2026-12-04, row F1380): the program calls bpf_probe_read_kernel and
-// bpf_probe_read_kernel_str (read_kernel and read_string below), which
-// kernel/trace/bpf_trace.c marks gpl_only (read in Linux v6.18, the
-// guest's series), so it loads only under a license string that
+// bpf_probe_read_kernel_str (read_kernel and read_string below), whose
+// protos kernel/trace/bpf_trace.c:bpf_probe_read_kernel_proto and
+// kernel/trace/bpf_trace.c:bpf_probe_read_kernel_str_proto set
+// .gpl_only = true (Linux v6.18; the guest runs 6.18.66), so it loads
+// only under a license string that
 // include/linux/license.h:license_is_gpl_compatible accepts.
 // cost_attribution_main.cc loads it as "Dual MIT/GPL", which is this
 // header's licence. It is test code, never shipped

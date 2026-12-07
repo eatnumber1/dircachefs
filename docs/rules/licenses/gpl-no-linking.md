@@ -23,7 +23,7 @@ use.").
 `//tools:gpl_link_test` enforces it: it walks the link inputs of every
 shipped binary (the `cc_binary` rules that are not `testonly`, named in the
 `SHIPPED_BINARIES` list of `tools/BUILD.bazel`, which the link-inputs
-genquery is built from) and checks every label against `tools/licenses.json`.
+genqueries are built from) and checks every label against `tools/licenses.json`.
 The test also checks that list against a walk of the BUILD files, so a new
 binary that is not added to the list fails loudly. The walk matches the
 literal `cc_binary(` in `BUILD` and `BUILD.bazel` files only, so a
