@@ -955,7 +955,7 @@ def open_pools(pools, history, now, marks, running, slots):
 
 
 def open_lines(pools, history, now, availability, running, slots,
-               account=None):
+               account):
     """What a refusal says of the pools open to a worker's job now.
 
     The marks are those of the Claude login `account` (None is
