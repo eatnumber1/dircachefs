@@ -1214,24 +1214,23 @@ caller limit, and retry only with the unchanged tip").
       > LOG 2>&1 < /dev/null &
   ```
 
-  PIDFILE then holds land's own PID: the shell writes its PID, `exec` keeps
-  it, and land re-executes itself in place. `$!` is not that PID where
-  `setsid` forks, which it does when the shell that starts it leads a
-  process group (seen 2026-12-07, the Concierge's land of row F1372: `$!`
-  was 1727836 and land ran as 1727838). Wait for it in the foreground, as
-  [foreground commands](/docs/rules/process/foreground-commands.md) says
-  (for example `timeout 590 tail --pid=PID -f /dev/null`, run again while it
-  runs), and read how the land ended in LOG. A harness's background command
-  is not detached: in an unattended session Claude Code stops a
-  `run_in_background` command after 30 minutes by default (10 in a `-p` run
-  with a text prompt), and a `timeout` raises that to at most two hours
-  unless the environment raises the maximum (Claude Code's tools reference,
-  "Time limit for background commands",
-  https://code.claude.com/docs/en/tools-reference, read 2026-12-07 by the
-  style seat of round f1384f, not by the Concierge). A batch's presubmit is
-  the whole tree and takes hours, and a land whose commit another land's
-  batch holds waits for that batch (`tools/agents/README.md`, "land"). Land
-  does not detach itself yet, and no check refuses an attached land
+  Give each land a PIDFILE of its own, and read it once it is not empty: the
+  `&` returns before the shell writes it, and a file an earlier land left
+  holds an old PID. PIDFILE then holds land's own PID: the shell writes its
+  PID, `exec` keeps it, and land re-executes itself in place. `$!` is not
+  that PID where `setsid` forks, which it does when it is itself a process
+  group leader (setsid(1): "The command calls fork(2) if already a process
+  group leader."), as a background job of a shell with job control (bash's
+  `set -m`) is; seen 2026-12-07 in the Concierge's land of row F1372. Wait
+  for it in the foreground, as [foreground
+  commands](/docs/rules/process/foreground-commands.md) says (for example
+  `timeout 590 tail --pid=PID -f /dev/null`, run again while it runs), and
+  read how the land ended in LOG. A harness's background command is not
+  detached: the harness can stop it at a time limit of its own, as it did
+  the land the Why below records. A batch's presubmit is the whole tree and
+  takes hours, and a land whose commit another land's batch holds waits for
+  that batch (`tools/agents/README.md`, "land"). Land does not detach itself
+  yet, and no check refuses an attached land
   (`docs/plan/followups/F1397.tsv`).
 - A land that ended while it waited lost nothing: its commit is still
   queued, and it is tested with its batch while a land runs the queue, as
