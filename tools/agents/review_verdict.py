@@ -2190,7 +2190,8 @@ def main(argv, environ=None, stdout=sys.stdout, stderr=sys.stderr,
     send = commands.add_parser(
         "send", help="start the review round `next` lists for the "
         "checkout's HEAD: one seat per seat listed as SEND, a FIX seat "
-        "with --answers, and a DONE deciding seat the bar refuses")
+        "with --answers, and, once every seat is DONE, a DONE deciding "
+        "seat the bar refuses")
     send.add_argument("--label", required=True,
                       help="the round's name, used once: its exports go "
                       "to %s/LABEL of the checkout and each seat's run to "
