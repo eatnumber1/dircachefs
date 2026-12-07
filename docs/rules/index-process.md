@@ -242,9 +242,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   row or committed file that records it, never by message number, since each
   coordinator's inbox numbers its own messages (Main, 2026-11-22, row F1224).
   [process](/docs/rules/process/cite-relays-by-row.md)
-- Every question put to russ and left open has one follow-up row, written by the
-  agent that frames it and closed with his words (russ, 2026-12-04, relayed by
-  Main, row F1363). [process](/docs/rules/process/russ-questions-ledger.md)
+- Every question put to russ and left open has one follow-up row (russ,
+  2026-12-04, relayed by Main: "you should keep a ledger so they're not lost";
+  the row's form and writer are not his words, row F1363).
+  [process](/docs/rules/process/russ-questions-ledger.md)
 - An agent neither researches nor rules on a provider's terms; it names the
   question and sends it to Main, who asks russ, and his judgment stands (russ,
   2026-11-07, relayed by Main: "Whenever there is a question in the future of

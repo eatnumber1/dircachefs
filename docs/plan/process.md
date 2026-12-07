@@ -274,7 +274,9 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
      cites its source (POSIX text, a man page, or the kernel code path)
      where it is written, and a native differential test backs it where it
      can be measured; a design decision with a real alternative is in the
-     step's As built notes, and on the questions table if it changes
+     step's As built notes, and has a question row for russ ([every
+     question to russ has a
+     row](/docs/rules/process/russ-questions-ledger.md)) if it changes
      user-visible behavior or a guarantee;
    - the dcfs invariants: every cache/backing function takes `Context&`;
      no paths after startup (objects are reached by fd or handle; Phase 13
@@ -2077,8 +2079,8 @@ puts the rule's one sentence (`RULE_SUMMARY`) in every worker prompt.
 - A design decision you make inside a step that has a real alternative (one
   russ might choose differently) goes in your report for the step's As built
   notes, with its alternative; if it changes user-visible behaviour or a
-  guarantee, it also goes on the questions table before the merge (see
-  "Questions for russ, and rulings").
+  guarantee, it also gets a question row for russ before the merge ([every
+  question to russ has a row](/docs/rules/process/russ-questions-ledger.md)).
 - An agent working a step waits for a command in the foreground (600000 ms
   timeout; rerun if it needs longer) and never backgrounds it. The
   orchestrator's exceptions are the background `bazel fetch` of a lane's
@@ -2531,9 +2533,12 @@ its observability merged.
   put to him: "I want our statistician (Hoare?) to figure out the right answer
   and not just ask us to make something up."; `docs/philosophy.md`: "When a
   trade-off is unknown, measure it instead of guessing"). Asking needs no formal
-  gate or question list (russ, 2026-10-27, declining questions generated from
-  the follow-up rows: "I'm concerned you'll follow it too strictly. You should
-  feel free to ask me questions without beauraucracy."): the check is a quick
+  gate and no list to go through first (russ, 2026-10-27, declining questions
+  generated from the follow-up rows: "I'm concerned you'll follow it too
+  strictly. You should feel free to ask me questions without beauraucracy.");
+  a question left unanswered is recorded afterwards, as [every question to
+  russ has a row](/docs/rules/process/russ-questions-ledger.md) says. Before
+  asking, the check is a quick
   look at the row, `docs/plan/log.md` or the transcript for a ruling russ
   already gave (that day Main had asked whether to run a review russ approved
   the day before: "you asked me if you should do something I already told you to
@@ -3212,10 +3217,11 @@ scroll way up in our conversation to see? Maybe on the dashboard?"
   Reviewers propose the ruling with the question instead of blocking on
   it.
 - (Church's reading, 2026-12-04, row F1363:) the rows take the place of
-  the dashboard table, which goes with most of the dashboard (russ,
-  2026-12-01, to Main, recorded in row F1363: "I think we can drop most of
-  the other info in the dashboard, or redesign it."); a reply to russ
-  still names what is new among them in one line.
+  the dashboard's "Questions for you" table, which goes with most of the
+  dashboard (russ, 2026-12-01, to Main, recorded in row F1363: "I think we
+  can drop most of the other info in the dashboard, or redesign it. It's
+  not currently useful, and is very stale."); a reply to russ still names
+  what is new among them in one line.
 
 **A relay of Main's is cited by its date and the row or committed file that
 records it, never by message number.** Each coordinator's inbox numbers its
@@ -3237,17 +3243,12 @@ russ, 2026-12-04, as Main relayed it (row F1363), answering Main's "One
 open point: with the old questions table removed from the dashboard, where
 do open questions go now? My answer: questions for you come to me and I
 ask you. If nothing in the rules says so, he'll bring me options." ("he"
-is Lamport; the "you" of the answer is Main): "Yes, but you should keep a
-ledger so they're not lost".
+is Lamport; the "you" in russ's reply is Main): "Yes, but you should keep
+a ledger so they're not lost".
 
-(Main's ruling, 2026-12-04, row F1363, not russ's words:)
+(Main's proposal, 2026-12-04, and the marker form Main agreed to, row
+F1363; not russ's words:)
 
-- A question to russ that is still unanswered when the asker's turn ends
-  has one row under `docs/plan/followups/`, committed before that turn
-  ends and landed like any other. The agent that first frames the
-  question writes the row; Main, relaying it, cites the row and adds
-  none. The row is the ledger: a question asked in conversation alone is
-  lost when the session ends.
 - The row has owner `russ`. Its `what` starts with
   `russ asks (YYYY-MM-DD HH:MM): ` and the question, then names the asker,
   the options and, where there is one, the provisional ruling
@@ -3257,19 +3258,31 @@ ledger so they're not lost".
 - When russ answers, the row closes with the status
   `done: answered YYYY-MM-DD HH:MM: <his words>`, quoted verbatim, and
   whatever the answer changes is carried out under its own row or step.
-- A question settled from a ratified principle ([principle settles
-  question](/docs/rules/process/principle-settles-question.md)) or no
-  longer needed closes with the status
-  `done: answered YYYY-MM-DD HH:MM: not russ's words: <text>`, the text
-  saying who settled or dropped it, and why.
 - The marker is the one `tools/agents/README.md` gives in its `questions`
   section, which serves both directions: a question russ asked is owned by
   the agent that answers it, with that answer in `done:`; a question to
   russ is owned by `russ`, answered in his words. The owner tells them
   apart. A status word other than empty, `open` or `done` is neither open
   nor done to `tools/agents/followups.py`, so a question row uses none.
-- A check in `tools/agents/followups.py`'s parse, refusing an owner-`russ`
-  row whose `what` or status does not fit this form, is row F1379.
+
+(Church's reading, 2026-12-06, not russ's or Main's words, row F1363:)
+
+- A question to russ that is still unanswered when the asker's turn ends
+  has one row under `docs/plan/followups/`, committed before that turn
+  ends and landed like any other. The agent that first frames the
+  question writes the row; an agent that cannot commit (a read-only
+  reviewer) names the question in its report, and the agent that receives
+  the report writes the row. Main, relaying it, cites the row and adds
+  none. A question asked in conversation alone is lost when the session
+  ends.
+- A question settled from a ratified principle ([principle settles
+  question](/docs/rules/process/principle-settles-question.md)) or no
+  longer needed closes with the status
+  `done: answered YYYY-MM-DD HH:MM: not russ's words: <text>`, the text
+  saying who settled or dropped it, and why.
+
+A check in `tools/agents/followups.py`'s parse, refusing an owner-`russ`
+row whose `what` or status does not fit this form, is row F1379.
 
 Reasoning: a follow-up row is already the repository's record of work
 that must not be lost (row F1363). It is checked by `followups.py` and
