@@ -57,7 +57,10 @@ quotes its capture or names its path, and pastes nothing from memory.
   by the presubmit, so the premise does not reach it: a change may commit
   one passing capture whose tests include such a test, as the clause
   allowed before row F1327, since nothing else shows that they passed
-  (Church's reading and Main's ruling, 2026-12-03, row F1327). Of the
+  (Church's reading and Main's ruling, 2026-12-03, row F1327). A capture
+  run again after a split stands in for the one it replaces, which
+  stays, in both counts ([reviewed
+  slices](/docs/rules/process/reviewed-slices.md) 3a, row F1407). Of the
   tests-only
   commits, a slice's first
   ([reviewed slices](/docs/rules/process/reviewed-slices.md) 5a.1), each a
