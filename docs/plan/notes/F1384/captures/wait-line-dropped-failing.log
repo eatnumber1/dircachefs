@@ -1,0 +1,70 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast //tools/agents:land_test --test_output=errors
+cwd: /home/russ/Sources/dircachefs/lanes/lane-113
+code: 429e5e744
+exit: 3
+date: 2026-12-07T09:46:44Z
+---
+INFO: Invocation ID: ed38e624-0dca-42fe-baa3-5c5e61545733
+INFO: Checking for file changes...
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:land_test (0 packages loaded)
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:land_test (0 packages loaded, 0 targets configured).
+[2 / 3] Testing //tools/agents:land_test; 1s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 11s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 41s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 101s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 161s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 221s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 224s disk-cache, linux-sandbox
+FAIL: //tools/agents:land_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/470ea5809254531c3d7740719b9be4ae/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log)
+INFO: From Testing //tools/agents:land_test:
+==================== Test output for //tools/agents:land_test:
+...............................................F..................................FF..........................................................................................
+======================================================================
+FAIL: test_a_land_that_waits_for_the_runner_says_what_it_waits_for (__main__.LandTest.test_a_land_that_waits_for_the_runner_says_what_it_waits_for)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/470ea5809254531c3d7740719b9be4ae/sandbox/linux-sandbox/594/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 2973, in test_a_land_that_waits_for_the_runner_says_what_it_waits_for
+    self.assertIn(self.WAIT_LINE % (
+AssertionError: "land: waiting for the queue's runner, another land: it tests no batch now (none started, or a member of its batch was dropped). If this land ends, its commit stays queued and is tested with its batch while a land runs the queue, as long as its lane stays clean and on that branch: run land again only with the tip unchanged\n" not found in "land: step 1 (ancestor) started\nland: step 1 (ancestor) done in 0.1s\nland: step 2 (review) started\nland: review: Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)\nland: review: Reviewed-By: claude-opus-5-5 (dcfs-style-reviewer, MERGE)\nland: review: the tip is 759119510f8a, was 30716bd2cb50 (tree 7ffa1f3c36ca kept)\nland: step 2 (review) done in 0.0s\nland: waiting for the queue's runner, another land: it tests no batch now (none started yet, or a commit of its batch was replaced). If this land ends, its commit stays queued and is tested with its batch while a land runs the queue: run land again only with the tip unchanged\n"
+
+======================================================================
+FAIL: test_a_waiting_land_names_every_member_of_the_batch_under_test (__main__.LandTest.test_a_waiting_land_names_every_member_of_the_batch_under_test)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/470ea5809254531c3d7740719b9be4ae/sandbox/linux-sandbox/594/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 2983, in test_a_waiting_land_names_every_member_of_the_batch_under_test
+    self.assertEqual(
+AssertionError: "land[212 chars]queue: run land again only with the tip unchanged\n" != "land[212 chars]queue, as long as its lane stays clean and on [53 chars]ed\n"
+Diff is 865 characters long. Set self.maxDiff to None to see it.
+
+======================================================================
+FAIL: test_a_waiting_land_names_no_batch_after_a_member_is_replaced (__main__.LandTest.test_a_waiting_land_names_no_batch_after_a_member_is_replaced)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/470ea5809254531c3d7740719b9be4ae/sandbox/linux-sandbox/594/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 2997, in test_a_waiting_land_names_no_batch_after_a_member_is_replaced
+    self.assertEqual(
+AssertionError: "land[78 chars]arted yet, or a commit of its batch was replac[146 chars]ed\n" != "land[78 chars]arted, or a member of its batch was dropped). [193 chars]ed\n"
+- land: waiting for the queue's runner, another land: it tests no batch now (none started yet, or a commit of its batch was replaced). If this land ends, its commit stays queued and is tested with its batch while a land runs the queue: run land again only with the tip unchanged
++ land: waiting for the queue's runner, another land: it tests no batch now (none started, or a member of its batch was dropped). If this land ends, its commit stays queued and is tested with its batch while a land runs the queue, as long as its lane stays clean and on that branch: run land again only with the tip unchanged
+
+
+----------------------------------------------------------------------
+Ran 174 tests in 222.543s
+
+FAILED (failures=3)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:land_test up-to-date:
+  bazel-bin/tools/agents/land_test
+INFO: Elapsed time: 229.701s, Critical Path: 224.97s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:land_test                                                 FAILED in 224.5s
+  /home/russ/.cache/bazel/_bazel_russ/470ea5809254531c3d7740719b9be4ae/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

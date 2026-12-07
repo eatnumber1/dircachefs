@@ -2936,8 +2936,8 @@ class LandTest(LandFixture):
     WAIT_LINE = (
         "land: waiting for the queue's runner, another land: it tests %s. "
         "If this land ends, its commit stays queued and is tested with its "
-        "batch while a land runs the queue: run land again only with the "
-        "tip unchanged\n")
+        "batch while a land runs the queue, as long as its lane stays clean "
+        "and on that branch: run land again only with the tip unchanged\n")
 
     def test_a_land_that_waits_for_the_runner_says_what_it_waits_for(self):
         # F1384: a land whose commit another land's batch holds waited on
@@ -2971,8 +2971,8 @@ class LandTest(LandFixture):
         self.assertEqual((code, err.getvalue()), (0, ""), out.getvalue())
         self.assertEqual(len(said), 1)
         self.assertIn(self.WAIT_LINE % (
-            "no batch now (none started yet, or a commit of its batch was "
-            "replaced)"), said[0])
+            "no batch now (none started, or a member of its batch was "
+            "dropped)"), said[0])
 
     def test_a_waiting_land_names_every_member_of_the_batch_under_test(self):
         with land.queue_transaction(self.env, land.QUEUE_BATCH_SIZE) as state:
@@ -2997,8 +2997,8 @@ class LandTest(LandFixture):
         self.assertEqual(
             land.runner_wait_line(self.env),
             self.WAIT_LINE % (
-                "no batch now (none started yet, or a commit of its batch "
-                "was replaced)"))
+                "no batch now (none started, or a member of its batch was "
+                "dropped)"))
 
     def test_a_failure_shows_the_last_20_lines_of_the_log(self):
         code, out, err = self.land(fail="presubmit", lines=30)
