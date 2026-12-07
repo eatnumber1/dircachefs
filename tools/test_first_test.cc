@@ -791,6 +791,13 @@ TEST(CheckTest, RejectsARowWhoseNameIsNoFollowUpNumber) {
   ASSERT_OK_AND_ASSIGN(report, Check(letters, OptionsOf(letters)));
   EXPECT_THAT(report.reasons,
               ElementsAre(HasSubstr("docs/plan/followups/Fx.tsv")));
+
+  // "F" with no digit after it is no row's name either.
+  ScriptedRunner bare = EvidenceRunner("A\tdocs/plan/followups/F.tsv\n",
+                                       kBazelTestsFailed, "F: dcfs: tests");
+  ASSERT_OK_AND_ASSIGN(report, Check(bare, OptionsOf(bare)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("docs/plan/followups/F.tsv")));
 }
 
 TEST(CheckTest, AcceptsTheRowASubjectNamesAfterItsKind) {
