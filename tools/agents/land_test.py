@@ -3412,6 +3412,33 @@ class LandTest(LandFixture):
         self.assertNotIn("keeps its Reviewed-By trailers", err)
         self.assertIn("land: the strip of the trailers was not undone", err)
 
+    def test_an_undo_whose_git_cannot_run_says_it_was_not_undone(self):
+        # The undo's git cannot be started: the branch is not put back,
+        # and land must not say that the tip keeps its trailers.
+        run = land.subprocess.run
+        move = land.move_queue_outcome
+        calls = []
+
+        def no_git_for_the_undo(argv, *args, **kwargs):
+            if "land: the strip of the trailers is undone" in argv:
+                raise OSError("no git")
+            return run(argv, *args, **kwargs)
+
+        def fails_once(env, member, renamed):
+            calls.append(renamed["tip"])
+            if len(calls) == 1:
+                raise OSError("no space left")
+            return move(env, member, renamed)
+
+        with mock.patch.object(land, "move_queue_outcome", fails_once), \
+                mock.patch.object(land.subprocess, "run",
+                                  no_git_for_the_undo):
+            code, out, err = self.eject_own_member()
+
+        self.assertEqual(code, 1)
+        self.assertNotIn("keeps its Reviewed-By trailers", err)
+        self.assertIn("land: the strip of the trailers was not undone", err)
+
     def test_an_undo_of_a_strip_runs_under_the_queues_lock(self):
         # No admission may see the branch at the stripped id while the
         # queue knows the other one.
