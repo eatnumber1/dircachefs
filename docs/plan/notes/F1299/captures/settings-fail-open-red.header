@@ -1,0 +1,5 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast --test_output=errors //tools/agents:tell_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-150/.review/f1299-settings-red
+date: Mon Dec  7 07:33:47 AM PST 2026
+source-commit: 65ab807231e9b1f7f2b17f99190d70cfa2331db7
+exit: 3
