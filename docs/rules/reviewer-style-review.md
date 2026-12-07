@@ -309,13 +309,13 @@ the guide. A rule a check enforces is in
   commits](/docs/rules/process/doc-only-verdicts.md)
 - [Verdicts that carry over a rebase with identical
   lines](/docs/rules/process/identical-line-rebases.md)
+- [A verdict is recorded only when its READ line covers its
+  scope](/docs/rules/process/read-line-covers-scope.md)
 
 ## Parallelism and budget
 
 - [Review scope of a row](/docs/rules/process/review-scope-of-a-row.md)
   (guidance)
-- [A verdict is recorded only when its READ line covers its
-  scope](/docs/rules/process/read-line-covers-scope.md)
 
 ## Rules for every agent
 

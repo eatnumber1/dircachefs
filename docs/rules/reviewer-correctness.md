@@ -240,6 +240,8 @@ the guide. A rule a check enforces is in
 - [A finding that widens a change's scope widens its
   row](/docs/rules/process/scope-in-the-row.md)
 - [Test weakening](/docs/rules/process/test-weakening.md)
+- [A verdict is recorded only when its READ line covers its
+  scope](/docs/rules/process/read-line-covers-scope.md)
 
 ## Docs are code
 
@@ -250,8 +252,6 @@ the guide. A rule a check enforces is in
 
 - [Review scope of a row](/docs/rules/process/review-scope-of-a-row.md)
   (guidance)
-- [A verdict is recorded only when its READ line covers its
-  scope](/docs/rules/process/read-line-covers-scope.md)
 
 ## Rules for every agent
 
