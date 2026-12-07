@@ -236,19 +236,10 @@ Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>"
 # A git that fails is reported as such, not as a missing trailer.
 fake_bin="${TEST_TMPDIR}/fake-git-bin"
 mkdir -p "${fake_bin}"
-# No interpreter line: bash runs a file without one as a script of its own.
-printf 'exit 1\n' >"${fake_bin}/git"
-chmod +x "${fake_bin}/git"
-if out=$(message "agents: short" "Did the work.
+# A git that fails: false(1) under git's name, so no script is written.
+ln -s "$(type -P false)" "${fake_bin}/git"
+PATH="${fake_bin}:${PATH}" rejects_message "agents: short" "Did the work.
 
-Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>" |
-  PATH="${fake_bin}:${PATH}" "${script}" --stdin-messages 2>&1); then
-  echo "FAIL: accepted a message though git failed" >&2
-  exit 1
-fi
-if [[ "${out}" != *"git interpret-trailers failed: abc1234 agents: short"* ]]
-then
-  echo "FAIL: wrong failure when git fails: ${out}" >&2
-  exit 1
-fi
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>" \
+  "git interpret-trailers failed: abc1234 agents: short"
 echo "PASS"
