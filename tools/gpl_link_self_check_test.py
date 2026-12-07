@@ -26,9 +26,11 @@ def write(root, path, text=""):
 
 
 def unlisted_problems(labels, decl, exempt):
-    """What //tools:gpl_link_test reports for a shipped binary with these
-    link inputs and an empty ledger: the walk's lines, and a violation
-    with no ledger row."""
+    """What //tools:gpl_link_test reports for a binary with these inputs.
+
+    The binary is a shipped one with these link inputs and an empty ledger;
+    the report is the walk's lines, and a violation with no ledger row.
+    """
     found = gpl_link.violations("@@//synthetic:bin", labels, decl, exempt)
     return "\n".join(gpl_link.walk(labels, decl, exempt)
                      + [gpl_link.compare_ledger([], found, [])])

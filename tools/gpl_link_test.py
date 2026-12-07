@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""No AGPL, and no GPL beyond the ledger, is linked
-(docs/rules/licenses/gpl-no-linking.md, F419).
+"""No AGPL, and no GPL beyond the ledger, is linked.
+
+The rule is docs/rules/licenses/gpl-no-linking.md (F419).
 
 Walks the link inputs of every shipped binary (the union of the
 //tools:link_inputs_* genqueries, one per shipped binary: deps() of every

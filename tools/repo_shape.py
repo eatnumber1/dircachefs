@@ -1162,8 +1162,7 @@ def spdx_wanted(path):
 
 
 def spdx_header(text):
-    """The licence expression on line 1 (line 2 after a shebang), or
-    None."""
+    """The licence expression on line 1 (2 after a shebang), or None."""
     lines = text.splitlines()
     if lines and lines[0].startswith("#!"):
         lines = lines[1:]
