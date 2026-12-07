@@ -46,8 +46,9 @@ with role test-only, and the genrule that compiles it,
 it.
 
 `test/qemu/cost_bpf.h`, the wire layout that `cost_bpf.c` and its PolyForm
-loader `test/qemu/cost_attribution_main.cc` both include, is
-`MIT OR GPL-2.0 OR PolyForm-Noncommercial-1.0.0` (russ, 2026-12-07, row
-F1412: "Header becomes tri licensed as MIT GPL-2.0 and PolyForm"); a
-recipient may take it under any of the three. It is listed with role
-test-only too.
+loader `test/qemu/cost_attribution_main.cc` both include, is tri-licensed
+(russ, 2026-12-07, row F1412: "Header becomes tri licensed as MIT GPL-2.0
+and PolyForm"). Its expression is
+`MIT OR GPL-2.0 OR PolyForm-Noncommercial-1.0.0`, so a recipient may take it
+under any of the three (Main's reading, recorded in the row). It is listed
+with role test-only too.
