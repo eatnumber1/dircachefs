@@ -15,6 +15,7 @@ import unittest
 from unittest import mock
 
 from lane_fixture import GIT_IDENTITY, commit, git, write
+import model_chain
 import review_verdict
 import slice_score
 
@@ -3182,6 +3183,14 @@ class SendTest(Repo):
 
         self.assertFalse(os.path.exists(
             os.path.join(self.repo, ".review", "r1")))
+
+    def test_the_deciding_reviews_are_the_chains_deciding_roles(self):
+        # review_verdict.py writes the list out so that land.py, which
+        # loads it, does not load model_chain.py.
+        self.assertEqual(
+            review_verdict.DECIDING_REVIEWS,
+            tuple(role for role in review_verdict.ROLES
+                  if role in model_chain.DECIDING_ROLES))
 
     def test_only_a_deciding_seat_is_briefed_as_a_deciding_review(self):
         # seat_command runs the fact checker without --deciding-review.

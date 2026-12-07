@@ -43,6 +43,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import typing
 
 # python3 -I leaves the script's directory off sys.path:
 # https://docs.python.org/3/using/cmdline.html#cmdoption-I
@@ -75,7 +76,9 @@ ROLES = ("dcfs-reviewer", "dcfs-style-reviewer", "dcfs-fact-checker")
 STYLE_ROLE = "dcfs-style-reviewer"
 DECIDING_ROLE = "dcfs-reviewer"
 # The seats whose review foreman.py takes --deciding-review for: those of
-# model_chain.DECIDING_ROLES that are seats here.
+# model_chain.DECIDING_ROLES that are seats here, which
+# //tools/agents:review_verdict_test checks. The list is written out
+# because land.py loads this module, and must not load the chain's.
 DECIDING_REVIEWS = (DECIDING_ROLE, STYLE_ROLE)
 # A trailer line: a key of letters, digits and `-`, then the separator
 # (git-interpret-trailers(1): no whitespace before or inside the key, any
@@ -1504,7 +1507,7 @@ RULE_PATHS = ("AGENTS.md", "docs/rules")
 DELTA = "delta-%s.diff"
 
 BRIEF = """\
-You are the {role} seat of a review round: a deciding review, read-only.
+You are the {role} seat of a review round: {kind}, read-only.
 You have no shell and no git. Run nothing, and say in your report that
 you ran nothing.
 
@@ -1602,14 +1605,16 @@ def bar_refuses(repo, directory, main, rounds, commit):
     """Whether the bar refuses what stands for `commit` in the deciding
     seat's `rounds` (bar_problem). A NITS-FIXED among them that does not
     stand (standing_merges) is no MERGE the bar refuses: False, unless
-    git could not tell, which is no answer (RecordError)."""
+    git could not tell, which is no answer (RecordError). A table the bar
+    cannot be read from (stale_check) is no answer either."""
     try:
-        return bar_problem(repo, directory, main, DECIDING_ROLE, rounds,
-                           commit) is not None
+        standing_merges(repo, directory, main, DECIDING_ROLE, rounds, commit)
     except RecordError as error:
         if premerge.NO_ANSWER in str(error):
             raise
         return False
+    return bar_problem(repo, directory, main, DECIDING_ROLE, rounds,
+                       commit) is not None
 
 
 # A line of `model_chain.py show` for an entry of a role's chain, as
@@ -1768,9 +1773,12 @@ def seat_brief(role, folder, branch, tip, base, main, previous, answers):
     if previous is not None:
         delta = ("- %s: the change since %s, the commit this seat's last\n"
                  "  verdict is on.\n" % (DELTA % role, previous))
+    kind = "a review that does not decide"
+    if role in DECIDING_REVIEWS:
+        kind = "a deciding review"
     return BRIEF.format(
-        role=role, folder=folder, branch=branch or "(detached)", tip=tip,
-        base=base, main=main, delta=delta,
+        role=role, kind=kind, folder=folder, branch=branch or "(detached)",
+        tip=tip, base=base, main=main, delta=delta,
         answers=("" if answers is None
                  else ANSWERS.format(text=answers.strip())),
         rules=os.path.join(folder, "rules", SEAT_RULES[role]))
@@ -1803,13 +1811,25 @@ def committed_tip(repo):
     return resolve(repo, "HEAD", "commit")
 
 
-def planned_round(repo, directory, folder, args, answered):
-    """The round `send` sends for the HEAD of `repo`.
+class Round(typing.NamedTuple):
+    """The round `send` sends (planned_round)."""
 
-    (the tip; what `next` prints, as {role: line} and its last line or
-    None; the seats to send, as (role, the commit its latest verdict is on
-    and the tip is not, or None); each one's run folder, {role: path}; the
-    seats to send to a model that may decide alone, deciders_wanted).
+    tip: str
+    # What `next` prints: {role: line}, and its last line or None.
+    lines: dict
+    last: typing.Optional[str]
+    # (role, the commit its latest verdict is on and the tip is not, or
+    # None), for each seat to send.
+    seats: list
+    # {role: its run folder}.
+    runs: dict
+    # The seats to send to a model that may decide alone (deciders_wanted).
+    deciders: set
+
+
+def planned_round(repo, directory, folder, args, answered):
+    """The Round `send` sends for the HEAD of `repo`.
+
     The seats are those `next` lists as SEND, when the author has
     `answered`, those it lists as FIX, a round that reads the answers on
     the same tree (review-seat-scheduling.md), and a DONE one that
@@ -1841,7 +1861,8 @@ def planned_round(repo, directory, folder, args, answered):
         # NO MERGE is not the last word of a round that sends the seat the
         # bar waits for.
         last = merge_line(repo, directory, tip, args.main, states)
-    return tip, seat_lines(states, waiting), last, seats, runs, deciders
+    return Round(tip, seat_lines(states, waiting), last, seats, runs,
+                 deciders)
 
 
 def exported_base(repo, folder, tip, main, seats):
@@ -1903,36 +1924,60 @@ def round_folder(repo, label):
     return os.path.join(repo, EXPORT_DIR, label)
 
 
-def start_seats(args, environ, spawn, repo, folder, plan, stderr):
-    """Starts each seat of the round `plan` (planned_round's, then the
-    merge base, the branch and the answers) and says in the plan's lines
-    where each went. Returns how many did not start, each said on
-    `stderr`; when none started, `folder` is removed, so that the label
-    of a round that was never sent stays free."""
-    tip, lines, _, seats, runs, deciders, base, branch, answers = plan
-    failed = 0
-    for role, previous in seats:
-        try:
-            entry = seat_entry(args, environ, repo, role, deciders)
-            start_seat(args, environ, spawn, repo, tip, role, entry,
-                       runs[role], seat_brief(role, folder, branch, tip,
-                                              base, args.main, previous,
-                                              answers))
-        except (RecordError, OSError) as error:
-            lines.pop(role)
-            stderr.write("SEND %s: not sent: %s\n" % (role, error))
-            failed += 1
-            continue
-        said = "SEND %s: sent" % role
-        if lines[role].startswith(FIX):
-            said = "FIX %s: answers sent" % role
-        lines[role] = "%s to %s, run %s" % (said, entry, runs[role])
-    if seats and failed == len(seats):
-        shutil.rmtree(folder, ignore_errors=True)
-    return failed
+def start_seats(args, environ, spawn, repo, folder, plan, base, answers,
+                stderr):
+    """Starts each seat of the Round `plan`; returns how many did not.
+
+    `base` is the merge base its exports are read against and `answers`
+    what the author says of earlier findings, or None. Where each seat
+    went is said in the plan's lines, and each that did not start on
+    `stderr`. When none started, `folder` is removed, on an interrupt
+    too, so that the label of a round that was never sent stays free.
+    """
+    started = 0
+    try:
+        _, branch = git(repo, "branch", "--show-current")
+        for role, previous in plan.seats:
+            try:
+                entry = seat_entry(args, environ, repo, role, plan.deciders)
+                start_seat(args, environ, spawn, repo, plan.tip, role, entry,
+                           plan.runs[role],
+                           seat_brief(role, folder, branch, plan.tip, base,
+                                      args.main, previous, answers))
+            except (RecordError, OSError) as error:
+                plan.lines.pop(role)
+                stderr.write("SEND %s: not sent: %s\n" % (role, error))
+                continue
+            started += 1
+            said = "SEND %s: sent" % role
+            if plan.lines[role].startswith(FIX):
+                said = "FIX %s: answers sent" % role
+            plan.lines[role] = "%s to %s, run %s" % (said, entry,
+                                                     plan.runs[role])
+    finally:
+        if plan.seats and not started:
+            shutil.rmtree(folder, ignore_errors=True)
+    return len(plan.seats) - started
+
+
+def callers_path(environ, path):
+    """`path` as the caller of the tool meant it.
+
+    `bazel run` starts a tool in its runfiles and names the caller's
+    directory in BUILD_WORKING_DIRECTORY (bazel.build/docs/user-manual,
+    "run"), which a relative path, or none, is then relative to.
+    """
+    where = environ.get("BUILD_WORKING_DIRECTORY")
+    if where is None:
+        return path
+    return os.path.join(where, path or os.curdir)
 
 
 def cmd_send(args, environ, stdout, stderr, spawn):
+    args.repo = callers_path(environ, args.repo)
+    args.out = callers_path(environ, args.out)
+    if args.answers is not None:
+        args.answers = callers_path(environ, args.answers)
     repo = checkout_of(args.repo, stderr)
     if repo is None:
         return 1
@@ -1942,17 +1987,16 @@ def cmd_send(args, environ, stdout, stderr, spawn):
         answers = read_answers(args.answers)
         plan = planned_round(repo, premerge.dashboard_dir(environ), folder,
                              args, answers is not None)
-        tip, lines, last, seats = plan[:4]
-        if seats:
-            base = exported_base(repo, folder, tip, args.main, seats)
+        if plan.seats:
+            base = exported_base(repo, folder, plan.tip, args.main,
+                                 plan.seats)
     except (RecordError, OSError) as error:
         stderr.write("review_verdict: %s\n" % error)
         return 1
 
-    _, branch = git(repo, "branch", "--show-current")
-    failed = start_seats(args, environ, spawn, repo, folder,
-                         (*plan, base, branch, answers), stderr)
-    said = list(lines.values()) + ([last] if last else [])
+    failed = start_seats(args, environ, spawn, repo, folder, plan, base,
+                         answers, stderr)
+    said = list(plan.lines.values()) + ([plan.last] if plan.last else [])
     if said:
         stdout.write("\n".join(said) + "\n")
     return 1 if failed else 0
@@ -1991,11 +2035,11 @@ def seat_command(args, environ, repo, stderr):
     # A deciding review names its own entry: foreman.py refuses --role
     # beside --deciding-review, and refuses --deciding-review for a model
     # of no reviewer chain, which the fact checker's may be.
-    kind, role = [], ["--role", args.role]
+    kind_flags, role_flags = [], ["--role", args.role]
     if args.role in DECIDING_REVIEWS:
-        kind, role = ["--deciding-review"], []
+        kind_flags, role_flags = ["--deciding-review"], []
     flags = run_tool(args.model_chain_cmd,
-                     ["foreman-args", args.entry, *role], environ)
+                     ["foreman-args", args.entry, *role_flags], environ)
     if flags.returncode != 0:
         stderr.write("review_verdict: model_chain.py foreman-args exited "
                      "%d: %s\n" % (flags.returncode,
@@ -2008,8 +2052,8 @@ def seat_command(args, environ, repo, stderr):
     # and without the flag foreman.py refuses a run whose environment
     # names a foreman session, as the turn that ran `send` does.
     command = shlex.split(args.foreman_cmd) + [
-        "--single", "--read-only", "--no-defer", "--detached-run", *kind,
-        *flags.stdout.split(), "--out", args.run]
+        "--single", "--read-only", "--no-defer", "--detached-run",
+        *kind_flags, *flags.stdout.split(), "--out", args.run]
     if args.wake_cmd:
         command += ["--wake-cmd", args.wake_cmd]
     return command + [args.step, repo, os.path.join(args.run, BRIEF_FILE)]

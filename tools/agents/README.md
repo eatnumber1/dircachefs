@@ -2329,11 +2329,13 @@ author reads; nothing merges the seats' reports. A label is one file name
 and is used once: a second `send` with it is refused, so a round is not
 sent twice. A round of which no seat started (no model, or the seat's
 process could not start) leaves no folder, and its label stays free. A lane
-with
-uncommitted changes to tracked files is refused. So is a tip that cannot be
+with uncommitted changes to tracked files is refused. So is a tip that cannot be
 exported whole (git fails, or the tip holds a link that leaves its tree,
 which Python's tarfile "data" filter refuses): nothing is sent and the
-label stays free. A relative `--out` is the sender's, made absolute.
+label stays free. A relative `--out` is the sender's, made absolute; under
+`bazel run`, a relative `--repo`, `--out` or `--answers` is read in the
+directory the caller ran Bazel from (`BUILD_WORKING_DIRECTORY`), not in the
+tool's runfiles.
 `--answers FILE` puts the file's text into every seat's brief, as the
 author's answers to earlier findings (one it declines and why, an answer to
 a seat's question) for the seat to check: no coordinator carries them.
