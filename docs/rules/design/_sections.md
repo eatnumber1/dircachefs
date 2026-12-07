@@ -983,6 +983,10 @@ unknown, and, by design, nothing else.
 
 <!-- rules: power-loss-recovery -->
 
+### Recovery rebuilds state
+
+<!-- rules: recovery-rebuilds-state -->
+
 ### Sync points
 
 <!-- rules: sync-points -->
