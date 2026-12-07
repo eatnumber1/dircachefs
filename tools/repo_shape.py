@@ -1230,14 +1230,15 @@ def unmodified_copies(root):
 
 
 def spdx_licenses(root, tracked=None):
-    """Every file we wrote has an SPDX header whose licence is allowed, and
-    a licence other than PolyForm-Noncommercial-1.0.0 (OURS_SPDX; MIT
+    """Every file spdx_wanted selects has an SPDX header of an allowed licence.
+
+    A licence other than PolyForm-Noncommercial-1.0.0 (OURS_SPDX; MIT
     included) is listed in tools/third_party_files.txt with the same
     licence; one with a GPL or LGPL id anywhere in its expression only
-    with role test-only. The unmodified
-    copies of tools/carried_copies.txt carry their upstream's
-    header, if any, and are skipped. `tracked` is git's list (`git ls-files
-    -co --exclude-standard`) unless given."""
+    with role test-only. The unmodified copies of tools/carried_copies.txt
+    carry their upstream's header, if any, and are skipped. `tracked` is
+    git's list (`git ls-files -co --exclude-standard`) unless given.
+    """
     if tracked is None:
         tracked = subprocess.run(
             ["git", "ls-files", "-co", "--exclude-standard"], cwd=root,

@@ -149,12 +149,14 @@ def violations(binary, labels, decl, exempt):
 
 
 def walk(labels, decl, exempt):
-    """The problem lines of a set of link-input labels: an empty list when
-    clean. An undeclared label is a failure (declare it); a forbidden id is
-    a failure (the GPL-no-linking rule) unless it is one the ledger takes
-    (GPL, not AGPL: violations finds those, and compare_ledger fails one
-    the ledger does not list); an unknown id is a failure (allow it or
-    forbid it on purpose)."""
+    """The problem lines of a set of link-input labels.
+
+    An empty list when clean. An undeclared label is a failure (declare
+    it); a forbidden id is a failure (the GPL-no-linking rule) unless it is
+    one the ledger takes (GPL, not AGPL: violations finds those, and
+    compare_ledger fails one the ledger does not list); an unknown id is a
+    failure (allow it or forbid it on purpose).
+    """
     problems = []
     for label in sorted(set(labels)):
         status, value = resolve(label, decl, exempt)
@@ -256,11 +258,14 @@ def find_static_binaries(root):
 
 
 def find_shipped_binaries(root):
-    """The labels of the cc_binary rules that are not testonly, walking the
-    BUILD files of the tree (the shipped binaries, F419): //tools:gpl_link_test
-    checks them against the SHIPPED_BINARIES list of tools/BUILD.bazel, so a
-    new shipped binary is walked without an edit to the list going unnoticed
-    (_shipped says which directories the walk skips)."""
+    """The labels of the cc_binary rules that are not testonly.
+
+    They are found by walking the BUILD files of the tree (the shipped
+    binaries, F419): //tools:gpl_link_test checks them against the
+    SHIPPED_BINARIES list of tools/BUILD.bazel, so a new shipped binary is
+    walked without an edit to the list going unnoticed (_shipped says which
+    directories the walk skips).
+    """
     return _shipped(root, False)
 
 
