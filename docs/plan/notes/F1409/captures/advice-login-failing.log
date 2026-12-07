@@ -1,0 +1,74 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast //tools/agents:admission_test --test_output=errors
+cwd: /home/russ/Sources/dircachefs/lanes/lane-105
+code: f397e3bbf's admission.py with this commit's admission_test.py
+exit: 3
+date: 2026-12-07T21:26:04Z
+---
+INFO: Invocation ID: f8ae0e95-de2d-4901-8a93-149d91291041
+INFO: Checking for file changes...
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:admission_test (0 packages loaded)
+Analyzing: target //tools/agents:admission_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:admission_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:admission_test (0 packages loaded, 0 targets configured).
+[2 / 3] Testing //tools/agents:admission_test; 1s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:admission_test; 8s disk-cache, linux-sandbox
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+INFO: From Testing //tools/agents:admission_test:
+==================== Test output for //tools/agents:admission_test:
+.............................................................F............................E.................................................................................................................................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report}
+                         ...
+admission_test.py: error: unrecognized arguments: --join
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report}
+                         ...
+admission_test.py: error: unrecognized arguments: --no 2026-11-04T12:00:00+00:00
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report}
+                         ...
+admission_test.py: error: unrecognized arguments: --no x
+............................................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+.....
+======================================================================
+ERROR: test_the_pools_told_open_go_by_the_marks_of_the_jobs_login (__main__.ModelTest.test_the_pools_told_open_go_by_the_marks_of_the_jobs_login)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/sandbox/linux-sandbox/1328/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2323, in test_the_pools_told_open_go_by_the_marks_of_the_jobs_login
+    other = admission.open_lines(
+            ^^^^^^^^^^^^^^^^^^^^^
+TypeError: open_lines() takes 6 positional arguments but 7 were given
+
+======================================================================
+FAIL: test_a_refused_job_is_told_the_pools_its_own_login_has_open (__main__.LineRuleTest.test_a_refused_job_is_told_the_pools_its_own_login_has_open)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/sandbox/linux-sandbox/1328/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 2968, in test_a_refused_job_is_told_the_pools_its_own_login_has_open
+    self.assertIn("Second", told[0])
+AssertionError: 'Second' not found in "admission: pools open to a worker's job now: Plus, Two routes, Free, Local"
+
+----------------------------------------------------------------------
+Ran 269 tests in 7.473s
+
+FAILED (failures=1, errors=1)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:admission_test up-to-date:
+  bazel-bin/tools/agents/admission_test
+INFO: Elapsed time: 13.718s, Critical Path: 9.05s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:admission_test                                            FAILED in 8.4s
+  /home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

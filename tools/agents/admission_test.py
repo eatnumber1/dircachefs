@@ -2953,6 +2953,20 @@ class LineRuleTest(unittest.TestCase):
             [self.OPEN + "Plus, Two routes, Free, Local",
              self.NO_METER % "Free, Local"])
 
+    def test_a_refused_job_is_told_the_pools_its_own_login_has_open(self):
+        # F1409: a `max` mark with no login is the default login's, and
+        # hides no Claude pool of a job that runs under another.
+        second = ('\n[[pool]]\nname = "Second"\nkind = "weekly"\n'
+                  'providers = ["claude"]\n'
+                  'config_dir = "/home/u/.claude-2"\n')
+        readings = [reading("Second", 0, 10.0)]
+
+        told = self.told_open(
+            self.marked("max"), "--account", "/home/u/.claude-2",
+            pools=second, readings=readings)
+
+        self.assertIn("Second", told[0])
+
     def test_a_pool_whose_provider_is_marked_is_not_told_open(self):
         self.assertEqual(
             self.told_open(self.marked("openai", "opencode")),
