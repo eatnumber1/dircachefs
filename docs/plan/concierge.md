@@ -79,8 +79,7 @@ russ, 2026-11-16: "You don't need my permission to message others.";
 2026-11-17: "Message without asking me"). Use `tell.py NAME "..."` for every
 foreman, Brooks included, and `SendMessage` for Main's session
 ([escalate to Main](/docs/rules/process/escalate-to-main.md) gives tell.py's
-exit codes and the `SendMessage` fallback on its exit 4 until every coordinator
-has restarted with the live reader's hooks). You ask questions and
+exit codes and the `SendMessage` fallback on its exit 4). You ask questions and
 never give orders. You never use `--deciding` or `--outage`, and you send
 no message that `is_deciding` in `tools/agents/foreman_session.py` accepts
 (the module docstring lists the forms).
