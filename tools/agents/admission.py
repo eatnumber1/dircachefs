@@ -1041,11 +1041,14 @@ def pick_view(model, pools, history, ledger_body, measurements, running, now,
     return {"refused": refused, "window_end": end, "service": None}
 
 
-def mark_refusal(model, availability, deciding, now):
-    """Why a model_chain mark refuses `model`, or None. An unreadable marks
-    file raises model_chain.ChainError; a file that does not exist is no
-    marks."""
-    blocked = model_chain.Availability(availability).blocking(
+def mark_refusal(model, availability, deciding, now, account=None):
+    """Why a model_chain mark refuses `model`, or None.
+
+    The marks are those of the Claude login `account` (a configuration
+    directory; None is DEFAULT_ACCOUNT). An unreadable marks file raises
+    model_chain.ChainError; a file that does not exist is no marks.
+    """
+    blocked = model_chain.Availability(availability, account).blocking(
         mark_entry(model), now, deciding=deciding)
     if blocked is None:
         return None
@@ -2108,7 +2111,8 @@ def _model_refusals(args, pools, now, stderr):
     availability = model_chain.state_path(args.availability, os.environ)
     for model in args.model:
         try:
-            why = mark_refusal(model, availability, args.deciding, now)
+            why = mark_refusal(model, availability, args.deciding, now,
+                               args.account)
         except model_chain.ChainError as error:
             no_answers.append("cannot read the marks (%s), which is no "
                               "answer: refused" % error)

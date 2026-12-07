@@ -3298,9 +3298,12 @@ LANE_SANDBOX_UNWRAPPED_QUERIES = (
 # may read (lane_sandbox.h, pass_environment), so the list names no secret:
 # claude's CLAUDE_CODE_MESSAGING_TOKEN stays out. XDG_RUNTIME_DIR stays out too:
 # with it a process inside reaches the user's systemd (the note's finding 6).
+# CLAUDE_CONFIG_DIR is the Claude login a job was admitted under (F1409):
+# without it the CLI inside runs under the default login, and spends a week
+# admission did not charge. Its value is a path, no secret.
 LANE_SANDBOX_ENV_NAMES = (
     "PATH", "LANG", "LANGUAGE", "TERM", "COLORTERM", "USER", "LOGNAME",
-    "SHELL", "TZ")
+    "SHELL", "TZ", "CLAUDE_CONFIG_DIR")
 LANE_SANDBOX_ENV_PREFIXES = ("LC_", "DCFS_", "OPENCODE_")
 # The variables an api/MODEL run (api_route.py) passes to its CLI are the
 # names that run gives (LaneSandbox.api_names), none of them a secret: the
@@ -3362,10 +3365,13 @@ def is_char_device(path):
 
 def lane_sandbox_flags(lane, home, main, rw_dirs, is_dir=os.path.isdir,
                        is_file=os.path.isfile, resolve=os.path.realpath,
-                       is_device=is_char_device):
+                       is_device=is_char_device, config_dir=None):
     """The launcher's flags for a run in `lane`: main read-only, the binds of
     the LANE_SANDBOX_* lists below `home`, and `rw_dirs` (the run's output,
     the dashboard) read-write, and the LANE_SANDBOX_DEVICES the host has.
+    `config_dir`, the Claude login the run is under (CLAUDE_CONFIG_DIR, or
+    None), is bound read-write like `.claude`, which claude writes the same
+    way (F1409).
 
     A directory, file or device that is not there is left out (the launcher
     refuses one it cannot bind: `--devices` names a device strictly, so a host
@@ -3384,6 +3390,7 @@ def lane_sandbox_flags(lane, home, main, rw_dirs, is_dir=os.path.isdir,
            if tree != "~/.cache/bazel"]
     ro += [os.path.join(home, d) for d in LANE_SANDBOX_RO_HOME_DIRS]
     rw = [os.path.join(home, d) for d in LANE_SANDBOX_RW_HOME_DIRS]
+    rw += [config_dir] if config_dir else []
     rw += list(rw_dirs)
     refuse_unsafe_writable_dirs(rw, lane, home, main, resolve)
     seen = set()
@@ -5554,7 +5561,8 @@ def run_foreman(
                 sandbox_flags = lane_sandbox_flags(
                     lane, environ.get("HOME", os.path.expanduser("~")),
                     sandbox_main, [os.path.abspath(out_dir), dashboard_dir],
-                    is_dir=lambda path: path in made or os.path.isdir(path))
+                    is_dir=lambda path: path in made or os.path.isdir(path),
+                    config_dir=environ.get("CLAUDE_CONFIG_DIR"))
             except ValueError as e:
                 why = f"the lane sandbox cannot bind this run: {e}"
                 print(f"foreman: {why}; not starting", file=sys.stderr)

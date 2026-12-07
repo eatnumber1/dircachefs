@@ -777,11 +777,37 @@ def provider_kind(chains, provider):
     return chains.providers.get(provider, "paid")
 
 
-class Availability:
-    """The marks: {key: {"until": ISO time or None, "reason": str}}."""
+# The Claude login a job runs under when its CLAUDE_CONFIG_DIR names none
+# (admission.py DEFAULT_ACCOUNT).
+DEFAULT_LOGIN = "~/.claude"
 
-    def __init__(self, path):
+
+def other_login(account):
+    """The Claude login `account` as one path, or None for the default.
+
+    `account` is a configuration directory (CLAUDE_CONFIG_DIR), or None.
+    """
+    if not account:
+        return None
+    path = os.path.normpath(os.path.expanduser(account))
+    if path == os.path.normpath(os.path.expanduser(DEFAULT_LOGIN)):
+        return None
+    return path
+
+
+class Availability:
+    """The marks: {key: {"until": ISO time or None, "reason": str}}.
+
+    A mark of the `max` route is its Claude login's alone (F1409): the two
+    subscriptions have two weeks, and one's limit says nothing of the
+    other's. `account` is the login the caller runs under (other_login);
+    its marks of `max` are kept under keyed(), and every other mark is
+    every login's.
+    """
+
+    def __init__(self, path, account=None):
         self.path = path
+        self.login = other_login(account)
         self.marks = {}
         try:
             with open(path, encoding="utf-8") as f:
@@ -829,8 +855,14 @@ class Availability:
             if temp is not None and os.path.exists(temp):
                 os.unlink(temp)
 
+    def keyed(self, key):
+        """The key the mark `key` is kept under for this login."""
+        if self.login is None or provider_of(key).split("@")[0] != MAX_ROUTE:
+            return key
+        return f"{key}@login:{self.login}"
+
     def mark(self, key, until, reason):
-        self.marks[key] = {
+        self.marks[self.keyed(key)] = {
             "until": None if until is None else format_time(until),
             "reason": reason,
         }
@@ -848,7 +880,7 @@ class Availability:
         keys = [provider_of(model), model.split("#", 1)[0], model]
         if not deciding:
             keys.append(non_deciding_key(provider_of(model)))
-        for key in keys:
+        for key in map(self.keyed, keys):
             mark = self.marks.get(key)
             if mark is None:
                 continue
@@ -1360,8 +1392,8 @@ def cmd_exhausted(args, avail, now, out, err):
 
 
 def cmd_clear(args, avail, out):
-    if args.target in avail.marks:
-        del avail.marks[args.target]
+    if avail.keyed(args.target) in avail.marks:
+        del avail.marks[avail.keyed(args.target)]
         avail.save()
         out.write(f"cleared {args.target}\n")
     else:
@@ -1810,7 +1842,8 @@ def main(
             return cmd_catalogue(
                 args, load_chains(chains_file, environ), chains_file,
                 environ, out, err, catalogue_runner or run_command)
-        avail = Availability(state_path(args.state, environ))
+        avail = Availability(state_path(args.state, environ),
+                             environ.get("CLAUDE_CONFIG_DIR"))
         if args.command == "clear":
             return cmd_clear(args, avail, out)
         if args.command == "exhausted":
