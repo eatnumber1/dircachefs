@@ -250,6 +250,8 @@ the guide. A rule a check enforces is in
 
 - [Review scope of a row](/docs/rules/process/review-scope-of-a-row.md)
   (guidance)
+- [A verdict is recorded only when its READ line covers its
+  scope](/docs/rules/process/read-line-covers-scope.md)
 
 ## Rules for every agent
 
