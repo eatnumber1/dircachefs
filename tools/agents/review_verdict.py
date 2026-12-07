@@ -55,8 +55,7 @@ NITS_FIXED = "NITS-FIXED"
 MERGE = "MERGE"
 TRAILER_KEY = "Reviewed-By"
 TRAILER = TRAILER_KEY + ": %s (%s, %s)"
-# .github/ci/commit_subjects.sh holds a body line that is no Co-Authored-By
-# trailer to 72 columns, a Reviewed-By trailer too.
+# .github/ci/commit_subjects.sh holds a Reviewed-By trailer to 72 columns.
 MAX_COLUMNS = 72
 # What a model may hold: no space, comma or parenthesis, which would make
 # the trailer ambiguous to read back.
