@@ -145,10 +145,10 @@ the whole guide on one page.
   like this"); it covers what the repository links or loads.
   [style 3](/docs/rules/style/one-copy-of-each-library.md),
   [style 3](/docs/rules/style/third-party-unmodified.md)
-- Every file we wrote has an SPDX header (step 7.8) naming an allowed licence;
-  ours is `PolyForm-Noncommercial-1.0.0` (russ, 2026-11-18: "All code that I own
-  in dcfs should be relicensed to PolyForm Noncommercial 1.0.0"), any other, MIT
-  included, is listed in `tools/third_party_files.txt`.
+- Every file `spdx_wanted` selects has an SPDX header (step 7.8) naming an
+  allowed licence; ours is `PolyForm-Noncommercial-1.0.0` (russ, 2026-11-18:
+  "All code that I own in dcfs should be relicensed to PolyForm Noncommercial
+  1.0.0"), any other, MIT included, is listed in `tools/third_party_files.txt`.
   [licenses](/docs/rules/licenses/spdx-licenses.md)
 - A shipped binary links no AGPL and no GPL that `tools/licenses_violations.txt`
   does not list (russ, 2026-11-01: "GPL code is fine as long as we don't link
