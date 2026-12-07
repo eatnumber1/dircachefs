@@ -10,7 +10,7 @@ layout: block
 title: SPDX licenses
 index: style
 index_order: 580
-index_text: Every file we wrote has an SPDX header (step 7.8) naming an allowed licence; ours is `PolyForm-Noncommercial-1.0.0` (russ, 2026-11-18: "All code that I own in dcfs should be relicensed to PolyForm Noncommercial 1.0.0"), any other, MIT included, is listed in `tools/third_party_files.txt`.
+index_text: Every file `spdx_wanted` selects has an SPDX header (step 7.8) naming an allowed licence; ours is `PolyForm-Noncommercial-1.0.0` (russ, 2026-11-18: "All code that I own in dcfs should be relicensed to PolyForm Noncommercial 1.0.0"), any other, MIT included, is listed in `tools/third_party_files.txt`.
 ---
 
 russ, 2026-11-18: "I confirm. All code that I own in dcfs should be relicensed
