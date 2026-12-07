@@ -911,10 +911,11 @@ class TellTest(unittest.TestCase):
                         (command, project, done.stderr))
 
     def test_the_commands_leave_a_shell_that_cli_process_walks_past(self):
-        # The watch command keeps its shell to map the status, so Python's
-        # parent is that shell and not the CLI: cli_process() must walk past
-        # it to the process the watcher's pidfd waits on. This process
-        # stands for the CLI, and a stub tell.py prints what the walk finds.
+        # Every command keeps its shell (watch to map the status, the others
+        # for `|| exit 0`), so Python's parent is that shell and not the CLI:
+        # cli_process() must walk past it for every hook, to the process the
+        # watcher's pidfd waits on. This process stands for the CLI, and a
+        # stub tell.py prints what the walk finds.
         root = os.path.dirname(os.path.dirname(os.path.dirname(
             os.path.abspath(tell.__file__))))
         with open(os.path.join(root, LIVE_HOOKS), encoding="utf-8") as f:

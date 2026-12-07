@@ -19,9 +19,12 @@ your branch." Main relayed russ's go-ahead with it (russ, 2026-12-07
 should be reachable that way too".
 
 The `watch` command then changed in `hooks.json`, to map its exit status
-(below). `.claude/settings.json` takes that command by its own edit, which no
-worker writes (Main, 2026-12-01); `tell_test`'s settings equality test fails
-while the two differ
+(below), and `.claude/settings.json` took the same command in `0b349c54d`,
+applied by Lamport on the same instruction of Main's; `tell_test`'s settings
+equality test passes. It failed while the two differed, before `1d48e76e6`
+on the fail-open commands
+(`docs/plan/notes/F1299/captures/settings-fail-open-red.log`) and before
+`0b349c54d` on the watch command
 (`docs/plan/notes/F1299/captures/settings-watch-red.log`).
 
 Row F1299 is Main's instruction that `tools/agents/tell.py NAME` deliver to
@@ -63,7 +66,9 @@ its own "can't open file" exit 2, which per the hooks reference would block
 a UserPromptSubmit prompt and a Stop. The prompt, stop and end commands also
 turn any non-zero exit of `python3` into 0; `watch` passes exit 2, the wake,
 and turns every other status into 0
-(`tools/agents/tell_test.py:test_the_tell_commands_fail_open_before_python_starts`).
+(`tools/agents/tell_test.py:test_the_tell_commands_fail_open_before_python_starts`;
+its tree cases fail on the commands from before they failed open,
+`docs/plan/notes/F1299/captures/tell-tree-red.log`).
 
 A `tell.py` older than its `--hook` is a file that is there, so each command
 runs it, and its argument parser exits 2. The prompt, stop and end commands
@@ -107,11 +112,13 @@ hooks to `hooks.json` and the `PreToolUse` guards, entry for entry.
 
 1. Done, 2026-12-04: Main merged the `hooks` of `hooks.json` into
    `.claude/settings.json` on russ's word; `PreToolUse` is unchanged.
-2. Done on the branch: two commits hold the settings changes, `fa453b3a9`
+2. Done on the branch: three commits hold the settings changes, `fa453b3a9`
    (2026-12-04),
-   `F1299: .claude: the settings hold the live reader's hooks`, and
+   `F1299: .claude: the settings hold the live reader's hooks`,
    `1d48e76e6` (2026-12-07),
-   `F1299: .claude: the live reader's hooks fail open, as hooks.json says`.
+   `F1299: .claude: the live reader's hooks fail open, as hooks.json says`,
+   and `0b349c54d` (2026-12-07),
+   `F1299: .claude: watch passes only tell.py's 2, as hooks.json says`.
 3. Restart each interactive coordinator session so that it loads the hooks,
    with `claude --resume ID`, without `--fork-session`, so that it keeps the
    `session` its state file names.
