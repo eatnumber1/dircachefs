@@ -50,6 +50,7 @@ process (its waves and file ownership table) is in `history.md`.
 <!-- rules: review-continuity -->
 <!-- rules: russ-gated-files -->
 <!-- rules: review-seat-scheduling -->
+<!-- rules: read-line-covers-scope -->
    5. Findings are recorded per slice in `review-findings/`
       ([`rule-track-review-findings`](/docs/rules/process/track-review-findings.md)).
 
@@ -114,7 +115,6 @@ Bazel admission is always on: the gate has no switch (F214; see
 <!-- rules: style-review-decides -->
 <!-- rules: one-review-bar -->
 <!-- rules: review-scope-of-a-row -->
-<!-- rules: read-line-covers-scope -->
 - Since 7.1b (2026-10-08) the first Bazel command in an output base
   extracts `@dcfs_llvm` (a streaming extract of the 11.6 GB LLVM release
   to 1.9 GB): 4 CPU minutes, 10-15 minutes of wall on a loaded host. An

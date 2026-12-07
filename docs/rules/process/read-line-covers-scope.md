@@ -10,7 +10,7 @@ layout: bullet
 title: A verdict is recorded only when its READ line covers its scope
 index: process
 index_order: 267
-index_text: Every deciding review seat ends its report with a READ line naming each file and the line ranges it read, and a coordinator records the seat's verdict only when that line covers the seat's scope (for a correctness or style seat, the whole delta since the last reviewed tip, the whole branch diff (for a mechanical sweep the previous round read in full, only the delta since that round) and the brief's indexes; for a rules seat, every changed rule file and docs/philosophy.md in full, plus the changed hunks of the generated documents and citing files); a verdict that falls short is not recorded and the seat is run again (Main, 2026-12-07, row F1408: "seats repeatedly gave verdicts after reading part of the diff").
+index_text: Every deciding review seat ends its report with a READ line naming each file and the line ranges it read, and a coordinator records the seat's verdict only when that line covers the seat's scope (for a correctness or style seat, the whole delta since the last reviewed tip, the whole branch diff, or, for a mechanical sweep the previous round read in full, only the delta since that round, and the brief's indexes; for a rules seat, every changed rule file and docs/philosophy.md in full, plus the changed hunks of the generated documents and citing files); a verdict that falls short is not recorded and the seat is run again (Main, 2026-12-07, row F1408: "seats repeatedly gave verdicts after reading part of the diff").
 ---
 
 **A verdict is recorded only when its READ line covers its scope** (Main's
