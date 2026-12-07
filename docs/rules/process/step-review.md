@@ -47,7 +47,9 @@ index_with: dispatch-prompt
      cites its source (POSIX text, a man page, or the kernel code path)
      where it is written, and a native differential test backs it where it
      can be measured; a design decision with a real alternative is in the
-     step's As built notes, and on the questions table if it changes
+     step's As built notes, and has a question row for russ ([every
+     question to russ has a
+     row](/docs/rules/process/russ-questions-ledger.md)) if it changes
      user-visible behavior or a guarantee;
    - the dcfs invariants: every cache/backing function takes `Context&`;
      no paths after startup (objects are reached by fd or handle; Phase 13

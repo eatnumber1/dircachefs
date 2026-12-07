@@ -742,8 +742,9 @@ weight the review of risky code. The dead-code category (5) is why a
   and limitations in `README.md`; test usage in `test/qemu/README.md`; each
   pin in its own `third_party/<name>/README.md` (style 7). A design decision
   that has a real alternative is reported with that alternative, and, if it
-  changes user-visible behavior or a guarantee, goes on the questions table
-  for russ before merge (`docs/plan/process.md`).
+  changes user-visible behavior or a guarantee, gets a question row for
+  russ before merge ([every question to russ has a
+  row](/docs/rules/process/russ-questions-ledger.md)).
 - **A decision names its maker and date** ("russ, 2026-10-06"), measured
   numbers carry units, date and environment, and prose is plain and specific
   (style 7).

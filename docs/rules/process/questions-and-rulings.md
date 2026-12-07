@@ -27,7 +27,8 @@ scroll way up in our conversation to see? Maybe on the dashboard?"
   Reviewers propose the ruling with the question instead of blocking on
   it.
 - (Church's reading, 2026-12-04, row F1363:) the rows take the place of
-  the dashboard table, which goes with most of the dashboard (russ,
-  2026-12-01, to Main, recorded in row F1363: "I think we can drop most of
-  the other info in the dashboard, or redesign it."); a reply to russ
-  still names what is new among them in one line.
+  the dashboard's "Questions for you" table, which goes with most of the
+  dashboard (russ, 2026-12-01, to Main, recorded in row F1363: "I think we
+  can drop most of the other info in the dashboard, or redesign it. It's
+  not currently useful, and is very stale."); a reply to russ still names
+  what is new among them in one line.

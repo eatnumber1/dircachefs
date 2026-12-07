@@ -29,9 +29,12 @@ leave open (Main's reading, 2026-11-06, after russ, on a threshold Main had
 put to him: "I want our statistician (Hoare?) to figure out the right answer
 and not just ask us to make something up."; `docs/philosophy.md`: "When a
 trade-off is unknown, measure it instead of guessing"). Asking needs no formal
-gate or question list (russ, 2026-10-27, declining questions generated from
-the follow-up rows: "I'm concerned you'll follow it too strictly. You should
-feel free to ask me questions without beauraucracy."): the check is a quick
+gate and no list to go through first (russ, 2026-10-27, declining questions
+generated from the follow-up rows: "I'm concerned you'll follow it too
+strictly. You should feel free to ask me questions without beauraucracy.");
+a question left unanswered is recorded afterwards, as [every question to
+russ has a row](/docs/rules/process/russ-questions-ledger.md) says. Before
+asking, the check is a quick
 look at the row, `docs/plan/log.md` or the transcript for a ruling russ
 already gave (that day Main had asked whether to run a review russ approved
 the day before: "you asked me if you should do something I already told you to

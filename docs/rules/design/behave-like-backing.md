@@ -88,8 +88,9 @@ practice:
   the backing, and so without spinning the disk up, is the whole point and
   the only divergence that needs no further reason.
 - **Any other divergence is a recorded decision with its reason,** in this
-  document, and on the questions table for russ if it changes user-visible
-  behavior or a guarantee (`docs/plan/process.md`, "Questions for russ").
+  document, and has a question row for russ if it changes user-visible
+  behavior or a guarantee ([every question to russ has a
+  row](/docs/rules/process/russ-questions-ledger.md)).
 
 A claim about what the backing, the kernel or POSIX promises cites its
 source where it is written, and a native differential test backs it where
