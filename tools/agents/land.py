@@ -597,28 +597,44 @@ def start_queue_batch(env, owner, base, log):
 
 
 def runner_wait_line(env):
-    """What a land says before it waits for the queue's runner: the batch
-    the runner tests, and what becomes of this land's commit if the land
-    ends while it waits (F1384)."""
+    """What a land says before it waits for the queue's runner (F1384).
+
+    It names the batch the runner tests, and says what becomes of this
+    land's commit if the land ends while it waits. The queue names no batch
+    before the runner starts one and after a new tip replaced a commit of
+    the batch, which the runner may still be testing.
+    """
     with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
         current = state.current
-    tested = "no batch yet"
+    tested = ("no batch now (none started yet, or a commit of its batch "
+              "was replaced)")
     if current is not None:
         tested = "the batch of %s on %s" % (
             ", ".join("lane-%s %s" % (member["lane"], member["branch"])
                       for member in current["members"]),
             current["base"][:12])
     return ("land: waiting for the queue's runner, another land: it tests "
-            "%s. This land's commit stays queued if this land ends, and "
-            "lands with its batch: run land again only with the tip "
-            "unchanged\n" % tested)
+            "%s. If this land ends, its commit stays queued and is tested "
+            "with its batch while a land runs the queue: run land again "
+            "only with the tip unchanged\n" % tested)
+
+
+def wait_for_lock(handle, flock, stdout, waiting):
+    """Takes flock(2) on `handle`. A caller that finds it taken writes
+    `waiting()` and waits for it."""
+    try:
+        flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        stdout.write(waiting())
+        stdout.flush()
+        flock(handle.fileno(), fcntl.LOCK_EX)
 
 
 def drain_queue(env, owner, stdout, flock):
     """One exclusive runner; each iteration is a model action, not a retry.
+
     A land that finds another runner says what it waits for
     (runner_wait_line) and waits for the runner's lock.
-
     StartTest/Apply/Invalidate consume a batch snapshot. Infrastructure and
     no-answer statuses stop the runner. Reject (a presubmit failure naming a
     target, or a deterministic gate defect of step 4) changes the split level;
@@ -628,12 +644,8 @@ def drain_queue(env, owner, stdout, flock):
     os.makedirs(env.dashboard_dir, exist_ok=True)
     runner = env.path("merge_queue.runner.lock")
     with open(runner, "a", encoding="utf-8") as handle:
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            stdout.write(runner_wait_line(env))
-            stdout.flush()
-            fcntl.flock(handle, fcntl.LOCK_EX)
+        wait_for_lock(handle, flock, stdout,
+                      lambda: runner_wait_line(env))
         journal = env.path("merge_queue_landing.json")
         log = os.path.join(owner, STEP_LOG % PRESUBMIT)
         restart_queue(env, owner, journal, log)
@@ -1466,13 +1478,9 @@ def land_lock(env, stdout, flock):
     """
     os.makedirs(env.lanes_root, exist_ok=True)
     with open(lock_path(env), "a", encoding="utf-8") as handle:
-        try:
-            flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            stdout.write("land: waiting for the land lock: another land "
-                         "runs\n")
-            stdout.flush()
-            flock(handle.fileno(), fcntl.LOCK_EX)
+        wait_for_lock(
+            handle, flock, stdout,
+            lambda: "land: waiting for the land lock: another land runs\n")
         held = time.monotonic()
         try:
             yield

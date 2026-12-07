@@ -43,8 +43,9 @@ task.
   its parent in the efforts README, briefed in the repository and launched with
   foreman_session.py, and escalates to its parent, who escalates to Main (russ,
   2026-11-05). [process](/docs/rules/process/sub-foremen.md)
-- Run land in the background with no caller limit, since a batch's presubmit
+- Start land detached from any limit of its caller, since a batch's presubmit
   takes hours and a land waits for the batch that holds its commit; a land that
-  was cut off left its commit queued, so run land again only with the tip
-  unchanged and never amend or re-review a queued commit (Main, 2026-12-06, row
-  F1384). [process](/docs/rules/process/land-runs-detached.md)
+  was cut off while it waited left its commit queued, so to retry run land again
+  with the tip unchanged, and change a queued commit only when the commit itself
+  must change (Main, 2026-12-06, row F1384).
+  [process](/docs/rules/process/land-runs-detached.md)

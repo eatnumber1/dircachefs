@@ -1139,12 +1139,14 @@ A land whose commit another land's batch holds waits for that runner's lock
 (`merge_queue.runner.lock`), for as long as the batch's presubmit takes,
 which is hours for a full tree. Before it waits it prints a line that starts
 `land: waiting for the queue's runner` and names the members and the base of
-the batch under test (F1384). A land that ends while it
-waits (a caller's limit, a closed session) loses nothing: its commit stays
-queued and the runner lands it with its batch, and its receipt says how it
-ended. Run land again only with the tip unchanged, which joins the wait
-again; a new tip replaces the queued one and the batch under test is tested
-again from the start
+the batch under test, or says that it tests no batch now (F1384). A land
+that ends while it waits (a caller's limit, a closed session) loses nothing:
+its commit stays queued and is tested with its batch while a land runs the
+queue; when none does, run land again with the same tip. A receipt says how
+a commit's batch ended, and old receipts are pruned. To retry, run land with
+the tip unchanged, which joins the wait again; a new tip replaces the queued
+one, and when the replaced commit is in the batch under test, that batch is
+tested again from the start
 ([land runs detached](../../docs/rules/process/land-runs-detached.md)).
 The runner never pushes. Only pre-admission staleness rebases the author;
 after admission, integration never rewrites that frozen reviewed source.

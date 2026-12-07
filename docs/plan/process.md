@@ -1202,16 +1202,23 @@ tip unchanged** (Main's ruling, 2026-12-06, `docs/plan/followups/F1384.tsv`,
 not russ's words: "run land detached (run_in_background), never under a
 caller limit, and retry only with the unchanged tip").
 
-- Start land as a background command (the Bash tool's `run_in_background`),
-  and wait for it to end. A batch's presubmit is the whole tree and takes
-  hours, and a land whose commit another land's batch holds waits for that
-  batch (`tools/agents/README.md`, "land").
+- Start land detached from any limit of its caller (in Claude Code, a Bash
+  command with `run_in_background`), and wait for it to end. A batch's
+  presubmit is the whole tree and takes hours, and a land whose commit
+  another land's batch holds waits for that batch
+  (`tools/agents/README.md`, "land").
 - A land that ended while it waited lost nothing: its commit is still
-  queued, and the runner lands it with its batch. The receipt under
-  `merge_queue_results/` in the dashboard directory says how it ended.
-- Run land again only with the tip unchanged. Do not amend, rebase or
-  review again a commit that is queued: a new tip replaces the queued one,
-  and the batch under test, with every other member's wait, starts again.
+  queued, and it is tested with its batch while a land runs the queue. When
+  no land runs the queue (its runner stopped or was killed), the queued
+  commits wait until a land runs again: run land again with the same tip.
+  A receipt under `merge_queue_results/` in the dashboard directory says
+  how a commit's batch ended; old receipts are pruned.
+- To retry, run land with the tip unchanged. Change a queued commit only
+  when the commit itself must change, never to retry a land: a new tip
+  replaces the queued one, and when the replaced commit is in the batch
+  under test, that batch, with every other member's wait, starts again. No
+  check refuses a changed tip that only retries yet
+  (`docs/plan/followups/F1387.tsv`).
 
 Why (the Concierge's account, 2026-12-06, row F1384): on 2026-12-06 a land
 of a one-line change was cut off by its caller's two-hour limit while it
@@ -2107,7 +2114,8 @@ puts the rule's one sentence (`RULE_SUMMARY`) in every worker prompt.
   timeout; rerun if it needs longer) and never backgrounds it. The
   orchestrator's exceptions are the background `bazel fetch` of a lane's
   first command (see above) and agy jobs (`run_in_background`, see "Using
-  Gemini through `agy`").
+  Gemini through `agy`"). Land is an exception for whoever runs it: it starts
+  detached ([land runs detached](/docs/rules/process/land-runs-detached.md)).
 - **Keep build and test output out of the context window** (russ, 2026-10-18:
   "In general both pieces of advice are to keep bazel & test output out of the
   context window."). The two suggestions below are from an outside review russ
