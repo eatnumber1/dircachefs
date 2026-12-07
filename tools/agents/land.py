@@ -603,7 +603,8 @@ def runner_wait_line(env):
     land's commit if the land ends while it waits. The queue names no batch
     before the runner starts one and after a member of the batch was
     dropped (a new tip replaced it, or its lane was found dirty, off its
-    branch or without its ref), which the runner may still be testing.
+    branch, without its ref or with its branch moved off the queued tip),
+    which the runner may still be testing.
     """
     with queue_transaction(env, QUEUE_BATCH_SIZE) as state:
         current = state.current
@@ -617,8 +618,8 @@ def runner_wait_line(env):
     return ("land: waiting for the queue's runner, another land: it tests "
             "%s. If this land ends, its commit stays queued and is tested "
             "with its batch while a land runs the queue, as long as its "
-            "lane stays clean and on that branch: run land again only with "
-            "the tip unchanged\n" % tested)
+            "lane stays clean, on that branch and at that tip: run land "
+            "again only with the tip unchanged\n" % tested)
 
 
 def wait_for_lock(handle, flock, stdout, waiting):

@@ -44,8 +44,8 @@ task.
   foreman_session.py, and escalates to its parent, who escalates to Main (russ,
   2026-11-05). [process](/docs/rules/process/sub-foremen.md)
 - Start land outside its caller's process tree and limits (setsid nohup, a log,
-  and wait on that process; a harness's background command is capped), since a
-  batch's presubmit takes hours and a land waits for the batch that holds its
+  and wait on that process; a harness's background command can be capped), since
+  a batch's presubmit takes hours and a land waits for the batch that holds its
   commit; a land that was cut off while it waited left its commit queued, so to
   retry run land again with the tip unchanged, and change a queued commit only
   when the commit itself must change (Main, 2026-12-06 and 2026-12-07, row
