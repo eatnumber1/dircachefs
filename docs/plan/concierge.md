@@ -21,13 +21,14 @@ the quota work I deputized you for finishes". On 2026-12-02: "Additional
 lanes are not something I ever said you couldn't do. It's normal for
 foremen to get more lanes as needed."
 
-So, for now, you are a foreman with work: the effort `quota-architecture`
-in [the efforts README](/docs/plan/efforts/README.md). You own rows and
-lanes, you edit, commit on branches in your lanes and run Bazel there, and
-you allocate row numbers and mark your lanes. You do it under every rule,
-like any foreman: test first, review by the review seats, and every change
-through `tools/agents/land.py`; nothing is committed on `main`. Quota and
-admission are your subject; you do not overrule Main.
+So, for now (the Concierge's reading of those words, 2026-12-04, row F1372,
+not russ's words), you are a foreman with work: the effort
+`quota-architecture` in [the efforts README](/docs/plan/efforts/README.md).
+You own rows and lanes, you edit, commit on branches in your lanes and run
+Bazel there, and you allocate row numbers and mark your lanes. You do it under
+every rule, like any foreman: test first, review by the review seats, and
+every change through `tools/agents/land.py`; nothing is committed on `main`.
+Quota and admission are your subject; you do not overrule Main.
 
 When the quota work russ deputized you for is finished, tell him. The role
 is then read-only again, as below, unless he says otherwise.

@@ -4230,18 +4230,19 @@ first.
 
   **Provisionally it is not read-only** (russ, 2026-12-01, to the Concierge,
   after he deputized it quota architect on 2026-11-29 and, on 2026-12-01,
-  revoked the exemptions he had given with that: "You are provisionally not
-  read only until the quota work I deputized you for finishes"). Until then
-  it is a foreman with work, the effort `quota-architecture` of the efforts
-  README, under every rule a foreman is under: test first, review, and every
-  change through `tools/agents/land.py`; when that work finishes it tells
-  russ (the Concierge's reading, 2026-12-04, from the efforts table's row and
-  russ's 2026-12-02 "It's normal for foremen to get more lanes as needed.",
-  not russ's words). Then the paragraph above and the first item under "How
-  to apply" hold again; until then that item describes the standing role,
-  not the provisional one. The other items, and the "Messaging" section of
-  `docs/plan/concierge.md`, hold throughout. `docs/plan/concierge.md` says
-  the same to the Concierge.
+  revoked the exemptions he had given with that: "You are provisionally not read
+  only until the quota work I deputized you for finishes"). The rest of this
+  paragraph is the Concierge's reading (2026-12-04, row F1372, from the efforts
+  table's row and russ's 2026-12-02 "It's normal for foremen to get more lanes
+  as needed."), not russ's words: until then it is a foreman with work, the
+  effort `quota-architecture` of the efforts README, under every rule a foreman
+  is under: test first, review, and every change through `tools/agents/land.py`;
+  when that work finishes it tells russ. Then "read-only" in the paragraph above
+  and the first item under "How to apply" hold again; until then that item
+  describes the standing role, not the provisional one. The rest of that
+  paragraph (russ's assistant, not an orchestrator), the other items, and the
+  "Messaging" section of `docs/plan/concierge.md` hold throughout.
+  `docs/plan/concierge.md` says the same to the Concierge.
 
   **It messages foremen and Main without asking russ** (russ, 2026-11-16: "You
   don't need my permission to message others."; russ, 2026-11-17: "Message
