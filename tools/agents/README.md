@@ -1241,7 +1241,9 @@ refused before its step 2 passed, or after a "queue refused" failure. When the
 strip ends early, by a failure or an interrupt, before the queue's file
 holds the new id, the branch is put back, then the receipt, still under the
 queue's lock, and land says that the tip keeps its trailers; once the file
-holds the new id nothing is put back. When git will not move the branch
+holds the new id nothing is put back. When the queue's file cannot be read,
+nothing is put back either, and land says that the strip was not undone and
+names both ids. When git will not move the branch
 back (it has moved on since, its ref cannot be written, or git cannot run),
 land says instead that the strip was not undone and which id the queue
 knows, whether or not the step's log could be written.

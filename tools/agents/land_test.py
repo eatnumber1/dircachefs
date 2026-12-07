@@ -195,8 +195,10 @@ def started_text(sources, name):
 
 
 class QueueStateTest(unittest.TestCase):
-    """Pure transitions of formal/merge_queue.tla (including bug controls),
-    and retip, which is outside the model."""
+    """Pure transitions of formal/merge_queue.tla, bug controls included.
+
+    Also retip, which is outside the model.
+    """
 
     def queue(self, count=4):
         state = merge_queue.QueueState(batch_size=4)
@@ -3245,9 +3247,9 @@ class LandTest(LandFixture):
                          (member["tip"], ""))
 
     def test_a_tip_no_land_queued_is_not_rewritten(self):
-        # A land that fails before it queues its commit wrote nothing on
-        # it: a trailer on that commit is its author's, here one that step
-        # 2 finds no verdict for.
+        # A land that fails before its step 2 passes wrote nothing on its
+        # commit: a trailer on that commit is its author's, here one that
+        # step 2 finds no verdict for.
         self.assertEqual(self.land()[0], 0)
         commit(self.lane, "1.2: more", name="more")
         tip = self.typed_tip()["tip"]
@@ -3287,8 +3289,8 @@ class LandTest(LandFixture):
             [tip + ".json", tip + ".log"])
 
     def test_a_strip_that_cannot_move_the_receipt_puts_the_tip_back(self):
-        # The branch, the queue's entry and the receipt change together or
-        # not at all, and land says which.
+        # A receipt that cannot move puts the branch back, and land says
+        # the tip keeps its trailers.
         written = self.message() + "\n\n" + TRAILERS
         results = self.env.path("merge_queue_results")
         rewrite_tip = land.rewrite_tip
@@ -3326,8 +3328,8 @@ class LandTest(LandFixture):
         def interrupted(env, member, renamed):
             raise KeyboardInterrupt
 
-        with mock.patch.object(land, "move_queue_outcome", interrupted), \
-                self.assertRaises(KeyboardInterrupt):
+        with (mock.patch.object(land, "move_queue_outcome", interrupted),
+                self.assertRaises(KeyboardInterrupt)):
             self.eject_own_member()
 
         self.assertEqual(self.message(), written)
@@ -3354,9 +3356,9 @@ class LandTest(LandFixture):
                 raise OSError("no space left for the queue")
             return write_json(path, value)
 
-        with mock.patch.object(land, "move_queue_outcome", once), \
+        with (mock.patch.object(land, "move_queue_outcome", once),
                 mock.patch.object(land.premerge, "write_json",
-                                  no_queue_write):
+                                  no_queue_write)):
             code, out, err = self.eject_own_member()
 
         self.assertEqual(code, 1)
@@ -3432,9 +3434,9 @@ class LandTest(LandFixture):
                 raise OSError("no space left")
             return move(env, member, renamed)
 
-        with mock.patch.object(land, "move_queue_outcome", fails_once), \
+        with (mock.patch.object(land, "move_queue_outcome", fails_once),
                 mock.patch.object(land.subprocess, "run",
-                                  no_git_for_the_undo):
+                                  no_git_for_the_undo)):
             code, out, err = self.eject_own_member()
 
         self.assertEqual(code, 1)
@@ -3490,8 +3492,8 @@ class LandTest(LandFixture):
                     held.append(True)
             return undo(*args)
 
-        with mock.patch.object(land, "move_queue_outcome", refused_once), \
-                mock.patch.object(land, "undo_strip", probing):
+        with (mock.patch.object(land, "move_queue_outcome", refused_once),
+                mock.patch.object(land, "undo_strip", probing)):
             code, out, err = self.eject_own_member()
 
         self.assertIn("land: the tip keeps its Reviewed-By trailers", err)
@@ -3513,10 +3515,10 @@ class LandTest(LandFixture):
             if moved and path == self.env.path(land.QUEUE_RECORD):
                 raise KeyboardInterrupt
 
-        with mock.patch.object(land, "move_queue_outcome", noted), \
+        with (mock.patch.object(land, "move_queue_outcome", noted),
                 mock.patch.object(land.premerge, "write_json",
-                                  then_interrupted), \
-                self.assertRaises(KeyboardInterrupt):
+                                  then_interrupted),
+                self.assertRaises(KeyboardInterrupt)):
             self.eject_own_member()
 
         self.assertEqual(git(self.lane, "rev-parse", "HEAD"), moved[0])
@@ -3536,8 +3538,8 @@ class LandTest(LandFixture):
         def refused(path, value):
             raise OSError("no space left")
 
-        with mock.patch.object(land.premerge, "write_json", refused), \
-                self.assertRaises(OSError):
+        with (mock.patch.object(land.premerge, "write_json", refused),
+                self.assertRaises(OSError)):
             land.move_queue_outcome(self.env, member,
                                     dict(member, tip="b" * 40))
 

@@ -1363,7 +1363,9 @@ def unwrite_trailers(env, lane_dir, member, stdout):
     The whole, its undo included, is under the queue's lock: no admission
     sees the commit between its two ids. A strip that ends early, by a
     failure or an interrupt, before the queue's file holds the new id is
-    undone (restore_strip) and what ended it is raised. An interrupt
+    undone (restore_strip) and what ended it is raised; when that file
+    cannot be read, nothing is undone and StripNotUndone is raised
+    (queue_holds_strip). An interrupt
     inside rewrite_tip, after its ref moved and before it returned, is not
     undone."""
     log = os.path.join(lane_dir, STEP_LOG % REVIEW)
