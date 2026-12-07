@@ -16,9 +16,9 @@
 # (starts with a space or a tab), quoted with `>`, contains a URL, or is a
 # `Co-Authored-By:` or `Claude-Session:` line. An agent commit (its body has a
 # `Claude-Session:` line, or its subject is `agents:`) has a `Co-Authored-By:`
-# line in its final paragraph, its final trailer block. Columns are bytes
-# (LC_ALL=C), which is the same as columns while names and messages are
-# ASCII.
+# line in its final trailer block, as `git interpret-trailers --parse` reads
+# it. Columns are bytes (LC_ALL=C), which is the same as columns while names
+# and messages are ASCII.
 #
 # Usage: commit_subjects.sh RANGE   (e.g. "$BEFORE..$GITHUB_SHA"; an empty
 #                                    or all-zero base checks the tip only)
@@ -46,7 +46,6 @@ readonly MAX_COLUMNS=72
 check_commit() {
   local hash=$1 subject=$2 body=$3
   local LC_ALL=C line number=0 bad=0 has_trailer=0 has_session=0
-  local after_blank=0
   if [[ ! "${subject}" =~ ${PATTERN} ]]; then
     echo "commit ${hash}: subject does not start with a plan step (N.M:)" \
       "or one of" \
@@ -67,16 +66,7 @@ check_commit() {
   fi
   while IFS= read -r line; do
     number=$((number + 1))
-    # A paragraph after a blank line starts a new block: only a
-    # Co-Authored-By in the final block counts.
-    if [[ -z "${line}" ]]; then
-      after_blank=1
-    elif ((after_blank)); then
-      after_blank=0
-      has_trailer=0
-    fi
     case "${line}" in
-      Co-Authored-By:*) has_trailer=1 ;;
       Claude-Session:*) has_session=1 ;;
     esac
     case "${line}" in
@@ -89,6 +79,14 @@ check_commit() {
       bad=1
     fi
   done <<<"${body}"
+  # git's own reading of the trailer block (git-interpret-trailers(1)): a
+  # Co-Authored-By line counts only there.
+  local trailers
+  trailers=$(printf 'subject\n\n%s\n' "${body}" |
+    git interpret-trailers --parse --no-divider)
+  if [[ $'\n'"${trailers}" == *$'\n'Co-Authored-By:* ]]; then
+    has_trailer=1
+  fi
   if ((has_session)) || [[ "${subject}" == agents:* ]]; then
     if ((!has_trailer)); then
       echo "missing Co-Authored-By trailer in the final trailer block:" \
