@@ -2319,9 +2319,10 @@ class ModelTest(unittest.TestCase):
                 json.dump({"marks": {"max": {
                     "until": None, "reason": "weekly limit"}}}, f)
 
-            default = admission.open_lines(pools, {}, NOW, marks, [], {})
+            default = admission.open_lines(
+                pools, [], NOW, marks, [], {}, None)
             other = admission.open_lines(
-                pools, {}, NOW, marks, [], {}, "/home/u/.claude-2")
+                pools, [], NOW, marks, [], {}, "/home/u/.claude-2")
 
         self.assertEqual(default, [])
         self.assertEqual(
@@ -2966,6 +2967,19 @@ class LineRuleTest(unittest.TestCase):
             pools=second, readings=readings)
 
         self.assertIn("Second", told[0])
+
+    def test_a_logins_own_mark_hides_its_claude_pool_from_the_advice(self):
+        second = ('\n[[pool]]\nname = "Second"\nkind = "weekly"\n'
+                  'providers = ["claude"]\n'
+                  'config_dir = "/home/u/.claude-2"\n')
+        readings = [reading("Second", 0, 10.0)]
+
+        told = self.told_open(
+            self.marked("max@login:/home/u/.claude-2"),
+            "--account", "/home/u/.claude-2",
+            pools=second, readings=readings)
+
+        self.assertNotIn("Second", told[0])
 
     def test_a_pool_whose_provider_is_marked_is_not_told_open(self):
         self.assertEqual(
