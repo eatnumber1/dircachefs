@@ -801,7 +801,7 @@ class TellTest(unittest.TestCase):
         # gives them, beside the PreToolUse guards it holds of its own,
         # pinned here entry for entry: a guard whose command, timeout or
         # onFailure changed would pass an equality that read the guards back
-        # from the settings file itself (the f1299i review round).
+        # from the settings file itself.
         root = os.path.dirname(os.path.dirname(os.path.dirname(
             os.path.abspath(tell.__file__))))
         with open(os.path.join(root, LIVE_HOOKS), encoding="utf-8") as f:
@@ -842,7 +842,8 @@ class TellTest(unittest.TestCase):
             hooks = json.load(f)["hooks"]
         path = ('t="${CLAUDE_PROJECT_DIR%%/lanes/*}"'
                 "/tools/agents/tell.py; [ -f \"$t\" ] || exit 0; ")
-        wake = path + 'exec python3 -I "$t" --hook watch'
+        wake = (path + 'python3 -I "$t" --hook watch; '
+                "[ $? -eq 2 ] && exit 2; exit 0")
         reader = path + 'python3 -I "$t" --hook '
         self.assertEqual(sorted(hooks), ["SessionEnd", "SessionStart",
                                          "Stop", "UserPromptSubmit"])
@@ -866,35 +867,78 @@ class TellTest(unittest.TestCase):
 
     def test_the_tell_commands_fail_open_before_python_starts(self):
         # When the computed script path names no file -- CLAUDE_PROJECT_DIR
-        # unset, or a tree without tools/agents/tell.py (mid-checkout, a
-        # clone under another /lanes/ path) -- python3 itself exits 2
-        # ("can't open file") before tell.py's catch-all in hook() runs,
-        # and exit 2 blocks a UserPromptSubmit prompt and a Stop (hooks
-        # reference; the f1299i review). Each command of hooks.json fails
-        # open before Python starts, run here under sh like bash_guard
-        # test's shell-expansion test; the equality test above holds the
-        # settings to these commands, and the guards keep their exit 2.
+        # unset, or a tree without tools/agents/tell.py -- python3 itself
+        # exits 2 ("can't open file") before tell.py's catch-all in hook()
+        # runs, and exit 2 blocks a UserPromptSubmit prompt and a Stop
+        # (hooks reference). Each command of hooks.json runs here under sh,
+        # as tools/agents/bash_guard_test.py:test_the_hooks_run_the_main_checkouts_guards
+        # runs its shell-expansion test. Each tree sits under TEST_TMPDIR
+        # and its path must hold no /lanes/, from which the command would
+        # strip it to the main checkout's tell.py. The stubs that exit 2 and
+        # 1 show a reader turning every non-zero exit into 0 and watch
+        # passing tell.py's 2 alone.
         root = os.path.dirname(os.path.dirname(os.path.dirname(
             os.path.abspath(tell.__file__))))
         with open(os.path.join(root, LIVE_HOOKS), encoding="utf-8") as f:
             hooks = json.load(f)["hooks"]
         commands = [h["command"] for groups in hooks.values()
                     for g in groups for h in g["hooks"]]
-        empty = tempfile.TemporaryDirectory()
-        self.addCleanup(empty.cleanup)
-        agents = os.path.join(empty.name, "tree", "tools", "agents")
-        os.makedirs(agents)
+        cases = [(None, None)]
+        for status in (None, 2, 1):
+            tree = tempfile.TemporaryDirectory(
+                dir=os.environ["TEST_TMPDIR"])
+            self.addCleanup(tree.cleanup)
+            agents = os.path.join(tree.name, "tree", "tools", "agents")
+            os.makedirs(agents)
+            project = os.path.dirname(os.path.dirname(agents))
+            self.assertNotIn("/lanes/", project, project)
+            if status is not None:
+                with open(os.path.join(agents, "tell.py"), "w",
+                          encoding="utf-8") as f:
+                    f.write("import sys\nsys.exit(%d)\n" % status)
+            cases.append((project, status))
         for command in sorted(set(commands)):
-            for project in (None, os.path.dirname(os.path.dirname(agents))):
+            for project, status in cases:
                 with self.subTest(command=command[-30:], project=project):
                     env = {"PATH": os.environ.get("PATH", "")}
                     if project is not None:
                         env["CLAUDE_PROJECT_DIR"] = project
                     done = subprocess.run(["sh", "-c", command],
                                           capture_output=True, text=True,
-                                          check=False, env=env, timeout=60)
-                    self.assertNotEqual(done.returncode, 2,
-                                        (command, done.stderr))
+                                          check=False, env=env)
+                    self.assertEqual(
+                        (done.returncode, done.stdout),
+                        (2 if status == 2 and "--hook watch" in command
+                         else 0, ""),
+                        (command, project, done.stderr))
+
+    def test_the_commands_leave_a_shell_that_cli_process_walks_past(self):
+        # The watch command keeps its shell to map the status, so Python's
+        # parent is that shell and not the CLI: cli_process() must walk past
+        # it to the process the watcher's pidfd waits on. This process
+        # stands for the CLI, and a stub tell.py prints what the walk finds.
+        root = os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.abspath(tell.__file__))))
+        with open(os.path.join(root, LIVE_HOOKS), encoding="utf-8") as f:
+            hooks = json.load(f)["hooks"]
+        tree = tempfile.TemporaryDirectory(dir=os.environ["TEST_TMPDIR"])
+        self.addCleanup(tree.cleanup)
+        agents = os.path.join(tree.name, "tools", "agents")
+        os.makedirs(agents)
+        with open(os.path.join(agents, "tell.py"), "w",
+                  encoding="utf-8") as f:
+            f.write("import sys\nsys.path.insert(0, %r)\n"
+                    "import tell\nprint(tell.cli_process())\n"
+                    % os.path.dirname(os.path.abspath(tell.__file__)))
+        for command in sorted({h["command"] for groups in hooks.values()
+                               for g in groups for h in g["hooks"]}):
+            with self.subTest(command=command[-30:]):
+                done = subprocess.run(
+                    ["sh", "-c", command], capture_output=True, text=True,
+                    check=False, env={"PATH": os.environ.get("PATH", ""),
+                                      "CLAUDE_PROJECT_DIR": tree.name})
+                self.assertEqual((done.returncode, done.stdout),
+                                 (0, "%d\n" % os.getpid()), done.stderr)
 
     def test_the_watcher_leaves_at_its_deadline_while_it_waits(self):
         # A deadline that passes while the watcher waits, with no event: it
