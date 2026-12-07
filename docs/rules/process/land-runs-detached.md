@@ -34,7 +34,7 @@ caller limit, and retry only with the unchanged tip").
   replaces the queued one, and when the replaced commit is in the batch
   under test, that batch, with every other member's wait, starts again. No
   check refuses a changed tip that only retries yet
-  (`docs/plan/followups/F1387.tsv`).
+  (`docs/plan/followups/F1392.tsv`).
 
 Why (the Concierge's account, 2026-12-06, row F1384): on 2026-12-06 a land
 of a one-line change was cut off by its caller's two-hour limit while it
