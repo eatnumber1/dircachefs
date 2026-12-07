@@ -496,15 +496,16 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
         (`tree: X plus:`) match no commit and are run again with `tee` at
         the new commit. A capture run again stands in for the one it
         replaces in [evidence from
-        captures](/docs/rules/process/evidence-from-captures.md)' count of
-        failing captures, and the old one stays. A passing capture that
-        rule would not let a change commit is not run again; the note or
-        row says land's presubmit shows those tests pass. The split's own
+        captures](/docs/rules/process/evidence-from-captures.md)' counts
+        of failing captures and of passing ones, and the old one stays. A
+        passing capture whose tests are all ones land's presubmit runs is
+        not run again; the note or row says land's presubmit shows those
+        tests pass. The split's own
         tip keeps the old tip's tree; the captures run again and the edits
         to notes and rows are committed on top, as the red capture is, so
         the branch's tip then differs from the old tip only in them, never
         in production or test code (Main's ruling of 2026-12-07 on row
-        F1348, as Main amended it twice the same day, row F1407).
+        F1348, as Main amended it three times the same day, row F1407).
       - A finding that an earlier commit's message is false, where no
         history check demands a reword, no rebase made it false and no tool
         would act wrongly on it, is
