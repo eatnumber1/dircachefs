@@ -7,15 +7,17 @@
 (* readdir is one reply, so this module models the calls of one handle on  *)
 (* one directory D, beside mutations of D's names and populations of D.    *)
 (*                                                                         *)
-(* A handle's offset space is fixed at its call from offset 0. If that     *)
-(* call finds D listable it is a cache handle: each later call replies the *)
-(* present row with the smallest rowid past its offset, from the cache as  *)
-(* it is then, and a population that records between two calls leaves the  *)
-(* names a mutation is in flight on unknown (unknown rows are not          *)
-(* replied). Else it is a stream handle: each later call replies the name  *)
-(* with the smallest cookie past its offset, from the backing as it is     *)
-(* then (getdents64 from the backing's own d_off). Neither holds a         *)
-(* listing: the cache handle holds a rowid, the stream handle a cookie.    *)
+(* A handle's offset space is fixed at its first call from offset 0, the   *)
+(* only one here (no rewinddir). If that call finds D listable, before any *)
+(* population of its own (a call here populates nothing), it is a cache    *)
+(* handle: each later call replies the present row with the smallest rowid *)
+(* past its offset, from the cache as it is then, and a population that    *)
+(* records between two calls leaves the names a mutation is in flight on   *)
+(* unknown (unknown rows are not replied). Else it is a stream handle:     *)
+(* each later call replies the name with the smallest cookie past its      *)
+(* offset, from the backing as it is then (getdents64 from the backing's   *)
+(* own d_off). Neither holds a listing: the cache handle holds a rowid,    *)
+(* the stream handle a cookie.                                             *)
 (*                                                                         *)
 (* Abstractions: a name is a number and its cookie is the name itself (the *)
 (* backing's d_off order is a fixed total order); rowids come from a       *)
@@ -29,11 +31,11 @@
 (* seekdir.                                                                *)
 (*                                                                         *)
 (* Checked: EachUnchangedOnce (across a handle's calls, a name no mutation *)
-(* touched since the call from offset 0 is replied at most once, and at    *)
-(* EOF exactly once if it was present, never if absent), HandleKeepsSpace  *)
-(* (a handle never changes kind), CacheNeverWrong (the cache's known rows  *)
-(* agree with the backing). The reach witness: a population records        *)
-(* between two calls of a cache handle                                     *)
+(* touched since the first call from offset 0 is replied at most once, and *)
+(* at EOF exactly once if it was present, never if absent),                *)
+(* HandleKeepsSpace (a handle never changes kind), CacheNeverWrong (the    *)
+(* cache's known rows agree with the backing). The reach witness: a        *)
+(* population records between two calls of a cache handle                  *)
 (* (PopulateBetweenCacheCallsUnreached, expected violated). Bug            *)
 (* "converts": each call picks its space anew (the cache's if D is         *)
 (* listable then, else the backing's) and reads the handle's offset in it, *)
@@ -156,8 +158,9 @@ Populate ==
     /\ complete' = TRUE
     /\ UNCHANGED <<bk, mut, muts, chg>> /\ UnchangedHandle
 
-\* The call from offset 0 (opendir, then the first READDIR): the handle's
-\* kind is fixed now, by whether D is listable. Its reply is a Call.
+\* The first call from offset 0 (opendir, then the first READDIR): the
+\* handle's kind is fixed now, by whether D is listable. Its reply is a
+\* Call.
 Open ==
     /\ hk = "none" /\ opens < MaxOpens
     /\ hk' = IF Listable THEN "cache" ELSE "stream"

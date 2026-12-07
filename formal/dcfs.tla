@@ -643,11 +643,9 @@ RenameReplies ==
 \* merge (ListingMerges) no listing waits for a mutation of D: a readdir
 \* populates once and replies, from the cache or what it read, so no bound
 \* on the mutations is needed and it holds even beside a create whose
-\* syscall never comes (MC_merge_hung.cfg, HungSpec). The designs before
-\* the merge, a listing that waited for the mutations of D to end, with
-\* or without holding new ones back, let an endless stream of mutations
-\* or listings starve it (limitations/readdir_retry_defeated and
-\* listing_hold_defeated, in the history at 26cee4bc7).
+\* syscall never comes (MC_merge_hung.cfg, HungSpec). A listing that
+\* waited for the mutations of D to end, with or without holding new ones
+\* back, would let an endless stream of mutations or listings starve it.
 ReaddirReplies ==
     \A p \in Procs :
         ps[p].kind \in {"readdir", "readdirplus"} ~> ps[p].pc = "idle"

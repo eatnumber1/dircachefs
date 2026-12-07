@@ -32,6 +32,8 @@ WaitToRetry(p, r, wait) ==
 \* the backing filesystem's own answer during the request
 \* (ReplyObservable), where getdents64 is not atomic past one call either
 \* (PDRead). Readdirplus refreshes "." as after a listing from the cache.
+\* The design replies it even when the population left D listable
+\* (RDFromCode).
 ReplyListingRead(p, r) ==
     IF r.kind = "readdir" \/ dbCur.attrValid
     THEN Reply(p, r, Rep("ok", IF r.kind = "readdir" THEN {r.res}
@@ -44,7 +46,12 @@ ReplyListingRead(p, r) ==
 \* root needs none); Readdirplus replies "." with EntryFor(D), which
 \* refreshes D's attributes (BeginFill, then syscalls) if they are unknown.
 \* Otherwise populate once (`attempts` 1) and check again; still not
-\* listable, ReplyListingRead (today's code: ReplyEagain).
+\* listable, ReplyListingRead (today's code: ReplyEagain). The design
+\* replies the listing it read whether or not its population left D
+\* listable, so that a stream handle's first reply carries the backing's
+\* cookies (readdir_handles.tla); this readdir is one reply with no
+\* offsets, and the cache's listing it serves instead is an answer the
+\* backing also gave (CacheNeverWrong).
 \* BugReaddirplusUnlocked: Readdirplus lists only
 \* after "."'s refresh, without checking again (finding
 \* readdirplus_unlocked).

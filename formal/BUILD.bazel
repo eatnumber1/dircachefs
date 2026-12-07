@@ -440,9 +440,8 @@ tlc_test(
 # the medium tier (no crash), so that Mutation::Owns, the phase-1
 # verification and the fill guards of lookups and listings meeting a
 # mutation are checked before the large tier: 242,965 distinct states
-# with the merge (F818), 1 min 31 s alone (2026-11-19; 253,480 with the
-# listing hold of 26cee4bc7; 212,726 on 2026-10-25; 350,330 while phase
-# 1 retried).
+# with the merge (F818), 1 min 31 s alone (2026-11-19; 212,726 on
+# 2026-10-25; 350,330 while phase 1 retried).
 tlc_test(
     name = "nolock_small_test",
     resources = "default",
@@ -471,8 +470,7 @@ tlc_test(
 # the main configuration (no kernel lock), rename_test today's locking with
 # a crash, rename_liveness_test RenameReplies. rename_nolock_test: 349,551
 # distinct states with the merge (F818), 1 min 37 s alone (2026-11-19;
-# 368,013 with the listing hold of 26cee4bc7; 347,583, 88 s alone on
-# 2026-10-31).
+# 347,583, 88 s alone on 2026-10-31).
 tlc_test(
     name = "rename_nolock_test",
     resources = "default",
@@ -530,13 +528,12 @@ tlc_test(
 # F818, the merge (ListingMerges, the model's design; russ's ruling of
 # 2026-11-18): a population records its listing without waiting and
 # without holding a mutation back, name by name (ListingMayRecord), and
-# a readdir that still finds D not listable replies the listing it read.
+# a readdir that still finds D not listable replies the listing it read
+# (the design replies it either way: RDFromCode, dcfs_ns_reads.tla).
 # Its known bugs (listing_merge_*) are in KNOWN_BUGS. Counts and times
 # of 2026-11-19, each run alone, but merge_liveness_muts_test's, of
-# 2026-11-18 (TLC's dates, UTC): each test's last lines in its
-# bazel-testlogs/formal/<test>/test.log; merge_small, merge,
-# merge_liveness_muts, nolock_small and rename_nolock checked against
-# them on 2026-11-19.
+# 2026-11-18 (TLC's dates, UTC): TLC's last lines of each run, recorded
+# with their dates in formal/README.md, Configurations.
 
 # Every invariant in the smallest bounds: 6,700 states, depth 32, 7 s.
 tlc_test(
@@ -726,9 +723,8 @@ tlc_test(
 # note's section 3.5). rename2_nolock_test is the main configuration (no
 # kernel lock), rename2_test today's locking with sync points and a crash.
 # rename2_nolock_test: 8,562,316 distinct states with the merge (F818),
-# 33 min 15 s alone (2026-11-19; 8,894,155, 45 min 36 s with the listing
-# hold of 26cee4bc7; 8,510,627, 31 min 30 s alone at load 12-17 on
-# 2026-11-02), so large with the eternal timeout, as nolock_test;
+# 33 min 15 s alone (2026-11-19; 8,510,627, 31 min 30 s alone at load
+# 12-17 on 2026-11-02), so large with the eternal timeout, as nolock_test;
 # rename2_test: 6,346,876, 28 min 39 s alone (2026-11-19, F818's per-name
 # stamps; 5,488,887, 30 min 14 s on 2026-11-02), likewise.
 tlc_test(

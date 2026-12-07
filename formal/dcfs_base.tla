@@ -698,9 +698,7 @@ OwnsE(r) == ge.inflight = 1 /\ ge.seq = r.emseq
 (* TODO(coroutines)) records a population only under CanFill, whole, and   *)
 (* replies EAGAIN when it could not: Trace.cfg, the trace tests and        *)
 (* known_bugs/readdir_reply_eagain set ListingMerges <- ListingAsToday     *)
-(* until the code merges. (The designs it replaced, a listing that waits   *)
-(* for the mutations of D to end, with or without holding new ones back,   *)
-(* are in the history at 26cee4bc7.)                                       *)
+(* until the code merges.                                                  *)
 ListingMerges == TRUE
 ListingAsToday == FALSE
 \* The names of D that mutation r (a slot's state) names: a create's, a
@@ -962,8 +960,10 @@ RNCommit(p) ==
 \* between them, which POSIX leaves unspecified (readdir(3p): "If a file
 \* is removed from or added to the directory after the most recent call
 \* to opendir() or rewinddir(), whether a subsequent call to readdir()
-\* returns an entry for that file is unspecified"). With one name per
-\* name of D read once, a read spread over calls is one of these reads.
+\* returns an entry for that file is unspecified"). The step reads every
+\* name of D at one instant, so it covers a create or an unlink between
+\* two calls (the name is read before or after it), but not a rename
+\* between two calls, which can give both of its names or neither.
 PDRead(p) ==
     /\ At(p, "PD_read")
     /\ AfterSyscall(p, [ps[p] EXCEPT !.pc = "PD_commit", !.snap = seq,
@@ -997,7 +997,8 @@ UnknownAsNegative(n, l) ==
 \* links and prunes the names ListingMayRecord lets it, leaves every other
 \* row, and marks D complete. A lookup answers from the cache if its name
 \* was recorded, else from the listing; a readdir keeps what it read
-\* (`res`), which it replies if D is still not listable.
+\* (`res`), which it replies if D is still not listable (the design
+\* replies it either way: RDFromCode, dcfs_ns_reads.tla).
 PDCommit(p) ==
     /\ At(p, "PD_commit")
     /\ LET r == ps[p]
