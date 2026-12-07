@@ -1,0 +1,48 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast //tools/agents:land_test --test_output=errors
+cwd: /home/russ/Sources/dircachefs/lanes/lane-103
+code: 8436c8f9d
+exit: 3
+date: 2026-12-07T10:31:10Z
+---
+INFO: Invocation ID: 0578b7c6-3327-4b5e-8421-86dfd5a6992c
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:land_test (0 packages loaded, 0 targets configured).
+[2 / 3] Testing //tools/agents:land_test; 1s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 11s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 41s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 101s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 161s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 221s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 238s disk-cache, linux-sandbox
+FAIL: //tools/agents:land_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log)
+INFO: From Testing //tools/agents:land_test:
+==================== Test output for //tools/agents:land_test:
+....................................................................................................F.........................................................................................
+======================================================================
+FAIL: test_an_undo_with_an_unreadable_queue_file_undoes_nothing (__main__.LandTest.test_an_undo_with_an_unreadable_queue_file_undoes_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/sandbox/linux-sandbox/5/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 3391, in test_an_undo_with_an_unreadable_queue_file_undoes_nothing
+    self.assertNotIn("keeps its Reviewed-By trailers", err)
+AssertionError: 'keeps its Reviewed-By trailers' unexpectedly found in 'land: step 3 (presubmit) failed: step-1 failed //pkg:broken; log /tmp/tmp5f1ie_tc/Sources/dircachefs/lanes/lane-3/.review/land-queue-failure.log\n/tmp/tmp5f1ie_tc/Sources/dircachefs/lanes/lane-3/.git\n$ git checkout -q --force --detach origin/main\n$ python3 -I /tmp/tmp5f1ie_tc/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel test --config=presubmit //... --ui_event_filters=+info,+stdout,+stderr,+fail --test_output=errors\n//pkg:broken FAILED\n$ git fetch --quiet origin\n$ git rev-parse origin/main\n12254749d55dfdf3747073fd56922cd8a33d6666\n$ git worktree prune\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/tmp/tmp5f1ie_tc/Sources/dircachefs/lanes/lane-3\n/tmp/tmp5f1ie_tc/Sources/dircachefs/lanes/lane-3/.git\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/tmp/tmp5f1ie_tc/Sources/dircachefs/lanes/lane-3.gate\n/tmp/tmp5f1ie_tc/Sources/dircachefs/lanes/lane-3/.git\n$ git checkout -q --force --detach origin/main\n$ git status --porcelain\n$ git symbolic-ref --short HEAD\nstep-1\n$ git rev-parse --verify refs/heads/step-1\n401c0ab70efb8baf6e359c1caaa7de6063b30c8a\nland: the tip keeps its Reviewed-By trailers: no space left\n'
+
+----------------------------------------------------------------------
+Ran 190 tests in 237.125s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:land_test up-to-date:
+  bazel-bin/tools/agents/land_test
+INFO: Elapsed time: 239.869s, Critical Path: 238.74s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:land_test                                                 FAILED in 238.1s
+  /home/russ/.cache/bazel/_bazel_russ/be3d45fd96c708b7aff4afd11b6db4e3/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

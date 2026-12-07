@@ -3439,6 +3439,35 @@ class LandTest(LandFixture):
         self.assertNotIn("keeps its Reviewed-By trailers", err)
         self.assertIn("land: the strip of the trailers was not undone", err)
 
+    def test_an_undo_with_an_unreadable_queue_file_undoes_nothing(self):
+        # Whether the queue's file holds the new id decides the undo. A
+        # file that cannot be read is no answer: nothing is put back, and
+        # land names both ids.
+        old = []
+        calls = []
+
+        def fails_and_spoils_the_queue(env, member, renamed):
+            calls.append(renamed["tip"])
+            if len(calls) == 1:
+                old.append(member["tip"])
+                with open(self.env.path(land.QUEUE_RECORD), "w",
+                          encoding="utf-8") as record:
+                    record.write("{")
+                raise OSError("no space left")
+
+        with mock.patch.object(land, "move_queue_outcome",
+                               fails_and_spoils_the_queue):
+            code, out, err = self.eject_own_member()
+
+        self.assertEqual(code, 1)
+        self.assertNotIn("keeps its Reviewed-By trailers", err)
+        self.assertIn(
+            "land: the strip of the trailers was not undone: the queue's "
+            "file could not be read, so nothing was put back: the branch "
+            "is at %s, and the queue knew the commit as %s"
+            % (calls[0][:12], old[0][:12]), err)
+        self.assertEqual(git(self.lane, "rev-parse", "HEAD"), calls[0])
+
     def test_an_undo_of_a_strip_runs_under_the_queues_lock(self):
         # No admission may see the branch at the stripped id while the
         # queue knows the other one.
