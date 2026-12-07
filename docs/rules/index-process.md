@@ -199,12 +199,14 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/review-scope-of-a-row.md)
 - Every deciding review seat ends its report with a READ line naming each file
   and the line ranges it read, and a coordinator records the seat's verdict only
-  when that line covers the seat's scope (the whole delta, the whole branch diff
-  and the brief's indexes for a correctness or style seat; the changed rule
-  files, docs/philosophy.md and the changed hunks of the generated documents and
-  citing files for a rules seat); a verdict that falls short is not recorded and
-  the seat is run again (Main, 2026-12-07, row F1408: "seats repeatedly gave
-  verdicts after reading part of the diff").
+  when that line covers the seat's scope (for a correctness or style seat, the
+  whole delta since the last reviewed tip, the whole branch diff (for a
+  mechanical sweep the previous round read in full, only the delta since that
+  round) and the brief's indexes; for a rules seat, every changed rule file and
+  docs/philosophy.md in full, plus the changed hunks of the generated documents
+  and citing files); a verdict that falls short is not recorded and the seat is
+  run again (Main, 2026-12-07, row F1408: "seats repeatedly gave verdicts after
+  reading part of the diff").
   [process](/docs/rules/process/read-line-covers-scope.md)
 - Stop and report on any permission denial (russ, 2026-10-05).
   [process](/docs/rules/process/stop-on-denial.md)
