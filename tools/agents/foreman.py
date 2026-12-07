@@ -4785,13 +4785,14 @@ def lane_sandbox_writable_roots(lane, environ, out_dir):
     home = environ.get("HOME", os.path.expanduser("~"))
     main = admission_policy.main_checkout_of(lane)
     login = environ.get("CLAUDE_CONFIG_DIR")
-    return ([login] if login else []) + [
-            lane, main or default_main_repo(environ),
-            os.path.join(home, ".cache", "bazel"),
-            os.path.join(home, ".cache", "bazel-disk-cache"),
-            str(bazel_gate.LOCK_DIRECTORY), premerge.dashboard_dir(environ),
-            os.path.dirname(default_out_dir("-", environ)), out_dir] + [
-                os.path.join(home, d) for d in LANE_SANDBOX_RW_HOME_DIRS]
+    roots = [
+        lane, main or default_main_repo(environ),
+        os.path.join(home, ".cache", "bazel"),
+        os.path.join(home, ".cache", "bazel-disk-cache"),
+        str(bazel_gate.LOCK_DIRECTORY), premerge.dashboard_dir(environ),
+        os.path.dirname(default_out_dir("-", environ)), out_dir]
+    roots += [os.path.join(home, d) for d in LANE_SANDBOX_RW_HOME_DIRS]
+    return ([login] if login else []) + roots
 
 
 def sandbox_writable_refusal(path, roots):
