@@ -449,8 +449,9 @@ the authoritative model is
 `bazel query 'attr(testonly, 0, kind(cc_binary, //...))'`. The walk is
 `deps()` of each binary, a conservative superset of the actual link inputs.
 A label with no declared licence is a failure
-(declare it); a declared AGPL id is a failure, and so is a declared GPL id
-that the ledger below does not list, the only GPL id that needs no row being
+(declare it); a declared AGPL id is a failure, and so is a declared GPL or
+LGPL id that the ledger below does not list, the only GPL id that needs no
+row being
 `GPL-2.0 WITH Linux-syscall-note` (the kernel UAPI headers, included at
 compile time, never linked). GPL software that is used but not linked
 (xfstests, gawk, the libfuse tests) is declared in the table too, so the test
