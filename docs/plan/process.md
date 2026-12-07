@@ -4335,7 +4335,8 @@ first.
   fallback on exit 4 until the hooks are applied is fine"; a session has them
   applied only once it has restarted with them, which is the reading of step 4
   of the note, not Main's words). Once every one has restarted, that route
-  ends, and on exit 4 you say in your turn text that the message waits. That tell.py reaches every foreman by name is Main's too (Main,
+  ends, and on exit 4 you say in your turn text that the message waits.
+  That tell.py reaches every foreman by name is Main's too (Main,
   2026-11-24, row F1233: "The one-liner (that tell.py reaches every foreman by
   name) goes to Church through the rules seat"; the prompt, in the author's
   account: Dijkstra believed he could not reach Hamming or Erlang, since
