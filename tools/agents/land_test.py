@@ -3022,7 +3022,8 @@ class LandTest(LandFixture):
                          "1.2: the fake gate\n\n" + TRAILERS)
 
     def test_the_co_authored_by_trailer_stays_last(self):
-        # docs/rules/style/commit-body.md: the body ends with it.
+        # docs/rules/style/commit-body.md: the final trailer block includes
+        # it; land writes its own trailers ahead of it in that block.
         git(self.lane, "commit", "-q", "--amend", "-m",
             "1.2: the fake gate\n\nWhy.\n\n"
             "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>")

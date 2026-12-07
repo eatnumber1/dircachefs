@@ -33,9 +33,10 @@ Haiku clerk writes
 implementer `Claude Sonnet 5.5`. Other trailers may stand in that block
 before or after it, such as the `Claude-Session:` line the harness adds
 after it (row F1364). `.github/ci/commit_subjects.sh` requires the
-`Co-Authored-By` line in the final paragraph of an agent commit and
-accepts other trailers beside it, a `Claude-Session:` line at any width
-and any other within 72 columns.
+`Co-Authored-By` line in the final trailer block of an agent commit, as
+`git interpret-trailers --parse` reads it, and accepts other trailers
+beside it, a `Claude-Session:` line at any width and any other within 72
+columns unless it holds a URL.
 A commit that weakens a test carries a `Weakens:` trailer
 (docs/rules/process/test-weakening.md).
 The `Reviewed-By:` trailers of a step's tip are land's, built from the

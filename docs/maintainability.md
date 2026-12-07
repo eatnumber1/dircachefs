@@ -88,7 +88,7 @@ The honest short version.
   a check that is planned, not built (the section "Where `docs/style.md`
   and other documents run ahead of the tree" lists them).
 - **What is review only.** The rules about comments, naming, reachable
-  causes, one abstraction over variants, test-first, and the contract
+  causes, one abstraction over variants, the test-first quote, and the contract
   citations. The review is structured (a style reviewer on every diff, a
   findings ledger) and a plan step (25.39) aims to mechanize every remaining
   rule, but today these rules depend on a reviewer. Step 25.39 estimates
@@ -120,15 +120,15 @@ can tell a considered rule from an accident of the code.
 | Types over comments | "It's easy to ignore a comment. The compiler enforces types. Express it in the type system." (russ, 2026-10-17). Also: move logic to compile time where possible. | `docs/style.md` 1.4 and 1.1; steps 25.35, 25.36, 25.38 |
 | One way to do each thing | A change that adds a mechanism must say whether it subsumes an existing one and remove the old one in the same change. Prompted by a duplicate xattr-write path (russ, 2026-10-10). | `.claude/agents/dcfs-implementer.md`, `dcfs-investigator.md`, `dcfs-mechanical.md`, `dcfs-protocol.md` and `dcfs-reviewer.md` carry the text (the style reviewer's definition does not); `docs/style.md` 1.10 |
 | No unnecessary code | Every branch names an input, syscall answer or event that reaches it. Code for the impossible is false documentation; the alternative is a `RET_CHECK` naming the invariant. A surviving mutant blocks a merge. | `docs/style.md` 1.10a; step 25.13 |
-| No test-only code in production | A seam a test needs is a real feature with a production default. Zero "only used in tests" comments. Test code is in `*_test.cc` or `testonly/` targets marked `testonly = 1`. | `AGENTS.md`, "Tests"; `docs/style.md` section 8; steps 25.7, 25.7b |
-| Fakes, not mocks | Dependencies are injected and replaced by small hand-written fakes. Syscall fault injection uses link-time `-Wl,--wrap` fakes. | `AGENTS.md`, "Tests"; `docs/design.md`, "Syscall fault injection stays link-time"; `docs/style.md` section 2 |
+| No test-only code in production | A seam a test needs is a real feature with a production default. Zero "only used in tests" comments. Test code is in `*_test.cc` or `testonly/` targets marked `testonly = 1`. | `docs/style.md` section 8; steps 25.7, 25.7b |
+| Fakes, not mocks | Dependencies are injected and replaced by small hand-written fakes. Syscall fault injection uses link-time `-Wl,--wrap` fakes. | `docs/design.md`, "Syscall fault injection stays link-time"; `docs/style.md` section 2 |
 | No intentional crashes | No `CHECK`, `LOG(FATAL)`, `abort`, `exit` or `assert` in production. A violated invariant is a `RET_CHECK` that returns a Status. | `docs/style.md` 1.6b; step 25.9 |
 | Status everywhere | Every fallible call returns `absl::Status` or `StatusOr`; every syscall goes through a wrapper that makes the errno into a Status. | `docs/style.md` 1.5, 1.6; step 25.1 |
 | No retry loops, no timers | A failed operation is reported, not retried; code waits for the event, not for a duration. Both need russ's approval case by case. | `docs/style.md` 1.11, 1.12; `docs/plan/process.md`, "Timers"; `docs/plan/notes/retry-loops-2026-10-10.md` |
 | No backward compatibility before the first deployment | A removed option, format or behaviour is simply gone: no shim, deprecation message or migration. (The migration machinery is kept and tested.) | `docs/plan/process.md`, "Parallelism and budget" |
-| File names are bytes | A name, symlink target or xattr name is never text; it is escaped whenever it is printed. | `AGENTS.md`, "Code"; `docs/design.md`, "File names are bytes"; phase 9 |
-| Bounded memory | A request's working memory is O(1) in the size of the files and directories it touches. | `AGENTS.md`, "Code"; `docs/design.md`, "Bounded memory" |
-| Behave like the backing, only faster | For each operation, ask what the backing filesystem does over time and do that. A claim about what the backing, kernel or POSIX promises cites its source where it is written. | `AGENTS.md`, "Code"; `docs/design.md`, "Behave like the backing, only faster"; `docs/plan/process.md` step 5 |
+| File names are bytes | A name, symlink target or xattr name is never text; it is escaped whenever it is printed. | `docs/design.md`, "File names are bytes"; phase 9 |
+| Bounded memory | A request's working memory is O(1) in the size of the files and directories it touches. | `docs/design.md`, "Bounded memory" |
+| Behave like the backing, only faster | For each operation, ask what the backing filesystem does over time and do that. A claim about what the backing, kernel or POSIX promises cites its source where it is written. | `docs/design.md`, "Behave like the backing, only faster"; `docs/plan/process.md` step 5 |
 | Abseil Tips of the Week as guidance | All of abseil.io/tips is design guidance, ranked below `AGENTS.md`, `docs/style.md` and the Google style guide. A finding that rests on a tip cites its number and is advisory. | `docs/style.md`, "Precedence, and the Abseil Tips of the Week"; steps 25.8, 25.32 |
 | Submitted code obeys; working trees may do anything | A `sleep` or a `CHECK` to reproduce a bug is fine in a working tree; the checks refuse it in a commit. | `docs/style.md` 1.11 |
 

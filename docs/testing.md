@@ -219,7 +219,7 @@ to guide work (xfstests slow shards: `test/qemu/README.md`, "xfstests (Phase
 **Why.** dcfs needs root, `open_by_handle_at`, `FS_IOC_GETFSUUID` and FUSE
 passthrough, and many tests need control over the kernel (dm-flakey,
 dm-log-writes, fsfreeze, power cuts). So every dcfs test, unit tests included,
-boots a guest and runs there as root: `AGENTS.md`, "Tests"; `docs/design.md`,
+boots a guest and runs there as root: `docs/design.md`,
 "Everything runs in QEMU". No code path exists only so a test can run on the
 host. Checks that need neither root nor the kernel (the model checker,
 formatting, the gates' Python self-checks) run on the host.
