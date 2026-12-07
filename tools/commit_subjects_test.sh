@@ -193,7 +193,7 @@ More text after it.
 Claude-Session: https://claude.ai/code/session_x" \
   "missing Co-Authored-By trailer in the final trailer block:"\
 " abc1234 26.13: short"
-# A trailer other than Co-Authored-By and Claude-Session is held to 72
+# Being a trailer exempts only Co-Authored-By and Claude-Session from 72
 # columns.
 rejects_message "26.13: short" "Did the work.
 
