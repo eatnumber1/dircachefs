@@ -1449,8 +1449,8 @@ class StripNotUndone(StepFailed):
     """A strip of the trailers ended early and was not undone.
 
     Its branch could not be put back, or the queue's file could not say
-    whether it should be: the branch may not be at the commit the queue
-    knows.
+    whether it should be: the branch may not be at the commit it was at
+    before the strip.
     """
 
 
