@@ -1112,6 +1112,12 @@ history checks was revisited.
       has made, while the seat that has not read the code is the one the
       branch waits for. The cases are a table of facts git and the records
       hold, so the tool decides them; a foreman does not judge them by eye.
+   5. Findings are recorded per slice in `review-findings/`
+      ([`rule-track-review-findings`](/docs/rules/process/track-review-findings.md)).
+
+   Until 25.47's focused review passes land, the orchestrator runs the
+   three passes as separate dispatches.
+
 - **A verdict is recorded only when its READ line covers its scope** (Main's
   rule of 2026-12-07, row F1408). Every deciding review seat ends its report
   with a READ line that names each file it read and the line ranges it read.
@@ -1139,11 +1145,7 @@ history checks was revisited.
   verdict from its flags or a run directory and does not compare a report
   with a scope; until a check does (row F1408), the coordinator compares
   them by hand.
-   5. Findings are recorded per slice in `review-findings/`
-      ([`rule-track-review-findings`](/docs/rules/process/track-review-findings.md)).
 
-   Until 25.47's focused review passes land, the orchestrator runs the
-   three passes as separate dispatches.
 6. **Merge.** In the lane: rebase the step branch on `origin/main` and
    rerun the tests. Run `.github/ci/commit_subjects.sh origin/main..<branch>`
    in the lane (the CI subject gate; two pushed runs were lost to a
