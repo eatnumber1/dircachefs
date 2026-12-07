@@ -82,8 +82,11 @@ check_commit() {
   # git's own reading of the trailer block (git-interpret-trailers(1)): a
   # Co-Authored-By line counts only there.
   local trailers
-  trailers=$(printf '%s\n%s\n' "${subject}" "${body}" |
-    git interpret-trailers --parse --no-divider)
+  if ! trailers=$(printf '%s\n%s\n' "${subject}" "${body}" |
+    git interpret-trailers --parse --no-divider); then
+    echo "git interpret-trailers failed: ${hash} ${subject}" >&2
+    return 1
+  fi
   if [[ $'\n'"${trailers}" == *$'\n'Co-Authored-By:* ]]; then
     has_trailer=1
   fi
