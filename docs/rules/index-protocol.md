@@ -37,10 +37,11 @@ which indexes to read for which task.
 - Recovery rebuilds the state the previous run had (such as its dirty set, open
   files and written files' held descriptors), as far as dcfs can observe it, and
   from then on runs the normal code paths, minimizing branching; a recovery-only
-  branch that a change adds or changes from 2026-12-07 on states why that state
-  cannot be rebuilt (russ, 2026-12-07, row F1414: "reconstruct as much state as
-  possible and use normal code paths as much as possible. (e.g. minimize
-  branching)"). [design](/docs/rules/design/recovery-rebuilds-state.md)
+  branch that a change adds or changes from 2026-12-07 on (Church's reading of
+  russ's "Yes" to later recovery work) states why that state cannot be rebuilt
+  (russ, 2026-12-07, row F1414: "reconstruct as much state as possible and use
+  normal code paths as much as possible. (e.g. minimize branching)").
+  [design](/docs/rules/design/recovery-rebuilds-state.md)
 - FSYNC and FSYNCDIR are a file's sync points and run no syncfs; the periodic
   sync point runs syncfs (russ, 2026-10-18).
   [design](/docs/rules/design/sync-points.md)
