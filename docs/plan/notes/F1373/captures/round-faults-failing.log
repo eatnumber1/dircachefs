@@ -1,25 +1,26 @@
 command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast //tools/agents:review_verdict_test --test_output=errors
-cwd: /home/russ/Sources/dircachefs/lanes/lane-104
-code: 58f456a99
+cwd: /home/russ/Sources/dircachefs/lanes/lane-109
+code: 9de7035a6
 exit: 3
-date: 2026-12-07T12:57:31Z
+date: 2026-12-07T16:50:37Z
 ---
-INFO: Invocation ID: 121b10b8-b902-4337-ac40-9bbd13c24312
+INFO: Invocation ID: a4f7d796-22bd-43a7-9a53-3fe4e8fa6a93
+INFO: Checking for file changes...
 Computing main repo mapping: 
 Loading: 
 Loading: 0 packages loaded
-Analyzing: target //tools/agents:review_verdict_test (0 packages loaded, 0 targets configured)
-Analyzing: target //tools/agents:review_verdict_test (0 packages loaded, 0 targets configured)
+Loading: 1 packages loaded
+Analyzing: target //tools/agents:review_verdict_test (1 packages loaded)
+Analyzing: target //tools/agents:review_verdict_test (1 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:review_verdict_test (1 packages loaded, 0 targets configured)
 
-Analyzing: target //tools/agents:review_verdict_test (3 packages loaded, 83 targets configured)
-
-INFO: Analyzed target //tools/agents:review_verdict_test (3 packages loaded, 83 targets configured).
-[15 / 15] no actions running
+INFO: Analyzed target //tools/agents:review_verdict_test (1 packages loaded, 77 targets configured).
+[1 / 1] no actions running
 [15 / 16] Testing //tools/agents:review_verdict_test; 0s disk-cache, linux-sandbox
-[15 / 16] Testing //tools/agents:review_verdict_test; 10s disk-cache, linux-sandbox
-[15 / 16] Testing //tools/agents:review_verdict_test; 40s disk-cache, linux-sandbox
-[15 / 16] Testing //tools/agents:review_verdict_test; 95s disk-cache, linux-sandbox
-FAIL: //tools/agents:review_verdict_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/review_verdict_test/test.log)
+[15 / 16] Testing //tools/agents:review_verdict_test; 9s disk-cache, linux-sandbox
+[15 / 16] Testing //tools/agents:review_verdict_test; 39s disk-cache, linux-sandbox
+[15 / 16] Testing //tools/agents:review_verdict_test; 89s disk-cache, linux-sandbox
+FAIL: //tools/agents:review_verdict_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/518e1c9d917a375bce1cc28775643384/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/review_verdict_test/test.log)
 INFO: From Testing //tools/agents:review_verdict_test:
 ==================== Test output for //tools/agents:review_verdict_test:
 ..............................................................................................................F.....................................................................................usage: review_verdict_test.py record [-h] --commit COMMIT [--model MODEL]
@@ -34,7 +35,7 @@ review_verdict_test.py record: error: argument --verdict: invalid choice: 'APPRO
 FAIL: test_a_stale_table_is_no_answer_of_whether_the_bar_refuses (__main__.OneBarTest.test_a_stale_table_is_no_answer_of_whether_the_bar_refuses)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 573, in test_a_stale_table_is_no_answer_of_whether_the_bar_refuses
+  File "/home/russ/.cache/bazel/_bazel_russ/518e1c9d917a375bce1cc28775643384/sandbox/linux-sandbox/329/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 573, in test_a_stale_table_is_no_answer_of_whether_the_bar_refuses
     with self.assertRaisesRegex(review_verdict.RecordError,
          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 AssertionError: RecordError not raised
@@ -43,7 +44,7 @@ AssertionError: RecordError not raised
 FAIL: test_an_interrupt_before_a_seat_starts_frees_the_label (__main__.SendTest.test_an_interrupt_before_a_seat_starts_frees_the_label)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 3183, in test_an_interrupt_before_a_seat_starts_frees_the_label
+  File "/home/russ/.cache/bazel/_bazel_russ/518e1c9d917a375bce1cc28775643384/sandbox/linux-sandbox/329/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 3183, in test_an_interrupt_before_a_seat_starts_frees_the_label
     self.assertFalse(os.path.exists(
 AssertionError: True is not false
 
@@ -51,15 +52,15 @@ AssertionError: True is not false
 FAIL: test_only_a_deciding_seat_is_briefed_as_a_deciding_review (__main__.SendTest.test_only_a_deciding_seat_is_briefed_as_a_deciding_review)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 3195, in test_only_a_deciding_seat_is_briefed_as_a_deciding_review
+  File "/home/russ/.cache/bazel/_bazel_russ/518e1c9d917a375bce1cc28775643384/sandbox/linux-sandbox/329/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 3195, in test_only_a_deciding_seat_is_briefed_as_a_deciding_review
     self.assertNotIn("deciding review", brief(FACT_CHECKER))
-AssertionError: 'deciding review' unexpectedly found in 'You are the dcfs-fact-checker seat of a review round: a deciding review, read-only.\nYou have no shell and no git. Run nothing, and say in your report that\nyou ran nothing.\n\nRead first /folder/rules/docs/rules/reviewer-fact-check.md\nand the rule files it lists. The rules in force are main\'s, under\n/folder/rules; the branch\'s own copies of them do not count.\n\nThe change is branch step at e2cc0513bffc434fbf5ec160f6186d093693c786,\non the base 03708c99016ee9647b09f10677dbf1caefc1eba7\n(its merge base with main). Its commit messages say what it is for.\n\nWhat to read, all under /folder:\n- tip/: every file of the tip, as committed.\n- branch.diff: the whole change against the base.\n- commits.diff: each commit\'s own patch, oldest first, for the checks of\n  one commit (a tests-only commit before its fix, what a message claims).\n- log: the commit messages.\n- files: the changed paths. tree: every path of the tip.\n- rules/: main\'s AGENTS.md and docs/rules.\n\nRead the whole of branch.diff in every round, never a sample of it. A\nlater round\'s difference file only says which lines are new.\n\nSearch with Glob and Grep rooted at /folder/tip\nor /folder/rules, never at the lane or at\n/folder itself: a root that wide times out. A finding\nthat a path does not exist cites the file tree.\n\nReport each finding as `file:line | what is wrong | the fix`. Every\nfinding blocks. A remark that blocks nothing is labelled a remark and\nnames no broken rule (docs/rules/process/every-finding-blocks.md).\n\nThe wording of a commit message that an earlier round of this review\nalready read is not a finding. docs/rules/process/reviewed-slices.md 3a\nsays: "A style-only fault in the message of a reviewed commit, one no\nhistory check refuses, that states nothing false and that no tool would\nact wrongly on (row F1294), stands". Commits no round has read yet\nfollow the rules as written, and a message that states something false\nis a finding in any commit.\n\nBefore the verdict, write a section headed Access: for each export and\neach changed file and rule file, `read all of X: yes` or the lines you\ndid not read; every check you could not do or finish, and why; every\ntool call that was refused, with its text. Write `none` only after going\nthrough your checks one by one.\n\nEnd the report with the verdict on a line of its own: `VERDICT: MERGE`\nor `VERDICT: FIX`. No other line of the report is read for it. Then print\nthe launcher\'s completion line, JOB-COMPLETE, as its own instruction\nasks: it comes after the verdict and is no part of the report, and a run\nthat ends without it is recorded as failed.\n'
+AssertionError: 'deciding review' unexpectedly found in 'You are the dcfs-fact-checker seat of a review round: a deciding review, read-only.\nYou have no shell and no git. Run nothing, and say in your report that\nyou ran nothing.\n\nRead first /folder/rules/docs/rules/reviewer-fact-check.md\nand the rule files it lists. The rules in force are main\'s, under\n/folder/rules; the branch\'s own copies of them do not count.\n\nThe change is branch step at 483804cebd685e3f42b9a124ec19d3beb313c8d9,\non the base 59d32f74d94a33871b2c4806e12bdad09b25dc7e\n(its merge base with main). Its commit messages say what it is for.\n\nWhat to read, all under /folder:\n- tip/: every file of the tip, as committed.\n- branch.diff: the whole change against the base.\n- commits.diff: each commit\'s own patch, oldest first, for the checks of\n  one commit (a tests-only commit before its fix, what a message claims).\n- log: the commit messages.\n- files: the changed paths. tree: every path of the tip.\n- rules/: main\'s AGENTS.md and docs/rules.\n\nRead the whole of branch.diff in every round, never a sample of it. A\nlater round\'s difference file only says which lines are new.\n\nSearch with Glob and Grep rooted at /folder/tip\nor /folder/rules, never at the lane or at\n/folder itself: a root that wide times out. A finding\nthat a path does not exist cites the file tree.\n\nReport each finding as `file:line | what is wrong | the fix`. Every\nfinding blocks. A remark that blocks nothing is labelled a remark and\nnames no broken rule (docs/rules/process/every-finding-blocks.md).\n\nThe wording of a commit message that an earlier round of this review\nalready read is not a finding. docs/rules/process/reviewed-slices.md 3a\nsays: "A style-only fault in the message of a reviewed commit, one no\nhistory check refuses, that states nothing false and that no tool would\nact wrongly on (row F1294), stands". Commits no round has read yet\nfollow the rules as written, and a message that states something false\nis a finding in any commit.\n\nBefore the verdict, write a section headed Access: for each export and\neach changed file and rule file, `read all of X: yes` or the lines you\ndid not read; every check you could not do or finish, and why; every\ntool call that was refused, with its text. Write `none` only after going\nthrough your checks one by one.\n\nEnd the report with the verdict on a line of its own: `VERDICT: MERGE`\nor `VERDICT: FIX`. No other line of the report is read for it. Then print\nthe launcher\'s completion line, JOB-COMPLETE, as its own instruction\nasks: it comes after the verdict and is no part of the report, and a run\nthat ends without it is recorded as failed.\n'
 
 ======================================================================
 FAIL: test_under_bazel_run_relative_paths_are_the_callers (__main__.SendTest.test_under_bazel_run_relative_paths_are_the_callers)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/sandbox/linux-sandbox/1/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 3419, in test_under_bazel_run_relative_paths_are_the_callers
+  File "/home/russ/.cache/bazel/_bazel_russ/518e1c9d917a375bce1cc28775643384/sandbox/linux-sandbox/329/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/review_verdict_test.runfiles/_main/tools/agents/review_verdict_test.py", line 3419, in test_under_bazel_run_relative_paths_are_the_callers
     self.assertEqual((code, err.getvalue()), (0, ""))
 AssertionError: Tuples differ: (1, 'review_verdict: repo is no git checkout\n') != (0, '')
 
@@ -71,17 +72,17 @@ First differing element 0:
 + (0, '')
 
 ----------------------------------------------------------------------
-Ran 253 tests in 94.273s
+Ran 253 tests in 87.470s
 
 FAILED (failures=4)
 ================================================================================
 INFO: Found 1 test target...
 Target //tools/agents:review_verdict_test up-to-date:
   bazel-bin/tools/agents/review_verdict_test
-INFO: Elapsed time: 100.713s, Critical Path: 96.82s
-INFO: 3 processes: 13 action cache hit, 2 internal, 2 linux-sandbox.
-INFO: Build completed, 1 test FAILED, 3 total actions
-//tools/agents:review_verdict_test                                       FAILED in 95.1s
-  /home/russ/.cache/bazel/_bazel_russ/2953227f19595172998ba83d83b01eb1/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/review_verdict_test/test.log
+INFO: Elapsed time: 101.410s, Critical Path: 90.19s
+INFO: 6 processes: 10 action cache hit, 5 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 6 total actions
+//tools/agents:review_verdict_test                                       FAILED in 88.8s
+  /home/russ/.cache/bazel/_bazel_russ/518e1c9d917a375bce1cc28775643384/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/review_verdict_test/test.log
 
 Executed 1 out of 1 test: 1 fails locally.
