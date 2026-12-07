@@ -236,7 +236,8 @@ Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>"
 # A git that fails is reported as such, not as a missing trailer.
 fake_bin="${TEST_TMPDIR}/fake-git-bin"
 mkdir -p "${fake_bin}"
-printf '#!/bin/sh\nexit 1\n' >"${fake_bin}/git"
+# No interpreter line: bash runs a file without one as a script of its own.
+printf 'exit 1\n' >"${fake_bin}/git"
 chmod +x "${fake_bin}/git"
 if out=$(message "agents: short" "Did the work.
 
