@@ -166,7 +166,22 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
         `refs/keep/<branch>/`, and, as after a reword, no tracked text
         cites the hash of a commit the split rebuilds, and a standing
         FIXES-APPLIED on a rebuilt commit ends
-        (the author's reading, Church's, 2026-12-01).
+        (the author's reading, Church's, 2026-12-01). A capture's file
+        name and header keep the commit and tree the run was made on, held
+        by the keep ref: a capture is the one tracked text that may cite a
+        commit the split rebuilds, and the split never edits or renames one
+        ([evidence from
+        captures](/docs/rules/process/evidence-from-captures.md): made by
+        `tee`, never by hand). Evidence binds to the tree, not to the
+        commit hash: a capture whose `tree:` header equals the tree of a
+        commit at the new tip stands as that commit's evidence, and the
+        note that cites it says so, naming both the kept commit and the
+        rebuilt one; a capture whose tree is no commit's at the new tip,
+        such as the red run of a tests-only commit the split made, is run
+        again with `tee` at the new commit. The new tip then differs from
+        the old tip's tree only in those captures and the notes, never in
+        production or test code (Main's ruling of 2026-12-07 on row F1348,
+        row F1407).
       - A finding that an earlier commit's message is false, where no
         history check demands a reword, no rebase made it false and no tool
         would act wrongly on it, is
@@ -202,7 +217,9 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       matches by being empty in its place); and no line the change adds
       cites a hash (seven to forty hex digits) of an old commit that a
       reword or split the check accepted rebuilt, the old commits it
-      compared. Citing other commits kept under
+      compared, except in a capture's file name or header, and in a note
+      line that names a capture's kept commit beside its rebuilt one
+      (row F1407). Citing other commits kept under
       `refs/keep/<branch>/`, such as a mutant or a red that a note cites,
       or a rebase's old hashes, is allowed. Until it lands, and for the
       commits it names, reviewers enforce 3a; a reorder that also changes
