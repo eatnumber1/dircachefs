@@ -1,0 +1,514 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast //tools:test_first_test --test_output=errors
+cwd: /home/russ/Sources/dircachefs/lanes/lane-113
+code: 68a9489bf
+exit: 3
+date: 2026-12-07T14:16:32Z
+---
+INFO: Invocation ID: b21610a8-a320-4905-97de-b57f6f46c76d
+INFO: Checking for file changes...
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools:test_first_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools:test_first_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools:test_first_test (0 packages loaded, 192 targets configured).
+[10 / 182] [Prepa] Reticulating //test/qemu:mkmodules_bin build data [for tool]
+[325 / 329] Compiling tools/test_first_test.cc; 1s disk-cache, linux-sandbox
+[325 / 329] Compiling tools/test_first_test.cc; 12s disk-cache, linux-sandbox
+[326 / 329] [Prepa] Linking tools/test_first_test_bin
+[326 / 329] Linking tools/test_first_test_bin; 1s disk-cache, linux-sandbox
+[328 / 329] [Prepa] runfiles for //tools:test_first_test
+[329 / 330] Testing //tools:test_first_test; 1s disk-cache, local
+[329 / 330] Testing //tools:test_first_test; 7s disk-cache, local
+FAIL: //tools:test_first_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/470ea5809254531c3d7740719b9be4ae/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/test_first_test/test.log)
+INFO: From Testing //tools:test_first_test:
+==================== Test output for //tools:test_first_test:
+run-qemu.sh: guest timeout 60 s (TEST_TIMEOUT 60, TIMEOUT unset)
+boot: kernel 6.18.66-0-virt
+Running main() from gmock_main.cc
+[==========] Running 213 tests from 8 test suites.
+[----------] Global test environment set-up.
+[----------] 1 test from ReadBuildFileTest
+[ RUN      ] ReadBuildFileTest.AStatementWithoutANameIsNotARule
+[       OK ] ReadBuildFileTest.AStatementWithoutANameIsNotARule (0 ms)
+[----------] 1 test from ReadBuildFileTest (9 ms total)
+
+[----------] 5 tests from IsTestFileTest
+[ RUN      ] IsTestFileTest.RecognisesTests
+[       OK ] IsTestFileTest.RecognisesTests (0 ms)
+[ RUN      ] IsTestFileTest.RecognisesStarlarkTestsAndNothingElseStarlark
+[       OK ] IsTestFileTest.RecognisesStarlarkTestsAndNothingElseStarlark (0 ms)
+[ RUN      ] IsTestFileTest.RecognisesMatcherAndTidyFixtures
+[       OK ] IsTestFileTest.RecognisesMatcherAndTidyFixtures (0 ms)
+[ RUN      ] IsTestFileTest.RecognisesFormalModelCheckConfigurationsOnly
+[       OK ] IsTestFileTest.RecognisesFormalModelCheckConfigurationsOnly (0 ms)
+[ RUN      ] IsTestFileTest.RefusesCode
+[       OK ] IsTestFileTest.RefusesCode (0 ms)
+[----------] 5 tests from IsTestFileTest (45 ms total)
+
+[----------] 3 tests from ParseFailuresTest
+[ RUN      ] ParseFailuresTest.GoogleTestNamesOnceEach
+[       OK ] ParseFailuresTest.GoogleTestNamesOnceEach (0 ms)
+[ RUN      ] ParseFailuresTest.UnittestAndBazelSummary
+[       OK ] ParseFailuresTest.UnittestAndBazelSummary (0 ms)
+[ RUN      ] ParseFailuresTest.NothingFailedIsEmpty
+[       OK ] ParseFailuresTest.NothingFailedIsEmpty (0 ms)
+[----------] 3 tests from ParseFailuresTest (40 ms total)
+
+[----------] 149 tests from CheckTest
+[ RUN      ] CheckTest.AcceptsTestsThatFailFirstAndPassLast
+[       OK ] CheckTest.AcceptsTestsThatFailFirstAndPassLast (0 ms)
+[ RUN      ] CheckTest.RunsBazelWithTheCallersFlags
+[       OK ] CheckTest.RunsBazelWithTheCallersFlags (0 ms)
+[ RUN      ] CheckTest.RejectsTestsThatPassAtTheFirstCommit
+[       OK ] CheckTest.RejectsTestsThatPassAtTheFirstCommit (0 ms)
+[ RUN      ] CheckTest.RejectsTestsThatStillFailAtTheLastCommit
+[       OK ] CheckTest.RejectsTestsThatStillFailAtTheLastCommit (0 ms)
+[ RUN      ] CheckTest.ABuildFailureAtTheFirstCommitCountsAsFailingAndIsLabelled
+[       OK ] CheckTest.ABuildFailureAtTheFirstCommitCountsAsFailingAndIsLabelled (0 ms)
+[ RUN      ] CheckTest.AnOwnerThatTimedOutIsRefusedWhileAnotherOwnerFailed
+[       OK ] CheckTest.AnOwnerThatTimedOutIsRefusedWhileAnotherOwnerFailed (0 ms)
+[ RUN      ] CheckTest.AnOwnerWithNoStatusIsRefusedWhileAnotherOwnerFailed
+[       OK ] CheckTest.AnOwnerWithNoStatusIsRefusedWhileAnotherOwnerFailed (0 ms)
+[ RUN      ] CheckTest.OwnersThatAllFailedAreAccepted
+[       OK ] CheckTest.OwnersThatAllFailedAreAccepted (0 ms)
+[ RUN      ] CheckTest.ABuildFailureNamingTheTestFileAcceptsEveryOwner
+[       OK ] CheckTest.ABuildFailureNamingTheTestFileAcceptsEveryOwner (0 ms)
+[ RUN      ] CheckTest.RejectsAFirstCommitThatTouchesCode
+[       OK ] CheckTest.RejectsAFirstCommitThatTouchesCode (0 ms)
+[ RUN      ] CheckTest.AcceptsAFailingCaptureAndTheChangesOwnRowBesideTheTests
+[       OK ] CheckTest.AcceptsAFailingCaptureAndTheChangesOwnRowBesideTheTests (0 ms)
+[ RUN      ] CheckTest.RejectsACaptureWhoseHeaderRecordsNoFailure
+[       OK ] CheckTest.RejectsACaptureWhoseHeaderRecordsNoFailure (0 ms)
+[ RUN      ] CheckTest.RejectsACaptureWhoseHeaderHasNoReadableExitStatus
+[       OK ] CheckTest.RejectsACaptureWhoseHeaderHasNoReadableExitStatus (0 ms)
+[ RUN      ] CheckTest.RejectsAPathThatIsNoFileOfANotesCaptures
+[       OK ] CheckTest.RejectsAPathThatIsNoFileOfANotesCaptures (0 ms)
+[ RUN      ] CheckTest.RejectsALogOutsideACapturesDirectory
+[       OK ] CheckTest.RejectsALogOutsideACapturesDirectory (0 ms)
+[ RUN      ] CheckTest.RejectsTheRowOfAnotherChange
+[       OK ] CheckTest.RejectsTheRowOfAnotherChange (0 ms)
+[ RUN      ] CheckTest.RejectsARowWhenTheSubjectNamesNone
+[       OK ] CheckTest.RejectsARowWhenTheSubjectNamesNone (0 ms)
+[ RUN      ] CheckTest.RejectsARowWhoseNameIsNoFollowUpNumber
+[       OK ] CheckTest.RejectsARowWhoseNameIsNoFollowUpNumber (0 ms)
+[ RUN      ] CheckTest.AcceptsTheRowASubjectNamesAfterItsKind
+[       OK ] CheckTest.AcceptsTheRowASubjectNamesAfterItsKind (6 ms)
+[ RUN      ] CheckTest.RejectsARowAfterAKindThatOwnsNoRow
+tools/test_first_test.cc:819: Failure
+Value of: report.reasons
+Expected: has 1 element that has substring "nor the row its subject names as its owner"
+  Actual: { "the first commit touches docs/plan/followups/F12.tsv, which is not a test file (nor a capture whose header records a failure, nor the row its subject starts with)" }, whose element #0 ("the first commit touches docs/plan/followups/F12.tsv, which is not a test file (nor a capture whose header records a failure, nor the row its subject starts with)") has no substring "nor the row its subject names as its owner"
+
+[  FAILED  ] CheckTest.RejectsARowAfterAKindThatOwnsNoRow (42 ms)
+[ RUN      ] CheckTest.RejectsADeletedCaptureAndADeletedRow
+[       OK ] CheckTest.RejectsADeletedCaptureAndADeletedRow (0 ms)
+[ RUN      ] CheckTest.RejectsAFirstCommitOfEvidenceAlone
+[       OK ] CheckTest.RejectsAFirstCommitOfEvidenceAlone (0 ms)
+[ RUN      ] CheckTest.RejectsAFirstCommitWithNoFiles
+[       OK ] CheckTest.RejectsAFirstCommitWithNoFiles (0 ms)
+[ RUN      ] CheckTest.RejectsTestFilesNoTestTargetOwns
+[       OK ] CheckTest.RejectsTestFilesNoTestTargetOwns (0 ms)
+[ RUN      ] CheckTest.TestFilesAtTheRepositoryRootAreInPackageRoot
+[       OK ] CheckTest.TestFilesAtTheRepositoryRootAreInPackageRoot (0 ms)
+[ RUN      ] CheckTest.RefusesADirtyTreeBeforeTouchingGit
+[       OK ] CheckTest.RefusesADirtyTreeBeforeTouchingGit (0 ms)
+[ RUN      ] CheckTest.NoCommandToRunBazelIsNoVerdictAndRunsNothing
+[       OK ] CheckTest.NoCommandToRunBazelIsNoVerdictAndRunsNothing (0 ms)
+[ RUN      ] CheckTest.RefusesAFirstCommitThatIsNotAnAncestorOfTheLast
+[       OK ] CheckTest.RefusesAFirstCommitThatIsNotAnAncestorOfTheLast (0 ms)
+[ RUN      ] CheckTest.RestoresTheStartingCommitWhenDetached
+[       OK ] CheckTest.RestoresTheStartingCommitWhenDetached (0 ms)
+[ RUN      ] CheckTest.RestoresTheStartingBranchWhenBazelItselfBreaks
+[       OK ] CheckTest.RestoresTheStartingBranchWhenBazelItselfBreaks (0 ms)
+[ RUN      ] CheckTest.ATargetThatPassesWhileAnotherFailsIsReportedNotRejected
+[       OK ] CheckTest.ATargetThatPassesWhileAnotherFailsIsReportedNotRejected (0 ms)
+[ RUN      ] CheckTest.AnIncompatibleOwnerIsSkippedNamedAndTheRestJudged
+[       OK ] CheckTest.AnIncompatibleOwnerIsSkippedNamedAndTheRestJudged (1 ms)
+[ RUN      ] CheckTest.ASliceWhoseEveryOwnerIsIncompatibleIsRejectedNamingThem
+[       OK ] CheckTest.ASliceWhoseEveryOwnerIsIncompatibleIsRejectedNamingThem (0 ms)
+[ RUN      ] CheckTest.AnAnalysisErrorOfAnotherReasonBesideASkipIsStillAFailure
+[       OK ] CheckTest.AnAnalysisErrorOfAnotherReasonBesideASkipIsStillAFailure (0 ms)
+[ RUN      ] CheckTest.ANoticeWithTheErrorPrefixIsASkipToo
+[       OK ] CheckTest.ANoticeWithTheErrorPrefixIsASkipToo (0 ms)
+[ RUN      ] CheckTest.ANoticeThatNamesNoLabelIsNotASkip
+[       OK ] CheckTest.ANoticeThatNamesNoLabelIsNotASkip (0 ms)
+[ RUN      ] CheckTest.ATargetThatFailedToBuildBesideASkipIsStillABuildFailure
+[       OK ] CheckTest.ATargetThatFailedToBuildBesideASkipIsStillABuildFailure (1 ms)
+[ RUN      ] CheckTest.ATargetLineWithoutTheNoticeIsNotASkip
+[       OK ] CheckTest.ATargetLineWithoutTheNoticeIsNotASkip (1 ms)
+[ RUN      ] CheckTest.ANoticeNamingAnExternalTargetIsASkip
+[       OK ] CheckTest.ANoticeNamingAnExternalTargetIsASkip (0 ms)
+[ RUN      ] CheckTest.ATargetNamedByTwoNoticesIsSkippedOnce
+[       OK ] CheckTest.ATargetNamedByTwoNoticesIsSkippedOnce (0 ms)
+[ RUN      ] CheckTest.AnExternalTargetThatFailedToBuildBesideASkipIsABuildFailure
+[       OK ] CheckTest.AnExternalTargetThatFailedToBuildBesideASkipIsABuildFailure (0 ms)
+[ RUN      ] CheckTest.ATargetWithNoStatusBesideASkipIsABuildFailure
+[       OK ] CheckTest.ATargetWithNoStatusBesideASkipIsABuildFailure (0 ms)
+[ RUN      ] CheckTest.TheSkippedTargetsOwnBuildLineIsNotAnotherTargetFailing
+[       OK ] CheckTest.TheSkippedTargetsOwnBuildLineIsNotAnotherTargetFailing (1 ms)
+[ RUN      ] CheckTest.OtherSummaryLinesDoNotHideATargetWithNoStatusBesideASkip
+[       OK ] CheckTest.OtherSummaryLinesDoNotHideATargetWithNoStatusBesideASkip (0 ms)
+[ RUN      ] CheckTest.SummaryLinesOfOtherWordsAloneBesideASkipJudgeTheTests
+[       OK ] CheckTest.SummaryLinesOfOtherWordsAloneBesideASkipJudgeTheTests (0 ms)
+[ RUN      ] CheckTest.ASkipBesideATestFailureKeepsTheTestsFailedOutcome
+[       OK ] CheckTest.ASkipBesideATestFailureKeepsTheTestsFailedOutcome (0 ms)
+[ RUN      ] CheckTest.AnOwnerSkippedAtTheLastCommitIsRejectedNamingIt
+[       OK ] CheckTest.AnOwnerSkippedAtTheLastCommitIsRejectedNamingIt (0 ms)
+[ RUN      ] CheckTest.EveryTargetSkippedAtTheLastCommitIsRejected
+[       OK ] CheckTest.EveryTargetSkippedAtTheLastCommitIsRejected (1 ms)
+[ RUN      ] CheckTest.ASkippedOwnerTheSliceOwnsIsRefusedNamingIt
+[       OK ] CheckTest.ASkippedOwnerTheSliceOwnsIsRefusedNamingIt (0 ms)
+[ RUN      ] CheckTest.AnAnalysisErrorOfAnOwnerThatIsNotIncompatibleIsNotASkip
+[       OK ] CheckTest.AnAnalysisErrorOfAnOwnerThatIsNotIncompatibleIsNotASkip (0 ms)
+[ RUN      ] CheckTest.RejectsATargetWhoseOwnSourceChangedAndStillPasses
+[       OK ] CheckTest.RejectsATargetWhoseOwnSourceChangedAndStillPasses (0 ms)
+[ RUN      ] CheckTest.ATestThatOnlyReadsTheChangedSourceAsDataMayPass
+[       OK ] CheckTest.ATestThatOnlyReadsTheChangedSourceAsDataMayPass (0 ms)
+[ RUN      ] CheckTest.ATestWithTheChangedFileInItsSrcsMustFailEvenBesideALintTest
+[       OK ] CheckTest.ATestWithTheChangedFileInItsSrcsMustFailEvenBesideALintTest (0 ms)
+[ RUN      ] CheckTest.StartsNoBazelButBazelTest
+[       OK ] CheckTest.StartsNoBazelButBazelTest (0 ms)
+[ RUN      ] CheckTest.ABuildFailureNamingNeitherATestFileNorATargetIsRefused
+[       OK ] CheckTest.ABuildFailureNamingNeitherATestFileNorATargetIsRefused (0 ms)
+[ RUN      ] CheckTest.TheReportQuotesTheBuildErrorsForTheReviewerToConfirm
+[       OK ] CheckTest.TheReportQuotesTheBuildErrorsForTheReviewerToConfirm (0 ms)
+[ RUN      ] CheckTest.RejectsABuildFileThatAddsAProductionLibrary
+[       OK ] CheckTest.RejectsABuildFileThatAddsAProductionLibrary (0 ms)
+[ RUN      ] CheckTest.ABuildFileNewAtTheFirstCommitHasNothingToCompareWith
+[       OK ] CheckTest.ABuildFileNewAtTheFirstCommitHasNothingToCompareWith (0 ms)
+[ RUN      ] CheckTest.ATestsFirstCommitMayAddAFilegroupOnlyTestsUse
+[       OK ] CheckTest.ATestsFirstCommitMayAddAFilegroupOnlyTestsUse (9 ms)
+[ RUN      ] CheckTest.ANewFilegroupAProductionRuleUsesIsRefused
+[       OK ] CheckTest.ANewFilegroupAProductionRuleUsesIsRefused (1 ms)
+[ RUN      ] CheckTest.ATestonlyFilegroupNeedsNoQueryOfItsUsers
+[       OK ] CheckTest.ATestonlyFilegroupNeedsNoQueryOfItsUsers (0 ms)
+[ RUN      ] CheckTest.BuildozerReadsTheTreeOfEachCommitAndRunsNoEditingCommand
+[       OK ] CheckTest.BuildozerReadsTheTreeOfEachCommitAndRunsNoEditingCommand (0 ms)
+[ RUN      ] CheckTest.TheCallersBuildozerIsTheOneRun
+[       OK ] CheckTest.TheCallersBuildozerIsTheOneRun (0 ms)
+[ RUN      ] CheckTest.RejectsACommitThatOnlyChangesABuildFile
+[       OK ] CheckTest.RejectsACommitThatOnlyChangesABuildFile (0 ms)
+[ RUN      ] CheckTest.ADeletedTestFileIsNotQueried
+[       OK ] CheckTest.ADeletedTestFileIsNotQueried (0 ms)
+[ RUN      ] CheckTest.ACommitThatOnlyChangesAMatcherFixtureIsTestsOnly
+[       OK ] CheckTest.ACommitThatOnlyChangesAMatcherFixtureIsTestsOnly (0 ms)
+[ RUN      ] CheckTest.ACommitThatOnlyDeletesTestsIsRejected
+[       OK ] CheckTest.ACommitThatOnlyDeletesTestsIsRejected (0 ms)
+[ RUN      ] CheckTest.ATestThatDoesNotReadTheChangedFileIsNoOwner
+[       OK ] CheckTest.ATestThatDoesNotReadTheChangedFileIsNoOwner (0 ms)
+[ RUN      ] CheckTest.ABuildErrorNamingAnotherTargetWithTheSamePrefixIsRefused
+[       OK ] CheckTest.ABuildErrorNamingAnotherTargetWithTheSamePrefixIsRefused (1 ms)
+[ RUN      ] CheckTest.ABuildErrorNamingAnotherFileWithTheSameNameInsideIsRefused
+[       OK ] CheckTest.ABuildErrorNamingAnotherFileWithTheSameNameInsideIsRefused (0 ms)
+[ RUN      ] CheckTest.ANewTargetOwnsTheNewFilesItReadsAndMustFailFirst
+[       OK ] CheckTest.ANewTargetOwnsTheNewFilesItReadsAndMustFailFirst (0 ms)
+[ RUN      ] CheckTest.ANewTargetThatPassesAtTheFirstCommitIsRefused
+[       OK ] CheckTest.ANewTargetThatPassesAtTheFirstCommitIsRefused (0 ms)
+[ RUN      ] CheckTest.ANewTargetWhoseBuildFailureNamesNothingOfTheSliceIsRefused
+[       OK ] CheckTest.ANewTargetWhoseBuildFailureNamesNothingOfTheSliceIsRefused (0 ms)
+[ RUN      ] CheckTest.ANewTargetThatFailsToBuildNamingItAtTheFirstCommitIsAccepted
+[       OK ] CheckTest.ANewTargetThatFailsToBuildNamingItAtTheFirstCommitIsAccepted (0 ms)
+[ RUN      ] CheckTest.ABuildErrorAtTheLinesOfANewTargetNamesTheTarget
+[       OK ] CheckTest.ABuildErrorAtTheLinesOfANewTargetNamesTheTarget (1 ms)
+[ RUN      ] CheckTest.ABuildErrorAtAnotherLineOfTheBuildFileIsRefused
+[       OK ] CheckTest.ABuildErrorAtAnotherLineOfTheBuildFileIsRefused (1 ms)
+[ RUN      ] CheckTest.AManualHelperThatReadsANewFileIsNotAnOwner
+[       OK ] CheckTest.AManualHelperThatReadsANewFileIsNotAnOwner (2 ms)
+[ RUN      ] CheckTest.AManualTargetWhoseSrcsNameASliceTestSourceIsAnOwner
+[       OK ] CheckTest.AManualTargetWhoseSrcsNameASliceTestSourceIsAnOwner (1 ms)
+[ RUN      ] CheckTest.ATestNamedManualIsAnOwner
+[       OK ] CheckTest.ATestNamedManualIsAnOwner (1 ms)
+[ RUN      ] CheckTest.ATestWithACommentThatSaysManualIsAnOwner
+[       OK ] CheckTest.ATestWithACommentThatSaysManualIsAnOwner (1 ms)
+[ RUN      ] CheckTest.ATestWithOtherTagsThanManualIsAnOwner
+[       OK ] CheckTest.ATestWithOtherTagsThanManualIsAnOwner (1 ms)
+[ RUN      ] CheckTest.AHelperTaggedManualWithSingleQuotesIsNotAnOwner
+[       OK ] CheckTest.AHelperTaggedManualWithSingleQuotesIsNotAnOwner (1 ms)
+[ RUN      ] CheckTest.ASliceWhoseOnlyNewTestIsAManualHelperHasNoOwner
+[       OK ] CheckTest.ASliceWhoseOnlyNewTestIsAManualHelperHasNoOwner (1 ms)
+[ RUN      ] CheckTest.ANewTargetThatReadsNoChangedFileLeavesAnOrphanOwnerless
+[       OK ] CheckTest.ANewTargetThatReadsNoChangedFileLeavesAnOrphanOwnerless (0 ms)
+[ RUN      ] CheckTest.ANewTargetThatOnlyMentionsAFileInArgsOrTagsIsNoOwner
+[       OK ] CheckTest.ANewTargetThatOnlyMentionsAFileInArgsOrTagsIsNoOwner (14 ms)
+[ RUN      ] CheckTest.ANewTargetOwnsTheFileItsSrcsAndConfigNameByLabelOrPath
+[       OK ] CheckTest.ANewTargetOwnsTheFileItsSrcsAndConfigNameByLabelOrPath (4 ms)
+[ RUN      ] CheckTest.ANewTraceTestOwnsTheFileItsLogNames
+[       OK ] CheckTest.ANewTraceTestOwnsTheFileItsLogNames (1 ms)
+[ RUN      ] CheckTest.ANewTestBesideAnUnchangedComprehensionIsJudged
+[       OK ] CheckTest.ANewTestBesideAnUnchangedComprehensionIsJudged (1 ms)
+[ RUN      ] CheckTest.CallsThatMakeNoRulesHideNone
+[       OK ] CheckTest.CallsThatMakeNoRulesHideNone (1 ms)
+[ RUN      ] CheckTest.ImplicitTargetLabelsInNewTestsNameTheirPackagesBasename
+[       OK ] CheckTest.ImplicitTargetLabelsInNewTestsNameTheirPackagesBasename (2 ms)
+[ RUN      ] CheckTest.EmptyOrUnevaluatedFileAttributesNameNoFiles
+[       OK ] CheckTest.EmptyOrUnevaluatedFileAttributesNameNoFiles (1 ms)
+[ RUN      ] CheckTest.UnevaluatedTagsDoNotProveThatANewTestIsManual
+[       OK ] CheckTest.UnevaluatedTagsDoNotProveThatANewTestIsManual (0 ms)
+[ RUN      ] CheckTest.ANewTestAtTheRepositoryRootOwnsItsSource
+[       OK ] CheckTest.ANewTestAtTheRepositoryRootOwnsItsSource (0 ms)
+[ RUN      ] CheckTest.ANewTestThatPassedIsNotCreditedForAnotherTargetsBuildError
+[       OK ] CheckTest.ANewTestThatPassedIsNotCreditedForAnotherTargetsBuildError (0 ms)
+[ RUN      ] CheckTest.AStarlarkSliceRunsItsNewTargetMainsGraphLacks
+[       OK ] CheckTest.AStarlarkSliceRunsItsNewTargetMainsGraphLacks (0 ms)
+[ RUN      ] CheckTest.ANewTargetThatTimedOutIsRefusedWhileAnotherNewOneFailed
+[       OK ] CheckTest.ANewTargetThatTimedOutIsRefusedWhileAnotherNewOneFailed (1 ms)
+[ RUN      ] CheckTest.NewTargetsWithNoStatusOrNotRunAreRefusedByName
+[       OK ] CheckTest.NewTargetsWithNoStatusOrNotRunAreRefusedByName (2 ms)
+[ RUN      ] CheckTest.ABuildErrorNamingASiblingsFileDoesNotFailATargetThatDidNotRun
+[       OK ] CheckTest.ABuildErrorNamingASiblingsFileDoesNotFailATargetThatDidNotRun (1 ms)
+[ RUN      ] CheckTest.ANewTargetThatFailedToBuildAmongRunTestsIsRefused
+[       OK ] CheckTest.ANewTargetThatFailedToBuildAmongRunTestsIsRefused (1 ms)
+[ RUN      ] CheckTest.ABuildErrorNamingTheTargetAcceptsItAndNamingNothingRefusesIt
+[       OK ] CheckTest.ABuildErrorNamingTheTargetAcceptsItAndNamingNothingRefusesIt (2 ms)
+[ RUN      ] CheckTest.ABuildErrorAtTheSameLineOfAnotherPackagesBuildFileIsRefused
+[       OK ] CheckTest.ABuildErrorAtTheSameLineOfAnotherPackagesBuildFileIsRefused (0 ms)
+[ RUN      ] CheckTest.ATestFileNoTargetReadsStaysOwnerlessBesideOtherBuildChanges
+[       OK ] CheckTest.ATestFileNoTargetReadsStaysOwnerlessBesideOtherBuildChanges (0 ms)
+[ RUN      ] CheckTest.AStarlarkTestSliceWhoseNewTestFailsFirstIsAccepted
+[       OK ] CheckTest.AStarlarkTestSliceWhoseNewTestFailsFirstIsAccepted (1 ms)
+[ RUN      ] CheckTest.ASkippedOwnerOfAStarlarkSliceIsDroppedFromTheTargets
+[       OK ] CheckTest.ASkippedOwnerOfAStarlarkSliceIsDroppedFromTheTargets (0 ms)
+[ RUN      ] CheckTest.ASkippedChangedTestOfAStarlarkSliceIsRefusedNamingIt
+[       OK ] CheckTest.ASkippedChangedTestOfAStarlarkSliceIsRefusedNamingIt (0 ms)
+[ RUN      ] CheckTest.AStarlarkTestFileIsOwnedByTheTestsOfEveryPackageLoadingIt
+[       OK ] CheckTest.AStarlarkTestFileIsOwnedByTheTestsOfEveryPackageLoadingIt (1 ms)
+[ RUN      ] CheckTest.StarlarkAndOtherTestFilesAreOwnedTogether
+[       OK ] CheckTest.StarlarkAndOtherTestFilesAreOwnedTogether (1 ms)
+[ RUN      ] CheckTest.AnyStarlarkFileThatIsATestFileIsOwnedByItsLoaders
+[       OK ] CheckTest.AnyStarlarkFileThatIsATestFileIsOwnedByItsLoaders (2 ms)
+[ RUN      ] CheckTest.AStarlarkFileLoadedByNoPackageHasNoOwner
+[       OK ] CheckTest.AStarlarkFileLoadedByNoPackageHasNoOwner (1 ms)
+[ RUN      ] CheckTest.AFailureOfALoaderTestTheSliceDoesNotAddIsNotCredited
+[       OK ] CheckTest.AFailureOfALoaderTestTheSliceDoesNotAddIsNotCredited (1 ms)
+[ RUN      ] CheckTest.AStarlarkTestThatPassesAtTheFirstCommitIsRefused
+[       OK ] CheckTest.AStarlarkTestThatPassesAtTheFirstCommitIsRefused (2 ms)
+[ RUN      ] CheckTest.ATestOfAPackageWhoseBuildFileDidNotChangeIsNotCredited
+[       OK ] CheckTest.ATestOfAPackageWhoseBuildFileDidNotChangeIsNotCredited (1 ms)
+[ RUN      ] CheckTest.ATestWhoseNameOnlyBoundsAChangedStatementsNameIsNotCredited
+[       OK ] CheckTest.ATestWhoseNameOnlyBoundsAChangedStatementsNameIsNotCredited (1 ms)
+[ RUN      ] CheckTest.AFailureOfATestAMacroTheSliceTouchesGeneratesIsCredited
+[       OK ] CheckTest.AFailureOfATestAMacroTheSliceTouchesGeneratesIsCredited (1 ms)
+[ RUN      ] CheckTest.ATestWhoseNameOnlyStartsLikeATouchedStatementIsNotCredited
+[       OK ] CheckTest.ATestWhoseNameOnlyStartsLikeATouchedStatementIsNotCredited (1 ms)
+[ RUN      ] CheckTest.AStatementOfThePackageNamedLikeAGeneratedTestIsNotCredited
+[       OK ] CheckTest.AStatementOfThePackageNamedLikeAGeneratedTestIsNotCredited (0 ms)
+[ RUN      ] CheckTest.ATestAnUntouchedMacroStatementMakesIsNotCreditedToATouchedOne
+[       OK ] CheckTest.ATestAnUntouchedMacroStatementMakesIsNotCreditedToATouchedOne (1 ms)
+[ RUN      ] CheckTest.AFailureOfAnExternalTargetIsNotCreditedToATouchedStatement
+[       OK ] CheckTest.AFailureOfAnExternalTargetIsNotCreditedToATouchedStatement (0 ms)
+[ RUN      ] CheckTest.ATestWhoseNameDoesNotStartWithATouchedStatementIsNotCredited
+[       OK ] CheckTest.ATestWhoseNameDoesNotStartWithATouchedStatementIsNotCredited (1 ms)
+[ RUN      ] CheckTest.AFailureInAnotherPackageIsNotCreditedToATouchedStatement
+[       OK ] CheckTest.AFailureInAnotherPackageIsNotCreditedToATouchedStatement (0 ms)
+[ RUN      ] CheckTest.AMacroTheSliceTouchesWhoseGeneratedTestsAllPassIsRefused
+[       OK ] CheckTest.AMacroTheSliceTouchesWhoseGeneratedTestsAllPassIsRefused (1 ms)
+[ RUN      ] CheckTest.ABuildFileOfAPackageThatDoesNotLoadIsReviewedAtTheFirstCommit
+[       OK ] CheckTest.ABuildFileOfAPackageThatDoesNotLoadIsReviewedAtTheFirstCommit (1 ms)
+[ RUN      ] CheckTest.ATestThatOnlyMovedWithTheLinesAboveItIsNotCredited
+[       OK ] CheckTest.ATestThatOnlyMovedWithTheLinesAboveItIsNotCredited (1 ms)
+[ RUN      ] CheckTest.AStatementTheSliceLeftAloneIsNotCredited
+[       OK ] CheckTest.AStatementTheSliceLeftAloneIsNotCredited (0 ms)
+[ RUN      ] CheckTest.ATouchedTestThatPassesWhileAnotherTouchedTestFailsIsRefused
+[       OK ] CheckTest.ATouchedTestThatPassesWhileAnotherTouchedTestFailsIsRefused (1 ms)
+[ RUN      ] CheckTest.AnOwnTargetThatTimedOutIsRefusedWhileAnotherOneFailed
+[       OK ] CheckTest.AnOwnTargetThatTimedOutIsRefusedWhileAnotherOneFailed (1 ms)
+[ RUN      ] CheckTest.OwnTargetsThatFailedToBuildOrWereNotRunAreRefusedByName
+[       OK ] CheckTest.OwnTargetsThatFailedToBuildOrWereNotRunAreRefusedByName (1 ms)
+[ RUN      ] CheckTest.ATimeoutDoesNotCreditATest
+[       OK ] CheckTest.ATimeoutDoesNotCreditATest (0 ms)
+[ RUN      ] CheckTest.AFailureToBuildDoesNotCreditATest
+[       OK ] CheckTest.AFailureToBuildDoesNotCreditATest (0 ms)
+[ RUN      ] CheckTest.ADeletedStarlarkTestFileIsRefused
+[       OK ] CheckTest.ADeletedStarlarkTestFileIsRefused (0 ms)
+[ RUN      ] CheckTest.ABuildErrorNamingAnUnrelatedLoaderTestIsRefused
+[       OK ] CheckTest.ABuildErrorNamingAnUnrelatedLoaderTestIsRefused (0 ms)
+[ RUN      ] CheckTest.ABuildErrorNamingALongerTargetOfTheSliceIsRefused
+[       OK ] CheckTest.ABuildErrorNamingALongerTargetOfTheSliceIsRefused (1 ms)
+[ RUN      ] CheckTest.LoadsAreFollowedThroughStarlarkFilesAndRelativeLabels
+[       OK ] CheckTest.LoadsAreFollowedThroughStarlarkFilesAndRelativeLabels (2 ms)
+[ RUN      ] CheckTest.RootRelativeLoadsAndUnusableLoadLabelsAreDistinguished
+[       OK ] CheckTest.RootRelativeLoadsAndUnusableLoadLabelsAreDistinguished (1 ms)
+[ RUN      ] CheckTest.AMixedSliceCreditsANewDataReaderOutsideTheLoadingPackages
+[       OK ] CheckTest.AMixedSliceCreditsANewDataReaderOutsideTheLoadingPackages (1 ms)
+[ RUN      ] CheckTest.ACommentBetweenRulesDoesNotCreditTheRuleAbove
+[       OK ] CheckTest.ACommentBetweenRulesDoesNotCreditTheRuleAbove (1 ms)
+[ RUN      ] CheckTest.AnAssignmentBetweenRulesDoesNotCreditTheRuleAbove
+[       OK ] CheckTest.AnAssignmentBetweenRulesDoesNotCreditTheRuleAbove (1 ms)
+[ RUN      ] CheckTest.ADeletionBetweenRulesDoesNotCreditTheRuleAbove
+[       OK ] CheckTest.ADeletionBetweenRulesDoesNotCreditTheRuleAbove (0 ms)
+[ RUN      ] CheckTest.AnEditAfterTheLastRuleDoesNotCreditIt
+[       OK ] CheckTest.AnEditAfterTheLastRuleDoesNotCreditIt (0 ms)
+[ RUN      ] CheckTest.ABlankLineBetweenRulesDoesNotCreditTheRuleAbove
+[       OK ] CheckTest.ABlankLineBetweenRulesDoesNotCreditTheRuleAbove (0 ms)
+[ RUN      ] CheckTest.ACommentInsideTheStatementDoesNotCreditIt
+[       OK ] CheckTest.ACommentInsideTheStatementDoesNotCreditIt (1 ms)
+[ RUN      ] CheckTest.ADeletionInsideTheStatementCreditsIt
+[       OK ] CheckTest.ADeletionInsideTheStatementCreditsIt (0 ms)
+[ RUN      ] CheckTest.AChangedLineInsideTheStatementCreditsIt
+[       OK ] CheckTest.AChangedLineInsideTheStatementCreditsIt (1 ms)
+[ RUN      ] CheckTest.ALineAfterARulesCloseInsideABlockDoesNotCreditTheRule
+[       OK ] CheckTest.ALineAfterARulesCloseInsideABlockDoesNotCreditTheRule (1 ms)
+[ RUN      ] CheckTest.ACommentChangedNextToACodeLineOutsideTheStatementDoesNotCreditIt
+[       OK ] CheckTest.ACommentChangedNextToACodeLineOutsideTheStatementDoesNotCreditIt (1 ms)
+[ RUN      ] CheckTest.AHunkOfACommentAndACodeLineInsideTheStatementCreditsIt
+[       OK ] CheckTest.AHunkOfACommentAndACodeLineInsideTheStatementCreditsIt (1 ms)
+[ RUN      ] CheckTest.ACodeLineReplacedByACommentInsideTheStatementCreditsIt
+[       OK ] CheckTest.ACodeLineReplacedByACommentInsideTheStatementCreditsIt (1 ms)
+[ RUN      ] CheckTest.ACachedFailureAndARepeatedFailureCreditATest
+[       OK ] CheckTest.ACachedFailureAndARepeatedFailureCreditATest (1 ms)
+[ RUN      ] CheckTest.AFlakyTestDoesNotCreditATest
+[       OK ] CheckTest.AFlakyTestDoesNotCreditATest (1 ms)
+[----------] 149 tests from CheckTest (2417 ms total)
+
+[----------] 1 test from ParsePassedTest
+[ RUN      ] ParsePassedTest.ReadsPassedAndCachedTargets
+[       OK ] ParsePassedTest.ReadsPassedAndCachedTargets (0 ms)
+[----------] 1 test from ParsePassedTest (30 ms total)
+
+[----------] 27 tests from CheckErrorsTest
+[ RUN      ] CheckErrorsTest.GitStatusFailing
+[       OK ] CheckErrorsTest.GitStatusFailing (0 ms)
+[ RUN      ] CheckErrorsTest.UnknownRevision
+[       OK ] CheckErrorsTest.UnknownRevision (0 ms)
+[ RUN      ] CheckErrorsTest.UnreadableDiffTree
+[       OK ] CheckErrorsTest.UnreadableDiffTree (0 ms)
+[ RUN      ] CheckErrorsTest.ACaptureThatCannotBeShownIsNoVerdict
+[       OK ] CheckErrorsTest.ACaptureThatCannotBeShownIsNoVerdict (0 ms)
+[ RUN      ] CheckErrorsTest.ASubjectThatCannotBeReadIsNoVerdict
+[       OK ] CheckErrorsTest.ASubjectThatCannotBeReadIsNoVerdict (0 ms)
+[ RUN      ] CheckErrorsTest.TestFileInNoBazelPackage
+[       OK ] CheckErrorsTest.TestFileInNoBazelPackage (0 ms)
+[ RUN      ] CheckErrorsTest.ATestListNamingATestTheGraphLacksIsNoVerdict
+[       OK ] CheckErrorsTest.ATestListNamingATestTheGraphLacksIsNoVerdict (0 ms)
+[ RUN      ] CheckErrorsTest.AnEmptyTestListIsNoVerdict
+[       OK ] CheckErrorsTest.AnEmptyTestListIsNoVerdict (0 ms)
+[ RUN      ] CheckErrorsTest.CheckoutOfTheFirstCommitFailsAndTheBranchIsRestored
+[       OK ] CheckErrorsTest.CheckoutOfTheFirstCommitFailsAndTheBranchIsRestored (0 ms)
+[ RUN      ] CheckErrorsTest.RestoringTheBranchFailsAfterASuccessfulCheck
+[       OK ] CheckErrorsTest.RestoringTheBranchFailsAfterASuccessfulCheck (0 ms)
+[ RUN      ] CheckErrorsTest.RestoringFailsAfterBazelBroke
+[       OK ] CheckErrorsTest.RestoringFailsAfterBazelBroke (0 ms)
+[ RUN      ] CheckErrorsTest.AGateThatRefusesAtTheFirstCommitIsNoVerdict
+[       OK ] CheckErrorsTest.AGateThatRefusesAtTheFirstCommitIsNoVerdict (0 ms)
+[ RUN      ] CheckErrorsTest.AGateThatRefusesAtTheLastCommitIsNoVerdict
+[       OK ] CheckErrorsTest.AGateThatRefusesAtTheLastCommitIsNoVerdict (0 ms)
+[ RUN      ] CheckErrorsTest.ANewComprehensionOfTestsIsNoVerdict
+[       OK ] CheckErrorsTest.ANewComprehensionOfTestsIsNoVerdict (1 ms)
+[ RUN      ] CheckErrorsTest.ACodeLineOutsideTheNamedStatementsOfSuchAFileIsNoVerdict
+[       OK ] CheckErrorsTest.ACodeLineOutsideTheNamedStatementsOfSuchAFileIsNoVerdict (2 ms)
+[ RUN      ] CheckErrorsTest.ACodeLineOfAnUnnamedCallOnTheLineOfARuleIsNoVerdict
+[       OK ] CheckErrorsTest.ACodeLineOfAnUnnamedCallOnTheLineOfARuleIsNoVerdict (0 ms)
+[ RUN      ] CheckErrorsTest.AComprehensionTheFirstCommitRemovesIsNoVerdict
+[       OK ] CheckErrorsTest.AComprehensionTheFirstCommitRemovesIsNoVerdict (0 ms)
+[ RUN      ] CheckErrorsTest.AListingOfCallsThatCannotBeReadIsNoVerdict
+[       OK ] CheckErrorsTest.AListingOfCallsThatCannotBeReadIsNoVerdict (2 ms)
+[ RUN      ] CheckErrorsTest.AHunkHeaderThatCannotBeReadIsNoVerdict
+[       OK ] CheckErrorsTest.AHunkHeaderThatCannotBeReadIsNoVerdict (4 ms)
+[ RUN      ] CheckErrorsTest.AListingOfCallsThatFailsIsNoVerdict
+[       OK ] CheckErrorsTest.AListingOfCallsThatFailsIsNoVerdict (0 ms)
+[ RUN      ] CheckErrorsTest.ANewTestsAttributeThatCannotBePrintedIsNoVerdict
+[       OK ] CheckErrorsTest.ANewTestsAttributeThatCannotBePrintedIsNoVerdict (0 ms)
+[ RUN      ] CheckErrorsTest.GitToplevelFailureAfterABuildErrorIsNoVerdict
+[       OK ] CheckErrorsTest.GitToplevelFailureAfterABuildErrorIsNoVerdict (2 ms)
+[ RUN      ] CheckErrorsTest.ABuildFileThatBuildozerCannotParseIsNoVerdict
+[       OK ] CheckErrorsTest.ABuildFileThatBuildozerCannotParseIsNoVerdict (0 ms)
+[ RUN      ] CheckErrorsTest.ALineOfBuildozerThatCannotBeReadIsNoVerdict
+[       OK ] CheckErrorsTest.ALineOfBuildozerThatCannotBeReadIsNoVerdict (2 ms)
+[ RUN      ] CheckErrorsTest.AnAttributeBuildozerCannotPrintIsNoVerdict
+[       OK ] CheckErrorsTest.AnAttributeBuildozerCannotPrintIsNoVerdict (3 ms)
+[ RUN      ] CheckErrorsTest.GitGrepThatFailsOutrightIsNoVerdict
+[       OK ] CheckErrorsTest.GitGrepThatFailsOutrightIsNoVerdict (1 ms)
+[ RUN      ] CheckErrorsTest.ARunnerThatCannotStartGitGrepIsNoVerdict
+[       OK ] CheckErrorsTest.ARunnerThatCannotStartGitGrepIsNoVerdict (1 ms)
+[----------] 27 tests from CheckErrorsTest (484 ms total)
+
+[----------] 25 tests from BuildRuleViolationsTest
+[ RUN      ] BuildRuleViolationsTest.NewTestsAndTheirTestonlyPartsAreAllowed
+[       OK ] BuildRuleViolationsTest.NewTestsAndTheirTestonlyPartsAreAllowed (0 ms)
+[ RUN      ] BuildRuleViolationsTest.AChangedTestSuiteIsAllowed
+[       OK ] BuildRuleViolationsTest.AChangedTestSuiteIsAllowed (0 ms)
+[ RUN      ] BuildRuleViolationsTest.ACallOfAMacroNamedLikeATestSuiteIsAllowed
+[       OK ] BuildRuleViolationsTest.ACallOfAMacroNamedLikeATestSuiteIsAllowed (0 ms)
+[ RUN      ] BuildRuleViolationsTest.ANewLibraryThatIsNotTestonlyIsRefused
+[       OK ] BuildRuleViolationsTest.ANewLibraryThatIsNotTestonlyIsRefused (0 ms)
+[ RUN      ] BuildRuleViolationsTest.ANewTestonlyLibraryIsAllowed
+[       OK ] BuildRuleViolationsTest.ANewTestonlyLibraryIsAllowed (0 ms)
+[ RUN      ] BuildRuleViolationsTest.ACallOfAMacroIsARuleOfTheMacrosKind
+[       OK ] BuildRuleViolationsTest.ACallOfAMacroIsARuleOfTheMacrosKind (0 ms)
+[ RUN      ] BuildRuleViolationsTest.ChangingAProductionRuleIsRefused
+[       OK ] BuildRuleViolationsTest.ChangingAProductionRuleIsRefused (0 ms)
+[ RUN      ] BuildRuleViolationsTest.AChangedCommentOfAProductionRuleIsAChange
+[       OK ] BuildRuleViolationsTest.AChangedCommentOfAProductionRuleIsAChange (0 ms)
+[ RUN      ] BuildRuleViolationsTest.ChangingVisibilityIsRefusedEvenOnATestRule
+[       OK ] BuildRuleViolationsTest.ChangingVisibilityIsRefusedEvenOnATestRule (0 ms)
+[ RUN      ] BuildRuleViolationsTest.AddingASourceToATestIsAllowed
+[       OK ] BuildRuleViolationsTest.AddingASourceToATestIsAllowed (0 ms)
+[ RUN      ] BuildRuleViolationsTest.ATestFileAddedToAFilegroupsSrcsIsAllowed
+[       OK ] BuildRuleViolationsTest.ATestFileAddedToAFilegroupsSrcsIsAllowed (0 ms)
+[ RUN      ] BuildRuleViolationsTest.ATestFileAddedToAnEmptySrcsIsAllowed
+[       OK ] BuildRuleViolationsTest.ATestFileAddedToAnEmptySrcsIsAllowed (0 ms)
+[ RUN      ] BuildRuleViolationsTest.ATestFileOfAnotherPackageInSrcsIsAllowed
+[       OK ] BuildRuleViolationsTest.ATestFileOfAnotherPackageInSrcsIsAllowed (0 ms)
+[ RUN      ] BuildRuleViolationsTest.ACodeFileAddedToAFilegroupsSrcsIsRefused
+[       OK ] BuildRuleViolationsTest.ACodeFileAddedToAFilegroupsSrcsIsRefused (1 ms)
+[ RUN      ] BuildRuleViolationsTest.ACodeFileSwappedForATestFileIsRefused
+[       OK ] BuildRuleViolationsTest.ACodeFileSwappedForATestFileIsRefused (0 ms)
+[ RUN      ] BuildRuleViolationsTest.WideningVisibilityToATestonlyPackageIsRefused
+[       OK ] BuildRuleViolationsTest.WideningVisibilityToATestonlyPackageIsRefused (0 ms)
+[ RUN      ] BuildRuleViolationsTest.ATestonlyDepAddedToAFilegroupIsRefused
+[       OK ] BuildRuleViolationsTest.ATestonlyDepAddedToAFilegroupIsRefused (0 ms)
+[ RUN      ] BuildRuleViolationsTest.ASrcsThatIsNoListChangingIsRefused
+[       OK ] BuildRuleViolationsTest.ASrcsThatIsNoListChangingIsRefused (0 ms)
+[ RUN      ] BuildRuleViolationsTest.AKindChangeWithATestSrcIsRefused
+[       OK ] BuildRuleViolationsTest.AKindChangeWithATestSrcIsRefused (0 ms)
+[ RUN      ] BuildRuleViolationsTest.ATestFileAddedToAProductionLibraryIsRefused
+[       OK ] BuildRuleViolationsTest.ATestFileAddedToAProductionLibraryIsRefused (0 ms)
+[ RUN      ] BuildRuleViolationsTest.MovedRulesAreNotChangedRules
+[       OK ] BuildRuleViolationsTest.MovedRulesAreNotChangedRules (0 ms)
+[ RUN      ] BuildRuleViolationsTest.RemovingAProductionRuleIsRefused
+[       OK ] BuildRuleViolationsTest.RemovingAProductionRuleIsRefused (0 ms)
+[ RUN      ] BuildRuleViolationsTest.ARuleBecomingTestonlyWasProductionBefore
+[       OK ] BuildRuleViolationsTest.ARuleBecomingTestonlyWasProductionBefore (0 ms)
+[ RUN      ] BuildRuleViolationsTest.TheRootPackageQualifiesNoName
+[       OK ] BuildRuleViolationsTest.TheRootPackageQualifiesNoName (0 ms)
+[ RUN      ] BuildRuleViolationsTest.ANewFilegroupUsedOnlyByTestsIsAllowed
+[       OK ] BuildRuleViolationsTest.ANewFilegroupUsedOnlyByTestsIsAllowed (0 ms)
+[----------] 25 tests from BuildRuleViolationsTest (442 ms total)
+
+[----------] 2 tests from FormatReportTest
+[ RUN      ] FormatReportTest.QuotesTheFailingNamesForTheMergeRecord
+[       OK ] FormatReportTest.QuotesTheFailingNamesForTheMergeRecord (0 ms)
+[ RUN      ] FormatReportTest.NamesTheReasonsOfARejection
+[       OK ] FormatReportTest.NamesTheReasonsOfARejection (0 ms)
+[----------] 2 tests from FormatReportTest (36 ms total)
+
+[----------] Global test environment tear-down
+[==========] 213 tests from 8 test suites ran. (3642 ms total)
+[  PASSED  ] 212 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] CheckTest.RejectsARowAfterAKindThatOwnsNoRow
+
+ 1 FAILED TEST
+COST cpu_us=591653 reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0 dcfs_reads=0 dcfs_writes=0 dcfs_read_bytes=0 dcfs_write_bytes=0 dcfs_vfs_reads=? dcfs_vfs_read_bytes=? dcfs_vfs_writes=? dcfs_vfs_write_bytes=?
+MEM total=156576 min_avail=109528 peak_used=47048 peak_cached=21228 peak_anon=460 peak_shmem=21228 peak_ramdisks=0 peak_shmem_other=21228 peak_slab=8760 dcfs_hwm=0 top=run:426:4476 samples=27 up=4.69 reclaim_scans=0 slabs_scanned=0
+DCFS-TEST-EXIT=1
+[    5.040411] reboot: Restarting system
+
+run-qemu.sh: time: guest wall 6.8 s, host CPU 6.9 s (user 4.1, system 2.8), host CPU pressure 1.2 s (18% of the wall)
+run-qemu.sh: cost: dcfs CPU 0.592 s (context: no line for //tools:test_first_test in cpu_budgets.txt)
+run-qemu.sh: cost: disk I/O 0 reads, 0 writes, 0 sectors read, 0 sectors written, 0 flushes; dcfs caused 0 reads (0 bytes), 0 writes (0 bytes) (no line for //tools:test_first_test in io_budgets.txt)
+run-qemu.sh: guest memory: -m 192, MemTotal 152 MiB, peak in use 45 MiB, lowest MemAvailable 106 MiB
+== RESULT: FAIL (see /home/russ/.cache/bazel/_bazel_russ/470ea5809254531c3d7740719b9be4ae/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/test_first_test/test.outputs/serial.log; host CPU pressure 1.2 s (18% of the wall), IO pressure 0.0 s (1% of the wall)) ==
+================================================================================
+INFO: Found 1 test target...
+Target //tools:test_first_test up-to-date:
+  bazel-bin/tools/test_first_test
+INFO: Elapsed time: 29.380s, Critical Path: 25.94s
+INFO: 8 processes: 322 action cache hit, 2 disk cache hit, 2 internal, 3 linux-sandbox, 2 local.
+INFO: Build completed, 1 test FAILED, 8 total actions
+//tools:test_first_test                                                  FAILED in 8.0s
+  /home/russ/.cache/bazel/_bazel_russ/470ea5809254531c3d7740719b9be4ae/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/test_first_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.

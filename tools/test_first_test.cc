@@ -813,6 +813,10 @@ TEST(CheckTest, RejectsARowAfterAKindThatOwnsNoRow) {
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_THAT(report.reasons,
               ElementsAre(HasSubstr("docs/plan/followups/F12.tsv")));
+  // The reason names the rule the tool applies.
+  EXPECT_THAT(
+      report.reasons,
+      ElementsAre(HasSubstr("nor the row its subject names as its owner")));
 }
 
 TEST(CheckTest, RejectsADeletedCaptureAndADeletedRow) {
