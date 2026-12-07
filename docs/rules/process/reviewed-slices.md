@@ -253,14 +253,14 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       For each slice the orchestrator runs, from the implementer's lane with a
       clean tree,
       `bazel run //tools:test_first_tool -- --first=<slice's first commit> --last=<slice's last commit> [--bazel_flag=--config=fast]`
-      (`tools/agents/README.md`, "test_first_tool"). The slice merges only if it
-      prints `ACCEPTED` (exit 0): the first commit touches only test files
-      and the evidence [test first](/docs/rules/style/test-first.md) allows, the
-      tests that read those test files fail there (a build failure there is
-      accepted and labelled `build failed`, and the reviewer confirms its
-      quoted `ERROR:`
-      lines name a symbol or target the code commit adds) and pass at the last
-      commit. A `REJECTED` slice (exit 3) goes back to the implementer; any
+      (`tools/agents/README.md`, "test_first_tool"). The slice merges only
+      if it prints `ACCEPTED` (exit 0): the first commit touches only test
+      files and the evidence [test first](/docs/rules/style/test-first.md)
+      allows, the tests that read those test files fail there (a build
+      failure there is accepted and labelled `build failed`, and the
+      reviewer confirms its quoted `ERROR:` lines name a symbol or target
+      the code commit adds) and pass at the last commit. A `REJECTED`
+      slice (exit 3) goes back to the implementer; any
       other exit is no verdict. `tools/agents:land` fast-forwards `main`
       over each slice's commits as reviewed, never squashing or
       cherry-picking them (`tools/agents/merge_lane.py:merge_lane`), and
