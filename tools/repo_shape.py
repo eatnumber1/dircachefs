@@ -1289,7 +1289,7 @@ def spdx_licenses(root, tracked=None):
                 licence,
                 SPDX_FILE))
         elif role != "test-only" and any(
-                i.startswith(COPYLEFT)
+                i.strip("()").startswith(COPYLEFT)
                 for i in re.split(r"\s+(?:AND|OR|WITH)\s+", licence)):
             problems.append(problem(
                 path,

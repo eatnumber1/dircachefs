@@ -7,7 +7,7 @@ Walks the link inputs of every shipped binary (the union of the
 cc_binary that is not testonly, a conservative superset of the link
 inputs) against tools/licenses.json: every label must declare a
 licence (the longest matching prefix wins) and no declared AGPL id, and no
-GPL id the ledger does not list, may be linked (GPL-2.0 WITH
+GPL or LGPL link the ledger does not list, may be linked (GPL-2.0 WITH
 Linux-syscall-note, the kernel UAPI headers, is the only GPL id that
 needs no ledger row).
 The ledger walk reads each binary's own link inputs (one genquery per

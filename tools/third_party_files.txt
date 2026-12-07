@@ -1,6 +1,6 @@
 # Files whose SPDX licence is not PolyForm-Noncommercial-1.0.0, the licence
 # of the code russ owns: copied code and patches to it, and the few files of
-# ours kept under their source's licence (docs/licenses.md, step 7.8;
+# ours kept under another licence (docs/licenses.md, step 7.8;
 # tools/repo_shape.py, spdx_licenses). Format: path | licence | role |
 # provenance. A licence with a GPL or LGPL id anywhere in its expression
 # only with role test-only.

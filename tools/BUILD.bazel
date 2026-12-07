@@ -482,8 +482,8 @@ _PER_BINARY_INPUTS = {
 ]
 
 # The walk: every label of the link_inputs_* genqueries resolves to a declared
-# licence in :licenses.json, and no declared AGPL id, and no GPL id the
-# ledger does not list, is linked; and
+# licence in :licenses.json, and no declared AGPL id, and no GPL or LGPL
+# link the ledger does not list, is linked; and
 # SHIPPED_BINARIES matches the cc_binary rules that are not testonly (a walk
 # of the BUILD files; the tree is found through the real path of
 # MODULE.bazel, never cached, as repo_shape_test is).

@@ -27,8 +27,8 @@ after a shebang), naming a licence in `tools/licenses_allowed.txt`; every header
 other than `PolyForm-Noncommercial-1.0.0`, MIT included, is listed in
 `tools/third_party_files.txt` with a provenance. The gate reads a header's
 whole licence expression (ids joined by `AND`, `OR` or `WITH`), and a file
-whose expression has a GPL or LGPL id anywhere in it must have role
-test-only there.
+whose expression has a GPL or LGPL id anywhere in it, inside parentheses
+too, must have role test-only there.
 
 One file of ours is not PolyForm: `test/qemu/cost_bpf.c` is
 `MIT OR GPL-2.0` (russ's ruling of 2026-12-04, row F1380). The BPF

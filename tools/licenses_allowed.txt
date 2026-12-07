@@ -11,4 +11,4 @@ blessing | copied permissive code, listed in third_party_files.txt
 GPL-2.0-only | test-only patches to GPL code, listed with role test-only
 GPL-2.0-or-later | test-only patches to GPL code, listed with role test-only
 LGPL-2.1-only | test-only patches to GPL code, listed with role test-only
-MIT OR GPL-2.0 | test/qemu/cost_bpf.c only, a BPF program of ours that calls GPL-only kernel helpers (russ, 2026-12-04), listed in third_party_files.txt
+MIT OR GPL-2.0 | test/qemu/cost_bpf.c only, a BPF program of ours that calls GPL-only kernel helpers (russ's ruling, 2026-12-04, row F1380), listed in third_party_files.txt
