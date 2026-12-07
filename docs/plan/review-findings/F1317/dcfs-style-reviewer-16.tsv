@@ -1,0 +1,2 @@
+2026-12-07	F1317	16	dcfs-style-reviewer/claude-sonnet-5-5/default	blocker	docs	docs/rules/process/merge-procedure.md	docs/plan/followups/F1317.tsv:1	the branch completes row F1317 but leaves its status open	no	fixed 758b627d2
+2026-12-07	F1317	16	dcfs-style-reviewer/claude-sonnet-5-5/default	remark	commit-hygiene		95b576024	the subject says "round-14", meaning seating round rw14, whose correctness file the ledger numbers 13	no	noted
