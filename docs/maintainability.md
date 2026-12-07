@@ -724,7 +724,8 @@ weight the review of risky code. The dead-code category (5) is why a
 - **Commit bodies** wrap at 72, say why, and their final trailer block
   includes a `Co-Authored-By` trailer naming the model that wrote the commit
   (style 7). `.github/ci/commit_subjects.sh` checks the 72 columns and, in an
-  agent commit, that the trailer is in the final paragraph.
+  agent commit, that the trailer is in the final trailer block, as
+  `git interpret-trailers --parse` reads it.
 - **Never push** is an agent rule; the orchestrator merges into `main` by
   fast-forward from a lane clone.
 - **The plan and the log are the design history.** `docs/plan/phases/` (one
