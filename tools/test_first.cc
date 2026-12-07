@@ -1324,10 +1324,10 @@ constexpr std::string_view kHeaderEnd = "---";
 // (docs/rules/process/evidence-from-captures.md, "Where it lives").
 bool IsCapturePath(std::string_view path) {
   if (!absl::ConsumePrefix(&path, kNotesTree)) return false;
-  size_t name = path.find('/');
-  return name != std::string_view::npos && name != 0 &&
-         path.substr(name).starts_with(kCapturesDirectory) &&
-         path.size() > name + kCapturesDirectory.size();
+  size_t name_end = path.find('/');
+  return name_end != std::string_view::npos && name_end != 0 &&
+         path.substr(name_end).starts_with(kCapturesDirectory) &&
+         path.size() > name_end + kCapturesDirectory.size();
 }
 
 // Whether the header of the capture `text` records an exit status other
