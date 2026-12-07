@@ -564,8 +564,8 @@ as `lane_busy` in `tools/agents/sweeps.py` does.
       prints `ACCEPTED` (exit 0): the first commit touches only test files
       and the evidence [test first](/docs/rules/style/test-first.md) allows, the
       tests that read those test files fail there (a build failure there is
-      accepted and
-      labelled `build failed`, and the reviewer confirms its quoted `ERROR:`
+      accepted and labelled `build failed`, and the reviewer confirms its
+      quoted `ERROR:`
       lines name a symbol or target the code commit adds) and pass at the last
       commit. A `REJECTED` slice (exit 3) goes back to the implementer; any
       other exit is no verdict. `tools/agents:land` fast-forwards `main`
