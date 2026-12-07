@@ -3155,6 +3155,12 @@ class LandTest(LandFixture):
         path, and its presubmit passes."""
         return self.land(bad_path="tools/agents/bazel_gate.py")
 
+    def ejected_tip(self):
+        """The tip of the one commit the queue's file holds as ejected."""
+        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as src:
+            (ejected,) = json.load(src)["ejected"]
+        return ejected["tip"]
+
     def member(self):
         """The queue's identity of step-1 at the lane's HEAD."""
         return {"lane": "3", "branch": "step-1",
@@ -3193,9 +3199,7 @@ class LandTest(LandFixture):
         self.assertIn("land: review: the tip is %s, was " % tip[:12], out)
         self.assertIn("without the Reviewed-By trailers", out)
         # The commit land queued is still there, with its trailers.
-        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as src:
-            (ejected,) = json.load(src)["ejected"]
-        self.assertEqual(ejected["tip"], tip)
+        self.assertEqual(self.ejected_tip(), tip)
         self.assertEqual(git(self.lane, "log", "-1", "--format=%B",
                              "HEAD@{1}"), written)
 
@@ -3309,16 +3313,10 @@ class LandTest(LandFixture):
         self.assertIn("land: the tip keeps its Reviewed-By trailers: ", err)
         self.assertNotIn("without the Reviewed-By trailers", out)
         self.assertEqual(self.message(), written)
-        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as src:
-            (ejected,) = json.load(src)["ejected"]
-        self.assertEqual(ejected["tip"], git(self.lane, "rev-parse", "HEAD"))
+        ejected = self.ejected_tip()
+        self.assertEqual(ejected, git(self.lane, "rev-parse", "HEAD"))
         self.assertEqual(sorted(os.listdir(results)),
-                         [ejected["tip"] + ".json", ejected["tip"] + ".log"])
-
-    def ejected_tip(self):
-        with open(self.env.path(land.QUEUE_RECORD), encoding="utf-8") as src:
-            (ejected,) = json.load(src)["ejected"]
-        return ejected["tip"]
+                         [ejected + ".json", ejected + ".log"])
 
     def test_a_strip_that_is_interrupted_puts_the_tip_back(self):
         # An interrupt is no OSError: the undo runs for whatever ends the
@@ -3339,7 +3337,7 @@ class LandTest(LandFixture):
     def test_a_receipt_that_cannot_be_put_back_does_not_keep_the_tip(self):
         # The queue's file cannot be written after the receipt moved, and
         # then the receipt cannot be moved back either (a full disk fails
-        # both): the branch still returns to the id the queue knows, and
+        # both): the branch still returns to the id it had before the strip, and
         # land says what it could not undo.
         written = self.message() + "\n\n" + TRAILERS
         move, write_json = land.move_queue_outcome, land.premerge.write_json
@@ -3468,7 +3466,7 @@ class LandTest(LandFixture):
         self.assertIn(
             "land: the strip of the trailers was not undone: the queue's "
             "file could not be read, so nothing was put back: the branch "
-            "is at %s, and the queue knew the commit as %s"
+            "is at %s, and the commit's id before the strip was %s"
             % (calls[0][:12], old[0][:12]), err)
         self.assertEqual(git(self.lane, "rev-parse", "HEAD"), calls[0])
 

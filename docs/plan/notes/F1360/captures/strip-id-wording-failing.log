@@ -1,0 +1,52 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=fast //tools/agents:land_test --test_output=errors
+cwd: /home/russ/Sources/dircachefs/lanes/lane-106
+code: cd3e64e3c
+exit: 3
+date: 2026-12-07T17:34:35Z
+---
+INFO: Invocation ID: 9c7fc72f-4442-4972-b142-577851fbd39e
+INFO: Checking for file changes...
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //tools/agents:land_test (0 packages loaded)
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+Analyzing: target //tools/agents:land_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //tools/agents:land_test (0 packages loaded, 0 targets configured).
+[2 / 3] Testing //tools/agents:land_test; 0s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 11s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 41s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 101s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 161s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 221s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 281s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 341s disk-cache, linux-sandbox
+[2 / 3] Testing //tools/agents:land_test; 395s disk-cache, linux-sandbox
+FAIL: //tools/agents:land_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/597bf2baddf24322e6a7306476b9b5bb/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log)
+INFO: From Testing //tools/agents:land_test:
+==================== Test output for //tools/agents:land_test:
+....................................................................................................F.........................................................................................
+======================================================================
+FAIL: test_an_undo_with_an_unreadable_queue_file_undoes_nothing (__main__.LandTest.test_an_undo_with_an_unreadable_queue_file_undoes_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/597bf2baddf24322e6a7306476b9b5bb/sandbox/linux-sandbox/286/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/land_test.runfiles/_main/tools/agents/land_test.py", line 3394, in test_an_undo_with_an_unreadable_queue_file_undoes_nothing
+    self.assertIn(
+AssertionError: "land: the strip of the trailers was not undone: the queue's file could not be read, so nothing was put back: the branch is at fd993cfaf6c0, and the commit's id before the strip was a27e75d3da67" not found in "land: step 3 (presubmit) failed: step-1 failed //pkg:broken; log /tmp/tmpva722zea/Sources/dircachefs/lanes/lane-3/.review/land-queue-failure.log\n/tmp/tmpva722zea/Sources/dircachefs/lanes/lane-3/.git\n$ git checkout -q --force --detach origin/main\n$ python3 -I /tmp/tmpva722zea/Sources/dircachefs/lanes/lane-3.gate/tools/agents/bazel_gate.py bazel test --config=presubmit //... --ui_event_filters=+info,+stdout,+stderr,+fail --test_output=errors\n//pkg:broken FAILED\n$ git fetch --quiet origin\n$ git rev-parse origin/main\n770bc3b0266c68469715d98715700d9d7523e83d\n$ git worktree prune\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/tmp/tmpva722zea/Sources/dircachefs/lanes/lane-3\n/tmp/tmpva722zea/Sources/dircachefs/lanes/lane-3/.git\n$ git rev-parse --path-format=absolute --show-toplevel --git-common-dir\n/tmp/tmpva722zea/Sources/dircachefs/lanes/lane-3.gate\n/tmp/tmpva722zea/Sources/dircachefs/lanes/lane-3/.git\n$ git checkout -q --force --detach origin/main\n$ git status --porcelain\n$ git symbolic-ref --short HEAD\nstep-1\n$ git rev-parse --verify refs/heads/step-1\na27e75d3da67680cda7322e5f62a029e73993b7d\nland: the strip of the trailers was not undone: the queue's file could not be read, so nothing was put back: the branch is at fd993cfaf6c0, and the queue knew the commit as a27e75d3da67: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)\n"
+
+----------------------------------------------------------------------
+Ran 190 tests in 393.153s
+
+FAILED (failures=1)
+================================================================================
+INFO: Found 1 test target...
+Target //tools/agents:land_test up-to-date:
+  bazel-bin/tools/agents/land_test
+INFO: Elapsed time: 402.064s, Critical Path: 395.51s
+INFO: 3 processes: 2 internal, 2 linux-sandbox.
+INFO: Build completed, 1 test FAILED, 3 total actions
+//tools/agents:land_test                                                 FAILED in 394.9s
+  /home/russ/.cache/bazel/_bazel_russ/597bf2baddf24322e6a7306476b9b5bb/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/land_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
