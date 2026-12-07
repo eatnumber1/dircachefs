@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR GPL-2.0 OR PolyForm-Noncommercial-1.0.0
 // Compiled into cost_bpf.c's "Dual MIT/GPL" BPF object and into its
-// PolyForm loader, so a recipient may take it under any of the three
-// (russ's ruling, 2026-12-07, row F1412;
+// PolyForm loader; tri-licensed by russ's ruling (2026-12-07, row F1412),
+// so a recipient may take it under any of the three (Main's reading;
 // docs/rules/licenses/spdx-licenses.md).
 #ifndef TEST_QEMU_COST_BPF_H_
 #define TEST_QEMU_COST_BPF_H_
