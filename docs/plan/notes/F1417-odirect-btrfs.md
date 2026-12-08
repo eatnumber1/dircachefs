@@ -1,9 +1,9 @@
 # F1417: per_open_flags_test's O_DIRECT case on btrfs, and the btrfs
 # ordered-extent facts behind it
 
-Written by: Claude Sonnet 5.5 (the change's worker, 2026-12-08), after a first run by
-GLM-5.3-Flash, from the kernel read at Linux v6.18 and from guest runs; Main ruled the shape of the change
-on 2026-12-07.
+Written by: Claude Sonnet 5.5 (the change's worker, 2026-12-08), after a
+first run by GLM-5.3-Flash, from the kernel read at Linux v6.18 and from
+guest runs; Main ruled the shape of the change on 2026-12-07.
 
 Status: a fix note, not a survey. Every kernel claim below was read by
 `git show v6.18:PATH` in `~/Sources/linux`; kernel citations are
@@ -107,7 +107,7 @@ was written and run; it cannot work on v6.18, in the kernel's own order:
   can hold without racing it.
 
 So the test ships the write half, puts this chain in its comment, and row
-F1417 of `docs/plan/followups/` holds the open step.
+F1418 of `docs/plan/followups/` holds the open step.
 
 ## Failing against a mutant
 
@@ -115,8 +115,11 @@ The two tests pin existing kernel behaviour, so no code of dcfs fails first.
 What shows they can fail is one run with both expectations reversed (the
 checksummed file's extent expected DIRECT and not REGULAR; the NOCOW file's
 expected not DIRECT), made and then reverted, so the mutated source is not
-committed. `bazel test --nocache_test_results //test/qemu:kernel_facts_btrfs_dio_test`
-failed both, and no other.
+committed. The run was this, with `--nocache_test_results`:
+
+`bazel test //test/qemu:kernel_facts_btrfs_dio_test`
+
+It failed both tests, and no other.
 
 ```capture=docs/plan/notes/F1417-odirect-btrfs/captures/mutant-red.txt
 test/qemu/guest/kernel_facts_btrfs_dio_test.cc:189: Failure

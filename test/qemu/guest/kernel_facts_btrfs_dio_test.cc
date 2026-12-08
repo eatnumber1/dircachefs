@@ -26,16 +26,16 @@
 // suspended device either. What is left between the writeback and the
 // completion is the workqueue, which no test can hold without racing it: the
 // note records the run of the device-mapper design Main ruled on 2026-12-07,
-// which hung in that write-and-wait. Row F1417 of docs/plan/followups/ holds
+// which hung in that write-and-wait. Row F1418 of docs/plan/followups/ holds
 // the open step.
 
 #include <fcntl.h>
 #include <linux/fs.h>
 #include <linux/magic.h>
-#include <sys/stat.h>
 #include <sys/statfs.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -50,7 +50,6 @@
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
@@ -68,6 +67,8 @@ constexpr std::string_view kInstance = "dcfs_btrfs_dio";
 // The event of an ordered extent's creation
 // (include/trace/events/btrfs.h:btrfs_ordered_extent_add).
 constexpr std::string_view kAddEvent = "btrfs_ordered_extent_add: ";
+// chosen: a page, what a read of trace_pipe returns at most.
+constexpr size_t kPipeRead = 4096;
 
 // The lines of the instance's trace_pipe that add an ordered extent. read(2)
 // blocks until the ring buffer has an event
@@ -76,9 +77,9 @@ class OrderedExtentEvents {
  public:
   absl::Status Open() {
     ASSIGN_OR_RETURN(
-        pipe_, backing::Openat(DirFd::Cwd(),
-                               testonly::Path(kInstance, "trace_pipe"),
-                               O_RDONLY));
+        pipe_,
+        backing::Openat(DirFd::Cwd(), testonly::Path(kInstance, "trace_pipe"),
+                        O_RDONLY));
     return absl::OkStatus();
   }
 
@@ -88,19 +89,20 @@ class OrderedExtentEvents {
   // Other file systems' events (this test's own btrfs writes the loop file
   // back when the device resumes) come first and are skipped.
   absl::StatusOr<std::string> NextAdd(uint64_t ino, uint64_t file_offset) {
-    const std::string want =
+    std::string want =
         absl::StrCat(" ino=", ino, " file_offset=", file_offset, " ");
     while (true) {
       size_t end = pending_.find('\n');
       if (end != std::string::npos) {
         std::string line = pending_.substr(0, end);
         pending_.erase(0, end + 1);
-        if (absl::StrContains(line, kAddEvent) && absl::StrContains(line, want))
+        if (absl::StrContains(line, kAddEvent) &&
+            absl::StrContains(line, want)) {
           return line;
+        }
         continue;
       }
-      // chosen: a page, what a read of trace_pipe returns at most.
-      std::array<char, 4096> buf = {};
+      std::array<char, kPipeRead> buf = {};
       ASSIGN_OR_RETURN(size_t n, backing::Read(pipe_, buf.data(), buf.size()));
       if (n == 0) return absl::InternalError("trace_pipe ended");
       pending_.append(buf.data(), n);
@@ -127,6 +129,16 @@ absl::StatusOr<std::string> EventFlags(std::string_view line) {
   return std::string(line.substr(at, end - at));
 }
 
+// The file's inode as the event names it: insert_ordered_extent traces
+// btrfs_ino, which is the object id stat(2) reports for a regular file
+// (fs/btrfs/ordered-data.c:insert_ordered_extent, fs/btrfs/btrfs_inode.h,
+// Linux v6.18).
+absl::StatusOr<uint64_t> Ino(std::string_view path) {
+  ASSIGN_OR_RETURN(struct stat st,
+                   backing::Fstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW));
+  return st.st_ino;
+}
+
 class BtrfsDioFactsTest : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -145,20 +157,12 @@ class BtrfsDioFactsTest : public ::testing::Test {
   // one of the test's files is the one the test waits for.
   void RecordOrderedExtents() {
     ASSERT_THAT(events_.Open(), IsOk());
-    ASSERT_THAT(testonly::Write(testonly::Path(
-                    kInstance, "events/btrfs/btrfs_ordered_extent_add/enable"),
-                "1"),
-                IsOk());
-  }
-
-  // The file's inode as the event names it: insert_ordered_extent traces
-  // btrfs_ino, which is the object id stat(2) reports for a regular file
-  // (fs/btrfs/ordered-data.c:insert_ordered_extent, fs/btrfs/btrfs_inode.h,
-  // Linux v6.18).
-  absl::StatusOr<uint64_t> Ino(std::string_view path) {
-    ASSIGN_OR_RETURN(struct stat st,
-                     backing::Fstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW));
-    return st.st_ino;
+    ASSERT_THAT(
+        testonly::Write(
+            testonly::Path(kInstance,
+                           "events/btrfs/btrfs_ordered_extent_add/enable"),
+            "1"),
+        IsOk());
   }
 
   OrderedExtentEvents events_;
@@ -174,7 +178,7 @@ class BtrfsDioFactsTest : public ::testing::Test {
 TEST_F(BtrfsDioFactsTest,
        ADirectWriteToAChecksummedFileAddsANonDirectOrderedExtent) {
   constexpr std::string_view kName = "checksummed";
-  const std::string path = absl::StrCat(TestTmp(), "/", kName);
+  std::string path = absl::StrCat(TestTmp(), "/", kName);
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
       syscalls::open(path, O_CREAT | O_EXCL | O_RDWR | O_DIRECT, 0600));
@@ -197,7 +201,7 @@ TEST_F(BtrfsDioFactsTest,
 // BTRFS_ORDERED_DIRECT (fs/btrfs/direct-io.c:btrfs_create_dio_extent).
 TEST_F(BtrfsDioFactsTest, ADirectWriteToANocowFileAddsADirectOrderedExtent) {
   constexpr std::string_view kName = "nocow";
-  const std::string path = absl::StrCat(TestTmp(), "/", kName);
+  std::string path = absl::StrCat(TestTmp(), "/", kName);
   {
     // The empty file, closed: the flag is set while it is still empty.
     ASSERT_OK_AND_ASSIGN(

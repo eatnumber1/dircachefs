@@ -23,11 +23,13 @@
 // (tools/style_checks_test.py) rejects a use of the struct without it.
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
+#include <linux/fs.h>
 #include <linux/magic.h>
 #include <linux/mman.h>
 #include <sys/statfs.h>
 #include <sys/uio.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -58,6 +60,7 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::testing::ElementsAre;
+using ::testing::ElementsAreArray;
 
 // Whether `path` has a dirty page in its page cache (cachestat(2)).
 absl::StatusOr<bool> HasDirtyPages(std::string_view path) {
@@ -75,14 +78,16 @@ struct Where {
   std::string real;
 };
 
-// O_DIRECT reads and writes of a file created O_DIRECT, aligned and not, and
-// how much of the backing file the backing's page cache holds after the
-// aligned ones.
-absl::StatusOr<std::vector<std::string>> DirectIo(const Where &where) {
-  constexpr std::string_view kName = "direct";
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   syscalls::open(Path(where.dir, kName),
-                                  O_CREAT | O_EXCL | O_RDWR | O_DIRECT, 0600));
+// The steps of the O_DIRECT scenario, on the open `fd` of the file `name`:
+// aligned and unaligned reads and writes, and how much of the backing file the
+// backing's page cache holds after the aligned ones. `remove_race` (btrfs's
+// checksummed file, the case below) syncs the backing filesystem between the
+// aligned write and the read. The race is in the backing, so removing it is
+// setup and is not a step the comparison sees.
+absl::StatusOr<std::vector<std::string>> DirectIoSteps(const Where &where,
+                                                       std::string_view name,
+                                                       const FileDescriptor &fd,
+                                                       bool remove_race) {
   // chosen: a length that is not a whole number of blocks.
   constexpr size_t kUnalignedBytes = 100;
   AlignedBuffer out = MakeAlignedBuffer(2 * kPage);
@@ -94,7 +99,17 @@ absl::StatusOr<std::vector<std::string>> DirectIo(const Where &where) {
                    Outcome(backing::Pwrite(fd, out.get(), 2 * kPage, 0))));
   steps.push_back(
       absl::StrCat("backing pages cached after the write: ",
-                   Outcome(ResidentPages(Path(where.real, kName), 2 * kPage))));
+                   Outcome(ResidentPages(Path(where.real, name), 2 * kPage))));
+  if (remove_race) {
+    // A descriptor on the backing filesystem itself, the same in both legs:
+    // syncfs waits for the file system's ordered extents to complete
+    // (fs/btrfs/super.c:btrfs_sync_fs calls btrfs_wait_ordered_roots when
+    // wait is set, Linux v6.18), so no ordered extent of the write is still
+    // live when the read runs.
+    ASSIGN_OR_RETURN(FileDescriptor fs,
+                     backing::Openat(DirFd::Cwd(), TestTmp(), O_RDONLY));
+    RETURN_IF_ERROR(backing::Syncfs(fs));
+  }
   steps.push_back(
       absl::StrCat("pread 8192 at 0: ",
                    Outcome(backing::Pread(fd, in.get(), 2 * kPage, 0))));
@@ -103,7 +118,7 @@ absl::StatusOr<std::vector<std::string>> DirectIo(const Where &where) {
                    YesNo(std::memcmp(in.get(), out.get(), 2 * kPage) == 0)));
   steps.push_back(
       absl::StrCat("backing pages cached after the read: ",
-                   Outcome(ResidentPages(Path(where.real, kName), 2 * kPage))));
+                   Outcome(ResidentPages(Path(where.real, name), 2 * kPage))));
   steps.push_back(absl::StrCat(
       "pwrite 4096 at 1: ", Outcome(backing::Pwrite(fd, out.get(), kPage, 1))));
   steps.push_back(absl::StrCat(
@@ -118,6 +133,43 @@ absl::StatusOr<std::vector<std::string>> DirectIo(const Where &where) {
       absl::StrCat("pread 4096 at the end: ",
                    Outcome(backing::Pread(fd, in.get(), kPage, 2 * kPage))));
   return steps;
+}
+
+// The O_DIRECT scenario on the file the open creates. On btrfs this is a
+// checksummed file (the default), whose aligned write is done buffered (the
+// btrfs case of ExpectDirectIoLikeTheBacking), so `remove_race` is set there
+// and only there.
+absl::StatusOr<std::vector<std::string>> DirectIo(const Where &where,
+                                                  bool remove_race) {
+  constexpr std::string_view kName = "direct";
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   syscalls::open(Path(where.dir, kName),
+                                  O_CREAT | O_EXCL | O_RDWR | O_DIRECT, 0600));
+  return DirectIoSteps(where, kName, fd, remove_race);
+}
+
+// The same scenario on a NOCOW file, btrfs only: created empty (through `dir`,
+// as a client would), given FS_NOCOW_FL while it is still empty on the real
+// path (fs/btrfs/ioctl.c:btrfs_ioctl_setflags sets BTRFS_INODE_NODATASUM with
+// it then, Linux v6.18), and only then opened O_DIRECT. A file with
+// BTRFS_INODE_NODATASUM does the aligned write as true direct I/O
+// (fs/btrfs/direct-io.c:btrfs_direct_write), whose ordered extent carries
+// BTRFS_ORDERED_DIRECT (fs/btrfs/direct-io.c:btrfs_create_dio_extent), so the
+// read waits for it (fs/btrfs/direct-io.c:lock_extent_direct) instead of
+// racing its completion.
+absl::StatusOr<std::vector<std::string>> NocowDirectIo(const Where &where) {
+  constexpr std::string_view kName = "direct";
+  RETURN_IF_ERROR(WriteFile(Path(where.dir, kName)));
+  {
+    ASSIGN_OR_RETURN(
+        FileDescriptor fd,
+        backing::Openat(DirFd::Cwd(), Path(where.real, kName), O_RDONLY));
+    unsigned int flags = FS_NOCOW_FL;
+    RETURN_IF_ERROR(backing::Ioctl(fd, FS_IOC_SETFLAGS, &flags).status());
+  }
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   syscalls::open(Path(where.dir, kName), O_RDWR | O_DIRECT));
+  return DirectIoSteps(where, kName, fd, /*remove_race=*/false);
 }
 
 // O_DIRECT turned on and off with F_SETFL on a file opened without it: the
@@ -309,6 +361,23 @@ class Served {
   std::unique_ptr<DcfsMount> mount_;
 };
 
+// The answers the backing's own O_DIRECT gives the O_DIRECT scenario on
+// btrfs, in both of its cases (below): the unaligned requests are done as
+// buffered ones (fs/btrfs/direct-io.c:check_direct_IO refuses an unaligned
+// offset or length and the write and read fall back), so they succeed where
+// ext4 and xfs answer EINVAL.
+constexpr std::array<std::string_view, 10> kBtrfsDirectIoAnswers = {
+    "pwrite 8192 at 0: 8192",
+    "backing pages cached after the write: 0",
+    "pread 8192 at 0: 8192",
+    "read back equals written: yes",
+    "backing pages cached after the read: 0",
+    "pwrite 4096 at 1: 4096",
+    "pwrite 100 at 0: 100",
+    "pread 100 at 0: 100",
+    "pread 4096 at 1: 4096",
+    "pread 4096 at the end: 0"};
+
 // The tests are TEST_F, one per path, rather than TEST_P over IoPath: gtest's
 // TEST_P makes TestBody public, which misc-override-with-different-visibility
 // reports.
@@ -343,25 +412,20 @@ class PerOpenFlagsTest : public ::testing::Test {
   }
 
   static void ExpectDirectIoLikeTheBacking(IoPath path) {
-    ASSERT_OK_AND_ASSIGN(std::vector<std::string> native,
-                         Differential(path, "direct", DirectIo));
     // Aligned I/O works on all three file systems and leaves no page of the
     // backing file cached. An unaligned offset or length is EINVAL on ext4
     // and xfs (fs/iomap/direct-io.c:iomap_dio_bio_iter checks "(pos |
-    // length) & (alignment - 1)"), but btrfs does it as a buffered request
-    // (fs/btrfs/direct-io.c:check_direct_IO, then the buffered fallback of
-    // btrfs_direct_write and btrfs_direct_read).
-    if (OnBtrfs()) {
-      EXPECT_THAT(
-          native,
-          ElementsAre("pwrite 8192 at 0: 8192",
-                      "backing pages cached after the write: 0",
-                      "pread 8192 at 0: 8192", "read back equals written: yes",
-                      "backing pages cached after the read: 0",
-                      "pwrite 4096 at 1: 4096", "pwrite 100 at 0: 100",
-                      "pread 100 at 0: 100", "pread 4096 at 1: 4096",
-                      "pread 4096 at the end: 0"));
-    } else {
+    // length) & (alignment - 1)", Linux v6.18), but btrfs does it as a
+    // buffered request (fs/btrfs/direct-io.c:check_direct_IO, then the
+    // buffered fallback of btrfs_direct_write and btrfs_direct_read).
+    if (!OnBtrfs()) {
+      // ext4 and xfs: one case, the checksummed file the open creates. Their
+      // aligned write is true direct I/O, so no ordered extent of it can
+      // outlive it and nothing here races.
+      ASSERT_OK_AND_ASSIGN(std::vector<std::string> native,
+                           Differential(path, "direct", [](const Where &where) {
+                             return DirectIo(where, false);
+                           }));
       EXPECT_THAT(
           native,
           ElementsAre("pwrite 8192 at 0: 8192",
@@ -372,7 +436,29 @@ class PerOpenFlagsTest : public ::testing::Test {
                       "pwrite 100 at 0: -1 EINVAL", "pread 100 at 0: -1 EINVAL",
                       "pread 4096 at 1: -1 EINVAL",
                       "pread 4096 at the end: 0"));
+      return;
     }
+    // btrfs does an aligned O_DIRECT write to a checksummed file (the
+    // default) as a buffered one, and an O_DIRECT read that meets its
+    // ordered extent still live falls back to the page cache, which caches
+    // the file's pages: the read's page count races the extent's
+    // completion, which the write's return does not await
+    // (fs/btrfs/direct-io.c:btrfs_direct_write, since commit 968f19c5b1b7,
+    // v6.15-rc1; fs/btrfs/direct-io.c:lock_extent_direct answers it
+    // -ENOTBLK; fs/btrfs/file.c:btrfs_file_read_iter;
+    // docs/plan/notes/F1417-odirect-btrfs.md). Two cases, the NOCOW
+    // file (true direct I/O) and the checksummed one (syncfs, below).
+    ASSERT_OK_AND_ASSIGN(std::vector<std::string> nocow,
+                         Differential(path, "direct_nocow", NocowDirectIo));
+    EXPECT_THAT(nocow, ElementsAreArray(kBtrfsDirectIoAnswers));
+    // The checksummed file: the race removed by the scenario's syncfs, so
+    // what is compared is what the backing answers once the write's ordered
+    // extent is complete.
+    ASSERT_OK_AND_ASSIGN(std::vector<std::string> native,
+                         Differential(path, "direct", [](const Where &where) {
+                           return DirectIo(where, true);
+                         }));
+    EXPECT_THAT(native, ElementsAreArray(kBtrfsDirectIoAnswers));
   }
 
   static void ExpectNoatimeLikeTheBacking(IoPath path) {
