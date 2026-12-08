@@ -55,8 +55,8 @@ it and the paragraph after the list) are Church's reading, not russ's words
   and check nothing of what dcfs does: `flight_*`, `bench*.sh`, `boot.sh`,
   `*_selftest.sh`, `ram_disks.sh`, `kernel_bug_repro.sh`,
   `casefold_tune_oops.sh`, `nfs_backing.sh`,
-  `kernel_facts_test.cc` and `kernel_facts_btrfs_commit_test.cc` (the
-  kernel's facts, pinned by
+  `kernel_facts_test.cc`, `kernel_facts_btrfs_commit_test.cc` and
+  `kernel_facts_btrfs_dio_test.cc` (the kernel's facts, pinned by
   [kernel facts weekly](/docs/rules/style/kernel-facts-weekly.md)),
   `sync_point_cost_test.cc` (an opt-in measurement of the backing file
   systems, on fresh formats with no dcfs mounted), `cpus_test.cc`,
@@ -73,7 +73,8 @@ it and the paragraph after the list) are Church's reading, not russ's words
   starts and whose failure changes no verdict), and `ram_disks_lib.sh`,
   `kernel_mode_lib.sh`, `sqlite_verdict.cc`/`.h` (used only by its own
   test), `sync_point_counts.cc`/`.h` and `tracefs.cc`/`.h`, which no member
-  uses.
+  uses (`kernel_facts_btrfs_dio_test.cc`, the one test that does, is no
+  member).
   So `lib.sh`, `init`, `cost_lib.sh` (it measures what the member budgets
   check), `guest.cc`/`.h`, `golden.cc`/`.h`, `golden_expand.cc`,
   `ramdisk_lib.sh`, `strace_lib.sh` and every other helper are members. A
@@ -121,7 +122,8 @@ it and the paragraph after the list) are Church's reading, not russ's words
   `qemu_cc_test` with empty `srcs` is classified by the `srcs` of the
   `alwayslink` `cc_library` in its direct `deps` (`:setid_diff_lib_*` and
   `:removed_test_lib` hold members; `:kernel_facts_lib`,
-  `:kernel_facts_btrfs_commit_lib` and `:tcg_boot_lib` do not). Other
+  `:kernel_facts_btrfs_commit_lib`, `:kernel_facts_btrfs_dio_lib` and
+  `:tcg_boot_lib` do not). Other
   than a label under `//third_party/pynfs`, a helper library in `deps`, a
   file in `data` (a golden or an expected list) and `dcfs = True` classify
   nothing, so `golden_test` and `guest_test`, whose tests are tests of
