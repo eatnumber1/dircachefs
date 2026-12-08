@@ -96,9 +96,9 @@ the flags at add, by the btrfs ordered-extent trace flags
 show_ordered_flags): an O_DIRECT write to a checksummed file adds an ordered
 extent whose flags say REGULAR and not DIRECT -- a kernel without commit
 968f19c5b1b7 would add a DIRECT one and must fail -- and a NOCOW file's
-carries DIRECT. Step 1 is pinned, with the NOCOW contrast. Step 2 (the completion in a
-workqueue) and step 3 (the read's fallback) are cited, in the test file's
-comment and below, not pinned.
+carries DIRECT. Step 1 is pinned, with the NOCOW contrast. Step 2 (the
+completion in a workqueue) and step 3 (the read's fallback) are cited, in
+the test file's comment and below, not pinned.
 
 ### Why the read half is not a test
 
