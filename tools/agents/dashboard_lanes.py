@@ -31,6 +31,8 @@ configuration.
     dashboard_lanes.py clerk-queue drain        print the clerk brief, empty it
     dashboard_lanes.py f-number allocate TEXT...  take the next free F number
     dashboard_lanes.py f-number check F<n>  say issued or unissued
+    dashboard_lanes.py f-number rows LANE  check the rows LANE adds;
+                                         exits 0, 1 or 2
     dashboard_lanes.py console-balance read|audit ARGS...
                                        run console_balance.py's `read` or
                                        `audit`; exits with its code, not 0
@@ -3025,35 +3027,31 @@ def f_number_check(env, args):
     return "issued\n" if taken else "unissued\n"
 
 
-FOLLOWUP_ROW_FILE = re.compile(r"docs/plan/followups/(F\d+)\.tsv")
-
-
-def followup_rows_at(lane, rev):
-    """The ids of the followups row files at rev in the lane's clone."""
-    names = run_git(lane, "ls-tree", "--name-only", rev,
-                    "docs/plan/followups/")
-    return [match.group(1) for match in map(FOLLOWUP_ROW_FILE.fullmatch,
-                                            names.split("\n")) if match]
-
-
 def f_number_rows(env, args, stdout):
-    """Checks the followups rows a lane adds over its origin/main against
-    the register, as land does (land.py:followups_ids_problem), but in the
+    """Checks a lane's new followups rows against the register.
+
+    As land does (land.py:followups_ids_problem), but in the
     lane before review (F1413). The register is this host's, outside any
     Bazel sandbox, hence a command here and not a test. Exit 0 when every
     new row is issued, 1 when one is not, 2 when there is no answer: a
-    missing register (CI has none) or a git failure is never a pass.
+    new row meets a missing or unreadable register, git fails, or HEAD has
+    no rows. Bad usage also exits 2 (dashboard_lanes_test.py:FNumberRowsTest).
     """
     if len(args) != 1:
-        raise ValueError("usage: f-number rows LANE")
+        stdout.write("usage: f-number rows LANE\n")
+        return 2
     lane = args[0]
     try:
-        added = sorted(set(followup_rows_at(lane, "HEAD"))
-                       - set(followup_rows_at(lane, "origin/main")),
-                       key=lambda row_id: int(row_id[1:]))
+        git = functools.partial(run_git, lane)
+        new, _ = followups.ids_at(git, "HEAD")
+        old, _ = followups.ids_at(git, "origin/main")
     except (OSError, subprocess.SubprocessError) as error:
         stdout.write("no answer: git failed in %s: %s\n" % (lane, error))
         return 2
+    if not new:
+        stdout.write("no answer: HEAD has no followups rows\n")
+        return 2
+    added = [row for row in new if row not in old]
     if not added:
         stdout.write("no new followups row\n")
         return 0
@@ -3062,17 +3060,20 @@ def f_number_rows(env, args, stdout):
         stdout.write("no answer: the register %s is missing\n" % register)
         return 2
     try:
-        issued = set(issued_f_numbers(env)) | set(F_SEEDED)
+        issued = {"F%d" % n for n in issued_f_numbers(env)}
     except (OSError, ValueError) as error:
         stdout.write("no answer: the register %s cannot be read: %s\n"
                      % (register, error))
         return 2
-    unissued = [row_id for row_id in added if int(row_id[1:]) not in issued]
+    issued |= {"F%d" % n for n in F_SEEDED}
+    unissued = followups.unissued_ids(added, issued)
     for row_id in unissued:
+        path = (row_id if row_id.startswith(followups.FOLLOWUPS_DIR_PATH + "/")
+                else followups.row_file(row_id))
         stdout.write(
-            "unissued: docs/plan/followups/%s.tsv: take a number from "
+            "unissued: %s: take a number from "
             "`python3 -I tools/agents/dashboard_lanes.py f-number allocate "
-            "TEXT` and renumber the row\n" % row_id)
+            "TEXT` and renumber the row\n" % path)
     if unissued:
         return 1
     stdout.write("issued: %s\n" % ", ".join(added))

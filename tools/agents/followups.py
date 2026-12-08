@@ -212,6 +212,15 @@ def ids_at(run_git, rev):
     return sorted(ids, key=number_order), single
 
 
+def unissued_ids(added, issued):
+    """New rows absent from the register, preserving their listing order.
+
+    Compare the spelling, not the integer: land refuses F012 when only F12
+    was issued (dashboard_lanes_test.py:FNumberRowsTest).
+    """
+    return [row for row in added if row not in issued]
+
+
 def parse_files(files):
     """(rows, problems) of the followups files {name: text}, as parse reads
     the single file: rows in the order of their numbers, and each problem

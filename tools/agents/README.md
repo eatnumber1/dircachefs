@@ -192,7 +192,8 @@ for a day defers every Claude coordinator. A refresh that fails skips the unit's
 (F750). A later reading clears it.
 
 Subcommands (the hooks read JSON from stdin; every subcommand exits 0
-except `console-balance`, which exits with `console_balance.py`'s code):
+except `console-balance`, `effort-report` and `f-number rows`, which return
+their own exit codes):
 
 - `post-agent` (PostToolUse, matcher `Agent`): records a launched background
   agent (`status` `async_launched`) with its lane (the first
@@ -314,7 +315,8 @@ except `console-balance`, which exits with `console_balance.py`'s code):
   on stderr, as is each unusable entry (by index); `meter-reset` refuses
   to add to it and leaves it for repair by hand. Main or russ runs it.
 - `console-balance read|audit ARGS...`: runs `console_balance.py` with ARGS
-  and exits with its code (every other subcommand exits 0), so the hand audit
+  and exits with its code (as do `effort-report` and `f-number rows`; all
+  other subcommands exit 0), so the hand audit
   the API credit's refusal asks for runs through Bazel without a binary of
   its own (the Python freeze, F1218):
   `bazel run //tools/agents:dashboard_lanes -- console-balance audit`.
@@ -351,10 +353,15 @@ except `console-balance`, which exits with `console_balance.py`'s code):
   number is not checked.
 - `f-number rows LANE`: the followups rows LANE's HEAD adds over its
   `origin/main`, checked against `f_numbers.issued` as land checks them, so
-  an author finds a hand-picked number in the lane (F1413; the coder
-  checklist asks for it). Exit 0 when every new row is issued or there is
-  none, 1 naming each unissued row file, 2 `no answer` when the register is
-  missing (as in CI) or git fails. It reads only, so it takes no lock.
+  an author finds a hand-picked number in the lane (F1413). It answers the
+  coder checklist's question on followups numbers until F1415's gate lands.
+  Exit 0 when every new row is issued or there is none, 1 naming each
+  unissued row file, 2 `no answer` when a new row meets a missing or
+  unreadable register (as in CI), git fails, or HEAD has no rows. Bad usage
+  exits 2 with the usage line. No new rows wins over a missing register,
+  but an empty HEAD listing never passes
+  (`tools/agents/dashboard_lanes_test.py:FNumberRowsTest`). It reads only,
+  so it takes no lock.
 
 The clerk rule: `stop` asks for a clerk when the queue is non-empty and either
 no agent is running or the queue holds 5 items (`CLERK_BATCH`), and the ask

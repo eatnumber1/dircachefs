@@ -1135,12 +1135,12 @@ def followups_ids_problem(number, name, lane_dir, log_path, env,
         return "the register of issued numbers, %s, cannot be read: %s" % (
             register, error)
     issued |= {"F%d" % n for n in dashboard_lanes.F_SEEDED}
-    for row in added:
-        if row not in issued:
-            return ("the followups row %s was not issued by `python3 -I "
-                    "tools/agents/dashboard_lanes.py f-number allocate TEXT`: "
-                    "take a number from it, not main's maximum plus one, and "
-                    "renumber the row" % row)
+    unissued = followups.unissued_ids(added, issued)
+    if unissued:
+        return ("the followups row %s was not issued by `python3 -I "
+                "tools/agents/dashboard_lanes.py f-number allocate TEXT`: "
+                "take a number from it, not main's maximum plus one, and "
+                "renumber the row" % unissued[0])
     return None
 
 
