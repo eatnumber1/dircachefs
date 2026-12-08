@@ -214,12 +214,13 @@ def row_reason(name, text, exemptions):
 def lines_reason(name, lines, exemptions):
     """The joined reasons of rows matching all of a file's changed lines.
 
-    For a file with no record: None when a changed line matches no row.
+    For a file with no record: None when a changed line matches no row. A
+    reason that several rows share is given once.
     """
     reasons = [row_reason(name, text, exemptions) for _, text in lines]
     if None in reasons:
         return None
-    return "; ".join(reasons)
+    return "; ".join(dict.fromkeys(reasons))
 
 
 def split_listed(found, exemptions, changed):
