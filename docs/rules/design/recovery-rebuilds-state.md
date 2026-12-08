@@ -10,7 +10,7 @@ layout: block
 title: Recovery rebuilds state and runs the normal code paths
 index: protocol
 index_order: 135
-index_text: Recovery rebuilds the state the previous run had (such as its dirty set, open files and written files' held descriptors), as far as dcfs can observe it, and from then on runs the normal code paths, minimizing branching; a recovery-only branch that a change adds or changes from 2026-12-07 on (Church's reading of russ's "Yes" to later recovery work) states why that state cannot be rebuilt (russ, 2026-12-07, row F1414: "reconstruct as much state as possible and use normal code paths as much as possible. (e.g. minimize branching)").
+index_text: Recovery rebuilds the state the previous run had (such as its dirty set, open files and written files' held descriptors), as far as dcfs can observe it, and from then on runs the normal code paths, minimizing branching; a recovery-only branch that a change adds or changes from 2026-12-07 on (Church's reading, 2026-12-07, row F1414, of russ's "Yes" to Brooks's question about later recovery work) states why that state cannot be rebuilt (russ, 2026-12-07, row F1414: "reconstruct as much state as possible and use normal code paths as much as possible. (e.g. minimize branching)").
 ---
 
 **Recovery rebuilds the state the previous run had, as far as dcfs can
@@ -41,9 +41,10 @@ cannot be rebuilt. Today's recovery
 no opens or held descriptors; 25.28g's crash repair is the first work
 held to the rule (row F1414).
 
-(The text above is Brooks's starting text, adjusted by Church, and the
-binding to work from 2026-12-07 on is Church's reading of russ's "Yes" to
-"later recovery work"; the quoted words are russ's.)
+(The text above is Brooks's starting text, adjusted by Church. The
+binding to work from 2026-12-07 on is Church's reading, 2026-12-07, row
+F1414, of russ's "Yes" to Brooks's question about later recovery work.
+The words quoted above are russ's.)
 
 russ gave two examples, on 25.28g:
 
