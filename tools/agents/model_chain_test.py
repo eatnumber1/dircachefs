@@ -369,6 +369,14 @@ class ModelChainTest(unittest.TestCase):
             "--reason", "reserve", environ=second)
 
         self.assertEqual((code, err), (0, ""))
+        self.assertIn(
+            "marked max@non-deciding@login:/home/u/.claude-2", out)
+        # The default login's jobs are not covered by it.
+        self.assertIsNone(model_chain.Availability(self.state).blocking(
+            "max/opus", self.now, deciding=False))
+        self.assertIsNotNone(model_chain.Availability(
+            self.state, "/home/u/.claude-2").blocking(
+                "max/opus", self.now, deciding=False))
 
     def test_expired_mark_no_longer_counts(self):
         self.mark("pa", "2026-10-21T13:00:00Z")
