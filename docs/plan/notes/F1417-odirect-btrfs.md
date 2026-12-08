@@ -107,7 +107,7 @@ was written and run; it cannot work on v6.18, in the kernel's own order:
   can hold without racing it.
 
 So the test ships the write half, puts this chain in its comment, and row
-F1418 of `docs/plan/followups/` holds the open step.
+F1428 of `docs/plan/followups/` holds the open step.
 
 ## Failing against a mutant
 

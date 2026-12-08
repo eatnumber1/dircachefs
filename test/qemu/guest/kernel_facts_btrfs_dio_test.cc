@@ -26,7 +26,7 @@
 // suspended device either. What is left between the writeback and the
 // completion is the workqueue, which no test can hold without racing it: the
 // note records the run of the device-mapper design Main ruled on 2026-12-07,
-// which hung in that write-and-wait. Row F1418 of docs/plan/followups/ holds
+// which hung in that write-and-wait. Row F1428 of docs/plan/followups/ holds
 // the open step.
 
 #include <fcntl.h>
