@@ -1419,6 +1419,13 @@ jobs:
         run: >-
           ./.github/ci/noisy.sh plain-kernel-facts-commit-${{ matrix.shard }}
           --targets=//test/qemu:kernel_facts_btrfs_commit_test
+      - name: Kernel facts on btrfs direct I/O
+        # test/qemu/guest/kernel_facts_btrfs_dio_test.cc: the ordered extents
+        # an O_DIRECT write adds (docs/plan/notes/F1417-odirect-btrfs.md).
+        if: ${{ matrix.suite == 'plain' && matrix.fs == 'btrfs' }}
+        run: >-
+          ./.github/ci/noisy.sh plain-kernel-facts-dio-${{ matrix.shard }}
+          --targets=//test/qemu:kernel_facts_btrfs_dio_test
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh

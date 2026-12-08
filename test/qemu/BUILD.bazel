@@ -1803,6 +1803,48 @@ qemu_cc_test(
     ],
 )
 
+# What an O_DIRECT write to a btrfs file does to its ordered extents
+# (guest/kernel_facts_btrfs_dio_test.cc): a checksummed file's write is done
+# buffered (a non-DIRECT ordered extent) and a NOCOW file's is done direct.
+# Part of the weekly kernel facts (.github/workflows/ci.yml), as the targets
+# above are.
+cc_library(
+    name = "kernel_facts_btrfs_dio_lib",
+    testonly = 1,
+    srcs = ["guest/kernel_facts_btrfs_dio_test.cc"],
+    # alwayslink: nothing refers to the tests, which register themselves.
+    alwayslink = True,
+    deps = [
+        ":backing_probes",
+        ":guest",
+        ":tracefs",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+qemu_cc_test(
+    name = "kernel_facts_btrfs_dio_test",
+    size = "small",
+    timeout = "short",
+    srcs = [],
+    disks = [("vdb", "btrfs", "320M")],
+    # manual: as the kernel_facts tests.
+    tags = ["manual"],
+    deps = [
+        ":kernel_facts_btrfs_dio_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
 _SETID_DIFF_OPS = [
     "write",
     "fallocate",

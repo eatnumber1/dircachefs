@@ -1,0 +1,88 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //test/qemu:kernel_facts_btrfs_dio_test --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-110
+exit: 3
+tree: 3fa6ed30e27116691017b2633f15ce90dbd580f7 plus: both fact tests' expectations reversed (marked MUTANT), not committed
+purpose: diagnostic
+backs: docs/plan/notes/F1417-odirect-btrfs.md
+note: carriage returns of the guest console removed in the pipeline (tr -d '\r')
+date: 2026-12-08T14:30:17+0000
+---
+INFO: Invocation ID: 7697bdc5-e5ee-428c-b0d3-87cf9119a56e
+Computing main repo mapping:
+Loading:
+Loading: 0 packages loaded
+Analyzing: target //test/qemu:kernel_facts_btrfs_dio_test (0 packages loaded, 0 targets configured)
+Analyzing: target //test/qemu:kernel_facts_btrfs_dio_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //test/qemu:kernel_facts_btrfs_dio_test (0 packages loaded, 482 targets configured, 1 aspect application).
+[50 / 286] [Scann] Compiling test/qemu/guest/flight_reader.cc
+[311 / 405] Compiling test/qemu/guest/flight_reader.cc; 1s disk-cache, linux-sandbox ... (4 actions, 3 running)
+[311 / 405] Compiling test/qemu/guest/flight_reader.cc; 2s disk-cache, linux-sandbox ... (4 actions running)
+[345 / 660] Compiling test/qemu/cost_report.cc; 3s disk-cache, linux-sandbox ... (3 actions running)
+[1,121 / 1,131] Compiling dcfs/backing_syscalls.cc; 1s disk-cache, linux-sandbox ... (3 actions, 2 running)
+[1,121 / 1,131] Compiling dcfs/backing_syscalls.cc; 3s disk-cache, linux-sandbox ... (4 actions running)
+[1,125 / 1,131] Compiling test/qemu/guest/backing_probes.cc; 2s disk-cache, linux-sandbox ... (3 actions running)
+[1,126 / 1,131] Compiling test/qemu/guest/guest.cc; 4s disk-cache, linux-sandbox ... (2 actions running)
+[1,128 / 1,131] [Prepa] Linking test/qemu/kernel_facts_btrfs_dio_test_bin
+[1,131 / 1,132] Testing //test/qemu:kernel_facts_btrfs_dio_test; 1s local
+FAIL: //test/qemu:kernel_facts_btrfs_dio_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/b08f2f9d2be0621fa98424ef9364e9d9/execroot/_main/bazel-out/k8-fastbuild/testlogs/test/qemu/kernel_facts_btrfs_dio_test/test.log)
+INFO: From Testing //test/qemu:kernel_facts_btrfs_dio_test:
+==================== Test output for //test/qemu:kernel_facts_btrfs_dio_test:
+run-qemu.sh: guest timeout 60 s (TEST_TIMEOUT 60, TIMEOUT unset)
+boot: kernel 6.18.66-0-virt
+Running main() from gmock_main.cc
+[==========] Running 2 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 2 tests from BtrfsDioFactsTest
+[ RUN      ] BtrfsDioFactsTest.ADirectWriteToAChecksummedFileAddsANonDirectOrderedExtent
+test/qemu/guest/kernel_facts_btrfs_dio_test.cc:189: Failure
+Value of: flags
+Expected: has substring "DIRECT"
+  Actual: "REGULAR"
+
+test/qemu/guest/kernel_facts_btrfs_dio_test.cc:190: Failure
+Value of: flags
+Expected: has no substring "REGULAR"
+  Actual: "REGULAR"
+             run-469     [000] .....     0.971231: btrfs_ordered_extent_add: 0c6b716a-5e9a-4653-9ec0-a264a4ca05a6: root=5(FS_TREE) ino=257 file_offset=0 start=13631488 len=4096 disk_len=4096 truncated_len=18446744073709551615 bytes_left=4096 flags=REGULAR compress_type=0 refs=1
+
+[  FAILED  ] BtrfsDioFactsTest.ADirectWriteToAChecksummedFileAddsANonDirectOrderedExtent (42 ms)
+[ RUN      ] BtrfsDioFactsTest.ADirectWriteToANocowFileAddsADirectOrderedExtent
+test/qemu/guest/kernel_facts_btrfs_dio_test.cc:223: Failure
+Value of: flags
+Expected: has no substring "DIRECT"
+  Actual: "REGULAR|DIRECT"
+             run-469     [000] .....     1.027190: btrfs_ordered_extent_add: 0c6b716a-5e9a-4653-9ec0-a264a4ca05a6: root=5(FS_TREE) ino=258 file_offset=0 start=13635584 len=4096 disk_len=4096 truncated_len=18446744073709551615 bytes_left=4096 flags=REGULAR|DIRECT compress_type=0 refs=1
+
+[  FAILED  ] BtrfsDioFactsTest.ADirectWriteToANocowFileAddsADirectOrderedExtent (47 ms)
+[----------] 2 tests from BtrfsDioFactsTest (117 ms total)
+
+[----------] Global test environment tear-down
+[==========] 2 tests from 1 test suite ran. (138 ms total)
+[  PASSED  ] 0 tests.
+[  FAILED  ] 2 tests, listed below:
+[  FAILED  ] BtrfsDioFactsTest.ADirectWriteToAChecksummedFileAddsANonDirectOrderedExtent
+[  FAILED  ] BtrfsDioFactsTest.ADirectWriteToANocowFileAddsADirectOrderedExtent
+
+ 2 FAILED TESTS
+COST cpu_us=40396 reads=0 writes=19 sectors_read=0 sectors_written=480 flushes=2 dcfs_reads=0 dcfs_writes=2 dcfs_read_bytes=0 dcfs_write_bytes=8192 dcfs_vfs_reads=? dcfs_vfs_read_bytes=? dcfs_vfs_writes=? dcfs_vfs_write_bytes=?
+MEM total=156572 min_avail=84664 peak_used=71908 peak_cached=33472 peak_anon=1380 peak_shmem=33296 peak_ramdisks=0 peak_shmem_other=33296 peak_slab=15236 dcfs_hwm=0 top=run:469:7692 samples=2 up=0.99 reclaim_scans=0 slabs_scanned=0
+DCFS-TEST-EXIT=1
+[    1.311672] reboot: Restarting system
+
+run-qemu.sh: time: guest wall 1.7 s, host CPU 1.5 s (user 1.2, system 0.3), host CPU pressure 0.1 s (4% of the wall)
+run-qemu.sh: cost: dcfs CPU 0.040 s (context: no line for //test/qemu:kernel_facts_btrfs_dio_test in cpu_budgets.txt)
+run-qemu.sh: cost: disk I/O 0 reads, 19 writes, 0 sectors read, 480 sectors written, 2 flushes; dcfs caused 0 reads (0 bytes), 2 writes (8192 bytes) (no line for //test/qemu:kernel_facts_btrfs_dio_test in io_budgets.txt)
+run-qemu.sh: guest memory: -m 192, MemTotal 152 MiB, peak in use 70 MiB, lowest MemAvailable 82 MiB
+== RESULT: FAIL (see /home/russ/.cache/bazel/_bazel_russ/b08f2f9d2be0621fa98424ef9364e9d9/execroot/_main/bazel-out/k8-fastbuild/testlogs/test/qemu/kernel_facts_btrfs_dio_test/test.outputs/serial.log; host CPU pressure 0.1 s (4% of the wall), IO pressure 0.0 s (0% of the wall)) ==
+================================================================================
+INFO: Found 1 test target...
+Target //test/qemu:kernel_facts_btrfs_dio_test up-to-date:
+  bazel-bin/test/qemu/kernel_facts_btrfs_dio_test
+INFO: Elapsed time: 14.636s, Critical Path: 6.86s
+INFO: 14 processes: 1095 action cache hit, 2 disk cache hit, 2 internal, 9 linux-sandbox, 2 local.
+INFO: Build completed, 1 test FAILED, 14 total actions
+//test/qemu:kernel_facts_btrfs_dio_test                                  FAILED in 2.1s
+  /home/russ/.cache/bazel/_bazel_russ/b08f2f9d2be0621fa98424ef9364e9d9/execroot/_main/bazel-out/k8-fastbuild/testlogs/test/qemu/kernel_facts_btrfs_dio_test/test.log
+
+Executed 1 out of 1 test: 1 fails locally.
