@@ -364,8 +364,8 @@ class Served {
 // The answers the backing's own O_DIRECT gives the O_DIRECT scenario on
 // btrfs, in both of its cases (below): the unaligned requests are done as
 // buffered ones (fs/btrfs/direct-io.c:check_direct_IO refuses an unaligned
-// offset or length and the write and read fall back), so they succeed where
-// ext4 and xfs answer EINVAL.
+// offset or length and the write and read fall back, Linux v6.18), so they
+// succeed where ext4 and xfs answer EINVAL.
 constexpr std::array<std::string_view, 10> kBtrfsDirectIoAnswers = {
     "pwrite 8192 at 0: 8192",
     "backing pages cached after the write: 0",
@@ -419,9 +419,10 @@ class PerOpenFlagsTest : public ::testing::Test {
     // buffered request (fs/btrfs/direct-io.c:check_direct_IO, then the
     // buffered fallback of btrfs_direct_write and btrfs_direct_read).
     if (!OnBtrfs()) {
-      // ext4 and xfs: one case, the checksummed file the open creates. Their
-      // aligned write is true direct I/O, so no ordered extent of it can
-      // outlive it and nothing here races.
+      // ext4 and xfs: one case, the file the open creates. Their aligned
+      // write is true direct I/O (fs/iomap/direct-io.c:iomap_dio_bio_iter,
+      // Linux v6.18), so nothing of it outlives the write and nothing here
+      // races (docs/plan/notes/F1417-odirect-btrfs.md).
       ASSERT_OK_AND_ASSIGN(std::vector<std::string> native,
                            Differential(path, "direct", [](const Where &where) {
                              return DirectIo(where, false);
@@ -445,7 +446,7 @@ class PerOpenFlagsTest : public ::testing::Test {
     // completion, which the write's return does not await
     // (fs/btrfs/direct-io.c:btrfs_direct_write, since commit 968f19c5b1b7,
     // v6.15-rc1; fs/btrfs/direct-io.c:lock_extent_direct answers it
-    // -ENOTBLK; fs/btrfs/file.c:btrfs_file_read_iter;
+    // -ENOTBLK; fs/btrfs/file.c:btrfs_file_read_iter, all Linux v6.18;
     // docs/plan/notes/F1417-odirect-btrfs.md). Two cases, the NOCOW
     // file (true direct I/O) and the checksummed one (syncfs, below).
     ASSERT_OK_AND_ASSIGN(std::vector<std::string> nocow,

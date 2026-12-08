@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
 // What an O_DIRECT write to a btrfs file does to its ordered extents, pinned
 // (docs/plan/notes/F1417-odirect-btrfs.md): a checksummed file's write is done
-// buffered, so the ordered extent it adds is a non-DIRECT one that completes
-// in a workqueue after the write has returned, and a NOCOW file's write is
-// done direct. The read half of the chain, which
-// test/qemu/guest/per_open_flags_test.cc works around by syncing between the
-// write and the read: an O_DIRECT read that meets a buffered write's ordered
-// extent still live refuses direct I/O and reads through the page cache.
+// buffered, so the ordered extent it adds is a non-DIRECT one, and a NOCOW
+// file's write is done direct. That is step 1 of the chain, the flags at add,
+// and the only step the tests below check. Step 2, that the non-DIRECT
+// extent completes in a workqueue after the write has returned, and step 3,
+// that an O_DIRECT read meeting such an extent still live refuses direct I/O
+// and reads through the page cache, are cited, not pinned (below).
+// test/qemu/guest/per_open_flags_test.cc works around them by syncing
+// between the write and the read.
 //
 // Citations are path:symbol in Linux v6.18. The checksummed file and the NOCOW
 // one are on the test's own btrfs (vdb, test/qemu/BUILD.bazel
@@ -25,9 +27,10 @@
 // transaction and inserts the file extent item without one), is not held by a
 // suspended device either. What is left between the writeback and the
 // completion is the workqueue, which no test can hold without racing it: the
-// note records the run of the device-mapper design Main ruled on 2026-12-07,
-// which hung in that write-and-wait. Row F1428 of docs/plan/followups/ holds
-// the open step.
+// note says that the run of the device-mapper design Main ruled on
+// 2026-12-07, row F1417, which is said to have hung in that write-and-wait,
+// was not recorded; the kernel-source argument above is what stands. Row F1428
+// of docs/plan/followups/ holds the open step.
 
 #include <fcntl.h>
 #include <linux/fs.h>
@@ -67,7 +70,9 @@ constexpr std::string_view kInstance = "dcfs_btrfs_dio";
 // The event of an ordered extent's creation
 // (include/trace/events/btrfs.h:btrfs_ordered_extent_add).
 constexpr std::string_view kAddEvent = "btrfs_ordered_extent_add: ";
-// chosen: a page, what a read of trace_pipe returns at most.
+// chosen: one page, within the cap that a read of trace_pipe puts on its
+// count (TRACE_SEQ_BUFFER_SIZE in kernel/trace/trace.c:tracing_read_pipe,
+// Linux v6.18).
 constexpr size_t kPipeRead = 4096;
 
 // The lines of the instance's trace_pipe that add an ordered extent. read(2)
@@ -86,8 +91,8 @@ class OrderedExtentEvents {
   void Close() { pipe_ = FileDescriptor(); }
 
   // The next line that adds an ordered extent of `ino` at `file_offset`.
-  // Other file systems' events (this test's own btrfs writes the loop file
-  // back when the device resumes) come first and are skipped.
+  // Events of other files, such as those of the test's own setup, come first
+  // and are skipped.
   absl::StatusOr<std::string> NextAdd(uint64_t ino, uint64_t file_offset) {
     std::string want =
         absl::StrCat(" ino=", ino, " file_offset=", file_offset, " ");
@@ -115,7 +120,7 @@ class OrderedExtentEvents {
 };
 
 // The ordered extent's flags as the event prints them, "REGULAR" or
-// "NOCOW|DIRECT" (include/trace/events/btrfs.h:show_ordered_flags).
+// "REGULAR|DIRECT" (include/trace/events/btrfs.h:show_ordered_flags).
 absl::StatusOr<std::string> EventFlags(std::string_view line) {
   size_t at = line.find(" flags=");
   if (at == std::string_view::npos) {
@@ -155,6 +160,8 @@ class BtrfsDioFactsTest : public ::testing::Test {
   // Enables the ordered-extent event and starts to record it. Called after
   // everything that writes the test's btrfs is done, so the first event of
   // one of the test's files is the one the test waits for.
+  // Call it as ASSERT_NO_FATAL_FAILURE(RecordOrderedExtents()): a failed
+  // enable must end the test, not leave it blocked in read(2) on trace_pipe.
   void RecordOrderedExtents() {
     ASSERT_THAT(events_.Open(), IsOk());
     ASSERT_THAT(
@@ -182,7 +189,7 @@ TEST_F(BtrfsDioFactsTest,
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
       syscalls::open(path, O_CREAT | O_EXCL | O_RDWR | O_DIRECT, 0600));
-  RecordOrderedExtents();
+  ASSERT_NO_FATAL_FAILURE(RecordOrderedExtents());
   ASSERT_OK_AND_ASSIGN(uint64_t ino, Ino(path));
   AlignedBuffer buf = MakeAlignedBuffer(kPage);
 
@@ -216,7 +223,7 @@ TEST_F(BtrfsDioFactsTest, ADirectWriteToANocowFileAddsADirectOrderedExtent) {
   }
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
                        syscalls::open(path, O_RDWR | O_DIRECT));
-  RecordOrderedExtents();
+  ASSERT_NO_FATAL_FAILURE(RecordOrderedExtents());
   ASSERT_OK_AND_ASSIGN(uint64_t ino, Ino(path));
   AlignedBuffer buf = MakeAlignedBuffer(kPage);
 
