@@ -1638,10 +1638,10 @@ SHOWN_ENTRY = re.compile(r"  \d+\. (non-deciding )?(\S+) \[")
 def deciding_entries(command, role, repo, main, environ):
     """The entries of the chain of `role` whose model may decide alone.
 
-    Which may is may_decide's answer. They are in the chain's order, the
-    ones it lists as non-deciding left out, and are read from
-    `model_chain.py show` (`command` runs model_chain.py). RecordError
-    when show fails or the chain has none.
+    may_decide says which of them may decide alone. They are in the
+    chain's order, the ones it lists as non-deciding left out, and are
+    read from `model_chain.py show` (`command` runs model_chain.py).
+    RecordError when show fails or the chain has none.
     """
     done = run_tool(command, ["show"], environ)
     if done.returncode != 0:
