@@ -1,0 +1,32 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test //test/qemu:kernel_facts_btrfs_dio_test --nocache_test_results
+cwd: /home/russ/Sources/dircachefs/lanes/lane-110
+code: a7b01637bcf142f41c27491bdaec4262aa4cdd0b (tip); test/qemu/guest/kernel_facts_btrfs_dio_test.cc is from 479d3b7dc, unchanged since, no mutation
+exit: 0
+purpose: passing capture of a manual test (row F1327)
+backs: docs/plan/notes/F1417-odirect-btrfs.md
+note: carriage returns of the guest console removed in the pipeline (tr -d '\r')
+date: 2026-12-08T20:45:30Z
+---
+INFO: Invocation ID: f1c4e943-8e24-4c3a-a06d-2eadac68ef53
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: target //test/qemu:kernel_facts_btrfs_dio_test (0 packages loaded, 0 targets configured)
+Analyzing: target //test/qemu:kernel_facts_btrfs_dio_test (0 packages loaded, 0 targets configured)
+
+INFO: Analyzed target //test/qemu:kernel_facts_btrfs_dio_test (0 packages loaded, 0 targets configured).
+[1 / 5] Compiling test/qemu/guest/kernel_facts_btrfs_dio_test.cc; 1s disk-cache, linux-sandbox
+[2 / 5] [Prepa] Linking test/qemu/kernel_facts_btrfs_dio_test_bin
+[3 / 5] [Prepa] Executing genrule //test/qemu:kernel_facts_btrfs_dio_test_initramfs
+[5 / 6] Testing //test/qemu:kernel_facts_btrfs_dio_test; 0s local
+[5 / 6] Testing //test/qemu:kernel_facts_btrfs_dio_test; 4s disk-cache, local
+INFO: Found 1 test target...
+Target //test/qemu:kernel_facts_btrfs_dio_test up-to-date:
+  bazel-bin/test/qemu/kernel_facts_btrfs_dio_test
+INFO: Elapsed time: 13.402s, Critical Path: 12.39s
+INFO: 6 processes: 2 internal, 3 linux-sandbox, 2 local.
+INFO: Build completed successfully, 6 total actions
+//test/qemu:kernel_facts_btrfs_dio_test                                  PASSED in 4.4s
+
+Executed 1 out of 1 test: 1 test passes.
+exit: 0

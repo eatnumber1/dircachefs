@@ -1,0 +1,55 @@
+command: sed -n 5032,5075p /home/russ/Sources/dircachefs/lanes/lane-103/.review/land-queue-failure.log | tr -d '\r'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-110
+code: not a run of this branch: an excerpt of lines 5032-5075 of /home/russ/Sources/dircachefs/lanes/lane-103/.review/land-queue-failure.log, a land run on a tree this change did not touch
+exit: 0
+purpose: diagnostic
+backs: docs/plan/notes/F1417-odirect-btrfs.md
+source: /home/russ/Sources/dircachefs/lanes/lane-103/.review/land-queue-failure.log, lines 5032 to 5075
+note: carriage returns removed (tr -d '\r'); no other change
+date: 2026-12-08T20:44:59Z
+---
+FAIL: //test/qemu:per_open_flags_test_btrfs (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/f6131adcfc8fe6b28ab9bc9e9452616f/execroot/_main/bazel-out/k8-fastbuild/testlogs/test/qemu/per_open_flags_test_btrfs/test.log)
+INFO: From Testing //test/qemu:per_open_flags_test_btrfs:
+==================== Test output for //test/qemu:per_open_flags_test_btrfs:
+run-qemu.sh: guest timeout 240 s (TEST_TIMEOUT 300, TIMEOUT unset)
+boot: kernel 6.18.67-0-virt
+Running main() from gmock_main.cc
+[==========] Running 8 tests from 1 test suite.
+[----------] Global test environment set-up.
+[----------] 8 tests from PerOpenFlagsTest
+[ RUN      ] PerOpenFlagsTest.ODirectReadsAndWritesBehaveLikeTheBackingPassthrough
+test/qemu/guest/per_open_flags_test.cc:333: Failure
+Expected equality of these values:
+  through_dcfs
+    Which is: { "pwrite 8192 at 0: 8192", "backing pages cached after the write: 0", "pread 8192 at 0: 8192", "read back equals written: yes", "backing pages cached after the read: 2", "pwrite 4096 at 1: 4096", "pwrite 100 at 0: 100", "pread 100 at 0: 100", "pread 4096 at 1: 4096", "pread 4096 at the end: 0" }
+  native
+    Which is: { "pwrite 8192 at 0: 8192", "backing pages cached after the write: 0", "pread 8192 at 0: 8192", "read back equals written: yes", "backing pages cached after the read: 0", "pwrite 4096 at 1: 4096", "pwrite 100 at 0: 100", "pread 100 at 0: 100", "pread 4096 at 1: 4096", "pread 4096 at the end: 0" }
+
+[  FAILED  ] PerOpenFlagsTest.ODirectReadsAndWritesBehaveLikeTheBackingPassthrough (252 ms)
+[ RUN      ] PerOpenFlagsTest.ODirectReadsAndWritesBehaveLikeTheBackingDeclined
+[       OK ] PerOpenFlagsTest.ODirectReadsAndWritesBehaveLikeTheBackingDeclined (203 ms)
+[ RUN      ] PerOpenFlagsTest.ODirectBySetflBehavesLikeTheBackingDeclined
+[       OK ] PerOpenFlagsTest.ODirectBySetflBehavesLikeTheBackingDeclined (203 ms)
+[ RUN      ] PerOpenFlagsTest.ODirectAppendBySetflBehavesLikeTheBackingDeclined
+[       OK ] PerOpenFlagsTest.ODirectAppendBySetflBehavesLikeTheBackingDeclined (184 ms)
+[ RUN      ] PerOpenFlagsTest.ONoatimeReadsLeaveTheAccessTimePassthrough
+[       OK ] PerOpenFlagsTest.ONoatimeReadsLeaveTheAccessTimePassthrough (230 ms)
+[ RUN      ] PerOpenFlagsTest.ONoatimeReadsLeaveTheAccessTimeDeclined
+[       OK ] PerOpenFlagsTest.ONoatimeReadsLeaveTheAccessTimeDeclined (217 ms)
+[ RUN      ] PerOpenFlagsTest.SyncWritesAreWrittenBackBeforeTheyReturnPassthrough
+[       OK ] PerOpenFlagsTest.SyncWritesAreWrittenBackBeforeTheyReturnPassthrough (392 ms)
+[ RUN      ] PerOpenFlagsTest.SyncWritesAreWrittenBackBeforeTheyReturnDeclined
+[       OK ] PerOpenFlagsTest.SyncWritesAreWrittenBackBeforeTheyReturnDeclined (529 ms)
+[----------] 8 tests from PerOpenFlagsTest (2360 ms total)
+
+[----------] Global test environment tear-down
+[==========] 8 tests from 1 test suite ran. (2386 ms total)
+[  PASSED  ] 7 tests.
+[  FAILED  ] 1 test, listed below:
+[  FAILED  ] PerOpenFlagsTest.ODirectReadsAndWritesBehaveLikeTheBackingPassthrough
+
+ 1 FAILED TEST
+COST cpu_us=437944 reads=22 writes=1111 sectors_read=208 sectors_written=32448 flushes=266 dcfs_reads=22 dcfs_writes=706 dcfs_read_bytes=106496 dcfs_write_bytes=10018816 dcfs_vfs_reads=? dcfs_vfs_read_bytes=? dcfs_vfs_writes=? dcfs_vfs_write_bytes=?
+MEM total=156572 min_avail=71372 peak_used=85200 peak_cached=51860 peak_anon=3092 peak_shmem=44792 peak_ramdisks=0 peak_shmem_other=44792 peak_slab=15368 dcfs_hwm=7380 top=run:473:7852 samples=17 up=4.05 reclaim_scans=0 slabs_scanned=0
+DCFS-TEST-EXIT=1
+exit: 0

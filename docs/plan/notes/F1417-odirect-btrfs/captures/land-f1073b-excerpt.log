@@ -1,0 +1,43 @@
+command: sed -n 1,32p /home/russ/Sources/dircachefs/lanes/lane-24/.review/land-f1073b.log | tr -d '\r'
+cwd: /home/russ/Sources/dircachefs/lanes/lane-110
+code: not a run of this branch: an excerpt of lines 1-32 of /home/russ/Sources/dircachefs/lanes/lane-24/.review/land-f1073b.log, a land run on a tree this change did not touch
+exit: 0
+purpose: diagnostic
+backs: docs/plan/notes/F1417-odirect-btrfs.md
+source: /home/russ/Sources/dircachefs/lanes/lane-24/.review/land-f1073b.log, lines 1 to 32
+note: carriage returns removed (tr -d '\r'); no other change
+date: 2026-12-08T20:44:59Z
+---
+land: step 1 (ancestor) started
+land: step 1 (ancestor) done in 0.1s
+land: regate: main moved; the branch is rebased, 814649fbcd01 was 8142250a3033, 2 verdict records carried
+land: step 1 (ancestor) started
+land: step 1 (ancestor) done in 0.3s
+land: step 2 (review) started
+land: review: Reviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)
+land: review: Reviewed-By: claude-sonnet-5-5 (dcfs-style-reviewer, MERGE)
+land: step 2 (review) done in 3.3s
+land: step 3 (presubmit) started
+land: step 3 (presubmit) done in 9888.9s
+land: step 3 (presubmit) failed: exited with status 1
+
+Overwriting pragma.h with new pragma table...
+Overwriting ctime.c...
+INFO: Found 1295 targets and 1782 test targets...
+INFO: Elapsed time: 5095.886s, Critical Path: 554.97s
+INFO: 9710 processes: 10474 action cache hit, 4357 disk cache hit, 5911 internal, 572 linux-sandbox, 556 local.
+INFO: Build completed successfully, 9710 total actions
+
+Executed 413 out of 1782 tests: 1779 tests pass and 3 were skipped.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
+INFO: Build Event Protocol files produced successfully.
+bazel_gate: premerge record written: /home/russ/.cache/dcfs-dashboard/premerge/9ad4228157f5df5745dba21af94b75ffda5ec40f.json (tree 9ad4228157f5, 1744 listed, 1744 results (medium 132 executed 215 cached, small 246 executed 1151 cached))
+WARNING: Build options --collect_code_coverage, --copt, and --instrumentation_filter have changed, discarding analysis cache (this can be expensive, see https://bazel.build/advanced/performance/iteration-speed).
+FAIL: //test/qemu:per_open_flags_test_btrfs (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/49cca74991399adfd6b8569ba42275ea/execroot/_main/bazel-out/k8-fastbuild/testlogs/test/qemu/per_open_flags_test_btrfs/test.log)
+//test/qemu:per_open_flags_test_btrfs                                    FAILED in 7.3s
+  /home/russ/.cache/bazel/_bazel_russ/49cca74991399adfd6b8569ba42275ea/execroot/_main/bazel-out/k8-fastbuild/testlogs/test/qemu/per_open_flags_test_btrfs/test.log
+
+Executed 312 out of 382 tests: 317 tests pass, 1 fails locally, and 64 were skipped.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.
+bazel_gate: diff coverage: error: bazel coverage exited with status 3
+exit: 0
