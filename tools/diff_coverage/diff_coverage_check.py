@@ -212,12 +212,14 @@ def row_reason(name, text, exemptions):
 
 
 def lines_reason(name, lines, exemptions):
-    """For a file with no record: the reasons of the rows that match its
-    changed lines, joined, when a row matches every one; else None."""
+    """The joined reasons of rows matching all of a file's changed lines.
+
+    For a file with no record: None when a changed line matches no row.
+    """
     reasons = [row_reason(name, text, exemptions) for _, text in lines]
-    if not reasons or None in reasons:
+    if None in reasons:
         return None
-    return "; ".join(dict.fromkeys(reasons))
+    return "; ".join(reasons)
 
 
 def split_listed(found, exemptions, changed):
@@ -233,7 +235,7 @@ def split_listed(found, exemptions, changed):
         name, number, _, text = item
         reason = row_reason(name, text, exemptions)
         if reason is None and number is None:
-            reason = lines_reason(name, changed.get(name, []), exemptions)
+            reason = lines_reason(name, changed[name], exemptions)
         if reason is None:
             unlisted.append(item)
         else:

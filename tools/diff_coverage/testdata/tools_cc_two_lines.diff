@@ -5,5 +5,5 @@ index 1111111..2222222 100644
 @@ -1 +1 @@
 -// License: old
 +// License: new
-@@ -1,0 +3 @@
+@@ -2,0 +3 @@
 +int Check() { return 1; }
