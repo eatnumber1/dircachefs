@@ -65,7 +65,10 @@ the changed file and the text occurs in the line; it then needs no hit, and no
 branch of it needs one. Write a `|` in a cell as `\|`; the backticks around the
 text are dropped. A changed non-test `.cc` file that no instrumented
 binary links (a `main` that no test runs, under `tools/` or `bench/` as
-under `dcfs/`) is listed by the text `(no coverage record)`. A row without a
+under `dcfs/`) is listed by the text `(no coverage record)`. A changed file
+with no record is also listed when rows match every one of its changed lines,
+as a line row lists a changed line of a file that has a record; one changed
+line no row matches leaves the file unlisted. A row without a
 reason is an error, and so is a table that is missing. The rows of "Gaps that
 cannot be covered" above are prose: when a change touches one of those lines,
 add its row here.

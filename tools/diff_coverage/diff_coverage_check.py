@@ -25,8 +25,9 @@ The listing is the table under the heading `## Exempt changed lines` of the
 exemptions file: one row per exemption, `| File | Text of the line | Reason
 |`. A changed line is listed when the row's file is the changed file and the
 row's text is a substring of the line. A file with no record is listed by the
-text `(no coverage record)`. In a cell, `\\|` is a pipe and a pair of backticks
-around the text is dropped.
+text `(no coverage record)`, or by rows that match every one of its changed
+lines. In a cell, `\\|` is a pipe and a pair of backticks around the text is
+dropped.
 
 Prints one line per finding and a summary; exits 0 when there is none, 1 when
 there is, 2 when an input cannot be read.
@@ -204,14 +205,35 @@ def findings(changed, coverage, prefixes=DEFAULT_PREFIXES):
     return found, checked_lines
 
 
-def split_listed(found, exemptions):
-    """Returns (unlisted findings, {(file, line): reason} of the listed)."""
+def row_reason(name, text, exemptions):
+    """The reason of the first row of file `name` whose text is in `text`."""
+    return next((r for f, t, r in exemptions if f == name and t in text),
+                None)
+
+
+def lines_reason(name, lines, exemptions):
+    """For a file with no record: the reasons of the rows that match its
+    changed lines, joined, when a row matches every one; else None."""
+    reasons = [row_reason(name, text, exemptions) for _, text in lines]
+    if not reasons or None in reasons:
+        return None
+    return "; ".join(dict.fromkeys(reasons))
+
+
+def split_listed(found, exemptions, changed):
+    """Returns (unlisted findings, {(file, line): reason} of the listed).
+
+    A file with no record is listed by the row text NO_RECORD, or by rows
+    that match every one of its changed lines (as a line row lists a line of
+    a file that has a record); one unmatched line leaves it unlisted.
+    """
     unlisted = []
     listed = {}
     for item in found:
         name, number, _, text = item
-        reason = next((r for f, t, r in exemptions
-                       if f == name and t in text), None)
+        reason = row_reason(name, text, exemptions)
+        if reason is None and number is None:
+            reason = lines_reason(name, changed.get(name, []), exemptions)
         if reason is None:
             unlisted.append(item)
         else:
@@ -273,7 +295,7 @@ def verdict(coverage, changed, exemptions, prefixes, out):
     """Prints the findings and the summary; returns 0 when nothing is
     uncovered and 1 when something is."""
     found, checked_lines = findings(changed, coverage, prefixes)
-    unlisted, listed = split_listed(found, exemptions)
+    unlisted, listed = split_listed(found, exemptions, changed)
     for (name, number), reason in sorted(
             listed.items(), key=lambda kv: (kv[0][0], kv[0][1] or 0)):
         print("%s: listed in docs/coverage.md: %s" % (where(name, number),
