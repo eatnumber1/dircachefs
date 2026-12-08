@@ -1,0 +1,9 @@
+diff --git a/tools/check.cc b/tools/check.cc
+index 1111111..2222222 100644
+--- a/tools/check.cc
++++ b/tools/check.cc
+@@ -1 +1 @@
+-// License: old
++// License: new
+@@ -1,0 +3 @@
++int Check() { return 1; }

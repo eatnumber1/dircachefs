@@ -218,6 +218,21 @@ class GateTest(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertIn("tools/check.cc: listed in docs/coverage.md", out)
 
+    def test_a_no_record_file_is_listed_when_rows_match_every_line(self):
+        # A line row exempts a changed line of a file that has a record, so
+        # rows that match every changed line of a file with none clear it
+        # too; one unmatched line still refuses the file (the next test).
+        status, out = check("tools_cc_two_lines.diff",
+                            exemptions="exempt_tools_cc_lines.md")
+        self.assertEqual(status, 0)
+        self.assertIn("tools/check.cc: listed in docs/coverage.md", out)
+
+    def test_a_no_record_file_with_one_unmatched_line_is_refused(self):
+        status, out = check("tools_cc_two_lines.diff",
+                            exemptions="exempt_tools_cc_one_line.md")
+        self.assertEqual(status, 1)
+        self.assertIn("tools/check.cc: no coverage record", out)
+
     def test_a_test_source_with_no_record_is_not_demanded(self):
         # A test is run, not measured as code under test.
         status, out = check("test_cc.diff")
