@@ -4670,12 +4670,82 @@ class FNumberRowsTest(Fixture):
         self.write(self.env.path(dashboard_lanes.F_ISSUED),
                    "".join(i + "\n" for i in ids))
 
-    def rows(self):
+    def rows(self, *args):
         out, err = io.StringIO(), io.StringIO()
         code = dashboard_lanes.main(
-            ["f-number", "rows", self.lane], stdin=io.StringIO(""),
+            ["f-number", "rows", *(args or [self.lane])], stdin=io.StringIO(""),
             stdout=out, stderr=err, env=self.env)
         return code, out.getvalue(), err.getvalue()
+
+    def test_rows_without_a_lane_is_a_usage_error(self):
+        out, err = io.StringIO(), io.StringIO()
+        code = dashboard_lanes.main(
+            ["f-number", "rows"], stdin=io.StringIO(""),
+            stdout=out, stderr=err, env=self.env)
+        self.assertEqual(code, 2)
+        self.assertEqual(out.getvalue() + err.getvalue(),
+                         "usage: f-number rows LANE\n")
+
+    def test_rows_with_two_lanes_is_a_usage_error(self):
+        code, out, err = self.rows("a", "b")
+        self.assertEqual((code, out + err),
+                         (2, "usage: f-number rows LANE\n"))
+
+    def test_a_lane_subdirectory_still_checks_new_rows(self):
+        self.register()
+        self.add_row("F3")
+        code, out, err = self.rows(os.path.join(self.lane, "docs"))
+        self.assertEqual((code, err), (1, ""))
+        self.assertIn("unissued: docs/plan/followups/F3.tsv:", out)
+
+    def test_a_stray_file_is_not_silently_skipped(self):
+        self.register()
+        self.add_row("stray")
+        path = os.path.join(self.lane, "docs/plan/followups/stray.tsv")
+        subprocess.check_call(["git", "mv", path, path[:-4]], cwd=self.lane)
+        subprocess.check_call(["git", "commit", "-q", "-m", "stray file"],
+                              cwd=self.lane)
+        code, out, err = self.rows()
+        self.assertEqual((code, err), (1, ""))
+        self.assertIn("unissued: docs/plan/followups/stray:", out)
+
+    def test_a_leading_zero_is_not_the_issued_id(self):
+        self.register("F12")
+        self.add_row("F012")
+        code, out, err = self.rows()
+        self.assertEqual((code, err), (1, ""))
+        self.assertIn("unissued: docs/plan/followups/F012.tsv:", out)
+
+    def test_an_empty_head_listing_is_no_answer(self):
+        self.register()
+        subprocess.check_call(["git", "rm", "-q", "-r", "docs"], cwd=self.lane)
+        subprocess.check_call(["git", "commit", "-q", "-m", "remove rows"],
+                              cwd=self.lane)
+        self.assertEqual(self.rows(),
+                         (2, "no answer: HEAD has no followups rows\n", ""))
+
+    def test_an_unreadable_register_is_no_answer(self):
+        self.add_row("F3")
+        os.makedirs(self.env.path(dashboard_lanes.F_ISSUED))
+        code, out, err = self.rows()
+        self.assertEqual((code, err), (2, ""))
+        self.assertIn("no answer: the register %s cannot be read:"
+                      % self.env.path(dashboard_lanes.F_ISSUED), out)
+
+    def test_a_seeded_new_row_passes_with_an_empty_register(self):
+        self.register()
+        self.add_row("F260")
+        self.assertEqual(self.rows(), (0, "issued: F260\n", ""))
+
+    def test_all_unissued_rows_are_named_in_number_order(self):
+        self.register("F4")
+        for row_id in ("F10", "F3", "F4"):
+            self.add_row(row_id)
+        message = ("unissued: docs/plan/followups/%s.tsv: take a number from "
+                   "`python3 -I tools/agents/dashboard_lanes.py f-number allocate "
+                   "TEXT` and renumber the row\n")
+        self.assertEqual(self.rows(),
+                         (1, message % "F3" + message % "F10", ""))
 
     def test_an_issued_new_row_passes(self):
         # F2, on origin/main, is in no register: rows from before the
