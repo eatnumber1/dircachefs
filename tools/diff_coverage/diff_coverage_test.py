@@ -225,7 +225,15 @@ class GateTest(unittest.TestCase):
         status, out = check("tools_cc_two_lines.diff",
                             exemptions="exempt_tools_cc_lines.md")
         self.assertEqual(status, 0)
-        self.assertIn("tools/check.cc: listed in docs/coverage.md", out)
+        self.assertIn("tools/check.cc: listed in docs/coverage.md: a "
+                      "comment; a main that no test links\n", out)
+
+    def test_a_reason_two_rows_share_is_printed_once(self):
+        status, out = check("tools_cc_two_lines.diff",
+                            exemptions="exempt_tools_cc_same_reason.md")
+        self.assertEqual(status, 0)
+        self.assertIn("tools/check.cc: listed in docs/coverage.md: a line "
+                      "no test runs\n", out)
 
     def test_a_no_record_file_with_one_unmatched_line_is_refused(self):
         status, out = check("tools_cc_two_lines.diff",
