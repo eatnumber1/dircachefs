@@ -105,7 +105,7 @@ the sanitizer configurations (the same section says why).
 
 generic/130 is in `xfstests.excluded` because its Append test fails with no
 dcfs on this guest's Alpine (docs/plan/notes/F1335/report.md). It is due back
-either at the Alpine switch (row F1338, not in this tree) or when the xfstests
+either at the Alpine switch (docs/plan/followups/F1338.tsv) or when the xfstests
 pin moves to a release that passes it (step 6 below), whichever is first; the
 upstream ledger entry is row 2 of docs/plan/notes/upstream-patches.md, and row
 F1356 owns choosing the upstream.

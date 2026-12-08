@@ -89,7 +89,7 @@ judged the exemption necessary on 2026-12-03, on that finding, because
 the cause is the guest's libc and not dcfs, and the Alpine package set
 cannot be pinned (his message of that day: the exclusion stays "until
 we leave Alpine", with the musl cause). The comment states the
-condition. Row F1338 (docs/plan/followups/F1338.tsv, Brooks's, the
+condition. Row F1338 (docs/plan/followups/F1338.tsv, Saltzer's, the
 choice of Alpine) lists it as a test to re-enable at the switch.
 
 Open: dcfs keeps `O_APPEND` on the backing file it opens (investigation
