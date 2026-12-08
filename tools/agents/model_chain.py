@@ -1165,7 +1165,7 @@ def read_cost_facts(path, role):
 
 
 def explain_lines(role_name, role, choice, excluded, source):
-    """The lines `pick --explain` prints after the entry.
+    """Returns the lines `pick --explain` prints after the entry.
 
     They give the figures of every entry of the chain that was a
     candidate, in order, and why the winner won.
