@@ -1165,9 +1165,11 @@ def read_cost_facts(path, role):
 
 
 def explain_lines(role_name, role, choice, excluded, source):
-    """The lines `pick --explain` prints after the entry: the figures of
-    every entry of the chain that was a candidate, in order, and why the
-    winner won."""
+    """The lines `pick --explain` prints after the entry.
+
+    They give the figures of every entry of the chain that was a
+    candidate, in order, and why the winner won.
+    """
     if role.tiers is None:
         head = "no tiers declared"
     else:
@@ -1252,11 +1254,14 @@ def meter_blocking(gates, model):
 
 def cmd_pick(args, chains, avail, now, out, err, gates, cost_path,
              admission_view=None):
-    """Prints the entry `args.role` should run now, then its non-deciding
-    entries. With `args.only`, the chain is those of its entries, in its
-    order. A role with tiers is ranked by pick_cost: by loss, with an
-    entry admission refuses now (`admission_view`, a function of the
-    available entries: {entry: admission.pick_view}) ranked last."""
+    """Prints the entry `args.role` should run now.
+
+    Its non-deciding entries follow. With `args.only`, the chain is those
+    of its entries, in its order. A role with tiers is ranked by
+    pick_cost: by loss, with an entry admission refuses now
+    (`admission_view`, a function of the available entries: {entry:
+    admission.pick_view}) ranked last.
+    """
     if args.role not in ROLES:
         err.write(f"unknown role {args.role!r}; roles are {', '.join(ROLES)}\n")
         return EXIT_ERROR
