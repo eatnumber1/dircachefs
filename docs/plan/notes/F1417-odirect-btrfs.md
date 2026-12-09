@@ -152,9 +152,12 @@ committed. The run was this, with `--nocache_test_results`:
 
 `bazel test //test/qemu:kernel_facts_btrfs_dio_test`
 
-It was made on the tip of this branch at the time (a7b01637b, the test file
-as of 479d3b7dc) and is the capture `captures/mutant-red-tip.txt`,
-`purpose: diagnostic`. It failed both tests, and no other:
+It was made on the tip of the branch at the time, a7b01637b, with the test file
+as of 479d3b7dc. Those ids, and the code: ids of this note's captures, are from
+before the rebase that put the branch on main; on main the same commits, matched
+by subject, are ee3ce0cc0 and 2ab5d8325. The run is the capture
+`captures/mutant-red-tip.txt`, `purpose: diagnostic`. It failed both tests, and
+no other:
 
 ```capture=docs/plan/notes/F1417-odirect-btrfs/captures/mutant-red-tip.txt
 test/qemu/guest/kernel_facts_btrfs_dio_test.cc:200: Failure
@@ -177,13 +180,12 @@ same.
 An earlier run of the same reversal, `captures/mutant-red.txt`, is kept. Its
 tree was 3fa6ed30e plus the reversal, which is none of this branch's commits,
 and its line numbers (189 and 223) are that tree's layout, which followed
-10342a15b; it backs what the kernel prints for the two files (REGULAR;
-REGULAR|DIRECT), not the tip's assertions.
+10342a15b (c0d40b1f7 on main); it backs what the kernel prints for the two files
+(REGULAR; REGULAR|DIRECT), not the tip's assertions.
 
 With the right expectations the target passes: the same target at a7b01637b
-(the test file as of 479d3b7dc), manual and so not run by land's
-presubmit, is the capture
-`captures/facts-green.txt`:
+(ee3ce0cc0 on main; the test file as of 479d3b7dc, 2ab5d8325 on main), manual
+and so not run by land's presubmit, is the capture `captures/facts-green.txt`:
 
 ```capture=docs/plan/notes/F1417-odirect-btrfs/captures/facts-green.txt
 //test/qemu:kernel_facts_btrfs_dio_test                                  PASSED in 4.4s
