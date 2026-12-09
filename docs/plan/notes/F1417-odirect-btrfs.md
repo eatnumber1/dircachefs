@@ -102,7 +102,7 @@ the test file's comment and below, not pinned.
 
 ### Why the read half is not a test
 
-Main ruled on 2026-12-07 a device-mapper design for it: a btrfs on a
+Main ruled on 2026-12-07, row F1417, a device-mapper design for it: a btrfs on a
 dm-linear device, a buffered write, sync_file_range(SYNC_FILE_RANGE_WRITE) so
 writeback creates the non-DIRECT ordered extent, DM_DEV_SUSPEND with the
 noflush flag, and an O_DIRECT read of the range that must return the written
@@ -180,8 +180,9 @@ and its line numbers (189 and 223) are that tree's layout, which followed
 10342a15b; it backs what the kernel prints for the two files (REGULAR;
 REGULAR|DIRECT), not the tip's assertions.
 
-With the right expectations the target passes: the same target at the tip,
-manual and so not run by land's presubmit, is the capture
+With the right expectations the target passes: the same target at a7b01637b
+(the test file as of 479d3b7dc), manual and so not run by land's
+presubmit, is the capture
 `captures/facts-green.txt`:
 
 ```capture=docs/plan/notes/F1417-odirect-btrfs/captures/facts-green.txt
