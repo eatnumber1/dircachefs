@@ -49,4 +49,7 @@ files main had added with an MIT header, in "F1073: relicense four files
 main added since the base": `test/qemu/guest/backing_probes.cc`,
 `test/qemu/guest/backing_probes.h`,
 `test/qemu/guest/per_open_flags_test.cc` and
-`tools/agents/testonly/test_shards.py`.
+`tools/agents/testonly/test_shards.py`. On 2026-12-08, rebased onto
+d32706de9, it relicensed one more file main had added with an MIT
+header, in "F1073: test/qemu: relicense a header main added since the
+rebase": `test/qemu/guest/kernel_facts_btrfs_dio_test.cc`.
