@@ -1257,6 +1257,28 @@ class ReserveTest(ProxyCase):
             self.assertIn("max_tokens", text)
         self.assertEqual(self.upstream.requests, [])
 
+    def test_a_request_naming_more_output_than_the_ceiling_is_refused(self):
+        # largest_reserve_micro, which a launch on the route is admitted by
+        # (api_route.refusal), bounds a request's reservation only if no
+        # request names more output than MAX_OUTPUT_TOKENS.
+        proxy = self.start()
+        status, text = self.post(proxy, body=dict(
+            BODY, max_tokens=api_proxy.MAX_OUTPUT_TOKENS + 1))
+        self.assertEqual(status, 400)
+        self.assertIn("max_tokens", text)
+        self.assertIn(str(api_proxy.MAX_OUTPUT_TOKENS), text)
+        self.assertEqual(self.upstream.requests, [])
+
+    def test_the_largest_reserve_is_the_two_ceilings_at_top_prices(self):
+        price = {"input": 4.0, "output": 20.0, "cache_write": 5.0,
+                 "cache_read": 0.20}
+        self.assertEqual(128_000, api_proxy.MAX_OUTPUT_TOKENS)
+        self.assertEqual(
+            api_proxy.reserve_micro(price, api_proxy.MAX_PROMPT_TOKENS,
+                                    api_proxy.MAX_OUTPUT_TOKENS),
+            api_proxy.largest_reserve_micro(price))
+        self.assertEqual(7_560_000, api_proxy.largest_reserve_micro(price))
+
     def test_the_reserve_is_max_tokens_and_body_bytes_at_top_prices(self):
         haiku = {"input": 0.10, "output": 0.50, "cache_write": 0.125,
                  "cache_read": 0.01, "long_over_tokens": 100000,

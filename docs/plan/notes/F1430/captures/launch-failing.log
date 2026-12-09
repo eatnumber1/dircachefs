@@ -1,0 +1,148 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=presubmit //tools/agents:api_route_test //tools/agents:api_proxy_test //tools/agents:admission_test --test_output=errors
+cwd: /home/russ/Sources/dircachefs/lanes/lane-105
+commit: 589f3576f (with uncommitted changes)
+exit: 3
+date: 2026-12-09T18:50:50Z
+---
+INFO: Invocation ID: 330b3958-d607-4344-9d36-fa92723503d7
+Computing main repo mapping: 
+Loading: 
+Loading: 0 packages loaded
+Analyzing: 3 targets (1 packages loaded, 0 targets configured)
+Analyzing: 3 targets (1 packages loaded, 0 targets configured)
+
+INFO: Analyzed 3 targets (1 packages loaded, 76 targets configured).
+[28 / 31] Testing //tools/agents:api_proxy_test; 1s disk-cache, linux-sandbox ... (2 actions running)
+FAIL: //tools/agents:api_route_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/api_route_test/test.log)
+INFO: From Testing //tools/agents:api_route_test:
+==================== Test output for //tools/agents:api_route_test:
+..................EEE...................E
+======================================================================
+ERROR: test_a_balance_that_covers_one_reservation_is_not_refused (__main__.RefusalTest.test_a_balance_that_covers_one_reservation_is_not_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/sandbox/linux-sandbox/16/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/api_route_test.runfiles/_main/tools/agents/api_route_test.py", line 209, in test_a_balance_that_covers_one_reservation_is_not_refused
+    self.assertIn("reserves up to $7.56", self.route().refusal())
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/unittest/case.py", line 1149, in assertIn
+    if member not in container:
+       ^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: argument of type 'NoneType' is not iterable
+
+======================================================================
+ERROR: test_a_balance_under_one_requests_reservation_is_refused (__main__.RefusalTest.test_a_balance_under_one_requests_reservation_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/sandbox/linux-sandbox/16/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/api_route_test.runfiles/_main/tools/agents/api_route_test.py", line 200, in test_a_balance_under_one_requests_reservation_is_refused
+    self.assertIn(needle, why)
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/unittest/case.py", line 1149, in assertIn
+    if member not in container:
+       ^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: argument of type 'NoneType' is not iterable
+
+======================================================================
+ERROR: test_a_cheaper_model_needs_less_left (__main__.RefusalTest.test_a_cheaper_model_needs_less_left)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/sandbox/linux-sandbox/16/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/api_route_test.runfiles/_main/tools/agents/api_route_test.py", line 216, in test_a_cheaper_model_needs_less_left
+    self.assertIn("reserves up to $7.56", self.route().refusal())
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/unittest/case.py", line 1149, in assertIn
+    if member not in container:
+       ^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: argument of type 'NoneType' is not iterable
+
+======================================================================
+ERROR: test_unconfirmed_spend_that_leaves_no_room_for_one_is_refused (__main__.RefusalTest.test_unconfirmed_spend_that_leaves_no_room_for_one_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/sandbox/linux-sandbox/16/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/api_route_test.runfiles/_main/tools/agents/api_route_test.py", line 227, in test_unconfirmed_spend_that_leaves_no_room_for_one_is_refused
+    self.assertIn(needle, why)
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/execroot/_main/external/rules_python++python+python_3_12_x86_64-unknown-linux-gnu/lib/python3.12/unittest/case.py", line 1149, in assertIn
+    if member not in container:
+       ^^^^^^^^^^^^^^^^^^^^^^^
+TypeError: argument of type 'NoneType' is not iterable
+
+----------------------------------------------------------------------
+Ran 41 tests in 0.871s
+
+FAILED (errors=4)
+================================================================================
+[29 / 31] 1 / 3 tests, 1 failed; Testing //tools/agents:api_proxy_test; 2s disk-cache, linux-sandbox ... (2 actions running)
+[29 / 31] 1 / 3 tests, 1 failed; Testing //tools/agents:api_proxy_test; 5s disk-cache, linux-sandbox ... (2 actions running)
+FAIL: //tools/agents:api_proxy_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/api_proxy_test/test.log)
+INFO: From Testing //tools/agents:api_proxy_test:
+==================== Test output for //tools/agents:api_proxy_test:
+.........................................................................................E............E.......................
+======================================================================
+ERROR: test_a_request_naming_more_output_than_the_ceiling_is_refused (__main__.ReserveTest.test_a_request_naming_more_output_than_the_ceiling_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/sandbox/linux-sandbox/15/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/api_proxy_test.runfiles/_main/tools/agents/api_proxy_test.py", line 1266, in test_a_request_naming_more_output_than_the_ceiling_is_refused
+    BODY, max_tokens=api_proxy.MAX_OUTPUT_TOKENS + 1))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'api_proxy' has no attribute 'MAX_OUTPUT_TOKENS'. Did you mean: 'MAX_PROMPT_TOKENS'?
+
+======================================================================
+ERROR: test_the_largest_reserve_is_the_two_ceilings_at_top_prices (__main__.ReserveTest.test_the_largest_reserve_is_the_two_ceilings_at_top_prices)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/sandbox/linux-sandbox/15/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/api_proxy_test.runfiles/_main/tools/agents/api_proxy_test.py", line 1275, in test_the_largest_reserve_is_the_two_ceilings_at_top_prices
+    self.assertEqual(128_000, api_proxy.MAX_OUTPUT_TOKENS)
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: module 'api_proxy' has no attribute 'MAX_OUTPUT_TOKENS'. Did you mean: 'MAX_PROMPT_TOKENS'?
+
+----------------------------------------------------------------------
+Ran 126 tests in 5.125s
+
+FAILED (errors=2)
+================================================================================
+[30 / 31] 2 / 3 tests, 2 failed; Testing //tools/agents:admission_test; 5s disk-cache, linux-sandbox
+FAIL: //tools/agents:admission_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log)
+INFO: From Testing //tools/agents:admission_test:
+==================== Test output for //tools/agents:admission_test:
+.........................................................................................................................................E....................................................................................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report}
+                         ...
+admission_test.py: error: unrecognized arguments: --join
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report}
+                         ...
+admission_test.py: error: unrecognized arguments: --no 2026-11-04T12:00:00+00:00
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report}
+                         ...
+admission_test.py: error: unrecognized arguments: --no x
+............................................usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+usage: admission_test.py [-h]
+                         {check,decide,waiting,cancel,reservation-complete,reservation-failed,reservation-hold,reservation-report}
+                         ...
+admission_test.py: error: unrecognized arguments: --not-a-check-flag
+.....
+======================================================================
+ERROR: test_an_api_entry_the_route_would_refuse_is_refused (__main__.PickViewTest.test_an_api_entry_the_route_would_refuse_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/sandbox/linux-sandbox/18/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/admission_test.runfiles/_main/tools/agents/admission_test.py", line 3284, in test_an_api_entry_the_route_would_refuse_is_refused
+    view = admission.pick_view(
+           ^^^^^^^^^^^^^^^^^^^^
+TypeError: pick_view() got an unexpected keyword argument 'api_refusal'
+
+----------------------------------------------------------------------
+Ran 271 tests in 5.428s
+
+FAILED (errors=1)
+================================================================================
+INFO: Found 3 test targets...
+INFO: Elapsed time: 8.939s, Critical Path: 6.57s
+INFO: 10 processes: 21 action cache hit, 7 internal, 6 linux-sandbox.
+INFO: Build completed, 3 tests FAILED, 10 total actions
+//tools/agents:admission_test                                            FAILED in 6.3s
+  /home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/admission_test/test.log
+//tools/agents:api_proxy_test                                            FAILED in 5.5s
+  /home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/api_proxy_test/test.log
+//tools/agents:api_route_test                                            FAILED in 1.3s
+  /home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/api_route_test/test.log
+
+Executed 3 out of 3 tests: 3 fail locally.

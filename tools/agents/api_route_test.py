@@ -187,6 +187,45 @@ class RefusalTest(RouteCase):
 
         self.assertIn("no credit left", self.route().refusal())
 
+    def test_a_balance_under_one_requests_reservation_is_refused(self):
+        # Row F1430, measured on 2026-12-09: with $8.35 left a run on Opus
+        # started, and the forwarder refused its request that sent thinking
+        # back, which reserved $7.56 of the $5.63 above the margin.
+        self.set_credit(8.35 - api_credit.MARGIN_MICRO / 1e6)
+
+        why = self.route().refusal()
+
+        for needle in ("$8.35 left", "$2.72 is kept back",
+                       "api/claude-opus-5-5 reserves up to $7.56"):
+            self.assertIn(needle, why)
+
+    def test_a_balance_that_covers_one_reservation_is_not_refused(self):
+        # What is left less the largest reservation is the margin itself,
+        # which the forwarder admits (api_credit.admissible); a micro-dollar
+        # less it refuses.
+        self.set_credit(7.56)
+        self.assertIsNone(self.route().refusal())
+        self.set_credit(7.559999)
+        self.assertIn("reserves up to $7.56", self.route().refusal())
+
+    def test_a_cheaper_model_needs_less_left(self):
+        # The reservation is the model's: Sonnet's largest is $3.78, so the
+        # balance that refuses Opus starts Sonnet.
+        self.set_credit(3.78)
+        self.assertIsNone(self.route(model="claude-sonnet-5-5").refusal())
+        self.assertIn("reserves up to $7.56", self.route().refusal())
+
+    def test_unconfirmed_spend_that_leaves_no_room_for_one_is_refused(self):
+        # The forwarder also holds what the Console has not confirmed, with
+        # the request's reservation, to api_credit.UNREAD_MAX_MICRO ($54).
+        api_credit.record(self.ledger, NOW, "claude-opus-5-5", 47.0, "old")
+
+        why = self.route().refusal()
+
+        for needle in ("$47.00", "has not confirmed", "$54.00",
+                       "reserves up to $7.56"):
+            self.assertIn(needle, why)
+
     def test_the_purchased_balance_is_not_reachable(self):
         # The Console's promotional balance is the pool; the purchased
         # dollars beside it are recorded and never spent toward. A reading
@@ -285,7 +324,11 @@ class RefusalTest(RouteCase):
         self.assertIn("no credit left", self.route().refusal())
 
     def test_a_ledger_under_its_ceiling_is_not(self):
-        api_credit.record(self.ledger, NOW, "claude-opus-5-5", 99.0, "old")
+        # $62.72 is left, and the $40 the Console has not confirmed leaves
+        # room for one request under the $54 that may be unconfirmed. (The
+        # test spent $99 before row F1430: the $3.72 that left started a run
+        # whose requests the forwarder refused.)
+        api_credit.record(self.ledger, NOW, "claude-opus-5-5", 40.0, "old")
 
         self.assertIsNone(self.route().refusal())
 

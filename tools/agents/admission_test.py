@@ -3271,6 +3271,28 @@ class PickViewTest(unittest.TestCase):
         self.assertEqual(view, {"refused": None, "window_end": RESETS,
                                 "service": None})
 
+    def test_an_api_entry_the_route_would_refuse_is_refused(self):
+        # The route's own refusal (api_route.refusal: the credit cannot
+        # cover one request, row F1430), so that the pick does not choose
+        # a route whose launch foreman would then refuse.
+        asked = []
+
+        def refusal(model):
+            asked.append(model)
+            return "the credit cannot cover one request"
+
+        view = admission.pick_view(
+            "api/claude-opus-5-5#medium", self.POOLS, [], self.EMPTY, None,
+            [], NOW, api_refusal=refusal)
+        self.assertEqual(view["refused"],
+                         "the credit cannot cover one request")
+        self.assertEqual(asked, ["claude-opus-5-5"])
+        view = admission.pick_view(
+            "max/opus", self.POOLS, [reading("Claude week", 1, 50)],
+            self.EMPTY, None, [], NOW, api_refusal=refusal)
+        self.assertIsNone(view["refused"])
+        self.assertEqual(asked, ["claude-opus-5-5"])
+
     def test_a_zero_window_ends_now_even_without_a_reset_reading(self):
         pool = {"name": "Local", "kind": "session", "window_seconds": 0,
                 "providers": ["yubaba"], "concurrency": 1}
