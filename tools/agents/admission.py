@@ -74,6 +74,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import admission_policy  # noqa: E402
 import admission_reservations  # noqa: E402
 import api_credit  # noqa: E402
+import api_route  # noqa: E402
 import followups  # noqa: E402
 import model_chain  # noqa: E402
 import pick_cost  # noqa: E402
@@ -1013,19 +1014,25 @@ def refusal_advice(args, ledger, key, job, pools, history, running, now,
 
 
 def pick_view(model, pools, history, ledger_body, measurements, running, now,
-              job_kind=DEFAULT_JOB_KIND):
+              job_kind=DEFAULT_JOB_KIND, api_refusal=api_route.refusal):
     """What the model chain's pick weighs of admission for `model` now,
     changing nothing: {"refused", "window_end", "service"}.
 
     `refused` is why a job of `job_kind` would be refused on one of the
     model's pools (pools_of) now: its concurrency or the quota rule
-    (line_refusal). `window_end` is the earliest reset of those pools'
-    current readings (line_reading), None when no reading names one, and
+    (line_refusal); or, for an entry of the API route, why the route would
+    refuse the launch (`api_refusal`, api_route.refusal: foreman asks the
+    same before it starts the run). `window_end` is the earliest reset of
+    those pools' current readings (line_reading), None when no reading
+    names one, and
     pick_cost.ENDS_NOW when a pool has a zero window. `service` is None:
     nothing measures a job's service. `ledger_body` and `measurements` are
     not read.
     """
     refused, ends, zero = None, [], False
+    api_model = api_route.model_of(model)
+    if api_model:
+        refused = api_refusal(api_model)
     mine = account_pools(pools, os.environ.get("CLAUDE_CONFIG_DIR"))
     for pool in pools_of(model, mine):
         refused = (refused or concurrency_refusal(pool, running)

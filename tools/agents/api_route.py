@@ -72,8 +72,13 @@ def refusal(model, ledger=api_credit.LEDGER, key_file=KEY_FILE,
             prices=api_prices.PRICES, now=None):
     """Why a run of `model` on the route may not start, or None.
 
-    ApiRoute.refusal asks it before a run, and admission before it counts
-    the route's pool idle for a coordinator's turn (F1264). `now` is a
+    A run may start only if the forwarder would now admit the largest
+    request of `model` (api_proxy.largest_reserve_micro, by
+    api_credit.admissible, the forwarder's own rule): a run it refuses
+    mid-way has spent credit for nothing (F1430). ApiRoute.refusal asks it
+    before a run, admission before it counts the route's pool idle for a
+    coordinator's turn (F1264), and admission.pick_view for the model
+    chain's pick. `now` is a
     callable giving the time; `ledger` and `key_file` may start with ~.
     """
     ledger = os.path.expanduser(ledger)
@@ -95,12 +100,28 @@ def refusal(model, ledger=api_credit.LEDGER, key_file=KEY_FILE,
             return (f"the API credit ledger is poisoned ({reason}): see "
                     f"{ledger + api_credit.POISON_SUFFIX}")
         left = api_credit.remaining_micro(ledger, now())
+        unread = api_credit.unread_micro(ledger, now())
     except api_credit.CreditError as e:
         return f"cannot read the API credit ledger: {e}"
     if left <= api_credit.MARGIN_MICRO:
         return (f"no credit left: ${left / 1e6:.2f} by the Console's "
                 f"reading and the ledger since, of which "
                 f"${api_credit.MARGIN_MICRO / 1e6:.2f} is kept back")
+    # A run that starts must be able to make its largest request: the
+    # forwarder admits each by this rule, and a run it refuses mid-way has
+    # spent credit for nothing (F1430).
+    largest = api_proxy.largest_reserve_micro(prices[model])
+    reserves = f"a request of api/{model} reserves up to ${largest / 1e6:.2f}"
+    why = api_credit.admissible(ledger, left, unread, largest)
+    if why == "credit":
+        return (f"the credit cannot cover one request: ${left / 1e6:.2f} "
+                f"left by the Console's reading and the ledger since, of "
+                f"which ${api_credit.MARGIN_MICRO / 1e6:.2f} is kept back; "
+                f"{reserves}")
+    if why == "unread":
+        return (f"the ledger holds ${unread / 1e6:.2f} that the Console has "
+                f"not confirmed, and at most "
+                f"${api_credit.UNREAD_MAX_MICRO / 1e6:.2f} may be: {reserves}")
     return None
 
 

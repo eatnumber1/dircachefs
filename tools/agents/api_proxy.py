@@ -64,8 +64,10 @@ What it does, and refuses:
   untrustworthy poisons (a ledger write that fails, a reply over its
   reserve, a usage the table does not price).
   stop() waits for each request in flight to be charged.
-- The ceiling: a request must name max_tokens, and its reserve stands for
-  the most it can cost (reserve_micro: max_tokens at the model's highest
+- The ceiling: a request must name max_tokens, at most MAX_OUTPUT_TOKENS
+  (else 400; largest_reserve_micro, which a launch on the route must be
+  able to pay, api_route.refusal, counts that many). Its reserve stands
+  for the most it can cost (reserve_micro: max_tokens at the model's highest
   output price plus prompt_tokens at its highest prompt price, from
   api_prices.py: a token per body byte, plus what images, PDFs and tools cost
   beyond their bytes). It is admitted only if what is left, the Console's
@@ -252,6 +254,14 @@ TOOL_SET_TOKENS = 7500
 # "Long context pricing", read 2026-11-07). A prompt longer than its
 # window is taken to be refused, unbilled.
 MAX_PROMPT_TOKENS = 1_000_000
+# The most output a request may name. No request reserves more than
+# largest_reserve_micro, by which a launch on the route is admitted
+# (api_route.refusal), only if the forwarder refuses one that names more.
+# It is the most the claude CLI asks for: "the default is 32000 and the cap
+# is 128000", and the CLI lowers a value above a model's cap to the cap
+# (https://code.claude.com/docs/en/env-vars, CLAUDE_CODE_MAX_OUTPUT_TOKENS,
+# read 2026-12-09).
+MAX_OUTPUT_TOKENS = 128_000
 
 
 def https_upstream(method, path, headers, body):
@@ -618,6 +628,13 @@ def reserve_micro(price, prompt, max_tokens):
     return math.ceil(max_tokens * output + prompt * top)
 
 
+def largest_reserve_micro(price):
+    """The most any request the forwarder admits can reserve at `price`:
+    both ceilings, MAX_PROMPT_TOKENS (a request that sends thinking back
+    reserves it, prompt_tokens) and MAX_OUTPUT_TOKENS."""
+    return reserve_micro(price, MAX_PROMPT_TOKENS, MAX_OUTPUT_TOKENS)
+
+
 def top_prices(price):
     """The highest output price and the highest prompt price (input, cache
     write or cache read) over every tier of `price`."""
@@ -788,6 +805,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         max_tokens = parsed.get("max_tokens")
         if not is_count(max_tokens) or max_tokens <= 0:
             return 400, "request has no max_tokens: its cost has no bound"
+        if max_tokens > MAX_OUTPUT_TOKENS:
+            return 400, ("request names max_tokens %d, over the %d the "
+                         "launch's credit check counts: refused" % (
+                             max_tokens, MAX_OUTPUT_TOKENS))
         return None
 
     def forward(self, reply, model):
