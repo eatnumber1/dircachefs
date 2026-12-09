@@ -1120,22 +1120,17 @@ def followups_ids_problem(number, name, lane_dir, log_path, env,
                     "the later one with `python3 -I tools/agents/"
                     "dashboard_lanes.py f-number allocate TEXT` and renumber "
                     "its row" % (row, followups.OLD_FILE, ROWS_DIR))
-    added = [row for row in new if row not in old]
-    if not added:
-        return None
     register = env.path(dashboard_lanes.F_ISSUED)
-    if not os.path.exists(register):
+    added, unissued, problem = followups.unissued_ids(
+        old, new, register,
+        lambda: dashboard_lanes.issued_f_numbers(env), dashboard_lanes.F_SEEDED)
+    if problem == "missing":
         return ("the register of issued numbers, %s, is missing: %s is a new "
                 "followups row, and land cannot say whether `python3 -I tools/"
                 "agents/dashboard_lanes.py f-number allocate TEXT` issued it"
                 % (register, added[0]))
-    try:
-        issued = {"F%d" % n for n in dashboard_lanes.issued_f_numbers(env)}
-    except (OSError, ValueError) as error:
-        return "the register of issued numbers, %s, cannot be read: %s" % (
-            register, error)
-    issued |= {"F%d" % n for n in dashboard_lanes.F_SEEDED}
-    unissued = followups.unissued_ids(added, issued)
+    if problem:
+        return "the register of issued numbers, %s, %s" % (register, problem)
     if unissued:
         return ("the followups row %s was not issued by `python3 -I "
                 "tools/agents/dashboard_lanes.py f-number allocate TEXT`: "

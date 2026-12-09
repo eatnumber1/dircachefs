@@ -32,7 +32,7 @@ configuration.
     dashboard_lanes.py f-number allocate TEXT...  take the next free F number
     dashboard_lanes.py f-number check F<n>  say issued or unissued
     dashboard_lanes.py f-number rows LANE  check the rows LANE adds;
-                                         exits 0, 1 or 2
+                                       exits 0, 1 or 2
     dashboard_lanes.py console-balance read|audit ARGS...
                                        run console_balance.py's `read` or
                                        `audit`; exits with its code, not 0
@@ -2939,9 +2939,9 @@ F_ISSUED = "f_numbers.issued"
 # allocation reads the queue and main but writes only that file.
 F_LOCK = "f_numbers.lock"
 # Issued by hand before f_numbers.issued existed, and its followups row is
-# only queued. Only check counts it: its step branch and queued item already
-# keep allocate past it, and a seed in allocate would start every test
-# fixture at F261.
+# only queued. check, land and f-number rows count it; allocate does not:
+# its step branch and queued item already keep allocate past it, and a seed
+# in allocate would start every test fixture at F261.
 F_SEEDED = (260,)
 # The step label of a commit subject: F258 in "process: F258: ...".
 SUBJECT_F_NUMBER = re.compile(r"^(?:[^:\s]+: )*F(\d+)")
@@ -3027,7 +3027,7 @@ def f_number_check(env, args):
     return "issued\n" if taken else "unissued\n"
 
 
-def f_number_rows(env, args, stdout):
+def f_number_rows(env, args, stdout, stderr):
     """Checks a lane's new followups rows against the register.
 
     As land does (land.py:followups_ids_problem), but in the
@@ -3038,7 +3038,7 @@ def f_number_rows(env, args, stdout):
     no rows. Bad usage also exits 2 (dashboard_lanes_test.py:FNumberRowsTest).
     """
     if len(args) != 1:
-        stdout.write("usage: f-number rows LANE\n")
+        stderr.write("usage: f-number rows LANE\n")
         return 2
     lane = args[0]
     try:
@@ -3051,22 +3051,16 @@ def f_number_rows(env, args, stdout):
     if not new:
         stdout.write("no answer: HEAD has no followups rows\n")
         return 2
-    added = [row for row in new if row not in old]
+    register = env.path(F_ISSUED)
+    added, unissued, problem = followups.unissued_ids(
+        old, new, register, functools.partial(issued_f_numbers, env), F_SEEDED)
     if not added:
         stdout.write("no new followups row\n")
         return 0
-    register = env.path(F_ISSUED)
-    if not os.path.exists(register):
-        stdout.write("no answer: the register %s is missing\n" % register)
+    if problem:
+        stdout.write("no answer: the register %s %s%s\n" % (
+            register, "is " if problem == "missing" else "", problem))
         return 2
-    try:
-        issued = {"F%d" % n for n in issued_f_numbers(env)}
-    except (OSError, ValueError) as error:
-        stdout.write("no answer: the register %s cannot be read: %s\n"
-                     % (register, error))
-        return 2
-    issued |= {"F%d" % n for n in F_SEEDED}
-    unissued = followups.unissued_ids(added, issued)
     for row_id in unissued:
         path = (row_id if row_id.startswith(followups.FOLLOWUPS_DIR_PATH + "/")
                 else followups.row_file(row_id))
@@ -3635,7 +3629,7 @@ def main(argv, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
     if argv[:2] == ["f-number", "rows"]:
         # A check, not a hook: its exit code is the answer, so it is outside
         # the blanket except below, and it only reads, so it takes no lock.
-        return f_number_rows(env, argv[2:], stdout)
+        return f_number_rows(env, argv[2:], stdout, stderr)
     try:
         if argv[0] == ORCHESTRATOR_READER:
             # Not under the dashboard lock: it takes it for the ledger write.

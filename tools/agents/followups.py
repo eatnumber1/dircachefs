@@ -212,13 +212,25 @@ def ids_at(run_git, rev):
     return sorted(ids, key=number_order), single
 
 
-def unissued_ids(added, issued):
-    """New rows absent from the register, preserving their listing order.
+def unissued_ids(old, new, register, read_numbers, seeded):
+    """Returns (added rows, unissued rows, register problem or None).
 
-    Compare the spelling, not the integer: land refuses F012 when only F12
-    was issued (dashboard_lanes_test.py:FNumberRowsTest).
+    read_numbers() reads the register's issued numbers; seeded are numbers
+    issued before that register existed. No new rows needs no register.
+    Compare spellings, so F012 is not F12
+    (dashboard_lanes_test.py:FNumberRowsTest).
     """
-    return [row for row in added if row not in issued]
+    added = [row for row in new if row not in old]
+    if not added:
+        return added, [], None
+    if not os.path.exists(register):
+        return added, [], "missing"
+    try:
+        issued = {"F%d" % n for n in read_numbers()}
+    except (OSError, ValueError) as error:
+        return added, [], "cannot be read: %s" % error
+    issued |= {"F%d" % n for n in seeded}
+    return added, [row for row in added if row not in issued], None
 
 
 def parse_files(files):
