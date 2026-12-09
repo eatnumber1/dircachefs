@@ -2,10 +2,13 @@
 
 The two exchanges row F1338 quotes, copied verbatim from the Claude Code
 session transcripts that hold them. Timestamps are the transcripts' (UTC).
-The dates in the section headings are russ's local dates (US Pacific), so
-the ruling sent at 2026-12-08T03:32Z is dated 2026-12-07. Four characters
-are written in ASCII (docs/rules/style/ascii-only.md): two typographic
-apostrophes as ', an arrow as -> and an en dash as -.
+The dates in the section headings are russ's local dates, in US Pacific
+time: russ's machine keeps America/Los_Angeles
+(docs/plan/notes/foreman-session-design-2026-11-01.md, "Host clock
+America/Los_Angeles") and docs/plan/concierge.md asks for times in Pacific
+(PST/PDT). So the ruling sent at 2026-12-08T03:32Z is dated 2026-12-07. Four
+characters are written in ASCII (docs/rules/style/ascii-only.md): two
+typographic apostrophes as ', an arrow as -> and an en dash as -.
 
 ## 2026-12-02: the question that started F1338
 
@@ -80,10 +83,10 @@ item per row, each cell after its column's heading):
 >    drift that hit F1335.
 > 2. Then move the tools as well, which finishes the job.
 
-The message closed:
+Its last paragraph, whole:
 
 > What I need from you is the choice of option, and whether to go in one
-> step or two.
+> step or two. If you'd like it as a page to read through, I can make one.
 
 russ answered at 2026-12-08T03:32:17Z:
 
