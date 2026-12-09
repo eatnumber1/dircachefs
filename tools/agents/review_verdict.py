@@ -75,8 +75,8 @@ MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 ROLES = ("dcfs-reviewer", "dcfs-style-reviewer", "dcfs-fact-checker")
 STYLE_ROLE = "dcfs-style-reviewer"
 DECIDING_ROLE = "dcfs-reviewer"
-# The seats whose review foreman.py takes --deciding-review for: those of
-# model_chain.DECIDING_ROLES that are seats here, which
+# These are the seats whose review foreman.py takes --deciding-review
+# for: those of model_chain.DECIDING_ROLES that are seats here, which
 # //tools/agents:review_verdict_test checks. The list is written out
 # because land.py loads this module, and must not load the chain's.
 DECIDING_REVIEWS = (DECIDING_ROLE, STYLE_ROLE)
@@ -1493,21 +1493,22 @@ def cmd_record_run(args, environ, stdout, stderr, now):
     return 0
 
 
-# Sending a round with no coordinator's session between a branch and its
-# seats (F1373; on 2026-12-04 the review coordinator's turns were refused
-# for a day while admission admitted the reviewers' models). `send` starts
-# a `seat` for each seat `next` lists as SEND; a seat is the three steps
-# of "A run records its own verdict" (tools/agents/README.md).
+# What follows sends a round with no coordinator's session between a
+# branch and its seats (F1373; on 2026-12-04 the review coordinator's
+# turns were refused for a day while admission admitted the reviewers'
+# models). `send` starts a `seat` for each seat `next` lists as SEND; a
+# seat is the three steps of "A run records its own verdict"
+# (tools/agents/README.md).
 BRIEF_FILE = "brief.md"
 EXPORT_DIR = ".review"
 SEAT_LOG = "seat.log"
-# The index each seat reads first, of main's rules.
+# Each seat reads this index of main's rules first.
 SEAT_RULES = {
     DECIDING_ROLE: "docs/rules/reviewer-correctness.md",
     STYLE_ROLE: "docs/rules/reviewer-style-review.md",
     "dcfs-fact-checker": "docs/rules/reviewer-fact-check.md",
 }
-# What of main a seat is given as the rules in force.
+# A seat is given these paths of main as the rules in force.
 RULE_PATHS = ("AGENTS.md", "docs/rules")
 DELTA = "delta-%s.diff"
 
@@ -1630,8 +1631,8 @@ def bar_refuses(repo, directory, main, rounds, commit):
                        commit) is not None
 
 
-# A line of `model_chain.py show` for an entry of a role's chain, as
-# model_chain.cmd_show writes it.
+# This matches a line of `model_chain.py show` for an entry of a role's
+# chain, as model_chain.cmd_show writes it.
 SHOWN_ENTRY = re.compile(r"  \d+\. (non-deciding )?(\S+) \[")
 
 
@@ -1714,9 +1715,9 @@ def export_tree(repo, rev, paths, folder):
                 with tarfile.open(fileobj=archive.stdout, mode="r|") as files:
                     files.extractall(folder, filter="data")
             except tarfile.TarError as error:
-                # An archive git did not write (it then exits with its own
-                # status), or a member the data filter refuses, such as a
-                # link that leaves the folder.
+                # This is an archive git did not write (it then exits
+                # with its own status), or a member the data filter
+                # refuses, such as a link that leaves the folder.
                 refused = error
         # A git that fails after whole members leaves a stream tarfile reads
         # to its end: only the status says that files are missing.
@@ -1907,9 +1908,9 @@ def planned_round(repo, directory, folder, args, answered):
 def exported_base(repo, folder, tip, main, seats):
     """Exports the round of `seats` into `folder` (export_round).
 
-    Returns the merge base it is read against. RecordError or OSError when
-    it cannot; the folder is removed then, and on an interrupt, so that
-    the label of a round that was never sent stays free.
+    Returns the merge base it is read against. Raises RecordError or
+    OSError when it cannot, and then removes the folder, as it does on an
+    interrupt, so that the label of a round that was never sent stays free.
     """
     status, base = git(repo, "merge-base", main, tip)
     if status != 0:
@@ -1951,8 +1952,8 @@ def start_seat(args, environ, spawn, repo, tip, role, entry, run, brief):
         raise
 
 
-# A round's label: one file name, which is a folder of EXPORT_DIR and the
-# start of each run folder's name.
+# A round's label is one file name, which is a folder of EXPORT_DIR and
+# the start of each run folder's name.
 LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
 

@@ -2763,7 +2763,8 @@ sys.exit(int(os.environ.get("FAKE_STATUS", "0")))
 DEEPSEEK_ENTRY = "opencode-go/deepseek-v4-pro"
 AGY_OPUS_ENTRY = "agy/claude-opus-5-5-medium"
 API_OPUS_ENTRY = "api/claude-opus-5-5"
-# What `model_chain.py show` prints of three roles, as cmd_show writes it.
+# This is what `model_chain.py show` prints of three roles, as cmd_show
+# writes it.
 SHOWN = """\
 dcfs-style-reviewer:
   1. agy/claude-opus-5-5-high [subscription] available
@@ -3347,9 +3348,9 @@ class SendTest(Repo):
             review_verdict.read_entries(self.dashboard, self.tree), [])
 
     def test_a_held_seat_starts_no_review(self):
-        # MERGE on the first commit, while the correctness seat has read
-        # nothing: held. (MERGE on the tip would be DONE, which note-run
-        # does not refuse.)
+        # A MERGE on the first commit is held while the correctness seat
+        # has read nothing. (A MERGE on the tip would be DONE, which
+        # note-run does not refuse.)
         self.style(commit_id=self.first)
 
         code, out, err, run = self.seat(role=STYLE, entry=KIMI_ENTRY)
