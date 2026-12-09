@@ -83,7 +83,7 @@ item per row, each cell after its column's heading):
 >    drift that hit F1335.
 > 2. Then move the tools as well, which finishes the job.
 
-Its last paragraph, whole:
+The message ended with this paragraph, quoted whole:
 
 > What I need from you is the choice of option, and whether to go in one
 > step or two. If you'd like it as a page to read through, I can make one.
