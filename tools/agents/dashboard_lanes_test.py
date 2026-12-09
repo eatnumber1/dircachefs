@@ -4673,23 +4673,17 @@ class FNumberRowsTest(Fixture):
     def rows(self, *args):
         out, err = io.StringIO(), io.StringIO()
         code = dashboard_lanes.main(
-            ["f-number", "rows", *(args or [self.lane])], stdin=io.StringIO(""),
+            ["f-number", "rows", *args], stdin=io.StringIO(""),
             stdout=out, stderr=err, env=self.env)
         return code, out.getvalue(), err.getvalue()
 
     def test_rows_without_a_lane_is_a_usage_error(self):
-        out, err = io.StringIO(), io.StringIO()
-        code = dashboard_lanes.main(
-            ["f-number", "rows"], stdin=io.StringIO(""),
-            stdout=out, stderr=err, env=self.env)
-        self.assertEqual(code, 2)
-        self.assertEqual(out.getvalue() + err.getvalue(),
-                         "usage: f-number rows LANE\n")
+        self.assertEqual(self.rows(), (2, "", "usage: f-number rows LANE\n"))
 
     def test_rows_with_two_lanes_is_a_usage_error(self):
         code, out, err = self.rows("a", "b")
-        self.assertEqual((code, out + err),
-                         (2, "usage: f-number rows LANE\n"))
+        self.assertEqual((code, out, err),
+                         (2, "", "usage: f-number rows LANE\n"))
 
     def test_a_lane_subdirectory_still_checks_new_rows(self):
         self.register()
@@ -4705,14 +4699,14 @@ class FNumberRowsTest(Fixture):
         subprocess.check_call(["git", "mv", path, path[:-4]], cwd=self.lane)
         subprocess.check_call(["git", "commit", "-q", "-m", "stray file"],
                               cwd=self.lane)
-        code, out, err = self.rows()
+        code, out, err = self.rows(self.lane)
         self.assertEqual((code, err), (1, ""))
         self.assertIn("unissued: docs/plan/followups/stray:", out)
 
     def test_a_leading_zero_is_not_the_issued_id(self):
         self.register("F12")
         self.add_row("F012")
-        code, out, err = self.rows()
+        code, out, err = self.rows(self.lane)
         self.assertEqual((code, err), (1, ""))
         self.assertIn("unissued: docs/plan/followups/F012.tsv:", out)
 
@@ -4721,13 +4715,13 @@ class FNumberRowsTest(Fixture):
         subprocess.check_call(["git", "rm", "-q", "-r", "docs"], cwd=self.lane)
         subprocess.check_call(["git", "commit", "-q", "-m", "remove rows"],
                               cwd=self.lane)
-        self.assertEqual(self.rows(),
+        self.assertEqual(self.rows(self.lane),
                          (2, "no answer: HEAD has no followups rows\n", ""))
 
     def test_an_unreadable_register_is_no_answer(self):
         self.add_row("F3")
         os.makedirs(self.env.path(dashboard_lanes.F_ISSUED))
-        code, out, err = self.rows()
+        code, out, err = self.rows(self.lane)
         self.assertEqual((code, err), (2, ""))
         self.assertIn("no answer: the register %s cannot be read:"
                       % self.env.path(dashboard_lanes.F_ISSUED), out)
@@ -4735,16 +4729,16 @@ class FNumberRowsTest(Fixture):
     def test_a_seeded_new_row_passes_with_an_empty_register(self):
         self.register()
         self.add_row("F260")
-        self.assertEqual(self.rows(), (0, "issued: F260\n", ""))
+        self.assertEqual(self.rows(self.lane), (0, "issued: F260\n", ""))
 
     def test_all_unissued_rows_are_named_in_number_order(self):
         self.register("F4")
         for row_id in ("F10", "F3", "F4"):
             self.add_row(row_id)
         message = ("unissued: docs/plan/followups/%s.tsv: take a number from "
-                   "`python3 -I tools/agents/dashboard_lanes.py f-number allocate "
-                   "TEXT` and renumber the row\n")
-        self.assertEqual(self.rows(),
+                   "`python3 -I tools/agents/dashboard_lanes.py f-number "
+                   "allocate TEXT` and renumber the row\n")
+        self.assertEqual(self.rows(self.lane),
                          (1, message % "F3" + message % "F10", ""))
 
     def test_an_issued_new_row_passes(self):
@@ -4752,12 +4746,12 @@ class FNumberRowsTest(Fixture):
         # register existed pass, as land passes them.
         self.register("F3")
         self.add_row("F3")
-        self.assertEqual(self.rows(), (0, "issued: F3\n", ""))
+        self.assertEqual(self.rows(self.lane), (0, "issued: F3\n", ""))
 
     def test_an_unissued_new_row_is_refused_by_name(self):
         self.register("F4")
         self.add_row("F3")
-        code, out, err = self.rows()
+        code, out, err = self.rows(self.lane)
         self.assertEqual((code, err), (1, ""))
         self.assertEqual(
             out,
@@ -4767,13 +4761,13 @@ class FNumberRowsTest(Fixture):
 
     def test_no_new_row_passes(self):
         self.register()
-        self.assertEqual(self.rows(), (0, "no new followups row\n", ""))
+        self.assertEqual(self.rows(self.lane), (0, "no new followups row\n", ""))
 
     def test_a_missing_register_is_no_answer(self):
         # In CI, where no allocator ran, the answer is visibly absent and
         # never a pass.
         self.add_row("F3")
-        code, out, err = self.rows()
+        code, out, err = self.rows(self.lane)
         self.assertEqual((code, err), (2, ""))
         self.assertEqual(
             out, "no answer: the register %s is missing\n"
@@ -4784,7 +4778,7 @@ class FNumberRowsTest(Fixture):
         self.add_row("F3")
         subprocess.check_call(["git", "remote", "remove", "origin"],
                               cwd=self.lane)
-        code, out, _ = self.rows()
+        code, out, _ = self.rows(self.lane)
         self.assertEqual(code, 2)
         self.assertTrue(out.startswith("no answer: git failed in %s"
                                        % self.lane), out)
