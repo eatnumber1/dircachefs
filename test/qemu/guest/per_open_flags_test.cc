@@ -425,7 +425,7 @@ class PerOpenFlagsTest : public ::testing::Test {
       // races (docs/plan/notes/F1417-odirect-btrfs.md).
       ASSERT_OK_AND_ASSIGN(std::vector<std::string> native,
                            Differential(path, "direct", [](const Where &where) {
-                             return DirectIo(where, false);
+                             return DirectIo(where, /*remove_race=*/false);
                            }));
       EXPECT_THAT(
           native,
@@ -457,7 +457,7 @@ class PerOpenFlagsTest : public ::testing::Test {
     // extent is complete.
     ASSERT_OK_AND_ASSIGN(std::vector<std::string> native,
                          Differential(path, "direct", [](const Where &where) {
-                           return DirectIo(where, true);
+                           return DirectIo(where, /*remove_race=*/true);
                          }));
     EXPECT_THAT(native, ElementsAreArray(kBtrfsDirectIoAnswers));
   }
