@@ -352,6 +352,49 @@ class DirectoryTest(unittest.TestCase):
         self.assertEqual([], self.problems())
 
 
+class UnissuedIdsTest(unittest.TestCase):
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.register = os.path.join(tmp.name, "issued")
+
+    def test_no_added_rows_needs_no_register(self):
+        self.assertEqual(([], [], None), followups.unissued_ids(
+            ["F1"], ["F1"], self.register, lambda: self.fail("read"), ()))
+
+    def test_missing_register_has_a_typed_problem_without_an_error(self):
+        added, unissued, problem = followups.unissued_ids(
+            [], ["F1"], self.register, lambda: self.fail("read"), ())
+
+        self.assertEqual((["F1"], []), (added, unissued))
+        self.assertEqual(followups.RegisterStatus.MISSING, problem.status)
+        self.assertIsNone(problem.error)
+
+    def test_unreadable_register_keeps_the_original_error(self):
+        write_file(self.register, "")
+        for error in (OSError("unreadable"), ValueError("malformed")):
+            with self.subTest(error=error):
+                def read_numbers():
+                    raise error
+
+                added, unissued, problem = followups.unissued_ids(
+                    [], ["F1"], self.register, read_numbers, ())
+
+                self.assertEqual((["F1"], []), (added, unissued))
+                self.assertEqual(followups.RegisterStatus.UNREADABLE,
+                                 problem.status)
+                self.assertIs(error, problem.error)
+
+    def test_readable_register_compares_exact_ids_and_includes_seeds(self):
+        write_file(self.register, "")
+        self.assertEqual(
+            (["F2", "F3", "F02", "F4"], ["F02", "F4"], None),
+            followups.unissued_ids(
+                ["F1"], ["F1", "F2", "F3", "F02", "F4"], self.register,
+                lambda: {2}, {3}))
+
+
 class IdsAtTest(unittest.TestCase):
     """The row ids a revision holds, listed with git and no checkout, and
     whether it holds the single file of before the split."""

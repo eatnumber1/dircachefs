@@ -47,12 +47,14 @@ retries or leaves a process running.
 import argparse
 import contextlib
 import datetime
+import enum
 import json
 import os
 import re
 import signal
 import subprocess
 import sys
+import typing
 
 COLUMNS = ("id", "date", "owner", "trigger", "what", "status")
 # One file per row, named by its id: F12 is docs/plan/followups/F12.tsv and
@@ -212,11 +214,29 @@ def ids_at(run_git, rev):
     return sorted(ids, key=number_order), single
 
 
+class RegisterStatus(enum.Enum):
+    """Why the issued-number register could not be read."""
+
+    MISSING = enum.auto()
+    UNREADABLE = enum.auto()
+
+
+class RegisterProblem(typing.NamedTuple):
+    """A register status and the original read error, if any."""
+
+    status: RegisterStatus
+    error: OSError | ValueError | None = None
+
+
 def unissued_ids(old, new, register, read_numbers, seeded):
     """Returns (added rows, unissued rows, register problem or None).
 
     read_numbers() reads the register's issued numbers; seeded are numbers
     issued before that register existed. No new rows needs no register.
+    The problem is None when no register is needed or it was read successfully;
+    otherwise it is RegisterProblem(RegisterStatus.MISSING, None) when the
+    path does not exist, or RegisterProblem(RegisterStatus.UNREADABLE, error)
+    holding the original OSError or ValueError raised by read_numbers().
     Compare spellings, so F012 is not F12
     (dashboard_lanes_test.py:FNumberRowsTest).
     """
@@ -224,11 +244,11 @@ def unissued_ids(old, new, register, read_numbers, seeded):
     if not added:
         return added, [], None
     if not os.path.exists(register):
-        return added, [], "missing"
+        return added, [], RegisterProblem(RegisterStatus.MISSING)
     try:
         issued = {"F%d" % n for n in read_numbers()}
     except (OSError, ValueError) as error:
-        return added, [], "cannot be read: %s" % error
+        return added, [], RegisterProblem(RegisterStatus.UNREADABLE, error)
     issued |= {"F%d" % n for n in seeded}
     return added, [row for row in added if row not in issued], None
 

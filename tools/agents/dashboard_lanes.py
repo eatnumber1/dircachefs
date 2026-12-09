@@ -3053,13 +3053,16 @@ def f_number_rows(env, args, stdout, stderr):
         return 2
     register = env.path(F_ISSUED)
     added, unissued, problem = followups.unissued_ids(
-        old, new, register, functools.partial(issued_f_numbers, env), F_SEEDED)
+        old, new, register, lambda: issued_f_numbers(env), F_SEEDED)
     if not added:
         stdout.write("no new followups row\n")
         return 0
     if problem:
-        stdout.write("no answer: the register %s %s%s\n" % (
-            register, "is " if problem == "missing" else "", problem))
+        if problem.status == followups.RegisterStatus.MISSING:
+            stdout.write("no answer: the register %s is missing\n" % register)
+        else:
+            stdout.write("no answer: the register %s cannot be read: %s\n" % (
+                register, problem.error))
         return 2
     for row_id in unissued:
         path = (row_id if row_id.startswith(followups.FOLLOWUPS_DIR_PATH + "/")
