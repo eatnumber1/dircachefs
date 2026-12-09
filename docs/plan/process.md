@@ -844,8 +844,7 @@ it and the paragraph after the list) are Church's reading, not russ's words
   starts and whose failure changes no verdict), and `ram_disks_lib.sh`,
   `kernel_mode_lib.sh`, `sqlite_verdict.cc`/`.h` (used only by its own
   test), `sync_point_counts.cc`/`.h` and `tracefs.cc`/`.h`, which no member
-  uses (`kernel_facts_btrfs_dio_test.cc`, the one test that does, is no
-  member).
+  uses.
   So `lib.sh`, `init`, `cost_lib.sh` (it measures what the member budgets
   check), `guest.cc`/`.h`, `golden.cc`/`.h`, `golden_expand.cc`,
   `ramdisk_lib.sh`, `strace_lib.sh` and every other helper are members. A
