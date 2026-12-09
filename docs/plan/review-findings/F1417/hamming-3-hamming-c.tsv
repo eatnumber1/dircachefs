@@ -1,0 +1,4 @@
+2026-12-09	F1417	3	hamming/claude-opus-5-5+claude-opus-5-5	blocker	docs		docs/plan/followups/F1417.tsv:1	the row, note and ledgers cite commit ids not on main	no	fixed f6d4b2da5
+2026-12-09	F1417	3	hamming/claude-opus-5-5+claude-opus-5-5	blocker	commit-hygiene	commit-body	docs/plan/followups/F1417.tsv:1	commit bodies on main cite pre-rebase ids	no	fixed f6d4b2da5
+2026-12-09	F1417	3	hamming/claude-opus-5-5+claude-opus-5-5	blocker	test-shape	evidence-from-captures	test/qemu/guest/kernel_facts_btrfs_dio_test.cc:1	the manual dio test has no capture at a tree on main	no	fixed 589f3576f
+2026-12-09	F1417	3	hamming/claude-opus-5-5+claude-opus-5-5	blocker	style-other		test/qemu/guest/per_open_flags_test.cc:428	DirectIo passes a bare bool where :172 names remove_race	could	fixed 0606eec77
