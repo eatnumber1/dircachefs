@@ -1,0 +1,4 @@
+2026-12-08	F1338	2	hamming/claude-opus-5-5+claude-sonnet-5-5	blocker	docs		docs/plan/notes/F1338-guest-distro/russ-words.md:83	a cut sentence is called the message's close	no	fixed 7069c2989
+2026-12-08	F1338	2	hamming/claude-opus-5-5+claude-sonnet-5-5	blocker	docs		docs/plan/notes/F1338-guest-distro/russ-words.md:5	the US Pacific claim for the heading dates cites no source	no	fixed 7069c2989
+2026-12-08	F1338	2	hamming/claude-opus-5-5+claude-sonnet-5-5	blocker	commit-hygiene	no-round-narration	docs/plan/review-findings/F1338/hamming-1-row.tsv:1	8741ec50f's body narrates the review and names a digest	no	fixed 7069c2989
+2026-12-08	F1338	2	hamming/claude-opus-5-5+claude-sonnet-5-5	blocker	docs		docs/plan/review-findings/F1338/hamming-1-row.tsv:1	the rule column names a rule in seven rows whose findings break none	no	fixed 7069c2989
