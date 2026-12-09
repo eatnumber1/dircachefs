@@ -4761,7 +4761,8 @@ class FNumberRowsTest(Fixture):
 
     def test_no_new_row_passes(self):
         self.register()
-        self.assertEqual(self.rows(self.lane), (0, "no new followups row\n", ""))
+        self.assertEqual(self.rows(self.lane),
+                         (0, "no new followups row\n", ""))
 
     def test_a_missing_register_is_no_answer(self):
         # In CI, where no allocator ran, the answer is visibly absent and
