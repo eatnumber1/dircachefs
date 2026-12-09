@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What an O_DIRECT write to a btrfs file does to its ordered extents, pinned
 // (docs/plan/notes/F1417-odirect-btrfs.md): a checksummed file's write is done
 // buffered, so the ordered extent it adds is a non-DIRECT one, and a NOCOW
