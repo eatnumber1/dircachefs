@@ -93,10 +93,13 @@ update. The sysroot's two glibc packages were moved from bookworm to trixie
 in step 7.1c (2026-10-08); their sha256s are the `SHA256` fields of that
 snapshot's trixie `Packages.xz` (fetched with curl over TLS into a scratch
 directory), and Bazel checks each `.deb` against them.
+The glibc packages are 2.41-12+deb13u6 (DSA-6693-1), which trixie's
+security archive carries (`debian-security/20261210T131311Z`, `trixie-security`
+`Packages.xz`, same method) and the `debian/20261006T082722Z` snapshot does not.
 
 | Package | Suite and snapshot | Why |
 |---|---|---|
-| `libc6`, `libc6-dev` 2.41-12+deb13u4 | trixie | the sysroot's glibc: headers, `libc.a` and the other static libraries, `crt1.o`, `ld-linux`. `libc6-dev` is shipped (linked statically into the binaries). Trixie's layout is the one bookworm's had (the extraction and the skip list are unchanged); its glibc has fewer unfixed OSV records than bookworm's (README.md, "Dependency vulnerability scanning") |
+| `libc6`, `libc6-dev` 2.41-12+deb13u6 | trixie | the sysroot's glibc: headers, `libc.a` and the other static libraries, `crt1.o`, `ld-linux`. `libc6-dev` is shipped (linked statically into the binaries). Trixie's layout is the one bookworm's had (the extraction and the skip list are unchanged); its glibc has fewer unfixed OSV records than bookworm's (README.md, "Dependency vulnerability scanning") |
 | `linux-libc-dev` 6.12.107-1 | trixie | the sysroot's Linux UAPI headers (`linux/openat2.h`, `btrfs.h`, `fs.h`, `statx.h`). dcfs needs 6.8 or later (`STATX_MNT_ID_UNIQUE`); bookworm's are 6.1. UAPI headers do not depend on the libc |
 | `libstdc++6`, `libgcc-s1` 12.2.0-14+deb12u1 | bookworm | run clang, lld and the other LLVM tools (`GLIBCXX_3.4.30`) |
 | `zlib1g`, `libxml2`, `libicu72` | bookworm | run `ld.lld` (libxml2, and what it loads) and the other tools |

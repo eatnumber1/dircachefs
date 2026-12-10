@@ -1260,10 +1260,10 @@ jobs:
             osv/shipped-git
       - name: Scan the shipped Debian packages (gates)
         # glibc, linked statically from the toolchain's sysroot (Debian 13,
-        # trixie, 2.41-12+deb13u4 since step 7.1c): OSV matches Debian
+        # trixie, 2.41-12+deb13u6 since step 7.1c): OSV matches Debian
         # packages by name and version, not by commit. Trixie has no fix for
-        # the 21 records OSV holds against it today (none fixed in trixie, 10
-        # fixed only in forky, 11 fixed nowhere); osv-scanner.toml ignores each
+        # the 24 records OSV holds against it today (none fixed in trixie, 10
+        # fixed only in forky, 14 fixed nowhere); osv-scanner.toml ignores each
         # with a reason and a 90-day expiry, so a new record, or an expired
         # ignore, fails the job (docs/plan/notes/osv-scan-2026-10-07.txt has
         # the bookworm scan this replaced).

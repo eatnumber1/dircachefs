@@ -13,13 +13,14 @@
 # date in the past, so an ignore always comes back for review.
 #
 #
-# The shipped glibc (Debian 13, trixie, 2.41-12+deb13u4; step 7.1c): OSV holds
-# 21 records against it (api.osv.dev, ecosystem Debian:13, package glibc,
-# queried 2026-10-08), none of them fixed in trixie. Each is ignored until
-# 2027-01-06 (90 days), when it comes back for review: bump the sysroot to a
-# trixie glibc that fixes it if one exists, and drop the entry. The reasons
-# say why dcfs's static binaries are not exposed; "fixed in forky" names the
-# Debian release (14) that has a fix, which trixie does not yet.
+# The shipped glibc (Debian 13, trixie, 2.41-12+deb13u6; step 7.1c): OSV holds
+# 24 records against it (api.osv.dev, ecosystem Debian:13, package glibc,
+# queried 2026-10-08 and 2026-12-10), none of them fixed in trixie. Each is
+# ignored until 2027-01-06 (90 days after the first query; the three found on
+# 2026-12-10 until 2027-03-10), when it comes back for review: bump the
+# sysroot to a trixie glibc that fixes it if one exists, and drop the entry.
+# The reasons say why dcfs's static binaries are not exposed; "fixed in forky"
+# names the Debian release (14) that has a fix, which trixie does not yet.
 
 [[IgnoredVulns]]
 id = "DEBIAN-CVE-2010-4756"
@@ -125,3 +126,18 @@ reason = "the dynamic loader overflowing on a DT_RPATH or DT_RUNPATH of a setuid
 id = "DEBIAN-CVE-2026-97399"
 ignoreUntil = 2027-01-06
 reason = "strncasecmp optimized for the Power8 architecture; dcfs builds for x86-64 only. No Debian release fixes it."
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-145112"
+ignoreUntil = 2027-03-10
+reason = "regcomp and regexec may read freed memory or free a heap block twice when an allocation fails during compilation or matching; dcfs's code calls neither; the one caller linked in is numactl's affinity.c, which nothing in the binary calls (libfuse uses only numa_alloc_local and numa_free) and which compiles a fixed pattern, and no pattern comes from a client (the same exposure as DEBIAN-CVE-2018-20796). No Debian release fixes it yet."
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-146837"
+ignoreUntil = 2027-03-10
+reason = "catopen follows a LANG naming a path outside the catalog directory and loads a crafted .mo file; dcfs never calls catopen or catgets (only libc++'s std::messages does, and dcfs uses no message catalogs) and its static binaries do not select a locale. No Debian release fixes it yet."
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-146838"
+ignoreUntil = 2027-03-10
+reason = "MB_CUR_MAX is wrong for the CP1255 character set, so wcrtomb or wcsrtombs may overflow a buffer sized with it; CP1255 is used only by the yi_US locale, and dcfs calls neither function and never calls setlocale, so it stays in the C locale. No Debian release fixes it yet."
