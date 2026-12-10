@@ -2536,7 +2536,9 @@ qemu_test(
     name = "idle_long_test",
     disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/idle_long.sh",
-    asan_mem = ASAN_BIG_DCFS_MEM,
+    # Under ASan the guest peaks at 833 MiB (measured 2026-12-10 at -m 1024,
+    # 138 MiB left); at 832 CI's guest reclaimed and no-reclaim failed.
+    asan_mem = ASAN_STRESS_LONG_MEM,
     size = "large",
     # 642 s four at a time on 2026-10-31 (docs/plan/notes/f304-sizing-2026-10-31.md):
     # large, whose `long` (900 s) is 1.4 times that and so under the 1.5 a guard
