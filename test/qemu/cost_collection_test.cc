@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
+#include <unistd.h>
 
 #include <cerrno>
 #include <cstdint>
@@ -442,6 +443,38 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
       << wrote;
   ExpectBallastRows(wrote, ballast_identity);
   ExpectHeaderAtLeast(wrote, 4, 12288, 11, 45056);
+}
+
+// Each pipe is a fresh pipefs inode that no process ever opened by name, so a
+// per-file row for every one would grow with the number of pipes a workload
+// makes (a shell pipeline's, in the guest scripts) and fill any map. The
+// per-file rows are for regular files, as the bio meter's are; the total
+// counts every write. 200 pipes exceed the 64 rows the map holds.
+TEST(CostCollectionGuestTest, PipeWritesDoNotFillThePerFileRows) {
+  ASSERT_OK_AND_ASSIGN(auto device,
+                       dcfs::testonly::ReadFileToString("/sys/block/vdb/dev"));
+  ASSERT_OK_AND_ASSIGN(
+      auto st,
+      dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), std::getenv("COST_CGROUP")));
+  ASSERT_THAT(
+      dcfs::testonly::RunCommand(
+          {kHelper, "start", std::string(absl::StripAsciiWhitespace(device)),
+           absl::StrCat(st.st_ino), "8192", "64"}),
+      IsOk());
+  auto finish = absl::Cleanup([] {
+    EXPECT_THAT(dcfs::testonly::RunCommand({kHelper, "finish"}), IsOk());
+  });
+  for (int i = 0; i < 200; ++i) {
+    int ends[2];
+    ASSERT_EQ(::pipe2(ends, O_CLOEXEC), 0);
+    EXPECT_EQ(::write(ends[1], "x", 1), 1);
+    ::close(ends[0]);
+    ::close(ends[1]);
+  }
+  std::move(finish).Invoke();
+  ASSERT_OK_AND_ASSIGN(auto report,
+                       dcfs::testonly::ReadFileToString("/tmp/cost-file-vfs"));
+  ExpectHeaderAtLeast(report, 0, 0, 200, 200);
 }
 
 TEST(CostCollectionGuestTest, StalledReaderAndMinimumBufferPreserveCount) {

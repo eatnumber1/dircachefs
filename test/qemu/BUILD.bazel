@@ -279,7 +279,7 @@ cc_binary(
 qemu_cc_test(
     name = "cost_collection_test",
     size = "small",
-    timeout = "short",
+    timeout = "moderate",  # a hang guard: 44 s guest wall on a loaded host
     srcs = ["cost_collection_test.cc"],
     data = [
         ":cost_attribution",
