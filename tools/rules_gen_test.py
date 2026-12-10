@@ -847,7 +847,7 @@ class SliceTest(unittest.TestCase):
         # Knuth's narrow screen on clean units (2026-11-06): the false alarms
         # were text the change did not add. A graded finding let a found bug
         # pass as a nit (Argon, 2026-11-12), so every finding blocks and
-        # carries no severity (docs/rules/process/every-finding-blocks.md).
+        # carries no severity.
         page = rules_gen.generate(self.root)["docs/rules/slices/tests.md"]
         self.assertIn("only what the change adds or changes", page)
         self.assertIn("Every finding blocks", page)

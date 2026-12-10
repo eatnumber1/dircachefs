@@ -3,7 +3,7 @@
 Run this before you report, on your own diff, with the diff and the
 commits in front of you. Answer each question yes or no; a no is fixed
 before you report, or the report says why not. The rules live where the
-links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
+links go; the indexes list the rest.
 
 1. Did a test that fails on the unchanged code come first, with the failure
    shown and no test weakened, do the tests run in QEMU guests, does each
@@ -56,8 +56,7 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
 8. Does the change copy a limit another component owns, add a branch where
    an existing path would do, or depend on a scratch script that is not
    checked in?
-   [reuse existing paths](/docs/rules/design/reuse-existing-paths.md),
-   [scratch becomes a tool](/docs/rules/style/scratch-becomes-a-tool.md)
+   [reuse existing paths](/docs/rules/design/reuse-existing-paths.md)
 9. Did you read `docs/abseil-utilities.md` before writing code it covers?
    [reach for Abseil](/docs/rules/style/reach-for-abseil.md)
 10. Is the new code covered, error paths included, by a test that runs where
@@ -68,10 +67,7 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
 11. Did `bazel test --config=fast //tools/...` pass on your diff, with
     warnings as errors, and did `f-number allocate` issue the number of
     each followups row you add?
-    [run the style
-    checks](/docs/rules/process/agent-runs-style-checks.md),
-    [warnings are errors](/docs/rules/style/warnings-are-errors.md),
-    [followups numbers](/docs/rules/orchestrator/followups-file.md)
+    [warnings are errors](/docs/rules/style/warnings-are-errors.md)
 12. Does each commit subject start with the plan step, and does each body say
     why, show the failing-first run and carry the trailer naming the model
     that wrote it?
@@ -84,7 +80,4 @@ links go; the [indexes](/docs/rules/agents/rule-index.md) list the rest.
     each restriction it proposes to change, and carry the `Delegated:` line?
     [report only what you
     observed](/docs/rules/process/report-only-observed.md),
-    [Chesterton's fence](/docs/rules/process/chesterton-fence.md),
-    [agent report](/docs/rules/process/agent-report.md),
-    [design decisions](/docs/rules/process/report-design-decisions.md),
-    [delegate down](/docs/rules/process/delegate-down.md)
+    [Chesterton's fence](/docs/rules/process/chesterton-fence.md)

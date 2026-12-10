@@ -7,10 +7,6 @@ The rules of this kind that no check enforces, by section of
 the guide. A rule a check enforces is in
 [the table of checked rules](/docs/rules/mechanized.md).
 
-## Working in this repository
-
-- [End-of-work checklists](/docs/rules/agents/end-of-work-checklists.md)
-
 ## Goals and non-goals
 
 - [No backcompat](/docs/rules/design/no-backcompat.md)
@@ -229,28 +225,12 @@ the guide. A rule a check enforces is in
 - [Third-party test-only code may be checked
   in](/docs/rules/licenses/test-only-code.md)
 
-## A second reviewer
-
-- [A second reviewer of another
-  family](/docs/rules/orchestrator/second-reviewer.md)
-
 ## A step, start to finish
 
-- [Fleet services run from main, changes from their
-  lane](/docs/rules/process/fleet-services-run-from-main.md)
-- [Verdicts that carry over doc-only
-  commits](/docs/rules/process/doc-only-verdicts.md)
-- [Verdicts that carry over a rebase with identical
-  lines](/docs/rules/process/identical-line-rebases.md)
-- [A finding that widens a change's scope widens its
-  row](/docs/rules/process/scope-in-the-row.md)
 - [Test weakening](/docs/rules/process/test-weakening.md)
-- [A verdict is recorded only when its READ line covers its
-  scope](/docs/rules/process/read-line-covers-scope.md)
 
 ## Docs are code
 
-- [One quality bar for all code](/docs/rules/process/one-quality-bar.md)
 - [No file every change must edit](/docs/rules/process/no-conflict-files.md)
 
 ## Parallelism and budget
@@ -284,26 +264,13 @@ the guide. A rule a check enforces is in
 
 - [A check that fails gives no answer](/docs/rules/process/fail-no-answer.md)
 
-## Guards for every agent CLI (russ, 2026-11-01)
-
-- [Guards and gates hold for every agent
-  CLI](/docs/rules/process/guards-for-every-cli.md)
-
 ## How the orchestrator works with russ
 
 - [Provider terms are russ's to
   judge](/docs/rules/process/provider-terms-are-russs.md)
 - [No way around the trust prompt](/docs/rules/process/no-trust-gate-bypass.md)
-- [The Gemini CLI may skip its trust
-  prompt](/docs/rules/process/no-trust-gate-bypass-gemini-cli.md)
 - [Keys stay on this machine and go through their
   tool](/docs/rules/process/keys-stay-on-this-machine.md)
-- [Every finding blocks](/docs/rules/process/every-finding-blocks.md)
-
-## Questions for russ, and rulings (russ, 2026-10-17)
-
-- [A relay of Main's is cited by its row and
-  date](/docs/rules/process/cite-relays-by-row.md)
 
 ## 1.6b No intentional crashes
 

@@ -44,8 +44,7 @@ it fails, a returned error or an exception of any kind, releases it first:
   calls `stop()` anyway" is no release: the function's contract is its own, a
   new caller or a test that skips that cleanup gets the leak, and no reviewer
   can check every caller. The reviewer names the error path and the resource,
-  and the finding blocks like any other
-  ([every finding blocks](/docs/rules/process/every-finding-blocks.md)).
+  and the finding blocks like any other.
 
 Why, as Main reports it (message 677; the screen's questions and the
 reviewers' verdicts are in no committed file): on Knuth's corpus-3 screen, the

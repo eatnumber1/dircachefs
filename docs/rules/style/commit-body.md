@@ -17,8 +17,8 @@ index_with: commit-subject
 **Commit body**: wrapped at 72, says why. A bug fix or behavior change
 quotes the failing-first run under a "Failing first" heading, then the
 model and test results. Lines the body quotes byte for byte from a capture,
-under [evidence from
-captures](/docs/rules/process/evidence-from-captures.md), are exempt from
+under evidence from
+captures, are exempt from
 the wrap, as fenced code is in Markdown
 ([Markdown style](/docs/rules/style/markdown-style.md)), since a byte-exact
 excerpt cannot be wrapped (Main's ruling, 2026-11-28, not russ's words;

@@ -7,24 +7,8 @@ The rules of this kind that no check enforces, by section of
 the guide. A rule a check enforces is in
 [the table of checked rules](/docs/rules/mechanized.md).
 
-## Working on dcfs
-
-- [Rules homed once](/docs/rules/agents/rules-homed-once.md)
-
-## A step, start to finish
-
-- [Verdicts that carry over doc-only
-  commits](/docs/rules/process/doc-only-verdicts.md)
-- [Verdicts that carry over a rebase with identical
-  lines](/docs/rules/process/identical-line-rebases.md)
-- [A finding that widens a change's scope widens its
-  row](/docs/rules/process/scope-in-the-row.md)
-- [A verdict is recorded only when its READ line covers its
-  scope](/docs/rules/process/read-line-covers-scope.md)
-
 ## Docs are code
 
-- [One quality bar for all code](/docs/rules/process/one-quality-bar.md)
 - [No file every change must edit](/docs/rules/process/no-conflict-files.md)
 
 ## Parallelism and budget
@@ -38,24 +22,12 @@ the guide. A rule a check enforces is in
 
 ## How the orchestrator works with russ
 
-- [Principle settles
-  question](/docs/rules/process/principle-settles-question.md)
 - [Provider terms are russ's to
   judge](/docs/rules/process/provider-terms-are-russs.md)
-- [Every finding blocks](/docs/rules/process/every-finding-blocks.md)
 
 ## Timers (russ, 2026-10-17)
 
 - [Timers](/docs/rules/process/agent-timers.md)
-
-## Questions for russ, and rulings (russ, 2026-10-17)
-
-- [A relay of Main's is cited by its row and
-  date](/docs/rules/process/cite-relays-by-row.md)
-
-## Rules review (russ, 2026-11-05)
-
-- [Rules review](/docs/rules/process/rules-review.md)
 
 ## 1.1 Enforced mechanically
 

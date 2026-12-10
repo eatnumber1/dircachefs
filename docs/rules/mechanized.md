@@ -5,21 +5,14 @@
 
 | Rule | Check |
 |---|---|
-| [Rule index](/docs/rules/agents/rule-index.md) | `repo_shape:rule_index`, `repo_shape:rule_indexes_stale` |
 | [A guest has four virtio devices](/docs/rules/design/design-virtio-device-limit.md) | `//test/qemu:refusals_test` |
 | [No AGPL, and no GPL beyond the ledger, is linked](/docs/rules/licenses/gpl-no-linking.md) | `//tools:gpl_link_test` |
 | [SPDX licenses](/docs/rules/licenses/spdx-licenses.md) | `repo_shape:spdx_licenses` |
-| [Followups file](/docs/rules/orchestrator/followups-file.md) | `repo_shape:followups_shape` |
 | [Broken main blocks merges](/docs/rules/process/broken-main-blocks-merges.md) | `//tools/agents:merge_lane_test`, `//tools/agents:merge_lane_unbounded_test`, `//tools/agents:premerge_test`, `//tools/agents:premerge_set_test` |
 | [Every Bazel client goes through the gate](/docs/rules/process/every-bazel-client-through-the-gate.md) | `repo_shape:bazel_through_the_gate` |
 | [Model everything stateful or concurrent](/docs/rules/process/formal-model-everything.md) | `repo_shape:formal_model_registry` |
 | [Kill only your own processes](/docs/rules/process/kill-only-your-own.md) | `//tools/agents:bash_guard_test` |
 | [No direct test run](/docs/rules/process/no-direct-test-run.md) | `//tools/agents:bash_guard_test` |
-| [One review bar](/docs/rules/process/one-review-bar.md) | `//tools/agents:review_verdict_test` |
-| [One screen at a time on a pool no chain draws](/docs/rules/process/one-screen-per-unchained-pool.md) | `//tools/agents:admission_test` |
-| [Quota: each pool is spent along its line](/docs/rules/process/pace-claude-quota.md) | `//tools/agents:admission_test` |
-| [Review seat scheduling](/docs/rules/process/review-seat-scheduling.md) | `//tools/agents:review_verdict_test` |
-| [Slice table](/docs/rules/process/slice-table.md) | `repo_shape:slice_tables` |
 | [ASCII only](/docs/rules/style/ascii-only.md) | `repo_shape:ascii_only` |
 | [Banned std names](/docs/rules/style/banned-std-names.md) | `style_matcher:banned_std` |
 | [Minimize shell; new tools are C++](/docs/rules/style/cpp-over-shell.md) | `repo_shape:shell_in_the_tree` |

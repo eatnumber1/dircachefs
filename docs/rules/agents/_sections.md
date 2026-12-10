@@ -4,9 +4,6 @@ Rules for anyone changing this repository, human or agent. `README.md`
 explains what dcfs is; `docs/design.md` explains how it works; the plan
 is `docs/plan/README.md` (one file per phase in `docs/plan/phases/`).
 Rules marked "(from phase N)" take effect when that plan phase lands.
-<!-- rules: rule-index -->
-
-<!-- rules: rules-homed-once -->
 
 ## Always
 
@@ -28,7 +25,6 @@ Rules marked "(from phase N)" take effect when that plan phase lands.
   2026-10-11). ([style 2](/docs/rules/style/never-lower-coverage.md))
 - **Follow `docs/style.md`** and run `bazel test --config=fast //tools/...` on
   your own diff before you report.
-  ([process](/docs/rules/process/agent-runs-style-checks.md))
 - **Never push, publish or send anything outside the repository** unless the
   maintainer asks. ([process](/docs/rules/process/never-push.md))
 - **Commit subjects start with the plan step**, e.g. `3.2: third_party/linux:
@@ -40,22 +36,17 @@ Rules marked "(from phase N)" take effect when that plan phase lands.
   (`.claude/skills/dcfs-foreman/SKILL.md`), on the model the role chain's
   `pick` gives, never a bare `agy -p`; a step report has a `Delegated:` line
   (reviewers: only if they delegated).
-  ([process](/docs/rules/process/delegate-down.md))
 - **Stop and report on a permission denial**; do not work around it.
   ([process](/docs/rules/process/stop-on-denial.md))
 
 ## Working in this repository
 
-<!-- rules: repo-is-the-notebook -->
-<!-- rules: lane-checkouts -->
 - Run Bazel with access to `/dev/kvm` and `bazel shutdown` first when
   switching: see [process](/docs/rules/process/bazel-kvm.md).
 <!-- rules: no-polling-loops -->
 <!-- rules: no-pkill-self -->
 <!-- rules: cd-into-lane -->
 <!-- rules: read-the-docs -->
-<!-- rules: end-of-work-checklists -->
-<!-- rules: commit-to-main -->
 
 ## Read before you start
 
@@ -84,7 +75,7 @@ of Google's guides that a rule file links,
 | A style review (`dcfs-style-reviewer`) | [style review](docs/rules/reviewer-style-review.md), [code](docs/rules/index-code.md), [tests](docs/rules/index-tests.md) |
 | A review by `dcfs-reviewer` | [correctness](docs/rules/reviewer-correctness.md), [protocol review](docs/rules/reviewer-protocol.md), and the [code](docs/rules/index-code.md), [tests](docs/rules/index-tests.md), [protocol](docs/rules/index-protocol.md) and [process](docs/rules/index-process.md) |
 | A fact check of a doc, a comment or a citation (a cheaper model, an extra pass beside the correctness review: [reviewed slices](docs/rules/process/reviewed-slices.md) 5a.2) | [fact check](docs/rules/reviewer-fact-check.md) |
-| A rules review of a rule change (the model `rule-rules-review` names) | [rules review](docs/rules/reviewer-rules.md), [the rules-reviewer checklist](docs/rules/checklist-rules-reviewer.md) and the [process](docs/rules/index-process.md) index |
+| A rules review of a rule change | [rules review](docs/rules/reviewer-rules.md), [the rules-reviewer checklist](docs/rules/checklist-rules-reviewer.md) and the [process](docs/rules/index-process.md) index |
 
 The topic indexes: [code](docs/rules/index-code.md),
 [style](docs/rules/index-style.md), [tests](docs/rules/index-tests.md),

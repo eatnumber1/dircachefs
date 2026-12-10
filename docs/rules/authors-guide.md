@@ -6,21 +6,12 @@
 Every rule an author follows, by section of the guide. The full
 text on one page is [docs/style.md](/docs/style.md).
 
-## Working on dcfs
-
-- [Rule index](/docs/rules/agents/rule-index.md)
-- [Rules homed once](/docs/rules/agents/rules-homed-once.md)
-
 ## Working in this repository
 
-- [Repo is the notebook](/docs/rules/agents/repo-is-the-notebook.md)
-- [Lane checkouts](/docs/rules/agents/lane-checkouts.md)
 - [No polling loops](/docs/rules/agents/no-polling-loops.md)
 - [No pkill self](/docs/rules/agents/no-pkill-self.md)
 - [Cd into lane](/docs/rules/agents/cd-into-lane.md)
 - [Read the docs](/docs/rules/agents/read-the-docs.md)
-- [End-of-work checklists](/docs/rules/agents/end-of-work-checklists.md)
-- [Commit to main](/docs/rules/agents/commit-to-main.md)
 
 ## Goals and non-goals
 
@@ -446,22 +437,11 @@ text on one page is [docs/style.md](/docs/style.md).
 
 ## A step, start to finish
 
-- [Fleet services run from main, changes from their
-  lane](/docs/rules/process/fleet-services-run-from-main.md)
 - [Numbered, trusted lanes](/docs/rules/process/numbered-trusted-lanes.md)
-- [Agent report](/docs/rules/process/agent-report.md)
-- [Verdicts that carry over doc-only
-  commits](/docs/rules/process/doc-only-verdicts.md)
-- [Verdicts that carry over a rebase with identical
-  lines](/docs/rules/process/identical-line-rebases.md)
-- [A finding that widens a change's scope widens its
-  row](/docs/rules/process/scope-in-the-row.md)
 - [Test weakening](/docs/rules/process/test-weakening.md)
 
 ## Docs are code
 
-- [Docs are code](/docs/rules/process/docs-are-code.md)
-- [One quality bar for all code](/docs/rules/process/one-quality-bar.md)
 - [No file every change must edit](/docs/rules/process/no-conflict-files.md)
 
 ## Running tests
@@ -475,7 +455,6 @@ text on one page is [docs/style.md](/docs/style.md).
 
 - [Every Bazel client goes through the
   gate](/docs/rules/process/every-bazel-client-through-the-gate.md)
-- [Agent runs style checks](/docs/rules/process/agent-runs-style-checks.md)
 
 ## Standing instructions from russ (as of 2026-10-05)
 
@@ -489,24 +468,13 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Two failures stop](/docs/rules/process/two-failures-stop.md)
 - [Report only observed](/docs/rules/process/report-only-observed.md)
 - [Chesterton's fence](/docs/rules/process/chesterton-fence.md)
-- [Quoted evidence comes from a committed
-  capture](/docs/rules/process/evidence-from-captures.md)
-- [Lane bazel server stays](/docs/rules/process/lane-bazel-server-stays.md)
 - [Stay in lane](/docs/rules/process/stay-in-lane.md)
 - [Worker-readable scratch](/docs/rules/process/worker-readable-scratch.md)
 - [No direct test run](/docs/rules/process/no-direct-test-run.md)
 - [Kill only your own processes](/docs/rules/process/kill-only-your-own.md)
-- [Report design decisions](/docs/rules/process/report-design-decisions.md)
-- [Foreground commands](/docs/rules/process/foreground-commands.md)
 - [Quiet output](/docs/rules/process/quiet-output.md)
 - [Edit tool not scripts](/docs/rules/process/edit-tool-not-scripts.md)
-- [Read tool, not Bash, to print a
-  file](/docs/rules/process/read-tool-not-bash.md)
 - [Pronouns](/docs/rules/process/russ-pronouns.md)
-
-## The foreman is frozen (russ, 2026-10-28)
-
-- [Freeze foreman.py](/docs/rules/process/foreman-py-freeze.md)
 
 ## Tests exercise the production path (russ, 2026-10-29)
 
@@ -532,11 +500,6 @@ text on one page is [docs/style.md](/docs/style.md).
 
 - [A check that fails gives no answer](/docs/rules/process/fail-no-answer.md)
 
-## Guards for every agent CLI (russ, 2026-11-01)
-
-- [Guards and gates hold for every agent
-  CLI](/docs/rules/process/guards-for-every-cli.md)
-
 ## How the orchestrator works with russ
 
 - [Non-reproducible failures
@@ -544,12 +507,9 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Provider terms are russ's to
   judge](/docs/rules/process/provider-terms-are-russs.md)
 - [No way around the trust prompt](/docs/rules/process/no-trust-gate-bypass.md)
-- [The Gemini CLI may skip its trust
-  prompt](/docs/rules/process/no-trust-gate-bypass-gemini-cli.md)
 - [Keys stay on this machine and go through their
   tool](/docs/rules/process/keys-stay-on-this-machine.md)
 - [Default to the repository](/docs/rules/process/default-to-the-repo.md)
-- [Every finding blocks](/docs/rules/process/every-finding-blocks.md)
 - [Coauthor trailer](/docs/rules/process/coauthor-trailer.md)
 - [Borrowed files in full](/docs/rules/process/borrowed-files-in-full.md)
 
@@ -561,19 +521,10 @@ text on one page is [docs/style.md](/docs/style.md).
 
 - [Host installs](/docs/rules/process/no-host-installs.md)
 
-## Research notes (russ, 2026-10-24)
-
-- [Research notes are
-  fact-checked](/docs/rules/process/research-notes-fact-checked.md)
-
 ## Repository-changing tools (russ, 2026-10-24)
 
 - [Repository-changing tools live in
   tools/](/docs/rules/process/repository-tools.md)
-
-## Using Gemini through `agy` (2026-10-16)
-
-- [Delegate down](/docs/rules/process/delegate-down.md)
 
 ## dcfs style guide
 
@@ -773,8 +724,6 @@ text on one page is [docs/style.md](/docs/style.md).
 - [No timers](/docs/rules/style/no-timers.md)
 - [While working, anything
   goes](/docs/rules/style/anything-goes-while-working.md)
-- [Scratch becomes a tool when anything depends on
-  it](/docs/rules/style/scratch-becomes-a-tool.md)
 - [Host-side tools get no timer
   exemption](/docs/rules/style/timers-host-tools.md)
 
@@ -887,7 +836,6 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Markdown style](/docs/rules/style/markdown-style.md)
 - [Commit subject](/docs/rules/style/commit-subject.md)
 - [Commit body](/docs/rules/style/commit-body.md)
-- [No review-round narration](/docs/rules/style/no-round-narration.md)
 
 ## 8. No test-only things in production code
 

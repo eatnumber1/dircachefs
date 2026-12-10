@@ -32,8 +32,7 @@ only for one merge; row F1117): a branch that does not fast-forward is rebased
 in its lane, never merged with a merge commit in the main checkout, since a
 conflicted merge leaves `MERGE_HEAD` and unmerged paths there, the dirt this
 rule forbids. It is the same fast-forward that
-[merge through merge_lane](/docs/rules/process/merge-through-merge-lane.md)
-makes.
+`merge_lane` makes.
 
 Why: twice on the night of 2026-11-18 (Erlang about 23:10 PST, Dijkstra
 about 01:40 PST), a foreman working under that permission edited files in

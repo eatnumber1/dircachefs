@@ -23,90 +23,11 @@ does not pass a `model` override, so the type's model and effort apply.
 | `dcfs-implementer` | Sonnet | medium | the default for plan steps |
 | `dcfs-investigator` | Sonnet | medium | measurement and investigation (emulation speed, hermetic kernel/QEMU/busybox builds, puzzling failures) |
 | `dcfs-protocol` | Opus | medium | the write-through protocol, dirty set and recovery, identity, crash and failure handling, mount namespaces, the TLA+ model |
-| `dcfs-reviewer` | Opus | medium | read-only correctness review of every step's diff and of the plan ([one quality bar](/docs/rules/process/one-quality-bar.md)) |
+| `dcfs-reviewer` | Opus | medium | read-only correctness review of every step's diff and of the plan |
 | `dcfs-style-reviewer` | Sonnet (Opus for judgement-heavy reshaping steps) | medium | read-only style review of every step's diff before merge, against `docs/style.md` incl. 1.9's comment rules (russ, 2026-10-12/16) |
 
 Before a dispatch, again before a merge and before you end a turn, run
-`docs/rules/checklist-orchestrator.md`
-([rule](/docs/rules/agents/end-of-work-checklists.md)).
-
-**The orchestrator oversees; it does not do the work** (russ, 2026-10-06).
-It decides what to do, dispatches subagents, reviews their work, merges,
-keeps the plan current and assists russ. Hands-on work (investigation,
-fixes, long test runs, doc rewrites) goes to a subagent, even when small.
-Opus 5.5 is the model for the hardest tasks, where judgement rather than
-labour is the bottleneck (a review of crash safety across several paths, a
-refinement mapping's design), and Fable is not used (russ, 2026-11-07,
-relayed by Main: "Don't use Fable. Opus 5.5 is better."; this replaces his
-2026-10-09 allowance of Fable subagents). russ (2026-10-09): "[...]
-Also remember to leverage different effort levels too." Choose the effort
-per task: low for mechanical batches, medium by default, and above medium
-only as [model choice](/docs/rules/process/model-choice.md) allows.
-
-**Main finds and fixes problems without russ having to, and looks for
-agents solving problems that should not exist** (russ, 2026-11-07: "I want
-you finding and fixing more problems without me having to do it" and "Are
-you also still checking in on agents and looking for them solving problems
-which should not exist?"). (Main's decision, 2026-11-07:) the checks run as
-the 3-hourly pass of the
-[orchestrator checklist](/docs/rules/checklist-orchestrator.md), a reviewed
-file, not a session timer's prompt string, which dies with the session and
-which nobody reviews. (Reading, not russ's or Main's words:) a struggle
-outlier is a step or foreman whose review rounds, findings or runs stand far
-above the others'; before a rule is applied to one, ask why the rule exists,
-since the cheapest fix may be to the rule. A problem that should not exist
-shows as a cluster of follow-up rows on one subject, or as effort spent on
-machinery that only copes with other machinery; the first question is what
-to delete
-([fix a repeated mistake now](/docs/rules/process/fix-repeated-mistakes-now.md)).
-
-**Main looks for unifications, simplifications and reframings without being
-asked** (russ, 2026-11-07, relayed by Main: "I want a standing order to look
-for similar unifications / simplifications / reframings in the future. I
-don't want to have to ask you."). (Main's reading, 2026-11-07:) the question
-is which of the mechanisms we have are special cases of one model, and
-whether the owner of those mechanisms has the unification. Main's examples
-from that day: "free quotas as perishable pools with instant expiry; a review
-as a cached build action; ledgers as records plus generated views; stalls as
-a waits-for graph". (Reading, not russ's or Main's words:) the one model may
-be another of our mechanisms or a model from outside, as the second and
-fourth examples are; the owner has it when a follow-up row in the owner's
-name states the model and the mechanisms it replaces or explains
-([follow-ups](/docs/rules/orchestrator/followups-file.md)). The check runs in
-the 3-hourly pass of the [orchestrator
-checklist](/docs/rules/checklist-orchestrator.md), with [find and fix
-problems](/docs/rules/orchestrator/find-and-fix-problems.md).
-
-**Main re-evaluates the work and re-prioritizes it toward the project's goals
-without being asked** (russ, 2026-11-07, relayed by Main: "I want another
-standing order for you to continually re-evaluate our work and re-prioritize
-as needed to meet our overall goals"). (Main's reading, 2026-11-07:) at each
-3-hourly pass of the [orchestrator
-checklist](/docs/rules/checklist-orchestrator.md), Main measures where effort
-and credits went since the last pass: lands by area and the Claude Max and
-pool draw by foreman. It sets them against the goals: dcfs itself, with
-testing, modeling and tooling before features ([tests and tooling
-first](/docs/rules/process/tests-and-tooling-first.md)). Where they diverge
-it re-prioritizes: it pauses or resumes foremen, shifts credits within each
-pool's line ([spend perishable
-quota](/docs/rules/process/spend-perishable-quota.md)), or changes the gate
-order, within the [order of work](/docs/rules/process/order-of-work.md);
-(Main's decision, 2026-11-07:) a change to an order russ set himself (his
-words in the row or the plan) goes to him as a proposal, and any other
-reorder is Main's to make and then report. It reports what changed at russ's
-next check-in, and sends a push notification only as [when to notify
-russ](/docs/rules/process/push-notifications.md) says.
-
-(A reading, not russ's or Main's words:) the areas are those the goals name:
-features (`dcfs/` outside its tests), tests (the tests under `dcfs/` and the
-test harness), models (`formal/`), tooling (`tools/` outside `tools/agents/`),
-and agent and process machinery (`tools/agents/`, `docs/rules/`,
-`docs/plan/`); Main's 2026-11-07 split of `dcfs/`, tests and `formal/` against
-`tools/` and docs could not tell tooling from features. "Continually" also
-means between passes: a message that a pool has drifted off its line, or that
-a foreman is idle with work queued, starts the same re-evaluation. Row F736
-builds the measurement, a report of lands by area and draw by foreman since a
-time; `mechanized:` names it once it lands.
+`docs/rules/checklist-orchestrator.md`.
 
 Definitions are in `.claude/agents/`. A step that fails review twice moves
 up one row (implementer to protocol, mechanical to implementer).
@@ -168,10 +89,10 @@ Tiers, not products: pick whatever your providers offer in each.
 |---|---|---|---|
 | `dcfs-mechanical` | cheap and fast | low | the batch needs judgement |
 | `dcfs-implementer` | mid | medium | the step has several interacting parts |
-| `dcfs-investigator` | mid | medium, higher after a screen ([model choice](/docs/rules/process/model-choice.md)) | a failure already beat one mid-tier investigation: go frontier |
-| `dcfs-protocol` | frontier | medium, higher after a screen ([model choice](/docs/rules/process/model-choice.md)) | crash safety across several paths: a higher effort after a screen |
-| `dcfs-reviewer` | frontier | medium, higher after a screen ([model choice](/docs/rules/process/model-choice.md)) | |
-| `dcfs-style-reviewer` | mid | medium, higher after a screen ([model choice](/docs/rules/process/model-choice.md)) | the step reshapes code with much judgement: frontier |
+| `dcfs-investigator` | mid | medium, higher after a screen (model choice) | a failure already beat one mid-tier investigation: go frontier |
+| `dcfs-protocol` | frontier | medium, higher after a screen (model choice) | crash safety across several paths: a higher effort after a screen |
+| `dcfs-reviewer` | frontier | medium, higher after a screen (model choice) | |
+| `dcfs-style-reviewer` | mid | medium, higher after a screen (model choice) | the step reshapes code with much judgement: frontier |
 | clerk batches | cheap and fast | low | |
 | read-only surveys, greps, doc passes | foreman (Gemini Flash) or a free or small model | | |
 
@@ -183,87 +104,6 @@ tier has done well on mechanical batches, the mid tier on implementation,
 frontier models caught the most real findings in reviews, small and
 "flash" models often answered "merge" with no findings, and effort moved
 scores about as much as tier did.
-
-#### The deciding reviewer
-
-A review that decides whether a change lands comes from a model not
-marked non-deciding in its role's chain in
-`tools/agents/config/model_chains.toml`, and the model meets that chain's
-family term (Main, 2026-11-20, row F1178, applying
-[chain non deciding](/docs/rules/orchestrator/chain-non-deciding.md)).
-Which models may decide, a grant in `docs/plan/deciding-grants.tsv`
-included, is [one review bar](/docs/rules/process/one-review-bar.md). The
-family terms:
-
-- **Correctness** (`dcfs-reviewer`): whether the model must be of another
-  family than the author is Knuth's call on measured data, and is
-  suspended until Knuth has enough of it (russ, 2026-11-20: "Knuth decides
-  based on data, not precedent. If he doesn't have enough data, the same
-  family requirement is provisionally suspended pending Knuth's data
-  collection"). Row F1180 collects the data: same-family and other-family
-  deciding verdicts against the findings that came later. Whether a
-  second review of another family also gates a merge is
-  [a second reviewer](/docs/rules/orchestrator/second-reviewer.md).
-- **Style** (`dcfs-style-reviewer`): no family term is stated.
-- **Rules** (`dcfs-rules-reviewer`): the model
-  [rules review](/docs/rules/process/rules-review.md) names.
-
-Why one file for the three chains: their family terms differ, so no
-single term fits all three (Main, 2026-11-20, row F1178). Who decides is
-its own subject.
-
-Row F1181 queues a check: `review_findings.py add` will refuse a deciding
-review whose reviewer model is in its role's `non_deciding` list. The
-family term stays the reviewer's judgement.
-
-#### A second reviewer
-
-**Provisionally suspended as a merge gate.** Main asked russ on
-2026-11-22: "Whether to suspend the requirement meanwhile is a
-quality-bar question, so it's yours. Should the other-family second
-review stay required while Knuth measures, or be provisionally suspended
-like the deciding reviewer's family rule?" russ answered: "Yes, extend
-F1180 and provisionally suspend the same-family requirement until Knuth
-can figure out if it's useful." That the answer suspends the
-other-family second review as a gate is Main's reading of that
-question, not russ's words. Until Knuth rules on the second review's
-usefulness under row F1180 (Knuth's row F980 on keeping this rule folds
-into it), a step merges on its deciding verdicts
-([the deciding reviewer](/docs/rules/orchestrator/deciding-reviewer.md)).
-A second review may still run, as Knuth's measurement for F1180. The
-step does not wait for it. Each finding it makes is answered like any
-other: by a fix round if the step has not landed, otherwise by a
-followups row. It is recorded as below so that its findings reach the
-F1180 data. It is on no change's path to landing, so it carries no
-`--deciding-review`
-([deciding review runs](/docs/rules/process/deciding-review-runs.md)):
-it runs through foreman, not as a `dcfs-reviewer` subagent of the Agent
-tool, which `tools/agents/agent_guard.py` admits as deciding by its type
-(Main's ruling, 2026-11-22, not russ's words). Admission gives a
-deciding review the allowance of
-[the quota line](/docs/rules/process/pace-claude-quota.md); a second
-review that no landing waits on must not carry `--deciding` and has no
-allowance. Row F745's check, which would make
-the second review a gate, is held meanwhile. When Knuth rules, this
-paragraph is rewritten to Knuth's ruling in the change that records it.
-What follows is the rule as it stands when the gate applies.
-
-A reviewer from a different model family tends to catch different
-mistakes than the family that wrote the code. On every step, add a second
-`dcfs-reviewer` dispatch on a model from a family other than the author's and
-the first reviewer's, after the first review and without showing it the
-first findings (Main, 2026-11-07: "The other-family second reviewer applies
-to every step."; [one quality bar](/docs/rules/process/one-quality-bar.md)).
-Record both in `docs/plan/review-findings/`, one file each (the second
-with `review_findings.py add --suffix SUFFIX`, a name such as the model and
-effort, as the same role in the same round); the reviewer column names the
-model. The step merges on the
-deciding review's verdict once the second review's findings are triaged; a
-finding triaged as a fix gets a fix round like any other review's. The
-pairs are input to slice scoring
-(`tools/agents/slice_score.py`): the second reviewer is dropped or lightened
-for a kind of job only where that scoring has measured that the lighter
-setup meets the same bar.
 
 #### Small, free and rate-limited models
 
@@ -292,27 +132,6 @@ here names an account (russ, 2026-10-21: "I'd like in-repo to have the
 concept of model chains, and we'll have an out-of-repo config file that
 defines my particular chain.").
 
-Rules for every chain:
-
-- russ's ruling, 2026-10-22: "first prioritize fit-for-purpose, then
-  prioritize cost". The cost order is (1) free third-party models, (2)
-  yubaba, (3) subscription credits (claude max, agy), (4) paid credits
-  (opencode claude, opencode gemini, etc). The free models share one daily
-  cap, so it is "better spent on models I can't run on my machine (like
-  DeepSeek)" (russ, 2026-10-22).
-- Fall back to the same tier or a higher one, never silently down: `pick`
-  says on stderr which entries it skipped and why.
-
-  A provider going offline (marked exhausted, or russ taking a machine down)
-  moves its work to the chain's next entry; it never stops the work
-  (russ, 2026-10-23, after Yubaba's jobs were killed instead: "If I decide
-  to take Yubaba offline, you should fall back.").
-- When a role's whole chain is exhausted, stop and report; never substitute a
-  weaker model.
-- A model may be listed as `non_deciding`: an extra reviewer whose findings
-  are triaged but who decides nothing (a model shadowing a role until it
-  graduates).
-
 Files, read over the checked-in seeds in `tools/agents/config/` (the local
 file may be missing only at its default path):
 
@@ -326,18 +145,6 @@ file may be missing only at its default path):
   `~/.cache/dcfs/model_availability.json`, or `$DCFS_MODEL_AVAILABILITY`, or
   `--state PATH`. A provider or one model is marked exhausted until a time,
   with a reason.
-
-Main changes the model chain file without asking russ (russ, 2026-10-24: "Go
-ahead and change the model chains. No need to ask me."): chain changes follow
-from screen results and pool availability, which Main already weighs. (Main's
-practice:) Main keeps a dated backup of the file, cites the evidence in a
-comment at its top, checks it with
-`python3 -I tools/agents/model_chain.py show`, and tells russ what changed.
-"No need to ask" is about russ's approval, not review (Main's reading,
-2026-11-05): a chain kept in the repository changes by a reviewed, landed
-commit like any other file. Other host config follows [default to the
-repository](/docs/rules/process/default-to-the-repo.md) (russ, 2026-11-07,
-replacing Main's 2026-10-24 note that it needed his approval).
 
 The orchestrator runs `python3 -I tools/agents/model_chain.py pick ROLE`
 before each dispatch: line 1 is the model to pass as `model:`, and each
@@ -422,32 +229,6 @@ instead.
 | Agent `effort` | The model variant, as above. |
 
 ## Follow-ups
-
-Every promise, deferral or "after X, do Y" goes into `docs/plan/followups/`
-the moment it is made, instead of being remembered (russ, 2026-10-23: "put in
-processes so you don't have to always remember everything"). Each row is its
-own file, named by its id: row F12 is `docs/plan/followups/F12.tsv`, one line
-of six tab-separated fields (id, date, owner, trigger, what, status), and a
-new row takes the number `dashboard_lanes.py f-number allocate` issues (russ,
-2026-11-11: "The followups.tsv is a major problem. It keeps causing issues.
-Break it up into multiple files right now."; the single file's union merges
-let a stale copy delete other branches' rows, F853). The orchestrator reads the
-rows at the start of every session and before ending a turn; a foreman (a
-`foreman.py` session that runs steps;
-[foreman names](/docs/rules/process/foreman-names.md)) works the rows that
-name it and closes them with the merge hash. A report that
-recommends something (a survey, a review) ends with a decision on each
-recommendation, recorded in the report and, when adopted, as a plan entry.
-
-A trigger is machine-checked where it can be: `merged:STEP` fires when a
-commit on main has a subject starting with the step, `closed:ID` when row ID
-is done, and `date:YYYY-MM-DD` on that day; any form may end in a note in
-parentheses, and any other trigger is free text that never fires.
-`tools/agents/followups.py fired` lists the open rows that fired; the
-dashboard shows them first, by owner, and wakes the orchestrator once, through
-`~/.config/dcfs/wake-orchestrator.sh`, for the fired rows it owns (russ,
-2026-10-24: "Agreed to do your recommendations for missing
-triggers."). `repo_shape` checks each file's shape and its name.
 
 A claim about what the code, the tests or the plan do cites a file and symbol
 read in that turn (a finding or report that describes one commit cites

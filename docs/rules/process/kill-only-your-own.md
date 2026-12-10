@@ -108,6 +108,5 @@ run is wrong for a neighbour's.
 `tools/agents/bash_guard.py` enforces it and `//tools/agents:bash_guard_test`
 covers it. The guard is the Claude Code `PreToolUse` hook on Bash and Monitor;
 the OpenCode and agy adapters are F350's, and agy's gap is F621, so the gap
-for the rule is recorded there and not here
-([guards for every CLI](/docs/rules/process/guards-for-every-cli.md)). Foreman
+for the rule is recorded there and not here. Foreman
 puts the rule's one sentence (`RULE_SUMMARY`) in every worker prompt.

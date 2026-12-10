@@ -3,7 +3,7 @@
 Run this before you report, with the diff and the step text in front of you. A
 no is a finding, cited and given its fix like any other; a yes you did not check
 is a "suspect", not a "verified". The rules live where the links go; the
-[indexes](/docs/rules/agents/rule-index.md) list the rest.
+indexes list the rest.
 
 1. Does the first commit of the slice hold only tests and the evidence that
    test first allows, and does the quoted run show those tests failing on
@@ -58,11 +58,8 @@ is a "suspect", not a "verified". The rules live where the links go; the
     each finding a file:line, the rule broken, the wrong behaviour or the
     blocking comment and the fix, keep
     every broken rule out of the remarks, and end with the findings block?
-    [every finding blocks](/docs/rules/process/every-finding-blocks.md),
     [report only what you
     observed](/docs/rules/process/report-only-observed.md),
-    [track review
-    findings](/docs/rules/process/track-review-findings.md),
     [reviewed slices](/docs/rules/process/reviewed-slices.md)
 13. Does each test exercise a production path, in the cheapest environment that
     shows its property: host-static, a guest, or host acceptance?

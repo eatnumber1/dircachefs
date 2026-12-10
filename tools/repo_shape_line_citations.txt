@@ -32,7 +32,7 @@ docs/plan/notes/dcfs-tla-split-2026-11-06.md 5
 docs/plan/notes/deciding-reviewer-shadow-2026-10-26.md 2
 docs/plan/notes/dependency-injection-2026-10-18.md 41
 docs/plan/notes/embeddings-benchmark-2026-10-24/results/use0.md 126
-docs/plan/notes/embeddings-survey-2026-10-24.md 47
+docs/plan/notes/embeddings-survey-2026-10-24.md 46
 docs/plan/notes/external-fs-test-suites-2026-11-02.md 31
 docs/plan/notes/f941-admission-service/fix-round-1.md 5
 docs/plan/notes/foreman-cpp-design-2026-10-27.md 1
@@ -41,7 +41,7 @@ docs/plan/notes/foreman-prompts-2026-10-23/26.46-fix-round.md 1
 docs/plan/notes/fuse-features-survey-2026-10-18.md 15
 docs/plan/notes/gemini-sweep-2026-10-17.md 39
 docs/plan/notes/guard-parity-design-2026-11-01.md 4
-docs/plan/notes/guard-parity-research-2026-11-01.md 62
+docs/plan/notes/guard-parity-research-2026-11-01.md 56
 docs/plan/notes/harness-survey-2026-10-22.md 17
 docs/plan/notes/ir-embeddings-survey-2026-11-02.md 5
 docs/plan/notes/kernel-patches.md 1
@@ -66,7 +66,7 @@ docs/plan/notes/plan-inventory-2026-10-24.md 1
 docs/plan/notes/retry-loops-2026-10-10.md 10
 docs/plan/notes/rootfs-design-2026-10-28.md 11
 docs/plan/notes/rootfs-survey-2026-10-28.md 38
-docs/plan/notes/routing-survey-2026-10-24.md 23
+docs/plan/notes/routing-survey-2026-10-24.md 20
 docs/plan/notes/stress-test-coverage-2026-10-25.md 77
 docs/plan/notes/test-placement-2026-10-18.md 3
 docs/plan/notes/test-regime-2026-10-29.md 2

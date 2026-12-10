@@ -28,5 +28,4 @@ and `CLAUDE_WRITE_TOOLS` passed by `claude_command`, is outside the ruling
 prompt automation"). Main's reading (2026-11-06): such a list is the
 launcher's own, the same in every lane; an `--allowedTools` or `--settings`
 built from a workspace's `.claude/settings.json` stays ruled out. The Gemini
-CLI's own trust prompt is an exception russ made
-([the Gemini CLI may skip its trust prompt](/docs/rules/process/no-trust-gate-bypass-gemini-cli.md)).
+CLI's own trust prompt is an exception russ made.

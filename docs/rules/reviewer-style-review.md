@@ -7,10 +7,6 @@ The rules of this kind that no check enforces, by section of
 the guide. A rule a check enforces is in
 [the table of checked rules](/docs/rules/mechanized.md).
 
-## Working in this repository
-
-- [End-of-work checklists](/docs/rules/agents/end-of-work-checklists.md)
-
 ## General design guidance
 
 - [Reuse the paths you have; don't restate another component's
@@ -303,15 +299,6 @@ the guide. A rule a check enforces is in
 - [Third-party test-only code may be checked
   in](/docs/rules/licenses/test-only-code.md)
 
-## A step, start to finish
-
-- [Verdicts that carry over doc-only
-  commits](/docs/rules/process/doc-only-verdicts.md)
-- [Verdicts that carry over a rebase with identical
-  lines](/docs/rules/process/identical-line-rebases.md)
-- [A verdict is recorded only when its READ line covers its
-  scope](/docs/rules/process/read-line-covers-scope.md)
-
 ## Parallelism and budget
 
 - [Review scope of a row](/docs/rules/process/review-scope-of-a-row.md)
@@ -319,14 +306,8 @@ the guide. A rule a check enforces is in
 
 ## Rules for every agent
 
-- [Quoted evidence comes from a committed
-  capture](/docs/rules/process/evidence-from-captures.md)
 - [Worker-readable scratch](/docs/rules/process/worker-readable-scratch.md)
 - [Pronouns](/docs/rules/process/russ-pronouns.md)
-
-## How the orchestrator works with russ
-
-- [Every finding blocks](/docs/rules/process/every-finding-blocks.md)
 
 ## dcfs style guide
 
@@ -606,7 +587,6 @@ the guide. A rule a check enforces is in
 - [Markdown style](/docs/rules/style/markdown-style.md)
 - [Commit subject](/docs/rules/style/commit-subject.md)
 - [Commit body](/docs/rules/style/commit-body.md)
-- [No review-round narration](/docs/rules/style/no-round-narration.md)
 
 ## 8. No test-only things in production code
 

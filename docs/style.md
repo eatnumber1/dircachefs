@@ -132,7 +132,7 @@ use it as design guidance rather than firm rules."
 
   Another exception, a lasting one, is a value the kernel keeps to itself
   (Main's ruling, 2026-11-18, row F1092, under
-  [principle settles question](/docs/rules/process/principle-settles-question.md)
+  principle settles question
   and russ's
   [kernel headers match the tested kernel](/docs/rules/style/kernel-headers-match-test-kernel.md):
   the remedies above, raise the pin or pin a package, cannot supply a value no
@@ -1403,8 +1403,7 @@ fails the caller with EOVERFLOW first, fs/fuse/dev.c), and
     calls `stop()` anyway" is no release: the function's contract is its own, a
     new caller or a test that skips that cleanup gets the leak, and no reviewer
     can check every caller. The reviewer names the error path and the resource,
-    and the finding blocks like any other
-    ([every finding blocks](/docs/rules/process/every-finding-blocks.md)).
+    and the finding blocks like any other.
 
   Why, as Main reports it (message 677; the screen's questions and the
   reviewers' verdicts are in no committed file): on Knuth's corpus-3 screen, the
@@ -1895,8 +1894,7 @@ code causes unnecessary cognitive overhead in comprehension of the code."
   code' and 'English is code for AIs'."; and, on reading that as a rule
   about data: "To reiterate, this is not data. This is code that AIs
   read"). "No dead code" is this rule; "english is code for AIs" is russ's
-  words quoted in
-  [every finding blocks](/docs/rules/process/every-finding-blocks.md).
+  words.
   Mechanically (row F1179): `tools/repo_shape.py` will refuse the phrases
   "as history", "for history" and "(History:" in `docs/rules/**`,
   `tools/agents/config/**` and `docs/plan/notes/**` outside an allowlist
@@ -1971,27 +1969,6 @@ run Bazel with /dev/kvm access (without it the tests run slowly under TCG), no e
 polling loops, and no hack that could escape the guest or the lane (a
 timer in a guest script is fine; a script that deletes host directories
 is not, submitted or not).
-
-**Scratch is temporary only while it serves the one task that made it** (russ,
-2026-11-02: "we do need a rule about what gets checked in to prevent
-'temporary' things being not actually temporary"). The moment anything
-durable depends on it, it's a tool: it's checked in under `tools/`, obeys the
-rules, and is reviewed. Durable dependence means a crontab line, a config
-file, a handoff, a brief or prompt, a dashboard, another script, or a second
-task reusing it.
-
-This complements [while working, anything
-goes](/docs/rules/style/anything-goes-while-working.md): anything goes in
-scratch, but scratch does not outlive its one task. A handoff names
-only repository tools ([handoffs cite repository
-tools](/docs/rules/process/handoff-cites-repo-tools.md)); the same holds for
-a crontab line and for a file under `~/.config/dcfs` or `~/.config/opencode`.
-Evidence, 2026-11-02: the crontab ran `~/.cache/dcfs-trial/cf_daily.sh` daily
-since 2026-10-23 and `~/.config/dcfs/wake-orchestrator.sh`, and the scheduled
-checks ran `~/.cache/dcfs/foreman-11/pool_lines.py` every time; each is a
-tool that was never checked in (rows F445 and F446). The check that fails on
-such a name, and its known-violations list that only shrinks, is row F444;
-this rule's `mechanized:` line names it when it exists.
 
 - **No blanket exemption for host-side tools** (orchestrator's ruling,
   2026-10-16, from the first per-step style review): the rule applies to
@@ -2129,8 +2106,7 @@ necessary, but if you think one is necessary, come to me."
   the Concierge's reading, 2026-12-06, not Main's or russ's words, and it is
   what `tools/test_first.cc` accepts: a capture is a file of
   `docs/plan/notes/NAME/captures/` whose header records an exit status other
-  than 0 ([evidence from captures](/docs/rules/process/evidence-from-captures.md)
-  says what a capture is; one kept elsewhere is refused here), and the
+  than 0 (one kept elsewhere is refused here), and the
   change's own row is the one its subject names as its owner: `F<n>: ` at its
   start, or right after `plan: `, `process: `, `notes: ` or `agents: `
   ([commit subject](/docs/rules/style/commit-subject.md)).
@@ -2654,8 +2630,8 @@ spaces."). A tab-indented file is converted, in one commit, by
   and a new `py_binary` or `py_library` fails, read from the parsed BUILD and
   `.bzl` files. A missing list, a line twice in it and a file that does not
   parse fail too. A research note's one-off script is C++ or is not checked
-  in. `tools/agents/foreman.py` is held to fixes only by the narrower [freeze
-  of foreman.py](/docs/rules/process/foreman-py-freeze.md).
+  in. `tools/agents/foreman.py` is held to fixes only by the narrower freeze
+  of foreman.py.
 
   **Why** (Main's reading of russ's words of 2026-10-25, not his): every new
   Python tool is one more to port, and a list that only shrinks stops the set
@@ -2730,8 +2706,8 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
   warning batch (1.1); `audits:` for an audit; `R<n>:` or `R<n>.<m>:` for a
   fix step of `docs/plan/review-fixes.md` (never a finding label such as
   `N4:`). No trailing period; at most 72 columns.
-  (Church's reading, 2026-11-07, not russ's words, under [principle settles
-  question](/docs/rules/process/principle-settles-question.md): russ's
+  (Church's reading, 2026-11-07, not russ's words, under principle settles
+  question: russ's
   2026-10-18 rule names the unit of work, and a row is that unit where no
   step is; Brooks, 2026-11-07, reported that row-owned changes to `dcfs/`
   had no form and borrowed `plan:`.)
@@ -2750,8 +2726,8 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
 - **Commit body**: wrapped at 72, says why. A bug fix or behavior change
   quotes the failing-first run under a "Failing first" heading, then the
   model and test results. Lines the body quotes byte for byte from a capture,
-  under [evidence from
-  captures](/docs/rules/process/evidence-from-captures.md), are exempt from
+  under evidence from
+  captures, are exempt from
   the wrap, as fenced code is in Markdown
   ([Markdown style](/docs/rules/style/markdown-style.md)), since a byte-exact
   excerpt cannot be wrapped (Main's ruling, 2026-11-28, not russ's words;
@@ -2776,51 +2752,6 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
   recorded review verdicts, never typed (`tools/agents/README.md`,
   "review_verdict").
   Never push.
-- **Commit bodies, plan notes, rows and rule files do not narrate review
-  rounds.** Asked on 2026-11-20 "May plan notes and commit bodies narrate
-  review rounds?", russ answered: "Neither". In Main's statement of the
-  ruling (row F1161): a commit body says what the change is and why, with
-  its evidence; a note states what is true and what was measured. The
-  history of the review rounds ("round 3 found X, round 4 fixed Y") lives in
-  the review records, the findings files under `docs/plan/review-findings/`
-  and the recorded verdicts (`tools/agents/README.md`, "review_verdict"), not
-  in the text. Main's statement also says what may stay: a fact that a
-  measurement was retaken, with the commit it was retaken at.
-
-  This rule's own reading, not Main's: a retaken measurement is evidence
-  about the measurement, and a round's story is not. So a change a review
-  asked for is described like any other change, by what it changes and why
-  ("the bound's condition is per arm"), not by the round that asked for it.
-
-  Why: a narrative of rounds repeats what the review records already hold,
-  each finding and its verdict, and goes stale as rounds pass, while what a
-  change is and why it was made stays true of the change.
-
-  The scope, in Main's reading (2026-11-20, row F1161): the rule covers
-  commit bodies, the notes under `docs/plan/notes/`, a phase file's "As
-  built" notes, the rows under `docs/plan/followups/` and the rule files. It
-  does not cover `docs/plan/log.md`, the record of what happened, whose job
-  is to narrate events; a note whose subject is the review process itself;
-  or the review records. Where a request or a ruling came from may still be
-  said in a row's source column ("raised by the style seat on F1155"): that
-  is provenance, not a narrative of rounds. This rule's own reading, from
-  the rules review of F1161 and not Main's: a rule file's attribution may
-  name the review the same way ("from the 25.34 style review"); it names the
-  review by its step and reviewer, whose record holds the rest, and does not
-  retell what each round found. Text written before the rule stays until it
-  is next edited.
-
-  No check enforces the whole rule, because no pattern tells narration from
-  fact: narration takes many forms ("round 3 found", "Opus suggested", "after
-  review"), "round" has other meanings (a round trip, round-robin), and
-  whether a sentence is a retaken measurement turns on what it says, not on
-  its words. Row F1168 queues a narrow gate for the commonest form, "round"
-  followed by a number: once it lands, `.github/ci/commit_subjects.sh` will
-  refuse it in new commit bodies and `tools/repo_shape.py` in the files in
-  scope, with the files that match (about 70 on 2026-11-20) in a counted,
-  shrinking waiver list like `tools/repo_shape_first_person.txt`. The gate
-  will cover one form and reviewers the rest, so the rule stays
-  `mechanized: none` after it lands.
 
 ## 8. No test-only things in production code
 

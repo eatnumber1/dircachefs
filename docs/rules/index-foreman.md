@@ -11,42 +11,8 @@ reasoning. A foreman also reads the [process](index-process.md) index and its
 own effort's `AGENTS.md`. `AGENTS.md` says which indexes to read for which
 task.
 
-- Main hears only decisions needed, priority conflicts, russ-only items,
-  restarts, ownerless failures and answers to Main's own questions, plus the
-  observability foreman's exceptions-only digest; never an acknowledgement or
-  progress; find the owner and the rule first; foremen reach each other with
-  `python3 -I tools/agents/tell.py NAME MESSAGE`, never through Main; tell.py
-  reaches, by name and through the inbox, every coordinator of the efforts
-  table, background or interactive, a background one though `ListAgents` does
-  not list it, and exits 4 when no reader of a live session runs; until every
-  interactive coordinator session has restarted with the live reader's hooks
-  (`docs/plan/notes/live-reader-hooks-2026-12-01.md`), a message that cannot
-  wait goes on exit 4 by `SendMessage` to that live session; a refusal whose fix
-  is to comply with its rule is the foreman's to settle (Main, 2026-11-02,
-  2026-11-03, 2026-11-05, 2026-11-06, 2026-11-24 and 2026-12-01; russ,
-  2026-11-06 and 2026-12-01). [process](/docs/rules/process/escalate-to-main.md)
 - Lanes are persistent warm caches, with no ephemeral checkout for a step or run
   (russ, 2026-10-31); in Main's reading (2026-11-06) they are the numbered lanes
   russ has trusted, 1 to 200 as of 2026-11-18 (russ, 2026-11-18: "I created
   lanes 35-200"; Main reads that as russ trusting them in person, row F1105).
   [process](/docs/rules/process/numbered-trusted-lanes.md)
-- Every effort's AGENTS.md starts with a table of its current and next slices,
-  each with the id foremen use, a plain line, its state and its row (russ,
-  2026-11-02). [process](/docs/rules/process/slice-table.md)
-- A sub-orchestrator is a foreman; a foreman has a permanent name, a pioneer of
-  program verification or computer science, and its effort keeps a descriptive
-  name (russ, 2026-10-24 and 2026-11-01).
-  [process](/docs/rules/process/foreman-names.md)
-- A foreman may start a sub-foreman for a distinct sub-subject that needs its
-  own tailored context; the sub-foreman is named for a pioneer of program
-  verification or computer science whom no foreman has used, registered under
-  its parent in the efforts README, briefed in the repository and launched with
-  foreman_session.py, and escalates to its parent, who escalates to Main (russ,
-  2026-11-05). [process](/docs/rules/process/sub-foremen.md)
-- Start land outside its caller's process tree and limits (setsid nohup, a log,
-  and wait on that process; a harness's background command can be capped), since
-  a batch's presubmit takes hours and a land waits for the batch that holds its
-  commit; a land that was cut off while it waited left its commit queued, so to
-  retry run land again with the tip unchanged, and change a queued commit only
-  when the commit itself must change (Main, 2026-12-06 and 2026-12-07, row
-  F1384). [process](/docs/rules/process/land-runs-detached.md)

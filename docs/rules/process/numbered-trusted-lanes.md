@@ -58,8 +58,7 @@ this file does not record one.
 
 A new lane waits until russ has trusted it in person; nothing an agent runs
 automates that trust (`no-trust-gate-bypass.md`). A lane's holder is the
-coordinator whose claim is open
-([lane claims](/docs/rules/process/lane-claims.md)).
+coordinator whose claim is open.
 
 Why: foremen had made a fresh worktree per step, each with a cold Bazel output
 base, which gave cold builds and three inode emergencies (Main's account,

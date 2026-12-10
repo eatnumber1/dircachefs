@@ -58,8 +58,7 @@ code causes unnecessary cognitive overhead in comprehension of the code."
   code' and 'English is code for AIs'."; and, on reading that as a rule
   about data: "To reiterate, this is not data. This is code that AIs
   read"). "No dead code" is this rule; "english is code for AIs" is russ's
-  words quoted in
-  [every finding blocks](/docs/rules/process/every-finding-blocks.md).
+  words.
   Mechanically (row F1179): `tools/repo_shape.py` will refuse the phrases
   "as history", "for history" and "(History:" in `docs/rules/**`,
   `tools/agents/config/**` and `docs/plan/notes/**` outside an allowlist

@@ -20,14 +20,11 @@ does not pass a `model` override, so the type's model and effort apply.
 | `dcfs-implementer` | Sonnet | medium | the default for plan steps |
 | `dcfs-investigator` | Sonnet | medium | measurement and investigation (emulation speed, hermetic kernel/QEMU/busybox builds, puzzling failures) |
 | `dcfs-protocol` | Opus | medium | the write-through protocol, dirty set and recovery, identity, crash and failure handling, mount namespaces, the TLA+ model |
-| `dcfs-reviewer` | Opus | medium | read-only correctness review of every step's diff and of the plan ([one quality bar](/docs/rules/process/one-quality-bar.md)) |
+| `dcfs-reviewer` | Opus | medium | read-only correctness review of every step's diff and of the plan |
 | `dcfs-style-reviewer` | Sonnet (Opus for judgement-heavy reshaping steps) | medium | read-only style review of every step's diff before merge, against `docs/style.md` incl. 1.9's comment rules (russ, 2026-10-12/16) |
 
 Before a dispatch, again before a merge and before you end a turn, run
-`docs/rules/checklist-orchestrator.md`
-([rule](/docs/rules/agents/end-of-work-checklists.md)).
-
-<!-- rules: orchestrator-delegates -->
+`docs/rules/checklist-orchestrator.md`.
 
 Definitions are in `.claude/agents/`. A step that fails review twice moves
 up one row (implementer to protocol, mechanical to implementer).
@@ -89,10 +86,10 @@ Tiers, not products: pick whatever your providers offer in each.
 |---|---|---|---|
 | `dcfs-mechanical` | cheap and fast | low | the batch needs judgement |
 | `dcfs-implementer` | mid | medium | the step has several interacting parts |
-| `dcfs-investigator` | mid | medium, higher after a screen ([model choice](/docs/rules/process/model-choice.md)) | a failure already beat one mid-tier investigation: go frontier |
-| `dcfs-protocol` | frontier | medium, higher after a screen ([model choice](/docs/rules/process/model-choice.md)) | crash safety across several paths: a higher effort after a screen |
-| `dcfs-reviewer` | frontier | medium, higher after a screen ([model choice](/docs/rules/process/model-choice.md)) | |
-| `dcfs-style-reviewer` | mid | medium, higher after a screen ([model choice](/docs/rules/process/model-choice.md)) | the step reshapes code with much judgement: frontier |
+| `dcfs-investigator` | mid | medium, higher after a screen (model choice) | a failure already beat one mid-tier investigation: go frontier |
+| `dcfs-protocol` | frontier | medium, higher after a screen (model choice) | crash safety across several paths: a higher effort after a screen |
+| `dcfs-reviewer` | frontier | medium, higher after a screen (model choice) | |
+| `dcfs-style-reviewer` | mid | medium, higher after a screen (model choice) | the step reshapes code with much judgement: frontier |
 | clerk batches | cheap and fast | low | |
 | read-only surveys, greps, doc passes | foreman (Gemini Flash) or a free or small model | | |
 
@@ -104,14 +101,6 @@ tier has done well on mechanical batches, the mid tier on implementation,
 frontier models caught the most real findings in reviews, small and
 "flash" models often answered "merge" with no findings, and effort moved
 scores about as much as tier did.
-
-#### The deciding reviewer
-
-<!-- rules: deciding-reviewer -->
-
-#### A second reviewer
-
-<!-- rules: second-reviewer -->
 
 #### Small, free and rate-limited models
 
@@ -140,13 +129,6 @@ here names an account (russ, 2026-10-21: "I'd like in-repo to have the
 concept of model chains, and we'll have an out-of-repo config file that
 defines my particular chain.").
 
-Rules for every chain:
-
-<!-- rules: chain-free-local-fit -->
-<!-- rules: chain-never-down -->
-<!-- rules: chain-exhausted-stops -->
-<!-- rules: chain-non-deciding -->
-
 Files, read over the checked-in seeds in `tools/agents/config/` (the local
 file may be missing only at its default path):
 
@@ -160,8 +142,6 @@ file may be missing only at its default path):
   `~/.cache/dcfs/model_availability.json`, or `$DCFS_MODEL_AVAILABILITY`, or
   `--state PATH`. A provider or one model is marked exhausted until a time,
   with a reason.
-
-<!-- rules: chain-edits -->
 
 The orchestrator runs `python3 -I tools/agents/model_chain.py pick ROLE`
 before each dispatch: line 1 is the model to pass as `model:`, and each

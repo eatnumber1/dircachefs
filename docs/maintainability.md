@@ -747,8 +747,7 @@ weight the review of risky code. The dead-code category (5) is why a
   pin in its own `third_party/<name>/README.md` (style 7). A design decision
   that has a real alternative is reported with that alternative, and, if it
   changes user-visible behavior or a guarantee, gets a question row for
-  russ before merge ([every question to russ has a
-  row](/docs/rules/process/russ-questions-ledger.md)).
+  russ before merge.
 - **A decision names its maker and date** ("russ, 2026-10-06"), measured
   numbers carry units, date and environment, and prose is plain and specific
   (style 7).

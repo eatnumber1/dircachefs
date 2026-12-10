@@ -175,8 +175,7 @@ practice:
   the only divergence that needs no further reason.
 - **Any other divergence is a recorded decision with its reason,** in this
   document, and has a question row for russ if it changes user-visible
-  behavior or a guarantee ([every question to russ has a
-  row](/docs/rules/process/russ-questions-ledger.md)).
+  behavior or a guarantee.
 
 A claim about what the backing, the kernel or POSIX promises cites its
 source where it is written, and a native differential test backs it where

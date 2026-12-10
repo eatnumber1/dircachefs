@@ -10,7 +10,7 @@ layout: bullet
 title: Two failures stop
 index: process
 index_order: 130
-index_text: Rules for every agent: stop after two failures, report only what you observed, stay in your lane, report design decisions with their alternative, leave the lane's Bazel server running, run commands in the foreground.
+index_text: Rules for every agent: stop after two failures, report only what you observed, stay in your lane.
 ---
 
 If the same build or test error defeats you twice, stop and report.

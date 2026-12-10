@@ -28,8 +28,7 @@ edits.) In Main's reading (2026-11-19, row F1142), since the rule exists so
 that text an agent writes is reviewable as a diff: a command's own computed
 output is not an edit, whether a generator that writes files, such as
 `//tools:rules_gen`, or a run's output redirected or `tee`'d to a capture or a
-log, as [evidence from captures](/docs/rules/process/evidence-from-captures.md)
-requires. Text the agent authors stays an edit even when a shell writes it: a
+log. Text the agent authors stays an edit even when a shell writes it: a
 heredoc or `echo` or `printf` redirected into a file, `sed -i`, or a script
 that rewrites a source file goes through the edit tool.
 

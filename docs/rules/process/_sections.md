@@ -6,7 +6,6 @@ process (its waves and file ownership table) is in `history.md`.
 
 ## Roles
 
-<!-- rules: roles -->
 - **Subagents**: one step at a time, as one of the agent types in
   `/docs/plan/orchestrator.md` (each fixes a model and an effort level),
   chosen from the phase's "Owner" line and `execution.md`:
@@ -31,11 +30,9 @@ process (its waves and file ownership table) is in `history.md`.
 <!-- rules: warm-lanes-only -->
 <!-- rules: numbered-trusted-lanes -->
 
-<!-- rules: dispatch-prompt -->
 3. **Test first.** The agent writes the step's tests, runs them, and
    records them failing on the unchanged code (quoted output), then makes
    them pass.
-<!-- rules: agent-report -->
 <!-- rules: step-review -->
 <!-- rules: moved-names-redecided -->
    Fixes go back to the same agent with `SendMessage` (it keeps its
@@ -47,18 +44,11 @@ process (its waves and file ownership table) is in `history.md`.
 
 <!-- rules: test-weakening -->
 
-<!-- rules: review-continuity -->
 <!-- rules: russ-gated-files -->
-<!-- rules: review-seat-scheduling -->
-   5. Findings are recorded per slice in `review-findings/`
-      ([`rule-track-review-findings`](/docs/rules/process/track-review-findings.md)).
+   5. Findings are recorded per slice in `review-findings/`.
 
    Until 25.47's focused review passes land, the orchestrator runs the
    three passes as separate dispatches.
-
-<!-- rules: read-line-covers-scope -->
-
-<!-- rules: merge-procedure -->
 
 <!-- rules: merge-through-merge-lane -->
 
@@ -108,14 +98,9 @@ Bazel admission is always on: the gate has no switch (F214; see
   disjoint files.
 <!-- rules: parallelism-and-budget -->
 <!-- rules: every-bazel-client-through-the-gate -->
-<!-- rules: pause-after-three-runs -->
 - **No backward compatibility until the first deployment** (russ,
   2026-10-10/11): moved to `docs/design.md`, "Assumptions".
-<!-- rules: order-of-work -->
 <!-- rules: tests-and-tooling-first -->
-<!-- rules: agent-runs-style-checks -->
-<!-- rules: style-review-decides -->
-<!-- rules: one-review-bar -->
 <!-- rules: review-scope-of-a-row -->
 - Since 7.1b (2026-10-08) the first Bazel command in an output base
   extracts `@dcfs_llvm` (a streaming extract of the 11.6 GB LLVM release
@@ -130,18 +115,12 @@ Bazel admission is always on: the gate has no switch (F214; see
   into `~/.cache/dcfs/kernel-build`; afterwards Bazel fetches and builds
   the pinned release.
 
-## Ready work for freed resources
-
-<!-- rules: resource-ready-work -->
-
 ## Standing instructions from russ (as of 2026-10-05)
 
 <!-- rules: stop-on-denial -->
 <!-- rules: dont-modify-linux -->
 <!-- rules: never-push -->
 <!-- rules: confirm-destructive -->
-<!-- rules: needs-russ-list -->
-<!-- rules: keep-going-when-away -->
 
 ## Rules for every agent
 
@@ -151,9 +130,6 @@ What every agent that works a step does, wherever its brief is silent:
 
 <!-- rules: chesterton-fence -->
 
-<!-- rules: evidence-from-captures -->
-
-<!-- rules: lane-bazel-server-stays -->
 <!-- rules: stay-in-lane -->
 
 <!-- rules: worker-readable-scratch -->
@@ -164,25 +140,9 @@ What every agent that works a step does, wherever its brief is silent:
 
 <!-- rules: bazel-output-bases -->
 
-<!-- rules: report-design-decisions -->
-<!-- rules: foreground-commands -->
 <!-- rules: quiet-output -->
 <!-- rules: edit-tool-not-scripts -->
-<!-- rules: read-tool-not-bash -->
 <!-- rules: russ-pronouns -->
-
-## The orchestrator's context is the expensive one (russ, 2026-10-17)
-
-<!-- rules: orchestrator-context -->
-<!-- rules: clerk-batches -->
-<!-- rules: explore-for-lookups -->
-<!-- rules: status-from-known-state -->
-<!-- rules: chores-to-subagents -->
-<!-- rules: handoff-cites-repo-tools -->
-
-## The foreman is frozen (russ, 2026-10-28)
-
-<!-- rules: foreman-py-freeze -->
 
 ## Tests exercise the production path (russ, 2026-10-29)
 
@@ -204,10 +164,6 @@ What every agent that works a step does, wherever its brief is silent:
 
 <!-- rules: fail-no-answer -->
 
-## Guards for every agent CLI (russ, 2026-11-01)
-
-<!-- rules: guards-for-every-cli -->
-
 ## How the orchestrator works with russ
 
 Standing preferences russ gave in conversation, collected here from the
@@ -216,16 +172,11 @@ orchestrator's notes (2026-10-18) so that they are in the repository:
 <!-- rules: nonreproducible-failure-ratchet -->
 <!-- rules: review-is-bottleneck -->
 <!-- rules: principle-settles-question -->
-<!-- rules: fix-repeated-mistakes-now -->
 <!-- rules: no-trust-gate-bypass -->
-<!-- rules: push-notifications -->
-<!-- rules: quiet-dashboard -->
 <!-- rules: outcome-not-mechanism -->
 <!-- rules: no-hurry -->
 <!-- rules: descriptive-names -->
 <!-- rules: formal-methods-proposals -->
-<!-- rules: track-review-findings -->
-<!-- rules: effort-per-dispatch -->
 <!-- rules: model-choice -->
 - Recommended, not a rule (russ, 2026-10-18: "The fresh-agent rule can get
   adopted as a soft recommendation, not a rule. You should be allowed to make
@@ -244,17 +195,11 @@ orchestrator's notes (2026-10-18) so that they are in the repository:
 
 <!-- rules: no-host-installs -->
 
-## Research notes (russ, 2026-10-24)
-
-<!-- rules: research-notes-fact-checked -->
-
 ## Repository-changing tools (russ, 2026-10-24)
 
 <!-- rules: repository-tools -->
 
 ## Questions for russ, and rulings (russ, 2026-10-17)
-
-<!-- rules: questions-and-rulings -->
 
 Recorded user-visible btime divergences under
 [behave like the backing](/docs/rules/design/behave-like-backing.md).
@@ -266,10 +211,6 @@ by russ.
 |---|---|---|---|
 | Omit `STATX_BTIME` through dcfs when the backing reports it? | Answered by Main (R4) | Record the temporary divergence: `dcfs/fuse_ops.cc`'s `MakeFuseOps` sets no `statx` op; serving btime is deferred. | Plan step 25.40, "Support FUSE_STATX" (`docs/plan/phases/25-style-convergence.md`). |
 | After 25.40, keep serving the last btime when the backing stops reporting it for a live object, rather than clear it? | Answered by Main (R2) | Keep known identity evidence on omission, as the kernel does for a FUSE inode; see the rule above for the kernel citation. | The object's lifetime; a continuing decision, not ended by 25.40. |
-
-## Rules review (russ, 2026-11-05)
-
-<!-- rules: rules-review -->
 
 ## Using Gemini through `agy` (2026-10-16)
 
@@ -304,7 +245,7 @@ to its code site and back; every README promise to a test); and security
 reading. Not for writing code, nor for subtle protocol judgement.
 2. Gemini 3.8 Flash for volume (censuses, surveys, mechanical reading;
    Gemini 4 Hydrogen may take its seats, as
-   [model choice](/docs/rules/process/model-choice.md) says); Gemini 4
+   model choice says); Gemini 4
    Argon for medium work (reviews, investigations), about ten jobs a week,
    stopping at 10% of its limit; the general pool down to 5%.
 3. Claude and GPT models through agy are fine, and worth using since that
@@ -318,7 +259,6 @@ reading. Not for writing code, nor for subtle protocol judgement.
    a medium diff spent 56% of that pool's week and all of its five-hour
    window, and was cut off before writing anything; the pool cannot carry
    an Opus review. Use it only for small Sonnet jobs; reviews go to Argon.
-<!-- rules: agy-write-jobs -->
 4a. Cost per job (measured 2026-10-17 from agy's transcripts, which log
    tokens per model call; russ: "Agreed"): a job's cost is roughly its
    number of model calls times its context, since every call re-sends the
@@ -356,7 +296,7 @@ reading. Not for writing code, nor for subtle protocol judgement.
 
    Start a job one notch lower than seems needed and raise it, up to
    medium, only when the answer comes back shallow; above medium only as
-   [model choice](/docs/rules/process/model-choice.md) allows, which
+   model choice allows, which
    replaces the reviewer default of 2026-10-18 (Opus high, xhigh for
    protocol steps). The orchestrator's own effort is the session's, which
    russ sets.
@@ -368,14 +308,6 @@ reading. Not for writing code, nor for subtle protocol judgement.
 8. Gemini's findings are treated as leads, not facts: a claim that would
    change the plan is re-verified (12.18 is the precedent: its "not
    usable" verdict was wrong).
-<!-- rules: route-before-dispatch -->
-<!-- rules: agy-invocation -->
-<!-- rules: dont-start-unfinishable -->
-<!-- rules: delegate-down -->
-
-## Scheduling principles
-
-<!-- rules: scheduling-principles -->
 
 ## Quota management, Claude and Gemini together (russ, 2026-10-16)
 
@@ -384,19 +316,9 @@ means Claude quota is more important, and you need to make sure we don't run
 out of Claude before Gemini. Plan ahead!" and "unspent Claude quota is
 wasted money." So both are spent to the end of their weeks, Claude never
 first.
-<!-- rules: live-quota-readings -->
-<!-- rules: pace-claude-quota -->
-<!-- rules: readonly-jobs-off-claude -->
 - **Spend Gemini to the end of its week too**: if a day's Claude budget is
   used up and Gemini quota remains, queue read-only Gemini work (the
   consistency, duplication, dead-code and spec-tracing sweeps of the
   Gemini section above) rather than leave it idle. If the Claude plan has
   headroom near its reset that would otherwise be lost, pull the next
   writing steps forward.
-
-## Foremen and Main (Main, 2026-11-02)
-
-<!-- rules: escalate-to-main -->
-<!-- rules: foreman-names -->
-<!-- rules: slice-table -->
-<!-- rules: sub-foremen -->

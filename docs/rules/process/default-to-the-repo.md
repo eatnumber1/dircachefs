@@ -22,8 +22,7 @@ source (what supplies the Gemini quota), and the handoffs and logs of Main
 and of the foremen (`foreman-N.handoff.md`, Main's log). (Main's reading,
 2026-11-07:) the rule is about the project's durable state; it does not move
 caches, records a re-run re-derives (Bazel outputs, merge evidence, session
-ids), scratch that still serves its one task ([scratch becomes a
-tool](/docs/rules/style/scratch-becomes-a-tool.md)). The maintainer's
+ids), scratch that still serves its one task. The maintainer's
 `*.local.md` machine files stay out too (`AGENTS.local.md`, in russ's words:
 "gitignored and never committed"). Anything else goes in the repository
 without asking russ whether it may; what a change to it needs (review, gated

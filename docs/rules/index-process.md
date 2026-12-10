@@ -10,27 +10,13 @@ line is a ratified rule, in russ's words, or marked as an orchestrator ruling,
 with the date where there is one and a link to the section that holds its
 reasoning. `AGENTS.md` says which indexes to read for which task.
 
-- The orchestrator oversees; it does not do the work (russ, 2026-10-06).
-  [orchestrator](/docs/rules/orchestrator/orchestrator-delegates.md),
-  [process](/docs/rules/process/roles.md)
 - Lanes: steps run in the lane clones, with a `cd` into the lane in every
   command, never in the main checkout and never with worktree isolation.
   [process](/docs/rules/process/lane-clones.md),
-  [AGENTS.md](/docs/rules/agents/cd-into-lane.md),
-  [AGENTS.md](/docs/rules/agents/lane-checkouts.md)
+  [AGENTS.md](/docs/rules/agents/cd-into-lane.md)
 - Dispatch into the lanes through setup_lane.py; never a fresh clone per job.
   [process](/docs/rules/process/warm-lanes-only.md)
-- A fleet service, one that reads or writes state shared across lanes or
-  enforces rules on other agents, runs from main only; a change under work runs
-  from its lane only; each service refuses to start from the wrong place (russ,
-  2026-11-07, on Main's proposal: "I agree with your suggestion").
-  [process](/docs/rules/process/fleet-services-run-from-main.md)
-- Dispatch, report, review and merge procedure.
-  [process](/docs/rules/process/dispatch-prompt.md),
-  [process](/docs/rules/process/agent-report.md),
-  [process](/docs/rules/process/step-review.md),
-  [process](/docs/rules/process/merge-procedure.md),
-  [process](/docs/rules/process/merge-through-merge-lane.md)
+- Review and merge procedure. [process](/docs/rules/process/step-review.md)
 - A direct commit to main is still made on a branch in the lane of the agent
   doing the work, and only its merge reaches the main checkout, which is never
   left dirty (Main, message 704, under lane clones; russ's permission,
@@ -46,15 +32,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - A non-reproducible failure is cleared as green only after changes that make it
   more debuggable or observable (russ, 2026-10-30).
   [process](/docs/rules/process/nonreproducible-failure-ratchet.md)
-- Docs are code, so the project's rules on code quality apply to them, because
-  docs steer AI behavior (russ, 2026-11-07: "Docs are code exists because it
-  controls AI behavior and I want project rules about code quality to apply to
-  the code AIs use too."). [process](/docs/rules/process/docs-are-code.md)
-- One quality bar for every change, whatever its path, docs included: the same
-  maximum escape rate, and a lighter reviewer setup for a job only where
-  measured to meet it (russ, 2026-11-07: "Why are you holding dcfs/ and formal/
-  to a different review bar than the rest of our code? I want a high quality bar
-  everywhere."). [process](/docs/rules/process/one-quality-bar.md)
 - A step is a series of reviewed slices (about 800 changed lines or one
   subsystem each, three review passes per slice), merged once (russ, 2026-10-19:
   "I agree, however this means we need to allow a coding agent to make multiple
@@ -74,70 +51,15 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   Main's text, to which russ answered "I agree"); the files that are already
   shared are split by the conflict-files redesign (Main 834).
   [process](/docs/rules/process/no-conflict-files.md)
-- A correctness MERGE carries over commits that change only Markdown that no
-  tool, test or agent reads or a plan row's what column (russ, 2026-12-02: "Ok
-  to verdicts carrying across commits that touch only documentation"; row
-  F1328), and such a commit that applies the style seat's supplied replacement
-  text verbatim counts as that seat's MERGE (russ, 2026-12-02: "Ok to your
-  proposed changes to remove bottlenecks"; row F1329); land is to check both,
-  and until rows F1328 and F1329 are done no correctness verdict carries and a
-  FIXES-APPLIED delta read checks the supplied text (Main's rulings of
-  2026-12-02). [process](/docs/rules/process/doc-only-verdicts.md)
-- Land is to carry every recorded verdict across a rebase that merges clean,
-  whose added and removed lines are byte-identical to the reviewed tree's and
-  whose presubmit is green (russ, 2026-12-03: "Accept identical-line rebases";
-  row F1328); any conflict or changed line needs a review of the new tree, and
-  until row F1328's rebase clause is built, the carries the tools already make
-  stand. [process](/docs/rules/process/identical-line-rebases.md)
-- When a review finding pulls a new invariant or file into a change's scope, the
-  author adds it to the change's row in the same fold, so a search of rows for
-  that file finds it (Main's ruling, 2026-12-02, row F1334).
-  [process](/docs/rules/process/scope-in-the-row.md)
 - Files that change only by russ's ruling (`tools/gated_files.txt`: the macro
   allowlist, the binary-blob list) do not merge without his words in a
   `Russ-approved:` line of the merge record, which the orchestrator copies from
   his answer and never writes before he gives it (russ approved 2026-10-19:
   "ok"). [process](/docs/rules/process/russ-gated-files.md)
-- One reviewer per step: the same reviewer for a step's slice reviews and fix
-  re-reviews, a fresh one for the last whole-branch check (russ, 2026-10-19:
-  "Agreed, but let's write this down into the documentation on how reviews work
-  so you don't forget."). [process](/docs/rules/process/review-continuity.md)
-- After a reviewer says MERGE, send it nothing until every other seat has said
-  MERGE, then one more round to the seats that have not read the latest code;
-  `review_verdict.py next --commit TIP` says which (russ, 2026-11-16: "when
-  doing reviews after a reviewer says MERGE stop sending to that reviewer until
-  all others say MERGE").
-  [process](/docs/rules/process/review-seat-scheduling.md)
 - Rules for every agent: stop after two failures, report only what you observed,
-  stay in your lane, report design decisions with their alternative, leave the
-  lane's Bazel server running, run commands in the foreground.
-  [process](/docs/rules/process/two-failures-stop.md),
+  stay in your lane. [process](/docs/rules/process/two-failures-stop.md),
   [process](/docs/rules/process/report-only-observed.md),
-  [process](/docs/rules/process/stay-in-lane.md),
-  [process](/docs/rules/process/report-design-decisions.md),
-  [process](/docs/rules/process/lane-bazel-server-stays.md),
-  [process](/docs/rules/process/foreground-commands.md)
-- Command output quoted in a committed document is a byte-exact excerpt of a
-  capture file committed beside it, in a fence whose info string is
-  capture=PATH, never retyped; a Bazel capture records whether each test ran or
-  was cached (Main, 2026-11-06, F597); russ, 2026-11-27, row F1250: "One test
-  capture per change" (Church's reading: of the captures that run Bazel tests,
-  at most one failing capture per tests-only commit; none for a change with
-  none, Main's ruling of 2026-12-01); no passing capture whose tests are all
-  ones land's presubmit runs is committed (russ, 2026-12-02, row F1327: "Ok to
-  dropping the committed passing capture"); that passing captures already
-  committed stay is the Concierge's reading, and that a change may still commit
-  one passing capture whose tests include one the presubmit does not run is
-  Church's reading and Main's ruling (2026-12-03, row F1327); a run that backs
-  another claim the change states (a diagnostic run, a mutation red), its header
-  marked purpose: diagnostic, is not counted, and evidence is never deleted to
-  satisfy the count (Main's reading and ruling, 2026-12-01, row F1332).
-  [process](/docs/rules/process/evidence-from-captures.md)
-- A coordinator claims a lane in `~/.cache/dcfs/lane-owners.md` before using it
-  and records its return; a lane with an open claim is never taken without its
-  owner's or Main's word (russ, 2026-11-18: "Remind foremen to use the lane
-  ownership tracking file."; the rule's form is Main's, row F1106).
-  [process](/docs/rules/process/lane-claims.md)
+  [process](/docs/rules/process/stay-in-lane.md)
 - A writing worker reads only its lane and the approved trees; downloads, logs
   and scratch belong under the lane's .review/, and foreman gives every worker a
   lane-local TMPDIR (russ, 2026-10-25, approved "OK" in F190).
@@ -176,38 +98,12 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   [process](/docs/rules/process/no-reset-hard-dirty.md)
 - Sanitizer runs do not block a step (russ, 2026-10-06).
   [process](/docs/rules/process/sanitizers-do-not-block.md)
-- Run the style checks on your own diff before you report (russ, 2026-10-10:
-  "Make sure coders run clang-tidy before being shut down. Don't want to lose
-  their context!"). [process](/docs/rules/process/agent-runs-style-checks.md)
-- The orchestrator and the style reviewer decide style questions; russ is asked
-  rarely (russ, 2026-10-10).
-  [process](/docs/rules/process/style-review-decides.md)
-- One review bar for every path: a model decides a step alone only if it holds
-  status deciding for every review slice in docs/plan/slice-screen.tsv on main,
-  or russ grants it the seat in docs/plan/deciding-grants.tsv until its screen
-  reports; Opus holds the unscored seat, which neither table is read for (russ,
-  2026-11-07; grants 2026-11-14). A change an open emergency row covers may land
-  before its reviews and is reviewed after, to this same bar (russ, 2026-11-20,
-  relayed by Main, choosing "Standing, reviewed after"; scheduling principle
-  11); the gate refuses it until row F1199 lands.
-  [process](/docs/rules/process/one-review-bar.md)
 - A pointer row is reviewed against what it holds (the decision, its source
   words and date, its home and the tool it names); a finding that asks it for
   detail its home carries is declined with the home's file:line, and the bar
   stays one quality bar (Main, 2026-11-16: "The bar stays the same
   (one-quality-bar); only the scope is stated.").
   [process](/docs/rules/process/review-scope-of-a-row.md)
-- Every deciding review seat ends its report with a READ line naming each file
-  and the line ranges it read, and a coordinator records the seat's verdict only
-  when that line covers the seat's scope (for a correctness or style seat, the
-  whole delta since the last reviewed tip, the whole branch diff, or, for a
-  mechanical sweep the previous round read in full, only the delta since that
-  round, and the brief's indexes; for a rules seat, every changed rule file and
-  docs/philosophy.md in full, plus the changed hunks of the generated documents
-  and citing files); a verdict that falls short is not recorded and the seat is
-  run again (Main, 2026-12-07, row F1408: "seats repeatedly gave verdicts after
-  reading part of the diff").
-  [process](/docs/rules/process/read-line-covers-scope.md)
 - Stop and report on any permission denial (russ, 2026-10-05).
   [process](/docs/rules/process/stop-on-denial.md)
 - Before proposing to remove, widen or change a restriction, find the mechanism
@@ -230,14 +126,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   `pkill -f` of a pattern in your own command line.
   [AGENTS.md](/docs/rules/agents/no-polling-loops.md),
   [AGENTS.md](/docs/rules/agents/no-pkill-self.md)
-- Plan notes live in the repository; commit to `main` at sensible points (russ,
-  2026-10-05). [AGENTS.md](/docs/rules/agents/repo-is-the-notebook.md),
-  [AGENTS.md](/docs/rules/agents/commit-to-main.md)
-- Every ratified rule has one line in one topic index, with russ's words, the
-  date and a link to its reasoning (russ, 2026-10-18: "make AGENTS.md the
-  complete index"); a rule is homed once, and agent files restate none.
-  [AGENTS.md](/docs/rules/agents/rule-index.md),
-  [AGENTS.md](/docs/rules/agents/rules-homed-once.md)
 - Timers in the codebase stay banned except a wait on what cannot signal and
   russ's two named exceptions, the quota meter reading (at most hourly from the
   Stop hook, every 15 minutes from the dashboard refresh timer; russ,
@@ -245,42 +133,16 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   (russ, 2026-10-12, and 2026-10-17: "same intent"); agents may set timers for
   themselves (russ, 2026-10-17: "The timer ban only applies inside our codebase.
   Not to agents themselves."). [process](/docs/rules/process/agent-timers.md)
-- Questions for russ and rulings; when a ratified principle settles a question,
-  rule, do not ask (russ, 2026-10-17).
-  [process](/docs/rules/process/questions-and-rulings.md),
-  [process](/docs/rules/process/principle-settles-question.md)
-- A relay of Main's, russ's words or Main's own, is cited by its date and the
-  row or committed file that records it, never by message number, since each
-  coordinator's inbox numbers its own messages (Main, 2026-11-22, row F1224).
-  [process](/docs/rules/process/cite-relays-by-row.md)
-- Every question put to russ and left open has one follow-up row (russ,
-  2026-12-04, relayed by Main: "you should keep a ledger so they're not lost";
-  when a row is due, its form and its writer are not his words, row F1363).
-  [process](/docs/rules/process/russ-questions-ledger.md)
 - An agent neither researches nor rules on a provider's terms; it names the
   question and sends it to Main, who asks russ, and his judgment stands (russ,
   2026-11-07, relayed by Main: "Whenever there is a question in the future of
   provider terms ask me and I will review them and judge.").
   [process](/docs/rules/process/provider-terms-are-russs.md)
-- The fix for a mistake Main keeps repeating goes to the top of the priorities
-  now, not filed behind other work; the first question is what to delete (russ,
-  2026-10-25). [process](/docs/rules/process/fix-repeated-mistakes-now.md)
 - In a workspace russ has not trusted, an agent gets that workspace's own
   permission rules only by russ accepting its trust prompt in person; no edit of
   the trust flag and no `--allowedTools` or `--settings` carrying those rules
   (russ, 2026-10-28); a fixed tool list per role is outside the ruling (russ,
   2026-11-06). [process](/docs/rules/process/no-trust-gate-bypass.md)
-- The Gemini CLI may run with its workspace trusted for that run, by
-  `--skip-trust` or the variable it sets (russ, 2026-11-07: "You may use
-  --skip-trust"); not a lasting trust entry, and every other CLI's trust, Claude
-  Code's included, stays russ's.
-  [process](/docs/rules/process/no-trust-gate-bypass-gemini-cli.md)
-- Main sends russ a push notification only for an event that needs him: a stall
-  only he can fix, a denial or decision only he can clear, a broken main, a pool
-  about to run out in a way that stops the project, or what he asked to hear of
-  (russ, 2026-11-05). [process](/docs/rules/process/push-notifications.md)
-- A dashboard upload is not reported to russ; the page shows when it was last
-  updated (russ, 2026-10-18). [process](/docs/rules/process/quiet-dashboard.md)
 - A problem is reported solved only when its outcome is observed against the
   intent, not when the parts of its mechanism have merged; a mechanism not yet
   deployed is named as such (russ, 2026-10-31).
@@ -291,8 +153,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - A design parameter, threshold or bound gets a descriptive name, not a letter,
   in messages, notes and briefs (russ, 2026-10-30).
   [process](/docs/rules/process/descriptive-names.md)
-- The order of work is README.md's Queue section (russ, 2026-10-11).
-  [process](/docs/rules/process/order-of-work.md)
 - Keys stay on this machine: the credentials a cold boot needs and the screen
   answer keys alike (russ, 2026-11-04: "The keys MUST NOT leave this machine.");
   a credential russ installs under `~/.config/dcfs/` is used only through the
@@ -311,114 +171,26 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   more product"). [process](/docs/rules/process/tests-and-tooling-first.md)
 - Parallelism and budget: no limit on the number of lanes or foremen running
   (the Bazel gate holds the load); per-lane command caps stay (russ,
-  2026-10-31); quota is held back only by the quota line
-  (`pace-claude-quota.md`); the per-foreman cap has ended, since its reason,
-  machine overload, is gone (russ, 2026-11-06).
+  2026-10-31); quota is held back only by the quota line; the per-foreman cap
+  has ended, since its reason, machine overload, is gone (russ, 2026-11-06).
   [process](/docs/rules/process/parallelism-and-budget.md),
-  [process](/docs/rules/process/resource-ready-work.md),
-  [process](/docs/rules/process/pause-after-three-runs.md),
   [process](/docs/rules/process/push-points.md)
 - Every Bazel invocation in the repository's tools, CI and tests goes through
   the Bazel gate, so the machine-wide limit on concurrent Bazel runs holds
   (russ, 2026-10-31: "Ok to your rule", relayed by Main).
   [process](/docs/rules/process/every-bazel-client-through-the-gate.md)
-- Keep a list of failures for russ (his open questions are their own rows), and
-  keep going with what does not need him.
-  [process](/docs/rules/process/needs-russ-list.md),
-  [process](/docs/rules/process/keep-going-when-away.md)
-- The orchestrator's context is the expensive one (russ, 2026-10-17): clerk
-  batches, one Explore agent for multi-lookups, status from known state, chores
-  to subagents. [process](/docs/rules/process/orchestrator-context.md),
-  [process](/docs/rules/process/clerk-batches.md),
-  [process](/docs/rules/process/explore-for-lookups.md),
-  [process](/docs/rules/process/status-from-known-state.md),
-  [process](/docs/rules/process/chores-to-subagents.md),
-  [process](/docs/rules/process/handoff-cites-repo-tools.md)
-- tools/agents/foreman.py is frozen: fixes only. Every new foreman feature is
-  written in the C++ foreman (F187), not added to foreman.py (russ, 2026-10-28:
-  "You make the call", delegated to Main). The emergency-row check of scheduling
-  principle 11 counts as a fix (russ, 2026-11-20, relayed by Main: "Yes, count
-  it as a fix"). [process](/docs/rules/process/foreman-py-freeze.md)
 - Every agent's file changes, a worker's included, go through the harness's own
   file-edit tool, not a script (russ, 2026-10-09; the reach to every author is
   Main's reading, row F1142).
   [process](/docs/rules/process/edit-tool-not-scripts.md)
-- Read a file with the Read tool, not a Bash command whose only output is the
-  file's text (cat, head, tail, less, more, sed -n), since sessions with no
-  approval surface refuse Bash reads (Main, 2026-12-01, row F1313).
-  [process](/docs/rules/process/read-tool-not-bash.md)
 - russ's pronouns are he/him (russ, 2026-11-20: "My pronouns are he/him"); "he"
   for russ is stated, not guessed; and a pronoun guessed from a name is not a
   finding (russ, 2026-11-27: "Pronouns guessed from names are acceptable.").
   [process](/docs/rules/process/russ-pronouns.md)
 - Propose formal-methods work unprompted (russ, 2026-10-09).
   [process](/docs/rules/process/formal-methods-proposals.md)
-- Track review findings; a review ends with a findings block in the form
-  every-finding-blocks gives (russ, 2026-10-17/18).
-  [process](/docs/rules/process/track-review-findings.md)
-- A review writes findings and remarks only, with no grades and no verdict;
-  every finding (a rule broken, a defect in behaviour, or a comment the reviewer
-  marks blocking) blocks and carries its fix, a remark blocks nothing and never
-  names a broken rule, and the tooling derives MERGE exactly when there are no
-  findings (russ, 2026-11-12 and 2026-11-13).
-  [process](/docs/rules/process/every-finding-blocks.md)
-- Choose the effort on each dispatch (russ, 2026-10-17).
-  [process](/docs/rules/process/effort-per-dispatch.md)
 - The trailer names the model that wrote the commit (russ, 2026-10-18).
   [process](/docs/rules/process/coauthor-trailer.md)
-- Gemini and agy: route each dispatch, run jobs through foreman (direct agy only
-  for usage reads), size jobs to the pool, write jobs obey the same rules.
-  [process](/docs/rules/process/route-before-dispatch.md),
-  [process](/docs/rules/process/agy-invocation.md),
-  [process](/docs/rules/process/dont-start-unfinishable.md),
-  [process](/docs/rules/process/agy-write-jobs.md)
-- Delegate menial chunks through foreman, by the `dcfs-foreman` skill, never a
-  bare `agy -p` (russ, 2026-10-19: "Make use of foreman a skill and put it in
-  AGENTS.md."; "Use the foreman script instead of calling agy directly."), on
-  the model the role chain's `pick` gives (Main, 2026-11-22, row F1223, not
-  russ's words). [process](/docs/rules/process/delegate-down.md)
-- Quota: read the pools live, spend each pool along its line with nothing
-  reserved, held or exempt, move read-only jobs off the Claude plan (russ,
-  2026-10-18; 2026-11-14; 2026-11-29).
-  [process](/docs/rules/process/live-quota-readings.md),
-  [process](/docs/rules/process/pace-claude-quota.md),
-  [process](/docs/rules/process/readonly-jobs-off-claude.md)
-- A research note lands only after `research_check.py` passes on it and a
-  fact-checker of another model family has checked it; its head names both
-  models (russ, 2026-10-24, "Please adopt this chain and the
-  researcher-plus-fact-checker-split").
-  [process](/docs/rules/process/research-notes-fact-checked.md)
-- On russ's goals P1 and P2 of 2026-11-14 (row F941), one order of work items,
-  russ's ranking, is to give out every scarce resource, with no priority classes
-  (russ, 2026-11-20, relayed by Main, row F948: "Is priority classes worth
-  keeping? Or should we just have work priority?", then "I agree"); since
-  2026-11-29 admission gives out quota by the quota line alone
-  (`pace-claude-quota.md`), which reads no priority and exempts nothing, and the
-  classes left in the code only order the walk of the waiting set until rows
-  F948 and F1100 build the order; priority passes backward through prerequisites
-  and along a change's path to landing; the pool's physical limit and the money
-  gates are hard; the scheduler's controls are never scheduled, a re-rank
-  changes only the ranking file, and emergency work has a break-glass path
-  reviewed after the fact; work is to be posted by role and placed by a starter,
-  not launched on a model the foreman picks, after F1100's own slices (russ,
-  2026-11-21: "Ok to your design target, but don't put it in front of F1100";
-  row F1203), and until the starter lands a foreman launches mechanical, clerk
-  and survey chunks on their chain role's pick (Main's interim, 2026-11-21, row
-  F1203); Main's principles, row F1190.
-  [process](/docs/rules/process/scheduling-principles.md)
-- On a pool no model_chains entry draws, Knuth's screens run one at a time (Main
-  514's ruling: a screen rule of its own, not quota; russ, 2026-11-15: "Knuth
-  should probably do one screen at a time per pool or he'll burn through all the
-  quota before any model passes").
-  [process](/docs/rules/process/one-screen-per-unchained-pool.md)
-- Any run of a deciding review that foreman launches, a second run of the same
-  seat on the same tip included, may carry `foreman.py --deciding-review`, which
-  spares it a provider's non-deciding mark and the Go reserve (unless the pool
-  is closed), and gives it the bounded allowance over the quota line
-  (`pace-claude-quota.md`), no exemption; a reviewer subagent is deciding by its
-  type and takes no flag (russ, 2026-11-20: "Yes, the second run of a deciding
-  review is part of the deciding review, and may carry a --deciding-review.").
-  [process](/docs/rules/process/deciding-review-runs.md)
 - Mechanical first: for every incident, review finding, chore or own mistake,
   the first question is which check, script, type or skill stops it recurring
   (russ, 2026-10-18, "prioritize mechanical first"; the orchestrator's reading,
@@ -430,128 +202,15 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - Review checks that each name moved to a new home or a wider audience still
   fits it (russ, 2026-10-19: "Agreed").
   [process](/docs/rules/process/moved-names-redecided.md)
-- Model chains: russ's ruling, 2026-10-22: "first prioritize fit-for-purpose,
-  then prioritize cost", in the cost order (1) free third-party models, (2)
-  yubaba, (3) subscription credits (claude max, agy), (4) paid credits (opencode
-  claude, opencode gemini, etc).
-  [orchestrator](/docs/rules/orchestrator/chain-free-local-fit.md)
-- Model choice: the cheapest model and effort level that pass the screen;
-  nothing above medium effort until a screen warrants it (russ, 2026-11-16: "Any
-  models that are set to 'high' effort and have not completed our modern screens
-  indicating that 'high' is warranted, have Knuth them to medium effort."),
-  which by Main's reading bounds dispatched jobs and leaves a session's own
-  effort to russ; Gemini 4 Hydrogen may take Flash's seats until its screen
-  finishes (russ, 2026-11-16: "Any chains which currently use Flash can use
-  Hydrogen instead (as a provisional exception), and the provisional ends when
-  Hydrogen's screening is finished."); a doubt about a screen's result goes into
-  fixing the screen (corpus, decoys, scoring), not into picking a stronger model
-  by judgement (russ, 2026-10-26: "If we trust our screening process, then we
-  should use the cheapest model that passes the screen. If we don't trust the
-  screening process, then we need to improve the screening process.").
-  [process](/docs/rules/process/model-choice.md)
-- Model evaluation: the bar is based on the job, not the worker (russ,
-  2026-11-07: "Remember to not raise the bar above what any model can do"; "Or,
-  to say it differently, the bar should be based on the job, not the worker";
-  "Let's make that the standing rule for model evaluation: the bar is based on
-  the job, not the worker"). [process](/docs/rules/process/bar-is-the-job.md)
-- Non-perishable (e.g. purchased) credits are generally not spent unless they
-  have to be; load balancing the perishable quotas is left to the orchestrator
-  (russ, 2026-10-27: "I'll broadly leave load balancing our perishable quotas to
-  you. But you should generally avoid spending non-perishable (e.g. purchased)
-  credits unless you have to.").
-  [process](/docs/rules/process/non-perishable-credits.md)
-- Spend every kind of perishable quota before it expires; the routing foreman
-  tracks how each pool is spent and prompts every foreman and the orchestrator
-  when one drifts (russ, 2026-11-01: "set us up to spend every kind of
-  perishable quota before it expires"; "make sure that the foreman who manages
-  routing is aware that it needs to keep track of this, and prompt all the other
-  foreman, and you the orchestrator, when we're getting off track.").
-  [process](/docs/rules/process/spend-perishable-quota.md)
-- In every scheduled check the routing foreman resolves each idle or quiet
-  foreman that has fit queued work (routes it by model_chain from what is
-  available now, admits it, tells it through its inbox) and fills a perishable
-  pool that would expire unspent while fit work waits; liveness lines say what
-  it did; Main hears only exceptions, among them no fitting route and a priority
-  conflict (escalate-to-main) (russ, 2026-11-05: "Isn't Lamport supposed to be
-  doing that?"). [process](/docs/rules/process/routing-duty.md)
-- Main states priorities and the routing foreman admits work within each pool's
-  budget by them; urgency changes the priorities, not the admission; Main's own
-  dispatches on a budgeted pool are weighed against that budget too (russ,
-  2026-11-05). [process](/docs/rules/process/priorities-not-starts.md)
-- When a change to a screen prompt looks likely to raise recall, a screen owner
-  may make it without approval if it is non-semantic, and may propose it if it
-  alters what is asked (russ, 2026-11-18, on the style screen's prompt: "if it
-  looks like changing the prompt will improve recall, they should feel free to
-  propose it, or make non-semantic changes ... without my approval"); that it
-  covers every screen's prompts, and that a proposal goes through Main for
-  russ's approval, is Main's reading.
-  [process](/docs/rules/process/prompt-changes.md)
 - A changed screen prompt is a new version kept beside the old, and each run
   records the version it ran on (Main, 2026-11-18, guidance until russ approves
   it). [process](/docs/rules/process/prompt-versions.md)
-- Model chains: fall back to the same tier or higher, never silently down. The
-  orchestrator's proposal, 2026-10-21, which russ accepted when he asked for the
-  tool ("with fallback logic in case we run out of credits?").
-  [orchestrator](/docs/rules/orchestrator/chain-never-down.md)
-- Model chains: when a role's whole chain is exhausted, stop and report; never
-  substitute a weaker model. The orchestrator's proposal, 2026-10-21, which russ
-  accepted when he asked for the tool ("with fallback logic in case we run out
-  of credits?").
-  [orchestrator](/docs/rules/orchestrator/chain-exhausted-stops.md)
-- The deciding reviewer is a model not marked non-deciding in its role's chain,
-  with that chain's family term, and who may decide, grants included, is
-  one-review-bar.md; for correctness, whether it must be of another family than
-  the author is Knuth's call on data and is suspended until Knuth has enough
-  (russ, 2026-11-20: "Knuth decides based on data, not precedent"; row F1180),
-  style has none, rules is the model rules-review.md names (Main, 2026-11-20,
-  row F1178). [orchestrator](/docs/rules/orchestrator/deciding-reviewer.md)
-- Model chains: a model may be non-deciding, an extra reviewer whose findings
-  are triaged but who decides nothing. The orchestrator's proposal, 2026-10-21,
-  which russ accepted when he asked for the tool ("with fallback logic in case
-  we run out of credits?").
-  [orchestrator](/docs/rules/orchestrator/chain-non-deciding.md)
-- The other-family second dcfs-reviewer is provisionally suspended as a merge
-  gate until Knuth rules on its usefulness under row F1180 (russ, 2026-11-22,
-  answering Main's question whether the other-family second review should stay
-  required while Knuth measures: "Yes, extend F1180 and provisionally suspend
-  the same-family requirement until Knuth can figure out if it's useful"; that
-  this suspends the second review as a gate is Main's reading of that question);
-  a step merges on its deciding verdicts, and a second may still run as Knuth's
-  measurement, which the step does not wait for and whose findings are each
-  answered. When the gate stands, every step gets a second dcfs-reviewer of a
-  family other than the author's and the first reviewer's, findings triaged
-  before the merge; the pairs feed slice scoring, which alone may drop or
-  lighten it (Main, 2026-11-07: "The other-family second reviewer applies to
-  every step."). [orchestrator](/docs/rules/orchestrator/second-reviewer.md)
-- Main changes the model chain file without asking russ, saying what changed and
-  why (russ, 2026-10-24).
-  [orchestrator](/docs/rules/orchestrator/chain-edits.md)
 - Read the docs before using a new thing (russ, 2026-10-23).
   [AGENTS.md](/docs/rules/agents/read-the-docs.md)
-- Promises and deferrals go into docs/plan/followups/, not memory;
-  recommendations get a decision each (russ, 2026-10-23).
-  [orchestrator](/docs/rules/orchestrator/followups-file.md)
 - A claim about the code cites a file and symbol read that turn (a report or
   finding, file:line); before proposing or withdrawing a step, search for the
   evidence against it; no plan change on an unchecked claim (russ, 2026-10-23).
   [orchestrator](/docs/rules/orchestrator/check-before-claiming.md)
-- Main finds and fixes problems without russ, and looks for agents solving
-  problems that should not exist (russ, 2026-11-07: "I want you finding and
-  fixing more problems without me having to do it"); the checks run in the
-  orchestrator checklist's 3-hourly pass.
-  [orchestrator](/docs/rules/orchestrator/find-and-fix-problems.md)
-- Main looks, without being asked, for mechanisms that are special cases of one
-  model and checks that each unification's owner has it (russ, 2026-11-07,
-  relayed by Main: "I want a standing order to look for similar unifications /
-  simplifications / reframings in the future. I don't want to have to ask
-  you."); the check runs in the orchestrator checklist's 3-hourly pass.
-  [orchestrator](/docs/rules/orchestrator/look-for-unifications.md)
-- Main re-evaluates where effort and credits went against the project's goals
-  and re-prioritizes without being asked (russ, 2026-11-07, relayed by Main: "I
-  want another standing order for you to continually re-evaluate our work and
-  re-prioritize as needed to meet our overall goals"); the check runs in the
-  orchestrator checklist's 3-hourly pass.
-  [orchestrator](/docs/rules/orchestrator/re-prioritize.md)
 - A design, or a change to a rule or gate, states its intent and the costs russ
   named, lists its requirements, models the property before the mechanism, and
   is checked against the intent; a second occurrence of a problem class is a
@@ -560,10 +219,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
 - A check that fails gives no answer, and a check that did not run, or ran on
   nothing, gives no answer either (russ, 2026-10-24: "I agree. Do it."; russ,
   2026-10-30: "OK"). [process](/docs/rules/process/fail-no-answer.md)
-- Run your role's end-of-work checklist before you report, before you give a
-  verdict, and before you dispatch, merge or end a turn (russ, 2026-10-23, "I
-  like the idea of checklists that are done at the end of work").
-  [AGENTS.md](/docs/rules/agents/end-of-work-checklists.md)
 - Repository tooling is hermetic: every dependency, Python packages included,
   comes in through Bazel. One-off runs may use software already on the host, or
   software installed fully self-contained under ~/.cache/dcfs and deleted when
@@ -597,10 +252,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   me to run the host acceptance check on the machine. Can we frame this as a
   general rule and not a one-off exception?").
   [process](/docs/rules/process/host-acceptance-check.md)
-- A guard or a gate holds for every agent CLI (Claude Code, OpenCode, agy)
-  (russ, 2026-11-01, "parity across model providers"; the layering and red test
-  per CLI are the design's reading, not yet ratified).
-  [process](/docs/rules/process/guards-for-every-cli.md)
 - The history check lists every deleted test case and every changed expected
   value in a diff and refuses the commit unless it carries a Weakens: trailer
   with a reason; Main judges every reason except one for a dcfs test, which russ
@@ -610,17 +261,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   _may_ go to me subject to your judgement, *except* for dcfs tests which must
   go to me."; the clause on a weakening a later commit undoes is Church's
   reading, 2026-11-27). [process](/docs/rules/process/test-weakening.md)
-- A rule change goes to a rules reviewer before it lands, who judges whether it
-  is overly restrictive and whether it can be made more mechanizable, and
-  proposes the adjusted text (russ, 2026-11-05 and 2026-11-06).
-  [process](/docs/rules/process/rules-review.md)
-- The Concierge (russ's question-answering assistant) is not an orchestrator and
-  is read-only (provisionally not, until the quota work russ deputized it for
-  finishes; russ, 2026-12-01): it changes nothing in the repository or the lanes
-  and writes no shared state beyond the message it sends with `tell.py`; it
-  messages foremen and Main without asking russ and sends no deciding or
-  `--outage` message (russ, 2026-11-16 and 2026-11-17; Main's reading,
-  2026-11-17). [process](/docs/rules/process/concierge-read-only.md)
 
 - Docker on this machine is production (russ, 2026-10-06): the rule is in the
   maintainer's `AGENTS.local.md`, not the repository.

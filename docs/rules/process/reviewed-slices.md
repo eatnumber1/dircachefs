@@ -34,17 +34,15 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       claims, comments, naming); Opus correctness on every diff, the fact
       pass being an addition to it, not a substitute (Main, 2026-11-07:
       "Opus correctness on all code until measured otherwise, and the fact
-      pass is an addition, not a substitute"; [one quality
-      bar](/docs/rules/process/one-quality-bar.md)). Another model takes
-      the Opus pass only where [one review
-      bar](/docs/rules/process/one-review-bar.md) seats it: by its screen,
+      pass is an addition, not a substitute"). Another model takes
+      the Opus pass only where one review
+      bar seats it: by its screen,
       or by russ's grant until its screen reports.
    3. Fixes are follow-up commits in the slice; each round reviews the
       whole slice, not only the fix (Main, 2026-11-05). The same implementer
       is resumed with `SendMessage` for the next slice. Reviews of docs and
       code alike continue until a round has no findings on the final tree, or
-      the reviewer of record confirms a round's fixes as FIXES-APPLIED
-      ([every finding blocks](/docs/rules/process/every-finding-blocks.md));
+      the reviewer of record confirms a round's fixes as FIXES-APPLIED;
       any other change needs another round (russ, 2026-11-05: "Also I want to
       remove the exemption on doc nit reviews. Docs are code for agents and
       it's important to get it right since it's so unstructured."; on code:
@@ -76,8 +74,7 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
       `git rebase -i`, reset and recommit). Each round's fixes are new
       commits on top, each with a body that says what it changes and why,
       like any other commit ([commit
-      subject](/docs/rules/style/commit-subject.md), [no round
-      narration](/docs/rules/style/no-round-narration.md)). Why (Main's
+      subject](/docs/rules/style/commit-subject.md)). Why (Main's
       measurement from the dispatch ledger, 2026-11-27): review seats on the
       nine changes then in flight cost about 7 to 11 million tokens per
       round each between 00:00 PST and the time of the measurement on
@@ -117,8 +114,8 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
         failing test adds a tests-only commit and then the fix commit, both
         on top, and the fix commit's message quotes the failure, as [test
         first](/docs/rules/style/test-first.md) asks, and names the path of
-        its capture, which is the one [evidence from
-        captures](/docs/rules/process/evidence-from-captures.md) allows for
+        its capture, which is the one evidence from
+        captures allows for
         that tests-only commit.
       - A rebase onto a newer `main` that keeps the change's patch is not a
         rewrite: the patch is unchanged. Once the old tip's tree may merge,
@@ -160,8 +157,8 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
         (Main's ruling of 2026-12-01, row F1294). The split itself adds no
         file, so its tip's tree is the old tip's. The red capture is
         committed after it, in a commit on top, and is the one failing
-        capture [evidence from
-        captures](/docs/rules/process/evidence-from-captures.md) allows the
+        capture evidence from
+        captures allows the
         new tests-only commit, and no earlier capture is deleted to make
         room for it (Main's ruling of 2026-12-01, row F1332: "Never delete
         evidence to satisfy a count"). The keep ref is under
@@ -173,8 +170,7 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
         under a `captures/` directory) keeps its name, header and body as
         the run made them, so it keeps the commit and tree the run was
         made on, which the keep ref holds; the split never edits or renames
-        a capture ([evidence from
-        captures](/docs/rules/process/evidence-from-captures.md): made by
+        a capture (made by
         `tee`, never by hand). A capture, and a line of a note (a file
         under `docs/plan/notes/`) or a follow-up row
         (`docs/plan/followups/`) that names a capture's kept commit beside
@@ -190,8 +186,8 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
         and a capture whose header records edits on top of its tree
         (`tree: X plus:`) match no commit and are run again with `tee` at
         the new commit. A capture run again stands in for the one it
-        replaces in [evidence from
-        captures](/docs/rules/process/evidence-from-captures.md)' counts
+        replaces in evidence from
+        captures' counts
         of failing captures and of passing ones, and the old one stays. A
         passing capture whose tests are all ones land's presubmit runs is
         not run again; the note or row says land's presubmit shows those

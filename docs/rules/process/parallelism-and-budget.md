@@ -10,7 +10,7 @@ layout: bullet
 title: Parallelism and budget
 index: process
 index_order: 430
-index_text: Parallelism and budget: no limit on the number of lanes or foremen running (the Bazel gate holds the load); per-lane command caps stay (russ, 2026-10-31); quota is held back only by the quota line (`pace-claude-quota.md`); the per-foreman cap has ended, since its reason, machine overload, is gone (russ, 2026-11-06).
+index_text: Parallelism and budget: no limit on the number of lanes or foremen running (the Bazel gate holds the load); per-lane command caps stay (russ, 2026-10-31); quota is held back only by the quota line; the per-foreman cap has ended, since its reason, machine overload, is gone (russ, 2026-11-06).
 ---
 
 **There is no limit on the number of lanes, foremen or agents running at
@@ -27,10 +27,10 @@ What stays:
   avoid the quota limit at all costs. In fact, if you _don't_ use it all
   it's basically wasted money for credits. Just pace yourself."). What
   holds it back is admission, by
-  [the quota line](/docs/rules/process/pace-claude-quota.md) alone;
+  the quota line alone;
   the daily rate and the count of concurrent Sonnet or
-  Opus agents this bullet set until F958 are gone. Opus reviews follow [one
-  quality bar](/docs/rules/process/one-quality-bar.md), not the path;
+  Opus agents this bullet set until F958 are gone. Opus reviews follow one
+  quality bar, not the path;
   rules are front-loaded into
   dispatch prompts so a review is a check, not a second design pass; low
   effort for mechanical work. A red push still gets fixed.

@@ -27,7 +27,7 @@ the pin is raised.
 
 Another exception, a lasting one, is a value the kernel keeps to itself
 (Main's ruling, 2026-11-18, row F1092, under
-[principle settles question](/docs/rules/process/principle-settles-question.md)
+principle settles question
 and russ's
 [kernel headers match the tested kernel](/docs/rules/style/kernel-headers-match-test-kernel.md):
 the remedies above, raise the pin or pin a package, cannot supply a value no

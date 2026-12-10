@@ -36,9 +36,7 @@ working-directory boundary and proposed widening permissions. The block was
 dcfs's own `tools/agents/bash_guard.py`, enforcing
 [no pkill self](/docs/rules/agents/no-pkill-self.md) on an unanchored
 `pgrep -f` pattern, and that fence is right; it was found only by tracing each
-denial to its source (Main's account, row F1075). The orchestrator's
-[find and fix problems](/docs/rules/orchestrator/find-and-fix-problems.md)
-asks why a rule exists, but only of struggle outliers and only for Main.
+denial to its source (Main's account, row F1075).
 
 Mechanized: none. A denial that names its rule and the rule's file makes the
 trace cheap. Whether a proposal came after a trace is review's: the

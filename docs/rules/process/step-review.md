@@ -10,13 +10,12 @@ layout: block
 title: Step review
 index: process
 index_order: 80
-index_with: dispatch-prompt
+index_text: Review and merge procedure.
 ---
 
 5. **Review** (the `dcfs-style-reviewer` subagent plus the orchestrator,
    in the lane; and a deciding `dcfs-reviewer` round on every step, by
-   Opus or a model that meets `one-review-bar.md`; [one quality
-   bar](/docs/rules/process/one-quality-bar.md)): before a step merges,
+   Opus or a model that meets the one review bar): before a step merges,
    its full diff is reviewed by `dcfs-style-reviewer` (russ, 2026-10-16:
    the per-step review he asked
    for on 2026-10-12; `dcfs-code-reviewer` existed only in the temporary
@@ -47,9 +46,7 @@ index_with: dispatch-prompt
      cites its source (POSIX text, a man page, or the kernel code path)
      where it is written, and a native differential test backs it where it
      can be measured; a design decision with a real alternative is in the
-     step's As built notes, and has a question row for russ ([every
-     question to russ has a
-     row](/docs/rules/process/russ-questions-ledger.md)) if it changes
+     step's As built notes, and has a question row for russ if it changes
      user-visible behavior or a guarantee;
    - the dcfs invariants: every cache/backing function takes `Context&`;
      no paths after startup (objects are reached by fd or handle; Phase 13

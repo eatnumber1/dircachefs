@@ -3037,7 +3037,7 @@ def waiting_loops(root, tracked=None):
 
 
 # Chosen: the head of a note is a title, a few lines of provenance and the
-# two model lines; docs/rules/process/research-notes-fact-checked.md says 20.
+# two model lines.
 # A name's family is the first family below with a key that starts one of the
 # name's words (`max/claude-sonnet-5-5#high`, `agy/gemini-3.8-flash-high`,
 # `opencode-go/glm-5`): a model checks its own family's claims no better than

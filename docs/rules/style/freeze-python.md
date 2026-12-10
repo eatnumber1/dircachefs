@@ -32,8 +32,8 @@ file under `testonly/`); a new test lets in only the test files it imports,
 and a new `py_binary` or `py_library` fails, read from the parsed BUILD and
 `.bzl` files. A missing list, a line twice in it and a file that does not
 parse fail too. A research note's one-off script is C++ or is not checked
-in. `tools/agents/foreman.py` is held to fixes only by the narrower [freeze
-of foreman.py](/docs/rules/process/foreman-py-freeze.md).
+in. `tools/agents/foreman.py` is held to fixes only by the narrower freeze
+of foreman.py.
 
 **Why** (Main's reading of russ's words of 2026-10-25, not his): every new
 Python tool is one more to port, and a list that only shrinks stops the set

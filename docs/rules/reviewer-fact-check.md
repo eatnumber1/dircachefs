@@ -20,17 +20,6 @@ the guide. A rule a check enforces is in
 
 - [Provider terms are russ's to
   judge](/docs/rules/process/provider-terms-are-russs.md)
-- [Every finding blocks](/docs/rules/process/every-finding-blocks.md)
-
-## Research notes (russ, 2026-10-24)
-
-- [Research notes are
-  fact-checked](/docs/rules/process/research-notes-fact-checked.md)
-
-## Questions for russ, and rulings (russ, 2026-10-17)
-
-- [A relay of Main's is cited by its row and
-  date](/docs/rules/process/cite-relays-by-row.md)
 
 ## 7. Docs and commits
 
@@ -39,4 +28,3 @@ the guide. A rule a check enforces is in
 - [Markdown style](/docs/rules/style/markdown-style.md)
 - [Commit subject](/docs/rules/style/commit-subject.md)
 - [Commit body](/docs/rules/style/commit-body.md)
-- [No review-round narration](/docs/rules/style/no-round-narration.md)

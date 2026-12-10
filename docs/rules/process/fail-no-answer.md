@@ -56,7 +56,6 @@ fails or is empty, and never runs `bazel test` on it
 (`tools/agents/test_sh_listing_test.py`). And `merge_lane --check` and a merge
 refuse when they cannot compare their own `merge_lane.py` and `premerge.py` with
 main's (no `main` ref, no file there, a file they cannot read), each with its
-own test in `merge_lane_test` (`check_gate_source`, [merge through
-merge_lane](/docs/rules/process/merge-through-merge-lane.md)). The planned check
+own test in `merge_lane_test` (`check_gate_source`). The planned check
 is F230 (test_first: zero selected targets is no answer). Each check's failure
 message names this file.

@@ -56,8 +56,7 @@ ratchets.
 
 (Church's reading, row F1193, not russ's or Main's words:) For review
 findings the item is the review, for good: they are one file
-per review, not per finding, as [track review
-findings](/docs/rules/process/track-review-findings.md) has them (russ,
+per review, not per finding (russ,
 2026-11-13: "One file per finding will generate a TON of files").
 
 (Church's reading, row F1193, not russ's or Main's words:) The bullets

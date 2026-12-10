@@ -27,8 +27,7 @@ no behaviour."; "Nothing else is newly allowed"). Which files those are is
 the Concierge's reading, 2026-12-06, not Main's or russ's words, and it is
 what `tools/test_first.cc` accepts: a capture is a file of
 `docs/plan/notes/NAME/captures/` whose header records an exit status other
-than 0 ([evidence from captures](/docs/rules/process/evidence-from-captures.md)
-says what a capture is; one kept elsewhere is refused here), and the
+than 0 (one kept elsewhere is refused here), and the
 change's own row is the one its subject names as its owner: `F<n>: ` at its
 start, or right after `plan: `, `process: `, `notes: ` or `agents: `
 ([commit subject](/docs/rules/style/commit-subject.md)).

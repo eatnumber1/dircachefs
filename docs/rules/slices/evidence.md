@@ -17,8 +17,8 @@ File: docs/rules/style/commit-body.md
 **Commit body**: wrapped at 72, says why. A bug fix or behavior change
 quotes the failing-first run under a "Failing first" heading, then the
 model and test results. Lines the body quotes byte for byte from a capture,
-under [evidence from
-captures](/docs/rules/process/evidence-from-captures.md), are exempt from
+under evidence from
+captures, are exempt from
 the wrap, as fenced code is in Markdown
 ([Markdown style](/docs/rules/style/markdown-style.md)), since a byte-exact
 excerpt cannot be wrapped (Main's ruling, 2026-11-28, not russ's words;
@@ -44,165 +44,6 @@ recorded review verdicts, never typed (`tools/agents/README.md`,
 "review_verdict").
 Never push.
 
-### Quoted evidence comes from a committed capture (`rule-evidence-from-captures`)
-
-File: docs/rules/process/evidence-from-captures.md
-
-**Command output quoted in a committed document is copied, byte for byte,
-from a capture file committed beside it, and never retyped** (Main,
-2026-11-06, `docs/plan/followups/F597.tsv`: "removes evidence retyped or
-fabricated findings"). This covers every Markdown file under `docs/`: output,
-diffs, tracebacks, test summaries and timings. A report that is not committed
-quotes its capture or names its path, and pastes nothing from memory.
-
-- **The capture.** Made by `tee`, never by hand, save the marking of an old
-  capture below; a capture helper is to come by row F1351, which was not on
-  main on 2026-12-03.
-  Its header records the command, the working directory, the exit status and
-  the date. A Bazel test capture also keeps Bazel's own per-target lines in
-  its body, which say whether a test ran or was served from the cache
-  ("(cached) PASSED"); no header field says it.
-- **Where it lives.** `docs/plan/notes/NAME/captures/` for a note
-  `docs/plan/notes/NAME.md`; beside any other document in a `captures/`
-  directory of its own.
-- **The marker.** A fenced block whose info string is `capture=PATH`, PATH
-  relative to the repository root. A fence marked `capture=PATH` needs no
-  language; the marker declares the block as output. Its lines are one run of
-  consecutive lines of that capture, unchanged; a second excerpt is a second
-  block.
-- **Unmarked output.** Quoted output with no marker is a review finding. The
-  check reads only marked blocks, so it needs no baseline for older
-  documents.
-- **One test capture per change** (russ, 2026-11-27: "One test capture per
-  change"; row F1250; Church's reading, 2026-11-27, not russ's words, from
-  Main's statement of the proposal). A test capture is one whose
-  `command:` runs Bazel tests (`bazel test` or `bazel coverage`, the
-  commands whose captures keep Bazel's per-target lines, above). A change
-  commits at most one failing test capture for each of its tests-only
-  commits; not a capture per review round. Why: reviewed slices 3a. It
-  commits no passing capture whose tests are all ones land's presubmit
-  runs, the small and medium tests not tagged `manual`
-  (`tools/agents/merge_lane.py:presubmit_tests`): that is russ's ruling
-  (russ, 2026-12-02, relayed by the Concierge, row F1327:
-  "Ok to dropping the committed passing capture", to the Concierge's
-  proposal that land's presubmit already shows that the tip that lands
-  passes, so a committed passing capture proves nothing land does not). A
-  large, enormous or `manual` test, such as an xfstests batch, is not run
-  by the presubmit, so the premise does not reach it: a change may commit
-  one passing capture whose tests include such a test, as the clause
-  allowed before row F1327, since nothing else shows that they passed
-  (Church's reading and Main's ruling, 2026-12-03, row F1327). A capture
-  run again after a split stands in for the one it replaces, which
-  stays, in both counts ([reviewed
-  slices](/docs/rules/process/reviewed-slices.md) 3a, row F1407). Of the
-  tests-only
-  commits, a slice's first
-  ([reviewed slices](/docs/rules/process/reviewed-slices.md) 5a.1), each a
-  fix round adds (3a), each a split adds (3a) may have its one failing
-  capture; a change with no tests-only commit has none (Main's ruling of
-  2026-12-01, row F1332: "after a split the count is simply one per
-  tests-only commit ... If that makes max(1, N) unnecessary, drop it";
-  that the runs below, which are not counted, cover every failing run the
-  extra one allowed, so that the condition holds, is the author's reading,
-  Church's, 2026-12-01). A change whose documents and commit messages
-  neither quote nor name test output commits none.
-  The limit is on captures of the change's own tests: a run that backs
-  another claim the change states is evidence for that claim, committed
-  as such, and not counted against it, and evidence is never deleted to
-  satisfy the count (Main's reading and ruling, 2026-12-01, row F1332).
-  Such runs are a diagnostic run behind a causal claim, such as a native
-  run showing the same failure to blame a third party (Saltzer's fcntl18
-  native run, the case row F1332 records), and a red run of a test
-  strengthened against a recorded mutation (4a). Committed as such means
-  its header, written by whatever makes the capture, marks it with header
-  fields (Main's ruling of 2026-12-01, row F1332): the line
-  `purpose: diagnostic`, and a line `backs: FILE`, where FILE is the
-  tracked document that states the claim and cites the capture's path.
-  The names are Main's example, which Hopper agreed fit the header; that
-  `backs:` names a file, not a line, so that it never cites this
-  repository by line, and that FILE cites the path were the author's
-  reading (Church's), which Main confirmed on 2026-12-01 (row F1332: "Cite
-  by path, and let the file cite the capture").
-  A capture committed before these fields existed that backs another
-  claim may be marked by hand: one commit on top adds the two header
-  lines, changes no captured line, and its body names the files and says
-  that exactly those two lines were added to each header. That is
-  marking, not editing, and the one exception to a header written by
-  whatever makes the capture (Main's ruling of 2026-12-03, row F1332).
-  Step 4's gates show that the tip that lands passes (reviewed slices
-  5a.4), so a change says the tests its presubmit runs pass and commits no
-  capture of that run. Passing captures already committed stay: evidence
-  is never deleted, and russ's words ruled nothing on them (the
-  Concierge's reading, 2026-12-02, row F1327). A check that
-  counts the test captures a change adds, by their headers' exit status,
-  is row F1252 of `docs/plan/followups/`, which also refuses a test
-  capture whose path no `capture=` marker, no other line of the tip and
-  no commit message of the change names, skips a capture marked
-  `purpose: diagnostic`, checks that the `backs:` file of every marked
-  capture, one the change adds or one at its base that it marks, is
-  tracked and cites the capture's path, and refuses a commit that changes
-  or deletes a capture present at the change's base in any way but adding
-  those two header lines; reviewers enforce the clause until it lands.
-
-Why: Brooks's S1 worker retyped command output into its report. A quoted
-diff was not the patch it applied and named a symbol that does not exist; a
-traceback named another lane's output base; cached test results were shown
-as fresh runs. A capture taken by a tool and quoted by marker can be
-checked, and retyped text cannot. `evidence_from_captures` in
-`tools/repo_shape.py` compares each marked block with the body of its
-capture; reviewers enforce the rest: the unmarked-output clause and the
-one-capture clause above.
-
-### No review-round narration (`rule-no-round-narration`)
-
-File: docs/rules/style/no-round-narration.md
-
-**Commit bodies, plan notes, rows and rule files do not narrate review
-rounds.** Asked on 2026-11-20 "May plan notes and commit bodies narrate
-review rounds?", russ answered: "Neither". In Main's statement of the
-ruling (row F1161): a commit body says what the change is and why, with
-its evidence; a note states what is true and what was measured. The
-history of the review rounds ("round 3 found X, round 4 fixed Y") lives in
-the review records, the findings files under `docs/plan/review-findings/`
-and the recorded verdicts (`tools/agents/README.md`, "review_verdict"), not
-in the text. Main's statement also says what may stay: a fact that a
-measurement was retaken, with the commit it was retaken at.
-
-This rule's own reading, not Main's: a retaken measurement is evidence
-about the measurement, and a round's story is not. So a change a review
-asked for is described like any other change, by what it changes and why
-("the bound's condition is per arm"), not by the round that asked for it.
-
-Why: a narrative of rounds repeats what the review records already hold,
-each finding and its verdict, and goes stale as rounds pass, while what a
-change is and why it was made stays true of the change.
-
-The scope, in Main's reading (2026-11-20, row F1161): the rule covers
-commit bodies, the notes under `docs/plan/notes/`, a phase file's "As
-built" notes, the rows under `docs/plan/followups/` and the rule files. It
-does not cover `docs/plan/log.md`, the record of what happened, whose job
-is to narrate events; a note whose subject is the review process itself;
-or the review records. Where a request or a ruling came from may still be
-said in a row's source column ("raised by the style seat on F1155"): that
-is provenance, not a narrative of rounds. This rule's own reading, from
-the rules review of F1161 and not Main's: a rule file's attribution may
-name the review the same way ("from the 25.34 style review"); it names the
-review by its step and reviewer, whose record holds the rest, and does not
-retell what each round found. Text written before the rule stays until it
-is next edited.
-
-No check enforces the whole rule, because no pattern tells narration from
-fact: narration takes many forms ("round 3 found", "Opus suggested", "after
-review"), "round" has other meanings (a round trip, round-robin), and
-whether a sentence is a retaken measurement turns on what it says, not on
-its words. Row F1168 queues a narrow gate for the commonest form, "round"
-followed by a number: once it lands, `.github/ci/commit_subjects.sh` will
-refuse it in new commit bodies and `tools/repo_shape.py` in the files in
-scope, with the files that match (about 70 on 2026-11-20) in a counted,
-shrinking waiver list like `tools/repo_shape_first_person.txt`. The gate
-will cover one form and reviewers the rest, so the rule stays
-`mechanized: none` after it lands.
-
 ### Report only observed (`rule-report-only-observed`)
 
 File: docs/rules/process/report-only-observed.md
@@ -227,8 +68,7 @@ no behaviour."; "Nothing else is newly allowed"). Which files those are is
 the Concierge's reading, 2026-12-06, not Main's or russ's words, and it is
 what `tools/test_first.cc` accepts: a capture is a file of
 `docs/plan/notes/NAME/captures/` whose header records an exit status other
-than 0 ([evidence from captures](/docs/rules/process/evidence-from-captures.md)
-says what a capture is; one kept elsewhere is refused here), and the
+than 0 (one kept elsewhere is refused here), and the
 change's own row is the one its subject names as its owner: `F<n>: ` at its
 start, or right after `plan: `, `process: `, `notes: ` or `agents: `
 ([commit subject](/docs/rules/style/commit-subject.md)).
@@ -249,7 +89,6 @@ RULE-ID pass|finding|n/a evidence
 
 Judge only what the change adds or changes. Text it does not touch, and a
 line it only moves or renames, are out of scope, even where they break a
-rule. Every finding blocks and carries its fix, with no grade
-(`docs/rules/process/every-finding-blocks.md`).
+rule. Every finding blocks and carries its fix, with no grade.
 
 A rule left out of the report is a refusal, not a pass.
