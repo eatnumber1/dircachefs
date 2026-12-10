@@ -486,6 +486,29 @@ TEST(CostCollectionGuestTest, StalledReaderAndMinimumBufferPreserveCount) {
       ASSERT_EQ(n, page.size());
       EXPECT_THAT(dcfs::backing::Fsync(counted), IsOk());
     }
+    // The minimum ring is two sub-buffers of one page, at most 8192 bytes,
+    // and a bio_queue event is at least 20 bytes (the ring's 4-byte header,
+    // a trace_entry and the probe's ip), so it holds at most 409 events
+    // (kernel/trace/ring_buffer.c, ring_buffer_resize: "a minimum of two
+    // pages"). Every fsync of a freshly dirtied page submits at least one
+    // bio, and every bio is an event, so the 128 shm writes above and 400
+    // further synced writes (of a file whose name is not "-shm", so they
+    // stay out of the excluded bytes) overrun the ring however the
+    // journal's or writeback's extra bios fall.
+    {
+      ASSERT_OK_AND_ASSIGN(
+          auto filler,
+          dcfs::backing::Openat(
+              dcfs::DirFd::Cwd(),
+              absl::StrCat(std::getenv("TEST_TMPDIR"), "/filler-", size),
+              O_RDWR | O_CREAT | O_TRUNC, 0600));
+      for (int i = 0; i < 400; ++i) {
+        ASSERT_OK_AND_ASSIGN(
+            auto n, dcfs::backing::Pwrite(filler, page.data(), page.size(), 0));
+        ASSERT_EQ(n, page.size());
+        EXPECT_THAT(dcfs::backing::Fsync(filler), IsOk());
+      }
+    }
     ASSERT_OK_AND_ASSIGN(auto stats,
                          dcfs::testonly::ReadFileToString(
                              absl::StrCat(kInstance, "/per_cpu/cpu0/stats")));
