@@ -169,4 +169,21 @@ coverage:ubsan --config=ubsan
 
 # Per-checkout settings that are not committed (e.g. the agent lane
 # clones' `startup --max_idle_secs=...`). See docs/plan/process.md.
+# Opt-in remote build with BuildBuddy: `--config=remote`. The API key is not
+# here: ~/.bazelrc holds `common:remote --remote_header=...` and
+# `--bes_header=...` (BuildBuddy's quickstart). Without the flag nothing
+# leaves the machine.
+common:remote --bes_results_url=https://app.buildbuddy.io/invocation/
+common:remote --bes_backend=grpcs://remote.buildbuddy.io
+common:remote --remote_cache=grpcs://remote.buildbuddy.io
+common:remote --remote_timeout=10m
+common:remote --remote_executor=grpcs://remote.buildbuddy.io
+# The guest tests need /dev/kvm and this machine's kernel and disks: tests
+# run here until a trial shows a remote executor can run them.
+common:remote --modify_execution_info=TestRunner=+no-remote-exec
+# No gate meters a remote run (tools/agents/bash_guard.py), so it sets its
+# own limits: many remote actions, two tests at a time on this machine.
+common:remote --jobs=64
+common:remote --local_test_jobs=2
+
 try-import %workspace%/user.bazelrc
