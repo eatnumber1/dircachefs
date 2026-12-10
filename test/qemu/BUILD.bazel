@@ -4137,6 +4137,37 @@ test_suite(
     ],
 )
 
+# A native differential guest test for xattr value limits: dcfs imposes no
+# limit of its own and passes the backing's errno through unchanged (ext4 and
+# xfs differ at 64 KiB).
+[qemu_cc_test(
+    name = "xattr_limits_test_" + fstype,
+    size = "small",
+    timeout = "moderate",
+    srcs = ["guest/xattr_limits_test.cc"],
+    dcfs = True,
+    disks = [("vdb", fstype, "320M")],
+    deps = [
+        ":guest",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in ["ext4", "xfs"]]
+
+test_suite(
+    name = "xattr_limits_test",
+    tests = [
+        ":xattr_limits_test_ext4",
+        ":xattr_limits_test_xfs",
+    ],
+)
+
 # The C++ sources, for //tools:raw_syscalls_test.
 filegroup(
     name = "cxx_sources",
