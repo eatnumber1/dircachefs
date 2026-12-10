@@ -28,15 +28,10 @@ read that section of the guide). A pinned Google section prints with
 checklist in `docs/abseil-utilities.md` section 3 on every diff.
 
 Before you report, run `docs/rules/checklist-reviewer.md` on
-the diff (`docs/rules/agents/end-of-work-checklists.md`); a no is a
-finding.
+the diff; a no is a finding.
 
-Report findings and remarks in the form
-`docs/rules/process/every-finding-blocks.md` gives. Separate what you
+Separate what you
 verified from what you suspect. Say plainly when you found nothing.
 
 End every report with the findings block `docs/plan/process.md` describes
 (rule "Track review findings so trends show").
-
-Delegation: `docs/plan/process.md` rule 12 (read-only surveys only;
-`.claude/skills/dcfs-foreman/SKILL.md`).

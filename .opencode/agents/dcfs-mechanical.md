@@ -15,4 +15,4 @@ model and effort come from the dispatch. If the brief names a Claude Code
 feature, use the nearest equivalent and say so in your report.
 
 Before you report, run `docs/rules/checklist-coder.md` on your diff and
-commits (`docs/rules/agents/end-of-work-checklists.md`).
+commits.

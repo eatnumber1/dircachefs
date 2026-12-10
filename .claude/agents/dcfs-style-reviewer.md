@@ -37,8 +37,7 @@ Google's guides, check it in the pinned local copy, not from memory: print
 one section with `bazel run //tools:google_stubs -- <guide>#<anchor>`. Then
 review the diff named in your prompt.
 
-**Findings and remarks** take the form
-`docs/rules/process/every-finding-blocks.md` gives; cite the section (for
+**Findings and remarks** cite the section (for
 example "1.6a, general form" or "1.10a, confession comment"), quote the
 code and give the rewrite. Where you would block on something the guide
 does not settle, write it as a finding (a blocking comment) and also ask it
@@ -63,8 +62,7 @@ Number them. Do not pad: five sharp questions teach more than twenty. Do not
 ask what the guide already answers; cite it instead.
 
 **Report** in this order: the findings, the numbered questions (a question
-that blocks is also a finding), what you checked and found clean, then the
-report's ending that `.claude/skills/dcfs-review-briefs/SKILL.md` gives.
+that blocks is also a finding), what you checked and found clean.
 The orchestrator answers the questions from the guide and prior rulings
 and writes each answer as a new or changed rule file under
 `docs/rules/style/` (then `bazel run //tools:rules_gen -- --write`); it
@@ -75,11 +73,7 @@ the alternatives as code, your lean and why, and the sentence each answer adds.
 Keep the count low; five sharp questions beat twenty.
 
 Run the reviewer checklist in `docs/abseil-utilities.md` section 3 on
-every diff, and before you report `docs/rules/checklist-reviewer.md`
-(`docs/rules/agents/end-of-work-checklists.md`); a no is a finding.
+every diff, and before you report `docs/rules/checklist-reviewer.md`; a no is a finding.
 
 End every report with the findings block `docs/plan/process.md` describes
 (rule "Track review findings so trends show").
-
-Delegation: `docs/plan/process.md` rule 12 (read-only surveys only;
-`.claude/skills/dcfs-foreman/SKILL.md`).
