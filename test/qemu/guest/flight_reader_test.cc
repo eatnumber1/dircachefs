@@ -320,9 +320,8 @@ TEST(FlightReaderTest, AClosedReadEndAnswersTheWriteError) {
   ASSERT_THAT(Write(Path("tracing_on"), "0"), IsOk());
 
   // A write to a socket whose peer is closed raises SIGPIPE and fails EPIPE;
-  // the signal is ignored (the way lane_sandbox_probe.cc installs its
-  // handler) so the error reaches the drain's return instead of killing the
-  // test.
+  // the signal is ignored so the error reaches the drain's return instead of
+  // killing the test.
   struct sigaction action = {};
   action.sa_handler = SIG_IGN;
   struct sigaction previous = {};

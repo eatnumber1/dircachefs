@@ -28,7 +28,6 @@ third_party/abseil_tips/index_test.py
 third_party/abseil_tips/make_index.py
 third_party/abseil_tips/make_index_test.py
 third_party/alpine/apk.py
-third_party/alpine/bwrap_test.py
 third_party/alpine/download_cache_test.py
 third_party/alpine/fresh_index_test.py
 third_party/alpine/signature_test.py

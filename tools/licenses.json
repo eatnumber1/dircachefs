@@ -48,7 +48,6 @@
     "@@libfuse+//:config/": "the generated fuse_config.h and libfuse_config.h: pure #defines from the build configuration",
     "@@libfuse+//:fuse_config": "genrule that emits the generated fuse_config.h (pure #defines from the build configuration)",
     "@@libfuse+//:libfuse_config": "genrule that emits the generated libfuse_config.h (pure #defines from the build configuration)",
-    "@@numactl+//:gen_config_h": "write_file-generated config.h: pure #defines from the build configuration",
-    "@@+alpine_package+alpine_bubblewrap": "data dependency of //tools/agents:lane_sandbox_launcher: the pinned bubblewrap-static binary (GPL-2.0-or-later) the launcher execs at runtime, not linked into it"
+    "@@numactl+//:gen_config_h": "write_file-generated config.h: pure #defines from the build configuration"
   }
 }
