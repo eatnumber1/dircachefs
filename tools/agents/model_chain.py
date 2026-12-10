@@ -1240,8 +1240,10 @@ def default_admission_view(environ, now, proc_root="/proc"):
                 body["reservations"], proc_root, {os.getpid()})
             api_refusal = functools.partial(
                 api_route.refusal,
-                ledger=home + api_credit.LEDGER.removeprefix("~"),
-                key_file=home + api_route.KEY_FILE.removeprefix("~"),
+                ledger=os.path.join(
+                    home, api_credit.LEDGER.removeprefix("~/")),
+                key_file=os.path.join(
+                    home, api_route.KEY_FILE.removeprefix("~/")),
                 now=lambda: now)
             # pick_view reads no cost measurements.
             return {e: admission.pick_view(e, pools, history, body, None,

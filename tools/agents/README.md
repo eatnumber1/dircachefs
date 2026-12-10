@@ -4637,8 +4637,8 @@ MODEL; a `--effort` that names another effort is a refusal, exit 2 (F1152).
   left less the reservation is under the margin, or the spend the Console
   has not confirmed leaves no room for it under
   `api_credit.UNREAD_MAX_MICRO`. The forwarder refuses a request whose
-  `max_tokens` is above `api_proxy.MAX_OUTPUT_TOKENS` (400), so that no
-  request reserves more than that largest one.
+  `max_tokens` is above `api_proxy.MAX_OUTPUT_TOKENS`, with HTTP status
+  400, so that no request reserves more than that largest one.
 - The forwarder stops when the run ends, on an error and on SIGTERM; `stop`
   waits for each request in flight to be charged, so the run's cost is
   complete. That cost is read back from the ledger (`api_credit.run_spent`)
