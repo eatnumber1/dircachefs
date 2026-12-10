@@ -74,7 +74,9 @@ std::vector<std::pair<std::string, absl::Status>> CallEveryBackingWrapper() {
   uint8_t value[] = {1};
   struct timespec times[2] = {};
   struct iovec iov = {.iov_base = buf, .iov_len = sizeof(buf)};
-  absl::FixedArray<uint8_t> handle_buf(sizeof(file_handle) + MAX_HANDLE_SZ);
+  // Zeroed: open_by_handle_at(2) rejects an undefined handle_type with
+  // EINVAL before it looks up the descriptor.
+  absl::FixedArray<uint8_t> handle_buf(sizeof(file_handle) + MAX_HANDLE_SZ, 0);
   auto *handle = reinterpret_cast<file_handle *>(handle_buf.data());
   handle->handle_bytes = MAX_HANDLE_SZ;
   int mount_id = 0;
