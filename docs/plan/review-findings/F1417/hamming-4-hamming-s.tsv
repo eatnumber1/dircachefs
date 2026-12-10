@@ -1,0 +1,1 @@
+2026-12-09	F1417	4	hamming/claude-opus-5-5	blocker	comment-accuracy		test/qemu/BUILD.bazel:3531	backing_probes' comment omits its fourth user, kernel_facts_btrfs_dio_test	no	fixed 61107a02b
