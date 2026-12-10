@@ -55,12 +55,18 @@ code, not as rules. Each item below links the rule files it replaces.
 3. Docs, the plan and follow-up rows need no review.
 4. Amend and squash freely. A change is one commit on main, with a subject
    that says what it does and a Co-Authored-By trailer.
-5. To land: rebase on main, run the affected tests, fast-forward main.
+5. To land: rebase on main, run the affected tests, run the history
+   gate, fast-forward main. The gate runs from the lane at the tip:
+   `~/Sources/dircachefs/.git/hooks/history_gate.sh --record-in
+   ~/Sources/dircachefs MAIN TIP`. It refuses a code commit whose tests
+   do not fail first (a commit with no behaviour change says so in a
+   `No-behaviour-change:` trailer), a changed expected value without a
+   `Weakens:` trailer, and a gated file without a `Russ-approved:` one.
    Each session russ talks to lands its own branches, only by a
    fast-forward (`git merge --ff-only`) from a clean main checkout,
-   then sends the other sessions one line with main's new tip. A
-   fast-forward that is refused means main moved: rebase and test
-   again. Nobody works in the main checkout; a worker never touches
+   whose guard refuses a range the gate has not passed, then sends the
+   other sessions one line with main's new tip. A fast-forward that is
+   refused because main moved means: rebase, test and gate again. Nobody works in the main checkout; a worker never touches
    main ([main checkout](docs/rules/process/main-checkout-never-dirty.md)).
 
 ## How we stay fast
