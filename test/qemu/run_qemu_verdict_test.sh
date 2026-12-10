@@ -178,8 +178,9 @@ done
 echo "PASS: tmpfs near its cap warns, and the RAM disks' tmpfs is not counted"
 
 # The guest's QEMU timeout (e2e mode) follows Bazel's TEST_TIMEOUT less 60 s
-# for teardown and log collection (half of it when that is less than 60 s); 1800 s when it is unset (a manual run); an
-# explicit TIMEOUT wins over both. The fake qemu ignores it: the line
+# for teardown and log collection (half of it when that is less than 60 s); an
+# explicit TIMEOUT wins. The defaults without it, which are the accelerator's,
+# and a unit test's timeouts are in run_qemu_verdict_cc_test. The fake qemu ignores it: the line
 # run-qemu.sh prints says what it would have used.
 guest_timeout() {
 	: >"$WORK/extra"
@@ -348,28 +349,9 @@ run_e2e
 echo "PASS: --expect-kernel-failure is refused for unit tests"
 [ "$(guest_timeout TEST_TIMEOUT=900)" = 840 ] || fail "TEST_TIMEOUT=900 did not give 840 s: $(cat "$WORK/stdout")"
 [ "$(guest_timeout TEST_TIMEOUT=3600)" = 3540 ] || fail "TEST_TIMEOUT=3600 did not give 3540 s"
-[ "$(guest_timeout X=1)" = 1800 ] || fail "no TEST_TIMEOUT did not give 1800 s: $(cat "$WORK/stdout")"
 [ "$(guest_timeout TEST_TIMEOUT=900 TIMEOUT=77)" = 77 ] || fail "TIMEOUT=77 did not win"
 [ "$(guest_timeout TEST_TIMEOUT=60)" = 30 ] || fail "a TEST_TIMEOUT of 60 s did not give half of it"
-echo "PASS: the guest timeout follows TEST_TIMEOUT less 60 s, else 1800, and TIMEOUT wins"
-# Step 26.2: a unit test (--unit) keeps the 60 s default unless its target's
-# TEST_TIMEOUT gives more (moderate: 300 s, less 60).
-unit_timeout() {
-	: >"$WORK/extra"
-	canned
-	rm -f "$WORK/out/serial.log"
-	RC=0
-	env -u TEST_TIMEOUT -u TIMEOUT "$@" TEST_TMPDIR="$WORK" TEST_UNDECLARED_OUTPUTS_DIR="$WORK/out" \
-		sh "$RUN_QEMU" --unit --qemu "$WORK/bin/qemu" --qboot "$WORK/qboot.rom" \
-		--mke2fs "$WORK/bin/mke2fs" --mke2fs-conf "$WORK/mke2fs.conf" \
-		--mkfs-xfs "$WORK/bin/mkfs-xfs" --mkfs-btrfs "$WORK/bin/mkfs-btrfs" \
-		"$WORK/kernel" "$WORK/initrd" >"$WORK/stdout" 2>&1 || RC=$?
-	sed -n 's/^run-qemu.sh: guest timeout \([0-9]*\) s.*/\1/p' "$WORK/stdout"
-}
-[ "$(unit_timeout TEST_TIMEOUT=60)" = 60 ] || fail "a short unit test did not keep 60 s: $(cat "$WORK/stdout")"
-[ "$(unit_timeout TEST_TIMEOUT=300)" = 240 ] || fail "a moderate unit test did not get 240 s: $(cat "$WORK/stdout")"
-[ "$(unit_timeout X=1)" = 60 ] || fail "a unit test without TEST_TIMEOUT did not get 60 s"
-echo "PASS: a unit test gets 60 s, or TEST_TIMEOUT less 60 s when that is more"
+echo "PASS: the guest timeout follows TEST_TIMEOUT less 60 s, and TIMEOUT wins"
 # --- --kill-on (step 11.2): a real power cut. The host reads the guest's console,
 # kills QEMU at the marker line and gives boot 1 no verdict of its own, so
 # every way for that boot to have gone wrong must still fail it: no marker, a

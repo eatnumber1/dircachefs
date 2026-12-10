@@ -172,7 +172,7 @@ test/qemu/require_commands_test.sh 1
 test/qemu/run_qemu_cost_test.sh 97
 test/qemu/run_qemu_mkfs_test.sh 7
 test/qemu/run_qemu_ram_disks_test.sh 22
-test/qemu/run_qemu_verdict_test.sh 95
+test/qemu/run_qemu_verdict_test.sh 89
 test/qemu/scripts/check-lcov.sh 1
 test/qemu/scripts/cov-lcov.sh 3
 test/qemu/scripts/mkxfstests_rootfs.py 2

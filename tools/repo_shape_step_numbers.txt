@@ -143,7 +143,7 @@ test/qemu/request_lib_test.sh 1
 test/qemu/require_commands_test.sh 1
 test/qemu/run_qemu_mkfs_test.sh 4
 test/qemu/run_qemu_ram_disks_test.sh 1
-test/qemu/run_qemu_verdict_test.sh 14
+test/qemu/run_qemu_verdict_test.sh 13
 test/qemu/scripts/check-lcov.sh 1
 test/qemu/scripts/cov-lcov.sh 2
 test/qemu/scripts/mkinitramfs.sh 16

@@ -6,6 +6,7 @@
 // run_qemu_verdict_test.sh.
 #include <stdlib.h>
 #include <sys/wait.h>
+#include <unistd.h>
 
 #include <filesystem>
 #include <fstream>
@@ -18,8 +19,10 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "absl/types/optional_ref.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -85,6 +88,7 @@ class RunQemuVerdictTest : public testing::Test {
            fs::absolute(getenv("PRESSURE_PROBE")).c_str(), 1);
     unsetenv("TEST_TIMEOUT");
     unsetenv("TIMEOUT");
+    unsetenv("DCFS_FORCE_TCG");
     setenv("TEST_TMPDIR", work_.c_str(), 1);
     setenv("TEST_UNDECLARED_OUTPUTS_DIR", (work_ / "out").c_str(), 1);
     old_path_ = getenv("PATH");
@@ -94,6 +98,8 @@ class RunQemuVerdictTest : public testing::Test {
     setenv("PATH", old_path_.c_str(), 1);
     setenv("TEST_TMPDIR", old_tmpdir_.c_str(), 1);
     unsetenv("TIMEOUT");
+    unsetenv("TEST_TIMEOUT");
+    unsetenv("DCFS_FORCE_TCG");
     unsetenv("DCFS_PRESSURE_PROBE");
     unsetenv("DCFS_PRESSURE_FILE");
     unsetenv("DCFS_IO_PRESSURE_FILE");
@@ -218,6 +224,44 @@ class RunQemuVerdictTest : public testing::Test {
     return outcome;
   }
 
+  // The seconds run-qemu.sh says it gives the guest, for a unit test (--unit)
+  // or an end-to-end one, over a fake guest that passed; with `test_timeout`,
+  // as Bazel runs it for a target of that timeout. -1 when it says none.
+  int GuestTimeout(bool unit, std::optional<int> test_timeout = std::nullopt) {
+    Write("canned",
+          absl::StrCat(unit ? "TEST first PASS\n" : "",
+                       "MEM total=268435456 min_avail=200000000 "
+                       "peak_used=50000000 peak_shmem=1000000\n",
+                       unit ? "DCFS-TEST-EXIT=0\n" : "ALL-TESTS-PASSED\n"),
+          false);
+    fs::remove(work_ / "out" / "serial.log");
+    PointPressureAtCannedFiles();
+    if (test_timeout.has_value()) {
+      setenv("TEST_TIMEOUT", absl::StrCat(*test_timeout).c_str(), 1);
+    } else {
+      unsetenv("TEST_TIMEOUT");
+    }
+    std::vector<std::string> tail = {work_ / "kernel", work_ / "initrd"};
+    if (!unit) {
+      tail.emplace_back("casefold_tune_oops.sh");
+    }
+    const Outcome outcome = RunQemu(
+        unit ? std::vector<std::string>{"--unit"} : std::vector<std::string>{},
+        tail);
+    unsetenv("TEST_TIMEOUT");
+    EXPECT_EQ(outcome.exit_code, 0) << outcome.output;
+    constexpr std::string_view kPrefix = "run-qemu.sh: guest timeout ";
+    for (std::string_view line : absl::StrSplit(outcome.output, '\n')) {
+      int seconds = -1;
+      if (absl::ConsumePrefix(&line, kPrefix) &&
+          absl::SimpleAtoi(line.substr(0, line.find(' ')), &seconds)) {
+        return seconds;
+      }
+    }
+    ADD_FAILURE() << "no guest timeout line: " << outcome.output;
+    return -1;
+  }
+
   // The "== RESULT:" line of the output.
   static std::string Verdict(const Outcome &outcome) {
     for (std::string_view line : absl::StrSplit(outcome.output, '\n')) {
@@ -323,6 +367,34 @@ TEST_F(RunQemuVerdictTest, ALostCoverageProfileIsReported) {
       testing::HasSubstr(absl::StrCat(
           "run-qemu.sh: WARNING: //t:lo|st lost a coverage profile: ", kLost)))
       << outcome.output;
+}
+
+// Under TCG, which DCFS_FORCE_TCG gives on every machine, a run Bazel set no
+// TEST_TIMEOUT for gets 7200 s, and a unit test 300 s; a unit test keeps its
+// 300 s unless its target's TEST_TIMEOUT less 60 s is more.
+TEST_F(RunQemuVerdictTest, UnderTcgTheGuestTimeoutsAreTcgs) {
+  setenv("DCFS_FORCE_TCG", "1", 1);
+  EXPECT_EQ(GuestTimeout(false), 7200);
+  EXPECT_EQ(GuestTimeout(true), 300);
+  EXPECT_EQ(GuestTimeout(true, 60), 300);
+  EXPECT_EQ(GuestTimeout(true, 300), 300);
+  EXPECT_EQ(GuestTimeout(true, 900), 840);
+}
+
+// With a usable /dev/kvm run-qemu.sh picks KVM, and the defaults are 1800 s
+// and, for a unit test, 60 s, which a "short" target keeps and a "moderate"
+// one (300 s, less 60) exceeds. A machine without one (a remote executor)
+// gets TCG's, having no other accelerator.
+TEST_F(RunQemuVerdictTest, TheGuestTimeoutsFollowTheAccelerator) {
+  if (access("/dev/kvm", W_OK) != 0) {
+    EXPECT_EQ(GuestTimeout(false), 7200);
+    EXPECT_EQ(GuestTimeout(true), 300);
+    return;
+  }
+  EXPECT_EQ(GuestTimeout(false), 1800);
+  EXPECT_EQ(GuestTimeout(true), 60);
+  EXPECT_EQ(GuestTimeout(true, 60), 60);
+  EXPECT_EQ(GuestTimeout(true, 300), 240);
 }
 
 }  // namespace

@@ -116,7 +116,7 @@ test/qemu/require_commands_test.sh 30
 test/qemu/run_qemu_cost_test.sh 362
 test/qemu/run_qemu_mkfs_test.sh 193
 test/qemu/run_qemu_ram_disks_test.sh 107
-test/qemu/run_qemu_verdict_test.sh 475
+test/qemu/run_qemu_verdict_test.sh 458
 test/qemu/scripts/check-lcov.sh 37
 test/qemu/scripts/cov-lcov.sh 45
 test/qemu/scripts/mkinitramfs.sh 215
