@@ -300,14 +300,17 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
 absl::StatusOr<std::vector<std::pair<std::string, std::string>>> RefreshXattrs(
     Context &ctx, InodeId id);
 
-// The names of `id`'s xattrs for a client's listxattr(2) that offers a buffer
-// of `size` bytes (0: only the length), from one call on the backing
-// filesystem with that size: what DirCacheFS asks when RefreshXattrs got
-// ERANGE. A list longer than `size` is ERANGE, as it is natively
+// The names of `id`'s xattrs for `caller`'s listxattr(2) that offers a
+// buffer of `size` bytes (0: only the length), from one call on the backing
+// filesystem with that size, made as `caller` (AsCaller) on an O_PATH
+// descriptor root opens: what DirCacheFS asks when RefreshXattrs got
+// ERANGE, and for a caller the backing filesystem may list fewer names than
+// root (trusted.*). A list longer than `size` is ERANGE, as it is natively
 // (listxattr(2): the program asks again, with a bigger buffer); no retry
 // here. Empty on a filesystem without xattrs. Records nothing.
-absl::StatusOr<XattrBytes> ListXattrsSized(Context &ctx, InodeId id,
-                                           size_t size);
+absl::StatusOr<XattrBytes> ListXattrsSized(Context &ctx,
+                                           const Credentials &caller,
+                                           InodeId id, size_t size);
 
 // Reads xattr `name` of `id` from the backing filesystem and records it in
 // the cache as present or absent (cache::SetXattr/RemoveXattr), resolving
@@ -340,14 +343,6 @@ absl::StatusOr<std::optional<XattrBytes>> ReadXattrSized(
 absl::StatusOr<std::optional<XattrBytes>> ResolveXattrForClient(
     Context &ctx, InodeId id, std::string_view name, size_t size,
     absl::optional_ref<const FileDescriptor> open_fd = std::nullopt);
-
-// The names of `id`'s xattrs for a client's listxattr(2) that offers `size`
-// bytes, the cache not knowing the set: RefreshXattrs, answered with the
-// whole list in ListXattrs' (sorted) order, whether or not the cache could
-// record it; if that gets ERANGE, ListXattrsSized (nothing is recorded). The
-// caller checks the list against `size`.
-absl::StatusOr<XattrBytes> ResolveXattrListForClient(Context &ctx, InodeId id,
-                                                     size_t size);
 
 // What the backing filesystem stores under an xattr's name right after a
 // successful setxattr, read back through the same object: its value,
@@ -624,6 +619,10 @@ absl::StatusOr<struct statx> StatFd(const FileDescriptor &fd);
 absl::StatusOr<std::optional<XattrBytes>> ReadXattrFdSized(
     const FileDescriptor &fd, std::string_view name, size_t size);
 absl::StatusOr<XattrBytes> ListXattrsFdSized(const FileDescriptor &fd,
+                                             size_t size);
+// ListXattrsFdSized as `caller` (AsCaller), for a client's listxattr(2).
+absl::StatusOr<XattrBytes> ListXattrsFdSized(const Credentials &caller,
+                                             const FileDescriptor &fd,
                                              size_t size);
 // The target of the symlink `fd` refers to.
 absl::StatusOr<std::string> ReadSymlinkFd(const FileDescriptor &fd);

@@ -21,6 +21,7 @@
 #include <sys/sysmacros.h>
 #include <sys/types.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdint>
 #include <cstring>
@@ -44,6 +45,8 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
@@ -1283,9 +1286,18 @@ class DiskUnderDcfs {
   std::unique_ptr<DcfsMount> dcfs_;
 };
 
-// The test's xfs disk, under dcfs as DiskUnderDcfs.
+// The test's xfs and btrfs disks, under dcfs as DiskUnderDcfs.
 absl::StatusOr<std::unique_ptr<DiskUnderDcfs>> StartXfs(std::string_view name) {
   return DiskUnderDcfs::Start("/dev/dcfs-scsi/sdb", "xfs", "", name);
+}
+// A tmpfs (no disk: "tmpfs" is mount(2)'s source) as DiskUnderDcfs.
+absl::StatusOr<std::unique_ptr<DiskUnderDcfs>> StartTmpfs(
+    std::string_view name) {
+  return DiskUnderDcfs::Start("tmpfs", "tmpfs", "", name);
+}
+absl::StatusOr<std::unique_ptr<DiskUnderDcfs>> StartBtrfs(
+    std::string_view name) {
+  return DiskUnderDcfs::Start("/dev/dcfs-scsi/sdc", "btrfs", "", name);
 }
 
 // sda (mkfs -m 25: a quarter reserved for root) as DiskUnderDcfs, mounted
@@ -1527,6 +1539,146 @@ TEST(CallerCapabilitiesTest, FileAttributeIoctlsGoAsNatively) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DiskUnderDcfs> xfs,
                        StartXfs("fileattr_xfs"));
   ExpectAsNatively(XfsFsxattrCases(), xfs->dirs());
+}
+
+// A listxattr(2) of one object into `list` (empty: asking for the size).
+using ListXattrs = absl::FunctionRef<absl::StatusOr<size_t>(std::span<char>)>;
+
+// The xattr names `list_xattrs` lists, as a program asks for them: the
+// size first (a size of 0), then into a buffer one byte too small, then
+// into one of that size. The names sorted and space-separated, "-" for
+// none, the size, and what the short buffer got: "trusted.k user.k size=17
+// short=ERANGE"; or the errno of a call that failed otherwise.
+std::string XattrNames(ListXattrs list_xattrs) {
+  absl::StatusOr<size_t> size = list_xattrs({});
+  if (!size.ok()) return Outcome(size.status());
+  std::string list(*size, '\0');
+  std::string too_small = "none";
+  if (*size > 0) {
+    too_small =
+        Outcome(list_xattrs(std::span<char>(list.data(), *size - 1)).status());
+  }
+  absl::StatusOr<size_t> n = list_xattrs(std::span<char>(list));
+  if (!n.ok()) return Outcome(n.status());
+  std::vector<std::string> names = absl::StrSplit(
+      std::string_view(list.data(), *n), '\0', absl::SkipEmpty());
+  std::ranges::sort(names);
+  return absl::StrCat(names.empty() ? "-" : absl::StrJoin(names, " "),
+                      " size=", *size, " short=", too_small);
+}
+
+// XattrNames of `path` as alice holding `caps`.
+std::string NamesListedBy(std::span<const int> caps, std::string_view path) {
+  absl::StatusOr<std::string> got =
+      InChildHolding(Alice(), caps, [&]() -> absl::StatusOr<std::string> {
+        return XattrNames([&](std::span<char> list) {
+          return backing::Listxattr(path, list.data(), list.size());
+        });
+      });
+  return got.ok() ? *got : Outcome(got.status());
+}
+
+// XattrNames of `path`'s object as alice without capabilities, after root
+// opened it and removed its name: through dcfs a request for the removed
+// object, which dcfs answers through the descriptor it holds.
+std::string NamesOfRemovedListedBy(std::string_view path) {
+  absl::StatusOr<FileDescriptor> fd = syscalls::open(path, O_RDONLY);
+  if (!fd.ok()) return Outcome(fd.status());
+  if (absl::Status removed = syscalls::unlink(path); !removed.ok()) {
+    return Outcome(removed);
+  }
+  absl::StatusOr<std::string> got =
+      InChildHolding(Alice(), {}, [&]() -> absl::StatusOr<std::string> {
+        return XattrNames([&](std::span<char> list) {
+          return backing::Flistxattr(*fd, list.data(), list.size());
+        });
+      });
+  return got.ok() ? *got : Outcome(got.status());
+}
+
+// Root's file of mode 0644 at `path`, with user.k and trusted.k.
+absl::Status MakeFileWithTrustedXattr(std::string_view path) {
+  RETURN_IF_ERROR(MakeFile(path, 0, 0, kOwnerWrites));
+  RETURN_IF_ERROR(SetUserXattr(path));
+  return backing::Setxattr(path, "trusted.k", kXattrValue, 0);
+}
+
+// The names alice lists on a MakeFileWithTrustedXattr file made in `dir`
+// (XattrNames), without capabilities and holding CAP_SYS_ADMIN, the holder
+// first if `holder_first` (the order matters through dcfs if a listing is
+// cached), what alice without capabilities reads of trusted.k, and what she
+// lists once root has removed the file while holding it open.
+std::string TrustedListings(std::string_view dir, bool holder_first) {
+  std::string path =
+      Path(dir, holder_first ? "trusted_holder_first" : "trusted_none_first");
+  if (absl::Status made = MakeFileWithTrustedXattr(path); !made.ok()) {
+    return Outcome(made);
+  }
+  constexpr int kSysAdmin[] = {CAP_SYS_ADMIN};
+  std::string with;
+  if (holder_first) with = NamesListedBy(kSysAdmin, path);
+  std::string without = NamesListedBy({}, path);
+  if (!holder_first) with = NamesListedBy(kSysAdmin, path);
+  absl::StatusOr<std::string> read =
+      InChildHolding(Alice(), {}, [&]() -> absl::StatusOr<std::string> {
+        return OwnerAndTrustedXattr(path);
+      });
+  return absl::StrCat("without: ", without, "; CAP_SYS_ADMIN: ", with, "; ",
+                      read.ok() ? *read : Outcome(read.status()),
+                      "; removed, without: ", NamesOfRemovedListedBy(path));
+}
+
+// listxattr(2) lists trusted.* names as the backing filesystem does for the
+// caller: ext4 and xfs only to a holder of CAP_SYS_ADMIN
+// (fs/ext4/xattr_trusted.c:ext4_xattr_trusted_list, through
+// fs/ext4/xattr.c:ext4_xattr_prefix; fs/xfs/xfs_xattr.c:xfs_xattr_put_listent),
+// tmpfs likewise (fs/xattr.c:simple_xattr_list), btrfs to anyone
+// (fs/btrfs/xattr.c:btrfs_listxattr). The VFS filters nothing in a listing
+// (fs/xattr.c:vfs_listxattr), so FUSE sends LISTXATTR whoever asks. A
+// getxattr(2) of trusted.k without CAP_SYS_ADMIN is ENODATA before any
+// filesystem is asked (fs/xattr.c:xattr_permission; all Linux v7.3-rc7), so it
+// never reaches dcfs.
+TEST(CallerCapabilitiesTest, TrustedXattrNamesAreListedAsNatively) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DiskUnderDcfs> xfs,
+                       StartXfs("trusted_list_xfs"));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DiskUnderDcfs> btrfs,
+                       StartBtrfs("trusted_list_btrfs"));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DiskUnderDcfs> tmpfs,
+                       StartTmpfs("trusted_list_tmpfs"));
+  struct FsCase {
+    std::string fs;
+    CaseDirs dirs;
+    std::string want;
+  };
+  // "user.k\0" is 7 bytes, with "trusted.k\0" 17.
+  std::string filtered =
+      "without: user.k size=7 short=ERANGE; "
+      "CAP_SYS_ADMIN: trusted.k user.k size=17 short=ERANGE; "
+      "0:0 644 trusted.k=ENODATA; "
+      "removed, without: user.k size=7 short=ERANGE";
+  FsCase cases[] = {
+      {.fs = "ext4",
+       .dirs = {.native = Native(), .mounted = std::string(kMnt), .src = Src()},
+       .want = filtered},
+      {.fs = "xfs", .dirs = xfs->dirs(), .want = filtered},
+      {.fs = "tmpfs", .dirs = tmpfs->dirs(), .want = filtered},
+      {.fs = "btrfs",
+       .dirs = btrfs->dirs(),
+       .want = "without: trusted.k user.k size=17 short=ERANGE; "
+               "CAP_SYS_ADMIN: trusted.k user.k size=17 short=ERANGE; "
+               "0:0 644 trusted.k=ENODATA; "
+               "removed, without: trusted.k user.k size=17 short=ERANGE"},
+  };
+  for (const FsCase &c : cases) {
+    for (bool holder_first : {false, true}) {
+      SCOPED_TRACE(absl::StrCat(c.fs, holder_first ? ", CAP_SYS_ADMIN first"
+                                                   : ", no capability first"));
+      EXPECT_EQ(TrustedListings(c.dirs.native, holder_first), c.want)
+          << "natively";
+      EXPECT_EQ(TrustedListings(c.dirs.mounted, holder_first), c.want)
+          << "through dcfs";
+    }
+  }
 }
 
 class CallerCapabilitiesEnvironment : public ::testing::Environment {

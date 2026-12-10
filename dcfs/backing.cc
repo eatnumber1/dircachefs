@@ -1623,27 +1623,12 @@ std::string XattrListBytes(std::vector<std::string> names) {
   return bytes;
 }
 
-absl::StatusOr<XattrBytes> ResolveXattrListForClient(Context &ctx, InodeId id,
-                                                     size_t size) {
-  absl::StatusOr<std::vector<std::pair<std::string, std::string>>> xattrs =
-      RefreshXattrs(ctx, id);
-  if (!xattrs.ok()) {
-    if (ErrnoOf(xattrs.status()) != ERANGE) return xattrs.status();
-    return ListXattrsSized(ctx, id, size);
-  }
-  std::vector<std::string> names;
-  for (auto &[name, value] : *xattrs) names.push_back(std::move(name));
-  XattrBytes list;
-  list.bytes = XattrListBytes(std::move(names));
-  list.length = list.bytes.size();
-  return list;
-}
-
-absl::StatusOr<XattrBytes> ListXattrsSized(Context &ctx, InodeId id,
-                                           size_t size) {
+absl::StatusOr<XattrBytes> ListXattrsSized(Context &ctx,
+                                           const Credentials &caller,
+                                           InodeId id, size_t size) {
   ASSIGN_OR_RETURN(FileDescriptor fd, OpenNode(ctx, id, O_PATH | O_NOFOLLOW));
   BackingCall(ctx, "ListXattrsFdSized");
-  return ListXattrsFdSized(fd, size);
+  return ListXattrsFdSized(caller, fd, size);
 }
 
 namespace {
@@ -2509,6 +2494,12 @@ absl::StatusOr<XattrBytes> ListXattrsFdSized(const FileDescriptor &fd,
     return read.status();
   }
   return *std::move(read);
+}
+
+absl::StatusOr<XattrBytes> ListXattrsFdSized(const Credentials &caller,
+                                             const FileDescriptor &fd,
+                                             size_t size) {
+  return AsCaller(caller, [&] { return ListXattrsFdSized(fd, size); });
 }
 
 absl::StatusOr<std::string> ReadSymlinkFd(const FileDescriptor &fd) {

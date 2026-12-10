@@ -41,6 +41,7 @@
 #include <linux/fs.h>
 #include <linux/fuse.h>
 #include <linux/limits.h>
+#include <linux/magic.h>
 #include <linux/posix_acl.h>
 #include <sys/ioctl.h>  // IWYU pragma: keep (FS_IOC_* macros)
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
@@ -1427,13 +1428,13 @@ class DirCacheFSTest : public ::testing::Test {
   }
 
   // A LISTXATTR offering a buffer of `size` bytes (0: asking for the list's
-  // size).
-  Reply Listxattr(InodeId id, uint32_t size = 0) {
+  // size), from `uid` (its group the same number).
+  Reply Listxattr(InodeId id, uint32_t size = 0, uid_t uid = 0) {
     struct fuse_getxattr_in in = {};
     in.size = size;
     std::string body;
     AppendBytes(body, in);
-    return Send(FUSE_LISTXATTR, static_cast<uint64_t>(id), body);
+    return Send(FUSE_LISTXATTR, static_cast<uint64_t>(id), body, uid, uid);
   }
 
   // The size a GETXATTR or LISTXATTR of size 0 answered.
@@ -9899,6 +9900,79 @@ TEST_F(DirCacheFSTest, ARemovedObjectsXattrsAreReadWithTheClientsSize) {
             std::string_view("user.k\0", kListBytes));
   EXPECT_THAT(Calls().listxattr, ElementsAre(0u, kListBytes - 1, kListBytes));
   EXPECT_THAT(Calls().getxattr, ::testing::IsEmpty());
+}
+
+// A caller without CAP_SYS_ADMIN (uid 1000 from this process, whose /proc
+// vouches for none) is listed what ext4 lists it: no trusted.* names
+// (fs/ext4/xattr_trusted.c:ext4_xattr_trusted_list (Linux v7.3-rc7)). The
+// cached set answers both callers with no backing call, the caller's without
+// the trusted.* names in the list or its size; so after a refresh. The row's
+// type decides: btrfs's leaves them in, an unknown one sends the caller's
+// request to the backing as the caller. A removed object is listed by the
+// backing, as the caller.
+TEST_F(DirCacheFSTest, ACachedListingLeavesOutTrustedNamesAsTheBackingDoes) {
+  WriteFile(Path("f"));
+  WriteFile(Path("g"));
+  uint8_t v[] = {'v'};
+  for (std::string_view file : {"f", "g"}) {
+    ASSERT_THAT(backing::Setxattr(Path(file), "user.a", v, 0), IsOk());
+    ASSERT_THAT(backing::Setxattr(Path(file), "trusted.a", v, 0), IsOk());
+  }
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  constexpr uid_t kCaller = 1000;
+  constexpr size_t kBoth = sizeof("trusted.a") + sizeof("user.a");
+  constexpr size_t kUser = sizeof("user.a");
+  // The cache knows the set (the lookup read it).
+  ASSERT_THAT(
+      cache::ListXattrs(ctx_, f),
+      IsOkAndHolds(::testing::Optional(ElementsAre("trusted.a", "user.a"))));
+
+  Calls() = XattrCalls();
+  EXPECT_EQ(XattrSizeIn(Listxattr(f)), kBoth);
+  EXPECT_EQ(Listxattr(f, kBoth).payload,
+            std::string_view("trusted.a\0user.a\0", kBoth));
+  EXPECT_EQ(XattrSizeIn(Listxattr(f, 0, kCaller)), kUser);
+  EXPECT_EQ(Listxattr(f, kUser - 1, kCaller).error, -ERANGE);
+  EXPECT_EQ(Listxattr(f, kUser, kCaller).payload,
+            std::string_view("user.a\0", kUser));
+  EXPECT_THAT(Calls().listxattr, IsEmpty());
+
+  // Unknown: the refresh (its sizing and read, as root), then the cache.
+  ASSERT_THAT(cache::MarkXattrsUnknown(ctx_, f), IsOk());
+  Calls() = XattrCalls();
+  EXPECT_EQ(XattrSizeIn(Listxattr(f, 0, kCaller)), kUser);
+  EXPECT_THAT(Calls().listxattr, ElementsAre(0u, kBoth));
+  EXPECT_THAT(
+      cache::ListXattrs(ctx_, f),
+      IsOkAndHolds(::testing::Optional(ElementsAre("trusted.a", "user.a"))));
+
+  // A type that lists trusted.* to anyone: the cache's whole set.
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE filesystems SET fstype = ",
+                                    BTRFS_SUPER_MAGIC)),
+              IsOk());
+  Calls() = XattrCalls();
+  EXPECT_EQ(XattrSizeIn(Listxattr(f, 0, kCaller)), kBoth);
+  EXPECT_THAT(Calls().listxattr, IsEmpty());
+  // A type dcfs does not know: the backing's answer to the caller.
+  ASSERT_THAT(db_.Exec("UPDATE filesystems SET fstype = 0"), IsOk());
+  EXPECT_EQ(XattrSizeIn(Listxattr(f, 0, kCaller)), kUser);
+  EXPECT_EQ(Listxattr(f, kUser - 1, kCaller).error, -ERANGE);
+  EXPECT_EQ(XattrSizeIn(Listxattr(f)), kBoth);
+  EXPECT_THAT(Calls().listxattr, ElementsAre(0u, kUser - 1));
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE filesystems SET fstype = ",
+                                    EXT4_SUPER_MAGIC)),
+              IsOk());
+
+  // Removed: through its descriptor, as the caller.
+  auto [lookup, entry] = Lookup(kRootInode, "g");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId g = static_cast<InodeId>(entry.nodeid);
+  ASSERT_EQ(Unlink(kRootInode, "g").error, 0);
+  Calls() = XattrCalls();
+  EXPECT_EQ(XattrSizeIn(Listxattr(g, 0, kCaller)), kUser);
+  EXPECT_EQ(XattrSizeIn(Listxattr(g)), kBoth);
+  EXPECT_THAT(Calls().listxattr, ElementsAre(0u, 0u));
 }
 
 // A lookup reads the new object's xattrs whole to record them. A writer that

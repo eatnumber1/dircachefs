@@ -4118,6 +4118,10 @@ qemu_cc_test(
     size = "small",
     timeout = "moderate",
     srcs = ["guest/caller_capabilities_test.cc"],
+    # At the default 192 MiB the root tmpfs, which holds /cache, had 1.4 MiB
+    # free: the cache databases of TrustedXattrNamesAreListedAsNatively's
+    # three extra mounts filled it under TCG (ENOSPC from SQLite).
+    mem = 256,
     dcfs = True,
     # SCSI disks share one virtio-mmio slot (refusals.bzl:virtio_devices):
     # vdb, its filler and the coverage disk take three of the four.
@@ -4127,9 +4131,10 @@ qemu_cc_test(
         # CallsAsTheCallerUseRootsReserveAsNatively), a quarter reserved for
         # root.
         ("sda", "ext4", "16M", "-m 25"),
-        # StartXfs's: the cases whose native answer turns on the backing file
-        # system.
+        # StartXfs's and StartBtrfs's: the cases whose native answer turns on
+        # the backing file system.
         ("sdb", "xfs", "320M"),
+        ("sdc", "btrfs", "320M"),
     ],
     deps = [
         ":guest",

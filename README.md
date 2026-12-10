@@ -1546,6 +1546,15 @@ recovery protocol, concurrency, and the test strategy.
   the quota limits by the same capability (not tested yet). A root caller
   that dropped `CAP_SYS_RESOURCE` still skips quota hard limits through
   dcfs.
+- **A root caller without `CAP_SYS_ADMIN` sees `trusted.*` names.** ext4
+  and xfs list `trusted.*` xattr names only to a holder of `CAP_SYS_ADMIN`;
+  through dcfs a caller of another uid is listed as natively (dcfs leaves
+  them out of its cached list for it, or on a filesystem type it does not
+  know asks the backing as the caller:
+  `TrustedXattrNamesAreListedAsNatively`), but uid 0 without the
+  capability, as in a container that drops it, is listed them all: dcfs
+  does not read root's capabilities. Their values stay out of its reach
+  (the kernel refuses the `getxattr` itself).
 - **Power loss re-reads recent changes.** After a power loss or kernel
   crash, everything cached about entries changed in the last
   `dcfs.sync_interval_sec` seconds is forgotten and re-read from the

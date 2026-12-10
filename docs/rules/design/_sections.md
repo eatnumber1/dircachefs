@@ -2127,10 +2127,42 @@ contents bypass the cache.
   gives `ERANGE`, as natively). If the backing changed between the sizing
   and the read of a refresh, the read is `ERANGE`: nothing is recorded, the
   name or the set stays unknown, and the client's own request is passed
-  through to the backing once with its size, whose answer (`ERANGE`
-  included) the client gets; there is no retry. A lookup, create or link
-  whose read of the new object's xattrs gets `ERANGE` succeeds and leaves
-  that object's xattrs unknown, for a client's own request to resolve.
+  through to the backing once with its size, as the caller, whose answer
+  (`ERANGE` included) the client gets; there is no retry. A lookup, create
+  or link whose read of the new object's xattrs gets `ERANGE` succeeds and
+  leaves that object's xattrs unknown, for a client's own request to
+  resolve.
+- **Who may see `trusted.*` names.** The cache holds the whole set as root
+  reads it. ext4 (and ext2 and ext3, which share its magic), xfs and tmpfs
+  list `trusted.*` names only to a caller holding `CAP_SYS_ADMIN`
+  (`fs/ext4/xattr_trusted.c:ext4_xattr_trusted_list`,
+  `fs/ext2/xattr_trusted.c:ext2_xattr_trusted_list`,
+  `fs/xfs/xfs_xattr.c:xfs_xattr_put_listent`,
+  `fs/xattr.c:simple_xattr_list`), btrfs to anyone
+  (`fs/btrfs/xattr.c:btrfs_listxattr`), and the VFS filters nothing in a
+  listing (`fs/xattr.c:vfs_listxattr`; all Linux v7.3-rc7), so the
+  `LISTXATTR` comes whoever asks. Where the set holds a `trusted.*` name
+  and the caller is neither root nor shown holding `CAP_SYS_ADMIN`
+  ([Caller credentials](#caller-credentials)), `DirCacheFS::Listxattr`
+  applies the rule of the backing filesystem's type itself
+  (`TrustedNamesListedBy`, on the `f_type` the `filesystems` row recorded
+  when dcfs first met the filesystem: no syscall per request): for a type
+  that hides them it leaves the `trusted.*` names out of the cached list
+  and out of the size a size-0 request gets, so a buffer that fits the
+  shorter list is enough and a smaller one is `ERANGE`, as natively; for
+  btrfs it answers with the whole cached list. A cached listing is
+  therefore answered from the cache for every caller (`formal/spinup.tla`'s
+  `CachedServe`). For a type not in the table dcfs does not know the rule,
+  so such a caller's listing is the backing's own, made as the caller with
+  the client's size, and recorded nowhere: its sizing and its read each
+  cost one backing `listxattr` (and an `O_PATH` open by handle), and are
+  not cache-only. A removed object's names are listed as the caller,
+  through its descriptor. A `getxattr` of a
+  `trusted.*` name without `CAP_SYS_ADMIN` never reaches dcfs: the VFS
+  answers `ENODATA` (`fs/xattr.c:xattr_permission`). A caller of uid 0
+  without `CAP_SYS_ADMIN` (in a container that drops it) is listed the
+  `trusted.*` names, as root's backing calls keep the daemon's
+  capabilities.
 - **Setxattr and removexattr** mark only their own name unknown in phase 1
   (and the attributes, since ctime changes). After a successful
   `setxattr`, phase 3 reads the value back through the same object and
