@@ -2309,9 +2309,11 @@ ABSL_FLAG_RE = re.compile(r"\bABSL_FLAG\s*\(\s*[^,]+?,\s*(\w+)\s*,")
 # A flag defined as a plain global the flag parser sets: Abseil's usage
 # flags (absl/flags/internal/usage.cc: `bool FLAGS_help = false;`), with any
 # words before its type (`static`, `const`, `ABSL_CONST_INIT`). Group 1 is
-# the first word, which says whether the line declares anything.
+# the first word, which says whether the line declares anything. A word is a
+# name with optional template arguments, never an operator (`<<`, `<`).
 FLAGS_GLOBAL_RE = re.compile(
-    r"^[ \t]*([\w:<>]+)(?:[ \t]+[\w:<>]+)*[ \t]+FLAGS_(\w+)[ \t]*[=;{]",
+    r"^[ \t]*([\w:]+(?:<[\w:, ]*>)?)(?:[ \t]+[\w:]+(?:<[\w:, ]*>)?)*"
+    r"[ \t]+FLAGS_(\w+)[ \t]*[=;{]",
     re.MULTILINE)
 # A statement that uses a FLAGS_ global, not a type that declares one.
 NOT_A_TYPE = frozenset({

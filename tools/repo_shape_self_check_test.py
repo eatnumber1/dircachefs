@@ -4708,7 +4708,9 @@ class ApprovedSettingsTest(unittest.TestCase):
     def test_environ_aliases_and_proc_environ_in_dcfs_are_refused(self):
         for code in ("for (char **e = __environ; *e; ++e) {}\n",
                      "for (char **e = _environ; *e; ++e) {}\n",
-                     'auto fd = open("/proc/self/environ", O_RDONLY);\n'):
+                     'auto fd = open("/proc/self/environ", O_RDONLY);\n',
+                     'auto fd = open("/proc/thread-self/environ", 0);\n',
+                     'auto fd = open("/proc/1/environ", O_RDONLY);\n'):
             with self.subTest(code=code):
                 problems = self.problems(
                     {"dcfs/a.cc": code},
@@ -4729,6 +4731,8 @@ class ApprovedSettingsTest(unittest.TestCase):
     def test_a_statement_that_uses_a_flags_global_defines_nothing(self):
         self.assertEqual([], self.problems({"absl/a.cc":
                                             "  return FLAGS_x;\n"
+                                            "  std::cerr << FLAGS_w;\n"
+                                            "  ok = a < FLAGS_v;\n"
                                             "  delete FLAGS_y;\n"
                                             "  throw FLAGS_z;\n"}))
 
