@@ -76,7 +76,10 @@ py_test(
     srcs = ["no_input_dir_test.py"],
     args = ["anchor=$(location //:MODULE.bazel)"],
     data = ["//:MODULE.bazel"],
-    tags = ["external"],
+    tags = [
+        "external",
+        "no-remote-exec",
+    ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 

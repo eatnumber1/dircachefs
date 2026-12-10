@@ -302,7 +302,7 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
             [d.split(":") for d in disks],
             modules,
         )),
-        tags = ["e2e", "no-sandbox", "cpu:%d" % cpus, "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB)] + tags,
+        tags = ["e2e", "no-sandbox", "no-remote-exec", "cpu:%d" % cpus, "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB)] + tags,
         **kwargs
     )
 

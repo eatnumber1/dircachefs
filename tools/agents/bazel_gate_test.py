@@ -1465,9 +1465,13 @@ sys.exit(bazel_gate.main(sys.argv[3:], directory=pathlib.Path(sys.argv[2])))
         other = self.directory.parent / "other"
         other.mkdir()
         script = self.directory.parent / "nested_gate.py"
+        gate_directory = str(pathlib.Path(self.gate.__file__).parent)
+        # The gate's directory goes into the script, not into the client's
+        # text: under a remote executor it is a runfiles path that has
+        # "bazel_gate" in it, and the client would be taken for a wrapper.
         script.write_text('''
 import fcntl, pathlib, sys
-sys.path.insert(0, sys.argv[1])
+sys.path.insert(0, GATE_DIRECTORY)
 import bazel_gate
 reserve = bazel_gate.reserve
 def observed(fd, operation):
@@ -1477,13 +1481,13 @@ def observed(fd, operation):
 bazel_gate.reserve = lambda directory, units, actor, **rest: reserve(
     directory, units, flock=observed, actor=actor, **rest)
 sys.exit(bazel_gate.main(["/must-not-start/bazel", "build", "//x"],
-                         directory=pathlib.Path(sys.argv[2])))
-''', encoding="utf-8")
+                         directory=pathlib.Path(sys.argv[1])))
+'''.replace("GATE_DIRECTORY", repr(gate_directory)), encoding="utf-8")
         # The client names the script by its path: a client whose text
         # mentions the gate is taken for a wrapper of it.
         client = self.fake_client(
             "import json, os, subprocess, sys\n"
-            "nested = subprocess.Popen([sys.executable, '-I', %r, %r, "
+            "nested = subprocess.Popen([sys.executable, '-I', %r, "
             "%r], stdout=subprocess.PIPE, stderr=subprocess.PIPE, "
             "text=True, env=%r)\n"
             "if nested.stdout.readline().strip() == 'wait':\n"
@@ -1496,8 +1500,7 @@ sys.exit(bazel_gate.main(["/must-not-start/bazel", "build", "//x"],
             "nested.stdout.close()\n"
             "nested.stderr.close()\n"
             "print(json.dumps(result), flush=True)\n"
-            % (str(script), str(pathlib.Path(self.gate.__file__).parent),
-               str(other), client_env))
+            % (str(script), str(other), client_env))
         with open(other / "admission", "a", encoding="utf-8") as third:
             fcntl.flock(third, fcntl.LOCK_EX)
             outer = self.start_main(client, "test", "//...")

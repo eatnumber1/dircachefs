@@ -370,6 +370,9 @@ def qemu_test(
         tags = [
             "e2e",
             "no-sandbox",
+            # A guest needs /dev/kvm: BuildBuddy's executors have none, and
+            # run-qemu.sh would fall back to TCG there.
+            "no-remote-exec",
         ] + resource_tags + tags,
         env = {"DCFS_PRESSURE_PROBE": "$(rootpath //test/qemu:pressure_probe)"},
         size = size,

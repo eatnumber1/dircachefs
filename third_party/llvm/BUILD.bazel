@@ -56,7 +56,10 @@ py_test(
         "//tools/sbom:pins.json",
     ],
     main = "source_overlay_test.py",
-    tags = ["external"],
+    tags = [
+        "external",
+        "no-remote-exec",
+    ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 

@@ -97,6 +97,25 @@ class ParsingTest(unittest.TestCase):
             "dcfs/a.cc:1:10: fatal error: 'x.h' file not found\n")
         self.assertEqual(2, len(failures))
 
+    def test_a_path_outside_the_workspace_is_a_failure_not_dropped(self):
+        # A finding under a prefix normalize does not know (an executor's
+        # own exec root) must not be dropped as "not ours" (it was: the
+        # remote run reported nothing).
+        line = "/unknown-root/dcfs/a.cc:12:3: error: x [misc-a]\n"
+        findings, failures = style_checks.parse_tidy(line)
+        self.assertEqual([], findings)
+        self.assertEqual(1, len(failures))
+        query = ("/unknown-root/dcfs/a.cc:14:5:{14:5-14:30}: note: "
+                 "\"banned_std\" binds here\n")
+        findings, _, failures = style_checks.parse_query(query)
+        self.assertEqual([], findings)
+        self.assertEqual(1, len(failures))
+
+    def test_the_buildbuddy_exec_root_is_stripped(self):
+        self.assertEqual(
+            "dcfs/a.cc",
+            style_checks.normalize("/buildbuddy-execroot/dcfs/a.cc"))
+
     def test_query_findings_and_functions(self):
         # A name bound inside a matcher ("captured") is not a rule.
         findings, functions, failures = style_checks.parse_query(QUERY)

@@ -105,11 +105,17 @@ ERROR_RE = re.compile(r": (?:fatal )?error: |^Error while processing")
 CALLEE_RE = re.compile(r"((?:operator\W+|~?\w+)(?:::(?:operator\W+|~?\w+))*)\s*\(")
 
 
+# The exec root of a BuildBuddy executor (--config=remote).
+REMOTE_EXEC_ROOT = "/buildbuddy-execroot/"
+
+
 def normalize(path):
     """The path relative to the workspace: no execroot prefix, no `./`."""
     marker = "execroot/_main/"
     if marker in path:
         path = path.split(marker, 1)[1]
+    elif path.startswith(REMOTE_EXEC_ROOT):
+        path = path[len(REMOTE_EXEC_ROOT):]
     return path[2:] if path.startswith("./") else path
 
 
@@ -128,7 +134,11 @@ def parse_tidy(text):
     failures = []
     for line in text.splitlines():
         match = TIDY_RE.match(line)
-        if match:
+        if match and normalize(match.group("file")).startswith("/"):
+            # Not under any exec root normalize knows: dropping it as
+            # "not ours" would make a tool that ran report nothing.
+            failures.append(line)
+        elif match:
             for check in match.group("checks").split(","):
                 if check == "-warnings-as-errors":
                     continue
@@ -156,6 +166,9 @@ def parse_query(text):
                 failures.append(line)
             continue
         path = normalize(match.group("file"))
+        if path.startswith("/"):
+            failures.append(line)
+            continue
         rule = match.group("rule")
         if rule == FUNCTION_RULE:
             source = SOURCE_RE.match(lines[number + 1])

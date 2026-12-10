@@ -332,7 +332,14 @@ def qemu_cc_test(
             "$(location :" + initramfs_out + ")",
         ] + disk_args,
         # run-qemu.sh --unit: -smp 1, or --cpus N, and the allowance above.
-        tags = ["no-sandbox", cpu_tag, "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB)] + tags,
+        # no-remote-exec: a guest needs /dev/kvm, which BuildBuddy's
+        # executors lack (run-qemu.sh would fall back to TCG there).
+        tags = [
+            "no-sandbox",
+            "no-remote-exec",
+            cpu_tag,
+            "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB),
+        ] + tags,
         env = dict(env, DCFS_PRESSURE_PROBE = "$(rootpath //test/qemu:pressure_probe)"),
         size = size,
         timeout = timeout,

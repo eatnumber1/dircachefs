@@ -178,9 +178,9 @@ common:remote --bes_backend=grpcs://remote.buildbuddy.io
 common:remote --remote_cache=grpcs://remote.buildbuddy.io
 common:remote --remote_timeout=10m
 common:remote --remote_executor=grpcs://remote.buildbuddy.io
-# The guest tests need /dev/kvm and this machine's kernel and disks: tests
-# run here until a trial shows a remote executor can run them.
-common:remote --modify_execution_info=TestRunner=+no-remote-exec
+# The pinned clang needs glibc 2.34 or later; BuildBuddy's default executor
+# image is Ubuntu 16.04, where it does not start (GLIBC_2.34 not found).
+common:remote --remote_default_exec_properties=container-image=docker://gcr.io/flame-public/rbe-ubuntu24-04:latest
 # No gate meters a remote run (tools/agents/bash_guard.py), so it sets its
 # own limits: many remote actions, two tests at a time on this machine.
 common:remote --jobs=64

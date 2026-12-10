@@ -242,7 +242,10 @@ py_test(
         "@dcfs_llvm//:bin/clang-format",
     ],
     main = "format_test.py",
-    tags = ["external"],
+    tags = [
+        "external",
+        "no-remote-exec",
+    ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":format_lib"],
 )
@@ -502,7 +505,10 @@ py_test(
     ] + [":" + name for name in _PER_BINARY_INPUTS.values()],
     deps = [":gpl_link_lib"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    tags = ["external"],
+    tags = [
+        "external",
+        "no-remote-exec",
+    ],
 )
 
 # Self-check of the GPL-no-linking walk (26.1): the resolver against the real
@@ -638,7 +644,10 @@ py_test(
     args = ["anchor=$(location //:MODULE.bazel)"],
     data = ["//:MODULE.bazel"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    tags = ["external"],
+    tags = [
+        "external",
+        "no-remote-exec",
+    ],
     deps = [":repo_shape_lib"],
 )
 
@@ -660,7 +669,10 @@ py_test(
     args = ["anchor=$(location //:MODULE.bazel)"],
     data = ["//:MODULE.bazel"],
     deps = [":repo_shape_lib"],
-    tags = ["external"],
+    tags = [
+        "external",
+        "no-remote-exec",
+    ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
@@ -784,7 +796,10 @@ py_test(
         "@google_styleguide//:pyguide.md",
         "@google_styleguide//:shellguide.md",
     ],
-    tags = ["external"],
+    tags = [
+        "external",
+        "no-remote-exec",
+    ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":google_stubs_lib"],
 )
@@ -988,6 +1003,10 @@ sh_test(
 genrule(
     name = "cc_toolchain_probe",
     outs = ["cc_toolchain_probe.txt"],
+    # The lib/ files of @dcfs_llvm are no inputs of the toolchain's actions,
+    # so a remote executor's compiler loads the image's libz, libstdc++,
+    # libgcc_s and libxml2 instead of its own.
+    tags = ["no-remote-exec"],
     cmd = """
 set +e
 tmp=$$(mktemp -d)
@@ -1023,6 +1042,7 @@ sh_test(
     srcs = ["toolchain_hermetic_test.sh"],
     args = ["$(location :cc_toolchain_probe)"],
     data = [":cc_toolchain_probe"],
+    tags = ["no-remote-exec"],
 )
 
 # Self-check of toolchain_hermetic_test: the real checker over a good probe
@@ -1615,7 +1635,10 @@ cc_test(
         "BUILDOZER": "$(rootpath //third_party/buildozer)",
         "MODULE_BAZEL": "$(rootpath //:MODULE.bazel)",
     },
-    tags = ["external"],
+    tags = [
+        "external",
+        "no-remote-exec",
+    ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":process_runner",
@@ -2189,7 +2212,10 @@ py_test(
         "//:MODULE.bazel",
         "//third_party/abseil_tips:index.tsv",
     ],
-    tags = ["external"],
+    tags = [
+        "external",
+        "no-remote-exec",
+    ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":totw_citations_lib"],
 )
