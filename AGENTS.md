@@ -32,7 +32,12 @@ code, not as rules.
 4. Amend and squash freely. A change is one commit on main, with a subject
    that says what it does and a Co-Authored-By trailer.
 5. To land: rebase on main, run the affected tests, fast-forward main.
-   One session, the one russ talks to, touches main.
+   Each session russ talks to lands its own branches, only by a
+   fast-forward (`git merge --ff-only`) from a clean main checkout,
+   then sends the other sessions one line with main's new tip. A
+   fast-forward that is refused means main moved: rebase and test
+   again. Nobody works in the main checkout; a worker never touches
+   main.
 
 ## How we stay fast
 
@@ -40,5 +45,5 @@ code, not as rules.
    belongs on this page or nowhere.
 2. Before adding process, delete some.
 3. `tools/agents` is frozen. Effort goes to dcfs, its tests and its model.
-4. russ and one session, with workers for bounded jobs. A worker gets a
+4. russ and a few sessions, with workers for bounded jobs. A worker gets a
    brief, does the job in a lane and reports; it does not coordinate.
