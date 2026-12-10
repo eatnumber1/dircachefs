@@ -1,0 +1,107 @@
+# Settings the shipped dcfs binaries can read, each approved by russ
+# (docs/rules/design/knobless.md). Checked by tools/repo_shape.py,
+# approved_settings, which //tools:repo_shape_test runs over the sources
+# //dcfs:shipped_sources lists: a setting read there and not listed here
+# fails, and so does a row for a setting no longer read.
+# Format: setting | approver and date | reason. A setting is `flag NAME` (an
+# ABSL_FLAG or a FLAGS_ global), `env NAME` (a getenv of that name), `env *
+# PATH` (in PATH, a getenv whose name is computed, environ, or getenv taken
+# by address; refused under dcfs/ for a computed getenv), `option dcfs.NAME`
+# (a mount option) or `arg PROGRAM -X` (a helper's command-line argument).
+# "unreviewed, seeded 2026-12-10" marks a row that was on main when the check
+# landed and that russ has not yet ruled on.
+
+# dcfs's own flags, each also a mount option (below).
+flag attr_timeout_sec | unreviewed, seeded 2026-12-10 | dcfs/main.cc: how long the kernel caches attributes
+flag entry_timeout_sec | unreviewed, seeded 2026-12-10 | dcfs/main.cc: how long the kernel caches entries
+flag sync_interval_sec | unreviewed, seeded 2026-12-10 | dcfs/main.cc: the interval between sync points
+
+# Abseil's flags (russ, 2026-11-14: "All the debugging and logging flags can
+# stay, and anything else from Abseil.").
+flag flagfile | russ, 2026-11-14 (Abseil's flags) | absl/flags/parse.cc: read flags from a file
+flag fromenv | russ, 2026-11-14 (Abseil's flags) | absl/flags/parse.cc: read named flags from FLAGS_<name>
+flag tryfromenv | russ, 2026-11-14 (Abseil's flags) | absl/flags/parse.cc: as fromenv, absent is no error
+flag undefok | russ, 2026-11-14 (Abseil's flags) | absl/flags/parse.cc: unknown flags to ignore
+flag log_backtrace_at | russ, 2026-11-14 (Abseil's flags) | absl/log/flags.cc: a backtrace at file:line
+flag log_prefix | russ, 2026-11-14 (Abseil's flags) | absl/log/flags.cc: the log line prefix
+flag minloglevel | russ, 2026-11-14 (Abseil's flags) | absl/log/flags.cc: the least severity logged
+flag stderrthreshold | russ, 2026-11-14 (Abseil's flags) | absl/log/flags.cc: the least severity on stderr
+flag v | russ, 2026-11-14 (Abseil's flags) | absl/log/flags.cc: the VLOG level
+flag vmodule | russ, 2026-11-14 (Abseil's flags) | absl/log/flags.cc: the VLOG level per file
+flag help | russ, 2026-11-14 (Abseil's flags) | absl/flags/internal/usage.cc: prints the main file's flags
+flag helpfull | russ, 2026-11-14 (Abseil's flags) | absl/flags/internal/usage.cc: prints every flag
+flag helpshort | russ, 2026-11-14 (Abseil's flags) | absl/flags/internal/usage.cc: prints the main file's flags
+flag helppackage | russ, 2026-11-14 (Abseil's flags) | absl/flags/internal/usage.cc: prints the main package's flags
+flag helpon | russ, 2026-11-14 (Abseil's flags) | absl/flags/internal/usage.cc: prints one file's flags
+flag helpmatch | russ, 2026-11-14 (Abseil's flags) | absl/flags/internal/usage.cc: prints the flags of matching files
+flag version | russ, 2026-11-14 (Abseil's flags) | absl/flags/internal/usage.cc: prints the version
+flag only_check_args | russ, 2026-11-14 (Abseil's flags) | absl/flags/internal/usage.cc: exits after parsing
+
+# Abseil's environment reads ("anything else from Abseil").
+env TZ | russ, 2026-11-14 (anything from Abseil) | absl cctz time_zone_lookup.cc: the local time zone
+env LOCALTIME | russ, 2026-11-14 (anything from Abseil) | absl cctz time_zone_lookup.cc: the local zone file
+env TZDIR | russ, 2026-11-14 (anything from Abseil) | absl cctz time_zone_info.cc: the zoneinfo directory
+env * abseil-cpp+/absl/flags/parse.cc | russ, 2026-11-14 (anything from Abseil) | GetEnvVar: FLAGS_<name> for --fromenv and --tryfromenv
+env * abseil-cpp+/absl/log/flags.cc | russ, 2026-11-14 (anything from Abseil) | GetFromEnv, a helper template no line of the file calls
+
+# libfuse's environment reads.
+env FUSE_THREAD_STACK | unreviewed, seeded 2026-12-10 | libfuse lib/fuse_loop_mt.c: worker thread stack size
+env FUSE_URING_ENABLE | unreviewed, seeded 2026-12-10 | libfuse lib/fuse_lowlevel.c: turns FUSE over io_uring on
+env FUSE_URING_QUEUE_DEPTH | unreviewed, seeded 2026-12-10 | libfuse lib/fuse_lowlevel.c: the io_uring queue depth
+env FUSE_KERN_DEVICE | unreviewed, seeded 2026-12-10 | libfuse lib/mount.c: the device opened instead of /dev/fuse
+env * libfuse+/lib/mount.c | unreviewed, seeded 2026-12-10 | environ, handed whole to fusermount3 by posix_spawn
+
+# SQLite's environment reads.
+env SQLITE_TMPDIR | unreviewed, seeded 2026-12-10 | sqlite3.c, unixTempFileInit: the temporary file directory
+env TMPDIR | unreviewed, seeded 2026-12-10 | sqlite3.c, unixTempFileInit: the same, after SQLITE_TMPDIR
+env SQLITE_FORCE_PROXY_LOCKING | unreviewed, seeded 2026-12-10 | sqlite3.c: proxy locking, compiled only with SQLITE_ENABLE_LOCKING_STYLE and SQLITE_PREFER_PROXY_LOCKING
+env TMP | unreviewed, seeded 2026-12-10 | sqlite3.c, winGetTempname: osGetenv, compiled only on Cygwin
+env TEMP | unreviewed, seeded 2026-12-10 | sqlite3.c, winGetTempname: osGetenv, compiled only on Cygwin
+env USERPROFILE | unreviewed, seeded 2026-12-10 | sqlite3.c, winGetTempname: osGetenv, compiled only on Cygwin
+env * sqlite3+/sqlite3.c | unreviewed, seeded 2026-12-10 | getenv in the aSyscall table, behind osGetenv (Cygwin only)
+
+
+# dcfs's mount options (dcfs/mount_dcfs.cc, SplitHelperOptionsImpl and
+# kSettableFlags).
+option dcfs.ro | unreviewed, seeded 2026-12-10 | mounts read-only
+option dcfs.foreground | unreviewed, seeded 2026-12-10 | the daemon stays in the foreground
+option dcfs.cache_db | unreviewed, seeded 2026-12-10 | the path of the cache database
+option dcfs.cache_dir | unreviewed, seeded 2026-12-10 | parsed only to refuse it (unimplemented, plan step 15.3)
+option dcfs.allow_other | unreviewed, seeded 2026-12-10 | parsed only to refuse it (dcfs always allows other users)
+option dcfs.fuse_opt | unreviewed, seeded 2026-12-10 | passes one libfuse mount option through, any of libfuse's
+option dcfs.attr_timeout_sec | unreviewed, seeded 2026-12-10 | sets the flag attr_timeout_sec
+option dcfs.entry_timeout_sec | unreviewed, seeded 2026-12-10 | sets the flag entry_timeout_sec
+option dcfs.sync_interval_sec | unreviewed, seeded 2026-12-10 | sets the flag sync_interval_sec
+option dcfs.stderrthreshold | russ, 2026-11-14 (Abseil's flags) | sets Abseil's stderrthreshold
+option dcfs.minloglevel | russ, 2026-11-14 (Abseil's flags) | sets Abseil's minloglevel
+option dcfs.v | russ, 2026-11-14 (Abseil's flags) | sets Abseil's v
+option dcfs.vmodule | russ, 2026-11-14 (Abseil's flags) | sets Abseil's vmodule
+
+# The helpers' command lines (dcfs/mount_dcfs.cc ParseHelperArgsImpl and
+# ParseUmountArgs, dcfs/fsck.cc ParseFsckArgs): what mount(8), umount(8) and
+# fsck(8) pass.
+arg mount.dcfs -s | unreviewed, seeded 2026-12-10 | mount(8)'s sloppy, accepted
+arg mount.dcfs -f | unreviewed, seeded 2026-12-10 | mount(8)'s fake: does everything but the mount
+arg mount.dcfs -n | unreviewed, seeded 2026-12-10 | mount(8)'s no-mtab, accepted
+arg mount.dcfs -v | unreviewed, seeded 2026-12-10 | mount(8)'s verbose
+arg mount.dcfs -V | unreviewed, seeded 2026-12-10 | prints the version
+arg mount.dcfs -o | unreviewed, seeded 2026-12-10 | the mount options (the option rows above)
+arg mount.dcfs -N | unreviewed, seeded 2026-12-10 | mount(8)'s namespace: mounts in another mount namespace
+arg mount.dcfs -t | unreviewed, seeded 2026-12-10 | the fstype's subtype, ignored
+arg umount.fuse.dcfs -l | unreviewed, seeded 2026-12-10 | umount(8)'s lazy: does not wait for the daemon
+arg umount.fuse.dcfs --lazy | unreviewed, seeded 2026-12-10 | the same, long
+arg umount.fuse.dcfs -v | unreviewed, seeded 2026-12-10 | umount(8)'s verbose
+arg umount.fuse.dcfs --verbose | unreviewed, seeded 2026-12-10 | the same, long
+arg umount.fuse.dcfs -N | unreviewed, seeded 2026-12-10 | umount(8)'s namespace: unmounts in another mount namespace
+arg umount.fuse.dcfs --namespace | unreviewed, seeded 2026-12-10 | the same, long
+arg umount.fuse.dcfs -V | unreviewed, seeded 2026-12-10 | prints the version
+arg umount.fuse.dcfs -t | unreviewed, seeded 2026-12-10 | umount(8)'s types, forwarded to umount
+arg umount.fuse.dcfs --types | unreviewed, seeded 2026-12-10 | the same, long
+arg umount.fuse.dcfs -O | unreviewed, seeded 2026-12-10 | umount(8)'s test-opts, forwarded to umount
+arg umount.fuse.dcfs --test-opts | unreviewed, seeded 2026-12-10 | the same, long
+arg fsck.dcfs -V | unreviewed, seeded 2026-12-10 | prints the version
+arg fsck.dcfs -o | unreviewed, seeded 2026-12-10 | the mount options of the fstab line (dcfs.cache_db)
+arg fsck.dcfs -n | unreviewed, seeded 2026-12-10 | fsck(8)'s report-only, also passed to the backing's fsck
+arg fsck.dcfs -a | unreviewed, seeded 2026-12-10 | fsck(8)'s repair, also passed to the backing's fsck
+arg fsck.dcfs -p | unreviewed, seeded 2026-12-10 | fsck(8)'s repair, also passed to the backing's fsck
+arg fsck.dcfs -y | unreviewed, seeded 2026-12-10 | fsck(8)'s repair, also passed to the backing's fsck

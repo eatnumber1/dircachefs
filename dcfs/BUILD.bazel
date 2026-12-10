@@ -2,6 +2,7 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("//formal:trace.bzl", "tla_trace_test")
 load("//test/qemu:guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
+load("//tools:shipped_sources.bzl", "shipped_sources")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/dedup:ir.bzl", "ir_modules", "ir_modules_here")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
@@ -2527,6 +2528,20 @@ genquery(
         "//tools:__pkg__",  # //tools:shipped_deps_test (step 26.9)
         "//tools/sbom:__pkg__",
     ],
+)
+
+# The C and C++ source files the shipped binaries are built from, their
+# dependencies' included (Abseil, libfuse and the rest of shipped_deps.txt):
+# //tools:repo_shape_test reads them for the settings dcfs can read and
+# checks each against tools/approved_settings.txt
+# (docs/rules/design/knobless.md).
+shipped_sources(
+    name = "shipped_sources",
+    binaries = [
+        ":main",
+        ":main_static",
+    ],
+    visibility = ["//tools:__pkg__"],
 )
 
 # The C++ sources, for //tools:raw_syscalls_test.

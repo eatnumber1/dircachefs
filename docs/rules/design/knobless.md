@@ -41,6 +41,13 @@ messages from 640 on, not russ's words:)
   count, and russ's answer for each of today's, are recorded in plan step 26.48
   and its source, `docs/plan/notes/settings-inventory-2026-11-14.md`, neither
   landed yet.
-- Plan step 26.48a, planned and not landed, is to build a check that fails on a
-  setting russ has not approved. Until it lands no check enforces this rule; the
-  correctness review (`dcfs-reviewer`) does.
+- tools/approved_settings.txt lists the approved settings, and the
+  approved_settings check of tools/repo_shape.py (run by
+  //tools:repo_shape_test) fails on a setting it does not list: an ABSL_FLAG or
+  a `FLAGS_` global, a getenv or environ, a `dcfs.` mount option or a helper's
+  command-line argument in the sources of the shipped binaries and of
+  everything they depend on. It does not see a file dcfs reads, a libfuse
+  option passed through `dcfs.fuse_opt`, the C library linked into
+  `main_static` (glibc reads GLIBC_TUNABLES, the MALLOC_ variables, TZ and
+  others itself; its sources are not among those scanned) or a setting read
+  any other way; the correctness review (`dcfs-reviewer`) does.

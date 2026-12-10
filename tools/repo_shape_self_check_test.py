@@ -4507,6 +4507,259 @@ MUTATIONS = {
 HASH = hashlib.sha256(b"int main(void) { return 0; }\n").hexdigest()
 
 
+SETTINGS_HEADER = "# setting | approver and date | reason\n"
+MOUNT_PARSER = '''
+absl::StatusOr<HelperOptions> SplitHelperOptionsImpl(
+    std::span<const std::string> options) {
+  for (const std::string &option : options) {
+    if (name == "ro") {
+      split.read_only = true;
+    } else if (name == "fuse_opt") {
+      split.fuse_options.emplace_back(*value);
+    }
+  }
+  return split;
+}
+'''
+
+
+class ApprovedSettingsTest(unittest.TestCase):
+
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        self.root = self._dir.name
+
+    def problems(self, files, listed=""):
+        write(self.root, "tools/approved_settings.txt",
+              SETTINGS_HEADER + listed)
+        sources = []
+        for path, text in files.items():
+            write(self.root, "src/" + path, text)
+            sources.append((path, os.path.join(self.root, "src", path)))
+        return repo_shape.approved_settings(self.root, sources)
+
+    def test_an_unlisted_absl_flag_is_reported(self):
+        problems = self.problems({
+            "dcfs/a.cc": 'ABSL_FLAG(double, knob, 5, "A knob.");\n'})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("dcfs/a.cc:1: reads the setting `flag knob`",
+                      problems[0])
+        self.assertIn("docs/rules/design/knobless.md", problems[0])
+
+    def test_a_listed_flag_is_clean(self):
+        self.assertEqual([], self.problems(
+            {"dcfs/a.cc": "ABSL_FLAG(std::vector<std::string>, knob, {},\n"
+                          '          "A knob.");\n'},
+            "flag knob | russ, 2026-12-10 | why\n"))
+
+    def test_an_unlisted_getenv_is_reported(self):
+        for call in ('std::getenv("KNOB")', 'secure_getenv("KNOB")',
+                     '::getenv( "KNOB" )'):
+            with self.subTest(call=call):
+                problems = self.problems(
+                    {"x/a.c": "int f() {\n  return %s != 0;\n}\n" % call})
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("x/a.c:2: reads the setting `env KNOB`",
+                              problems[0])
+
+    def test_a_getenv_of_a_defined_name_is_reported_by_the_name(self):
+        problems = self.problems({"lib/mount.c":
+                                  '#define DEVICE_ENV\t"FUSE_KERN_DEVICE"\n'
+                                  "const char *d = getenv(DEVICE_ENV);\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("lib/mount.c:2: reads the setting `env FUSE_KERN_DEVICE`",
+                      problems[0])
+
+    def test_a_getenv_of_a_computed_name_is_reported_by_its_file(self):
+        problems = self.problems({"x/a.cc": "char *v = getenv(name);\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("reads the setting `env * x/a.cc`", problems[0])
+
+    def test_comments_strings_and_the_macro_itself_are_not_settings(self):
+        self.assertEqual([], self.problems({
+            "absl/flags/flag.h":
+                "// ABSL_FLAG(int, in_a_comment, 0, \"\");\n"
+                "/* getenv(\"IN_A_COMMENT\") */\n"
+                "#define ABSL_FLAG(Type, name, default_value, help) \\\n"
+                "  ABSL_FLAG_IMPL(Type, name, default_value, help)\n"
+                "const char *s = \"getenv(x) ABSL_FLAG(int, s, 0, x)\";\n"}))
+
+    def test_a_dcfs_mount_option_is_a_setting(self):
+        problems = self.problems({"dcfs/mount_dcfs.cc": MOUNT_PARSER},
+                                 "option dcfs.ro | russ, 2026-12-10 | why\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("dcfs/mount_dcfs.cc:7: reads the setting "
+                      "`option dcfs.fuse_opt`", problems[0])
+
+    def test_a_flag_a_mount_may_set_is_an_option(self):
+        problems = self.problems({"dcfs/mount_dcfs.cc":
+                                  'constexpr std::string_view '
+                                  'kSettableFlags[] = {\n    "v", "vmodule",'
+                                  '\n};\n'},
+                                 "option dcfs.v | russ, 2026-12-10 | why\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("dcfs/mount_dcfs.cc:2: reads the setting "
+                      "`option dcfs.vmodule`", problems[0])
+
+    def test_a_call_of_the_parser_and_a_file_outside_dcfs_add_no_option(self):
+        self.assertEqual([], self.problems({
+            "dcfs/b.cc": "auto s = SplitHelperOptionsImpl(options);\n"
+                         "void f() {\n  if (name == \"x\") g();\n}\n",
+            "lib/c.cc": MOUNT_PARSER}))
+
+    def test_a_row_for_a_setting_no_longer_read_is_reported(self):
+        problems = self.problems({"dcfs/a.cc": "int x;\n"},
+                                 "env GONE | russ, 2026-12-10 | why\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("tools/approved_settings.txt: lists `env GONE`, which "
+                      "no shipped source reads", problems[0])
+
+    def test_a_row_without_approver_or_reason_is_reported(self):
+        for row in ("flag knob\n", "flag knob | russ, 2026-12-10\n",
+                    "flag knob | | why\n"):
+            with self.subTest(row=row):
+                problems = self.problems(
+                    {"dcfs/a.cc": 'ABSL_FLAG(int, knob, 0, "");\n'}, row)
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("three non-empty fields", problems[0])
+
+    def test_a_plain_flags_global_is_a_flag(self):
+        # Abseil's usage flags (absl/flags/internal/usage.cc) are globals
+        # the parser sets, not ABSL_FLAG definitions.
+        problems = self.problems({"absl/flags/internal/usage.cc":
+                                  "namespace x {\nbool FLAGS_help = false;\n"
+                                  "}\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("usage.cc:2: reads the setting `flag help`",
+                      problems[0])
+
+    def test_the_helpers_command_line_flags_are_settings(self):
+        problems = self.problems({"dcfs/mount_dcfs.cc":
+                                  "Args ParseHelperArgsImpl(Span args) {\n"
+                                  "  switch (flag) {\n"
+                                  "    case 'f':\n"
+                                  "      break;\n"
+                                  "  }\n"
+                                  "}\n"
+                                  "Args ParseUmountArgs(Span args) {\n"
+                                  '  if (name == "--lazy") lazy = true;\n'
+                                  "  if (flag == 'l') lazy = true;\n"
+                                  "}\n",
+                                  "dcfs/fsck.cc":
+                                  "Args ParseFsckArgs(Span args) {\n"
+                                  '  if (arg == "-V") {\n'
+                                  "  }\n"
+                                  "}\n"})
+        self.assertEqual(
+            ["dcfs/fsck.cc:2: reads the setting `arg fsck.dcfs -V`",
+             "dcfs/mount_dcfs.cc:3: reads the setting `arg mount.dcfs -f`",
+             "dcfs/mount_dcfs.cc:8: reads the setting "
+             "`arg umount.fuse.dcfs --lazy`",
+             "dcfs/mount_dcfs.cc:9: reads the setting "
+             "`arg umount.fuse.dcfs -l`"],
+            [p.split(",")[0] for p in problems])
+
+    def test_a_computed_getenv_in_dcfs_is_refused_even_when_listed(self):
+        problems = self.problems(
+            {"dcfs/a.cc": "const char *v = std::getenv(key.c_str());\n"},
+            "env * dcfs/a.cc | russ, 2026-12-10 | why\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("dcfs/a.cc:1: reads an environment variable whose "
+                      "name is computed", problems[0])
+
+    def test_a_wrappers_call_with_a_literal_name_is_that_name(self):
+        problems = self.problems({"absl/flags/parse.cc":
+                                  'GetEnvVar("FLAGS_x", value);\n'
+                                  'int n = GetFromEnv("ABSL_N", 0);\n'})
+        self.assertEqual(
+            ["absl/flags/parse.cc:2: reads the setting `env ABSL_N`",
+             "absl/flags/parse.cc:1: reads the setting `env FLAGS_x`"],
+            [p.split(",")[0] for p in problems])
+
+    def test_environ_and_getenv_by_address_are_computed_reads(self):
+        for code in ("for (char **e = environ; *e; ++e) {}\n",
+                     '{ "getenv", (SYSCALL)getenv, 0 },\n'):
+            with self.subTest(code=code):
+                problems = self.problems({"x/a.c": code})
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("x/a.c:1: reads the setting `env * x/a.c`",
+                              problems[0])
+
+    def test_a_duplicate_row_is_reported(self):
+        row = "flag knob | russ, 2026-12-10 | why\n"
+        problems = self.problems(
+            {"dcfs/a.cc": 'ABSL_FLAG(int, knob, 0, "");\n'}, row + row)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("tools/approved_settings.txt: lists `flag knob` 2 times",
+                      problems[0])
+
+    def test_environ_in_dcfs_is_refused(self):
+        for code in ("for (char **e = environ; *e; ++e) {}\n",
+                     "auto f = &getenv;\n"):
+            with self.subTest(code=code):
+                problems = self.problems(
+                    {"dcfs/a.cc": code},
+                    "env * dcfs/a.cc | russ, 2026-12-10 | why\n")
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("dcfs/a.cc:1: reads an environment variable "
+                              "whose name is computed", problems[0])
+
+    def test_environ_aliases_and_proc_environ_in_dcfs_are_refused(self):
+        for code in ("for (char **e = __environ; *e; ++e) {}\n",
+                     "for (char **e = _environ; *e; ++e) {}\n",
+                     'auto fd = open("/proc/self/environ", O_RDONLY);\n'):
+            with self.subTest(code=code):
+                problems = self.problems(
+                    {"dcfs/a.cc": code},
+                    "env * dcfs/a.cc | russ, 2026-12-10 | why\n")
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("dcfs/a.cc:1: reads an environment variable "
+                              "whose name is computed", problems[0])
+
+    def test_a_flags_global_with_qualifiers_is_a_flag(self):
+        for line in ("static bool FLAGS_knob = false;\n",
+                     "const bool FLAGS_knob = false;\n",
+                     "ABSL_CONST_INIT bool FLAGS_knob = false;\n"):
+            with self.subTest(line=line):
+                problems = self.problems({"absl/a.cc": line})
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("reads the setting `flag knob`", problems[0])
+
+    def test_a_statement_that_uses_a_flags_global_defines_nothing(self):
+        self.assertEqual([], self.problems({"absl/a.cc":
+                                            "  return FLAGS_x;\n"
+                                            "  delete FLAGS_y;\n"
+                                            "  throw FLAGS_z;\n"}))
+
+    def test_a_name_that_only_contains_env_is_not_a_read(self):
+        self.assertEqual([], self.problems({"x/a.cc":
+                                            "Envelope e = GetEnvelope(x);\n"
+                                            "ParseFromEnvelope(e);\n"}))
+
+    def test_every_getenv_wrapper_name_is_a_read(self):
+        for call in ("thread_safe_getenv", "__secure_getenv", "osGetenv",
+                     "GetEnv", "GetEnvVar", "GetFromEnv"):
+            with self.subTest(call=call):
+                problems = self.problems(
+                    {"x/a.cc": 'auto v = %s("KNOB");\n' % call})
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("reads the setting `env KNOB`", problems[0])
+
+    def test_the_fixture_library_fails_against_the_real_list(self):
+        # The Bazel fixture (tools/approved_settings_fixture.cc), collected
+        # by tools/shipped_sources.bzl as the shipped binaries are: its flag
+        # and its environment variable are not on the real list.
+        sources = repo_shape.shipped_sources(REAL["settings_fixture"])
+        self.assertIn("tools/approved_settings_fixture.cc",
+                      [display for display, _ in sources])
+        problems = repo_shape.approved_settings(REAL["root"], sources)
+        unlisted = [p for p in problems if ": reads the setting" in p]
+        self.assertEqual(2, len(unlisted), unlisted)
+        self.assertIn("`env DCFS_UNAPPROVED_FIXTURE_ENV`", unlisted[0])
+        self.assertIn("`flag unapproved_fixture_flag`", unlisted[1])
+
+
 class ShellInTheTreeTest(unittest.TestCase):
     """repo_shape.shell_in_the_tree: docs/rules/style/cpp-over-shell.md over
     the whole tree, not only test/qemu/: a new `.sh` file, or a shell shebang
@@ -4923,6 +5176,8 @@ def main():
         if arg.startswith("anchor="):
             REAL["root"] = os.path.dirname(
                 os.path.realpath(arg[len("anchor="):]))
+        elif arg.startswith("settings_fixture="):
+            REAL["settings_fixture"] = arg[len("settings_fixture="):]
         else:
             rest.append(arg)
     unittest.main(argv=[sys.argv[0]] + rest)

@@ -149,6 +149,15 @@ Each function takes the root of a source tree and returns a list of problems
   no longer matches is stale (the list only shrinks). A repository of
   dcfs/shipped_deps.txt, the golden of the shipped binaries' closure, must be
   linked in the first list.
+- approved_settings: every setting the shipped binaries can read (an
+  ABSL_FLAG definition, a getenv or secure_getenv, a `dcfs.` mount option
+  the option parser of dcfs/ takes) in the C and C++ sources
+  //dcfs:shipped_sources lists (the sources of //dcfs:main and
+  //dcfs:main_static and of everything they depend on, Abseil and libfuse
+  among them) has a row in tools/approved_settings.txt, and every row is a
+  setting still read (docs/rules/design/knobless.md). It needs the
+  manifest, so it is not in CHECKS: //tools:repo_shape_test runs it, and
+  the command line with --shipped-sources;
 - python_frozen: no new Python tool (russ, 2026-10-25): a tracked .py file
   outside the unmodified carried copies is listed in
   tools/repo_shape_python_files.txt, a module a listed file imports, or a
@@ -2290,6 +2299,245 @@ def approved_binaries(root, tracked=None):
     return problems
 
 
+# ---- approved_settings: every setting a shipped binary reads is approved ----
+
+APPROVED_SETTINGS_LIST = ("tools", "approved_settings.txt")
+SETTINGS_RULE = "docs/rules/design/knobless.md"
+# An Abseil flag definition: ABSL_FLAG(type, name, default, help). The type
+# may hold one level of parentheses or template arguments without a comma.
+ABSL_FLAG_RE = re.compile(r"\bABSL_FLAG\s*\(\s*[^,]+?,\s*(\w+)\s*,")
+# A flag defined as a plain global the flag parser sets: Abseil's usage
+# flags (absl/flags/internal/usage.cc: `bool FLAGS_help = false;`), with any
+# words before its type (`static`, `const`, `ABSL_CONST_INIT`). Group 1 is
+# the first word, which says whether the line declares anything.
+FLAGS_GLOBAL_RE = re.compile(
+    r"^[ \t]*([\w:<>]+)(?:[ \t]+[\w:<>]+)*[ \t]+FLAGS_(\w+)[ \t]*[=;{]",
+    re.MULTILINE)
+# A statement that uses a FLAGS_ global, not a type that declares one.
+NOT_A_TYPE = frozenset({
+    "return", "delete", "throw", "case", "goto", "co_return", "co_yield",
+    "else", "do", "sizeof", "typeid", "new", "not"})
+# A read of the environment: getenv and the functions that wrap it (std::,
+# secure_getenv, __secure_getenv, thread_safe_getenv, SQLite's osGetenv, and
+# a Get...Env or Get...EnvVar such as Abseil's GetEnvVar and GetFromEnv; not
+# GetEnvelope), matched in code with strings blanked. The name is the string
+# literal that follows in the source, if one does, so a wrapper's callers
+# name what they read; the wrapper's own definition reads a computed name.
+GETENV_RE = re.compile(
+    r"\b\w*[gG]etenv\s*\(|\b\w*Get\w*Env(?:Var)?\s*\(")
+# The environment read whole, or getenv taken by address (SQLite's
+# `(SYSCALL)getenv`): reads of computed names.
+# glibc also names it __environ and _environ.
+ENVIRON_RE = re.compile(
+    r"\b_*environ\b|\b(?:__secure_|secure_)?getenv\b(?!\s*\()")
+# The environment read as a file: a string naming a process's environ.
+PROC_ENVIRON_RE = re.compile(r"\"/proc/(?:self|thread-self|\d+)/environ\"")
+STRING_LITERAL_RE = re.compile(r"\s*(\"(?:\\.|[^\"\\\n])*\")")
+# A name the file #defines as a string literal stands for that literal
+# (libfuse: getenv(FUSE_KERN_DEVICE_ENV)).
+NAME_ARGUMENT_RE = re.compile(r"\s*(\w+)\s*\)")
+STRING_DEFINE_RE = re.compile(
+    r"^[ \t]*#[ \t]*define[ \t]+(\w+)[ \t]+\"((?:\\.|[^\"\\\n])*)\"[ \t]*$",
+    re.MULTILINE)
+# The parsers in dcfs/ of what a user or an administrator passes: the
+# `dcfs.<name>` mount options (each `name == "x"` in the body is dcfs.x, and
+# each name in the Abseil flags a mount may set is dcfs.<flag>), and the
+# command lines of the helpers mount(8), umount(8) and fsck(8) run (each
+# `case 'x':`, `flag == 'x'`, `name == "--x"` or `arg == "-x"` is an
+# argument). A rename makes every row of that parser stale, so the check
+# fails rather than misses them.
+MOUNT_OPTION_PARSER = "SplitHelperOptionsImpl"
+MOUNT_OPTION_NAME_RE = re.compile(r"\bname\s*==\s*\"(\w+)\"")
+SETTABLE_FLAGS_RE = re.compile(r"\bkSettableFlags\[\]\s*=\s*\{([^}]*)\}")
+ARGUMENT_PARSERS = {
+    "ParseHelperArgsImpl": "mount.dcfs",
+    "ParseUmountArgs": "umount.fuse.dcfs",
+    "ParseFsckArgs": "fsck.dcfs",
+}
+SHORT_ARGUMENT_RE = re.compile(
+    r"\bcase\s*'(\w)'\s*:|\bflag\s*==\s*'(\w)'")
+LONG_ARGUMENT_RE = re.compile(r"\b(?:name|arg)\s*==\s*\"(-[\w-]+)\"")
+PREPROCESSOR_RE = re.compile(r"^[ \t]*#(?:[^\n]*\\\n)*[^\n]*", re.MULTILINE)
+
+
+def without_comments(text):
+    """C and C++ text with comments blanked (newlines kept); strings stay."""
+    return COMMENT_OR_STRING_RE.sub(
+        lambda m: m.group(0) if m.group(0)[0] in "\"'" else blanked(m), text)
+
+
+def body_after(code, start):
+    """The span of the brace block that follows offset `start` in `code`
+    (strings and comments blanked), or None."""
+    open_at = code.find("{", start)
+    if open_at < 0:
+        return None
+    depth = 0
+    for pos in range(open_at, len(code)):
+        if code[pos] == "{":
+            depth += 1
+        elif code[pos] == "}":
+            depth -= 1
+            if depth == 0:
+                return open_at, pos
+    return None
+
+
+def parser_bodies(blank, name):
+    """The spans of the bodies of the definitions of function `name` in
+    `blank` (C++ with strings and comments blanked); a declaration or a call
+    has a `;` before its next brace, so it is skipped."""
+    spans = []
+    for match in re.finditer(r"\b%s\s*\(" % name, blank):
+        span = body_after(blank, match.end())
+        if span is not None and ";" not in blank[match.end():span[0]]:
+            spans.append(span)
+    return spans
+
+
+def setting_sites(path, text):
+    """[(setting, line, computed)] of the settings one C or C++ source
+    reads: `flag NAME` for an ABSL_FLAG definition (not the macro's own
+    #define) or a FLAGS_NAME global, `env NAME` for a getenv (or a call of a
+    wrapper) of a literal name or of a name the file #defines as one, `env *
+    PATH` for one whose name is computed, for environ and for getenv taken
+    by address, `option dcfs.NAME` for a mount option and `arg PROGRAM -X`
+    for a helper's argument, as the parsers in dcfs/ take them. `computed`
+    is True for a read under dcfs/ whose name no row can name: a getenv of
+    a computed name, environ (or __environ, _environ), getenv taken by
+    address and a string naming /proc/PID/environ."""
+    code = without_comments(text)
+    blank = code_only(text)
+
+    def line_of(offset):
+        return code.count("\n", 0, offset) + 1
+
+    sites = []
+    no_directives = PREPROCESSOR_RE.sub(blanked, blank)
+    for match in ABSL_FLAG_RE.finditer(no_directives):
+        sites.append(("flag " + match.group(1), line_of(match.start()), False))
+    for match in FLAGS_GLOBAL_RE.finditer(no_directives):
+        if match.group(1) not in NOT_A_TYPE:
+            sites.append(("flag " + match.group(2), line_of(match.start(2)),
+                          False))
+    defines = dict(STRING_DEFINE_RE.findall(code))
+    for match in GETENV_RE.finditer(blank):
+        literal = STRING_LITERAL_RE.match(code, match.end())
+        macro = NAME_ARGUMENT_RE.match(code, match.end())
+        if literal:
+            sites.append(("env " + literal.group(1)[1:-1],
+                          line_of(match.start()), False))
+        elif macro and macro.group(1) in defines:
+            sites.append(("env " + defines[macro.group(1)],
+                          line_of(match.start()), False))
+        else:
+            sites.append(("env * " + path, line_of(match.start()), True))
+    whole = path.startswith("dcfs/")
+    for match in ENVIRON_RE.finditer(blank):
+        sites.append(("env * " + path, line_of(match.start()), whole))
+    if not path.startswith("dcfs/"):
+        return sites
+    if whole:
+        for match in PROC_ENVIRON_RE.finditer(code):
+            sites.append(("env * " + path, line_of(match.start()), True))
+    for span in parser_bodies(blank, MOUNT_OPTION_PARSER):
+        for name in MOUNT_OPTION_NAME_RE.finditer(code, span[0], span[1]):
+            sites.append(("option dcfs." + name.group(1),
+                          line_of(name.start()), False))
+    for match in SETTABLE_FLAGS_RE.finditer(code):
+        for name in re.finditer(r"\"(\w+)\"", match.group(1)):
+            sites.append(("option dcfs." + name.group(1),
+                          line_of(match.start(1) + name.start()), False))
+    for parser, program in ARGUMENT_PARSERS.items():
+        for span in parser_bodies(blank, parser):
+            for match in SHORT_ARGUMENT_RE.finditer(code, span[0], span[1]):
+                sites.append(("arg %s -%s" % (
+                    program, match.group(1) or match.group(2)),
+                    line_of(match.start()), False))
+            for match in LONG_ARGUMENT_RE.finditer(code, span[0], span[1]):
+                sites.append(("arg %s %s" % (program, match.group(1)),
+                              line_of(match.start()), False))
+    return sites
+
+
+def shipped_sources(manifest):
+    """[(display path, path to read)] of a manifest written by
+    tools/shipped_sources.bzl, read from the runfiles directory the
+    manifest's paths are relative to (an external repository's are under
+    `../`, shown without it)."""
+    with open(manifest, encoding="utf-8") as f:
+        paths = [line.strip() for line in f if line.strip()]
+    return [(p[3:] if p.startswith("../") else p, p) for p in paths]
+
+
+def approved_settings(root, sources):
+    """Every setting the shipped binaries can read (setting_sites over
+    `sources`, the C and C++ files //dcfs:shipped_sources lists) has a row
+    in tools/approved_settings.txt (setting | approver and date | reason),
+    and every row names a setting that is still read
+    (docs/rules/design/knobless.md: a setting exists only with russ's
+    approval). Not seen: a libfuse option passed through dcfs.fuse_opt (the
+    option row is dcfs.fuse_opt itself), a file dcfs reads, a flag defined
+    other than by ABSL_FLAG or as a FLAGS_ global, a name a
+    wrapper's caller passes other than as a literal, and the C library
+    linked into //dcfs:main_static, which is not among the sources: glibc
+    reads GLIBC_TUNABLES, the MALLOC_ variables, TZ, LOCPATH, the LC_ and
+    LD_ variables and others itself. A row listed twice is reported. A
+    read of a computed name under dcfs/ is refused whatever the list says:
+    dcfs reads each setting by its name, so that its row names it."""
+    found = {}
+    list_path = "/".join(APPROVED_SETTINGS_LIST)
+    problems = []
+    for display, path in sources:
+        if not path.endswith((".c", ".cc", ".cpp", ".h", ".hpp", ".inc")):
+            continue
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        for setting, line, computed in setting_sites(display, text):
+            found.setdefault(setting, "%s:%d" % (display, line))
+            if computed and display.startswith("dcfs/"):
+                problems.append(problem(
+                    "%s:%d" % (display, line),
+                    "reads an environment variable whose name is computed, "
+                    "which no row of %s can name" % list_path,
+                    "read it by a literal name and list that name",
+                    SETTINGS_RULE))
+    rows = table_rows(root, APPROVED_SETTINGS_LIST)
+    counts = {}
+    for row in rows:
+        counts[row[0]] = counts.get(row[0], 0) + 1
+    for setting in sorted(s for s, n in counts.items() if n > 1):
+        problems.append(problem(
+            list_path,
+            "lists `%s` %d times" % (setting, counts[setting]),
+            "keep one row for it",
+            SETTINGS_RULE))
+    for row in rows:
+        if len(row) < 3 or not all(row[:3]):
+            problems.append(problem(
+                row[0],
+                "has a row in %s without three non-empty fields (setting | "
+                "approver and date | reason)" % list_path,
+                "write all three fields of its row in %s" % list_path,
+                SETTINGS_RULE))
+    listed = {row[0] for row in rows}
+    for setting in sorted(set(found) - listed):
+        problems.append(problem(
+            found[setting],
+            "reads the setting `%s`, which %s does not list" % (
+                setting, list_path),
+            "decide it from what dcfs observes instead, or ask russ to "
+            "approve the setting and add its row to %s" % list_path,
+            SETTINGS_RULE))
+    for setting in sorted(listed - set(found)):
+        problems.append(problem(
+            list_path,
+            "lists `%s`, which no shipped source reads" % setting,
+            "remove its row from %s" % list_path,
+            SETTINGS_RULE))
+    return problems
+
+
 CARRIED_ANCHOR = "docs/rules/style/carried-third-party.md"
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
 MANIFEST_PATH = "/".join(CARRIED_MANIFEST)
@@ -4256,8 +4504,16 @@ def main(argv):
     parser = argparse.ArgumentParser(prog="repo_shape")
     parser.add_argument("root", nargs="?", default=os.path.dirname(
         os.path.dirname(os.path.realpath(__file__))))
+    parser.add_argument(
+        "--shipped-sources", metavar="MANIFEST",
+        help="also run approved_settings over the sources this manifest "
+        "(bazel-bin/dcfs/shipped_sources.txt) lists, read from the current "
+        "directory: run it from bazel-bin/dcfs/shipped_sources.runfiles/_main")
     args = parser.parse_args(argv[1:])
     problems = all_problems(args.root)
+    if args.shipped_sources:
+        problems += approved_settings(
+            args.root, shipped_sources(args.shipped_sources))
     for message in problems:
         print(message)
     return 1 if problems else 0

@@ -5,7 +5,9 @@ The tree is found through the real path of MODULE.bazel (a symlink into the
 workspace). Bazel cannot declare "every directory of third_party" as inputs,
 so the target is tagged `external` (never served from the test cache).
 
-argv: anchor=<MODULE.bazel>.
+argv: anchor=<MODULE.bazel> shipped_sources=<//dcfs:shipped_sources>. The
+second is the manifest of the shipped binaries' C and C++ sources, which
+approved_settings reads (from the runfiles, so the test is run from there).
 """
 
 import os
@@ -25,6 +27,12 @@ class RepoShapeTest(unittest.TestCase):
                 problems = check(ROOT["root"])
                 self.assertEqual([], problems)
 
+    def test_every_setting_is_approved(self):
+        sources = repo_shape.shipped_sources(ROOT["shipped_sources"])
+        self.assertTrue(sources)
+        self.assertEqual(
+            [], repo_shape.approved_settings(ROOT["root"], sources))
+
 
 def main():
     rest = []
@@ -32,6 +40,8 @@ def main():
         if arg.startswith("anchor="):
             ROOT["root"] = os.path.dirname(
                 os.path.realpath(arg[len("anchor="):]))
+        elif arg.startswith("shipped_sources="):
+            ROOT["shipped_sources"] = arg[len("shipped_sources="):]
         else:
             rest.append(arg)
     unittest.main(argv=[sys.argv[0]] + rest)

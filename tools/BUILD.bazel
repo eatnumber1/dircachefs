@@ -8,6 +8,7 @@ load("@rules_python//python:py_test.bzl", "py_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//tools:first_party_objects.bzl", "linked_objects")
+load("//tools:shipped_sources.bzl", "shipped_sources")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:test_roots.bzl", "TEST_ROOTS")
 
@@ -627,6 +628,22 @@ py_library(
     ],
 )
 
+# Known-bad input of the approved_settings self-check: an Abseil flag and an
+# environment variable tools/approved_settings.txt does not list, collected
+# the way //dcfs:shipped_sources collects the shipped binaries' sources.
+cc_library(
+    name = "approved_settings_fixture",
+    testonly = True,
+    srcs = ["approved_settings_fixture.cc"],
+    deps = ["@absl//absl/flags:flag"],
+)
+
+shipped_sources(
+    name = "approved_settings_fixture_sources",
+    testonly = True,
+    binaries = [":approved_settings_fixture"],
+)
+
 # Every check in repo_shape.CHECKS is clean over the real source tree (the
 # list `python3 -I tools/repo_shape.py` prints the problems of). It walks the
 # tree (found through MODULE.bazel's symlink): Bazel cannot declare "every
@@ -641,8 +658,14 @@ py_test(
     # repo_shape.py).
     timeout = "moderate",
     srcs = ["repo_shape_test.py"],
-    args = ["anchor=$(location //:MODULE.bazel)"],
-    data = ["//:MODULE.bazel"],
+    args = [
+        "anchor=$(location //:MODULE.bazel)",
+        "shipped_sources=$(rootpath //dcfs:shipped_sources)",
+    ],
+    data = [
+        "//:MODULE.bazel",
+        "//dcfs:shipped_sources",
+    ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     tags = [
         "external",
@@ -666,8 +689,14 @@ py_test(
     # (TEST_TIMEOUT_SECONDS in repo_shape.py).
     timeout = "moderate",
     srcs = ["repo_shape_self_check_test.py"],
-    args = ["anchor=$(location //:MODULE.bazel)"],
-    data = ["//:MODULE.bazel"],
+    args = [
+        "anchor=$(location //:MODULE.bazel)",
+        "settings_fixture=$(rootpath :approved_settings_fixture_sources)",
+    ],
+    data = [
+        "//:MODULE.bazel",
+        ":approved_settings_fixture_sources",
+    ],
     deps = [":repo_shape_lib"],
     tags = [
         "external",
