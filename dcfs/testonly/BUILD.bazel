@@ -17,6 +17,7 @@ cc_library(
     visibility = [
         "//dcfs:__pkg__",
         "//test/qemu:__pkg__",
+        "//third_party/pynfs:__pkg__",
         "//tools:__pkg__",
     ],
     deps = [
@@ -99,6 +100,7 @@ cc_library(
         "//bench:__pkg__",
         "//dcfs:__pkg__",
         "//test/qemu:__pkg__",
+        "//third_party/pynfs:__pkg__",
         "//tools:__pkg__",
         "//tools/agents:__pkg__",
     ],
@@ -113,12 +115,27 @@ cc_library(
     ],
 )
 
+# The error severity lines of a daemon's log, for the tests and the guest
+# runners that fail on any.
+cc_library(
+    name = "error_lines",
+    hdrs = ["error_lines.h"],
+    visibility = [
+        "//test/qemu:__pkg__",
+        "//third_party/pynfs:__pkg__",
+    ],
+    deps = ["@absl//absl/strings"],
+)
+
 # Running a command from a test, over the syscalls:: wrappers (no shell).
 cc_library(
     name = "process",
     srcs = ["process.cc"],
     hdrs = ["process.h"],
-    visibility = ["//test/qemu:__pkg__"],
+    visibility = [
+        "//test/qemu:__pkg__",
+        "//third_party/pynfs:__pkg__",
+    ],
     deps = [
         ":files",
         "//dcfs:ret_check",

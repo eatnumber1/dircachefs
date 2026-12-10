@@ -29,6 +29,7 @@ with the snapshot pin in MODULE.bazel.
 
 usage: mkrootfs.py --flat TAR --out IMAGE --size 768M --mke2fs PROG
            --debugfs PROG --mke2fs-conf FILE --source-date-epoch SECONDS
+           [--tree DEST=PREFIX PATH... ...]
 """
 
 import argparse
@@ -218,6 +219,46 @@ def add_fixups(tree):
             tree.add(path, 'dir', 0o755, 0, 0, 0)
 
 
+def add_tree(tree, spec, epoch):
+    """Lays a tree of host files into the image, root-owned.
+
+    A --tree argument is `DEST=PREFIX PATH...`: each PATH lands at DEST with
+    PREFIX stripped off its front (the Bazel external-repository prefix of
+    the files $(locations) passes; empty for files of this repository, whose
+    basename is then the whole in-image name). The pynfs suite's tree and
+    the runner binary arrive this way (third_party/pynfs/README.md).
+
+    Args:
+        tree: the Tree the image is assembled in; each file is added to it.
+        spec: the --tree argument's items, `DEST=PREFIX` first and then the
+            PATHs.
+        epoch: --source-date-epoch, the mtime every added file gets.
+
+    Raises:
+        RootfsError: a spec without '=', a PATH the prefix does not name, a
+            stripped name that escapes DEST, or an unreadable PATH.
+    """
+    if '=' not in spec[0]:
+        raise RootfsError(f'--tree {spec[0]!r}: the first item is DEST=PREFIX')
+    dest, prefix = spec[0].split('=', 1)
+    dest = dest.strip('/')
+    for path in spec[1:]:
+        if prefix and not path.startswith(prefix):
+            raise RootfsError(f'--tree: {path} does not start with {prefix!r}')
+        rel = path[len(prefix):] if prefix else os.path.basename(path)
+        rel = rel.strip('/')
+        if not rel or rel.startswith('..') or '/../' in rel:
+            raise RootfsError(f'--tree: {path} strips to an unsafe name')
+        in_image = f'{dest}/{rel}' if dest else rel
+        try:
+            with open(path, 'rb') as f:
+                data = f.read()
+            mode = stat.S_IMODE(os.stat(path).st_mode) & 0o777
+        except OSError as e:
+            raise RootfsError(f'--tree: cannot read {path}: {e}') from e
+        tree.add(in_image, 'file', mode, 0, 0, epoch, data=data)
+
+
 def _quote(path):
     try:
         path.encode('utf-8')
@@ -269,6 +310,8 @@ def build(args):
         tree = Tree(root)
         unpack(args.flat, tree, args.source_date_epoch)
         add_fixups(tree)
+        for spec in args.tree or []:
+            add_tree(tree, spec, args.source_date_epoch)
         # After the fixups: they add entries to directories the tar dated.
         tree.set_directory_times()
         image = os.path.join(work, 'rootfs.ext4')
@@ -311,6 +354,12 @@ def main(argv):
     parser.add_argument('--skip-ownership', action='store_true',
                         help='for the test of the test: leave the ownership '
                         'step out')
+    parser.add_argument('--tree', action='append', nargs='+', metavar=(
+        'DEST=PREFIX', 'PATH'),
+        help='lay each PATH into the image at DEST, with PREFIX stripped '
+        'off its front (the Bazel external-repository prefix of the files '
+        '$(locations) passes; empty for files of this repository, whose '
+        'basename is then the whole in-image name)')
     args = parser.parse_args(argv)
     try:
         build(args)

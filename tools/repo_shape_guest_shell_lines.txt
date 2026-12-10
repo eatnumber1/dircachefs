@@ -70,6 +70,7 @@ test/qemu/guest/pjdfstest_rename.sh 2
 test/qemu/guest/pjdfstest_rest.sh 2
 test/qemu/guest/pmu.sh 37
 test/qemu/guest/power.sh 169
+test/qemu/guest/pynfs.sh 5
 test/qemu/guest/quiet_kernel.sh 55
 test/qemu/guest/ram_disks.sh 98
 test/qemu/guest/ram_disks_lib.sh 47

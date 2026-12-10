@@ -36,6 +36,7 @@
     "llvm-raw": {"purl": "pkg:github/llvm/llvm-project", "kind": "code", "version": "url:/llvmorg-([0-9.]+)/"},
     "ltp": {"purl": "pkg:github/linux-test-project/ltp", "kind": "tool", "version": "strip_prefix"},
     "pjdfstest": {"purl": "pkg:github/pjd/pjdfstest", "kind": "tool", "version": "strip_prefix"},
+    "pynfs": {"purl": "pkg:github/linux-nfs/pynfs", "kind": "tool", "version": "strip_prefix"},
     "xfstests": {"purl": "pkg:github/kdave/xfstests", "kind": "tool", "version": "strip_prefix"},
     "sqlite_src": {"purl": "pkg:github/sqlite/sqlite", "kind": "tool", "version": "url:/sqlite-src-([0-9]+)\\.zip"},
     "tcl": {"purl": "pkg:github/tcltk/tcl", "kind": "tool", "version": "url:/tcl([0-9.]+)-src\\.tar\\.gz"},

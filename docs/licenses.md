@@ -37,15 +37,15 @@ the wording quoted.
   tool), and 5 **unverified** because they are resolved but never fetched
   (boringssl, jq.bzl, libpfm, stardoc, tcmalloc). 19 are build-only, 2 are
   test or benchmark only, 5 are not fetched.
-- **16 other pinned downloads and tools:** 7 build tools (LLVM release,
+- **17 other pinned downloads and tools:** 7 build tools (LLVM release,
   the toolchain's runtime `.deb`s, Python, bazel_lib's tool binaries, uv,
-  pandoc, Google's style guides) and 9 test or developer tools and images
-  (JDK for TLC, act, pjdfstest, xfstests, SibylFS's checker, test suite and
-  model source, the two TLA+ jars, the Debian cloud image).
+  pandoc, Google's style guides) and 10 test or developer tools and images
+  (JDK for TLC, act, pjdfstest, pynfs, xfstests, SibylFS's checker, test
+  suite and model source, the two TLA+ jars, the Debian cloud image).
 - **Two package sets for the test guests:** 78 Alpine origin packages (40
   carry a GPL term, 13 are LGPL only, 24 permissive only, 1 offers GPL or a
-  permissive licence) and 149 Debian `.deb`s (131 on disk, 127 with a
-  copyright file: 90 distinct files, 41 GPL, 12 LGPL, 37 permissive by
+  permissive licence) and 150 Debian `.deb`s (132 on disk, 128 with a
+  copyright file: 91 distinct files, 41 GPL, 12 LGPL, 38 permissive by
   `Files: *`; 22 unread).
 - **7 CI inputs:** the four `actions/*` (MIT), osv-scanner's action and
   Bazelisk (Apache-2.0), the runner images (unverified).
@@ -154,6 +154,7 @@ licence file was read there.
 | act | 0.2.89 | MIT | `external/+http_archive+act/LICENSE` | developer machine only (runs CI in Docker) |
 | pjdfstest | 85a8aea9e6 | BSD-2-Clause | `COPYING`: "License for all regression tests available with pjdfstest ... Redistribution and use in source and binary forms, with or without modification, are permitted provided that ... 1. ... 2. ..." (two clauses) | test program run in the guests, built from the fetched source |
 | LTP | 20260930 | GPL-2.0 | `COPYING`: "GNU GENERAL PUBLIC LICENSE Version 2, June 1991" | test-only library and lock-case programs run in the guests, built from the fetched source; never distributed or linked into a shipped binary |
+| pynfs | pynfs-0.5 | GPL-2.0 (`COPYING`: "This project as a whole is available under the terms of version 2 of the GNU General Public License as published by the Free Software Foundation", no "or later"; the same file names bundled PLY as LGPL-2.1-or-later and the `.x` files a simplified BSD licence, but PLY is not in the tarball: `xdr/xdrgen.py` imports it, and nothing of it is fetched by this pin -- the runner takes it from the distribution's python3-ply package in the guest) | `external/+http_archive+pynfs/COPYING` | test suite run in the guests (the differential runner, `third_party/pynfs/README.md`); never distributed |
 | SibylFS checker (`fs_test_check`, `fs_test_posix`: the prebuilt binaries of release 2015-10-05 of `sibylfs_binaries`) | 2015-10-05 | the code is ISC (`LICENSE.txt` of `sibylfs_src`: "Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies."); the binaries statically link OCaml's runtime (LGPL-2 with a static-linking exception), Lem's library (BSD-3-Clause; `pmap`, `pset`: LGPL-2), Sexplib (Apache-2.0), ctypes (MIT), `sha`, `unix-fcntl`, `unix-errno` (ISC) and `fd-send-recv` (LGPL-2.1 with the exception). **The distribution of the binaries states no licence**: no licence file in the repository or the archive | `third_party/sibylfs/README.md` has each source; read from the upstream repositories, the libraries by `nm` of the binaries, their versions unknown | test program run in the guests (differential oracle, step 12.18b); fetched by Bazel, never vendored, never in a release artifact. russ ruled (2026-10-17) that test-only use is fine and that caches are not redistribution |
 | SibylFS test suite (`sibylfs_test_suite` at 14f8150: 21,070 scripts, a tarball) | 14f81504ca | **no licence stated** anywhere in the repository or the archive (README.md and `test-suite/` only; GitHub's licence API answers 404; no file contains "copyright" or "licen[cs]e"): all rights reserved by default. The scripts come from the generator `tgen` of `sibylfs_src` (ISC) and from hand-written scripts of the same authors, which nothing says | `third_party/sibylfs/README.md` | test input run in the guests, never vendored, never in a release artifact. russ ruled (2026-10-17) that test-only use of the unlicensed suite is fine and that caches are not redistribution |
 | SibylFS model source (`sibylfs_src` at 30675bc3b: the Lem files of the model) | 30675bc3b9 | ISC (`LICENSE.txt` at the pin, read 2026-11-09; the same text as the checker's row); `fs_spec/src/posix/` holds copies of POSIX.1-2013 text, The Open Group's, not covered by it | `third_party/sibylfs/README.md`; `docs/plan/notes/ideal-tla-sources-2026-11-09.md` section 1 | a reading reference for `formal/Ideal.tla`, fetched by Bazel, built by nothing, never vendored, never in a release artifact; russ ruled (2026-11-09) that `Ideal.tla` cites it without carrying its notice and quotes no Lem text |
@@ -258,8 +259,8 @@ closure show the index's newer licence field for the same reason).
 | zlib | 1.3.2-r1 | Zlib | fstools, qemu, qemu-img, strace, xfstests-tools |
 | zstd | 1.5.7-r2 | BSD-3-Clause OR GPL-2.0-or-later | fstools, qemu, qemu-img, strace, xfstests-tools |
 
-Debian (the NFS rootfs, `third_party/debian/debs.lock`: 149 `.deb`s of
-bookworm; 131 were on disk to read, grouped here by identical `copyright`
+Debian (the NFS rootfs, `third_party/debian/debs.lock`: 150 `.deb`s of
+bookworm; 132 were on disk to read, grouped here by identical `copyright`
 file). The licences are the `License:` fields of each package's DEP-5 file;
 `Files: *` is the licence the package states for the bulk, "others" are
 the other licences the file names (a sample).
@@ -346,6 +347,7 @@ the other licences the file names (a sample).
 | media-types | ad-hoc |  |
 | netbase | GPL-2 |  |
 | passwd | BSD-3-clause | GPL-1; GPL-2+; public-domain |
+| python3-ply | BSD-3-clause |  |
 | quota | free-form file naming: GNU General Public License, BSD |  |
 | rpcbind | BSD-3-Clause | MIT; PERMISSIVE; GPL-2.0+; BSD-4-clause; BSD-4-Clause |
 | sensible-utils | GPL-2+ | All-permissive; configure; installsh |
@@ -359,7 +361,7 @@ the other licences the file names (a sample).
 
 Not read: 4 packages had no `copyright` file of their own (libgcc-s1,
 libstdc++6, libncursesw6, libpython3.11-stdlib: they point at their source
-package's directory) and 18 of the 149 `.deb`s were not fetched by the build
+package's directory) and 18 of the 150 `.deb`s were not fetched by the build
 into this output base, so not read (libevent-core, libexpat1,
 libfile-find-rule-perl, libgcrypt20, libgnutls30, libgssapi-krb5-2, libicu72,
 libk5crypto3, libkrb5-3, libkrb5support0, liblzma5, libpcre2-8-0, libperl5.36,

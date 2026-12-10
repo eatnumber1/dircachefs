@@ -1,0 +1,199 @@
+# The pynfs locking tests the differential asks for when the runner is given
+# no arguments. Format: one pynfs test code per line, each followed by a
+# "# why" line saying what it asserts; blank lines and every line starting
+# with '#' are skipped (pynfs_tests.cc:ParsePynfsTestList). A
+# code the runner's two suites both know (REBT1) runs in both; the map in
+# README.md names the suite per row. LOCK*, LKT*, LKU*, RLOWN* and OPEN16
+# are nfs4.0/servertests; RECC* are nfs4.1/server41tests; REBT1 is both and
+# REBT3, REBT10 and REBT11 are nfs4.0.
+LOCK1
+# testFile: a lock on an open file is taken and LOCKT sees it denied.
+LOCKHELD
+# testClose: closing a file with a lock releases the lock
+# (or LOCKS_HELD/UNSUPPORTED).
+LOCK3
+# testExistingFile: a file opened without create can be locked.
+LOCKRNG
+# test32bitRange: a lock range beyond 32 bits is handled
+# (BAD_RANGE/UNSUPPORTED tolerated).
+LOCKMRG
+# testOverlap: two overlapping LOCKs from one owner merge to (25, 100),
+# seen by LOCKT.
+LOCKCHGD
+# testDowngrade: an atomic write-to-read downgrade leaves the lock READ_LT.
+LOCKCHGU
+# testUpgrade: an atomic read-to-write upgrade leaves the lock WRITE_LT.
+LOCK4
+# testMode: a write lock on a read-only open is OK (WARNING) or OPENMODE.
+LOCK5
+# testZeroLen: LOCK with length 0 is INVAL.
+LOCK6
+# testLenTooLong: LOCK with offset + len overflowing u64 is INVAL.
+LOCK7
+# testNoFh: LOCK with no current filehandle is NOFILEHANDLE.
+LOCK8a
+# testBadLockSeqid: LOCK with a wrong lockseqid is BAD_SEQID.
+LOCK8b
+# testBadOpenSeqid: LOCK with a wrong openseqid is BAD_SEQID.
+LOCK8c
+# testNonzeroLockSeqid: a new lockowner with lockseqid 1 is BAD_SEQID
+# (OK is WARNING).
+LOCK9a
+# testOldLockStateid: LOCK with an outdated lock stateid is OLD_STATEID
+# (BAD_STATEID WARNING).
+LOCK9b
+# testOldOpenStateid: LOCK with an outdated open stateid is OLD_STATEID.
+LOCK9c
+# testOldOpenStateid2: a stateid made old by a second open is OLD_STATEID
+# (BAD_STATEID WARNING).
+LOCK10
+# testStaleClientid: LOCK with a bogus clientid is STALE_CLIENTID or
+# BAD_STATEID.
+LOCK11
+# testBadStateid: LOCK with the all-zero stateid is exactly BAD_STATEID.
+LOCK12a
+# testStaleLockStateid: LOCK with a stale lock stateid is STALE_STATEID
+# (BAD/OLD WARNING).
+LOCK12b
+# testStaleOpenStateid: LOCK with a stale open stateid is STALE_STATEID
+# (BAD/OLD WARNING).
+LOCK13
+# testTimedoutGrabLock: a client's locks are released when its lease expires
+# while another renews.
+LOCK14
+# testGrabLock1: a second open-owner is denied a read lock while a write lock
+# stands, then gets it.
+LOCK15
+# testGrabLock2: the same denial across two client records.
+LOCK16
+# testReadLocks1: two open-owners share read locks; one cannot then take a
+# write lock.
+LOCK17
+# testReadLocks2: two clients share read locks; one cannot then take a
+# write lock.
+LOCK18
+# testFairness: a blocking LOCK queues and a third owner cannot steal it
+# (steal is WARNING).
+# Currently tests nothing: pynfs str+bytes TypeError, row F1316
+# (baseline.txt).
+LOCK19
+# testBlockPoll: a queued blocking lock is re-polled DENIED four times, then
+# granted after the unlock.
+# Currently tests nothing: pynfs str+bytes TypeError, row F1316
+# (baseline.txt).
+LOCK20
+# testBlockTimeout: a queued blocking lock is dropped when its owner never
+# renews; owner3 then locks.
+LOCK21
+# testBlockingQueue: five owners queue for one lock and get it in turn
+# (steal is WARNING).
+# Currently tests nothing: pynfs str+bytes TypeError, row F1316
+# (baseline.txt).
+LOCK22
+# testLongPoll: a queued blocking lock survives timely renewal and is granted
+# after the unlock.
+# Currently tests nothing: pynfs str+bytes TypeError, row F1316
+# (baseline.txt).
+LOCK23
+# testOpenDowngradeLock: runs LOCK and OPEN_DOWNGRADE unchecked; only its two
+# opens are asserted.
+LOCK24
+# testOpenUpgradeLock: READ lock, then after open, unlock and downgrade, a
+# WRITE lock succeeds.
+LKT1
+# testUnlockedFile: LOCKT on an unlocked file is OK with no denied lock.
+LKT2a
+# testLink: LOCKT on a symlink is INVAL or SYMLINK.
+LKT2b
+# testBlock: LOCKT on a block device is INVAL.
+LKT2c
+# testChar: LOCKT on a character device is INVAL.
+LKT2d
+# testDir: LOCKT on a directory is ISDIR.
+LKT2f
+# testFifo: LOCKT on a FIFO is INVAL.
+LKT2s
+# testSocket: LOCKT on a socket is INVAL.
+LKT3
+# testPartialLockedFile1: the unlocked part of a partially locked file is
+# unlocked.
+LKT4
+# testPartialLockedFile2: the locked part of a partially locked file is denied.
+LKT5
+# test32bitRange: LOCKT ranges beyond 32 bits (BAD_RANGE/UNSUPPORTED tolerated).
+LKTOVER
+# testOverlap: an own exactly-matching lock is OK; an overlapping own lock is
+# OK or LOCK_RANGE.
+LKT6
+# testZeroLen: LOCKT with length 0 is INVAL.
+LKT7
+# testLenTooLong: LOCKT with offset + len overflowing u64 is INVAL.
+LKT8
+# testNoFh: LOCKT with no current filehandle is NOFILEHANDLE.
+LKT9
+# testStaleClientid: LOCKT with a bogus clientid is exactly STALE_CLIENTID.
+LKU1
+# testFile: LOCKU releases a held lock and LOCKT stops seeing it.
+LKUNONE
+# testUnlocked: LOCKU of a range no lock covers is OK
+# (LOCK_RANGE is UNSUPPORTED).
+LKUSPLIT
+# testSplit: LOCKU inside a locked range splits it
+# (OK, or LOCK_RANGE is UNSUPPORTED).
+LKUOVER
+# testOverlap: LOCKU overlapping a locked range is OK
+# (LOCK_RANGE is a hard FAILURE).
+LKU2
+# test32bitRange: a 48-bit-long LOCKU of a whole-file lock is OK
+# (BAD_RANGE/LOCK_RANGE fail).
+LKU3
+# testZeroLen: LOCKU with length 0 is INVAL.
+LKU4
+# testLenTooLong: LOCKU with offset + len overflowing u64 is INVAL.
+LKU5
+# testNoFh: LOCKU with no current filehandle is NOFILEHANDLE.
+LKU6
+# testBadLockSeqid: LOCKU with a wrong lockseqid is BAD_SEQID.
+LKU6b
+# testBadLockSeqid2: LOCKU with lockseqid 0 after a relock is BAD_SEQID.
+LKU7
+# testOldLockStateid: LOCKU with an outdated lock stateid is OLD_STATEID
+# (BAD_STATEID WARNING).
+LKU8
+# testBadLockStateid: LOCKU with the all-zero stateid is BAD_STATEID.
+LKU9
+# testStaleLockStateid: LOCKU with a stale lock stateid is STALE_STATEID
+# (BAD/OLD WARNING).
+LKU10
+# testTimedoutUnlock: LOCKU after the lock's client lease expired is
+# EXPIRED or OK.
+RLOWN1
+# testFile: a lockowner with no locks left is released.
+RLOWN2
+# testFile2: a lockowner is released after its file is removed.
+RLOWN3
+# testLocksHeld: RELEASE_LOCKOWNER with a lock still held is LOCKS_HELD, and
+# works after the unlock.
+OPEN16
+# testClaimPrev: CLAIM_PREVIOUS outside the grace period is RECLAIM_BAD or
+# NO_GRACE.
+RECC1
+# testSupported: RECLAIM_COMPLETE with rca_one_fs TRUE, then FALSE, both OK.
+RECC2
+# testReclaimAfterRECC: a reclaim OPEN after RECLAIM_COMPLETE is NO_GRACE
+# (RECLAIM_CONFLICT WARNING).
+RECC3
+# testOpenBeforeRECC: a non-reclaim create before RECLAIM_COMPLETE is GRACE.
+RECC4
+# testDoubleRECC: a second RECLAIM_COMPLETE is COMPLETE_ALREADY.
+REBT1
+# testRebootValid (40 and 41): after the restart the old clientid/session is
+# STALE_CLIENTID and a new one reclaims.
+REBT3
+# testRebootWait (40): a CLAIM_PREVIOUS after the grace period is NO_GRACE.
+REBT10
+# testRebootMultiple (40): two restarts in a row, each reclaim through a new
+# clientid.
+REBT11
+# testGraceSeqid (40): a plain OPEN is GRACE twice during grace and OK after it.
+# Fails identically on both exports, cause not investigated (baseline.txt).

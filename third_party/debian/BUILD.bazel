@@ -16,8 +16,8 @@ load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 
 # @debian is the apt.install dependency_set (MODULE.bazel); :flat is
 # rules_distroless's own `flatten` rule merging every resolved package's
-# data.tar (our 14 explicitly requested packages plus everything they pull
-# in transitively -- 136 packages total as of this pin) into one tar.
+# data.tar (our 22 explicitly requested packages plus everything they pull
+# in transitively -- 150 packages total as of this pin) into one tar.
 #
 # The image is made without privilege by scripts/mkrootfs.py: it unpacks
 # @debian//:flat into a directory (following the tar's own symlinks only
@@ -53,6 +53,51 @@ genrule(
           # mtime. mkrootfs.py fails if a package is newer, so move this
           # with the snapshot pin.
           "--source-date-epoch 1791275242",
+    tools = [
+        ":mkrootfs",
+        "//third_party/e2fsprogs:mke2fs.conf",
+        "@alpine_fstools//:debugfs",
+        "@alpine_fstools//:mke2fs",
+        "@alpine_fstools//:root",
+    ],
+    visibility = ["//test/qemu:__pkg__"],
+)
+
+# The same image with the pinned pynfs tree, the differential runner and the
+# runner's baseline laid under /opt/pynfs (third_party/pynfs/README.md): the
+# guest //test/qemu:pynfs_test chroots into. Everything the first image has,
+# plus those files (the --tree inputs are root-owned; the runner keeps its
+# exec bit); python3 and python3-ply are package set changes, not tree ones.
+genrule(
+    name = "rootfs_pynfs",
+    testonly = 1,
+    srcs = [
+        "@debian//:flat",
+        "@pynfs//:all",
+        "//third_party/pynfs:baseline.txt",
+        "//third_party/pynfs:locking_tests.txt",
+        "//third_party/pynfs:runner",
+    ],
+    outs = ["rootfs-pynfs.ext4"],
+    cmd = "$(location :mkrootfs) --flat $(location @debian//:flat) " +
+          "--out $@ --size 768M " +
+          "--mke2fs $(location @alpine_fstools//:mke2fs) " +
+          "--debugfs $(location @alpine_fstools//:debugfs) " +
+          "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf) " +
+          "--source-date-epoch 1791275242 " +
+          # The whole pinned tree at /opt/pynfs: every $(location) of the
+          # @pynfs filegroup carries the external-repository prefix
+          # external/+http_archive+pynfs/, which --tree strips (the file
+          # external/+http_archive+pynfs/nfs4.0/xdrdef/nfs4.x lands at
+          # /opt/pynfs/nfs4.0/xdrdef/nfs4.x).
+          "--tree /opt/pynfs=external/+http_archive+pynfs/ " +
+          "$(locations @pynfs//:all) " +
+          # This repository's files: an empty prefix names each by its
+          # basename, so all three land directly under /opt/pynfs.
+          "--tree /opt/pynfs/= " +
+          "$(location //third_party/pynfs:baseline.txt) " +
+          "$(location //third_party/pynfs:locking_tests.txt) " +
+          "$(location //third_party/pynfs:runner)",
     tools = [
         ":mkrootfs",
         "//third_party/e2fsprogs:mke2fs.conf",

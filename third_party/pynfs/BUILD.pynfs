@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The Bazel overlay of @pynfs (MODULE.bazel): what the suite's tree makes
+# available. Nothing is built from it here: the differential runner
+# (third_party/pynfs/pynfs_runner.cc) has :all packed into the guest image
+# (//third_party/debian:rootfs_pynfs) and runs xdr/xdrgen.py over the .x
+# files in-guest (its outputs are nfs4_const.py, nfs4_type.py and
+# nfs4_pack.py beside each one, which the repository does not ship).
+
+# The whole pinned tree, the guest image's input.
+filegroup(
+    name = "all",
+    srcs = glob(["**/*"]),
+    # @@// names the main repository from this overlay's context.
+    visibility = ["@@//third_party/debian:__pkg__"],
+)

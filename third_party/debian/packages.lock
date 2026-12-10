@@ -12,6 +12,8 @@ mount 2.38.1-5+deb12u3
 nfs-common 1:2.6.2-4+deb12u1
 nfs-kernel-server 1:2.6.2-4+deb12u1
 procps 2:4.0.2-3
+python3 3.11.2-1+b1
+python3-ply 3.11-5
 quota 4.06-1+b2
 strace 6.1-0.1
 systemd 252.39-1~deb12u2

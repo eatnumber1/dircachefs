@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("//third_party/pynfs:parser_boundary_test.bzl", "parser_boundary_test")
+
+parser_boundary_test(
+    name = "parser_boundary_test",
+    size = "small",
+    timeout = "short",
+)
+
+test_suite(
+    name = "every_test",
+    visibility = ["//tools:__pkg__"],
+)

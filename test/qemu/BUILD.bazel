@@ -2193,6 +2193,50 @@ qemu_test(
     timeout = "moderate",
 )
 
+# Not under the sanitizers, for xfstests.bzl's XFSTESTS_COMPATIBLE's reason:
+# the runner (//third_party/pynfs:runner) is guest software exec'd inside the
+# Debian chroot, where only the image's own glibc exists, and a sanitizer
+# build is dynamic against the toolchain's newer glibc. (bazel coverage is
+# fine: the runner is built without coverage instrumentation, features
+# -coverage at third_party/pynfs/BUILD.bazel, so the coverage build is still
+# fully static.)
+PYNFS_COMPATIBLE = select({
+    "//test/qemu:asan_build": ["@platforms//:incompatible"],
+    "//test/qemu:ubsan_build": ["@platforms//:incompatible"],
+    "//conditions:default": [],
+})
+
+# F1131: pynfs's locking groups against dcfs exported over NFSv4, and
+# against the same backing exported plain, in one guest -- the differential
+# third_party/pynfs/README.md specifies, run by //third_party/pynfs:runner
+# through the thin glue guest/pynfs.sh. The runner's arguments are pynfs
+# codes and flags; this target passes none, so the runner runs the checked-in
+# list third_party/pynfs/locking_tests.txt. One backing (ext4).
+qemu_test(
+    name = "pynfs_test",
+    disks = [
+        ("vdb", "ext4", "256M"),
+    ],
+    guest_script = "guest/pynfs.sh",
+    # nfsd is the server under test (sunrpc comes with it). The suite speaks
+    # the protocol itself; nfsv4 is the kernel client only the runner's
+    # grace-wait probe mount uses, outside the checked path.
+    modules = [
+        "nfsd",
+        "nfsv4",
+    ],
+    rootfs = "//third_party/debian:rootfs_pynfs",
+    # mem is qemu_test's default: the guest's MEM line reports
+    # peak_used=162980 KB, under the default's 256 MiB.
+    # 668.5 s in that run: over large's `long` (900 s) once the factor of
+    # two a loaded host gives (docs/plan/notes/f304-sizing-2026-10-31.md,
+    # "Load") is applied, so enormous and `eternal`.
+    size = "enormous",
+    tags = ["pynfs"],
+    target_compatible_with = PYNFS_COMPATIBLE,
+    timeout = "eternal",
+)
+
 # pjdfstest (step 4.5): POSIX conformance, ~8800 checks
 # (github.com/pjd/pjdfstest) run twice -- through the dcfs mount and
 # directly against the backing filesystem -- and diffed; see
@@ -4354,6 +4398,7 @@ qemu_cc_test(
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:error_lines",
         "//dcfs/testonly:files",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",

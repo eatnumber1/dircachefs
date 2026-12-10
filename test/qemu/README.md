@@ -2343,6 +2343,16 @@ ext4, xfs and btrfs.
   (`nfs-boundary-*`), since dcfs itself never crosses the boundary in the
   first place.
 
+- `pynfs_test` (`guest/pynfs.sh`): F1131 -- the pinned pynfs
+  conformance suite's locking groups run against dcfs exported over
+  loopback NFSv4 and against the same backing exported plain, in one
+  guest, every outcome compared between the two exports (the differential
+  `third_party/pynfs/README.md` specifies; the runner is
+  `//third_party/pynfs:runner`, the map of what each test asserts is in
+  that README). The suite speaks the protocol itself, so there is no
+  kernel NFS client in the checked path at all; the one client mount is
+  the runner's grace wait. One backing (ext4).
+
 The serial console log lands at
 `bazel-testlogs/test/qemu/boot_test/test.outputs/serial.log` (Bazel's
 `TEST_UNDECLARED_OUTPUTS_DIR`), or in the test's `TEST_TMPDIR` if that

@@ -114,6 +114,7 @@ repository:ltp | ltp | linked | lib/ is built as a cc_library and linked into th
 repository:pandoc | - | outside | a host tool
 repository:pfm | - | outside | an empty stub for the libpfm the LLVM overlay names; the llvm_library transition switches it off
 repository:pjdfstest | - | outside | a test suite that runs in the guests
+repository:pynfs | - | outside | a test suite that runs in the guests
 repository:sibylfs_checker | - | outside | a host tool
 repository:sibylfs_src | - | outside | the model's Lem source, read by hand for formal/Ideal.tla
 repository:sibylfs_test_suite | - | outside | test scripts for the guests

@@ -33,6 +33,7 @@
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/error_lines.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -43,6 +44,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::dcfs::testonly::ErrorLines;
 
 // Where the rootfs image (//test/qemu:sqlite_rootfs) is mounted: the
 // testfixture, the test files and Tcl's library are read from there.
@@ -128,25 +130,6 @@ absl::StatusOr<FileRun> RunFile(std::string_view dir, std::string_view file) {
 std::string NativeDir() { return absl::StrCat(TestTmp(), "/native"); }
 std::string ServedDir(std::string_view file) {
   return absl::StrCat(TestTmp(), "/served-", file);
-}
-
-// Whether `line` starts with Abseil's error severity prefix `EMMDD `: the
-// letter, four digits of the month and day, and a space. (guest/rename.sh and
-// guest/rename_observer_test.cc test the letter alone, which a continuation
-// line of a message can also start with.)
-bool HasErrorPrefix(std::string_view line) {
-  if (line.size() < 6 || line[0] != 'E' || line[5] != ' ') return false;
-  return std::all_of(line.begin() + 1, line.begin() + 5,
-                     [](char c) { return c >= '0' && c <= '9'; });
-}
-
-// The lines of the daemon's log that carry the error severity prefix.
-std::vector<std::string> ErrorLines(std::string_view log) {
-  std::vector<std::string> lines;
-  for (std::string_view line : absl::StrSplit(log, '\n')) {
-    if (HasErrorPrefix(line)) lines.emplace_back(line);
-  }
-  return lines;
 }
 
 TEST(ErrorLinesTest, FindsOnlyTheErrorSeverityLines) {

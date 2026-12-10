@@ -1,0 +1,39 @@
+# The outcomes pynfs gives a code identically on both exports, where the
+# failure is not dcfs's: knfsd's or the kernel's (the same kernel keeps the
+# locks locally for the plain mount and for the dcfs mount, Linux v6.18.65,
+# fs/fuse/file.c:fuse_file_lock / :fuse_file_flock, and knfsd serves
+# both, so a test that fails on the plain backing's own export fails for
+# reasons outside dcfs), or a bug in the suite itself. The runner fails a code
+# that fails on both exports unless a line here records it, the way
+# test/qemu/guest/pjdfstest.<fstype>.expected_failures does for pjdfstest.
+#
+# A line is
+#
+#   <CODE> <40|41> <plain> <dcfs> <message> | <why>
+#
+# with plain and dcfs pynfs outcome classes, the words pynfs gives (PASS,
+# WARNING, OMIT, FAILURE, UNSUPPORTED), and the message a text the runner must
+# find in the failing outcome's message on both exports (the message is
+# pynfs's, each run of spaces, tabs and carriage returns in it read as one
+# space): a failure that says anything else does not match the line, and the
+# target fails. A PASS or WARNING side has no failure and is exempt. The bar
+# ends the message; the why is free text. A baseline entry for a DIVERGENCE
+# (the classes differ) records an accepted difference with its reason; a
+# divergence without one fails the target. An entry that no code matched in a
+# full run (the checked-in list, no codes asked for) fails the target too:
+# remove it. A run of some codes judges only the entries of those codes.
+#
+# A why that starts with "UNCOVERED <row>: " marks a code that ran on
+# nothing: pynfs's own str+bytes TypeError ends it before it asserts
+# anything of dcfs. It is lost coverage, not equal behaviour; the runner
+# counts it apart ("ran on nothing"), not as expected, and the line goes when
+# the follow-up row's patch to pynfs lets the code run.
+LOCK18 40 FAILURE FAILURE can only concatenate str (not "bytes") to str | UNCOVERED F1316: pynfs str+bytes TypeError, tests nothing
+LOCK19 40 FAILURE FAILURE can only concatenate str (not "bytes") to str | UNCOVERED F1316: pynfs str+bytes TypeError, tests nothing
+LOCK21 40 FAILURE FAILURE can only concatenate str (not "bytes") to str | UNCOVERED F1316: pynfs str+bytes TypeError, tests nothing
+LOCK22 40 FAILURE FAILURE can only concatenate str (not "bytes") to str | UNCOVERED F1316: pynfs str+bytes TypeError, tests nothing
+# REBT11's cause is not investigated. The runner starts knfsd with --grace-time
+# 10 --lease-time 30 (kNfsdArgs in pynfs_runner.cc), not the kernel's 90 s
+# each, and the test asserts NFS4ERR_GRACE twice during the grace period, so
+# the shortened grace may be the cause.
+REBT11 40 FAILURE FAILURE Second OPEN during grace period should return NFS4ERR_GRACE, instead got NFS4_OK | identical on both exports, cause not investigated

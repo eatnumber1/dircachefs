@@ -28,6 +28,14 @@ tools/kernel_bugs/btrfs_failed_inode_read/handle_helper.c | ours | - | - | -
 tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c | ours | - | - | -
 tools/testutil.c | ours | - | - | -
 tools/waitexit.c | ours | - | - | -
+third_party/pynfs/pynfs_runner.cc | ours | - | - | -
+third_party/pynfs/pynfs_runner_cleanup_test.cc | ours | - | - | -
+third_party/pynfs/pynfs_tests.cc | ours | - | - | -
+third_party/pynfs/pynfs_tests.h | ours | - | - | -
+third_party/pynfs/pynfs_files.cc | ours | - | - | -
+third_party/pynfs/pynfs_files.h | ours | - | - | -
+third_party/pynfs/pynfs_file_test.cc | ours | - | - | -
+third_party/pynfs/pynfs_parser_test.cc | ours | - | - | -
 third_party/sqlite_src/source_id.c | ours | - | - | -
 third_party/llvm/support_test.cc | ours | - | - | -
 third_party/ltp/pkg_config_stub.cc | ours | - | - | -

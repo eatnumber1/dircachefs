@@ -69,6 +69,24 @@ class MkRootfsTest(unittest.TestCase):
         make_tar(cls.flat)
         cls.image = cls.build('rootfs.ext4', [])
         cls.control = cls.build('control.ext4', ['--skip-ownership'])
+        # The --tree inputs, laid out the way the pynfs image lays them
+        # (third_party/pynfs/README.md): a DEST=PREFIX spec over a staged
+        # directory, one file executable (the runner), one not (the suite).
+        stage = os.path.join(cls.tmp.name, 'stage')
+        os.mkdir(stage)
+        cls.runner = os.path.join(stage, 'runner')
+        with open(cls.runner, 'wb') as f:
+            f.write(b'\x7fELF runner')
+        os.chmod(cls.runner, 0o555)
+        suite = os.path.join(stage, 'nfs4.0')
+        os.mkdir(suite)
+        cls.module = os.path.join(suite, 'nfs4_const.py')
+        with open(cls.module, 'wb') as f:
+            f.write(b'NFS4_OK = 0\n')
+        os.chmod(cls.module, 0o644)
+        cls.tree_image = cls.build('tree.ext4', [
+            '--tree', f'/opt/pynfs={stage}/', cls.runner, cls.module,
+        ])
 
     @classmethod
     def tearDownClass(cls):
@@ -144,6 +162,52 @@ class MkRootfsTest(unittest.TestCase):
         self.assertEqual(self.stat('/bin/sh', None)['type'], 'symlink')
         self.assertEqual(self.stat('/etc/exports')['type'], 'regular')
         self.assertEqual(self.stat('/usr/local/bin')['type'], 'directory')
+
+    def test_tree_lays_files_at_dest_with_prefix_stripped(self):
+        self.assertEqual(
+            self.stat('/opt/pynfs/runner', self.tree_image)['type'], 'regular')
+        self.assertEqual(
+            self.stat('/opt/pynfs/nfs4.0/nfs4_const.py',
+                      self.tree_image)['type'], 'regular')
+
+    def test_tree_keeps_the_exec_bit_and_root_ownership(self):
+        runner = self.stat('/opt/pynfs/runner', self.tree_image)
+        self.assertEqual(runner['mode'], '0555')
+        self.assertEqual((runner['uid'], runner['gid']), (0, 0))
+        module = self.stat('/opt/pynfs/nfs4.0/nfs4_const.py', self.tree_image)
+        self.assertEqual(module['mode'], '0644')
+        self.assertEqual((module['uid'], module['gid']), (0, 0))
+
+    def test_tree_files_are_clamped_to_the_epoch(self):
+        self.assertLessEqual(
+            self.mtime('/opt/pynfs/runner', self.tree_image), int(EPOCH))
+
+    def test_tree_prefix_must_match(self):
+        rc = mkrootfs.main([
+            '--flat', self.flat, '--out',
+            os.path.join(self.tmp.name, 'bad-tree.ext4'), '--size', '32M',
+            '--mke2fs', MKE2FS, '--debugfs', DEBUGFS, '--mke2fs-conf', CONF,
+            '--source-date-epoch', EPOCH, '--tree', '/opt/pynfs=other/',
+            self.runner,
+        ])
+        self.assertEqual(rc, 1)
+
+    def test_tree_name_may_not_escape_dest(self):
+        # The path starts with the prefix and names a readable file (the
+        # runner, by way of nfs4.0/..), so only the escape check refuses
+        # it: the name left after the prefix is '../runner'.
+        suite = os.path.dirname(self.module)
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            rc = mkrootfs.main([
+                '--flat', self.flat, '--out',
+                os.path.join(self.tmp.name, 'bad-tree2.ext4'), '--size',
+                '32M', '--mke2fs', MKE2FS, '--debugfs', DEBUGFS,
+                '--mke2fs-conf', CONF, '--source-date-epoch', EPOCH,
+                '--tree', f'/opt/pynfs={suite}/', f'{suite}/../runner',
+            ])
+        self.assertEqual(rc, 1)
+        self.assertIn('strips to an unsafe name', stderr.getvalue())
 
     def test_without_the_ownership_step_files_belong_to_the_builder(self):
         if os.getuid() == 0:

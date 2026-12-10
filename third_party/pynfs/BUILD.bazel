@@ -1,0 +1,198 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# pynfs (F1131): the pinned NFSv4 server conformance suite and the
+# map of which of its locking-group tests check which dcfs behaviour.
+#
+# This package holds the map (README.md), baseline.txt (the differential's
+# accepted-outcome record), BUILD.pynfs (the Bazel overlay of the pinned
+# @pynfs tree, MODULE.bazel) and the differential runner. Nothing here is
+# compiled into a dcfs binary; the runner is guest software, laid into
+# //third_party/debian:rootfs_pynfs and exec'd by test/qemu/guest/pynfs.sh.
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
+
+# The request parsers and baseline matcher (pynfs_tests.h): pure, no file and
+# no syscall, so the host parser test links it.
+cc_library(
+    name = "pynfs_tests",
+    srcs = ["pynfs_tests.cc"],
+    hdrs = ["pynfs_tests.h"],
+    deps = [
+        "//dcfs:status",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+    ],
+)
+
+# The file readers (pynfs_files.h): they open files, so they need the kernel;
+# the runner and the guest file test link them.
+cc_library(
+    name = "pynfs_files",
+    srcs = ["pynfs_files.cc"],
+    hdrs = ["pynfs_files.h"],
+    deps = [
+        ":pynfs_tests",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+# The differential runner: the design is third_party/pynfs/README.md ("The
+# differential"), the code pynfs_runner.cc. Fully static outside the
+# sanitizer builds -- it is exec'd inside the Debian chroot, where only the
+# image's own glibc exists, and a sanitizer build is dynamic against the
+# toolchain's newer glibc (test/qemu/xfstests.bzl's XFSTESTS_COMPATIBLE, the
+# same reasoning) -- and //test/qemu:pynfs_test declares itself incompatible
+# with those builds, so the dynamic variant is never shipped.
+cc_binary(
+    name = "runner",
+    srcs = ["pynfs_runner.cc"],
+    features = ["-coverage"] + select({
+        "//test/qemu:asan_build": [],
+        "//test/qemu:ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    testonly = 1,
+    visibility = ["//third_party/debian:__pkg__"],
+    deps = [
+        ":pynfs_files",
+        ":pynfs_tests",
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:error_lines",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:process",
+        "@absl//absl/base:nullability",
+        "@absl//absl/cleanup",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/time",
+        "@absl//absl/types:span",
+    ],
+)
+
+# Only pure parsers, baseline matching and in-memory request precedence.
+cc_test(
+    name = "pynfs_parser_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["pynfs_parser_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":pynfs_tests",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# ENOENT/EISDIR and file reads are kernel behavior, not pure parsing.
+qemu_cc_test(
+    name = "pynfs_file_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["pynfs_file_test.cc"],
+    deps = [
+        ":pynfs_files",
+        ":pynfs_tests",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Faults affect only this guest binary, never the differential executable.
+qemu_cc_test(
+    name = "pynfs_runner_cleanup_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["pynfs_runner.cc", "pynfs_runner_cleanup_test.cc"],
+    linkopts = [
+        "-Wl,--wrap=main",
+        "-Wl,--wrap=open64",
+        "-Wl,--wrap=openat64",
+        "-Wl,--wrap=stat64",
+        "-Wl,--wrap=mkdir",
+        "-Wl,--wrap=rmdir",
+        "-Wl,--wrap=fork",
+        "-Wl,--wrap=waitpid",
+        "-Wl,--wrap=kill",
+        "-Wl,--wrap=_ZN4dcfs8syscalls10pidfd_openEi",
+        "-Wl,--wrap=_ZN4dcfs8syscalls17pidfd_send_signalERKNS_14FileDescriptorEi",
+        "-Wl,--wrap=_ZN4dcfs10RunProgramENSt3__117basic_string_viewIcNS0_11char_traitsIcEEEENS0_4spanIKNS0_12basic_stringIcS3_NS0_9allocatorIcEEEELm18446744073709551615EEENS_7CaptureERKNS_14ProgramSettingE",
+        "-Wl,--wrap=_ZN4dcfs8testonly10RunCommandERKNSt3__16vectorINS1_12basic_stringIcNS1_11char_traitsIcEENS1_9allocatorIcEEEENS6_IS8_EEEE",
+    ],
+    deps = [
+        ":pynfs_files",
+        ":pynfs_tests",
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:error_lines",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:process",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/base:nullability",
+        "@absl//absl/cleanup",
+        "@absl//absl/log:check",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/time",
+        "@absl//absl/types:span",
+        "@googletest//:gtest",
+    ],
+)
+
+# The image's inputs: the accepted-outcome record and the test list, read
+# back by the runner in the guest (third_party/debian/BUILD.bazel's
+# rootfs_pynfs lays both).
+exports_files(
+    ["baseline.txt", "locking_tests.txt"],
+    visibility = ["//third_party/debian:__pkg__"],
+)
+
+# Every C++ source of this package, for //tools:approved_macros_test (the
+# scan of macro definitions); tools/repo_shape.py checks that no package
+# with C++ lacks this group.
+filegroup(
+    name = "all_cxx_sources",
+    srcs = [
+        "pynfs_file_test.cc",
+        "pynfs_files.cc",
+        "pynfs_files.h",
+        "pynfs_parser_test.cc",
+        "pynfs_runner.cc",
+        "pynfs_runner_cleanup_test.cc",
+        "pynfs_tests.cc",
+        "pynfs_tests.h",
+    ],
+    visibility = ["//tools:__pkg__"],
+)
+
+# Every test of the package: a root of //tools:test_graph
+# (tools/test_roots.bzl).
+test_suite(name = "every_test")

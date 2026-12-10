@@ -22,6 +22,8 @@ TEST_ROOT_PACKAGES = [
     "third_party/linux",
     "third_party/llvm",
     "third_party/ltp",
+    "third_party/pynfs",
+    "third_party/pynfs/testonly",
     "third_party/sqlite_src",
     "third_party/tcl",
     "third_party/tlaplus",

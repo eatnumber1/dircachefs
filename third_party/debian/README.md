@@ -17,10 +17,11 @@ into `~/.cache/dcfs` (see "What this replaces" below).
   `https://snapshot.debian.org/archive/debian/?year=2026&month=10`
   -- not an arbitrary/rounded timestamp, an actual published snapshot run).
 - Architecture: `amd64` only (the only architecture any dcfs test runs).
-- 149 packages resolved in total (R3 recount; this README said 136 when
-  the list had 14 named packages): the 20 named in MODULE.bazel's
+- 150 packages resolved in total (R3 recount; this README said 136 when
+  the list had 14 named packages): the 22 named in MODULE.bazel's
   `apt.install` below, plus everything they pull in transitively
-  (`include_transitive` defaults to `True`).
+  (`include_transitive` defaults to `True`; `python3-ply` added none --
+  its only dependency is `python3:any`, already in).
 
 - Suites (step 5.3b): `bookworm` and `bookworm-updates` from
   `archive/debian/20261006T082722Z`, and `bookworm-security` from the separate
@@ -52,18 +53,23 @@ into `~/.cache/dcfs` (see "What this replaces" below).
 
 ## Packages
 
-The 15 packages named in MODULE.bazel's `apt.install(dependency_set =
+The 22 packages named in MODULE.bazel's `apt.install(dependency_set =
 "debian", ...)`, with the reason each is there. (Their transitive
-dependencies -- the other 129 of the 149 total -- are not individually
+dependencies -- the other 128 of the 150 total -- are not individually
 justified here, same as this project does not list every library QEMU or
 busybox links against beyond what their own READMEs call out as a direct,
 deliberate choice.)
 
 Same package set `mkrootfs-debian.sh` installed (`nfs-kernel-server`,
 `nfs-common`, `attr`, `strace`, `util-linux`+`mount`, `coreutils`,
-`e2fsprogs`, `procps`), plus `bash` (see below) and what later phases need
-so this image is not re-pinned again soon (`systemd`/`systemd-sysv`,
-`xfsprogs`, `btrfs-progs`, `quota`):
+`e2fsprogs`, `procps`), plus `bash` (see below), `iproute2` (a
+diagnostic tool kept, as `strace` is), the GNU tools the chrooted guest
+scripts' own `require_commands` audits name that no package above
+provides (`diffutils`, `findutils`, `grep`, `mawk`), what later phases
+need so this image is not re-pinned again
+soon (`systemd`/`systemd-sysv`, `xfsprogs`, `btrfs-progs`, `quota`), and
+`python3` + `python3-ply` (F1131: the pinned pynfs suite and its
+in-guest runner are Python):
 
 - **`nfs-kernel-server`**: `rpc.nfsd`, `rpc.mountd`, `exportfs` -- the
   NFSv4 server side `guest/nfs.sh` exercises. This is also where
@@ -82,7 +88,7 @@ so this image is not re-pinned again soon (`systemd`/`systemd-sysv`,
   `apt`'s own `Priority: required` handling); `rules_distroless` resolves
   a pure `Depends`/`Pre-Depends` graph from the packages actually named,
   which turns out not to reach a shell at all from this project's chosen
-  14. `mkrootfs.py` symlinks `/bin/sh` to the `/bin/bash` this package
+  21. `mkrootfs.py` symlinks `/bin/sh` to the `/bin/bash` this package
   provides (see "Image assembly" -- same reasoning as the `/etc/mtab`
   symlink: the `update-alternatives` postinst that would normally set
   `/bin/sh` up as part of installing `dash` never runs).
@@ -95,8 +101,8 @@ so this image is not re-pinned again soon (`systemd`/`systemd-sysv`,
   built from the same source) `/bin/mount`/`/bin/umount` -- needed by
   this step's own package set and by future fstab tests (plan: "util-linux
   `mount` (fstab tests)").
-- **`coreutils`**: a GNU userspace (`stat`, `find`, `cp`, ...) richer than
-  the busybox-only initramfs every other test runs from -- a gap (`find -ls`) this sidesteps.
+- **`coreutils`**: a GNU userspace (`stat`, `cp`, ...) richer than
+  the busybox-only initramfs every other test runs from.
 - **`e2fsprogs`**: `mkfs.ext4`/`e2fsck`/`dumpe2fs`, for anything this
   chroot needs to create or inspect an ext4 filesystem at test time.
 - **`procps`**: `ps`, `free`, `pkill` -- process inspection inside the
@@ -108,6 +114,33 @@ so this image is not re-pinned again soon (`systemd`/`systemd-sysv`,
 - **`xfsprogs`**: `mkfs.xfs` and friends, for the same reason.
 - **`btrfs-progs`**: `mkfs.btrfs` and friends, for the same reason.
 - **`quota`**: `quotacheck`/`repquota`/`edquota`, for the same reason.
+- **`diffutils`**: `diff` -- in `guest/nfs.sh`'s `require_commands` (the
+  chrooted guest's own audit of the commands it runs), used to compare the
+  two normalized `stat` listings it takes of the NFS mount and the backing
+  it is checking.
+- **`findutils`**: `find` -- in `guest/nfs.sh`'s `require_commands` (and
+  the other chrooted scripts'), for walking the trees it lists and checks.
+- **`grep`**: in `guest/nfs.sh`'s `require_commands` (log scans).
+- **`iproute2`**: `ip` -- part of this package set's original 20, kept for
+  inspecting and configuring the guest's interfaces from inside the chroot
+  when an nfsd/mountd issue needs network diagnosis (the same
+  "diagnostic tool kept" category as `strace`); no guest script calls it
+  today.
+- **`mawk`**: `awk` -- in `guest/nfs.sh`'s `require_commands` (it splits
+  the `md5sum` output); `mkrootfs.py` symlinks `/usr/bin/awk` to it (see
+  "Image assembly" -- the `update-alternatives` postinst that would
+  normally set it up never runs).
+- **`python3`**: F1131 -- the pinned pynfs suite is Python, and the
+  differential runner (third_party/pynfs/README.md) runs it and the suite's
+  own xdr/xdrgen.py in this guest with it. Bookworm's python3.11 still has
+  the stdlib `xdrlib` module the generated code falls back to (Python 3.13
+  removed it; upstream's README names `xdrlib3` as the alternative).
+- **`python3-ply`**: the parser generator pynfs's own README installs
+  (`apt-get install ... python3-ply`): `xdr/xdrgen.py` does
+  `import ply.lex` / `import ply.yacc`, and PLY is not in the pynfs tarball
+  (pynfs's COPYING describes the bundled copy it once shipped; this pin
+  takes the distribution package). It generates the suite's XDR modules in
+  the guest, once, before the first test run.
 
 ## Lockfile
 
@@ -140,18 +173,18 @@ reading the extension source at the pinned version). Concretely:
   To change a pin on purpose: edit `MODULE.bazel`, run
   `bazel mod deps --lockfile_mode=update`, and refresh the two checked-in
   lists below.
-- `third_party/debian/packages.lock`: the 20 explicitly requested
+- `third_party/debian/packages.lock`: the 22 explicitly requested
   packages' resolved versions (name and full Debian version, epoch
   included), checked against the live resolution
   (`@debian//:dpkg_status`) by `//third_party/debian:version_check_test`.
 - `third_party/debian/debs.lock` (R3/L9): every .deb of the `debian`
-  set, the transitive ones too (149 lines of `<file name> <sha256>`), the human
+  set, the transitive ones too (150 lines of `<file name> <sha256>`), the human
   reviewable form of what `MODULE.bazel.lock` records, so a pin change shows
   up as a plain-text diff. `version_check_test` compares it with
   `MODULE.bazel.lock` (through `scripts/lock_debs.sh`); regenerate with
   `sh third_party/debian/scripts/lock_debs.sh MODULE.bazel.lock debian >
   third_party/debian/debs.lock`. (The live resolution cannot be queried for
-  the transitive packages from Bazel: only the 20 named ones have targets
+  the transitive packages from Bazel: only the 22 named ones have targets
   visible from the root module, so for those versions are checked live and
   for the rest the lock file is what is compared.)
 
@@ -252,7 +285,7 @@ run, since `run-qemu.sh` copies this cached image into each test's own
 
 `//third_party/debian:version_check_test` (host-side, no root, no kernel --
 same spirit as the Alpine repositories' `tools_test`) extracts `@debian//:dpkg_status`'s synthesized
-`/var/lib/dpkg/status` (scoped to just the 20 explicitly requested
+`/var/lib/dpkg/status` (scoped to just the 22 explicitly requested
 packages) and fails with a diff the moment any of their resolved versions
 drifts from `packages.lock`. Before `third_party/debian/BUILD.bazel`
 existed, this failed outright (`no such package 'third_party/debian'`);
