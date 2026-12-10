@@ -63,16 +63,22 @@ code, not as rules. Each item below links the rule files it replaces.
        --record-in ~/Sources/dircachefs MAIN TIP
    ```
 
-   It refuses a code commit whose tests
-   do not fail first (a commit with no behaviour change says so in a
-   `No-behaviour-change:` trailer), a changed expected value without a
-   `Weakens:` trailer, and a gated file without a `Russ-approved:` one.
-   Each session russ talks to lands its own branches, only by a
+   It refuses a code commit whose tests do not fail first (a commit
+   with no behaviour change says so in a `No-behaviour-change:`
+   trailer), a changed expected value without a `Weakens:` trailer, a
+   gated file without a `Russ-approved:` one, and a tip that fails a
+   tree-wide check.
+6. One session lands at a time. Before starting the gate, a session
+   sends the others "landing"; they start no gate until its tip line.
+   If two announcements cross, the earlier one goes first.
+7. Each session russ talks to lands its own branches, only by a
    fast-forward (`git merge --ff-only`) from a clean main checkout,
    whose guard refuses a range the gate has not passed, then sends the
-   other sessions one line with main's new tip. A fast-forward that is
-   refused because main moved means: rebase, test and gate again.
-   Nobody works in the main checkout; a worker never touches main
+   other sessions one line with main's new tip. A refused fast-forward
+   leaves the refused change in the main checkout: `git stash` it
+   (bash_guard refuses `git reset --hard` on a dirty tree), check it is
+   only your change, and drop it. Nobody works in the main checkout; a
+   worker never touches main
    ([main checkout](docs/rules/process/main-checkout-never-dirty.md)).
 
 ## How we stay fast
