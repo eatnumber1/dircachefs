@@ -583,14 +583,12 @@ TEST_F(BackingFaultTest, ACapabilityTheDaemonLacksIsNotRaisedForTheCaller) {
     absl::StatusOr<syscalls::CapabilitySets> have = syscalls::capget();
     EXPECT_THAT(have, IsOk());
     if (have.ok()) {
-      EXPECT_THAT(
-          syscalls::capset(
-              {.effective =
-                   testonly::Without(have->effective, CAP_LINUX_IMMUTABLE),
-               .permitted =
-                   testonly::Without(have->permitted, CAP_LINUX_IMMUTABLE),
-               .inheritable = have->inheritable}),
-          IsOk());
+      EXPECT_THAT(syscalls::capset({.effective = testonly::Without(
+                                        have->effective, CAP_LINUX_IMMUTABLE),
+                                    .permitted = testonly::Without(
+                                        have->permitted, CAP_LINUX_IMMUTABLE),
+                                    .inheritable = have->inheritable}),
+                  IsOk());
     }
     EXPECT_THAT(backing::SetAttrFd(caller, file_fd_, /*attr=*/{},
                                    /*to_set=*/0),

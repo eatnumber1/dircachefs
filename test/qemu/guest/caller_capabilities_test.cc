@@ -554,7 +554,8 @@ absl::Status SetUserXattr(std::string_view path) {
 // Owner(path), and the value of its xattr `name` or the errno of reading it.
 std::string OwnerAndXattr(std::string_view path, std::string_view name) {
   char value[kXattrValueMax] = {};
-  absl::StatusOr<size_t> n = backing::Getxattr(path, name, value, sizeof(value));
+  absl::StatusOr<size_t> n =
+      backing::Getxattr(path, name, value, sizeof(value));
   return absl::StrCat(Owner(path), " ", name, "=",
                       n.ok() ? std::string(value, *n) : Outcome(n.status()));
 }
@@ -1028,21 +1029,15 @@ std::vector<HeldCapabilityCase> ProtectedCases() {
       // unless she holds CAP_FOWNER.
       {.name = "protected_link_cap_fowner",
        .caps = {CAP_FOWNER},
-       .made = {.uid = 0,
-                .gid = 0,
-                .mode = kSticky,
-                .dir = true,
-                .entry_uid = 0},
+       .made =
+           {.uid = 0, .gid = 0, .mode = kSticky, .dir = true, .entry_uid = 0},
        .op = LinkFToG,
        .state = EntryOwners,
        .want = "ok 0:0 644 g=0:0 644"},
       {.name = "protected_link_no_caps",
        .caps = {},
-       .made = {.uid = 0,
-                .gid = 0,
-                .mode = kSticky,
-                .dir = true,
-                .entry_uid = 0},
+       .made =
+           {.uid = 0, .gid = 0, .mode = kSticky, .dir = true, .entry_uid = 0},
        .op = LinkFToG,
        .state = EntryOwners,
        .want = "EPERM 0:0 644 g=ENOENT"},
@@ -1069,8 +1064,8 @@ std::vector<HeldCapabilityCase> ProtectedCases() {
 // that only root's reserve is left free: "available blocks 0, free blocks
 // N".
 absl::StatusOr<std::string> FillToTheReserve(std::string_view path) {
-  ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_CREAT | O_WRONLY,
-                                                     kOwnerWrites));
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   syscalls::open(path, O_CREAT | O_WRONLY, kOwnerWrites));
   ASSIGN_OR_RETURN(struct statfs before, backing::Fstatfs(fd));
   RETURN_IF_ERROR(backing::Fallocate(
       fd, 0, 0, static_cast<off_t>(before.f_bavail * before.f_bsize)));
@@ -1084,8 +1079,8 @@ absl::StatusOr<std::string> FillToTheReserve(std::string_view path) {
 constexpr size_t kBlock = 4096;
 
 absl::Status WriteBlock(std::string_view path) {
-  ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_CREAT | O_WRONLY,
-                                                     kOwnerWrites));
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   syscalls::open(path, O_CREAT | O_WRONLY, kOwnerWrites));
   std::string block(kBlock, 'x');
   RETURN_IF_ERROR(backing::Write(fd, block.data(), block.size()).status());
   return backing::Fsync(fd);
@@ -1184,16 +1179,15 @@ TEST(CallerCapabilitiesTest, ACallerWithoutCapSysResourceUsesRootsReserve) {
                        DcfsMount::Start(spec));
   ASSERT_THAT(FillToTheReserve(Path(disk, "fill")),
               IsOkAndHolds("available blocks 0, free blocks N"));
-  EXPECT_THAT(InChildHolding(Alice(), {},
-                             [&]() -> absl::StatusOr<std::string> {
-                               return absl::StrCat(
-                                   "native ",
-                                   Outcome(WriteBlock(Path(native, "a"))),
-                                   ", through dcfs ",
-                                   Outcome(WriteBlock(
-                                       Path(spec.mountpoint, "a"))));
-                             }),
-              IsOkAndHolds("native ENOSPC, through dcfs ok"));
+  EXPECT_THAT(
+      InChildHolding(Alice(), {},
+                     [&]() -> absl::StatusOr<std::string> {
+                       return absl::StrCat(
+                           "native ", Outcome(WriteBlock(Path(native, "a"))),
+                           ", through dcfs ",
+                           Outcome(WriteBlock(Path(spec.mountpoint, "a"))));
+                     }),
+      IsOkAndHolds("native ENOSPC, through dcfs ok"));
   EXPECT_THAT(mount->Unmount(), IsOk());
   EXPECT_THAT(backing::Umount2(disk, 0), IsOk());
 }
