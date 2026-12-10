@@ -6,7 +6,6 @@ exports_files([
     ".bazelrc",  # //tools:downloader_config_test (25.84)
     ".clang-format",  # //tools:format (7.6a)
     ".clang-tidy",  # //tools:style_checks_test (25.21)
-    ".claude/settings.json",  # //tools/agents:foreman_test, tell_test
     ".github/ci/collect-logs.sh",  # //tools:collect_logs_test (26.22)
     ".github/ci/commit_subjects.sh",  # //tools:commit_subjects_test (26.13)
     ".github/ci/filter_lcov.sh",  # //tools/agents:premerge_test
@@ -18,21 +17,10 @@ exports_files([
     ".github/workflows/ci.yml",  # //tools:ci_disk_cache_test
     ".github/workflows/mutation.yml",  # //tools:ci_disk_cache_test
     ".gitignore",  # //tools:gitignore_test
-    ".opencode/opencode.jsonc",  # //tools/agents:foreman_test
     "docs/coverage.md",  # //tools/diff_coverage:diff_coverage_test (25.39a)
-    "docs/plan/efforts/README.md",  # //tools/agents:tell_test
     "docs/plan/notes/clang-tidy-inventory-2026-10-23.md",  # //tools:clang_tidy_inventory_test
-    "docs/plan/notes/live-reader-hooks-2026-12-01/hooks.json",  # //tools/agents:tell_test
     "MODULE.bazel",
     "MODULE.bazel.lock",
     "osv-scanner.toml",
     "README.md",
 ])
-
-# The agent types' briefs, whose `effort:` the effort cap bounds
-# (//tools/agents:model_chain_test, F1012): a glob, so a new one is checked.
-filegroup(
-    name = "claude_agents",
-    srcs = glob([".claude/agents/*.md"]),
-    visibility = ["//tools/agents:__pkg__"],
-)

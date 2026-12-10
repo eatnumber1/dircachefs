@@ -48,6 +48,6 @@ docs/rules/style/statusbuilder.md 1
 formal/README.md 6
 test/qemu/README.md 9
 third_party/act/README.md 2
-tools/agents/README.md 28
+tools/agents/README.md 5
 tools/mutation/README.md 6
 tools/sbom/README.md 3

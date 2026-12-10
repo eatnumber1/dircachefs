@@ -1,5 +1,0 @@
-# The jobs dcfs runs from cron, installed by tools/agents/cron_install.py
-# (README.md, "cron_install"). NAME, SCHEDULE, COMMAND from the repository
-# root, LOG under ~/.cache/dcfs; fields are separated by tabs.
-sweeps-weekly	30 1 * * 5	python3 -I tools/agents/sweeps.py weekly	sweeps.cron.log
-sweeps-daily	30 1 * * 0-4,6	python3 -I tools/agents/sweeps.py daily	sweeps.cron.log

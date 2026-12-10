@@ -59,7 +59,6 @@ filegroup(
         "@google_styleguide//:pyguide.md",
         "@google_styleguide//:shellguide.md",
     ],
-    visibility = ["//tools/agents:__pkg__"],
 )
 
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).

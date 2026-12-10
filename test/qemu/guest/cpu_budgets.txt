@@ -26,29 +26,6 @@
 //dcfs:backing_test cpu_us 509000
 //dcfs:metadata_cache_test cpu_us 474000
 
-# Lane sandbox acceptance check, the logic and the runner over fake launchers
-# (8 runs each on russ's 8-CPU machine, after the tests of the record's tree
-# state and of GitWorkspace were added; .review/F207-acc2-cost.log).
-# lane_acceptance_test: 239202, 241912, 271092, 271541, 272547, 280874, 284890
-# and 285987 us, the median (271541 + 272547) / 2 = 272044 rounded up.
-# lane_acceptance_runner_test: 53098, 56395, 58893, 72789, 73066, 81313, 81454
-# and 88592 us, the median (72789 + 73066) / 2 = 72927.5 rounded up. The runs
-# of the first test fall in two groups, near 0.24 s and near 0.28 s.
-# lane_acceptance_runner_test was measured again (8 runs, same machine; .review/
-# cost8.log) after the six SandboxRunTest tests of RunInSandbox were added, each
-# of which starts a fake launcher for every check: 138370, 139389, 144161,
-# 145195, 145917, 151632, 156240 and 195290 us, the median (145195 + 145917) /
-# 2 = 145556 rounded up. lane_acceptance_test kept its budget: its 8 runs had
-# the median 216641 us, under it.
-//tools/agents:lane_acceptance_test cpu_us 273000
-//tools/agents:lane_acceptance_runner_test cpu_us 146000
-# lane_acceptance_main_test runs the lane_acceptance binary three times as an
-# ordinary user over fake launcher, bwrap and git (8 runs on russ's 8-CPU
-# machine, --runs_per_test=8 --local_test_jobs=1; .review/cost8.log): 8089554,
-# 8090479, 8177414, 8243555, 8282021, 8419408, 8443983 and 8472884 us, the
-# median (8243555 + 8282021) / 2 = 8262788 rounded up.
-//tools/agents:lane_acceptance_main_test cpu_us 8263000
-
 # Harness tests.
 //test/qemu:create_test_ext4 cpu_us 58000
 //test/qemu:request_counts_test cpu_us 136000

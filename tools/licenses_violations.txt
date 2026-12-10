@@ -30,7 +30,5 @@
 //dcfs:main_static | @@numactl+ | LGPL-2.1-only | label | F439 | libnuma (libfuse's dependency) is linked statically (dynamic_mode=off and a fully static link); F437 owns the policy, F439 the removal
 //dcfs:main_static | glibc | LGPL-2.1-or-later | outside | F438 | fully_static_link takes the sysroot's libc.a (glibc 2.41); F438 replaces the libc of the static build or russ decides
 //test/qemu:pressure_probe | glibc | LGPL-2.1-or-later | outside | F438 | fully_static_link takes the sysroot's libc.a (glibc 2.41); F438 settles the static libc
-//tools/agents:lane_sandbox_launcher_static | glibc | LGPL-2.1-or-later | outside | F438 | fully_static_link takes the sysroot's libc.a (glibc 2.41); F438 settles the static libc
-//tools/agents:spool_runner_main | glibc | LGPL-2.1-or-later | outside | F438 | fully_static_link takes the sysroot's libc.a (glibc 2.41); F438 settles the static libc
 //tools/kernel_bugs/btrfs_failed_inode_read:handle_helper | glibc | LGPL-2.1-or-later | outside | F438 | fully_static_link takes the sysroot's libc.a (glibc 2.41); F438 settles the static libc
 //tools/kernel_bugs/ext4_casefold_tune:casefold_helper | glibc | LGPL-2.1-or-later | outside | F438 | fully_static_link takes the sysroot's libc.a (glibc 2.41); F438 settles the static libc

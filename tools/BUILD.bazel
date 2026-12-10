@@ -418,12 +418,6 @@ SHIPPED_BINARIES = [
     "//tools:repro_date_fixture",
     "//tools:test_first_tool",
     "//tools:weakens_tool",
-    "//tools/agents:foreman_cc",
-    "//tools/agents:lane_acceptance",
-    "//tools/agents:lane_sandbox_launcher",
-    "//tools/agents:lane_sandbox_launcher_static",
-    "//tools/agents:spool_request",
-    "//tools/agents:spool_runner_main",
     "//tools/kernel_bugs/btrfs_failed_inode_read:handle_helper",
     "//tools/kernel_bugs/ext4_casefold_tune:casefold_helper",
 ]
@@ -678,7 +672,6 @@ py_library(
     name = "pinned_guides_lib",
     srcs = ["pinned_guides.py"],
     imports = ["."],
-    visibility = ["//tools/agents:__pkg__"],
 )
 
 # A stand-in for the pinned archive, for the tests of the reader and the
@@ -1254,9 +1247,6 @@ py_library(
     name = "style_checks_lib",
     srcs = ["style_checks.py"],
     imports = ["."],
-    # tools/agents/site_edit.py reads clang-tidy's report with parse_tidy and
-    # clang-query's function ranges with parse_query.
-    visibility = ["//tools/agents:__pkg__"],
     deps = [":approved_macros_lib"],
 )
 
@@ -1480,8 +1470,6 @@ py_library(
     srcs = ["style_fix.py"],
     imports = ["."],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    # tools/agents/site_edit.py finds a file's flags with flags_file.
-    visibility = ["//tools/agents:__pkg__"],
 )
 
 # `bazel run //tools:style_fix -- --check=<clang-tidy check> <files>`: one
@@ -1535,7 +1523,6 @@ cc_library(
 
 cc_library(
     name = "test_first",
-    visibility = ["//tools/agents:__pkg__"],
     srcs = ["test_first.cc"],
     hdrs = ["test_first.h"],
     deps = [
@@ -1654,7 +1641,7 @@ cc_test(
 # toolchains), the second the test targets themselves.
 genquery(
     name = "test_graph",
-    visibility = ["//tools/agents:__pkg__"],  # the data of merge_lane
+    visibility = ["//tools/agents:__pkg__"],  # the data of premerge_set_test
     expression = "filter('^//', deps(set(%s)))" % " ".join(TEST_ROOTS),
     opts = [
         "--output=xml",
@@ -1665,7 +1652,7 @@ genquery(
 
 genquery(
     name = "test_list",
-    visibility = ["//tools/agents:__pkg__"],  # the data of merge_lane
+    visibility = ["//tools/agents:__pkg__"],  # the data of premerge_set_test
     expression = "tests(set(%s))" % " ".join(TEST_ROOTS),
     opts = ["--output=label"],
     scope = TEST_ROOTS,
@@ -1674,7 +1661,6 @@ genquery(
 # Runs git, Bazel and buildozer as child processes for the test-first check.
 cc_library(
     name = "process_runner",
-    visibility = ["//tools/agents:__pkg__"],
     srcs = ["process_runner.cc"],
     hdrs = ["process_runner.h"],
     deps = [
@@ -1696,8 +1682,8 @@ cc_binary(
     # The pinned buildozer reads the BUILD files of the first commit (a
     # relative path: the tool makes it absolute before it changes directory).
     # The gate runs the tool's `bazel test` (tools/agents/README.md,
-    # "bazel_gate"); it imports gate_queue.py and premerge.py from its own
-    # directory.
+    # "bazel_gate"); it imports gate_queue.py, premerge.py and test_graph.py
+    # from its own directory.
     args = [
         "--bazel_gate=$(rootpath //tools/agents:bazel_gate.py)",
         "--buildozer=$(rootpath //third_party/buildozer)",
@@ -1711,6 +1697,7 @@ cc_binary(
         "//tools/agents:bazel_gate.py",
         "//tools/agents:gate_queue.py",
         "//tools/agents:premerge.py",
+        "//tools/agents:test_graph.py",
     ],
     deps = _TEST_FIRST_TOOL_LINK_DEPS,
 )

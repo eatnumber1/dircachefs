@@ -147,13 +147,6 @@ Each function takes the root of a source tree and returns a list of problems
   no longer matches is stale (the list only shrinks). A repository of
   dcfs/shipped_deps.txt, the golden of the shipped binaries' closure, must be
   linked in the first list.
-- model_ids: a top-level tools/agents source (not a test, not model_chain.py,
-  not the cost and price tables or a meter) names no model id (a gemini-N,
-  claude-<family>-N, kimi-k, qwen, glm-, deepseek- or gpt-N literal): the
-  route a job runs on is the one model_chain.py pick names
-  (docs/rules/process/route-before-dispatch.md), except the known ones
-  counted per file in tools/repo_shape_model_ids.txt, a list that only
-  shrinks;
 - python_frozen: no new Python tool (russ, 2026-10-25): a tracked .py file
   outside the unmodified carried copies is listed in
   tools/repo_shape_python_files.txt, a module a listed file imports, or a
@@ -3951,78 +3944,6 @@ def one_copy_of_each_library(root):
     return problems
 
 
-# A model id literal: a named model a job could run on (a gemini-N, a
-# claude-<family>-N, a kimi-k, a qwen, a glm-, a deepseek- or a gpt-N), not a
-# family word or a variable.
-MODEL_ID_RE = re.compile(
-    r"gemini-[0-9]|claude-(?:opus|sonnet|haiku)-[0-9]|kimi-k|qwen|glm-|"
-    r"deepseek-|gpt-[0-9]")
-MODEL_IDS_LIST = ("tools", "repo_shape_model_ids.txt")
-MODEL_IDS_LIST_PATH = "/".join(MODEL_IDS_LIST)
-MODEL_IDS_RULE = "docs/rules/process/route-before-dispatch.md"
-# The tools/agents files the check does not read, besides the tests: the
-# chain's own data, the cost and price tables, and the meters, which name
-# the models they chain, price or meter.
-MODEL_ID_EXEMPT = frozenset({
-    "tools/agents/model_chain.py", "tools/agents/cost_data.py",
-    "tools/agents/pool_price.py", "tools/agents/api_prices.py"})
-
-
-def model_ids(root, tracked=None):
-    """A top-level tools/agents source (not a test, not model_chain.py, not
-    the cost and price tables or a meter) names no model id: the route a job
-    runs on is the one model_chain.py pick names
-    (docs/rules/process/route-before-dispatch.md), except the known ones
-    counted per file in tools/repo_shape_model_ids.txt, a list that only
-    shrinks. `tracked` is git's list (`git ls-files -co
-    --exclude-standard`) unless given."""
-    if tracked is None:
-        tracked = subprocess.run(
-            ["git", "ls-files", "-co", "--exclude-standard"], cwd=root,
-            capture_output=True, text=True,
-            check=True).stdout.splitlines()
-    known = {}
-    for line in read(root, *MODEL_IDS_LIST).splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        head, _, _ = line.partition("|")
-        path, count = head.split()
-        known[path] = int(count)
-    problems = []
-    actual = {}
-    for path in sorted(tracked):
-        name = os.path.basename(path)
-        if (not path.startswith("tools/agents/") or
-                path.count("/") != 2 or
-                not name.endswith((".py", ".cc", ".h")) or
-                "_test." in name or name.endswith("_meter.py") or
-                path in MODEL_ID_EXEMPT):
-            continue
-        count = len(MODEL_ID_RE.findall(read(root, path)))
-        if count:
-            actual[path] = count
-    for path, count in actual.items():
-        allowed = known.get(path, 0)
-        if count > allowed:
-            problems.append(problem(
-                path,
-                "has %d model id(s), %d known" % (count, allowed),
-                "route the job through model_chain.py pick, or list the "
-                "names in %s with a reason" % MODEL_IDS_LIST_PATH,
-                MODEL_IDS_RULE))
-    for path, count in sorted(known.items()):
-        if actual.get(path, 0) < count:
-            problems.append(problem(
-                MODEL_IDS_LIST_PATH,
-                "lists %d for %s, which has %d (the list only shrinks)" %
-                (count, path, actual.get(path, 0)),
-                "set the count for %s to %d, or take the entry off" %
-                (path, actual.get(path, 0)),
-                MODEL_IDS_RULE))
-    return problems
-
-
 # A command that runs Bazel tests (`bazel test`, `bazel coverage`, through the
 # gate or by path), whose per-target lines say whether each test ran or was
 # cached; a build, a query or a run has none. The verb is the first `test` or
@@ -4255,7 +4176,7 @@ CHECKS = (
     ascii_only, kernel_citation_form, explicit_test_tier, repo_line_citations,
     xfstests_slow_shards, gate_trace_timeout, ltp_overlay,
     formal_model_registry, bazel_through_the_gate, one_copy_of_each_library,
-    model_ids, python_frozen)
+    python_frozen)
 
 # Written and tested, but not run by `all_problems` while the tree has sites
 # the check reports: a gate that is red from the start is ignored. The change

@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@rules_python//python:pip.bzl", "compile_pip_requirements")
-load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 
@@ -17,12 +16,10 @@ py_library(
         "baselines.py",
         "common.py",
         "cpp_funcs.py",
-        "derive_queries.py",
         "rules.py",
     ],
     imports = ["."],
     deps = [
-        "//tools/agents:review_findings_lib",
         "@embeddings_pip//numpy",
     ],
 )
@@ -45,15 +42,6 @@ py_test(
     name = "cpp_funcs_test",
     size = "small",
     srcs = ["cpp_funcs_test.py"],
-    deps = [":lib"],
-)
-
-# Writes data/use_a_rows.tsv and data/use_a_queries.jsonl beside the note
-# from docs/plan/review-findings/ and git history. Needs `git` on PATH, so
-# the tests do not depend on it; the two files are committed.
-py_binary(
-    name = "derive_queries",
-    srcs = ["derive_queries.py"],
     deps = [":lib"],
 )
 

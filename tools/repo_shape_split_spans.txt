@@ -52,6 +52,5 @@ docs/testing.md 1
 formal/README.md 3
 README.md 13
 test/qemu/README.md 27
-tools/agents/README.md 1
 tools/mutation/README.md 6
 tools/sbom/README.md 1

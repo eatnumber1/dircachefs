@@ -73,7 +73,6 @@ docs/rules/design/reuse-existing-paths.md 2
 docs/rules/design/sync-points.md 5
 docs/rules/style/pidfds-over-pids.md 5
 docs/testing.md 4
-formal/README-lane-containment.md 3
 formal/README.md 6
 formal/dcfs_base.tla 5
 formal/dcfs_ns_mutations.tla 1
@@ -100,7 +99,6 @@ test/qemu/guest/sync_point_cost_test.cc 17
 test/qemu/guest/sync_point_counts.cc 29
 test/qemu/guest/sync_point_counts_test.cc 14
 third_party/alpine/bwrap_test.py 10
-tools/agents/foreman_session.py 1
 tools/kernel_bugs/btrfs_failed_inode_read/README.md 1
 tools/nfs_stock_trace.cc 2
 tools/nfs_stock_trace_test.cc 1

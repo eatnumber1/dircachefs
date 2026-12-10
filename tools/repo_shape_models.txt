@@ -21,84 +21,12 @@
 # that the code emits the trace: the notes above a row say where the events
 # come from.
 
-# The lane launcher and its sandbox (the mount, user and PID namespaces a
-# lane's agent runs in). formal/lane_containment.tla models what a lane can
-# write (its checkout and the declared binds only, not the main checkout or
-# another lane), the gate slots it shares with the host and the kill path;
-# LaneContainmentTrace.tla checks
-# SYNTHETIC hand-written traces only (formal/README-lane-containment.md): no
-# code emits the DCFS-LANE events yet, so the row says the files exist and fit.
-lane_sandbox | tools/agents/lane_sandbox* | formal/lane_containment.tla | formal/LaneContainmentTrace.tla
-
-# The merge runner and its spool, the only writer of the main checkout
-# (docs/plan/notes/lane-containment-deploy-2026-10-31.md, sections 5 and 8a).
-# formal/lane_containment.tla models one request through the runner: Submit,
-# RunnerTake to RunnerAnswer, RunnerCrash and RunnerRestart.
-# LaneContainmentTrace.tla takes the runner_* events, but the runner does not
-# write them yet (DCFS_LANE_TRACE, slice 3 of the note, F347): the row says the
-# files exist and fit.
-merge_runner | tools/agents/spool_* | formal/lane_containment.tla | formal/LaneContainmentTrace.tla
-
-# merge_lane's gate: the merge decision, the red-main rule, the pass records.
-# MergeTrace validates recorded runs of merge_lane.py (formal/README.md, "Trace
-# validation of the merge gate").
-merge_gate | tools/agents/merge_lane.py | formal/mergegate.tla | formal/MergeTrace.tla
-# The owned-group policy extension of the gate: group-land/refuse and clear-red
-# actions MergeTrace does not take.
-merge_gate_owned | tools/agents/merge_lane.py | formal/mergegate_owned.tla | -
-gap: merge_gate_owned | formal/mergegate_owned.tla adds group-land/refuse and clear-red actions that MergeTrace.tla (EXTENDS mergegate) does not take; checked by TLC alone
-# Every merge gate together, with the culprit pipeline.
-merge_gate_combined | tools/agents/merge_lane.py | formal/mergegate_combined.tla | -
-gap: merge_gate_combined | formal/mergegate_combined.tla EXTENDS no module of the gate and no *Trace.tla EXTENDS it; its header grounds its rules in merge_lane.py by reading, and TLC is the only check
-
-# The foreman's run lifecycle: lane claim, children, stop, quota, notices.
-# foreman.py writes journal.jsonl in the shape ForemanTrace.tla replays and the
-# C++ foreman's foreman_journal.* writes the same shape (formal/README-
-# foreman.md, "Trace validation and missing production events", lists the
-# events still missing).
-foreman | tools/agents/foreman.py, tools/agents/foreman_*.cc, tools/agents/foreman.proto | formal/foreman.tla | formal/ForemanTrace.tla
-
-# foreman_session.py: the persistent session's inbox, its sends, drainer, turn
-# lock and sweep, built on formal/foreman_inbox.tla (formal/README-foreman-
-# inbox.md). foreman.tla's Deliver and acknowledgment are an abstraction of
-# delivery, not this code. ForemanInboxTrace.tla EXTENDS the model and replays
-# synthetic traces only, so the row names no trace spec until the code emits
-# its events.
-foreman_session | tools/agents/foreman_session.py, tools/agents/wake_orchestrator.py | formal/foreman_inbox.tla | -
-gap: foreman_session | foreman_session.py implements formal/foreman_inbox.tla but emits none of the events ForemanInboxTrace.tla replays, so no trace checks the code against the model; //tools/agents:foreman_session_test checks the design's properties with real processes
-
-# tell.py's live reader (--hook) and its report after a send to an
-# interactive coordinator, built on formal/foreman_inbox_live.tla
-# (formal/README-foreman-inbox.md, "The live reader").
-tell_live_reader | tools/agents/tell.py | formal/foreman_inbox_live.tla | -
-gap: tell_live_reader | tell.py implements formal/foreman_inbox_live.tla but emits no events a trace spec could replay, and none exists; //tools/agents:tell_test checks the hooks, the watcher and the report with real processes
-
 # The Bazel gate (weighted admission of Bazel clients). Known trace gap (see
 # formal/README.md, "The gate model"): the coverage client of a pre-merge run
 # (spawn() in bazel_gate.py) emits no trace events, so a signal at pc "reaped"
 # (where=cancel, forwarded, queued) is outside GateTrace.tla. It is a note and
 # not a gap line, because a row with a model and a trace spec may not have one.
 bazel_gate | tools/agents/bazel_gate.py | formal/gate.tla | formal/GateTrace.tla
-
-# land.py: the five steps of a land (ancestor, review, presubmit, check, merge)
-# and what a land does when main moves during the gate (F549). land_hold.tla
-# models the policy (formal/README-land-hold.md), which the pre-admission
-# regate of step 1 implements; no trace is emitted.
-land | tools/agents/land.py | formal/land_hold.tla | -
-gap: land | land.py emits no events a *Trace.tla replays; its pre-admission regate (F549) is the policy land_hold.tla models, and its refusal of a branch whose base main left was the known bug refuse; //tools/agents:land_test checks the steps against real repositories
-
-# land.py: the queue of lands for main (F587). land_lock.tla models the claim
-# files, the tickets, the flock that says a claim is live, the merge child and
-# the scope of the claim (formal/README-land-lock.md); the code took the
-# smaller lock of F722 and emits no trace.
-land_queue | tools/agents/land.py | formal/land_lock.tla | -
-gap: land_queue | land.py uses a host-wide runner flock and a separate land flock for check/merge, not this model's tickets and claims (F587, F1080); formal/merge_queue.tla models batch transitions assuming one runner, not the host lock implementation; no lock events are replayed by a *Trace.tla, and //tools/agents:land_test checks real flocks and repositories
-
-# land.py: the merge queue (F1080), which tests the head batch of
-# reviewed branches on main as one tree and fast-forwards main to it.
-# merge_queue.tla models it (formal/README-merge_queue.md).
-merge_queue | tools/agents/land.py,tools/agents/merge_queue.py,tools/agents/merge_lane.py | formal/merge_queue.tla | -
-gap: merge_queue | the queue state and batch runner emit no events a *Trace.tla replays; //tools/agents:land_test checks real-git batch construction, exact-tree ff, invalidation and restart, and //tools/agents:merge_lane_test checks real member reviews and combined-tree evidence (F1080)
 
 # gate_queue.py: the order in which bazel_gate.py's claims reach admission
 # (the ticket queue and lands-waiting). formal/gate_order.tla models it; the
@@ -111,19 +39,10 @@ gap: gate_queue | gate_queue.py emits no events a *Trace.tla replays: its waits 
 premerge | tools/agents/premerge.py | - | -
 gap: premerge | no model: no formal/ file mentions premerge, and MergeTrace.tla replays merge_lane.py runs, not the records premerge.py writes
 
-# review_verdict.py: one review record per tree, role and round, judged by
-# land and by merge_lane's gate.
-review_verdict | tools/agents/review_verdict.py | - | -
-gap: review_verdict | no model: no formal/ file models the review records, which several foremen may write at once; the gate judges them in merge_lane.py, whose model has no review action
-
 # test_first: the red-then-green verdict over a commit range, its cache of
 # results and the test selection.
 test_first | tools/test_first* | - | -
 gap: test_first | no model: no formal/ file models it, and its verdict state already misled once: a cached 'passed' at a red commit
-
-# dashboard_lanes.py: F-number allocation, drain and delayed clerk commits.
-dashboard_lanes_allocator | tools/agents/dashboard_lanes.py | formal/allocator.tla | -
-gap: dashboard_lanes_allocator | formal/allocator.tla has no *Trace.tla: a Python tool that emits no protocol trace to replay, so TLC checks its properties against the seed rows
 
 # The dcfs daemon (dcfs/): the write-through protocol, then what the other
 # models of formal/ cover of the same directory. dcfs.tla's wait and retry of
@@ -172,27 +91,3 @@ gap: dcfs_spinup | formal/spinup.tla adds the device's idle timeout, the kernel'
 # a power cut.
 flight_recorder | docs/plan/notes/kernel-tracing-2026-10-31.md, test/qemu/scripts/run-qemu.sh, test/qemu/guest/flight_recorder.cc, test/qemu/flight_recorder_check.cc, test/qemu/flight_stream.cc | formal/flight_recorder.tla | -
 gap: flight_recorder | formal/flight_recorder.tla is written before its code (S1 of the kernel tracing note builds the guest reader; its trace spec is S4/S5's, Main, 2026-11-18); checked by TLC against six known bugs, seven reach witnesses and six configurations until the trace spec
-
-# Admission control (F430, F494): several foremen count the running jobs of a
-# pool before they start. formal/admission_one_slot.tla models simultaneous
-# launches under that limit: a launch counts only through the reservation it
-# holds in the ledger (F1241, F1260). The quota rule itself
-# (admission.quota_refusal, docs/rules/process/pace-claude-quota.md) reads one
-# meter against one line and keeps no state. Row F531 is the gap of a foreman
-# in a lane sandbox.
-admission | tools/agents/admission.py, tools/agents/admission_policy.py | formal/admission_one_slot.tla | -
-gap: admission | formal/admission_one_slot.tla models the limit on running jobs, with no trace (admission.py emits no events a trace spec could replay); the quota rule is stateless and has no model (F1276 deleted the models of the reservations in points, the pacing and the chains with their code); overshoot from a foreman in a lane sandbox (its own PID namespace) is not modelled and stays row F531's
-
-# The deferred launches: one JSON file per launch a full pool deferred, which
-# sweeps and the runs they start read, rewrite and remove.
-# formal/deferred_record.tla models one record: its job starts at most once.
-deferred_launch | tools/agents/deferred_launch.py | formal/deferred_record.tla | -
-gap: deferred_launch | deferred_launch.py emits no events a trace spec could replay; //tools/agents:deferred_launch_test checks that sweep, cancel, update_reason and remove hold the folder's lock (deferred_launch.LOCK), and //tools/agents:foreman_test runs two reruns' removals of one record
-
-# The admission reservation ledger: one JSON file rewritten under a flock at
-# every check. formal/admission_holder_release.tla models the release of a
-# reservation whose holder is dead (Ledger.release_dead), and
-# formal/admission_join_withdraw.tla the withdrawal of a join that gave no
-# answer.
-admission_reservations | tools/agents/admission_reservations.py | formal/admission_holder_release.tla | -
-gap: admission_reservations | admission_reservations.py emits no events a trace spec could replay; //tools/agents:admission_reservations_test checks the lock with two threads on one shared file

@@ -18,7 +18,6 @@ cc_library(
         "//dcfs:__pkg__",
         "//test/qemu:__pkg__",
         "//tools:__pkg__",
-        "//tools/agents:__pkg__",
     ],
     deps = [
         "//dcfs:concat",

@@ -9,7 +9,6 @@ the model half is not here. The note in
 how to restore it (its "Restoring the model runs" section).
 
 ```text
-bazel run //tools/embeddings:derive_queries   # needs git; regenerates use a data
 bazel test //tools/embeddings:all             # unit tests, lock check
 ```
 
@@ -18,8 +17,8 @@ bazel test //tools/embeddings:all             # unit tests, lock check
   triggers) and use c (IDF-weighted word and character n-gram overlap).
   `cpp_funcs.py`: the C++ function extractor use 0 reads. `rules.py`: the
   rule files.
-- `derive_queries.py`: the use a inputs from git history and
-  `docs/plan/review-findings/`, written beside the note's `data/`.
+- `derive_queries.py` (deleted with the review-findings tooling on
+  2026-12-10) derived the use a inputs from `docs/plan/review-findings/`.
 - `common.py`: paths and small helpers shared by the above.
 - `requirements.in` and `requirements_lock.txt`: numpy, the one pip package
   these tools import, hashed. `bazel run //tools/embeddings:requirements.update`

@@ -24,12 +24,11 @@ from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import bazel_gate  # noqa: E402
-import dashboard_lanes  # noqa: E402
 import diff_coverage_check  # noqa: E402
 import diff_coverage_run  # noqa: E402
-import merge_lane  # noqa: E402
 import premerge  # noqa: E402
 import python_script  # noqa: E402
+import test_graph  # noqa: E402
 
 GATE = pathlib.Path(__file__).resolve().parent / "bazel_gate.py"
 GIT_IDENTITY = {
@@ -624,14 +623,6 @@ class RunTest(RepoCase):
         self.assertEqual(record["tests"], "unknown")
         self.assertIs(record.get("marker"), True)
         self.assertEqual(self.reason_of(record), "unparseable")
-
-    def test_the_dashboard_is_the_one_merge_lane_reads(self):
-        for environ in ({"HOME": "/h"},
-                        {"HOME": "/h", "DCFS_DASHBOARD_DIR": "/d"}):
-            with self.subTest(environ=environ):
-                self.assertEqual(
-                    premerge.dashboard_dir(environ),
-                    dashboard_lanes.Env.from_environ(environ).dashboard_dir)
 
 
 class ProblemTest(unittest.TestCase):
@@ -1605,7 +1596,7 @@ GRAPH_LIST = ("//tools:a_test //tools:b_test //tools:big_test "
 
 
 class AffectedTest(RepoCase):
-    """The affected tests are merge_lane's own TestGraph.tests_reading over
+    """The affected tests are test_graph's own TestGraph.tests_reading over
     the genquery outputs, so that the gate and the merge cannot disagree."""
 
     def setUp(self):
@@ -1638,11 +1629,11 @@ class AffectedTest(RepoCase):
             ["build", "//tools:test_graph", "//tools:test_list"],
             ["info", "bazel-bin"]])
 
-    def test_it_is_merge_lanes_function_over_the_same_data(self):
-        graph = merge_lane.TestGraph.load(
+    def test_it_is_the_graphs_function_over_the_same_data(self):
+        graph = test_graph.TestGraph.load(
             str(self.bin / "tools" / "test_graph"),
             str(self.bin / "tools" / "test_list"))
-        labels = [merge_lane.label_of(
+        labels = [test_graph.label_of(
             str(self.repo), "tools/a.cc", "HEAD", {})]
         expected = [t for t in graph.tests_reading(labels)
                     if t in graph.presubmit_tests()]
@@ -1874,13 +1865,13 @@ sys.exit(9)
 # signal HOOK_SIGNAL in the gate's own process right before it runs, so that
 # the signal comes at a point that is certain to be where the test says,
 # whatever the machine's speed: HOOK_AT is `finish` (premerge.Run.finish, right
-# after the presubmit client exited), `graph` (merge_lane.TestGraph.load, after
+# after the presubmit client exited), `graph` (test_graph.TestGraph.load, after
 # the second and before the third client of the coverage step) or `popen`
 # (right after the Popen of the `bazel build` client returned, inside spawn).
 HOOKED_GATE = """
 import os, pathlib, signal, subprocess, sys
 sys.path.insert(0, %(lib)r)
-import bazel_gate, merge_lane, premerge
+import bazel_gate, premerge, test_graph
 signum, at = int(os.environ["HOOK_SIGNAL"]), os.environ["HOOK_AT"]
 
 def before(owner, name):
@@ -1906,7 +1897,7 @@ class SignalledPopen(subprocess.Popen):
 if at == "finish":
     before(premerge.Run, "finish")
 elif at == "graph":
-    before(merge_lane.TestGraph, "load")
+    before(test_graph.TestGraph, "load")
 else:
     subprocess.Popen = SignalledPopen
 sys.exit(bazel_gate.main(sys.argv[1:], pathlib.Path(%(slots)r)))

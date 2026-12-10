@@ -3171,21 +3171,18 @@ sh_test(
 )
 
 # F207.2: self-check that qemu_cc_test collects the binaries a test execs for
-# `bazel coverage` (cov_objects), and that the two lane_sandbox tests that run
-# the launcher name it.
+# `bazel coverage` (cov_objects).
 py_test(
     name = "cov_objects_test",
     size = "small",
     srcs = ["cov_objects_test.py"],
     args = [
         "macro=$(rootpath qemu_cc_test.bzl)",
-        "agents_build=$(rootpath //tools/agents:BUILD.bazel)",
         "qemu_macro=$(rootpath qemu_test.bzl)",
     ],
     data = [
         "qemu_cc_test.bzl",
         "qemu_test.bzl",
-        "//tools/agents:BUILD.bazel",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )

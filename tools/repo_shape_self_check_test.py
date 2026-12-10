@@ -2786,8 +2786,7 @@ class FormalModelRegistryTest(unittest.TestCase):
 class RealModelRegistryTest(unittest.TestCase):
     """The real registry lists the components the intent names."""
 
-    REQUIRED = ("lane_sandbox", "merge_gate", "foreman", "foreman_session",
-                "bazel_gate", "dcfs_protocol", "test_first")
+    REQUIRED = ("bazel_gate", "dcfs_protocol", "test_first")
 
     def test_the_required_components_are_listed(self):
         text = repo_shape.read(REAL["root"], MODELS_LIST)
@@ -2802,10 +2801,6 @@ class RealModelRegistryTest(unittest.TestCase):
         for name, reason in gaps:
             with self.subTest(gap=name):
                 self.assertGreaterEqual(len(reason.split()), 4, reason)
-
-    def test_the_foreman_session_message_path_is_a_gap(self):
-        text = repo_shape.read(REAL["root"], MODELS_LIST)
-        self.assertRegex(text, r"(?m)^gap: foreman_session \|")
 
     def test_the_rootfs_extractor_is_not_a_component(self):
         # The lane image and its extractor are gone: the lane runs on the
@@ -3422,7 +3417,7 @@ class CiteBySymbolTest(unittest.TestCase):
 # The shrink-only lists of the comment rules.
 NEW_LISTS = ("repo_shape_step_numbers.txt", "repo_shape_comment_blocks.txt",
              "repo_shape_first_person.txt", "repo_shape_shell_files.txt",
-             "repo_shape_shell_shebangs.txt", "repo_shape_model_ids.txt",
+             "repo_shape_shell_shebangs.txt",
              "repo_shape_non_ascii.txt", "repo_shape_kernel_citations.txt",
              "repo_shape_test_tiers.txt", "repo_shape_line_citations.txt",
              "repo_shape_python_files.txt",
@@ -3894,71 +3889,6 @@ class RealBazelClientsTest(unittest.TestCase):
         for path, reason in rows:
             with self.subTest(path=path):
                 self.assertGreaterEqual(len(reason.split()), 4, reason)
-
-
-class ModelIdsTest(unittest.TestCase):
-    """repo_shape.model_ids: a top-level tools/agents source (not a test,
-    not the chain data or the meters) names no model id: the route a job
-    runs on is the one model_chain.py pick names
-    (docs/rules/process/route-before-dispatch.md), except the known ones
-    counted per file in tools/repo_shape_model_ids.txt, a list that only
-    shrinks."""
-
-    LIST = "tools/repo_shape_model_ids.txt"
-
-    def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
-        self.root = self.dir.name
-
-    def tearDown(self):
-        self.dir.cleanup()
-
-    def problems(self, files, allow=""):
-        write(self.root, self.LIST, "# known\n" + allow)
-        for path, text in files.items():
-            write(self.root, path, text)
-        return repo_shape.model_ids(self.root, tracked=sorted(files))
-
-    def test_a_clean_file_passes(self):
-        self.assertEqual(
-            [], self.problems({"tools/agents/x.py": "import model_chain\n"}))
-
-    def test_a_named_model_id_fails(self):
-        problems = self.problems(
-            {"tools/agents/x.py": 'MODEL = "gemini-3.8-flash-medium"\n'})
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("tools/agents/x.py: has 1 model id(s), 0 known",
-                      problems[0])
-        self.assertIn(self.LIST, problems[0])
-        self.assertIn("; fix: ", problems[0])
-        self.assertIn("docs/rules/process/route-before-dispatch.md",
-                      problems[0])
-
-    def test_the_api_price_table_names_its_models(self):
-        self.assertEqual(
-            [], self.problems(
-                {"tools/agents/api_prices.py": '"claude-opus-5-5": {}\n'}))
-
-    def test_only_the_exact_price_table_path_is_exempt(self):
-        problems = self.problems(
-            {"tools/agents/api_prices_extra.py": '"claude-opus-5-5": {}\n'})
-        self.assertEqual(1, len(problems), problems)
-
-    def test_an_allowlisted_file_passes(self):
-        self.assertEqual(
-            [], self.problems(
-                {"tools/agents/x.py": 'MODEL = "gemini-3.8-flash-medium"\n'},
-                allow="tools/agents/x.py 1 | the name is the test's subject\n"
-            ))
-
-    def test_an_allowlist_count_above_the_actual_fails(self):
-        problems = self.problems(
-            {"tools/agents/x.py": "import model_chain\n"},
-            allow="tools/agents/x.py 1 | it named one once\n")
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("tools/repo_shape_model_ids.txt: lists 1 for "
-                      "tools/agents/x.py, which has 0 (the list only "
-                      "shrinks)", problems[0])
 
 
 class OneCopyOfEachLibraryTest(unittest.TestCase):
@@ -4448,8 +4378,6 @@ MUTATIONS = {
         root, ONE_COPY_LIST, "# known\n"),
     "bazel_through_the_gate": lambda root: write(
         root, "tools/x.sh", "#!/bin/bash\nbazel test //x\n"),
-    "model_ids": lambda root: write(
-        root, "tools/agents/new_tool.py", 'MODEL = "gemini-3.8-flash"\n'),
     "formal_model_registry": lambda root: write(
         root, MODELS_LIST, "# known\ngadget | widget/main | - | -\n"),
     "gate_trace_timeout": lambda root: write_gate_trace_tree(

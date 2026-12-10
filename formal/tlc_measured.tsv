@@ -4,15 +4,7 @@
 # formal/dcfs_modules_test.py reads it: a listed target declares `workers`
 # and a `timeout` of at least MINIMUM_TIMEOUT and above its seconds. Each
 # row's source says whether its run was measured in this repository and
-# where its figures come from (F1143 asks for an uncached re-run of
-# closeIdle on a quiet host).
+# where its figures come from.
 # Run count: 1 uncached run per row.
-# The crash pair no longer counts one model twice: the safety half
-# (foreman_inbox_crash_test) is 883,438 states, the liveness half runs
-# under VIEW LiveView (F1146) and is 188,318.
 # FORMAT (tab-separated):
 # target	distinct_states	seconds	workers	source
-known_bug_foreman_inbox_closeIdle_test	51239	44.5	1	measured in this repository: 1 uncached run, docs/plan/notes/f1146-view/captures/known_bug_foreman_inbox_closeIdle_test.txt (F1146)
-merge_queue_two_bad_test	501570	344.2	1	measured in this repository: 1 uncached run at 99dc15fb0, docs/plan/notes/f1205-two-bad/captures/merge_queue_two_bad_test.log ("Finished in 05min 43s", Bazel PASSED in 344.2s)
-foreman_inbox_crash_test	883438	104.0	2	measured in this repository: 1 uncached run, 2 workers, docs/plan/notes/f1123-crash-split/captures/measure.txt (F1151)
-foreman_inbox_crash_live_test	188318	95.9	4	measured in this repository: 1 uncached run with VIEW LiveView, docs/plan/notes/f1146-view/captures/foreman_inbox_crash_live_test.txt (F1146); without the view 883,438 states, 736.4 s at 4 workers (docs/plan/notes/f1123-crash-split/captures/measure4.txt) and 3600 s timed out at a load of 11 to 12 (docs/plan/notes/f1123-crash-split/captures/timeout-no-view.txt)

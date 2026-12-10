@@ -1,8 +1,0 @@
-# Models `model_chain.py catalogue` does not report as unscreened.
-# MODEL<TAB>REASON, MODEL as `opencode models` prints it (provider/model).
-# A model that cannot be screened goes here with its reason, so it is
-# reported once; `catalogue --show-excluded` prints these rows.
-# Context sizes: Cloudflare Workers AI model pages (Context Window),
-# read 2026-11-12 (config/model_identity.tsv cites the same pages).
-cloudflare-workers-ai/@cf/meta/llama-3.3-70b-instruct-fp8-fast	context 24000 (Cloudflare Workers AI model page, Context Window), shorter than the screen prompt
-cloudflare-workers-ai/@cf/qwen/qwen2.5-coder-32b-instruct	context 32768 (Cloudflare Workers AI model page, Context Window), shorter than the screen prompt

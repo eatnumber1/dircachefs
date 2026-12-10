@@ -117,26 +117,6 @@ sh_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# SHA-256 for lane_acceptance's digest of its inputs (no pinned hash library).
-cc_library(
-    name = "sha256",
-    srcs = ["sha256.cc"],
-    hdrs = ["sha256.h"],
-    visibility = ["//tools/agents:__pkg__"],
-    deps = ["@absl//absl/strings:str_format"],
-)
-
-qemu_cc_test(
-    name = "sha256_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["sha256_test.cc"],
-    deps = [
-        ":sha256",
-        "@googletest//:gtest_main",
-    ],
-)
-
 # The image has real ownership: before Phase 4's e2fsprogs follow-up every
 # file in :rootfs was owned by whatever uid/gid ran the genrule, and this
 # test failed with /etc/os-release reporting "User: 1000 Group: 120". It

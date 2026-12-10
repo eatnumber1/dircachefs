@@ -30,6 +30,7 @@ import threading
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gate_queue  # noqa: E402
 import premerge  # noqa: E402
+import test_graph  # noqa: E402
 
 
 HEAVY = frozenset(("build", "test", "run", "coverage"))
@@ -222,7 +223,7 @@ def exec_loop(executable, environ):
 
 def affected_tests(bazel, root, changed):
     """The tests of the presubmit tier that read the changed files:
-    merge_lane's own TestGraph.tests_reading over the same two genquery outputs
+    test_graph.TestGraph.tests_reading over the same two genquery outputs
     (//tools:test_graph, //tools:test_list), so that this and the merge cannot
     disagree about what a change reaches. Bazel builds them and says where:
     `bazel info bazel-bin` is the directory that holds their output files
@@ -233,8 +234,6 @@ def affected_tests(bazel, root, changed):
     `bazel(args, capture)`: runs Bazel with the lane's startup options and
     returns (exit status, stdout).
     """
-    # merge_lane is imported here: only a change with C++ needs the graph.
-    import merge_lane
     status, _ = bazel(["build", "//tools:test_graph", "//tools:test_list"],
                       False)
     if status != 0:
@@ -246,13 +245,13 @@ def affected_tests(bazel, root, changed):
             "bazel info bazel-bin exited with status %d" % status)
     directory = os.path.join(out.strip(), "tools")
     try:
-        graph = merge_lane.TestGraph.load(
+        graph = test_graph.TestGraph.load(
             os.path.join(directory, "test_graph"),
             os.path.join(directory, "test_list"))
         packages = {}
-        labels = [merge_lane.label_of(root, path, "HEAD", packages)
+        labels = [test_graph.label_of(root, path, "HEAD", packages)
                   for path in changed]
-    except merge_lane.Refusal as refusal:
+    except test_graph.Refusal as refusal:
         raise premerge.CoverageError(str(refusal))
     tier = set(graph.presubmit_tests())
     return [t for t in graph.tests_reading(labels) if t in tier]
