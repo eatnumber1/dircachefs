@@ -185,6 +185,11 @@ run_tool() {
   esac
 }
 
+# A judged run's Bazel builds and tests on BuildBuddy (.bazelrc's
+# --config=remote), so the gate does not load this machine; a guest test
+# stays local by its no-remote-exec tag.
+judge=(--bazel_flag=--config=remote)
+
 # The test graph of the code before a slice (test_first_tool's --test_graph
 # and --test_list): the tools' own, built at BASE, for a slice that starts
 # there; for one further up the range, where a commit of the range may have
@@ -193,11 +198,6 @@ run_tool() {
 # tools/test_graph.h reads), from BASE's roots through BASE's Bazel gate over
 # PARENT's BUILD files. So a commit of the range cannot change how a later
 # slice's graph is made, only the BUILD files it is made from.
-# A judged run's Bazel builds and tests on BuildBuddy (.bazelrc's
-# --config=remote), so the gate does not load this machine; a guest test
-# stays local by its no-remote-exec tag.
-judge=(--bazel_flag=--config=remote)
-
 graph=()
 graph_at() {
   local parent=$1 dir="${scratch}/graph-$1" set
