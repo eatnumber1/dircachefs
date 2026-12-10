@@ -1322,6 +1322,14 @@ constexpr std::string_view kRowSuffix = ".tsv";
 // (docs/rules/style/commit-subject.md).
 constexpr std::array<std::string_view, 4> kRowOwnedKinds = {
     "plan: ", "process: ", "notes: ", "agents: "};
+// The ratchet lists of repo_shape's checks, tools/repo_shape_NAME.txt: data of
+// tests only. tools/repo_shape.py reads them from the workspace, and nothing
+// else does: no rule has them in `data` or `srcs`, so the test graph cannot
+// say who reads them, and the history gate asks for this classification
+// without one (tools/history_gate.sh). tools/style_checks_allow.txt is not
+// among them: the py_binary //tools:style_check reads it too.
+constexpr std::string_view kRepoShapeListPrefix = "tools/repo_shape_";
+constexpr std::string_view kRepoShapeListSuffix = ".txt";
 constexpr std::string_view kExitField = "exit: ";
 constexpr std::string_view kHeaderEnd = "---";
 
@@ -1357,6 +1365,13 @@ bool IsRowName(std::string_view name) {
                         [](unsigned char c) { return absl::ascii_isdigit(c); });
 }
 
+// Whether `path` is a ratchet list of repo_shape's checks, directly in tools/.
+bool IsRepoShapeList(std::string_view path) {
+  return absl::ConsumePrefix(&path, kRepoShapeListPrefix) &&
+         absl::ConsumeSuffix(&path, kRepoShapeListSuffix) && !path.empty() &&
+         !absl::StrContains(path, '/');
+}
+
 // Whether `subject` names the follow-up row `row` as its owner: "F<n>: " at
 // its start, or right after the kind of a row-owned change
 // (docs/rules/style/commit-subject.md).
@@ -1368,12 +1383,14 @@ bool OwnsRow(std::string_view subject, std::string_view row) {
 }
 
 // Whether `change` of the commit `first` is evidence that may ride with the
-// tests: a capture whose header records a failure, or the follow-up row the
-// commit's subject names as its owner (docs/rules/style/test-first.md). Neither
-// changes behaviour, so the tests still fail against the code as it was.
+// tests: a capture whose header records a failure, the follow-up row the
+// commit's subject names as its owner (docs/rules/style/test-first.md), or a
+// ratchet list that only tests read (IsRepoShapeList). None changes behaviour,
+// so the tests still fail against the code as it was.
 absl::StatusOr<bool> IsEvidence(CommandRunner &runner, const std::string &first,
                                 const Change &change) {
   if (change.status == 'D') return false;
+  if (IsRepoShapeList(change.path)) return true;
   if (IsCapturePath(change.path)) {
     ASSIGN_OR_RETURN(std::string text,
                      Capture(runner, {"git", "show",
@@ -1402,7 +1419,8 @@ absl::Status AddChange(CommandRunner &runner, const Change &change,
       report.reasons.push_back(absl::StrCat(
           "the first commit touches ", change.path,
           ", which is not a test file (nor a capture whose header records a "
-          "failure, nor the row its subject names as its owner)"));
+          "failure, nor the row its subject names as its owner, nor a "
+          "ratchet list only tests read)"));
     }
   } else if (change.status == 'D' && starlark) {
     report.reasons.push_back(

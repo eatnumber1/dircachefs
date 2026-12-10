@@ -780,6 +780,62 @@ TEST(NonTestFilesTest, ListsWhatIsNeitherATestFileNorEvidence) {
                                  "docs/plan/notes/F12/captures/old.log"));
 }
 
+TEST(NonTestFilesTest, ATestAndRepoShapeListRowsAreTestsOnly) {
+  // A test repair whose rows on the ratchet lists move with it (the lists
+  // are read only by repo_shape's checks, run as tests): nothing is left on
+  // the side of the code, so the history gate does not split it.
+  ScriptedRunner runner = EvidenceRunner(
+      "M\ttest/qemu/run_qemu_verdict_test.sh\n"
+      "M\ttools/repo_shape_guest_shell_lines.txt\n"
+      "M\ttools/repo_shape_long_lines.txt\n"
+      "M\ttools/repo_shape_step_numbers.txt\n",
+      kBazelTestsFailed);
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> files,
+                       NonTestFiles(runner, kFirstSha));
+  EXPECT_THAT(files, IsEmpty());
+}
+
+TEST(NonTestFilesTest, CodeBesideARepoShapeListRowIsStillSplit) {
+  // The code stays on its side; the row goes with the tests.
+  ScriptedRunner runner = EvidenceRunner(
+      "M\tdcfs/foo.cc\n"
+      "M\ttools/repo_shape_long_lines.txt\n",
+      kBazelTestsFailed);
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> files,
+                       NonTestFiles(runner, kFirstSha));
+  EXPECT_THAT(files, ElementsAre("dcfs/foo.cc"));
+}
+
+TEST(NonTestFilesTest, OnlyTheRepoShapeListsAreTestData) {
+  // The style checks' allowlist is read by //tools:style_check too, a
+  // py_binary; the checker itself, a list elsewhere or in a subdirectory, and
+  // a deleted list are no test data.
+  ScriptedRunner runner = EvidenceRunner(
+      "M\ttools/style_checks_allow.txt\n"
+      "M\ttools/repo_shape.py\n"
+      "M\tdcfs/repo_shape_long_lines.txt\n"
+      "M\ttools/repo_shape_lists/long_lines.txt\n"
+      "M\ttools/repo_shape_long_lines.txt.orig\n"
+      "D\ttools/repo_shape_sleeps.txt\n",
+      kBazelTestsFailed);
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> files,
+                       NonTestFiles(runner, kFirstSha));
+  EXPECT_THAT(files,
+              ElementsAre("tools/style_checks_allow.txt", "tools/repo_shape.py",
+                          "dcfs/repo_shape_long_lines.txt",
+                          "tools/repo_shape_lists/long_lines.txt",
+                          "tools/repo_shape_long_lines.txt.orig",
+                          "tools/repo_shape_sleeps.txt"));
+}
+
+TEST(CheckTest, AcceptsARepoShapeListRowBesideTheTests) {
+  ScriptedRunner runner =
+      EvidenceRunner("M\ttools/repo_shape_long_lines.txt\n", kBazelTestsFailed);
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons, IsEmpty());
+  EXPECT_THAT(report.targets, ElementsAre("//dcfs:foo_test"));
+}
+
 TEST(NonTestFilesTest, NeedsNoCleanTreeAndRunsNoBazel) {
   ScriptedRunner runner = HappyRunner();
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> files,
