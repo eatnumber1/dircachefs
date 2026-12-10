@@ -3532,7 +3532,7 @@ cc_library(
 # What the guest tests that compare dcfs with its backing share (Outcome,
 # AlignedBuffer, ResidentPages, Overlay, kRefusal): kernel_facts_test,
 # stacked_backing_test and per_open_flags_test. kernel_facts_btrfs_dio_test,
-# which mounts no dcfs, shares AlignedBuffer with them.
+# which mounts no dcfs, shares AlignedBuffer and kPage with them.
 cc_library(
     name = "backing_probes",
     testonly = 1,
