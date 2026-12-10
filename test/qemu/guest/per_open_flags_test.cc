@@ -412,12 +412,13 @@ class PerOpenFlagsTest : public ::testing::Test {
   }
 
   static void ExpectDirectIoLikeTheBacking(IoPath path) {
-    // Aligned I/O works on all three file systems and leaves no page of the
-    // backing file cached. An unaligned offset or length is EINVAL on ext4
-    // and xfs (fs/iomap/direct-io.c:iomap_dio_bio_iter checks "(pos |
-    // length) & (alignment - 1)", Linux v6.18), but btrfs does it as a
-    // buffered request (fs/btrfs/direct-io.c:check_direct_IO, then the
-    // buffered fallback of btrfs_direct_write and btrfs_direct_read).
+    // Aligned I/O works on all three file systems and, but for btrfs's
+    // checksummed file (below), leaves no page of the backing file cached.
+    // An unaligned offset or length is EINVAL on ext4 and xfs
+    // (fs/iomap/direct-io.c:iomap_dio_bio_iter checks "(pos | length) &
+    // (alignment - 1)", Linux v6.18), but btrfs does it as a buffered request
+    // (fs/btrfs/direct-io.c:check_direct_IO, then the buffered fallback of
+    // btrfs_direct_write and btrfs_direct_read).
     if (!OnBtrfs()) {
       // ext4 and xfs: one case, the file the open creates. Their aligned
       // write is true direct I/O (fs/iomap/direct-io.c:iomap_dio_bio_iter,
