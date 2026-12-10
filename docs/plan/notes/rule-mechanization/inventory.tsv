@@ -1,0 +1,610 @@
+path	class	existing_check	proposal	fp_risk	note
+docs/rules/style/abseil-logging.md	partial	//tools:approved_macros_test (no wrapper macros); banned_symbols LogMessageDebugFatal (DLOG(FATAL) only)	clang-query matcher (or repo_shape scan of dcfs/ bench/) refusing DLOG/DVLOG/DCHECK and "log_dir"; guest test that INFO is not on stderr by default	low	Rate-limiting per-request sites needs judgement.
+docs/rules/style/absl-container-algorithms.md	checked	style_matcher:iterator_pair_algorithm	-	-	Front matter says mechanized: none but the enforced matcher exists; fix the front matter.
+docs/rules/style/absl-time.md	partial	style_matcher:banned_std (std::chrono)	clang-query matcher: varDecl/fieldDecl/parmVarDecl of type timespec, timeval or time_t in dcfs/ outside the syscalls wrapper files, shrinking allowlist	med	Conversion at the struct boundary is the allowed exception; allowlist the wrapper layer.
+docs/rules/style/adl-hooks-hidden-friends.md	checkable	-	clang-query matcher: functionDecl named AbslStringify, AbslHashValue, swap or operator<< taking a dcfs class, not a friend defined in that class	med	Enums cannot have hidden friends; operator<< on enums needs an exemption.
+docs/rules/style/anything-goes-while-working.md	advice	tools/agents/bash_guard.py (some machine-safety commands)	-	-	Meta-rule: the submitted half is the other checks; the machine-safety half is bash_guard plus judgement.
+docs/rules/style/ascii-only.md	checked	repo_shape:ascii_only	-	-	-
+docs/rules/style/authoritative-model.md	advice	-	-	-	Judging whether a tool re-derives a model needs design judgement.
+docs/rules/style/backing-syscalls-only-in-backing.md	partial	//tools:backing_syscalls_users_test; style_matcher:thin_syscall_twin; style_matcher:backing_door_guard	Rest (by-path syscalls.h never given a backing name; only wrapper files call libc): extend raw_syscalls_test/banned_symbols per-object to refuse libc syscall symbols outside the syscalls objects	med	The build-graph split is enforced; whether a path argument is a backing name is not.
+docs/rules/style/banned-std-names.md	checked	style_matcher:banned_std	-	-	-
+docs/rules/style/bazel-comments.md	reword	-	Reword: every linkopts -Wl,--wrap entry and every copts entry in a BUILD file has a comment on a preceding line; check: repo_shape scan of BUILD files (or buildozer print)	low	Whether a target's name says why it exists stays advice.
+docs/rules/style/bazel-dependency-lists.md	checkable	-	Pinned buildifier in --mode=check --lint=warn as a Bazel sh/cc test over BUILD and .bzl files (sorted deps, 4-space indent)	low	Rule itself notes no check runs buildifier yet.
+docs/rules/style/bazel-style.md	partial	repo_shape:long_lines (80 columns for BUILD, .bzl, .bazelrc)	Pinned buildifier --mode=check --lint=warn test	low	-
+docs/rules/style/bazel-target-names.md	checkable	-	Bazel test over bazel query output: names match ^[a-z0-9_]+$, a cc_test is <stem>_test of its src; buildifier lint native-cc (explicit loads); testonly on libraries only test targets depend on	med	testonly inference via rdeps may misfire on shared fixtures.
+docs/rules/style/blank-lines-separate-things.md	advice	-	-	-	What counts as one "thing" in a function is judgement.
+docs/rules/style/block-comments-argument-names.md	checkable	-	repo_shape scan of C++ comment tokens: every /* ... */ in .cc/.h must match /\*\w+=\*/ (bugprone-argument-comment already checks the names); exempt tools/*.c	low	-
+docs/rules/style/bounded-retry-contention.md	checkable	- (repo_shape:waiting_loops is in PENDING_CHECKS, not run)	Promote repo_shape:waiting_loops into CHECKS with a shrinking per-file baseline so attempt-counter loops fail; progress-argument comment stays review	med	dcfs is single-threaded today; the TLA+ liveness argument part is advice.
+docs/rules/style/branching-discouraged.md	partial	repo_shape:no_test_only_comments; repo_shape:no_testonly_friends	Rest (prefer tables, numeric absent values, no-op objects) is judgement; no further check proposed	-	Discouraged, not forbidden: only the test-only-branch bullet is mechanical.
+docs/rules/style/branching-not-error-handling.md	background	-	-	-	Clarification only: states that RETURN_IF_ERROR is not branching; no requirement.
+docs/rules/style/carried-third-party.md	partial	repo_shape:carried_copies; repo_shape:spdx_licenses	Modified copies already get every check; TDD on the modification stays review	-	Front matter says mechanized: none; carried_copies enforces the rows and hashes.
+docs/rules/style/cite-by-symbol.md	partial	repo_shape:repo_line_citations	Add a repo_shape scan resolving path:Symbol citations in docs and comments (file tracked, symbol present as a word); research_check.py did this only for research notes and is being deleted	med	Front matter says mechanized: none though repo_line_citations enforces the no-line half.
+docs/rules/style/comments-are-facts.md	advice	-	-	-	Whether a comment narrates statements needs judgement.
+docs/rules/style/comments-explain-why.md	advice	-	-	-	Intro to the comment rules; obvious-what vs why is judgement.
+docs/rules/style/comments-invariants.md	advice	-	-	-	Which invariants deserve comments is judgement.
+docs/rules/style/comments-length.md	partial	repo_shape:long_comment_blocks; repo_shape:step_numbers_in_comments (changelog)	Extend long_comment_blocks to .tla comments (scan (* ... *) and \* blocks)	low	Restating the code stays review. Front matter says mechanized: none.
+docs/rules/style/comments-lower-layer.md	advice	-	-	-	Caller-specific reasoning in a callee's comment needs judgement.
+docs/rules/style/comments-name-source.md	advice	-	-	-	Whether code was added for a reason needs judgement.
+docs/rules/style/comments-self-explanatory.md	advice	-	-	-	Whether a comment restates types needs judgement.
+docs/rules/style/commit-body.md	partial	//tools:commit_subjects_test and tools/githooks/commit-msg (.github/ci/commit_subjects.sh: 72-column wrap, Co-Authored-By in final trailer block)	commit-msg check: a commit touching dcfs/ non-test code and a *_test file has a "Failing first" heading; Reviewed-By part is moot	med	Reviewed-By via land is moot; Weakens: trailer is another rule's.
+docs/rules/style/commit-subject.md	partial	//tools:commit_subjects_test; tools/githooks/commit-msg (prefix, 72 columns)	Extend commit_subjects.sh: no trailing period; an area segment after the label (^\S+: [^:]+: )	low	Step/row prefix lists may depend on dropped followups process; re-check the listed-prefix source.
+docs/rules/style/compile-time-logic.md	advice	-	-	-	Which logic can move to compile time is judgement.
+docs/rules/style/composition-over-inheritance.md	checkable	-	clang-query matcher: cxxRecordDecl deriving from a base that has a non-pure method or a data member, excluding ::testing::Test and third-party bases; shrinking allowlist	med	gtest fixtures and DelegatingSyscalls-style bases need exemptions.
+docs/rules/style/context-first.md	checkable	-	clang-query matcher: functionDecl with a Context& parameter at index > 0, excluding protocol-event scopes; plus varDecl with global or thread_local storage that is non-const in dcfs/	low	Which functions must take Context at all stays review.
+docs/rules/style/cpp-over-shell-allowances.md	background	-	-	-	Grants allowances (Python stays, C++ tests may shell out); no requirement.
+docs/rules/style/cpp-over-shell.md	checked	repo_shape:shell_in_the_tree; repo_shape:no_new_guest_shell; repo_shape:guest_shell_lines; repo_shape:python_frozen	-	-	"Never design around the ban" stays advice.
+docs/rules/style/deciding-measures.md	advice	-	-	-	Whether a measure decides a design needs judgement.
+docs/rules/style/disabled-checks-listed.md	checked	repo_shape:disabled_checks_listed	-	-	-
+docs/rules/style/do-thing-handle-return.md	partial	style_matcher:happy_path_nested; clang-tidy readability-else-after-return	Make status_uninitialized (now REPORT_ONLY) enforced with an allowlist to catch a status carried across statements	med	-
+docs/rules/style/enum-class.md	checkable	-	Enable clang-tidy cppcoreguidelines-use-enum-class (pinned LLVM 22 has it) with existing sites in tools/style_checks_allow.txt	low	Nesting inside the owning type stays review.
+docs/rules/style/error-handling-one-page.md	partial	banned_symbols (no crashes); style_matcher:check_in_production; repo_shape:nodiscard_on_status; style_matcher:status_message	Rest are the linked rules' checks; status_dropped is REPORT_ONLY	-	Summary page; items 1, 4 and 5 need judgement.
+docs/rules/style/everything-through-bazel.md	advice	-	-	-	"Nothing built outside the graph" needs judgement; --config=agent and server shutdown are machine process.
+docs/rules/style/existing-retry-loops.md	checkable	- (repo_shape:waiting_loops pending, not in CHECKS)	Move repo_shape:waiting_loops into CHECKS with a shrinking per-file count list (like the other ratchets) instead of waiting for zero sites	low	The notes list for russ's ruling is process; the ratchet is the product half.
+docs/rules/style/expect-not-assert.md	advice	-	-	-	Whether continuing would use an invalid value needs judgement.
+docs/rules/style/extend-or-new-test.md	advice	-	-	-	Cost/debuggability trade-off is judgement.
+docs/rules/style/failure-message-where-found.md	advice	-	-	-	Placement of failure handling relative to its call needs judgement.
+docs/rules/style/fakes-not-mocks.md	checkable	-	repo_shape scan (or banned token) refusing MOCK_METHOD in tracked C++; -Wl,--wrap only in test targets via bazel query	low	Matchers stay allowed; only the MOCK_METHOD clause is checked.
+docs/rules/style/first-review-rulings.md	partial	style_matcher:capturing_mutating_lambda (ruling 1's sign)	clang-query matchers: calls to absl::Status::Update (ruling 4); absl::Cleanup declared by direct-init or with an empty lambda parameter list (ruling 6)	low	Rulings 2, 3, 5, 7 need judgement.
+docs/rules/style/fixed-arrays.md	checked	repo_shape:fixed_arrays	-	-	Front matter says mechanized: none though the repo_shape check exists.
+docs/rules/style/flags-in-main-only.md	checkable	-	repo_shape scan (or clang-query) refusing ABSL_FLAG( and absl::GetFlag( outside main.cc and *_main.cc	low	Rule text claims repo_shape enforces this (25.20); no such check found. dcfs/mount_dcfs_test.cc defines one.
+docs/rules/style/flat-namespaces.md	partial	style_matcher:dcfs_qualified_inside_dcfs	clang-query matcher: namespaceDecl inside dcfs other than syscalls, sqlite3 or anonymous; usingDirectiveDecl/usingDecl naming dcfs::syscalls or dcfs::sqlite3	low	Existing cache/backing/testonly namespaces need a shrinking allowlist.
+docs/rules/style/flock-gate.md	checked	//tools:flock_users_test	-	-	-
+docs/rules/style/forged-request-harness.md	advice	-	-	-	Describes when to use a harness; choice of harness is judgement.
+docs/rules/style/formatting-enforced.md	partial	//tools:format_test (clang-format, C/C++)	Add pinned buildifier and shfmt checks to format_test	low	Front matter says mechanized: none; buildifier/shfmt never landed.
+docs/rules/style/freeze-python.md	checked	repo_shape:python_frozen	-	-	-
+docs/rules/style/function-names.md	partial	style_matcher:function_names; clang-tidy readability-identifier-naming; banned_symbols	Rest (RAII at creation, Syscalls the only seam) by raw_syscalls_test/raw_fd_access if narrowed to the RealSyscalls library	med	Rule says the 25.41 shape is not yet true of the code.
+docs/rules/style/function-shape.md	advice	clang-tidy readability-function-cognitive-complexity (proxy)	-	-	Principle (keep the reader's eyes in one place); the proxy is checked.
+docs/rules/style/function-shape-mechanized.md	checked	clang-tidy readability-else-after-return, misleading-indentation, function-cognitive-complexity; style_matcher:happy_path_nested	-	-	style_matcher:status_uninitialized is REPORT_ONLY and fails nothing, as the rule says.
+docs/rules/style/fuse-keeps-backing-contract.md	background	-	-	-	Pointer to docs/design.md; no requirement here.
+docs/rules/style/google-is-law.md	advice	-	-	-	Precedence of guides; ambiguity needs judgement.
+docs/rules/style/google-shell-applies.md	checkable	-	Pinned shfmt -d -i 2 -ci -bn and shellcheck as a Bazel test over tracked shell files, with a shrinking list	low	Rule claims format_test runs shfmt; tools/format.py has no shfmt.
+docs/rules/style/googletest.md	checkable	-	repo_shape scan or clang-query refusing DISABLED_ test names in tracked *_test.cc	low	Fixture naming and sentence names stay review.
+docs/rules/style/guest-script-line-protocol.md	checkable	-	repo_shape scan of test/qemu/guest/*.sh: TEST names match [a-z0-9-]+, file ends exit "$FAILED", no DISABLED state	low	Guest shell is shrinking anyway.
+docs/rules/style/guest-scripts-busybox-sh.md	partial	repo_shape:long_lines (80 columns)	shellcheck --shell=sh (or busybox sh -n plus a bashism scan) over test/qemu/guest/* as a Bazel test	low	-
+docs/rules/style/guest-script-shfmt-conversion.md	checkable	-	repo_shape scan: no tab-indented line in test/qemu/guest/*.sh outside a shrinking list; shfmt -d -i 2 on converted files	low	.git-blame-ignore-revs listing is process.
+docs/rules/style/guest-scripts-no-set-e.md	checkable	-	repo_shape scan of test/qemu/guest/*.sh test scripts: no set -e, has FAILED=0, trap cleanup EXIT and exit "$FAILED"	low	Helpers (lib.sh, init) need exemption.
+docs/rules/style/guest-scripts-used.md	checked	repo_shape:guest_scripts_used	-	-	-
+docs/rules/style/host-scripts-bash.md	partial	repo_shape:long_lines (80 columns); repo_shape:shell_in_the_tree (lists host shell files)	repo_shape scan: each listed host shell file starts #!/bin/bash and has set -euo pipefail before its first command	low	-
+docs/rules/style/host-tooling-has-style.md	advice	-	-	-	Reviewer decides style questions in tools; the hook-exit clause is moot.
+docs/rules/style/include-blocks.md	checked	//tools:format_test	-	-	-
+docs/rules/style/include-what-you-use.md	partial	clang-tidy misc-include-cleaner (via misc-*, //tools:style_checks_test)	Turn on Bazel's layering_check feature (features = ["layering_check"] in REPO.bazel/.bazelrc) with the hermetic clang toolchain	low	layering_check is not enabled anywhere in .bazelrc.
+docs/rules/style/integer-types.md	advice	-	-	-	Choice of integer type per role needs judgement; a type alias per role would make it compile-checked.
+docs/rules/style/kernel-citation-form.md	partial	repo_shape:kernel_citation_form (no lines, no local paths)	Extend kernel_citation_form: a comment block holding a kernel path also holds "Linux v\d+\.\d+"	med	Symbol and version are not checked today.
+docs/rules/style/kernel-facts-weekly.md	checkable	-	Bazel test over bazel query: every kernel_facts_* target is tagged manual (or excluded from fast/presubmit suites) and appears only in ci.yml's weekly job	low	-
+docs/rules/style/kernel-headers-match-test-kernel.md	checkable	-	repo_shape scan refusing #ifndef X / #define X of a UAPI-style constant in dcfs/ except USER_NS_INIT_INO; a test that the sysroot linux-libc-dev major.minor equals the test kernel's	med	-
+docs/rules/style/kernel-invariants-pinned.md	advice	-	-	-	Which kernel invariants dcfs relies on needs judgement.
+docs/rules/style/load-agnostic-tests.md	partial	repo_shape:guest_sleeps; banned_symbols (production only)	clang-query matcher in *_test.cc: absl::Now/Duration compared in an EXPECT/ASSERT; repo_shape scan of guest scripts for time comparisons	med	"Sleep as event" partly covered; bound comparisons of time in tests are not.
+docs/rules/style/locals-non-const.md	checked	style_matcher:const_local_value	-	-	Front matter says mechanized: none though the matcher is enforced.
+docs/rules/style/logging-levels.md	advice	-	-	-	Choosing a log level needs judgement.
+docs/rules/style/macros-discouraged.md	checked	//tools:approved_macros_test; repo_shape:scan_covers_cxx; clang-tidy cppcoreguidelines-macro-usage	-	-	tools/approved_macros.txt was russ-gated by gated_files_tool via land (deleted); list edits are now unguarded.
+docs/rules/style/markdown-style.md	partial	repo_shape:markdown_form; repo_shape:long_lines	Extend markdown_form: setext headings, more than one H1, trailing whitespace	low	-
+docs/rules/style/matchers-over-booleans.md	reword	-	Reword: no EXPECT_TRUE/EXPECT_FALSE/ASSERT_TRUE on a Status or StatusOr ok() call; use IsOk(). Check: clang-query matcher on cxxMemberCallExpr ok() inside gtest boolean assertions	low	The general preference for matchers stays advice.
+docs/rules/style/measure-dont-estimate.md	advice	-	-	-	Whether something can be measured needs research and judgement.
+docs/rules/style/mechanize-rules.md	advice	-	-	-	Meta-rule; the new AGENTS.md principle restates it.
+docs/rules/style/module-bazel-pins.md	partial	.bazelrc common --lockfile_mode=error (Bazel fails on a stale lock)	Rest (comments on pins and .bazelrc flags) by a repo_shape scan requiring a comment line above each .bazelrc flag	low	Pin comments are "unless self-evident": advice.
+docs/rules/style/module-layout.md	checkable	-	Bazel test: each dcfs/foo.cc has foo_test.cc and targets foo/foo_test, except a listed unpaired set	med	Header-only-with-logic and header comment parts stay review.
+docs/rules/style/name-never-repeats-namespace.md	checked	repo_shape:project_prefix	-	-	Front matter says mechanized: none though project_prefix enforces it.
+docs/rules/style/names-are-bytes.md	partial	style_matcher:char_pointer_string	Rest (EscapeBytes when printed) needs a type: a Name type whose AbslStringify escapes	med	-
+docs/rules/style/never-lower-coverage.md	partial	.github/ci/coverage.sh runs tools/coverage_gate.sh against dcfs/coverage_baseline.txt (CI only)	Bring back the baseline-only-rises check (gated_files_tool's logic) in premerge or commit_subjects-style CI: each baseline value >= merge-base's	low	gated_files_tool ran from land (deleted); lowering the baseline file is now unchecked.
+docs/rules/style/new-guest-script-thin-glue.md	checked	repo_shape:guest_shell_lines; repo_shape:new_guest_script_thin_glue	-	-	"Never design around it" stays advice.
+docs/rules/style/no-backing-class.md	advice	-	-	-	Recorded design decision with revisit conditions; a name ban would be trivial but adds little.
+docs/rules/style/no-binary-blobs.md	checked	repo_shape:approved_binaries	-	-	Listing approver needs russ; no longer gated since land is gone.
+docs/rules/style/no-char-pointer-strings.md	checked	style_matcher:char_pointer_string (style_checks_test, enforced)	-	-	98 legacy sites in style_checks_allow.txt, shrinking.
+docs/rules/style/no-crashes-mechanized.md	checked	//tools:banned_symbols_test; style_matcher:check_in_production	-	-	Both exist and gate; check_in_production not report-only.
+docs/rules/style/nodiscard.md	partial	repo_shape:nodiscard_on_status	Mark class FileDescriptor [[nodiscard]] at type level, or clang-query: functionDecl returning FileDescriptor without warn_unused_result	low	Front matter says none but nodiscard_on_status enforces the Status half.
+docs/rules/style/no-echo-docstrings.md	advice	-	-	-	Whether a comment only echoes the name is judgement; word-overlap heuristics would be high FP.
+docs/rules/style/no-exceptions.md	checked	//tools/warnings:no_exceptions_test; .bazelrc -fno-exceptions	-	-	Compiler refuses throw/catch everywhere incl. external builds.
+docs/rules/style/no-first-person-in-reference-docs.md	checked	repo_shape:first_person_in_docs	-	-	Counted shrinking list repo_shape_first_person.txt.
+docs/rules/style/no-function-pointers.md	checkable	-	New clang-query matcher: parmVarDecl/fieldDecl/varDecl with pointerType(pointee(functionType())) or memberPointerType in dcfs/bench/tools; allowlist dir_cache_fs_test ValuesIn table	low	Rule itself names this matcher (25.20); never built.
+docs/rules/style/no-globals.md	checkable	-	Enable clang-tidy cppcoreguidelines-avoid-non-const-global-variables plus clang-query varDecl(hasThreadStorageDuration()); NOLINT with reason on backing_door poisoned flag	low	Singletons (function-local static returning ref) need a further matcher, med FP.
+docs/rules/style/no-intentional-crashes.md	checked	//tools:banned_symbols_test; style_matcher:check_in_production	-	-	Approval-in-allowlist clause enforced by banned_symbols.txt allow lines.
+docs/rules/style/no-paths-after-startup.md	partial	//tools:banned_symbols_test (realpath, getcwd, std::filesystem, nftw, glob)	clang-query refusing calls of by-path syscalls:: wrappers (open, stat, AT_FDCWD) outside main.cc/startup files	med	Front matter says none; banned_symbols already covers path-walking calls.
+docs/rules/style/no-raw-syscalls.md	partial	//tools:raw_syscalls_test (dcfs, dcfs/testonly, bench, test/qemu)	Add //tools C++ sources (minus fixtures, fhtest.c, testutil.c) to raw_syscalls_test --scan	low	Rule text says any C++ in tools/ but the test does not scan tools/.
+docs/rules/style/no-retry-loops.md	checkable	-	Promote repo_shape waiting_loops from PENDING_CHECKS to CHECKS with a counted shrinking site list	low	waiting_loops exists but is pending, not run; the rule's Mechanically paragraph overstates.
+docs/rules/style/no-round-narration.md	moot	-	-	-	Review rounds are dropped process; a commit_subjects.sh refusal of "round N" is cheap if wanted.
+docs/rules/style/no-statistics-on-the-knowable.md	advice	-	-	-	Whether behaviour is knowable needs judgement; kernel-fact-needs-a-test is review.
+docs/rules/style/no-step-numbers-in-comments.md	checked	repo_shape:step_numbers_in_comments	-	-	Front matter says none; check exists. F-row sub-step forms (F571) are moot with followups gone.
+docs/rules/style/no-test-only-things.md	partial	repo_shape:no_test_only_comments	-	-	Comment phrases and ForTest names gated; neutral-named test seams remain judgement.
+docs/rules/style/no-test-peers.md	checked	repo_shape:no_testonly_friends	-	-	Front matter says none; no friend means the compiler refuses private access.
+docs/rules/style/no-timers.md	partial	//tools:banned_symbols_test (sleep, timers, busy_timeout); repo_shape:guest_sleeps	Host tools: promote waiting_loops; periodic-job bullet is moot (dashboard)	low	Shipped binary and guest scripts gated; tools/ and tests unchecked.
+docs/rules/style/not-retry-loops.md	background	-	-	-	Defines exemptions to no-retry-loops; no requirement of its own.
+docs/rules/style/no-txn-across-syscall.md	checkable	-	BackingDoor() (or a checking-build hook) returns kInternal when the Context's db has an open transaction or live statement; every test exercises it	low	Runtime check at the single door every backing syscall passes; high product value.
+docs/rules/style/no-uapi-copies.md	checkable	-	Bazel test: collect macro and struct names from the pinned sysroot's linux/ UAPI headers; refuse a first-party #define/#ifndef/struct of the same name, FS_IOC_SHUTDOWN listed	low	Kernel-private exceptions (FILEID_*, btrfs_fid) are not in UAPI so pass naturally.
+docs/rules/style/numbers-cite-their-source.md	partial	.clang-tidy cppcoreguidelines-avoid-magic-numbers (forces named constants)	repo_shape: every namespace-scope constexpr integer in dcfs/ has a comment directly above; shrinking list	med	Comment presence is checkable; that it cites a real source is review.
+docs/rules/style/one-abstraction-over-variants.md	advice	-	-	-	Design judgement.
+docs/rules/style/one-copy-of-each-library.md	partial	repo_shape:one_copy_of_each_library	F432: Bazel aspect over every cc_binary/cc_test link refusing prebuilt .a/.so/.o not from toolchain runtimes and mixed ABI flags	low	Provider count gated; ABI/prebuilt half unbuilt.
+docs/rules/style/one-way-to-do-each-thing.md	advice	-	-	-	Whether a mechanism subsumes another is judgement.
+docs/rules/style/optional-ref-arguments.md	checkable	-	clang-query: parmVarDecl of type const std::optional<T>& in dcfs/bench/tools	low	Small-T by-value exception is not matched by const-ref pattern.
+docs/rules/style/ownership.md	partial	style_matcher:raw_fd_access; //tools:fd_raw_users_test	clang-query: int parameter/return named *fd* outside the syscall layer; close() calls outside syscalls.cc	med	Passkey and build-graph parts enforced; int-for-fd in signatures not.
+docs/rules/style/parse-dont-validate.md	advice	-	-	-	Where the boundary is and what is validated needs judgement.
+docs/rules/style/pidfds-over-pids.md	checkable	-	banned_symbols: ban kill/waitpid/wait4 in shipped binary; clang-query on syscalls::kill/waitpid calls outside syscalls_process	med	bench and fork helpers use pids today; list sites, shrink.
+docs/rules/style/pointer-nullability.md	partial	-Werror with clang default -Wnullability-completeness (files that annotate)	Remove pointer_without_nullability from REPORT_ONLY with legacy sites in style_checks_allow.txt	low	Matcher exists but report-only; with 0 annotations nothing is gated today.
+docs/rules/style/poisoned-state-refuses-at-door.md	partial	style_matcher:backing_door_guard, thin_syscall_twin; //tools:backing_syscalls_users_test; BackingSyscallsTest	-	-	door_twin_call is report-only; SessionLoop door check is design, tested not linted.
+docs/rules/style/ported-test-names.md	advice	-	-	-	Behaviour-sentence naming is judgement.
+docs/rules/style/posix-macro-includes.md	checked	//tools:style_checks_test (NOLINT must name check and reason)	-	-	modernize-deprecated-headers fires; suppression format enforced.
+docs/rules/style/precedence-abseil-tips.md	advice	-	-	-	Precedence for review; totw_citations_test only checks cited tips exist.
+docs/rules/style/prefer-consteval.md	advice	-	-	-	Feasibility without contortion is judgement.
+docs/rules/style/prefer-status-consumed.md	background	-	-	-	strength guidance.
+docs/rules/style/program-output.md	partial	//tools:banned_symbols_test (printf family, puts in shipped binary)	Extend banned_std.query to std::cout/cerr/ostream and ::printf calls in dcfs/bench/tools sources	low	Only the shipped binary's symbols are checked; bench and tools not.
+docs/rules/style/propagate-with-macros.md	checked	repo_shape:absl_prefixed_status_macros; style_matcher:check_in_production; //tools:approved_macros_test	-	-	Front matter says none; mechanical clauses all gated.
+docs/rules/style/prose-style.md	reword	repo_shape:ascii_only, markdown_form, long_lines (form only)	Reword: Markdown headings are sentence case; repo_shape scan of headings vs a proper-noun list	med	Plainness and specificity stay review.
+docs/rules/style/protocol-change-updates-model.md	reword	-	Reword: a change touching protocol_events.h or the write-through files also touches formal/; CI diff check with a waiver trailer	med	Trace validation may catch some drift; verify.
+docs/rules/style/python-modules.md	checkable	-	repo_shape ast scan: module docstring present, ends with sys.exit(main(sys.argv[1:]))	low	repo_shape.py itself calls main(sys.argv); Python is frozen, low value.
+docs/rules/style/python-release-on-error.md	reword	-	Reword: a handler that releases then re-raises catches BaseException or is a finally; ast scan	med	F1099 shape; Python frozen and tools/agents deleted, low value.
+docs/rules/style/python-reviewer-decisions.md	checkable	-	ast scan: open() without encoding, tempfile.mkdtemp, test_*.py filenames, bare tips/N citations	low	Each bullet is a pattern; low value with Python frozen.
+docs/rules/style/python-style.md	partial	repo_shape:long_lines (80 cols .py)	Pinned pylint with Google pylintrc as a Bazel test	med	No Python formatter landed.
+docs/rules/style/python-tests-inject-environment.md	advice	-	-	-	What cannot be injected is judgement.
+docs/rules/style/python-tests.md	partial	repo_shape:explicit_test_tier	Scan: *_test.py is a py_test and subclasses unittest.TestCase	low	size/timeout gated.
+docs/rules/style/reachable-cause.md	reword	-	Reword: production comments carry none of the confession phrases; repo_shape scan, shrinking list; make mutation-changed fail on survivors not in equivalent.txt	low	Text claims a repo_shape confession check; none exists. Mutation survivors are not failures.
+docs/rules/style/reach-for-abseil.md	advice	-	-	-	Knowing a helper exists is judgement.
+docs/rules/style/reach-for-gloop.md	advice	-	-	-	Judgement; 'Milner runs it' is moot process.
+docs/rules/style/readone-unique-lookups.md	checkable	-	Checking build: ReadOne steps once more and returns kInternal unless SQLITE_DONE; tests run it	low	Rule itself names the checking build as the place.
+docs/rules/style/reformat-commit.md	reword	-	Reword: every style: commit on main is listed in .git-blame-ignore-revs; CI check over history	low	-
+docs/rules/style/release-on-own-error-paths.md	advice	-	-	-	Owning types cover kernel resources by construction; the rest is review.
+docs/rules/style/rely-on-defaults.md	advice	-	-	-	Which defaults are relied on is judgement.
+docs/rules/style/requests-cancellable.md	reword	-	Reword: every FUSE op in the op table has a cancellation test; scan op names against test names	med	100 ms threshold not checkable statically.
+docs/rules/style/scratch-becomes-a-tool.md	moot	-	-	-	Crontab, briefs and handoffs of the agent process; untracked-tool principle remains advice.
+docs/rules/style/script-header-comment.md	checkable	-	repo_shape: every shell file's first non-shebang, non-SPDX line is a comment	low	Check-name casing clause is unclear.
+docs/rules/style/shard-count.md	advice	-	-	-	Preference; shard_test covers the CI runner only.
+docs/rules/style/shell-script-length.md	partial	repo_shape:shell_in_the_tree, no_new_guest_shell, guest_shell_lines	-	-	Shell frozen by lists; 'new host tooling is Python' conflicts with python_frozen.
+docs/rules/style/signature-says-can-fail.md	advice	-	-	-	Whether a call can fail per its manpage is judgement.
+docs/rules/style/statusbuilder.md	checkable	-	clang-query: calls of absl::ErrnoToStatus, absl::*Error(...) factories and absl::Status(code,msg) ctor in dcfs/bench non-test	low	-
+docs/rules/style/status-messages.md	reword	-	Reword: string literals streamed into a status builder or ErrnoToStatus have no trailing period and context does not start with ';' or space; libTooling/regex scan	med	Content of messages stays review.
+docs/rules/style/status-never-dropped.md	partial	style_matcher:status_message	Promote status_dropped from REPORT_ONLY with an allowlist	high	status_dropped legitimately flags predicates.
+docs/rules/style/status-only-error-channel.md	partial	repo_shape:nodiscard_on_status	clang-query: errno (__errno_location) outside syscalls*.cc; FileDescriptor-returning functions without nodiscard	low	'No error codes' is judgement.
+docs/rules/style/status-or-log.md	advice	-	-	-	Detecting log-and-return of the same status is high FP.
+docs/rules/style/std-optional-string-view.md	checkable	-	Extend banned_std.query: TypeLoc/declRef of absl::optional, absl::string_view, absl::nullopt, absl::make_optional	low	-
+docs/rules/style/structural-style-checks.md	checked	//tools:style_checks_test; //tools:style_matchers_test	-	-	status_dropped and door_twin_call also report-only, unlisted in text.
+docs/rules/style/suite-wide-test-state.md	checkable	-	clang-query: static-storage pointer initialised with new in *_test.cc and testonly/	low	NoDestructor-vs-Environment choice stays review.
+docs/rules/style/sync-point-terms.md	advice	-	-	-	Terminology.
+docs/rules/style/syscall-helpers-not-in-syscalls.md	checkable	-	clang-query: functionDecl in namespace dcfs::syscalls with an uppercase letter in its name (hidden friends excepted)	low	function_names only checks the reverse.
+docs/rules/style/syscall-wrappers.md	partial	//tools:raw_syscalls_test; style_matcher:thin_syscall_twin, function_names; backing_syscalls_users_test; flock_users_test	clang-query: templates in dcfs::syscalls other than ioctl	low	Thinness and manpage naming stay review.
+docs/rules/style/test-against-minimum-kernel.md	background	-	-	-	Pointer to design/test-minimum-kernel.md.
+docs/rules/style/test-comments.md	partial	repo_shape:step_numbers_in_comments (step N.N form)	Extend: comment lines in *_test.cc starting with a bare N.N[a-z]: prefix	low	Bare '25.34:' prefixes escape STEP_NUMBER_RE.
+docs/rules/style/test-first.md	checkable	-	Wire //tools:test_first (exists) into premerge/CI: a change's first commit adds a test failing at its parent	med	Tool's only caller was merge_lane (deleted). Captures and followups clauses are moot.
+docs/rules/style/test-helper-structs.md	advice	-	-	-	Judgement.
+docs/rules/style/test-only-code-location.md	partial	repo_shape:no_test_only_comments, no_testonly_friends; Bazel testonly	Scan: dcfs/testonly/BUILD.bazel sets default_testonly	low	-
+docs/rules/style/tests-in-qemu.md	checkable	-	Bazel query test: every cc_test/sh_test under dcfs, bench, test is generated by qemu_cc_test/qemu_test, host-only list	low	-
+docs/rules/style/tests-may-crash.md	advice	-	-	-	Setup vs property under test is judgement.
+docs/rules/style/test-strings-by-fields.md	reword	-	Reword: no EXPECT_EQ/ASSERT_EQ of a ToString()/DebugString() result against a string literal; clang-query	med	Wire/database formats need an allowlist.
+docs/rules/style/test-tiers.md	checked	repo_shape:explicit_test_tier	-	-	Front matter says none; picking tier from measurement is review.
+docs/rules/style/third-party-by-bazel.md	partial	repo_shape:third_party_readmes, carried_copies	Scan README for Pin and Updating the pin headings; every http_archive/http_file has sha256 or integrity	low	-
+docs/rules/style/third-party-unmodified.md	partial	repo_shape:carried_copies (hash of unmodified copies)	repo_shape: refuse patches/patch_cmds in MODULE.bazel overrides, shrinking list	low	-
+docs/rules/style/timers-host-tools.md	checkable	-	Promote waiting_loops to CHECKS (cannot signal comment excuse)	low	Example gemini_watchdog goes with tools/agents.
+docs/rules/style/tla-conventions.md	partial	repo_shape:formal_model_registry; bazel test //formal/...	Scan .tla comments are boxed (* *)	low	Model correspondence stays review.
+docs/rules/style/todo-topic.md	partial	clang-tidy google-readability-todo (C++)	repo_shape regex TODO(topic): for .py/.sh/.bzl	low	Whether topic names the wait is review.
+docs/rules/style/tri-state-records.md	advice	-	-	-	Protocol invariant; belongs in formal/ model, not a lint.
+docs/rules/style/types-over-comments.md	advice	-	-	-	Design judgement.
+docs/rules/style/undo-is-cleanup.md	advice	-	-	-	Hand-written undo shapes vary; matcher would be high FP.
+docs/rules/style/unqualified-dcfs-names.md	checked	style_matcher:dcfs_qualified_inside_dcfs	-	-	Enforced, not report-only.
+docs/rules/style/warnings-are-errors.md	partial	.bazelrc -Werror; tools/warnings flags tests; style_checks_test NOLINT reasons	repo_shape: #pragma clang diagnostic ignored needs a comment directly above	low	-Weverything not landed.
+docs/rules/style/where-things-go.md	moot	-	-	-	Plan/bookkeeping ownership is dropped process; doc locations are advice.
+docs/rules/agents/cd-into-lane.md	partial	bash_guard:rule-cd-into-lane (PreToolUse hook)	bash_guard refuses Bazel run from main checkout by a lane agent; extend to any write-producing command (curl/tar/git) whose cwd is the main checkout	med	Front matter says none though bash_guard enforces the Bazel half; hook, not build. Lanes themselves may be moot.
+docs/rules/agents/commit-to-main.md	moot	-	-	-	land tool and step branches dropped. 'Never push' still matters: a pre-push githook refusing all pushes would mechanize it.
+docs/rules/agents/end-of-work-checklists.md	moot	-	-	-	Checklists and their repo_shape checks were deleted with the old process.
+docs/rules/agents/lane-checkouts.md	moot	-	-	-	Lane dispatch. The worktree-isolation ban is a machine-safety point (dotfiles repo, ssh prompts); a harness deny setting could hold it.
+docs/rules/agents/no-pkill-self.md	checked	bash_guard:rule-no-pkill-self (PreToolUse hook)	-	-	Front matter says mechanized: none; bash_guard check_pgrep enforces it. Hook, not build-failing.
+docs/rules/agents/no-polling-loops.md	checkable	-	Move repo_shape waiting_loops from PENDING_CHECKS into CHECKS once sites cleared (checked-in code); bash_guard refusal of background loops whose grep/pgrep pattern appears in its own command	med	waiting_loops is written but not run, so checked-in part is unchecked. Orphan-loop part is agent conduct.
+docs/rules/agents/read-the-docs.md	advice	-	-	-	Whether a thing is new to the agent and docs were read needs judgement.
+docs/rules/agents/repo-is-the-notebook.md	moot	-	-	-	docs/plan bookkeeping of the dropped agent process.
+docs/rules/agents/rule-index.md	moot	-	-	-	Rule-index machinery; named repo_shape:rule_index and rule_indexes_stale are NOT in CHECKS (deleted).
+docs/rules/agents/rules-homed-once.md	moot	-	-	-	Attribution counting (repo_shape_attributions.txt) no longer exists in tools/.
+docs/rules/design/behave-like-backing.md	advice	-	-	-	Umbrella principle; parts backed by pjdfstest/xfstests and narrower rules (fuse-op contract, names, bounded memory). Btime divergence is a recorded decision.
+docs/rules/design/bounded-memory.md	partial	//test/qemu:memory_test	Allocation-slope test at two directory/file sizes asserting zero slope (step 26.41) for each op type, run in presubmit	low	memory_test measures shipped binary memory; per-request O(1) slope across ops is not held yet.
+docs/rules/design/coroutine-ready-rules.md	partial	InvariantChecker no-transaction-at-backing-call; --wrap backstop in harness; //formal model + trace validation (fill guards, Owns, epoch)	clang-query matcher: AsCaller lambda body contains exactly one backing call; matcher refusing a FuseRequest copy/move	med	Transactions-across-syscall and fill-guard rules are checked; credential-switch and reply rules are not.
+docs/rules/design/daemon-crash-safe.md	partial	//formal crash configs (CrashSafe); trace validation of crash tests; InvariantChecker at Startup end	-	-	The SQLite-WAL assumption itself is environmental; code side held by model and traces.
+docs/rules/design/design-cancellation.md	partial	//formal dcfs_interrupt (InterruptBound, InterruptPrompt, GuardsBalanced); InterruptSweepTest; trace_fault_interruption_point_ignored_test; cancel_test	Test that every backing-call hook site listed as an interruption point calls CheckInterrupted (fault_sites-style sweep)	med	Mostly descriptive with strong tests; list of interruption points is prose, not checked exhaustively.
+docs/rules/design/design-everything-in-qemu.md	partial	repo_shape:no_test_only_comments, no_testonly_friends (no test hooks in production)	Bazel query test: every *_test rule outside an allowlist of host checks is qemu_test/qemu_cc_test; banned_symbols/matcher on gmock MOCK_METHOD and gmock includes	low	No check found that refuses a host-run cc_test or a mock.
+docs/rules/design/design-names-are-bytes.md	partial	style_matcher:char_pointer_string	repo_shape scan of the schema SQL: name/target/xattr-name columns are BLOB; clang-query matcher: a dentry-name string reaching LOG/StrCat/Status message not via EscapeBytes	med	Schema check low risk; log-escaping matcher needs a name type (strong typedef) to be precise.
+docs/rules/design/design-protocol-model.md	checked	//formal/... model and known-bug variant tests; //dcfs:dir_cache_fs_trace_test and guest trace validation	-	-	Holds if presubmit runs //formal/...; model-variant counterexamples are tests.
+docs/rules/design/design-test-first.md	checkable	-	Run //tools:test_first_tool on each branch's first and last commit in premerge or commit-msg CI; its old caller (land/merge_lane) is deleted	med	Tool survives in tools/ but nothing surviving invokes it; non-reproducible bugs need an allowlisted exemption.
+docs/rules/design/design-virtio-device-limit.md	checked	//test/qemu:refusals_test (device_refusal, virtio_devices)	-	-	Shrink-only list test/qemu/device_limit.bzl.
+docs/rules/design/dirty-row-no-sooner.md	checkable	-	Simulated-clock test counting syncfs driven per dirty row against kernel writeback horizon (row F1063); fails today until --sync_interval_sec removed (F1062)	low	Today's code violates the rule, so the test lands red-first with the fix.
+docs/rules/design/error-worse-than-miss.md	reword	-	Rephrase: a request whose backing call succeeded never fails because a cache commit or uncacheable value failed (except durable point). Check: fault_sites_test fails cache commits and asserts success replies with zero timeouts	med	Rate-limited WARNING and zero timeouts are testable; the exceptions list needs judgement.
+docs/rules/design/fds-never-paths.md	partial	banned_symbols 'no paths after startup' (realpath, getcwd, std::filesystem, nftw, fts, glob)	Ban path-taking libc calls (open, stat, lstat, access, opendir, chdir) in shipped binaries except startup in main.cc; clang-query matcher refusing StrCat/JoinPath results passed to openat	med	Joined paths in *at calls are not caught; /proc/self/fd magic links need an exemption.
+docs/rules/design/forward-compatibility-tiebreaker.md	advice	-	-	-	Weighing a tiebreaker against cost is judgement.
+docs/rules/design/fuse-only-fallback.md	reword	-	Rephrase: every FUSE-only workaround carries a FUSE-ONLY(patch N) marker naming an entry in docs/plan/notes/kernel-patches.md; repo_shape scan checks markers resolve	med	Cannot detect unmarked workarounds; only keeps marked ones tied to a real patch.
+docs/rules/design/fuse-op-keeps-backing-contract.md	reword	repo_shape:kernel_citation_form (form only)	Rephrase: each FUSE op handler in fuse_ops.cc names its contract source (man page, POSIX or kernel path) in a comment; repo_shape scan per handler. Plus rename_test asserting no EAGAIN under contention	high	Rename EAGAIN under contention is a known violation (coroutine TODO). Comment presence is weak evidence.
+docs/rules/design/identity-match.md	partial	//formal ident model (MCident); InvariantChecker identity (root-only gen 0)	Unit test table over UpsertInode/VerifyBackingIdentity: each field mismatch (dev/ino, gen, handle, btime) yields a new row/ESTALE; ESTALE-not-absence case	low	Such tests may already exist; not verified. Matching logic is concrete and testable.
+docs/rules/design/identity-model.md	partial	InvariantChecker identity (only root has FUSE gen 0)	Schema test: inodes uses AUTOINCREMENT and UNIQUE(device_id,backing_ino,backing_gen); guest test st_ino and d_ino equal backing inode numbers	low	Mostly descriptive of schema and reported numbers.
+docs/rules/design/kernel-pin-major-minor.md	checkable	-	repo_shape scan: the linux-virt alpine_package is pinned only by ALPINE_BRANCH, with no exact package version or checksum pin	low	Low value: structure already holds; guards against re-pinning a patch version.
+docs/rules/design/knobless.md	checkable	-	Approved-settings list (like approved_binaries.txt): a test enumerates ABSL_FLAG definitions and dcfs.* mount options and getenv calls in shipped deps, fails on any not listed (step 26.48a)	med	Abseil groups approved wholesale; env/file reads need care. Highest product-protection per effort in this chunk.
+docs/rules/design/link-time-fault-injection.md	advice	style_matcher:thin_syscall_twin, backing_door_guard (related layering)	-	-	Decision record of a reverted design; redo conditions need judgement.
+docs/rules/design/most-useful-result.md	advice	-	-	-	Choosing the most useful answer among valid ones is judgement; readdir case covered by cancellation tests.
+docs/rules/design/no-backcompat.md	partial	//dcfs:migrate_test (migration machinery stays tested)	-	-	'No shim or deprecation' part needs judgement; the tested-migration clause is held.
+docs/rules/design/no-bounded-delay.md	partial	banned_symbols 'no timers' (sleep, timed waits, sqlite busy timeout)	-	-	Design and model side (no correctness from a time bound) needs judgement in review of formal/.
+docs/rules/design/no-interim-compromises.md	advice	-	-	-	Whether code takes on coroutine complexity early is judgement.
+docs/rules/design/power-loss-recovery.md	partial	sqlite_durability_test; fault_shutdown_test; kernel_facts_test (ShutDownXfsFactsTest, ext4 6.12 cases); //formal crash and known_bugs	Add the untested regimes: crash during checkpoint and after clean shutdown with growing WAL in sqlite_durability_test	low	Long description; mechanisms are tested, stated gaps are not.
+docs/rules/design/recovery-rebuilds-state.md	advice	-	-	-	Whether a recovery-only branch has a valid reason needs judgement.
+docs/rules/design/reuse-existing-paths.md	advice	-	-	-	Facts-versus-policy line is judgement; F170/F171/F177 proposed checks not built.
+docs/rules/design/root-required.md	checkable	-	Guest test: daemon started without CAP_DAC_READ_SEARCH/CAP_SYS_ADMIN exits non-zero at startup; banned_symbols has no name-walk fallback to ban, so test only	low	'No fallback path' itself is judgement; refusal-at-start is testable.
+docs/rules/design/runtime-invariant-checks.md	checked	//dcfs:main_static_checked InvariantChecker; //dcfs:dir_cache_fs_fault_sites_test; --wrap backstop; run-qemu.sh fails on DCFS-INVARIANT-VIOLATION	Optionally a bzl check that small/medium qemu_test boot the checking build except the two named	low	Describes the checker itself.
+docs/rules/design/sync-points.md	partial	//formal dcfs_sync (CrashSafe, CleanNotBehind, ClearedMeansSynced); trace validation; fault_shutdown_test; kernel_facts_test	-	-	Period rule conflicts with dirty-row-no-sooner (F1062). Mostly descriptive.
+docs/rules/design/test-minimum-kernel.md	reword	-	Rephrase: the guest kernel series equals the minimum supported kernel (6.12). Check: test reads vmlinuz/linux-virt version and the sysroot headers' version and compares to a declared minimum	low	Fails today: guest is 6.18 (ALPINE_BRANCH v3.24) until step 24.2.
+docs/rules/design/undocumented-kernel-behaviour.md	reword	-	Rephrase: every docs paragraph linking this rule names a kernel_facts_test.cc case that exists (row F1291); repo_shape scan of docs/ and notes	low	Detecting reliance on an unlinked kernel fact stays judgement.
+docs/rules/design/write-through-phases.md	partial	//formal phase1 and model tests; trace validation (phase order); InvariantChecker dirty-set, tri-state	clang-query/test: each cache::Begin* uses Durability::kSync unless fast path; fault_sites test asserts no failure reply after phase 2 success	med	Phase order and dirty set held; 'no failure after phase 2' could get a direct test.
+docs/rules/licenses/gpl-no-linking.md	checked	//tools:gpl_link_test	-	-	Covers literal cc_binary only; macro-generated binaries are invisible (stated in rule).
+docs/rules/licenses/spdx-licenses.md	checked	repo_shape:spdx_licenses	-	-	In CHECKS; verified.
+docs/rules/licenses/test-only-code.md	partial	//tools:gpl_link_test; repo_shape:spdx_licenses	Genquery test: targets built from tools/carried_copies.txt files are testonly; licence-allows-distribution check against an allowed list (row F1140)	low	Carried copies are skipped by spdx_licenses, so their licence is review-only today.
+docs/rules/orchestrator/chain-edits.md	moot	-	-	-	Model chain file and Main's practice.
+docs/rules/orchestrator/chain-exhausted-stops.md	moot	-	-	-	Model picking.
+docs/rules/orchestrator/chain-free-local-fit.md	moot	-	-	-	Model cost ordering.
+docs/rules/orchestrator/chain-never-down.md	moot	-	-	-	Model chain fallback.
+docs/rules/orchestrator/chain-non-deciding.md	moot	-	-	-	Review seats.
+docs/rules/orchestrator/check-before-claiming.md	advice	-	-	-	Agent conduct, not tied to dropped machinery; whether a claim was read needs judgement.
+docs/rules/orchestrator/deciding-reviewer.md	moot	-	-	-	Review seats and model families; F1181 check moot.
+docs/rules/orchestrator/find-and-fix-problems.md	moot	-	-	-	Orchestrator checklist pass.
+docs/rules/orchestrator/followups-file.md	moot	-	-	-	Follow-up rows; named repo_shape:followups_shape is NOT in CHECKS (deleted).
+docs/rules/orchestrator/look-for-unifications.md	moot	-	-	-	Main's standing order; simplification itself is advice.
+docs/rules/orchestrator/orchestrator-delegates.md	moot	-	-	-	Dispatch, model and effort choice.
+docs/rules/orchestrator/re-prioritize.md	moot	-	-	-	Foreman and credit management.
+docs/rules/orchestrator/second-reviewer.md	moot	-	-	-	Review seats; already suspended.
+docs/rules/process/agent-report.md	moot	-	-	-	Step-report format for dispatched agents; nothing product-facing.
+docs/rules/process/agent-runs-style-checks.md	moot	-	-	-	Timing of an agent's style run; the product part (checks green before main) belongs to the landing gate proposal.
+docs/rules/process/agent-timers.md	partial	repo_shape:guest_sleeps (guest scripts only); waiting_loops is PENDING, not run	New clang-query matcher style_matcher:no_timers on timerfd_create/alarm/setitimer/absl::SleepFor/std::this_thread::sleep_for in dcfs/, allowlisting the daemon's sync-point and idle timer sites	med	Product part: no timers in dcfs code but the two named exceptions. Quota-meter and agent self-timer parts are moot.
+docs/rules/process/agy-invocation.md	moot	-	-	-	agy/foreman invocation mechanics.
+docs/rules/process/agy-write-jobs.md	moot	-	-	-	agy write-job dispatch; its safety list (never push, Docker, test first) is homed elsewhere.
+docs/rules/process/bar-is-the-job.md	moot	-	-	-	Model-screen bar; model picking is dropped.
+docs/rules/process/bazel-kvm.md	checkable	bash_guard rule-no-pipe-bazel covers the index_text pipe clause only	Make test/qemu run-qemu.sh fail instead of silently falling back to TCG unless DCFS_ALLOW_TCG=1 (set only in CI), so kvm_boot_test stops skipping locally	med	Protects test speed and validity; silent TCG fallback is the hazard. The bazel-shutdown clause stays advice.
+docs/rules/process/bazel-output-bases.md	moot	-	-	-	Main's cleanup authority. Machine part worth keeping as advice: never clean a live lane's output base.
+docs/rules/process/binary-choice-needed.md	advice	-	-	-	Judging whether either option is needed is design judgement.
+docs/rules/process/borrowed-files-in-full.md	checkable	-	repo_shape scan: fail if .gitmodules exists or any commit on main..HEAD carries a git-subtree-dir: trailer; add Edit deny for ~/Sources/fuse-generation-qemu in .claude/settings.json	low	carried_copies covers copied files' identity, not the no-subtree clause.
+docs/rules/process/broken-main-blocks-merges.md	partial	//tools/agents:premerge_test, premerge_set_test (record validation survives, but no merge path calls it)	tools/githooks reference-transaction hook in the main checkout: refuse moving refs/heads/main unless premerge.py finds a passing presubmit record for the new tip's tree	low	mechanized: names merge_lane_test and merge_lane_unbounded_test, both deleted. Core product protection: tests pass before main.
+docs/rules/process/cheapest-environment.md	advice	-	-	-	Which path is production and which environment is cheapest needs judgement.
+docs/rules/process/chesterton-fence.md	advice	-	-	-	Tracing a restriction before proposing change is a reasoning habit; a denial naming its rule file helps.
+docs/rules/process/chores-to-subagents.md	moot	-	-	-	Orchestrator delegation.
+docs/rules/process/cite-relays-by-row.md	moot	-	-	-	Citation of Main's relays and followup rows.
+docs/rules/process/clerk-batches.md	moot	-	-	-	Clerk queue bookkeeping.
+docs/rules/process/coauthor-trailer.md	partial	.github/ci/commit_subjects.sh (commit-msg hook and CI): agent commits need a Co-Authored-By line	Extend commit_subjects.sh: every commit needs Co-Authored-By, and an agent's trailer must name a model listed in tools/repo_shape_model_ids.txt	low	New AGENTS.md requires the trailer on every change; that it names the true author model is not checkable.
+docs/rules/process/concierge-read-only.md	moot	-	-	-	Concierge role.
+docs/rules/process/confirm-destructive.md	advice	bash_guard rule-no-reset-hard-dirty covers one case	-	-	Which actions are destructive needs judgement; machine-protecting, keep as advice.
+docs/rules/process/coverage-baseline.md	partial	.github/ci/coverage.sh with tools/coverage_gate.sh fails a measured drop below baseline	Run //tools:gated_files_tool over main..tip in the ff-merge hook and CI so a lowered dcfs/coverage_baseline.txt is refused; its caller (merge_lane/land) is deleted	low	Product-critical: lowering the baseline file itself is now unchecked. CI pushes may be paused, weakening the drop check too.
+docs/rules/process/deciding-review-runs.md	moot	-	-	-	foreman --deciding-review flag.
+docs/rules/process/default-to-the-repo.md	advice	-	-	-	What belongs in the repo needs judgement. Machine part: installers write only dcfs-owned ~/.config and never add trust entries.
+docs/rules/process/delegate-down.md	moot	-	-	-	Foreman delegation and model pick.
+docs/rules/process/descriptive-names.md	advice	-	-	-	Names in messages and notes; code names already fall under Google naming and clang-tidy.
+docs/rules/process/design-from-intent.md	advice	-	-	-	Intent and requirements statements need judgement; formal-model part is in formal-model-everything.
+docs/rules/process/design-note-path.md	advice	-	-	-	Whether a slice names a real production step needs judgement.
+docs/rules/process/dispatch-prompt.md	moot	-	-	-	Dispatch brief contents.
+docs/rules/process/doc-only-verdicts.md	moot	-	-	-	Review verdict carry rules.
+docs/rules/process/docs-are-code.md	moot	-	-	-	Docs merge-gate and review history; docs still pass repo_shape long_lines, markdown_form, first_person_in_docs, ascii_only.
+docs/rules/process/dont-modify-linux.md	partial	.claude/settings.json deny Edit(~/Sources/linux/**), Edit(~/Sources/libfuse/**)	Add Edit deny for ~/Sources/fuse-generation-qemu, and a bash_guard rule refusing writes (redirects, sed -i, git commit/checkout/reset) under those three trees	med	Protects the machine and shared kernel tree; Bash writes and fuse-generation-qemu are unguarded.
+docs/rules/process/dont-start-unfinishable.md	moot	-	-	-	Quota-pool job sizing.
+docs/rules/process/edit-tool-not-scripts.md	checkable	-	bash_guard rule refusing heredoc/echo/printf redirection, tee or sed -i onto a tracked file of the repo	high	Agent tool usage for reviewability, low product value; generator output must be exempt, hence high FP.
+docs/rules/process/effort-per-dispatch.md	moot	-	-	-	Effort knob per dispatch.
+docs/rules/process/escalate-to-main.md	moot	-	-	-	Messaging to Main and tell.py. Keeps one safety clause: a refused command is never retried (stop-on-denial).
+docs/rules/process/every-bazel-client-through-the-gate.md	checked	repo_shape:bazel_through_the_gate	-	-	bazel_gate.py survives; check docstring cites parallelism-and-budget.md rather than this file.
+docs/rules/process/every-finding-blocks.md	moot	-	-	-	Review findings format and verdicts.
+docs/rules/process/evidence-from-captures.md	moot	-	-	-	Captures are dropped process; the text claims repo_shape evidence_from_captures, which no longer exists in repo_shape.py.
+docs/rules/process/explore-for-lookups.md	moot	-	-	-	Orchestrator token use.
+docs/rules/process/fail-no-answer.md	partial	//tools/agents:premerge_test (record evidence; no live caller); .github/ci/test.sh empty-listing exit	Move test_sh_listing_test out of tools/agents into tools/; add F230: test_first refuses zero selected targets, with a test_first_test case	low	General principle stays advice; the degenerate-input cases for each surviving gate are checkable one by one.
+docs/rules/process/fix-repeated-mistakes-now.md	moot	-	-	-	Main's prioritisation of its own repeated mistakes.
+docs/rules/process/fleet-services-run-from-main.md	moot	-	-	-	Fleet services mostly deleted; bazel_gate still reached via main path in hooks.
+docs/rules/process/foreground-commands.md	moot	-	-	-	Agent command waiting.
+docs/rules/process/foreman-names.md	moot	-	-	-	Foreman naming.
+docs/rules/process/foreman-py-freeze.md	moot	-	-	-	Superseded: all of tools/agents is frozen.
+docs/rules/process/formal-methods-proposals.md	advice	-	-	-	Proposing modelling work unprompted is a habit, not checkable.
+docs/rules/process/formal-model-everything.md	partial	repo_shape:formal_model_registry (files exist, trace spec EXTENDS model, gaps shrink)	Registry rows also name the trace-validation test target; the check asserts that target exists in a BUILD file and depends on the trace spec	low	Not checked: that every stateful component is listed, or that code emits traces. Foreman and merge-gate rows are now moot.
+docs/rules/process/guards-for-every-cli.md	moot	-	-	-	Agent CLI parity; note machine guards (kill, no-pipe) hold only under Claude Code's hook.
+docs/rules/process/handoff-cites-repo-tools.md	moot	-	-	-	Handoffs and orchestrator compaction.
+docs/rules/process/host-acceptance-check.md	reword	-	Rephrase: every host acceptance target is tagged manual and host_acceptance and writes a result file naming its commit; check: Bazel query test that such targets carry manual and are not in CI	low	Which property is host-only stays advice; unprivileged-ness is hard to check.
+docs/rules/process/identical-line-rebases.md	moot	-	-	-	Review verdict carry over rebases.
+docs/rules/process/keep-going-when-away.md	moot	-	-	-	Orchestrator conduct while russ is away.
+docs/rules/process/keys-stay-on-this-machine.md	checkable	-	repo_shape scan: only an allowlisted set of tools may name ~/.config/dcfs/*.key, *.cookies, cloudflare.toml or screen-keys paths, plus a secret-pattern scan (API key prefixes) over tracked files	med	Protects the machine; matches new AGENTS: never print, log or send a credential.
+docs/rules/process/kill-only-your-own.md	checked	tools/agents/bash_guard.py PreToolUse hook; //tools/agents:bash_guard_test	-	-	Runtime hook, not a build failure; Claude Code only, gaps listed in the rule.
+docs/rules/process/land-runs-detached.md	moot	-	-	-	land tool is dropped.
+docs/rules/process/lane-bazel-server-stays.md	moot	-	-	-	Lane server reuse habit.
+docs/rules/process/lane-claims.md	moot	-	-	-	Coordinator lane claims file.
+docs/rules/process/lane-clones.md	moot	-	-	-	Lane setup; still matters that work happens in a lane clone, never the main checkout.
+docs/rules/process/live-quota-readings.md	moot	-	-	-	Quota readings.
+docs/rules/process/main-checkout-never-dirty.md	partial	bash_guard rule-cd-into-lane refuses Bazel in the main checkout	F1139: PreToolUse hook on Edit|Write|MultiEdit|NotebookEdit refusing paths under the main checkout outside lanes/, reusing bash_guard's main-checkout lookup	low	New AGENTS keeps it: nobody works in the main checkout. foreman main_checkout_dirt backstop is deleted.
+docs/rules/process/mechanical-first.md	advice	-	-	-	Choosing a mechanism over a manual fix is judgement; it is the reset's own principle.
+docs/rules/process/merge-procedure.md	moot	-	-	-	merge_lane, dashboard and log procedure. Subject gate survives as commit-msg hook.
+docs/rules/process/merge-through-merge-lane.md	moot	-	-	-	merge_lane deleted; its kept intent (gate from main, ff-only) is the reference-transaction proposal.
+docs/rules/process/model-choice.md	moot	-	-	-	Model screens and effort caps.
+docs/rules/process/moved-names-redecided.md	advice	-	-	-	Whether a moved name still fits needs judgement.
+docs/rules/process/needs-russ-list.md	moot	-	-	-	log.md bookkeeping for russ.
+docs/rules/process/never-push.md	checkable	-	tools/githooks pre-push hook refusing every push unless DCFS_RUSS_PUSH=1, plus a bash_guard rule refusing git push, gh pr create and mail senders	low	Protects the machine and remote; listed in new AGENTS. No pre-push hook exists today.
+docs/rules/process/no-bazel-run-fast.md	checked	tools/agents/bash_guard.py rule-no-bazel-run-fast; //tools/agents:bash_guard_test	-	-	Runtime hook; Bazel itself also fails the command.
+docs/rules/process/no-conflict-files.md	advice	-	-	-	Whether a file will be edited by every change needs judgement; F1196 heuristics never landed.
+docs/rules/process/no-direct-test-run.md	checked	//tools/agents:bash_guard_test (bash_guard.check_direct_test, PreToolUse hook)	-	-	Surviving hook, not a build check. Protects product/machine: direct runs wrote to real ~/.cache/dcfs ledger.
+docs/rules/process/no-host-installs.md	partial	//tools:toolchain_hermetic_test (toolchain only)	repo_shape scan of tracked *.py/*.sh/BUILD for pip install, apt, ~/.local, and Python imports not stdlib or in the pip.parse lock	med	Hermetic repo protects product reproducibility; host-install half (machine) is advice, untracked one-offs invisible to checks.
+docs/rules/process/no-hurry.md	advice	-	-	-	Judgement about pace; its look-before-kill part survives as AGENTS.md machine rule 4 (exact checked PID).
+docs/rules/process/non-perishable-credits.md	moot	-	-	-	Quota spending of the dropped multi-provider process.
+docs/rules/process/nonreproducible-failure-ratchet.md	advice	-	-	-	Whether a change adds real observability needs judgement. Still matters to the product: flakes get diagnostics, not reruns.
+docs/rules/process/no-pipe-bazel.md	checked	bash_guard.check_pipe_bazel (//tools/agents:bash_guard_test)	-	-	Front matter says mechanized: none though bash_guard enforces it; stale. Protects product: stops commit after failed tests.
+docs/rules/process/no-reset-hard-dirty.md	checked	bash_guard.check_reset_hard (//tools/agents:bash_guard_test)	-	-	Front matter says none but bash_guard refuses it; stale. Protects work in lanes from loss.
+docs/rules/process/no-trust-gate-bypass-gemini-cli.md	moot	-	-	-	Exception for the dropped Gemini CLI backend.
+docs/rules/process/no-trust-gate-bypass.md	checkable	-	repo_shape scan of tracked files refusing hasTrustDialogAccepted, trustedFolders.json writes, and --allowedTools/--settings built from .claude/settings.json	med	Machine-safety rule (permissions stay russ's); survives the reset even though foreman.py launches are gone.
+docs/rules/process/numbered-trusted-lanes.md	moot	-	-	-	Lane bookkeeping. Machine part survives: no ephemeral clones/worktrees (inode/disk emergencies); AGENTS.md says work in a lane.
+docs/rules/process/one-quality-bar.md	moot	-	-	-	Review-seat setup by measured escape rate; replaced by AGENTS.md one-review rule.
+docs/rules/process/one-review-bar.md	moot	-	-	-	Named check review_verdict_test is in deleted tools/agents; not checked. Review seats and grants dropped.
+docs/rules/process/one-screen-per-unchained-pool.md	moot	-	-	-	Named check admission_test is in deleted tools/agents; quota screens dropped.
+docs/rules/process/orchestrator-context.md	moot	-	-	-	Orchestrator context economy and clerk batches.
+docs/rules/process/order-of-work.md	moot	-	-	-	Work ordering by README Queue; planning, not checkable.
+docs/rules/process/outcome-not-mechanism.md	advice	-	-	-	Claiming a fix only once its outcome is observed is judgement; still guards against false 'fixed' reports.
+docs/rules/process/pace-claude-quota.md	moot	-	-	-	Named check admission_test is in deleted tools/agents; quota line dropped.
+docs/rules/process/parallelism-and-budget.md	partial	tools/agents/bazel_gate.py (appends per-lane caps, admits load)	bazel_gate refuses a heavy command when the lane user.bazelrc lacks jobs=4/local_test_jobs=2/cpu=4 caps	low	Lane/foreman count parts moot. Per-command caps protect the machine from oversubscription.
+docs/rules/process/pause-after-three-runs.md	moot	-	-	-	Dispatch escalation.
+docs/rules/process/principle-settles-question.md	moot	-	-	-	How the orchestrator asks russ questions.
+docs/rules/process/priorities-not-starts.md	moot	-	-	-	Routing foreman and admission roles.
+docs/rules/process/prompt-changes.md	moot	-	-	-	Screen prompt governance.
+docs/rules/process/prompt-versions.md	background	-	-	-	strength guidance; also moot (screens).
+docs/rules/process/provider-terms-are-russs.md	advice	-	-	-	Legal judgement stays russ's; no check can tell. Still relevant to any agent use of providers.
+docs/rules/process/push-notifications.md	moot	-	-	-	When Main notifies russ.
+docs/rules/process/push-points.md	advice	-	-	-	Push timing is russ's call (never push unless asked); revisit CI-before-push at launch.
+docs/rules/process/questions-and-rulings.md	moot	-	-	-	Question rows and provisional rulings.
+docs/rules/process/quiet-dashboard.md	moot	-	-	-	Dashboard reporting.
+docs/rules/process/quiet-output.md	partial	bash_guard.check_pipe_bazel	bazel_gate refuses a lane bazel command lacking --config=agent (or lane .bazelrc imports it)	low	Context-window hygiene; log-reading habits are advice. Pipe clause checked.
+docs/rules/process/read-line-covers-scope.md	moot	-	-	-	Review seat READ lines; no check existed (F1408).
+docs/rules/process/readonly-jobs-off-claude.md	moot	-	-	-	Model routing.
+docs/rules/process/read-tool-not-bash.md	moot	-	-	-	Harness approval workaround; if kept, the planned bash_guard rule (F1315) is the check, unbuilt.
+docs/rules/process/red-ci-until-ship.md	advice	-	-	-	Policy on large/enormous tiers in CI; revisit at ship. Small/medium still gate main per AGENTS.md.
+docs/rules/process/report-design-decisions.md	moot	-	-	-	As-built notes and question rows.
+docs/rules/process/report-only-observed.md	advice	-	-	-	Honesty of reports needs judgement; still matters.
+docs/rules/process/repository-tools.md	advice	-	-	-	Scratch scripts are untracked so no build check sees them; land path it guarded is gone.
+docs/rules/process/research-notes-fact-checked.md	moot	-	-	-	research_check.py deleted and repo_shape research_notes_fact_checked scan gone; AGENTS.md: docs need no review.
+docs/rules/process/resource-ready-work.md	moot	-	-	-	Idle-resource dispatch.
+docs/rules/process/review-continuity.md	moot	-	-	-	Reviewer reuse across rounds.
+docs/rules/process/reviewed-slices.md	partial	ci.yml coverage job: //tools/diff_coverage:check (4a2)	history check: a commit changing dcfs/**.cc|.h behaviour must touch a *_test file or carry a Refactor: trailer (test_first_tool cannot run once squashed to one commit)	med	Slices, rounds, no-rewrite moot (AGENTS.md: amend freely). Test-first and diff coverage protect the product.
+docs/rules/process/review-is-bottleneck.md	advice	-	-	-	CI wave placement by what tests catch is judgement.
+docs/rules/process/review-scope-of-a-row.md	background	-	-	-	strength guidance; also moot (rows unreviewed now).
+docs/rules/process/review-seat-scheduling.md	moot	-	-	-	Named check review_verdict_test is in deleted tools/agents; seats dropped.
+docs/rules/process/roles.md	moot	-	-	-	Orchestrator role.
+docs/rules/process/route-before-dispatch.md	moot	-	-	-	Model routing.
+docs/rules/process/routing-duty.md	moot	-	-	-	Routing foreman.
+docs/rules/process/rules-review.md	moot	-	-	-	Rules reviewer seat; rule files no longer rules.
+docs/rules/process/russ-gated-files.md	checkable	-	Run existing //tools:gated_files_tool in CI over the pushed range (or a pre-push/commit-msg step); its only runner (land/merge_lane) is deleted	low	Protects product: macro list, binary-blob list, absl macros, coverage baseline. approved_macros_test checks list contents, not who changed it.
+docs/rules/process/russ-pronouns.md	advice	-	-	-	Review guidance on pronouns; not product.
+docs/rules/process/russ-questions-ledger.md	moot	-	-	-	Question rows; followups.py process.
+docs/rules/process/sanitizers-do-not-block.md	advice	-	-	-	Merge criteria; ASan-green-at-sync-point part could become a CI job, but push timing is russ's.
+docs/rules/process/scheduling-principles.md	moot	-	-	-	Admission/ranking design.
+docs/rules/process/scope-in-the-row.md	moot	-	-	-	Follow-up rows.
+docs/rules/process/simplest-design-proves-property.md	advice	-	-	-	Design minimality is judgement.
+docs/rules/process/slice-table.md	moot	-	-	-	Named check repo_shape:slice_tables no longer in repo_shape.py; effort tables dropped.
+docs/rules/process/spend-perishable-quota.md	moot	-	-	-	Quota routing.
+docs/rules/process/status-from-known-state.md	moot	-	-	-	Orchestrator context economy.
+docs/rules/process/stay-in-lane.md	partial	bash_guard.check_main_checkout (Bazel in main checkout)	bash_guard refuses writes (redirection, mkdir, curl -o, git clone, cd+write) to paths outside the agent's lane and approved caches	med	Protects machine and main checkout; lane_sandbox enforcement deleted.
+docs/rules/process/step-review.md	partial	//tools:raw_syscalls_test, fd_raw_users_test, banned_symbols, coverage_gate	clang-tidy cppcoreguidelines-avoid-non-const-global-variables plus a clang-query matcher banning thread_local in dcfs/; matcher for cache/backing functions lacking Context& param	med	Review mechanics moot; product invariants (no globals, Context&, syscalls in backing.cc) matter most.
+docs/rules/process/stop-on-denial.md	advice	-	-	-	Behavioural; AGENTS.md machine rule 5. Not checkable.
+docs/rules/process/style-review-decides.md	moot	-	-	-	Style reviewer seat.
+docs/rules/process/sub-foremen.md	moot	-	-	-	Foremen.
+docs/rules/process/survey-and-name-mechanism.md	advice	-	-	-	Prior-art survey quality is judgement.
+docs/rules/process/tests-and-tooling-first.md	advice	-	-	-	Work ordering; test-before-fix half is AGENTS.md product rule 1.
+docs/rules/process/test-weakening.md	checkable	-	Run existing //tools:weakens_tool over the pushed range in CI (and a commit-msg/pre-push step), requiring a Weakens: trailer; its runner (land gate) is deleted	med	AGENTS.md product rule 4. Tool and weakens_test survive; nothing invokes it. Judge part advice.
+docs/rules/process/track-review-findings.md	moot	-	-	-	Review-findings ledger.
+docs/rules/process/two-failures-stop.md	advice	-	-	-	Agent behaviour; not checkable.
+docs/rules/process/warm-lanes-only.md	moot	-	-	-	setup_lane dispatch. Machine part: no fresh clones (toolchain re-extraction, CPU pressure).
+docs/rules/process/worker-readable-scratch.md	moot	//tools:gitignore_test (.review/ ignored)	-	-	Foreman TMPDIR/prompt parts deleted; scratch-in-lane remains good machine hygiene.
+docs/rules/google/cpp-0-and-nullptr-null.md	checked	style_checks_test: modernize-use-nullptr	-	-	nullptr for pointers enforced; '\0' for chars is not, minor.
+docs/rules/google/cpp-access-control.md	checkable	-	re-enable misc-non-private-member-variables-in-classes (IgnoreClassesWithAllMemberVariablesBeingPublic=true; allow protected in *_test.cc fixtures via clang-query exemption)	med	Currently denied in .clang-tidy because tests use protected fixture data, which Google allows only in .cc fixtures.
+docs/rules/google/cpp-aliases.md	partial	style_checks_test: google-global-names-in-headers	clang-query matcher: namespaceAliasDecl or typeAliasDecl at namespace scope in a .h outside an internal namespace	med	Global-scope using-declarations in headers are caught; aliases in named namespaces of headers are not.
+docs/rules/google/cpp-architecture-portability.md	advice	-	-	-	Portability judgements (printf formats, alignment, 64-bit constants) depend on intent.
+docs/rules/google/cpp-background.md	background	-	-	-	strength guidance
+docs/rules/google/cpp-boolean-expressions.md	checked	format_test (clang-format Google)	-	-	Operator placement at line breaks is clang-format's.
+docs/rules/google/cpp-braced-initializer-list-format.md	checked	format_test (clang-format Google)	-	-	-
+docs/rules/google/cpp-casting.md	partial	style_checks_test: google-readability-casting, cppcoreguidelines-pro-type-cstyle-cast	clang-query matcher: cxxFunctionalCastExpr on arithmetic types (prefer brace init)	low	C-style casts caught; functional-cast and brace-init preferences not.
+docs/rules/google/cpp-class-comments.md	reword	-	Rephrase: every class or struct defined in a .h has a comment immediately above it. Check: libclang/AST scan using RawComment per CXXRecordDecl	med	'Non-obvious' is judgement; the reworded form is checkable.
+docs/rules/google/cpp-classes.md	background	-	-	-	Section heading; requirements live in subsections.
+docs/rules/google/cpp-class-format.md	checked	format_test (clang-format AccessModifierOffset)	-	-	-
+docs/rules/google/cpp-comments.md	background	-	-	-	Section heading; requirements in subsections.
+docs/rules/google/cpp-comment-style.md	advice	-	-	-	'// or /* */, be consistent' is permissive; little to enforce.
+docs/rules/google/cpp-concept-names.md	checkable	-	add readability-identifier-naming.ConceptCase: CamelCase to .clang-tidy	low	One CheckOptions line; no concepts in tree today so zero findings.
+docs/rules/google/cpp-concepts.md	advice	-	-	-	When to use concepts vs SFINAE is design judgement.
+docs/rules/google/cpp-constant-names.md	checked	style_checks_test: readability-identifier-naming Global/Static/ClassConstant kName	-	-	-
+docs/rules/google/cpp-constructor-initializer-lists.md	checked	format_test (clang-format)	-	-	-
+docs/rules/google/cpp-copyable-movable-types.md	partial	style_checks_test: cppcoreguidelines-special-member-functions	clang-query matcher: public class in a .h that neither declares nor deletes copy constructor/assignment	med	Rule-of-five consistency checked; 'public API states copyability' needs explicit declarations.
+docs/rules/google/cpp-coroutines.md	checkable	-	clang-query matcher banning coroutineBodyStmt (co_await/co_yield/co_return) in dcfs/, bench/, tools/	low	No approved coroutine library; a ban matches the rule.
+docs/rules/google/cpp-cpplint.md	background	-	-	-	strength guidance; running cpplint itself would be a further test.
+docs/rules/google/cpp-ctad.md	checkable	-	clang-query matcher: deducedTemplateSpecializationType whose template has no user-declared deduction guide	med	No clang-tidy check exists; std types with guides would need allowing.
+docs/rules/google/cpp-c-version.md	background	-	-	-	strength guidance; -std flag fixes the version.
+docs/rules/google/cpp-declaration-order.md	reword	-	Rephrase: in a class, access sections appear public, protected, private. Check: clang-query/AST scan of AccessSpecDecl order	low	Within-section ordering is 'prefer'; access order is mechanical.
+docs/rules/google/cpp-default-arguments.md	partial	style_checks_test: google-default-arguments	-	-	Ban on virtual-function defaults checked; overload-vs-default choice is judgement.
+docs/rules/google/cpp-defining-functions-in-header-files.md	reword	-	Rephrase: a function defined in a .h, outside templates, has at most 10 lines. Check: clang-query/AST scan of functionDecl bodies in headers	med	Guide says about 10 lines; a hard threshold makes it checkable.
+docs/rules/google/cpp-designated-initializers.md	checked	-Werror (clang default -Wreorder-init-list, -Wc99-designator)	-	-	Clang's default warnings reject out-of-order and C99-only designators; verify those warnings are on.
+docs/rules/google/cpp-disallowed-stdlib.md	partial	banned_symbols_test (std::filesystem in //dcfs:main_static); style_matchers banned_std	repo_shape scan or clang-query: no #include of <ratio>, <cfenv>, <fenv.h>, <filesystem> in dcfs/, bench/, tools/	low	filesystem banned only in the shipped binary; ratio/cfenv not checked.
+docs/rules/google/cpp-doing-work-in-constructors.md	reword	-	Rephrase: a constructor or destructor calls no virtual method. Check: clang-query cxxConstructorDecl/cxxDestructorDecl hasDescendant(cxxMemberCallExpr(callee(isVirtual())))	low	Fallible-initialization half is judgement (factory functions).
+docs/rules/google/cpp-enumerator-names.md	checked	style_checks_test: readability-identifier-naming EnumConstant kName	-	-	-
+docs/rules/google/cpp-exceptions.md	checked	.bazelrc -fno-exceptions	-	-	Throw/try fail to compile.
+docs/rules/google/cpp-exceptions-to-naming-rules.md	advice	-	-	-	Permission to mimic existing C/STL names; judgement.
+docs/rules/google/cpp-exceptions-to-the-rules.md	background	-	-	-	strength guidance
+docs/rules/google/cpp-existing-non-conformant-code.md	background	-	-	-	strength guidance
+docs/rules/google/cpp-file-comments.md	partial	repo_shape: spdx_licenses	repo_shape scan: in each .h the first non-SPDX line is a // comment describing the file	med	License line checked; descriptive file comment not.
+docs/rules/google/cpp-file-names.md	checkable	-	repo_shape scan: tracked C++ files under dcfs/, bench/, tools/ match ^[a-z0-9_]+\.(cc|h)$	low	-
+docs/rules/google/cpp-floating-literals.md	checkable	-	repo_shape regex over C++ code (comments/strings blanked): float literal without digits on both sides of a radix point	med	Magic-number check already limits bare float literals.
+docs/rules/google/cpp-floating-point-types.md	checkable	-	clang-query matcher: any use of builtinType long double	low	-
+docs/rules/google/cpp-formatting-lambda-expressions.md	checked	format_test (clang-format)	-	-	-
+docs/rules/google/cpp-formatting-looping-branching.md	checked	format_test; style_checks_test: google-readability-braces-around-statements	-	-	-
+docs/rules/google/cpp-formatting.md	background	-	-	-	Section intro; subsections are clang-format's.
+docs/rules/google/cpp-forward-declarations.md	reword	-	Rephrase: no forward declaration of a type defined in another header; include it. Check: clang-query cxxRecordDecl(unless(isDefinition())) whose definition lies in another file	med	Guide says 'avoid where possible'; dcfs may need some for cycles.
+docs/rules/google/cpp-friends.md	advice	-	-	-	Reasonable use of friend is judgement.
+docs/rules/google/cpp-function-calls.md	checked	format_test (clang-format)	-	-	-
+docs/rules/google/cpp-function-comments.md	reword	-	Rephrase: every non-override function declared in a .h has a comment immediately above. Check: AST tool using RawComment	med	Content of the comment stays advice.
+docs/rules/google/cpp-function-declarations-and-definitions.md	checked	format_test (clang-format)	-	-	Formatting; readability-named-parameter deliberately denied.
+docs/rules/google/cpp-function-names.md	checked	style_matchers_test: function_names.query	-	-	-
+docs/rules/google/cpp-function-overloading.md	advice	-	-	-	Whether overloads are clear at call site is judgement.
+docs/rules/google/cpp-functions.md	background	-	-	-	Section heading.
+docs/rules/google/cpp-general-naming-rules.md	advice	-	-	-	Descriptive names need judgement; readability-identifier-length deliberately denied.
+docs/rules/google/cpp-goals.md	background	-	-	-	strength guidance
+docs/rules/google/cpp-google-specific-magic.md	background	-	-	-	strength guidance
+docs/rules/google/cpp-header-files.md	reword	-	Rephrase: every non-test .cc under dcfs/ except main has a .h of the same stem. Check: repo_shape scan	med	Section intro states this 'in general'; rest in subsections.
+docs/rules/google/cpp-horizontal-whitespace.md	checked	format_test (clang-format)	-	-	-
+docs/rules/google/cpp-implementation-comments.md	advice	-	-	-	What tricky code needs explaining is judgement.
+docs/rules/google/cpp-implicit-conversions.md	checked	style_checks_test: google-explicit-constructor	-	-	Covers single-arg constructors and conversion operators.
+docs/rules/google/cpp-include-what-you-use.md	checked	style_checks_test: misc-include-cleaner	-	-	Old findings allowlisted in style_checks_allow.txt (shrinks).
+docs/rules/google/cpp-inclusive-language.md	checkable	-	repo_shape word-list scan (master/slave/whitelist/blacklist/sanity...) over code and docs	med	Some words appear in kernel/API names; needs an allowlist.
+docs/rules/google/cpp-inheritance.md	partial	style_checks_test: modernize-use-override, cppcoreguidelines-virtual-class-destructor	clang-query matcher: cxxRecordDecl with a non-public base specifier	low	override/final checked; public-only inheritance and composition preference not.
+docs/rules/google/cpp-inputs-and-outputs.md	advice	-	-	-	Return vs output parameter and ordering need judgement of intent.
+docs/rules/google/cpp-integer-types.md	partial	style_checks_test: google-runtime-int	-	-	short/long banned; unsigned-for-nonnegativity guidance needs judgement.
+docs/rules/google/cpp-internal-linkage.md	checked	style_checks_test: misc-use-internal-linkage, misc-use-anonymous-namespace	-	-	Both listed enabled in the clang-tidy inventory note.
+docs/rules/google/cpp-lambda-expressions.md	partial	style_checks_test: cppcoreguidelines-misleading-capture-default-by-value; style_matchers capturing_mutating_lambda	clang-query matcher: lambda with capture default that is returned or stored (escapes)	med	Explicit captures for escaping lambdas not checked.
+docs/rules/google/cpp-line-length.md	checked	format_test (clang-format ColumnLimit 80)	-	-	-
+docs/rules/google/cpp-local-variables.md	partial	style_checks_test: cppcoreguidelines-init-variables, readability-isolate-declaration	-	-	Initialization checked; narrowest scope needs a scope-minimizing analysis no enabled check gives.
+docs/rules/google/cpp-macro-names.md	checked	style_checks_test: readability-identifier-naming Macro*; approved_macros_test	-	-	-
+docs/rules/google/cpp-modules.md	checkable	-	repo_shape scan: no `export module`/`import` module declarations or .cppm files	low	-
+docs/rules/google/cpp-names-and-order-of-includes.md	partial	format_test (clang-format Google IncludeBlocks regroup)	repo_shape regex: no #include path with ./ or ../	low	Order and grouping are clang-format's.
+docs/rules/google/cpp-namespace-formatting.md	checked	format_test (clang-format)	-	-	-
+docs/rules/google/cpp-namespace-names.md	checked	style_checks_test: readability-identifier-naming NamespaceCase	-	-	Collision-avoidance advice beyond case.
+docs/rules/google/cpp-namespaces.md	partial	style_checks_test: google-build-using-namespace, google-build-namespaces, google-readability-namespace-comments, cert-dcl58-cpp	clang-query matcher: namespaceDecl(isInline()) in our code	low	Only the inline-namespace ban is missing.
+docs/rules/google/cpp-naming-aliases.md	checked	style_checks_test: readability-identifier-naming TypeAliasCase/TypedefCase	-	-	-
+docs/rules/google/cpp-naming.md	background	-	-	-	Section heading.
+docs/rules/google/cpp-noexcept.md	partial	style_checks_test: performance-noexcept-move-constructor, -swap, -destructor	-	-	Move/swap noexcept checked; 'when useful and correct' elsewhere is judgement.
+docs/rules/google/cpp-non-ascii-characters.md	checked	repo_shape: ascii_only	-	-	Stricter than Google (ASCII only).
+docs/rules/google/cpp-nonmember-static-member-and-global-functions.md	checkable	-	clang-query matcher: class with only static member functions and no data (namespace instead)	med	Global-namespace part partly covered by misc-use-internal-linkage.
+docs/rules/google/cpp-nonstandard-extensions.md	checkable	-	compile dcfs/ with -Wgnu -Wlanguage-extension-token -Wvla-extension under -Werror (or -pedantic-errors)	med	Intrinsics and absl macros may need exemptions.
+docs/rules/google/cpp-operator-overloading.md	partial	style_checks_test: google-runtime-operator, misc-unconventional-assign-operator	-	-	Ban on unary & and odd assign checked; 'meaning obvious' is judgement.
+docs/rules/google/cpp-other-c-features.md	background	-	-	-	Section heading.
+docs/rules/google/cpp-ownership-and-smart-pointers.md	partial	style_checks_test: modernize-make-unique, modernize-replace-auto-ptr	clang-query matcher: std::shared_ptr use outside an allowlist	med	Single fixed owner preference is design judgement.
+docs/rules/google/cpp-pointer-and-reference-expressions.md	checked	format_test (PointerAlignment Right); style_checks_test: readability-isolate-declaration	-	-	-
+docs/rules/google/cpp-preincrement-and-predecrement.md	checkable	-	clang-query matcher: postfix ++/-- whose value is unused (expression statement or for increment)	low	No clang-tidy check exists.
+docs/rules/google/cpp-preprocessor-directives.md	checked	format_test (clang-format)	-	-	-
+docs/rules/google/cpp-preprocessor-macros.md	checked	approved_macros_test; style_checks_test: cppcoreguidelines-macro-usage	-	-	Every macro needs approval, stricter than Google.
+docs/rules/google/cpp-punctuation-spelling-and-grammar.md	advice	-	-	-	Prose quality.
+docs/rules/google/cpp-return-values.md	checkable	-	clang-format RemoveParentheses: ReturnStatement (or clang-query on parenExpr directly under returnStmt)	med	Google allows parentheses for complex expressions; a strict check would flag those.
+docs/rules/google/cpp-run-time-type-information-rtti.md	checkable	-	clang-query matcher: cxxDynamicCastExpr or cxxTypeidExpr outside *_test.cc; or -fno-rtti for non-test targets	low	-
+docs/rules/google/cpp-rvalue-references.md	partial	style_checks_test: cppcoreguidelines-rvalue-reference-param-not-moved, cppcoreguidelines-missing-std-forward	clang-query: rvalue-reference parameters outside move ctor/assign, forwarding refs, overload pairs	med	-
+docs/rules/google/cpp-scoping.md	background	-	-	-	Section heading.
+docs/rules/google/cpp-self-contained-headers.md	checkable	-	enable Bazel's parse_headers feature for our cc targets (compiles each .h alone)	low	style_checks.bzl disables parse_headers today.
+docs/rules/google/cpp-sizeof.md	advice	-	-	-	Whether sizeof concerns a variable or a type is judgement.
+docs/rules/google/cpp-spaces-vs-tabs.md	checked	format_test (clang-format UseTab Never)	-	-	-
+docs/rules/google/cpp-static-and-global-variables.md	partial	style_checks_test: cppcoreguidelines-interfaces-global-init	add -Wexit-time-destructors -Wglobal-constructors to non-test copts	med	gtest registrations make global ctors in tests; scope to non-test targets.
+docs/rules/google/cpp-streams.md	checkable	-	repo_shape or clang-query: no <iostream>/<sstream>/<fstream> in non-test dcfs/ code	med	Google allows streams for logging/debug.
+docs/rules/google/cpp-structs-vs-classes.md	checkable	-	clang-query matcher: struct with private members or non-trivial member functions	med	-
+docs/rules/google/cpp-structs-vs-tuples.md	checkable	-	clang-query matcher: std::pair/std::tuple in declarations outside an allowlist	med	APIs like map insert return pairs; allow those.
+docs/rules/google/cpp-switch-statements.md	checked	-Werror -Wimplicit-fallthrough, -Wswitch; style_checks_test: bugprone-switch-missing-default-case	-	-	-
+docs/rules/google/cpp-template-metaprogramming.md	advice	-	-	-	How complex is too complex is judgement.
+docs/rules/google/cpp-template-parameter-names.md	partial	style_checks_test: readability-identifier-naming TypeTemplateParameterCase	add readability-identifier-naming.ValueTemplateParameterCase (lower_case with kName ignored regex)	low	Non-type template parameters unconstrained today.
+docs/rules/google/cpp-the-define-guard.md	partial	approved_macros_test (a _H_ name is a guard in structure)	repo_shape scan: each .h opens with #ifndef DCFS_<PATH>_<FILE>_H_ matching its path	low	No check ties a guard's name to its path or requires one.
+docs/rules/google/cpp-third-party-libraries.md	advice	-	-	-	'Be consistent with surrounding code' is judgement.
+docs/rules/google/cpp-thread-local.md	checkable	-	clang-query matcher: varDecl(hasThreadStorageDuration()) at namespace or class scope without constinit	low	dcfs is single-threaded; zero hits expected.
+docs/rules/google/cpp-todo-comments.md	checked	style_checks_test: google-readability-todo	-	-	Check wants TODO(user):; current guide prefers TODO: bug link - text.
+docs/rules/google/cpp-trailing-return.md	checkable	-	clang-query matcher: non-lambda functionDecl with a trailing return type not needed for decltype	med	modernize-use-trailing-return-type denied (it wants the opposite).
+docs/rules/google/cpp-type-deduction.md	advice	-	-	-	auto 'when it makes code clearer' is judgement.
+docs/rules/google/cpp-type-names.md	checked	style_checks_test: readability-identifier-naming Class/Struct/Enum/TypeAlias Case	-	-	-
+docs/rules/google/cpp-use-of-constexpr.md	advice	-	-	-	Which values are true constants is judgement; no should-be-constexpr check exists.
+docs/rules/google/cpp-use-of-const.md	partial	style_checks_test: readability-make-member-function-const, readability-avoid-const-params-in-decls	-	-	dcfs deliberately bans const locals (const_local_value); API const-correctness is judgement.
+docs/rules/google/cpp-variable-and-array-initialization.md	advice	-	-	-	Choice of =, (), {} is free; initializer_list caution is judgement.
+docs/rules/google/cpp-variable-comments.md	reword	-	Rephrase: every namespace-scope or static variable in dcfs/ has a comment immediately above. Check: AST tool with RawComment	med	Member-invariant comments stay advice.
+docs/rules/google/cpp-variable-names.md	checked	style_checks_test: readability-identifier-naming Variable/Parameter/Member case and suffix	-	-	-
+docs/rules/google/cpp-vertical-whitespace.md	checked	format_test (clang-format Google keeps no empty line at block start)	-	-	-
+docs/rules/google/cpp-windows-code.md	background	-	-	-	strength guidance; Linux-only project.
+docs/rules/google/cpp-write-short-functions.md	partial	style_checks_test: readability-function-cognitive-complexity (15)	set readability-function-size.LineThreshold: 40	med	Guide: no hard limit; lines threshold would be a dcfs choice.
+docs/rules/google/python-1-background.md	background	-	-	-	strength guidance
+docs/rules/google/python-2-10-lambda-functions.md	reword	-	Rephrase: a lambda fits on one line. Check: ast scan lineno==end_lineno	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-2-11-conditional-expressions.md	reword	-	Rephrase: a conditional expression fits on one line. Check: ast scan of IfExp	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-2-12-default-argument-values.md	checkable	-	new Bazel test running pinned pylint with the guide's pinned pylintrc over tracked .py: dangerous-default-value (W0102)	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-2-13-properties.md	advice	-	-	-	When a property fits is judgement.
+docs/rules/google/python-2-14-true-false-evaluations.md	checkable	-	new Bazel test running pinned pylint with the guide's pinned pylintrc over tracked .py: singleton-comparison, use-implicit-booleaness-not-len/-not-comparison	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-2-16-lexical-scoping.md	advice	-	-	-	States lexical scoping is okay to use; little to enforce.
+docs/rules/google/python-2-17-function-and-method-decorators.md	checkable	-	ast scan: no @staticmethod	low	Rest (judicious decorators) advice. Python is frozen (python_frozen); value low.
+docs/rules/google/python-2-18-threading.md	advice	-	-	-	Atomicity assumptions need judgement.
+docs/rules/google/python-2-19-power-features.md	checkable	-	ast scan: no metaclass=, __getattr__/__getattribute__ defs, sys._getframe, __del__	med	Python is frozen (python_frozen); value low.
+docs/rules/google/python-2-1-lint.md	checkable	-	new Bazel test running pinned pylint with the guide's pinned pylintrc over tracked .py: all enabled messages	med	Guide ships pylintrc in the pinned copy. Python is frozen (python_frozen); value low.
+docs/rules/google/python-2-20-modern-python-from-future-imports.md	advice	-	-	-	'Encouraged' only.
+docs/rules/google/python-2-21-type-annotated-code.md	checkable	-	new Bazel test running pinned pytype or mypy over tracked .py	high	Existing unannotated code would fail. Python is frozen (python_frozen); value low.
+docs/rules/google/python-2-2-4-1-exemptions.md	background	-	-	-	Exemption list for 2.2; no requirement.
+docs/rules/google/python-2-2-imports.md	checkable	-	ast scan: `from X import Y` only where Y is a module (resolve via the tracked tree), typing exempt	med	Python is frozen (python_frozen); value low.
+docs/rules/google/python-2-3-packages.md	checkable	-	ast scan: no relative imports (ImportFrom level>0)	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-2-4-exceptions.md	checkable	-	new Bazel test running pinned pylint with the guide's pinned pylintrc over tracked .py: bare-except, broad-exception-caught, plus ast scan for assert in non-test code	med	Python is frozen (python_frozen); value low.
+docs/rules/google/python-2-5-mutable-global-state.md	reword	-	Rephrase: no `global` statement and no module-level mutable binding unless _private or UPPER_CASE constant. Check: pylint global-statement + ast scan	med	Python is frozen (python_frozen); value low.
+docs/rules/google/python-2-6-nested-local-inner-classes-and-functions.md	advice	-	-	-	Fine when closing over locals; judgement.
+docs/rules/google/python-2-7-comprehensions-generator-expressions.md	checkable	-	ast scan: no comprehension with more than one for clause	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-2-8-default-iterators-and-operators.md	checkable	-	new Bazel test running pinned pylint with the guide's pinned pylintrc over tracked .py: consider-iterating-dictionary (C0201)	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-2-9-generators.md	checkable	-	pydocstyle/pydoclint: a generator's docstring has Yields:	med	Python is frozen (python_frozen); value low.
+docs/rules/google/python-2-python-language-rules.md	background	-	-	-	Section heading.
+docs/rules/google/python-3-10-1-logging.md	checkable	-	new Bazel test running pinned pylint with the guide's pinned pylintrc over tracked .py: logging-fstring-interpolation, logging-not-lazy, logging-format-interpolation	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-10-2-error-messages.md	advice	-	-	-	Message precision is judgement.
+docs/rules/google/python-3-10-strings.md	partial	-	pylint consider-using-join for += in loops; quote consistency via pyink --check	med	Formatting-choice parts are judgement. Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-11-files-sockets-and-similar-stateful-resources.md	checkable	-	new Bazel test running pinned pylint with the guide's pinned pylintrc over tracked .py: consider-using-with (R1732)	med	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-12-todo-comments.md	checkable	-	repo_shape regex over .py comments: TODO must read `TODO: <link> - <text>`	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-13-imports-formatting.md	checkable	-	new Bazel test: isort --profile google --check-only	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-14-statements.md	checkable	-	new Bazel test running pinned pylint with the guide's pinned pylintrc over tracked .py: multiple-statements (C0321)	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-15-getters-and-setters.md	advice	-	-	-	When accessors are warranted is judgement.
+docs/rules/google/python-3-16-1-names-to-avoid.md	checkable	-	new Bazel test running pinned pylint with the guide's pinned pylintrc over tracked .py: disallowed-name, invalid-name with Google good-names	med	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-16-2-1-exemptions.md	background	-	-	-	Exemption for FFI-coupled code; no requirement.
+docs/rules/google/python-3-16-2-naming-conventions.md	checkable	-	new Bazel test running pinned pylint with the guide's pinned pylintrc over tracked .py: invalid-name with Google regexes	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-16-3-file-naming.md	checkable	-	repo_shape scan: tracked .py names match ^[a-z0-9_]+\.py$	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-16-4-guidelines-derived-from-guido-s-recommendations.md	checkable	-	new Bazel test running pinned pylint with the guide's pinned pylintrc over tracked .py: invalid-name (the table's casing)	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-16-5-mathematical-notation.md	advice	-	-	-	Permission for short math names; judgement.
+docs/rules/google/python-3-16-naming.md	checkable	-	new Bazel test running pinned pylint with the guide's pinned pylintrc over tracked .py: invalid-name	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-17-main.md	checkable	-	ast scan: a py_binary's main file keeps executable code under `if __name__ == '__main__':`	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-18-function-length.md	advice	-	-	-	Guide sets no hard limit (~40 lines to consider splitting).
+docs/rules/google/python-3-19-10-type-variables.md	advice	-	-	-	Descriptive TypeVar names are judgement.
+docs/rules/google/python-3-19-11-string-types.md	checkable	-	ast/regex scan: no typing.Text	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-19-12-imports-for-typing.md	checkable	-	ast scan: typing symbols imported per guide form	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-19-13-conditional-imports.md	checkable	-	ast scan: module-level import inside `if` only under TYPE_CHECKING	med	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-19-14-circular-dependencies.md	advice	-	-	-	Calls it a code smell; refactoring judgement.
+docs/rules/google/python-3-19-15-generics.md	checkable	-	mypy --disallow-any-generics	med	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-19-1-general-rules.md	checkable	-	mypy --disallow-untyped-defs on public functions, or ast scan	med	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-19-2-line-breaking.md	checkable	-	pyink --check (Google's formatter)	med	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-19-3-forward-declarations.md	advice	-	-	-	Runtime NameError already fails; form choice is minor.
+docs/rules/google/python-3-19-4-default-values.md	checkable	-	pycodestyle E251/E252	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-19-5-nonetype.md	checkable	-	mypy (implicit Optional off by default) or ast scan for `= None` without `| None`	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-19-6-type-aliases.md	checkable	-	ast scan: TypeAlias-annotated names are CapWords	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-19-7-ignoring-types.md	reword	-	Rephrase: every `# type: ignore` names an error code. Check: repo_shape regex	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-19-8-typing-variables.md	checkable	-	repo_shape regex: no `# type:` comments other than ignore	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-19-9-tuples-vs-lists.md	advice	-	-	-	Semantic choice.
+docs/rules/google/python-3-19-type-annotations.md	background	-	-	-	Section heading.
+docs/rules/google/python-3-1-semicolons.md	checkable	-	new Bazel test running pinned pylint with the guide's pinned pylintrc over tracked .py: unnecessary-semicolon, multiple-statements	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-2-line-length.md	checked	repo_shape: long_lines (.py, 80 columns)	-	-	Shrinking allowlist of old long lines.
+docs/rules/google/python-3-3-parentheses.md	checkable	-	new Bazel test running pinned pylint with the guide's pinned pylintrc over tracked .py: superfluous-parens (C0325)	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-4-1-trailing-commas-in-sequences-of-items.md	checkable	-	pyink --check (magic trailing comma)	med	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-4-indentation.md	checkable	-	new Bazel test running pinned pylint with the guide's pinned pylintrc over tracked .py: bad-indentation (W0311), or pyink --check	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-5-blank-lines.md	checkable	-	pycodestyle E301-E306 or pyink --check	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-6-whitespace.md	checkable	-	pycodestyle E2xx/W2xx	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-7-shebang-line.md	checkable	-	repo_shape scan: a .py shebang is exactly #!/usr/bin/env python3, only on executed files	low	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-8-1-docstrings.md	checkable	-	pydocstyle --convention=google (D300, D400, D205)	med	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-8-2-1-test-modules.md	background	-	-	-	Exemption for test modules.
+docs/rules/google/python-3-8-2-modules.md	partial	repo_shape: spdx_licenses	pylint missing-module-docstring (C0114)	low	License line checked; module docstring not. Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-8-3-1-overridden-methods.md	background	-	-	-	Exemption for @override methods.
+docs/rules/google/python-3-8-3-functions-and-methods.md	checkable	-	new Bazel test running pinned pylint with the guide's pinned pylintrc over tracked .py: missing-function-docstring (Google no-docstring-rgx, docstring-min-length); pydoclint for Args/Returns	med	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-8-4-classes.md	checkable	-	new Bazel test running pinned pylint with the guide's pinned pylintrc over tracked .py: missing-class-docstring	med	Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-8-5-block-and-inline-comments.md	checkable	-	pycodestyle E261/E262/E265	low	Mechanical spacing only; what to comment stays advice. Python is frozen (python_frozen); value low.
+docs/rules/google/python-3-8-6-punctuation-spelling-and-grammar.md	advice	-	-	-	Prose quality.
+docs/rules/google/python-3-8-comments-and-docstrings.md	background	-	-	-	Section heading.
+docs/rules/google/python-3-python-style-rules.md	background	-	-	-	Section heading.
+docs/rules/google/python-4-parting-words.md	background	-	-	-	strength guidance
+docs/rules/google/shell-aliases.md	checkable	-	repo_shape regex: no `alias` in shell files	low	Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-arithmetic.md	checkable	-	new Bazel test running pinned shellcheck over tracked shell files: SC2003/SC2007, plus regex for `let`	low	Guest busybox sh lacks (( )). Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-arrays.md	checkable	-	new Bazel test running pinned shellcheck over tracked shell files: SC2206/SC2207	med	Bash only; guest busybox sh has no arrays. Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-background.md	background	-	-	-	strength guidance
+docs/rules/google/shell-builtin-commands-vs-external-commands.md	advice	-	-	-	Preference; shellcheck SC2001 hints only.
+docs/rules/google/shell-calling-commands.md	background	-	-	-	Section heading.
+docs/rules/google/shell-case-statement.md	checkable	-	new Bazel test: shfmt -i 2 -ci -d	med	Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-checking-return-values.md	reword	-	Rephrase: every host script starts with `set -euo pipefail` (guest: `set -eu`). Check: repo_shape scan	low	Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-command-substitution.md	checkable	-	new Bazel test running pinned shellcheck over tracked shell files: SC2006 (no backticks)	low	Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-comments.md	background	-	-	-	Section heading.
+docs/rules/google/shell-constants-environment-variables-and-readonly-variables.md	advice	-	-	-	Which variables are constants is judgement; casing part overlaps variable-names.
+docs/rules/google/shell-control-flow.md	checkable	-	repo_shape regex: no line beginning with `then` or `do` (shfmt -d also)	low	Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-environment.md	background	-	-	-	Section heading.
+docs/rules/google/shell-eval.md	checkable	-	repo_shape regex: no `eval` in shell files	low	Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-features-and-bugs.md	background	-	-	-	Section heading.
+docs/rules/google/shell-file-extensions.md	checkable	-	repo_shape scan: shell libraries (sourced) end .sh and are not executable	med	Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-file-header.md	checkable	-	repo_shape scan: after shebang/SPDX, the next line is a comment	low	Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-formatting.md	background	-	-	-	Section intro.
+docs/rules/google/shell-function-comments.md	reword	-	Rephrase: every shell function has a comment immediately above. Check: repo_shape regex	med	Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-function-location.md	checkable	-	repo_shape scan: no executable statement between shell function definitions	med	Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-function-names.md	checkable	-	repo_shape regex: function names match ^[a-z_][a-z0-9_:]*\(\)	low	Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-implementation-comments.md	advice	-	-	-	What needs a comment is judgement.
+docs/rules/google/shell-indentation.md	checkable	-	shfmt -i 2 -d, or regex for leading tabs	low	Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-line-length-and-long-strings.md	checked	repo_shape: long_lines (.sh, 80 columns)	-	-	.bash and .sh.tpl files are not in wrapped_text.
+docs/rules/google/shell-main.md	checkable	-	repo_shape scan: a script with functions ends with `main "$@"`	low	Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-naming-conventions.md	background	-	-	-	Section heading.
+docs/rules/google/shell-pipelines.md	checkable	-	shfmt -d	med	Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-pipes-to-while.md	checkable	-	repo_shape regex: no `| while` in host bash files	low	Guest busybox sh lacks process substitution. Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-quoting.md	checkable	-	new Bazel test running pinned shellcheck over tracked shell files: SC2086, SC2046	med	Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-shellcheck.md	checkable	-	new Bazel test running pinned shellcheck over tracked shell files: default severity, fail on any finding	med	No shellcheck in the repo today. Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-shell-files-and-interpreter-invocation.md	partial	repo_shape: shell_in_the_tree, no_new_guest_shell	repo_shape scan: host scripts' first line is #!/bin/bash	low	Lists hold shell count; interpreter not checked; guest busybox sh is a dcfs exception.
+docs/rules/google/shell-source-filenames.md	checkable	-	repo_shape scan: shell file names match ^[a-z0-9_]+(\.sh)?$	low	Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-stdout-vs-stderr.md	advice	-	-	-	Which output is an error is judgement.
+docs/rules/google/shell-suid-sgid.md	checkable	-	repo_shape regex: no chmod setting u+s/g+s in tracked files	low	-
+docs/rules/google/shell-test-and.md	checkable	-	repo_shape regex: host bash files use [[ ]] not [ or test	low	Guest busybox sh scripts excluded. Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-testing-strings.md	checkable	-	new Bazel test running pinned shellcheck over tracked shell files: SC2268 (x-prefix comparisons)	low	Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-todo-comments.md	checkable	-	repo_shape regex: TODO in shell comments has the guide's form	low	Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-use-local-variables.md	checkable	-	new Bazel test running pinned shellcheck over tracked shell files: SC2155; plus scan that function assignments are local	med	Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-variable-expansion.md	checkable	-	new Bazel test running pinned shellcheck over tracked shell files: enable=require-variable-braces (SC2250)	med	Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-variable-names.md	checkable	-	repo_shape regex: non-exported assignments are lower_case	med	Shell files list only shrinks (shell_in_the_tree); value low.
+docs/rules/google/shell-when-in-doubt-be-consistent.md	background	-	-	-	strength guidance
+docs/rules/google/shell-when-to-use-shell.md	partial	repo_shape: shell_in_the_tree, guest_shell_lines, no_new_guest_shell	repo_shape scan: no shell file over 100 lines	low	dcfs's cpp-over-shell is stricter; the 100-line cap is not checked.
+docs/rules/google/shell-which-shell-to-use.md	partial	repo_shape: shell_in_the_tree	repo_shape scan: host executables' shebang is bash	low	Guest busybox sh is a deliberate dcfs exception.
+docs/rules/google/shell-wildcard-expansion-of-filenames.md	checkable	-	new Bazel test running pinned shellcheck over tracked shell files: SC2035	low	Shell files list only shrinks (shell_in_the_tree); value low.
