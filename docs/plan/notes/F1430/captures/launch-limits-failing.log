@@ -1,0 +1,113 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --config=presubmit //tools/agents:api_route_test //tools/agents:model_chain_test //tools/agents:admission_test --test_output=errors
+cwd: /home/russ/Sources/dircachefs/lanes/lane-105
+commit: b159edc32 (with uncommitted changes)
+exit: 3
+date: 2026-12-10T01:44:33Z
+---
+Starting local Bazel server (9.2.0) and connecting to it...
+INFO: Invocation ID: cf95f48b-506f-4964-bd0e-37e51d03d341
+Computing main repo mapping: 
+WARNING: For repository 'platforms', the root module requires module version platforms@1.0.0, but got platforms@1.1.0 in the resolved dependency graph. Please update the version in your MODULE.bazel or set --check_direct_dependencies=off
+Loading: 
+Loading: 0 packages loaded
+Loading: 1 packages loaded
+Analyzing: 3 targets (5 packages loaded)
+Analyzing: 3 targets (5 packages loaded, 6 targets configured)
+Analyzing: 3 targets (5 packages loaded, 6 targets configured)
+
+Analyzing: 3 targets (5 packages loaded, 7 targets configured)
+
+Analyzing: 3 targets (22 packages loaded, 14 targets configured)
+
+Analyzing: 3 targets (88 packages loaded, 23 targets configured)
+
+Analyzing: 3 targets (113 packages loaded, 1559 targets configured)
+
+Analyzing: 3 targets (134 packages loaded, 3377 targets configured)
+
+Analyzing: 3 targets (139 packages loaded, 5488 targets configured)
+
+INFO: Analyzed 3 targets (139 packages loaded, 5491 targets configured).
+[5 / 18] Creating runfiles tree bazel-out/k8-fastbuild/bin/tools/agents/api_route_test.runfiles; 0s local
+[24 / 28] Creating runfiles tree bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles; 0s local
+[25 / 28] checking cached actions
+[28 / 31] [Prepa] Testing //tools/agents:admission_test ... (2 actions, 0 running)
+[28 / 31] Testing //tools/agents:model_chain_test; 0s disk-cache, linux-sandbox ... (2 actions running)
+[28 / 31] Testing //tools/agents:model_chain_test; 2s disk-cache, linux-sandbox ... (2 actions running)
+FAIL: //tools/agents:model_chain_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/model_chain_test/test.log)
+INFO: From Testing //tools/agents:model_chain_test:
+==================== Test output for //tools/agents:model_chain_test:
+usage: model_chain_test.py [-h] [--chains CHAINS] [--state STATE]
+                           [--dashboard-state DASHBOARD_STATE]
+                           {pick,exhausted,clear,show,foreman-args,catalogue,from-error}
+                           ...
+model_chain_test.py: error: unrecognized arguments: --no-such-flag
+............................................................................FF....................................................................................................................................................................................
+======================================================================
+FAIL: test_the_view_asks_the_api_route_at_the_time_given (__main__.CostPickTest.test_the_view_asks_the_api_route_at_the_time_given)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 2157, in test_the_view_asks_the_api_route_at_the_time_given
+    self.assertIsNone(refused)
+AssertionError: 'the API key file /home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/sandbox/linux-sandbox/2/execroot/_main/_tmp/cb7a7038a36b6679f53c8e30697d236c/.config/dcfs/anthropic.key is missing' is not None
+
+======================================================================
+FAIL: test_the_view_asks_the_api_route_under_the_home_given (__main__.CostPickTest.test_the_view_asks_the_api_route_under_the_home_given)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/sandbox/linux-sandbox/2/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/model_chain_test.runfiles/_main/tools/agents/model_chain_test.py", line 2136, in test_the_view_asks_the_api_route_under_the_home_given
+    self.assertIn(
+AssertionError: '/tmp/tmpr8uoh8y4/home/.config/dcfs/anthropic.key' not found in 'the API key file /home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/sandbox/linux-sandbox/2/execroot/_main/_tmp/cb7a7038a36b6679f53c8e30697d236c/.config/dcfs/anthropic.key is missing'
+
+----------------------------------------------------------------------
+Ran 258 tests in 1.800s
+
+FAILED (failures=2)
+================================================================================
+[29 / 31] 1 / 3 tests, 1 failed; Testing //tools/agents:admission_test; 3s disk-cache, linux-sandbox ... (2 actions running)
+[29 / 31] 1 / 3 tests, 1 failed; Testing //tools/agents:admission_test; 9s disk-cache, linux-sandbox ... (2 actions running)
+FAIL: //tools/agents:api_route_test (Exit 1) (see /home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/api_route_test/test.log)
+INFO: From Testing //tools/agents:api_route_test:
+==================== Test output for //tools/agents:api_route_test:
+.....................F..............F......
+======================================================================
+FAIL: test_a_largest_request_over_a_runs_limit_is_refused (__main__.RefusalTest.test_a_largest_request_over_a_runs_limit_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/api_route_test.runfiles/_main/tools/agents/api_route_test.py", line 334, in test_a_largest_request_over_a_runs_limit_is_refused
+    self.assertIsNotNone(why)
+AssertionError: unexpectedly None
+
+======================================================================
+FAIL: test_no_reason_of_the_forwarders_rule_admits_a_launch (__main__.RefusalTest.test_no_reason_of_the_forwarders_rule_admits_a_launch)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/api_route_test.runfiles/_main/tools/agents/api_route_test.py", line 349, in test_no_reason_of_the_forwarders_rule_admits_a_launch
+    gate_adversary.assert_reasons_handled(
+  File "/home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/sandbox/linux-sandbox/4/execroot/_main/bazel-out/k8-fastbuild/bin/tools/agents/api_route_test.runfiles/_main/tools/agents/gate_adversary.py", line 109, in assert_reasons_handled
+    test.fail("a refusal reason falls through:\n  "
+AssertionError: a refusal reason falls through:
+  unrecognised reason '': the handler admitted
+  unrecognised reason 'unrecognised-reason': the handler admitted
+  unrecognised reason 'CREDIT': the handler admitted
+  unrecognised reason ' credit': the handler admitted
+  unrecognised reason 0: the handler admitted
+
+----------------------------------------------------------------------
+Ran 43 tests in 6.031s
+
+FAILED (failures=2)
+================================================================================
+[30 / 31] 2 / 3 tests, 2 failed; Testing //tools/agents:admission_test; 10s disk-cache, linux-sandbox
+[30 / 31] 2 / 3 tests, 2 failed; Testing //tools/agents:admission_test; 13s disk-cache, linux-sandbox
+INFO: Found 3 test targets...
+INFO: Elapsed time: 34.828s, Critical Path: 14.34s
+INFO: 13 processes: 18 action cache hit, 10 internal, 6 linux-sandbox.
+INFO: Build completed, 2 tests FAILED, 13 total actions
+//tools/agents:admission_test                                            PASSED in 13.5s
+//tools/agents:api_route_test                                            FAILED in 6.5s
+  /home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/api_route_test/test.log
+//tools/agents:model_chain_test                                          FAILED in 2.7s
+  /home/russ/.cache/bazel/_bazel_russ/1ecd3dcd27784ee570de3efb4907554d/execroot/_main/bazel-out/k8-fastbuild/testlogs/tools/agents/model_chain_test/test.log
+
+Executed 3 out of 3 tests: 1 test passes and 2 fail locally.

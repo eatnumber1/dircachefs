@@ -751,6 +751,7 @@ py_test(
         ":api_credit_lib",
         ":api_route_lib",
         ":console_balance_lib",
+        ":gate_adversary_lib",
         ":hermetic_home_lib",
     ],
 )
@@ -931,6 +932,7 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":admission_lib",
+        ":api_credit_lib",
         ":cloudflare_meter_lib",
         ":codex_meter_lib",
         ":foreman_lib",

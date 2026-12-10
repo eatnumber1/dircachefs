@@ -19,6 +19,7 @@ import api_audit
 import api_credit
 import api_route
 import console_balance
+import gate_adversary
 import hermetic_home
 
 UTC = datetime.timezone.utc
@@ -190,7 +191,8 @@ class RefusalTest(RouteCase):
     def test_a_balance_under_one_requests_reservation_is_refused(self):
         # Row F1430, measured on 2026-12-09: with $8.35 left a run on Opus
         # started, and the forwarder refused its request that sent thinking
-        # back, which reserved $7.56 of the $5.63 above the margin.
+        # back, which would have reserved $7.56, with $5.63 above the
+        # margin.
         self.set_credit(8.35 - api_credit.MARGIN_MICRO / 1e6)
 
         why = self.route().refusal()
@@ -323,11 +325,33 @@ class RefusalTest(RouteCase):
 
         self.assertIn("no credit left", self.route().refusal())
 
+    def test_a_largest_request_over_a_runs_limit_is_refused(self):
+        # The forwarder refuses a request that takes its run past
+        # RUN_MAX_MICRO, and the largest request at Fable's prices reserves
+        # more than that by itself.
+        why = self.route("claude-fable-5").refusal()
+
+        self.assertIsNotNone(why)
+        for needle in ("api/claude-fable-5 reserves up to $18.90",
+                       "$18.00 a run may use"):
+            self.assertIn(needle, why)
+
+    def test_no_reason_of_the_forwarders_rule_admits_a_launch(self):
+        # The reasons admissible gives, and ones it might give one day (an
+        # empty one, a falsy one, another case): the forwarder refuses a
+        # request on each, so each refuses the launch. None admits.
+        def admitted(reason):
+            with mock.patch.object(api_credit, "admissible",
+                                   return_value=reason):
+                return self.route().refusal() is None
+
+        known = ("unmeasured", "unread", "credit", None)
+        gate_adversary.assert_reasons_handled(
+            self, admitted, known[:3], known)
+
     def test_a_ledger_under_its_ceiling_is_not(self):
         # $62.72 is left, and the $40 the Console has not confirmed leaves
-        # room for one request under the $54 that may be unconfirmed. (The
-        # test spent $99 before row F1430: the $3.72 that left started a run
-        # whose requests the forwarder refused.)
+        # room for one request under the $54 that may be unconfirmed.
         api_credit.record(self.ledger, NOW, "claude-opus-5-5", 40.0, "old")
 
         self.assertIsNone(self.route().refusal())

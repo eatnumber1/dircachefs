@@ -13,6 +13,7 @@ import tomllib
 import unittest
 from unittest import mock
 
+import api_credit
 import cloudflare_meter
 import codex_meter
 import foreman
@@ -2114,6 +2115,46 @@ class CostPickTest(unittest.TestCase):
             {"HOME": home, "DCFS_POOLS": pools}, NOW, proc_root=proc)
         self.assertIn("concurrency limit", view(["pb/large#medium"])[
             "pb/large#medium"]["refused"])
+
+    def api_home(self):
+        """A HOME, and a pools file with no pool of the API route."""
+        home = os.path.join(self.dir, "home")
+        os.makedirs(os.path.join(home, ".config", "dcfs"))
+        os.makedirs(os.path.join(home, ".cache", "dcfs"))
+        pools = self.write(os.path.join(self.dir, "pools.toml"),
+                           '[[pool]]\nname = "PB"\nkind = "session"\n'
+                           'providers = ["pb"]\nwindow_seconds = 0\n')
+        return home, {"HOME": home, "DCFS_POOLS": pools}
+
+    def test_the_view_asks_the_api_route_under_the_home_given(self):
+        home, environ = self.api_home()
+        view = model_chain.default_admission_view(environ, NOW)
+
+        refused = view(["api/claude-opus-5-5"])["api/claude-opus-5-5"][
+            "refused"]
+
+        self.assertIn(
+            os.path.join(home, ".config", "dcfs", "anthropic.key"), refused)
+
+    def test_the_view_asks_the_api_route_at_the_time_given(self):
+        # The credit's window holds NOW and ends a day later, so that the
+        # route refuses at any time a test runs and admits at NOW.
+        home, environ = self.api_home()
+        self.write(os.path.join(home, ".config", "dcfs", "anthropic.key"),
+                   "not a key\n")
+        day = datetime.timedelta(days=1)
+        api_credit.record_reading(
+            os.path.join(home, ".cache", "dcfs",
+                         "anthropic_api_ledger.jsonl"),
+            NOW - day, NOW + day, 100_000_000, NOW - day)
+        view = model_chain.default_admission_view(environ, NOW)
+
+        with mock.patch.object(api_credit, "LAG_SETTLE_MEASURED",
+                               "2026-11-09"):
+            refused = view(["api/claude-opus-5-5"])["api/claude-opus-5-5"][
+                "refused"]
+
+        self.assertIsNone(refused)
 
     def test_a_bad_window_length_is_no_answer_to_the_pick(self):
         # admission.read_pools refuses it, so pick_view never weighs a
