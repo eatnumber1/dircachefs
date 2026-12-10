@@ -874,6 +874,32 @@ sh_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
+# Self-check of the history gate and the hook that guards main, in a scratch
+# git repository (git is on the host only, like commit_subjects_test).
+sh_test(
+    name = "history_gate_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["history_gate_test.sh"],
+    args = [
+        "$(rootpath history_gate.sh)",
+        "$(rootpath githooks/reference-transaction)",
+        "$(rootpath install_hooks.sh)",
+        "$(rootpath :test_first_tool)",
+        "$(rootpath :weakens_tool)",
+        "$(rootpath :gated_files_tool)",
+    ],
+    data = [
+        "githooks/reference-transaction",
+        "history_gate.sh",
+        "install_hooks.sh",
+        ":gated_files_tool",
+        ":test_first_tool",
+        ":weakens_tool",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
 # Self-check of .github/ci/collect-logs.sh (step 26.22) over a tree shaped like
 # bazel-testlogs, whose outputs Bazel leaves read-only.
 sh_test(

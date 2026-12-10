@@ -28,6 +28,9 @@ struct ToolArgs {
   // runs the tool's `bazel test`; relative to the directory the command was
   // started in, like `buildozer`. A tool with none has no verdict.
   std::string bazel_gate;
+  // Prints the files `first` changes that are no tests (NonTestFiles), one per
+  // line, instead of checking a slice; needs neither `last` nor the files.
+  bool non_test_files = false;
 };
 
 // What the command writes and returns.
@@ -40,7 +43,8 @@ struct ToolResult {
 inline constexpr char kUsage[] =
     "usage: test_first_tool --first=REV --last=REV "
     "--test_graph=FILE --test_list=FILE --bazel_gate=FILE "
-    "[--bazel_flag=FLAG[,FLAG...]] [--workspace=DIR] [--buildozer=PROGRAM]\n";
+    "[--bazel_flag=FLAG[,FLAG...]] [--workspace=DIR] [--buildozer=PROGRAM]\n"
+    "       test_first_tool --non_test_files --first=REV [--workspace=DIR]\n";
 
 ToolResult RunTool(const ToolArgs &args, CommandRunner &runner);
 

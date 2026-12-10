@@ -1,0 +1,312 @@
+#!/bin/bash
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The history gate (docs/plan/notes/rule-mechanization/README.md, plan item
+# 1): the protections of AGENTS.md that compare a change with main, which no
+# hermetic Bazel test can see.
+#
+#   tools/history_gate.sh BASE TIP
+#   tools/history_gate.sh --pushed BEFORE TIP        (CI, a push)
+#   tools/history_gate.sh --pull-request BEFORE TIP  (CI, a pull request)
+#
+# CI's modes pick BASE. A pull request, a new branch (an all-zero BEFORE) or a
+# BEFORE the clone lacks is judged from where TIP left origin/main (`git
+# merge-base`), so that every commit it adds is judged; a push whose BEFORE is
+# no ancestor of TIP rewrote the branch and is refused, since main only
+# fast-forwards (AGENTS.md).
+#
+# TIP must descend from BASE with no merge commit between. Over BASE..TIP:
+#   - //tools:gated_files_tool: the coverage baseline never drops (a raise
+#     cites a run in a `Coverage-run:` line), and the files of
+#     tools/gated_files.txt change only with a `Russ-approved:` line;
+#   - //tools:weakens_tool: a commit that deletes a test case or changes an
+#     expected value carries a `Weakens: REASON` trailer;
+#   - test first, commit by commit: a commit that changes more than tests and
+#     docs (*.md, docs/) is split into its tests on its parent's code and the
+#     rest, and //tools:test_first_tool runs the pair (the tests fail on the
+#     old code and pass on the new). A commit with no test is judged with the
+#     tests-only commit right before it as the pair, if there is one, and is
+#     refused otherwise unless it carries `No-behaviour-change: REASON`.
+#
+# It runs in the checkout it is started in (a lane, or CI's checkout): no new
+# clone or worktree (AGENTS.md), and that checkout's Bazel output base stays
+# warm. The checkout must be clean; the gate checks out other commits there and
+# puts HEAD back when it ends, so it runs from a copy of itself (bash reads a
+# script as it runs). The tools are built at BASE, not TIP, so a change cannot
+# loosen its own checker. A pass is recorded as
+# GIT_COMMON_DIR/dcfs-history-gate/passed/BASE..TIP (full ids), and with
+# `--record-in REPO` in REPO's too: tools/githooks/reference-transaction reads
+# it in the main checkout before main moves. The self-check
+# (//tools:history_gate_test) sets HISTORY_GATE_TOOLS to a directory holding
+# the three tools, so that no Bazel runs.
+#
+# Exit status: 0 passed, 1 refused, 2 no verdict (the gate could not run).
+
+set -euo pipefail
+
+readonly DOCS_RE='(\.md$|^docs/)'
+readonly WAIVER=No-behaviour-change
+
+die() { echo "history gate: $*" >&2; exit 2; }
+# The split commits are never on a branch: who made them does not matter, and
+# a CI runner has no identity of its own (git-commit-tree(1), "COMMIT
+# INFORMATION").
+export GIT_AUTHOR_NAME="history gate" GIT_AUTHOR_EMAIL=history-gate@localhost
+export GIT_COMMITTER_NAME="history gate"
+export GIT_COMMITTER_EMAIL=history-gate@localhost
+# Bazelisk runs a checkout's tools/bazel in place of Bazel unless told not to
+# (Bazelisk's README, BAZELISK_SKIP_WRAPPER), and a commit in the range could
+# add one. Its .bazelrc and .bazelversion, which also shape the query, are
+# gated files (tools/gated_files.txt).
+export BAZELISK_SKIP_WRAPPER=1
+
+usage="usage: tools/history_gate.sh [--record-in REPO]"
+usage+=" [--pushed|--pull-request] BASE TIP"
+if [[ -z ${HISTORY_GATE_COPY:-} ]]; then
+  copy=$(mktemp)
+  cp "$0" "${copy}"
+  HISTORY_GATE_COPY=${copy} exec bash "${copy}" "$@"
+fi
+rm -f "${HISTORY_GATE_COPY}"
+record_in=""
+if [[ ${1-} == --record-in ]]; then
+  (($# > 1)) || die "${usage}"
+  [[ -z ${HISTORY_GATE_TOOLS:-} ]] \
+    || die "HISTORY_GATE_TOOLS judges with tools it did not build: no record"
+  record_in=$(git -C "$2" rev-parse --path-format=absolute --git-common-dir) \
+    || die "no repository at $2"
+  record_in_arg=$2
+  shift 2
+fi
+mode=""
+if [[ ${1-} == --pushed || ${1-} == --pull-request ]]; then
+  mode=$1
+  shift
+fi
+(($# == 2)) || die "${usage}"
+tip=$(git rev-parse --verify --quiet "$2^{commit}") || die "no commit $2"
+refuse() { echo "history gate: REFUSED: $*" >&2; exit 1; }
+if [[ ${mode} == --pushed ]]; then
+  # A push to main: BEFORE is main's old tip. Main is never created again,
+  # and a BEFORE that is gone or no ancestor means the push rewrote it.
+  [[ ! $1 =~ ^0*$ ]] || refuse "the push created main (BEFORE is all zeros)"
+  git rev-parse --verify --quiet "$1^{commit}" >/dev/null \
+    || refuse "the push rewrote main ($1 is gone)"
+  git merge-base --is-ancestor "$1" "${tip}" \
+    || refuse "the push rewrote main ($1 is no ancestor of $2)"
+elif [[ ${mode} == --pull-request ]]; then
+  # What the branch adds to main, wherever main is now.
+  before=$(git merge-base origin/main "${tip}") \
+    || die "no common ancestor of origin/main and $2"
+  set -- "${before}" "${tip}"
+fi
+base=$(git rev-parse --verify --quiet "$1^{commit}") || die "no commit $1"
+# BASE's gate judges, not the copy that was started, which may be TIP's own.
+if [[ ${HISTORY_GATE_AT_BASE:-} != "${base}" ]]; then
+  copy=$(mktemp)
+  git show "${base}:tools/history_gate.sh" >"${copy}" \
+    || die "${base} has no tools/history_gate.sh to judge with"
+  HISTORY_GATE_AT_BASE=${base} HISTORY_GATE_COPY=${copy} exec bash "${copy}" \
+    ${record_in:+--record-in "${record_in_arg}"} "${base}" "${tip}"
+fi
+git merge-base --is-ancestor "${base}" "${tip}" \
+  || refuse "$2 does not descend from $1"
+if [[ -n $(git rev-list --min-parents=2 "${base}..${tip}") ]]; then
+  echo "history gate: REFUSED: ${base}..${tip} has a merge commit;" \
+    "rebase on main (AGENTS.md)" >&2
+  exit 1
+fi
+mapfile -t commits < <(git rev-list --reverse "${base}..${tip}")
+common=$(git rev-parse --path-format=absolute --git-common-dir)
+wt=$(git rev-parse --show-toplevel) || die "no work tree here"
+cd "${wt}"
+[[ -z $(git status --porcelain) ]] || die "the checkout ${wt} is not clean"
+head=$(git symbolic-ref -q HEAD || git rev-parse HEAD)
+scratch=$(mktemp -d)
+# Puts the checkout back on the branch or commit it was on.
+restore() {
+  git checkout -q "${head#refs/heads/}" || echo "history gate: cannot put" \
+    "${wt} back on ${head}" >&2
+  rm -rf "${scratch}"
+}
+trap restore EXIT
+git checkout -q --detach "${base}" || die "cannot check out ${base}"
+# BASE's means of querying the test graph (graph_at): its Bazel gate and the
+# packages its //tools:test_graph roots at.
+mkdir "${scratch}/agents"
+cp tools/agents/*.py "${scratch}/agents/" 2>/dev/null || true
+roots_sed='/^TEST_ROOT_PACKAGES = \[/,/^\]/s/^ *"\(.*\)",$/\/\/\1:every_test/p'
+mapfile -t roots < <(sed -n "${roots_sed}" tools/test_roots.bzl 2>/dev/null)
+
+# The tools: HISTORY_GATE_TOOLS's, or built at BASE through the gate. `bazel
+# run --script_path=FILE` writes a script that runs the target with its
+# arguments and runfiles, without Bazel's lock (`bazel help run --long`): with
+# Bazel 9.2.0 it is `cd BIN/tools/NAME.runfiles/_main && exec env ...
+# BIN/tools/NAME ARGS "$@"`, BIN in the worktree's output base. test_first_tool
+# then runs `bazel test` of each judged commit in that same output base, which
+# may rebuild the tools there; so each binary and its runfiles are copied out
+# (cp -L follows the runfiles' symlinks) and the script is pointed at the copy.
+# A script of another shape is no verdict.
+build_tool() {
+  local tool=$1 script="${scratch}/${1}.bazel" bin
+  python3 -I tools/agents/bazel_gate.py bazel run \
+    --script_path="${script}" "//tools:${tool}" >&2 \
+    || die "cannot build //tools:${tool} at ${base}"
+  bin=$(sed -n "s#^cd \(/.*\)/tools/${tool}\.runfiles/_main .*#\1#p" \
+    "${script}")
+  [[ -n ${bin} && -x ${bin}/tools/${tool} ]] \
+    || die "cannot read the script bazel wrote for //tools:${tool}"
+  mkdir -p "${tools}/bin/tools"
+  cp -L "${bin}/tools/${tool}" "${tools}/bin/tools/" \
+    && cp -RL "${bin}/tools/${tool}.runfiles" "${tools}/bin/tools/" \
+    || die "cannot copy //tools:${tool} out of ${bin}"
+  sed "s#${bin}/#${tools}/bin/#g" "${script}" >"${tools}/${tool}"
+  chmod +x "${tools}/${tool}"
+  ! grep -qF "${bin}/tools/" "${tools}/${tool}" \
+    || die "the script for //tools:${tool} still runs it from ${bin}"
+}
+tools="${HISTORY_GATE_TOOLS:-}"
+if [[ -z ${tools} ]]; then
+  tools="${scratch}/tools"
+  for tool in test_first_tool weakens_tool gated_files_tool; do
+    build_tool "${tool}"
+  done
+fi
+
+reasons=()
+# Runs one tool; exit 3 is its refusal, any other failure is no verdict.
+run_tool() {
+  local name=$1 status=0
+  shift
+  "${tools}/${name}" "$@" --workspace="${wt}" || status=$?
+  case ${status} in
+    0) return 0 ;;
+    3) return 1 ;;
+    *) die "${name} gave no verdict (exit ${status})" ;;
+  esac
+}
+
+# The test graph of the code before a slice (test_first_tool's --test_graph
+# and --test_list): the tools' own, built at BASE, for a slice that starts
+# there; for one further up the range, where a commit of the range may have
+# added the test the slice changes, the same queries as BASE's
+# //tools:test_graph and //tools:test_list (`bazel query`, whose XML
+# tools/test_graph.h reads), from BASE's roots through BASE's Bazel gate over
+# PARENT's BUILD files. So a commit of the range cannot change how a later
+# slice's graph is made, only the BUILD files it is made from.
+graph=()
+graph_at() {
+  local parent=$1 dir="${scratch}/graph-$1" set
+  graph=()
+  [[ ${parent} == "${base}" ]] && return 0
+  if [[ ! -d ${dir} ]]; then
+    ((${#roots[@]} > 0)) && [[ -f ${scratch}/agents/bazel_gate.py ]] \
+      || die "${base} has no test roots or Bazel gate to query a graph with"
+    set="set(${roots[*]})"
+    git checkout -q --detach "${parent}" || die "cannot check out ${parent}"
+    mkdir "${dir}"
+    python3 -I "${scratch}/agents/bazel_gate.py" bazel query --output=xml \
+      --noimplicit_deps "filter('^//', deps(${set}))" >"${dir}/test_graph" \
+      && python3 -I "${scratch}/agents/bazel_gate.py" bazel query \
+        --output=label "tests(${set})" >"${dir}/test_list" \
+      || die "cannot query the test graph at ${parent}"
+  fi
+  graph=(--test_graph="${dir}/test_graph" --test_list="${dir}/test_list")
+}
+
+# A commit whose parent's tree carries the commit's own changes to `files`
+# (the rest of stdin), with the commit's message.
+commit_with() {
+  local commit=$1 path mode type sha rest
+  export GIT_INDEX_FILE="${scratch}/index"
+  git read-tree "${commit}^" || die "cannot read ${commit}^"
+  while IFS= read -r path; do
+    rest=$(git ls-tree "${commit}" -- "${path}")
+    if [[ -z ${rest} ]]; then
+      git update-index --force-remove -- "${path}" || die "cannot drop ${path}"
+    else
+      read -r mode type sha _ <<<"${rest}"
+      git update-index --add --cacheinfo "${mode},${sha},${path}" \
+        || die "cannot add ${path}"
+    fi
+  done
+  local tree
+  tree=$(git write-tree) || die "cannot write the tree of ${commit}"
+  unset GIT_INDEX_FILE
+  git log -1 --format=%B "${commit}" | git commit-tree "${tree}" -p "${commit}^"
+}
+
+# Test first over the pair FIRST..LAST, or over COMMIT split as above.
+judge_split() {
+  local commit=$1 tests=$2 first last
+  first=$(commit_with "${commit}" <<<"${tests}") || die "cannot split ${commit}"
+  last=$(git log -1 --format=%B "${commit}" | git commit-tree \
+    "${commit}^{tree}" -p "${first}") || die "cannot split ${commit}"
+  graph_at "$(git rev-parse "${commit}^")"
+  run_tool test_first_tool "${graph[@]}" --first="${first}" --last="${last}"
+}
+
+if ((${#commits[@]} > 0)); then
+  first=${commits[0]}
+  run_tool gated_files_tool --first="${first}" --last="${tip}" \
+    || reasons+=("gated_files_tool refused ${base}..${tip}")
+  run_tool weakens_tool --first="${first}" --last="${tip}" \
+    || reasons+=("weakens_tool refused ${base}..${tip}")
+fi
+
+previous_tests_only=""
+for commit in "${commits[@]}"; do
+  short=${commit:0:12}
+  non_test=$(run_tool test_first_tool --non_test_files --first="${commit}")
+  changed=$(git diff-tree --no-commit-id --name-only -r --no-renames \
+    "${commit}")
+  tests=$(comm -23 <(sort <<<"${changed}") <(sort <<<"${non_test}") \
+    | sed '/^$/d')
+  behaviour=$(grep -Ev "${DOCS_RE}" <<<"${non_test}" || true)
+  pair_first=${previous_tests_only}
+  previous_tests_only=""
+  if [[ -z ${behaviour} ]]; then
+    [[ -n ${tests} ]] && previous_tests_only=${commit}
+    echo "test first: ${short}: tests and docs only"
+  elif [[ -n $(git log -1 --format="%(trailers:key=${WAIVER},valueonly)" \
+    "${commit}") ]]; then
+    echo "test first: ${short}: waived by its ${WAIVER}: trailer"
+  elif [[ -n ${tests} ]]; then
+    if judge_split "${commit}" "${tests}"; then
+      continue
+    fi
+    # A BUILD file that changes a library beside the test refuses the split;
+    # without the BUILD files, the tests of existing targets may still show
+    # the red.
+    no_build=$(grep -v '\(^\|/\)BUILD\.bazel$' <<<"${tests}" || true)
+    if [[ -z ${no_build} || ${no_build} == "${tests}" ]] \
+      || ! judge_split "${commit}" "${no_build}"; then
+      reasons+=("${short}: its tests do not fail before its change and pass \
+after")
+    fi
+  elif [[ -n ${pair_first} ]]; then
+    graph_at "$(git rev-parse "${pair_first}^")"
+    run_tool test_first_tool "${graph[@]}" --first="${pair_first}" \
+      --last="${commit}" \
+      || reasons+=("${short}: the tests of ${pair_first:0:12} before it do \
+not fail before it and pass after")
+  else
+    files=$(paste -sd' ' <<<"${behaviour}")
+    reasons+=("${short}: changes behaviour (${files}) with no test; add the \
+test that fails first, or a '${WAIVER}: REASON' trailer if it changes none")
+  fi
+done
+
+if ((${#reasons[@]} > 0)); then
+  printf 'history gate: REFUSED: %s\n' "${reasons[@]}" >&2
+  exit 1
+fi
+if [[ -n ${HISTORY_GATE_TOOLS:-} ]]; then
+  echo "history gate: PASSED ${base}..${tip} (HISTORY_GATE_TOOLS: not recorded)"
+  exit 0
+fi
+for repo in "${common}" ${record_in:+"${record_in}"}; do
+  mkdir -p "${repo}/dcfs-history-gate/passed"
+  echo "passed $(date -u +%FT%TZ)" \
+    >"${repo}/dcfs-history-gate/passed/${base}..${tip}"
+done
+echo "history gate: PASSED ${base}..${tip}"

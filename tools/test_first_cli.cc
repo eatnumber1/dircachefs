@@ -66,9 +66,26 @@ absl::StatusOr<std::vector<std::string>> ReadAll(
   return texts;
 }
 
+// The files of `--non_test_files` (ToolArgs::non_test_files).
+ToolResult ListNonTestFiles(const ToolArgs &args, CommandRunner &runner) {
+  if (args.first.empty()) return {.exit_code = 2, .err = kUsage};
+  if (!args.workspace.empty()) {
+    if (absl::Status moved = syscalls::chdir(args.workspace); !moved.ok()) {
+      return NoVerdict(absl::StrCat(args.workspace, ": ", moved.ToString()));
+    }
+  }
+  absl::StatusOr<std::vector<std::string>> files =
+      NonTestFiles(runner, args.first);
+  if (!files.ok()) return NoVerdict(files.status().ToString());
+  std::string out;
+  for (const std::string &file : *files) absl::StrAppend(&out, file, "\n");
+  return {.out = std::move(out)};
+}
+
 }  // namespace
 
 ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
+  if (args.non_test_files) return ListNonTestFiles(args, runner);
   if (args.first.empty() || args.last.empty() || args.test_graph.empty() ||
       args.test_list.empty() || args.bazel_gate.empty()) {
     return {.exit_code = 2, .err = kUsage};

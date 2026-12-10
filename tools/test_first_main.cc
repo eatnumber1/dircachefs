@@ -4,11 +4,13 @@
 //   bazel run //tools:test_first_tool -- --first=REV --last=REV
 //       --test_graph=FILE --test_list=FILE --bazel_gate=FILE
 //       [--bazel_flag=FLAG[,FLAG...]] [--workspace=DIR] [--buildozer=PROGRAM]
+//   bazel run //tools:test_first_tool -- --non_test_files --first=REV
 //
 // Run it from the lane that holds the branch (the work tree must be clean).
 // It prints the report the merge record quotes; the exit code is 0 for an
 // accepted slice and 3 for a rejected one. 2 (usage, or the check could not be
 // made) and 1 (a flag Abseil does not know) mean there is no verdict.
+
 #include <string>
 #include <string_view>
 #include <vector>
@@ -48,6 +50,10 @@ ABSL_FLAG(std::string, buildozer, "buildozer",
           "The buildozer program that reads the BUILD files the first commit "
           "changes: a name searched on PATH, or a path (`bazel run` passes the "
           "pinned one, //third_party/buildozer).");
+ABSL_FLAG(bool, non_test_files, false,
+          "Print the files --first changes that are neither tests nor their "
+          "evidence, one per line, and check nothing (tools/history_gate.sh "
+          "splits a commit by them).");
 // NOLINTEND(misc-use-internal-linkage)
 
 namespace {
@@ -83,7 +89,8 @@ int main(int argc, char **argv, char **envp) {
       .buildozer = absl::GetFlag(FLAGS_buildozer),
       .test_graph = absl::GetFlag(FLAGS_test_graph),
       .test_list = absl::GetFlag(FLAGS_test_list),
-      .bazel_gate = absl::GetFlag(FLAGS_bazel_gate)};
+      .bazel_gate = absl::GetFlag(FLAGS_bazel_gate),
+      .non_test_files = absl::GetFlag(FLAGS_non_test_files)};
   if (args.workspace.empty()) {
     args.workspace = Env(envp, "BUILD_WORKSPACE_DIRECTORY");
   }

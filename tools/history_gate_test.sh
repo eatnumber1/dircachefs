@@ -1,0 +1,352 @@
+#!/bin/bash
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Self-check of tools/history_gate.sh and tools/githooks/reference-transaction
+# in a scratch git repository: each tool refuses its own bad range, a clean
+# range passes, the split of a commit and the tests-only pair reach
+# test_first_tool as they should, and the hook moves main only over a range
+# the gate passed.
+#
+# Usage: history_gate_test.sh GATE HOOK INSTALL_HOOKS TEST_FIRST_TOOL
+#                             WEAKENS_TOOL GATED_FILES_TOOL
+set -euo pipefail
+
+gate=$(realpath "$1")
+hook=$(realpath "$2")
+install=$(realpath "$3")
+shift
+root=$(mktemp -d)
+trap 'rm -rf "${root}"' EXIT
+tools="${root}/tools"
+mkdir "${tools}"
+ln -s "$(realpath "$3")" "${tools}/test_first_tool"
+ln -s "$(realpath "$4")" "${tools}/weakens_tool"
+ln -s "$(realpath "$5")" "${tools}/gated_files_tool"
+export HISTORY_GATE_TOOLS="${tools}"
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=t@example.com
+export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=t@example.com
+
+repo="${root}/repo"
+git init -q -b main "${repo}"
+cd "${repo}"
+mkdir -p dcfs tools/githooks
+cp "${gate}" tools/history_gate.sh
+cp "${hook}" tools/githooks/reference-transaction
+cp "${install}" tools/install_hooks.sh
+printf 'lines 90.00\nbranches 80.00\n' >dcfs/coverage_baseline.txt
+echo 'tools/gated_files.txt | the list' >tools/gated_files.txt
+printf 'def value():\n    return 1\n' >lib.py
+printf 'def test_value(self):\n    self.assertEqual(value(), 1)\n' >lib_test.py
+echo docs >README.md
+git add -A
+git commit -q -m "base"
+git config core.hooksPath tools/githooks
+base=$(git rev-parse HEAD)
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+# Commits MESSAGE after running the rest as a command, on a branch from BASE.
+change() {
+  local message=$1
+  shift
+  "$@"
+  git add -A
+  git commit -q -m "${message}"
+}
+
+# Expects the gate, run with the rest as its arguments, to exit STATUS with a
+# message that contains WANT, and to leave HEAD where it was. GATE, if set, is
+# the copy of the gate to start.
+expect() {
+  local want_status=$1 want=$2 out status=0 head
+  shift 2
+  head=$(git symbolic-ref -q HEAD || git rev-parse HEAD)
+  out=$("${GATE:-${gate}}" "$@" 2>&1) || status=$?
+  ((status == want_status)) && [[ ${out} == *"${want}"* ]] \
+    || fail "$*: exit ${status}, not ${want_status} with '${want}': ${out}"
+  [[ $(git symbolic-ref -q HEAD || git rev-parse HEAD) == "${head}" ]] \
+    || fail "$*: HEAD left at $(git rev-parse HEAD), not ${head}"
+}
+
+# Expects the gate to refuse BASE..HEAD with a message that contains WANT.
+refuses() {
+  expect 1 "$1" "${base}" HEAD
+}
+
+# Whether the gate recorded a pass of BASE..HEAD in the repository REPO.
+recorded() {
+  local dir
+  dir="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir)"
+  [[ -e ${dir}/dcfs-history-gate/passed/${base}..$(git rev-parse HEAD) ]]
+}
+
+# Expects the gate to pass BASE..HEAD. With HISTORY_GATE_TOOLS (tools it did
+# not build) it records nothing.
+passes() {
+  expect 0 PASSED "${base}" HEAD
+  ! recorded . || fail "a pass judged by HISTORY_GATE_TOOLS was recorded"
+}
+
+# Records a pass of OLD..NEW by hand, as the gate would, for the hook.
+record() {
+  mkdir -p "$(git rev-parse --git-common-dir)/dcfs-history-gate/passed"
+  touch "$(git rev-parse --git-common-dir)/dcfs-history-gate/passed/$1..$2"
+}
+
+git checkout -q -b lowered "${base}"
+change "lower the baseline" sed -i 's/90.00/89.00/' dcfs/coverage_baseline.txt
+refuses "gated_files_tool refused"
+
+git checkout -q -b weakened "${base}"
+change "weaken a test" sed -i 's/value(), 1)/value(), 2)/' lib_test.py
+refuses "weakens_tool refused"
+
+git checkout -q -b untested "${base}"
+change "change behaviour" sed -i 's/return 1/return 2/' lib.py
+refuses "changes behaviour (lib.py) with no test"
+
+git checkout -q -b clean "${base}"
+change "docs" sh -c 'echo more >>README.md'
+change "a new test" sh -c \
+  'printf "def test_more(self):\n    pass\n" >more_test.py'
+change "a rename" sed -i 's/value/the_value/g' lib.py
+git commit -q --amend -m "a rename" -m "No-behaviour-change: a rename only"
+passes
+# The gate runs in this checkout and makes no worktree; with tools it did not
+# build it refuses to record a pass anywhere.
+[[ $(git worktree list | wc -l) == 1 ]] \
+  || fail "a worktree was made: $(git worktree list)"
+git init -q "${root}/main"
+expect 2 "no record" --record-in "${root}/main" "${base}" HEAD
+! recorded "${root}/main" || fail "a stub-judged pass was recorded"
+
+# The gate that judges is BASE's, not the copy started, which may be TIP's:
+# a TIP whose gate drops every reason is still refused.
+git checkout -q -b selfserve "${base}"
+change "a lenient gate" sed -i \
+  's/^if ((${#reasons\[@\]} > 0)); then$/reasons=()\n&/' tools/history_gate.sh
+grep -q '^reasons=()$' tools/history_gate.sh || fail "the lenient gate"
+change "change behaviour" sed -i 's/return 1/return 2/' lib.py
+GATE=tools/history_gate.sh refuses "with no test"
+
+# The split and the pair reach test_first_tool; a stub stands in for its run,
+# which needs Bazel, and logs what it was given.
+stub="${root}/stub"
+mkdir "${stub}"
+ln -s "${tools}/weakens_tool" "${tools}/gated_files_tool" "${stub}/"
+cat >"${stub}/test_first_tool" <<EOF
+#!/bin/bash
+for arg; do
+  case \${arg} in
+    --non_test_files) exec "${tools}/test_first_tool" "\$@" ;;
+    --first=*) first=\${arg#*=} ;;
+    --last=*) last=\${arg#*=} ;;
+  esac
+done
+{
+  echo "first-parent \$(git rev-parse "\${first}^")"
+  echo "first-files \$(git diff-tree --no-commit-id --name-only -r \
+    "\${first}" | paste -sd' ')"
+  echo "last-tree \$(git rev-parse "\${last}^{tree}")"
+} >>"${root}/log"
+exit "\$(cat "${root}/stub_exit" 2>/dev/null || echo 0)"
+EOF
+chmod +x "${stub}/test_first_tool"
+
+git checkout -q -b split "${base}"
+change "fix with its test" sh -c 'sed -i "s/return 1/return 2/" lib.py
+  echo "    self.assertTrue(value() == 2)" >>lib_test.py'
+HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
+want="first-parent ${base}
+first-files lib_test.py
+last-tree $(git rev-parse 'HEAD^{tree}')"
+[[ $(cat "${root}/log") == "${want}" ]] || fail "split: $(cat "${root}/log")"
+
+rm "${root}/log"
+git checkout -q -b pair "${base}"
+change "the test" sh -c \
+  'printf "def test_two(self):\n    assert value() == 2\n" >two_test.py'
+change "the fix" sed -i 's/return 1/return 2/' lib.py
+HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
+want="first-parent ${base}"$'\n'"first-files two_test.py"
+[[ $(head -2 "${root}/log") == "${want}" ]] || fail "pair: $(cat "${root}/log")"
+
+# test_first_tool's refusal (3) refuses the range; any other failure is no
+# verdict (2); HEAD is put back either way (expect).
+echo 3 >"${root}/stub_exit"
+HISTORY_GATE_TOOLS="${stub}" expect 1 REFUSED "${base}" HEAD
+echo 2 >"${root}/stub_exit"
+HISTORY_GATE_TOOLS="${stub}" expect 2 "no verdict" "${base}" HEAD
+rm "${root}/stub_exit"
+
+# A merge in the range, and a tip that does not descend from the base.
+git checkout -q -b side "${base}"
+change "side docs" sh -c 'echo side >side.md'
+git checkout -q -b merged clean
+git merge -q --no-ff -m "merge" side
+refuses "has a merge commit"
+expect 1 "does not descend" "$(git rev-parse untested)" clean
+
+# CI's modes. A push to main that created it (an all-zero BEFORE), or whose
+# BEFORE is gone or no ancestor, rewrote main: refused, never an empty range.
+# A pull request is judged from its branch point, all that it adds.
+git update-ref refs/remotes/origin/main "${base}"
+git checkout -q -b pushed untested
+change "docs after it" sh -c 'echo again >>README.md'
+expect 1 "created main" --pushed 0000000000000000000000000000000000000000 HEAD
+expect 1 "is gone" --pushed 1111111111111111111111111111111111111111 HEAD
+expect 1 "no ancestor" --pushed "$(git rev-parse clean)" HEAD
+expect 1 "lib.py) with no test" --pushed "${base}" HEAD
+expect 1 "lib.py) with no test" --pull-request "$(git rev-parse clean)" HEAD
+
+# The tools run as built at BASE even when a judged run rebuilds them: a fake
+# Bazel "builds" each tool into the checkout's output tree, as `bazel run
+# --script_path` does, and test_first_tool, run as a judge, rewrites itself
+# there as a `bazel test` of a commit that changes it would. A slice further
+# up the range gets the test graph of its parent's BUILD files, queried with
+# BASE's Bazel gate and no tools/bazel wrapper: "fix one" rigs the gate in the
+# range, to no effect.
+git checkout -q -b fakebazel "${base}"
+mkdir -p tools/agents
+cat >tools/agents/bazel_gate.py <<'PY'
+import os, subprocess, sys
+out = os.path.join(os.getcwd(), "out", "bin")
+graph = "graph at %s\n" % subprocess.run(
+    ["git", "rev-parse", "HEAD"], capture_output=True, text=True,
+    check=True).stdout.strip()
+if sys.argv[2] == "query":
+    # Bazelisk would run a tools/bazel of the checkout unless told not to.
+    if os.environ.get("BAZELISK_SKIP_WRAPPER") != "1":
+        graph = "a tools/bazel wrapper ran\n"
+    sys.stdout.write(graph)
+    sys.exit(0)
+if sys.argv[2] == "build":
+    os.makedirs(os.path.join(out, "tools"), exist_ok=True)
+    for name in ("test_graph", "test_list"):
+        with open(os.path.join(out, "tools", name), "w") as made:
+            made.write(graph)
+    if not os.path.islink("bazel-bin"):
+        os.symlink(out, "bazel-bin")
+    sys.exit(0)
+script = next(a.split("=", 1)[1] for a in sys.argv
+              if a.startswith("--script_path="))
+name = sys.argv[-1].split(":")[1]
+binary = os.path.join(out, "tools", name)
+os.makedirs(binary + ".runfiles/_main", exist_ok=True)
+with open(os.path.join(os.environ["FAKE_TOOLS"], name)) as source:
+    text = source.read().replace("@OUT@", out)
+with open(binary, "w") as made:
+    made.write(text)
+os.chmod(binary, 0o755)
+with open(script, "w") as made:
+    made.write("cd %s.runfiles/_main && \\\n  exec env \\\n  %s \"$@\"\n"
+               % (binary, binary))
+os.chmod(script, 0o755)
+PY
+printf 'TEST_ROOT_PACKAGES = [\n    "x",\n]\n' >tools/test_roots.bzl
+printf 'out/\nbazel-bin\n' >.gitignore
+change "a fake Bazel" true
+fakebase=$(git rev-parse HEAD)
+fake="${root}/fake"
+mkdir "${fake}"
+cat >"${fake}/test_first_tool" <<SH
+mark=base
+graph=none
+for arg; do
+  case \${arg} in
+    --non_test_files) exec "${tools}/test_first_tool" "\$@" ;;
+    --test_graph=*) graph=\$(cat "\${arg#*=}") ;;
+  esac
+done
+echo "\${mark} \${graph}" >>"${root}/marks"
+sed -i 's/^mark=base/mark=rebuilt/' @OUT@/tools/test_first_tool
+SH
+for tool in weakens_tool gated_files_tool; do
+  printf 'exec %q "$@"\n' "${tools}/${tool}" >"${fake}/${tool}"
+done
+change "fix one" sh -c 'sed -i "s/return 1/return 2/" lib.py
+  sed -i "s/^graph = .graph at/graph = \"rigged\" or \"graph at/" \
+    tools/agents/bazel_gate.py
+  echo "    assert value() == 2" >>lib_test.py'
+grep -q rigged tools/agents/bazel_gate.py || fail "the rigged gate"
+change "fix two" sh -c 'sed -i "s/return 2/return 3/" lib.py
+  echo "    assert value() == 3" >>lib_test.py'
+FAKE_TOOLS="${fake}" HISTORY_GATE_TOOLS="" expect 0 PASSED \
+  --record-in "${root}/main" "${fakebase}" HEAD
+base=${fakebase} recorded "${root}/main" || fail "--record-in wrote no record"
+want="base none"$'\n'"base graph at $(git rev-parse HEAD^)"
+[[ $(cat "${root}/marks") == "${want}" ]] \
+  || fail "a judged run used a rebuilt tool or BASE's graph:" \
+    "$(<"${root}/marks")"
+
+# The hook: nothing is guarded until the checkout opts in.
+git checkout -q --detach
+git update-ref refs/heads/main "$(git rev-parse untested)"
+git update-ref refs/heads/main "${base}"
+git checkout -q main
+bash tools/install_hooks.sh --guard-main
+hooks="$(git rev-parse --path-format=absolute --git-common-dir)/hooks"
+cmp -s "${hooks}/history_gate.sh" tools/history_gate.sh \
+  || fail "--guard-main installed no copy of the gate"
+git checkout -q --detach
+if out=$(git update-ref refs/heads/main "$(git rev-parse untested)" 2>&1); then
+  fail "main moved over a range the gate did not pass"
+fi
+[[ ${out} == *"${hooks}/history_gate.sh --record-in"* ]] \
+  || fail "the refusal does not name the installed gate: ${out}"
+# Other refs pass.
+git update-ref refs/heads/elsewhere "$(git rev-parse untested)"
+git checkout -q main
+record "${base}" "$(git rev-parse clean)"
+git merge -q --ff-only clean || fail "main did not move over a passed range"
+if git update-ref refs/heads/main "${base}" 2>/dev/null; then
+  fail "main moved backwards"
+fi
+if git update-ref -d refs/heads/main 2>/dev/null; then
+  fail "main was deleted"
+fi
+
+# A tip cannot switch the guard off: the hook git runs is the guard's copy,
+# not the one the tip's work tree holds, and it refreshes from main only after
+# main has moved.
+git checkout -q -b evil main
+change "switch the guard off" sh -c \
+  'printf "cat >/dev/null\nexit 0\n" >tools/githooks/reference-transaction'
+git checkout -q main
+if git merge -q --ff-only evil 2>/dev/null; then
+  fail "a tip's own hook let main move"
+fi
+git reset -q --hard
+copy="$(git rev-parse --git-common-dir)/hooks/reference-transaction"
+cmp -s "${copy}" tools/githooks/reference-transaction \
+  || fail "the guard's copy changed"
+
+# A TIP whose gate drops BASE's re-run and every reason passes when its own
+# gate is started, but the installed copy, main's, still refuses it.
+git checkout -q -b noreexec main
+change "a gate that judges itself" sh -c \
+  "sed -i '/^# BASE.s gate judges/,/^fi\$/d' tools/history_gate.sh
+  sed -i 's/^if ((\${#reasons\\[@\\]} > 0)); then\$/reasons=()\\n&/' \
+    tools/history_gate.sh"
+! grep -q HISTORY_GATE_AT_BASE tools/history_gate.sh || fail "the re-run"
+change "change behaviour" sed -i 's/return 1/return 2/' lib.py
+main_at=$(git rev-parse main)
+GATE=tools/history_gate.sh expect 0 PASSED "${main_at}" HEAD
+GATE="${hooks}/history_gate.sh" expect 1 "with no test" "${main_at}" HEAD
+git checkout -q main
+
+# A passed range that changes the hook and the gate refreshes the guard's
+# copies once main has moved.
+git checkout -q -b newhook main
+change "a harmless hook change" sh -c \
+  'echo "# harmless" >>tools/githooks/reference-transaction'
+change "a harmless gate change" sh -c \
+  'echo "# harmless" >>tools/history_gate.sh'
+git checkout -q main
+record "$(git rev-parse main)" "$(git rev-parse newhook)"
+git merge -q --ff-only newhook || fail "main did not take the new hook"
+cmp -s "${copy}" tools/githooks/reference-transaction \
+  || fail "the guard's copy was not refreshed"
+cmp -s "${hooks}/history_gate.sh" tools/history_gate.sh \
+  || fail "the gate's copy was not refreshed"
+echo PASS

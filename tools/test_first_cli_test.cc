@@ -279,6 +279,24 @@ TEST(RunToolTest, AWorkspaceThatCannotBeEnteredExitsTwoWithoutRunning) {
   EXPECT_THAT(runner.calls, IsEmpty());
 }
 
+TEST(RunToolTest, NonTestFilesPrintsThemAndNeedsNoGraphNorLast) {
+  SliceRunner runner;
+  runner.touched = "A\tdcfs/x_test.cc\nM\tdcfs/x.cc\nM\tREADME.md\n";
+  ToolResult result = RunTool({.first = "A", .non_test_files = true}, runner);
+  EXPECT_EQ(result.exit_code, 0) << result.err;
+  EXPECT_EQ(result.out, "dcfs/x.cc\nREADME.md\n");
+  EXPECT_THAT(runner.calls,
+              testing::Not(testing::Contains(testing::StartsWith("python3 "))));
+}
+
+TEST(RunToolTest, NonTestFilesWithoutFirstIsAUsageError) {
+  SliceRunner runner;
+  ToolResult result = RunTool({.non_test_files = true}, runner);
+  EXPECT_EQ(result.exit_code, 2);
+  EXPECT_THAT(result.err, HasSubstr("usage: test_first_tool"));
+  EXPECT_THAT(runner.calls, IsEmpty());
+}
+
 // A first commit that changes a BUILD file too, so that buildozer is run.
 std::string WithBuildFile() {
   return "A\tdcfs/x_test.cc\nM\tdcfs/BUILD.bazel\n";

@@ -169,6 +169,13 @@ inline constexpr int kGitFatal = 128;
 // The width of the commit ids a report prints: chosen, 12 hex digits.
 inline constexpr std::size_t kShortIdLength = 12;
 
+// The files `commit` changes that are neither test files (IsTestFile) nor the
+// evidence a tests-only commit may carry (test_first.cc, IsEvidence), in the
+// order git lists them: what tools/history_gate.sh keeps out of the tests-only
+// half when it splits a commit. Runs only git and needs no clean work tree.
+absl::StatusOr<std::vector<std::string>> NonTestFiles(
+    CommandRunner &runner, const std::string &commit);
+
 // Checks the slice from the first commit to the last. Needs a clean work tree
 // and leaves it on the commit it started on. An error Status means the check
 // could not be made; a slice that fails it is a Report that is rejected.

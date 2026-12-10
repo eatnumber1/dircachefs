@@ -33,6 +33,9 @@ tools/commit_subjects_test.sh
 tools/coverage_gate.sh
 tools/coverage_gate_self_check_test.sh
 tools/githooks/commit-msg
+tools/githooks/reference-transaction
+tools/history_gate.sh
+tools/history_gate_test.sh
 tools/install_hooks.sh
 tools/kernel_bugs/btrfs_failed_inode_read/reproduce.sh
 tools/kernel_bugs/ext4_casefold_tune/reproduce.sh

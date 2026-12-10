@@ -679,6 +679,70 @@ jobs:
             mutation-changed-tla-survivors.txt
           if-no-files-found: ignore
 
+  history:
+    # The history gate (tools/history_gate.sh) over the pushed range: the
+    # coverage baseline never drops and the gated lists change only with
+    # russ's approval (gated_files_tool), no test is weakened without a
+    # `Weakens:` trailer (weakens_tool), and every commit that changes
+    # behaviour shows its test failing before and passing after
+    # (test_first_tool). The same script runs before main moves on russ's
+    # machine (tools/githooks/reference-transaction); this job is the check
+    # of what got pushed. A pull request, a new branch (an all-zero `before`)
+    # or a `before` this clone lacks is judged from where the tip left main;
+    # a push that rewrote main is refused.
+    if: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    # Limit: the tools' build and two `bazel test` runs of the affected tests
+    # per commit that changes behaviour; mutation-changed's estimate for the
+    # cold fetch and build (40 min) leaves the tests the rest.
+    timeout-minutes: 180
+    needs: fast
+    env:
+      BEFORE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+      TIP: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+      PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0  # the range needs the history
+      - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
+        run: ./.github/ci/prepare.sh
+      - name: Restore the repository cache
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-repo-cache
+          key: bazel-repo-${{ hashFiles('MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-repo-
+      - name: Restore the extracted LLVM toolchain
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+          key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+      - name: Restore Bazel caches (presubmit's, read-only)
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/bazel-disk-cache
+            ~/.cache/bazelisk
+          key: bazel-disk-v2-history-restore-only-${{ github.sha }}
+          restore-keys: |
+            bazel-disk-v2-presubmit-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-presubmit-
+            bazel-disk-v2-
+      - name: History gate over the pushed range
+        run: |
+          # --pushed and --pull-request pick the base (the script says how);
+          # the gate runs in this checkout, whose output base the caches
+          # above restore.
+          if [[ $PULL_REQUEST == true ]]; then mode=--pull-request; else mode=--pushed; fi
+          tools/history_gate.sh "$mode" "$BEFORE" "$TIP"
+
   full:
     # The large and enormous tiers (small and medium ran in `presubmit`), in three shards
     # (.github/ci/test.sh --shard=I/3: a deterministic partition of the suite's

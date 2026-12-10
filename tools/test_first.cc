@@ -1947,6 +1947,18 @@ std::vector<std::string> ParsePassed(std::string_view output) {
   return names;
 }
 
+absl::StatusOr<std::vector<std::string>> NonTestFiles(
+    CommandRunner &runner, const std::string &commit) {
+  ASSIGN_OR_RETURN(std::vector<Change> changed, ChangedFiles(runner, commit));
+  std::vector<std::string> files;
+  for (const Change &change : changed) {
+    if (IsTestFile(change.path)) continue;
+    ASSIGN_OR_RETURN(bool evidence, IsEvidence(runner, commit, change));
+    if (!evidence) files.push_back(change.path);
+  }
+  return files;
+}
+
 absl::StatusOr<Report> Check(CommandRunner &runner, const Options &options) {
   // Nothing to default to: the plain `bazel` that an empty command would mean
   // is the ungated client (docs/rules/process/parallelism-and-budget.md), and

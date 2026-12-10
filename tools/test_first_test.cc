@@ -763,6 +763,33 @@ TEST(CheckTest, RejectsTheRowOfAnotherChange) {
                           HasSubstr("docs/plan/followups/F12.md")));
 }
 
+TEST(NonTestFilesTest, ListsWhatIsNeitherATestFileNorEvidence) {
+  // The squashed commit the history gate splits (tools/history_gate.sh): the
+  // tests, their capture and the change's own row on one side, the code and
+  // the docs on the other. A deleted capture is no evidence.
+  ScriptedRunner runner = EvidenceRunner(
+      "A\tdocs/plan/notes/F12/captures/red.log\n"
+      "A\tdocs/plan/followups/F12.tsv\n"
+      "M\tdcfs/foo.cc\n"
+      "M\tREADME.md\n"
+      "D\tdocs/plan/notes/F12/captures/old.log\n",
+      kBazelTestsFailed);
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> files,
+                       NonTestFiles(runner, kFirstSha));
+  EXPECT_THAT(files, ElementsAre("dcfs/foo.cc", "README.md",
+                                 "docs/plan/notes/F12/captures/old.log"));
+}
+
+TEST(NonTestFilesTest, NeedsNoCleanTreeAndRunsNoBazel) {
+  ScriptedRunner runner = HappyRunner();
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> files,
+                       NonTestFiles(runner, kFirstSha));
+  EXPECT_THAT(files, IsEmpty());
+  EXPECT_THAT(runner.calls, Not(Contains("git status --porcelain")));
+  EXPECT_THAT(runner.calls, Not(Contains(StartsWith("bazel "))));
+  EXPECT_THAT(runner.calls, Not(Contains(StartsWith("git checkout "))));
+}
+
 TEST(CheckTest, RejectsARowWhenTheSubjectNamesNone) {
   ScriptedRunner runner =
       EvidenceRunner("A\tdocs/plan/followups/F12.tsv\n", kBazelTestsFailed,

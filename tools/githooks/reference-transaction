@@ -1,0 +1,78 @@
+#!/bin/bash
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Main moves only over a range the history gate passed (tools/history_gate.sh),
+# in a checkout that opted in: `bazel run //tools:install_hooks -- --guard-main`
+# sets `dcfs.guardMain`, which only the main checkout sets (lanes are clones
+# with configs of their own). Every other ref, and every checkout without it,
+# passes untouched.
+#
+# There the hooks run from copies in GIT_COMMON_DIR/hooks, not from the work
+# tree: `git merge --ff-only` writes the tip's files before main moves, so a
+# hook read from the work tree would be the tip's own, and a tip could switch
+# the guard off. The gate is copied there too, and the refusal names that
+# copy: a gate started from a lane at TIP would be TIP's own. The copies are
+# refreshed from main's new tree only once main has moved ("committed"), that
+# is over a range the gate passed.
+#
+# githooks(5), reference-transaction: git runs the hook with the state
+# ("prepared", "committed", "aborted") and one `OLD NEW REFNAME` line per
+# update on stdin; only a non-zero exit in "prepared" aborts the transaction,
+# and there the refs are locked. An all-zero OLD is a forced update or a
+# creation: `git rev-parse` of the ref tells them apart.
+#
+# The hook runs no Bazel. The gate takes minutes (test_first_tool runs `bazel
+# test` twice per commit, in QEMU guests) and git holds main's lock all that
+# while, so another fast-forward fails on the lock instead of waiting. So the
+# gate runs first, in a lane, outside any transaction, and records its pass
+# here (`--record-in`); the hook only looks for the record of exactly
+# OLD..NEW.
+set -euo pipefail
+
+updates=$(cat)  # read it all: git writes every line before it waits
+[[ $(git config --type=bool dcfs.guardMain || true) == true ]] || exit 0
+common=$(git rev-parse --path-format=absolute --git-common-dir)
+
+if [[ $1 == committed ]]; then
+  # Only the guard's own copies refresh themselves.
+  here=$(cd "$(dirname "$0")" && pwd -P)
+  [[ ${here} == "$(cd "${common}/hooks" 2>/dev/null && pwd -P)" ]] || exit 0
+  while read -r _ new ref; do
+    [[ ${ref} == refs/heads/main && ! ${new} =~ ^0+$ ]] || continue
+    for file in $(git ls-tree --name-only "${new}" tools/githooks/ \
+      tools/history_gate.sh); do
+      git show "${new}:${file}" >"${common}/hooks/.${file##*/}.new" \
+        && chmod +x "${common}/hooks/.${file##*/}.new" \
+        && mv "${common}/hooks/.${file##*/}.new" "${common}/hooks/${file##*/}"
+    done
+  done <<<"${updates}"
+  exit 0
+fi
+[[ $1 == prepared ]] || exit 0
+
+# `git merge --ff-only` updates the work tree and the index before main
+# (measured with git 2.43.0), so a refused fast-forward leaves NEW's files
+# staged on OLD: the message says how to put them back.
+refuse() {
+  echo "reference-transaction: refused to move main: $*" >&2
+  echo "reference-transaction: if a merge or checkout changed the work tree," \
+    "\`git reset -q --hard\` puts it back at main" >&2
+  exit 1
+}
+
+record_dir="${common}/dcfs-history-gate/passed"
+while read -r old new ref; do
+  [[ ${ref} == refs/heads/main ]] || continue
+  if [[ ${new} =~ ^0+$ ]]; then
+    refuse "main is never deleted"
+  fi
+  if [[ ${old} =~ ^0+$ ]]; then
+    old=$(git rev-parse --verify --quiet refs/heads/main) || continue  # created
+  fi
+  [[ ${old} == "${new}" ]] && continue
+  git merge-base --is-ancestor "${old}" "${new}" \
+    || refuse "${new} does not descend from ${old} (main only fast-forwards)"
+  [[ -e ${record_dir}/${old}..${new} ]] \
+    || refuse "the history gate has not passed ${old}..${new};" \
+      "in a lane at ${new}, run ${common}/hooks/history_gate.sh" \
+      "--record-in $(git rev-parse --show-toplevel) ${old} ${new} first"
+done <<<"${updates}"
