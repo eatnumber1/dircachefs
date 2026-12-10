@@ -438,6 +438,14 @@ echo $$ >"$COST_CGROUP/cgroup.procs" && exec "$@"
 EOF_COST_EXEC
 chmod +x /tests/cost_exec.sh
 
+# The disk of a Debian root file system (the rootfs of qemu_test, mounted
+# below, or of qemu_cc_test, which the test mounts) is not one of the test's
+# disks: it is read for the programs the test runs, so cost_disk_counts
+# leaves it out. This is set before the unit-test branch so that it holds
+# there too: the cthon04 cells and sqlite_guest_test read their image, and
+# that is not their I/O.
+ROOTFS=$(sed -n 's/.*\bdcfs_rootfs=\([^ ]*\).*/\1/p' /proc/cmdline)
+
 if [ -f /test/run ]; then
   # --- unit-test mode -------------------------------------------------
   mkdir -p /tmp/test_tmpdir
@@ -517,9 +525,7 @@ if [ -n "$RAMDISKS" ]; then
 fi
 
 # The disks' counters when the test starts: its RAM disks are made, so the
-# tools that made them are not its I/O. The disk of a Debian root file system
-# (below) is not one of its disks: it is read for the programs the test runs.
-ROOTFS=$(sed -n 's/.*\bdcfs_rootfs=\([^ ]*\).*/\1/p' /proc/cmdline)
+# tools that made them are not its I/O.
 COST_DISKS_BEFORE=$(cost_disk_counts)
 
 # Same as the unit-test branch above: under --config=asan/--config=ubsan,

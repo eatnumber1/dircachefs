@@ -2237,6 +2237,143 @@ qemu_test(
     timeout = "eternal",
 )
 
+# The commands the cthon04 cells start their NFS server and client with,
+# a library of their own so nfs_server_test can check their arguments.
+cc_library(
+    name = "nfs_server",
+    testonly = 1,
+    srcs = ["guest/nfs_server.cc"],
+    hdrs = ["guest/nfs_server.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//dcfs:ret_check",
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "//dcfs/testonly:process",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# The commands the cells start nfsd and mountd and mount NFS with, checked
+# in a QEMU guest (guest/nfs_server.h), nfsd's with a stand-in for rpc.nfsd.
+qemu_cc_test(
+    name = "nfs_server_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["nfs_server_test.cc"],
+    deps = [
+        ":nfs_server",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The cthon04 cells run on the plain backing and through dcfs in one guest
+# to distinguish server-stack failures from ours. The map of assertions
+# and the planned catalogue are in third_party/cthon04/README.md; the C++
+# port is recorded in docs/plan/followups/F1353.tsv. Their image is
+# //third_party/debian:rootfs_cthon04.
+
+# The kernel modules of each mount kind beyond the defaults (fuse, ext4,
+# virtio_blk): nfsd and the NFSv4 client for nfs4 (nfs_test's list), and
+# for nfs3 the NFSv3 client and the kernel's lockd (NLM) on top of nfsd --
+# both modules of Alpine's linux-virt (third_party/linux/required_options.txt
+# checks they are never off).
+CTHON04_MODULES = {
+    "local": [],
+    "nfs3": [
+        "nfsd",
+        "nfsv3",
+        "lockd",
+    ],
+    "nfs4": [
+        "nfsd",
+        "nfsv4",
+    ],
+}
+
+CTHON04_TEST_DEPS = [
+    ":guest",
+    ":nfs_server",
+    "//dcfs:backing_syscalls",
+    "//dcfs:ret_check",
+    "//dcfs:status",
+    "//dcfs:syscalls",
+    "//dcfs:syscalls_process",
+    "//dcfs/testonly:assert_ok_and_assign",
+    "//dcfs/testonly:error_lines",
+    "//dcfs/testonly:files",
+    "//dcfs/testonly:process",
+    "@absl//absl/base:nullability",
+    "@absl//absl/cleanup",
+    "@absl//absl/functional:function_ref",
+    "@absl//absl/log",
+    "@absl//absl/status",
+    "@absl//absl/status:status_macros",
+    "@absl//absl/status:status_matchers",
+    "@absl//absl/status:statusor",
+    "@absl//absl/strings",
+    "@absl//absl/time",
+    "@googletest//:gtest_main",
+]
+
+# A separate binary keeps link-time faults out of the lock cells. It uses
+# the same setup and serving helpers and checks resources before teardown.
+qemu_cc_test(
+    name = "cthon04_failure_test",
+    size = "small",
+    timeout = "moderate",
+    srcs = [
+        "guest/cthon04_failure_test.cc",
+        "guest/cthon04_test.h",
+    ],
+    disks = [("vdb", "ext4", "64M")],
+    mem = 320,  # same Debian userland and server as the cells below
+    modules = CTHON04_MODULES["nfs4"],
+    rootfs = "//third_party/debian:rootfs_cthon04",
+    linkopts = ["-Wl,--wrap=" + call for call in [
+        "fork",
+        "write",
+        "poll",
+        "read",
+    ]],
+    deps = CTHON04_TEST_DEPS,
+)
+
+# tlock1 (the F_TEST on an unlocked file, including the (maxeof, maxeof)
+# region) per mount, ext4 only: the cells the planned catalogue is to be built
+# from, each a test of guest/cthon04_test.cc. --gtest_fail_if_no_test_selected
+# fails a filter that names no test (googletest 1.18's docs/advanced.md,
+# "Enforcing Running At Least One Test Case").
+# mem: README.md's "Guest memory" rule (+128 MiB, rounded up to 64) gives
+# 320; the nfs4 guest peaked at 96 MiB used plus 41 the kernel kept.
+[qemu_cc_test(
+    name = "cthon04_tlock1_ext4_%s" % mount,
+    size = "small",
+    timeout = "moderate",
+    srcs = [
+        "guest/cthon04_test.cc",
+        "guest/cthon04_test.h",
+    ],
+    args = [
+        "--gtest_filter=Cthon04Test.Tlock1PassesOnBothVariants" + cell,
+        "--gtest_fail_if_no_test_selected",
+    ],
+    dcfs = True,
+    disks = [("vdb", "ext4", "64M")],
+    mem = 320,
+    modules = CTHON04_MODULES[mount],
+    rootfs = "//third_party/debian:rootfs_cthon04",
+    deps = CTHON04_TEST_DEPS,
+) for mount, cell in [
+    ("local", "Locally"),
+    ("nfs3", "OverNfs3"),
+    ("nfs4", "OverNfs4"),
+]]
+
 # pjdfstest (step 4.5): POSIX conformance, ~8800 checks
 # (github.com/pjd/pjdfstest) run twice -- through the dcfs mount and
 # directly against the backing filesystem -- and diffed; see

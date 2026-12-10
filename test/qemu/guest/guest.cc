@@ -289,6 +289,20 @@ absl::StatusOr<pid_t> DcfsMount::Running() const {
   return *pid_;
 }
 
+absl::Status DcfsMount::Alive() const {
+  ASSIGN_OR_RETURN(pid_t pid, Running());
+  ASSIGN_OR_RETURN(syscalls::WaitIdResult ended,
+                   syscalls::waitid(pid, WEXITED | WNOHANG | WNOWAIT));
+  if (ended.pid == 0) return absl::OkStatus();
+  // The wait status waitpid(2) would have stored (wait(2)): the exit status in
+  // the second byte, or the signal in the low seven bits.
+  constexpr int kExitStatusShift = 8;
+  constexpr int kSignalMask = 0x7f;
+  int wait_status = ended.code == CLD_EXITED ? ended.status << kExitStatusShift
+                                             : ended.status & kSignalMask;
+  return DaemonEnded(wait_status, "before the check that it was running");
+}
+
 absl::Status DcfsMount::DaemonEnded(int wait_status,
                                     std::string_view when) const {
   absl::StatusOr<std::string> log = Log();

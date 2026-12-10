@@ -104,6 +104,7 @@ module:yq.bzl | - | outside | build rules that no C++ product links
 repository:abseil_tips | - | outside | documentation fetched for the style rules
 repository:act | - | outside | a host tool that runs CI jobs
 repository:buildozer | - | outside | a host tool (BUILD file editor)
+repository:cthon04 | cthon04 | linked | tlock, tlocklfs and tlock64 are built from it as test binaries
 repository:debian_cloud_image | - | outside | a guest image
 repository:google_styleguide | - | outside | the pinned style guides, data
 repository:llvm-project | - | outside | the LLVM overlay (llvm_configure) laid over repository:llvm-raw: the same source, no other copy

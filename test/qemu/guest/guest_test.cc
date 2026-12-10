@@ -5,6 +5,10 @@
 #include <fcntl.h>
 #include <sys/types.h>
 
+// include-cleaner looks for WEXITED in <stdlib.h>, not <cstdlib>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
+#include <stdlib.h>
+
 #include <cerrno>
 #include <memory>
 #include <string>
@@ -264,6 +268,26 @@ TEST(DcfsMountTest, ACrashedDaemonLeavesTheBackingAndItCanBeMountedAgain) {
   EXPECT_THAT(testonly::ListDirectory(spec.mountpoint),
               IsOkAndHolds(ElementsAre("f")));
   EXPECT_THAT((*again)->Unmount(), IsOk());
+}
+
+// Running() says whether the daemon was reaped, not whether it is alive:
+// Alive() is the check that a daemon has not died unnoticed.
+TEST(DcfsMountTest, AnExitedButUnreapedDaemonIsNotAlive) {
+  ASSERT_OK_AND_ASSIGN(MountSpec spec, NewSpec("alive"));
+  absl::StatusOr<std::unique_ptr<DcfsMount>> mount = DcfsMount::Start(spec);
+  ASSERT_THAT(mount, IsOk());
+  EXPECT_THAT((*mount)->Alive(), IsOk());
+  ASSERT_OK_AND_ASSIGN(pid_t pid, (*mount)->Running());
+  ASSERT_THAT((*mount)->Kill(), IsOk());
+  // Wait for the exit without reaping: the daemon is a zombie, so Running()
+  // still answers.
+  ASSERT_OK_AND_ASSIGN(syscalls::WaitIdResult ended,
+                       syscalls::waitid(pid, WEXITED | WNOWAIT));
+  ASSERT_EQ(ended.pid, pid);
+  EXPECT_THAT((*mount)->Running(), IsOk());
+  EXPECT_THAT((*mount)->Alive(), StatusIs(absl::StatusCode::kInternal,
+                                          HasSubstr("was killed by signal 9")));
+  EXPECT_THAT((*mount)->Crash(), IsOk());
 }
 
 TEST(DcfsMountTest, ADaemonThatExitsWithoutMountingIsReported) {

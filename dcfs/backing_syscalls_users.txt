@@ -69,6 +69,7 @@
 //tools:nfs_stock_trace
 
 # tests
+//test/qemu:cthon04_failure_test_bin
 //dcfs/testonly:files_test_bin
 //dcfs/testonly:trace_recorder_test_bin
 //dcfs:backing_fault_test_bin
@@ -82,6 +83,9 @@
 //dcfs:dir_cache_fs_fault_create_syscall_before_phase1_test_bin
 //dcfs:dir_cache_fs_fault_sites_test_bin
 //dcfs:dir_cache_fs_interrupt_sweep_test_bin
+//test/qemu:cthon04_tlock1_ext4_local_bin
+//test/qemu:cthon04_tlock1_ext4_nfs3_bin
+//test/qemu:cthon04_tlock1_ext4_nfs4_bin
 //test/qemu:fault_disk
 //test/qemu:fault_lookup_test_btrfs_bin
 //test/qemu:fault_lookup_test_ext4_bin

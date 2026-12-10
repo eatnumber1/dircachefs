@@ -108,6 +108,42 @@ genrule(
     visibility = ["//test/qemu:__pkg__"],
 )
 
+# The same image with the three pinned cthon04 lock binaries (tlock, tlocklfs,
+# tlock64 of @cthon04, third_party/cthon04/README.md) in /usr/local/bin: the
+# guest //test/qemu:cthon04_* tests mount and chroot into it. Laid with
+# --tree like rootfs_pynfs's files; the binaries are built with a
+# deterministic toolchain, so the image is reproducible too.
+genrule(
+    name = "rootfs_cthon04",
+    testonly = 1,
+    srcs = [
+        "@debian//:flat",
+        "@cthon04//:tlock",
+        "@cthon04//:tlock64",
+        "@cthon04//:tlocklfs",
+    ],
+    outs = ["rootfs-cthon04.ext4"],
+    cmd = "$(location :mkrootfs) --flat $(location @debian//:flat) " +
+          "--out $@ --size 768M " +
+          "--mke2fs $(location @alpine_fstools//:mke2fs) " +
+          "--debugfs $(location @alpine_fstools//:debugfs) " +
+          "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf) " +
+          "--source-date-epoch 1791275242 " +
+          # An empty prefix names each by its basename: the binaries are generated
+          # files, whose paths carry the build configuration.
+          "--tree /usr/local/bin= " +
+          "$(locations @cthon04//:tlock) $(locations @cthon04//:tlock64) " +
+          "$(locations @cthon04//:tlocklfs)",
+    tools = [
+        ":mkrootfs",
+        "//third_party/e2fsprogs:mke2fs.conf",
+        "@alpine_fstools//:debugfs",
+        "@alpine_fstools//:mke2fs",
+        "@alpine_fstools//:root",
+    ],
+    visibility = ["//test/qemu:__pkg__"],
+)
+
 # Test first: before scripts/mkrootfs.py existed the image was made by
 # `mke2fs -d <tarball>` of a source-built e2fsprogs; this checks the new
 # builder on a small tar with the real tools (ownership, modes, hard links,

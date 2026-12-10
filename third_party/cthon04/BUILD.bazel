@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The package marker for //third_party/cthon04: MODULE.bazel's http_archive
+# names the overlay as //third_party/cthon04:BUILD.cthon04, which is a label
+# and so needs this directory to be a package. The overlay itself (and the
+# reasoning for the three lock binaries it builds) is in BUILD.cthon04.
+exports_files([
+    "BUILD.cthon04",
+])

@@ -2757,6 +2757,22 @@ network namespace -- `chroot(2)` doesn't touch that), and `chroot`s into it
 to run the guest script with GNU coreutils/findutils and nfs-utils
 available, instead of running it straight from the busybox initramfs.
 
+### The cthon04 lock cells: a unit test with the image
+
+The cthon04 lock cells (`guest/cthon04_test.cc`, one target per mount) are
+`qemu_cc_test`s with a `rootfs` (the test mounts and chroots into it
+itself, as sqlite_guest_test.cc does); their image is
+`//third_party/debian:rootfs_cthon04`, the Debian image with the pinned lock
+binaries added. Run them with
+
+```sh
+bazel test //test/qemu:cthon04_tlock1_ext4_local \
+    //test/qemu:cthon04_tlock1_ext4_nfs3 //test/qemu:cthon04_tlock1_ext4_nfs4
+```
+
+and see `third_party/cthon04/README.md` for the pin and for what each lock
+test asserts.
+
 ### Findings from getting `nfs_test` green
 
 None of these are dcfs bugs; all are either genuine environment gaps this

@@ -107,8 +107,10 @@ cc_library(
     deps = [
         "//dcfs:backing_syscalls",
         "//dcfs:fd_raw",
+        "//dcfs:status",
         "//dcfs:syscalls",
         "@absl//absl/algorithm:container",
+        "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -172,6 +174,7 @@ qemu_cc_test(
     deps = [
         ":assert_ok_and_assign",
         ":files",
+        "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs:backing_syscalls",
         "@absl//absl/status",

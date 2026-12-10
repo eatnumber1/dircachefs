@@ -350,9 +350,9 @@ IDMAPD_PID=$!
 sleep 1
 
 # NFSv4 grace and lease times (nfsd's defaults are 90 s each). A freshly
-# started nfsd answers NFS4ERR_GRACE to every OPEN for the grace period, so the first
-# open of the run, and the first after the bounce below, each waited 90 s
-# (103 s for the check; 180 of nfs_test's 218 s). 10 s of grace and 30 s of
+# started nfsd answers NFS4ERR_GRACE to every OPEN for the grace period, so
+# the first open of the run, and the first after the bounce below, each waited
+# 90 s (103 s for the check; 180 of nfs_test's 218 s). 10 s of grace and 30 s of
 # lease keep the mechanism (the clients retry through the grace period, and
 # renew well inside the lease on loopback) without the wait.
 NFSD_TIMES="--grace-time 10 --lease-time 30"

@@ -134,7 +134,7 @@ test/qemu/guest/mount_dcfs.sh 43
 test/qemu/guest/mount_dcfs_systemd.sh 84
 test/qemu/guest/names_random.sh 2
 test/qemu/guest/nfs_backing.sh 3
-test/qemu/guest/nfs.sh 7
+test/qemu/guest/nfs.sh 6
 test/qemu/guest/noisy_kernel.sh 1
 test/qemu/guest/passthrough.sh 1
 test/qemu/guest/pjdfstest_lib.sh 1

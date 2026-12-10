@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# BUILD file for @cthon04 (see MODULE.bazel's http_archive and
+# third_party/cthon04/README.md): the lock group's three programs,
+# lock/Makefile's tlock, tlocklfs and tlock64, as test-only binaries for the
+# QEMU guest. The upstream build is not run as an action; the README's
+# "Build" section carries lock/Makefile's own lines, the tests.init CFLAGS
+# they come from, and why the libtirpc flags are dropped.
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+_CTHON04_COPTS = [
+    "-DLINUX",
+    "-DHAVE_SOCKLEN_T",
+    "-DGLIBC=22",
+    "-DMMAP",
+    "-DSTDARG",
+    # Third-party upstream code: not held to this project's -Werror (the
+    # -Wformat warnings of tlock.c's own fmtrange are what -w silences).
+    "-w",
+]
+
+# The same sanitizer opt-out as xfstests' helpers (third_party/xfstests/
+# BUILD.xfstests has the reasoning): a separate guest process, never linked
+# into dcfs, so no ABI coupling.
+_NO_SAN = select({
+    "@dircachefs//test/qemu:asan_build": ["-fno-sanitize=address"],
+    "@dircachefs//test/qemu:ubsan_build": ["-fno-sanitize=undefined"],
+    "//conditions:default": [],
+})
+
+_STATIC = select({
+    "@dircachefs//test/qemu:asan_build": [],
+    "@dircachefs//test/qemu:ubsan_build": [],
+    "//conditions:default": ["fully_static_link"],
+})
+
+# All three are built (not just LOCKTESTS's tlocklfs tlock64) so the
+# planned catalogue can run the lock tests under each build's overflow errno (all
+# three have a 64-bit off_t on this guest);
+# the README's "Build" section has the Makefile's LOCKTESTS line.
+[cc_binary(
+    name = name,
+    testonly = 1,
+    srcs = ["lock/tlock.c"],
+    copts = _CTHON04_COPTS + extra_copts + _NO_SAN,
+    features = _STATIC,
+    linkopts = ["-lm"],
+    linkstatic = True,
+    visibility = ["//visibility:public"],
+) for name, extra_copts in [
+    ("tlock", []),
+    ("tlocklfs", ["-DLF_SUMMIT"]),
+    ("tlock64", ["-DLF_SUMMIT", "-DLARGE_LOCKS"]),
+]]
+
+# lock/tlock.c and its build files, exported so a future catalogue check can
+# verify that every id of a lock-test catalogue names a test the pinned suite
+# defines.
+exports_files([
+    "lock/tlock.c",
+    "lock/Makefile",
+    "lock/runtests",
+    "tests.init",
+])

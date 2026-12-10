@@ -111,6 +111,12 @@ class DcfsMount {
   // The daemon's pid, or an error once it has been reaped.
   absl::StatusOr<pid_t> Running() const;
 
+  // OK if the daemon has not exited. Running() only says it was not reaped
+  // by this object; a daemon that died is a zombie until then, and this finds
+  // it: an error naming how it ended and its stderr. Does not reap it, so
+  // Unmount(), Crash() and Reap() still work after it.
+  absl::Status Alive() const;
+
   // SIGKILLs the daemon, waits for it and detaches the dead mount (`umount
   // -l`): the daemon dies at an arbitrary point of whatever it was doing. An
   // error if the daemon is already gone.

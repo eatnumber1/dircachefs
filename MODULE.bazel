@@ -119,6 +119,18 @@ http_archive(
     strip_prefix = "pynfs-pynfs-0.5",
     url = "https://github.com/linux-nfs/pynfs/archive/refs/tags/pynfs-0.5.tar.gz",
 )
+# cthon04: the Connectathon NFS test suite, from its official GitHub mirror.
+# Its lock tests (lock/tlock.c) are built as test-only guest binaries and are
+# to replace the hand-written lock tests (planned; only tlock1 runs so far).
+# The pin, its licence and the test map are third_party/cthon04/README.md.
+http_archive(
+    name = "cthon04",
+    build_file = "//third_party/cthon04:BUILD.cthon04",
+    integrity = "sha256-u9fxP6Jrkr2NtHOu2cwwQKSQMxx1pbOnfgHDE1CV2Xs=",
+    strip_prefix = "cthon04-86a4501a6e1e415844dc632894a85a5253cc1505",
+    url = "https://github.com/linux-nfs/cthon04/archive/86a4501a6e1e415844dc632894a85a5253cc1505.tar.gz",
+)
+
 
 
 # Phase 4, part c (third_party/debian/): the Debian NFS-test rootfs image,

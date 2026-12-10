@@ -3,7 +3,9 @@
 
 #include <fcntl.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 
+#include <cerrno>
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -12,6 +14,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/strip.h"
+#include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
@@ -65,6 +68,28 @@ TEST(ReadAllTest, ReadsEverythingUpToTheEnd) {
               IsOk());
   ASSERT_THAT(pair.first.Close(), IsOk());
   EXPECT_THAT(testonly::ReadAll(pair.second), IsOkAndHolds(contents));
+}
+
+// The notification socket of a daemon that sd_notify(3)s: a datagram socket
+// bound to a path, which then names a socket.
+TEST(BoundUnixDatagramSocketTest, LeavesASocketAtItsPath) {
+  std::string path = absl::StrCat(NewDirectory("notify"), "/socket");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor bound,
+                       testonly::BoundUnixDatagramSocket(path));
+  ASSERT_OK_AND_ASSIGN(struct stat st, syscalls::stat(path));
+  EXPECT_TRUE(S_ISSOCK(st.st_mode));
+  EXPECT_EQ(StatusToErrno(testonly::BoundUnixDatagramSocket(path).status()),
+            EADDRINUSE);
+}
+
+TEST(BoundUnixDatagramSocketTest, AnOverlongPathIsRefused) {
+  EXPECT_THAT(testonly::BoundUnixDatagramSocket(std::string(200, 'x')),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(BoundUnixDatagramSocketTest, AnUnreachablePathKeepsItsErrno) {
+  EXPECT_THAT(testonly::BoundUnixDatagramSocket("/no-such-dir/socket"),
+              StatusIs(absl::StatusCode::kNotFound));
 }
 
 }  // namespace

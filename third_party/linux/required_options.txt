@@ -158,6 +158,11 @@ CONFIG_NFSD_V4=y
 CONFIG_NFSD_LEGACY_CLIENT_TRACKING=y
 CONFIG_NFS_FS=y
 CONFIG_NFS_V4=y
+# The NFSv3 client and the kernel's lockd (NLM): the cthon04 lock cells on
+# an NFSv3 client mount (test/qemu/BUILD.bazel, cthon04_tlock1_ext4_nfs3)
+# lock through them; the guest loads them from its module list.
+CONFIG_NFS_V3=y
+CONFIG_LOCKD=y
 
 # --- networking (NFS/SUNRPC's RPC transport, nfs_test's loopback) ----------
 CONFIG_UNIX=y

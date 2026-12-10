@@ -3,10 +3,14 @@
 #define DCFS_TESTONLY_FILES_H_
 
 #include <fcntl.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/un.h>
 
+#include <cerrno>
 #include <cstddef>
+#include <cstring>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -14,12 +18,14 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/fd_raw.h"
+#include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 
 namespace dcfs::testonly {
@@ -51,6 +57,29 @@ inline int DescriptorNumber(const FileDescriptor &fd) {
 inline std::string FuseMountData(const FileDescriptor &fd) {
   return absl::StrCat("fd=", DescriptorNumber(fd),
                       ",rootmode=40000,user_id=0,group_id=0");
+}
+
+// A Unix datagram socket bound to `path` (unix(7)), for a test that stands in
+// for the peer a daemon notifies through $NOTIFY_SOCKET (sd_notify(3)). The
+// socket file stays at `path` until the caller unlinks it. InvalidArgument if
+// `path` does not fit sockaddr_un's sun_path; otherwise bind(2)'s errno.
+inline absl::StatusOr<FileDescriptor> BoundUnixDatagramSocket(
+    std::string_view path) {
+  sockaddr_un address = {};
+  address.sun_family = AF_UNIX;
+  if (path.size() >= sizeof(address.sun_path)) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("socket path too long: ", path));
+  }
+  std::memcpy(address.sun_path, path.data(), path.size());
+  int number = ::socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+  if (number == -1) return ErrnoToStatus(errno, "socket");
+  FileDescriptor fd = FdAccess::Wrap(number);
+  if (::bind(number, reinterpret_cast<const sockaddr *>(&address),
+             sizeof(address)) == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("bind(", path, ")"));
+  }
+  return fd;
 }
 
 // The number of a descriptor that something else owns and closes from now on
