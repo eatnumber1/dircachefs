@@ -420,7 +420,6 @@ dcfs/mount_dcfs_test.cc|TEST|google-runtime-int|2
 dcfs/mount_fds_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/mount_options.cc|BuildMountOptions|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/mount_options.cc|HasDefaultPermissions|readability-use-anyofallof|1
-dcfs/mount_options.cc|HasOption|readability-use-anyofallof|1
 dcfs/mounts_below.cc|ForcedReadOnlyIn|const_local_value|1
 dcfs/mounts_below.cc|ForcedReadOnlyIn|cppcoreguidelines-avoid-magic-numbers|5
 dcfs/mounts_below.cc|HasRo|readability-use-anyofallof|1

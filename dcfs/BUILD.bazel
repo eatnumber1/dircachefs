@@ -948,6 +948,7 @@ cc_library(
     srcs = ["mount_options.cc"],
     deps = [
       ":status",
+      "@absl//absl/algorithm:container",
       "@absl//absl/status",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",

@@ -243,7 +243,7 @@ refused: dcfs makes no underlying mount to give them to.
 | `dcfs.cache_dir` | (not yet) | Refused for now: a directory of cache databases named after the instance identity arrives with plan step 15.3; name the database with `dcfs.cache_db`. |
 | `dcfs.ro` | off | Mount dcfs read-only. `mount -o remount,dcfs.ro` toggles it, and `-o remount` alone makes it read-write again, without touching the underlying mount. |
 | `dcfs.foreground` | off | Stay in the foreground (debugging, tests). |
-| `dcfs.fuse_opt` | (empty) | An extra mount option passed to libfuse, e.g. `dcfs.fuse_opt=max_read=65536`; give the option once per libfuse option. `default_permissions` is always added, and required: dcfs makes no permission checks of its own and relies on the kernel's, from the attributes it caches (docs/design.md, "Caller credentials"), so naming it here is an error. `allow_other` is always added too (see below), and naming it is an error as well. |
+| `dcfs.fuse_opt` | (empty) | An extra mount option passed to libfuse, e.g. `dcfs.fuse_opt=max_read=65536`; give the option once per libfuse option. `default_permissions` is always added, and required: dcfs makes no permission checks of its own and relies on the kernel's, from the attributes it caches (docs/design.md, "Caller credentials"), so naming it here is an error. `allow_other` is always added too (see below), and naming it is an error as well. `auto_unmount` is refused: a dead dcfs mount stays in place (see "After a crash" below), so that nothing writes to the backing behind it. |
 
 **`allow_other` is always on** (step 15.8). dcfs passes `allow_other` and
 `default_permissions` to the kernel itself. FUSE's default, that only the

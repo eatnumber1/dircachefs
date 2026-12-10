@@ -3,6 +3,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -13,6 +14,7 @@
 namespace dcfs {
 namespace {
 
+using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::ElementsAre;
@@ -61,6 +63,41 @@ TEST(MountOptionsTest, FuseOptNamingAllowOtherIsRedundant) {
                 StatusIs(absl::StatusCode::kInvalidArgument,
                          HasSubstr("allow_other is redundant")));
   }
+}
+
+// auto_unmount would have fusermount3 unmount dcfs when the daemon dies,
+// showing the directory beneath: when dcfs is mounted over its own source,
+// writes would then reach the backing behind dcfs's back. A dead dcfs mount
+// stays in place and fails with ENOTCONN instead (README.md).
+TEST(MountOptionsTest, FuseOptNamingAutoUnmountIsRefused) {
+  // libfuse undoes a backslash escape before it matches an option
+  // (fuse_opt.c, process_real_option_group), so an escaped name is the same
+  // option.
+  for (std::string_view named :
+       {"auto_unmount", "suid,auto_unmount", "auto\\_unmount",
+        "\\141uto_unmount", "suid\\,x,auto_unmount",
+        // libfuse hands an option on as a C string, so \000 ends it.
+        "auto_unmount\\000x"}) {
+    std::vector<std::string> fuse_opt = {std::string(named)};
+    EXPECT_THAT(BuildMountOptions(fuse_opt),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr("auto_unmount is refused")));
+  }
+}
+
+TEST(MountOptionsTest, FuseOptNamingAnEscapedDcfsOptionIsRedundant) {
+  for (std::string_view named : {"default\\_permissions", "\\141llow_other"}) {
+    std::vector<std::string> fuse_opt = {std::string(named)};
+    EXPECT_THAT(BuildMountOptions(fuse_opt),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr("is redundant")));
+  }
+}
+
+// An escaped comma is part of the option's value, as libfuse reads it.
+TEST(MountOptionsTest, FuseOptEscapedCommaDoesNotSplit) {
+  std::vector<std::string> fuse_opt = {"fsname=a\\,auto_unmount"};
+  EXPECT_THAT(BuildMountOptions(fuse_opt), IsOk());
 }
 
 TEST(MountOptionsTest, HasDefaultPermissions) {
