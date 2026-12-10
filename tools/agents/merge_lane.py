@@ -63,10 +63,9 @@ check_gate_source; --mark-red, --clear-red and --list-red are exempt). Run
 it from main's tip: land does, in the gate checkout `<lane>.gate`
 (tools/agents/README.md, "land").
 
-repo_shape.py reads the pinned Google guides, and the main checkout has no
-bazel-* symlink to find them by: `bazel run` gives merge_lane their directory
-as data (--pinned-file) and merge_lane hands it on as `--pinned-guides=DIR`.
-A path that is not given, or holds no guide, is no answer and refuses.
+The main checkout has no bazel-* symlink to find the pinned Google guides by:
+`bazel run` gives merge_lane their directory as data (--pinned-file). A path
+that is not given, or holds no guide, is no answer and refuses.
 
 The main checkout is the orchestrator's (DCFS_MAIN_REPO, default
 ~/Sources/dircachefs); a dirty one is refused as no answer (status 3). An exit
@@ -886,8 +885,7 @@ def how_to_run():
 
 
 def check_repo_shape(env, directory):
-    check(directory, "repo_shape.py", "python3", "-I", REPO_SHAPE,
-          "--pinned-guides=" + env.pinned_guides)
+    check(directory, "repo_shape.py", "python3", "-I", REPO_SHAPE)
 
 
 def merge_lane(env, lane, branch, graph=None, graph_files=None, trace=None,

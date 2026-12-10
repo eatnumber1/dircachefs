@@ -83,7 +83,7 @@ import textwrap
 ALL_RULES = "the rule files under docs/rules/"
 RULES_DIR = "docs/rules"
 TEMPLATE_NAME = "_sections.md"
-GUIDES = {"style": "docs/style.md", "google": None, "agents": "AGENTS.md",
+GUIDES = {"style": "docs/style.md", "google": None, "agents": None,
           "design": "docs/design.md", "licenses": "docs/licenses.md",
           "process": "docs/plan/process.md",
           "orchestrator": "docs/plan/orchestrator.md"}

@@ -545,7 +545,7 @@ class TopicPageTest(unittest.TestCase):
 
     def test_the_topics_name_the_documents_they_write(self):
         self.assertEqual(
-            {"agents": "AGENTS.md", "design": "docs/design.md",
+            {"agents": None, "design": "docs/design.md",
              "licenses": "docs/licenses.md",
              "orchestrator": "docs/plan/orchestrator.md",
              "process": "docs/plan/process.md"},

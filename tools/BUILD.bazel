@@ -619,7 +619,6 @@ py_library(
     srcs = ["repo_shape.py"],
     imports = ["."],
     deps = [
-        ":pinned_guides_lib",
         ":rules_gen_lib",
         ":shipped_deps_lib",
         "//tools/agents:followups_lib",
@@ -642,16 +641,8 @@ py_test(
     # repo_shape.py).
     timeout = "moderate",
     srcs = ["repo_shape_test.py"],
-    args = [
-        "anchor=$(location //:MODULE.bazel)",
-        "pinned=$(rootpath @google_styleguide//:cppguide.html)",
-    ],
-    data = [
-        "//:MODULE.bazel",
-        "@google_styleguide//:cppguide.html",
-        "@google_styleguide//:pyguide.md",
-        "@google_styleguide//:shellguide.md",
-    ],
+    args = ["anchor=$(location //:MODULE.bazel)"],
+    data = ["//:MODULE.bazel"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     tags = ["external"],
     deps = [":repo_shape_lib"],

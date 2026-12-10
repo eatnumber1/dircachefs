@@ -1,15 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# Plan step 26.13: every commit subject on a CI push range starts with the
-# plan step it belongs to (`N.M:` or `N:`, optionally with a letter suffix, a
-# `-N.M` / `/N.M` second step and a parenthesized note) or one of the
-# prefixes `plan:`, `style:`, `process:`, `warnings:`, `notes:`,
-# `audits:`, `agents:`, `R<n>:`, `R<n>.<m>:` and `F<n>:`, the followups row
-# that owns a change outside a plan step (docs/style.md, "Commit subject").
-# Co-Authored-By lines are trailers, not subjects.
-# In a row `F<n>:` subject, `plan:`, `process:`, `notes:` and `agents:` must
-# precede the label (`plan: F1012: ...`); `F1012: plan: ...` is refused
-# (docs/style.md, "Commit subject"). Step labels are not covered.
+# Plan step 26.13: commit subjects. The plan-step and prefix rules are
+# dropped (russ, 2026-12-10: the old process is gone).
 #
 # Also (docs/style.md 7, "Commit subject" and "Commit body"): a subject and
 # every body line are at most 72 columns, except a body line that is indented
@@ -34,11 +26,6 @@
 # hash and subject.
 set -euo pipefail
 
-readonly STEP='[0-9]+(\.[0-9]+[a-z]?)?([-/][0-9]+(\.[0-9]+[a-z]?)?)*( \([^)]*\))?'
-readonly PREFIX='(plan|style|process|warnings|notes|audits|agents|R[0-9]+(\.[0-9]+)?|F[0-9]+)'
-readonly PATTERN="^(${STEP}|${PREFIX}): ."
-readonly RESERVED_WORDS='(plan|process|notes|agents)'
-readonly RESERVED_PREFIX_PATTERN="^(F[0-9]+):[[:space:]]+${RESERVED_WORDS}:"
 readonly MAX_COLUMNS=72
 
 # Checks one commit: HASH, SUBJECT and BODY (the lines after the subject,
@@ -46,19 +33,6 @@ readonly MAX_COLUMNS=72
 check_commit() {
   local hash=$1 subject=$2 body=$3
   local LC_ALL=C line number=0 bad=0 has_trailer=0 has_session=0
-  if [[ ! "${subject}" =~ ${PATTERN} ]]; then
-    echo "commit ${hash}: subject does not start with a plan step (N.M:)" \
-      "or one of" \
-      "plan:, style:, process:, warnings:, notes:, audits:, agents:," \
-      "R<n>:, R<n>.<m>:, F<n>: -> ${subject}" >&2
-    bad=1
-  elif [[ "${subject}" =~ ${RESERVED_PREFIX_PATTERN} ]]; then
-    local label="${BASH_REMATCH[1]}"
-    local word="${BASH_REMATCH[2]}"
-    echo "commit ${hash}: reserved prefix word '${word}:' must precede" \
-      "'${label}:' (use '${word}: ${label}: ...') -> ${subject}" >&2
-    bad=1
-  fi
   if ((${#subject} > MAX_COLUMNS)); then
     echo "subject is ${#subject} columns (max ${MAX_COLUMNS}):" \
       "${hash} ${subject}" >&2

@@ -2,7 +2,6 @@
 # (it renders with a space; plan step 25.45). tools/repo_shape.py: the
 # list only shrinks. FORMAT: path count
 
-AGENTS.md 1
 docs/abseil-utilities.md 2
 docs/conformance.md 2
 docs/coverage.md 1

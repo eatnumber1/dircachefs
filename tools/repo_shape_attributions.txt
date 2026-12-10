@@ -1,2 +1,0 @@
-# Attributions ("russ, 20NN-") that stay in .claude/agents/*.md: path count | reason.
-.claude/agents/dcfs-style-reviewer.md 2 | role-only: why the style reviewer exists and the questions mandate russ gave it

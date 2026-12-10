@@ -75,11 +75,6 @@ class GitHooksTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("body line 2 is 73 columns (max 72)", result.stderr)
 
-    def test_rejects_subject_without_plan_prefix(self):
-        result = self.commit_message("Bad prefix\n")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("subject does not start with a plan step", result.stderr)
-
     def test_accepts_boundary_widths_without_final_newline(self):
         # docs/style.md, Docs and commits: subject and prose limits are 72.
         subject = "25.140: " + "x" * 64

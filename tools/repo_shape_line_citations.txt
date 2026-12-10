@@ -32,7 +32,7 @@ docs/plan/notes/dcfs-tla-split-2026-11-06.md 5
 docs/plan/notes/deciding-reviewer-shadow-2026-10-26.md 2
 docs/plan/notes/dependency-injection-2026-10-18.md 41
 docs/plan/notes/embeddings-benchmark-2026-10-24/results/use0.md 126
-docs/plan/notes/embeddings-survey-2026-10-24.md 51
+docs/plan/notes/embeddings-survey-2026-10-24.md 50
 docs/plan/notes/external-fs-test-suites-2026-11-02.md 31
 docs/plan/notes/f941-admission-service/fix-round-1.md 10
 docs/plan/notes/foreman-compaction-sites-2026-10-22.md 60

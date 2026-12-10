@@ -173,7 +173,6 @@ tools/agents/dashboard_lanes.py 1
 tools/badges/BUILD.bazel 1
 tools/banned_symbols_fixture.cc 2
 tools/collect_logs_test.sh 1
-tools/commit_subjects_test.sh 1
 tools/coverage_gate.sh 1
 tools/coverage_gate_self_check_test.sh 2
 tools/gated_files.h 1

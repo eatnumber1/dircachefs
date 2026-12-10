@@ -219,40 +219,19 @@ GENRULE_GRAPH = """<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 
 
 class PinnedGuidesTest(MergeFixture):
-    """The pinned Google guides reach repo_shape.py by one explicit option,
-    `--pinned-guides=DIR`; main has no bazel-* symlink to find them by, and
-    a missing path is no answer, which refuses
+    """The pinned Google guides are still required before a merge; main has
+    no bazel-* symlink to find them by, and a missing path is no answer, which
+    refuses
     (docs/rules/process/fail-no-answer.md)."""
 
     def setUp(self):
         super().setUp()
         git(self.lane, "checkout", "-q", "-b", "step-1")
-        self.argv = os.path.join(self.home, "repo_shape_argv")
-        script = os.path.join(self.home, "record_repo_shape.py")
-        write(script, "import sys\n"
-              "with open(%r, 'w') as f:\n"
-              "    f.write('\\n'.join(sys.argv[1:]))\n" % self.argv)
+        script = os.path.join(self.home, "stand_in_repo_shape.py")
+        write(script, "")
         patch = mock.patch.object(merge_lane, "REPO_SHAPE", script)
         patch.start()
         self.addCleanup(patch.stop)
-
-    def given(self):
-        with open(self.argv, encoding="utf-8") as f:
-            return f.read().split("\n")
-
-    def test_a_merge_hands_repo_shape_the_guides_directory(self):
-        commit(self.lane, "1.2: lane work")
-
-        merge_lane.merge_lane(self.env, "3", "step-1")
-
-        self.assertIn("--pinned-guides=" + self.pinned, self.given())
-
-    def test_a_check_hands_repo_shape_the_guides_directory(self):
-        commit(self.lane, "1.2: lane work")
-
-        self.assertEqual([], merge_lane.check_lane(self.env, "3", "step-1"))
-
-        self.assertIn("--pinned-guides=" + self.pinned, self.given())
 
     def test_a_missing_path_refuses_a_merge_and_names_it(self):
         commit(self.lane, "1.2: lane work")
@@ -303,7 +282,6 @@ class PinnedGuidesTest(MergeFixture):
             status = exit.code
 
         self.assertEqual((0, ""), (status, err.getvalue()), out.getvalue())
-        self.assertIn("--pinned-guides=" + self.pinned, self.given())
 
 
 class TestGraphTest(unittest.TestCase):
