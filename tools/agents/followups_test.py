@@ -353,7 +353,11 @@ class DirectoryTest(unittest.TestCase):
 
 
 class UnissuedIdsTest(unittest.TestCase):
-    """unissued_ids: the ids a branch adds that the register lacks."""
+    """unissued_ids: the added ids, the unissued ones and the register problem.
+
+    The ids a branch adds, which of them neither the register nor the seeds
+    issued, and why the register could not be read.
+    """
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
