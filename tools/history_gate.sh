@@ -193,6 +193,11 @@ run_tool() {
 # tools/test_graph.h reads), from BASE's roots through BASE's Bazel gate over
 # PARENT's BUILD files. So a commit of the range cannot change how a later
 # slice's graph is made, only the BUILD files it is made from.
+# A judged run's Bazel builds and tests on BuildBuddy (.bazelrc's
+# --config=remote), so the gate does not load this machine; a guest test
+# stays local by its no-remote-exec tag.
+judge=(--bazel_flag=--config=remote)
+
 graph=()
 graph_at() {
   local parent=$1 dir="${scratch}/graph-$1" set
@@ -242,7 +247,8 @@ judge_split() {
   last=$(git log -1 --format=%B "${commit}" | git commit-tree \
     "${commit}^{tree}" -p "${first}") || die "cannot split ${commit}"
   graph_at "$(git rev-parse "${commit}^")"
-  run_tool test_first_tool "${graph[@]}" --first="${first}" --last="${last}"
+  run_tool test_first_tool "${judge[@]}" "${graph[@]}" --first="${first}" \
+    --last="${last}"
 }
 
 if ((${#commits[@]} > 0)); then
@@ -285,7 +291,8 @@ after")
     fi
   elif [[ -n ${pair_first} ]]; then
     graph_at "$(git rev-parse "${pair_first}^")"
-    run_tool test_first_tool "${graph[@]}" --first="${pair_first}" \
+    run_tool test_first_tool "${judge[@]}" "${graph[@]}" \
+      --first="${pair_first}" \
       --last="${commit}" \
       || reasons+=("${short}: the tests of ${pair_first:0:12} before it do \
 not fail before it and pass after")

@@ -141,6 +141,7 @@ for arg; do
     --non_test_files) exec "${tools}/test_first_tool" "\$@" ;;
     --first=*) first=\${arg#*=} ;;
     --last=*) last=\${arg#*=} ;;
+    --bazel_flag=*) echo "\${arg}" >>"${root}/flags" ;;
   esac
 done
 {
@@ -157,12 +158,16 @@ git checkout -q -b split "${base}"
 change "fix with its test" sh -c 'sed -i "s/return 1/return 2/" lib.py
   echo "    self.assertTrue(value() == 2)" >>lib_test.py'
 HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
+# The judged runs build and test on BuildBuddy: a guest test stays local by
+# its no-remote-exec tag, the rest need not load this machine.
+grep -qx -- '--bazel_flag=--config=remote' "${root}/flags" \
+  || fail "test_first_tool ran its Bazel without --config=remote"
 want="first-parent ${base}
 first-files lib_test.py
 last-tree $(git rev-parse 'HEAD^{tree}')"
 [[ $(cat "${root}/log") == "${want}" ]] || fail "split: $(cat "${root}/log")"
 
-rm "${root}/log"
+rm "${root}/log" "${root}/flags"
 git checkout -q -b pair "${base}"
 change "the test" sh -c \
   'printf "def test_two(self):\n    assert value() == 2\n" >two_test.py'
@@ -170,6 +175,8 @@ change "the fix" sed -i 's/return 1/return 2/' lib.py
 HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
 want="first-parent ${base}"$'\n'"first-files two_test.py"
 [[ $(head -2 "${root}/log") == "${want}" ]] || fail "pair: $(cat "${root}/log")"
+grep -qx -- '--bazel_flag=--config=remote' "${root}/flags" \
+  || fail "the pair's test_first_tool ran its Bazel without --config=remote"
 
 # test_first_tool's refusal (3) refuses the range; any other failure is no
 # verdict (2); HEAD is put back either way (expect).
