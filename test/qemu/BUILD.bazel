@@ -1236,7 +1236,9 @@ qemu_test(
     name = "fault_selftest_test",
     disks = [("vdb", "ext4", "64M")],
     guest_script = "guest/fault_selftest.sh",
-    asan_mem = 512,  # ASan with RAM disks: peak 306 MiB
+    # ASan with RAM disks: peak 249 MiB on 2026-12-10; 512 could not unpack
+    # the initramfs (boot floor about 469 MiB).
+    asan_mem = 576,
     mem = 384,  # RAM disks (step 26.17): peak 176 MiB
     modules = ["dm_flakey"],
     ram_disks = True,
@@ -1500,7 +1502,9 @@ qemu_test_matrix(
         ("vdc", "ext4", "64M"),
     ],
     guest_script = "guest/fault_ace.sh",
-    asan_mem = 640,  # ASan with RAM disks: peak 389 MiB (xfs; ext4 and btrfs not run)
+    # ASan with RAM disks: peak 389 (btrfs), 433 (xfs), 515 (ext4) MiB on
+    # 2026-12-10; 704 made ext4 warn (150 MiB left).
+    asan_mem = 768,
     mem = 448,  # RAM disks (step 26.17): peak 194-252 MiB (xfs the most)
     modules = ["dm_flakey"],
     ram_disks = True,
@@ -2345,7 +2349,9 @@ qemu_test_matrix(
     # it scan 872 pages (the other two filesystems and four local runs had
     # none). At 320 MiB the coverage runs' lowest MemAvailable is 160 MiB.
     mem = 320,
-    asan_mem = ASAN_BIG_DCFS_MEM,
+    # ASan: peak 658 (xfs) to 682 (ext4) MiB on 2026-12-10, all with
+    # reclaim_scans=0; was 832, where CI peaked at 718 of 781.
+    asan_mem = 896,
     size = "medium",
     other_size = "medium",
     timeout = "moderate",
@@ -2562,7 +2568,9 @@ qemu_test_matrix(
     # plain 576 (xfs; ext4 and btrfs 512), ASan 768 (xfs; btrfs 576 reclaims),
     # UBSan between 640 and 704 (xfs). Plus one 64 MiB step.
     mem = 704,
-    asan_mem = 832,
+    # ASan: peak 480 (ext4) to 594 (xfs) MiB on 2026-12-10, all with
+    # reclaim_scans=0; was 832, where CI peaked at 623 of 781.
+    asan_mem = 896,
     size = "medium",
     other_size = "medium",  # 39 to 65 s four at a time (f304-sizing-2026-10-31.md)
     timeout = "moderate",
