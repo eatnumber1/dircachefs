@@ -310,8 +310,9 @@ TEST(CallerCapabilitiesTest, MountDcfsRefusesAChildUserNamespace) {
 }
 
 // A daemon without CAP_FSETID in its permitted set could not keep it for a
-// truncate, fallocate, copy_file_range or fallback write (backing.cc's
-// AsCallerKeepingCapFsetid) and would fail each with EPERM: mount.dcfs
+// truncate, fallocate, copy_file_range or fallback write, or for a chown by a
+// caller that holds it (backing.cc's AsCallerKeepingCapFsetid, the chown's by
+// way of AsCallerWithCapFsetidOf), and would fail each with EPERM: mount.dcfs
 // refuses to start instead.
 TEST(CallerCapabilitiesTest, MountDcfsRefusesADaemonWithoutCapFsetid) {
   ASSERT_OK_AND_ASSIGN(MountSpec spec, SpareMount("nofsetid"));

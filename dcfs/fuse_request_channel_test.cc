@@ -59,7 +59,7 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
-#include "dcfs/testonly/thread_without_cap_fsetid.h"
+#include "dcfs/testonly/thread_at_fsuid.h"
 #include "fuse_kernel.h"
 #include "fuse_lowlevel.h"
 #include "gmock/gmock.h"
@@ -396,11 +396,12 @@ TEST(FuseRequestChannelTest, ACallerInDcfssNamespaceIsNoNamespacedHolder) {
 
 // A thread whose effective set lacks CAP_FSETID has none, as its own uid.
 TEST(FuseRequestChannelTest, CallerWithoutCapFsetidInProcHasNone) {
-  testonly::ThreadWithoutCapFsetid thread;
+  testonly::ThreadAtFsuid thread(testonly::kThreadFsuid,
+                                 testonly::CapFsetid::kDropped);
   FakeChannel channel;
   channel.read_cap_fsetid = true;
   channel.request_pid = static_cast<uint32_t>(thread.tid());
-  channel.request_uid = 1000;
+  channel.request_uid = testonly::kThreadFsuid;
   channel.request_gid = 0;
   RunGetattr(channel);
   EXPECT_THAT(channel.cap_fsetid,

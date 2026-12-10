@@ -68,7 +68,7 @@ docs/plan/phases/12-formal-model-and-trace-validation.md 16
 docs/plan/phases/13-connected-backing-fds.md 2
 docs/plan/phases/14-identity-from-backing-fs.md 5
 docs/plan/phases/15-mount-dcfs-wrapper.md 17
-docs/plan/phases/17-xfstests-subset.md 15
+docs/plan/phases/17-xfstests-subset.md 14
 docs/plan/phases/20-statistics.md 1
 docs/plan/phases/22-cancellation.md 2
 docs/plan/phases/23-semantics-gaps.md 10

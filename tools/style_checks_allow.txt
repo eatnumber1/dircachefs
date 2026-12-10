@@ -73,7 +73,7 @@ dcfs/backing.cc|ResolveName|capturing_mutating_lambda|1
 dcfs/backing.cc|ResolveName|const_local_value|4
 dcfs/backing.cc|SetAttrFd|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/backing.cc|SetAttrFd|readability-function-cognitive-complexity|1
-dcfs/backing.cc|SetAttrFd|readability-implicit-bool-conversion|10
+dcfs/backing.cc|SetAttrFd|readability-implicit-bool-conversion|9
 dcfs/backing.cc|StaleOrUnreadable|const_local_value|1
 dcfs/backing.cc|StaleOrUnreadable|misc-no-recursion|1
 dcfs/backing.cc|StaleOrUnreadable|readability-function-cognitive-complexity|1
@@ -169,7 +169,7 @@ dcfs/dir_cache_fs.cc|DirCacheFS::Tmpfile|const_local_value|2
 dcfs/dir_cache_fs.cc|DirCacheFS::Write|misc-unused-parameters|1
 dcfs/dir_cache_fs.cc|ErrnoName|misc-include-cleaner|1
 dcfs/dir_cache_fs.cc|NoteBestEffort|const_local_value|1
-dcfs/dir_cache_fs.cc|XattrsChangedBySetattr|readability-implicit-bool-conversion|2
+dcfs/dir_cache_fs.cc|XattrsChangedBySetattr|readability-implicit-bool-conversion|1
 dcfs/dir_cache_fs.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|<file scope>|const_local_value|1
 dcfs/dir_cache_fs_test.cc|<file scope>|cppcoreguidelines-avoid-magic-numbers|5
@@ -307,7 +307,7 @@ dcfs/fuse_request_channel_test.cc|RunGetattr|bugprone-invalid-enum-default-initi
 dcfs/fuse_request_channel_test.cc|RunGetattr|const_local_value|1
 dcfs/fuse_request_channel_test.cc|TEST|bugprone-unchecked-optional-access|11
 dcfs/fuse_request_channel_test.cc|TEST|const_local_value|1
-dcfs/fuse_request_channel_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|6
+dcfs/fuse_request_channel_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|5
 dcfs/fuse_request_test.cc|TEST|const_local_value|1
 dcfs/fuse_request_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/instance_lock_test.cc|OpenCache|cppcoreguidelines-avoid-magic-numbers|1

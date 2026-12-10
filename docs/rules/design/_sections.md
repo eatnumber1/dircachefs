@@ -1568,13 +1568,21 @@ administrator, who can run the daemon in the callers' pid namespace. The
 unit tests forge requests with their own pid, so they read real groups
 and log nothing.
 
-Whether the caller holds `CAP_FSETID` is asked in one case only, a write
-of a file that carried `security.capability` (below), and `/proc` vouches
-for it only where the status file shows it with the request's uid as the
+Whether the caller holds `CAP_FSETID` is asked in three cases only, a
+write of a file that carried `security.capability`, a chown and a SETATTR
+that removes privilege (all below; the last two ask it of the caller's own
+user namespace, over the file's owner and group). `/proc` vouches for
+it only where the status file shows it with the request's uid as the
 filesystem uid (a kernel caller acting with overridden credentials, nfsd
-for a client, shows its own) and the task's `/proc/<pid>/ns/user` is
-dcfs's (`FuseRequest::CallerHasCapFsetid`, from the same read of the
-status file that gave the groups). The kernel's question is
+for a client, shows its own), from the same read of the status file
+that gave the groups, and then by the task's user namespace: for the
+init-namespace question (`FuseRequest::CallerHasCapFsetid`) its
+`/proc/<pid>/ns/user` is dcfs's; for the namespaced one
+(`FuseRequest::CallerHasNamespacedCapFsetidOver`) it is not dcfs's, and
+its `uid_map` and `gid_map` map the file's owner and group
+(`TaskMapsUidAndGid`: the kernel's
+kernel/capability.c:capable_wrt_inode_uidgid (Linux v7.3-rc7)). The
+kernel's question is
 `capable(CAP_FSETID)` in the init user namespace
 (`setattr_should_drop_suidgid`, fs/attr.c:75 (Linux v7.3-rc7)), and
 `/proc` shows a task's capabilities in its own namespace; dcfs's own is
@@ -1608,9 +1616,12 @@ nothing: the kernel has decided on the FUSE side, with the caller's real
 capabilities (the SETATTR that sets nothing before a write, fallocate or
 copy_file_range, and a truncate's `FATTR_KILL_SUIDGID`; below). A
 passthrough write reaches the backing file with the daemon's credentials,
-`CAP_FSETID` included, and removes nothing either. A daemon without `CAP_FSETID` in its permitted set
-would fail them with `EPERM` (the `capset`'s), so `mount.dcfs` refuses to
-start without it (`backing::RequireCapFsetid`, beside the root and user
+`CAP_FSETID` included, and removes nothing either. A chown by a caller
+that holds `CAP_FSETID` keeps it the same way (`AsCallerWithCapFsetidOf`
+calls `AsCallerKeepingCapFsetid`), so that the backing filesystem decides
+setgid as natively (below). A daemon without `CAP_FSETID` in its permitted
+set would fail those four calls, and such a chown, with `EPERM` (the
+`capset`'s), so `mount.dcfs` refuses to start without it (`backing::RequireCapFsetid`, beside the root and user
 namespace checks; `caller_capabilities_test`'s
 `MountDcfsRefusesADaemonWithoutCapFsetid`); a thread that dropped it later
 fails them so (`ATruncateFailsWhereTheDaemonLacksCapFsetid`). Phase 1 marks
@@ -1684,22 +1695,45 @@ kernel sends with it:
   `SuidgidClearedByWrite`, below), making no chmod where neither bit is
   set, as every truncate by such a caller carries the flag. A chown of a
   non-directory that changes its owner or group arrives with
-  `FATTR_KILL_SUIDGID` always (fs/fuse/dir.c:2231-2234 (Linux v7.3-rc7)),
-  a `chown(path, -1, -1)` without it; neither says anything of the
-  caller's capabilities, and the chown runs as the caller, so the backing
-  filesystem clears the bits by its own rule, with the capabilities
-  `AsCaller` leaves: `CAP_FSETID` for fsuid 0 and none for any other. So
-  root without `CAP_FSETID` keeps setgid on a chown of a file without
-  group execute whose group it is not in, where the native filesystem
-  clears it (`setattr_should_drop_sgid`; `setid_diff_chown.cc`'s
-  `sgid2b-sgid-nofsetid-chown*`): setgid without group execute grants nothing at
-  exec (`bprm_fill_uid` wants both, fs/exec.c (Linux v7.3-rc7)). And
-  a non-root caller that holds `CAP_FSETID` has a chown of a setgid file
-  without group execute outside its group decided as if it did not: it
-  loses setgid on its own file where the native filesystem keeps it (the
-  safe side), and its `chown(path, -1, -1)` of another's such file fails
-  with `EPERM` where the native one succeeds and changes nothing
-  (`setid_diff_chown.cc`'s `sgid2b-sgid-fsetid-chown*`). A write that
+  `FATTR_KILL_SUIDGID` always (fs/fuse/dir.c:fuse_do_setattr
+  (Linux v7.3-rc7)), a `chown(path, -1, -1)` without it; neither says
+  anything of the caller's capabilities. The chown runs as the caller, so
+  the backing filesystem clears the bits by its own rule, and with
+  `CAP_FSETID` in its effective set exactly when the caller holds it over
+  the file, in the init user namespace or in its own one that maps the
+  file's owner and group (`FuseRequest::CallerHasCapFsetid` or
+  `CallerHasNamespacedCapFsetidOver`, read into
+  `Credentials::cap_fsetid_for_chown` for a chown alone; backing.cc's
+  `AsCallerWithCapFsetidOf` raises a holder's for a nonzero fsuid and
+  lowers a non-holder's for fsuid 0 alone, as no other fsuid has it), so
+  `setattr_should_drop_sgid` decides as natively. Without
+  that, the chown would keep the capabilities `AsCaller` leaves,
+  `CAP_FSETID` for fsuid 0 and none for any other: root without it, or
+  root of a user namespace that does not map the file's group, would keep
+  setgid on a chown of a file without group execute whose group it is not
+  in (F1047), and a non-root holder's `chown(path, -1, -1)` of another's
+  such file would fail with `EPERM` (F1048). In `setid_diff` these chown
+  cases answer as natively: every `2666-nofsetid-chown*`,
+  `2666-userns-chown*`, `6666-nofsetid-chown*`, `6666-userns-chown*`,
+  `sgid2b-sgid-nofsetid-chown*` and `sgid2b-sgid-fsetid-chown*` case, a
+  writable hold and file capabilities included (those callers are uid 0,
+  the owner of the file, so their native chown succeeds; the `6666-*-chown-heldwrite*`
+  and `6666-*-chown-cap*` divergence rows their names match pin a native
+  `EPERM`, a non-owner's, so a divergence there would fail as a changed
+  row), and `2666-fsetid-chown-held`, `-cap`, `-cap-held` and
+  `-cap-heldwrite*`. Of the `2666-fsetid-chown*` cases only
+  `2666-fsetid-chown-heldwrite*` stays a divergence, of F1045
+  (`setid_diff_chown.cc`'s `kChownDivergences`).
+  `AChownKeepsSetgidExactlyWhereTheCallerHoldsCapFsetid` pins, on a
+  setgid file without group execute and with no open for writing: root
+  keeps setgid with `CAP_FSETID`, and loses it without, by
+  `chown(path, -1, -1)` and by a chown to the file's group alike, unless
+  it is in the file's group (pinned by `chown(path, -1, -1)` alone); a
+  non-root caller outside the group keeps it by
+  `chown(path, -1, -1)` of root's file with `CAP_FSETID` and fails with
+  `EPERM` without; and a holder still fails with `EPERM` on a file that
+  is setuid too. An
+  unverifiable caller is taken as lacking it, the safe side. A write that
   does not go through passthrough is served by `WriteFile`, which keeps
   `CAP_FSETID` as the fallocate does:
   the kernel sent its removal first (below), and the

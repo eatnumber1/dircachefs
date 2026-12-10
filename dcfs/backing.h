@@ -641,7 +641,8 @@ absl::StatusOr<std::vector<gid_t>> GetGroups();
 
 // OK if `program` may keep CAP_FSETID for a caller (WriteFile, FallocateFd,
 // CopyFileRangeFd and SetAttr's truncate raise it again from the permitted
-// set): it is in this thread's permitted set. Otherwise FAILED_PRECONDITION,
+// set, and SetAttr's chown raises it for a caller that holds it): it is in
+// this thread's permitted set. Otherwise FAILED_PRECONDITION,
 // for the startup to refuse with, rather than an EPERM for each of those
 // calls.
 absl::Status RequireCapFsetid(std::string_view program);
@@ -743,16 +744,21 @@ absl::Status FinishRun(Context &ctx);
 // only ever valid for a regular file -- EISDIR/EINVAL otherwise, as the
 // kernel itself would report.
 //
-// Credentials: the chown, the utimes and the ftruncate run as `caller`, the
-// ftruncate keeping CAP_FSETID, through a descriptor reopened as root; the
-// chmod runs as root (docs/design.md, "Caller credentials", "Run as the
-// caller" and "Stay root").
+// Credentials: the chown, the utimes and the ftruncate run as `caller`; the
+// ftruncate keeps CAP_FSETID, through a descriptor reopened as root, and the
+// chown has CAP_FSETID exactly where `caller.cap_fsetid_for_chown` says the
+// caller holds it; the chmod runs as root (docs/design.md, "Caller
+// credentials", "Run as the caller" and "Stay root").
 absl::Status SetAttr(Context &ctx, const Credentials &caller, InodeId id,
                      const struct stat &attr, int to_set);
 
 // Whether a SETATTR's `to_set` asks for nothing but (perhaps) the ctime,
 // which cannot be set: what a chown(path, -1, -1) sends.
 bool SetsNothing(int to_set);
+
+// Whether SetAttr runs a chown for a SETATTR's `to_set`: one of the owner or
+// the group, or the chown(path, -1, -1) of one that sets nothing.
+bool RunsAChown(int to_set);
 
 }  // namespace dcfs::backing
 

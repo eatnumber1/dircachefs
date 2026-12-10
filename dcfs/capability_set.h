@@ -27,6 +27,7 @@ class CapabilitySet {
   // which is below 64.
   constexpr bool Has(int cap) const { return ((bits_ >> cap) & 1) != 0; }
   constexpr void Add(int cap) { bits_ |= uint64_t{1} << cap; }
+  constexpr void Remove(int cap) { bits_ &= ~(uint64_t{1} << cap); }
 
  private:
   uint64_t bits_ = 0;

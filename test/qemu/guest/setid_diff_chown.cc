@@ -12,7 +12,7 @@ namespace {
 // row pins the exact answers of the divergence, so a changed one fails as
 // well as a vanished one. docs/design.md, "Caller credentials", "Setuid and
 // setgid on writes" describes them; none is an approval of a price: each is
-// a finding under its row id (F1045 to F1048, docs/plan/followups/).
+// a finding under its row id (F1045 and F1046, docs/plan/followups/).
 constexpr Divergence kChownDivergences[] = {
     {.pattern = "4666-root-chown-cap-heldwrite-chmodheld*",
      .native = "ok 0:2000 666 -",
@@ -189,13 +189,6 @@ constexpr Divergence kChownDivergences[] = {
                "that write would, where the native file system refuses the "
                "chown with EPERM",
      .approval = "finding, F1045"},
-    {.pattern = "sgid2b-sgid-nofsetid-chown*",
-     .native = "ok 0:2000 666 -",
-     .dcfs = "ok 0:2000 2666 -",
-     .reason = "root without CAP_FSETID keeps setgid on a chown of a file "
-               "without group execute whose group it is not in, where the "
-               "native file system clears it",
-     .approval = "finding, F1047"},
     {.pattern = "6666-root-chown-heldwrite*",
      .native = "ok 0:2000 2666 -",
      .dcfs = "ok 0:2000 666 -",
@@ -204,15 +197,6 @@ constexpr Divergence kChownDivergences[] = {
                "taken for a write's removal and clears setgid, where root's "
                "CAP_FSETID keeps it natively",
      .approval = "finding, F1045"},
-    {.pattern = "sgid2b-sgid-fsetid-chown*",
-     .native = "ok 0:2000 2666 -",
-     .dcfs = "EPERM 0:2000 2666 -",
-     .reason = "the chown decides setgid as if the caller lacked "
-               "CAP_FSETID unless it is root: dcfs refuses it with EPERM "
-               "and changes nothing, where the native file system "
-               "succeeds (chown(path, -1, -1) by a "
-               "non-root CAP_FSETID holder of a file root owns)",
-     .approval = "finding, F1048"},
     {.pattern = "2776-*-chown-heldwrite*",
      .native = "EPERM 0:2000 2776 -",
      .dcfs = "ok 0:2000 776 -",
@@ -260,45 +244,6 @@ constexpr Divergence kChownDivergences[] = {
                "setattr_prepare's owner check, so the REMOVEXATTR comes "
                "before the EPERM",
      .approval = "finding, F1046"},
-    {.pattern = "2666-nofsetid-chown*",
-     .native = "ok 0:2000 666 -",
-     .dcfs = "ok 0:2000 2666 -",
-     .reason = "root without CAP_FSETID keeps setgid on a chown of a file "
-               "without group execute whose group it is not in, where the "
-               "native file system clears it",
-     .approval = "finding, F1047"},
-    {.pattern = "6666-nofsetid-chown*",
-     .native = "ok 0:2000 666 -",
-     .dcfs = "ok 0:2000 2666 -",
-     .reason = "root without CAP_FSETID keeps setgid on a chown of a file "
-               "without group execute whose group it is not in, where the "
-               "native file system clears it",
-     .approval = "finding, F1047"},
-    {.pattern = "2666-fsetid-chown*",
-     .native = "ok 0:2000 2666 -",
-     .dcfs = "EPERM 0:2000 2666 -",
-     .reason = "the chown decides setgid as if the caller lacked "
-               "CAP_FSETID unless it is root: dcfs refuses it with EPERM "
-               "and changes nothing, where the native file system "
-               "succeeds (chown(path, -1, -1) by a "
-               "non-root CAP_FSETID holder of a file root owns)",
-     .approval = "finding, F1048"},
-    {.pattern = "2666-userns-chown*",
-     .native = "ok 0:2000 666 -",
-     .dcfs = "ok 0:2000 2666 -",
-     .reason = "the caller is root of a user namespace that does not map "
-               "the file's group, so the native chown clears setgid; dcfs "
-               "runs the chown with its own CAP_FSETID, over the file, and "
-               "keeps it",
-     .approval = "finding, F1047"},
-    {.pattern = "6666-userns-chown*",
-     .native = "ok 0:2000 666 -",
-     .dcfs = "ok 0:2000 2666 -",
-     .reason = "the caller is root of a user namespace that does not map "
-               "the file's group, so the native chown clears setgid; dcfs "
-               "runs the chown with its own CAP_FSETID, over the file, and "
-               "keeps it",
-     .approval = "finding, F1047"},
     {.pattern = "2776-*-chown-cap*",
      .native = "EPERM 0:2000 2776 "
                "security.capability=0000000200200000000000000000000000000000",

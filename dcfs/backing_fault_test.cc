@@ -22,6 +22,7 @@
 #include <linux/capability.h>
 #include <linux/limits.h>
 #include <linux/stat.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 
 #include <algorithm>
@@ -45,6 +46,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/backing.h"
+#include "dcfs/backing_door.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
 #include "dcfs/credentials.h"
@@ -56,6 +58,7 @@
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/trace_recorder.h"
@@ -73,6 +76,7 @@ using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::Field;
 using ::testing::HasSubstr;
+using ::testing::Not;
 using ::testing::Optional;
 
 // The dummy a poisoned birth time holds (btime design note, section 0):
@@ -123,9 +127,12 @@ struct FaultState {
   std::optional<uint64_t> fake_statx_size;
 
   // capget: if nonzero, fails every call with this errno, as an LSM's
-  // security_capget can (kernel/capability.c:123 (Linux v7.3-rc7); SELinux's
-  // PROCESS__GETCAP check, security/selinux/hooks.c:2179).
+  // security_capget can (kernel/capability.c:cap_get_target_pid (Linux
+  // v7.3-rc7); SELinux's PROCESS__GETCAP check,
+  // security/selinux/hooks.c:selinux_capget), after the first
+  // `capget_calls_before_errno` calls, which succeed.
   int capget_errno = 0;
+  int capget_calls_before_errno = 0;
 
   // getgroups: if set, the call after the first (the read that follows the
   // count) fails with EINVAL, as the kernel's does when the list has grown
@@ -261,7 +268,12 @@ int __wrap_getgroups(int size, gid_t *list) {
 int __real_capget(cap_user_header_t header, cap_user_data_t data);
 
 int __wrap_capget(cap_user_header_t header, cap_user_data_t data) {
-  if (int err = dcfs::GetFaultState().capget_errno; err != 0) {
+  dcfs::FaultState &st = dcfs::GetFaultState();
+  if (st.capget_calls_before_errno > 0) {
+    --st.capget_calls_before_errno;
+    return __real_capget(header, data);
+  }
+  if (int err = st.capget_errno; err != 0) {
     errno = err;
     return -1;
   }
@@ -450,6 +462,102 @@ TEST_F(BackingFaultTest, TheCapFsetidCheckFailsWhereCapgetFails) {
   absl::Status checked = backing::RequireCapFsetid("dcfs");
   GetFaultState().capget_errno = 0;
   EXPECT_EQ(StatusToErrno(checked), EACCES) << checked;
+}
+
+// A chown by a caller other than root that lacks CAP_FSETID
+// (Credentials::cap_fsetid_for_chown false) runs without it by the switch of
+// its fsuid alone (security/commoncap.c:cap_task_fix_setuid (Linux
+// v7.3-rc7)): it reads no capabilities, so it succeeds where capget(2)
+// fails.
+TEST_F(BackingFaultTest, ANonRootChownWithoutCapFsetidReadsNoCapabilities) {
+  // chosen: any id but 0.
+  constexpr uid_t kNonRoot = 1000;
+  GetFaultState().capget_errno = EACCES;
+  absl::Status chowned = backing::SetAttrFd(
+      Credentials{.uid = kNonRoot, .gid = kNonRoot, .groups = {}}, file_fd_,
+      /*attr=*/{}, /*to_set=*/0);
+  GetFaultState().capget_errno = 0;
+  EXPECT_THAT(chowned, IsOk());
+}
+
+// A chown by a caller other than root that holds CAP_FSETID raises it after
+// the switch of its fsuid took it away, which reads the capabilities first:
+// where capget(2) fails, the chown fails with its errno.
+TEST_F(BackingFaultTest, ANonRootChownWithCapFsetidFailsWhereCapgetFails) {
+  // chosen: any id but 0.
+  constexpr uid_t kNonRoot = 1000;
+  GetFaultState().capget_errno = EACCES;
+  absl::Status chowned =
+      backing::SetAttrFd(Credentials{.uid = kNonRoot,
+                                     .gid = kNonRoot,
+                                     .groups = {},
+                                     .cap_fsetid_for_chown = true},
+                         file_fd_, /*attr=*/{}, /*to_set=*/0);
+  GetFaultState().capget_errno = 0;
+  EXPECT_EQ(StatusToErrno(chowned), EACCES) << chowned;
+}
+
+// The group a MakeSetgidOutsideRootsGroups file has: not root's, which the
+// callers below run as with no supplementary group. chosen: any gid but 0.
+constexpr gid_t kOtherGroup = 2000;
+
+// The permission bits of a MakeSetgidOutsideRootsGroups file besides
+// setgid: read and write for all, no execute (group execute would clear
+// setgid on any chown). chosen: 0666.
+constexpr mode_t kReadWriteForAll =
+    S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH;
+
+// The fixture's file as setgid without group execute, of group kOtherGroup:
+// a chown by root without CAP_FSETID clears setgid from it
+// (fs/attr.c:setattr_should_drop_sgid (Linux v7.3-rc7)).
+absl::Status MakeSetgidOutsideRootsGroups(const FileDescriptor &fd) {
+  RETURN_IF_ERROR(backing::Fchownat(fd, "", 0, kOtherGroup, AT_EMPTY_PATH));
+  return backing::Fchmod(fd, S_ISGID | kReadWriteForAll);
+}
+
+// Root without CAP_FSETID chowns with the capability out of the effective
+// set, which it reads first: where capget(2) fails, the chown fails with its
+// errno, makes no backing syscall, and leaves the door open.
+TEST_F(BackingFaultTest, ARootChownWithoutCapFsetidFailsWhereCapgetFails) {
+  ASSERT_THAT(MakeSetgidOutsideRootsGroups(file_fd_), IsOk());
+  GetFaultState().capget_errno = EACCES;
+  absl::Status chowned =
+      backing::SetAttrFd(Credentials{.uid = 0, .gid = 0, .groups = {}},
+                         file_fd_, /*attr=*/{}, /*to_set=*/0);
+  GetFaultState().capget_errno = 0;
+  EXPECT_EQ(StatusToErrno(chowned), EACCES) << chowned;
+  ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstat(file_fd_));
+  EXPECT_EQ(st.st_mode & ALLPERMS, S_ISGID | kReadWriteForAll);
+  EXPECT_THAT(BackingDoor(), IsOk());
+}
+
+// After that chown, CAP_FSETID goes back into the effective set; where it
+// cannot (capget(2) fails for the raise, after the lowering read), the
+// thread would go on as root without it, so the door is poisoned. In a
+// forked child, because a poisoned door stays poisoned for the rest of its
+// process.
+TEST_F(BackingFaultTest, ARootChownThatCannotRaiseCapFsetidAgainPoisons) {
+  ASSERT_THAT(MakeSetgidOutsideRootsGroups(file_fd_), IsOk());
+  ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
+  if (child == 0) {
+    GetFaultState().capget_errno = EACCES;
+    // The lowering's read.
+    GetFaultState().capget_calls_before_errno = 1;
+    absl::Status chowned =
+        backing::SetAttrFd(Credentials{.uid = 0, .gid = 0, .groups = {}},
+                           file_fd_, /*attr=*/{}, /*to_set=*/0);
+    EXPECT_THAT(chowned, IsOk());
+    EXPECT_THAT(BackingDoor(), Not(IsOk()));
+    syscalls::_exit(HasFailure() ? 1 : 0);
+  }
+  int wait_status = -1;
+  ASSERT_THAT(syscalls::waitpid(child, &wait_status, 0), IsOkAndHolds(child));
+  // 0: exited with status 0, every check passed (the child reports any
+  // other).
+  EXPECT_EQ(wait_status, 0);
+  ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstat(file_fd_));
+  EXPECT_EQ(st.st_mode & ALLPERMS, kReadWriteForAll);
+  EXPECT_THAT(BackingDoor(), IsOk());
 }
 
 // --- The birth time a statx reports (the btime design note's fault tests) ---

@@ -16,7 +16,7 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/thread_without_cap_fsetid.h"
+#include "dcfs/testonly/thread_at_fsuid.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -95,13 +95,14 @@ TEST(ProcStatusTest, ReadsThisProcess) {
 }
 
 // A filesystem uid other than 0 drops the filesystem capabilities, CAP_FSETID
-// among them, from the effective set (cap_task_fix_setuid,
-// security/commoncap.c:1179-1183 (Linux v7.3-rc7)), and /proc shows both,
-// for another thread of this process.
+// among them, from the effective set (security/commoncap.c:cap_task_fix_setuid
+// (Linux v7.3-rc7)), and /proc shows both, for another thread of this
+// process.
 TEST(ProcStatusTest, ReadsAThreadThatDroppedCapFsetid) {
-  testonly::ThreadWithoutCapFsetid thread;
+  testonly::ThreadAtFsuid thread(testonly::kThreadFsuid,
+                                 testonly::CapFsetid::kDropped);
   ASSERT_OK_AND_ASSIGN(ProcCredentials read, ReadProcCredentials(thread.tid()));
-  EXPECT_EQ(read.fsuid, 1000u);
+  EXPECT_EQ(read.fsuid, testonly::kThreadFsuid);
   EXPECT_FALSE(read.cap_effective.Has(CAP_FSETID));
   EXPECT_THAT(SharesMyUserNamespace(thread.tid()), IsOkAndHolds(true));
 }

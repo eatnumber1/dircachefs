@@ -128,7 +128,7 @@
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/invariant_checker.h"
 #include "dcfs/testonly/observers.h"
-#include "dcfs/testonly/thread_without_cap_fsetid.h"
+#include "dcfs/testonly/thread_at_fsuid.h"
 #include "dcfs/testonly/trace_recorder.h"
 #include "fuse_kernel.h"
 #include "fuse_lowlevel.h"
@@ -7779,7 +7779,8 @@ TEST_F(DirCacheFSTest,
     gid_t gid;
     std::vector<gid_t> groups;
     mode_t want;
-    // The request comes from a thread without CAP_FSETID, fsuid 1000.
+    // The request comes from a thread without CAP_FSETID, at fsuid `uid`, so
+    // that /proc vouches for its absence.
     bool without_cap_fsetid = false;
     // The file carries security.capability, which a REMOVEXATTR from the
     // same caller takes away first.
@@ -7925,8 +7926,11 @@ TEST_F(DirCacheFSTest,
     {
       auto restore_groups = WithThreadGroups(c.groups);
       // Started here, the thread has this thread's groups.
-      std::optional<testonly::ThreadWithoutCapFsetid> thread;
-      if (c.without_cap_fsetid) request_pid_ = thread.emplace().tid();
+      std::optional<testonly::ThreadAtFsuid> thread;
+      if (c.without_cap_fsetid) {
+        request_pid_ =
+            thread.emplace(c.uid, testonly::CapFsetid::kDropped).tid();
+      }
       if (c.capability) {
         EXPECT_EQ(Removexattr(f, "security.capability", c.uid, c.gid).error, 0);
       }
@@ -7973,6 +7977,155 @@ TEST_F(DirCacheFSTest, EmptySetattrOfAFileNotOpenForWritingIsTheCallersChown) {
   EXPECT_EQ(SetNothing(own, 1000, 1000).error, 0);
   ASSERT_OK_AND_ASSIGN(st, backing::Fstatat(DirFd::Cwd(), Path("own")));
   EXPECT_EQ(st.st_mode & 07777, 0666u);
+}
+
+// A chown, of the owner or group or of neither (chown(path, -1, -1)), keeps
+// setgid on a file without group execute whose group its caller is outside
+// exactly where the caller holds CAP_FSETID, whatever its uid, as natively
+// (fs/attr.c:setattr_should_drop_sgid (Linux v7.3-rc7)): root without
+// it loses the bit (F1047), and a non-root holder's chown(path, -1, -1) of
+// root's file succeeds and keeps it (F1048), where the backing filesystem,
+// deciding by the capabilities of the fsuid, would keep it for root and
+// refuse the non-root holder with EPERM. A holder still may not clear setuid
+// from another's file (that needs CAP_FOWNER).
+TEST_F(DirCacheFSTest, AChownKeepsSetgidExactlyWhereTheCallerHoldsCapFsetid) {
+  // Read and write for all, no execute.
+  constexpr mode_t kRw =
+      S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH;
+  // A caller other than root, and a group outside the files' (root's, 0):
+  // the gid most requests carry for their caller, and the supplementary group
+  // of the test's thread (WithThreadGroups below), which each ThreadAtFsuid
+  // started from it inherits. chosen: kThreadFsuid's id.
+  constexpr uid_t kUser = testonly::kThreadFsuid;
+  constexpr gid_t kGroup = testonly::kThreadFsuid;
+  enum class Thread { kThisProcess, kWithoutCapFsetid, kWithCapFsetid };
+  struct Case {
+    std::string name;
+    mode_t mode;
+    // The ids the request carries for its caller.
+    uid_t caller_uid;
+    gid_t caller_gid;
+    // FATTR_GID to chown the file to its own group, 0 for chown(path, -1,
+    // -1).
+    uint32_t valid;
+    // Where the request comes from: this process (root, every capability), or
+    // a thread at fsuid `caller_uid`, so that /proc vouches for it, that lacks
+    // or holds CAP_FSETID.
+    Thread thread;
+    int error;
+    mode_t want;
+  };
+  Case cases[] = {
+      {.name = "root",
+       .mode = S_ISGID | kRw,
+       .caller_uid = 0,
+       .caller_gid = kGroup,
+       .valid = 0,
+       .thread = Thread::kThisProcess,
+       .error = 0,
+       .want = S_ISGID | kRw},
+      {.name = "root_gid",
+       .mode = S_ISGID | kRw,
+       .caller_uid = 0,
+       .caller_gid = kGroup,
+       .valid = FATTR_GID,
+       .thread = Thread::kThisProcess,
+       .error = 0,
+       .want = S_ISGID | kRw},
+      {.name = "root_without_cap_fsetid",
+       .mode = S_ISGID | kRw,
+       .caller_uid = 0,
+       .caller_gid = kGroup,
+       .valid = 0,
+       .thread = Thread::kWithoutCapFsetid,
+       .error = 0,
+       .want = kRw},
+      {.name = "root_without_cap_fsetid_gid",
+       .mode = S_ISGID | kRw,
+       .caller_uid = 0,
+       .caller_gid = kGroup,
+       .valid = FATTR_GID,
+       .thread = Thread::kWithoutCapFsetid,
+       .error = 0,
+       .want = kRw},
+      {.name = "root_without_cap_fsetid_member",
+       .mode = S_ISGID | kRw,
+       .caller_uid = 0,
+       .caller_gid = 0,
+       .valid = 0,
+       .thread = Thread::kWithoutCapFsetid,
+       .error = 0,
+       .want = S_ISGID | kRw},
+      {.name = "root_gx",
+       .mode = S_ISGID | kRw | S_IXGRP,
+       .caller_uid = 0,
+       .caller_gid = kGroup,
+       .valid = 0,
+       .thread = Thread::kThisProcess,
+       .error = 0,
+       .want = kRw | S_IXGRP},
+      {.name = "outside_with_cap_fsetid",
+       .mode = S_ISGID | kRw,
+       .caller_uid = kUser,
+       .caller_gid = kGroup,
+       .valid = 0,
+       .thread = Thread::kWithCapFsetid,
+       .error = 0,
+       .want = S_ISGID | kRw},
+      {.name = "outside_without_cap_fsetid",
+       .mode = S_ISGID | kRw,
+       .caller_uid = kUser,
+       .caller_gid = kGroup,
+       .valid = 0,
+       .thread = Thread::kWithoutCapFsetid,
+       .error = -EPERM,
+       .want = S_ISGID | kRw},
+      {.name = "outside_with_cap_fsetid_suid",
+       .mode = S_ISUID | S_ISGID | kRw,
+       .caller_uid = kUser,
+       .caller_gid = kGroup,
+       .valid = 0,
+       .thread = Thread::kWithCapFsetid,
+       .error = -EPERM,
+       .want = S_ISUID | S_ISGID | kRw},
+  };
+  for (const Case &c : cases) {
+    WriteFile(Path(c.name), "data");
+    CHECK_OK(backing::Fchmodat(DirFd::Cwd(), Path(c.name), c.mode, 0));
+  }
+  auto restore_groups = WithThreadGroups({kGroup});
+  Start();
+  for (const Case &c : cases) {
+    SCOPED_TRACE(c.name);
+    ASSERT_OK_AND_ASSIGN(InodeId f, Id(c.name));
+    // Started here, a thread has this thread's groups.
+    std::optional<testonly::ThreadAtFsuid> thread;
+    if (c.thread == Thread::kWithoutCapFsetid) {
+      request_pid_ =
+          thread.emplace(c.caller_uid, testonly::CapFsetid::kDropped).tid();
+    } else if (c.thread == Thread::kWithCapFsetid) {
+      request_pid_ =
+          thread.emplace(c.caller_uid, testonly::CapFsetid::kRaised).tid();
+    }
+    struct fuse_setattr_in in = {};
+    // The kernel sends a chown of the owner or group with FATTR_KILL_SUIDGID
+    // (fs/fuse/dir.c:fuse_do_setattr (Linux v7.3-rc7)).
+    in.valid = c.valid == 0 ? 0 : c.valid | FATTR_KILL_SUIDGID;
+    in.gid = 0;
+    std::string body;
+    AppendBytes(body, in);
+    EXPECT_EQ(Send(FUSE_SETATTR, static_cast<uint64_t>(f), body, c.caller_uid,
+                   c.caller_gid)
+                  .error,
+              c.error);
+    request_pid_.reset();
+    ASSERT_OK_AND_ASSIGN(struct stat st,
+                         backing::Fstatat(DirFd::Cwd(), Path(c.name)));
+    EXPECT_EQ(st.st_mode & ALLPERMS, c.want);
+    auto [ga, attr] = Getattr(f);
+    ASSERT_EQ(ga.error, 0);
+    EXPECT_EQ(attr.mode & ALLPERMS, c.want);
+  }
 }
 
 // Only a REMOVEXATTR of security.capability right before it, while the file

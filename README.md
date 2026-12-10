@@ -70,9 +70,9 @@ The repository carries forward the history of a 2023 experiment called
   It also refuses to run without `CAP_FSETID` in its permitted set: it
   keeps that capability for every truncate, fallocate and copy_file_range
   it makes for a caller (and for a write it serves itself, without FUSE
-  passthrough, on the fallback path), so that the
-  kernel's decision on what they clear of setuid and setgid is the only
-  one.
+  passthrough, on the fallback path), and for a chown by a caller that
+  holds it, so that the kernel's decision on what they clear of setuid
+  and setgid is the only one.
   `CAP_SYS_PTRACE` is not needed (Docker's default set lacks it): without
   it, a write by root (or another process holding `CAP_FSETID`) to a
   setuid or setgid file with file capabilities clears the bits where the
@@ -1280,10 +1280,14 @@ recovery protocol, concurrency, and the test strategy.
   (plan phase 15). The paths given on the command line (SOURCE, the
   mount point, `dcfs.cache_db`) are not escaped in startup messages yet.
 - **Setuid and setgid bits on writes follow the backing filesystem, with
-  some gaps.** A write, fallocate, copy_file_range or truncate through
-  dcfs clears setuid and setgid as the backing filesystem would for the
-  writer, by its `CAP_FSETID` as the kernel sees it: root without it loses
-  the bits, and a non-root process that holds it keeps them. The gaps:
+  some gaps.** A write, fallocate, copy_file_range, truncate or chown
+  through dcfs clears setuid and setgid as the backing filesystem would
+  for the caller, by its `CAP_FSETID` as the kernel sees it: on a write,
+  fallocate, copy_file_range or truncate, root without it loses the bits,
+  and a non-root process that holds it keeps them. A chown clears setuid
+  from anyone, and setgid where the file is group-executable; it keeps
+  setgid on another file exactly where the caller holds `CAP_FSETID` or
+  is in the file's group. The gaps:
   while a setuid or setgid file is open for writing, `chown(path, -1, -1)`
   by someone who does not own it succeeds and clears the bits, where the
   backing filesystem refuses it with `EPERM`, and root's clears setgid
@@ -1296,19 +1300,18 @@ recovery protocol, concurrency, and the test strategy.
   writable open, a non-owner's `chown(path, -1, -1)` of a
   setuid or setgid file with file capabilities removes the capabilities
   and then fails with `EPERM`; the backing filesystem fails it before it
-  touches them. A chown decides setgid as if the caller lacked
-  `CAP_FSETID` unless it is root: a non-root holder loses setgid of a file
-  without group execute outside its group (its `chown(path, -1, -1)` of
-  another's such file fails with `EPERM`), and root without it keeps
-  that setgid, both where the backing filesystem does the opposite. A
-  process holding `CAP_FSETID` only in a user namespace of its own that
-  maps the file's owner and group loses setgid on a truncate (and on a
-  write of a file that is setuid too) where the backing filesystem keeps
-  it. And for a file with file capabilities, a writer that dcfs cannot confirm
-  from `/proc` holds `CAP_FSETID` (a process outside dcfs's pid
-  namespace, a kernel service such as nfsd writing for a client, or, with
-  dcfs running without `CAP_SYS_PTRACE`, root) loses the bits even where
-  the backing filesystem would keep them. dcfs needs a kernel with
+  touches them. While a setgid file without group execute is open for
+  writing, a `CAP_FSETID` holder's `chown(path, -1, -1)` of it clears
+  setgid where the backing filesystem keeps it: a `chown(path, -1, -1)`
+  of a file held open for writing is still taken for a write's removal.
+  And a caller that dcfs cannot confirm from `/proc` holds `CAP_FSETID`
+  (a process outside dcfs's pid namespace, a kernel service such as nfsd
+  acting for a client, or, with dcfs running without `CAP_SYS_PTRACE`,
+  root) is taken to lack it: writing a file with file capabilities, it
+  loses the bits even where the backing filesystem would keep them, and
+  as root, its chown of a setgid file without group execute, outside the
+  file's group, clears setgid where the backing filesystem would keep it.
+  dcfs needs a kernel with
   `FUSE_CAP_HANDLE_KILLPRIV_V2` (Linux 5.11 and later) and refuses to
   mount without it (`docs/design.md`, "Caller credentials").
 - **A backing filesystem that stops taking writes holds the whole daemon.**

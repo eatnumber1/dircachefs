@@ -817,6 +817,36 @@ TEST(SetidFactsTest, ANonOwnersChownOfNothingOfASetidFileFails) {
   }
 }
 
+// A caller at bob's filesystem ids that raised CAP_FSETID back into its
+// effective set after the switch, as dcfs's backing thread does for a chown
+// by a holder (dcfs/backing.cc:AsCallerKeepingCapFsetid), may
+// chown(path, -1, -1) root's setgid file outside its group, and setgid stays:
+// fs/attr.c:setattr_should_drop_sgid asks
+// kernel/capability.c:capable_wrt_inode_uidgid for CAP_FSETID, of the
+// effective set (Linux v7.3-rc7), so there is no mode change for the owner
+// check to refuse. Without the raise the same chown fails
+// (ANonOwnersChownOfNothingOfASetidFileFails).
+TEST(SetidFactsTest, AChownOfNothingAtBobsFsuidWithCapFsetidKeepsSetgid) {
+  std::string path = Path(Native(), "chown-bob-fsetid-2666");
+  ASSERT_THAT(MakeFile(path, 0, 2000, 02666), IsOk());
+  EXPECT_EQ(
+      ResultAs(
+          [&]() -> absl::Status {
+            std::vector<gid_t> groups = {kBobGid};
+            RETURN_IF_ERROR(syscalls::setfsgid(kBobGid));
+            RETURN_IF_ERROR(syscalls::setgroups(groups));
+            RETURN_IF_ERROR(syscalls::setfsuid(kBobUid));
+            ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
+            sets.effective.Add(CAP_FSETID);
+            RETURN_IF_ERROR(syscalls::capset(sets));
+            return backing::Fchownat(DirFd::Cwd(), path, static_cast<uid_t>(-1),
+                                     static_cast<gid_t>(-1), 0);
+          },
+          std::nullopt),
+      "ok");
+  EXPECT_EQ(Mode(path), "2666");
+}
+
 // A chmod that changes setuid and setgid alone leaves the access ACL as it
 // was, byte for byte: dcfs's KILL_PRIV chmod does not mark it unknown.
 TEST(SetidFactsTest, AChmodOfTheSetidBitsAloneLeavesTheAccessAclAsItWas) {

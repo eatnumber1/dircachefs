@@ -13,8 +13,8 @@
 # FORMAT: path count
 README.md 9
 bench/dm_delay.cc 4
-dcfs/backing.cc 12
-dcfs/backing_fault_test.cc 3
+dcfs/backing.cc 10
+dcfs/backing_fault_test.cc 1
 dcfs/backing_test.cc 4
 dcfs/capability_set.h 1
 dcfs/credentials.h 1
@@ -32,13 +32,12 @@ dcfs/metadata_cache_test.cc 2
 dcfs/mount_dcfs.cc 3
 dcfs/proc_status.cc 1
 dcfs/proc_status.h 5
-dcfs/proc_status_test.cc 2
+dcfs/proc_status_test.cc 1
 dcfs/sqlite.cc 2
 dcfs/syscalls.h 2
 dcfs/syscalls_test.cc 3
 dcfs/testonly/backing_fixture.h 2
 dcfs/testonly/hypervisor.h 1
-dcfs/testonly/thread_without_cap_fsetid.h 1
 docs/plan/efforts/durability/d3-audit.md 20
 docs/plan/history.md 2
 docs/plan/log.md 10
@@ -65,7 +64,7 @@ docs/plan/phases/22-cancellation.md 1
 docs/plan/phases/23-semantics-gaps.md 9
 docs/plan/phases/25-style-convergence.md 15
 docs/plan/phases/26-bumpers.md 4
-docs/rules/design/_sections.md 34
+docs/rules/design/_sections.md 33
 docs/rules/design/behave-like-backing.md 6
 docs/rules/design/bounded-memory.md 2
 docs/rules/design/design-cancellation.md 1

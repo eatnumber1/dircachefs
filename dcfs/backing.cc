@@ -267,17 +267,19 @@ absl::Status FutimensOPath(const FileDescriptor &fd,
 // kernel removes from the effective set while fsuid is not 0 (together
 // with every other filesystem capability: CAP_CHOWN, CAP_DAC_OVERRIDE,
 // CAP_FOWNER, CAP_FSETID, CAP_LINUX_IMMUTABLE, CAP_MAC_OVERRIDE, CAP_MKNOD;
-// cap_task_fix_setuid, security/commoncap.c:1179-1188 (Linux v7.3-rc7);
+// security/commoncap.c:cap_task_fix_setuid (Linux v7.3-rc7);
 // AsCallerKeepingCapFsetid raises CAP_FSETID again for the calls whose
-// removal of setuid and setgid the kernel has already decided), and
-// restores when it returns to 0. Reaching the
-// object is dcfs's own business (identity-checked by OpenNode); what the
-// caller may do to it is the kernel's, and default_permissions has the
-// kernel check that on the FUSE side too before the request is even sent.
-// Capabilities outside that set (CAP_SYS_ADMIN, CAP_SETFCAP, ...) stay:
-// the kernel has already checked the real caller for those on the FUSE
-// side (trusted.*/security.* xattrs), and the kernel's own killpriv
-// removal of security.capability, sent as the caller, needs CAP_SETFCAP.
+// removal of setuid and setgid the kernel has already decided, and
+// AsCallerWithCapFsetidOf leaves it in the running thread's effective set
+// for a chown exactly when the caller holds it), and restores when it returns
+// to 0. Reaching the object is dcfs's own business (identity-checked by
+// OpenNode); what the caller may do to it is the kernel's, and
+// default_permissions has the kernel check that on the FUSE side too before the
+// request is even sent. Capabilities outside that set (CAP_SYS_ADMIN,
+// CAP_SETFCAP, ...) stay: the kernel has already checked the real caller for
+// those on the FUSE side (trusted.*/security.* xattrs), and the kernel's own
+// killpriv removal of security.capability, sent as the caller, needs
+// CAP_SETFCAP.
 //
 // The switch is per thread: setfsuid/setfsgid are, and so is the raw
 // setgroups system call (glibc's setgroups() is not: it signals every
@@ -347,10 +349,12 @@ std::invoke_result_t<Op> AsCaller(const Credentials &caller, Op &&op) {
 }
 
 // Puts CAP_FSETID back into the calling thread's effective set, from its
-// permitted set, after a switch to a nonzero fsuid took it away; switching
-// back to fsuid 0 raises every filesystem capability from the permitted set
-// again (cap_task_fix_setuid, security/commoncap.c:1178-1188 (Linux
-// v7.3-rc7)), so nothing undoes this. EPERM if the daemon lacks it.
+// permitted set, after a switch to a nonzero fsuid or LowerCapFsetid took it
+// away. After a switch, switching back to fsuid 0 raises every filesystem
+// capability from the permitted set again
+// (security/commoncap.c:cap_task_fix_setuid (Linux v7.3-rc7)), so nothing
+// undoes this; after LowerCapFsetid at fsuid 0 it is what puts the
+// capability back. EPERM if the daemon lacks it.
 absl::Status RaiseCapFsetid() {
   ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
   sets.effective.Add(CAP_FSETID);
@@ -361,11 +365,48 @@ absl::Status RaiseCapFsetid() {
 // truncate: their own removal of setuid and setgid would decide by the
 // fsuid's capabilities, where the kernel has decided by the caller's on the
 // FUSE side (docs/design.md, "Caller credentials", "Run as the caller").
+// AsCallerWithCapFsetidOf runs a chown by a caller that holds CAP_FSETID
+// through it too: there the backing chown decides, with the caller's
+// capability.
 template <typename Op>
 std::invoke_result_t<Op> AsCallerKeepingCapFsetid(const Credentials &caller,
                                                   Op &&op) {
   return AsCaller(caller, [&]() -> std::invoke_result_t<Op> {
     RETURN_IF_ERROR(RaiseCapFsetid());
+    return std::forward<Op>(op)();
+  });
+}
+
+// Takes CAP_FSETID out of the calling thread's effective set; it stays in
+// the permitted set, for RaiseCapFsetid. A thread at fsuid 0 keeps it there
+// otherwise (security/commoncap.c:cap_task_fix_setuid (Linux v7.3-rc7)
+// lowers it only for a nonzero fsuid).
+absl::Status LowerCapFsetid() {
+  ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
+  sets.effective.Remove(CAP_FSETID);
+  return syscalls::capset(sets);
+}
+
+// AsCaller, with CAP_FSETID in the effective set exactly when the caller
+// holds it over the inode (Credentials::cap_fsetid_for_chown), for a chown:
+// the backing chown's removal of setgid asks the fsuid's capabilities
+// (fs/attr.c:setattr_should_drop_sgid), and the native chown asks the
+// caller's (docs/design.md, "Caller credentials"). A nonzero fsuid has none
+// (security/commoncap.c:cap_task_fix_setuid (Linux v7.3-rc7)), so for a
+// non-holder other than root the switch alone is right. Root's fsuid 0 keeps
+// it, so it is lowered, and raised before the switch back (from fsuid 0 to 0
+// the switch raises nothing); a failure there would leave the thread without
+// it, so it poisons the door.
+template <typename Op>
+std::invoke_result_t<Op> AsCallerWithCapFsetidOf(const Credentials &caller,
+                                                 Op &&op) {
+  if (caller.cap_fsetid_for_chown) {
+    return AsCallerKeepingCapFsetid(caller, std::forward<Op>(op));
+  }
+  if (caller.uid != 0) return AsCaller(caller, std::forward<Op>(op));
+  return AsCaller(caller, [&]() -> std::invoke_result_t<Op> {
+    RETURN_IF_ERROR(LowerCapFsetid());
+    absl::Cleanup raise = [] { PoisonIfNotRestored(RaiseCapFsetid()); };
     return std::forward<Op>(op)();
   });
 }
@@ -2378,8 +2419,9 @@ absl::Status RequireCapFsetid(std::string_view program) {
   return FailedPreconditionErrorBuilder()
          << program
          << " needs CAP_FSETID in its permitted set: a caller's truncate, "
-            "fallocate and copy_file_range keep it, so that the kernel's "
-            "decision on what they clear of setuid and setgid is the only one";
+            "fallocate and copy_file_range keep it, and a chown keeps it for "
+            "a caller that holds it, so that the kernel's decision on what "
+            "they clear of setuid and setgid is the only one";
 }
 
 absl::Status FsyncDirFd(const FileDescriptor &fd, bool datasync) {
@@ -2755,6 +2797,11 @@ absl::Status ApplyTimes(const Credentials &caller,
 
 bool SetsNothing(int to_set) { return (to_set & ~FUSE_SET_ATTR_CTIME) == 0; }
 
+bool RunsAChown(int to_set) {
+  return (to_set & (FUSE_SET_ATTR_UID | FUSE_SET_ATTR_GID)) != 0 ||
+         SetsNothing(to_set);
+}
+
 absl::Status SetAttr(Context &ctx, const Credentials &caller, InodeId id,
                      const struct stat &attr, int to_set) {
   ASSIGN_OR_RETURN(FileDescriptor fd, OpenNode(ctx, id, O_PATH | O_NOFOLLOW));
@@ -2775,13 +2822,15 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
     RETURN_IF_ERROR(ApplySize(caller, fd, type, attr.st_size));
   }
 
-  if (to_set & (FUSE_SET_ATTR_UID | FUSE_SET_ATTR_GID)) {
+  // A SETATTR that sets nothing is a chown(path, -1, -1) (see SetAttr's
+  // declaration comment).
+  if (RunsAChown(to_set)) {
     uid_t uid =
         (to_set & FUSE_SET_ATTR_UID) ? attr.st_uid : static_cast<uid_t>(-1);
     gid_t gid =
         (to_set & FUSE_SET_ATTR_GID) ? attr.st_gid : static_cast<gid_t>(-1);
     // fchownat works on an O_PATH fd via AT_EMPTY_PATH with an empty path.
-    RETURN_IF_ERROR(AsCaller(
+    RETURN_IF_ERROR(AsCallerWithCapFsetidOf(
         caller, [&] { return Fchownat(fd, "", uid, gid, AT_EMPTY_PATH); }));
   }
 
@@ -2814,15 +2863,6 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
       times[1] = attr.st_mtim;
     }
     RETURN_IF_ERROR(ApplyTimes(caller, fd, type, times));
-  }
-
-  // Nothing to set: a chown(path, -1, -1) (see SetAttr's declaration
-  // comment).
-  if (SetsNothing(to_set)) {
-    RETURN_IF_ERROR(AsCaller(caller, [&] {
-      return Fchownat(fd, "", static_cast<uid_t>(-1), static_cast<gid_t>(-1),
-                      AT_EMPTY_PATH);
-    }));
   }
   return absl::OkStatus();
 }

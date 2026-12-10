@@ -99,10 +99,7 @@ constexpr std::string_view kXattrsChangedByWrite[] = {kCapabilityXattr};
 std::vector<std::string_view> XattrsChangedBySetattr(int to_set) {
   std::vector<std::string_view> names;
   if (to_set & FUSE_SET_ATTR_MODE) names.push_back(kAclAccessXattr);
-  // An otherwise empty setattr is a chown(path, -1, -1) (see
-  // backing::SetAttr).
-  if ((to_set & (FUSE_SET_ATTR_UID | FUSE_SET_ATTR_GID | FUSE_SET_ATTR_SIZE)) ||
-      backing::SetsNothing(to_set)) {
+  if (backing::RunsAChown(to_set) || (to_set & FUSE_SET_ATTR_SIZE) != 0) {
     names.push_back(kCapabilityXattr);
   }
   return names;
@@ -848,6 +845,22 @@ absl::Status SetCapFsetidOverInode(const FuseRequest &req, int to_set,
   return absl::OkStatus();
 }
 
+// A SETATTR that runs a chown (backing::RunsAChown) runs it with CAP_FSETID
+// exactly where the caller holds it over the inode: in the init user
+// namespace, or in its own one that maps the inode's owner and group, as a
+// native chown asks (Credentials::cap_fsetid_for_chown; docs/design.md,
+// "Caller credentials"). An unverifiable caller and `st` are taken as for
+// SetCapFsetidOverInode.
+absl::Status SetCapFsetidForChown(const FuseRequest &req, int to_set,
+                                  const struct stat &st, Credentials &caller) {
+  if (!backing::RunsAChown(to_set)) return absl::OkStatus();
+  ASSIGN_OR_RETURN(caller.cap_fsetid_for_chown, req.CallerHasCapFsetid());
+  if (caller.cap_fsetid_for_chown) return absl::OkStatus();
+  ASSIGN_OR_RETURN(caller.cap_fsetid_for_chown,
+                   req.CallerHasNamespacedCapFsetidOver(st.st_uid, st.st_gid));
+  return absl::OkStatus();
+}
+
 }  // namespace
 
 absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
@@ -901,6 +914,7 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
     // could be stale (the record is in memory only).
     ASSIGN_OR_RETURN(cache::CachedAttr before, RequireAttrOrRemoved(id));
     RETURN_IF_ERROR(SetCapFsetidOverInode(req, to_set, before.st, caller));
+    RETURN_IF_ERROR(SetCapFsetidForChown(req, to_set, before.st, caller));
     BackingCall("SetAttrFd");
     RETURN_IF_ERROR(backing::SetAttrFd(caller, it->second.fd, *attr, to_set));
     ASSIGN_OR_RETURN(cache::CachedAttr fresh, RequireAttrOrRemoved(id));
@@ -915,6 +929,7 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
   // a shared, possibly O_RDWR, backing fd open).
   ASSIGN_OR_RETURN(cache::CachedAttr current, RequireAttr(id));
   RETURN_IF_ERROR(SetCapFsetidOverInode(req, to_set, current.st, caller));
+  RETURN_IF_ERROR(SetCapFsetidForChown(req, to_set, current.st, caller));
 
   // Phase 1 of the write-through rule (see backing.cc's file comment):
   // mark the cached attributes, and the xattrs the backing filesystem

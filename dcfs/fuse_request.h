@@ -94,8 +94,9 @@ class FuseRequest {
   // user namespace is dcfs's (SharesMyUserNamespace, which needs ptrace
   // access to the caller). Anything else, unreadable included (logged), is
   // false: the safe side for what it decides, a write's removal of setuid
-  // and setgid (DirCacheFS::Setattr). Does not consume the request; must be
-  // called before a Reply*.
+  // and setgid (DirCacheFS::Setattr), and whether a chown runs with
+  // CAP_FSETID (Credentials::cap_fsetid_for_chown). Does not consume the
+  // request; must be called before a Reply*.
   absl::StatusOr<bool> CallerHasCapFsetid() const;
 
   // Whether the caller holds CAP_FSETID in a user namespace of its own, not

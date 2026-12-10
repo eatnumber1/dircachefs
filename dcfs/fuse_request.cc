@@ -237,8 +237,9 @@ absl::StatusOr<bool> CapFsetidShown(const absl::StatusOr<ProcCredentials> &proc,
 // not dcfs's, that maps the inode's owner and group: what
 // capable_wrt_inode_uidgid (kernel/capability.c:490-497 (Linux v7.3-rc7))
 // counts beyond the init namespace's capability (CapFsetidShown). A caller in
-// dcfs's own namespace is false here: the kernel's flag has already said it
-// lacks the capability there.
+// dcfs's own namespace is false here: the answer for that namespace comes from
+// CapFsetidShown for a chown, which SetCapFsetidForChown asks first, and from
+// the kernel's FATTR_KILL_SUIDGID for a truncate or write.
 absl::StatusOr<bool> NamespacedCapFsetidShownOver(
     const absl::StatusOr<ProcCredentials> &proc, pid_t pid, uid_t uid,
     uid_t file_uid, gid_t file_gid) {

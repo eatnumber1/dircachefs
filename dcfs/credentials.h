@@ -32,6 +32,14 @@ struct Credentials {
   // namespace check see no CAP_FSETID. Only the privilege removal of a
   // SETATTR consults it (SuidgidClearedByWrite); false everywhere else.
   bool cap_fsetid_over_inode = false;
+  // Whether the caller holds CAP_FSETID over the inode a SETATTR chowns, in
+  // the init user namespace or in its own one that maps the inode's owner and
+  // group: the kernel's whole capable_wrt_inode_uidgid, by which a native
+  // chown keeps setgid on a file without group execute outside the caller's
+  // groups (fs/attr.c:setattr_should_drop_sgid (Linux v7.3-rc7)).
+  // Only the chown consults it (backing.cc's AsCallerWithCapFsetidOf); false
+  // everywhere else.
+  bool cap_fsetid_for_chown = false;
 };
 
 }  // namespace dcfs
