@@ -153,6 +153,8 @@ Each function takes the root of a source tree and returns a list of problems
   test of one, and a py_binary or py_library target is listed too; a listed
   tool may grow, and the list only shrinks
   (docs/rules/style/freeze-python.md);
+- agents_md_links: every relative link in AGENTS.md names a file in the
+  tree, so a rule file it links cannot be renamed or deleted under it;
 `python3 -I tools/repo_shape.py [root]` prints the problems of every check in
 `CHECKS` (the list //tools:repo_shape_test runs) and exits 1 if there are
 any. Commit subjects are checked by .github/ci/commit_subjects.sh, not here.
@@ -4161,6 +4163,39 @@ def python_frozen(root, tracked=None):
     return problems
 
 
+# A Markdown inline link's target: `[text](target)`, the text possibly
+# spanning lines.
+MARKDOWN_LINK_RE = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
+
+
+def agents_md_links(root, tracked=None):
+    """Every relative link in AGENTS.md names a file in the tree. AGENTS.md
+    is the whole process (russ, 2026-12-10) and links each rule file it
+    replaces, so a rule file renamed or deleted under it fails the build.
+    A URL (a scheme before a colon) and an in-page `#anchor` are not
+    checked; a leading slash means the repository root, and an anchor after
+    a path is dropped. `tracked` is unused: the one file is read directly,
+    and a tree without it (a test's fixture) has nothing to check."""
+    del tracked
+    agents = os.path.join(root, "AGENTS.md")
+    if not os.path.isfile(agents):
+        return []
+    with open(agents, encoding="utf-8") as f:
+        text = f.read()
+    problems = []
+    for match in MARKDOWN_LINK_RE.finditer(text):
+        target = match.group(1)
+        if target.startswith("#") or re.match(r"[a-z][a-z0-9+.-]*:", target):
+            continue
+        path = target.split("#", 1)[0].lstrip("/")
+        if not os.path.isfile(os.path.join(root, path)):
+            line = text.count("\n", 0, match.start(1)) + 1
+            problems.append(
+                "AGENTS.md:%d: links %s, which does not exist; fix: link the "
+                "file's new path, or drop the link" % (line, path))
+    return problems
+
+
 # Every rule, once: `all_problems` runs them, `//tools:repo_shape_test`
 # asserts each is clean and the command line (`python3 -I
 # tools/repo_shape.py`) prints their problems, so the three cannot differ
@@ -4176,7 +4211,7 @@ CHECKS = (
     ascii_only, kernel_citation_form, explicit_test_tier, repo_line_citations,
     xfstests_slow_shards, gate_trace_timeout, ltp_overlay,
     formal_model_registry, bazel_through_the_gate, one_copy_of_each_library,
-    python_frozen)
+    python_frozen, agents_md_links)
 
 # Written and tested, but not run by `all_problems` while the tree has sites
 # the check reports: a gate that is red from the start is ignored. The change

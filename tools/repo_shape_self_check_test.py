@@ -4456,6 +4456,8 @@ MUTATIONS = {
     "first_person_in_docs": lambda root: write(
         root, "docs/style.md", "We do it.\n"),
     "approved_binaries": lambda root: write(root, "blob/x.bin"),
+    "agents_md_links": lambda root: write(
+        root, "AGENTS.md", "1. Gone ([gone](docs/rules/style/gone.md)).\n"),
     "carried_copies": lambda root: write(root, "tools/unlisted.c"),
     "waiting_loops": lambda root: write(
         root, "tools/loop.py", "while True:\n    time.sleep(1)\n"),
@@ -4906,6 +4908,48 @@ def main():
         else:
             rest.append(arg)
     unittest.main(argv=[sys.argv[0]] + rest)
+
+
+class AgentsMdLinksTest(unittest.TestCase):
+    """agents_md_links: every relative link in AGENTS.md names a file in
+    the tree, so a renamed or deleted rule file fails the build."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.root = self.dir.name
+
+    def problems(self, agents, files=()):
+        write(self.root, "AGENTS.md", agents)
+        for path in files:
+            write(self.root, path, "x\n")
+        return repo_shape.agents_md_links(self.root)
+
+    def test_a_link_to_an_existing_file_passes(self):
+        self.assertEqual([], self.problems(
+            "1. Test first ([test](docs/rules/style/test-first.md)).\n",
+            ["docs/rules/style/test-first.md"]))
+
+    def test_a_link_to_a_missing_file_fails(self):
+        problems = self.problems(
+            "1. Gone ([gone](docs/rules/style/gone.md)).\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("AGENTS.md:1: links docs/rules/style/gone.md, which "
+                      "does not exist", problems[0])
+
+    def test_an_anchor_a_url_and_a_leading_slash_are_handled(self):
+        self.assertEqual([], self.problems(
+            "[a](/docs/a.md#part) [b](https://example.com/x) [c](#top)\n",
+            ["docs/a.md"]))
+        problems = self.problems("[a](/docs/b.md#part)\n")
+        self.assertIn("links docs/b.md", problems[0])
+
+    def test_a_tree_without_agents_md_has_nothing_to_check(self):
+        self.assertEqual([], repo_shape.agents_md_links(self.root))
+
+    def test_a_link_split_over_two_lines_is_read(self):
+        problems = self.problems("See [the\nrule](docs/missing.md).\n")
+        self.assertIn("AGENTS.md:2: links docs/missing.md", problems[0])
 
 
 if __name__ == "__main__":

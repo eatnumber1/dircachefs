@@ -2,29 +2,49 @@
 
 This page is the whole process (russ, 2026-12-10). The files under
 `docs/rules/` are what it replaced: read them for what russ wants from the
-code, not as rules.
+code, not as rules. Each item below links the rule files it replaces.
 
 ## What protects the product
 
-1. A change of behaviour starts with a test that fails, then the fix.
+1. A change of behaviour starts with a test that fails, then the fix
+   ([test first](docs/rules/style/test-first.md),
+   [design](docs/rules/design/design-test-first.md)).
 2. Tests pass before a change reaches main. Run the tests the change
    affects, through Bazel, in QEMU guests where they need root or the
-   kernel.
-3. The coverage baseline never drops. Warnings and clang-tidy's findings
-   are errors.
-4. No test is weakened to make it pass or run faster.
+   kernel ([tests in QEMU](docs/rules/style/tests-in-qemu.md),
+   [through Bazel](docs/rules/style/everything-through-bazel.md),
+   [Bazel and kvm](docs/rules/process/bazel-kvm.md),
+   [root required](docs/rules/design/root-required.md)).
+3. The coverage baseline never drops
+   ([never lower coverage](docs/rules/style/never-lower-coverage.md)).
+   Warnings and clang-tidy's findings are errors
+   ([warnings are errors](docs/rules/style/warnings-are-errors.md)).
+4. No test is weakened to make it pass or run faster
+   ([test weakening](docs/rules/process/test-weakening.md)).
 
 ## What protects the machine
 
-1. Docker here is production: touch only containers we started.
-2. Never print, log or send a credential.
-3. Never push or publish unless russ asks.
-4. Stop a process only by its exact, checked PID.
-5. On a permission denial, stop and say so.
+1. Docker here is production: touch only containers we started
+   (`AGENTS.local.md`, docker-is-production).
+2. Never print, log or send a credential
+   ([keys stay here](docs/rules/process/keys-stay-on-this-machine.md)).
+3. Never push or publish unless russ asks
+   ([never push](docs/rules/process/never-push.md)).
+4. Stop a process only by its exact, checked PID
+   ([kill only your own](docs/rules/process/kill-only-your-own.md),
+   [no pkill of yourself](docs/rules/agents/no-pkill-self.md)).
+5. On a permission denial, stop and say so
+   ([stop on denial](docs/rules/process/stop-on-denial.md)).
+6. Use the existing lanes; never make a new clone or worktree
+   ([numbered lanes](docs/rules/process/numbered-trusted-lanes.md),
+   [warm lanes only](docs/rules/process/warm-lanes-only.md),
+   [lane clones](docs/rules/process/lane-clones.md)).
 
 ## How a change lands
 
-1. Work in a lane, on a branch, in small pieces.
+1. Work in a lane, on a branch, in small pieces
+   ([cd into the lane](docs/rules/agents/cd-into-lane.md),
+   [stay in your lane](docs/rules/process/stay-in-lane.md)).
 2. A change to code gets one review: one reader reads the diff once and
    reports defects in behaviour or in tests, nothing else. A fix is read
    by itself. Commit messages, rows and wording are not reviewed.
@@ -37,7 +57,7 @@ code, not as rules.
    then sends the other sessions one line with main's new tip. A
    fast-forward that is refused means main moved: rebase and test
    again. Nobody works in the main checkout; a worker never touches
-   main.
+   main ([main checkout](docs/rules/process/main-checkout-never-dirty.md)).
 
 ## How we stay fast
 
