@@ -70,13 +70,23 @@ tool, which was their only caller; the tools themselves survive:
    enforces them, and about 12 name a check that is gone or report-only. The
    rows say which; correcting the field is a rephrasing, not a deletion.
 
-## For russ
+## russ's decisions, 2026-12-10
+
+- `style/shell-script-length.md` is deleted ("Drop the shell-script-length
+  rule. We should not be adding new Python.").
+- The guest kernel moves to 6.12, the minimum supported kernel, after the
+  switch to Debian ("After we switch to Debian, we can move the testing to
+  6.12"); the check that the guest runs the minimum waits for that.
+- Both TODO forms are allowed for now, `TODO(user):` and
+  `TODO: <bug link> - <text>` ("Allow both TODO comment formats for now").
+  No change is needed: the pinned clang-tidy 22.1.8's
+  google-readability-todo accepts both under either of its `Style` values
+  (`Hyphen`, the default, and `Parentheses`) and flags only a TODO with
+  neither a name nor a link; tried on a probe file, 2026-12-10.
+- Approved: the history gate for coverage and weakening, the approved
+  settings list and the host-test kernel-layer check (plan items 1 to 3).
+
+## Open for russ
 
 - The 99 moot rows: kept, as the scope says. Some still protect the machine
   (lane clones, worker scratch, permission gates); their rows say so.
-- `style/shell-script-length.md` asks for Python past 100 lines while
-  `repo_shape:python_frozen` refuses new Python.
-- The guest kernel is 6.18 and the minimum supported kernel 6.12; a check
-  that the guest runs the minimum (design test-minimum-kernel) fails today.
-- `google-readability-todo` enforces `TODO(user):`; the current Google guide
-  prefers `TODO: <bug link> - <text>`.

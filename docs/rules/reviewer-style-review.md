@@ -580,7 +580,6 @@ the guide. A rule a check enforces is in
 - [Host-side scripts are bash](/docs/rules/style/host-scripts-bash.md)
 - [Guest scripts are busybox sh](/docs/rules/style/guest-scripts-busybox-sh.md)
 - [Guest scripts do not use set -e](/docs/rules/style/guest-scripts-no-set-e.md)
-- [Shell script length](/docs/rules/style/shell-script-length.md)
 - [C++ over shell, two
   allowances](/docs/rules/style/cpp-over-shell-allowances.md)
 - [A script's header comment](/docs/rules/style/script-header-comment.md)

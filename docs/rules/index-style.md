@@ -231,9 +231,7 @@ the whole guide on one page.
   [style 1.9](/docs/rules/style/cite-by-symbol.md)
 - Shell, split out of larger rules:
   [Google's shell guide applies](/docs/rules/style/google-shell-applies.md)
-  (russ, 2026-10-17),
-  [Shell script length](/docs/rules/style/shell-script-length.md) (russ,
-  2026-10-07), [C++ over shell, two
+  (russ, 2026-10-17), [C++ over shell, two
   allowances](/docs/rules/style/cpp-over-shell-allowances.md) (russ,
   2026-10-17), [Converting a guest script to
   shfmt](/docs/rules/style/guest-script-shfmt-conversion.md) (orchestrator

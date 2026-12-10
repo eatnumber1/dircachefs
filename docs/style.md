@@ -2506,11 +2506,6 @@ spaces."). A tab-indented file is converted, in one commit, by
   FAIL` line and the script goes on. They set `FAILED=0`, source `lib.sh`,
   `trap cleanup EXIT` (dumping the daemon log when something failed) and
   `exit "$FAILED"`. The line protocol is in section 2.
-- **Length.** The guide says a script over 100 lines should be rewritten in a
-  structured language. 37 scripts are over 100 lines (27 guest, 10 host;
-  the guest scripts total 8,418 lines). russ accepted shell for guest tests
-  (2026-10-07): they stay, with shared helpers in `lib.sh` instead of
-  copies (C15). New host-side tooling over 100 lines is Python (section 5).
 - **C++ over shell, with two allowances** (russ, 2026-10-17: shell has little
   tooling and weak style enforcement, "we can do it in C++ with only a few
   helper functions just fine ... and harder-to-measure things like style are
