@@ -39,6 +39,10 @@ code, not as rules. Each item below links the rule files it replaces.
    ([numbered lanes](docs/rules/process/numbered-trusted-lanes.md),
    [warm lanes only](docs/rules/process/warm-lanes-only.md),
    [lane clones](docs/rules/process/lane-clones.md)).
+7. Main may clean, without asking, the Bazel output base of a checkout
+   that will never be used again, once no build or run uses it; never a
+   live lane's (russ, 2026-10-25)
+   ([output bases](docs/rules/process/bazel-output-bases.md)).
 
 ## How a change lands
 
