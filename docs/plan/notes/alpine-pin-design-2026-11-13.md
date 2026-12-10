@@ -221,5 +221,6 @@ count, so the count here is derived, not captured; green in the last full run of
 `//tools/...` and `//third_party/alpine/...`, not captured) pins that
 `MODULE.bazel` has no `alpine_index` and every `alpine_package` names its branch
 and no `index`. A repository rule cannot be unit-tested in Starlark here; the
-behavior (a fetch against a mirror that changed after an earlier fetch) needs a
-fixture mirror and is not written: F896.
+behavior (a fetch against a mirror that changed after an earlier fetch) is
+tested against a fixture mirror by `FreshFetchTest` in `fresh_index_test.py`
+(row F896).
