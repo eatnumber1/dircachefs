@@ -6,13 +6,17 @@
 # than the file's now (take it out or lower it when you fix a finding). Do not
 # add a line for new code; fix the code.
 bench/dcfs_bench.cc|BM_Readdir|capturing_mutating_lambda|1
+bench/dcfs_bench.cc|BM_Readdir|status_dropped|1
+bench/dcfs_bench.cc|BM_SmallRead|status_dropped|1
 bench/dcfs_bench.cc|Cycle|const_local_value|2
 bench/dcfs_bench.cc|Cycle|readability-isolate-declaration|1
 bench/dcfs_bench.cc|ForEachEntry|const_local_value|1
+bench/dcfs_bench.cc|ForEachEntry|status_dropped|1
 bench/dcfs_bench.cc|Register|const_local_value|1
 bench/dcfs_bench.cc|StartDcfs|cert-err33-c|1
 bench/dcfs_bench.cc|WalkDir|capturing_mutating_lambda|1
 bench/dcfs_bench.cc|WalkDir|misc-no-recursion|1
+bench/dcfs_bench.cc|WriteMiB|status_dropped|2
 bench/dcfs_bench.cc|main|bugprone-unchecked-string-to-number-conversion|1
 bench/dcfs_bench.cc|main|cert-err34-c|1
 bench/dm_delay.cc|CreateDelayDevice|cert-err33-c|2
@@ -20,10 +24,14 @@ bench/dm_delay.cc|CreateDelayDevice|const_local_value|1
 bench/dm_delay.cc|Init|cert-err33-c|1
 bench/dm_delay.cc|OpenControl|const_local_value|1
 bench/process.cc|<file scope>|modernize-deprecated-headers|1
+bench/process.cc|DcfsProcess::Start|status_dropped|1
 bench/process.cc|DcfsProcess::WaitMounted|misc-include-cleaner|1
 bench/process.cc|DropCaches|cert-err33-c|1
+bench/process.cc|DropCaches|status_dropped|1
 bench/process.cc|IsMounted|const_local_value|1
 bench/process.cc|IsMounted|readability-use-anyofallof|1
+bench/process.cc|IsMounted|status_dropped|1
+bench/process.cc|RssBytes|status_dropped|1
 bench/process.cc|SleepMicros|const_local_value|1
 bench/process.cc|SleepMicros|google-runtime-int|1
 bench/process.h|<file scope>|google-runtime-int|1
@@ -93,6 +101,7 @@ dcfs/backing_test.cc|AddFakeMount|cppcoreguidelines-avoid-magic-numbers|7
 dcfs/backing_test.cc|DbPath|concurrency-mt-unsafe|1
 dcfs/backing_test.cc|OtherDevice|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/backing_test.cc|SetUp|cppcoreguidelines-avoid-magic-numbers|2
+dcfs/backing_test.cc|TEST_F|status_uninitialized|3
 dcfs/backing_test.cc|TEST|capturing_mutating_lambda|1
 dcfs/backing_test.cc|TEST|const_local_value|1
 dcfs/backing_test.cc|TEST_F|bugprone-unchecked-optional-access|2
@@ -176,7 +185,10 @@ dcfs/dir_cache_fs_test.cc|<file scope>|cppcoreguidelines-avoid-magic-numbers|5
 dcfs/dir_cache_fs_test.cc|<file scope>|misc-include-cleaner|2
 dcfs/dir_cache_fs_test.cc|<file scope>|misc-unused-parameters|1
 dcfs/dir_cache_fs_test.cc|BackingAtime|misc-include-cleaner|1
+dcfs/dir_cache_fs_test.cc|BackingAtime|status_dropped|1
 dcfs/dir_cache_fs_test.cc|BatchForgetOn|const_local_value|1
+dcfs/dir_cache_fs_test.cc|CachedAtime|status_dropped|1
+dcfs/dir_cache_fs_test.cc|Cached|status_dropped|1
 dcfs/dir_cache_fs_test.cc|CheckAndRecover|readability-avoid-nested-conditional-operator|1
 dcfs/dir_cache_fs_test.cc|ClockNow|const_local_value|1
 # ClockNow reads CLOCK_MONOTONIC. misc-include-cleaner's stdlib map credits only
@@ -208,12 +220,14 @@ dcfs/dir_cache_fs_test.cc|MknodBody|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|MountBelow|const_local_value|1
 dcfs/dir_cache_fs_test.cc|MutateDuringFills|readability-convert-member-functions-to-static|1
 dcfs/dir_cache_fs_test.cc|OpenReadOnlySharedFd|const_local_value|1
+dcfs/dir_cache_fs_test.cc|OpenReadOnlySharedFd|status_dropped|1
 dcfs/dir_cache_fs_test.cc|Prepare|cppcoreguidelines-avoid-magic-numbers|4
 dcfs/dir_cache_fs_test.cc|ReadQueued|const_local_value|1
 dcfs/dir_cache_fs_test.cc|RemountSource|concurrency-mt-unsafe|1
 dcfs/dir_cache_fs_test.cc|RemountSource|google-runtime-int|1
 dcfs/dir_cache_fs_test.cc|Request|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|Restart|misc-include-cleaner|1
+dcfs/dir_cache_fs_test.cc|RowAtime|status_dropped|1
 dcfs/dir_cache_fs_test.cc|Run|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/dir_cache_fs_test.cc|Run|readability-function-cognitive-complexity|1
 dcfs/dir_cache_fs_test.cc|SendOn|const_local_value|1
@@ -229,6 +243,7 @@ dcfs/dir_cache_fs_test.cc|StartTrace|cert-err33-c|1
 dcfs/dir_cache_fs_test.cc|SweepAtHook|misc-include-cleaner|1
 dcfs/dir_cache_fs_test.cc|SweepWorkload|const_local_value|4
 dcfs/dir_cache_fs_test.cc|SweepWorkload|readability-function-cognitive-complexity|1
+dcfs/dir_cache_fs_test.cc|TEST_F|status_dropped|1
 dcfs/dir_cache_fs_test.cc|TEST|const_local_value|3
 dcfs/dir_cache_fs_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/dir_cache_fs_test.cc|TEST_F|bugprone-implicit-widening-of-multiplication-result|2
@@ -318,6 +333,7 @@ dcfs/main.cc|CheckNoMoreAccessThanRoot|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/main.cc|Main|const_local_value|3
 dcfs/main.cc|MountHelperMain|const_local_value|1
 dcfs/main.cc|MountHelperMain|readability-function-cognitive-complexity|1
+dcfs/main.cc|MountHelperMain|status_dropped|1
 dcfs/main.cc|OpenHardenedCacheFile|const_local_value|1
 dcfs/main.cc|OpenHardenedCacheFile|cppcoreguidelines-avoid-magic-numbers|4
 dcfs/main.cc|RaiseFileLimit|const_local_value|1
@@ -354,6 +370,7 @@ dcfs/metadata_cache.cc|GetHandle|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|GetXattr|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|InsertNewRow|const_local_value|1
 dcfs/metadata_cache.cc|IsDirComplete|capturing_mutating_lambda|1
+dcfs/metadata_cache.cc|KnownBtime|status_dropped|1
 dcfs/metadata_cache.cc|ListDir|const_local_value|1
 dcfs/metadata_cache.cc|ListDir|modernize-use-integer-sign-comparison|1
 dcfs/metadata_cache.cc|Lookup|capturing_mutating_lambda|1
@@ -385,6 +402,7 @@ dcfs/metadata_cache_test.cc|TEST_F|const_local_value|32
 dcfs/metadata_cache_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|18
 dcfs/metadata_cache_test.cc|TEST_F|modernize-use-emplace|1
 dcfs/metadata_cache_test.cc|TEST_F|readability-isolate-declaration|1
+dcfs/metadata_cache_test.cc|TEST_F|status_uninitialized|1
 dcfs/migrate_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|6
 dcfs/migrate_test.cc|TestRoot|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/mount_dcfs.cc|ParseHelperArgsImpl|const_local_value|1
@@ -431,6 +449,7 @@ dcfs/session_loop.cc|SessionLoop::Run|bugprone-invalid-enum-default-initializati
 dcfs/session_loop.cc|SessionLoop::ServeNext|const_local_value|1
 dcfs/session_loop_test.cc|<file scope>|misc-include-cleaner|1
 dcfs/session_loop_test.cc|FakeWritev|misc-include-cleaner|1
+dcfs/session_loop_test.cc|RunLoop|status_uninitialized|1
 dcfs/session_loop_test.cc|TEST|readability-implicit-bool-conversion|1
 dcfs/smoke_test.cc|TEST|misc-use-internal-linkage|1
 dcfs/sqlite.cc|ApplyOpenPragmas|const_local_value|1
@@ -440,11 +459,15 @@ dcfs/sqlite.cc|Statement::Step|readability-avoid-nested-conditional-operator|1
 # value_type: the member type name std traits expect.
 dcfs/sqlite.h|<file scope>|readability-identifier-naming|1
 dcfs/sqlite.h|Statement::BindAll|capturing_mutating_lambda|1
+dcfs/sqlite.h|Statement::BindAll|status_dropped|1
+dcfs/sqlite.h|Statement::BindAll|status_uninitialized|1
+dcfs/sqlite_test.cc|RowExists|status_dropped|1
 dcfs/sqlite_test.cc|TEST|capturing_mutating_lambda|4
 dcfs/sqlite_test.cc|TEST|const_local_value|1
 dcfs/sqlite_test.cc|TEST_F|bugprone-unchecked-optional-access|1
 dcfs/sqlite_test.cc|TEST_F|const_local_value|1
 dcfs/sqlite_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|2
+dcfs/sqlite_test.cc|TEST|status_uninitialized|4
 dcfs/sqlite_test.cc|TestTmpFile|concurrency-mt-unsafe|1
 dcfs/startup_channel.cc|AwaitReportAndExit|misc-include-cleaner|1
 dcfs/startup_channel.cc|DescribeWaitStatus|misc-include-cleaner|3
@@ -452,11 +475,13 @@ dcfs/startup_channel.cc|ReadReport|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/startup_channel.cc|StartupReporter::Fail|const_local_value|1
 dcfs/startup_channel.cc|StartupReporter::Ready|const_local_value|1
 dcfs/startup_channel_fault_test.cc|RunWrapper|cppcoreguidelines-avoid-magic-numbers|2
+dcfs/startup_channel_fault_test.cc|RunWrapper|status_dropped|1
 dcfs/startup_channel_fault_test.cc|Send|const_local_value|1
 dcfs/startup_channel_fault_test.cc|TEST|const_local_value|4
 dcfs/startup_channel_fault_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/startup_channel_test.cc|ReadAll|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/startup_channel_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
+dcfs/status.cc|ProducedByDcfs|status_dropped|1
 dcfs/status.cc|StatusCodeToErrno|misc-include-cleaner|1
 dcfs/status_test.cc|ExpectHelper|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/status_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|2
@@ -530,20 +555,25 @@ dcfs/testonly/invariant_checker.cc|HasMutationRow|capturing_mutating_lambda|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckBookkeeping|capturing_mutating_lambda|4
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckBookkeeping|const_local_value|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckBookkeeping|readability-function-cognitive-complexity|1
+dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckBookkeeping|status_uninitialized|3
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckDentry|capturing_mutating_lambda|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckDentry|const_local_value|5
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckDentry|readability-convert-member-functions-to-static|1
+dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckDentry|status_uninitialized|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckEverything|capturing_mutating_lambda|1
+dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckEverything|status_uninitialized|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckForgetting|const_local_value|2
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckInode|capturing_mutating_lambda|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckInode|const_local_value|2
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckInodeRow|const_local_value|6
+dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckInode|status_uninitialized|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckRemoved|readability-convert-member-functions-to-static|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckRequestBegin|misc-unused-parameters|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckRequestEnd|misc-unused-parameters|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckStub|capturing_mutating_lambda|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckStub|const_local_value|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckStub|readability-convert-member-functions-to-static|1
+dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckStub|status_uninitialized|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::Fail|const_local_value|2
 dcfs/testonly/invariant_checker.cc|InvariantChecker::OnUpdate|const_local_value|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::OnUpdate|misc-unused-parameters|1
@@ -568,12 +598,14 @@ dcfs/testonly/trace_recorder.cc|TraceRecorder::FileOpened|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::FileRequestEnd|const_local_value|2
 dcfs/testonly/trace_recorder.cc|TraceRecorder::GetattrBegin|const_local_value|2
 dcfs/testonly/trace_recorder.cc|TraceRecorder::GetattrBegin|readability-function-cognitive-complexity|1
+dcfs/testonly/trace_recorder.cc|TraceRecorder::IdentRowJson|status_dropped|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::IdentStep|const_local_value|4
 dcfs/testonly/trace_recorder.cc|TraceRecorder::IdentStep|readability-avoid-nested-conditional-operator|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::IdentStep|readability-function-cognitive-complexity|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::Interrupted|readability-function-cognitive-complexity|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::ItselfOrUnexplained|const_local_value|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::KeyOf|readability-convert-member-functions-to-static|1
+dcfs/testonly/trace_recorder.cc|TraceRecorder::KeyOf|status_dropped|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::LifetimeChanged|const_local_value|2
 dcfs/testonly/trace_recorder.cc|TraceRecorder::LifetimeChanged|readability-function-cognitive-complexity|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::ListChecked|const_local_value|1
@@ -608,9 +640,12 @@ dcfs/umount_helper.cc|MakeLockDir|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/umount_helper.cc|RunUmount|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/umount_helper_test.cc|ExpectWaitsForTheHolder|misc-include-cleaner|2
 dcfs/umount_helper_test.cc|ForkHolder|cppcoreguidelines-avoid-magic-numbers|1
+dcfs/umount_helper_test.cc|ForkHolder|status_dropped|1
 dcfs/umount_helper_test.cc|HoldAndRemoveBehindAPoisonedDoor|cppcoreguidelines-avoid-magic-numbers|1
+dcfs/umount_helper_test.cc|HoldAndRemoveBehindAPoisonedDoor|status_dropped|1
 dcfs/umount_helper_test.cc|LockDir|concurrency-mt-unsafe|1
 dcfs/umount_helper_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|5
+test/qemu/guest/rename_observer_test.cc|RunScenario|status_uninitialized|3
 test/qemu/guest/stacked_backing_test.cc|Differential|const_local_value|1
 test/qemu/guest/stacked_backing_test.cc|Exercise|const_local_value|1
 test/qemu/guest/stacked_backing_test.cc|Stack|const_local_value|1
@@ -674,6 +709,7 @@ bench/dcfs_bench.cc|TakeFlag|char_pointer_string|3
 bench/dm_delay.cc|Check|char_pointer_string|1
 bench/dm_delay.cc|CreateDelayDevice|char_pointer_string|1
 bench/dm_delay.cc|Exists|char_pointer_string|1
+bench/dm_delay.cc|OpenControl|status_dropped|1
 bench/tree.h|DeepPath|char_pointer_string|1
 dcfs/backing.cc|ReadDirNames|char_pointer_string|1
 dcfs/backing_fault_test.cc|<file scope>|char_pointer_string|7

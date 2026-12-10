@@ -205,11 +205,25 @@ class AllowlistTest(unittest.TestCase):
         self.assertEqual(1, len(style_checks.compare({self.KEY: 1}, {})))
 
     def test_report_only_rules_never_fail(self):
-        report_key = ("dcfs/a.cc", "F", "status_uninitialized")
+        report_key = ("dcfs/a.cc", "F", "pointer_without_nullability")
         enforced, report = style_checks.split_report_only(
             {self.KEY: 1, report_key: 4})
         self.assertEqual({self.KEY: 1}, enforced)
         self.assertEqual({report_key: 4}, report)
+
+    def test_the_status_matchers_fail_the_build(self):
+        # status_dropped and status_uninitialized are enforced, their
+        # findings of the day on the allowlist; pointer_without_nullability
+        # (hundreds of findings) and door_twin_call (a list of calls, not of
+        # faults) are the report-only ones.
+        counts = {("dcfs/a.cc", "F", "status_dropped"): 1,
+                  ("dcfs/a.cc", "G", "status_uninitialized"): 2}
+        enforced, report = style_checks.split_report_only(counts)
+        self.assertEqual(counts, enforced)
+        self.assertEqual({}, report)
+        self.assertEqual(
+            frozenset({"pointer_without_nullability", "door_twin_call"}),
+            style_checks.REPORT_ONLY)
 
 
 THIN_QUERY = """\

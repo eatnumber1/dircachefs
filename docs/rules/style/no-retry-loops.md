@@ -1,7 +1,7 @@
 ---
 id: rule-no-retry-loops
 kind: local
-mechanized: none
+mechanized: [repo_shape:waiting_loops]
 audience: [author, style-review, correctness]
 strength: rule
 section: 1.12
@@ -47,3 +47,6 @@ necessary, but if you think one is necessary, come to me."
   [no timers](/docs/rules/style/no-timers.md): the thing waited for cannot
   signal). A sleep in a guest script that `tools/repo_shape_sleeps.txt`
   counts belongs to that list, which only shrinks, and is not reported twice.
+  The unexcused loops of the tree when the check was switched on are counted
+  per file in `tools/repo_shape_waiting_loops.txt`, which only shrinks; any
+  other fails `//tools:repo_shape_test`.

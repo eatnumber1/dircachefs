@@ -27,8 +27,8 @@ finds a violation in a diff with no one reading it. The findings that
 existed when a check was switched on are in `tools/style_checks_allow.txt`,
 keyed by file, function and check (never a line): a new finding fails, a
 fixed one must be taken off the list, and the list only shrinks.
-`status_uninitialized` and `pointer_without_nullability` are report-only
-(printed in the test log). Fix a finding in the code you touch; do not add
+`pointer_without_nullability` is report-only (printed in the test log:
+over 600 findings). Fix a finding in the code you touch; do not add
 a line for new code. The order is: fix the code so that it satisfies the
 check; where it cannot (the link-time fakes of `dcfs/testonly/` must have
 external linkage), a `NOLINT`, `NOLINTNEXTLINE` or `NOLINTBEGIN` naming

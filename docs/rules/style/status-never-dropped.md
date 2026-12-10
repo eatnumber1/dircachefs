@@ -1,7 +1,7 @@
 ---
 id: rule-status-never-dropped
 kind: local
-mechanized: none
+mechanized: [style_matcher:status_dropped]
 audience: [author, style-review]
 strength: rule
 section: 1.6
@@ -57,8 +57,8 @@ bytes, payloads), used everywhere a Status crosses a process boundary.
 `SerializeStatus` lands with 25.34 in `dcfs/testonly/status_wire`.
 Never rebuild a Status from its parts (`ErrnoToStatus` over a carried message
 doubles the strerror suffix). `status_dropped` reports
-a failure branch (`if (!s.ok()) return false;`) that never mentions the status
-(report only: some are legitimate domain answers, such as a predicate that is
-false when the probe failed).
+a failure branch (`if (!s.ok()) return false;`) that never mentions the status;
+a new one fails `//tools:style_checks_test`, and the ones of the day it was
+switched on are in `tools/style_checks_allow.txt`.
 
 **Return a failed status or log it, never both** (1.7).

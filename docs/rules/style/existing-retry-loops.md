@@ -14,4 +14,6 @@ index_with: backing-syscalls-only-in-backing
 ---
 
 **Existing loops** are listed in `docs/plan/notes/retry-loops-2026-10-10.md`
-for russ's ruling; the list only shrinks.
+for russ's ruling; the list only shrinks. The ones no comment excuses yet
+are counted per file in `tools/repo_shape_waiting_loops.txt`, which only
+shrinks too.

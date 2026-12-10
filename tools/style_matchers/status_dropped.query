@@ -2,7 +2,8 @@
 # logged or put whole into the message that replaces it; it is never dropped.
 # Reported: an `if (!s.ok())` over a Status or StatusOr variable whose failure
 # branch never mentions the variable, e.g. `if (!s.ok()) return false;` or
-# `SkipWithError("failed")`. REPORT ONLY (tools/style_checks.py REPORT_ONLY)
-# until its findings are fixed or the matcher is proved exact.
+# `SkipWithError("failed")`. A new finding fails //tools:style_checks_test;
+# the findings of the day it was switched on are in
+# tools/style_checks_allow.txt, which only shrinks.
 let statusOk cxxMemberCallExpr(callee(cxxMethodDecl(hasName("ok"), ofClass(anyOf(hasName("::absl::Status"), hasName("::absl::StatusOr"))))), on(ignoringParenImpCasts(declRefExpr(to(varDecl().bind("dropped_var"))))))
 match ifStmt(hasCondition(ignoringParenImpCasts(unaryOperator(hasOperatorName("!"), hasUnaryOperand(ignoringParenImpCasts(statusOk))))), hasThen(unless(hasDescendant(declRefExpr(to(varDecl(equalsBoundNode("dropped_var"))))))), isExpansionInFileMatching("(^|/)(dcfs|tools|bench)/")).bind("status_dropped")

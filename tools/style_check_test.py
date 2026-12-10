@@ -154,11 +154,24 @@ Match #2:
         query = QUERY_A + """
 Match #2:
 
-./dcfs/a.cc:14:5:{14:5-14:30}: note: "status_dropped" binds here
+./dcfs/a.cc:14:5:{14:5-14:30}: note: "pointer_without_nullability" binds here
    14 |    Foo();
       |    ^~~~~
 """
         self.assertEqual([], self.verdict({"dcfs/a.cc"}, query=query))
+
+    def test_a_dropped_status_the_allowlist_does_not_list_is_refused(self):
+        query = QUERY_A + """
+Match #2:
+
+./dcfs/a.cc:14:5:{14:5-14:30}: note: "status_dropped" binds here
+   14 |    if (!s.ok()) return false;
+      |    ^~~~~
+"""
+        problems = self.verdict({"dcfs/a.cc"}, query=query)
+        self.assertEqual(1, len(problems), problems)
+        self.assertTrue(problems[0].startswith(
+            "new: dcfs/a.cc|Backing::Open|status_dropped|1"), problems)
 
     def test_a_file_the_tools_could_not_parse_is_refused(self):
         problems = self.verdict(

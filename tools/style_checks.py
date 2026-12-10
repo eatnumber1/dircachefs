@@ -25,8 +25,9 @@ range holds its line, named by the identifier before the first `(` of the
 definition's first line (`Backing::Open`), or that whole line when there is
 none. A finding outside every function is keyed `<file scope>`.
 
-Rules listed in REPORT_ONLY are preferences or waiting for another step: they
-are counted and printed, never failed.
+Rules listed in REPORT_ONLY are counted and printed, never failed: one with
+too many findings for an allowlist, and door_twin_call, whose reports are the
+calls twin_list_problems reads, not faults.
 
 The matcher `thin_syscall_twin` (25.57) has an allowlist of its own,
 tools/thin_syscall_twin_sites.txt, in the same format: its sites are the calls
@@ -63,12 +64,11 @@ THIN_TWIN_FIX = ("call the backing:: twin; a site on dcfs's own descriptors "
 STYLE_ALLOWLIST = "tools/style_checks_allow.txt"
 THIN_TWIN_ALLOWLIST = "tools/thin_syscall_twin_sites.txt"
 
-# Matcher rules that are reported and not enforced: a preference
-# (status_uninitialized, docs/style.md 1.6a), waiting for a step
-# (pointer_without_nullability, 25.16), or where false positives are
-# legitimate answers such as predicates (status_dropped, docs/style.md 1.6).
-REPORT_ONLY = frozenset({"status_uninitialized", "pointer_without_nullability",
-                         "status_dropped", "door_twin_call"})
+# Matcher rules that are reported and not enforced: one with too many
+# findings for an allowlist to be worth reading (pointer_without_nullability,
+# over 600 when the others were switched on), and one whose reports are not
+# faults but the list of calls twin_list_problems checks (door_twin_call).
+REPORT_ONLY = frozenset({"pointer_without_nullability", "door_twin_call"})
 
 # The matchers (tools/style_matchers/<rule>.query), each with a known-bad and
 # a known-good fixture.

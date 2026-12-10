@@ -113,7 +113,7 @@ Each function takes the root of a source tree and returns a list of problems
   docs/rules/), outside code, fences and double quotes, except the known
   lines counted per file in tools/repo_shape_first_person.txt, a list that
   only shrinks (step 25.45);
-- waiting_loops (pending): in Python, shell and C++ (*.py, *.sh, *.sh.tpl,
+- waiting_loops: in Python, shell and C++ (*.py, *.sh, *.sh.tpl,
   the guest `init`, *.c, *.cc, *.h), a loop that sleeps or counts attempts is
   a timer or a retry budget (docs/style.md 1.11 and 1.12) and is reported
   unless it carries the approval comment ("retry loop approved, russ,
@@ -121,7 +121,9 @@ Each function takes the root of a source tree and returns a list of problems
   the behaviour has no authoritative model, or, if it only sleeps, a
   "cannot signal:" comment saying what cannot signal; a sleep in a guest
   script that tools/repo_shape_sleeps.txt counts is that list's (it only
-  shrinks) and is not reported again (step 25.99);
+  shrinks) and is not reported again (step 25.99); the loops of the tree
+  when the check was switched on are counted per file in
+  tools/repo_shape_waiting_loops.txt, a list that only shrinks;
 - formal_model_registry: every stateful or concurrent component listed in
   tools/repo_shape_models.txt names the formal/ model and the trace spec that
   cover it, both of which exist, the trace spec EXTENDing the model, and
@@ -2377,6 +2379,8 @@ def carried_copies(root, tracked=None):
 
 
 WAITING_LOOPS_ANCHOR = "docs/rules/style/no-retry-loops.md"
+WAITING_LOOPS_LIST = ("tools", "repo_shape_waiting_loops.txt")
+WAITING_LOOPS_LIST_PATH = "/".join(WAITING_LOOPS_LIST)
 WAITING_LOOPS_FIX = (
     "wait on the event instead; a loop that must stay says why in a comment "
     "on it: 'retry loop approved, russ, YYYY-MM-DD: why' (russ's words) or "
@@ -2720,10 +2724,15 @@ def waiting_loops(root, tracked=None):
     `cannot signal:` comment. A sleep in a guest script that
     tools/repo_shape_sleeps.txt counts belongs to that list, which only
     shrinks and which guest_sleeps keeps from growing; it is not reported
-    again, but a retry budget in the same script is. An unmodified carried
-    copy is exempt."""
+    again, but a retry budget in the same script is. The loops that existed
+    when the check was switched on are counted per file in
+    tools/repo_shape_waiting_loops.txt, a list that only shrinks: a file with
+    more than its count has every one of its loops reported. An unmodified
+    carried copy is exempt."""
     exempt = unmodified_copies(root)
     listed = known_sleeps(root)
+    known = known_counts(root, WAITING_LOOPS_LIST)
+    found = {}
     problems = []
     for path in sorted(tracked_files(root, tracked)):
         if path in exempt:
@@ -2743,9 +2752,28 @@ def waiting_loops(root, tracked=None):
                 reasons = [r for r in reasons if r != SLEEPS]
             if reasons and not excused(comments, line, last,
                                        COUNTS not in reasons):
-                problems.append(problem(
-                    "%s:%d" % (path, line), "loop " + " and ".join(reasons),
-                    WAITING_LOOPS_FIX, WAITING_LOOPS_ANCHOR))
+                found.setdefault(path, []).append((line, reasons))
+    for path, sites in sorted(found.items()):
+        allowed = known.get(path, 0)
+        if len(sites) <= allowed:
+            continue
+        beyond = ("" if not allowed else
+                  ", one of %d in the file, %d known (the list %s does not "
+                  "grow)" % (len(sites), allowed, WAITING_LOOPS_LIST_PATH))
+        for line, reasons in sites:
+            problems.append(problem(
+                "%s:%d" % (path, line),
+                "loop " + " and ".join(reasons) + beyond,
+                WAITING_LOOPS_FIX, WAITING_LOOPS_ANCHOR))
+    for path in sorted(known):
+        actual = len(found.get(path, ()))
+        if actual < known[path]:
+            problems.append(problem(
+                WAITING_LOOPS_LIST_PATH,
+                "lists %d for %s, which has %d (the list only shrinks)" %
+                (known[path], path, actual),
+                "set the count for %s to %d, or take the entry off" %
+                (path, actual), WAITING_LOOPS_ANCHOR))
     return problems
 
 
@@ -4211,15 +4239,7 @@ CHECKS = (
     ascii_only, kernel_citation_form, explicit_test_tier, repo_line_citations,
     xfstests_slow_shards, gate_trace_timeout, ltp_overlay,
     formal_model_registry, bazel_through_the_gate, one_copy_of_each_library,
-    python_frozen, agents_md_links)
-
-# Written and tested, but not run by `all_problems` while the tree has sites
-# the check reports: a gate that is red from the start is ignored. The change
-# that clears the last site moves the check into CHECKS; the self-check test
-# fails once the real tree is clean, to say so.
-# - waiting_loops: the retry loops russ ruled out on 2026-10-10 and the
-#   waits no comment excuses yet; the pending-check test reports the sites.
-PENDING_CHECKS = (waiting_loops,)
+    python_frozen, agents_md_links, waiting_loops)
 
 
 def all_problems(root):

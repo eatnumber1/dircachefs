@@ -170,6 +170,7 @@ def good_tree(root):
     write(root, "tools/repo_shape_sleeps.txt",
           "# known\ntest/qemu/guest/legacy.sh 2 | polls a pid\n")
     write(root, "test/qemu/guest/legacy.sh", "sleep 1\n\tsleep 0.1\n")
+    write(root, "tools/repo_shape_waiting_loops.txt", "# known\n")
     write(root, "tools/repo_shape_fixed_arrays.txt",
           "# known\ndcfs/known.cc 1 | a fixture reason\n")
     write(root, "dcfs/known.cc",
@@ -2242,12 +2243,15 @@ class WaitingLoopsTest(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.root = self.dir.name
         write(self.root, "tools/repo_shape_sleeps.txt", "# known\n")
+        write(self.root, "tools/repo_shape_waiting_loops.txt", "# known\n")
 
     def tearDown(self):
         self.dir.cleanup()
 
-    def loops(self, files, sleeps=""):
+    def loops(self, files, sleeps="", known=""):
         write(self.root, "tools/repo_shape_sleeps.txt", "# known\n" + sleeps)
+        write(self.root, "tools/repo_shape_waiting_loops.txt",
+              "# known\n" + known)
         for path, text in files.items():
             write(self.root, path, text)
         return repo_shape.waiting_loops(self.root, tracked=sorted(files))
@@ -2285,6 +2289,38 @@ class WaitingLoopsTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIn("loop counts attempts (a retry budget); fix: ",
                               self.one("tools/a.py", text))
+
+    def test_a_file_s_known_loops_are_not_reported(self):
+        self.assertEqual([], self.loops(
+            {"tools/a.py": "while True:\n    time.sleep(1)\n"
+                           "for attempt in range(3):\n    pass\n"},
+            known="tools/a.py 2\n"))
+
+    def test_a_loop_past_a_file_s_known_count_reports_every_loop(self):
+        problems = self.loops(
+            {"tools/a.py": "while True:\n    time.sleep(1)\n"
+                           "for attempt in range(3):\n    pass\n"},
+            known="tools/a.py 1\n")
+        self.assertEqual(2, len(problems), problems)
+        self.assertTrue(problems[0].startswith(
+            "tools/a.py:1: loop sleeps (a timer), one of 2 in the file, 1 "
+            "known (the list tools/repo_shape_waiting_loops.txt does not "
+            "grow); fix: "), problems[0])
+        self.assertTrue(problems[1].startswith("tools/a.py:3: "), problems[1])
+
+    def test_a_known_count_above_the_file_s_loops_is_reported(self):
+        problems = self.loops(
+            {"tools/a.py": "while True:\n    time.sleep(1)\n"},
+            known="tools/a.py 2\ntools/gone.py 1\n")
+        self.assertEqual([
+            "tools/repo_shape_waiting_loops.txt: lists 2 for tools/a.py, "
+            "which has 1 (the list only shrinks); fix: set the count for "
+            "tools/a.py to 1, or take the entry off; see "
+            "docs/rules/style/no-retry-loops.md",
+            "tools/repo_shape_waiting_loops.txt: lists 1 for tools/gone.py, "
+            "which has 0 (the list only shrinks); fix: set the count for "
+            "tools/gone.py to 0, or take the entry off; see "
+            "docs/rules/style/no-retry-loops.md"], problems)
 
     def test_a_loop_that_sleeps_and_counts_says_both(self):
         problem = self.one(
@@ -3491,13 +3527,13 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
         add_rules(self.root)
         self.assertEqual((0, ""), self.run_cli())
 
-    def test_a_pending_check_is_not_run_by_the_cli(self):
-        # waiting_loops is pending while the tree has sites it reports; when
-        # it is registered this becomes "a new loop that sleeps fails".
+    def test_a_new_loop_that_sleeps_fails(self):
         write(self.root, "tools/w.py",
               "# " + SPDX + "\nimport time\n\n"
               "while True:\n    time.sleep(1)\n")
-        self.assertEqual((0, ""), self.run_cli())
+        code, out = self.run_cli()
+        self.assertEqual(1, code)
+        self.assertIn("tools/w.py:4: loop sleeps (a timer); fix: ", out)
 
 
     def test_a_new_long_line_in_a_tracked_md_file_fails(self):
@@ -4823,26 +4859,8 @@ class ErrorMessageTest(unittest.TestCase):
 
     def test_every_check_has_a_mutation(self):
         self.assertEqual(
-            sorted(c.__name__ for c in
-                   repo_shape.CHECKS + repo_shape.PENDING_CHECKS),
+            sorted(c.__name__ for c in repo_shape.CHECKS),
             sorted(MUTATIONS))
-
-    def test_a_pending_check_is_red_on_the_real_tree_until_it_is_registered(
-            self):
-        # A pending check reports sites still to be resolved. The change that
-        # clears the last one moves the check into CHECKS, and this test says
-        # so by failing.
-        self.assertTrue(repo_shape.PENDING_CHECKS)
-        for check in repo_shape.PENDING_CHECKS:
-            with self.subTest(check=check.__name__):
-                self.assertNotEqual(
-                    [], check(REAL["root"]),
-                    "%s is clean: move it from PENDING_CHECKS to CHECKS" %
-                    check.__name__)
-
-    def test_a_pending_check_is_not_in_checks(self):
-        self.assertEqual(
-            set(), set(repo_shape.CHECKS) & set(repo_shape.PENDING_CHECKS))
 
 
     def test_long_line_rule_names_the_rule_of_each_file_type(self):

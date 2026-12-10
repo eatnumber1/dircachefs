@@ -417,8 +417,6 @@ the guide. A rule a check enforces is in
   macros](/docs/rules/style/propagate-with-macros.md)
 - [Build a status with StatusBuilder](/docs/rules/style/statusbuilder.md)
 - [Status message accumulation](/docs/rules/style/status-messages.md)
-- [A Status is never dropped from a
-  message](/docs/rules/style/status-never-dropped.md)
 
 ## 1.6b No intentional crashes
 
@@ -514,7 +512,6 @@ the guide. A rule a check enforces is in
 
 ## 1.12 No retry loops
 
-- [No retry loops](/docs/rules/style/no-retry-loops.md)
 - [No statistics on the
   knowable](/docs/rules/style/no-statistics-on-the-knowable.md)
 - [Measure, do not estimate](/docs/rules/style/measure-dont-estimate.md)

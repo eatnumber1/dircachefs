@@ -343,7 +343,6 @@ the guide. A rule a check enforces is in
 
 ## 1.12 No retry loops
 
-- [No retry loops](/docs/rules/style/no-retry-loops.md)
 - [No statistics on the
   knowable](/docs/rules/style/no-statistics-on-the-knowable.md)
 - [Measure, do not estimate](/docs/rules/style/measure-dont-estimate.md)

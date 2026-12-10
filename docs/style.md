@@ -86,8 +86,8 @@ use it as design guidance rather than firm rules."
   existed when a check was switched on are in `tools/style_checks_allow.txt`,
   keyed by file, function and check (never a line): a new finding fails, a
   fixed one must be taken off the list, and the list only shrinks.
-  `status_uninitialized` and `pointer_without_nullability` are report-only
-  (printed in the test log). Fix a finding in the code you touch; do not add
+  `pointer_without_nullability` is report-only (printed in the test log:
+  over 600 findings). Fix a finding in the code you touch; do not add
   a line for new code. The order is: fix the code so that it satisfies the
   check; where it cannot (the link-time fakes of `dcfs/testonly/` must have
   external linkage), a `NOLINT`, `NOLINTNEXTLINE` or `NOLINTBEGIN` naming
@@ -1147,9 +1147,9 @@ bytes, payloads), used everywhere a Status crosses a process boundary.
 `SerializeStatus` lands with 25.34 in `dcfs/testonly/status_wire`.
 Never rebuild a Status from its parts (`ErrnoToStatus` over a carried message
 doubles the strerror suffix). `status_dropped` reports
-a failure branch (`if (!s.ok()) return false;`) that never mentions the status
-(report only: some are legitimate domain answers, such as a predicate that is
-false when the probe failed).
+a failure branch (`if (!s.ok()) return false;`) that never mentions the status;
+a new one fails `//tools:style_checks_test`, and the ones of the day it was
+switched on are in `tools/style_checks_allow.txt`.
 
 **Return a failed status or log it, never both** (1.7).
 
@@ -1505,8 +1505,9 @@ fails the caller with EOVERFLOW first, fs/fuse/dev.c), and
   `readability-function-cognitive-complexity` with `Threshold: 15` (tighten
   as the tree allows, never loosen without russ; a finding reads "break up
   this function"; the complexity of a macro's expansion is not counted).
-  `status_uninitialized.query` reports (does not fail on) a `Status` or
-  `StatusOr` local declared without an initializer, and
+  `status_uninitialized.query` fails on a `Status` or `StatusOr` local
+  declared without an initializer (the ones of the day it was switched on are
+  in `tools/style_checks_allow.txt`), and
   `happy_path_nested.query` an `if (x.ok())` with three or more statements in
   its block, directly in a function body. The accumulator preference is not
   enforced.
@@ -2035,6 +2036,9 @@ necessary, but if you think one is necessary, come to me."
   [no timers](/docs/rules/style/no-timers.md): the thing waited for cannot
   signal). A sleep in a guest script that `tools/repo_shape_sleeps.txt`
   counts belongs to that list, which only shrinks, and is not reported twice.
+  The unexcused loops of the tree when the check was switched on are counted
+  per file in `tools/repo_shape_waiting_loops.txt`, which only shrinks; any
+  other fails `//tools:repo_shape_test`.
 
 - **No statistical methods on things which can be known definitively**
   (russ, 2026-10-23). The rules above hold because what a loop retries
@@ -2098,7 +2102,9 @@ necessary, but if you think one is necessary, come to me."
   `EAGAIN` (that is the client's choice); a test that repeats an operation
   because repetition is its subject.
 - **Existing loops** are listed in `docs/plan/notes/retry-loops-2026-10-10.md`
-  for russ's ruling; the list only shrinks.
+  for russ's ruling; the list only shrinks. The ones no comment excuses yet
+  are counted per file in `tools/repo_shape_waiting_loops.txt`, which only
+  shrinks too.
 
 ### 1.13 Rely on library defaults, and test the ones we rely on
 

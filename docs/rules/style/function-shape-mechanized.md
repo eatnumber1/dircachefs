@@ -20,8 +20,9 @@ index_label: Function shape: the checks
 `readability-function-cognitive-complexity` with `Threshold: 15` (tighten
 as the tree allows, never loosen without russ; a finding reads "break up
 this function"; the complexity of a macro's expansion is not counted).
-`status_uninitialized.query` reports (does not fail on) a `Status` or
-`StatusOr` local declared without an initializer, and
+`status_uninitialized.query` fails on a `Status` or `StatusOr` local
+declared without an initializer (the ones of the day it was switched on are
+in `tools/style_checks_allow.txt`), and
 `happy_path_nested.query` an `if (x.ok())` with three or more statements in
 its block, directly in a function body. The accumulator preference is not
 enforced.
