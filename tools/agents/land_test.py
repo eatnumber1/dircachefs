@@ -1132,6 +1132,7 @@ class LandTest(LandFixture):
         self.assertEqual(code, 1)
         self.assertIn("f_numbers.issued", err)
         self.assertIn("register", err)
+        self.assertIn("is missing", err)
         self.assertNotIn("Traceback", err)
 
     def test_an_unreadable_register_is_a_refusal_not_a_traceback(self):
@@ -1143,6 +1144,7 @@ class LandTest(LandFixture):
         self.assertEqual(code, 1)
         self.assertIn("land: step 1 (ancestor) failed:", err)
         self.assertIn("f_numbers.issued", err)
+        self.assertIn("cannot be read:", err)
         self.assertNotIn("Traceback", err)
 
     def test_the_ancestor_log_holds_no_copy_of_the_ledger(self):
