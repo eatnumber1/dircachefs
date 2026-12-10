@@ -4025,8 +4025,9 @@ qemu_cc_test(
     dcfs = True,
     disks = [
         ("vdb", "ext4", "320M"),
-        # ACallerWithoutCapSysResourceUsesRootsReserve's disk, a quarter
-        # reserved for root.
+        # ReserveDisk's (APassthroughWriteUsesRootsReserve,
+        # CallsAsTheCallerUseRootsReserveAsNatively), a quarter reserved for
+        # root.
         ("vdc", "ext4", "16M", "-m 25"),
     ],
     deps = [
@@ -4035,7 +4036,9 @@ qemu_cc_test(
         "//dcfs:syscalls",
         "//dcfs:backing_syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
         "@absl//absl/base:no_destructor",
+        "@absl//absl/cleanup",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",

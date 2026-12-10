@@ -5,7 +5,8 @@
 // its read), and no real filesystem can be made to do that
 // deterministically; for a symlink target longer than any this kernel's test
 // filesystems hold, or that fills its buffer; for a capget(2) that
-// fails, which only an LSM policy makes it do; and for the birth time a
+// fails, which only an LSM policy makes it do; for the sets a capset(2) is
+// given, and one that fails where no real call would; and for the birth time a
 // statx(2) reports (BtimeFault: a dummy under a clear bit, an omitted one,
 // a reported epoch), which no real filesystem reports wrongly (the btime
 // design note's fault tests, on the backing stack of BackingBtimeFaultTest
@@ -135,6 +136,17 @@ struct FaultState {
   // `capget_calls_before_errno` calls, which succeed.
   int capget_errno = 0;
   int capget_calls_before_errno = 0;
+  // Every capget call so far.
+  int capget_calls = 0;
+
+  // capset: the effective set of every call, in order; and, if
+  // `capset_errno` is nonzero, every call after the first
+  // `capset_calls_before_errno` fails with it, as capset(2) does with EPERM
+  // for a set it refuses (kernel/capability.c:SYSCALL_DEFINE2(capset) (Linux
+  // v7.3-rc7)).
+  std::vector<CapabilitySet> capset_effective;
+  int capset_errno = 0;
+  int capset_calls_before_errno = 0;
 
   // getgroups: if set, the call after the first (the read that follows the
   // count) fails with EINVAL, as the kernel's does when the list has grown
@@ -271,6 +283,7 @@ int __real_capget(cap_user_header_t header, cap_user_data_t data);
 
 int __wrap_capget(cap_user_header_t header, cap_user_data_t data) {
   dcfs::FaultState &st = dcfs::GetFaultState();
+  ++st.capget_calls;
   if (st.capget_calls_before_errno > 0) {
     --st.capget_calls_before_errno;
     return __real_capget(header, data);
@@ -280,6 +293,25 @@ int __wrap_capget(cap_user_header_t header, cap_user_data_t data) {
     return -1;
   }
   return __real_capget(header, data);
+}
+
+int __real_capset(cap_user_header_t header, cap_user_data_t data);
+
+int __wrap_capset(cap_user_header_t header, cap_user_data_t data) {
+  dcfs::FaultState &st = dcfs::GetFaultState();
+  // The second word holds capabilities 32 to 63 (_LINUX_CAPABILITY_VERSION_3).
+  constexpr int kBitsPerWord = 32;
+  st.capset_effective.push_back(dcfs::CapabilitySet::FromKernel(
+      data[0].effective | (uint64_t{data[1].effective} << kBitsPerWord)));
+  if (st.capset_calls_before_errno > 0) {
+    --st.capset_calls_before_errno;
+    return __real_capset(header, data);
+  }
+  if (int err = st.capset_errno; err != 0) {
+    errno = err;
+    return -1;
+  }
+  return __real_capset(header, data);
 }
 
 }  // extern "C"
@@ -467,11 +499,12 @@ TEST_F(BackingFaultTest, TheCapFsetidCheckFailsWhereCapgetFails) {
 }
 
 // A chown by a caller other than root that lacks CAP_FSETID
-// (Credentials::cap_fsetid_for_chown false) runs without it by the switch of
-// its fsuid alone (security/commoncap.c:cap_task_fix_setuid (Linux
-// v7.3-rc7)): it reads no capabilities, so it succeeds where capget(2)
-// fails.
-TEST_F(BackingFaultTest, ANonRootChownWithoutCapFsetidReadsNoCapabilities) {
+// (Credentials::cap_fsetid_for_chown false) still reads the thread's
+// capabilities, to take out of the effective set those the caller lacks:
+// where capget(2) fails, the chown fails with its errno and leaves the door
+// open (fail closed: the call is not made with a capability the caller may
+// lack).
+TEST_F(BackingFaultTest, ANonRootChownWithoutCapFsetidFailsWhereCapgetFails) {
   // chosen: any id but 0.
   constexpr uid_t kNonRoot = 1000;
   GetFaultState().capget_errno = EACCES;
@@ -479,7 +512,8 @@ TEST_F(BackingFaultTest, ANonRootChownWithoutCapFsetidReadsNoCapabilities) {
       Credentials{.uid = kNonRoot, .gid = kNonRoot, .groups = {}}, file_fd_,
       /*attr=*/{}, /*to_set=*/0);
   GetFaultState().capget_errno = 0;
-  EXPECT_THAT(chowned, IsOk());
+  EXPECT_EQ(StatusToErrno(chowned), EACCES) << chowned;
+  EXPECT_THAT(BackingDoor(), IsOk());
 }
 
 // A chown by a caller other than root that holds CAP_FSETID raises it after
@@ -602,6 +636,158 @@ TEST_F(BackingFaultTest, ACapabilityTheDaemonLacksIsNotRaisedForTheCaller) {
   // 0: exited with status 0, every check passed (the child reports any
   // other).
   EXPECT_EQ(wait_status, 0);
+}
+
+// The thread's effective set holds CAP_SYS_RESOURCE and CAP_SYS_ADMIN, as
+// the daemon's does (it runs as root): the precondition of the tests below.
+absl::Status HoldsRootsCapabilities() {
+  ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
+  if (!sets.effective.Has(CAP_SYS_RESOURCE) ||
+      !sets.effective.Has(CAP_SYS_ADMIN)) {
+    return FailedPreconditionErrorBuilder()
+           << "the test runs without CAP_SYS_RESOURCE or CAP_SYS_ADMIN";
+  }
+  return absl::OkStatus();
+}
+
+// chosen: any id but 0.
+constexpr uid_t kNonRootCaller = 1000;
+
+// A backing call for a caller other than root runs with the caller's own
+// capabilities alone: one without any goes without CAP_SYS_RESOURCE (ext4's
+// reserve and quota hard limits ask for it), CAP_SYS_ADMIN or CAP_SETUID, but
+// keeps CAP_SETFCAP (the kernel's own killpriv REMOVEXATTR comes as the
+// caller); the thread has them all again afterwards, which the switch back to
+// fsuid 0 would not do (security/commoncap.c:cap_task_fix_setuid (Linux
+// v7.3-rc7)). For a chown(path, -1, -1) (AsCaller) and a fallocate
+// (AsCallerKeepingCapFsetid, whose CAP_FSETID goes into the same capset(2)):
+// one capget(2), one capset that lowers them, one that puts them back: the
+// cost docs/design.md ("Caller credentials") states.
+TEST_F(BackingFaultTest, ACallerCallsWithItsOwnCapabilitiesAlone) {
+  ASSERT_THAT(HoldsRootsCapabilities(), IsOk());
+  Credentials caller{
+      .uid = kNonRootCaller, .gid = kNonRootCaller, .groups = {}};
+  FaultState &st = GetFaultState();
+  for (bool fallocate : {false, true}) {
+    SCOPED_TRACE(fallocate ? "fallocate" : "chown");
+    st.capset_effective.clear();
+    st.capget_calls = 0;
+    EXPECT_THAT(fallocate ? backing::FallocateFd(caller, file_fd_, 0, 0, 1)
+                          : backing::SetAttrFd(caller, file_fd_, /*attr=*/{},
+                                               /*to_set=*/0),
+                IsOk());
+    EXPECT_EQ(st.capget_calls, 1);
+    ASSERT_EQ(st.capset_effective.size(), 2u);
+    CapabilitySet want;
+    want.Add(CAP_SETFCAP);
+    if (fallocate) want.Add(CAP_FSETID);
+    EXPECT_EQ(st.capset_effective[0].ToKernel(), want.ToKernel());
+    EXPECT_TRUE(st.capset_effective[1].Has(CAP_SYS_RESOURCE));
+    EXPECT_TRUE(st.capset_effective[1].Has(CAP_SYS_ADMIN));
+    EXPECT_THAT(HoldsRootsCapabilities(), IsOk());
+  }
+  EXPECT_THAT(BackingDoor(), IsOk());
+}
+
+// A caller other than root that holds CAP_SYS_RESOURCE (as /proc vouched
+// for it: Credentials::capabilities) keeps it over the call, and still goes
+// without the daemon's CAP_SYS_ADMIN, which it lacks.
+TEST_F(BackingFaultTest, ACallerHoldingCapSysResourceKeepsIt) {
+  ASSERT_THAT(HoldsRootsCapabilities(), IsOk());
+  Credentials caller{
+      .uid = kNonRootCaller, .gid = kNonRootCaller, .groups = {}};
+  caller.capabilities.Add(CAP_SYS_RESOURCE);
+  EXPECT_THAT(backing::SetAttrFd(caller, file_fd_, /*attr=*/{}, /*to_set=*/0),
+              IsOk());
+  const std::vector<CapabilitySet> &sets = GetFaultState().capset_effective;
+  ASSERT_EQ(sets.size(), 2u);
+  EXPECT_TRUE(sets[0].Has(CAP_SYS_RESOURCE));
+  EXPECT_FALSE(sets[0].Has(CAP_SYS_ADMIN));
+  EXPECT_THAT(HoldsRootsCapabilities(), IsOk());
+}
+
+// Root keeps every capability, as natively, and its call reads and sets no
+// capability: a setxattr (AsCaller) makes no capset(2), even where
+// capget(2) would fail.
+TEST_F(BackingFaultTest, ARootCallerKeepsItsCapabilities) {
+  if (absl::Status set = SetXattr("user.probe", "v"); !set.ok()) {
+    GTEST_SKIP() << "user xattrs unsupported here: " << set;
+  }
+  ASSERT_THAT(HoldsRootsCapabilities(), IsOk());
+  GetFaultState().capget_errno = EACCES;
+  absl::Status set =
+      backing::SetXattrFd(Credentials{.uid = 0, .gid = 0, .groups = {}},
+                          file_fd_, "user.k", "v", 0);
+  GetFaultState().capget_errno = 0;
+  EXPECT_THAT(set, IsOk());
+  EXPECT_THAT(GetFaultState().capset_effective, ::testing::IsEmpty());
+}
+
+// The one capability a backing call keeps for a caller that lacks it:
+// CAP_SETFCAP. The kernel removes security.capability on a write or chown by
+// anyone (setattr_prepare's security_inode_killpriv, fs/attr.c (Linux
+// v7.3-rc7)); natively it does so itself, with no check, but through FUSE it
+// sends the removal as a REMOVEXATTR of the request's caller, and the backing
+// removexattr asks for CAP_SETFCAP (security/commoncap.c:cap_inode_removexattr
+// (Linux v7.3-rc7)). Without it a non-root caller's write of a file with a
+// file capability would fail. A caller's own removexattr of it never reaches
+// dcfs without CAP_SETFCAP: the kernel checks the caller's on the FUSE side.
+TEST_F(BackingFaultTest,
+       ACallerWithoutCapSetfcapCanHaveAFileCapabilityRemoved) {
+  ASSERT_THAT(HoldsRootsCapabilities(), IsOk());
+  vfs_cap_data capability{};
+  capability.magic_etc = VFS_CAP_REVISION_2;
+  capability.data[0].permitted = 1U << CAP_NET_RAW;
+  ASSERT_THAT(
+      backing::Fsetxattr(file_fd_, "security.capability",
+                         std::span<const uint8_t>(
+                             reinterpret_cast<const uint8_t *>(&capability),
+                             sizeof(capability)),
+                         0),
+      IsOk());
+  EXPECT_THAT(backing::RemoveXattrFd(Credentials{.uid = kNonRootCaller,
+                                                 .gid = kNonRootCaller,
+                                                 .groups = {}},
+                                     file_fd_, "security.capability"),
+              IsOk());
+  EXPECT_FALSE(GetFaultState().capset_effective.empty());
+  EXPECT_TRUE(GetFaultState().capset_effective.front().Has(CAP_SETFCAP));
+  char buf[sizeof(capability)];
+  EXPECT_EQ(StatusToErrno(backing::Getxattr(ProcPath(), "security.capability",
+                                            buf, sizeof(buf))
+                              .status()),
+            ENODATA);
+}
+
+// Where the capabilities taken out cannot be put back after the call (the
+// restoring capset(2) fails), the thread would go on without them (no
+// CAP_SYS_RESOURCE for root's later calls, no CAP_SETUID for the switch back
+// to fsuid 0): the door is poisoned. The call itself succeeded and says so.
+// In a forked child, because a poisoned door stays poisoned for the rest of
+// its process.
+TEST_F(BackingFaultTest, CapabilitiesThatCannotBePutBackPoison) {
+  ASSERT_THAT(HoldsRootsCapabilities(), IsOk());
+  ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
+  if (child == 0) {
+    FaultState &st = GetFaultState();
+    st.capset_errno = EPERM;
+    // The lowering.
+    st.capset_calls_before_errno = 1;
+    EXPECT_THAT(backing::SetAttrFd(Credentials{.uid = kNonRootCaller,
+                                               .gid = kNonRootCaller,
+                                               .groups = {}},
+                                   file_fd_, /*attr=*/{}, /*to_set=*/0),
+                IsOk());
+    EXPECT_EQ(st.capset_effective.size(), 2u);
+    EXPECT_THAT(BackingDoor(), Not(IsOk()));
+    syscalls::_exit(HasFailure() ? 1 : 0);
+  }
+  int wait_status = -1;
+  ASSERT_THAT(syscalls::waitpid(child, &wait_status, 0), IsOkAndHolds(child));
+  // 0: exited with status 0, every check passed (the child reports any
+  // other).
+  EXPECT_EQ(wait_status, 0);
+  EXPECT_THAT(BackingDoor(), IsOk());
 }
 
 // --- The birth time a statx reports (the btime design note's fault tests) ---

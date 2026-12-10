@@ -285,11 +285,11 @@ absl::StatusOr<Credentials> FuseRequest::Caller() const {
   // A caller that already exited has no /proc entry any more.
   const absl::StatusOr<ProcCredentials> &proc = CallerProcCredentials(*pid);
   if (proc.ok()) caller.groups = proc->groups;
-  // Root's fsuid 0 keeps every filesystem capability over the switch: it asks
-  // for none, which spares it the lookup of the namespace.
-  absl::StatusOr<CapabilitySet> capabilities = CapabilitiesShown(
-      proc, *pid, caller.uid,
-      caller.uid == 0 ? CapabilitySet() : kFilesystemCapabilities);
+  // Root's calls keep every capability (backing.cc's AsCaller): it asks for
+  // none, which spares it the lookup of the namespace.
+  absl::StatusOr<CapabilitySet> capabilities =
+      CapabilitiesShown(proc, *pid, caller.uid,
+                        caller.uid == 0 ? CapabilitySet() : kEveryCapability);
   if (!capabilities.ok()) {
     // Rate limited: one per request while it lasts.
     LOG_EVERY_N_SEC(WARNING, 60)

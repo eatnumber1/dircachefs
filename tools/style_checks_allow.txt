@@ -43,7 +43,6 @@ bench/tree.cc|WriteFile|cert-err33-c|2
 bench/tree.cc|WriteFile|const_local_value|1
 dcfs/absolute_paths_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/backing.cc|<file scope>|bugprone-implicit-widening-of-multiplication-result|1
-dcfs/backing.cc|AsCaller|const_local_value|1
 dcfs/backing.cc|FillAttrs|capturing_mutating_lambda|1
 dcfs/backing.cc|FillAttrs|const_local_value|1
 dcfs/backing.cc|FillHeldAttrs|capturing_mutating_lambda|1

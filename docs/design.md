@@ -3019,7 +3019,7 @@ the FUSE side (`caller_capabilities_test`'s
 `ANonRootCallersCapabilitiesReachTheBacking`, each case against the
 backing filesystem natively). Every switch to the caller (`AsCaller`)
 raises exactly those the caller holds, from the daemon's permitted set
-(`RaiseCapabilities`), never one more; one the daemon's permitted set lacks
+(`CallerEffective`), never one more; one the daemon's permitted set lacks
 (a bounding set without it) is not raised, and the call goes on without it
 (`backing_fault_test`'s `ACapabilityTheDaemonLacksIsNotRaisedForTheCaller`);
 root keeps all of its own. The
@@ -3032,11 +3032,94 @@ namespace gets none, with no WARNING, even where the kernel would count
 its namespace's capabilities over the inode (per capability and per inode:
 `capable_wrt_inode_uidgid`). A caller acting under overridden credentials
 (nfsd for a client, overlayfs as its mounter, an io_uring worker) gets
-none where its status shows another fsuid, and an io_uring worker's
-status may show capabilities other than the ones it submitted with. A
-caller `/proc` cannot vouch for otherwise (a daemon without
-`CAP_SYS_PTRACE`, a caller that exited) gets none, with a WARNING (at most
-one per minute).
+none where its status shows another fsuid. A caller `/proc` cannot vouch
+for otherwise (a daemon without `CAP_SYS_PTRACE`, a caller that exited)
+gets none, with a WARNING (at most one per minute).
+
+Overridden credentials can also err the other way, which does not fail
+closed. `/proc` shows the task's own credentials (`task_cap`'s
+`__task_cred`, fs/proc/array.c (Linux v7.3-rc7)), not the overriding
+ones the kernel checked on the FUSE side. Where the task's own fsuid
+equals the overriding fsuid, `CapabilitiesShown` vouches for the task's
+own `CapEff`: an unprivileged overlayfs mounter's uid shared by a task
+that holds capabilities the mounter's credentials lack, or an io_uring
+worker whose process gained a capability after it submitted. The backing
+call can then be given capabilities, `CAP_SYS_RESOURCE` included, that
+the credentials the request was made with do not hold. The kernel's
+FUSE-side check (`default_permissions`) still ran with the overriding
+credentials, which bounds what the request can ask for, but not what the
+backing filesystem decides with the capabilities dcfs raises. This was
+not reproduced.
+
+Beyond the filesystem set, a backing call made as a caller other than
+root carries exactly the caller's capabilities (russ, 2026-12-10).
+`Credentials::capabilities` is the caller's whole `CapEff`, vouched for
+as above (`kEveryCapability`), and `AsCaller` sets the effective set to
+it, from the daemon's permitted set, plus what the call requires
+(`CAP_FSETID` for the four calls below) (`CallerEffective`). That raises
+the filesystem capabilities the switch took out and takes out the rest
+of the daemon's the caller lacks, which the switch leaves, since they are
+not in `CAP_FS_SET`. The one that changes what a backing call does is
+`CAP_SYS_RESOURCE`: it lets ext4 give the blocks reserved for root
+(fs/ext4/balloc.c:ext4_has_free_clusters), and lets quota hard limits
+(fs/quota/dquot.c:ignore_hardlimit) and, under `quota_override`, btrfs
+qgroup limits (fs/btrfs/qgroup.c:qgroup_reserve) be skipped (all Linux
+v7.3-rc7). xfs has no such allowance: its quota exempts the dquot of id 0
+(fs/xfs/xfs_trans_dquot.c:xfs_trans_dqresv), and the owner is already the
+caller. ext4's other two ways into the reserve, the `resuid` and the
+`resgid`, ask the fsuid and the groups, which the switch already makes
+the caller's. The others the daemon holds (`CAP_SYS_ADMIN`, `CAP_SETUID`,
+`CAP_SYS_PTRACE`, ...) go too, as the native call would go without them:
+`CAP_SYS_ADMIN` decides `trusted.*` xattrs, which the kernel has already
+allowed on the FUSE side only for a caller holding it, and which `/proc`
+then shows. One stays: `CAP_SETFCAP`, which the kernel's own killpriv
+removal of `security.capability` needs, sent as the caller (a REMOVEXATTR
+that the native kernel makes internally, with no check); a caller's own
+request for that xattr is checked with its own capabilities on the FUSE
+side. The switch back to fsuid 0 raises `CAP_FS_SET` alone
+(cap_task_fix_setuid), so a call that took a capability out puts the sets
+read before back with a `capset`, before that switch (which needs
+`CAP_SETUID` and `CAP_SETGID`), on every path; one that fails poisons the
+door, as a failed switch back does. Unknown means absent: a caller `/proc`
+cannot vouch for gets none of them. Root's calls are unchanged: they keep
+every capability; a root caller that dropped `CAP_SYS_RESOURCE` still
+gets ext4's reserve through the default `resuid` 0, as natively, but
+skips quota hard limits, where natively it would not.
+`caller_capabilities_test`'s `CallsAsTheCallerUseRootsReserveAsNatively`
+checks a fallocate and a mkdir at the reserve, natively and through dcfs,
+for a caller with and without `CAP_SYS_RESOURCE`; `backing_fault_test`
+checks the sets and the poisoned door.
+
+The cost, per backing call made as a caller other than root under a
+daemon that holds a capability the caller lacks (any root daemon): one
+`capget` and two `capset`s (`backing_fault_test`'s
+`ACallerCallsWithItsOwnCapabilitiesAlone` counts them), where before it made none, or a `capget` and
+a `capset` for a caller with a filesystem capability; a write,
+fallocate, `copy_file_range` or truncate added a `capget` and a `capset`
+of its own for `CAP_FSETID`, which now goes into the same `capset` (three
+where there were two or four). Where the effective set would not change,
+one `capget` alone. A root caller's calls make none, except those four,
+which make a `capget` (and a `capset` only where `CAP_FSETID` is out of
+the effective set), one `capset` fewer than before.
+
+Passthrough writes are outside all of this. The kernel makes them itself
+with the credentials of the thread that registered the backing file
+(fs/fuse/backing.c:fuse_backing_open's `get_current_cred()`, kept by
+fs/fuse/passthrough.c:fuse_passthrough_open, put on by
+fs/backing-file.c:backing_file_write_iter and backing_file_splice_write
+(Linux v7.3-rc7)), and dcfs registers it as root, once per inode for every
+opener (the kernel takes one backing file per inode:
+fs/fuse/iomode.c:fuse_inode_uncached_io_start). They run at fsuid 0,
+ext4's default `resuid`, and with `CAP_SYS_RESOURCE`: they may use the
+reserve and skip quota hard limits and, under `quota_override`, btrfs
+qgroup limits (`APassthroughWriteUsesRootsReserve` pins the reserve).
+Stores through a passthrough mapping are the faulting task's own
+(`backing_file_mmap` puts the credentials on around the mmap alone), as
+natively. dcfs asks for no writeback cache (`DirCacheFS::Init`), and no
+option turns it on: libfuse 3.18.2 knows `writeback_cache` only as a
+connection option (lib/helper.c), which dcfs never parses, and
+`fuse_session_new` refuses an option it does not know, so a `--fuse_opt`
+of it fails the mount.
 
 **Run as the caller:** `mkdirat`, `mknodat`, `symlinkat`,
 `openat(O_CREAT)`, `unlinkat`, `renameat2`, the chown (including the

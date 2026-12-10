@@ -410,14 +410,17 @@ TEST(FuseRequestChannelTest, CallerWithoutCapFsetidInProcHasNone) {
               testing::Optional(absl_testing::IsOkAndHolds(false)));
 }
 
-// A caller other than root brings the filesystem capabilities its /proc
-// status shows for the request's uid (F1374), here a thread at fsuid
-// kThreadFsuid that raised CAP_FSETID alone; under another uid, none.
+// A caller other than root brings the capabilities its /proc status shows
+// for the request's uid (F1374), here a thread at fsuid kThreadFsuid that
+// raised CAP_FSETID alone of the filesystem ones and kept the rest of this
+// process's; under another uid, none.
 TEST(FuseRequestChannelTest, ACallersCapabilitiesAreTheOnesProcShowsForItsUid) {
   testonly::ThreadAtFsuid thread(testonly::kThreadFsuid,
                                  testonly::CapFsetid::kRaised);
-  CapabilitySet fsetid;
-  fsetid.Add(CAP_FSETID);
+  ASSERT_OK_AND_ASSIGN(syscalls::CapabilitySets mine, syscalls::capget());
+  uint64_t shown =
+      (mine.effective.ToKernel() & ~kFilesystemCapabilities.ToKernel()) |
+      (uint64_t{1} << CAP_FSETID);
   for (uid_t uid : {testonly::kThreadFsuid, testonly::kThreadFsuid + 1}) {
     FakeChannel channel;
     channel.read_caller = true;
@@ -425,7 +428,7 @@ TEST(FuseRequestChannelTest, ACallersCapabilitiesAreTheOnesProcShowsForItsUid) {
     channel.request_uid = uid;
     channel.request_gid = 0;
     RunGetattr(channel);
-    uint64_t want = uid == testonly::kThreadFsuid ? fsetid.ToKernel() : 0;
+    uint64_t want = uid == testonly::kThreadFsuid ? shown : 0;
     EXPECT_THAT(channel.caller,
                 testing::Optional(absl_testing::IsOkAndHolds(testing::Field(
                     &Credentials::capabilities,

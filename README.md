@@ -1528,12 +1528,24 @@ recovery protocol, concurrency, and the test strategy.
   write fails with `ENOSPC` first and ends the loop). Free space and
   everything works again; the entries changed meanwhile are re-read after
   the next restart.
-- **Any caller's writes may use the blocks reserved for root.** dcfs writes
-  for a caller while holding `CAP_SYS_RESOURCE`, so a user who would get
-  `ENOSPC` on an ext4 backing filesystem at its root reserve (`mkfs -m`)
-  writes into it through dcfs (`ACallerWithoutCapSysResourceUsesRootsReserve`
-  in `test/qemu/guest/caller_capabilities_test.cc`). Quota hard limits ask
-  for the same capability and are not tested yet.
+- **Passthrough writes may use the blocks reserved for root.** The
+  kernel makes a passthrough write itself, with the credentials of the
+  thread that registered the backing file (fs/fuse/backing.c:
+  `fuse_backing_open`'s `get_current_cred()`, kept by
+  fs/fuse/passthrough.c:`fuse_passthrough_open` and put on by
+  fs/backing-file.c:`backing_file_write_iter`, Linux v7.3-rc7), and dcfs
+  registers it as root, once per file for every opener. So a `write(2)`
+  that would get `ENOSPC` on an ext4 backing filesystem at its root
+  reserve (`mkfs -m`) writes into it through dcfs
+  (`APassthroughWriteUsesRootsReserve` in
+  `test/qemu/guest/caller_capabilities_test.cc`), and such writes skip
+  quota hard limits and, under btrfs's `quota_override`, qgroup limits.
+  The calls dcfs makes as the caller (create, mkdir, fallocate,
+  `copy_file_range`, truncate, xattrs, a declined write) decide the
+  reserve as natively (`CallsAsTheCallerUseRootsReserveAsNatively`), and
+  the quota limits by the same capability (not tested yet). A root caller
+  that dropped `CAP_SYS_RESOURCE` still skips quota hard limits through
+  dcfs.
 - **Power loss re-reads recent changes.** After a power loss or kernel
   crash, everything cached about entries changed in the last
   `dcfs.sync_interval_sec` seconds is forgotten and re-read from the

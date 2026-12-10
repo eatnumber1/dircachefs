@@ -24,6 +24,12 @@ inline constexpr CapabilitySet kFilesystemCapabilities =
         (uint64_t{1} << CAP_FSETID) | (uint64_t{1} << CAP_MAC_OVERRIDE) |
         (uint64_t{1} << CAP_LINUX_IMMUTABLE));
 
+// Every capability this kernel's headers name: what a caller other than root
+// may hold, and what a backing call made as it (backing.cc's AsCaller) carries
+// exactly as the caller holds it.
+inline constexpr CapabilitySet kEveryCapability =
+    CapabilitySet::FromKernel((uint64_t{1} << (CAP_LAST_CAP + 1)) - 1);
+
 // The filesystem identity of whoever a backing operation is performed for:
 // a FUSE request's caller (FuseRequest::Caller), as the kernel reported it
 // (fuse_req_ctx) plus the caller's supplementary groups (read from
@@ -56,13 +62,16 @@ struct Credentials {
   // Only the chown consults it (backing.cc's AsCallerWithCapFsetidOf); false
   // everywhere else.
   bool cap_fsetid_for_chown = false;
-  // The filesystem capabilities (kFilesystemCapabilities) a caller other than
-  // root holds in dcfs's user namespace, as its /proc status shows them
-  // (FuseRequest::Caller): the ones the kernel has honoured on the FUSE side,
-  // which a switch to its nonzero fsuid would take out of the thread's
-  // effective set. AsCaller raises them again over the switch (backing.cc),
-  // so that the backing call decides as the native one would. Empty for root,
-  // whose fsuid 0 keeps them all, and where /proc cannot vouch for them.
+  // The capabilities a caller other than root holds in dcfs's user
+  // namespace, its whole effective set as its /proc status shows it
+  // (FuseRequest::Caller). AsCaller makes the backing call with these and no
+  // others of the daemon's (backing.cc): it raises again the filesystem ones
+  // (kFilesystemCapabilities) that a switch to the caller's nonzero fsuid
+  // takes out of the thread's effective set, and takes out the rest that the
+  // caller lacks (CAP_SYS_RESOURCE: ext4's blocks reserved for root, quota
+  // hard limits), so that the backing call decides as the native one would.
+  // Empty for root, whose own calls keep every capability, and where /proc
+  // cannot vouch for them.
   CapabilitySet capabilities;
 };
 

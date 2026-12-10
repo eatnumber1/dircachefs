@@ -278,11 +278,14 @@ absl::Status FutimensOPath(const FileDescriptor &fd,
 // to 0. Reaching the object is dcfs's own business (identity-checked by
 // OpenNode); what the caller may do to it is the kernel's, and
 // default_permissions has the kernel check that on the FUSE side too before the
-// request is even sent. Capabilities outside that set (CAP_SYS_ADMIN,
-// CAP_SETFCAP, ...) stay: the kernel has already checked the real caller for
-// those on the FUSE side (trusted.*/security.* xattrs), and the kernel's own
-// killpriv removal of security.capability, sent as the caller, needs
-// CAP_SETFCAP.
+// request is even sent. Capabilities outside that set the switch leaves, so
+// AsCaller takes out those a caller other than root lacks and puts them back
+// itself (CallerEffective): CAP_SYS_RESOURCE would give the caller ext4's
+// blocks reserved for root and skip quota hard limits, where the native call
+// would not. All but CAP_SETFCAP, which the kernel's own killpriv removal of
+// security.capability, sent as the caller, needs (no caller's request can
+// use it otherwise: the kernel has checked the caller's own for its
+// security.capability xattrs on the FUSE side).
 //
 // The switch is per thread: setfsuid/setfsgid are, and so is the raw
 // setgroups system call (glibc's setgroups() is not: it signals every
@@ -337,50 +340,76 @@ absl::StatusOr<SavedGroups> SwitchTo(const Credentials &caller) {
   return saved;
 }
 
-// Puts `capabilities` into the calling thread's effective set, from its
-// permitted set, after a switch to a nonzero fsuid took them away. The switch
-// back to fsuid 0 raises every filesystem capability from the permitted set
-// again (security/commoncap.c:cap_task_fix_setuid (Linux v7.3-rc7)), so
-// nothing undoes this. Only those in the permitted set: one the daemon lacks
-// (a bounding set without it) stays out, and the backing call decides
-// without it, never failing for it as capset(2) would.
-absl::Status RaiseCapabilities(CapabilitySet capabilities) {
-  ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
-  sets.effective = CapabilitySet::FromKernel(
-      sets.effective.ToKernel() |
-      (capabilities.ToKernel() & sets.permitted.ToKernel()));
-  return syscalls::capset(sets);
+// The effective set for a backing call as `caller`, from `sets` (the
+// thread's after the switch), plus `required` (unmasked: capset(2) fails
+// with EPERM for one the daemon lacks). Root keeps its own. Any other caller
+// gets exactly its own capabilities, those the daemon's permitted set has:
+// the filesystem ones the switch took out come back, and the rest it lacks
+// go, CAP_SYS_RESOURCE among them (ext4's reserve, quota hard limits). But
+// CAP_SETFCAP stays: the kernel's own killpriv REMOVEXATTR of
+// security.capability comes as the caller (docs/design.md, "Caller
+// credentials").
+CapabilitySet CallerEffective(const Credentials &caller,
+                              const syscalls::CapabilitySets &sets,
+                              CapabilitySet required) {
+  if (caller.uid == 0) {
+    return CapabilitySet::FromKernel(sets.effective.ToKernel() |
+                                     required.ToKernel());
+  }
+  CapabilitySet effective = CapabilitySet::FromKernel(
+      (caller.capabilities.ToKernel() & sets.permitted.ToKernel()) |
+      required.ToKernel());
+  if (sets.effective.Has(CAP_SETFCAP)) effective.Add(CAP_SETFCAP);
+  return effective;
 }
 
 // Runs `op` (one backing syscall, returning absl::Status or
-// absl::StatusOr<T>) with the thread's filesystem credentials switched to
-// `caller`, and switches back to root afterwards, whatever `op` returned.
-// The caller's filesystem capabilities (Credentials::capabilities), which the
-// switch to its fsuid took away, are raised again over `op`: the kernel has
-// honoured them on the FUSE side, and the backing call decides with them as
-// the native one would (F1374). Nothing more than the caller holds: root's
-// own stay out of the effective set.
+// absl::StatusOr<T>) as `caller`, with CallerEffective's capabilities, and
+// switches back to root afterwards, whatever `op` returned. The switch back
+// to fsuid 0 raises the filesystem capabilities alone
+// (security/commoncap.c:cap_task_fix_setuid (Linux v7.3-rc7)), so a call
+// that took others out puts the sets read before back first (the switch back
+// needs CAP_SETUID and CAP_SETGID); a failure there poisons the door. Where
+// capget(2) fails, so does the call, and `op` is not made.
 template <typename Op>
-std::invoke_result_t<Op> AsCaller(const Credentials &caller, Op &&op) {
+std::invoke_result_t<Op> AsCallerRaising(const Credentials &caller,
+                                         CapabilitySet required, Op &&op) {
   ASSIGN_OR_RETURN(SavedGroups saved, SwitchTo(caller));
-  const mode_t saved_umask = syscalls::umask(caller.umask & 0777);
-  absl::Cleanup restore = [&saved, saved_umask] {
+  mode_t saved_umask =
+      syscalls::umask(caller.umask & (S_IRWXU | S_IRWXG | S_IRWXO));
+  // The thread's sets before the call took a capability out, if it did.
+  std::optional<syscalls::CapabilitySets> put_back;
+  absl::Cleanup restore = [&saved, saved_umask, &put_back] {
     syscalls::umask(saved_umask);
+    if (put_back.has_value()) {
+      PoisonIfNotRestored(syscalls::capset(*put_back));
+    }
     RestoreRoot(saved);
   };
-  if (caller.capabilities.ToKernel() != 0) {
-    RETURN_IF_ERROR(RaiseCapabilities(caller.capabilities));
+  if (caller.uid != 0 || required.ToKernel() != 0) {
+    ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
+    syscalls::CapabilitySets over = sets;
+    over.effective = CallerEffective(caller, sets, required);
+    if (over.effective.ToKernel() != sets.effective.ToKernel()) {
+      RETURN_IF_ERROR(syscalls::capset(over));
+      if ((sets.effective.ToKernel() & ~over.effective.ToKernel()) != 0) {
+        put_back = sets;
+      }
+    }
   }
   return std::forward<Op>(op)();
 }
 
+// AsCallerRaising, requiring nothing.
+template <typename Op>
+std::invoke_result_t<Op> AsCaller(const Credentials &caller, Op &&op) {
+  return AsCallerRaising(caller, CapabilitySet(), std::forward<Op>(op));
+}
+
 // Puts CAP_FSETID back into the calling thread's effective set, from its
-// permitted set, after a switch to a nonzero fsuid or LowerCapFsetid took it
-// away. After a switch, switching back to fsuid 0 raises every filesystem
-// capability from the permitted set again
-// (security/commoncap.c:cap_task_fix_setuid (Linux v7.3-rc7)), so nothing
-// undoes this; after LowerCapFsetid at fsuid 0 it is what puts the
-// capability back. EPERM if the daemon lacks it.
+// permitted set, after LowerCapFsetid at fsuid 0 took it away: from fsuid 0
+// to 0 the switch back raises nothing (security/commoncap.c:
+// cap_task_fix_setuid (Linux v7.3-rc7)). EPERM if the daemon lacks it.
 absl::Status RaiseCapFsetid() {
   ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
   sets.effective.Add(CAP_FSETID);
@@ -393,14 +422,14 @@ absl::Status RaiseCapFsetid() {
 // FUSE side (docs/design.md, "Caller credentials", "Run as the caller").
 // AsCallerWithCapFsetidOf runs a chown by a caller that holds CAP_FSETID
 // through it too: there the backing chown decides, with the caller's
-// capability.
+// capability. CAP_FSETID goes into AsCallerRaising's one capset(2),
+// required: EPERM if the daemon lacks it.
 template <typename Op>
 std::invoke_result_t<Op> AsCallerKeepingCapFsetid(const Credentials &caller,
                                                   Op &&op) {
-  return AsCaller(caller, [&]() -> std::invoke_result_t<Op> {
-    RETURN_IF_ERROR(RaiseCapFsetid());
-    return std::forward<Op>(op)();
-  });
+  CapabilitySet fsetid;
+  fsetid.Add(CAP_FSETID);
+  return AsCallerRaising(caller, fsetid, std::forward<Op>(op));
 }
 
 // Takes CAP_FSETID out of the calling thread's effective set; it stays in

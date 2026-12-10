@@ -600,10 +600,10 @@ qemu_cc_test(
 )
 
 # Fault-injection test for the xattr size races and the group list's growth
-# in backing.cc, the symlink target buffer (see backing_fault_test.cc) and a
-# failing capget: link-time --wrap fakes for getxattr/listxattr/getgroups/
-# readlinkat/statx/capget, in a target of its own so the wrapping cannot affect
-# any other test.
+# in backing.cc, the symlink target buffer (see backing_fault_test.cc), a
+# failing capget and a recorded or failing capset: link-time --wrap fakes for
+# getxattr/listxattr/getgroups/readlinkat/statx/capget/capset, in a target of
+# its own so the wrapping cannot affect any other test.
 qemu_cc_test(
     name = "backing_fault_test",
     size = "small",
@@ -617,6 +617,7 @@ qemu_cc_test(
       "-Wl,--wrap=readlinkat",
       "-Wl,--wrap=statx",
       "-Wl,--wrap=capget",
+      "-Wl,--wrap=capset",
     ],
     deps = [
       ":backing",

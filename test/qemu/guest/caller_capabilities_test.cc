@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "absl/base/no_destructor.h"
+#include "absl/cleanup/cleanup.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -46,6 +47,7 @@
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
@@ -1059,16 +1061,20 @@ std::vector<HeldCapabilityCase> ProtectedCases() {
   };
 }
 
-// As root, allocates to a new file at `path` every block that statfs(2)
-// shows as available to a caller without CAP_SYS_RESOURCE (f_bavail), so
-// that only root's reserve is left free: "available blocks 0, free blocks
-// N".
+// As root, allocates past the end of the file at `path` (created if absent)
+// every block that statfs(2) shows as available to a caller without
+// CAP_SYS_RESOURCE (f_bavail), if any is, so that only root's reserve is left
+// free: "available blocks 0, free blocks N".
 absl::StatusOr<std::string> FillToTheReserve(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    syscalls::open(path, O_CREAT | O_WRONLY, kOwnerWrites));
   ASSIGN_OR_RETURN(struct statfs before, backing::Fstatfs(fd));
-  RETURN_IF_ERROR(backing::Fallocate(
-      fd, 0, 0, static_cast<off_t>(before.f_bavail * before.f_bsize)));
+  if (before.f_bavail > 0) {
+    ASSIGN_OR_RETURN(struct stat st, backing::Fstat(fd));
+    RETURN_IF_ERROR(backing::Fallocate(
+        fd, 0, st.st_size,
+        static_cast<off_t>(before.f_bavail * before.f_bsize)));
+  }
   ASSIGN_OR_RETURN(struct statfs after, backing::Fstatfs(fd));
   return absl::StrCat("available blocks ", after.f_bavail, ", free blocks ",
                       after.f_bfree > 0 ? "N" : "0");
@@ -1141,55 +1147,159 @@ TEST(CallerCapabilitiesTest, RootOnlyChecksGoAsNatively) {
 
 // The protected_hardlinks and protected_regular sysctls (fs/namei.c:
 // may_linkat and may_create_in_sticky (Linux v7.3-rc7)) judge the caller's
-// fsuid and capabilities; root passes both. They are off unless set, so the
-// test turns them on for its cases and back off after.
+// fsuid and capabilities; root passes both. The test turns them on for its
+// cases and puts back the values it found, however it ends.
 TEST(CallerCapabilitiesTest, ProtectedLinksAndFilesGoAsNatively) {
   constexpr std::string_view kSysctls[] = {"/proc/sys/fs/protected_hardlinks",
                                            "/proc/sys/fs/protected_regular"};
+  // Each sysctl changed so far, with the value it had.
+  std::vector<std::pair<std::string_view, std::string>> found;
+  absl::Cleanup restore = [&found] {
+    for (const auto &[sysctl, value] : found) {
+      EXPECT_THAT(WriteProc(sysctl, value), IsOk()) << sysctl;
+    }
+  };
   for (std::string_view sysctl : kSysctls) {
+    ASSERT_OK_AND_ASSIGN(std::string value, testonly::ReadFileToString(sysctl));
+    found.emplace_back(sysctl, std::move(value));
     ASSERT_THAT(WriteProc(sysctl, "1"), IsOk()) << sysctl;
   }
   ExpectAsNatively(ProtectedCases());
-  for (std::string_view sysctl : kSysctls) {
-    EXPECT_THAT(WriteProc(sysctl, "0"), IsOk()) << sysctl;
-  }
 }
 
-// Pins a gap (README.md, Limitations; docs/plan/notes/F1374.md, check 2):
-// a holder of CAP_SYS_RESOURCE may use ext4's blocks reserved for root
-// (fs/ext4/balloc.c:ext4_has_free_clusters (Linux v7.3-rc7)), and dcfs holds
-// it over a caller's write, since setfsuid leaves it raised (it is not in
-// include/linux/capability.h:CAP_FS_SET). Root fills vdc (mkfs -m 25, mounted
-// nodelalloc so that a write takes its blocks when made) to the reserve;
-// alice's block is ENOSPC natively but lands in the reserve through dcfs.
-TEST(CallerCapabilitiesTest, ACallerWithoutCapSysResourceUsesRootsReserve) {
-  std::string disk = Path(TestTmp(), "reserved");
-  ASSERT_THAT(Mkdir(disk), IsOk());
-  ASSERT_THAT(backing::Mount("/dev/vdc", disk, "ext4", 0, "nodelalloc"),
-              IsOk());
-  MountSpec spec{.source = Path(disk, "src"),
-                 .mountpoint = Path(TestTmp(), "reserved_mnt"),
-                 .cache_db = "/cache/reserved.db"};
-  std::string native = Path(disk, "native");
-  for (const std::string &dir : {spec.source, native}) {
-    ASSERT_THAT(MakeDir(dir, kAliceUid, kAliceGid, kDirMode), IsOk());
+// vdc (mkfs -m 25: a quarter reserved for root), mounted nodelalloc so that a
+// write takes its blocks when made, at TestTmp()/<name>, with alice's
+// directories <name>/<name>_src, served by a dcfs mount at
+// TestTmp()/<name>_mnt, and <name>/<name>_native beside it, then filled by
+// root to the reserve. The disk and what is on it outlive a test that used it
+// (its reserve shrinks a little), so every test mounts it and fills it again,
+// under a name of its own. Each test that uses it is one of
+// docs/plan/notes/F1374.md's check 2.
+class ReserveDisk {
+ public:
+  static absl::StatusOr<std::unique_ptr<ReserveDisk>> Start(
+      std::string_view name) {
+    std::string disk = Path(TestTmp(), name);
+    RETURN_IF_ERROR(Mkdir(disk));
+    RETURN_IF_ERROR(backing::Mount("/dev/vdc", disk, "ext4", 0, "nodelalloc"));
+    // Owns the disk's mount from here on, so that a failure below unmounts it.
+    std::unique_ptr<ReserveDisk> reserve(
+        new ReserveDisk(disk, Path(disk, absl::StrCat(name, "_native"))));
+    MountSpec spec{.source = Path(disk, absl::StrCat(name, "_src")),
+                   .mountpoint = absl::StrCat(disk, "_mnt"),
+                   .cache_db = absl::StrCat("/cache/", name, ".db")};
+    for (const std::string &dir : {spec.source, reserve->native()}) {
+      RETURN_IF_ERROR(MakeDir(dir, kAliceUid, kAliceGid, kDirMode));
+    }
+    RETURN_IF_ERROR(Mkdir(spec.mountpoint));
+    reserve->mountpoint_ = spec.mountpoint;
+    ASSIGN_OR_RETURN(reserve->dcfs_, DcfsMount::Start(std::move(spec)));
+    ASSIGN_OR_RETURN(std::string filled, FillToTheReserve(Path(disk, "fill")));
+    if (filled != "available blocks 0, free blocks N") {
+      return InternalErrorBuilder()
+             << "vdc not filled to the reserve: " << filled;
+    }
+    return reserve;
   }
-  ASSERT_THAT(Mkdir(spec.mountpoint), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
-                       DcfsMount::Start(spec));
-  ASSERT_THAT(FillToTheReserve(Path(disk, "fill")),
-              IsOkAndHolds("available blocks 0, free blocks N"));
+
+  // Unmounts dcfs, then the disk, however the test ended.
+  ~ReserveDisk() {
+    if (dcfs_ != nullptr) EXPECT_THAT(dcfs_->Unmount(), IsOk());
+    EXPECT_THAT(backing::Umount2(disk_, 0), IsOk());
+  }
+  ReserveDisk(const ReserveDisk &) = delete;
+  ReserveDisk &operator=(const ReserveDisk &) = delete;
+  ReserveDisk(ReserveDisk &&) = delete;
+  ReserveDisk &operator=(ReserveDisk &&) = delete;
+
+  const std::string &native() const { return native_; }
+  const std::string &mountpoint() const { return mountpoint_; }
+
+ private:
+  ReserveDisk(std::string disk, std::string native)
+      : disk_(std::move(disk)), native_(std::move(native)) {}
+
+  std::string disk_;
+  std::string native_;
+  std::string mountpoint_;
+  std::unique_ptr<DcfsMount> dcfs_;
+};
+
+// Pins the gap that remains (README.md, Limitations): a passthrough write
+// reaches the backing file with the credentials of the thread that
+// registered it (fs/fuse/backing.c:fuse_backing_open's get_current_cred(),
+// handed on by fs/fuse/passthrough.c:fuse_passthrough_open and put on by
+// fs/backing-file.c:backing_file_write_iter (Linux v7.3-rc7)), and dcfs
+// registers as root: fsuid 0, ext4's default resuid, and CAP_SYS_RESOURCE,
+// both of which let ext4 use the blocks reserved for root
+// (fs/ext4/balloc.c:ext4_has_free_clusters (Linux v7.3-rc7)). alice's block
+// is ENOSPC natively but lands in the reserve through dcfs.
+TEST(CallerCapabilitiesTest, APassthroughWriteUsesRootsReserve) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<ReserveDisk> disk,
+                       ReserveDisk::Start("reserved_passthrough"));
   EXPECT_THAT(
       InChildHolding(Alice(), {},
                      [&]() -> absl::StatusOr<std::string> {
                        return absl::StrCat(
-                           "native ", Outcome(WriteBlock(Path(native, "a"))),
+                           "native ",
+                           Outcome(WriteBlock(Path(disk->native(), "a"))),
                            ", through dcfs ",
-                           Outcome(WriteBlock(Path(spec.mountpoint, "a"))));
+                           Outcome(WriteBlock(Path(disk->mountpoint(), "a"))));
                      }),
       IsOkAndHolds("native ENOSPC, through dcfs ok"));
-  EXPECT_THAT(mount->Unmount(), IsOk());
-  EXPECT_THAT(backing::Umount2(disk, 0), IsOk());
+}
+
+// A fallocate of one block to a new file at `path`.
+absl::Status FallocateBlock(std::string_view path) {
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   syscalls::open(path, O_CREAT | O_WRONLY, kOwnerWrites));
+  return backing::Fallocate(fd, 0, 0, kBlock);
+}
+
+// The backing calls dcfs makes as the caller (backing.cc's AsCaller) decide
+// the reserve as natively: ext4 lets a holder of CAP_SYS_RESOURCE have it
+// (fs/ext4/balloc.c:ext4_has_free_clusters (Linux v7.3-rc7)), and dcfs takes
+// the capability out of its thread's effective set over the call for a caller
+// that lacks it. On vdc filled to the reserve, alice without capabilities is
+// refused a fallocate and a mkdir (the new directory's first block) natively
+// and through dcfs; alice holding CAP_SYS_RESOURCE gets both, both ways.
+TEST(CallerCapabilitiesTest, CallsAsTheCallerUseRootsReserveAsNatively) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<ReserveDisk> disk,
+                       ReserveDisk::Start("reserved_as_caller"));
+  struct ReserveCase {
+    std::string name;
+    std::vector<int> caps;
+    std::string want;
+  };
+  ReserveCase cases[] = {
+      {.name = "no_caps",
+       .caps = {},
+       .want = "fallocate native ENOSPC, through dcfs ENOSPC; "
+               "mkdir native ENOSPC, through dcfs ENOSPC"},
+      {.name = "cap_sys_resource",
+       .caps = {CAP_SYS_RESOURCE},
+       .want = "fallocate native ok, through dcfs ok; "
+               "mkdir native ok, through dcfs ok"},
+  };
+  for (const ReserveCase &c : cases) {
+    SCOPED_TRACE(c.name);
+    std::string file = absl::StrCat(c.name, "_f");
+    std::string dir = absl::StrCat(c.name, "_d");
+    EXPECT_THAT(
+        InChildHolding(
+            Alice(), c.caps,
+            [&]() -> absl::StatusOr<std::string> {
+              return absl::StrCat(
+                  "fallocate native ",
+                  Outcome(FallocateBlock(Path(disk->native(), file))),
+                  ", through dcfs ",
+                  Outcome(FallocateBlock(Path(disk->mountpoint(), file))),
+                  "; mkdir native ", Outcome(Mkdir(Path(disk->native(), dir))),
+                  ", through dcfs ",
+                  Outcome(Mkdir(Path(disk->mountpoint(), dir))));
+            }),
+        IsOkAndHolds(c.want));
+  }
 }
 
 class CallerCapabilitiesEnvironment : public ::testing::Environment {
