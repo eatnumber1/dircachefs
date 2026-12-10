@@ -55,13 +55,15 @@ casefold_tune_online_oops() {
 		echo "chattr +F: $out"
 		return 1
 	fi
-	# The oops kills ls; the kernel goes on. Its report is in the kernel log.
+	# The oops kills ls; the kernel goes on. Its report is in the kernel log:
+	# the first BUG or Oops line of the context kernel_oops prints around it
+	# (the KERNEL-LOG: lines guest/init also prints to the serial log).
 	# (The group's redirection hides the shell's own "Killed" message.)
 	if { ls /src/d >/dev/null; } 2>/dev/null; then
 		echo "the listing works"
 		return 0
 	fi
-	oops=$(dmesg | grep -m 1 -E 'BUG:|Oops' | sed 's/^\[[^]]*\] *//')
+	oops=$(kernel_oops | sed -n 's/^KERNEL-LOG: \[[^]]*\] *//;T;/BUG:\|Oops/{p;q}')
 	echo "kernel: ${oops:-no oops in the kernel log (ls failed)}"
 	return 1
 }

@@ -175,7 +175,7 @@ power_cut() {
 		# scan of the kernel log, which a cut boot never reaches), for the
 		# host to read before the marker.
 		dmesg_oom_lines
-		dmesg_kernel_failures
+		kernel_oops || echo "KERNEL-OOPS: kernel_oops status $?"
 		echo "DCFS-POWER-CUT-NOW"
 		# The host kills QEMU on that line; nothing runs after it.
 		exec sleep 600

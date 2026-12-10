@@ -676,7 +676,8 @@ A test that outgrows its allowance fails visibly instead of hanging:
   kernel log to the end of the serial log as `KERNEL-OOPS: ...` lines
   (real warnings only: the hardware-vulnerability advisories some CPUs
   print at boot, such as AMD's SRSO, contain "WARNING:" and are not
-  failures);
+  failures), then the kernel log around the first of them (20 lines before,
+  40 after) as `KERNEL-LOG: ...` lines, for the reader (`guest/kernel_oops.h`);
   the one exception is `casefold_tune_oops_test` (`kernel_failure =
   "expected"`, `run-qemu.sh --expect-kernel-failure <its script>`, refused
   for any other script): it reproduces a Linux bug on purpose (below), and
@@ -838,7 +839,7 @@ gate is disabled.
 | the UBSan build reports and dies (7.4) | `//dcfs:ubsan_runtime_test` (only under `--config=ubsan`: a signed overflow, a misaligned load and a vptr misuse must each kill the process; the vptr one failed to die until `-fsanitize=vptr` was named) |
 | a sanitizer build's guest says so on its command line, which leaves the run out of the budgets (26.37) | `//dcfs:sanitizer_cmdline_test` (only under `--config=asan` and `--config=ubsan`: `/proc/cmdline` has the `dcfs_sanitizer=` word of the sanitizer the binary was built with) |
 | the fault-injection harness injects (11.1) | `//test/qemu:fault_selftest_test` (each mode of `guest/fault_lib.sh` on a filesystem over the wrapped disk; with `fault_table` answering `healthy` for every mode, 6 of its checks and the checks of all three failure tests below fail) |
-| a power cut's first boot has a verdict (11.2) | `//test/qemu:run_qemu_verdict_test` (fake QEMUs: no marker, the marker only inside another line, a failed check, an oops on the console, a `KERNEL-OOPS:` or `MEM-OOM:` line (the guest prints the kernel log's failures and OOM-killer lines itself before the marker, from `guest/lib.sh`, whose patterns the test checks are `guest/init`'s), an invariant violation, a QEMU that ended on its own: each fails; QEMU must die of our SIGKILL, status 137) |
+| a power cut's first boot has a verdict (11.2) | `//test/qemu:run_qemu_verdict_test` (fake QEMUs: no marker, the marker only inside another line, a failed check, an oops on the console, a `KERNEL-OOPS:` or `MEM-OOM:` line (the guest prints the kernel log's failures and OOM-killer lines itself before the marker, from `guest/lib.sh`, whose OOM pattern the test checks is `guest/init`'s; the kernel-failure pattern is `kernel_oops`'s, checked by `//test/qemu:kernel_oops_test`), an invariant violation, a QEMU that ended on its own: each fails; QEMU must die of our SIGKILL, status 137) |
 | the kill-mode cut keeps what was synced and loses the rest (11.2) | `//test/qemu:fault_power_kill_test_ext4` and its xfs and btrfs variants (the `before` scenario: a file synced before the cut must survive it and a file written after must not) |
 | the cache database's crash oracle can fail (12.14) | `sqlite_durability_test`'s in-run self-checks: `oracle-refuses-a-commit-kept-after-a-lost-one` (a forged WAL that opens), `oracle-refuses-a-lost-synced-commit`, `log-apply-agrees-with-replay-log`, `some-state-kept-a-later-frame` (the reordering reached SQLite); `sqlite_durability_lib_test` (every write of an epoch, the first included, reaches its crash states) |
 | the ACE checker can fail (11.2) | `fault_ace_a_test`'s `fixtures` kind (a persistence point that was not made, and a name added behind dcfs's back, must each be reported) and `fault_power_test`'s `comparison-detects-*` checks (a name, a mode, a link count) and `snapshot-sees-contents` |

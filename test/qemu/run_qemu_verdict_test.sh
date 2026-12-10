@@ -61,48 +61,19 @@ run() {
 		"$WORK/kernel" "$WORK/initrd" >"$WORK/stdout" 2>&1 || RC=$?
 }
 
-# guest/init copies only the kernel log's real failures to the serial log as
-# KERNEL-OOPS: lines (which fail the run whatever they say). Hardware-
-# vulnerability advisories printed at boot contain "WARNING:" (AMD runners
-# print them; an Intel box does not) and are not failures. The pattern is
-# taken from guest/init itself.
+# The kernel-failure pattern (and its exclusion of the hardware advisories
+# AMD runners print at boot) is test/qemu/guest/kernel_oops.cc's, checked by
+# //test/qemu:kernel_oops_test.
 INIT=$2
-PATTERN=$(sed -n "s/.*dmesg 2>\/dev\/null | grep -E '\(.*Call Trace:.*\)' |\$/\1/p" "$INIT")
-[ -n "$PATTERN" ] || fail "no kernel-failure pattern found in $INIT"
-dmesg_oops() { printf '%s\n' "$1" | grep -E "$PATTERN" || true; }
-while IFS= read -r line; do
-	[ -z "$(dmesg_oops "$line")" ] || fail "guest/init copies an advisory as a failure: $line"
-done <<'EOF3'
-Speculative Return Stack Overflow: WARNING: See https://kernel.org/doc/html/latest/admin-guide/hw-vuln/srso.html for mitigation options.
-Spectre V2 : WARNING: Unprivileged eBPF is enabled with eIBRS on, data leaks possible via Spectre v2 BHB attacks!
-RETBleed: WARNING: Spectre v2 mitigation leaves CPU vulnerable to RETBleed attacks, data leaks possible!
-MDS: WARNING: Microcode update is needed
-EOF3
-while IFS= read -r line; do
-	[ -n "$(dmesg_oops "$line")" ] || fail "guest/init does not copy a real failure: $line"
-done <<'EOF4'
-[    3.2] WARNING: CPU: 0 PID: 123 at fs/fuse/dir.c:99 fuse_lookup+0x10/0x20
-WARNING: at fs/fuse/dir.c:99 fuse_lookup+0x10/0x20
-[    3.1] ------------[ cut here ]------------
-BUG: kernel NULL pointer dereference, address: 0000000000000000
-Oops: 0000 [#1] SMP NOPTI
-kernel BUG at fs/ext4/inode.c:1234!
-Call Trace:
-Kernel panic - not syncing: VFS
-general protection fault, probably for non-canonical address 0xdead: 0000 [#1] SMP
-EOF4
-echo "PASS: guest/init's dmesg filter skips hw-vuln advisories and keeps real failures"
 
-# guest/lib.sh's dmesg_kernel_failures and dmesg_oom_lines (what the first boot
-# of a power cut prints before its marker, since it never reaches guest/init's
-# scan) use guest/init's patterns, word for word.
+# guest/lib.sh's dmesg_oom_lines (what the first boot of a power cut prints
+# before its marker, since it never reaches guest/init's scan) uses guest/init's
+# pattern, word for word.
 LIB=$3
-LIB_PATTERN=$(sed -n "s/.*dmesg 2>\/dev\/null | grep -E '\(.*\)' |\$/\1/p" "$LIB")
-[ "$LIB_PATTERN" = "$PATTERN" ] || fail "lib.sh's kernel-failure pattern differs from guest/init's"
 OOM_INIT=$(sed -n "s/.*dmesg 2>\/dev\/null | grep -i -E '\(.*\)' |\$/\1/p" "$INIT")
 OOM_LIB=$(sed -n "s/.*dmesg 2>\/dev\/null | grep -i -E '\(.*\)' |\$/\1/p" "$LIB")
 [ -n "$OOM_INIT" ] && [ "$OOM_INIT" = "$OOM_LIB" ] || fail "lib.sh's OOM pattern differs from guest/init's"
-echo "PASS: guest/lib.sh's dmesg patterns are guest/init's"
+echo "PASS: guest/lib.sh's OOM pattern is guest/init's"
 
 # A guest that passed: guest/init's MEM line and DCFS-TEST-EXIT=0, around
 # whatever else is in $WORK/extra.
@@ -449,11 +420,30 @@ MEM_OUT=$(
 	. "$WORK/mem_report.sh"
 	kill() { : >"$MEMSTAT_FILE"; return 0; }
 	dmesg() { return 0; }
+	kernel_oops() { return 0; }
 	mem_report
 )
 echo "$MEM_OUT" | grep -q "^MEM total=" ||
 	fail "mem_report printed no MEM line when the sampler's file was emptied by the kill: '$MEM_OUT'"
 echo "PASS: guest/init's mem_report prints the MEM line when the kill finds /dev/memstat empty"
+# A kernel_oops that fails (not in the initramfs, 127; klogctl refused, 1)
+# scanned nothing: mem_report must say so in a KERNEL-OOPS: line, which fails
+# the run whatever it says (the canned logs above), not pass a boot whose
+# kernel log was never read.
+for status in 1 127; do
+	OUT=$(
+		MEMSTAT=$MEMSTAT_FILE RECLAIM_BASE="0 0" MEM_SAMPLER_PID=$$
+		# shellcheck disable=SC1091
+		. "$WORK/mem_report.sh"
+		kill() { return 0; }
+		dmesg() { return 0; }
+		kernel_oops() { return "$status"; }
+		mem_report
+	)
+	echo "$OUT" | grep -qx "KERNEL-OOPS: kernel_oops status $status" ||
+		fail "no KERNEL-OOPS: line for kernel_oops status $status: $OUT"
+done
+echo "PASS: mem_report reports a failed kernel_oops as a KERNEL-OOPS: line"
 FLAG=""
 
 # --- --boots (step 15.6): the same guest N times over one set of disk images,

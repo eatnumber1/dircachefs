@@ -49,7 +49,7 @@ if [ -n "$memline" ]; then
 	}')"
 fi
 dmesg_oom_lines
-dmesg_kernel_failures
+/usr/local/bin/kernel_oops || echo "KERNEL-OOPS: kernel_oops status $?"
 
 if [ "$rc" -eq 0 ]; then
 	echo "ALL-TESTS-PASSED"

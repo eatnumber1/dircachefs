@@ -1750,6 +1750,7 @@ TRACE_GROUP_FILTERS = {
             "//test/qemu:guest/cost_lib.sh",
             "//test/qemu:cost_report",
             "//test/qemu:flight_recorder",
+            "//test/qemu:kernel_oops",
             ":dir_cache_fs_test_bin",
         ],
         outs = ["dir_cache_fs_trace_%s.cpio.gz" % group],
@@ -1766,6 +1767,7 @@ TRACE_GROUP_FILTERS = {
             "'--gtest_filter=%s'" % filt,
             "../../bin/cost_report:$(location //test/qemu:cost_report)",
             "../../bin/flight_recorder:$(location //test/qemu:flight_recorder)",
+            "../../bin/kernel_oops:$(location //test/qemu:kernel_oops)",
         ]),
         tools = ["//test/qemu:scripts/mkinitramfs.sh"] + GUEST_LIBS_TOOLS,
     )

@@ -48,11 +48,11 @@ test/qemu/guest/help.sh 43
 test/qemu/guest/idle.sh 121
 test/qemu/guest/idle_long.sh 2
 test/qemu/guest/idle_short.sh 2
-test/qemu/guest/init 367
+test/qemu/guest/init 366
 test/qemu/guest/invariant_checks_on.sh 53
 test/qemu/guest/kernel_bug_repro.sh 39
 test/qemu/guest/kernel_mode_lib.sh 39
-test/qemu/guest/lib.sh 230
+test/qemu/guest/lib.sh 226
 test/qemu/guest/lifecycle.sh 352
 test/qemu/guest/memory.sh 114
 test/qemu/guest/mount_dcfs.sh 673
@@ -116,7 +116,7 @@ test/qemu/require_commands_test.sh 30
 test/qemu/run_qemu_cost_test.sh 362
 test/qemu/run_qemu_mkfs_test.sh 193
 test/qemu/run_qemu_ram_disks_test.sh 107
-test/qemu/run_qemu_verdict_test.sh 458
+test/qemu/run_qemu_verdict_test.sh 445
 test/qemu/scripts/check-lcov.sh 37
 test/qemu/scripts/cov-lcov.sh 45
 test/qemu/scripts/mkinitramfs.sh 215

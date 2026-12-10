@@ -325,12 +325,11 @@ mem_report() {
     head -n 10 | sed 's/^/MEM-OOM: /'
   # The same for the kernel's own failures: the console shows only an oops
   # or a BUG, not a WARNING or the call trace (run-qemu.sh fails a run
-  # that has a KERNEL-OOPS: line). Only real kernel warnings match
-  # ("WARNING: CPU:", older "WARNING: at ", or the "cut here" marker):
-  # the hardware-vulnerability advisories printed at boot on some CPUs
-  # (AMD: "SRSO: WARNING: See ...") are not failures.
-  dmesg 2>/dev/null | grep -E 'BUG:|Oops|kernel BUG at|WARNING: CPU:|WARNING: at |------------\[ cut here \]------------|Call Trace:|Kernel panic|general protection fault' |
-    head -n 20 | sed 's/^/KERNEL-OOPS: /'
+  # that has a KERNEL-OOPS: line). kernel_oops
+  # (test/qemu/guest/kernel_oops.h) prints them, and the log around the
+  # first as KERNEL-LOG: lines; one that fails scanned nothing, which is
+  # itself a KERNEL-OOPS: line, not a clean boot.
+  kernel_oops || echo "KERNEL-OOPS: kernel_oops status $?"
 }
 
 start_mem_sampler
@@ -536,8 +535,9 @@ COST_DISKS_BEFORE=$(cost_disk_counts)
 export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0}"
 export UBSAN_OPTIONS="${UBSAN_OPTIONS:-print_stacktrace=1:halt_on_error=1}"
 
-# install_dcfs_into ROOT: dcfs, fhtest and testutil into ROOT/usr/local/bin and
-# the mount helper names (mount.dcfs, mount.fuse.dcfs) into ROOT/sbin, for the
+# install_dcfs_into ROOT: dcfs, fhtest, testutil and kernel_oops into
+# ROOT/usr/local/bin and the mount helper names (mount.dcfs,
+# mount.fuse.dcfs) into ROOT/sbin, for the
 # two guests with a Debian userland: the chroot of the dcfs_rootfs= branch
 # below and the systemd guest of dcfs_systemd=. The Debian tree's own
 # dynamic-linking resolution is never touched (see the sanitizer notes in
@@ -545,7 +545,7 @@ export UBSAN_OPTIONS="${UBSAN_OPTIONS:-print_stacktrace=1:halt_on_error=1}"
 install_dcfs_into() {
   root=$1
   mkdir -p $root/usr/local/bin $root/sbin $root/tests
-  cp /bin/dcfs /bin/fhtest /bin/testutil $root/usr/local/bin/
+  cp /bin/dcfs /bin/fhtest /bin/testutil /bin/kernel_oops $root/usr/local/bin/
   cp -a /tests/. $root/tests/
 
   # Under --config=asan/--config=ubsan, dcfs/fhtest/testutil above are
@@ -594,7 +594,7 @@ install_dcfs_into() {
       cp "$f" "$root/opt/dcfs-libs/$(basename "$f")"
     done
     loader="/opt/dcfs-libs/$(basename "$interp")"
-    for bin in dcfs fhtest testutil; do
+    for bin in dcfs fhtest testutil kernel_oops; do
       mv "$root/usr/local/bin/$bin" \
         "$root/usr/local/bin/$bin.real"
       cat >"$root/usr/local/bin/$bin" <<EOF

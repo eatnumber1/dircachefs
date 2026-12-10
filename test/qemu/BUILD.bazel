@@ -130,6 +130,7 @@ config_setting(
         ":crash_states",  # step 12.14
         ":cost_report",
         ":flight_recorder",  # guest/init calls its start and stop
+        ":kernel_oops",  # guest/init (mem_report) and lib.sh run it
         ":golden_expand",
         "@alpine_busybox//:root/bin/busybox.static",
         "@alpine_strace//:root",  # step 26.3: /usr/bin/strace and musl
@@ -898,6 +899,54 @@ cc_test(
     ],
 )
 
+# The kernel-failure lines of the guest's kernel log (guest/kernel_oops.h):
+# the KERNEL-OOPS: lines the host's verdict fails a boot on, and the log
+# around the first as KERNEL-LOG: lines. A pure function; no syscalls.
+cc_library(
+    name = "kernel_oops_report",
+    testonly = 1,
+    srcs = ["guest/kernel_oops.cc"],
+    hdrs = ["guest/kernel_oops.h"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "kernel_oops_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/kernel_oops_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":kernel_oops_report",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The binary guest/init (mem_report) and guest/lib.sh (a boot that is cut early)
+# run: it reads the ring buffer with klogctl and prints the report. In /bin
+# of every initramfs that runs guest/init, as flight_recorder.
+cc_binary(
+    name = "kernel_oops",
+    testonly = 1,
+    visibility = ["//visibility:public"],
+    srcs = ["guest/kernel_oops_main.cc"],
+    features = select({
+        ":asan_build": [],
+        ":ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    deps = [
+        ":kernel_oops_report",
+        "//dcfs:status",
+        "@absl//absl/status",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
 # The recorder, in the initramfs of every guest that runs guest/init (which
 # calls its start and stop): the e2e initramfs, the unit tests'
 # (qemu_cc_test.bzl) and the trace guests' (//dcfs:BUILD.bazel) put it in /bin,
@@ -928,6 +977,20 @@ cc_binary(
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@absl//absl/time",
+    ],
+)
+
+# kernel_oops on a clean boot: exit 0 and no output (no test provokes a
+# kernel warning on purpose; the failure text is kernel_oops_test's).
+qemu_cc_test(
+    name = "kernel_oops_guest_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/kernel_oops_guest_test.cc"],
+    deps = [
+        "//dcfs:subprocess",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -3003,6 +3066,7 @@ genrule(
     srcs = [
         ":cost_report",
         ":flight_recorder",
+        ":kernel_oops",
         "//dcfs:main_static_traced",
         "//tools:fhtest",
         "//tools:testutil",

@@ -204,6 +204,9 @@ def qemu_cc_test(
     data_pairs.append(
         "../../bin/flight_recorder:$(location //test/qemu:flight_recorder)",
     )
+
+    # And the kernel-failure report that guest/init's mem_report prints.
+    data_pairs.append("../../bin/kernel_oops:$(location //test/qemu:kernel_oops)")
     attribution_data = []
     if cost_attribution:
         attribution_data = [
@@ -246,6 +249,7 @@ def qemu_cc_test(
             "//test/qemu:guest/cost_lib.sh",
             "//test/qemu:cost_report",
             "//test/qemu:flight_recorder",
+            "//test/qemu:kernel_oops",
             ":" + bin_name,
         ] + data + dcfs_label + attribution_data + dmsetup_data,
         outs = [initramfs_out],

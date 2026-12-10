@@ -127,7 +127,7 @@ test/qemu/guest/idle.sh 3
 test/qemu/guest/invariant_checks_on.sh 2
 test/qemu/guest/kernel_bug_repro.sh 2
 test/qemu/guest/kernel_mode_lib.sh 4
-test/qemu/guest/lib.sh 8
+test/qemu/guest/lib.sh 7
 test/qemu/guest/lifecycle.sh 8
 test/qemu/guest/memory.sh 5
 test/qemu/guest/mount_dcfs.sh 43
@@ -172,7 +172,7 @@ test/qemu/require_commands_test.sh 1
 test/qemu/run_qemu_cost_test.sh 97
 test/qemu/run_qemu_mkfs_test.sh 7
 test/qemu/run_qemu_ram_disks_test.sh 22
-test/qemu/run_qemu_verdict_test.sh 89
+test/qemu/run_qemu_verdict_test.sh 80
 test/qemu/scripts/check-lcov.sh 1
 test/qemu/scripts/cov-lcov.sh 3
 test/qemu/scripts/mkxfstests_rootfs.py 2
