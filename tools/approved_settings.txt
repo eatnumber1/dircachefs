@@ -45,20 +45,20 @@ env * abseil-cpp+/absl/flags/parse.cc | russ, 2026-11-14 (anything from Abseil) 
 env * abseil-cpp+/absl/log/flags.cc | russ, 2026-11-14 (anything from Abseil) | GetFromEnv, a helper template no line of the file calls
 
 # libfuse's environment reads.
-env FUSE_THREAD_STACK | unreviewed, seeded 2026-12-10 | libfuse lib/fuse_loop_mt.c: worker thread stack size
-env FUSE_URING_ENABLE | unreviewed, seeded 2026-12-10 | libfuse lib/fuse_lowlevel.c: turns FUSE over io_uring on
-env FUSE_URING_QUEUE_DEPTH | unreviewed, seeded 2026-12-10 | libfuse lib/fuse_lowlevel.c: the io_uring queue depth
-env FUSE_KERN_DEVICE | unreviewed, seeded 2026-12-10 | libfuse lib/mount.c: the device opened instead of /dev/fuse
-env * libfuse+/lib/mount.c | unreviewed, seeded 2026-12-10 | environ, handed whole to fusermount3 by posix_spawn
+env FUSE_THREAD_STACK | russ, 2026-12-10 | libfuse lib/fuse_loop_mt.c: worker thread stack size; unreachable, dcfs runs its own loop (session_loop.h), not fuse_session_loop_mt
+env FUSE_URING_ENABLE | russ, 2026-12-10 | libfuse lib/fuse_lowlevel.c: FUSE over io_uring; no effect, dcfs unsets FUSE_CAP_OVER_IO_URING in Init
+env FUSE_URING_QUEUE_DEPTH | russ, 2026-12-10 | libfuse lib/fuse_lowlevel.c: the io_uring queue depth; no effect, as FUSE_URING_ENABLE
+env FUSE_KERN_DEVICE | russ, 2026-12-10 | libfuse lib/mount.c: the device opened instead of /dev/fuse; the user may need it (a container with the device elsewhere)
+env * libfuse+/lib/mount.c | russ, 2026-12-10 | environ, handed whole to fusermount3 by posix_spawn (the EPERM fallback, auto_unmount); the administrator is trusted
 
 # SQLite's environment reads.
-env SQLITE_TMPDIR | unreviewed, seeded 2026-12-10 | sqlite3.c, unixTempFileInit: the temporary file directory
-env TMPDIR | unreviewed, seeded 2026-12-10 | sqlite3.c, unixTempFileInit: the same, after SQLITE_TMPDIR
-env SQLITE_FORCE_PROXY_LOCKING | unreviewed, seeded 2026-12-10 | sqlite3.c: proxy locking, compiled only with SQLITE_ENABLE_LOCKING_STYLE and SQLITE_PREFER_PROXY_LOCKING
-env TMP | unreviewed, seeded 2026-12-10 | sqlite3.c, winGetTempname: osGetenv, compiled only on Cygwin
-env TEMP | unreviewed, seeded 2026-12-10 | sqlite3.c, winGetTempname: osGetenv, compiled only on Cygwin
-env USERPROFILE | unreviewed, seeded 2026-12-10 | sqlite3.c, winGetTempname: osGetenv, compiled only on Cygwin
-env * sqlite3+/sqlite3.c | unreviewed, seeded 2026-12-10 | getenv in the aSyscall table, behind osGetenv (Cygwin only)
+env SQLITE_TMPDIR | russ, 2026-12-10 | sqlite3.c, unixTempFileInit: the temporary file directory; unused, dcfs sets temp_store=MEMORY on every connection (sqlite.cc)
+env TMPDIR | russ, 2026-12-10 | sqlite3.c, unixTempFileInit: the same, after SQLITE_TMPDIR; unused, as SQLITE_TMPDIR
+env SQLITE_FORCE_PROXY_LOCKING | russ, 2026-12-10 | sqlite3.c, unixOpen: proxy locking; not compiled, SQLITE_ENABLE_LOCKING_STYLE is set only on __APPLE__
+env TMP | russ, 2026-12-10 | sqlite3.c, winGetTempname: not compiled on Linux (os_win.c needs SQLITE_OS_WIN)
+env TEMP | russ, 2026-12-10 | sqlite3.c, winGetTempname: not compiled on Linux (os_win.c needs SQLITE_OS_WIN)
+env USERPROFILE | russ, 2026-12-10 | sqlite3.c, winGetTempname: not compiled on Linux (os_win.c needs SQLITE_OS_WIN)
+env * sqlite3+/sqlite3.c | russ, 2026-12-10 | getenv in the os_win aSyscall table; not compiled on Linux (SQLITE_OS_WIN)
 
 
 # dcfs's mount options (dcfs/mount_dcfs.cc, SplitHelperOptionsImpl and
