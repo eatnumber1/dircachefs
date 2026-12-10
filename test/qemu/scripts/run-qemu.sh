@@ -46,7 +46,8 @@
 #       --boots (the disks must outlive the guest), --rootfs or --systemd-image,
 #       and the disk-specs carry no mkfs options. DCFS_RAM_DISKS=0 in the
 #       environment (bazel test --test_env=DCFS_RAM_DISKS=0; 1 is the default,
-#       anything else an error) ignores the option: the same test on image files.
+#       anything else an error) ignores the option: the same test on image
+#       files.
 #
 #   --budget-lib <strace_lib.sh> --cpu-budgets <cpu_budgets.txt> --io-budgets
 #       <io_budgets.txt> (step 26.17): the guest prints one COST line (guest/
@@ -1157,11 +1158,14 @@ load_report
 # Step 7.2: the profiles the guest wrote to the coverage disk (a tar, see
 # guest/init's dump_profraw) become this test's lcov file in COVERAGE_DIR.
 if [ "$COVERAGE" -eq 1 ]; then
-	rawdir="$WORKDIR/profraw"
-	mkdir -p "$rawdir"
+	rawdir=$(mktemp -d "$WORKDIR/profraw.XXXXXX")
 	tar -x -C "$rawdir" -f "$COVDISK_IMG" ||
 		echo "run-qemu.sh: no profiles on the coverage disk (no instrumented process exited normally)"
 	rm -f "$COVDISK_IMG"
+	# A profile the guest could not write (its root tmpfs full) is reported, not
+	# yet a failure (it will fail once every target's coverage runs are clean).
+	awk -v t="${TEST_TARGET:-this run}" '/LLVM Profile Error/ {
+		print "run-qemu.sh: WARNING: " t " lost a coverage profile: " $0 }' "$LOG" >&2
 	# shellcheck disable=SC2086 # COV_OBJECTS is a list of paths
 	"$COV_SCRIPT" "$COV_PROFDATA" "$COV_LLVM_COV" "$rawdir" \
 		"$COVERAGE_DIR/qemu-$(printf '%s' "${TEST_TARGET:-test}${LOG_NAME:+-${LOG_NAME%.log}}" | tr -c 'A-Za-z0-9_.-' _).dat" $COV_OBJECTS || {
@@ -1172,8 +1176,7 @@ if [ "$COVERAGE" -eq 1 ]; then
 	# the raw profiles and the merged one are kept as undeclared outputs, for
 	# looking at counters with llvm-profdata/llvm-cov (step 26.14c).
 	if [ "${DCFS_KEEP_PROFRAW:-}" = 1 ] && [ -n "${TEST_UNDECLARED_OUTPUTS_DIR:-}" ]; then
-		mkdir -p "$TEST_UNDECLARED_OUTPUTS_DIR/profraw" &&
-			cp "$rawdir"/* "$TEST_UNDECLARED_OUTPUTS_DIR/profraw/" || true
+		cp -r "$rawdir/." "$TEST_UNDECLARED_OUTPUTS_DIR/profraw" || true
 	fi
 	# The test's own lcov, kept beside the serial log for inspection.
 	cp "$COVERAGE_DIR"/qemu-*.dat "${TEST_UNDECLARED_OUTPUTS_DIR:-$WORKDIR}/" 2>/dev/null || true

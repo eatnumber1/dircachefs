@@ -9,8 +9,10 @@
 
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status_matchers.h"
@@ -18,6 +20,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "absl/types/optional_ref.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
@@ -97,6 +100,29 @@ class RunQemuVerdictTest : public testing::Test {
     fs::remove_all(work_);
   }
 
+  // For RestoreEnv: what `name` held before it was set to `value`.
+  static std::optional<std::string> SetEnv(std::string_view name,
+                                           const std::string &value) {
+    std::string key(name);
+    const char *old = getenv(key.c_str());
+    std::optional<std::string> was;
+    if (old != nullptr) {
+      was = old;
+    }
+    setenv(key.c_str(), value.c_str(), 1);
+    return was;
+  }
+
+  static void RestoreEnv(std::string_view name,
+                         absl::optional_ref<const std::string> was) {
+    std::string key(name);
+    if (was.has_value()) {
+      setenv(key.c_str(), was->c_str(), 1);
+    } else {
+      unsetenv(key.c_str());
+    }
+  }
+
   void Write(const std::string &name, std::string_view content, bool exec) {
     std::ofstream(work_ / name) << content;
     if (exec) {
@@ -120,6 +146,34 @@ class RunQemuVerdictTest : public testing::Test {
     setenv("DCFS_IO_PRESSURE_FILE", (work_ / "psi-io").c_str(), 1);
   }
 
+  // Runs run-qemu.sh with `mode` (the options that pick the kind of run), the
+  // fake tools, and then `tail` (the kernel, the initramfs, a script).
+  Outcome RunQemu(const std::vector<std::string> &mode,
+                  const std::vector<std::string> &tail) {
+    std::vector<std::string> argv = {"sh", run_qemu_};
+    argv.insert(argv.end(), mode.begin(), mode.end());
+    for (const auto &[flag, file] :
+         std::vector<std::pair<std::string, std::string>>{
+             {"--qemu", "bin/qemu"},
+             {"--qboot", "qboot.rom"},
+             {"--mke2fs", "bin/mke2fs"},
+             {"--mke2fs-conf", "mke2fs.conf"},
+             {"--mkfs-xfs", "bin/mkfs-xfs"},
+             {"--mkfs-btrfs", "bin/mkfs-btrfs"}}) {
+      argv.push_back(flag);
+      argv.push_back(work_ / file);
+    }
+    argv.insert(argv.end(), tail.begin(), tail.end());
+    absl::StatusOr<ProgramRun> run =
+        RunProgram("/bin/sh", argv, Capture::kOutput);
+    EXPECT_THAT(run, absl_testing::IsOk());
+    if (!run.ok()) {
+      return {};
+    }
+    return {WIFEXITED(run->wait_status) ? WEXITSTATUS(run->wait_status) : -1,
+            run->output};
+  }
+
   // With `power_cut`, runs `--power-cut crash` (the driver that runs this
   // script for each boot) instead of one `--kill-on` boot.
   Outcome KillRun(std::string_view lines, bool marker, bool stay,
@@ -132,35 +186,36 @@ class RunQemuVerdictTest : public testing::Test {
       Write("stay", "", false);
     }
     fs::remove(work_ / "out" / "serial.log");
-    const std::vector<std::string> argv = {
-        "sh",
-        run_qemu_,
-        power_cut ? "--power-cut" : "--kill-on",
-        power_cut ? "crash" : std::string(kMarker),
-        "--qemu",
-        work_ / "bin/qemu",
-        "--qboot",
-        work_ / "qboot.rom",
-        "--mke2fs",
-        work_ / "bin/mke2fs",
-        "--mke2fs-conf",
-        work_ / "mke2fs.conf",
-        "--mkfs-xfs",
-        work_ / "bin/mkfs-xfs",
-        "--mkfs-btrfs",
-        work_ / "bin/mkfs-btrfs",
-        work_ / "kernel",
-        work_ / "initrd",
-        "casefold_tune_oops.sh"};
-    absl::StatusOr<ProgramRun> run =
-        RunProgram("/bin/sh", argv, Capture::kOutput);
-    EXPECT_THAT(run, absl_testing::IsOk());
+    Outcome outcome =
+        RunQemu({power_cut ? "--power-cut" : "--kill-on",
+                 power_cut ? "crash" : std::string(kMarker)},
+                {work_ / "kernel", work_ / "initrd", "casefold_tune_oops.sh"});
     fs::remove(work_ / "stay");
-    if (!run.ok()) {
-      return {};
-    }
-    return {WIFEXITED(run->wait_status) ? WEXITSTATUS(run->wait_status) : -1,
-            run->output};
+    return outcome;
+  }
+
+  // Runs run-qemu.sh --unit as `bazel coverage` does: COVERAGE_DIR and the
+  // --cov-* flags, with the fake mke2fs (it exits 0) for each tool, over a
+  // fake guest that passed and printed `extra` before its MEM line.
+  Outcome CoverageRun(std::string_view extra) {
+    Write("canned",
+          absl::StrCat("TEST first PASS\n", extra,
+                       "MEM total=268435456 min_avail=200000000 "
+                       "peak_used=50000000 peak_shmem=1000000\n"
+                       "DCFS-TEST-EXIT=0\n"),
+          false);
+    Write("object", "", false);
+    fs::create_directories(work_ / "coverage");
+    std::optional<std::string> coverage_dir =
+        SetEnv("COVERAGE_DIR", (work_ / "coverage").string());
+    PointPressureAtCannedFiles();
+    std::string tool = work_ / "bin/mke2fs";
+    Outcome outcome =
+        RunQemu({"--unit", "--cov-script", tool, "--cov-llvm-profdata", tool,
+                 "--cov-llvm-cov", tool, "--cov-object", work_ / "object"},
+                {work_ / "kernel", work_ / "initrd"});
+    RestoreEnv("COVERAGE_DIR", coverage_dir);
+    return outcome;
   }
 
   // The "== RESULT:" line of the output.
@@ -237,6 +292,36 @@ TEST_F(RunQemuVerdictTest, ThePowerCutDriverNamesTheWatchdog) {
                                  "2 s (watchdog), boot 1 of 2)"))
       << outcome.output;
   EXPECT_THAT(outcome.output, testing::Not(testing::HasSubstr("never reached")))
+      << outcome.output;
+}
+
+// A coverage run whose every profile was written passes (the fakes above are
+// sound).
+TEST_F(RunQemuVerdictTest, ACoverageRunWithEveryProfilePasses) {
+  Outcome outcome = CoverageRun("");
+  EXPECT_EQ(outcome.exit_code, 0) << outcome.output;
+  EXPECT_THAT(outcome.output,
+              testing::Not(testing::HasSubstr("lost a coverage profile")))
+      << outcome.output;
+}
+
+// A coverage run that lost a profile (the guest's tmpfs full) says so, naming
+// the target and the line; report-only until every target is clean.
+TEST_F(RunQemuVerdictTest, ALostCoverageProfileIsReported) {
+  // A label with a '|' (sed's usual delimiter) is reported like any other.
+  std::optional<std::string> target = SetEnv("TEST_TARGET", "//t:lo|st");
+  constexpr std::string_view kLost =
+      "LLVM Profile Error: Failed to write file "
+      "\"/cov/16254847151741618309_0.profraw\": No space left on device";
+  Outcome outcome = CoverageRun(absl::StrCat(kLost, "\n"));
+  RestoreEnv("TEST_TARGET", target);
+  EXPECT_EQ(outcome.exit_code, 0) << outcome.output;
+  // The whole line: the serial log is echoed too, so its own copy of the
+  // profile error would match a part.
+  EXPECT_THAT(
+      outcome.output,
+      testing::HasSubstr(absl::StrCat(
+          "run-qemu.sh: WARNING: //t:lo|st lost a coverage profile: ", kLost)))
       << outcome.output;
 }
 
