@@ -265,11 +265,23 @@ __attribute__((section("vfs_entry"))) int on_vfs_entry(u64 *regs) {
   u64 file = regs[14];  // arch/x86/include/asm/ptrace.h (Linux v6.18),
                         // pt_regs di, the 15th u64.
   if (current_cgroup() != c->cgroup) return 0;
-  struct CostKey key = identity(pointer(file, c->offsets[kFileInode]), c);
+  u64 inode = pointer(file, c->offsets[kFileInode]);
+  // Per-file rows are for regular files, as the bio meter's are (UAPI stat.h
+  // S_IFMT/S_IFREG). A pipe, socket or other anonymous inode is a fresh
+  // identity per open that no name labels, so a row for each would grow with
+  // the number of them a workload makes (a shell pipeline's pipes) and fill
+  // the map. Inode zero keeps the call in the total row only (vfs_add).
+  u16 mode = 0;
+  if (read_kernel(&mode, sizeof(mode),
+                  (void *)(inode + c->offsets[kInodeMode])))
+    lost();
   struct CostTask task = {};
-  task.dev = key.dev;
-  task.inode = key.inode;
-  task.generation = key.generation;
+  if ((mode & 0170000) == 0100000) {
+    struct CostKey key = identity(inode, c);
+    task.dev = key.dev;
+    task.inode = key.inode;
+    task.generation = key.generation;
+  }
   u64 pid = current_pid_tgid() & kPidMask;
   if (update((void *)kCostMapPerTask, &pid, &task, 0)) lost();  // BPF_ANY
   return 0;
