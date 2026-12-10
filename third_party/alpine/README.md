@@ -91,6 +91,13 @@ repository to go stale; the history is in
 are downloaded at different moments of the fetch, so a build the mirror drops
 between the two can still fail the apk download; the failure says so and asks to
 check the network and the mirror, or to fetch again. There is no retry loop.
+`fresh_index_test` runs the fetch of `alpine_package` twice in one fetch
+(`fresh_fetch_probe.bzl`, through `alpine_package_impl`) against a `file://`
+mirror signed with the fixture's own key (`apk_fixture.py`), the second time
+with the first build dropped and a new one in its place, and checks each fetch
+names the build its own index lists. `alpine_package` itself takes no key
+attribute: only the checked-in Alpine keys are trusted.
+
 `download_cache_test` guards that a `file://` download with no sha256, in both
 call shapes of `alpine.bzl` (blocking for the index, `block = False` for the
 apks), is fetched again within one fetch (it passes, and fails when a sha256 is

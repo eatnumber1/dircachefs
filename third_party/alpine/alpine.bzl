@@ -53,10 +53,13 @@ _KEY_FILE = ("//third_party/alpine:keys/" +
              "alpine-devel@lists.alpinelinux.org-%s.rsa.pub")
 _KEY_IDS = ["4a6a0840", "5261cecb", "6165ee59"]
 
-def _key_args(rctx):
+def _release_keys(rctx):
+    return [str(rctx.path(Label(_KEY_FILE % key_id))) for key_id in _KEY_IDS]
+
+def _key_args(keys):
     args = []
-    for key_id in _KEY_IDS:
-        args += ["--key", str(rctx.path(Label(_KEY_FILE % key_id)))]
+    for key in keys:
+        args += ["--key", key]
     return args
 
 def _run(rctx, args, what):
@@ -71,7 +74,7 @@ def _run(rctx, args, what):
 def _base_url(mirror, branch, repo, arch):
     return "%s/%s/%s/%s" % (mirror, branch, repo, arch)
 
-def _fetch_index(rctx):
+def _fetch_index(rctx, mirror, keys):
     """Downloads and verifies the branch's index into index.json.
 
     The index is downloaded with no sha256, so it must be fetched again, not
@@ -82,7 +85,7 @@ def _fetch_index(rctx):
     for repo in rctx.attr.repos:
         file = "APKINDEX-%s.tar.gz" % repo
         url = "%s/APKINDEX.tar.gz" % _base_url(
-            rctx.attr.mirror,
+            mirror,
             rctx.attr.branch,
             repo,
             rctx.attr.arch,
@@ -97,7 +100,7 @@ def _fetch_index(rctx):
         specs.append("%s=%s" % (repo, file))
     _run(
         rctx,
-        ["index"] + _key_args(rctx) + [
+        ["index"] + _key_args(keys) + [
             "--branch",
             rctx.attr.branch,
             "--out",
@@ -185,10 +188,17 @@ def _write_wrappers(rctx):
         build += _fill(_TOOL_BUILD, {"name": name, "path": path})
     return build
 
-def _alpine_package_impl(rctx):
+def alpine_package_impl(rctx, mirror, keys):
+    """The alpine_package fetch, for a repository rule with its attributes.
+
+    `mirror` is the URL of the mirror and `keys` the paths of the public keys
+    the index and the apks must be signed by: alpine_package passes its
+    mirror attribute and the checked-in Alpine keys, a test rule its own.
+    """
+
     # The index is fetched here, in the fetch that downloads the apks: an
     # index kept from an earlier fetch can name an apk Alpine has deleted.
-    _fetch_index(rctx)
+    _fetch_index(rctx, mirror, keys)
     args = ["resolve", "--index", "index.json"]
     for name in rctx.attr.packages:
         args += ["--name", name]
@@ -212,7 +222,7 @@ def _alpine_package_impl(rctx):
     pending = []
     for package in selected:
         url = "%s/%s/%s/%s/%s" % (
-            rctx.attr.mirror,
+            mirror,
             branch,
             package["repo"],
             rctx.attr.arch,
@@ -237,7 +247,7 @@ def _alpine_package_impl(rctx):
     for package in selected:
         _run(
             rctx,
-            ["unpack"] + _key_args(rctx) + [
+            ["unpack"] + _key_args(keys) + [
                 "--apk",
                 "apks/" + package["file"],
                 "--checksum",
@@ -275,53 +285,58 @@ def _alpine_package_impl(rctx):
     rctx.file("BUILD.bazel", build)
     rctx.file("MODULE.bazel", 'module(name = "%s")\n' % rctx.name)
 
+def _alpine_package_impl(rctx):
+    alpine_package_impl(rctx, rctx.attr.mirror, _release_keys(rctx))
+
+ALPINE_PACKAGE_ATTRS = {
+    "arch": attr.string(default = "x86_64"),
+    "args": attr.string_list(
+        doc = "Arguments put before the caller's for every tool; " +
+              "{root} is the unpacked tree.",
+    ),
+    "branch": attr.string(
+        mandatory = True,
+        doc = "The Alpine release branch, e.g. v3.24: the whole pin.",
+    ),
+    "closure": attr.bool(
+        default = False,
+        doc = "Also take every package the named ones depend on.",
+    ),
+    "env": attr.string_dict(
+        doc = "Environment variables set for every tool; {root} is " +
+              "the unpacked tree.",
+    ),
+    "keep_apks": attr.bool(
+        default = False,
+        doc = "Keep the downloaded apks under apks/ and export them as " +
+              "the filegroup :apks (signature_test uses one as its " +
+              "genuine signed package) instead of deleting them. A " +
+              "caller that takes $(location :apks) needs exactly one " +
+              "apk: no `closure`, one package.",
+    ),
+    "library_path": attr.string_list(
+        default = ["usr/lib", "lib"],
+        doc = "Directories of the tree musl's loader searches.",
+    ),
+    "mirror": attr.string(default = _MIRROR),
+    "packages": attr.string_list(
+        mandatory = True,
+        doc = "Binary package names (not origins): the branch's current " +
+              "version of each is taken.",
+    ),
+    "repos": attr.string_list(
+        default = ["main", "community"],
+        doc = "The repositories of the branch whose indexes are merged; " +
+              "the packages and their dependencies resolve across them.",
+    ),
+    "tools": attr.string_dict(
+        doc = "Programs to run through musl's loader: {target name: " +
+              "path of the program in the tree}.",
+    ),
+}
+
 alpine_package = repository_rule(
     implementation = _alpine_package_impl,
-    attrs = {
-        "arch": attr.string(default = "x86_64"),
-        "args": attr.string_list(
-            doc = "Arguments put before the caller's for every tool; " +
-                  "{root} is the unpacked tree.",
-        ),
-        "branch": attr.string(
-            mandatory = True,
-            doc = "The Alpine release branch, e.g. v3.24: the whole pin.",
-        ),
-        "closure": attr.bool(
-            default = False,
-            doc = "Also take every package the named ones depend on.",
-        ),
-        "env": attr.string_dict(
-            doc = "Environment variables set for every tool; {root} is " +
-                  "the unpacked tree.",
-        ),
-        "keep_apks": attr.bool(
-            default = False,
-            doc = "Keep the downloaded apks under apks/ and export them as " +
-                  "the filegroup :apks (signature_test uses one as its " +
-                  "genuine signed package) instead of deleting them. A " +
-                  "caller that takes $(location :apks) needs exactly one " +
-                  "apk: no `closure`, one package.",
-        ),
-        "library_path": attr.string_list(
-            default = ["usr/lib", "lib"],
-            doc = "Directories of the tree musl's loader searches.",
-        ),
-        "mirror": attr.string(default = _MIRROR),
-        "packages": attr.string_list(
-            mandatory = True,
-            doc = "Binary package names (not origins): the branch's current " +
-                  "version of each is taken.",
-        ),
-        "repos": attr.string_list(
-            default = ["main", "community"],
-            doc = "The repositories of the branch whose indexes are merged; " +
-                  "the packages and their dependencies resolve across them.",
-        ),
-        "tools": attr.string_dict(
-            doc = "Programs to run through musl's loader: {target name: " +
-                  "path of the program in the tree}.",
-        ),
-    },
+    attrs = ALPINE_PACKAGE_ATTRS,
     doc = "Alpine packages of the branch's current versions, verified.",
 )

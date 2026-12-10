@@ -343,6 +343,22 @@ download_probe(
     dev_dependency = True,
 )
 
+# Test-only: alpine_package's fetch run twice against a fixture mirror that
+# changes between (F896; fresh_index_test). dev_dependency is on the call, as
+# for download_probe.
+fresh_fetch_probe = use_repo_rule(
+    "//third_party/alpine:fresh_fetch_probe.bzl",
+    "fresh_fetch_probe",
+)
+
+fresh_fetch_probe(
+    name = "fresh_fetch_probe",
+    branch = "v3.99",
+    dev_dependency = True,
+    packages = ["hello"],
+    repos = ["main"],
+)
+
 # The Alpine release branch every package follows (third_party/alpine/README.md,
 # "The pin is the branch"). Each alpine_package fetches the signed index of
 # this branch itself, in the same fetch as its apks (F895).

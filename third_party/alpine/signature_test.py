@@ -10,149 +10,20 @@ here with a throwaway RSA key (generated at run time; only the public half is
 ever given to apk.py).
 """
 
-import base64
 import gzip
 import hashlib
 import io
 import json
 import os
-import random
 import sys
 import tarfile
 import tempfile
 import unittest
 
 import apk
-
-KEY_FILE = 'test@example.org-00000000.rsa.pub'
-
-
-def _is_probable_prime(n, rng):
-    if n < 4 or n % 2 == 0:
-        return n in (2, 3)
-    d, r = n - 1, 0
-    while d % 2 == 0:
-        d //= 2
-        r += 1
-    for _ in range(20):
-        x = pow(rng.randrange(2, n - 1), d, n)
-        if x in (1, n - 1):
-            continue
-        for _ in range(r - 1):
-            x = pow(x, 2, n)
-            if x == n - 1:
-                break
-        else:
-            return False
-    return True
-
-
-def _random_prime(bits, rng):
-    while True:
-        n = rng.getrandbits(bits) | (1 << (bits - 1)) | 1
-        if _is_probable_prime(n, rng):
-            return n
-
-
-def _der(tag, content):
-    if len(content) < 0x80:
-        length = bytes([len(content)])
-    else:
-        raw = len(content).to_bytes((len(content).bit_length() + 7) // 8,
-                                    'big')
-        length = bytes([0x80 | len(raw)]) + raw
-    return bytes([tag]) + length + content
-
-
-def _der_int(n):
-    raw = n.to_bytes((n.bit_length() + 8) // 8, 'big')
-    return _der(0x02, raw)
-
-
-class TestKey:
-    """A 1024-bit RSA key pair for tests (not secret, not for real use)."""
-
-    def __init__(self):
-        rng = random.Random(24)
-        while True:
-            p, q = _random_prime(512, rng), _random_prime(512, rng)
-            e = 65537
-            phi = (p - 1) * (q - 1)
-            if p != q and phi % e != 0:
-                break
-        self.n = p * q
-        self.d = pow(e, -1, phi)
-        rsa_key = _der(0x30, _der_int(self.n) + _der_int(e))
-        algorithm = _der(0x30, _der(0x06, bytes.fromhex('2a864886f70d010101'))
-                         + _der(0x05, b''))
-        spki = _der(0x30, algorithm + _der(0x03, b'\x00' + rsa_key))
-        b64 = base64.b64encode(spki).decode('ascii')
-        self.pem = ('-----BEGIN PUBLIC KEY-----\n' + b64 +
-                    '\n-----END PUBLIC KEY-----\n')
-
-    def size(self):
-        return (self.n.bit_length() + 7) // 8
-
-    def sign_block(self, block):
-        """Signs an already padded block: private-key operation, no checks."""
-        return pow(int.from_bytes(block, 'big'), self.d,
-                   self.n).to_bytes(self.size(), 'big')
-
-    def digest_info(self, signed, algorithm):
-        prefix = {
-            'sha1': '3021300906052b0e03021a05000414',
-            'sha256': '3031300d060960864801650304020105000420',
-        }[algorithm]
-        return bytes.fromhex(prefix) + hashlib.new(algorithm, signed).digest()
-
-    def sign(self, signed, algorithm='sha1'):
-        digest = self.digest_info(signed, algorithm)
-        return self.sign_block(b'\x00\x01' + b'\xff' *
-                               (self.size() - len(digest) - 3) + b'\x00' +
-                               digest)
-
-
-KEY = TestKey()
-
-
-def _tar_gz(members):
-    """Returns a gzip stream holding a tar of {name: bytes}."""
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode='w') as archive:
-        for name, content in members.items():
-            info = tarfile.TarInfo(name)
-            info.size = len(content)
-            archive.addfile(info, io.BytesIO(content))
-    return gzip.compress(buf.getvalue(), mtime=0)
-
-
-def _signature(signed, algorithm='sha1'):
-    scheme = 'RSA' if algorithm == 'sha1' else 'RSA256'
-    return _tar_gz({f'.SIGN.{scheme}.{KEY_FILE}': KEY.sign(signed, algorithm)})
-
-
-def make_apk(files=None):
-    """Returns the bytes of an .apk signed with the test key."""
-    data = _tar_gz(files or {'usr/share/hello': b'hello\n'})
-    pkginfo = (f'pkgname = hello\ndatahash = '
-               f'{hashlib.sha256(data).hexdigest()}\n').encode('ascii')
-    control = _tar_gz({'.PKGINFO': pkginfo})
-    return _signature(control) + control + data
-
-
-def make_index(records, description='v3.99.0-1-gabc'):
-    """Returns the bytes of an APKINDEX.tar.gz signed with the test key."""
-    text = '\n\n'.join('\n'.join(f'{k}:{v}' for k, v in r.items())
-                       for r in records) + '\n\n'
-    body = _tar_gz({
-        'DESCRIPTION': description.encode('utf-8'),
-        'APKINDEX': text.encode('utf-8')
-    })
-    return _signature(body) + body
-
-
-def flip(data, offset):
-    return data[:offset] + bytes([data[offset] ^ 1]) + data[offset + 1:]
+from apk_fixture import KEY, KEY_FILE, flip, make_apk, make_index
+from apk_fixture import signature as _signature
+from apk_fixture import tar_gz as _tar_gz
 
 
 class VerifierTest(unittest.TestCase):

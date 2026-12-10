@@ -23,15 +23,27 @@ py_library(
     imports = ["."],
 )
 
+# The signed fixtures (a throwaway key, apks, indexes, a mirror) are in
+# apk_fixture.py: signature_test imports it, and @fresh_fetch_probe runs it.
+exports_files(["apk_fixture.py"])
+
 # Pins the text of MODULE.bazel (F895): no shared index repository and each
-# alpine_package names its branch. The behavior is F896's. Host-side.
+# alpine_package names its branch. And the behavior (F896): alpine_package
+# fetched twice, in one fetch, against a fixture mirror that drops a build and
+# adds another between; the second fetch names the new build. Host-side.
 py_test(
     name = "fresh_index_test",
     size = "small",
     timeout = "short",
     srcs = ["fresh_index_test.py"],
-    args = ["$(location //:MODULE.bazel)"],
-    data = ["//:MODULE.bazel"],
+    args = [
+        "$(location //:MODULE.bazel)",
+        "$(location @fresh_fetch_probe//:observed.txt)",
+    ],
+    data = [
+        "//:MODULE.bazel",
+        "@fresh_fetch_probe//:observed.txt",
+    ],
     main = "fresh_index_test.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
@@ -57,7 +69,10 @@ py_test(
 py_test(
     name = "signature_test",
     size = "small",
-    srcs = ["signature_test.py"],
+    srcs = [
+        "apk_fixture.py",
+        "signature_test.py",
+    ],
     args = [
         "$(location @alpine_busybox//:apks)",
         "$(locations :keys)",
@@ -67,6 +82,7 @@ py_test(
         "@alpine_busybox//:apks",
     ],
     main = "signature_test.py",
+    imports = ["."],
     deps = [":apk"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
