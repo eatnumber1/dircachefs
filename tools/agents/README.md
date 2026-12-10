@@ -3396,7 +3396,7 @@ refused naming the failure (the stand-in has no free command, so
 since `bazel_gate.py` cannot start when its imports fail (F1132). What the
 program cannot report itself (a failed import of `bash_guard.py` itself,
 `python3` not starting, the timeout) is blocked by `"onFailure": "block"` in
-the hook entry (Claude Code 2.1.295 and later, as for `agent_guard`; the
+the hook entry (Claude Code 2.1.295 and later; the
 hooks reference, "Block the action when a hook fails"). Polling loops and
 Docker without `sg docker` are not
 refused (russ, 2026-10-20). Registered in the checked-in
@@ -3415,61 +3415,6 @@ command; query-only invocations do not require the wrapper.
 ```
 
 Tests: `//tools/agents:bash_guard_test`.
-
-## agent_guard
-
-A PreToolUse hook on `Agent` that makes a subagent started through Claude Code's
-Agent tool (one of a foreman's review agents, for one) pass admission before it
-draws the Claude pools; foreman.py was the only caller of admission, so these
-ran on Max unjudged. Claude Code passes the call as JSON on stdin; the hook runs
-`admission.py check --model claude --priority P`, as foreman.py does, and a
-refusal is exit code 2 with admission's reason on stderr, which Claude Code
-shows the agent in place of the subagent, as bash_guard does
-([PreToolUse](https://code.claude.com/docs/en/hooks#pretooluse-decision-control),
-read 2026-10-25).
-
-Every Agent-tool subagent is a Claude one, so the model is always `claude`
-whatever `tool_input.model` says: the Claude pools tell apart only the
-provider. A subagent whose `tool_input.subagent_type` is `dcfs-reviewer` or
-`dcfs-style-reviewer` is taken to be a deciding review (priority 1,
-`--deciding`: no burn-rate refusal, but the ceiling holds, and no reading is
-no answer); any other is priority 3. The priority comes from that name alone.
-Admission that cannot answer (it fails, cannot be imported, or does not say
-`admitted: claude`) refuses, and so does a hook input that is not a JSON
-object with a `tool_input` object: a blocked Agent call is easy to recover
-from.
-
-Known gaps:
-
-- The hook fails closed (Main, 2026-11-07): a crash of the script, an exit other
-  than 0 or 2 or a run past the 10 s `timeout` blocks the call, because the hook
-  sets `"onFailure": "block"` (Claude Code 2.1.295 and later; Claude Code hooks
-  reference, "Block the action when a hook fails"). Without it only exit code 2
-  blocks. Admission reads local files and answers at once, so the timeout is
-  short (10 s; the hooks' default is 600 s): a stalled admission is a failure. A
-  broken admission configuration (an unreadable `DCFS_POOLS` or pools file), a
-  missing script and an unset `CLAUDE_PROJECT_DIR` (Python cannot open the
-  script: exit 2) therefore refuse every subagent, in every clone, until fixed;
-  a missing default pools file is not broken; the seed stands. A failure of the
-  hook to answer says "admission gave no answer (CAUSE); the hook is failing
-  closed", which a scan of the refusals can count; admission's own refusal (a
-  pool over budget) passes through with its own reason.
-- Only the Agent tool is gated. A subagent resumed with `SendMessage`, a
-  Workflow's agents and an agent team's teammates are not.
-- The hook runs the main checkout's `agent_guard.py` from every lane
-  (`${CLAUDE_PROJECT_DIR%%/lanes/*}` in `.claude/settings.json`; russ,
-  2026-11-19), so a lane's edit to it takes effect only after it lands, and a
-  broken `agent_guard.py` or admission on main refuses every subagent in every
-  lane.
-- Subagents launched in parallel each see the same reading, so they are
-  admitted together; the reading catches up at the next refresh.
-- The hook does not count a subagent's own spend.
-
-```json
-{"hooks": {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": "python3 -I \"${CLAUDE_PROJECT_DIR%%/lanes/*}\"/tools/agents/agent_guard.py", "timeout": 10, "onFailure": "block"}]}]}}
-```
-
-Tests: `//tools/agents:agent_guard_test`.
 
 ## dashboard
 

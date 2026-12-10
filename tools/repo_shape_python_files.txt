@@ -54,8 +54,6 @@ tools/agents/admission_policy.py
 tools/agents/admission_reservations.py
 tools/agents/admission_reservations_test.py
 tools/agents/admission_test.py
-tools/agents/agent_guard.py
-tools/agents/agent_guard_test.py
 tools/agents/api_audit.py
 tools/agents/api_audit_test.py
 tools/agents/api_credit.py
@@ -294,7 +292,6 @@ tools/totw_citations_test.py
 //tools/agents:admission_lib
 //tools/agents:admission_policy_lib
 //tools/agents:admission_reservations_lib
-//tools/agents:agent_guard_lib
 //tools/agents:api_audit_lib
 //tools/agents:api_credit_lib
 //tools/agents:api_prices_lib

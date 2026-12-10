@@ -35,17 +35,6 @@
             "onFailure": "block"
           }
         ]
-      },
-      {
-        "matcher": "Agent",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 -I \"${CLAUDE_PROJECT_DIR%%/lanes/*}\"/tools/agents/agent_guard.py",
-            "timeout": 10,
-            "onFailure": "block"
-          }
-        ]
       }
     ],
     "SessionStart": [

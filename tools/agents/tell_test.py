@@ -815,16 +815,10 @@ class TellTest(unittest.TestCase):
                                    "\"${CLAUDE_PROJECT_DIR%%/lanes/*}\""
                                    "/tools/agents/bash_guard.py",
                         "timeout": 10, "onFailure": "block"}]},
-            {"matcher": "Agent",
-             "hooks": [{"type": "command",
-                        "command": "python3 -I "
-                                   "\"${CLAUDE_PROJECT_DIR%%/lanes/*}\""
-                                   "/tools/agents/agent_guard.py",
-                        "timeout": 10, "onFailure": "block"}]},
         ]
         self.assertEqual(settings, {**live, "PreToolUse": guards})
         self.assertEqual([g["matcher"] for g in settings["PreToolUse"]],
-                         ["Bash|Monitor", "Agent"])
+                         ["Bash|Monitor"])
 
     def test_the_proposed_hooks_run_the_readers_and_the_watcher(self):
         # The hooks reference (https://code.claude.com/docs/en/hooks):

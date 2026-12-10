@@ -38,10 +38,6 @@ NO_OP = {
         "takes no arguments and rejects --help (usage: quota_reading (no "
         "arguments), exit 2); with no arguments and no meter on PATH every "
         "pool reads unreadable, which is exit 1"),
-    "agent_guard.py": (
-        [], {2},
-        "reads the hook on stdin and rejects --help; with empty stdin it "
-        "has no answer and fails closed, which is exit 2"),
     "bash_guard.py": (
         [], {2},
         "reads the hook on stdin and ignores its arguments; with empty "

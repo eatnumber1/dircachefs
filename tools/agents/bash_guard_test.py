@@ -1690,7 +1690,7 @@ class RealDocsTest(unittest.TestCase):
         # expansion runs; printf stands in for python3 -I.
         groups = json.loads(self.read(".claude", "settings.json"))[
             "hooks"]["PreToolUse"]
-        for script in ("bash_guard.py", "agent_guard.py"):
+        for script in ("bash_guard.py",):
             command = [h["command"] for g in groups for h in g["hooks"]
                        if script in h["command"]][0]
             shown = command.replace("python3 -I ", "printf %s ", 1)

@@ -3788,33 +3788,6 @@ py_test(
     deps = [":liveness_scan_lib"],
 )
 
-# The PreToolUse hook that makes an Agent-tool subagent pass admission. See
-# README.md in this directory ("agent_guard").
-py_library(
-    name = "agent_guard_lib",
-    srcs = ["agent_guard.py"],
-    imports = ["."],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":admission_lib"],
-)
-
-# `external` keeps Bazel from caching the verdict: the test reads
-# .claude/settings.json of the workspace, like bash_guard_test.
-py_test(
-    name = "agent_guard_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["agent_guard_test.py"],
-    args = ["anchor=$(location //:MODULE.bazel)"],
-    data = ["//:MODULE.bazel"],
-    tags = ["external"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [
-        ":admission_lib",
-        ":agent_guard_lib",
-    ],
-)
-
 # The pool draws by step, from the foreman runs' tokens.json. See README.md
 # in this directory ("pool_draws").
 py_library(
