@@ -26,6 +26,7 @@
 #     old code and pass on the new). A commit with no test is judged with the
 #     tests-only commit right before it as the pair, if there is one, and is
 #     refused otherwise unless it carries `No-behaviour-change: REASON`.
+# Then, at TIP, the tree-wide checks (TREE_CHECKS) pass.
 #
 # It runs in the checkout it is started in (a lane, or CI's checkout): no new
 # clone or worktree (AGENTS.md), and that checkout's Bazel output base stays
@@ -45,6 +46,12 @@ set -euo pipefail
 
 readonly DOCS_RE='(\.md$|^docs/)'
 readonly WAIVER=No-behaviour-change
+# The tests that read the whole tree, which test_first_tool runs only for a
+# commit whose files they depend on: a docs or tools commit can break them.
+readonly TREE_CHECKS=(//tools:repo_shape_test //tools:format_test
+  //tools:style_checks_test //tools:repo_shape_self_check_test
+  //tools:gpl_link_test //tools:google_stubs_current_test
+  //tools:test_scope_test //tools:totw_citations_test)
 
 die() { echo "history gate: $*" >&2; exit 2; }
 # The split commits are never on a branch: who made them does not matter, and
@@ -301,6 +308,26 @@ not fail before it and pass after")
     reasons+=("${short}: changes behaviour (${files}) with no test; add the \
 test that fails first, or a '${WAIVER}: REASON' trailer if it changes none")
   fi
+done
+
+# The tree-wide checks at TIP, one Bazel run each so that a refusal names its
+# target, through BASE's Bazel gate. Bazel exits 3 when the build passed and
+# a test failed (https://bazel.build/run/scripts#exit-codes); else no verdict.
+git checkout -q --detach "${tip}" || die "cannot check out ${tip}"
+# A judged run's leftovers would be read in place of TIP's tree.
+[[ -z $(git status --porcelain) ]] \
+  || die "the checkout ${wt} is not clean at ${tip:0:12}"
+[[ -f ${scratch}/agents/bazel_gate.py ]] \
+  || die "${base} has no Bazel gate to run the tree-wide checks with"
+for target in "${TREE_CHECKS[@]}"; do
+  status=0
+  python3 -I "${scratch}/agents/bazel_gate.py" bazel test --config=remote \
+    "${target}" >&2 || status=$?
+  case ${status} in
+    0) ;;
+    3) reasons+=("${target} fails at ${tip:0:12}") ;;
+    *) die "${target} gave no verdict at ${tip:0:12} (bazel exit ${status})" ;;
+  esac
 done
 
 if ((${#reasons[@]} > 0)); then

@@ -3,8 +3,8 @@
 # Self-check of tools/history_gate.sh and tools/githooks/reference-transaction
 # in a scratch git repository: each tool refuses its own bad range, a clean
 # range passes, the split of a commit and the tests-only pair reach
-# test_first_tool as they should, and the hook moves main only over a range
-# the gate passed.
+# test_first_tool as they should, the tree-wide checks run at TIP, and the
+# hook moves main only over a range the gate passed.
 #
 # Usage: history_gate_test.sh GATE HOOK INSTALL_HOOKS TEST_FIRST_TOOL
 #                             WEAKENS_TOOL GATED_FILES_TOOL
@@ -38,6 +38,25 @@ echo 'tools/gated_files.txt | the list' >tools/gated_files.txt
 printf 'def value():\n    return 1\n' >lib.py
 printf 'def test_value(self):\n    self.assertEqual(value(), 1)\n' >lib_test.py
 echo docs >README.md
+# BASE's Bazel gate, through which the gate runs the tree-wide checks at TIP:
+# a fake that logs the commit, tree and Bazel wrapper it ran with, and fails
+# the target TREE_FAIL with exit TREE_STATUS (3, Bazel's tests failed).
+mkdir -p tools/agents
+cat >tools/agents/bazel_gate.py <<'PY'
+import os, subprocess, sys
+def git(*args):
+    return subprocess.run(["git"] + list(args), capture_output=True,
+                          text=True, check=True).stdout.strip()
+if sys.argv[1:3] != ["bazel", "test"]:
+    sys.exit("fake bazel: %s" % sys.argv[1:])
+with open(os.environ["TREE_LOG"], "a") as log:
+    log.write("%s %s %s %s\n" % (
+        git("rev-parse", "HEAD"), git("rev-parse", "HEAD^{tree}"),
+        os.environ.get("BAZELISK_SKIP_WRAPPER"), " ".join(sys.argv[3:])))
+if os.environ.get("TREE_FAIL") in sys.argv:
+    sys.exit(int(os.environ.get("TREE_STATUS", "3")))
+PY
+export TREE_LOG="${root}/tree_log"
 git add -A
 git commit -q -m "base"
 git config core.hooksPath tools/githooks
@@ -111,7 +130,24 @@ change "a new test" sh -c \
   'printf "def test_more(self):\n    pass\n" >more_test.py'
 change "a rename" sed -i 's/value/the_value/g' lib.py
 git commit -q --amend -m "a rename" -m "No-behaviour-change: a rename only"
+rm -f "${TREE_LOG}"
 passes
+# The tree-wide checks ran at TIP, on TIP's tree, through BASE's Bazel gate
+# with no tools/bazel wrapper, on BuildBuddy.
+tip_at="$(git rev-parse HEAD) $(git rev-parse 'HEAD^{tree}') 1 --config=remote"
+want=""
+for target in format_test google_stubs_current_test gpl_link_test \
+  repo_shape_self_check_test repo_shape_test style_checks_test \
+  test_scope_test totw_citations_test; do
+  want+="${tip_at} //tools:${target}"$'\n'
+done
+[[ $(sort "${TREE_LOG}") == "${want%$'\n'}" ]] \
+  || fail "the tree checks did not each run once at TIP: $(cat "${TREE_LOG}")"
+# A failing tree check refuses the range, naming it; any other Bazel failure
+# is no verdict; HEAD is put back either way (expect).
+TREE_FAIL=//tools:format_test expect 1 "//tools:format_test" "${base}" HEAD
+TREE_FAIL=//tools:format_test TREE_STATUS=1 expect 2 "no verdict" \
+  "${base}" HEAD
 # The gate runs in this checkout and makes no worktree; with tools it did not
 # build it refuses to record a pass anywhere.
 [[ $(git worktree list | wc -l) == 1 ]] \
@@ -150,6 +186,7 @@ done
     "\${first}" | paste -sd' ')"
   echo "last-tree \$(git rev-parse "\${last}^{tree}")"
 } >>"${root}/log"
+[[ ! -e "${root}/stub_litter" ]] || touch litter
 exit "\$(cat "${root}/stub_exit" 2>/dev/null || echo 0)"
 EOF
 chmod +x "${stub}/test_first_tool"
@@ -180,6 +217,11 @@ grep -qx -- '--bazel_flag=--config=remote' "${root}/flags" \
 
 # test_first_tool's refusal (3) refuses the range; any other failure is no
 # verdict (2); HEAD is put back either way (expect).
+# A judged run that leaves a file behind: the tree checks would read it, not
+# TIP's tree, so the gate gives no verdict.
+touch "${root}/stub_litter"
+HISTORY_GATE_TOOLS="${stub}" expect 2 "not clean" "${base}" HEAD
+rm "${root}/stub_litter" litter
 echo 3 >"${root}/stub_exit"
 HISTORY_GATE_TOOLS="${stub}" expect 1 REFUSED "${base}" HEAD
 echo 2 >"${root}/stub_exit"
@@ -226,6 +268,8 @@ if sys.argv[2] == "query":
     if os.environ.get("BAZELISK_SKIP_WRAPPER") != "1":
         graph = "a tools/bazel wrapper ran\n"
     sys.stdout.write(graph)
+    sys.exit(0)
+if sys.argv[2] == "test":
     sys.exit(0)
 if sys.argv[2] == "build":
     os.makedirs(os.path.join(out, "tools"), exist_ok=True)
