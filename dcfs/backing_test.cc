@@ -94,6 +94,7 @@ using ::testing::ElementsAre;
 using ::testing::Eq;
 using ::testing::Field;
 using ::testing::HasSubstr;
+using ::testing::Ne;
 using ::testing::Not;
 using ::testing::Optional;
 using testonly::BackingCallNames;
@@ -103,6 +104,16 @@ using testonly::StatPath;
 using testonly::WriteFile;
 
 MATCHER_P(IsLookup, kind, "") { return arg.kind == kind; }
+
+// The time a statx field carries, as the cache holds it.
+absl::Time TimeOf(const struct statx_timestamp &t) {
+  return absl::FromUnixSeconds(t.tv_sec) + absl::Nanoseconds(t.tv_nsec);
+}
+
+// Matches a CachedAttr::times that holds times whose `field` is `time`.
+auto TimeIs(absl::Time cache::StatxTimeSet::*field, absl::Time time) {
+  return Optional(Field(field, time));
+}
 
 DeviceId OtherDevice() {
   DeviceId id;
@@ -158,9 +169,10 @@ TEST_F(BackingTest, PopulatedDirectoryIsServedFromTheCache) {
     EXPECT_EQ(attr.st.st_uid, stx.stx_uid);
     EXPECT_EQ(attr.st.st_gid, stx.stx_gid);
     EXPECT_EQ(attr.st.st_size, static_cast<off_t>(stx.stx_size));
-    EXPECT_EQ(attr.st.st_mtim.tv_sec, stx.stx_mtime.tv_sec);
-    EXPECT_EQ(attr.st.st_mtim.tv_nsec, stx.stx_mtime.tv_nsec);
-    EXPECT_EQ(attr.st.st_ctim.tv_sec, stx.stx_ctime.tv_sec);
+    EXPECT_THAT(attr.times,
+                TimeIs(&cache::StatxTimeSet::mtime, TimeOf(stx.stx_mtime)));
+    EXPECT_THAT(attr.times,
+                TimeIs(&cache::StatxTimeSet::ctime, TimeOf(stx.stx_ctime)));
     if ((stx.stx_mask & STATX_BTIME) != 0) {
       EXPECT_THAT(attr.btime,
                   Optional(Eq(absl::FromUnixSeconds(stx.stx_btime.tv_sec) +
@@ -712,8 +724,8 @@ TEST_F(BackingTest, OpenNodeDetectsOutOfBandAppend) {
   ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, file));
   EXPECT_EQ(attr.st.st_size, 11);
   struct statx stx = StatPath(Path("file"));
-  EXPECT_EQ(attr.st.st_mtim.tv_sec, stx.stx_mtime.tv_sec);
-  EXPECT_EQ(attr.st.st_mtim.tv_nsec, stx.stx_mtime.tv_nsec);
+  EXPECT_THAT(attr.times,
+              TimeIs(&cache::StatxTimeSet::mtime, TimeOf(stx.stx_mtime)));
 }
 
 TEST_F(BackingTest, OpenNodeDetectsOutOfBandTouch) {
@@ -727,7 +739,8 @@ TEST_F(BackingTest, OpenNodeDetectsOutOfBandTouch) {
     ASSERT_THAT(OpenNode(ctx_, file, O_PATH), IsOk());
   }
   ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, file));
-  EXPECT_EQ(attr.st.st_mtim.tv_sec, 1'000'000'000);
+  EXPECT_THAT(attr.times, TimeIs(&cache::StatxTimeSet::mtime,
+                                 absl::FromUnixSeconds(times[1].tv_sec)));
 }
 
 TEST_F(BackingTest, OpenNodeDetectsANewFileInADirectory) {
@@ -783,10 +796,11 @@ TEST_F(BackingTest, RepopulationDetectsAnOutOfBandChangeOnce) {
     ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
     ASSERT_THAT(OpenNode(ctx_, file, O_RDONLY), IsOk());
   }
-  EXPECT_THAT(cache::GetAttr(ctx_, file),
-              IsOkAndHolds(testing::Field(
-                  &cache::CachedAttr::st,
-                  testing::Field(&stat::st_mode, S_IFREG | 0600))));
+  EXPECT_THAT(
+      cache::GetAttr(ctx_, file),
+      IsOkAndHolds(testing::Field(
+          &cache::CachedAttr::st,
+          testing::Field(&cache::StatFields::st_mode, S_IFREG | 0600))));
 }
 
 TEST_F(BackingTest, UnchangedNodesReportNothing) {
@@ -806,9 +820,42 @@ TEST_F(BackingTest, UnchangedNodesReportNothing) {
   }
   ASSERT_OK_AND_ASSIGN(cache::CachedAttr after, cache::GetAttr(ctx_, file));
   EXPECT_TRUE(after.valid);
-  EXPECT_EQ(after.st.st_ctim.tv_nsec, before.st.st_ctim.tv_nsec);
+  ASSERT_THAT(before.times, Ne(std::nullopt));
+  EXPECT_THAT(after.times,
+              TimeIs(&cache::StatxTimeSet::ctime,
+                     before.times.value_or(cache::StatxTimeSet{}).ctime));
   EXPECT_THAT(cache::IsDirComplete(ctx_, dir), IsOkAndHolds(true));
   EXPECT_THAT(cache::ListXattrs(ctx_, file), IsOkAndHolds(Optional(_)));
+}
+
+// A fresh statx whose atime alone is no time (a nanosecond field of a
+// second or more): the warning names the atime as not a time, and not the
+// mtime or ctime, which are times and agree with the row; the row is left
+// unknown, since such a statx is never cached.
+TEST_F(BackingTest, ReconcileNamesOnlyTheTimeThatIsNoTime) {
+  constexpr uint32_t kNotATimeNanoseconds = 1'000'000'000;
+  ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
+  ASSERT_OK_AND_ASSIGN(cache::CachedAttr cached, cache::GetAttr(ctx_, file));
+  ASSERT_TRUE(cached.valid);
+  struct statx fresh = StatPath(Path("file"));
+  fresh.stx_atime.tv_nsec = kNotATimeNanoseconds;
+  {
+    absl::ScopedMockLog log(absl::MockLogDefault::kIgnoreUnexpected);
+    EXPECT_CALL(log, Log(_, _, _)).Times(AnyNumber());
+    EXPECT_CALL(log,
+                Log(absl::LogSeverity::kWarning, _,
+                    AllOf(HasSubstr("out-of-band"), HasSubstr("atime "),
+                          HasSubstr(".1000000000)"), Not(HasSubstr("mtime")),
+                          Not(HasSubstr("ctime")))))
+        .Times(1);
+    log.StartCapturingLogs();
+    ASSERT_THAT(
+        ReconcileAttrs(ctx_, cache::BeginFill(ctx_), file, cached, fresh),
+        IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(cache::CachedAttr after, cache::GetAttr(ctx_, file));
+  EXPECT_FALSE(after.valid) << "a statx with a time that is no time is not "
+                               "adopted";
 }
 
 // Birth-time design note T3 (C1c): the listing's compare of a child row

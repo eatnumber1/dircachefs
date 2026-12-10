@@ -226,16 +226,19 @@ TraceInit ==
                               [] v = "absent" -> Absent
                               [] OTHER -> InitObj(x)],
                 complete |-> HDB.complete, epoch |-> HDB.epoch,
-                attrValid |-> HDB.valid, attr |-> 0, dirty |-> HDB.dirty,
+                attrValid |-> HDB.valid, attr |-> 0, attrBad |-> FALSE,
+                dirty |-> HDB.dirty,
                 clean |-> HDB.clean,
                 \* The file F of the model (steps 23.8, 23.11) is no
                 \* directory's: it exists, with a row nothing is known of,
                 \* and no traced request reaches it.
                 fRow |-> FInitExists, fDent |-> "unknown",
-                fValid |-> FALSE, fAttr |-> 0, fDirty |-> "no",
+                fValid |-> FALSE, fAttr |-> 0, fattrBad |-> FALSE,
+                fDirty |-> "no",
                 fWritten |-> FALSE,
                 \* No directory E either (P6-S7: ENames = {}).
-                eattrValid |-> FALSE, eattr |-> 0, edirty |-> FALSE]
+                eattrValid |-> FALSE, eattr |-> 0, eattrBad |-> FALSE,
+                edirty |-> FALSE]
     /\ dbOpts = {dbCur}
     /\ okey = [o \in {InitObj(x) : x \in {y \in Names : IsKey(ObsVal(HDB, y))}}
                  |-> ObsVal(HDB, CHOOSE x \in Names : InitObj(x) = o)]
@@ -427,14 +430,20 @@ T_ArriveGetattr ==
     /\ ArriveAs(P, "getattr", None, None, "none")
     /\ Matches(E, {})
 
-T_ReaddirplusStat == Ev("stat") /\ ReaddirplusStat(P) /\ Matches(E, {})
-T_GetattrStat     == Ev("stat") /\ GetattrStat(P)     /\ Matches(E, {})
-T_CreateStat      == Ev("stat") /\ CreateStat(P)      /\ Matches(E, {})
-T_UnlinkStat      == Ev("stat") /\ UnlinkStat(P)      /\ Matches(E, {})
-T_RenameStat      == Ev("stat") /\ RenameStat(P)      /\ Matches(E, {})
-T_AttrChangeStat  == Ev("stat") /\ AttrChangeStat(P)  /\ Matches(E, {})
+\* The event says whether the statx reported a time that is no time (`bad`):
+\* the model's choice (rdBad) is the code's. A kept log from before the field
+\* has no `bad`: none of its statx had a bad time.
+StatBad == ps'[P].rdBad = (IF Has(E, "bad") THEN E.bad ELSE FALSE)
+T_ReaddirplusStat ==
+    Ev("stat") /\ ReaddirplusStat(P) /\ StatBad /\ Matches(E, {})
+T_GetattrStat == Ev("stat") /\ GetattrStat(P) /\ StatBad /\ Matches(E, {})
+T_CreateStat == Ev("stat") /\ CreateStat(P) /\ StatBad /\ Matches(E, {})
+T_UnlinkStat == Ev("stat") /\ UnlinkStat(P) /\ StatBad /\ Matches(E, {})
+T_RenameStat == Ev("stat") /\ RenameStat(P) /\ StatBad /\ Matches(E, {})
+T_AttrChangeStat ==
+    Ev("stat") /\ AttrChangeStat(P) /\ StatBad /\ Matches(E, {})
 
-FillOK == Ev("fill") /\ E.recorded = CanFill(ps[P].snap)
+FillOK == Ev("fill") /\ E.recorded = (CanFill(ps[P].snap) /\ ~ps[P].rdBad)
 T_ReaddirplusFill == FillOK /\ ReaddirplusFill(P) /\ Matches(E, {})
 T_GetattrFill     == FillOK /\ GetattrFill(P)     /\ Matches(E, {})
 T_CreateFill      == FillOK /\ CreateFill(P)      /\ Matches(E, {})
@@ -447,10 +456,20 @@ T_AttrChangeFill  == FillOK /\ AttrChangeFill(P)  /\ Matches(E, {})
 \* stay valid (the model does not see the value: refreshing a correct value
 \* changes nothing; the recorder makes a fill that records against the
 \* guard's rule an "unexplained" line); a fill that did not record leaves
-\* unknown ones unknown.
+\* unknown ones unknown, and a statx time that is no time (a fill that did
+\* not record for that, which the guard never refuses) also takes valid ones
+\* to unknown: the row keeps its identity and handle and nothing of the
+\* statx (UpdateAttr; always correct, as unknown attributes are).
+GetattrWholeUnknown ==
+    /\ dbCur.attrValid
+    /\ Commit([dbCur EXCEPT !.attrValid = FALSE, !.attr = 0], FALSE)
+    /\ UNCHANGED <<bCur, bSeq, mode, seq, inflight, eseq, durableD, ge, fm,
+                   running, ps, servedWrong, stamp, muts, crashes>>
 T_GetattrWhole ==
     /\ Ev("child_fill")
-    /\ IF dbCur.attrValid \/ ~E.filled THEN Stutter ELSE GetattrWhole
+    /\ IF E.filled
+       THEN IF dbCur.attrValid THEN Stutter ELSE GetattrWhole
+       ELSE IF dbCur.attrValid THEN GetattrWholeUnknown ELSE Stutter
     /\ Matches(E, {})
 
 \* Phase 1. The code commits with a WAL fsync unless every inode it names

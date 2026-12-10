@@ -117,8 +117,8 @@ from one moment's state: the order of a mutation's phases.
 
 A violation aborts the daemon (`LOG(FATAL)`: "invariant violated:
 FAILED_PRECONDITION: <invariant>: <what> (in request <OPCODE> nodeid <n>)")
-after writing the same line, as `DCFS-INVARIANT-VIOLATION ...`, to the console,
-where `run-qemu.sh` fails the run on it. A check that cannot run is a
+after writing the same line, as `DCFS-INVARIANT-VIOLATION ...`, to the
+console, where `run-qemu.sh` fails the run on it. A check that cannot run is a
 violation too, except one whose query failed because the cache database's
 storage failed (`sqlite3::IsStorageFailure`: SQLite's `SQLITE_IOERR`,
 `SQLITE_READONLY` and `SQLITE_CORRUPT`, which reach the caller as `EIO`),
@@ -129,6 +129,45 @@ refuses every read once an error has shut it down). Every `small` and
 except `memory_test` and `readdir_boundary_test`, which measure what ships
 (its memory, a listing's time); `large` and `enormous` boot the plain one
 (`test/qemu/README.md`, "Test tiers").
+
+A time that is no time is a nanosecond field of a second or more. A row whose
+access, modification or change time is no time is corrupt, as one whose
+storage failed is: the row's readers refuse it with the corrupt status, so the
+request gets that `EIO` too, until step 23.20 (row F1036) replaces that `EIO`
+with a repair. A statx can report such a time: the kernel copies the field
+unchecked (`fs/stat.c:cp_statx`, Linux v6.18), and ext4 decodes 30 bits of
+nanoseconds from an inode's extra time field, up to 1,073,741,823
+(`fs/ext4/ext4.h:ext4_decode_extra_time`), so a corrupt inode gives one. russ
+ruled on that case (2026-11-17): "Log a warning and return the raw value
+uncached". What follows is how dcfs reads that ruling, not russ's words. Such
+a time is not an error. dcfs logs a WARNING naming the inode, the fields and
+the raw values, once per lookup lifetime of the inode (so a backing that always
+reports one does not log on every stat; the last `FORGET` frees the record,
+and an inode the kernel holds no lookup of is not recorded, so a stat of it
+warns every time). It replies the statx to the request exactly as the backing
+reported it, so dcfs behaves like the backing. It caches nothing from that
+statx: the row keeps its identity and handle, its attributes go unknown, and
+nothing is clamped; a row that a statx would insert holds no times, NULL, and
+is unknown. And it gives the reply an attribute timeout of 0, so the kernel
+asks again. The kernel's own FUSE client clamps such a value instead
+(`fs/fuse/inode.c:fuse_change_attributes_common`, Linux v6.18), which is why a
+dcfs mount over a FUSE backing would not reproduce it.
+
+A mutation whose reply has no statx of the object to carry and whose row holds
+no times (a SETATTR, or a link, whose phase 3 read failed) replies, for now,
+the error of its failed read, never a stand-in time. That is interim: russ
+ruled on 2026-12-04 that such a reply carries the raw times, uncached ("Reply
+raw, uncached"), and row F1358 implements his ruling.
+
+A boundary root's statx with such a time updates a stub's row, whose times
+cannot be unknown and whose schema stays as it is. russ chose option (a) of
+row F1357 on 2026-12-01; his own words are not recorded, only the option he
+chose, which dcfs reads as: an existing stub keeps the good times it holds, a
+new stub gets the epoch, dcfs warns once at each refusal it records, and the
+stub's reply carries the row's times with the normal timeout, with no second
+statx (`dcfs/metadata_cache.cc:SetRefused`). A stub so kept can hold the times
+of the filesystem mounted at its name before another was mounted there; the
+ruling accepts that (`formal/limitations/ident_stub_time_kept.cfg`).
 
 The same observer counts what operations cost (step 26.4b,
 `dcfs/testonly/cost_counter.h`): SQLite statement steps and outermost

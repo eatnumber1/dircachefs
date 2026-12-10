@@ -63,9 +63,6 @@ dcfs/backing.cc|PopulateDirectory|const_local_value|4
 dcfs/backing.cc|ProbeChild|const_local_value|1
 dcfs/backing.cc|ProbeRecoveredRows|const_local_value|1
 dcfs/backing.cc|ReadGeneration|const_local_value|1
-dcfs/backing.cc|ReconcileAttrs|const_local_value|4
-dcfs/backing.cc|ReconcileAttrs|google-runtime-int|2
-dcfs/backing.cc|ReconcileAttrs|modernize-use-integer-sign-comparison|2
 dcfs/backing.cc|RecordChild|const_local_value|3
 dcfs/backing.cc|RecordChild|readability-function-cognitive-complexity|1
 dcfs/backing.cc|RecordNewChild|capturing_mutating_lambda|1
@@ -135,7 +132,6 @@ dcfs/dir_cache_fs.cc|DirCacheFS::Fallocate|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Fallocate|misc-unused-parameters|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Flush|misc-unused-parameters|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Forget|const_local_value|1
-dcfs/dir_cache_fs.cc|DirCacheFS::FreshAttr|capturing_mutating_lambda|1
 dcfs/dir_cache_fs.cc|DirCacheFS::FreshAttr|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Fsync|misc-unused-parameters|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Fsyncdir|misc-unused-parameters|1
@@ -145,7 +141,6 @@ dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|const_local_value|2
 dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|misc-unused-parameters|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-function-cognitive-complexity|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-implicit-bool-conversion|2
-dcfs/dir_cache_fs.cc|DirCacheFS::LinkRemoved|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::ListCached|capturing_mutating_lambda|1
 dcfs/dir_cache_fs.cc|DirCacheFS::ListCached|const_local_value|3
 dcfs/dir_cache_fs.cc|DirCacheFS::LogPhase3Failure|readability-convert-member-functions-to-static|1
@@ -160,8 +155,6 @@ dcfs/dir_cache_fs.cc|DirCacheFS::Readdir|misc-unused-parameters|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Readdirplus|misc-unused-parameters|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Readlink|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::ReconcileWritten|bugprone-unchecked-optional-access|1
-dcfs/dir_cache_fs.cc|DirCacheFS::ReconcileWritten|google-runtime-int|2
-dcfs/dir_cache_fs.cc|DirCacheFS::ReconcileWritten|modernize-use-integer-sign-comparison|2
 dcfs/dir_cache_fs.cc|DirCacheFS::ReconcileWritten|readability-function-cognitive-complexity|1
 dcfs/dir_cache_fs.cc|DirCacheFS::RefreshAfterRename|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Release|misc-unused-parameters|1
@@ -227,7 +220,6 @@ dcfs/dir_cache_fs_test.cc|RemountSource|concurrency-mt-unsafe|1
 dcfs/dir_cache_fs_test.cc|RemountSource|google-runtime-int|1
 dcfs/dir_cache_fs_test.cc|Request|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/dir_cache_fs_test.cc|Restart|misc-include-cleaner|1
-dcfs/dir_cache_fs_test.cc|RowAtime|status_dropped|1
 dcfs/dir_cache_fs_test.cc|Run|cppcoreguidelines-avoid-magic-numbers|3
 dcfs/dir_cache_fs_test.cc|Run|readability-function-cognitive-complexity|1
 dcfs/dir_cache_fs_test.cc|SendOn|const_local_value|1
@@ -354,7 +346,7 @@ dcfs/metadata_cache.cc|ChildrenComplete|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|ClearDirty|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|ClearDirty|const_local_value|2
 dcfs/metadata_cache.cc|DecodeAttr|const_local_value|1
-dcfs/metadata_cache.cc|DecodeAttr|cppcoreguidelines-avoid-magic-numbers|13
+dcfs/metadata_cache.cc|DecodeAttr|cppcoreguidelines-avoid-magic-numbers|7
 dcfs/metadata_cache.cc|DecodeAttr|misc-use-internal-linkage|1
 dcfs/metadata_cache.cc|DirEpoch|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|FillAttr|capturing_mutating_lambda|1
@@ -382,7 +374,6 @@ dcfs/metadata_cache.cc|Readlink|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|RecoverDirty|capturing_mutating_lambda|2
 dcfs/metadata_cache.cc|RecoverDirty|const_local_value|1
 dcfs/metadata_cache.cc|ReinstateInode|const_local_value|1
-dcfs/metadata_cache.cc|SameAttrs|const_local_value|1
 dcfs/metadata_cache.cc|SetRefused|capturing_mutating_lambda|3
 dcfs/metadata_cache.cc|SetRefused|const_local_value|1
 dcfs/metadata_cache.cc|TouchAtime|bugprone-implicit-widening-of-multiplication-result|1
@@ -396,7 +387,7 @@ dcfs/metadata_cache.cc|XattrsComplete|capturing_mutating_lambda|1
 dcfs/metadata_cache.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/metadata_cache_test.cc|<file scope>|misc-unused-using-decls|2
 dcfs/metadata_cache_test.cc|Make|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/metadata_cache_test.cc|Stx|cppcoreguidelines-avoid-magic-numbers|16
+dcfs/metadata_cache_test.cc|Stx|cppcoreguidelines-avoid-magic-numbers|10
 dcfs/metadata_cache_test.cc|TEST_F|capturing_mutating_lambda|10
 dcfs/metadata_cache_test.cc|TEST_F|const_local_value|32
 dcfs/metadata_cache_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|18

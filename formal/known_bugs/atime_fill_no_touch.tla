@@ -16,10 +16,10 @@ EXTENDS MC
 
 FillFNoTouch(r) ==
     IF CanFillF(r.fsnap)
-    THEN /\ Commit([dbCur EXCEPT !.fValid = TRUE, !.fAttr = r.rdVer,
-                                 !.fDirty = IF fm.held > 0
-                                            THEN AtimeDirty(dbCur)
-                                            ELSE dbCur.fDirty], FALSE)
+    THEN /\ Commit([FAttrs(dbCur, r, TRUE)
+                        EXCEPT !.fDirty = IF fm.held > 0
+                                          THEN AtimeDirty(dbCur)
+                                          ELSE dbCur.fDirty], FALSE)
          /\ fm' = [fm EXCEPT !.lost = FALSE]
     ELSE UnchangedDB /\ UNCHANGED fm
 =============================================================================

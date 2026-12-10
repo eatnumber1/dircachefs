@@ -5,6 +5,7 @@
 #include <sys/stat.h>
 
 #include <climits>
+#include <cstddef>
 #include <cstdint>
 #include <ctime>
 #include <optional>
@@ -83,24 +84,77 @@ std::optional<absl::Time> KnownBtime(const struct statx &stx);
 // they are the same time, to the nanosecond (formal/ident.tla:BtAgree).
 bool BtimesAgree(std::optional<absl::Time> a, std::optional<absl::Time> b);
 
+// The access, modification and change times as a file system reported them,
+// nanoseconds of a second or more included.
+struct RawTimes {
+  struct timespec atime;
+  struct timespec mtime;
+  struct timespec ctime;
+};
+
+// The attributes of a row other than its times and identity, with
+// struct stat's member names. It has no timespecs: the times live in
+// CachedAttr::times (or a ReplyAttr's raw_times), and only the reply
+// boundary (StatOf) builds a struct stat.
+struct StatFields {
+  ino_t st_ino = 0;
+  mode_t st_mode = 0;
+  nlink_t st_nlink = 0;
+  uid_t st_uid = 0;
+  gid_t st_gid = 0;
+  dev_t st_rdev = 0;
+  off_t st_size = 0;
+  blkcnt_t st_blocks = 0;
+  blksize_t st_blksize = 0;
+};
+
+// The access, modification and change times of a statx or a row, each a
+// time (FromTimespec's, so finite and its nanoseconds under a second).
+struct StatxTimeSet {
+  absl::Time atime;
+  absl::Time mtime;
+  absl::Time ctime;
+
+  friend bool operator==(const StatxTimeSet &, const StatxTimeSet &) = default;
+};
+
 struct CachedAttr {
   // False when the row's attributes are not known to be current
-  // (inodes.attrs_valid = 0); `st` then holds the last cached values, if
-  // any, and should not be served.
+  // (inodes.attrs_valid = 0); `st` and the times then hold the last cached
+  // values, if any, and should not be served.
   bool valid = false;
-  // st_ino is the backing inode number and st_dev is 0 (the FUSE layer does
-  // not report it); every other field comes from the row.
-  struct stat st{};
+  // st_ino is the backing inode number; every other field comes from the
+  // row. A reply's st_dev is 0 (the FUSE layer does not report it).
+  StatFields st;
   // struct stat has no birth time, so it is reported separately. nullopt when
   // the row's birth time is NULL (unknown, schema v7). The writers store
   // only a birth time the backing reported (STATX_BTIME set, the epoch
   // included; KnownBtime) and NULL for one it did not; the writers that
   // keep (kAttrAssignments) bind a reported value only over a known one.
   std::optional<absl::Time> btime;
+  // The access, modification and change times: nullopt when the row holds
+  // none (its time columns are NULL: never set, or inserted from a statx
+  // whose times were not times, BindAttrs), and no reply may then carry
+  // them. A stored pair that is no time never becomes one: DecodeAttr
+  // refuses it, a corrupt row (design.md: EIO).
+  std::optional<StatxTimeSet> times;
   uint32_t fuse_gen = 0;
   DeviceId device;
   uint64_t backing_ino = 0;
   uint64_t backing_gen = 0;
+};
+
+// The attributes one reply carries: a row's, or a row's with a statx's
+// (WithStatx). Nothing records a ReplyAttr; the cache's writers take a
+// statx, and a CachedAttr is what they read back.
+struct ReplyAttr {
+  CachedAttr attr;
+  // Set only by WithStatx, for a statx whose times are not all times (a
+  // nanosecond field of a second or more): atime, mtime and ctime as the
+  // backing reported them, which the reply carries as reported (StatOf)
+  // with no attribute timeout (DirCacheFS::ReplyTimeoutFor). `attr`'s
+  // times then stay the row's, none if it holds none.
+  std::optional<RawTimes> raw_times;
 };
 
 // The birth time as the fields that carry only values spell it (the trace's
@@ -110,18 +164,46 @@ struct CachedAttr {
 struct timespec BtimeOrZero(std::optional<absl::Time> btime);
 struct timespec BtimeOrZero(const CachedAttr &attr);
 
-// `attr` with its attributes (st and btime) replaced by `stx`'s, converted
-// exactly as a row written from `stx` (UpdateAttr) would read back
-// (GetAttr) -- except that a birth time `stx` does not report keeps `attr`'s
-// known one (R2, as the writers that keep bind only a reported value over
-// it); `valid` is left alone. For a fill's caller to answer from what it
-// read even when the cache did not record it, and for SameAttrs to call a
-// reply without a birth time no difference.
-CachedAttr WithStatx(CachedAttr attr, const struct statx &stx);
+// Whether `stx`'s access, modification and change times are all times
+// (FromTimespec reads them). The kernel copies a file system's field into
+// statx unchecked, so one can hold a nanosecond field of a second or more.
+bool StatxTimesAreTimes(const struct statx &stx);
 
-// Whether `attr`'s attributes (st and btime) are what WithStatx(attr, stx)
-// would make them: recording `stx` would change nothing.
+// The three times of `stx` parsed once, or nullopt where any is no time.
+std::optional<StatxTimeSet> StatxTimes(const struct statx &stx);
+
+// `attr` with its attributes (st, btime and times) replaced by `stx`'s, as a
+// row written from `stx` (UpdateAttr) would read back (GetAttr), except that
+// a birth time `stx` does not report keeps `attr`'s known one. `valid` is
+// left alone. For a fill's caller to answer from what it read even when the
+// cache did not record it. A statx time that is no time is kept apart in
+// `raw_times`, as reported (the caller logs it: FormatRawTimes), and the
+// result's times stay `attr`'s.
+ReplyAttr WithStatx(CachedAttr attr, const struct statx &stx);
+
+// `stx`'s access, modification and change times as the backing reported
+// them, unchecked.
+RawTimes RawTimesOf(const struct statx &stx);
+
+// `times` as a log line's words ("atime S.N, mtime S.N, ctime S.N"), each N
+// nine digits at least, so 1.000000005 is not 1.5.
+std::string FormatRawTimes(const RawTimes &times);
+
+// Whether `attr`'s attributes (st, btime and times) are what
+// WithStatx(attr, stx) would make them: recording `stx` would change
+// nothing. False for a statx whose times are not times: UpdateAttr leaves
+// such a row unknown.
 bool SameAttrs(const CachedAttr &attr, const struct statx &stx);
+
+// The struct stat a reply carries for `attr`: the fields of `attr.st`, and
+// the three timespecs built from `attr.times` with TimespecFromTime, so what
+// the kernel sees is what the cache holds. INTERNAL for a row that holds no
+// times (no reply carries a stand-in for them), INVALID_ARGUMENT for a time
+// TimespecFromTime refuses, which no value that came from FromTimespec or
+// the row can be.
+absl::StatusOr<struct stat> StatOf(const CachedAttr &attr);
+// As above, with `reply.raw_times`, when set, as the three timespecs.
+absl::StatusOr<struct stat> StatOf(const ReplyAttr &reply);
 
 struct LookupResult {
   enum class Kind {
@@ -413,21 +495,22 @@ absl::Status ForgetNegativeDentries(Context &ctx, InodeId dir);
 absl::Status MarkAttrsUnknown(Context &ctx, InodeId id);
 
 // Replaces `id`'s cached attributes with `stx` and marks them current. A
-// birth time `stx` does not report keeps the row's known one (R2, the keep
-// rule in kAttrAssignments); a reported one, the epoch included,
-// overwrites. NotFound if no row. Every record of attributes (this,
-// UpsertInode's, UpsertRoot's) keeps a directory's or symlink's cached
-// atime when it is later than `stx`'s (step 23.8: the stamp TouchAtime
-// makes, which the backing filesystem never gets), and marks the row of an
-// inode open for reading (Context::open_files, not open for writing) dirty,
-// atime only (MarkAtimeDirty): what it records may carry an access time the
-// backing filesystem has not written back yet.
+// birth time `stx` does not report keeps the row's known one (the keep rule
+// in kAttrAssignments); a reported one, the epoch included, overwrites.
+// A time that is no time leaves them unknown. NotFound if no row. Every record
+// of attributes (this, UpsertInode's, UpsertRoot's) keeps a directory's or
+// symlink's cached atime when it is later than `stx`'s (step 23.8: the stamp
+// TouchAtime makes, which the backing filesystem never gets), and marks the row
+// of an inode open for reading (Context::open_files, not open for writing)
+// dirty, atime only (MarkAtimeDirty): what it records may carry an access time
+// the backing filesystem has not written back yet.
 absl::Status UpdateAttr(Context &ctx, InodeId id, const struct statx &stx);
 
 // For an explicit access time set on a directory or symlink (a SETATTR,
 // after its phase 1, which made the attributes unknown): drops the cached
 // stamp, so that the refresh that follows records the backing filesystem's
-// value even if it is the earlier one. No-op for any other row.
+// value even if it is the earlier one. No-op for any other row, and for a
+// row that holds no times (CachedAttr::times nullopt).
 absl::Status DropAtimeStamp(Context &ctx, InodeId id);
 
 // Step 23.8: directory or symlink `id` is read from the cache at `now` (a

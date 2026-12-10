@@ -28,6 +28,9 @@ MCGenOf == (o1 :> 1) @@ (o2 :> 2) @@ (o3 :> 3) @@ (o4 :> 1) @@ (m1 :> 4)
 MCNoSwap == (a :> None) @@ (b :> None)
 MCSwapBName == (a :> o4) @@ (b :> None)
 
+\* Overrides a FALSE default of ident.tla (StubTimeMayBeBad <- MCTrue).
+MCTrue == TRUE
+
 \* Every kind of evidence ext4, xfs and btrfs give for a regular file or a
 \* directory.
 AllEvidence == {"handle_gen", "getversion", "btime"}

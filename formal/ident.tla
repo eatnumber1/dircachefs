@@ -205,15 +205,19 @@ BtOutcome(kx, ky, x, y) ==
 
 \* A row (inodes, or stubs): `obj` is the object it was made for (or, for a
 \* stub, its name: a stub stands for the refused name), and `bobj` the
-\* boundary a stub was last refused for, checking only.
+\* boundary a stub was last refused for, checking only. `tm` is the
+\* boundary whose access, modification and change times a stub holds, or
+\* Epoch, and `tmEver` whether it has held a boundary's (both checking
+\* only, and stubs only: an inode row's times are not modeled).
+Epoch == "epoch"
 NoRow == [ex |-> FALSE, stub |-> FALSE, obj |-> None, ino |-> 0, hino |-> 0,
           hgen |-> 0, hep |-> 0, gen |-> 0, bt |-> 0, fgen |-> 0,
-          name |-> None, bobj |-> None]
+          name |-> None, bobj |-> None, tm |-> None, tmEver |-> FALSE]
 FileRow(x, i, g) ==
     [ex |-> TRUE, stub |-> FALSE, obj |-> x, ino |-> i.ino, hino |-> i.hino,
      hgen |-> i.hgen, hep |-> i.hep, gen |-> i.gen,
      bt |-> Written(0, i, "upsert_raw" \in BtimeBugs, TRUE), fgen |-> g,
-     name |-> None, bobj |-> None]
+     name |-> None, bobj |-> None, tm |-> None, tmEver |-> FALSE]
 StubRow(n, g) == [NoRow EXCEPT !.ex = TRUE, !.stub = TRUE, !.obj = n,
                                !.fgen = g, !.name = n]
 
@@ -310,7 +314,8 @@ Durable == [rows |-> rows, nextId |-> nextId, stubHigh |-> stubHigh,
 
 RowType == [ex : BOOLEAN, stub : BOOLEAN, obj : Objs \cup Names \cup {None},
             ino : Nat, hino : Nat, hgen : Nat, hep : Nat, gen : Nat, bt : Nat,
-            fgen : Nat, name : Names \cup {None}, bobj : Objs \cup {None}]
+            fgen : Nat, name : Names \cup {None}, bobj : Objs \cup {None},
+            tm : Objs \cup {None, Epoch}, tmEver : BOOLEAN]
 
 TypeOK ==
     /\ bName \in [Names -> Objs \cup {None}]
@@ -498,20 +503,41 @@ Lookup(n) ==
     /\ UNCHANGED <<bName, bState, stubHigh, dirty, dur, rec, nfs, probe, run,
                    clean, countVars>>
 
+\* Whether a boundary root's statx may report a time that is no time (a
+\* nanosecond field of a second or more): FALSE here, overridden in
+\* MC_ident_stubs_bad_time.cfg and the configurations built on it.
+StubTimeMayBeBad == FALSE
+
+\* Whether Refuse puts back the code before 78e79a6e0, which rewrote an
+\* existing stub's times to the epoch at a root statx whose times are no
+\* time: FALSE here, overridden (BugStubTimeEpoch <- MCTrue) only in
+\* known_bugs/ident_stub_time_epoch.cfg. Not a member of BtimeBugs, which
+\* names birth-time behaviours.
+BugStubTimeEpoch == FALSE
+
 \* LOOKUP of a refused name: its stub (cache::SetRefused): the same one if
 \* the name has one, its birth time rewritten from the boundary's probe
 \* (kSqlUpdateStubAttr), else the next nodeid up from the highest ever
-\* handed out, with a fresh random generation.
+\* handed out, with a fresh random generation. A root statx whose times
+\* are no time (bad) leaves an existing stub's times as they were and
+\* gives a new stub the epoch (russ, 2026-12-01, option (a) of row F1357;
+\* BugStubTimeEpoch puts back the epoch it wrote before).
 Refuse(n) ==
     /\ Up /\ Idle /\ Answering /\ bName[n] \in Boundaries
-    /\ \E i \in Seen(bName[n]) :
+    /\ \E i \in Seen(bName[n]), bad \in IF StubTimeMayBeBad THEN BOOLEAN
+                                                         ELSE {FALSE} :
        IF StubOf(rows, n) # {}
        THEN LET s == CHOOSE s \in StubOf(rows, n) : TRUE
                 bt == Written(rows[s].bt, i, "stub_raw" \in BtimeBugs,
                               "stub_keep" \notin BtimeBugs)
+                tm == IF ~bad THEN bName[n]
+                      ELSE IF BugStubTimeEpoch THEN Epoch
+                      ELSE rows[s].tm
             IN /\ Reply(s, rows[s].fgen, n)
                /\ rows' = [rows EXCEPT ![s].bt = bt,
-                                        ![s].bobj = bName[n]]
+                                        ![s].bobj = bName[n],
+                                        ![s].tm = tm,
+                                        ![s].tmEver = @ \/ ~bad]
                /\ UNCHANGED <<stubHigh, mints>>
        ELSE LET s == IF stubHigh = 0 THEN Min(StubIds) ELSE stubHigh + 1
                 g == IF BugStubGenFixed THEN 1 ELSE mints + 1
@@ -519,7 +545,10 @@ Refuse(n) ==
             IN /\ s \in StubIds /\ (BugStubGenFixed \/ mints < MaxMints)
                /\ rows' = [rows EXCEPT
                              ![s] = [StubRow(n, g) EXCEPT
-                                       !.bt = bt, !.bobj = bName[n]]]
+                                       !.bt = bt, !.bobj = bName[n],
+                                       !.tm = IF bad THEN Epoch
+                                              ELSE bName[n],
+                                       !.tmEver = ~bad]]
                /\ stubHigh' = s
                /\ mints' = IF BugStubGenFixed THEN mints ELSE mints + 1
                /\ Reply(s, g, n)
@@ -1038,6 +1067,18 @@ KnownBtimeKept ==
 \* ... a stub's birth time is unknown or its boundary's ...
 StubBtimeIsItsBoundarys ==
     \A s \in StubIds : rows[s].ex => rows[s].bt \in {0, Btime(rows[s].bobj)}
+
+\* ... a stub that has held a boundary's times never goes back to the
+\* epoch (a root statx whose times are no time keeps them) ...
+StubTimesNotOverwritten ==
+    \A s \in StubIds : rows[s].ex /\ rows[s].tmEver => rows[s].tm # Epoch
+
+\* ... and what it does not give (limitations/ident_stub_time_kept.cfg):
+\* a stub's times are its boundary's or the epoch, which fails once
+\* another filesystem is mounted at the name and its root's times are no
+\* time ...
+StubTimesAreItsBoundarys ==
+    \A s \in StubIds : rows[s].ex => rows[s].tm \in {rows[s].bobj, Epoch}
 
 \* ... the root row's is unknown or the root's it was written from ...
 RootBtimeIsTheRoots == dbRootBt \in {0, dbRootOf}

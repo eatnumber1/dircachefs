@@ -35,6 +35,12 @@ Correct(d, b) ==
 \* including after any crash and recovery.
 CacheNeverWrong == mode = "up" => Correct(dbCur, bCur)
 
+\* No row holds the attributes of a statx with a time that is no time: dcfs
+\* warns and replies them raw, and records none of them (F799). D's, E's
+\* and F's rows; the ghosts are set by every fill that commits attributes
+\* (DAttrs, EAttrs, FAttrs), from what its statx read.
+NoBadTimeRow == ~dbCur.attrBad /\ ~dbCur.eattrBad /\ ~dbCur.fattrBad
+
 \* Completeness never claims a name is absent that the backing filesystem
 \* has. (Part of CacheNeverWrong; stated on its own as in the plan.)
 CompleteNeverHides ==

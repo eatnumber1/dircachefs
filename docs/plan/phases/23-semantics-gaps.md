@@ -1293,3 +1293,37 @@ Also: fix the stray comment above `ReadWholeFile` in
 `dcfs/dir_cache_fs_test.cc` (about line 581).
 
 Owner: not yet assigned (the orchestrator chooses).
+
+## 23.20 Corrupt cache rows are repaired (russ, 2026-11-17; queued; F1036)
+
+russ, 2026-11-17, on F799a's corrupt-row EIO: "errors are more harmful to
+callers than non-caching"; "For a corrupt row, we probably should log and then
+delete it, then follow the normal logic for uncached rows (populate the cache
+and return it)."; "Yes, serve uncached if SQLite reports damage."; "let's make
+fsck.dcfs check for corruption, log, and delete corrupt rows. It can have two
+modes, one with and without the backing. If the backing is present it can
+compare all rows against the backing."; on page checksums: "Eh I'm not sure
+checksumming every database page is worth the overhead" (none).
+
+Order: model, then runtime code, then `fsck.dcfs`.
+
+1. **Model.** Corruption is an environment step that can strike any row at any
+   moment; delete-and-refill and the uncached mode are protocol steps. The
+   properties: no request answers EIO for a corrupt row; a delete never
+   races a mutation in flight on its inode; deleting an entry row marks the
+   directory incomplete; the inode keeps its nodeid and generation and its
+   attributes are refilled in place.
+2. **Runtime.** A row that does not decode (DecodeAttr, GetStub, the other
+   row readers) is logged, deleted and treated as an uncached row: the
+   request refills it from the backing and replies. Structural damage
+   (SQLITE_CORRUPT from the database, not one row) puts the daemon in an
+   uncached mode for the rest of the run: every request is served from the
+   backing, nothing is written to the cache, with a loud warning; the cache
+   is rebuilt at the next mount or by fsck. Replaces the EIO clause of
+   `docs/rules/design/runtime-invariant-checks.md`.
+3. **`fsck.dcfs`.** Checks the cache for corruption, logs and deletes corrupt
+   rows. Two modes: without the backing (the rows alone), and with it
+   (every row compared against the backing; a disagreeing row is an
+   out-of-band change; it could also resolve a crash's dirty set offline).
+
+Owner: Ritchie (foreman-25), after F799a lands.

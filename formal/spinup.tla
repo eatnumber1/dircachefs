@@ -392,9 +392,7 @@ SpinOpenMark ==
 
 HeldFillMarkUnknown(r, ok) ==
     LET last == fm.held - r.frel = 0
-    IN /\ Commit([dbCur EXCEPT !.fValid = last /\ ok,
-                               !.fAttr = IF last /\ ok THEN r.rdVer ELSE 0],
-                 FALSE)
+    IN /\ Commit(FAttrs(dbCur, r, last /\ ok), FALSE)
        /\ fm' = [fm EXCEPT !.held = @ - r.frel, !.seq = @ + 1,
                            !.lost = IF last /\ ok THEN FALSE ELSE @]
 SpinHeldFillMark(r, ok) ==

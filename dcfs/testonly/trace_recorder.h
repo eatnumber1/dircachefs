@@ -153,13 +153,13 @@ class TraceRecorder final : public ProtocolEvents {
   void PopulateCommitted(Context &ctx, events::Ino dir, uint64_t snapshot,
                          bool recorded) override;
   void ListChecked(Context &ctx, events::Ino dir, bool complete) override;
-  void AttrsStatted(Context &ctx, events::Ino id) override;
+  void AttrsStatted(Context &ctx, events::Ino id, bool bad) override;
   void AttrsFilled(Context &ctx, events::Ino id, bool recorded) override;
   void AttrsWritten(Context &ctx, events::Ino id) override;
   void ParentLookupStarted(Context &ctx, events::Ino dir) override;
   void ParentRecorded(Context &ctx, events::Ino dir, events::Ino parent,
                       uint64_t snapshot, bool filled) override;
-  void RootRecorded(Context &ctx) override;
+  void RootRecorded(Context &ctx, bool filled) override;
 
   void MutationBegun(Context &ctx, events::IdsFn ids, bool synced) override;
   void MutationSyscallStarting(Context &ctx) override;

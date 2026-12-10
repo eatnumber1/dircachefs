@@ -1076,6 +1076,9 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_rename2_twice_nolock.cfg` | `rename2_twice_nolock_test` (medium, long) | P6-S7: `MC_rename2_nolock.cfg` with lookups and renames (`RenameLivenessRequests`) and 2 plain renames (`PlainRenameOnly`): a lookup of E's name overlapping a rename across D and E after a first rename moved D's guard clock ahead of E's; from the mutation run (`RNProbe`'s snapshot) | 587,254, depth 51 | 3 min 28 s (2026-11-03) |
 | `MC_interrupt.cfg` | `interrupt_test` (medium) | as small with `Interrupts`, 1 mutation; plus `GuardsBalanced` and `InterruptBound` (step 22.5) | 757,278 (547,645 before step 25.28b; 280,869 before step 22.5; 1,134,929 with arrival anywhere and round 1's interruption points) | ~2 min at load 2, 3.4 min at load 60 (2026-10-18) |
 | `MC_long_names.cfg` | `long_names_test` (medium) | as small with `LongNames = {"b"}`, 1 mutation | 535,805 (429,426 on the earlier base) | 1.8 min at load 19 (2026-10-18) |
+| `MC_bad_time.cfg` | `bad_time_test` (small) | a statx of D may report a time that is no time (`BadTimeMayBeChosen <- BadTimeCanBeChosen`, the slot's `rdBad`) next to a create, two getattrs, no kernel lock; the fill takes D's attributes to unknown and the reply is the raw value; `NoBadTimeRow` | 3,592 | a few seconds (2026-11-18) |
+| `MC_bad_time_file.cfg` | `bad_time_file_test` (small) | as `MC_bad_time.cfg` for the file F: a statx of F may report a time that is no time (`rdBad`): the held fill and the refresh record nothing of it and take F's row to unknown; opens, releases, getattrs and a create (of D's name), 2 changes, no crash; `FileExact` among the invariants, and `NoBadTimeRow` over D's, E's and F's rows | 13,120 | 1 s (2026-12-10) |
+| `MC_bad_time_borndirty.cfg` | `bad_time_borndirty_test` (small) | as `MC_bad_time_file.cfg` for F's create (`RecordNewChild`) and lookup (`RecordChild`) fills: F not yet there, its create, lookups and getattrs, the kernel's lock, 2 changes, no crash; `BornDirty` and `NoBadTimeRow` among the invariants | 792 | under 1 s (2026-12-10) |
 | `MC_probe_fail.cfg` | `probe_fail_test` (small) | a lookup's probe may fail with EIO (`ProbeMayFail <- ProbeCanFail`) next to a create, no kernel lock; the lookup records nothing and replies EIO | 3,151 | about 7 s (2026-11-08) |
 | `MC_interrupt_muts2.cfg` | `interrupt_muts2_test` (large) | as small with `Interrupts`, no crash (a mutation after an interrupted one); `ReplyObservable`, `InterruptBound` | 1,755,235 (892,708; 3,908,815 with arrival anywhere) | 18.9 min at load 65 (2026-10-18) |
 | `MC_interrupt_nolock.cfg` | `interrupt_nolock_test` (large) | as nolock with `Interrupts`, 1 mutation; `ReplyObservable`, `InterruptBound` | 2,622,519 (1,036,982; 4,207,066 with arrival anywhere) | 33.7 min at load 65 (2026-10-18) |
@@ -1168,6 +1171,8 @@ FALSE in the real configurations.
 | `effect_before_syscall` | a phase 1 that records a removal's outcome (the names absent) instead of marking them unknown (step 12.7; `MarkUnknown <- MarkAbsentEarly`) | `EffectAtSyscall` | a lookup populates D (a present); an unlink of a runs phase 1: a reads absent while the backing filesystem still has it |
 | `effect_after_syscall` | crash F3 again (`BugCreateKeepsParentAttrs`), checked for its effect point (step 12.7) | `EffectAtSyscall` | a getattr records D's attributes; a create of a: phase 1 leaves them valid, so its syscall changes nothing others see; the refresh's fill does, after the syscall |
 | `reply_after_failed_syscall` | not historical (step 12.7b): a failed mutation that replies success after re-resolving its name (`FailedReply <- FailedReplyOK`) | `ReplyObservable` | a exists (o1); a create of a: phase 1, its syscall fails with `EEXIST`; it ends and re-resolves a (a listing); it replies success, while the backing filesystem answered `EEXIST` at its only effect point. Every record stays right, so no invariant sees it |
+| `bad_time_recorded` | not historical (F799): a fill records the attributes of a statx whose time is no time, as valid ones (`BadTimeRecorded <- BadTimeIsRecorded`, with `BadTimeMayBeChosen <- BadTimeCanBeChosen`) | `NoBadTimeRow` | a getattr's statx reports a bad time (`rdBad`) and its fill commits the row with those attributes and the ghost `attrBad`; `CacheNeverWrong` cannot say it, the value being the backing's own. Every fill commits a row's attributes through `DAttrs`, `EAttrs` or `FAttrs`, which set the ghost from what was committed and the read's `rdBad`, whatever chose to commit; `BadTimeRecorded` only selects the recording |
+| `bad_time_recorded_file` | not historical (F799): `bad_time_recorded` with only F's requests (opens, releases, getattrs) | `NoBadTimeRow` | an fgetattr's refresh (or a release's held fill) reads a bad time and commits F's row with those attributes and the ghost `fattrBad` |
 | `probe_error_as_absent` | not historical (step 24.10, D2): a lookup whose probe of the name fails with EIO records the name absent and answers ENOENT (`ProbeErrorSurfaces <- ErrorAsAbsent`, with `ProbeMayFail <- ProbeCanFail`); without the kernel lock | `CacheNeverWrong` | a lookup lists D (a absent); a create of a makes a; a second lookup of a probes it, the probe fails, and the lookup records a absent while a exists |
 | `reply_unknown_as_negative` | not historical (step 12.7b): a lookup whose population the guard refuses answers from the cache, its unknown row taken for a negative entry (the `kUnknown` that `LookupOrPopulate` must never return; `UnrecordedAnswer <- UnknownAsNegative`); without the kernel lock | `ReplyObservable` | a exists (o1); a lookup of a lists D (reads o1); a create of a runs phase 1 (a unknown); the listing cannot be recorded (a mutation in flight), and the lookup replies a negative entry: a existed at every instant between its call and its reply. The answer is not served from a known record and changes none, so no invariant sees it |
 | `recovery_clears_dirty` | the start takes the recovered rows out of the dirty set when its probe ends, with no syncfs since the crashed run's backing syscalls (step 12.6b's first version; `ProbesDone <- ProbesDoneClearing`) | `CrashSafe` | a lookup populates D; an unlink of a: phase 1, syscall; a daemon crash (the unlink not yet durable); the start, whose probe clears D's dirty row; a lookup records a absent: a power loss may now bring a back while D is not dirty |
@@ -1430,11 +1435,11 @@ right after the code the model's step stands for, with no backing syscall
 | `PopulateStarted`, `PopulateRead` | `PopulateDirectory`: after its snapshot and epoch; after phase A | `populate_read` (placed at `PopulateStarted`) | `PopulateRead` | Population policy |
 | `PopulateCommitted` | `PopulateDirectory`, after phase B | `populate_commit`; then its `child_fill` lines | `PopulateCommit` | Population policy; Concurrency (completeness epoch) |
 | `ListChecked` | `DirCacheFS::ListCached`, after `IsDirComplete` | `list_check` | `ReaddirStep`, or the `Arrive` of a readdir (`RDFrom`) | Population policy (Readdir) |
-| `AttrsStatted` | `RefreshAttrs*`, after the statx | `stat` | `GetattrStat`, `ReaddirplusStat`, `CreateStat`, `UnlinkStat`, `RenameStat` | Phase 3 |
+| `AttrsStatted` | `RefreshAttrs*`, after the statx; `bad` says the statx has a time that is no time | `stat` (`bad`) | `GetattrStat`, `ReaddirplusStat`, `CreateStat`, `UnlinkStat`, `RenameStat` | Phase 3 |
 | `AttrsFilled` | `backing::FillAttrs`, after its transaction | `fill` | `GetattrFill`, `ReaddirplusFill`, `CreateFill`, `UnlinkFill`, `RenameFill` | Concurrency (fill guards) |
 | `ParentLookupStarted` | `backing::ParentOf`, after its fill snapshot | | (where `T_GetattrWhole`'s snapshot is) | Population policy |
 | `ParentRecorded` | `backing::ParentOf`, after recording the parent row, with the code's decision `filled` | `child_fill`, or `unexplained` if it filled against the guard's rule | `T_GetattrWhole` | Population policy |
-| `RootRecorded` | `backing::InitRoot` | `child_fill` | `T_GetattrWhole` | Startup |
+| `RootRecorded` | `backing::InitRoot`, with the code's decision `filled` (false for a statx time that is no time) | `child_fill` | `T_GetattrWhole` | Startup |
 | `MutationBegun` | `cache::BeginMutation`, after the commit and `RegisterMutation` (also `BeginAttrChange` in `DirCacheFS::ReconcileWritten` at a written file's last FORGET, step 23.1, outside any request: a file's, so no directory's trace has a line for it, and the recorder's check that no other directory changed covers it) | `phase1` (`begun`, `synced`) | the create's `Arrive` (`C1From`), `UnlinkPhase1`, `RenamePhase1`, the attribute change's `Arrive` (`A1From`) | Phase 1 |
 | `NameResolved` | `RemoveChild`, `Rename`, after the (source) resolve | `resolved` | `UnlinkPhase1`'s ENOENT case; `RenameResolveDst` | Phase 1 |
 | `MutationSyscallStarting` | `CreateChild`, `RemoveChild`, `Rename`, `Link`, `Setattr`, `Setxattr`, `Removexattr`, `Ioctl` (a set), before the syscall | (`unexplained` if phase 1 has not begun) | none: the recorder requires the request's phase 1 to have begun | Phase 2 |
@@ -3397,6 +3402,7 @@ bazel test //formal:ident_test //formal:ident_oob_test //formal:ident_power_test
   //formal:ident_btime_test //formal:ident_stubs_test //formal:ident_target_test \
   //formal:ident_net_test //formal:ident_target_net_test \
   //formal:ident_btime_drop_test //formal:ident_stubs_btime_drop_test \
+  //formal:ident_stubs_bad_time_test \
   //formal:ident_net_root_btime_test //formal:ident_net_root_btime_drop_test
 bazel test //formal:known_bug_ident_skip_identity_statx_test   # and the other known_bug_ident_*
 bazel test //formal:limitation_ident_wipe_test                 # and the other limitation_ident_*
@@ -3472,6 +3478,8 @@ which the start compares with the root row's.
 | `CompareAgrees` | ... the listing's birth-time compare agrees with `BtAgree` (`RecordChild`) |
 | `KnownBtimeKept` | (action property) within a run, a file row that keeps its object keeps a known birth time |
 | `StubBtimeIsItsBoundarys` | a stub's birth time is unknown or its boundary's |
+| `StubTimesNotOverwritten` | a stub that has held its boundary's access, modification and change times never goes back to the epoch |
+| `StubTimesAreItsBoundarys` | (a limitation's, not checked by an `MC_` config) a stub's times are its boundary's or the epoch |
 | `RootBtimeIsTheRoots` | the root row's birth time is unknown or the root's it was written from |
 | `KnownRootBtimeKept` | (action property) a root row written from the same root keeps a known birth time |
 | `RecordedOutcomeAgrees` | the birth-time outcome the flight recorder writes for a row against an object is the one dcfs decides (the recorder's rule, `TracedKnown`; its C++ is the unit tests') |
@@ -3512,6 +3520,7 @@ grew every configuration).
 | `MC_ident_btime_drop.cfg` | `ident_btime_drop_test` (medium) | row F332: as above with every kind of evidence and a probe that may omit or poison the birth time; every property, and `KnownBtimeKept` | 183,493 | 2 min 48 s |
 | `MC_ident_stubs.cfg` | `ident_stubs_test` (medium, `long`) | filesystems mounted at a and b, 2 stub ids, mounts and unmounts behind dcfs's back, a power loss; every property but `ServedWhileLive` | 1,362,097 | 5 min 28 s |
 | `MC_ident_stubs_btime_drop.cfg` | `ident_stubs_btime_drop_test` (medium) | row F332: as above with a probe that may omit or poison the birth time, and no power loss (a stub row's birth time and boundary roll back together; with one, TLC passed 9.8 million states in an hour); every property but `ServedWhileLive`, and `StubBtimeIsItsBoundarys` | 226,283 | 1 min 14 s |
+| `MC_ident_stubs_bad_time.cfg` | `ident_stubs_bad_time_test` (medium) | F799a: as `MC_ident_stubs` with a boundary root's statx whose times may be no time (`StubTimeMayBeBad`), the birth time never omitted and no power loss; a stub keeps its times (russ, 2026-12-01, option (a) of row F1357): every property but `ServedWhileLive`, and `StubTimesNotOverwritten` | 163,691 | 1 min 0 s |
 | `MC_ident_target.cfg` | `ident_target_test` (medium) | Phase 14's identity, a crash, a power loss and a cache wipe; every property | 255,351 | 1 min 30 s |
 | `MC_ident_net.cfg` | `ident_net_test` (medium) | step 14.10: today's identity on an NFS client (`NfsEvidence`), a server outage answering a transient `ESTALE`, a crash, and the backing swapped between runs for one with another identity whose o4 has o1's handle bytes (refused, then cold); every property | 63,030 | 26 s |
 | `MC_ident_net_root_btime.cfg` | `ident_net_root_btime_test` (medium) | row F332: `limitations/ident_net_same_identity.cfg` with the birth time as evidence and a swapped backing whose root has another birth time: the start refuses it; `HandlesResolveToTheirObject`, `RootBtimeIsTheRoots` | 1,123 | 4 s |
@@ -3552,6 +3561,7 @@ tier, a few seconds each).
 | `limitations/ident_net_volatile_handles` | step 14.10: a server that hands out new handles after an outage (the guarantee of a unique, fixed fsid) | `ServedWhileLive` | look a up; the client takes its handle; an outage; the server comes back with new handles: row 1 no longer decodes, and the client's handle of the live o1 is `ESTALE` |
 | `limitations/ident_target_net_wipe` | step 14.10: Phase 14 on an NFS client, a cache wipe | `ServedWhileLive` | look a up; the client takes its handle; stop; wipe; start: no row, and no open by number, so `ESTALE` for a live object until something finds it by name |
 | `limitations/ident_btime_only_drop` | row F332: the birth time the only evidence, and a probe may omit it | `ReuseDetected` | look a up, the probe omitting the birth time (the row records none); behind dcfs's back, unlink a and create o3 on o1's inode number: a probe of o3 matches o1's row. The class of `ident_no_generations` |
+| `limitations/ident_stub_time_kept` | F799a: option (a) (russ, 2026-12-01, row F1357), a stub keeps its times over a root's statx whose times are no time; the ruling accepts this | `StubTimesAreItsBoundarys` | refuse a (m1); behind dcfs's back, unmount a and move m2 there; refuse a, no time: the stub keeps m1's times for m2. The class of `known_bugs/ident_stub_kept` |
 
 Row F332's cells (`docs/plan/notes/btime-design-2026-11-02.md` section 5),
 one per case, each on a fixed base configuration with one member of
@@ -3580,6 +3590,13 @@ field; "omits" is one with neither.
 | `known_bugs/ident_reinstate_unmasked` | C9c: `MC_ident_btime_drop`, `reinstate_raw` | `ServedWhileLive` | look a up; unlink a (the kernel holds it); the client takes its handle; LINK it back, poisoned: the new row stores the dummy, `ESTALE` |
 | `known_bugs/ident_refresh_root_unmasked` | C9d: `MC_ident_net_root_btime_drop`, `refresh_raw` | `RootBtimeIsTheRoots` | a poisoned refresh of the root stores the dummy in the root row |
 | `known_bugs/ident_refresh_root_overwrite` | C9e: as above, `refresh_overwrite` | `KnownRootBtimeKept` | a refresh of the root that omits the birth time empties the root row's |
+
+Row F1357's known bug is not a birth-time case, so it is put back by its own
+flag, `BugStubTimeEpoch`, not by a member of `BtimeBugs`:
+
+| Variant | Base, flag | Expected | The counterexample |
+|---|---|---|---|
+| `known_bugs/ident_stub_time_epoch` | the code before 78e79a6e0: `MC_ident_stubs_bad_time`, `BugStubTimeEpoch` | `StubTimesNotOverwritten` | refuse a; refuse a, no time: the stub's times go back to the epoch |
 
 ### The order of the handle and the generation (step 26.3's question)
 

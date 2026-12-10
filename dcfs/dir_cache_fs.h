@@ -320,8 +320,9 @@ class DirCacheFS : private events::Bookkeeping {
   // open an object (Getattr, Open, Opendir, xattrs, Readlink, Statfs, and
   // the reply of a change: Setattr, Setxattr, Removexattr and Fsyncdir
   // apply changes to a removed object through that descriptor, step
-  // 23.2); Lookup and Link keep using RequireAttr (ESTALE).
-  absl::StatusOr<cache::CachedAttr> RequireAttrOrRemoved(InodeId id);
+  // 23.2); Lookup and Link keep using RequireAttr (ESTALE). A removed
+  // object's statx time that is no time is in the result's raw_times.
+  absl::StatusOr<cache::ReplyAttr> RequireAttrOrRemoved(InodeId id);
 
   // Boundary stubs (step 23.5; docs/design.md, "Boundaries"). A refused
   // dentry is served as a stub directory (cache::StubRow) with a nodeid at
@@ -392,14 +393,36 @@ class DirCacheFS : private events::Bookkeeping {
 
   // The entry to reply for `id` after its mutation: from `fetched` (phase
   // 3's statx, if it got one: stx_mask nonzero) whether or not the cache
-  // recorded it, else EntryFor, else the row's last known attributes with
-  // attr_timeout 0. Fails only if `id` has no row at all.
+  // recorded it, else EntryFor, else with attr_timeout 0 from `probed` (a
+  // create's probe of the new object, which is what the backing reported
+  // of it, a time that is no time included: its row holds no times for
+  // that) or, with none, the row's last known attributes; a row with no
+  // times (CachedAttr::times empty) returns the read's error instead, until
+  // row F1358 replies the raw times. Fails otherwise only if `id` has no
+  // row at all.
   absl::StatusOr<fuse_entry_param> EntryAfterPhase2(
-      InodeId id, const struct statx &fetched = {});
+      InodeId id, const struct statx &fetched = {},
+      absl::optional_ref<const struct statx> probed = std::nullopt);
 
   // The attribute timeout to reply for `id`: 0 while a writable open of it
   // is outstanding, else opts_.attr_timeout.
   absl::Duration AttrTimeoutFor(InodeId id) const;
+
+  // cache::WithStatx of inode `id`'s row, logging a time that is no time
+  // (LogBadTimes); the reply carries it as reported, uncached.
+  cache::ReplyAttr WithStatxLogged(InodeId id, cache::CachedAttr attr,
+                                   const struct statx &stx);
+
+  // Warns when `reply` carries raw_times (a statx time that is no time),
+  // naming the inode, the fields and the raw values: once per lookup
+  // lifetime of the inode (bad_time_warned_), and at every stat of an inode
+  // the kernel holds no lookup of, which is not recorded.
+  void LogBadTimes(InodeId id, const cache::ReplyAttr &reply);
+
+  // AttrTimeoutFor, but none for a reply of times as the backing reported
+  // them, uncached (ReplyAttr::raw_times).
+  absl::Duration ReplyTimeoutFor(InodeId id,
+                                 const cache::ReplyAttr &reply) const;
 
   // One reply's worth of `dir`'s cached entries after `cursor` (a ListDir
   // cursor), as many as fit in `budget` bytes by `entry_size`, populating
@@ -429,12 +452,12 @@ class DirCacheFS : private events::Bookkeeping {
                                     const std::vector<Listed> &listed,
                                     std::vector<FuseDirEntryPlus> &entries);
 
-  // `attr` (id's row) if valid, else refreshed (RefreshAttrsOf) and answered
-  // from the fresh statx itself, whether or not the cache recorded it (see
-  // cache::CanFill). Step 23.8: while dcfs holds a descriptor for `id`
-  // (OpenFdOf: an open file; a written file's O_PATH descriptor is no
-  // reason, as no read can move its access time) and no writable open is
-  // outstanding, an attribute reply
+  // `current` (id's row, or a removed object's statx) if valid, else
+  // refreshed (RefreshAttrsOf) and answered from the fresh statx itself,
+  // whether or not the cache recorded it (see cache::CanFill). Step 23.8:
+  // while dcfs holds a descriptor for `id` (OpenFdOf: an open file; a
+  // written file's O_PATH descriptor is no reason, as no read can move its
+  // access time) and no writable open is outstanding, an attribute reply
   // (`reply`: GETATTR, LOOKUP, READDIRPLUS entries...) is always a held
   // fill of it (backing::FillHeldAttrs), answered from its statx: the
   // kernel's reads since the last record moved the access time.
@@ -445,8 +468,8 @@ class DirCacheFS : private events::Bookkeeping {
   // (std::nullopt) for one that must not stop there (a mutation past its
   // syscall: EntryAfterPhase2) or whose model request has replied before it
   // (a LOOKUP's reply entry).
-  absl::StatusOr<cache::CachedAttr> FreshAttr(
-      InodeId id, cache::CachedAttr attr, bool reply = false,
+  absl::StatusOr<cache::ReplyAttr> FreshAttr(
+      InodeId id, cache::ReplyAttr current, bool reply = false,
       std::optional<InterruptionPoint> interruption_point = std::nullopt);
 
   // Step 23.8: a held fill of `id` through `fd` at a FLUSH or RELEASE (`op`,
@@ -808,6 +831,13 @@ class DirCacheFS : private events::Bookkeeping {
 
   // The stubs whose refusal RefuseStub has logged in this run.
   absl::flat_hash_set<InodeId> stubs_logged_;
+
+  // The inodes whose backing has reported a time that is no time, warned
+  // about since their last lookup began (LogBadTimes): once each, so a
+  // backing that always reports one does not log on every stat. LogBadTimes
+  // records only an inode the kernel holds a lookup of, and its last FORGET
+  // erases it, which bounds the set by the live inodes.
+  absl::flat_hash_set<InodeId> bad_time_warned_;
 };
 
 }  // namespace dcfs

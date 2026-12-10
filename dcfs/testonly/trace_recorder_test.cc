@@ -272,7 +272,7 @@ TEST_F(TraceRecorderTest, SilentRefreshThatRecordsOverAMutationIsUnexplained) {
     ctx_.events->MutationSyscall(ctx_, absl::OkStatus());
     mutation.End();
   }
-  recorder_->AttrsStatted(ctx_, d);
+  recorder_->AttrsStatted(ctx_, d, /*bad=*/false);
   recorder_->AttrsFilled(ctx_, d, /*recorded=*/true);
   recorder_->RefreshEnd(ctx_, absl::OkStatus());
   EXPECT_THAT(Lines(d), Contains(AllOf(HasSubstr("\"ev\":\"unexplained\""),
@@ -285,7 +285,7 @@ TEST_F(TraceRecorderTest, SilentRefreshWithNothingMeanwhileIsSilent) {
   StartTrace();
 
   recorder_->RefreshBegin(ctx_, d);
-  recorder_->AttrsStatted(ctx_, d);
+  recorder_->AttrsStatted(ctx_, d, /*bad=*/false);
   recorder_->AttrsFilled(ctx_, d, /*recorded=*/true);
   recorder_->RefreshEnd(ctx_, absl::OkStatus());
   EXPECT_THAT(Lines(d), Not(Contains(HasSubstr("\"ev\":\"unexplained\""))));

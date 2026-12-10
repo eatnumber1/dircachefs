@@ -5,6 +5,7 @@
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
 
+#include <array>
 #include <cstdint>
 #include <ctime>
 #include <optional>
@@ -41,9 +42,13 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
+using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::Eq;
+using ::testing::Field;
+using ::testing::HasSubstr;
+using ::testing::Ne;
 using ::testing::Optional;
 using ::testing::Pair;
 
@@ -51,7 +56,9 @@ constexpr int64_t kBtimeSeconds = -5;
 constexpr uint32_t kBtimeNanoseconds = 123;
 constexpr int64_t kNanosPerSecond = 1'000'000'000;
 
-absl::Time BtimeAt(int64_t seconds, int64_t nanoseconds) {
+// The time `seconds` and `nanoseconds` after the epoch: a birth, access,
+// modification or change time as the cache holds it.
+absl::Time TimeAt(int64_t seconds, int64_t nanoseconds) {
   return absl::FromUnixSeconds(seconds) + absl::Nanoseconds(nanoseconds);
 }
 
@@ -60,7 +67,7 @@ TEST(KnownBtimeTest, ReportedBirthTimeIsKnown) {
   stx.stx_mask = STATX_BTIME;
   stx.stx_btime = {.tv_sec = kBtimeSeconds, .tv_nsec = kBtimeNanoseconds};
   EXPECT_THAT(KnownBtime(stx),
-              Optional(Eq(BtimeAt(kBtimeSeconds, kBtimeNanoseconds))));
+              Optional(Eq(TimeAt(kBtimeSeconds, kBtimeNanoseconds))));
 }
 
 TEST(KnownBtimeTest, ReportedEpochIsKnown) {
@@ -74,9 +81,9 @@ TEST(KnownBtimeTest, ReportedInt64EndsAreHeldExactly) {
   stx.stx_mask = STATX_BTIME;
   stx.stx_btime = {.tv_sec = INT64_MAX, .tv_nsec = kNanosPerSecond - 1};
   EXPECT_THAT(KnownBtime(stx),
-              Optional(Eq(BtimeAt(INT64_MAX, kNanosPerSecond - 1))));
+              Optional(Eq(TimeAt(INT64_MAX, kNanosPerSecond - 1))));
   stx.stx_btime = {.tv_sec = INT64_MIN, .tv_nsec = 0};
-  EXPECT_THAT(KnownBtime(stx), Optional(Eq(BtimeAt(INT64_MIN, 0))));
+  EXPECT_THAT(KnownBtime(stx), Optional(Eq(TimeAt(INT64_MIN, 0))));
 }
 
 // The kernel copies the filesystem's tv_nsec into statx unchecked: ext4 can
@@ -110,7 +117,7 @@ TEST(BtimesAgreeTest, TwoUnknownBirthTimesAgree) {
 }
 
 TEST(BtimesAgreeTest, AnUnknownBirthTimeAgreesWithAnyKnownValue) {
-  absl::Time btime = BtimeAt(kBtimeSeconds, kBtimeNanoseconds);
+  absl::Time btime = TimeAt(kBtimeSeconds, kBtimeNanoseconds);
   EXPECT_TRUE(BtimesAgree(std::nullopt, btime));
   EXPECT_TRUE(BtimesAgree(btime, std::nullopt));
   EXPECT_TRUE(BtimesAgree(std::nullopt, absl::UnixEpoch()));
@@ -118,7 +125,7 @@ TEST(BtimesAgreeTest, AnUnknownBirthTimeAgreesWithAnyKnownValue) {
 }
 
 TEST(BtimesAgreeTest, EqualKnownBirthTimesAgree) {
-  absl::Time btime = BtimeAt(kBtimeSeconds, kBtimeNanoseconds);
+  absl::Time btime = TimeAt(kBtimeSeconds, kBtimeNanoseconds);
   EXPECT_TRUE(BtimesAgree(btime, btime));
 }
 
@@ -127,15 +134,15 @@ TEST(BtimesAgreeTest, TwoKnownEpochsAgree) {
 }
 
 TEST(BtimesAgreeTest, DifferentSecondsDisagree) {
-  absl::Time a = BtimeAt(kBtimeSeconds, kBtimeNanoseconds);
-  absl::Time b = BtimeAt(kBtimeSeconds + 1, kBtimeNanoseconds);
+  absl::Time a = TimeAt(kBtimeSeconds, kBtimeNanoseconds);
+  absl::Time b = TimeAt(kBtimeSeconds + 1, kBtimeNanoseconds);
   EXPECT_FALSE(BtimesAgree(a, b));
   EXPECT_FALSE(BtimesAgree(b, a));
 }
 
 TEST(BtimesAgreeTest, DifferentNanosecondsDisagree) {
-  absl::Time a = BtimeAt(kBtimeSeconds, kBtimeNanoseconds);
-  absl::Time b = BtimeAt(kBtimeSeconds, kBtimeNanoseconds + 1);
+  absl::Time a = TimeAt(kBtimeSeconds, kBtimeNanoseconds);
+  absl::Time b = TimeAt(kBtimeSeconds, kBtimeNanoseconds + 1);
   EXPECT_FALSE(BtimesAgree(a, b));
   EXPECT_FALSE(BtimesAgree(b, a));
 }
@@ -143,20 +150,20 @@ TEST(BtimesAgreeTest, DifferentNanosecondsDisagree) {
 // Exact to the nanosecond at the ends of the range too: the last
 // nanosecond of the last second is not the one before it.
 TEST(BtimesAgreeTest, ABirthTimeAtAnInt64EndIsExact) {
-  absl::Time last = BtimeAt(INT64_MAX, kNanosPerSecond - 1);
-  absl::Time before = BtimeAt(INT64_MAX, kNanosPerSecond - 2);
+  absl::Time last = TimeAt(INT64_MAX, kNanosPerSecond - 1);
+  absl::Time before = TimeAt(INT64_MAX, kNanosPerSecond - 2);
   EXPECT_TRUE(BtimesAgree(last, last));
   EXPECT_FALSE(BtimesAgree(last, before));
   EXPECT_FALSE(BtimesAgree(before, last));
-  absl::Time first = BtimeAt(INT64_MIN, 0);
-  absl::Time after = BtimeAt(INT64_MIN, 1);
+  absl::Time first = TimeAt(INT64_MIN, 0);
+  absl::Time after = TimeAt(INT64_MIN, 1);
   EXPECT_TRUE(BtimesAgree(first, first));
   EXPECT_FALSE(BtimesAgree(first, after));
   EXPECT_FALSE(BtimesAgree(after, first));
 }
 
 TEST(BtimesAgreeTest, KnownEpochDisagreesWithKnownNonzeroBirthTime) {
-  absl::Time btime = BtimeAt(kBtimeSeconds, kBtimeNanoseconds);
+  absl::Time btime = TimeAt(kBtimeSeconds, kBtimeNanoseconds);
   EXPECT_FALSE(BtimesAgree(absl::UnixEpoch(), btime));
   EXPECT_FALSE(BtimesAgree(btime, absl::UnixEpoch()));
 }
@@ -182,6 +189,24 @@ FileHandle Handle(const DeviceId &device, std::string_view bytes,
   };
 }
 
+// The fabricated statx's times, distinct per field so tests can tell them
+// apart (the nanoseconds of Stx's statx; GetAttr and the reply boundary
+// carry them through unchanged).
+constexpr int64_t kStxAtimeSeconds = 1'700'000'001;
+constexpr int64_t kStxAtimeNanoseconds = 111;
+constexpr int64_t kStxMtimeSeconds = 1'700'000'002;
+constexpr int64_t kStxMtimeNanoseconds = 222;
+constexpr int64_t kStxCtimeSeconds = 1'700'000'003;
+constexpr int64_t kStxCtimeNanoseconds = 333;
+
+// The times a statx carries, as the cache holds them (written out here, not
+// through cache::StatxTimes, which the tests check).
+StatxTimeSet TimesOf(const struct statx &stx) {
+  return {.atime = TimeAt(stx.stx_atime.tv_sec, stx.stx_atime.tv_nsec),
+          .mtime = TimeAt(stx.stx_mtime.tv_sec, stx.stx_mtime.tv_nsec),
+          .ctime = TimeAt(stx.stx_ctime.tv_sec, stx.stx_ctime.tv_nsec)};
+}
+
 // A fabricated statx with a distinct value in every field Upsert/UpdateAttr
 // store, derived from `ino` and `seed` so tests can tell versions apart.
 struct statx Stx(uint64_t ino, mode_t mode, int64_t seed = 0) {
@@ -197,9 +222,12 @@ struct statx Stx(uint64_t ino, mode_t mode, int64_t seed = 0) {
   stx.stx_size = (uint64_t{1} << 40) + seed;
   stx.stx_blocks = 4096 + seed;
   stx.stx_blksize = 512;
-  stx.stx_atime = {.tv_sec = 1'700'000'001 + seed, .tv_nsec = 111};
-  stx.stx_mtime = {.tv_sec = 1'700'000'002 + seed, .tv_nsec = 222};
-  stx.stx_ctime = {.tv_sec = 1'700'000'003 + seed, .tv_nsec = 333};
+  stx.stx_atime = {.tv_sec = kStxAtimeSeconds + seed,
+                   .tv_nsec = kStxAtimeNanoseconds};
+  stx.stx_mtime = {.tv_sec = kStxMtimeSeconds + seed,
+                   .tv_nsec = kStxMtimeNanoseconds};
+  stx.stx_ctime = {.tv_sec = kStxCtimeSeconds + seed,
+                   .tv_nsec = kStxCtimeNanoseconds};
   // Not derived from `seed`: an object's birth time never changes, and
   // UpsertInode treats a different one as a different object.
   stx.stx_btime = {.tv_sec = -5 - static_cast<int64_t>(ino),
@@ -934,6 +962,108 @@ TEST_F(MetadataCacheTest, SetRefusedStoresNullForAnUnknownBirthTime) {
       IsOkAndHolds(1));
 }
 
+// A boundary root whose statx reports a time that is no time: an existing
+// stub keeps the times it holds, its other attributes are rewritten, and a
+// new stub holds the epoch (its columns cannot be NULL): russ, 2026-12-01,
+// option (a) of row F1357.
+TEST_F(MetadataCacheTest, AStubKeepsItsTimesOverARootsNotATime) {
+  constexpr uint64_t kDirIno = 44;
+  constexpr mode_t kBefore = 0755;
+  constexpr mode_t kAfter = 0700;
+  ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", kDirIno));
+  ASSERT_OK_AND_ASSIGN(InodeId mp,
+                       SetRefused(ctx_, dir, "mp", Stx(2, S_IFDIR | kBefore)));
+  struct statx bad = Stx(2, S_IFDIR | kAfter);
+  bad.stx_mtime.tv_nsec = kNanosPerSecond;
+  bad.stx_atime = {.tv_sec = 1, .tv_nsec = 1};
+  ASSERT_THAT(SetRefused(ctx_, dir, "mp", bad), IsOkAndHolds(mp));
+  ASSERT_OK_AND_ASSIGN(StubRow kept, GetStub(ctx_, mp));
+  EXPECT_THAT(
+      kept.attr.times,
+      Optional(AllOf(Field(&StatxTimeSet::mtime,
+                           TimeAt(kStxMtimeSeconds, kStxMtimeNanoseconds)),
+                     Field(&StatxTimeSet::atime,
+                           TimeAt(kStxAtimeSeconds, kStxAtimeNanoseconds)))));
+  EXPECT_EQ(kept.attr.st.st_mode, S_IFDIR | kAfter) << "the rest is rewritten";
+
+  ASSERT_OK_AND_ASSIGN(InodeId fresh, SetRefused(ctx_, dir, "mp2", bad));
+  ASSERT_OK_AND_ASSIGN(StubRow epoch, GetStub(ctx_, fresh));
+  EXPECT_THAT(epoch.attr.times,
+              Optional(AllOf(Field(&StatxTimeSet::mtime, absl::UnixEpoch()),
+                             Field(&StatxTimeSet::atime, absl::UnixEpoch()))));
+}
+
+// An inode row inserted from a statx whose time is no time holds no times:
+// its time columns are NULL, not the epoch, so no reply can take a stand-in
+// for one (CachedAttr::times is empty).
+TEST_F(MetadataCacheTest, AnInsertFromANotATimeStoresNoTimes) {
+  constexpr uint64_t kIno = 45;
+  struct statx bad = Stx(kIno, S_IFREG);
+  bad.stx_mtime.tv_nsec = kNanosPerSecond;
+  ASSERT_OK_AND_ASSIGN(UpsertResult row,
+                       UpsertInode(ctx_, Handle(kSource, "h45"), bad, 0));
+  EXPECT_THAT(CountRows(db_, absl::StrCat("inodes WHERE id = ", row.id,
+                                          " AND atime_s IS NULL AND mtime_s "
+                                          "IS NULL AND ctime_s IS NULL")),
+              IsOkAndHolds(1));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, row.id));
+  EXPECT_FALSE(attr.valid);
+  EXPECT_THAT(attr.times, Eq(std::nullopt));
+  ASSERT_THAT(UpdateAttr(ctx_, row.id, Stx(kIno, S_IFREG)), IsOk());
+  ASSERT_OK_AND_ASSIGN(CachedAttr filled, GetAttr(ctx_, row.id));
+  EXPECT_THAT(filled.times,
+              Optional(Field(&StatxTimeSet::mtime,
+                             TimeAt(kStxMtimeSeconds, kStxMtimeNanoseconds))));
+}
+
+// WithStatx over a row that holds no times, with a statx whose times are
+// times: the reply holds the statx's times, and says it holds times.
+TEST_F(MetadataCacheTest, WithStatxOverARowWithNoTimesHoldsTheStatxsTimes) {
+  constexpr uint64_t kIno = 46;
+  struct statx bad = Stx(kIno, S_IFREG);
+  bad.stx_mtime.tv_nsec = kNanosPerSecond;
+  ASSERT_OK_AND_ASSIGN(UpsertResult row,
+                       UpsertInode(ctx_, Handle(kSource, "h46"), bad, 0));
+  ASSERT_OK_AND_ASSIGN(CachedAttr none, GetAttr(ctx_, row.id));
+  ASSERT_THAT(none.times, Eq(std::nullopt));
+  ReplyAttr reply = WithStatx(none, Stx(kIno, S_IFREG));
+  EXPECT_THAT(reply.raw_times, Eq(std::nullopt));
+  EXPECT_THAT(reply.attr.times,
+              Optional(Field(&StatxTimeSet::mtime,
+                             TimeAt(kStxMtimeSeconds, kStxMtimeNanoseconds))));
+}
+
+// A directory row that holds no times (inserted from a statx whose times
+// were not times) still holds none after DropAtimeStamp: it writes no
+// access time beside NULL modification and change times.
+TEST_F(MetadataCacheTest, DropAtimeStampWritesNoTimeIntoARowWithNone) {
+  constexpr uint64_t kIno = 47;
+  struct statx bad = Stx(kIno, S_IFDIR | S_IRWXU);
+  bad.stx_mtime.tv_nsec = kNanosPerSecond;
+  ASSERT_OK_AND_ASSIGN(UpsertResult row,
+                       UpsertInode(ctx_, Handle(kSource, "h47"), bad, 0));
+  ASSERT_THAT(DropAtimeStamp(ctx_, row.id), IsOk());
+  EXPECT_THAT(CountRows(db_, absl::StrCat("inodes WHERE id = ", row.id,
+                                          " AND atime_s IS NULL AND atime_ns "
+                                          "IS NULL")),
+              IsOkAndHolds(1));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, row.id));
+  EXPECT_THAT(attr.times, Eq(std::nullopt));
+}
+
+// FormatRawTimes writes each time's nanoseconds as nine digits at least, so
+// that 1.000000005 does not read as 1.5; a nanosecond field of a second or
+// more is written whole.
+TEST_F(MetadataCacheTest, FormatRawTimesPadsTheNanoseconds) {
+  constexpr uint32_t kFiveNanoseconds = 5;
+  constexpr int64_t kCtimeSeconds = 3;
+  EXPECT_EQ(FormatRawTimes(
+                RawTimes{.atime = {.tv_sec = 1, .tv_nsec = kFiveNanoseconds},
+                         .mtime = {.tv_sec = 2, .tv_nsec = kNanosPerSecond},
+                         .ctime = {.tv_sec = kCtimeSeconds, .tv_nsec = 0}}),
+            "atime 1.000000005, mtime 2.1000000000, ctime 3.000000000");
+}
+
 // A birth time of 0 seconds and some nanoseconds is a reported one: it is
 // stored as it is, and not as NULL.
 TEST_F(MetadataCacheTest, UpsertKeepsABirthTimeWithZeroSeconds) {
@@ -966,13 +1096,13 @@ TEST_F(MetadataCacheTest, AStoredBirthTimeAtAnInt64EndReadsBackExactly) {
       IsOkAndHolds(1));
   ASSERT_OK_AND_ASSIGN(CachedAttr end_attr, GetAttr(ctx_, end.id));
   EXPECT_THAT(end_attr.btime,
-              Optional(Eq(BtimeAt(INT64_MAX, kNanosPerSecond - 1))));
+              Optional(Eq(TimeAt(INT64_MAX, kNanosPerSecond - 1))));
   struct statx first = Stx(kStartIno, S_IFREG);
   first.stx_btime = {.tv_sec = INT64_MIN, .tv_nsec = 0};
   ASSERT_OK_AND_ASSIGN(UpsertResult start,
                        UpsertInode(ctx_, Handle(kSource, "h49"), first, 0));
   ASSERT_OK_AND_ASSIGN(CachedAttr start_attr, GetAttr(ctx_, start.id));
-  EXPECT_THAT(start_attr.btime, Optional(Eq(BtimeAt(INT64_MIN, 0))));
+  EXPECT_THAT(start_attr.btime, Optional(Eq(TimeAt(INT64_MIN, 0))));
 }
 
 // A row whose nanoseconds are out of range (an earlier build bound the
@@ -1004,6 +1134,255 @@ TEST_F(MetadataCacheTest, AStubWithAStoredNanosecondOfASecondOrMoreIsRefused) {
                                     kNanosPerSecond, " WHERE id = ", mp)),
               IsOk());
   EXPECT_THAT(GetStub(ctx_, mp), StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+// The stub directory's and the plain file's modes, and the inode number,
+// the tests below build their rows with.
+constexpr mode_t kStubDirMode = S_IFDIR | 0755;
+constexpr mode_t kPlainFileMode = S_IFREG | 0600;
+constexpr ino_t kStatOfIno = 41;
+
+// A row whose access, modification or change time is no time (a nanosecond
+// field of a second or more) is corrupt: GetAttr refuses it with the
+// database's corrupt status, which reaches the kernel as EIO, and never as
+// a time. A birth time's is refused as an invalid argument instead (the
+// test above).
+TEST_F(MetadataCacheTest, AStoredTimeOfASecondOrMoreIsACorruptRow) {
+  constexpr uint64_t kBadIno = 52;
+  ASSERT_OK_AND_ASSIGN(
+      UpsertResult row,
+      UpsertInode(ctx_, Handle(kSource, "h52"), Stx(kBadIno, S_IFREG), 0));
+  for (std::string_view column : {"atime_ns", "mtime_ns", "ctime_ns"}) {
+    ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET ", column, " = ",
+                                      kNanosPerSecond, " WHERE id = ", row.id)),
+                IsOk());
+    absl::StatusOr<CachedAttr> attr = GetAttr(ctx_, row.id);
+    // The whole status that refused the time, in the corrupt one's message.
+    EXPECT_THAT(attr.status(),
+                StatusIs(absl::StatusCode::kInternal,
+                         HasSubstr(absl::StrCat("INVALID_ARGUMENT: tv_nsec ",
+                                                kNanosPerSecond, " is not"))));
+    EXPECT_THAT(sqlite3::GetSqliteCodeFromStatus(attr.status()),
+                IsOkAndHolds(SQLITE_CORRUPT));
+    ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET ", column,
+                                      " = 0 WHERE id = ", row.id)),
+                IsOk());
+  }
+  EXPECT_THAT(GetAttr(ctx_, row.id), IsOk());
+}
+
+// The same for a stub row, which GetStub reads with its own column list.
+TEST_F(MetadataCacheTest, AStubWithAStoredTimeOfASecondOrMoreIsACorruptRow) {
+  constexpr uint64_t kBadStubIno = 53;
+  ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", kBadStubIno));
+  ASSERT_OK_AND_ASSIGN(InodeId mp,
+                       SetRefused(ctx_, dir, "mp", Stx(2, kStubDirMode)));
+  for (std::string_view column : {"atime_ns", "mtime_ns", "ctime_ns"}) {
+    ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE stubs SET ", column, " = ",
+                                      kNanosPerSecond, " WHERE id = ", mp)),
+                IsOk());
+    absl::StatusOr<StubRow> stub = GetStub(ctx_, mp);
+    EXPECT_THAT(stub.status(), StatusIs(absl::StatusCode::kInternal));
+    EXPECT_THAT(sqlite3::GetSqliteCodeFromStatus(stub.status()),
+                IsOkAndHolds(SQLITE_CORRUPT));
+    ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE stubs SET ", column,
+                                      " = 0 WHERE id = ", mp)),
+                IsOk());
+  }
+  EXPECT_THAT(GetStub(ctx_, mp), IsOk());
+}
+
+// The row's access, modification and change times, read back as absl::Time
+// from the seconds and nanoseconds the columns hold (as the birth
+// time is): the values Stx's statx carried, which UpsertInode stored.
+TEST_F(MetadataCacheTest, GetAttrHoldsTheStoredTimes) {
+  constexpr uint64_t kTimesIno = 54;
+  ASSERT_OK_AND_ASSIGN(
+      UpsertResult row,
+      UpsertInode(ctx_, Handle(kSource, "h54"), Stx(kTimesIno, S_IFREG), 0));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, row.id));
+  EXPECT_THAT(attr.times, Optional(TimesOf(Stx(kTimesIno, S_IFREG))));
+}
+
+// The same for a stub row, which GetStub reads with its own column list.
+TEST_F(MetadataCacheTest, GetStubHoldsTheStoredTimes) {
+  constexpr uint64_t kTimesStubIno = 55;
+  ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", kTimesStubIno));
+  ASSERT_OK_AND_ASSIGN(InodeId mp,
+                       SetRefused(ctx_, dir, "mp", Stx(2, kStubDirMode)));
+  ASSERT_OK_AND_ASSIGN(StubRow stub, GetStub(ctx_, mp));
+  EXPECT_THAT(stub.attr.times, Optional(TimesOf(Stx(2, kStubDirMode))));
+}
+
+// A statx whose access, modification or change time is no time (a
+// nanosecond field of a second or more, which a file system can hold and
+// the kernel copies into statx unchecked) is not recorded: the write
+// succeeds, the row's attributes are left unknown, and no row holds a
+// nanosecond field of a second or more.
+TEST_F(MetadataCacheTest, AStatxTimeOfASecondOrMoreIsNotRecorded) {
+  constexpr uint64_t kIno = 56;
+  ASSERT_OK_AND_ASSIGN(
+      UpsertResult row,
+      UpsertInode(ctx_, Handle(kSource, "h56"), Stx(kIno, S_IFREG), 0));
+  for (auto field : {&statx::stx_atime, &statx::stx_mtime, &statx::stx_ctime}) {
+    // Each field in turn, after a good statx made the row known.
+    ASSERT_THAT(UpdateAttr(ctx_, row.id, Stx(kIno, S_IFREG)), IsOk());
+    struct statx bad = Stx(kIno, S_IFREG);
+    (bad.*field).tv_nsec = kNanosPerSecond;
+    ASSERT_THAT(UpdateAttr(ctx_, row.id, bad), IsOk());
+    EXPECT_THAT(CountRows(db_, absl::StrCat("inodes WHERE id = ", row.id,
+                                            " AND attrs_valid = 0")),
+                IsOkAndHolds(1));
+  }
+  EXPECT_THAT(
+      CountRows(db_, absl::StrCat("inodes WHERE atime_ns >= ", kNanosPerSecond,
+                                  " OR mtime_ns >= ", kNanosPerSecond,
+                                  " OR ctime_ns >= ", kNanosPerSecond)),
+      IsOkAndHolds(0));
+}
+
+// A statx with a time that is no time takes nothing of its attributes into
+// the row: after a good fill, a bad one leaves the row's mode, size and
+// times as the good one stored them, only unknown, by each writer that
+// updates a row (UpdateAttr, UpsertInode's match) and never reported as
+// filled.
+TEST_F(MetadataCacheTest, ABadTimeStatxLeavesTheRowsAttributesAsTheyWere) {
+  constexpr uint64_t kIno = 58;
+  FileHandle handle = Handle(kSource, "h58");
+  ASSERT_OK_AND_ASSIGN(UpsertResult row,
+                       UpsertInode(ctx_, handle, Stx(kIno, S_IFREG), 0));
+  ASSERT_OK_AND_ASSIGN(CachedAttr good, GetAttr(ctx_, row.id));
+  constexpr uint64_t kBadSeed = 7;
+  struct statx bad = Stx(kIno, S_IFREG | S_IRUSR | S_IWUSR, kBadSeed);
+  bad.stx_mtime.tv_nsec = kNanosPerSecond;
+  auto expect_untouched = [&](std::string_view writer) {
+    ASSERT_OK_AND_ASSIGN(CachedAttr after, GetAttr(ctx_, row.id));
+    EXPECT_FALSE(after.valid) << writer;
+    EXPECT_EQ(after.st.st_mode, good.st.st_mode) << writer;
+    EXPECT_EQ(after.st.st_size, good.st.st_size) << writer;
+    EXPECT_THAT(after.times, Ne(std::nullopt)) << writer;
+    EXPECT_THAT(after.times, Eq(good.times)) << writer;
+    ASSERT_THAT(UpdateAttr(ctx_, row.id, Stx(kIno, S_IFREG)), IsOk());
+  };
+  ASSERT_THAT(UpdateAttr(ctx_, row.id, bad), IsOk());
+  expect_untouched("UpdateAttr");
+  ASSERT_THAT(UpsertInode(ctx_, handle, bad, 0), IsOk());
+  expect_untouched("UpsertInode");
+  FillSnapshot snapshot = BeginFill(ctx_);
+  EXPECT_THAT(FillAttr(ctx_, snapshot, row.id, bad), IsOkAndHolds(false));
+  expect_untouched("FillAttr");
+}
+
+// A statx whose time is no time, through WithStatx: the row's times stay,
+// and the three timespecs as reported are kept apart for the one reply
+// (StatOf sends them, nanoseconds of a second or more included).
+// SameAttrs calls such a statx a difference.
+TEST_F(MetadataCacheTest, AStatxTimeOfASecondOrMoreIsKeptApartByWithStatx) {
+  constexpr uint64_t kIno = 57;
+  ASSERT_OK_AND_ASSIGN(
+      UpsertResult row,
+      UpsertInode(ctx_, Handle(kSource, "h57"), Stx(kIno, S_IFREG), 0));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, row.id));
+  struct TimeMember {
+    struct statx_timestamp statx::*reported;
+    struct timespec stat::*replied;
+  };
+  std::array fields = {
+      TimeMember{.reported = &statx::stx_atime, .replied = &stat::st_atim},
+      TimeMember{.reported = &statx::stx_mtime, .replied = &stat::st_mtim},
+      TimeMember{.reported = &statx::stx_ctime, .replied = &stat::st_ctim}};
+  for (const TimeMember &field : fields) {
+    struct statx bad = Stx(kIno, S_IFREG);
+    (bad.*field.reported).tv_nsec = kNanosPerSecond;
+    EXPECT_FALSE(SameAttrs(attr, bad));
+    ReplyAttr fresh = WithStatx(attr, bad);
+    ASSERT_THAT(fresh.raw_times, Ne(std::nullopt));
+    EXPECT_THAT(fresh.attr.times, Ne(std::nullopt));
+    EXPECT_THAT(fresh.attr.times, Eq(attr.times)) << "the row's times stay";
+    ASSERT_OK_AND_ASSIGN(struct stat st, StatOf(fresh));
+    for (const TimeMember &replied : fields) {
+      bool is_bad = replied.reported == field.reported;
+      EXPECT_EQ((st.*replied.replied).tv_sec,
+                static_cast<time_t>((bad.*replied.reported).tv_sec));
+      EXPECT_EQ((st.*replied.replied).tv_nsec,
+                is_bad ? static_cast<long>(kNanosPerSecond)
+                       : static_cast<long>((bad.*replied.reported).tv_nsec));
+    }
+  }
+  // A good statx has none, after a bad one as before it.
+  struct statx bad = Stx(kIno, S_IFREG);
+  bad.stx_mtime.tv_nsec = kNanosPerSecond;
+  ReplyAttr fresh = WithStatx(attr, bad);
+  EXPECT_THAT(WithStatx(fresh.attr, Stx(kIno, S_IFREG)).raw_times,
+              Eq(std::nullopt));
+}
+
+// The reply boundary: the struct stat a reply carries is built from the
+// fields (StatFields has no timespecs to send instead); the three
+// absl::Time values are sent as the timespecs they are, nanoseconds
+// included.
+TEST_F(MetadataCacheTest, StatOfSendsTheTimeFields) {
+  CachedAttr attr;
+  attr.st.st_mode = kPlainFileMode;
+  attr.st.st_ino = kStatOfIno;
+  attr.times =
+      StatxTimeSet{.atime = TimeAt(kStxAtimeSeconds, kStxAtimeNanoseconds),
+                   .mtime = TimeAt(kStxMtimeSeconds, kStxMtimeNanoseconds),
+                   .ctime = TimeAt(kStxCtimeSeconds, kStxCtimeNanoseconds)};
+  ASSERT_OK_AND_ASSIGN(struct stat st, StatOf(attr));
+  EXPECT_EQ(st.st_ino, kStatOfIno);
+  EXPECT_EQ(st.st_mode, kPlainFileMode);
+  EXPECT_EQ(st.st_atim.tv_sec, kStxAtimeSeconds);
+  EXPECT_EQ(st.st_atim.tv_nsec, kStxAtimeNanoseconds);
+  EXPECT_EQ(st.st_mtim.tv_sec, kStxMtimeSeconds);
+  EXPECT_EQ(st.st_mtim.tv_nsec, kStxMtimeNanoseconds);
+  EXPECT_EQ(st.st_ctim.tv_sec, kStxCtimeSeconds);
+  EXPECT_EQ(st.st_ctim.tv_nsec, kStxCtimeNanoseconds);
+}
+
+// A row that holds no times has none to reply: StatOf refuses it rather
+// than send the epoch, or any other stand-in, for them.
+TEST_F(MetadataCacheTest, StatOfRefusesARowWithNoTimes) {
+  constexpr uint64_t kIno = 59;
+  struct statx bad = Stx(kIno, S_IFREG);
+  bad.stx_mtime.tv_nsec = kNanosPerSecond;
+  ASSERT_OK_AND_ASSIGN(UpsertResult row,
+                       UpsertInode(ctx_, Handle(kSource, "h59"), bad, 0));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, row.id));
+  EXPECT_THAT(StatOf(attr), StatusIs(absl::StatusCode::kInternal));
+}
+
+// The round trip: a statx through WithStatx and back through the
+// reply boundary holds the statx's seconds and nanoseconds exactly, before
+// 1970, at the last nanosecond of a second, and at the epoch.
+TEST_F(MetadataCacheTest, StatxToCachedAttrToStatRoundTrips) {
+  constexpr int64_t kBefore1970Seconds = -5;
+  constexpr int64_t kBefore1970Nanoseconds = 123;
+  constexpr int64_t kLastNanosecondSeconds = 1'700'000'001;
+  constexpr int64_t kLastNanosecond = 999'999'999;
+  const timespec times[] = {
+      {.tv_sec = kBefore1970Seconds, .tv_nsec = kBefore1970Nanoseconds},
+      {.tv_sec = kLastNanosecondSeconds, .tv_nsec = kLastNanosecond},
+      {.tv_sec = 0, .tv_nsec = 0}};
+  for (const timespec &ts : times) {
+    SCOPED_TRACE(absl::StrCat(ts.tv_sec, ".", ts.tv_nsec));
+    struct statx stx{};
+    stx.stx_mask = STATX_BASIC_STATS;
+    stx.stx_atime = {.tv_sec = ts.tv_sec,
+                     .tv_nsec = static_cast<uint32_t>(ts.tv_nsec)};
+    stx.stx_mtime = {.tv_sec = ts.tv_sec,
+                     .tv_nsec = static_cast<uint32_t>(ts.tv_nsec)};
+    stx.stx_ctime = {.tv_sec = ts.tv_sec,
+                     .tv_nsec = static_cast<uint32_t>(ts.tv_nsec)};
+    ReplyAttr reply = WithStatx(CachedAttr{}, stx);
+    ASSERT_OK_AND_ASSIGN(struct stat st, StatOf(reply));
+    EXPECT_EQ(st.st_atim.tv_sec, ts.tv_sec);
+    EXPECT_EQ(static_cast<long>(st.st_atim.tv_nsec), ts.tv_nsec);
+    EXPECT_EQ(st.st_mtim.tv_sec, ts.tv_sec);
+    EXPECT_EQ(static_cast<long>(st.st_mtim.tv_nsec), ts.tv_nsec);
+    EXPECT_EQ(st.st_ctim.tv_sec, ts.tv_sec);
+    EXPECT_EQ(static_cast<long>(st.st_ctim.tv_nsec), ts.tv_nsec);
+  }
 }
 
 // SameAttrs compares the birth time with the other attributes: a birth time
@@ -1322,8 +1701,11 @@ TEST_F(MetadataCacheTest, TouchAtimeFollowsTheMountsRule) {
                        UpsertInode(ctx_, Handle(kSource, "h50"), stx, 0));
   auto atime = [&]() -> int64_t {
     absl::StatusOr<CachedAttr> attr = GetAttr(ctx_, r.id);
-    EXPECT_THAT(attr, IsOk());
-    return attr.ok() ? attr->st.st_atim.tv_sec : -1;
+    EXPECT_THAT(attr,
+                IsOkAndHolds(Field(&CachedAttr::times, Ne(std::nullopt))));
+    return attr.ok() && attr->times.has_value()
+               ? absl::ToUnixSeconds(attr->times->atime)
+               : -1;
   };
   const struct timespec soon = {.tv_sec = 1'700'000'010, .tv_nsec = 5};
   // Not after mtime: updated.
@@ -1509,7 +1891,8 @@ TEST_F(MetadataCacheTest, GetAttrRoundTripsEveryField) {
   EXPECT_EQ(attr.device, kSource);
   EXPECT_EQ(attr.backing_ino, 77u);
   EXPECT_EQ(attr.backing_gen, 12u);
-  EXPECT_EQ(attr.st.st_dev, 0u);
+  ASSERT_OK_AND_ASSIGN(struct stat replied, StatOf(attr));
+  EXPECT_EQ(replied.st_dev, 0u);
   EXPECT_EQ(attr.st.st_ino, 77u);
   EXPECT_EQ(attr.st.st_mode, S_IFCHR | 0600);
   EXPECT_EQ(attr.st.st_nlink, stx.stx_nlink);
@@ -1519,13 +1902,8 @@ TEST_F(MetadataCacheTest, GetAttrRoundTripsEveryField) {
   EXPECT_EQ(static_cast<uint64_t>(attr.st.st_size), stx.stx_size);
   EXPECT_EQ(static_cast<uint64_t>(attr.st.st_blocks), stx.stx_blocks);
   EXPECT_EQ(attr.st.st_blksize, 512);
-  EXPECT_EQ(attr.st.st_atim.tv_sec, stx.stx_atime.tv_sec);
-  EXPECT_EQ(attr.st.st_atim.tv_nsec, 111);
-  EXPECT_EQ(attr.st.st_mtim.tv_sec, stx.stx_mtime.tv_sec);
-  EXPECT_EQ(attr.st.st_mtim.tv_nsec, 222);
-  EXPECT_EQ(attr.st.st_ctim.tv_sec, stx.stx_ctime.tv_sec);
-  EXPECT_EQ(attr.st.st_ctim.tv_nsec, 333);
-  EXPECT_THAT(attr.btime, Optional(Eq(BtimeAt(-5 - 77, 999'999'999))));
+  EXPECT_THAT(attr.times, Optional(TimesOf(stx)));
+  EXPECT_THAT(attr.btime, Optional(Eq(TimeAt(-5 - 77, 999'999'999))));
 
   ASSERT_THAT(MarkAttrsUnknown(ctx_, r.id), IsOk());
   EXPECT_THAT(GetAttr(ctx_, r.id),
@@ -1552,7 +1930,9 @@ TEST_F(MetadataCacheTest, WithStatxTakesEachAttributeFromItsOwnField) {
   old.st.st_ino = 41;
   old.backing_ino = 41;
   const struct statx stx = Stx(77, S_IFBLK | 0640, 4);
-  const CachedAttr attr = WithStatx(old, stx);
+  ReplyAttr reply = WithStatx(old, stx);
+  EXPECT_THAT(reply.raw_times, Eq(std::nullopt));
+  const CachedAttr &attr = reply.attr;
   EXPECT_THAT(attr.st.st_rdev, makedev(8, 21))
       << "major " << major(attr.st.st_rdev) << ", minor "
       << minor(attr.st.st_rdev);
@@ -1563,13 +1943,8 @@ TEST_F(MetadataCacheTest, WithStatxTakesEachAttributeFromItsOwnField) {
   EXPECT_EQ(static_cast<uint64_t>(attr.st.st_size), stx.stx_size);
   EXPECT_EQ(static_cast<uint64_t>(attr.st.st_blocks), stx.stx_blocks);
   EXPECT_EQ(attr.st.st_blksize, 512);
-  EXPECT_THAT(attr.st.st_atim,
-              ::testing::Field(&timespec::tv_sec, 1'700'000'005));
-  EXPECT_THAT(attr.st.st_mtim,
-              ::testing::Field(&timespec::tv_sec, 1'700'000'006));
-  EXPECT_THAT(attr.st.st_ctim,
-              ::testing::Field(&timespec::tv_sec, 1'700'000'007));
-  EXPECT_THAT(attr.btime, Optional(Eq(BtimeAt(-5 - 77, 999'999'999))));
+  EXPECT_THAT(attr.times, Optional(TimesOf(stx)));
+  EXPECT_THAT(attr.btime, Optional(Eq(TimeAt(-5 - 77, 999'999'999))));
   EXPECT_EQ(attr.st.st_ino, 41u) << "the statx does not carry the nodeid";
   EXPECT_EQ(attr.backing_ino, 41u);
 }

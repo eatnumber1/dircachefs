@@ -186,6 +186,17 @@ inline constexpr auto kSqlUpdateMatchingRowText =
 inline constexpr std::string_view kSqlUpdateMatchingRow =
     internal::kSqlUpdateMatchingRowText;
 
+// UpdateMatchingRow and UpsertRoot for a statx whose times are not times
+// (StatxTimesAreTimes): the identity and the handle are written, the row's
+// attributes are left as they were and unknown.
+inline constexpr std::string_view kSqlUpdateMatchingHandle =
+    "UPDATE inodes SET handle_type = ?, handle = ?, attrs_valid = 0 "
+    "WHERE id = ?";
+
+inline constexpr std::string_view kSqlUpdateRootIdentity =
+    "UPDATE inodes SET backing_ino = ?, backing_gen = ?, handle_type = ?, "
+    "handle = ?, attrs_valid = 0 WHERE id = ?";
+
 namespace internal {
 inline constexpr auto kSqlInsertNewRowText =
     FixedString(
@@ -299,9 +310,12 @@ inline constexpr auto kSqlUpdateAttrText = FixedString("UPDATE inodes SET ") +
 
 inline constexpr std::string_view kSqlUpdateAttr = internal::kSqlUpdateAttrText;
 
+// A row that holds no times (its time pairs NULL) keeps none: the stamp
+// written alone would give it an atime with no mtime or ctime.
 inline constexpr std::string_view kSqlDropAtimeStamp =
     "UPDATE inodes SET atime_s = ?, atime_ns = 0 "
-    "WHERE id = ? AND attrs_valid = 0 AND (mode & ?) IN (?, ?)";
+    "WHERE id = ? AND attrs_valid = 0 AND (mode & ?) IN (?, ?) "
+    "AND atime_s IS NOT NULL";
 
 inline constexpr std::string_view kSqlSelectTimesForTouchAtime =
     "SELECT attrs_valid, atime_s, atime_ns, mtime_s, mtime_ns, "
@@ -499,6 +513,8 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlGetFilesystem,
     kSqlFindMatchingInodes,
     kSqlUpdateMatchingRow,
+    kSqlUpdateMatchingHandle,
+    kSqlUpdateRootIdentity,
     kSqlInsertNewRow,
     kSqlReinstateInode,
     kSqlFilesystemExists,

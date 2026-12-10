@@ -22,10 +22,13 @@
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
+#include "absl/log/log.h"
 #include "absl/random/distributions.h"
 #include "absl/status/status.h"
+#include "absl/status/status_builder.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_format.h"
 #include "absl/time/time.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
@@ -38,6 +41,7 @@
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
 #include "dcfs/time_convert.h"
+#include "sqlite3.h"  // SQLITE_CORRUPT, for ReadTime's corrupt row
 
 namespace dcfs::cache {
 namespace {
@@ -111,13 +115,31 @@ absl::Status MarkIncomplete(Context &ctx, InodeId dir) {
   return Execute(ctx, kSqlMarkIncomplete, dir).status();
 }
 
+// The attribute columns before the times (kAttrColumns): mode, nlink, uid,
+// gid, rdev, size, blocks and blksize.
+constexpr int kNumStatColumns = 8;
+
+// The offsets in kAttrColumns of the seconds column of each time pair (its
+// nanoseconds follow it): access, modification and change time, then birth
+// time.
+constexpr int kAtimeColumn = kNumStatColumns;
+constexpr int kMtimeColumn = kAtimeColumn + 2;
+constexpr int kCtimeColumn = kMtimeColumn + 2;
+constexpr int kBtimeColumn = kCtimeColumn + 2;
+
 // Binds `stx`'s attributes to parameters first..first+15, in
 // kAttrColumns order. Everything is converted to int64 explicitly:
 // SQLite integers are signed 64-bit, and the statx field types (__u32,
 // __s64 = long long, ...) would otherwise be ambiguous among Bind()'s
 // overloads. The unsigned 64-bit fields keep their bit pattern.
 absl::Status BindAttrs(Statement &stmt, int first, const struct statx &stx) {
-  const std::array<int64_t, kNumAttrColumns - 2> values = {
+  // A statx time that is no time (a nanosecond field of a second or more)
+  // is never stored: the three time pairs bind NULL, no time, and an inodes
+  // writer leaves the row's attributes unknown (NoteUncachedTimes). A row
+  // read back holds no times (CachedAttr::times is nullopt), so no reply
+  // takes a stand-in for them (StatOf). The stubs' time columns
+  // are NOT NULL: SetRefused binds a statx whose times are times.
+  const std::array<int64_t, kNumStatColumns> fields = {
       static_cast<int64_t>(stx.stx_mode),
       static_cast<int64_t>(stx.stx_nlink),
       static_cast<int64_t>(stx.stx_uid),
@@ -126,15 +148,23 @@ absl::Status BindAttrs(Statement &stmt, int first, const struct statx &stx) {
       static_cast<int64_t>(stx.stx_size),
       static_cast<int64_t>(stx.stx_blocks),
       static_cast<int64_t>(stx.stx_blksize),
-      static_cast<int64_t>(stx.stx_atime.tv_sec),
-      static_cast<int64_t>(stx.stx_atime.tv_nsec),
-      static_cast<int64_t>(stx.stx_mtime.tv_sec),
-      static_cast<int64_t>(stx.stx_mtime.tv_nsec),
-      static_cast<int64_t>(stx.stx_ctime.tv_sec),
-      static_cast<int64_t>(stx.stx_ctime.tv_nsec),
   };
-  for (int i = 0; i < kNumAttrColumns - 2; ++i) {
-    RETURN_IF_ERROR(stmt.Bind(first + i, values[i]));
+  for (int i = 0; i < kNumStatColumns; ++i) {
+    RETURN_IF_ERROR(stmt.Bind(first + i, fields[i]));
+  }
+  bool times_ok = StatxTimesAreTimes(stx);
+  int column = first + kNumStatColumns;
+  for (const struct statx_timestamp *time :
+       {&stx.stx_atime, &stx.stx_mtime, &stx.stx_ctime}) {
+    if (times_ok) {
+      RETURN_IF_ERROR(stmt.Bind(column, static_cast<int64_t>(time->tv_sec)));
+      RETURN_IF_ERROR(
+          stmt.Bind(column + 1, static_cast<int64_t>(time->tv_nsec)));
+    } else {
+      RETURN_IF_ERROR(stmt.Bind(column, std::nullopt));
+      RETURN_IF_ERROR(stmt.Bind(column + 1, std::nullopt));
+    }
+    column += 2;
   }
   // The birth time is P2's decision (KnownBtime): NULL unless the reply
   // sets STATX_BTIME, its field otherwise, a reported epoch included. The
@@ -211,10 +241,8 @@ absl::StatusOr<LookupResult> Lookup(Context &ctx, InodeId parent,
 // The birth time in columns `first` (seconds) and `first + 1` (nanoseconds)
 // of `row`: nullopt when they are NULL (schema v7). The invariant checker
 // rejects one NULL without the other, so the seconds decide. A pair that is
-// no time (nanoseconds of a second or more) is an error: an earlier build
-// bound the statx field unchecked, so a cache it wrote can hold one, and
-// reading it as unknown would make it agree with any object (BtimesAgree)
-// where that build compared it exactly.
+// no time (nanoseconds of a second or more) is an error: reading it as
+// unknown would make it agree with any object (BtimesAgree).
 namespace {
 absl::StatusOr<std::optional<absl::Time>> ReadBtime(Statement &row, int first) {
   if (row.ColumnIsNull(first)) return std::optional<absl::Time>();
@@ -223,6 +251,46 @@ absl::StatusOr<std::optional<absl::Time>> ReadBtime(Statement &row, int first) {
       FromTimespec(timespec{.tv_sec = row.Column<int64_t>(first),
                             .tv_nsec = row.Column<int64_t>(first + 1)}));
   return std::optional<absl::Time>(time);
+}
+
+// The access, modification or change time in columns `first` (seconds) and
+// `first + 1` (nanoseconds) of `row`, which are not NULL (DecodeAttr reads
+// none from a row whose time columns are). A stored pair that is no time (a
+// nanosecond field of a second or more) is a corrupt row, as a row whose
+// storage failed is: dcfs never writes one (a statx time that is no time is
+// never recorded), and the row's corrupt status is EIO to the kernel.
+absl::StatusOr<absl::Time> ReadTime(Statement &row, int first) {
+  absl::StatusOr<absl::Time> time =
+      FromTimespec(timespec{.tv_sec = row.Column<int64_t>(first),
+                            .tv_nsec = row.Column<int64_t>(first + 1)});
+  if (!time.ok()) {
+    return absl::StatusBuilder(
+               sqlite3::Sqlite3ErrorCodeToStatus(SQLITE_CORRUPT))
+           << "columns " << first << " and " << first + 1
+           << " hold no time: " << time.status();
+  }
+  return *time;
+}
+
+// The three times in the pairs of `row` from column `first` (kAtimeColumn's
+// place): nullopt if any of the six columns is NULL. BindAttrs writes all
+// three pairs together, NULL until first set and for a statx whose times
+// were not times; the atime-only statements (kSqlDropAtimeStamp,
+// kSqlUpdateAtime) write only into a row whose atime pair is already set.
+// So a row holds all three or none.
+absl::StatusOr<std::optional<StatxTimeSet>> ReadTimes(Statement &row,
+                                                      int first) {
+  constexpr int kTimeColumns = kBtimeColumn - kAtimeColumn;
+  for (int column = first; column < first + kTimeColumns; ++column) {
+    if (row.ColumnIsNull(column)) return std::nullopt;
+  }
+  StatxTimeSet times;
+  ASSIGN_OR_RETURN(times.atime, ReadTime(row, first));
+  ASSIGN_OR_RETURN(times.mtime,
+                   ReadTime(row, first + kMtimeColumn - kAtimeColumn));
+  ASSIGN_OR_RETURN(times.ctime,
+                   ReadTime(row, first + kCtimeColumn - kAtimeColumn));
+  return times;
 }
 }  // namespace
 
@@ -237,9 +305,8 @@ absl::Status DecodeAttr(Statement &row, int base, CachedAttr &attr) {
   attr.backing_gen = row.Column<uint64_t>(base + 4);
   // Attribute columns are NULL until first set; Column<> reads NULL as 0,
   // which is what an unset `st` should hold anyway.
-  struct stat &st = attr.st;
+  StatFields &st = attr.st;
   const int c = base + 5;
-  st.st_dev = 0;
   st.st_ino = attr.backing_ino;
   st.st_mode = row.Column<int64_t>(c);
   st.st_nlink = row.Column<int64_t>(c + 1);
@@ -249,13 +316,10 @@ absl::Status DecodeAttr(Statement &row, int base, CachedAttr &attr) {
   st.st_size = row.Column<int64_t>(c + 5);
   st.st_blocks = row.Column<int64_t>(c + 6);
   st.st_blksize = row.Column<int64_t>(c + 7);
-  st.st_atim = {.tv_sec = row.Column<int64_t>(c + 8),
-                .tv_nsec = row.Column<int64_t>(c + 9)};
-  st.st_mtim = {.tv_sec = row.Column<int64_t>(c + 10),
-                .tv_nsec = row.Column<int64_t>(c + 11)};
-  st.st_ctim = {.tv_sec = row.Column<int64_t>(c + 12),
-                .tv_nsec = row.Column<int64_t>(c + 13)};
-  ASSIGN_OR_RETURN(attr.btime, ReadBtime(row, c + 14));
+  // Each pair once, into the fields; the reply boundary builds the struct
+  // stat from them (StatOf).
+  ASSIGN_OR_RETURN(attr.times, ReadTimes(row, c + kAtimeColumn));
+  ASSIGN_OR_RETURN(attr.btime, ReadBtime(row, c + kBtimeColumn));
   return absl::OkStatus();
 }
 
@@ -282,7 +346,7 @@ absl::StatusOr<StubRow> GetStub(Context &ctx, InodeId id) {
         attr.valid = true;
         attr.fuse_gen = static_cast<uint32_t>(row.Column<int64_t>(2));
         attr.backing_ino = static_cast<uint64_t>(id);
-        struct stat &st = attr.st;
+        StatFields &st = attr.st;
         st.st_ino = static_cast<ino_t>(static_cast<uint64_t>(id));
         st.st_mode = row.Column<int64_t>(3);
         st.st_nlink = row.Column<int64_t>(4);
@@ -292,10 +356,14 @@ absl::StatusOr<StubRow> GetStub(Context &ctx, InodeId id) {
         st.st_size = row.Column<int64_t>(8);
         st.st_blocks = row.Column<int64_t>(9);
         st.st_blksize = row.Column<int64_t>(10);
-        st.st_atim = {row.Column<int64_t>(11), row.Column<int64_t>(12)};
-        st.st_mtim = {row.Column<int64_t>(13), row.Column<int64_t>(14)};
-        st.st_ctim = {row.Column<int64_t>(15), row.Column<int64_t>(16)};
-        ASSIGN_OR_RETURN(attr.btime, ReadBtime(row, 17));
+        // The stubs' time columns are NOT NULL (schema.sql), so a stub
+        // always holds times.
+        constexpr int kStubFirstAttrColumn = 3;
+        ASSIGN_OR_RETURN(attr.times,
+                         ReadTimes(row, kStubFirstAttrColumn + kAtimeColumn));
+        RET_CHECK(attr.times.has_value()) << "boundary stub " << id;
+        ASSIGN_OR_RETURN(attr.btime,
+                         ReadBtime(row, kStubFirstAttrColumn + kBtimeColumn));
         return absl::OkStatus();
       }));
   if (!found) {
@@ -316,8 +384,40 @@ bool BtimesAgree(std::optional<absl::Time> a, std::optional<absl::Time> b) {
   return !a || !b || *a == *b;
 }
 
-CachedAttr WithStatx(CachedAttr attr, const struct statx &stx) {
-  struct stat &st = attr.st;
+namespace {
+
+// A statx timestamp as the timespec FromTimespec reads: the field types
+// differ (statx_timestamp's tv_nsec is unsigned 32-bit, timespec's is
+// long). The kernel copies a file system's field unchecked, so the nanoseconds
+// may be a second or more; FromTimespec refuses that.
+struct timespec StatxTimespec(const struct statx_timestamp &ts) {
+  return timespec{.tv_sec = ts.tv_sec, .tv_nsec = ts.tv_nsec};
+}
+
+// The reverse, for a time read from a row (FromTimespec's, so finite and
+// its nanoseconds under a second).
+struct statx_timestamp ToStatxTimestamp(absl::Time time) {
+  struct timespec ts = absl::ToTimespec(time);
+  return statx_timestamp{.tv_sec = ts.tv_sec,
+                         .tv_nsec = static_cast<uint32_t>(ts.tv_nsec)};
+}
+
+}  // namespace
+
+std::optional<StatxTimeSet> StatxTimes(const struct statx &stx) {
+  absl::StatusOr<absl::Time> atime = FromTimespec(StatxTimespec(stx.stx_atime));
+  absl::StatusOr<absl::Time> mtime = FromTimespec(StatxTimespec(stx.stx_mtime));
+  absl::StatusOr<absl::Time> ctime = FromTimespec(StatxTimespec(stx.stx_ctime));
+  if (!atime.ok() || !mtime.ok() || !ctime.ok()) return std::nullopt;
+  return StatxTimeSet{.atime = *atime, .mtime = *mtime, .ctime = *ctime};
+}
+
+bool StatxTimesAreTimes(const struct statx &stx) {
+  return StatxTimes(stx).has_value();
+}
+
+ReplyAttr WithStatx(CachedAttr attr, const struct statx &stx) {
+  StatFields &st = attr.st;
   st.st_mode = stx.stx_mode;
   st.st_nlink = stx.stx_nlink;
   st.st_uid = stx.stx_uid;
@@ -326,20 +426,33 @@ CachedAttr WithStatx(CachedAttr attr, const struct statx &stx) {
   st.st_size = static_cast<off_t>(stx.stx_size);
   st.st_blocks = static_cast<blkcnt_t>(stx.stx_blocks);
   st.st_blksize = static_cast<blksize_t>(stx.stx_blksize);
-  st.st_atim = {.tv_sec = stx.stx_atime.tv_sec,
-                .tv_nsec = stx.stx_atime.tv_nsec};
-  st.st_mtim = {.tv_sec = stx.stx_mtime.tv_sec,
-                .tv_nsec = stx.stx_mtime.tv_nsec};
-  st.st_ctim = {.tv_sec = stx.stx_ctime.tv_sec,
-                .tv_nsec = stx.stx_ctime.tv_nsec};
-  // A reported birth time (the epoch included) replaces the row's; one the
-  // reply does not report keeps it (R2, as the writers that keep bind only
-  // a reported value over a known one), so SameAttrs calls such a reply no
+  // A birth time (the epoch included) the reply reports replaces the row's;
+  // one it does not report keeps it (as the writers that keep bind only a
+  // reported value over a known one), so SameAttrs calls such a reply no
   // difference and the held fill skips instead of writing NULL over it.
   if (std::optional<absl::Time> reported = KnownBtime(stx)) {
     attr.btime = reported;
   }
-  return attr;
+  if (std::optional<StatxTimeSet> times = StatxTimes(stx)) {
+    attr.times = times;
+    return ReplyAttr{.attr = attr};
+  }
+  // A time that is no time: the reply carries what the backing reported
+  // (design.md, runtime invariant checks), and nothing of it is cached: the
+  // fields keep the row's times. The caller logs it (FormatRawTimes).
+  return ReplyAttr{.attr = attr, .raw_times = RawTimesOf(stx)};
+}
+
+RawTimes RawTimesOf(const struct statx &stx) {
+  return RawTimes{.atime = StatxTimespec(stx.stx_atime),
+                  .mtime = StatxTimespec(stx.stx_mtime),
+                  .ctime = StatxTimespec(stx.stx_ctime)};
+}
+
+std::string FormatRawTimes(const RawTimes &t) {
+  return absl::StrFormat("atime %d.%09d, mtime %d.%09d, ctime %d.%09d",
+                         t.atime.tv_sec, t.atime.tv_nsec, t.mtime.tv_sec,
+                         t.mtime.tv_nsec, t.ctime.tv_sec, t.ctime.tv_nsec);
 }
 
 struct timespec BtimeOrZero(std::optional<absl::Time> btime) {
@@ -354,10 +467,10 @@ struct timespec BtimeOrZero(const CachedAttr &attr) {
 }
 
 bool SameAttrs(const CachedAttr &attr, const struct statx &stx) {
-  const CachedAttr fresh = WithStatx(attr, stx);
-  auto same_time = [](const struct timespec &a, const struct timespec &b) {
-    return a.tv_sec == b.tv_sec && a.tv_nsec == b.tv_nsec;
-  };
+  // A statx that is not cached is a difference: recording it leaves the row
+  // unknown (UpdateAttr).
+  if (!StatxTimesAreTimes(stx)) return false;
+  CachedAttr fresh = WithStatx(attr, stx).attr;
   // The birth times as the rows hold them (nullopt unknown, a stored 0,0
   // the epoch): WithStatx has already applied the writers' rule, so exact
   // equality is what recording `stx` would store -- a reported one over an
@@ -365,14 +478,56 @@ bool SameAttrs(const CachedAttr &attr, const struct statx &stx) {
   // is not (it keeps).
   auto same_btime = [](const std::optional<absl::Time> &a,
                        const std::optional<absl::Time> &b) { return a == b; };
-  const struct stat &a = attr.st;
-  const struct stat &b = fresh.st;
+  const StatFields &a = attr.st;
+  const StatFields &b = fresh.st;
+  // The three times as the fields hold them, like the birth time:
+  // recording `stx` stores exactly what WithStatx put in them.
   return a.st_mode == b.st_mode && a.st_nlink == b.st_nlink &&
          a.st_uid == b.st_uid && a.st_gid == b.st_gid &&
          a.st_rdev == b.st_rdev && a.st_size == b.st_size &&
          a.st_blocks == b.st_blocks && a.st_blksize == b.st_blksize &&
-         same_time(a.st_atim, b.st_atim) && same_time(a.st_mtim, b.st_mtim) &&
-         same_time(a.st_ctim, b.st_ctim) && same_btime(attr.btime, fresh.btime);
+         attr.times == fresh.times && same_btime(attr.btime, fresh.btime);
+}
+
+namespace {
+
+// A struct stat with `fields` and every timespec 0.
+struct stat StatWithoutTimes(const StatFields &fields) {
+  struct stat st{};
+  st.st_ino = fields.st_ino;
+  st.st_mode = fields.st_mode;
+  st.st_nlink = fields.st_nlink;
+  st.st_uid = fields.st_uid;
+  st.st_gid = fields.st_gid;
+  st.st_rdev = fields.st_rdev;
+  st.st_size = fields.st_size;
+  st.st_blocks = fields.st_blocks;
+  st.st_blksize = fields.st_blksize;
+  return st;
+}
+
+}  // namespace
+
+absl::StatusOr<struct stat> StatOf(const ReplyAttr &reply) {
+  if (!reply.raw_times.has_value()) return StatOf(reply.attr);
+  struct stat st = StatWithoutTimes(reply.attr.st);
+  st.st_atim = reply.raw_times->atime;
+  st.st_mtim = reply.raw_times->mtime;
+  st.st_ctim = reply.raw_times->ctime;
+  return st;
+}
+
+absl::StatusOr<struct stat> StatOf(const CachedAttr &attr) {
+  // A row with no times has none to reply, and no stand-in is replied for
+  // them: the callers reply an error instead (DirCacheFS::EntryAfterPhase2).
+  RET_CHECK(attr.times.has_value())
+      << "backing inode " << attr.backing_ino << " holds no times to reply";
+  struct stat st = StatWithoutTimes(attr.st);
+  // Times that came from FromTimespec or a row are finite.
+  ASSIGN_OR_RETURN(st.st_atim, TimespecFromTime(attr.times->atime));
+  ASSIGN_OR_RETURN(st.st_mtim, TimespecFromTime(attr.times->mtime));
+  ASSIGN_OR_RETURN(st.st_ctim, TimespecFromTime(attr.times->ctime));
+  return st;
 }
 
 absl::StatusOr<uint32_t> GetGeneration(Context &ctx, InodeId id) {
@@ -700,11 +855,33 @@ absl::StatusOr<MatchingRows> FindMatchingRows(
   return rows;
 }
 
+// After an insert of a row from `stx`: one whose times are not times was
+// bound with no times (BindAttrs), so the row's attributes are unknown and
+// the next access reads the backing again (and replies what it reports; a
+// mutation's reply whose read fails replies its probe's statx, or else the
+// read's error: EntryAfterPhase2). A row that is updated instead keeps its
+// attributes (UpdateAttr, UpdateMatchingRow, UpsertRoot).
+absl::Status NoteUncachedTimes(Context &ctx, InodeId id,
+                               const struct statx &stx) {
+  if (StatxTimesAreTimes(stx)) return absl::OkStatus();
+  return MarkAttrsUnknown(ctx, id);
+}
+
 // The handle already matches (or the row had none): update `id`'s row with
 // the freshly probed handle and attributes.
 absl::Status UpdateMatchingRow(Context &ctx, InodeId id,
                                const FileHandle &handle,
                                const struct statx &stx) {
+  if (!StatxTimesAreTimes(stx)) {
+    // The identity matched, so the handle is written; the attributes are
+    // not taken, and stay unknown.
+    ASSIGN_OR_RETURN(Statement * update,
+                     ctx.db.Prepared(kSqlUpdateMatchingHandle));
+    RETURN_IF_ERROR(BindHandle(*update, 1, handle));
+    RETURN_IF_ERROR(update->Bind(3, id));
+    RETURN_IF_ERROR(update->ExecuteOnce());
+    return MarkIfOpen(ctx, id);
+  }
   ASSIGN_OR_RETURN(Statement * update, ctx.db.Prepared(kSqlUpdateMatchingRow));
   RETURN_IF_ERROR(BindHandle(*update, 1, handle));
   RETURN_IF_ERROR(BindAttrs(*update, 3, stx));
@@ -728,8 +905,9 @@ absl::StatusOr<UpsertResult> InsertNewRow(Context &ctx,
   RETURN_IF_ERROR(BindHandle(*insert, 5, handle));
   RETURN_IF_ERROR(BindAttrs(*insert, 7, stx));
   RETURN_IF_ERROR(insert->ExecuteOnce());
-  return UpsertResult{
-      .id = ctx.db.LastInsertRowId(), .fuse_gen = fuse_gen, .created = true};
+  InodeId id = ctx.db.LastInsertRowId();
+  RETURN_IF_ERROR(NoteUncachedTimes(ctx, id, stx));
+  return UpsertResult{.id = id, .fuse_gen = fuse_gen, .created = true};
 }
 
 }  // namespace
@@ -744,7 +922,8 @@ absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
                                   backing_gen, static_cast<int64_t>(fuse_gen)));
   RETURN_IF_ERROR(BindHandle(*insert, 6, handle));
   RETURN_IF_ERROR(BindAttrs(*insert, 8, stx));
-  return insert->ExecuteOnce();
+  RETURN_IF_ERROR(insert->ExecuteOnce());
+  return NoteUncachedTimes(ctx, id, stx);
 }
 
 absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
@@ -810,6 +989,15 @@ absl::Status UpsertRoot(Context &ctx, const FileHandle &handle,
       RETURN_IF_ERROR(InvalidateInode(ctx, id));
     }
 
+    if (!StatxTimesAreTimes(stx)) {
+      ASSIGN_OR_RETURN(Statement * update,
+                       ctx.db.Prepared(kSqlUpdateRootIdentity));
+      RETURN_IF_ERROR(
+          update->BindAll(static_cast<uint64_t>(stx.stx_ino), backing_gen));
+      RETURN_IF_ERROR(BindHandle(*update, 3, handle));
+      RETURN_IF_ERROR(update->Bind(5, kRootInode));
+      return update->ExecuteOnce();
+    }
     ASSIGN_OR_RETURN(Statement * update, ctx.db.Prepared(kSqlUpdateRoot));
     RETURN_IF_ERROR(
         update->BindAll(static_cast<uint64_t>(stx.stx_ino), backing_gen));
@@ -853,6 +1041,7 @@ absl::StatusOr<InodeId> SetRefused(Context &ctx, InodeId parent,
                                    std::string_view name,
                                    const struct statx &root) {
   InodeId stub = 0;
+  bool kept = false;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(RequireInode(ctx, parent));
     // The dentry first. A stub of the same name exists only if the dentry
@@ -867,9 +1056,29 @@ absl::StatusOr<InodeId> SetRefused(Context &ctx, InodeId parent,
                        stub = row.Column<int64_t>(0);
                        return absl::OkStatus();
                      }));
+    // A root whose statx times are not times: an existing stub keeps the
+    // good times it holds, a new one gets the epoch (its columns are NOT
+    // NULL), the reply carries the row's times with the normal timeout, and
+    // nothing stats the root again (russ, 2026-12-01, option (a) of row
+    // F1357). Once another filesystem is mounted at the name, its stub keeps
+    // the times of the one before; the ruling accepts that
+    // (formal/limitations/ident_stub_time_kept.cfg).
+    struct statx stored = root;
+    if (!StatxTimesAreTimes(root)) {
+      stored.stx_atime = {};
+      stored.stx_mtime = {};
+      stored.stx_ctime = {};
+      if (found) {
+        ASSIGN_OR_RETURN(StubRow row, GetStub(ctx, stub));
+        stored.stx_atime = ToStatxTimestamp(row.attr.times->atime);
+        stored.stx_mtime = ToStatxTimestamp(row.attr.times->mtime);
+        stored.stx_ctime = ToStatxTimestamp(row.attr.times->ctime);
+      }
+    }
+    kept = found;
     if (found) {
       ASSIGN_OR_RETURN(Statement * update, ctx.db.Prepared(kSqlUpdateStubAttr));
-      RETURN_IF_ERROR(BindAttrs(*update, 1, root));
+      RETURN_IF_ERROR(BindAttrs(*update, 1, stored));
       RETURN_IF_ERROR(update->Bind(1 + kNumAttrColumns, stub));
       return update->ExecuteOnce();
     }
@@ -894,9 +1103,18 @@ absl::StatusOr<InodeId> SetRefused(Context &ctx, InodeId parent,
     ASSIGN_OR_RETURN(Statement * insert, ctx.db.Prepared(kSqlInsertStub));
     RETURN_IF_ERROR(insert->BindAll(stub, parent, Blob(name),
                                     static_cast<int64_t>(fuse_gen)));
-    RETURN_IF_ERROR(BindAttrs(*insert, 5, root));
+    RETURN_IF_ERROR(BindAttrs(*insert, 5, stored));
     return insert->ExecuteOnce();
   }));
+  if (!StatxTimesAreTimes(root)) {
+    LOG(WARNING) << "boundary stub " << stub << " (" << EscapeBytes(name)
+                 << " in directory " << parent
+                 << "): the backing root reports a time that is no time (a "
+                    "nanosecond field of a second or more): "
+                 << FormatRawTimes(RawTimesOf(root))
+                 << (kept ? "; keeping the stub's times"
+                          : "; the new stub holds the epoch");
+  }
   return stub;
 }
 
@@ -1002,6 +1220,11 @@ absl::Status MarkAttrsUnknown(Context &ctx, InodeId id) {
 
 absl::Status UpdateAttr(Context &ctx, InodeId id, const struct statx &stx) {
   return ctx.db.Transaction([&]() -> absl::Status {
+    if (!StatxTimesAreTimes(stx)) {
+      // Nothing of it is taken: the row keeps its attributes, unknown.
+      RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
+      return MarkIfOpen(ctx, id);
+    }
     ASSIGN_OR_RETURN(Statement * update, ctx.db.Prepared(kSqlUpdateAttr));
     RETURN_IF_ERROR(BindAttrs(*update, 1, stx));
     RETURN_IF_ERROR(update->Bind(1 + kNumAttrColumns, id));
@@ -1324,7 +1547,8 @@ absl::StatusOr<bool> FillAttr(Context &ctx, FillSnapshot snapshot, InodeId id,
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     if (!CanFill(ctx, snapshot, id)) return absl::OkStatus();
     RETURN_IF_ERROR(UpdateAttr(ctx, id, stx));
-    filled = true;
+    // A statx whose times are not times leaves the row unknown: not a fill.
+    filled = StatxTimesAreTimes(stx);
     return absl::OkStatus();
   }));
   return filled;

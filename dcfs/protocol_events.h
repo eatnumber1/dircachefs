@@ -542,9 +542,11 @@ class ProtocolEvents {
   // right after. Model: ReaddirStep (or the Arrive of a readdir).
   virtual void ListChecked(Context &ctx, events::Ino dir, bool complete) {}
 
-  // A refresh's statx of `id` returned. Model: GetattrStat,
-  // ReaddirplusStat, CreateStat, UnlinkStat, RenameStat.
-  virtual void AttrsStatted(Context &ctx, events::Ino id) {}
+  // A refresh's statx of `id` returned; `bad` if one of its times is no
+  // time (cache::StatxTimesAreTimes is false), which no fill records.
+  // Model: GetattrStat, ReaddirplusStat, CreateStat, UnlinkStat, RenameStat
+  // (rdBad).
+  virtual void AttrsStatted(Context &ctx, events::Ino id, bool bad) {}
 
   // backing::FillAttrs committed; the attributes were recorded iff
   // `recorded` (CanFill). Model: GetattrFill, ReaddirplusFill, CreateFill,
@@ -569,8 +571,10 @@ class ProtocolEvents {
                               uint64_t snapshot, bool filled) {}
 
   // backing::InitRoot recorded the root's identity and attributes (fresh,
-  // at startup). Model: a whole getattr fill of the root.
-  virtual void RootRecorded(Context &ctx) {}
+  // at startup); `filled` is false when its statx had a time that is no time,
+  // which leaves the attributes unknown. Model: a whole getattr fill of the
+  // root (T_GetattrWhole's GetattrWholeUnknown when not filled).
+  virtual void RootRecorded(Context &ctx, bool filled) {}
 
   // --- Mutations ------------------------------------------------------
 

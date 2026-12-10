@@ -109,25 +109,24 @@ FRead ==
 \* what the step does to fm.held (a release ends a hold). HeldFillMark is
 \* the record; known_bugs/atime_held_fill_not_dirty overrides it.
 HeldFillMarkCode(r, ok) ==
-    /\ Commit([dbCur EXCEPT !.fValid = ok,
-                            !.fAttr = IF ok THEN r.rdVer ELSE 0,
-                            !.fDirty = AtimeDirty(dbCur)], FALSE)
+    /\ Commit([FAttrs(dbCur, r, ok) EXCEPT !.fDirty = AtimeDirty(dbCur)],
+              FALSE)
     /\ fm' = [fm EXCEPT !.held = @ - r.frel, !.seq = @ + 1, !.lost = FALSE]
 HeldFillMark(r, ok) == HeldFillMarkCode(r, ok)
 HeldFill(r) ==
-    IF dbCur.fValid /\ dbCur.fAttr = r.rdVer
+    IF ~r.rdBad /\ dbCur.fValid /\ dbCur.fAttr = r.rdVer
     THEN UnchangedDB /\ fm' = [fm EXCEPT !.held = @ - r.frel]
-    ELSE HeldFillMark(r, CanFillF(r.fsnap))
+    ELSE HeldFillMark(r, CanFillF(r.fsnap) /\ TimeRecordable(r))
 
 \* backing::FillAttrs of F (a refresh by handle): if CanFill(F), the
 \* attributes; if F is held then (Context::open_files), also the row dirty,
 \* atime only, and F's guard advanced (cache::UpdateAttr's MarkIfOpen).
 FillFCode(r) ==
     IF CanFillF(r.fsnap)
-    THEN /\ Commit([dbCur EXCEPT !.fValid = TRUE, !.fAttr = r.rdVer,
-                                 !.fDirty = IF fm.held > 0
-                                            THEN AtimeDirty(dbCur)
-                                            ELSE dbCur.fDirty], FALSE)
+    THEN /\ Commit([FAttrs(dbCur, r, TimeRecordable(r))
+                        EXCEPT !.fDirty = IF fm.held > 0
+                                          THEN AtimeDirty(dbCur)
+                                          ELSE dbCur.fDirty], FALSE)
          /\ fm' = [fm EXCEPT !.seq = IF fm.held > 0 THEN @ + 1 ELSE @,
                              !.lost = FALSE]
     ELSE UnchangedDB /\ UNCHANGED fm
@@ -137,8 +136,9 @@ FillF(r) == FillFCode(r)
 \* snapshot (taken in the same step: see the abstractions).
 FStat(p, label, next) ==
     /\ At(p, label)
-    /\ AfterSyscall(p, [ps[p] EXCEPT !.pc = next, !.rdVer = bCur.f,
-                                     !.fsnap = fm.seq])
+    /\ \E bad \in BadTimeChoices :
+         AfterSyscall(p, [ps[p] EXCEPT !.pc = next, !.rdVer = bCur.f,
+                                       !.fsnap = fm.seq, !.rdBad = bad])
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
 

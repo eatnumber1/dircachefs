@@ -65,6 +65,42 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
+# A statx of the directory may report a time that is no time: dcfs records
+# nothing of it (F799). Also on in MC_bad_time_file.cfg,
+# MC_bad_time_borndirty.cfg, Trace.cfg, known_bugs/bad_time_recorded.cfg and
+# known_bugs/bad_time_recorded_file.cfg; off in every other configuration.
+tlc_test(
+    name = "bad_time_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_bad_time.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+# The same for the file F (held fill, refresh, lookup fill).
+tlc_test(
+    name = "bad_time_file_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_bad_time_file.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+# The same for F's create and lookup fills (dcfs_borndirty.tla).
+tlc_test(
+    name = "bad_time_borndirty_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_bad_time_borndirty.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
 # Step 12.24: a name longer than the backing's f_namelen is never answered
 # from the cache (LongNames = {"b"}); resolved alone whatever the listing.
 # 429,426 distinct states (about 65 s).
@@ -703,6 +739,10 @@ KNOWN_BUGS = {
     # negative entry, without the kernel's lock).
     "reply_after_failed_syscall": "Action property ReplyObservable is violated",
     "reply_unknown_as_negative": "Action property ReplyObservable is violated",
+    # A fill that records the attributes of a statx with a time that is no
+    # time (F799).
+    "bad_time_recorded": "Invariant NoBadTimeRow is violated",
+    "bad_time_recorded_file": "Invariant NoBadTimeRow is violated",
     # A failed probe recorded as an absent name.
     "probe_error_as_absent": "Invariant CacheNeverWrong is violated",
     # Step 12.11: an attribute change whose Mutation::End is skipped (8.2's
@@ -2055,6 +2095,7 @@ IDENT = [
         "_btime": "moderate",
         "_btime_drop": "moderate",
         "_stubs": "long",
+        "_stubs_bad_time": "moderate",
         "_stubs_btime_drop": "moderate",
         "_target": "moderate",
         "_net": "moderate",
@@ -2140,6 +2181,9 @@ IDENT_KNOWN_BUGS = {
     "ident_refresh_root_unmasked": "Invariant RootBtimeIsTheRoots is violated",
     # C9e.
     "ident_refresh_root_overwrite": "Action property KnownRootBtimeKept is violated",
+    # Row F1357: the code before 78e79a6e0, put back by BugStubTimeEpoch, wrote
+    # a stub's times to the epoch at a root's times that are no time.
+    "ident_stub_time_epoch": "Invariant StubTimesNotOverwritten is violated",
 }
 
 [
@@ -2170,6 +2214,8 @@ IDENT_LIMITATIONS = {
     "ident_target_net_wipe": "Invariant ServedWhileLive is violated",
     # Row F332: the birth time the only evidence, and a probe may omit it.
     "ident_btime_only_drop": "Invariant ReuseDetected is violated",
+    # Row F1357: option (a) keeps a stub's times across a remount.
+    "ident_stub_time_kept": "Invariant StubTimesAreItsBoundarys is violated",
 }
 
 [

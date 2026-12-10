@@ -112,8 +112,8 @@ class Observers final : public ProtocolEvents {
   void ListChecked(Context &ctx, events::Ino dir, bool complete) override {
     for (ProtocolEvents *o : observers_) o->ListChecked(ctx, dir, complete);
   }
-  void AttrsStatted(Context &ctx, events::Ino id) override {
-    for (ProtocolEvents *o : observers_) o->AttrsStatted(ctx, id);
+  void AttrsStatted(Context &ctx, events::Ino id, bool bad) override {
+    for (ProtocolEvents *o : observers_) o->AttrsStatted(ctx, id, bad);
   }
   void AttrsFilled(Context &ctx, events::Ino id, bool recorded) override {
     for (ProtocolEvents *o : observers_) o->AttrsFilled(ctx, id, recorded);
@@ -130,8 +130,8 @@ class Observers final : public ProtocolEvents {
       o->ParentRecorded(ctx, dir, parent, snapshot, filled);
     }
   }
-  void RootRecorded(Context &ctx) override {
-    for (ProtocolEvents *o : observers_) o->RootRecorded(ctx);
+  void RootRecorded(Context &ctx, bool filled) override {
+    for (ProtocolEvents *o : observers_) o->RootRecorded(ctx, filled);
   }
   void MutationBegun(Context &ctx, events::IdsFn ids, bool synced) override {
     for (ProtocolEvents *o : observers_) o->MutationBegun(ctx, ids, synced);

@@ -208,6 +208,10 @@ DBStates == [dent : [Names -> DentVals],  \* dentries rows (parent = D)
              attr : 0..MaxStamp,          \* D's cached attributes (0 while
                                           \* unknown: the stale hint the code
                                           \* keeps is never served)
+             attrBad : BOOLEAN,           \* ghost: D's attrs were recorded
+                                          \* from a statx with a time that is
+                                          \* no time (RecordAttrs; never, but
+                                          \* in known_bugs/bad_time_recorded)
              dirty : BOOLEAN,             \* D is in the `dirty` table
              clean : BOOLEAN,             \* cache_state.clean_shutdown
              fRow : BOOLEAN,              \* F has a row in `inodes` (23.11)
@@ -215,12 +219,14 @@ DBStates == [dent : [Names -> DentVals],  \* dentries rows (parent = D)
              fValid : BOOLEAN,            \* F's inodes.attrs_valid
              fAttr : 0..MaxStamp,         \* F's cached attributes (0 while
                                           \* unknown)
+             fattrBad : BOOLEAN,          \* ghost: as attrBad, F's
              fDirty : FDirtyVals,         \* F's `dirty` row: none, or its
                                           \* atime_only reason
              fWritten : BOOLEAN,          \* F's row: a write since it was
                                           \* last cleared (25.28f)
              eattrValid : BOOLEAN,        \* E's inodes.attrs_valid (P6-S7)
              eattr : 0..MaxStamp,         \* E's cached attributes
+             eattrBad : BOOLEAN,          \* ghost: as attrBad, E's
              edirty : BOOLEAN]            \* E is in the `dirty` table
 
 \* What a request answered: an entry (found/neg), a listing, attributes.
@@ -343,7 +349,8 @@ IdleProc == [pc |-> "idle", kind |-> None, n |-> None, m |-> None,
              rsnap |-> 0, attempts |-> 0,
              was |-> FALSE, eff |-> None, win |-> {}, rep |-> NoRep,
              rb |-> FALSE, fsnap |-> 0, fheld |-> FALSE, frel |-> 0,
-             fdirty |-> FALSE, rdLink |-> FALSE, intr |-> FALSE,
+             fdirty |-> FALSE, rdLink |-> FALSE, rdBad |-> FALSE,
+             intr |-> FALSE,
              nsys |-> 0, emseq |-> 0, snapE |-> 0, steps |-> {},
              fail |-> {}, fyoung |-> FALSE, ddirty |-> FALSE,
              fwritten |-> FALSE, wr |-> FALSE]
@@ -865,6 +872,43 @@ ProbeErrorSurfaces == TRUE
 ErrorAsAbsent == FALSE
 \* For the configurations: the override of ProbeMayFail.
 ProbeCanFail == TRUE
+
+\* A statx of D, E or F may report a time that is no time (rdBad): dcfs
+\* warns, replies the raw value and records nothing of it. Off unless a
+\* configuration overrides BadTimeMayBeChosen (MC_bad_time.cfg,
+\* MC_bad_time_file.cfg, Trace.cfg, known_bugs/bad_time_recorded.cfg), so
+\* no other configuration's states change.
+BadTimeMayBeChosen == FALSE
+\* Whether a fill may record what the request's statx read (r.rdVer,
+\* r.rdBad): the attributes of a statx with a time that is no time are not
+\* recorded, and the row's go unknown (UpdateAttr keeps the identity and
+\* handle). BadTimeRecorded (false unless known_bugs/bad_time_recorded.cfg
+\* or known_bugs/bad_time_recorded_file.cfg overrides it) records them.
+BadTimeRecorded == FALSE
+TimeRecordable(r) == ~r.rdBad \/ BadTimeRecorded
+\* Row d with D's, E's or F's attributes as a fill commits them: what statx
+\* read r reported if `ok` (the fill's guard and TimeRecordable), else
+\* unknown. Every fill of D, E or F commits its row's attributes through
+\* these, so the ghost (attrBad, eattrBad, fattrBad) says, whatever chose
+\* `ok`, whether the row now holds the attributes of a statx whose time is
+\* no time (NoBadTimeRow).
+DAttrs(d, r, ok) ==
+    [d EXCEPT !.attrValid = ok, !.attr = IF ok THEN r.rdVer ELSE 0,
+              !.attrBad = ok /\ r.rdBad]
+EAttrs(d, r, ok) ==
+    [d EXCEPT !.eattrValid = ok, !.eattr = IF ok THEN r.rdVer ELSE 0,
+              !.eattrBad = ok /\ r.rdBad]
+FAttrs(d, r, ok) ==
+    [d EXCEPT !.fValid = ok, !.fAttr = IF ok THEN r.rdVer ELSE 0,
+              !.fattrBad = ok /\ r.rdBad]
+\* The row a fill of D's (or E's) attributes writes.
+DFillRow(r) == DAttrs(dbCur, r, TimeRecordable(r))
+EFillRow(r) == EAttrs(dbCur, r, TimeRecordable(r))
+BadTimeChoices == IF BadTimeMayBeChosen THEN BOOLEAN ELSE {FALSE}
+\* For the configurations: the overrides of BadTimeMayBeChosen and of
+\* BadTimeRecorded.
+BadTimeCanBeChosen == TRUE
+BadTimeIsRecorded == TRUE
 
 \* ResolveName: record the name (present or absent) if CanFill(D), and
 \* answer from what the probe read either way.

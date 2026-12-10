@@ -359,6 +359,7 @@ absl::Status DirCacheFS::Destroy() {
   }
   removed_.clear();
   lookups_.clear();
+  bad_time_warned_.clear();
   written_.clear();
   held_fds_ = 0;
   // The lifetime model's Destroy (formal/lifetime.tla).
@@ -392,22 +393,45 @@ absl::StatusOr<cache::CachedAttr> DirCacheFS::RequireAttr(InodeId id) {
   return attr;
 }
 
-absl::StatusOr<cache::CachedAttr> DirCacheFS::RequireAttrOrRemoved(InodeId id) {
+cache::ReplyAttr DirCacheFS::WithStatxLogged(InodeId id, cache::CachedAttr attr,
+                                             const struct statx &stx) {
+  cache::ReplyAttr out = cache::WithStatx(attr, stx);
+  LogBadTimes(id, out);
+  return out;
+}
+
+void DirCacheFS::LogBadTimes(InodeId id, const cache::ReplyAttr &reply) {
+  if (!reply.raw_times.has_value()) return;
+  // Only an inode the kernel holds a lookup of is recorded: its last FORGET
+  // erases the record. A reply that gives the kernel its first lookup comes
+  // after this, so the first warning of an inode may be repeated once.
+  if (lookups_.contains(id) && !bad_time_warned_.insert(id).second) return;
+  LOG(WARNING) << "inode " << id
+               << ": the backing reports a time that is no time (a "
+                  "nanosecond field of a second or more): "
+               << cache::FormatRawTimes(*reply.raw_times)
+               << "; caching nothing of it (a reply carries it as reported)";
+}
+
+absl::StatusOr<cache::ReplyAttr> DirCacheFS::RequireAttrOrRemoved(InodeId id) {
   auto it = removed_.find(id);
-  if (it == removed_.end()) return RequireAttr(id);
+  if (it == removed_.end()) {
+    ASSIGN_OR_RETURN(cache::CachedAttr attr, RequireAttr(id));
+    return cache::ReplyAttr{.attr = attr};
+  }
   BackingCall("StatFd");
   ASSIGN_OR_RETURN(struct statx stx, backing::StatFd(it->second.fd));
-  cache::CachedAttr attr = cache::WithStatx(it->second.row, stx);
-  attr.valid = true;
-  return attr;
+  cache::ReplyAttr reply = WithStatxLogged(id, it->second.row, stx);
+  reply.attr.valid = true;
+  return reply;
 }
 
 absl::Status DirCacheFS::ReplyEntry(FuseRequest &req,
                                     const fuse_entry_param &entry) {
   RET_CHECK_NE(entry.ino, 0u);
-  RETURN_IF_ERROR(req.ReplyEntry(
-      entry.ino, entry.generation, entry.attr,
-      AttrTimeoutFor(static_cast<InodeId>(entry.ino)), opts_.entry_timeout));
+  RETURN_IF_ERROR(req.ReplyEntry(entry.ino, entry.generation, entry.attr,
+                                 absl::Seconds(entry.attr_timeout),
+                                 opts_.entry_timeout));
   ++lookups_[static_cast<InodeId>(entry.ino)];
   NoteLifetime(static_cast<InodeId>(entry.ino), events::LifetimeStep::kLookup);
   return absl::OkStatus();
@@ -451,7 +475,7 @@ absl::StatusOr<fuse_entry_param> DirCacheFS::StubEntry(InodeId id) {
   fuse_entry_param entry{};
   entry.ino = static_cast<fuse_ino_t>(id);
   entry.generation = attr.fuse_gen;
-  entry.attr = attr.st;
+  ASSIGN_OR_RETURN(entry.attr, cache::StatOf(attr));
   entry.attr_timeout = absl::ToDoubleSeconds(opts_.attr_timeout);
   entry.entry_timeout = absl::ToDoubleSeconds(opts_.entry_timeout);
   return entry;
@@ -488,16 +512,25 @@ absl::StatusOr<fuse_entry_param> DirCacheFS::EntryFor(
 absl::StatusOr<fuse_entry_param> DirCacheFS::EntryForAttr(
     InodeId id, cache::CachedAttr attr,
     std::optional<InterruptionPoint> interruption_point) {
-  ASSIGN_OR_RETURN(attr,
-                   FreshAttr(id, attr, /*reply=*/true, interruption_point));
+  ASSIGN_OR_RETURN(cache::ReplyAttr reply,
+                   FreshAttr(id, cache::ReplyAttr{.attr = attr},
+                             /*reply=*/true, interruption_point));
 
   fuse_entry_param entry{};
   entry.ino = static_cast<fuse_ino_t>(id);
-  entry.generation = attr.fuse_gen;
-  entry.attr = attr.st;
-  entry.attr_timeout = absl::ToDoubleSeconds(AttrTimeoutFor(id));
+  entry.generation = reply.attr.fuse_gen;
+  ASSIGN_OR_RETURN(entry.attr, cache::StatOf(reply));
+  entry.attr_timeout = absl::ToDoubleSeconds(ReplyTimeoutFor(id, reply));
   entry.entry_timeout = absl::ToDoubleSeconds(opts_.entry_timeout);
   return entry;
+}
+
+absl::Duration DirCacheFS::ReplyTimeoutFor(
+    InodeId id, const cache::ReplyAttr &reply) const {
+  // A reply that carries times as the backing reported them, uncached, is
+  // asked for again.
+  if (reply.raw_times.has_value()) return absl::ZeroDuration();
+  return AttrTimeoutFor(id);
 }
 
 absl::Duration DirCacheFS::AttrTimeoutFor(InodeId id) const {
@@ -530,36 +563,47 @@ void DirCacheFS::LogPhase3Failure(std::string_view op,
 }
 
 absl::StatusOr<fuse_entry_param> DirCacheFS::EntryAfterPhase2(
-    InodeId id, const struct statx &fetched) {
+    InodeId id, const struct statx &fetched,
+    absl::optional_ref<const struct statx> probed) {
   if (fetched.stx_mask != 0) {
     // What phase 3 read, whether or not it could record it.
-    ASSIGN_OR_RETURN(cache::CachedAttr attr, RequireAttr(id));
-    attr = cache::WithStatx(attr, fetched);
+    ASSIGN_OR_RETURN(cache::CachedAttr row, RequireAttr(id));
+    cache::ReplyAttr reply = WithStatxLogged(id, row, fetched);
     fuse_entry_param entry{};
     entry.ino = static_cast<fuse_ino_t>(id);
-    entry.generation = attr.fuse_gen;
-    entry.attr = attr.st;
-    entry.attr_timeout = absl::ToDoubleSeconds(AttrTimeoutFor(id));
+    entry.generation = reply.attr.fuse_gen;
+    ASSIGN_OR_RETURN(entry.attr, cache::StatOf(reply));
+    entry.attr_timeout = absl::ToDoubleSeconds(ReplyTimeoutFor(id, reply));
     entry.entry_timeout = absl::ToDoubleSeconds(opts_.entry_timeout);
     return entry;
   }
   absl::StatusOr<fuse_entry_param> entry = EntryFor(id);
   if (entry.ok()) return entry;
-  LogPhase3Failure("reply", entry.status());
   // Last resort: the row's last known attributes, marked unknown already
-  // (phase 1), rather than failing an operation that happened.
-  ASSIGN_OR_RETURN(cache::CachedAttr attr, RequireAttr(id));
+  // (phase 1), rather than failing an operation that happened. A new
+  // object's are its probe's, which the row holds only if its times were
+  // times: the probe is replied, as reported. A row with no times (inserted
+  // from a statx whose times were not times, not filled since) has nothing
+  // to reply: for now the read's error is returned (not logged here; the
+  // caller replies it), never a stand-in time. That is interim: row F1358
+  // replies the raw times, uncached (design.md, runtime invariant checks).
+  ASSIGN_OR_RETURN(cache::CachedAttr row, RequireAttr(id));
+  if (!probed.has_value() && !row.times.has_value()) return entry.status();
+  LogPhase3Failure("reply", entry.status());
+  cache::ReplyAttr reply = probed.has_value()
+                               ? WithStatxLogged(id, row, *probed)
+                               : cache::ReplyAttr{.attr = row};
   fuse_entry_param fallback{};
   fallback.ino = static_cast<fuse_ino_t>(id);
-  fallback.generation = attr.fuse_gen;
-  fallback.attr = attr.st;
+  fallback.generation = reply.attr.fuse_gen;
+  ASSIGN_OR_RETURN(fallback.attr, cache::StatOf(reply));
   fallback.attr_timeout = 0;
   fallback.entry_timeout = absl::ToDoubleSeconds(opts_.entry_timeout);
   return fallback;
 }
 
-absl::StatusOr<cache::CachedAttr> DirCacheFS::FreshAttr(
-    InodeId id, cache::CachedAttr attr, bool reply,
+absl::StatusOr<cache::ReplyAttr> DirCacheFS::FreshAttr(
+    InodeId id, cache::ReplyAttr current, bool reply,
     std::optional<InterruptionPoint> interruption_point) {
   // The caller's interruption point, if it has one, before a backing read.
   const auto stop_if_interrupted = [&]() -> absl::Status {
@@ -570,9 +614,9 @@ absl::StatusOr<cache::CachedAttr> DirCacheFS::FreshAttr(
   // Model: a getattr's first step (GAFrom), served or refreshed. Every
   // caller read `attr` from the cache with no syscall since.
   events::Scope scope(*ctx_.events, ctx_, &ProtocolEvents::GetattrBegin,
-                      &ProtocolEvents::GetattrEnd, id, attr.valid);
+                      &ProtocolEvents::GetattrEnd, id, current.attr.valid);
   // The frame's result is its End's status.
-  return scope.Finish([&]() -> absl::StatusOr<cache::CachedAttr> {
+  return scope.Finish([&]() -> absl::StatusOr<cache::ReplyAttr> {
     // A held fill (step 23.8), served from its statx whatever the row says,
     // for an attribute reply (the type checks of an open, an opendir or a
     // readlink need no fresh access time).
@@ -586,17 +630,17 @@ absl::StatusOr<cache::CachedAttr> DirCacheFS::FreshAttr(
       RETURN_IF_ERROR(stop_if_interrupted());
       struct statx stx{};
       RETURN_IF_ERROR(backing::FillHeldAttrs(ctx_, id, *held, &stx));
-      ASSIGN_OR_RETURN(attr, RequireAttr(id));
-      return cache::WithStatx(attr, stx);
+      ASSIGN_OR_RETURN(cache::CachedAttr row, RequireAttr(id));
+      return WithStatxLogged(id, row, stx);
     }
-    if (attr.valid) return attr;
+    if (current.attr.valid) return current;
     RETURN_IF_ERROR(stop_if_interrupted());
     struct statx stx{};
     RETURN_IF_ERROR(RefreshAttrsOf(id, &stx));
     // The row itself (fuse_gen, identity) may have changed meanwhile, e.g.
     // an invalidation by the open's identity check: re-read it.
-    ASSIGN_OR_RETURN(attr, RequireAttr(id));
-    return cache::WithStatx(attr, stx);
+    ASSIGN_OR_RETURN(cache::CachedAttr row, RequireAttr(id));
+    return WithStatxLogged(id, row, stx);
   }());
 }
 
@@ -814,16 +858,16 @@ absl::StatusOr<backing::NewChild> DirCacheFS::CreateChild(
 absl::Status DirCacheFS::Getattr(FuseRequest &req, fuse_ino_t ino,
                                  fuse_file_info *fi) {
   if (InodeId id = static_cast<InodeId>(ino); removed_.contains(id)) {
-    ASSIGN_OR_RETURN(cache::CachedAttr attr, RequireAttrOrRemoved(id));
-    return req.ReplyAttr(attr.st, AttrTimeoutFor(id));
+    ASSIGN_OR_RETURN(cache::ReplyAttr reply, RequireAttrOrRemoved(id));
+    ASSIGN_OR_RETURN(struct stat st, cache::StatOf(reply));
+    return req.ReplyAttr(st, ReplyTimeoutFor(id, reply));
   }
   // An interruption point before the refresh, if one is needed
   // (formal/dcfs.tla's Interrupt at GA_stat).
   ASSIGN_OR_RETURN(fuse_entry_param entry,
                    EntryFor(static_cast<InodeId>(ino),
                             InterruptionPoint("a getattr's refresh")));
-  return req.ReplyAttr(entry.attr,
-                       AttrTimeoutFor(static_cast<InodeId>(entry.ino)));
+  return req.ReplyAttr(entry.attr, absl::Seconds(entry.attr_timeout));
 }
 
 namespace {
@@ -838,7 +882,8 @@ namespace {
 // could make them disagree, which only keeps or clears setgid by the older ids,
 // as the kernel's own check races a chown.
 absl::Status SetCapFsetidOverInode(const FuseRequest &req, int to_set,
-                                   const struct stat &st, Credentials &caller) {
+                                   const cache::StatFields &st,
+                                   Credentials &caller) {
   if ((to_set & FUSE_SET_ATTR_KILL_PRIV) == 0) return absl::OkStatus();
   ASSIGN_OR_RETURN(caller.cap_fsetid_over_inode,
                    req.CallerHasNamespacedCapFsetidOver(st.st_uid, st.st_gid));
@@ -852,7 +897,8 @@ absl::Status SetCapFsetidOverInode(const FuseRequest &req, int to_set,
 // "Caller credentials"). An unverifiable caller and `st` are taken as for
 // SetCapFsetidOverInode.
 absl::Status SetCapFsetidForChown(const FuseRequest &req, int to_set,
-                                  const struct stat &st, Credentials &caller) {
+                                  const cache::StatFields &st,
+                                  Credentials &caller) {
   if (!backing::RunsAChown(to_set)) return absl::OkStatus();
   ASSIGN_OR_RETURN(caller.cap_fsetid_for_chown, req.CallerHasCapFsetid());
   if (caller.cap_fsetid_for_chown) return absl::OkStatus();
@@ -912,13 +958,14 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
     // or in the record (whose every read goes to the descriptor), so there
     // is nothing to mark unknown or record, and a crash loses nothing that
     // could be stale (the record is in memory only).
-    ASSIGN_OR_RETURN(cache::CachedAttr before, RequireAttrOrRemoved(id));
-    RETURN_IF_ERROR(SetCapFsetidOverInode(req, to_set, before.st, caller));
-    RETURN_IF_ERROR(SetCapFsetidForChown(req, to_set, before.st, caller));
+    ASSIGN_OR_RETURN(cache::ReplyAttr before, RequireAttrOrRemoved(id));
+    RETURN_IF_ERROR(SetCapFsetidOverInode(req, to_set, before.attr.st, caller));
+    RETURN_IF_ERROR(SetCapFsetidForChown(req, to_set, before.attr.st, caller));
     BackingCall("SetAttrFd");
     RETURN_IF_ERROR(backing::SetAttrFd(caller, it->second.fd, *attr, to_set));
-    ASSIGN_OR_RETURN(cache::CachedAttr fresh, RequireAttrOrRemoved(id));
-    return req.ReplyAttr(fresh.st, AttrTimeoutFor(id));
+    ASSIGN_OR_RETURN(cache::ReplyAttr fresh, RequireAttrOrRemoved(id));
+    ASSIGN_OR_RETURN(struct stat st, cache::StatOf(fresh));
+    return req.ReplyAttr(st, ReplyTimeoutFor(id, fresh));
   }
 
   // Confirm this nodeid still has a row before changing anything (a
@@ -985,8 +1032,7 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
   LogPhase3Failure("Setattr", backing::RefreshAttrs(ctx_, id, &stx));
   ResolveSideEffectXattrs(id, side_effects, OpenFdOf(id), "Setattr");
   ASSIGN_OR_RETURN(fuse_entry_param entry, EntryAfterPhase2(id, stx));
-  return req.ReplyAttr(entry.attr,
-                       AttrTimeoutFor(static_cast<InodeId>(entry.ino)));
+  return req.ReplyAttr(entry.attr, absl::Seconds(entry.attr_timeout));
 }
 
 absl::Status DirCacheFS::Lookup(FuseRequest &req, fuse_ino_t parent_ino,
@@ -1116,15 +1162,21 @@ void DirCacheFS::ReconcileWritten(std::span<const InodeId> ids) {
     }
     // What a store through a mapping changes: the size (not past EOF, but
     // the file may have been truncated or written before the last close),
-    // the blocks it allocates, mtime and ctime.
+    // the blocks it allocates, mtime and ctime. The times are the fields'.
     if (fresh.has_value() && cached->valid) {
-      const struct stat &st = cached->st;
-      if (static_cast<uint64_t>(st.st_size) == fresh->stx_size &&
-          static_cast<uint64_t>(st.st_blocks) == fresh->stx_blocks &&
-          st.st_mtim.tv_sec == fresh->stx_mtime.tv_sec &&
-          st.st_mtim.tv_nsec == static_cast<long>(fresh->stx_mtime.tv_nsec) &&
-          st.st_ctim.tv_sec == fresh->stx_ctime.tv_sec &&
-          st.st_ctim.tv_nsec == static_cast<long>(fresh->stx_ctime.tv_nsec)) {
+      // A statx time that is no time is no answer, as the failed statx
+      // above is: the row goes unknown below, nothing of it cached.
+      std::optional<cache::StatxTimeSet> times = cache::StatxTimes(*fresh);
+      if (!times.has_value()) {
+        // Logged as every reply path's is.
+        LogBadTimes(id, cache::WithStatx(*cached, *fresh));
+        fresh = std::nullopt;
+      } else if (static_cast<uint64_t>(cached->st.st_size) == fresh->stx_size &&
+                 static_cast<uint64_t>(cached->st.st_blocks) ==
+                     fresh->stx_blocks &&
+                 cached->times.has_value() &&
+                 cached->times->mtime == times->mtime &&
+                 cached->times->ctime == times->ctime) {
         continue;
       }
     }
@@ -1173,6 +1225,7 @@ void DirCacheFS::Forget(FuseRequest &req, fuse_ino_t ino, uint64_t nlookup) {
     removed_.erase(id);
     const InodeId ids[] = {id};
     ReconcileWritten(ids);
+    bad_time_warned_.erase(id);
   }
   NoteLifetime(id, events::LifetimeStep::kForgot, nlookup);
   // forget/forget_multi have no error reply: fuse_reply_none is the only
@@ -1185,14 +1238,17 @@ void DirCacheFS::ForgetMulti(FuseRequest &req,
   // The batch's written files are reconciled together: one phase 1 for
   // all that need one (see ReconcileWritten).
   std::vector<InodeId> forgotten;
+  std::vector<InodeId> dropped;
   for (const fuse_forget_data &forget : forgets) {
     InodeId id = static_cast<InodeId>(forget.ino);
     if (DropLookups(lookups_, id, forget.nlookup)) {
       removed_.erase(id);
+      dropped.push_back(id);
       if (written_.contains(id)) forgotten.push_back(id);
     }
   }
   ReconcileWritten(forgotten);
+  for (InodeId id : dropped) bad_time_warned_.erase(id);
   for (const fuse_forget_data &forget : forgets) {
     NoteLifetime(static_cast<InodeId>(forget.ino),
                  events::LifetimeStep::kForgotInBatch, forget.nlookup);
@@ -1218,9 +1274,11 @@ absl::Status DirCacheFS::Readlink(FuseRequest &req, fuse_ino_t ino) {
 
   // Not cached yet. Confirm this really is a symlink (rather than, say, a
   // caller racing a stale nodeid) before reading the backing filesystem.
-  ASSIGN_OR_RETURN(cache::CachedAttr attr, RequireAttr(id));
-  ASSIGN_OR_RETURN(attr, FreshAttr(id, attr));
-  RET_CHECK(S_ISLNK(attr.st.st_mode)) << "Readlink on non-symlink inode " << id;
+  ASSIGN_OR_RETURN(cache::CachedAttr row, RequireAttr(id));
+  ASSIGN_OR_RETURN(cache::ReplyAttr reply,
+                   FreshAttr(id, cache::ReplyAttr{.attr = row}));
+  RET_CHECK(S_ISLNK(reply.attr.st.st_mode))
+      << "Readlink on non-symlink inode " << id;
 
   const cache::FillSnapshot snapshot = cache::BeginFill(ctx_);
   ASSIGN_OR_RETURN(std::string real_target, backing::ReadSymlink(ctx_, id));
@@ -1238,9 +1296,10 @@ absl::Status DirCacheFS::Mknod(FuseRequest &req, fuse_ino_t parent_ino,
       CreateChild(parent, name, [&](const FileDescriptor &parent_fd) {
         return backing::MknodAt(ctx_, caller, parent_fd, name, mode, rdev);
       }));
-  // The object exists: a refresh that fails falls back to the row's last
+  // The object exists: a refresh that fails falls back to its probe's
   // attributes rather than failing the create (see CreatedButNotCompleted).
-  ASSIGN_OR_RETURN(fuse_entry_param entry, EntryAfterPhase2(child.id));
+  ASSIGN_OR_RETURN(fuse_entry_param entry,
+                   EntryAfterPhase2(child.id, /*fetched=*/{}, child.stx));
   return ReplyEntry(req, entry);
 }
 
@@ -1254,9 +1313,10 @@ absl::Status DirCacheFS::Mkdir(FuseRequest &req, fuse_ino_t parent_ino,
       CreateChild(parent, name, [&](const FileDescriptor &parent_fd) {
         return backing::MkdirAt(ctx_, caller, parent_fd, name, mode);
       }));
-  // The object exists: a refresh that fails falls back to the row's last
+  // The object exists: a refresh that fails falls back to its probe's
   // attributes rather than failing the create (see CreatedButNotCompleted).
-  ASSIGN_OR_RETURN(fuse_entry_param entry, EntryAfterPhase2(child.id));
+  ASSIGN_OR_RETURN(fuse_entry_param entry,
+                   EntryAfterPhase2(child.id, /*fetched=*/{}, child.stx));
   return ReplyEntry(req, entry);
 }
 
@@ -1378,9 +1438,10 @@ absl::Status DirCacheFS::Symlink(FuseRequest &req, std::string_view link,
       CreateChild(parent, name, [&](const FileDescriptor &parent_fd) {
         return backing::SymlinkAt(ctx_, caller, parent_fd, name, link);
       }));
-  // The object exists: a refresh that fails falls back to the row's last
+  // The object exists: a refresh that fails falls back to its probe's
   // attributes rather than failing the create (see CreatedButNotCompleted).
-  ASSIGN_OR_RETURN(fuse_entry_param entry, EntryAfterPhase2(child.id));
+  ASSIGN_OR_RETURN(fuse_entry_param entry,
+                   EntryAfterPhase2(child.id, /*fetched=*/{}, child.stx));
   return ReplyEntry(req, entry);
 }
 
@@ -1664,13 +1725,13 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
   }
   // Phase 3: the object's row back under its nodeid, the name linked to
   // it, the row dirty (RecordRelinked). The link exists: from here on a
-  // failure is logged, never replied (audit-races F7), and there is no
-  // interruption point.
-  const cache::CachedAttr row = removed->second.row;
+  // failure is logged, never replied (audit-races F7), save one interim
+  // exception (row F1358, below: a row with no times whose RecordRelinked
+  // failed), and there is no interruption point.
+  cache::CachedAttr row = removed->second.row;
   absl::StatusOr<struct statx> relinked = backing::RecordRelinked(
       ctx_, mutation, src, row.fuse_gen, fd, newparent, newname);
   mutation.End();
-  LogPhase3Failure("Link", relinked.status());
   // The object has a row again (or, if recording it failed, none: the
   // record still answers for it until the last FORGET).
   if (relinked.ok()) {
@@ -1678,12 +1739,27 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
     tmpfiles_.erase(src);
   }
   LogPhase3Failure("Link", backing::RefreshAttrs(ctx_, newparent));
+  // What the relink's statx read (its probe), or the row's last known
+  // attributes when it read nothing usable: a failed RecordRelinked answers
+  // from the row with no timeout, rather than failing a link that happened. A
+  // statx time that is no time is replied as reported, with no timeout. A
+  // row with no times (inserted from a statx whose times were not times)
+  // has nothing to reply when RecordRelinked failed (its statx, its read of
+  // newparent's row, its probe or its transaction): for now that error is
+  // returned (not logged here; the caller replies it), never a stand-in
+  // time. That is interim: row F1358 replies the raw times, uncached
+  // (design.md, runtime invariant checks).
+  if (!relinked.ok() && !row.times.has_value()) return relinked.status();
+  LogPhase3Failure("Link", relinked.status());
+  cache::ReplyAttr adopted = relinked.ok()
+                                 ? WithStatxLogged(src, row, *relinked)
+                                 : cache::ReplyAttr{.attr = row};
   fuse_entry_param entry{};
   entry.ino = static_cast<fuse_ino_t>(src);
   entry.generation = row.fuse_gen;
-  entry.attr = relinked.ok() ? cache::WithStatx(row, *relinked).st : row.st;
+  ASSIGN_OR_RETURN(entry.attr, cache::StatOf(adopted));
   entry.attr_timeout =
-      relinked.ok() ? absl::ToDoubleSeconds(AttrTimeoutFor(src)) : 0;
+      relinked.ok() ? absl::ToDoubleSeconds(ReplyTimeoutFor(src, adopted)) : 0;
   entry.entry_timeout = absl::ToDoubleSeconds(opts_.entry_timeout);
   return ReplyEntry(req, entry);
 }
@@ -1741,7 +1817,10 @@ absl::Status DirCacheFS::Link(FuseRequest &req, fuse_ino_t ino,
 
   // Phase 3: record the new dentry and the bumped nlink together. The link
   // exists: failures from here on are logged, never replied
-  // (audit-races F7). An unnamed file (Tmpfile) has its first name now.
+  // (audit-races F7), save one interim exception (row F1358): when no read
+  // of src's attributes succeeds and its row has no times, EntryAfterPhase2
+  // returns the read's error. An unnamed file (Tmpfile) has its first name
+  // now.
   tmpfiles_.erase(src);
   LogPhase3Failure(
       "Link",
@@ -1823,11 +1902,12 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
   // this same call against the now-invalidated row -- which must come
   // back ESTALE again, not ENOENT. A removed object (step 23.2) is
   // answered by its record (reopened through its descriptor below).
-  ASSIGN_OR_RETURN(cache::CachedAttr attr, RequireAttrOrRemoved(id));
-  ASSIGN_OR_RETURN(attr, FreshAttr(id, attr));
+  ASSIGN_OR_RETURN(cache::ReplyAttr reply, RequireAttrOrRemoved(id));
+  ASSIGN_OR_RETURN(reply, FreshAttr(id, reply));
   // The kernel calls opendir(), not open(), on a directory, so this would
   // only trip on a row that changed type out from under a stale nodeid.
-  RET_CHECK(!S_ISDIR(attr.st.st_mode)) << "Open on directory inode " << id;
+  RET_CHECK(!S_ISDIR(reply.attr.st.st_mode))
+      << "Open on directory inode " << id;
   // See Init()'s comment: FUSE_CAP_ATOMIC_O_TRUNC is deliberately not
   // granted, so the kernel strips O_TRUNC from the OPEN and truncates with
   // its own SETATTR(size=0) right after it, instead of folding the
@@ -2381,12 +2461,12 @@ absl::Status DirCacheFS::Opendir(FuseRequest &req, fuse_ino_t ino,
   // A removed directory can still be opened (by a process whose working
   // directory it was); the kernel itself then answers its reads with
   // ENOENT, as for any removed directory.
-  ASSIGN_OR_RETURN(cache::CachedAttr attr, RequireAttrOrRemoved(id));
+  ASSIGN_OR_RETURN(cache::ReplyAttr reply, RequireAttrOrRemoved(id));
   // An interruption point before a refresh, if one is needed
   // (formal/dcfs.tla's Interrupt at GA_stat).
-  ASSIGN_OR_RETURN(attr, FreshAttr(id, attr, /*reply=*/false,
-                                   InterruptionPoint("an opendir's refresh")));
-  if (!S_ISDIR(attr.st.st_mode)) return req.ReplyErrno(ENOTDIR);
+  ASSIGN_OR_RETURN(reply, FreshAttr(id, reply, /*reply=*/false,
+                                    InterruptionPoint("an opendir's refresh")));
+  if (!S_ISDIR(reply.attr.st.st_mode)) return req.ReplyErrno(ENOTDIR);
   return req.ReplyOpen(fi);
 }
 
@@ -2998,8 +3078,9 @@ absl::Status DirCacheFS::Create(FuseRequest &req, fuse_ino_t parent_ino,
   }
   // After the BackingFile exists, so a writable create's still-unknown
   // attributes are served from its fd (RefreshAttrsOf), not a reopen; a
-  // refresh that fails falls back to the row's last attributes.
-  absl::StatusOr<fuse_entry_param> entry = EntryAfterPhase2(child.id);
+  // refresh that fails falls back to the probe's attributes.
+  absl::StatusOr<fuse_entry_param> entry =
+      EntryAfterPhase2(child.id, /*fetched=*/{}, child.stx);
   if (!entry.ok()) {
     undo();
     return CreatedButNotCompleted(parent, name, entry.status());

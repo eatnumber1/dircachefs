@@ -21,8 +21,7 @@
 EXTENDS MC
 
 HeldFillMarkNoTouch(r, ok) ==
-    /\ Commit([dbCur EXCEPT !.fValid = ok,
-                            !.fAttr = IF ok THEN r.rdVer ELSE 0,
-                            !.fDirty = AtimeDirty(dbCur)], FALSE)
+    /\ Commit([FAttrs(dbCur, r, ok) EXCEPT !.fDirty = AtimeDirty(dbCur)],
+              FALSE)
     /\ fm' = [fm EXCEPT !.held = @ - r.frel, !.lost = FALSE]
 =============================================================================

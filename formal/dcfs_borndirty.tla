@@ -70,8 +70,9 @@ FCSys(p) ==
 \* RecordNewChild's snapshot and probe (one step, as ResolveProbe).
 FCProbe(p) ==
     /\ At(p, "FC_probe")
-    /\ AfterSyscall(p, [ps[p] EXCEPT !.pc = "FC_rec", !.fsnap = fm.seq,
-                                     !.rdVer = bCur.f])
+    /\ \E bad \in BadTimeChoices :
+         AfterSyscall(p, [ps[p] EXCEPT !.pc = "FC_rec", !.fsnap = fm.seq,
+                                       !.rdVer = bCur.f, !.rdBad = bad])
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
 
@@ -86,10 +87,10 @@ BornHere(r) == ~dbCur.fRow
 FCRec(p) ==
     /\ At(p, "FC_rec")
     /\ LET r == ps[p]
-           ok == CanFillF(r.fsnap)
-           row == [dbCur EXCEPT !.fRow = TRUE, !.fValid = ok,
-                                !.fAttr = IF ok THEN r.rdVer ELSE 0,
-                                !.fDent = IF Owns(r) THEN "present" ELSE @]
+           ok == CanFillF(r.fsnap) /\ TimeRecordable(r)
+           row == [FAttrs(dbCur, r, ok)
+                       EXCEPT !.fRow = TRUE,
+                              !.fDent = IF Owns(r) THEN "present" ELSE @]
        IN IF Phase3Split
           THEN /\ Commit(row, FALSE)
                /\ Then(p, [r EXCEPT !.pc = "FC_mark",
@@ -135,10 +136,12 @@ FCFail(p) ==
 
 \* The lookup of F's name: the fill snapshot and the probe (one step), ...
 FLookupFrom(p, r) ==
-    /\ ps' = [ps EXCEPT ![p] = [r EXCEPT !.pc = "FL_commit", !.snap = seq,
-                                         !.fsnap = fm.seq,
-                                         !.rdLink = bCur.fn,
-                                         !.rdVer = bCur.f]]
+    /\ \E bad \in BadTimeChoices :
+         ps' = [ps EXCEPT ![p] = [r EXCEPT !.pc = "FL_commit", !.snap = seq,
+                                           !.fsnap = fm.seq,
+                                           !.rdLink = bCur.fn,
+                                           !.rdVer = bCur.f,
+                                           !.rdBad = bad]]
     /\ UNCHANGED running
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
@@ -152,7 +155,8 @@ FLCommit(p) ==
     /\ At(p, "FL_commit")
     /\ LET r == ps[p]
            dirOk == CanFill(r.snap)
-           filled == ChildFilled(dirOk, CanFillF(r.fsnap))
+           filled == ChildFilled(dirOk,
+                                 CanFillF(r.fsnap) /\ TimeRecordable(r))
            held == filled /\ fm.held > 0
            mark == IF FillMarks(~dbCur.fRow, dirOk) THEN "mut"
                    ELSE IF held THEN AtimeDirty(dbCur) ELSE dbCur.fDirty
@@ -161,12 +165,11 @@ FLCommit(p) ==
                                           FALSE)
                      ELSE UnchangedDB
                   /\ UNCHANGED fm
-             ELSE /\ Commit([dbCur EXCEPT !.fRow = TRUE, !.fValid = filled,
-                                          !.fAttr = IF filled THEN r.rdVer
-                                                    ELSE 0,
-                                          !.fDirty = mark,
-                                          !.fDent = IF dirOk THEN "present"
-                                                    ELSE @], FALSE)
+             ELSE /\ Commit([FAttrs(dbCur, r, filled)
+                                 EXCEPT !.fRow = TRUE,
+                                        !.fDirty = mark,
+                                        !.fDent = IF dirOk THEN "present"
+                                                  ELSE @], FALSE)
                   /\ fm' = [fm EXCEPT !.seq = IF held THEN @ + 1 ELSE @,
                                       !.lost = IF filled THEN FALSE ELSE @]
           /\ FReply(p, r)

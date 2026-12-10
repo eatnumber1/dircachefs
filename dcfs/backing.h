@@ -109,7 +109,10 @@ absl::StatusOr<uint64_t> ReadGeneration(const FileDescriptor &opath_fd,
 // would record it). A directory whose mtime or ctime changed additionally
 // loses its negative dentries and is marked incomplete, so the next lookup
 // or readdir relists it; any object whose ctime changed has its cached
-// xattrs marked unknown. Issues no syscall of its own; a no-op when
+// xattrs marked unknown. A time of `fresh` that is no time (a nanosecond
+// field of a second or more) differs and is named alone, as "not a time",
+// the atime included; the row is then left unknown, not adopted. Issues no
+// syscall of its own; a no-op when
 // `cached` is not valid, or when a mutation of `id` may explain the
 // difference (!cache::CanFill(ctx, snapshot, id), `snapshot` taken before
 // `cached` was read).

@@ -42,8 +42,7 @@ RD(p) == At(p, "RD") /\ RDFrom(p, ps[p])
 RDPFill(p) ==
     /\ At(p, "RDP_fill")
     /\ IF CanFill(ps[p].snap)
-       THEN Commit([dbCur EXCEPT !.attrValid = TRUE, !.attr = ps[p].rdVer],
-                   FALSE)
+       THEN Commit(DFillRow(ps[p]), FALSE)
        ELSE UnchangedDB
     /\ IF BugReaddirplusUnlocked THEN Serve(ListRes(Listing(dbCur)))
        ELSE NoServe
@@ -69,7 +68,9 @@ GAFrom(p, r) ==
 \* A statx of D (the label says for which request step).
 Stat(p, label, next) ==
     /\ At(p, label)
-    /\ AfterSyscall(p, [ps[p] EXCEPT !.pc = next, !.rdVer = bCur.ver])
+    /\ \E bad \in BadTimeChoices :
+         AfterSyscall(p, [ps[p] EXCEPT !.pc = next, !.rdVer = bCur.ver,
+                                       !.rdBad = bad])
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
 
@@ -79,8 +80,7 @@ Stat(p, label, next) ==
 FillAttrsAndReply(p, label) ==
     /\ At(p, label)
     /\ IF CanFill(ps[p].snap)
-       THEN Commit([dbCur EXCEPT !.attrValid = TRUE, !.attr = ps[p].rdVer],
-                   FALSE)
+       THEN Commit(DFillRow(ps[p]), FALSE)
        ELSE UnchangedDB
     /\ Reply(p, ps[p], IF ps[p].kind = "getattr"
                 THEN Rep("ok", {AttrRes(ps[p].rdVer)}) ELSE Rep("ok", {}))

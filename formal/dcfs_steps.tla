@@ -469,11 +469,13 @@ StopFlag ==
 \* that spinup.tla's InitWith can start from a cache filled from it.)
 NewDB(b) ==
     [dent |-> [n \in Names |-> NoRow], complete |-> FALSE,
-     epoch |-> 0, attrValid |-> FALSE, attr |-> 0, dirty |-> FALSE,
+     epoch |-> 0, attrValid |-> FALSE, attr |-> 0, attrBad |-> FALSE,
+     dirty |-> FALSE,
      clean |-> FALSE, fRow |-> FInitExists, fDent |-> "unknown",
-     fValid |-> FALSE, fAttr |-> 0, fDirty |-> "no",
+     fValid |-> FALSE, fAttr |-> 0, fattrBad |-> FALSE, fDirty |-> "no",
      fWritten |-> FALSE,
-     eattrValid |-> FALSE, eattr |-> 0, edirty |-> FALSE]
+     eattrValid |-> FALSE, eattr |-> 0, eattrBad |-> FALSE,
+     edirty |-> FALSE]
 
 \* The first state, with the database DB(b) for the backing filesystem's b.
 InitWith(DB(_)) ==

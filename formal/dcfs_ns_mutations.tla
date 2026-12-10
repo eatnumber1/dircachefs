@@ -356,8 +356,7 @@ RFill(p) ==
     /\ LET r == ps[p] IN
        IF Cross(r)
        THEN /\ IF CanFill(r.snap)
-               THEN Commit([dbCur EXCEPT !.attrValid = TRUE, !.attr = r.rdVer],
-                           FALSE)
+               THEN Commit(DFillRow(r), FALSE)
                ELSE UnchangedDB
             /\ Syscall(p, [r EXCEPT !.pc = "RE_stat", !.snap = ge.seq])
             /\ UnchangedBacking /\ UnchangedGuards
@@ -366,7 +365,9 @@ RFill(p) ==
 \* A statx of E.
 REStat(p) ==
     /\ At(p, "RE_stat")
-    /\ AfterSyscall(p, [ps[p] EXCEPT !.pc = "RE_fill", !.rdVer = bCur.ever])
+    /\ \E bad \in BadTimeChoices :
+         AfterSyscall(p, [ps[p] EXCEPT !.pc = "RE_fill", !.rdVer = bCur.ever,
+                                       !.rdBad = bad])
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
 \* backing::FillAttrs(E) if CanFillE (known_bugs/rename_e_fill_unguarded
@@ -375,8 +376,7 @@ EFillAllowed(s) == CanFillE(s)
 REFill(p) ==
     /\ At(p, "RE_fill")
     /\ IF EFillAllowed(ps[p].snap)
-       THEN Commit([dbCur EXCEPT !.eattrValid = TRUE, !.eattr = ps[p].rdVer],
-                   FALSE)
+       THEN Commit(EFillRow(ps[p]), FALSE)
        ELSE UnchangedDB
     /\ Reply(p, ps[p], Rep("ok", {}))
     /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED <<servedWrong, stamp>>

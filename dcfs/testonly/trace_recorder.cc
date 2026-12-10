@@ -1178,7 +1178,7 @@ void TraceRecorder::ListChecked(Context &ctx, Ino dir, bool complete) {
   After(ctx);
 }
 
-void TraceRecorder::AttrsStatted(Context &ctx, Ino id) {
+void TraceRecorder::AttrsStatted(Context &ctx, Ino id, bool bad) {
   Enter("AttrsStatted");
   CHECK(!frames_.empty() && frames_.back().kind == Frame::Kind::kRefresh &&
         frames_.back().id == id);
@@ -1187,7 +1187,7 @@ void TraceRecorder::AttrsStatted(Context &ctx, Ino id) {
     if (req == nullptr) {
       Unexplained(ctx, id, "a refresh outside a request");
     } else {
-      Emit(ctx, id, req, "stat");
+      Emit(ctx, id, req, "stat", bad ? ",\"bad\":true" : ",\"bad\":false");
     }
   }
   After(ctx);
@@ -1259,12 +1259,13 @@ void TraceRecorder::ParentRecorded(Context &ctx, Ino dir, Ino parent,
   After(ctx);
 }
 
-void TraceRecorder::RootRecorded(Context &ctx) {
+void TraceRecorder::RootRecorded(Context &ctx, bool filled) {
   Enter("RootRecorded");
-  // UpsertRoot records the root's attributes unconditionally, at startup,
-  // with nothing in flight.
+  // UpsertRoot records the root's attributes at startup, with nothing in
+  // flight, unless its statx had a time that is no time.
   if (Traced(cache::kRootInode)) {
-    Emit(ctx, cache::kRootInode, nullptr, "child_fill", ",\"filled\":true");
+    Emit(ctx, cache::kRootInode, nullptr, "child_fill",
+         filled ? ",\"filled\":true" : ",\"filled\":false");
   }
   After(ctx);
 }

@@ -67,6 +67,7 @@
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/time_convert.h"
 #include "fuse_lowlevel.h"
 
 namespace dcfs::backing {
@@ -521,7 +522,9 @@ absl::Status FillAttrs(Context &ctx, cache::FillSnapshot snapshot, InodeId id,
                  "mutation of it";
       return absl::OkStatus();
     }
-    recorded = true;
+    // A statx whose times are not times leaves the row unknown (UpdateAttr):
+    // the same outcome as a fill that could not record.
+    recorded = cache::StatxTimesAreTimes(stx);
     return WriteAttrs(ctx, id, stx);
   }));
   // Model: the fill that ends a getattr, readdirplus or mutation.
@@ -544,6 +547,15 @@ events::Probe ProbeOf(const struct statx &stx) {
 
 std::string FormatTime(int64_t sec, uint32_t nsec) {
   return absl::StrFormat("%d.%09u", sec, nsec);
+}
+
+// The (seconds, nanoseconds) form, for an absl::Time: a time from
+// FromTimespec is finite and at most a nanosecond fine, so ToTimespec
+// neither saturates nor rounds. Not an overload of FormatTime: a call with
+// an absl::Time would find absl::FormatTime by argument-dependent lookup.
+std::string FormatTimeOf(absl::Time time) {
+  struct timespec ts = absl::ToTimespec(time);
+  return FormatTime(ts.tv_sec, static_cast<uint32_t>(ts.tv_nsec));
 }
 
 // All xattrs of the object `fd` (any fd, including O_PATH on a symlink or
@@ -845,8 +857,9 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
         cache::UpsertRoot(ctx, handle, probe.stx, probe.identity.backing_gen));
     return cache::EnsureDirectory(ctx, cache::kRootInode);
   }));
-  // Model: a whole getattr fill of the root (nothing is in flight yet).
-  ctx.events->RootRecorded(ctx);
+  // Model: a whole getattr fill of the root (nothing is in flight yet); a
+  // statx whose times are not times leaves the root's attributes unknown.
+  ctx.events->RootRecorded(ctx, cache::StatxTimesAreTimes(probe.stx));
   // The access-time rule reads mirror (step 23.3): the source mount's.
   BackingCall(ctx, "fstatvfs");
   ASSIGN_OR_RETURN(struct statvfs vfs, Fstatvfs(source_fd));
@@ -893,17 +906,17 @@ absl::StatusOr<uint64_t> ReadGeneration(const FileDescriptor &opath_fd,
 absl::Status ReconcileAttrs(Context &ctx, cache::FillSnapshot snapshot,
                             InodeId id, const cache::CachedAttr &cached,
                             const struct statx &fresh) {
-  // Out-of-band change detection, only where it is free. dcfs requires
-  // exclusive access to the backing trees and does not look for changes
-  // made behind its back (no fanotify, no revalidation). But whenever it
-  // already holds a fresh statx of an object anyway -- VerifyBackingIdentity
-  // on every handle open (OpenNode), and PopulateDirectory probing each
-  // child -- it compares that against the cached attributes and, if they
-  // disagree, logs it and adopts the fresh ones. No syscall is ever added
-  // for this: a code path without a statx already in hand (OpenRoot, cache
-  // hits, ...) detects nothing, and atime/blocks are deliberately not
-  // compared (reads and delayed allocation change those legitimately).
-  if (!cached.valid) return absl::OkStatus();
+  // Out-of-band change detection, only where it is free: dcfs requires
+  // exclusive access to the backing trees, but whenever it holds a fresh
+  // statx anyway (VerifyBackingIdentity on every handle open,
+  // PopulateDirectory probing each child), it compares it with the cached
+  // attributes and, if they disagree, logs it and adopts the fresh ones; a
+  // statx whose times are not all times leaves them unknown (UpdateAttr).
+  // No syscall is added for this: a path without a statx in hand (OpenRoot,
+  // cache hits) detects nothing, and atime/blocks are not compared (reads
+  // and delayed allocation change those legitimately). A valid row has its
+  // times (TriState), so `cached.times` is empty only in an invalid row.
+  if (!cached.valid || !cached.times.has_value()) return absl::OkStatus();
   // A mutation of `id` since `cached` was read (or still in flight) is not
   // an out-of-band change, and `fresh` may predate it: nothing to learn.
   if (!cache::CanFill(ctx, snapshot, id)) return absl::OkStatus();
@@ -913,7 +926,7 @@ absl::Status ReconcileAttrs(Context &ctx, cache::FillSnapshot snapshot,
     if ((fresh.stx_mask & mask) != mask || !differs) return;
     diffs.push_back(absl::StrCat(field, " ", from, " -> ", to));
   };
-  const struct stat &st = cached.st;
+  const cache::StatFields &st = cached.st;
   check(STATX_TYPE | STATX_MODE, "mode", st.st_mode != fresh.stx_mode,
         absl::StrFormat("0%o", st.st_mode),
         absl::StrFormat("0%o", fresh.stx_mode));
@@ -925,32 +938,58 @@ absl::Status ReconcileAttrs(Context &ctx, cache::FillSnapshot snapshot,
         absl::StrCat(st.st_nlink), absl::StrCat(fresh.stx_nlink));
   check(STATX_SIZE, "size", static_cast<uint64_t>(st.st_size) != fresh.stx_size,
         absl::StrCat(st.st_size), absl::StrCat(fresh.stx_size));
-  const bool mtime_differs =
-      (fresh.stx_mask & STATX_MTIME) != 0 &&
-      (st.st_mtim.tv_sec != fresh.stx_mtime.tv_sec ||
-       st.st_mtim.tv_nsec != static_cast<long>(fresh.stx_mtime.tv_nsec));
-  const bool ctime_differs =
-      (fresh.stx_mask & STATX_CTIME) != 0 &&
-      (st.st_ctim.tv_sec != fresh.stx_ctime.tv_sec ||
-       st.st_ctim.tv_nsec != static_cast<long>(fresh.stx_ctime.tv_nsec));
-  check(STATX_MTIME, "mtime", mtime_differs,
-        FormatTime(st.st_mtim.tv_sec, st.st_mtim.tv_nsec),
-        FormatTime(fresh.stx_mtime.tv_sec, fresh.stx_mtime.tv_nsec));
-  check(STATX_CTIME, "ctime", ctime_differs,
-        FormatTime(st.st_ctim.tv_sec, st.st_ctim.tv_nsec),
-        FormatTime(fresh.stx_ctime.tv_sec, fresh.stx_ctime.tv_nsec));
+  // The times are the fields', each judged on its own. A field that is no
+  // time has nothing to compare and differs from any row, as SameAttrs
+  // says, so a directory whose mtime or ctime is no time is relisted; the
+  // fields that are times are compared as usual and named only if they
+  // differ.
+  cache::RawTimes raw = cache::RawTimesOf(fresh);
+  auto time_differs = [&](unsigned int mask, std::string_view field,
+                          absl::Time cached_time,
+                          const struct timespec &raw_time) {
+    absl::StatusOr<absl::Time> fresh_time = FromTimespec(raw_time);
+    if (!fresh_time.ok()) {
+      bool differs = (fresh.stx_mask & mask) != 0;
+      check(mask, field, differs, FormatTimeOf(cached_time),
+            absl::StrCat("not a time (", fresh_time.status().ToString(), ": ",
+                         FormatTime(raw_time.tv_sec,
+                                    static_cast<uint32_t>(raw_time.tv_nsec)),
+                         ")"));
+      return differs;
+    }
+    bool differs = (fresh.stx_mask & mask) != 0 && cached_time != *fresh_time;
+    check(mask, field, differs, FormatTimeOf(cached_time),
+          FormatTimeOf(*fresh_time));
+    return differs;
+  };
+  bool mtime_differs =
+      time_differs(STATX_MTIME, "mtime", cached.times->mtime, raw.mtime);
+  bool ctime_differs =
+      time_differs(STATX_CTIME, "ctime", cached.times->ctime, raw.ctime);
+  // The atime is not compared (a read changes it), but one that is no time
+  // is named: such a statx is never cached, so the row is left unknown
+  // below (WriteAttrs) even when every other field agrees.
+  if (!FromTimespec(raw.atime).ok()) {
+    time_differs(STATX_ATIME, "atime", cached.times->atime, raw.atime);
+  }
   if (diffs.empty()) return absl::OkStatus();
 
-  const bool is_dir = S_ISDIR(fresh.stx_mode);
-  const bool relist = is_dir && (mtime_differs || ctime_differs);
+  bool is_dir = S_ISDIR(fresh.stx_mode);
+  bool relist = is_dir && (mtime_differs || ctime_differs);
   LOG(WARNING) << "inode " << id
                << ": out-of-band change on the backing filesystem "
                   "(unsupported): "
-               << absl::StrJoin(diffs, ", ") << "; adopting the new attributes"
+               << absl::StrJoin(diffs, ", ") << "; "
+               << (cache::StatxTimesAreTimes(fresh)
+                       ? "adopting the new attributes"
+                       : "leaving the attributes unknown (a time that is no "
+                         "time is not adopted)")
                << (relist ? ", relisting the directory" : "")
                << (ctime_differs ? ", rereading its xattrs" : "");
-  // The fresh statx is already in hand, so reacting costs no I/O: adopt it,
-  // and mark unknown whatever else the change may have touched unseen.
+  // The fresh statx is already in hand, so reacting costs no I/O: record it
+  // (which adopts it, or, for times that are not all times, leaves the
+  // attributes unknown), and mark unknown whatever else the change may have
+  // touched unseen.
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(WriteAttrs(ctx, id, fresh));
     if (relist) {
@@ -1188,7 +1227,7 @@ absl::Status RefreshAttrs(Context &ctx, InodeId id, struct statx *fetched) {
     const cache::FillSnapshot snapshot = cache::BeginFill(ctx);
     ASSIGN_OR_RETURN(struct statx stx, StatNode(ctx, id));
     // Model: the refresh's statx (GA_stat, ..., R_stat).
-    ctx.events->AttrsStatted(ctx, id);
+    ctx.events->AttrsStatted(ctx, id, !cache::StatxTimesAreTimes(stx));
     if (fetched != nullptr) *fetched = stx;
     return FillAttrs(ctx, snapshot, id, stx);
   }());
@@ -1205,11 +1244,38 @@ absl::Status RefreshAttrsFromFd(Context &ctx, InodeId id,
     BackingCall(ctx, "statx");
     ASSIGN_OR_RETURN(struct statx stx, Statx(fd, "", AT_EMPTY_PATH, kAttrMask));
     // Model: as in RefreshAttrs.
-    ctx.events->AttrsStatted(ctx, id);
+    ctx.events->AttrsStatted(ctx, id, !cache::StatxTimesAreTimes(stx));
     if (fetched != nullptr) *fetched = stx;
     return FillAttrs(ctx, snapshot, id, stx);
   }());
 }
+
+namespace {
+
+// A held fill whose statx failed: what the reads since the last
+// record gave is unknown now, so the attributes are marked unknown and the
+// row stays dirty (atime only) until a sync point, as RefreshAttrsFromFd's
+// failed statx leaves it.
+absl::Status HeldAttrsUnreadable(Context &ctx, InodeId id) {
+  return ctx.db.Transaction([&]() -> absl::Status {
+    absl::Status unknown = cache::MarkAttrsUnknown(ctx, id);
+    if (absl::IsNotFound(unknown)) return absl::OkStatus();
+    RETURN_IF_ERROR(unknown);
+    return cache::MarkAtimeDirty(ctx, id, cache::GuardTouch::kAlways);
+  });
+}
+
+// Whether a held fill of `row` against the statx it just read would record
+// nothing: the row's attributes are current, the inode is not open for
+// writing and not unlinked, and the statx agrees. A statx time that is no
+// time never agrees (cache::SameAttrs): recording it leaves the row unknown.
+bool HeldAttrsUnchanged(const cache::CachedAttr &row, bool open_for_write,
+                        const struct statx &stx) {
+  if (!row.valid || open_for_write || stx.stx_nlink == 0) return false;
+  return cache::SameAttrs(row, stx);
+}
+
+}  // namespace
 
 absl::Status FillHeldAttrs(Context &ctx, InodeId id, const FileDescriptor &fd,
                            struct statx *fetched) {
@@ -1227,19 +1293,11 @@ absl::Status FillHeldAttrs(Context &ctx, InodeId id, const FileDescriptor &fd,
     ctx.events->BackingCall(ctx, "statx", absl::SourceLocation::current());
     absl::StatusOr<struct statx> stx = Statx(fd, "", AT_EMPTY_PATH, kAttrMask);
     if (!stx.ok()) {
-      // What the reads since the last record gave is unknown now: so are
-      // the attributes, and the row stays dirty (atime only) so that a
-      // record of them by another path waits for a sync point.
-      RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-        absl::Status unknown = cache::MarkAttrsUnknown(ctx, id);
-        if (absl::IsNotFound(unknown)) return absl::OkStatus();
-        RETURN_IF_ERROR(unknown);
-        return cache::MarkAtimeDirty(ctx, id, cache::GuardTouch::kAlways);
-      }));
+      RETURN_IF_ERROR(HeldAttrsUnreadable(ctx, id));
       return stx.status();
     }
     // Model: the held fill's statx (FR_stat, FG_stat).
-    ctx.events->AttrsStatted(ctx, id);
+    ctx.events->AttrsStatted(ctx, id, !cache::StatxTimesAreTimes(*stx));
     if (fetched != nullptr) *fetched = *stx;
     // Nothing changed since the last record (the common case: a stat of an
     // open file nobody read since, lsattr's private open): no transaction.
@@ -1251,15 +1309,14 @@ absl::Status FillHeldAttrs(Context &ctx, InodeId id, const FileDescriptor &fd,
     }
     RETURN_IF_ERROR(row.status());
     const bool open_for_write = OpenForWrite(ctx, id);
-    if (row->valid && !open_for_write && stx->stx_nlink != 0 &&
-        cache::SameAttrs(*row, *stx)) {
+    if (HeldAttrsUnchanged(*row, open_for_write, *stx)) {
       ctx.events->AttrsFilled(ctx, id, false);
       return absl::OkStatus();
     }
     bool recorded = false;
     absl::Status committed = ctx.db.Transaction([&]() -> absl::Status {
       if (cache::CanFill(ctx, snapshot, id)) {
-        recorded = true;
+        recorded = cache::StatxTimesAreTimes(*stx);
         RETURN_IF_ERROR(WriteAttrs(ctx, id, *stx));
         return cache::MarkAtimeDirty(ctx, id);
       }
@@ -1722,8 +1779,12 @@ absl::StatusOr<InodeId> RecordChild(Context &ctx, cache::FillSnapshot snapshot,
   const bool child_ok = cache::CanFill(ctx, snapshot, row.id);
   // UpsertInode marks the attributes current; a child that is open for
   // writing keeps them unknown (see WriteAttrs), as does one a mutation
-  // may have changed since the probe.
-  const bool filled = child_ok && !OpenForWrite(ctx, row.id);
+  // may have changed since the probe and one whose statx times are not
+  // times (UpsertInode updates no attribute of a matching row from it, and
+  // gives a row it inserts the statx's other attributes and no times, its
+  // time columns NULL, which it marks unknown).
+  const bool filled = child_ok && !OpenForWrite(ctx, row.id) &&
+                      cache::StatxTimesAreTimes(child.stx);
   if (!filled) {
     RETURN_IF_ERROR(cache::MarkAttrsUnknown(ctx, row.id));
   }
@@ -2032,8 +2093,8 @@ absl::StatusOr<InodeId> ParentOf(
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     ASSIGN_OR_RETURN(cache::UpsertResult row,
                      cache::UpsertInode(ctx, handle, stx, gen));
-    filled =
-        cache::CanFill(ctx, snapshot, row.id) && !OpenForWrite(ctx, row.id);
+    filled = cache::CanFill(ctx, snapshot, row.id) &&
+             !OpenForWrite(ctx, row.id) && cache::StatxTimesAreTimes(stx);
     if (!filled) {
       RETURN_IF_ERROR(cache::MarkAttrsUnknown(ctx, row.id));
     }

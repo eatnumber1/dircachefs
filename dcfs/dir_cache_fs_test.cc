@@ -246,6 +246,21 @@ std::map<uint64_t, uint64_t> &FakeInodeNumbers() {
   return *fake;
 }
 
+// While a member is set, every statx result reports that time as no time (a
+// nanosecond field of a second or more), as a file system can hold one (the
+// kernel copies it into statx unchecked). A FUSE backing never hands one
+// on: the kernel's FUSE client clamps it (design.md, runtime invariant
+// checks), so only this fake makes one here.
+struct FakeNotATime {
+  bool atime = false;
+  bool mtime = false;
+  bool ctime = false;
+};
+FakeNotATime &NotATime() {
+  static auto *fake = new FakeNotATime();
+  return *fake;
+}
+
 // If nonzero, the next statx fails with this errno (once).
 int &StatxFailure() {
   static int err = 0;
@@ -419,6 +434,10 @@ int __wrap_name_to_handle_at(int dirfd, const char *pathname,
   }
   return __real_name_to_handle_at(dirfd, pathname, handle, mount_id, flags);
 }
+
+// One second in nanoseconds: the first nanosecond field that is no time.
+constexpr int64_t kNanosPerSecond = 1'000'000'000;
+
 int __real_statx(int dirfd, const char *path, int flags, unsigned int mask,
                  struct statx *buf);
 int __wrap_statx(int dirfd, const char *path, int flags, unsigned int mask,
@@ -437,6 +456,9 @@ int __wrap_statx(int dirfd, const char *path, int flags, unsigned int mask,
   if (ret == 0) {
     auto it = dcfs::FakeInodeNumbers().find(buf->stx_ino);
     if (it != dcfs::FakeInodeNumbers().end()) buf->stx_ino = it->second;
+    if (dcfs::NotATime().atime) buf->stx_atime.tv_nsec = kNanosPerSecond;
+    if (dcfs::NotATime().mtime) buf->stx_mtime.tv_nsec = kNanosPerSecond;
+    if (dcfs::NotATime().ctime) buf->stx_ctime.tv_nsec = kNanosPerSecond;
   }
   return ret;
 }
@@ -670,8 +692,11 @@ using cache::LookupResult;
 using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::ElementsAre;
+using ::testing::Field;
 using ::testing::HasSubstr;
+using ::testing::Ne;
 using ::testing::Not;
+using ::testing::Optional;
 using ::testing::UnorderedElementsAre;
 
 MATCHER_P(IsLookup, kind, "") { return arg.kind == kind; }
@@ -822,6 +847,7 @@ class DirCacheFSTest : public ::testing::Test {
     StatvfsReadOnly() = false;
     NameToHandleFailure() = 0;
     FakeInodeNumbers().clear();
+    NotATime() = FakeNotATime();
     StatxFailure() = 0;
     StatxHook() = {};
     GetxattrSizedHook() = {};
@@ -3276,8 +3302,10 @@ TEST_F(DirCacheFSTest, IoctlForwardsItsAllowlist) {
   EXPECT_TRUE(attr.valid);
   ASSERT_OK_AND_ASSIGN(struct stat st,
                        backing::Fstatat(DirFd::Cwd(), Path("f")));
-  EXPECT_EQ(attr.st.st_ctim.tv_sec, st.st_ctim.tv_sec);
-  EXPECT_EQ(attr.st.st_ctim.tv_nsec, st.st_ctim.tv_nsec);
+  EXPECT_THAT(attr.times,
+              Optional(Field(&cache::StatxTimeSet::ctime,
+                             absl::FromUnixSeconds(st.st_ctim.tv_sec) +
+                                 absl::Nanoseconds(st.st_ctim.tv_nsec))));
   // A directory's (FUSE_IOCTL_DIR), and the generation.
   EXPECT_EQ(Ioctl(d, FS_IOC_GETFLAGS, "", sizeof(int), FUSE_IOCTL_DIR).error,
             0);
@@ -3370,7 +3398,9 @@ class AtimeTest : public DirCacheFSTest {
     EXPECT_THAT(attr, IsOk());
     if (!attr.ok()) return absl::InfinitePast();
     EXPECT_TRUE(attr->valid);
-    return absl::TimeFromTimespec(attr->st.st_atim);
+    EXPECT_THAT(attr->times, Ne(std::nullopt));
+    if (!attr->times.has_value()) return absl::InfinitePast();
+    return attr->times->atime;
   }
 
   // Opens `id` with `flags` and releases it.
@@ -3569,7 +3599,9 @@ TEST_F(AtimeTest, PowerLossAfterAReadServesTheBackingsAtime) {
   ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
   EXPECT_FALSE(attr.valid)
       << "recovered: to be read again from the backing filesystem, which has "
-      << before << "; the row says " << absl::TimeFromTimespec(attr.st.st_atim);
+      << before << "; the row says "
+      << (attr.times.has_value() ? absl::FormatTime(attr.times->atime)
+                                 : "no times");
 }
 
 // A held fill that cannot record: its statx fails (the FLUSH still
@@ -3792,9 +3824,10 @@ class ClockTest : public DirCacheFSTest {
   // its last one as a hint).
   absl::Time RowAtime(InodeId id) {
     absl::StatusOr<cache::CachedAttr> attr = cache::GetAttr(ctx_, id);
-    EXPECT_THAT(attr, IsOk());
-    if (!attr.ok()) return absl::InfinitePast();
-    return absl::TimeFromTimespec(attr->st.st_atim);
+    EXPECT_THAT(
+        attr, IsOkAndHolds(Field(&cache::CachedAttr::times, Ne(std::nullopt))));
+    if (!attr.ok() || !attr->times.has_value()) return absl::InfinitePast();
+    return attr->times->atime;
   }
 
   absl::SimulatedClock clock_{absl::FromUnixSeconds(1'800'000'000)};
@@ -4102,7 +4135,6 @@ class ScopedVerbosity {
 // second or more, which GetStub refuses) is refused like any other stub: the
 // request gets ENOTSUP, and the log names the stub as unreadable, not gone.
 TEST_F(DirCacheFSTest, AStubWhoseRowCannotBeReadIsStillRefused) {
-  constexpr int64_t kNanosPerSecond = 1'000'000'000;
   ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
   Start();
   MountBelow("mp");
@@ -4119,6 +4151,618 @@ TEST_F(DirCacheFSTest, AStubWhoseRowCannotBeReadIsStillRefused) {
                 "refusing mkdir on or inside the boundary stub (unreadable)"),
       1)
       << log.Dump();
+}
+
+constexpr uint32_t kNotATimeNanoseconds = kNanosPerSecond;
+constexpr mode_t kDirMode = 0755;
+constexpr uint32_t kReaddirBufferBytes = 64 * 1024;
+
+// A backing statx whose modification time is no time (a nanosecond field of
+// a second or more): the getattr replies it as the backing reported it, with
+// no attribute timeout so the kernel asks again, logs a warning naming the
+// inode, the field and the raw value, and leaves the row unknown: nothing of
+// the statx is cached.
+TEST_F(DirCacheFSTest, ABackingStatxWithANotATimeIsRepliedAsReportedUncached) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_OK_AND_ASSIGN(cache::CachedAttr before, cache::GetAttr(ctx_, f));
+  ASSERT_TRUE(before.valid);
+  ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, f), IsOk());
+  NotATime().mtime = true;
+  AllLogCapture log;
+  struct fuse_getattr_in in = {};
+  std::string body;
+  AppendBytes(body, in);
+  Reply reply = Send(FUSE_GETATTR, static_cast<uint64_t>(f), body);
+  ASSERT_EQ(reply.error, 0);
+  struct fuse_attr_out out{};
+  ASSERT_GE(reply.payload.size(), sizeof(out));
+  std::memcpy(&out, reply.payload.data(), sizeof(out));
+  EXPECT_EQ(out.attr.mtimensec, kNotATimeNanoseconds) << "as reported";
+  EXPECT_EQ(out.attr_valid, 0u);
+  EXPECT_EQ(out.attr_valid_nsec, 0u);
+  EXPECT_GT(log.Count(absl::LogSeverity::kWarning,
+                      absl::StrCat("inode ", f, ": the backing reports")),
+            0)
+      << log.Dump();
+  EXPECT_GT(log.Count(absl::LogSeverity::kWarning, "mtime"), 0) << log.Dump();
+  EXPECT_GT(log.Count(absl::LogSeverity::kWarning, "1000000000"), 0)
+      << log.Dump();
+  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  EXPECT_FALSE(attr.valid) << "nothing cached";
+  // Asked again, and a good statx is cached and replied with a timeout.
+  NotATime().mtime = false;
+  EXPECT_EQ(Getattr(f).first.error, 0);
+  ASSERT_OK_AND_ASSIGN(attr, cache::GetAttr(ctx_, f));
+  EXPECT_TRUE(attr.valid);
+  // A statx that fails answers its failure.
+  ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, f), IsOk());
+  StatxFailure() = EIO;
+  EXPECT_EQ(Getattr(f).first.error, -EIO);
+}
+
+// LOOKUP replies an entry for a name whose statx has a time that is no time
+// as reported, with no attribute timeout, as a GETATTR does.
+TEST_F(DirCacheFSTest, ALookupWithANotATimeRepliesAsReportedUncached) {
+  WriteFile(Path("f"));
+  WriteFile(Path("g"));
+  Start();
+  NotATime().mtime = true;
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  EXPECT_EQ(entry.attr.mtimensec, kNotATimeNanoseconds);
+  EXPECT_EQ(entry.attr_valid, 0u);
+  EXPECT_EQ(entry.attr_valid_nsec, 0u);
+
+  // READDIRPLUS: its entries are replied the same way.
+  struct fuse_read_in in = {};
+  in.size = kReaddirBufferBytes;
+  std::string body;
+  AppendBytes(body, in);
+  Reply plus = Send(FUSE_READDIRPLUS, static_cast<uint64_t>(kRootInode), body);
+  ASSERT_EQ(plus.error, 0);
+  size_t pos = 0;
+  int seen = 0;
+  while (pos + sizeof(struct fuse_direntplus) <= plus.payload.size()) {
+    struct fuse_direntplus entry_plus{};
+    std::memcpy(&entry_plus, plus.payload.data() + pos, sizeof(entry_plus));
+    std::string name = plus.payload.substr(pos + FUSE_NAME_OFFSET_DIRENTPLUS,
+                                           entry_plus.dirent.namelen);
+    pos += FUSE_DIRENT_ALIGN(FUSE_NAME_OFFSET_DIRENTPLUS +
+                             entry_plus.dirent.namelen);
+    if (name != "g") continue;
+    ++seen;
+    EXPECT_EQ(entry_plus.entry_out.attr.mtimensec, kNotATimeNanoseconds);
+    EXPECT_EQ(entry_plus.entry_out.attr_valid, 0u);
+    EXPECT_EQ(entry_plus.entry_out.attr_valid_nsec, 0u);
+  }
+  EXPECT_EQ(seen, 1);
+}
+
+// The mutation happened on the backing: a SETATTR whose refresh reads a time
+// that is no time replies it as reported, with no attribute timeout, and
+// caches nothing of it.
+TEST_F(DirCacheFSTest, ASetattrWhoseRefreshReadsANotATimeRepliesItUncached) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  NotATime().mtime = true;
+  struct fuse_setattr_in truncate = {};
+  truncate.valid = FATTR_SIZE;
+  truncate.size = 0;
+  std::string body;
+  AppendBytes(body, truncate);
+  Reply reply = Send(FUSE_SETATTR, static_cast<uint64_t>(f), body);
+  ASSERT_EQ(reply.error, 0) << "the truncate happened on the backing";
+  struct fuse_attr_out out{};
+  ASSERT_GE(reply.payload.size(), sizeof(out));
+  std::memcpy(&out, reply.payload.data(), sizeof(out));
+  EXPECT_EQ(out.attr.mtimensec, kNotATimeNanoseconds);
+  EXPECT_EQ(out.attr_valid, 0u);
+  EXPECT_EQ(out.attr_valid_nsec, 0u);
+  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  EXPECT_FALSE(attr.valid) << "nothing cached";
+}
+
+// A link of a closed O_TMPFILE file whose relink statx reports a time that
+// is no time replies it as reported with no attribute timeout.
+TEST_F(DirCacheFSTest, ALinkWhoseRelinkReadsANotATimeRepliesItUncached) {
+  Start();
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Closed, no name: retired.
+  NotATime().mtime = true;
+  auto [reply, entry] = LinkEntry(tmp.id, kRootInode, "t");
+  ASSERT_EQ(reply.error, 0) << "the link happened on the backing";
+  EXPECT_EQ(entry.attr.mtimensec, kNotATimeNanoseconds);
+  EXPECT_EQ(entry.attr_valid, 0u);
+  EXPECT_EQ(entry.attr_valid_nsec, 0u);
+}
+
+// The daemon boundary: a GETATTR's reply carries the cached times as
+// timespecs, exactly, and nothing but the fields decides them.
+TEST_F(DirCacheFSTest, TheAttrReplyCarriesTheCachedTimes) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  auto [reply, st] = Getattr(f);
+  ASSERT_EQ(reply.error, 0);
+  auto reply_time = [](uint64_t sec, uint32_t nsec) {
+    return absl::FromUnixSeconds(static_cast<int64_t>(sec)) +
+           absl::Nanoseconds(nsec);
+  };
+  EXPECT_THAT(attr.times, Optional(cache::StatxTimeSet{
+                              .atime = reply_time(st.atime, st.atimensec),
+                              .mtime = reply_time(st.mtime, st.mtimensec),
+                              .ctime = reply_time(st.ctime, st.ctimensec)}));
+}
+
+// A directory changed behind dcfs's back is detected at a handle open even
+// when its statx time is no time: the time cannot be compared, so it counts
+// as a difference, and the cached negative entry for the new name is
+// forgotten.
+TEST_F(DirCacheFSTest, ADirectoryChangedBehindWithANotATimeIsRelisted) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), kDirMode), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_EQ(Lookup(d, "new").second.nodeid, 0u) << "a negative entry";
+  ASSERT_THAT(cache::Lookup(ctx_, d, "new"),
+              IsOkAndHolds(testing::Field(&LookupResult::kind,
+                                          LookupResult::Kind::kNegative)));
+  WriteFile(Path("d/new"));
+  // An fsync of the directory opens it, and the handle check compares the
+  // statx it reads with the row.
+  NotATime().mtime = true;
+  EXPECT_EQ(Fsyncdir(d).error, 0);
+  NotATime().mtime = false;
+  EXPECT_NE(Lookup(d, "new").second.nodeid, 0u)
+      << "the stale negative entry was forgotten";
+}
+
+// A child row a listing inserts from a statx whose times are not times is
+// left unknown (UpsertInode gives it the statx's other attributes and no
+// times, its time columns NULL, and marks it unknown), so the trace must not
+// say its attributes were filled: the model's getattr of it then refreshes
+// them.
+TEST_F(DirCacheFSTest, AChildListedWithANotATimeIsUnknownInTheTrace) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), kDirMode), IsOk());
+  Start();
+  StartTrace();
+  NotATime().mtime = true;
+  auto [lookup, entry] = Lookup(kRootInode, "d");
+  ASSERT_EQ(lookup.error, 0);
+  NotATime().mtime = false;
+  InodeId d = static_cast<InodeId>(entry.nodeid);
+  EXPECT_EQ(Getattr(d).first.error, 0);
+  EXPECT_EQ(Getattr(d).first.error, 0);
+}
+
+// The same for the root a start records from a statx with such a time.
+TEST_F(DirCacheFSTest, ARootStartedWithANotATimeIsUnknownInTheTrace) {
+  Start();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
+  StartTrace();
+  NotATime().mtime = true;
+  ASSERT_THAT(Restart("another boot"), IsOk());
+  NotATime().mtime = false;
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+}
+
+// A statx whose time is no time, landing its fill on a row that a good getattr
+// of the same inode made valid meanwhile, takes the row to unknown: the
+// model's DFillRow, and the trace validates it.
+TEST_F(DirCacheFSTest, ANotATimeFillOverAValidRowTakesItToUnknownInTheTrace) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, f), IsOk());
+  StartTrace();
+  NotATime().mtime = true;
+  StatxHook() = [this, entry] {
+    NotATime().mtime = false;
+    EXPECT_EQ(Getattr(static_cast<InodeId>(entry.nodeid)).first.error, 0);
+    NotATime().mtime = true;
+  };
+  EXPECT_EQ(Getattr(f).first.error, 0);
+  NotATime().mtime = false;
+  EXPECT_EQ(Getattr(f).first.error, 0);
+}
+
+// A warning for a time that is no time is logged once per lookup lifetime of
+// the inode, not on every stat of it.
+TEST_F(DirCacheFSTest, ANotATimeIsWarnedAboutOncePerLookupLifetime) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  NotATime().mtime = true;
+  AllLogCapture log;
+  constexpr int kStats = 3;
+  for (int i = 0; i < kStats; ++i) {
+    ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, f), IsOk());
+    EXPECT_EQ(Getattr(f).first.error, 0);
+  }
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "no time"), 1) << log.Dump();
+}
+
+// An inode the kernel holds no lookup of is not recorded as warned about: no
+// FORGET would erase the record (a reply that fails after the warning gives
+// the kernel no lookup), so each of its stats warns.
+TEST_F(DirCacheFSTest, ANotATimeOfAnInodeWithNoLookupIsNotRecorded) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  NotATime().mtime = true;
+  AllLogCapture log;
+  constexpr int kStats = 2;
+  for (int i = 0; i < kStats; ++i) {
+    ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, f), IsOk());
+    EXPECT_EQ(Getattr(f).first.error, 0);
+  }
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "no time"), kStats)
+      << log.Dump();
+}
+
+// The retired file's link whose relink statx fails replies the row's last
+// attributes with no attribute timeout, as the kernel is to ask again.
+TEST_F(DirCacheFSTest, ALinkWhoseRelinkStatxFailsRepliesWithNoTimeout) {
+  Start();
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
+  StatxFailure() = EIO;
+  auto [reply, entry] = LinkEntry(tmp.id, kRootInode, "t");
+  ASSERT_EQ(reply.error, 0) << "the link happened on the backing";
+  EXPECT_EQ(entry.attr_valid, 0u);
+  EXPECT_EQ(entry.attr_valid_nsec, 0u);
+}
+
+// The same link when the retired file's row holds no times (inserted from a
+// statx whose time was no time, not filled since): there are no times to
+// reply, so the reply is the failed statx's error, never a stand-in time.
+// Interim: row F1358 replies the raw times, uncached.
+TEST_F(DirCacheFSTest, ALinkOfARetiredFileWithNoTimesRepliesTheStatxError) {
+  Start();
+  NotATime().mtime = true;
+  Created tmp = Tmpfile(kRootInode, O_RDWR);
+  ASSERT_EQ(tmp.reply.error, 0);
+  EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
+  NotATime().mtime = false;
+  StatxFailure() = EIO;
+  auto [reply, entry] = LinkEntry(tmp.id, kRootInode, "t");
+  ASSERT_THAT(backing::Fstatat(DirFd::Cwd(), Path("t")), IsOk())
+      << "the link reached the backing";
+  EXPECT_EQ(reply.error, -EIO)
+      << "replied mtime " << entry.attr.mtime << "." << entry.attr.mtimensec;
+}
+
+// Whether the backing has an entry at `path`, by fstatat, not statx.
+bool BackingHas(const std::string &path) {
+  return backing::Fstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW).ok();
+}
+
+// A statx hook (StatxHook) that fails every statx from the first one at
+// which `done` holds (a check of the backing that makes no statx of its
+// own), after letting `let_through` such statxes pass, so that a
+// mutation's phase 2 reaches the backing and what follows it fails.
+template <typename Done>
+struct FailingStatxes {
+  Done done;
+  int let_through = 0;
+  bool failing = false;
+  void operator()() {
+    if (!failing && done()) {
+      if (let_through > 0) {
+        --let_through;
+      } else {
+        failing = true;
+      }
+    }
+    if (failing) StatxFailure() = EIO;
+    StatxHook() = *this;
+  }
+};
+
+template <typename Done>
+FailingStatxes<Done> FailEveryStatxFrom(Done done, int let_through = 0) {
+  return {.done = std::move(done), .let_through = let_through};
+}
+
+// A SETATTR whose phase-3 statx and refresh both fail still replies what
+// happened, from the row's last attributes, with no attribute timeout.
+TEST_F(DirCacheFSTest, ASetattrWhoseStatxesFailRepliesWithNoTimeout) {
+  WriteFile(Path("f"), "data");
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  struct fuse_setattr_in truncate = {};
+  truncate.valid = FATTR_SIZE;
+  truncate.size = 0;
+  std::string body;
+  AppendBytes(body, truncate);
+  std::string path = Path("f");
+  StatxHook() = FailEveryStatxFrom(
+      [path] { return testonly::FileSize(path).value_or(-1) == 0; });
+  Reply reply = Send(FUSE_SETATTR, static_cast<uint64_t>(f), body);
+  StatxHook() = {};
+  ASSERT_EQ(reply.error, 0) << "the truncate happened on the backing";
+  struct fuse_attr_out out{};
+  ASSERT_GE(reply.payload.size(), sizeof(out));
+  std::memcpy(&out, reply.payload.data(), sizeof(out));
+  EXPECT_EQ(out.attr_valid, 0u);
+  EXPECT_EQ(out.attr_valid_nsec, 0u);
+}
+
+// A MKDIR whose probe reads a time that is no time inserts the row with no
+// times (its time columns NULL), unknown; when the refresh after it fails,
+// the reply is still what the backing reported (the probe's statx), with no
+// attribute timeout and a warning.
+TEST_F(DirCacheFSTest, ACreateWhoseRefreshFailsRepliesTheProbedNotATime) {
+  Start();
+  NotATime().mtime = true;
+  // Once the directory exists, the first statx (the create's probe) is let
+  // through and every later one fails.
+  std::string path = Path("d");
+  StatxHook() = FailEveryStatxFrom([path] { return BackingHas(path); },
+                                   /*let_through=*/1);
+  struct fuse_mkdir_in in = {};
+  in.mode = kDirMode;
+  std::string body;
+  AppendBytes(body, in);
+  AllLogCapture log;
+  Reply reply = Send(FUSE_MKDIR, kRootInode, body + NameBody("d"));
+  StatxHook() = {};
+  NotATime().mtime = false;
+  ASSERT_EQ(reply.error, 0) << "the mkdir happened on the backing";
+  struct fuse_entry_out entry{};
+  ASSERT_GE(reply.payload.size(), sizeof(entry));
+  std::memcpy(&entry, reply.payload.data(), sizeof(entry));
+  EXPECT_EQ(entry.attr.mtimensec, kNotATimeNanoseconds) << "as reported";
+  EXPECT_EQ(entry.attr_valid, 0u);
+  EXPECT_EQ(entry.attr_valid_nsec, 0u);
+  EXPECT_GT(
+      log.Count(absl::LogSeverity::kWarning,
+                absl::StrCat("inode ", entry.nodeid, ": the backing reports")),
+      0)
+      << log.Dump();
+  ASSERT_OK_AND_ASSIGN(
+      cache::CachedAttr attr,
+      cache::GetAttr(ctx_, static_cast<InodeId>(entry.nodeid)));
+  EXPECT_FALSE(attr.valid) << "nothing cached";
+}
+
+// A SETATTR on a row inserted from a statx whose time is no time, which no
+// statx has filled since, whose every statx after the change fails: the row
+// has no times to reply (its time columns are NULL, not the epoch), so the
+// reply is the refresh's error, never a stand-in time.
+TEST_F(DirCacheFSTest, ASetattrWithNoTimesToReplyRepliesTheRefreshError) {
+  constexpr mode_t kBefore = 0644;
+  constexpr mode_t kAfter = 0600;
+  constexpr mode_t kPermissions = 07777;
+  WriteFile(Path("f"));
+  ASSERT_THAT(backing::Fchmodat(DirFd::Cwd(), Path("f"), kBefore, 0), IsOk());
+  Start();
+  NotATime().mtime = true;
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  NotATime().mtime = false;
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  std::string path = Path("f");
+  StatxHook() = FailEveryStatxFrom([path] {
+    absl::StatusOr<struct stat> st = backing::Fstatat(DirFd::Cwd(), path);
+    return st.ok() && (st->st_mode & kPermissions) == kAfter;
+  });
+  Reply reply = Chmod(f, S_IFREG | kAfter);
+  StatxHook() = {};
+  ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstatat(DirFd::Cwd(), path));
+  ASSERT_EQ(st.st_mode & kPermissions, kAfter)
+      << "the chmod reached the backing";
+  struct fuse_attr_out out{};
+  if (reply.error == 0 && reply.payload.size() >= sizeof(out)) {
+    std::memcpy(&out, reply.payload.data(), sizeof(out));
+  }
+  EXPECT_EQ(reply.error, -EIO)
+      << "replied mtime " << out.attr.mtime << "." << out.attr.mtimensec;
+}
+
+// LINK, as SETATTR above: the source's row holds no times, so the reply is
+// the refresh's error.
+TEST_F(DirCacheFSTest, ALinkWithNoTimesToReplyRepliesTheRefreshError) {
+  WriteFile(Path("f"));
+  Start();
+  NotATime().mtime = true;
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  NotATime().mtime = false;
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  std::string path = Path("g");
+  StatxHook() = FailEveryStatxFrom([path] { return BackingHas(path); });
+  Reply reply = Link(f, kRootInode, "g");
+  StatxHook() = {};
+  ASSERT_THAT(backing::Fstatat(DirFd::Cwd(), path), IsOk())
+      << "the link reached the backing";
+  struct fuse_entry_out out{};
+  if (reply.error == 0 && reply.payload.size() >= sizeof(out)) {
+    std::memcpy(&out, reply.payload.data(), sizeof(out));
+  }
+  EXPECT_EQ(reply.error, -EIO)
+      << "replied mtime " << out.attr.mtime << "." << out.attr.mtimensec;
+}
+
+// A boundary root whose statx reports a time that is no time: the stub keeps
+// the times it holds (an existing stub's, from an earlier good statx), a
+// warning names the stub and the raw values, and nothing writes the epoch
+// over them (russ, 2026-12-01, option (a) of row F1357).
+TEST_F(DirCacheFSTest, ABoundaryRootsNotATimeKeepsTheStubsTimes) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  Start();
+  MountBelow("mp");
+  auto [first, first_entry] = Lookup(kRootInode, "mp");
+  ASSERT_EQ(first.error, 0);
+  ASSERT_GE(first_entry.nodeid, cache::kFirstStubNodeid);
+  ASSERT_NE(first_entry.attr.mtime, 0u);
+  InodeId stub = static_cast<InodeId>(first_entry.nodeid);
+
+  ASSERT_THAT(
+      cache::MarkUnknown(ctx_, kRootInode, std::vector<std::string>{"mp"}),
+      IsOk());
+  NotATime().mtime = true;
+  AllLogCapture log;
+  auto [second, second_entry] = Lookup(kRootInode, "mp");
+  NotATime().mtime = false;
+  ASSERT_EQ(second.error, 0);
+  ASSERT_EQ(second_entry.nodeid, first_entry.nodeid);
+  EXPECT_EQ(second_entry.attr.mtime, first_entry.attr.mtime);
+  EXPECT_EQ(second_entry.attr.mtimensec, first_entry.attr.mtimensec);
+  EXPECT_EQ(second_entry.attr.atime, first_entry.attr.atime);
+  EXPECT_EQ(second_entry.attr.ctime, first_entry.attr.ctime);
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning,
+                      absl::StrCat("boundary stub ", stub, " (mp in directory ",
+                                   kRootInode,
+                                   "): the backing root reports a time "
+                                   "that is no time")),
+            1)
+      << log.Dump();
+  ASSERT_OK_AND_ASSIGN(cache::StubRow row, cache::GetStub(ctx_, stub));
+  EXPECT_THAT(row.attr.times, Optional(Field(&cache::StatxTimeSet::mtime,
+                                             Not(absl::UnixEpoch()))))
+      << "no epoch overwrites";
+}
+
+// The daemon's own compares take a statx time that is no time for no answer
+// and cache nothing of it: the held fill at a FLUSH leaves the row unknown,
+// the out-of-band detector at a handle open has no time to compare, and the
+// FORGET reconciliation leaves the row unknown.
+TEST_F(DirCacheFSTest, ANotATimeMakesTheDaemonComparesRecordNothing) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  // The held fill: a FLUSH of a read-only open whose statx reports a time
+  // that is no time records nothing and leaves the attributes unknown.
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  NotATime().mtime = true;
+  EXPECT_EQ(Flush(f, fh).error, 0) << "a close does not fail over it";
+  ASSERT_OK_AND_ASSIGN(cache::CachedAttr held, cache::GetAttr(ctx_, f));
+  EXPECT_FALSE(held.valid) << "the held fill recorded nothing of the bad time";
+  EXPECT_THAT(Dirty(), Contains(f));
+
+  // The out-of-band detector at a cold open's handle check: no time to
+  // compare, the open succeeds, and its probe's statx is not recorded: the
+  // row goes unknown rather than hold the time.
+  NotATime().mtime = false;
+  ASSERT_EQ(Release(f, fh).error, 0);
+  ASSERT_EQ(Getattr(f).first.error, 0);
+  NotATime().mtime = true;
+  auto [cold_open, cold_fh] = Open(f, O_RDONLY);
+  EXPECT_EQ(cold_open.error, 0);
+  EXPECT_EQ(Release(f, cold_fh).error, 0);
+  ASSERT_OK_AND_ASSIGN(cache::CachedAttr kept, cache::GetAttr(ctx_, f));
+  EXPECT_FALSE(kept.valid) << "the open recorded nothing of the bad time";
+
+  // The FORGET reconciliation: its compare is no answer either, the row
+  // goes unknown and durably dirty, and nothing is refreshed or cached; the
+  // next access reads the backing again.
+  NotATime().mtime = false;
+  auto [rewrite, wfh] = Open(f, O_RDWR);
+  ASSERT_EQ(rewrite.error, 0);
+  ASSERT_EQ(Release(f, wfh).error, 0);
+  ASSERT_THAT(backing::SyncBacking(ctx_), IsOk());
+  NotATime().mtime = true;
+  AllLogCapture log;
+  Forget(f, 1);
+  ASSERT_OK_AND_ASSIGN(cache::CachedAttr unknown, cache::GetAttr(ctx_, f));
+  EXPECT_FALSE(unknown.valid)
+      << "the reconciliation recorded nothing of the bad time";
+  EXPECT_THAT(Dirty(), Contains(f));
+  // The warning of a FORGET, which sends no reply, says nothing was cached
+  // and claims no reply.
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning,
+                      absl::StrCat("inode ", f,
+                                   ": the backing reports a time that is no "
+                                   "time")),
+            1)
+      << log.Dump();
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning,
+                      "; caching nothing of it (a reply carries it as "
+                      "reported)"),
+            1)
+      << log.Dump();
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "replying"), 0)
+      << log.Dump();
+}
+
+// The FORGET reconciliation's warning names the inode, the field and the raw
+// values, as every reply path's does.
+TEST_F(DirCacheFSTest, AForgetReconciliationWarnsOfANotATime) {
+  WriteFile(Path("g"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "g");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId g = static_cast<InodeId>(entry.nodeid);
+  auto [rewrite, wfh] = Open(g, O_RDWR);
+  ASSERT_EQ(rewrite.error, 0);
+  ASSERT_EQ(Release(g, wfh).error, 0);
+  ASSERT_THAT(backing::SyncBacking(ctx_), IsOk());
+  NotATime().mtime = true;
+  AllLogCapture log;
+  Forget(g, 1);
+  EXPECT_GT(log.Count(absl::LogSeverity::kWarning,
+                      absl::StrCat("inode ", g, ": the backing reports")),
+            0)
+      << log.Dump();
+  EXPECT_GT(log.Count(absl::LogSeverity::kWarning, "mtime "), 0) << log.Dump();
+  EXPECT_GT(log.Count(absl::LogSeverity::kWarning,
+                      absl::StrCat(".", kNanosPerSecond)),
+            0)
+      << log.Dump();
+}
+
+// The warning set does not outlive the inode's lookups: after the last
+// FORGET the kernel has dropped the inode, and a later lookup of it is a new
+// lifetime that warns again (the set stays bounded by the live inodes).
+TEST_F(DirCacheFSTest, ANotATimeIsWarnedAboutAgainAfterTheLastForget) {
+  WriteFile(Path("f"));
+  Start();
+  AllLogCapture log;
+  for (int lifetime = 0; lifetime < 2; ++lifetime) {
+    auto [lookup, entry] = Lookup(kRootInode, "f");
+    ASSERT_EQ(lookup.error, 0);
+    InodeId f = static_cast<InodeId>(entry.nodeid);
+    NotATime().mtime = true;
+    ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, f), IsOk());
+    EXPECT_EQ(Getattr(f).first.error, 0);
+    EXPECT_EQ(Getattr(f).first.error, 0);
+    NotATime().mtime = false;
+    Forget(f, 1);
+  }
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "no time"), 2) << log.Dump();
+}
+
+// A row whose access, modification or change time is no time (a nanosecond
+// field of a second or more) is corrupt: a getattr over it answers EIO, as
+// a read of a corrupt cache disk does, and never the bad time.
+TEST_F(DirCacheFSTest, ARowWithANotATimeAnswersEio) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  for (std::string_view column : {"atime_ns", "mtime_ns", "ctime_ns"}) {
+    ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET ", column, " = ",
+                                      kNanosPerSecond, " WHERE id = ", f)),
+                IsOk());
+    EXPECT_EQ(Getattr(f).first.error, -EIO);
+    ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET ", column,
+                                      " = 0 WHERE id = ", f)),
+                IsOk());
+  }
+  EXPECT_EQ(Getattr(f).first.error, 0);
 }
 
 // A periodic durable point that fails (the WAL's fsync: an I/O error of the
@@ -4796,7 +5440,9 @@ TEST_F(DirCacheFSTest, CrashWhileAFileIsReadForgetsItsAtime) {
   ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
   EXPECT_FALSE(attr.valid)
       << "recovered: to be read again from the backing filesystem, which has "
-      << read << "; the row says " << absl::TimeFromTimespec(attr.st.st_atim);
+      << read << "; the row says "
+      << (attr.times.has_value() ? absl::FormatTime(attr.times->atime)
+                                 : "no times");
 }
 
 // copy_file_range into, and ioctls of, a removed object (no row: no
@@ -8737,6 +9383,28 @@ TEST_F(DirCacheFSTest, SetattrEndsItsMutationBeforeItsRefresh) {
   ASSERT_FALSE(in_flight.empty()) << "the hook did not run";
   EXPECT_EQ(in_flight.back(), 0u) << "the setattr's mutation was still in "
                                      "flight when its phase-3 refresh began";
+}
+
+// The FORGET reconciliation of a written file whose attributes it would
+// record unchanged is quiet and marks nothing dirty: the compare
+// reads the cached times, CachedAttr::times.
+TEST_F(DirCacheFSTest, AnUnchangedWrittenFilesLastForgetMarksNothingDirty) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Release(f, fh).error, 0);
+  ASSERT_THAT(backing::SyncBacking(ctx_), IsOk());
+  WarningCapture capture;
+  Forget(f, 1);
+  EXPECT_THAT(capture.lines, testing::IsEmpty())
+      << absl::StrJoin(capture.lines, "\n");
+  EXPECT_THAT(Dirty(), Not(Contains(f)));
+  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  EXPECT_TRUE(attr.valid);
 }
 
 // The reconciliation at a written file's last FORGET reports nothing when it
