@@ -4764,6 +4764,147 @@ class ApprovedSettingsTest(unittest.TestCase):
         self.assertIn("`flag unapproved_fixture_flag`", unlisted[1])
 
 
+KERNEL_LIST = "tools/host_tests_kernel_layer.txt"
+KERNEL_HEADER = "# target | approver and date | reason\n"
+
+
+def graph_rule(name, rule_class, **lists):
+    """One <rule> of a `bazel query --output=xml` graph (as //tools:test_graph
+    writes it) with label lists named by keyword; a keyword given a string
+    is a single <label> attribute (an alias's `actual`)."""
+    body = "".join(
+        '<label name="%s" value="%s"/>' % (attr, labels)
+        if isinstance(labels, str) else
+        '<list name="%s">%s</list>' % (attr, "".join(
+            '<label value="%s"/>' % label for label in labels))
+        for attr, labels in lists.items())
+    return '<rule class="%s" name="%s">%s</rule>' % (rule_class, name, body)
+
+
+class HostTestsKernelLayerTest(unittest.TestCase):
+    """repo_shape.host_tests_kernel_layer: a test that does not run in a
+    QEMU guest links neither //dcfs:syscalls, //dcfs:backing_syscalls nor
+    libfuse unless tools/host_tests_kernel_layer.txt lists it; the list
+    only shrinks (docs/rules/style/tests-in-qemu.md)."""
+
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        self.root = self._dir.name
+
+    def problems(self, rules, listed=""):
+        write(self.root, KERNEL_LIST, KERNEL_HEADER + listed)
+        write(self.root, "graph.xml", '<?xml version="1.1"?><query>%s'
+              "</query>\n" % "".join(rules))
+        graph = repo_shape.query_graph(os.path.join(self.root, "graph.xml"))
+        return repo_shape.host_tests_kernel_layer(self.root, graph)
+
+    # A host test that links the thin layer through a library of ours.
+    LINKS = [
+        graph_rule("//t:host_test", "cc_test", deps=["//t:lib"]),
+        graph_rule("//t:lib", "cc_library",
+                   implementation_deps=["//dcfs:syscalls"]),
+        graph_rule("//dcfs:syscalls", "cc_library"),
+    ]
+
+    def test_a_host_test_that_links_the_kernel_layer_is_refused(self):
+        problems = self.problems(self.LINKS)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("//t:host_test: is a host test and links "
+                      "//dcfs:syscalls", problems[0])
+        self.assertIn("docs/rules/style/tests-in-qemu.md", problems[0])
+
+    def test_each_kernel_library_is_refused(self):
+        for layer in ("//dcfs:backing_syscalls", "@@libfuse+//:libfuse"):
+            with self.subTest(layer=layer):
+                problems = self.problems(
+                    [graph_rule("//t:host_test", "py_test", deps=[layer])])
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("links " + layer, problems[0])
+
+    def test_a_host_sh_test_that_links_the_kernel_layer_is_refused(self):
+        # Only run-qemu.sh makes an sh_test a guest test.
+        problems = self.problems([
+            graph_rule("//t:host_test", "sh_test", srcs=["//t:run.sh"],
+                       deps=["//t:lib"]),
+            graph_rule("//t:lib", "cc_library", deps=["//dcfs:syscalls"]),
+        ])
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("//t:host_test: is a host test and links "
+                      "//dcfs:syscalls", problems[0])
+
+    def test_an_alias_of_a_kernel_library_is_followed(self):
+        problems = self.problems([
+            graph_rule("//t:host_test", "cc_test", deps=["//t:sys"]),
+            graph_rule("//t:sys", "alias", actual="//dcfs:backing_syscalls"),
+        ])
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("//t:host_test: is a host test and links "
+                      "//dcfs:backing_syscalls", problems[0])
+
+    def test_a_listed_host_test_passes(self):
+        self.assertEqual([], self.problems(
+            self.LINKS, "//t:host_test | russ, 2026-12-10 | why\n"))
+
+    def test_a_guest_test_may_carry_the_kernel_layer(self):
+        # A QEMU guest test runs run-qemu.sh; its binary is in the guest.
+        self.assertEqual([], self.problems([
+            graph_rule("//t:guest_test", "sh_test",
+                       srcs=["//test/qemu:scripts/run-qemu.sh"],
+                       deps=["//dcfs:syscalls"], data=["//t:bin"]),
+            graph_rule("//t:bin", "cc_binary", deps=["//dcfs:syscalls"]),
+        ]))
+
+    def test_data_and_non_tests_are_not_links(self):
+        self.assertEqual([], self.problems([
+            graph_rule("//t:host_test", "sh_test", data=["//t:bin"]),
+            graph_rule("//t:bin", "cc_binary", deps=["//dcfs:syscalls"]),
+        ]))
+
+    def test_a_row_for_a_test_that_no_longer_links_is_stale(self):
+        problems = self.problems(
+            [graph_rule("//t:host_test", "cc_test", deps=["//t:other"])],
+            "//t:host_test | russ, 2026-12-10 | why\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("tools/host_tests_kernel_layer.txt: lists "
+                      "//t:host_test, which is not a host test that links "
+                      "the kernel layer", problems[0])
+        self.assertIn("remove its row", problems[0])
+
+    def test_a_row_for_a_gone_target_is_stale(self):
+        problems = self.problems(
+            [], "//t:gone_test | russ, 2026-12-10 | why\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("lists //t:gone_test, which is not", problems[0])
+
+    def test_a_row_without_three_fields_is_refused(self):
+        problems = self.problems(self.LINKS, "//t:host_test | russ\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("without three non-empty fields", problems[0])
+
+    def test_a_row_listed_twice_is_refused(self):
+        row = "//t:host_test | russ, 2026-12-10 | why\n"
+        problems = self.problems(self.LINKS, row + row)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("lists //t:host_test 2 times", problems[0])
+
+    def test_the_fixture_library_fails_against_the_real_list(self):
+        # The Bazel fixture //tools:host_kernel_layer_fixture links all
+        # three, read from a genquery written as //tools:test_graph is, so
+        # the labels are the graph's real spelling; a host test that links
+        # it is not on the real list.
+        graph = repo_shape.query_graph(REAL["kernel_layer_fixture"])
+        self.assertIn("//tools:host_kernel_layer_fixture", graph)
+        graph["//t:host_test"] = (
+            "cc_test", {"deps": ["//tools:host_kernel_layer_fixture"]})
+        problems = repo_shape.host_tests_kernel_layer(REAL["root"], graph)
+        refused = [p for p in problems if ": is a host test" in p]
+        self.assertEqual(1, len(refused), refused)
+        self.assertIn("//t:host_test: is a host test and links "
+                      "//dcfs:backing_syscalls, //dcfs:syscalls, "
+                      "@@libfuse+//:libfuse", refused[0])
+
+
 class ShellInTheTreeTest(unittest.TestCase):
     """repo_shape.shell_in_the_tree: docs/rules/style/cpp-over-shell.md over
     the whole tree, not only test/qemu/: a new `.sh` file, or a shell shebang
@@ -5182,6 +5323,8 @@ def main():
                 os.path.realpath(arg[len("anchor="):]))
         elif arg.startswith("settings_fixture="):
             REAL["settings_fixture"] = arg[len("settings_fixture="):]
+        elif arg.startswith("kernel_layer_fixture="):
+            REAL["kernel_layer_fixture"] = arg[len("kernel_layer_fixture="):]
         else:
             rest.append(arg)
     unittest.main(argv=[sys.argv[0]] + rest)

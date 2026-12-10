@@ -158,6 +158,14 @@ Each function takes the root of a source tree and returns a list of problems
   setting still read (docs/rules/design/knobless.md). It needs the
   manifest, so it is not in CHECKS: //tools:repo_shape_test runs it, and
   the command line with --shipped-sources;
+- host_tests_kernel_layer: a host test (one whose script is not
+  run-qemu.sh) does not link //dcfs:syscalls, //dcfs:backing_syscalls or
+  libfuse through `deps` or `implementation_deps` unless
+  tools/host_tests_kernel_layer.txt lists it (target | approver and date |
+  reason), and every row names such a test: the list only shrinks
+  (docs/rules/style/tests-in-qemu.md). It reads //tools:test_graph, so it
+  is not in CHECKS: //tools:repo_shape_test runs it, and the command line
+  with --test-graph;
 - python_frozen: no new Python tool (russ, 2026-10-25): a tracked .py file
   outside the unmodified carried copies is listed in
   tools/repo_shape_python_files.txt, a module a listed file imports, or a
@@ -184,6 +192,7 @@ import re
 import subprocess
 import sys
 import tokenize
+import xml.etree.ElementTree as ElementTree
 
 # The generator is a sibling file; `python3 -I` does not put this directory
 # on the path. followups is in tools/agents, sbom in tools/sbom.
@@ -2540,6 +2549,119 @@ def approved_settings(root, sources):
     return problems
 
 
+# ---- host_tests_kernel_layer: a host test does not link the kernel layer ----
+
+HOST_KERNEL_LIST = ("tools", "host_tests_kernel_layer.txt")
+TESTS_IN_QEMU_RULE = "docs/rules/style/tests-in-qemu.md"
+# The kernel layer: the thin syscall layer, the backing filesystem's calls
+# and libfuse, as a `bazel query --output=xml` graph spells them (an
+# external repository by its canonical name).
+KERNEL_LAYER = (
+    "//dcfs:backing_syscalls", "//dcfs:syscalls", "@@libfuse+//:libfuse")
+# A QEMU guest test (qemu_test, qemu_cc_test in test/qemu/) is an sh_test
+# whose script is run-qemu.sh; every other test runs on the host.
+QEMU_RUNNER = "//test/qemu:scripts/run-qemu.sh"
+# The edges a C++ binary is linked along (as tools/shipped_sources.bzl): a
+# binary in `data` is a file the test may run, not code it links. An alias
+# stands for its `actual`, so that edge is followed on alias rules.
+LINK_EDGES = ("deps", "implementation_deps")
+ALIAS_EDGE = "actual"
+
+
+def query_graph(path):
+    """{label: (rule class, {attribute: [label]})} of the rules in a
+    `bazel query --output=xml` graph (//tools:test_graph: every rule of ours
+    the tests reach), with each rule's label-list attributes and its single
+    label attributes (an alias's `actual`) as lists of one."""
+    rules = {}
+    for rule in ElementTree.parse(path).getroot().iter("rule"):
+        lists = {}
+        for attr in rule.findall("label"):
+            if attr.get("name") and attr.get("value"):
+                lists[attr.get("name")] = [attr.get("value")]
+        for attr in rule.findall("list"):
+            labels = [l.get("value") for l in attr.findall("label")]
+            if labels:
+                lists[attr.get("name")] = labels
+        rules[rule.get("name")] = (rule.get("class"), lists)
+    return rules
+
+
+def host_tests_kernel_layer(root, graph):
+    """Every host test in `graph` (a test rule, which Bazel names `*_test`,
+    whose script is not run-qemu.sh) that links the kernel layer (reaches
+    KERNEL_LAYER along LINK_EDGES, and through an alias to its
+    `actual`) has a row in
+    tools/host_tests_kernel_layer.txt (target | approver and date | reason),
+    and every row names such a test: the list only shrinks. Such a test
+    needs root and the kernel, so it belongs in a guest
+    (docs/rules/style/tests-in-qemu.md). Not seen: a host test that runs a
+    binary linking the layer (a `data` edge), a test outside
+    //tools:test_graph's scope, a link chosen by a select() branch the
+    graph does not show, and a path to libfuse through another external
+    repository (the graph's filter('^//') drops external rules, so only a
+    direct edge from a rule of ours to @@libfuse+//:libfuse is seen)."""
+    reached = {}
+
+    def layer_of(label):
+        if label not in reached:
+            reached[label] = set()  # a cycle adds nothing
+            found = {label} if label in KERNEL_LAYER else set()
+            rule_class, lists = graph.get(label, ("", {}))
+            edges = LINK_EDGES + (
+                (ALIAS_EDGE,) if rule_class == "alias" else ())
+            for edge in edges:
+                for dep in lists.get(edge, []):
+                    found |= layer_of(dep)
+            reached[label] = found
+        return reached[label]
+
+    offenders = {}
+    for label, (rule_class, lists) in sorted(graph.items()):
+        if not rule_class.endswith("_test"):
+            continue
+        if QEMU_RUNNER in lists.get("srcs", []):
+            continue
+        layer = layer_of(label)
+        if layer:
+            offenders[label] = sorted(layer)
+    list_path = "/".join(HOST_KERNEL_LIST)
+    rows = table_rows(root, HOST_KERNEL_LIST)
+    problems = []
+    counts = {}
+    for row in rows:
+        counts[row[0]] = counts.get(row[0], 0) + 1
+    for target in sorted(t for t, n in counts.items() if n > 1):
+        problems.append(problem(
+            list_path, "lists %s %d times" % (target, counts[target]),
+            "keep one row for it", TESTS_IN_QEMU_RULE))
+    for row in rows:
+        if len(row) < 3 or not all(row[:3]):
+            problems.append(problem(
+                row[0],
+                "has a row in %s without three non-empty fields (target | "
+                "approver and date | reason)" % list_path,
+                "write all three fields of its row in %s" % list_path,
+                TESTS_IN_QEMU_RULE))
+    listed = {row[0] for row in rows}
+    for target in sorted(set(offenders) - listed):
+        problems.append(problem(
+            target,
+            "is a host test and links %s, which need root and the kernel" %
+            ", ".join(offenders[target]),
+            "make it a qemu_cc_test (test/qemu/qemu_cc_test.bzl), or drop "
+            "the dependency",
+            TESTS_IN_QEMU_RULE))
+    for target in sorted(listed - set(offenders)):
+        problems.append(problem(
+            list_path,
+            "lists %s, which is not a host test that links the kernel "
+            "layer" % target,
+            "remove its row from %s" % list_path,
+            TESTS_IN_QEMU_RULE))
+    return problems
+
+
 CARRIED_ANCHOR = "docs/rules/style/carried-third-party.md"
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
 MANIFEST_PATH = "/".join(CARRIED_MANIFEST)
@@ -4511,11 +4633,18 @@ def main(argv):
         help="also run approved_settings over the sources this manifest "
         "(bazel-bin/dcfs/shipped_sources.txt) lists, read from the current "
         "directory: run it from bazel-bin/dcfs/shipped_sources.runfiles/_main")
+    parser.add_argument(
+        "--test-graph", metavar="GRAPH",
+        help="also run host_tests_kernel_layer over this graph of the "
+        "tests (bazel-bin/tools/test_graph)")
     args = parser.parse_args(argv[1:])
     problems = all_problems(args.root)
     if args.shipped_sources:
         problems += approved_settings(
             args.root, shipped_sources(args.shipped_sources))
+    if args.test_graph:
+        problems += host_tests_kernel_layer(
+            args.root, query_graph(args.test_graph))
     for message in problems:
         print(message)
     return 1 if problems else 0

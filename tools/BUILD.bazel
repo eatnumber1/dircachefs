@@ -644,6 +644,33 @@ shipped_sources(
     binaries = [":approved_settings_fixture"],
 )
 
+# Known-bad input of the host_tests_kernel_layer self-check: a library that
+# links all three libraries of the kernel layer, read from a genquery written
+# as //tools:test_graph is, so that the check reads the labels as the real
+# graph spells them. A library, not a test: a test here would be in
+# //tools:test_graph itself (its scope, //tools:every_test, reaches manual
+# tests too), and the self-check adds the host test that links it.
+cc_library(
+    name = "host_kernel_layer_fixture",
+    testonly = True,
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "@libfuse//:libfuse",
+    ],
+)
+
+genquery(
+    name = "host_kernel_layer_fixture_graph",
+    testonly = True,
+    expression = "filter('^//', deps(//tools:host_kernel_layer_fixture))",
+    opts = [
+        "--output=xml",
+        "--noimplicit_deps",
+    ],
+    scope = [":host_kernel_layer_fixture"],
+)
+
 # Every check in repo_shape.CHECKS is clean over the real source tree (the
 # list `python3 -I tools/repo_shape.py` prints the problems of). It walks the
 # tree (found through MODULE.bazel's symlink): Bazel cannot declare "every
@@ -661,8 +688,10 @@ py_test(
     args = [
         "anchor=$(location //:MODULE.bazel)",
         "shipped_sources=$(rootpath //dcfs:shipped_sources)",
+        "test_graph=$(rootpath :test_graph)",
     ],
     data = [
+        ":test_graph",
         "//:MODULE.bazel",
         "//dcfs:shipped_sources",
     ],
@@ -692,10 +721,12 @@ py_test(
     args = [
         "anchor=$(location //:MODULE.bazel)",
         "settings_fixture=$(rootpath :approved_settings_fixture_sources)",
+        "kernel_layer_fixture=$(rootpath :host_kernel_layer_fixture_graph)",
     ],
     data = [
         "//:MODULE.bazel",
         ":approved_settings_fixture_sources",
+        ":host_kernel_layer_fixture_graph",
     ],
     deps = [":repo_shape_lib"],
     tags = [

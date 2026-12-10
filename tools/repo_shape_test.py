@@ -5,9 +5,11 @@ The tree is found through the real path of MODULE.bazel (a symlink into the
 workspace). Bazel cannot declare "every directory of third_party" as inputs,
 so the target is tagged `external` (never served from the test cache).
 
-argv: anchor=<MODULE.bazel> shipped_sources=<//dcfs:shipped_sources>. The
-second is the manifest of the shipped binaries' C and C++ sources, which
-approved_settings reads (from the runfiles, so the test is run from there).
+argv: anchor=<MODULE.bazel> shipped_sources=<//dcfs:shipped_sources>
+test_graph=<//tools:test_graph>. The second is the manifest of the shipped
+binaries' C and C++ sources, which approved_settings reads (from the
+runfiles, so the test is run from there); the third is the graph of every
+test, which host_tests_kernel_layer reads.
 """
 
 import os
@@ -33,6 +35,12 @@ class RepoShapeTest(unittest.TestCase):
         self.assertEqual(
             [], repo_shape.approved_settings(ROOT["root"], sources))
 
+    def test_no_unlisted_host_test_links_the_kernel_layer(self):
+        graph = repo_shape.query_graph(ROOT["test_graph"])
+        self.assertTrue(graph)
+        self.assertEqual(
+            [], repo_shape.host_tests_kernel_layer(ROOT["root"], graph))
+
 
 def main():
     rest = []
@@ -42,6 +50,8 @@ def main():
                 os.path.realpath(arg[len("anchor="):]))
         elif arg.startswith("shipped_sources="):
             ROOT["shipped_sources"] = arg[len("shipped_sources="):]
+        elif arg.startswith("test_graph="):
+            ROOT["test_graph"] = arg[len("test_graph="):]
         else:
             rest.append(arg)
     unittest.main(argv=[sys.argv[0]] + rest)
