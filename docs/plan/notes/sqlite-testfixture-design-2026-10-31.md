@@ -102,11 +102,14 @@ backing differences) rather than inventing a harness.
    `test/qemu/guest/guest.h`, with the rootfs of step 4 (the way
    `xfstests_test` boots `//test/qemu:xfstests_rootfs`). It mounts the backing,
    starts dcfs over it, enters a dcfs directory, runs each group's files with
-   `testfixture FILE.test`, and records per-file results to the summary the
-   verdict reads; with `sqlite_native=1` on the kernel command line it runs the
-   same files with the backing mount as the working directory (no dcfs), the
-   way `xfstests_native=1` does. Any glue the guest needs beyond the C++ binary
-   is the thin glue `new-guest-script-thin-glue` allows.
+   `testfixture FILE.test`, and judges each file in memory and prints a
+   `SQLITE-SUMMARY` line. What was built (2b-ii, `sqlite_guest_test.cc`):
+   one boot, no mode flag on the kernel command line. The test mounts the
+   rootfs image itself (the device is named by `dcfs_rootfs=`), runs each file
+   natively in a directory of the backing disk, then mounts dcfs over a
+   directory of the same disk and runs the file again in it; `Judge` compares
+   the two. Any glue the guest needs beyond the C++ binary is the thin glue
+   `new-guest-script-thin-glue` allows.
 6. **Verdict** (slice 2, C++ with its own test, in the guest test's binary):
    see "What counts as a dcfs failure".
 7. **Tier and CI** (slice 3): the sizes from the measurements below, the tags

@@ -90,6 +90,7 @@ def qemu_cc_test(
         flight_recorder = None,
         kill_on = None,
         cpus = 1,
+        rootfs = None,
         **kwargs):
     """Declares a dcfs unit test that boots the QEMU guest to run it.
 
@@ -155,6 +156,11 @@ def qemu_cc_test(
         cpus: the guest's vCPU count (run-qemu.sh --cpus; the test's
             `cpu:N` tag reserves as many host CPUs). The flight recorder's
             per-CPU page test needs two.
+        rootfs: optional label of an ext4 image (//test/qemu:sqlite_rootfs):
+            run-qemu.sh attaches a copy of it as the disk after `disks` and
+            names it on the kernel command line as dcfs_rootfs=/dev/vd<letter>
+            (guest/init does not mount it in --unit mode; the test does, as
+            sqlite_guest_test.cc does).
         **kwargs: forwarded to the underlying cc_binary (e.g. extra
             copts).
     """
@@ -166,7 +172,7 @@ def qemu_cc_test(
         fail(refusal)
     refusal = device_refusal(
         "//%s:%s" % (native.package_name(), name),
-        virtio_devices(disks, False, None, None, flight_check),
+        virtio_devices(disks, False, rootfs, None, flight_check),
         KNOWN_OVER_LIMIT,
     )
     if refusal:
@@ -264,7 +270,7 @@ def qemu_cc_test(
     # The test kernel is Alpine's linux-virt (step 24.2): //third_party/linux:
     # vmlinuz. Its drivers are modules; the initramfs gets the archive of the
     # ones this test needs (modules.bzl), which run-qemu.sh appends.
-    modules_archive = modules_cpio(test_modules(disks, modules))
+    modules_archive = modules_cpio(test_modules(disks, modules, rootfs != None))
     kernel_data = ["//third_party/linux:vmlinuz", modules_archive]
     kernel_args = [
         "--modules",
@@ -319,16 +325,22 @@ def qemu_cc_test(
     kill_args = []
     if kill_on:
         kill_args = ["--kill-on", kill_on]
+    rootfs_data = []
+    rootfs_args = []
+    if rootfs:
+        rootfs_data = [rootfs]
+        rootfs_args = ["--rootfs", "$(location " + rootfs + ")"]
+    disk_data = flight_data + rootfs_data
 
     sh_test(
         name = name,
         srcs = ["//test/qemu:scripts/run-qemu.sh"],
-        data = kernel_data + qemu_data + BUDGET_DATA + flight_data + [
+        data = kernel_data + qemu_data + BUDGET_DATA + disk_data + [
             ":" + initramfs_out,
         ] + coverage_data([":" + bin_name] + dcfs_label + cov_objects),
         args = [
             "--unit",
-        ] + qemu_args + BUDGET_ARGS + coverage_args([":" + bin_name] + dcfs_label + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + flight_args + kill_args + cpus_args + kernel_args + [
+        ] + qemu_args + BUDGET_ARGS + coverage_args([":" + bin_name] + dcfs_label + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + flight_args + kill_args + rootfs_args + cpus_args + kernel_args + [
             "$(location :" + initramfs_out + ")",
         ] + disk_args,
         # run-qemu.sh --unit: -smp 1, or --cpus N, and the allowance above.

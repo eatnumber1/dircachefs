@@ -1,0 +1,59 @@
+command: python3 -I tools/agents/bazel_gate.py bazel test --test_output=all --ui_event_filters=+info --nocache_test_results //test/qemu:sqlite_guest_test
+cwd: /home/russ/Sources/dircachefs/lanes/lane-31
+exit: 0
+date: 2026-11-18T21:45:09-0800
+body: the whole output of the run (.review/green2.log, green run 2 of 3, run by green_runs.sh) with every carriage return removed (tr -d CR: the guest console ends lines with CR CR LF), otherwise unchanged; --nocache_test_results, so the test ran
+---
+INFO: Invocation ID: 065aabbd-779f-4c38-b9cc-cb0ca93f0861
+INFO: Analyzed target //test/qemu:sqlite_guest_test (0 packages loaded, 0 targets configured).
+INFO: From Testing //test/qemu:sqlite_guest_test:
+==================== Test output for //test/qemu:sqlite_guest_test:
+run-qemu.sh: guest timeout 240 s (TEST_TIMEOUT 300, TIMEOUT unset)
+boot: kernel 6.18.63-0-virt
+Running main() from gmock_main.cc
+[==========] Running 5 tests from 3 test suites.
+[----------] Global test environment set-up.
+[----------] 1 test from CmdlineValueTest
+[ RUN      ] CmdlineValueTest.AbsentWordIsNoValueAndPresentWordHasOne
+[       OK ] CmdlineValueTest.AbsentWordIsNoValueAndPresentWordHasOne (0 ms)
+[----------] 1 test from CmdlineValueTest (29 ms total)
+
+[----------] 1 test from ErrorLinesTest
+[ RUN      ] ErrorLinesTest.FindsOnlyTheErrorSeverityLines
+[       OK ] ErrorLinesTest.FindsOnlyTheErrorSeverityLines (0 ms)
+[----------] 1 test from ErrorLinesTest (11 ms total)
+
+[----------] 3 tests from Files/SqliteFileTest
+[ RUN      ] Files/SqliteFileTest.DcfsMatchesNative/select1_test
+SQLITE-SUMMARY file=select1.test native_seconds=0.7 dcfs_seconds=1.9 verdict=same
+[       OK ] Files/SqliteFileTest.DcfsMatchesNative/select1_test (3028 ms)
+[ RUN      ] Files/SqliteFileTest.DcfsMatchesNative/lock_test
+SQLITE-SUMMARY file=lock.test native_seconds=0.9 dcfs_seconds=1.2 verdict=same
+[       OK ] Files/SqliteFileTest.DcfsMatchesNative/lock_test (2460 ms)
+[ RUN      ] Files/SqliteFileTest.DcfsMatchesNative/journal2_test
+SQLITE-SUMMARY file=journal2.test native_seconds=0.1 dcfs_seconds=0.3 verdict=same
+[       OK ] Files/SqliteFileTest.DcfsMatchesNative/journal2_test (519 ms)
+[----------] 3 tests from Files/SqliteFileTest (6100 ms total)
+
+[----------] Global test environment tear-down
+[==========] 5 tests from 3 test suites ran. (6231 ms total)
+[  PASSED  ] 5 tests.
+COST cpu_us=1963582 reads=128 writes=136 sectors_read=12890 sectors_written=2392 flushes=11 dcfs_reads=128 dcfs_writes=66 dcfs_read_bytes=6599680 dcfs_write_bytes=942080
+MEM total=156564 min_avail=73936 peak_used=82628 peak_cached=52572 peak_anon=4872 peak_shmem=46500 peak_ramdisks=0 peak_shmem_other=46500 peak_slab=10308 dcfs_hwm=7608 top=run:459:7808 samples=41 up=7.93 reclaim_scans=0 slabs_scanned=0
+DCFS-TEST-EXIT=0
+[    8.271418] reboot: Restarting system
+run-qemu.sh: load-starved: the host had a task waiting for a CPU for 20% or more of this run's wall time (host CPU pressure 4.0 s (41% of the wall)): a timeout or a slow run here is the host's load
+
+run-qemu.sh: time: guest wall 9.7 s, host CPU 6.9 s (user 6.0, system 1.0), host CPU pressure 4.0 s (41% of the wall)
+run-qemu.sh: cost: dcfs CPU 1.964 s (context: no line for //test/qemu:sqlite_guest_test in cpu_budgets.txt)
+run-qemu.sh: cost: disk I/O 128 reads, 136 writes, 12890 sectors read, 2392 sectors written, 11 flushes; dcfs caused 128 reads (6599680 bytes), 66 writes (942080 bytes) (no line for //test/qemu:sqlite_guest_test in io_budgets.txt)
+run-qemu.sh: guest memory: -m 192, MemTotal 152 MiB, peak in use 80 MiB, lowest MemAvailable 72 MiB
+== RESULT: PASS (9.733s) [load-starved] ==
+================================================================================
+INFO: Found 1 test target...
+INFO: Elapsed time: 14.247s, Critical Path: 13.17s
+INFO: 2 processes: 1 internal, 2 local.
+INFO: Build completed successfully, 2 total actions
+
+Executed 1 out of 1 test: 1 test passes.
+There were tests whose specified size is too big. Use the --test_verbose_timeout_warnings command line option to see which ones these are.

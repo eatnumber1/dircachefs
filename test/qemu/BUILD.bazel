@@ -4321,3 +4321,36 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+# SQLite's own test files natively and through dcfs (guest/sqlite_guest_test.cc;
+# docs/plan/notes/sqlite-testfixture-design-2026-10-31.md, "The production
+# path", the guest test). The rootfs carries the testfixture and the files;
+# the test mounts it, the backing and dcfs itself. Which files, and what each
+# reaches (strace counts), is in the test's comment and in
+# docs/plan/notes/sqlite-guest-files-2026-11-18.md. small, moderate: the wall
+# seconds per file of that note's last section (the guest boots in a few
+# seconds); the tier of a wider file set is set from its own measurement.
+qemu_cc_test(
+    name = "sqlite_guest_test",
+    size = "small",
+    timeout = "moderate",
+    srcs = ["guest/sqlite_guest_test.cc"],
+    dcfs = True,
+    disks = [("vdb", "ext4", "1G")],
+    rootfs = ":sqlite_rootfs",
+    deps = [
+        ":guest",
+        ":sqlite_verdict",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest_main",
+    ],
+)

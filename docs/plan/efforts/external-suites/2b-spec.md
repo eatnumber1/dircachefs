@@ -16,8 +16,10 @@ unmerged (an ancestor of main, checked 2026-11-07), so 2b starts here.
 - **2b-ii, guest test.** A C++ `qemu_cc_test` over `("vdb", fstype, "1G")`
   (ext4 first) on that rootfs, using `test/qemu/guest/guest.h`. It runs a
   small named set of files (the path-proving first version, not the group
-  list of 2c), each twice: native in the backing mount's directory
-  (`sqlite_native=1` on the command line), and in a dcfs directory. It
+  list of 2c), each twice in one boot: native in a directory of the
+  backing disk, then in a directory of the dcfs mount over the same disk (no
+  mode flag on the kernel command line; the rootfs device is named by
+  `dcfs_rootfs=`). It
   parses both outputs with `ParseTestfixtureOutput` and judges with `Judge`
   (`test/qemu/guest/sqlite_verdict.h`, merged in 2a); `kSameUnlisted` and
   `kDcfsFailure` fail the test and `kNoAnswer` is never a pass. It writes
