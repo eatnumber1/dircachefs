@@ -3768,7 +3768,12 @@ qemu_cc_test(
     timeout = "moderate",
     srcs = ["guest/caller_capabilities_test.cc"],
     dcfs = True,
-    disks = [("vdb", "ext4", "320M")],
+    disks = [
+        ("vdb", "ext4", "320M"),
+        # ACallerWithoutCapSysResourceUsesRootsReserve's disk, a quarter
+        # reserved for root.
+        ("vdc", "ext4", "16M", "-m 25"),
+    ],
     deps = [
         ":guest",
         "//dcfs:status",

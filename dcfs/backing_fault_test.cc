@@ -48,6 +48,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/backing_door.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/capability_set.h"
 #include "dcfs/context.h"
 #include "dcfs/credentials.h"
 #include "dcfs/fd.h"
@@ -60,6 +61,7 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/capabilities.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/trace_recorder.h"
 #include "gmock/gmock.h"
@@ -558,6 +560,50 @@ TEST_F(BackingFaultTest, ARootChownThatCannotRaiseCapFsetidAgainPoisons) {
   ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstat(file_fd_));
   EXPECT_EQ(st.st_mode & ALLPERMS, kReadWriteForAll);
   EXPECT_THAT(BackingDoor(), IsOk());
+}
+
+// A caller's filesystem capability that the daemon's thread does not hold
+// (here CAP_LINUX_IMMUTABLE, out of its permitted set, as a bounding set
+// without it leaves a daemon) is not raised over the caller's backing call,
+// and fails nothing: a chown(path, -1, -1), which needs no capability, and a
+// user.* setxattr on root's file of mode 0600, which needs the caller's
+// CAP_DAC_OVERRIDE, both succeed. In a forked child, because the child drops
+// the capability for good.
+TEST_F(BackingFaultTest, ACapabilityTheDaemonLacksIsNotRaisedForTheCaller) {
+  if (absl::Status set = SetXattr("user.probe", "v"); !set.ok()) {
+    GTEST_SKIP() << "user xattrs unsupported here: " << set;
+  }
+  // chosen: any id but 0; the fixture's file is root's, of mode 0600.
+  constexpr uid_t kNonRoot = 1000;
+  Credentials caller{.uid = kNonRoot, .gid = kNonRoot, .groups = {}};
+  caller.capabilities.Add(CAP_DAC_OVERRIDE);
+  caller.capabilities.Add(CAP_LINUX_IMMUTABLE);
+  ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
+  if (child == 0) {
+    absl::StatusOr<syscalls::CapabilitySets> have = syscalls::capget();
+    EXPECT_THAT(have, IsOk());
+    if (have.ok()) {
+      EXPECT_THAT(
+          syscalls::capset(
+              {.effective =
+                   testonly::Without(have->effective, CAP_LINUX_IMMUTABLE),
+               .permitted =
+                   testonly::Without(have->permitted, CAP_LINUX_IMMUTABLE),
+               .inheritable = have->inheritable}),
+          IsOk());
+    }
+    EXPECT_THAT(backing::SetAttrFd(caller, file_fd_, /*attr=*/{},
+                                   /*to_set=*/0),
+                IsOk());
+    EXPECT_THAT(backing::SetXattrFd(caller, file_fd_, "user.k", "v", 0),
+                IsOk());
+    syscalls::_exit(HasFailure() ? 1 : 0);
+  }
+  int wait_status = -1;
+  ASSERT_THAT(syscalls::waitpid(child, &wait_status, 0), IsOkAndHolds(child));
+  // 0: exited with status 0, every check passed (the child reports any
+  // other).
+  EXPECT_EQ(wait_status, 0);
 }
 
 // --- The birth time a statx reports (the btime design note's fault tests) ---

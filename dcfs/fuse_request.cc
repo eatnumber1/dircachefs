@@ -22,6 +22,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "dcfs/capability_set.h"
 #include "dcfs/credentials.h"
 #include "dcfs/fd.h"
 #include "dcfs/fd_raw.h"
@@ -216,21 +217,39 @@ std::optional<pid_t> CallerPid(const fuse_ctx &ctx) {
   return ctx.pid;
 }
 
-// Whether `proc`, the status of thread `pid`, shows CAP_FSETID for `uid`, the
+// Which of `wanted` `proc`, the status of thread `pid`, shows for `uid`, the
 // request's. /proc shows the task's objective credentials, and its
 // capabilities in its own user namespace. They are the caller's only where
 // they are the ones the request came with (a kernel caller acting with
 // overridden credentials, nfsd for a client, shows its own fsuid there, not
 // the request's), and count only in dcfs's user namespace, which is the init
-// user namespace (main.cc refuses to start in any other), where
-// setattr_should_drop_suidgid's capable(CAP_FSETID) asks for them
-// (fs/attr.c:75 (Linux v7.3-rc7)).
+// user namespace (main.cc refuses to start in any other), where capable()
+// and, for an inode of any ids, kernel/capability.c:capable_wrt_inode_uidgid
+// (Linux v7.3-rc7) ask for them. The namespace is looked up
+// only for a nonempty answer.
+absl::StatusOr<CapabilitySet> CapabilitiesShown(
+    const absl::StatusOr<ProcCredentials> &proc, pid_t pid, uid_t uid,
+    CapabilitySet wanted) {
+  RETURN_IF_ERROR(proc.status());
+  if (proc->fsuid != uid) return CapabilitySet();
+  CapabilitySet shown = CapabilitySet::FromKernel(
+      proc->cap_effective.ToKernel() & wanted.ToKernel());
+  if (shown.ToKernel() == 0) return shown;
+  ASSIGN_OR_RETURN(bool shared, SharesMyUserNamespace(pid));
+  if (!shared) return CapabilitySet();
+  return shown;
+}
+
+// Whether `proc` shows CAP_FSETID for `uid` (CapabilitiesShown), as
+// setattr_should_drop_suidgid's capable(CAP_FSETID) asks for it (fs/attr.c:75
+// (Linux v7.3-rc7)).
 absl::StatusOr<bool> CapFsetidShown(const absl::StatusOr<ProcCredentials> &proc,
                                     pid_t pid, uid_t uid) {
-  RETURN_IF_ERROR(proc.status());
-  if (proc->fsuid != uid) return false;
-  if (!proc->cap_effective.Has(CAP_FSETID)) return false;
-  return SharesMyUserNamespace(pid);
+  CapabilitySet fsetid;
+  fsetid.Add(CAP_FSETID);
+  ASSIGN_OR_RETURN(CapabilitySet shown,
+                   CapabilitiesShown(proc, pid, uid, fsetid));
+  return shown.Has(CAP_FSETID);
 }
 
 // Whether `proc` shows CAP_FSETID for `uid` in a user namespace of its own,
@@ -276,14 +295,22 @@ absl::StatusOr<Credentials> FuseRequest::Caller() const {
   }
   // A caller that already exited has no /proc entry any more.
   const absl::StatusOr<ProcCredentials> &proc = CallerProcCredentials(*pid);
-  if (!proc.ok()) {
+  if (proc.ok()) caller.groups = proc->groups;
+  // Root's fsuid 0 keeps every filesystem capability over the switch: it asks
+  // for none, which spares it the lookup of the namespace.
+  absl::StatusOr<CapabilitySet> capabilities = CapabilitiesShown(
+      proc, *pid, caller.uid,
+      caller.uid == 0 ? CapabilitySet() : kFilesystemCapabilities);
+  if (!capabilities.ok()) {
     // Rate limited: one per request while it lasts.
     LOG_EVERY_N_SEC(WARNING, 60)
-        << "pid " << *pid << ": supplementary groups unreadable ("
-        << proc.status() << "); using none";
+        << "pid " << *pid << ": "
+        << (proc.ok() ? "capabilities unverifiable ("
+                      : "supplementary groups unreadable (")
+        << capabilities.status() << "); using none";
     return caller;
   }
-  caller.groups = proc->groups;
+  caller.capabilities = *capabilities;
   return caller;
 }
 

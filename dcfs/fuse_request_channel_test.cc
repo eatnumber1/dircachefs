@@ -34,6 +34,7 @@
 #define FUSE_USE_VERSION FUSE_MAKE_VERSION(3, 18)
 
 #include <fcntl.h>
+#include <linux/capability.h>
 #include <sys/stat.h>
 
 #include <cerrno>
@@ -52,6 +53,7 @@
 #include "absl/synchronization/notification.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/capability_set.h"
 #include "dcfs/credentials.h"
 #include "dcfs/fd.h"
 #include "dcfs/fuse_request.h"
@@ -406,6 +408,30 @@ TEST(FuseRequestChannelTest, CallerWithoutCapFsetidInProcHasNone) {
   RunGetattr(channel);
   EXPECT_THAT(channel.cap_fsetid,
               testing::Optional(absl_testing::IsOkAndHolds(false)));
+}
+
+// A caller other than root brings the filesystem capabilities its /proc
+// status shows for the request's uid (F1374), here a thread at fsuid
+// kThreadFsuid that raised CAP_FSETID alone; under another uid, none.
+TEST(FuseRequestChannelTest, ACallersCapabilitiesAreTheOnesProcShowsForItsUid) {
+  testonly::ThreadAtFsuid thread(testonly::kThreadFsuid,
+                                 testonly::CapFsetid::kRaised);
+  CapabilitySet fsetid;
+  fsetid.Add(CAP_FSETID);
+  for (uid_t uid : {testonly::kThreadFsuid, testonly::kThreadFsuid + 1}) {
+    FakeChannel channel;
+    channel.read_caller = true;
+    channel.request_pid = static_cast<uint32_t>(thread.tid());
+    channel.request_uid = uid;
+    channel.request_gid = 0;
+    RunGetattr(channel);
+    uint64_t want = uid == testonly::kThreadFsuid ? fsetid.ToKernel() : 0;
+    EXPECT_THAT(channel.caller,
+                testing::Optional(absl_testing::IsOkAndHolds(testing::Field(
+                    &Credentials::capabilities,
+                    testing::Property(&CapabilitySet::ToKernel, want)))))
+        << uid;
+  }
 }
 
 // Caller and CallerHasCapFsetid answer from one read of the status file:

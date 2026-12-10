@@ -52,6 +52,7 @@ enum class CallerKind {
   // not in the init one (the file's ids are mapped there).
   kUserNsMapped,
   kFsetid,  // bob holding CAP_FSETID, as testutil runascap 4 leaves a program
+  kCapChown,
 };
 
 // The name a case logs for its caller.
@@ -145,6 +146,8 @@ struct CaseSpec {
   SetupKind setup;
   CacheKind cache;
   std::optional<uid_t> file_uid;  // nullopt: CallerFileUid(caller)
+  // The uid a kChown changes to; nullopt passes (uid_t)-1, leaving it alone.
+  std::optional<uid_t> chown_uid;
 };
 
 // The uid of the case's file: its file_uid, or CallerFileUid(caller) where

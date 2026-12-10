@@ -1599,6 +1599,39 @@ capability the daemon does not. Wherever `/proc` cannot vouch (that, a
 pid of 0, a caller that exited), the caller is taken to lack it, with a
 WARNING (at most one per minute).
 
+A non-root caller's filesystem capabilities (`CAP_FS_SET`,
+`kFilesystemCapabilities`, include/linux/capability.h:CAP_FS_SET (Linux
+v7.3-rc7)) come from the same read, vouched for the same way
+(`Credentials::capabilities`, `CapabilitiesShown`, F1374): the bits of the
+status file's `CapEff` in that set, only where it shows the request's uid
+as the filesystem uid and the task's user namespace is dcfs's. The switch
+to a nonzero fsuid drops them from the effective set
+(security/commoncap.c:cap_task_fix_setuid (Linux v7.3-rc7)), so without
+them a caller holding `CAP_CHOWN`, `CAP_FOWNER` or `CAP_DAC_OVERRIDE`
+failed on the backing filesystem calls the kernel had already allowed on
+the FUSE side (`caller_capabilities_test`'s
+`ANonRootCallersCapabilitiesReachTheBacking`, each case against the
+backing filesystem natively). Every switch to the caller (`AsCaller`)
+raises exactly those the caller holds, from the daemon's permitted set
+(`RaiseCapabilities`), never one more; one the daemon's permitted set lacks
+(a bounding set without it) is not raised, and the call goes on without it
+(`backing_fault_test`'s `ACapabilityTheDaemonLacksIsNotRaisedForTheCaller`);
+root keeps all of its own. The
+backing filesystem then decides with the caller's own capabilities, as
+natively, and stays a second check of what the caller may do. The design
+fails closed: a capability `/proc` cannot vouch for is not raised, and the
+request may fail where a native one succeeds. Two such differences from
+native are known and kept (russ, 2026-12-10). A caller in another user
+namespace gets none, with no WARNING, even where the kernel would count
+its namespace's capabilities over the inode (per capability and per inode:
+`capable_wrt_inode_uidgid`). A caller acting under overridden credentials
+(nfsd for a client, overlayfs as its mounter, an io_uring worker) gets
+none where its status shows another fsuid, and an io_uring worker's
+status may show capabilities other than the ones it submitted with. A
+caller `/proc` cannot vouch for otherwise (a daemon without
+`CAP_SYS_PTRACE`, a caller that exited) gets none, with a WARNING (at most
+one per minute).
+
 **Run as the caller:** `mkdirat`, `mknodat`, `symlinkat`,
 `openat(O_CREAT)`, `unlinkat`, `renameat2`, the chown (including the
 otherwise empty `chown(path, -1, -1)` the kernel forwards, which still

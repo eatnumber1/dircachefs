@@ -93,7 +93,6 @@ test/qemu/guest/flight_reader_test.cc 1
 test/qemu/guest/guest.cc 2
 test/qemu/guest/kernel_facts_test.cc 77
 test/qemu/guest/removed_test.cc 1
-test/qemu/guest/setid_diff.cc 1
 test/qemu/guest/stacked_backing_test.cc 1
 test/qemu/guest/sync_point_cost_test.cc 17
 test/qemu/guest/sync_point_counts.cc 29

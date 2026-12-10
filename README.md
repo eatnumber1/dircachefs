@@ -781,6 +781,7 @@ dcfs itself failed at; warnings are what it noticed or survived.
 | WARNING `cache database directory ... is group- or world-accessible` / `... was mode 0644; tightened to 0600` | The cache holds metadata as sensitive as the source. `chmod 700` the directory; the file is fixed by dcfs. |
 | WARNING `a remount of dcfs changes only the dcfs mount (dcfs.ro); ignoring the underlying mount's options ...` | A remount named native options; they were ignored. See [Remounting](#remounting). |
 | WARNING `pid N: supplementary groups unreadable ...; using none` | A request came from a process whose groups dcfs could not read; it was checked without them and may have got `EACCES`. At most once a minute. |
+| WARNING `pid N: capabilities unverifiable ...; using none` | A request came from a process other than root whose filesystem capabilities (such as `CAP_CHOWN` or `CAP_DAC_OVERRIDE`) dcfs could not vouch for, usually because dcfs lacks `CAP_SYS_PTRACE` to look up the process's user namespace; the backing filesystem saw none of them, so the request may have got `EPERM` or `EACCES` where a native one would succeed. At most once a minute. |
 | ERROR `cannot restore root's filesystem credentials after a request, poisoning the backing filesystem: ...`, then `The backing filesystem is poisoned: ...` | After acting as a caller, dcfs could not switch back to root (the kernel could not allocate the group list: memory is short). It touches the backing filesystem no more, fails the request in progress with `EIO`, serves nothing else, unmounts and exits with a non-zero status; the next start recovers the entries that request left dirty. Look at the kernel log for memory pressure, then mount again. |
 
 A start that fails prints its reason on the standard error of `mount`, with
@@ -1314,6 +1315,21 @@ recovery protocol, concurrency, and the test strategy.
   dcfs needs a kernel with
   `FUSE_CAP_HANDLE_KILLPRIV_V2` (Linux 5.11 and later) and refuses to
   mount without it (`docs/design.md`, "Caller credentials").
+- **A caller's capabilities reach the backing filesystem only where `/proc`
+  vouches for them.** dcfs makes most backing calls as the caller (its
+  fsuid, fsgid and groups), which takes every filesystem capability
+  (`CAP_CHOWN`, `CAP_DAC_OVERRIDE`, `CAP_DAC_READ_SEARCH`, `CAP_FOWNER`,
+  `CAP_FSETID`, `CAP_MKNOD`, ...) out of dcfs's effective set; for a caller
+  other than root it raises again exactly the ones the caller's
+  `/proc/<tid>/task/<tid>/status` shows in its effective set, so that the
+  backing filesystem decides as it would natively. Where `/proc` cannot
+  vouch for them dcfs raises none, and the request may get `EPERM` or
+  `EACCES` where a native one succeeds: a caller in a user namespace other
+  than dcfs's, even one whose namespace capabilities the kernel would
+  count over the file; and a caller acting under overridden credentials
+  (nfsd serving a client, overlayfs acting as its mounter, an io_uring
+  worker), which may be refused, since its status can show credentials
+  other than the ones the request carries.
 - **A backing filesystem that stops taking writes holds the whole daemon.**
   With the backing filesystem frozen (`fsfreeze -f`, an LVM or storage
   snapshot, a hung network mount), a change through dcfs blocks in its
@@ -1507,6 +1523,12 @@ recovery protocol, concurrency, and the test strategy.
   write fails with `ENOSPC` first and ends the loop). Free space and
   everything works again; the entries changed meanwhile are re-read after
   the next restart.
+- **Any caller's writes may use the blocks reserved for root.** dcfs writes
+  for a caller while holding `CAP_SYS_RESOURCE`, so a user who would get
+  `ENOSPC` on an ext4 backing filesystem at its root reserve (`mkfs -m`)
+  writes into it through dcfs (`ACallerWithoutCapSysResourceUsesRootsReserve`
+  in `test/qemu/guest/caller_capabilities_test.cc`). Quota hard limits ask
+  for the same capability and are not tested yet.
 - **Power loss re-reads recent changes.** After a power loss or kernel
   crash, everything cached about entries changed in the last
   `dcfs.sync_interval_sec` seconds is forgotten and re-read from the

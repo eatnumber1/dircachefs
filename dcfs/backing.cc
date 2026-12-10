@@ -52,6 +52,7 @@
 #include "absl/types/source_location.h"
 #include "dcfs/backing_door.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/capability_set.h"
 #include "dcfs/context.h"
 #include "dcfs/credentials.h"
 #include "dcfs/device_id.h"
@@ -267,7 +268,8 @@ absl::Status FutimensOPath(const FileDescriptor &fd,
 // kernel removes from the effective set while fsuid is not 0 (together
 // with every other filesystem capability: CAP_CHOWN, CAP_DAC_OVERRIDE,
 // CAP_FOWNER, CAP_FSETID, CAP_LINUX_IMMUTABLE, CAP_MAC_OVERRIDE, CAP_MKNOD;
-// security/commoncap.c:cap_task_fix_setuid (Linux v7.3-rc7);
+// security/commoncap.c:cap_task_fix_setuid (Linux v7.3-rc7); AsCaller raises
+// again those of them the caller holds (Credentials::capabilities),
 // AsCallerKeepingCapFsetid raises CAP_FSETID again for the calls whose
 // removal of setuid and setgid the kernel has already decided, and
 // AsCallerWithCapFsetidOf leaves it in the running thread's effective set
@@ -334,9 +336,29 @@ absl::StatusOr<SavedGroups> SwitchTo(const Credentials &caller) {
   return saved;
 }
 
+// Puts `capabilities` into the calling thread's effective set, from its
+// permitted set, after a switch to a nonzero fsuid took them away. The switch
+// back to fsuid 0 raises every filesystem capability from the permitted set
+// again (security/commoncap.c:cap_task_fix_setuid (Linux v7.3-rc7)), so
+// nothing undoes this. Only those in the permitted set: one the daemon lacks
+// (a bounding set without it) stays out, and the backing call decides
+// without it, never failing for it as capset(2) would.
+absl::Status RaiseCapabilities(CapabilitySet capabilities) {
+  ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
+  sets.effective = CapabilitySet::FromKernel(
+      sets.effective.ToKernel() |
+      (capabilities.ToKernel() & sets.permitted.ToKernel()));
+  return syscalls::capset(sets);
+}
+
 // Runs `op` (one backing syscall, returning absl::Status or
 // absl::StatusOr<T>) with the thread's filesystem credentials switched to
 // `caller`, and switches back to root afterwards, whatever `op` returned.
+// The caller's filesystem capabilities (Credentials::capabilities), which the
+// switch to its fsuid took away, are raised again over `op`: the kernel has
+// honoured them on the FUSE side, and the backing call decides with them as
+// the native one would (F1374). Nothing more than the caller holds: root's
+// own stay out of the effective set.
 template <typename Op>
 std::invoke_result_t<Op> AsCaller(const Credentials &caller, Op &&op) {
   ASSIGN_OR_RETURN(SavedGroups saved, SwitchTo(caller));
@@ -345,6 +367,9 @@ std::invoke_result_t<Op> AsCaller(const Credentials &caller, Op &&op) {
     syscalls::umask(saved_umask);
     RestoreRoot(saved);
   };
+  if (caller.capabilities.ToKernel() != 0) {
+    RETURN_IF_ERROR(RaiseCapabilities(caller.capabilities));
+  }
   return std::forward<Op>(op)();
 }
 

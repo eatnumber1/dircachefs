@@ -616,6 +616,7 @@ qemu_cc_test(
     deps = [
       ":backing",
       ":backing_door",
+      ":capability_set",
       ":context",
       ":credentials",
       ":metadata_cache",
@@ -628,6 +629,7 @@ qemu_cc_test(
       ":syscalls_process",
       ":backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
+      "//dcfs/testonly:capabilities",
       "//dcfs/testonly:files",
       "//dcfs/testonly:trace_recorder",
       "@absl//absl/container:fixed_array",
@@ -643,6 +645,7 @@ cc_library(
     name = "credentials",
     visibility = ["//dcfs/testonly:__pkg__"],
     hdrs = ["credentials.h"],
+    deps = [":capability_set"],
 )
 
 cc_library(
@@ -650,6 +653,7 @@ cc_library(
     hdrs = ["fuse_request.h"],
     srcs = ["fuse_request.cc"],
     deps = [
+      ":capability_set",
       ":credentials",
       ":fd_raw",
       ":proc_status",
@@ -773,6 +777,7 @@ qemu_cc_test(
     timeout = "short",
     srcs = ["fuse_request_channel_test.cc"],
     deps = [
+      ":capability_set",
       ":credentials",
       ":fuse_request",
       ":status",
@@ -2302,6 +2307,7 @@ cc_library(
     hdrs = ["backing.h"],
     deps = [
       ":backing_door",
+      ":capability_set",
       ":interruption_point",
       ":kernel_release",
       ":protocol_events",

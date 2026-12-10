@@ -11,14 +11,22 @@
 #include <linux/capability.h>
 #include <linux/prctl.h>
 #include <sched.h>
+// include-cleaner looks for RENAME_* in <stdio.h>, not <cstdio>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
+#include <stdio.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/statfs.h>
+#include <sys/sysmacros.h>
 #include <sys/types.h>
 
 #include <cstdint>
 #include <cstring>
+#include <ctime>
 #include <functional>
 #include <future>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -477,6 +485,717 @@ TEST(CallerCapabilitiesTest, ANamespacedHolderKeepsSetgidOnAnUnlinkedOpenFile) {
     ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstat(held[i]));
     EXPECT_EQ(st.st_mode & kModeBits, 02666u) << (i == 0 ? "native" : "mount");
   }
+}
+
+// The umask of InChildHolding's child: the usual one, group and others
+// without write.
+constexpr mode_t kUmask = 022;
+
+// What `fn` returns, run in a child as `as` that holds exactly the
+// capabilities `caps`, effective and permitted, as `setpriv --reuid --regid
+// --init-groups --inh-caps --ambient-caps` would leave a program it runs. The
+// saved uid stays 0: a change that leaves no id 0 empties the permitted set
+// unless PR_SET_KEEPCAPS is set (capabilities(7), "Effect of user ID changes
+// on capabilities"), and syscalls::prctl takes PR_CAPBSET_DROP alone. The
+// fsuid is `as.uid` all the same, which is what the FUSE request carries and
+// what the kernel's checks ask. The umask is 022, so that what it creates has
+// the same mode wherever the test runs.
+absl::StatusOr<std::string> InChildHolding(
+    const Identity &as, std::span<const int> caps,
+    absl::FunctionRef<absl::StatusOr<std::string>()> fn) {
+  return InChild([&]() -> absl::StatusOr<std::string> {
+    syscalls::umask(kUmask);
+    RETURN_IF_ERROR(syscalls::setresgid(as.gid, as.gid, as.gid));
+    RETURN_IF_ERROR(syscalls::setgroups(as.groups));
+    RETURN_IF_ERROR(syscalls::setresuid(as.uid, as.uid, 0));
+    syscalls::CapabilitySets sets;
+    for (int cap : caps) {
+      sets.effective.Add(cap);
+      sets.permitted.Add(cap);
+    }
+    RETURN_IF_ERROR(syscalls::capset(sets));
+    return fn();
+  });
+}
+
+// `path`'s owner, group and mode bits ("1000:1000 444"), or the errno of its
+// lstat.
+std::string Owner(std::string_view path) {
+  absl::StatusOr<struct stat> st =
+      backing::Fstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
+  if (!st.ok()) return Outcome(st.status());
+  return absl::StrFormat("%d:%d %o", st->st_uid, st->st_gid,
+                         st->st_mode & kModeBits);
+}
+
+// Owner(path), with the size.
+std::string OwnerAndSize(std::string_view path) {
+  absl::StatusOr<struct stat> st = syscalls::stat(path);
+  if (!st.ok()) return Outcome(st.status());
+  return absl::StrFormat("%s size=%d", Owner(path), st->st_size);
+}
+
+// OwnerAndSize(path), with the modification time's seconds.
+std::string OwnerSizeMtime(std::string_view path) {
+  absl::StatusOr<struct stat> st = syscalls::stat(path);
+  if (!st.ok()) return Outcome(st.status());
+  return absl::StrFormat("%s mtime=%d", OwnerAndSize(path), st->st_mtim.tv_sec);
+}
+
+// The one user.k value the test sets.
+constexpr uint8_t kXattrValue[] = {'v'};
+// Room for reading it back.
+constexpr size_t kXattrValueMax = 16;
+
+absl::Status SetUserXattr(std::string_view path) {
+  return backing::Setxattr(path, "user.k", kXattrValue, 0);
+}
+
+// Owner(path), and the value of its xattr `name` or the errno of reading it.
+std::string OwnerAndXattr(std::string_view path, std::string_view name) {
+  char value[kXattrValueMax] = {};
+  absl::StatusOr<size_t> n = backing::Getxattr(path, name, value, sizeof(value));
+  return absl::StrCat(Owner(path), " ", name, "=",
+                      n.ok() ? std::string(value, *n) : Outcome(n.status()));
+}
+
+std::string OwnerAndUserXattr(std::string_view path) {
+  return OwnerAndXattr(path, "user.k");
+}
+
+std::string OwnerAndTrustedXattr(std::string_view path) {
+  return OwnerAndXattr(path, "trusted.k");
+}
+
+// A directory at `path` owned by `uid`:`gid`, of mode `mode`.
+absl::Status MakeDir(std::string_view path, uid_t uid, gid_t gid, mode_t mode) {
+  RETURN_IF_ERROR(Mkdir(path));
+  RETURN_IF_ERROR(backing::Fchownat(DirFd::Cwd(), path, uid, gid, 0));
+  return syscalls::chmod(path, mode);
+}
+
+// Times that no file made by the test has: 1 and 2 seconds after the epoch.
+constexpr struct timespec kExplicitTimes[2] = {{.tv_sec = 1, .tv_nsec = 0},
+                                               {.tv_sec = 2, .tv_nsec = 0}};
+
+// The overflow uid, nobody's (/proc/sys/kernel/overflowuid's default): an
+// owner other than alice, bob and root.
+constexpr uid_t kNobody = 65534;
+// The modes of what HeldCapabilityCases makes.
+constexpr mode_t kReadOnly = 0444;
+constexpr mode_t kOwnerWrites = 0644;
+constexpr mode_t kOwnerOnly = 0600;
+constexpr mode_t kNobodyWrites = 0555;
+constexpr mode_t kSticky = 01777;
+constexpr mode_t kAnyoneWrites = 0777;
+constexpr mode_t kDirMode = 0755;
+// A length shorter than MakeFile's contents, "test-data\n", and the bytes
+// of it a read takes ("test").
+constexpr off_t kShorter = 4;
+constexpr size_t kReadSize = 4;
+
+// What a HeldCapabilityCase makes, as root: a file of `uid`:`gid` of mode
+// `mode`, or with `dir`, a directory, and in it the file "f" of
+// `entry_uid`:`entry_uid` of mode kOwnerWrites unless that is nullopt.
+// `user_xattr` puts user.k=v on the base itself.
+struct Made {
+  uid_t uid;
+  gid_t gid;
+  mode_t mode;
+  bool dir = false;
+  std::optional<uid_t> entry_uid = std::nullopt;
+  bool user_xattr = false;
+};
+
+absl::Status Make(const Made &made, std::string_view base) {
+  if (made.dir) {
+    RETURN_IF_ERROR(MakeDir(base, made.uid, made.gid, made.mode));
+    if (made.entry_uid.has_value()) {
+      RETURN_IF_ERROR(MakeFile(Path(base, "f"), *made.entry_uid,
+                               *made.entry_uid, kOwnerWrites));
+    }
+  } else {
+    RETURN_IF_ERROR(MakeFile(base, made.uid, made.gid, made.mode));
+  }
+  if (made.user_xattr) RETURN_IF_ERROR(SetUserXattr(base));
+  return absl::OkStatus();
+}
+
+// Owner of base's entry "f".
+std::string EntryOwner(std::string_view base) { return Owner(Path(base, "f")); }
+
+// The owners of base's entries "f" and "g".
+std::string EntryOwners(std::string_view base) {
+  return absl::StrCat(Owner(Path(base, "f")), " g=", Owner(Path(base, "g")));
+}
+
+absl::StatusOr<std::string> ChownToNobody(std::string_view base) {
+  return Outcome(backing::Fchownat(DirFd::Cwd(), base, kNobody,
+                                   static_cast<gid_t>(-1), 0));
+}
+
+absl::StatusOr<std::string> ExplicitTimes(std::string_view base) {
+  return Outcome(backing::Utimensat(DirFd::Cwd(), base, kExplicitTimes, 0));
+}
+
+// One operation by alice holding some capabilities, in base `base`: a file,
+// or a directory and its entry "f".
+struct HeldCapabilityCase {
+  std::string name;
+  std::vector<int> caps;
+  Made made;
+  // The operation, as alice holding `caps`: its outcome, and whatever it
+  // reads back itself.
+  absl::StatusOr<std::string> (*op)(std::string_view base);
+  // What is left afterwards, read as root.
+  std::string (*state)(std::string_view base);
+  // The outcome and the state, natively; through the mount they must be the
+  // same, and in the backing directory the state too.
+  std::string want;
+};
+
+std::vector<HeldCapabilityCase> HeldCapabilityCases() {
+  return {
+      // Main's cases (a) and (b): CAP_CHOWN gives the caller's own file away.
+      {.name = "chown_cap_chown",
+       .caps = {CAP_CHOWN},
+       .made = {.uid = kAliceUid, .gid = kAliceGid, .mode = kReadOnly},
+       .op = ChownToNobody,
+       .state = Owner,
+       .want = "ok 65534:1000 444"},
+      {.name = "fchown_cap_chown",
+       .caps = {CAP_CHOWN},
+       .made = {.uid = kAliceUid, .gid = kAliceGid, .mode = kReadOnly},
+       .op = [](std::string_view base) -> absl::StatusOr<std::string> {
+         ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(base, O_RDONLY));
+         std::string chowned = Outcome(backing::Fchownat(
+             fd, "", kNobody, static_cast<gid_t>(-1), AT_EMPTY_PATH));
+         ASSIGN_OR_RETURN(struct stat st, backing::Fstat(fd));
+         return absl::StrCat(chowned, " fstat=", st.st_uid);
+       },
+       .state = Owner,
+       .want = "ok fstat=65534 65534:1000 444"},
+      // Without the capability neither may: the control.
+      {.name = "chown_no_caps",
+       .caps = {},
+       .made = {.uid = kAliceUid, .gid = kAliceGid, .mode = kReadOnly},
+       .op = ChownToNobody,
+       .state = Owner,
+       .want = "EPERM 1000:1000 444"},
+      {.name = "chown_others_cap_chown",
+       .caps = {CAP_CHOWN},
+       .made = {.uid = 0, .gid = 0, .mode = kOwnerWrites},
+       .op = ChownToNobody,
+       .state = Owner,
+       .want = "ok 65534:0 644"},
+      // CAP_FOWNER: explicit times and a mode on root's file.
+      {.name = "utimes_cap_fowner",
+       .caps = {CAP_FOWNER},
+       .made = {.uid = 0, .gid = 0, .mode = kOwnerWrites},
+       .op = ExplicitTimes,
+       .state = OwnerSizeMtime,
+       .want = "ok 0:0 644 size=10 mtime=2"},
+      {.name = "utimes_no_caps",
+       .caps = {},
+       .made = {.uid = 0, .gid = 0, .mode = kOwnerWrites},
+       .op = ExplicitTimes,
+       .state = Owner,
+       .want = "EPERM 0:0 644"},
+      {.name = "chmod_cap_fowner",
+       .caps = {CAP_FOWNER},
+       .made = {.uid = 0, .gid = 0, .mode = kOwnerWrites},
+       .op = [](std::string_view base) -> absl::StatusOr<std::string> {
+         return Outcome(syscalls::chmod(base, kOwnerOnly));
+       },
+       .state = Owner,
+       .want = "ok 0:0 600"},
+      // CAP_FOWNER: bob's entry in root's sticky directory, neither of which
+      // alice owns.
+      {.name = "sticky_unlink_cap_fowner",
+       .caps = {CAP_FOWNER},
+       .made = {.uid = 0,
+                .gid = 0,
+                .mode = kSticky,
+                .dir = true,
+                .entry_uid = kBobUid},
+       .op = [](std::string_view base) -> absl::StatusOr<std::string> {
+         return Outcome(syscalls::unlink(Path(base, "f")));
+       },
+       .state = EntryOwner,
+       .want = "ok ENOENT"},
+      // CAP_DAC_OVERRIDE: changes to root's directory of mode 0555 and to
+      // root's files.
+      {.name = "create_cap_dac_override",
+       .caps = {CAP_DAC_OVERRIDE},
+       .made = {.uid = 0, .gid = 0, .mode = kNobodyWrites, .dir = true},
+       .op = [](std::string_view base) -> absl::StatusOr<std::string> {
+         return Outcome(syscalls::open(Path(base, "f"),
+                                       O_CREAT | O_WRONLY | O_EXCL,
+                                       kOwnerWrites)
+                            .status());
+       },
+       .state = EntryOwner,
+       .want = "ok 1000:1000 644"},
+      {.name = "mkdir_cap_dac_override",
+       .caps = {CAP_DAC_OVERRIDE},
+       .made = {.uid = 0, .gid = 0, .mode = kNobodyWrites, .dir = true},
+       .op = [](std::string_view base) -> absl::StatusOr<std::string> {
+         return Outcome(syscalls::mkdir(Path(base, "f"), kDirMode));
+       },
+       .state = EntryOwner,
+       .want = "ok 1000:1000 755"},
+      {.name = "symlink_cap_dac_override",
+       .caps = {CAP_DAC_OVERRIDE},
+       .made = {.uid = 0, .gid = 0, .mode = kNobodyWrites, .dir = true},
+       .op = [](std::string_view base) -> absl::StatusOr<std::string> {
+         return Outcome(backing::Symlinkat("t", DirFd::Cwd(), Path(base, "f")));
+       },
+       .state = EntryOwner,
+       .want = "ok 1000:1000 777"},
+      {.name = "unlink_cap_dac_override",
+       .caps = {CAP_DAC_OVERRIDE},
+       .made = {.uid = 0,
+                .gid = 0,
+                .mode = kNobodyWrites,
+                .dir = true,
+                .entry_uid = 0},
+       .op = [](std::string_view base) -> absl::StatusOr<std::string> {
+         return Outcome(syscalls::unlink(Path(base, "f")));
+       },
+       .state = EntryOwner,
+       .want = "ok ENOENT"},
+      {.name = "rename_cap_dac_override",
+       .caps = {CAP_DAC_OVERRIDE},
+       .made = {.uid = 0,
+                .gid = 0,
+                .mode = kNobodyWrites,
+                .dir = true,
+                .entry_uid = 0},
+       .op = [](std::string_view base) -> absl::StatusOr<std::string> {
+         return Outcome(backing::Renameat2(DirFd::Cwd(), Path(base, "f"),
+                                           DirFd::Cwd(), Path(base, "g"), 0));
+       },
+       .state = EntryOwners,
+       .want = "ok ENOENT g=0:0 644"},
+      {.name = "truncate_cap_dac_override",
+       .caps = {CAP_DAC_OVERRIDE},
+       .made = {.uid = 0, .gid = 0, .mode = kOwnerWrites},
+       .op = [](std::string_view base) -> absl::StatusOr<std::string> {
+         return Outcome(backing::Truncate(base, kShorter));
+       },
+       .state = OwnerAndSize,
+       .want = "ok 0:0 644 size=4"},
+      {.name = "write_cap_dac_override",
+       .caps = {CAP_DAC_OVERRIDE},
+       .made = {.uid = 0, .gid = 0, .mode = kReadOnly},
+       .op = [](std::string_view base) -> absl::StatusOr<std::string> {
+         return Outcome(Append(base));
+       },
+       .state = OwnerAndSize,
+       .want = "ok 0:0 444 size=12"},
+      {.name = "utimes_now_cap_dac_override",
+       .caps = {CAP_DAC_OVERRIDE},
+       .made = {.uid = 0, .gid = 0, .mode = kOwnerWrites},
+       .op = [](std::string_view base) -> absl::StatusOr<std::string> {
+         return Outcome(backing::Utimensat(DirFd::Cwd(), base, nullptr, 0));
+       },
+       .state = Owner,
+       .want = "ok 0:0 644"},
+      {.name = "setxattr_cap_dac_override",
+       .caps = {CAP_DAC_OVERRIDE},
+       .made = {.uid = 0, .gid = 0, .mode = kOwnerWrites},
+       .op = [](std::string_view base) -> absl::StatusOr<std::string> {
+         return Outcome(SetUserXattr(base));
+       },
+       .state = OwnerAndUserXattr,
+       .want = "ok 0:0 644 user.k=v"},
+      {.name = "removexattr_cap_dac_override",
+       .caps = {CAP_DAC_OVERRIDE},
+       .made = {.uid = 0, .gid = 0, .mode = kOwnerWrites, .user_xattr = true},
+       .op = [](std::string_view base) -> absl::StatusOr<std::string> {
+         return Outcome(backing::Removexattr(base, "user.k"));
+       },
+       .state = OwnerAndUserXattr,
+       .want = "ok 0:0 644 user.k=ENODATA"},
+      // CAP_DAC_READ_SEARCH: a read of root's file of mode 0.
+      {.name = "read_cap_dac_read_search",
+       .caps = {CAP_DAC_READ_SEARCH},
+       .made = {.uid = 0, .gid = 0, .mode = 0},
+       .op = [](std::string_view base) -> absl::StatusOr<std::string> {
+         ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(base, O_RDONLY));
+         char buf[kReadSize] = {};
+         ASSIGN_OR_RETURN(size_t n, backing::Read(fd, buf, sizeof(buf)));
+         return absl::StrCat("ok ", std::string_view(buf, n));
+       },
+       .state = Owner,
+       .want = "ok test 0:0 0"},
+  };
+}
+
+// The modes of what SetIdCases makes: a setuid and setgid file that its group
+// may execute, one that its group may not, one anyone may write as well, a
+// setgid directory anyone may write, and the mode alice asks a create in it
+// for.
+constexpr mode_t kSetIdExec = 06755;
+constexpr mode_t kSetIdNoGroupExec = 06745;
+constexpr mode_t kSetIdAnyoneWrites = 06777;
+constexpr mode_t kSetgidDir = 02777;
+constexpr mode_t kSetgidCreate = 02755;
+
+absl::StatusOr<std::string> CreateSetgid(std::string_view base) {
+  return Outcome(syscalls::open(Path(base, "f"), O_CREAT | O_WRONLY | O_EXCL,
+                                kSetgidCreate)
+                     .status());
+}
+
+std::vector<HeldCapabilityCase> SetIdCases() {
+  return {
+      // A chown always removes setuid, and setgid where the group may
+      // execute, whoever the caller is; setgid without group execute stays
+      // only for a caller in the file's group or holding CAP_FSETID
+      // (fs/attr.c:setattr_should_drop_sgid (Linux v7.3-rc7)).
+      {.name = "chown_setid_own_group_cap_chown",
+       .caps = {CAP_CHOWN},
+       .made = {.uid = kAliceUid, .gid = kAliceGid, .mode = kSetIdExec},
+       .op = ChownToNobody,
+       .state = Owner,
+       .want = "ok 65534:1000 755"},
+      {.name = "chown_setid_others_group_cap_chown",
+       .caps = {CAP_CHOWN},
+       .made = {.uid = kAliceUid, .gid = 0, .mode = kSetIdExec},
+       .op = ChownToNobody,
+       .state = Owner,
+       .want = "ok 65534:0 755"},
+      {.name = "chown_setgid_no_exec_others_group_cap_chown",
+       .caps = {CAP_CHOWN},
+       .made = {.uid = kAliceUid, .gid = 0, .mode = kSetIdNoGroupExec},
+       .op = ChownToNobody,
+       .state = Owner,
+       .want = "ok 65534:0 745"},
+      {.name = "chown_setgid_no_exec_others_group_cap_chown_fsetid",
+       .caps = {CAP_CHOWN, CAP_FSETID},
+       .made = {.uid = kAliceUid, .gid = 0, .mode = kSetIdNoGroupExec},
+       .op = ChownToNobody,
+       .state = Owner,
+       .want = "ok 65534:0 2745"},
+      {.name = "write_setid_no_caps",
+       .caps = {},
+       .made = {.uid = 0, .gid = 0, .mode = kSetIdAnyoneWrites},
+       .op = [](std::string_view base) -> absl::StatusOr<std::string> {
+         return Outcome(Append(base));
+       },
+       .state = OwnerAndSize,
+       .want = "ok 0:0 777 size=12"},
+      {.name = "write_setid_cap_fsetid",
+       .caps = {CAP_FSETID},
+       .made = {.uid = 0, .gid = 0, .mode = kSetIdAnyoneWrites},
+       .op = [](std::string_view base) -> absl::StatusOr<std::string> {
+         return Outcome(Append(base));
+       },
+       .state = OwnerAndSize,
+       .want = "ok 0:0 6777 size=12"},
+      // Root's setgid directory of group 0, which alice is not in.
+      {.name = "create_in_setgid_dir_no_caps",
+       .caps = {},
+       .made = {.uid = 0, .gid = 0, .mode = kSetgidDir, .dir = true},
+       .op = CreateSetgid,
+       .state = EntryOwner,
+       .want = "ok 1000:0 755"},
+      {.name = "create_in_setgid_dir_cap_fsetid",
+       .caps = {CAP_FSETID},
+       .made = {.uid = 0, .gid = 0, .mode = kSetgidDir, .dir = true},
+       .op = CreateSetgid,
+       .state = EntryOwner,
+       .want = "ok 1000:0 2755"},
+      {.name = "mkdir_in_setgid_dir_no_caps",
+       .caps = {},
+       .made = {.uid = 0, .gid = 0, .mode = kSetgidDir, .dir = true},
+       .op = [](std::string_view base) -> absl::StatusOr<std::string> {
+         return Outcome(syscalls::mkdir(Path(base, "f"), kDirMode));
+       },
+       .state = EntryOwner,
+       .want = "ok 1000:0 2755"},
+  };
+}
+
+absl::StatusOr<std::string> LinkFToG(std::string_view base) {
+  return Outcome(backing::Linkat(DirFd::Cwd(), Path(base, "f"), DirFd::Cwd(),
+                                 Path(base, "g"), 0));
+}
+
+absl::StatusOr<std::string> SetTrustedXattr(std::string_view base) {
+  return Outcome(backing::Setxattr(base, "trusted.k", kXattrValue, 0));
+}
+
+// /dev/null's device number, 1:3.
+constexpr unsigned int kNullMajor = 1;
+constexpr unsigned int kNullMinor = 3;
+
+absl::StatusOr<std::string> MknodNull(std::string_view base) {
+  return Outcome(backing::Mknodat(DirFd::Cwd(), Path(base, "f"),
+                                  S_IFCHR | kOwnerWrites,
+                                  makedev(kNullMajor, kNullMinor)));
+}
+
+std::vector<HeldCapabilityCase> RootOnlyCases() {
+  return {
+      // A link makes no new inode: the name shares root's file.
+      {.name = "link_cap_dac_override",
+       .caps = {CAP_DAC_OVERRIDE},
+       .made = {.uid = 0,
+                .gid = 0,
+                .mode = kNobodyWrites,
+                .dir = true,
+                .entry_uid = 0},
+       .op = LinkFToG,
+       .state = EntryOwners,
+       .want = "ok 0:0 644 g=0:0 644"},
+      {.name = "link_no_caps",
+       .caps = {},
+       .made = {.uid = 0,
+                .gid = 0,
+                .mode = kNobodyWrites,
+                .dir = true,
+                .entry_uid = 0},
+       .op = LinkFToG,
+       .state = EntryOwners,
+       .want = "EACCES 0:0 644 g=ENOENT"},
+      {.name = "trusted_xattr_cap_sys_admin",
+       .caps = {CAP_SYS_ADMIN},
+       .made = {.uid = 0, .gid = 0, .mode = kOwnerWrites},
+       .op = SetTrustedXattr,
+       .state = OwnerAndTrustedXattr,
+       .want = "ok 0:0 644 trusted.k=v"},
+      {.name = "trusted_xattr_no_caps",
+       .caps = {},
+       .made = {.uid = 0, .gid = 0, .mode = kOwnerWrites},
+       .op = SetTrustedXattr,
+       .state = OwnerAndTrustedXattr,
+       .want = "EPERM 0:0 644 trusted.k=ENODATA"},
+      {.name = "file_capability_cap_setfcap",
+       .caps = {CAP_SETFCAP},
+       .made = {.uid = 0, .gid = 0, .mode = kOwnerWrites},
+       .op = [](std::string_view base) -> absl::StatusOr<std::string> {
+         return Outcome(SetFileCapability(base));
+       },
+       .state = ModeAndCapability,
+       .want = "ok 644 cap"},
+      {.name = "file_capability_no_caps",
+       .caps = {},
+       .made = {.uid = 0, .gid = 0, .mode = kOwnerWrites},
+       .op = [](std::string_view base) -> absl::StatusOr<std::string> {
+         return Outcome(SetFileCapability(base));
+       },
+       .state = ModeAndCapability,
+       .want = "EPERM 644 ENODATA"},
+      {.name = "mknod_cap_mknod",
+       .caps = {CAP_MKNOD},
+       .made = {.uid = 0, .gid = 0, .mode = kSticky, .dir = true},
+       .op = MknodNull,
+       .state = EntryOwner,
+       .want = "ok 1000:1000 644"},
+      {.name = "mknod_no_caps",
+       .caps = {},
+       .made = {.uid = 0, .gid = 0, .mode = kSticky, .dir = true},
+       .op = MknodNull,
+       .state = EntryOwner,
+       .want = "EPERM ENOENT"},
+      // A rename that leaves a whiteout makes an inode, a character device
+      // of mode 0 owned by whoever renames (fs/ext4/namei.c:
+      // ext4_whiteout_for_rename (Linux v7.3-rc7)); it needs no capability.
+      {.name = "rename_whiteout_no_caps",
+       .caps = {},
+       .made = {.uid = 0,
+                .gid = 0,
+                .mode = kAnyoneWrites,
+                .dir = true,
+                .entry_uid = kAliceUid},
+       .op = [](std::string_view base) -> absl::StatusOr<std::string> {
+         return Outcome(backing::Renameat2(DirFd::Cwd(), Path(base, "f"),
+                                           DirFd::Cwd(), Path(base, "g"),
+                                           RENAME_WHITEOUT));
+       },
+       .state = EntryOwners,
+       .want = "ok 1000:1000 0 g=1000:1000 644"},
+  };
+}
+
+// Cases for the protected_hardlinks and protected_regular sysctls, in root's
+// sticky directory that anyone may write.
+std::vector<HeldCapabilityCase> ProtectedCases() {
+  return {
+      // alice may read root's file but not write it: no hard link to it,
+      // unless she holds CAP_FOWNER.
+      {.name = "protected_link_cap_fowner",
+       .caps = {CAP_FOWNER},
+       .made = {.uid = 0,
+                .gid = 0,
+                .mode = kSticky,
+                .dir = true,
+                .entry_uid = 0},
+       .op = LinkFToG,
+       .state = EntryOwners,
+       .want = "ok 0:0 644 g=0:0 644"},
+      {.name = "protected_link_no_caps",
+       .caps = {},
+       .made = {.uid = 0,
+                .gid = 0,
+                .mode = kSticky,
+                .dir = true,
+                .entry_uid = 0},
+       .op = LinkFToG,
+       .state = EntryOwners,
+       .want = "EPERM 0:0 644 g=ENOENT"},
+      // An O_CREAT open of bob's file there, which alice could read.
+      {.name = "protected_regular_no_caps",
+       .caps = {},
+       .made = {.uid = 0,
+                .gid = 0,
+                .mode = kSticky,
+                .dir = true,
+                .entry_uid = kBobUid},
+       .op = [](std::string_view base) -> absl::StatusOr<std::string> {
+         return Outcome(
+             syscalls::open(Path(base, "f"), O_CREAT | O_RDONLY, kOwnerWrites)
+                 .status());
+       },
+       .state = EntryOwner,
+       .want = "EACCES 1001:1001 644"},
+  };
+}
+
+// As root, allocates to a new file at `path` every block that statfs(2)
+// shows as available to a caller without CAP_SYS_RESOURCE (f_bavail), so
+// that only root's reserve is left free: "available blocks 0, free blocks
+// N".
+absl::StatusOr<std::string> FillToTheReserve(std::string_view path) {
+  ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_CREAT | O_WRONLY,
+                                                     kOwnerWrites));
+  ASSIGN_OR_RETURN(struct statfs before, backing::Fstatfs(fd));
+  RETURN_IF_ERROR(backing::Fallocate(
+      fd, 0, 0, static_cast<off_t>(before.f_bavail * before.f_bsize)));
+  ASSIGN_OR_RETURN(struct statfs after, backing::Fstatfs(fd));
+  return absl::StrCat("available blocks ", after.f_bavail, ", free blocks ",
+                      after.f_bfree > 0 ? "N" : "0");
+}
+
+// A write of 4 KiB to a new file at `path`, synced. The size is arbitrary:
+// any write past a full disk needs a free block, of whatever size.
+constexpr size_t kBlock = 4096;
+
+absl::Status WriteBlock(std::string_view path) {
+  ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_CREAT | O_WRONLY,
+                                                     kOwnerWrites));
+  std::string block(kBlock, 'x');
+  RETURN_IF_ERROR(backing::Write(fd, block.data(), block.size()).status());
+  return backing::Fsync(fd);
+}
+
+// Runs each of `cases` as alice holding its capabilities, natively and
+// through the mount, and expects both to give the case's `want` and the
+// backing directory to hold what the native run left.
+void ExpectAsNatively(const std::vector<HeldCapabilityCase> &cases) {
+  for (const HeldCapabilityCase &c : cases) {
+    SCOPED_TRACE(c.name);
+    std::string native = Path(Native(), c.name);
+    std::string mounted = Path(kMnt, c.name);
+    std::string backing = Path(Src(), c.name);
+    ASSERT_THAT(Make(c.made, native), IsOk());
+    ASSERT_THAT(Make(c.made, mounted), IsOk());
+    auto run = [&](const std::string &base) {
+      absl::StatusOr<std::string> got =
+          InChildHolding(Alice(), c.caps, [&] { return c.op(base); });
+      return absl::StrCat(got.ok() ? *got : Outcome(got.status()), " ",
+                          c.state(base));
+    };
+    EXPECT_EQ(run(native), c.want) << "natively";
+    std::string through = run(mounted);
+    EXPECT_EQ(through, c.want) << "through dcfs";
+    std::string want_state = c.state(native);
+    EXPECT_EQ(c.state(backing), want_state) << "in the backing directory";
+  }
+}
+
+// F1374: a caller other than root that holds a filesystem capability gets
+// what it gets natively. The kernel honours the capability on the FUSE side
+// (default_permissions), so the request reaches dcfs, whose backing call must
+// carry it too.
+TEST(CallerCapabilitiesTest, ANonRootCallersCapabilitiesReachTheBacking) {
+  ExpectAsNatively(HeldCapabilityCases());
+}
+
+// Set-id bits go as they do natively (docs/plan/notes/F1374.md, check 1):
+// a chown by a caller holding CAP_CHOWN (fs/open.c:chown_common's
+// ATTR_KILL_SUID and fs/attr.c:setattr_should_drop_sgid), a write by a caller
+// without CAP_FSETID and by one with it (FUSE_CAP_HANDLE_KILLPRIV_V2), and a
+// create in a setgid directory by a caller outside its group
+// (fs/inode.c:mode_strip_sgid, from fs/namei.c:vfs_prepare_mode; all Linux
+// v7.3-rc7). What a caller creates stays the caller's.
+TEST(CallerCapabilitiesTest, SetIdBitsGoAsNatively) {
+  ExpectAsNatively(SetIdCases());
+}
+
+// Operations whose kernel check differs between root and the caller beyond
+// the DAC checks above (docs/plan/notes/F1374.md, check 3): a link, the
+// trusted.* xattrs (CAP_SYS_ADMIN, fs/xattr.c:xattr_permission), a file
+// capability (CAP_SETFCAP, security/commoncap.c:cap_convert_nscap) and a
+// device node (CAP_MKNOD, fs/namei.c:vfs_mknod; all Linux v7.3-rc7).
+TEST(CallerCapabilitiesTest, RootOnlyChecksGoAsNatively) {
+  ExpectAsNatively(RootOnlyCases());
+}
+
+// The protected_hardlinks and protected_regular sysctls (fs/namei.c:
+// may_linkat and may_create_in_sticky (Linux v7.3-rc7)) judge the caller's
+// fsuid and capabilities; root passes both. They are off unless set, so the
+// test turns them on for its cases and back off after.
+TEST(CallerCapabilitiesTest, ProtectedLinksAndFilesGoAsNatively) {
+  constexpr std::string_view kSysctls[] = {"/proc/sys/fs/protected_hardlinks",
+                                           "/proc/sys/fs/protected_regular"};
+  for (std::string_view sysctl : kSysctls) {
+    ASSERT_THAT(WriteProc(sysctl, "1"), IsOk()) << sysctl;
+  }
+  ExpectAsNatively(ProtectedCases());
+  for (std::string_view sysctl : kSysctls) {
+    EXPECT_THAT(WriteProc(sysctl, "0"), IsOk()) << sysctl;
+  }
+}
+
+// Pins a gap (README.md, Limitations; docs/plan/notes/F1374.md, check 2):
+// a holder of CAP_SYS_RESOURCE may use ext4's blocks reserved for root
+// (fs/ext4/balloc.c:ext4_has_free_clusters (Linux v7.3-rc7)), and dcfs holds
+// it over a caller's write, since setfsuid leaves it raised (it is not in
+// include/linux/capability.h:CAP_FS_SET). Root fills vdc (mkfs -m 25, mounted
+// nodelalloc so that a write takes its blocks when made) to the reserve;
+// alice's block is ENOSPC natively but lands in the reserve through dcfs.
+TEST(CallerCapabilitiesTest, ACallerWithoutCapSysResourceUsesRootsReserve) {
+  std::string disk = Path(TestTmp(), "reserved");
+  ASSERT_THAT(Mkdir(disk), IsOk());
+  ASSERT_THAT(backing::Mount("/dev/vdc", disk, "ext4", 0, "nodelalloc"),
+              IsOk());
+  MountSpec spec{.source = Path(disk, "src"),
+                 .mountpoint = Path(TestTmp(), "reserved_mnt"),
+                 .cache_db = "/cache/reserved.db"};
+  std::string native = Path(disk, "native");
+  for (const std::string &dir : {spec.source, native}) {
+    ASSERT_THAT(MakeDir(dir, kAliceUid, kAliceGid, kDirMode), IsOk());
+  }
+  ASSERT_THAT(Mkdir(spec.mountpoint), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
+                       DcfsMount::Start(spec));
+  ASSERT_THAT(FillToTheReserve(Path(disk, "fill")),
+              IsOkAndHolds("available blocks 0, free blocks N"));
+  EXPECT_THAT(InChildHolding(Alice(), {},
+                             [&]() -> absl::StatusOr<std::string> {
+                               return absl::StrCat(
+                                   "native ",
+                                   Outcome(WriteBlock(Path(native, "a"))),
+                                   ", through dcfs ",
+                                   Outcome(WriteBlock(
+                                       Path(spec.mountpoint, "a"))));
+                             }),
+              IsOkAndHolds("native ENOSPC, through dcfs ok"));
+  EXPECT_THAT(mount->Unmount(), IsOk());
+  EXPECT_THAT(backing::Umount2(disk, 0), IsOk());
 }
 
 class CallerCapabilitiesEnvironment : public ::testing::Environment {

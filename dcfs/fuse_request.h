@@ -85,8 +85,9 @@ class FuseRequest {
   // or the request names no thread (a caller in a pid namespace the daemon
   // cannot see, for which the kernel sends pid 0), the result has NO
   // supplementary groups: never more than the caller has, at worst a
-  // spurious EACCES for access granted only through one of them. Does not
-  // consume the request; must be called before a Reply*.
+  // spurious EACCES for access granted only through one of them; likewise
+  // for its capabilities (Credentials::capabilities). Does not consume the
+  // request; must be called before a Reply*.
   absl::StatusOr<Credentials> Caller() const;
 
   // Whether the caller holds CAP_FSETID, as far as /proc can vouch for it:

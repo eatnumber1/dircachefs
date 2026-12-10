@@ -82,6 +82,8 @@ std::string_view CallerName(CallerKind kind) {
       return "usernsmapped";
     case CallerKind::kFsetid:
       return "fsetid";
+    case CallerKind::kCapChown:
+      return "capchown";
   }
   return "unknown";
 }
@@ -100,6 +102,7 @@ std::optional<Identity> CallerIdentity(CallerKind kind) {
     case CallerKind::kUserNs:
     case CallerKind::kUserNsMapped:
     case CallerKind::kFsetid:
+    case CallerKind::kCapChown:
       return std::nullopt;
   }
   return std::nullopt;
@@ -212,6 +215,8 @@ constexpr std::string_view kMountSubdir = "pub";
 // file is made with except where its axes name another, and what a
 // chmod-while-held case's file starts as.
 constexpr mode_t kNoSetidMode = 0666;
+// The overflow uid, an owner other than root and the guest's users.
+constexpr uid_t kNobody = 65534;
 
 // The backing directory (on the test's disk, so on the file system under
 // test), the directory dcfs never touches inside it, and the backing path
@@ -249,23 +254,28 @@ absl::Status BecomeNoFsetid() {
        .inheritable = testonly::Without(have.inheritable, CAP_FSETID)});
 }
 
-// bob holding CAP_FSETID, as `testutil runascap 4` leaves a program: bob's
-// ids, and the capability raised from the permitted set. The setresuid keeps
-// the permitted set because cap_emulate_setxuid clears it only when the
-// real, effective and saved ids all leave 0 (security/commoncap.c:1120-1141
-// (Linux v7.3-rc7)); the saved id stays 0. It does clear the effective set
-// when the effective id leaves 0 (:1142-1143), which the capset raises
-// again. No ambient capability is needed: nothing here execs, and the
-// effective set is what capable(CAP_FSETID) reads and /proc shows.
-absl::Status BecomeFsetid() {
-  std::vector<gid_t> groups = {kBobGid};
-  RETURN_IF_ERROR(syscalls::setgroups(groups));
-  RETURN_IF_ERROR(syscalls::setresgid(kBobGid, kBobGid, kBobGid));
-  RETURN_IF_ERROR(syscalls::setresuid(kBobUid, kBobUid, 0));
-  CapabilitySet fsetid;
-  fsetid.Add(CAP_FSETID);
-  return syscalls::capset(
-      {.effective = fsetid, .permitted = fsetid, .inheritable = fsetid});
+// What `op` returns, run as bob holding `capability`, as `testutil runascap`
+// leaves a program: bob's ids, and the capability raised from the permitted
+// set. The setresuid keeps the permitted set because cap_emulate_setxuid
+// clears it only when the real, effective and saved ids all leave 0
+// (security/commoncap.c:cap_emulate_setxuid (Linux v7.3-rc7)); the saved id
+// stays 0. It does clear the effective set when the effective id leaves 0,
+// which the capset raises again. No ambient capability is needed: nothing
+// here execs, and the effective set is what capable() reads and /proc shows.
+absl::StatusOr<std::string> RunAsBobHolding(
+    int capability, absl::FunctionRef<absl::StatusOr<std::string>()> op) {
+  return InChild([capability, op]() -> absl::StatusOr<std::string> {
+    std::vector<gid_t> groups = {kBobGid};
+    RETURN_IF_ERROR(syscalls::setgroups(groups));
+    RETURN_IF_ERROR(syscalls::setresgid(kBobGid, kBobGid, kBobGid));
+    RETURN_IF_ERROR(syscalls::setresuid(kBobUid, kBobUid, 0));
+    CapabilitySet capabilities;
+    capabilities.Add(capability);
+    RETURN_IF_ERROR(syscalls::capset({.effective = capabilities,
+                                      .permitted = capabilities,
+                                      .inheritable = capabilities}));
+    return op();
+  });
 }
 
 // Writes `text` to the procfs file `path` in one write(2), as a user
@@ -348,10 +358,9 @@ absl::StatusOr<std::string> RunAsCaller(
         return op();
       });
     case CallerKind::kFsetid:
-      return InChild([op]() -> absl::StatusOr<std::string> {
-        RETURN_IF_ERROR(BecomeFsetid());
-        return op();
-      });
+      return RunAsBobHolding(CAP_FSETID, op);
+    case CallerKind::kCapChown:
+      return RunAsBobHolding(CAP_CHOWN, op);
     case CallerKind::kUserNs:
       return InUserNamespace("0 0 1", op);
     case CallerKind::kUserNsMapped:
@@ -416,14 +425,14 @@ absl::StatusOr<std::string> OTruncOutcome(std::string_view path) {
   return Outcome(syscalls::open(path, O_WRONLY | O_TRUNC).status());
 }
 
-// The chown cases' operation: chown(path, -1, -1), what
-// `testutil lchown PATH -1 -1` runs (fchownat with AT_SYMLINK_NOFOLLOW,
-// tools/testutil.c, cmd_lchown), which changes no id and so reaches dcfs as
-// the SETATTR that sets nothing (docs/design.md, "Caller credentials").
-absl::StatusOr<std::string> ChownOutcome(std::string_view path) {
-  return Outcome(backing::Fchownat(DirFd::Cwd(), path, static_cast<uid_t>(-1),
-                                   static_cast<gid_t>(-1),
-                                   AT_SYMLINK_NOFOLLOW));
+// The chown cases' operation: chown(path, uid, -1), with (uid_t)-1 for the
+// ported cases, what `testutil lchown PATH -1 -1` runs (fchownat with
+// AT_SYMLINK_NOFOLLOW, tools/testutil.c, cmd_lchown). That changes no id and
+// so reaches dcfs as the SETATTR that sets nothing (docs/design.md, "Caller
+// credentials"); a case with chown_uid changes the owner instead.
+absl::StatusOr<std::string> ChownOutcome(std::string_view path, uid_t uid) {
+  return Outcome(backing::Fchownat(
+      DirFd::Cwd(), path, uid, static_cast<gid_t>(-1), AT_SYMLINK_NOFOLLOW));
 }
 
 // A version 2 file capability granting CAP_NET_RAW (struct vfs_cap_data in
@@ -448,14 +457,15 @@ absl::Status SetFileCapability(std::string_view path) {
 // The cells of the setid cross product pinned by name, by every axis of a
 // case, with the check name each logs (the name the plan and the docs
 // cite); file_uid is nullopt except where a pinned cell's file belongs to
-// someone other than its caller's default. The table holds every operation
-// the registry runs.
+// someone other than its caller's default, and chown_uid except where a
+// chown changes the owner. The table holds every operation the registry runs.
 struct PortedCase {
   // A constructor, so the table below reads as one row per line of axes.
   constexpr PortedCase(CallerKind caller_in, OpKind op_in, mode_t mode_in,
                        HeldKind held_in, bool file_capability_in,
                        SetupKind setup_in, std::optional<uid_t> file_uid_in,
-                       std::string_view name_in)
+                       std::string_view name_in,
+                       std::optional<uid_t> chown_uid_in = std::nullopt)
       : caller(caller_in),
         op(op_in),
         mode(mode_in),
@@ -463,7 +473,8 @@ struct PortedCase {
         file_capability(file_capability_in),
         setup(setup_in),
         file_uid(file_uid_in),
-        name(name_in) {}
+        name(name_in),
+        chown_uid(chown_uid_in) {}
 
   CallerKind caller;
   OpKind op;
@@ -473,6 +484,7 @@ struct PortedCase {
   SetupKind setup;
   std::optional<uid_t> file_uid;
   std::string_view name;
+  std::optional<uid_t> chown_uid;
 };
 
 constexpr PortedCase kPorted[] = {
@@ -548,6 +560,11 @@ constexpr PortedCase kPorted[] = {
      SetupKind::kPlain, std::nullopt, "sgid2b-sgid-gx-nofsetid-chown"},
     {CallerKind::kNoFsetid, OpKind::kChown, 02666, HeldKind::kNone, false,
      SetupKind::kPlain, std::nullopt, "sgid2b-sgid-nofsetid-chown"},
+    // A non-root CAP_CHOWN holder gives root's file away; the native
+    // backing's answer is the oracle here too.
+    {CallerKind::kCapChown, OpKind::kChown, kNoSetidMode, HeldKind::kNone,
+     false, SetupKind::kPlain, std::nullopt, "cap-chown-nonroot-chown",
+     kNobody},
     {CallerKind::kOwner, OpKind::kWrite, 06666, HeldKind::kNone, false,
      SetupKind::kPlain, std::nullopt, "sgid2b-suid-owner-write"},
     {CallerKind::kOther, OpKind::kWrite, 06666, HeldKind::kNone, false,
@@ -659,6 +676,7 @@ struct AliasedCase {
   std::string_view warm_first;
   std::string_view warm_second;
   std::string_view cold;
+  std::optional<uid_t> chown_uid = std::nullopt;
 };
 
 // credentials.sh's setgid block checked each operation's mode once, and
@@ -726,7 +744,8 @@ template <typename Row>
 bool SameCell(const Row &row, const CaseSpec &c) {
   return row.caller == c.caller && row.op == c.op && row.mode == c.mode &&
          row.held == c.held && row.file_capability == c.file_capability &&
-         row.setup == c.setup && row.file_uid == c.file_uid;
+         row.setup == c.setup && row.file_uid == c.file_uid &&
+         row.chown_uid == c.chown_uid;
 }
 
 // The extra check names the instance `c` of an aliased cell answers.
@@ -741,7 +760,8 @@ void AddAliases(const AliasedCase &a, CaseSpec &c) {
 
 CaseSpec MakeCase(CallerKind caller, OpKind op, mode_t mode, HeldKind held,
                   bool file_capability, SetupKind setup, CacheKind cache,
-                  std::optional<uid_t> file_uid) {
+                  std::optional<uid_t> file_uid,
+                  std::optional<uid_t> chown_uid = std::nullopt) {
   CaseSpec c{
       .base = DerivedBase(caller, op, mode, held, file_capability, setup),
       .caller = caller,
@@ -751,7 +771,8 @@ CaseSpec MakeCase(CallerKind caller, OpKind op, mode_t mode, HeldKind held,
       .file_capability = file_capability,
       .setup = setup,
       .cache = cache,
-      .file_uid = file_uid};
+      .file_uid = file_uid,
+      .chown_uid = chown_uid};
   for (const PortedCase &p : kPorted) {
     if (SameCell(p, c)) c.base = std::string(p.name);
   }
@@ -827,7 +848,7 @@ void AddPortedAxesOf(const PortedCase &p,
   if (p.op != SelectedOperation()) return;
   for (CacheKind cache : {CacheKind::kWarm, CacheKind::kCold}) {
     add(MakeCase(p.caller, p.op, p.mode, p.held, p.file_capability, p.setup,
-                 cache, p.file_uid));
+                 cache, p.file_uid, p.chown_uid));
   }
 }
 
@@ -1099,7 +1120,10 @@ absl::StatusOr<std::string> RunOpOnSide(const CaseSpec &c, const Sides &sides) {
       return RunAsCaller(c.caller,
                          [&] { return OTruncOutcome(sides.op_path); });
     case OpKind::kChown:
-      return RunAsCaller(c.caller, [&] { return ChownOutcome(sides.op_path); });
+      return RunAsCaller(c.caller, [&] {
+        return ChownOutcome(sides.op_path,
+                            c.chown_uid.value_or(static_cast<uid_t>(-1)));
+      });
   }
   return InternalErrorBuilder() << "no such operation";
 }

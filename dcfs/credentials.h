@@ -2,11 +2,27 @@
 #ifndef DCFS_CREDENTIALS_H_
 #define DCFS_CREDENTIALS_H_
 
+#include <linux/capability.h>
 #include <sys/types.h>
 
+#include <cstdint>
 #include <vector>
 
+#include "dcfs/capability_set.h"
+
 namespace dcfs {
+
+// The capabilities the kernel takes out of a thread's effective set when its
+// fsuid leaves 0, and puts back from the permitted set when it returns:
+// include/linux/capability.h:CAP_FS_SET, used by
+// security/commoncap.c:cap_task_fix_setuid (Linux v7.3-rc7).
+inline constexpr CapabilitySet kFilesystemCapabilities =
+    CapabilitySet::FromKernel(
+        (uint64_t{1} << CAP_CHOWN) | (uint64_t{1} << CAP_MKNOD) |
+        (uint64_t{1} << CAP_DAC_OVERRIDE) |
+        (uint64_t{1} << CAP_DAC_READ_SEARCH) | (uint64_t{1} << CAP_FOWNER) |
+        (uint64_t{1} << CAP_FSETID) | (uint64_t{1} << CAP_MAC_OVERRIDE) |
+        (uint64_t{1} << CAP_LINUX_IMMUTABLE));
 
 // The filesystem identity of whoever a backing operation is performed for:
 // a FUSE request's caller (FuseRequest::Caller), as the kernel reported it
@@ -40,6 +56,14 @@ struct Credentials {
   // Only the chown consults it (backing.cc's AsCallerWithCapFsetidOf); false
   // everywhere else.
   bool cap_fsetid_for_chown = false;
+  // The filesystem capabilities (kFilesystemCapabilities) a caller other than
+  // root holds in dcfs's user namespace, as its /proc status shows them
+  // (FuseRequest::Caller): the ones the kernel has honoured on the FUSE side,
+  // which a switch to its nonzero fsuid would take out of the thread's
+  // effective set. AsCaller raises them again over the switch (backing.cc),
+  // so that the backing call decides as the native one would. Empty for root,
+  // whose fsuid 0 keeps them all, and where /proc cannot vouch for them.
+  CapabilitySet capabilities;
 };
 
 }  // namespace dcfs
