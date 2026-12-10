@@ -65,8 +65,7 @@ What it does, and refuses:
   reserve, a usage the table does not price).
   stop() waits for each request in flight to be charged.
 - The ceiling: a request must name max_tokens, at most MAX_OUTPUT_TOKENS
-  (else 400; largest_reserve_micro, which a launch on the route must be
-  able to pay, api_route.refusal, counts that many). Its reserve stands
+  (else 400; largest_reserve_micro counts that many). Its reserve stands
   for the most it can cost (reserve_micro: max_tokens at the model's highest
   output price plus prompt_tokens at its highest prompt price, from
   api_prices.py: a token per body byte, plus what images, PDFs and tools cost
@@ -254,9 +253,8 @@ TOOL_SET_TOKENS = 7500
 # "Long context pricing", read 2026-11-07). A prompt longer than its
 # window is taken to be refused, unbilled.
 MAX_PROMPT_TOKENS = 1_000_000
-# The most output a request may name. No request reserves more than
-# largest_reserve_micro, by which a launch on the route is admitted
-# (api_route.refusal), only if the forwarder refuses one that names more.
+# The most output a request may name. The forwarder refuses more, so that
+# largest_reserve_micro bounds every reservation.
 # It is the most the claude CLI asks for: "the default is 32000 and the cap
 # is 128000", and the CLI lowers a value above a model's cap to the cap
 # (https://code.claude.com/docs/en/env-vars, CLAUDE_CODE_MAX_OUTPUT_TOKENS,

@@ -54,6 +54,7 @@ chain exhausted, 4 `from-error` marked nothing.
 import argparse
 import collections
 import datetime
+import functools
 import glob
 import io
 import json
@@ -67,6 +68,7 @@ import tomllib
 
 # python3 -I does not put the script's directory on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import api_credit  # noqa: E402
 import api_route  # noqa: E402
 import cloudflare_meter as neuron_meter  # noqa: E402
 import codex_meter as plus_meter  # noqa: E402
@@ -1213,8 +1215,10 @@ def default_admission_view(environ, now, proc_root="/proc"):
     files under `environ`'s HOME (the pools file $DCFS_POOLS if set), with
     the foreman jobs running in `proc_root` that an open reservation of the
     ledger started (admission.reserved_running, F1260): one not yet
-    admitted, or deferring, fills no pool. Raises ChainError when they
-    cannot be read, which is no answer."""
+    admitted, or deferring, fills no pool. An entry of the API route is
+    refused as the route would refuse its launch at `now`, by the credit
+    ledger and the key file under the same HOME (api_route.refusal).
+    Raises ChainError when they cannot be read, which is no answer."""
     def view(entries):
         # admission imports this module, so it is imported when asked; a
         # Bazel target must list it (the model_chain binary does).
@@ -1234,9 +1238,15 @@ def default_admission_view(environ, now, proc_root="/proc"):
             body = admission.admission_reservations.read_body(ledger)
             running = admission.reserved_running(
                 body["reservations"], proc_root, {os.getpid()})
+            api_refusal = functools.partial(
+                api_route.refusal,
+                ledger=home + api_credit.LEDGER.removeprefix("~"),
+                key_file=home + api_route.KEY_FILE.removeprefix("~"),
+                now=lambda: now)
             # pick_view reads no cost measurements.
             return {e: admission.pick_view(e, pools, history, body, None,
-                                           running, now)
+                                           running, now,
+                                           api_refusal=api_refusal)
                     for e in entries}
         except (admission.InputError, OSError, ValueError, KeyError,
                 TypeError, AttributeError) as e:

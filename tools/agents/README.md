@@ -4629,9 +4629,16 @@ MODEL; a `--effort` that names another effort is a refusal, exit 2 (F1152).
   price in `api_prices.py`, the key file is missing, the credit ledger is
   poisoned (`api_credit.py`, "Poisoned"), the credit's window is unknown
   (no hand reading, `api_credit.HAND_READ`, yet, or the time is outside the
-  recorded window, or no reading in it) or what is left, the Console's
+  recorded window, or no reading in it), what is left, the Console's
   latest reading less the ledger's spend since, is at the margin
-  (`api_credit.MARGIN_MICRO`).
+  (`api_credit.MARGIN_MICRO`), or the forwarder would not now admit the
+  largest request of the model (`api_proxy.largest_reserve_micro`): it
+  reserves more than a run may use (`api_credit.RUN_MAX_MICRO`), what is
+  left less the reservation is under the margin, or the spend the Console
+  has not confirmed leaves no room for it under
+  `api_credit.UNREAD_MAX_MICRO`. The forwarder refuses a request whose
+  `max_tokens` is above `api_proxy.MAX_OUTPUT_TOKENS` (400), so that no
+  request reserves more than that largest one.
 - The forwarder stops when the run ends, on an error and on SIGTERM; `stop`
   waits for each request in flight to be charged, so the run's cost is
   complete. That cost is read back from the ledger (`api_credit.run_spent`)
@@ -6419,8 +6426,10 @@ compared (Main 444, Brooks's case of an unmeasured `gpt-6.1-sol`).
 **The ranking.** The available entries are sorted by (`pick_cost.rank`):
 
 1. whether admission refuses the entry now (`admission.pick_view`: a full
-   pool, a busy slot, a stale meter): a refused entry ranks last, so no job
-   queues behind a busy slot while another entry can start now;
+   pool, a busy slot, a stale meter, or for an `api/` entry the API
+   route's refusal of a launch, `api_route.refusal`): a refused entry
+   ranks last, so no job queues behind a busy slot while another entry can
+   start now;
 2. whether the loss is known, unknown after known;
 3. the total;
 4. `TIE_BREAKS`: the pool window that ends first (EDF; admission's reading,
@@ -6436,7 +6445,8 @@ The chain order is no preference among entries of one tier (Main 433: a model
 that meets the bar is weighed equally with every other that meets it). A chain
 with no tiers is still decided by its order, and admission is not asked for it.
 `pick` asks admission's view (`admission.pick_view`, read-only: the concurrency
-limit and the quota rule on the entry's pools) only for a role with tiers.
+limit and the quota rule on the entry's pools, and the API route's refusal
+for an `api/` entry) only for a role with tiers.
 If admission gives no answer,
 stderr says so and that no entry is ranked last for a refusal:
 

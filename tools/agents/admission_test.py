@@ -3273,8 +3273,8 @@ class PickViewTest(unittest.TestCase):
 
     def test_an_api_entry_the_route_would_refuse_is_refused(self):
         # The route's own refusal (api_route.refusal: the credit cannot
-        # cover one request, row F1430), so that the pick does not choose
-        # a route whose launch foreman would then refuse.
+        # cover one request, row F1430), so that the pick ranks such a
+        # route last.
         asked = []
 
         def refusal(model):

@@ -73,13 +73,13 @@ def refusal(model, ledger=api_credit.LEDGER, key_file=KEY_FILE,
     """Why a run of `model` on the route may not start, or None.
 
     A run may start only if the forwarder would now admit the largest
-    request of `model` (api_proxy.largest_reserve_micro, by
-    api_credit.admissible, the forwarder's own rule): a run it refuses
-    mid-way has spent credit for nothing (F1430). ApiRoute.refusal asks it
-    before a run, admission before it counts the route's pool idle for a
-    coordinator's turn (F1264), and admission.pick_view for the model
-    chain's pick. `now` is a
-    callable giving the time; `ledger` and `key_file` may start with ~.
+    request of `model` (api_proxy.largest_reserve_micro) as a run's
+    first: under api_credit.RUN_MAX_MICRO and by api_credit.admissible,
+    the forwarder's own rules. Only the moment of the launch is covered: a
+    run that starts may still be refused a later request (F1430).
+    ApiRoute.refusal asks it before a run, and admission.pick_view for
+    the model chain's pick. `now` is a callable giving the time; `ledger`
+    and `key_file` may start with ~.
     """
     ledger = os.path.expanduser(ledger)
     key_file = os.path.expanduser(key_file)
@@ -107,11 +107,11 @@ def refusal(model, ledger=api_credit.LEDGER, key_file=KEY_FILE,
         return (f"no credit left: ${left / 1e6:.2f} by the Console's "
                 f"reading and the ledger since, of which "
                 f"${api_credit.MARGIN_MICRO / 1e6:.2f} is kept back")
-    # A run that starts must be able to make its largest request: the
-    # forwarder admits each by this rule, and a run it refuses mid-way has
-    # spent credit for nothing (F1430).
     largest = api_proxy.largest_reserve_micro(prices[model])
     reserves = f"a request of api/{model} reserves up to ${largest / 1e6:.2f}"
+    if largest > api_credit.RUN_MAX_MICRO:
+        return (f"{reserves}, more than the "
+                f"${api_credit.RUN_MAX_MICRO / 1e6:.2f} a run may use")
     why = api_credit.admissible(ledger, left, unread, largest)
     if why == "credit":
         return (f"the credit cannot cover one request: ${left / 1e6:.2f} "
@@ -122,6 +122,10 @@ def refusal(model, ledger=api_credit.LEDGER, key_file=KEY_FILE,
         return (f"the ledger holds ${unread / 1e6:.2f} that the Console has "
                 f"not confirmed, and at most "
                 f"${api_credit.UNREAD_MAX_MICRO / 1e6:.2f} may be: {reserves}")
+    if why is not None:
+        # As the forwarder: a reason this code does not know refuses too,
+        # a falsy one included.
+        return f"the forwarder would refuse a request: {why}"
     return None
 
 

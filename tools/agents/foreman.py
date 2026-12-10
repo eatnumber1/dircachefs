@@ -5369,7 +5369,9 @@ def run_foreman(
     A model api/MODEL[#EFFORT] (backend "api") runs the claude backend on
     MODEL, at the effort EFFORT unless `effort` names another (a refusal),
     through the spend-capped forwarder of api_route.py: the run is refused,
-    exit 2, when the credit ledger is poisoned or has no credit left, the
+    exit 2, when the route refuses its launch (api_route.refusal: a
+    poisoned ledger, no credit left, or a largest request the forwarder
+    would not now admit, among others), the
     forwarder lives for the run, and the cost in tokens.json is the ledger's
     (api_route.SOURCE). api_options overrides ApiRoute's arguments (ledger,
     key_file, upstream, now), for tests. Its reviews are on the API only
