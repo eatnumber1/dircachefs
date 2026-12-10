@@ -52,6 +52,7 @@
 #include "dcfs/fuse_ops.h"
 #include "dcfs/instance_lock.h"
 #include "dcfs/interrupts.h"
+#include "dcfs/kernel_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/mount_fds.h"
@@ -553,8 +554,10 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
     request.reporter.Ready();
   });
   ctx.interrupts = &loop;
+  ctx.kernel_cache = &loop;
   absl::Status served = loop.Run();
   ctx.interrupts = &NoInterrupts();
+  ctx.kernel_cache = &NoKernelCache();
 
   // Shutdown order matters: unmount first, so the kernel stops sending new
   // requests and fusermount's mount table entry is gone, then tear down the

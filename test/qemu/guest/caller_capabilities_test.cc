@@ -9,6 +9,7 @@
 
 #include <fcntl.h>
 #include <linux/capability.h>
+#include <linux/fs.h>  // FS_IOC_*, FS_*_FL, struct fsxattr
 #include <linux/prctl.h>
 #include <sched.h>
 // include-cleaner looks for RENAME_* in <stdio.h>, not <cstdio>.
@@ -1092,15 +1093,27 @@ absl::Status WriteBlock(std::string_view path) {
   return backing::Fsync(fd);
 }
 
+// The three directories a case runs in: `native` beside the backing
+// directory `src`, which a dcfs mount at `mounted` serves.
+struct CaseDirs {
+  std::string native;
+  std::string mounted;
+  std::string src;
+};
+
 // Runs each of `cases` as alice holding its capabilities, natively and
-// through the mount, and expects both to give the case's `want` and the
-// backing directory to hold what the native run left.
-void ExpectAsNatively(const std::vector<HeldCapabilityCase> &cases) {
+// through the mount, in `dirs` (the environment's mount by default), and
+// expects both to give the case's `want` and the backing directory to hold
+// what the native run left.
+void ExpectAsNatively(const std::vector<HeldCapabilityCase> &cases,
+                      const CaseDirs &dirs = {.native = Native(),
+                                              .mounted = std::string(kMnt),
+                                              .src = Src()}) {
   for (const HeldCapabilityCase &c : cases) {
     SCOPED_TRACE(c.name);
-    std::string native = Path(Native(), c.name);
-    std::string mounted = Path(kMnt, c.name);
-    std::string backing = Path(Src(), c.name);
+    std::string native = Path(dirs.native, c.name);
+    std::string mounted = Path(dirs.mounted, c.name);
+    std::string backing = Path(dirs.src, c.name);
     ASSERT_THAT(Make(c.made, native), IsOk());
     ASSERT_THAT(Make(c.made, mounted), IsOk());
     auto run = [&](const std::string &base) {
@@ -1167,63 +1180,85 @@ TEST(CallerCapabilitiesTest, ProtectedLinksAndFilesGoAsNatively) {
   ExpectAsNatively(ProtectedCases());
 }
 
-// vdc (mkfs -m 25: a quarter reserved for root), mounted nodelalloc so that a
-// write takes its blocks when made, at TestTmp()/<name>, with alice's
-// directories <name>/<name>_src, served by a dcfs mount at
-// TestTmp()/<name>_mnt, and <name>/<name>_native beside it, then filled by
-// root to the reserve. The disk and what is on it outlive a test that used it
-// (its reserve shrinks a little), so every test mounts it and fills it again,
-// under a name of its own. Each test that uses it is one of
-// docs/plan/notes/F1374.md's check 2.
-class ReserveDisk {
+// One of the test's SCSI disks (test/qemu/BUILD.bazel), a file system of type
+// `fstype` mounted with the options `data` (none if empty) at
+// TestTmp()/<name>, with alice's directories
+// <name>/<name>_src, served by a dcfs mount at TestTmp()/<name>_mnt, and
+// <name>/<name>_native beside it. The disk and what is on it outlive a test
+// that used it, so every test mounts it under a name of its own.
+class DiskUnderDcfs {
  public:
-  static absl::StatusOr<std::unique_ptr<ReserveDisk>> Start(
-      std::string_view name) {
+  static absl::StatusOr<std::unique_ptr<DiskUnderDcfs>> Start(
+      const std::string &device, const std::string &fstype,
+      const std::string &data, std::string_view name) {
     std::string disk = Path(TestTmp(), name);
     RETURN_IF_ERROR(Mkdir(disk));
-    RETURN_IF_ERROR(backing::Mount("/dev/vdc", disk, "ext4", 0, "nodelalloc"));
+    RETURN_IF_ERROR(backing::Mount(device.c_str(), disk, fstype.c_str(), 0,
+                                   data.empty() ? nullptr : data.c_str()));
     // Owns the disk's mount from here on, so that a failure below unmounts it.
-    std::unique_ptr<ReserveDisk> reserve(
-        new ReserveDisk(disk, Path(disk, absl::StrCat(name, "_native"))));
-    MountSpec spec{.source = Path(disk, absl::StrCat(name, "_src")),
+    std::unique_ptr<DiskUnderDcfs> mounted(
+        new DiskUnderDcfs(disk, Path(disk, absl::StrCat(name, "_native")),
+                          Path(disk, absl::StrCat(name, "_src"))));
+    MountSpec spec{.source = mounted->dirs_.src,
                    .mountpoint = absl::StrCat(disk, "_mnt"),
                    .cache_db = absl::StrCat("/cache/", name, ".db")};
-    for (const std::string &dir : {spec.source, reserve->native()}) {
+    for (const std::string &dir : {spec.source, mounted->dirs_.native}) {
       RETURN_IF_ERROR(MakeDir(dir, kAliceUid, kAliceGid, kDirMode));
     }
     RETURN_IF_ERROR(Mkdir(spec.mountpoint));
-    reserve->mountpoint_ = spec.mountpoint;
-    ASSIGN_OR_RETURN(reserve->dcfs_, DcfsMount::Start(std::move(spec)));
-    ASSIGN_OR_RETURN(std::string filled, FillToTheReserve(Path(disk, "fill")));
-    if (filled != "available blocks 0, free blocks N") {
-      return InternalErrorBuilder()
-             << "vdc not filled to the reserve: " << filled;
-    }
-    return reserve;
+    mounted->dirs_.mounted = spec.mountpoint;
+    ASSIGN_OR_RETURN(mounted->dcfs_, DcfsMount::Start(std::move(spec)));
+    return mounted;
   }
 
   // Unmounts dcfs, then the disk, however the test ended.
-  ~ReserveDisk() {
+  ~DiskUnderDcfs() {
     if (dcfs_ != nullptr) EXPECT_THAT(dcfs_->Unmount(), IsOk());
     EXPECT_THAT(backing::Umount2(disk_, 0), IsOk());
   }
-  ReserveDisk(const ReserveDisk &) = delete;
-  ReserveDisk &operator=(const ReserveDisk &) = delete;
-  ReserveDisk(ReserveDisk &&) = delete;
-  ReserveDisk &operator=(ReserveDisk &&) = delete;
+  DiskUnderDcfs(const DiskUnderDcfs &) = delete;
+  DiskUnderDcfs &operator=(const DiskUnderDcfs &) = delete;
+  DiskUnderDcfs(DiskUnderDcfs &&) = delete;
+  DiskUnderDcfs &operator=(DiskUnderDcfs &&) = delete;
 
-  const std::string &native() const { return native_; }
-  const std::string &mountpoint() const { return mountpoint_; }
+  const std::string &disk() const { return disk_; }
+  const std::string &native() const { return dirs_.native; }
+  const std::string &mountpoint() const { return dirs_.mounted; }
+  const CaseDirs &dirs() const { return dirs_; }
 
  private:
-  ReserveDisk(std::string disk, std::string native)
-      : disk_(std::move(disk)), native_(std::move(native)) {}
+  DiskUnderDcfs(std::string disk, std::string native, std::string src)
+      : disk_(std::move(disk)),
+        dirs_{.native = std::move(native), .src = std::move(src)} {}
 
   std::string disk_;
-  std::string native_;
-  std::string mountpoint_;
+  CaseDirs dirs_;
   std::unique_ptr<DcfsMount> dcfs_;
 };
+
+// The test's xfs disk, under dcfs as DiskUnderDcfs.
+absl::StatusOr<std::unique_ptr<DiskUnderDcfs>> StartXfs(std::string_view name) {
+  return DiskUnderDcfs::Start("/dev/dcfs-scsi/sdb", "xfs", "", name);
+}
+
+// sda (mkfs -m 25: a quarter reserved for root) as DiskUnderDcfs, mounted
+// nodelalloc so that a write takes its blocks when made, then filled by root
+// to the reserve. Every test fills it again (its reserve shrinks a little
+// with each). Each test that uses it is one of docs/plan/notes/F1374.md's
+// check 2.
+absl::StatusOr<std::unique_ptr<DiskUnderDcfs>> StartReserveDisk(
+    std::string_view name) {
+  ASSIGN_OR_RETURN(
+      std::unique_ptr<DiskUnderDcfs> reserve,
+      DiskUnderDcfs::Start("/dev/dcfs-scsi/sda", "ext4", "nodelalloc", name));
+  ASSIGN_OR_RETURN(std::string filled,
+                   FillToTheReserve(Path(reserve->disk(), "fill")));
+  if (filled != "available blocks 0, free blocks N") {
+    return InternalErrorBuilder()
+           << "sda not filled to the reserve: " << filled;
+  }
+  return reserve;
+}
 
 // Pins the gap that remains (README.md, Limitations): a passthrough write
 // reaches the backing file with the credentials of the thread that
@@ -1235,8 +1270,8 @@ class ReserveDisk {
 // (fs/ext4/balloc.c:ext4_has_free_clusters (Linux v7.3-rc7)). alice's block
 // is ENOSPC natively but lands in the reserve through dcfs.
 TEST(CallerCapabilitiesTest, APassthroughWriteUsesRootsReserve) {
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<ReserveDisk> disk,
-                       ReserveDisk::Start("reserved_passthrough"));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DiskUnderDcfs> disk,
+                       StartReserveDisk("reserved_passthrough"));
   EXPECT_THAT(
       InChildHolding(Alice(), {},
                      [&]() -> absl::StatusOr<std::string> {
@@ -1260,12 +1295,12 @@ absl::Status FallocateBlock(std::string_view path) {
 // the reserve as natively: ext4 lets a holder of CAP_SYS_RESOURCE have it
 // (fs/ext4/balloc.c:ext4_has_free_clusters (Linux v7.3-rc7)), and dcfs takes
 // the capability out of its thread's effective set over the call for a caller
-// that lacks it. On vdc filled to the reserve, alice without capabilities is
+// that lacks it. On sda filled to the reserve, alice without capabilities is
 // refused a fallocate and a mkdir (the new directory's first block) natively
 // and through dcfs; alice holding CAP_SYS_RESOURCE gets both, both ways.
 TEST(CallerCapabilitiesTest, CallsAsTheCallerUseRootsReserveAsNatively) {
-  ASSERT_OK_AND_ASSIGN(std::unique_ptr<ReserveDisk> disk,
-                       ReserveDisk::Start("reserved_as_caller"));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DiskUnderDcfs> disk,
+                       StartReserveDisk("reserved_as_caller"));
   struct ReserveCase {
     std::string name;
     std::vector<int> caps;
@@ -1300,6 +1335,151 @@ TEST(CallerCapabilitiesTest, CallsAsTheCallerUseRootsReserveAsNatively) {
             }),
         IsOkAndHolds(c.want));
   }
+}
+
+// The flags among J (FS_JOURNAL_DATA_FL), d (FS_NODUMP_FL) and i
+// (FS_IMMUTABLE_FL) that FS_IOC_GETFLAGS reads from `path` as root: "flags=Jd",
+// "flags=-" for none, or the errno.
+std::string Flags(std::string_view path) {
+  absl::StatusOr<FileDescriptor> fd = syscalls::open(path, O_RDONLY);
+  if (!fd.ok()) return Outcome(fd.status());
+  int flags = 0;
+  if (absl::Status got = backing::Ioctl(*fd, FS_IOC_GETFLAGS, &flags).status();
+      !got.ok()) {
+    return Outcome(got);
+  }
+  std::string letters;
+  if ((flags & FS_JOURNAL_DATA_FL) != 0) letters += 'J';
+  if ((flags & FS_NODUMP_FL) != 0) letters += 'd';
+  if ((flags & FS_IMMUTABLE_FL) != 0) letters += 'i';
+  return absl::StrCat("flags=", letters.empty() ? "-" : letters);
+}
+
+std::string OwnerAndFlags(std::string_view path) {
+  return absl::StrCat(Owner(path), " ", Flags(path));
+}
+
+// The outcome of `set` on `base`, and whether stat(2) of `base` right after it
+// shows a later ctime than right before it: "ok ctime later", "EPERM ctime
+// same". A set that succeeds changes the ctime (ext4_ioctl_setflags and
+// xfs_fileattr_set stamp it with inode_set_ctime_current), and the stat
+// before it marks the ctime queried, so the new one is later even within one
+// clock tick (fs/inode.c:inode_set_ctime_current; all Linux v7.3-rc7). Through
+// dcfs both stats are what the kernel shows, cached attributes included.
+absl::StatusOr<std::string> CtimeAround(
+    std::string_view base,
+    absl::FunctionRef<absl::Status(const FileDescriptor &fd)> set) {
+  ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(base, O_RDONLY));
+  ASSIGN_OR_RETURN(struct stat before, syscalls::stat(base));
+  std::string outcome = Outcome(set(fd));
+  ASSIGN_OR_RETURN(struct stat after, syscalls::stat(base));
+  bool later = std::pair(after.st_ctim.tv_sec, after.st_ctim.tv_nsec) >
+               std::pair(before.st_ctim.tv_sec, before.st_ctim.tv_nsec);
+  return absl::StrCat(outcome, later ? " ctime later" : " ctime same");
+}
+
+// chattr +<flag>: FS_IOC_GETFLAGS, then FS_IOC_SETFLAGS with `flag` added,
+// with CtimeAround.
+absl::StatusOr<std::string> AddFlag(std::string_view base, int flag) {
+  return CtimeAround(base, [flag](const FileDescriptor &fd) -> absl::Status {
+    int flags = 0;
+    RETURN_IF_ERROR(backing::Ioctl(fd, FS_IOC_GETFLAGS, &flags).status());
+    flags |= flag;
+    return backing::Ioctl(fd, FS_IOC_SETFLAGS, &flags).status();
+  });
+}
+
+// xfs_io -c 'chattr ...' with nothing changed: FS_IOC_FSGETXATTR, then
+// FS_IOC_FSSETXATTR with what it read, with CtimeAround.
+absl::StatusOr<std::string> SetSameFsxattr(std::string_view base) {
+  return CtimeAround(base, [](const FileDescriptor &fd) -> absl::Status {
+    fsxattr attr{};
+    RETURN_IF_ERROR(backing::Ioctl(fd, FS_IOC_FSGETXATTR, &attr).status());
+    return backing::Ioctl(fd, FS_IOC_FSSETXATTR, &attr).status();
+  });
+}
+
+// The file attribute ioctls on ext4. The kernel checks the caller on the
+// FUSE side before it sends FUSE_IOCTL (fs/file_attr.c:vfs_fileattr_set):
+// ownership (inode_owner_or_capable) and, for immutable and append-only,
+// CAP_LINUX_IMMUTABLE (fileattr_set_prepare). ext4 checks the rest itself,
+// on the backing call: the journal-data flag needs CAP_SYS_RESOURCE
+// (fs/ext4/ioctl.c:ext4_ioctl_setflags; all Linux v7.3-rc7).
+std::vector<HeldCapabilityCase> Ext4FlagCases() {
+  return {
+      {.name = "journal_data_no_caps",
+       .caps = {},
+       .made = {.uid = kAliceUid, .gid = kAliceGid, .mode = kOwnerWrites},
+       .op =
+           [](std::string_view base) {
+             return AddFlag(base, FS_JOURNAL_DATA_FL);
+           },
+       .state = OwnerAndFlags,
+       .want = "EPERM ctime same 1000:1000 644 flags=-"},
+      {.name = "journal_data_cap_sys_resource",
+       .caps = {CAP_SYS_RESOURCE},
+       .made = {.uid = kAliceUid, .gid = kAliceGid, .mode = kOwnerWrites},
+       .op =
+           [](std::string_view base) {
+             return AddFlag(base, FS_JOURNAL_DATA_FL);
+           },
+       .state = OwnerAndFlags,
+       .want = "ok ctime later 1000:1000 644 flags=J"},
+      {.name = "nodump_owner_no_caps",
+       .caps = {},
+       .made = {.uid = kAliceUid, .gid = kAliceGid, .mode = kOwnerWrites},
+       .op = [](std::string_view base) { return AddFlag(base, FS_NODUMP_FL); },
+       .state = OwnerAndFlags,
+       .want = "ok ctime later 1000:1000 644 flags=d"},
+      {.name = "nodump_not_owner_no_caps",
+       .caps = {},
+       .made = {.uid = 0, .gid = 0, .mode = kOwnerWrites},
+       .op = [](std::string_view base) { return AddFlag(base, FS_NODUMP_FL); },
+       .state = OwnerAndFlags,
+       .want = "EPERM ctime same 0:0 644 flags=-"},
+      {.name = "immutable_owner_no_caps",
+       .caps = {},
+       .made = {.uid = kAliceUid, .gid = kAliceGid, .mode = kOwnerWrites},
+       .op =
+           [](std::string_view base) { return AddFlag(base, FS_IMMUTABLE_FL); },
+       .state = OwnerAndFlags,
+       .want = "EPERM ctime same 1000:1000 644 flags=-"},
+  };
+}
+
+// A file attribute ioctl on xfs: FS_IOC_FSSETXATTR clears setuid and setgid
+// unless the caller holds CAP_FSETID (fs/xfs/xfs_ioctl.c:xfs_fileattr_set
+// (Linux v7.3-rc7)), a check xfs makes on the backing call. The mode is read
+// with a plain stat(2) right after: through dcfs it must already show the
+// cleared bits, as natively.
+std::vector<HeldCapabilityCase> XfsFsxattrCases() {
+  return {
+      {.name = "fssetxattr_setuid_no_caps",
+       .caps = {},
+       .made = {.uid = kAliceUid, .gid = kAliceGid, .mode = kSetIdExec},
+       .op = SetSameFsxattr,
+       .state = Owner,
+       .want = "ok ctime later 1000:1000 755"},
+      {.name = "fssetxattr_setuid_cap_fsetid",
+       .caps = {CAP_FSETID},
+       .made = {.uid = kAliceUid, .gid = kAliceGid, .mode = kSetIdExec},
+       .op = SetSameFsxattr,
+       .state = Owner,
+       .want = "ok ctime later 1000:1000 6755"},
+  };
+}
+
+// The forwarded file attribute ioctls (DirCacheFS::Ioctl) go as natively:
+// the checks the backing file system makes on the caller see the caller's
+// capabilities, not the daemon's, and a stat(2) right after a set shows its
+// mode and ctime, although the kernel's FUSE side keeps its cached
+// attributes after a fileattr set (fs/fuse/ioctl.c:fuse_fileattr_set (Linux
+// v7.3-rc7)).
+TEST(CallerCapabilitiesTest, FileAttributeIoctlsGoAsNatively) {
+  ExpectAsNatively(Ext4FlagCases());
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DiskUnderDcfs> xfs,
+                       StartXfs("fileattr_xfs"));
+  ExpectAsNatively(XfsFsxattrCases(), xfs->dirs());
 }
 
 class CallerCapabilitiesEnvironment : public ::testing::Environment {

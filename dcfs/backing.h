@@ -229,6 +229,14 @@ absl::StatusOr<size_t> CopyFileRangeFd(const Credentials &caller,
 // dir_cache_fs.cc, whose arguments are plain buffers (no pointers).
 absl::StatusOr<std::string> IoctlFd(const FileDescriptor &fd, unsigned int cmd,
                                     std::string_view in, size_t out_size);
+// IoctlFd as `caller` (AsCaller): for a set, whose checks the backing
+// filesystem makes on the caller's capabilities beyond those the kernel made
+// on the FUSE side (ext4's journal-data flag needs CAP_SYS_RESOURCE, xfs's
+// FS_IOC_FSSETXATTR keeps setuid only for CAP_FSETID). `fd` is opened before,
+// by root, as for the other calls on a descriptor.
+absl::StatusOr<std::string> IoctlFd(const Credentials &caller,
+                                    const FileDescriptor &fd, unsigned int cmd,
+                                    std::string_view in, size_t out_size);
 
 // An unnamed regular file in the already-open directory `parent_fd`
 // (openat(".", O_TMPFILE | O_RDWR), plus O_EXCL if `flags` has it, which

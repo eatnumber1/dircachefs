@@ -20,6 +20,7 @@ MAIN_DEPS = [
     ":backing",
     ":protocol_events",
     ":interrupts",
+    ":kernel_cache",
     ":session_loop",
     ":context",
     ":dir_cache_fs",
@@ -1445,6 +1446,7 @@ cc_library(
       ":credentials",
       ":mounts_below",
       ":fuse_request",
+      ":kernel_cache",
       ":metadata_cache",
       ":mount_options",
       ":ret_check",
@@ -1483,6 +1485,7 @@ DIR_CACHE_FS_TEST_DEPS = [
     ":dir_cache_fs",
     ":fuse_ops",
     ":interrupts",
+    ":kernel_cache",
     ":session_loop",
     ":metadata_cache",
     ":migrate",
@@ -2174,12 +2177,22 @@ cc_library(
 )
 
 cc_library(
+    name = "kernel_cache",
+    hdrs = ["kernel_cache.h"],
+    deps = [
+      "@absl//absl/base:no_destructor",
+      "@absl//absl/status",
+    ],
+)
+
+cc_library(
     name = "session_loop",
     srcs = ["session_loop.cc"],
     hdrs = ["session_loop.h"],
     deps = [
       ":backing_door",
       ":interrupts",
+      ":kernel_cache",
       ":status",
       ":syscalls",
       "@absl//absl/cleanup",
@@ -2225,6 +2238,7 @@ cc_library(
     deps = [
       ":device_id",
       ":interrupts",
+      ":kernel_cache",
       ":mount_fds",
       ":protocol_events",
       ":sqlite",

@@ -182,15 +182,12 @@ else
 	pass immutable-refuses-write
 fi
 expect_eq immutable-content "imm" "$(cat /src/imm)"
-# The ctime the chattr gave the backing file, seen through dcfs. Fails on
-# every run on today's kernel (the settle above), so it is disabled.
-immutable_ctime() {
-	ic_want=$(stat -c %Z /src/imm)
-	ic_got=$(stat -c %Z "$MNT/imm")
-	echo "backing $ic_want, through dcfs $ic_got"
-	[ "$ic_want" = "$ic_got" ]
-}
-disabled immutable-ctime "kernel: fuse_fileattr_set and vfs_fileattr_set do not invalidate the FUSE inode's cached attributes after a successful FS_IOC_SETFLAGS, so stat serves the ctime of the GETATTR before the chattr until the attribute timeout; README Limitations" immutable_ctime
+# The ctime the chattr gave the backing file, seen through dcfs at once
+# (the settle above puts it in a later second than the cached one): the
+# kernel keeps its cached attributes after a fileattr set, so dcfs drops
+# them itself (DirCacheFS::Ioctl).
+ic_want=$(stat -c %Z /src/imm)
+expect_eq immutable-ctime "$ic_want" "$(stat -c %Z "$MNT/imm" 2>&1)"
 "$TESTUTIL" setflags "$MNT/imm" "$flags" >/dev/null 2>&1
 expect_eq clearflags-backing "$flags" "$("$TESTUTIL" getflags /src/imm 2>&1)"
 if echo x >>"$MNT/imm" 2>/dev/null; then

@@ -43,6 +43,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/fuse_request.h"
 #include "dcfs/interruption_point.h"
+#include "dcfs/kernel_cache.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_options.h"
 #include "dcfs/mounts_below.h"
@@ -3278,9 +3279,10 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, fuse_ino_t ino,
   // A real descriptor on the object: its shared backing fd if it is open
   // (a FS_IOC_GETVERSION on a file the caller opened, or the private open
   // FUSE makes for the fileattr ioctls), the removed record's (reopened),
-  // or a fresh one by handle. Read-only is enough for every command
-  // forwarded (the kernel checked the caller's right to change the flags,
-  // fileattr_set_prepare, before sending a set).
+  // or a fresh one by handle, opened as root (open_by_handle_at needs
+  // CAP_DAC_READ_SEARCH) before a set switches to the caller. Read-only is
+  // enough for every command forwarded (the kernel checked the caller's
+  // right to change the flags, fileattr_set_prepare, before sending a set).
   std::optional<FileDescriptor> opened;
   absl::optional_ref<const FileDescriptor> shared = OpenFdOf(id);
   if (!shared.has_value()) {
@@ -3320,6 +3322,10 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, fuse_ino_t ino,
     std::memcpy(&now, current.data(), sizeof(now));
     if ((wanted ^ now) & FS_CASEFOLD_FL) return req.ReplyErrno(EOPNOTSUPP);
   }
+  // The set goes as the caller: the backing filesystem's own checks on the
+  // caller's capabilities (ext4's journal-data flag, xfs's setuid on
+  // FS_IOC_FSSETXATTR) must not see the daemon's.
+  ASSIGN_OR_RETURN(Credentials caller, req.Caller());
   // A set changes the inode's flags and its ctime: a mutation of its
   // attributes (none for a removed object, which has no row: see Setattr).
   const bool removed = removed_.contains(id);
@@ -3339,7 +3345,8 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, fuse_ino_t ino,
   }
   BackingCall("IoctlFd");
   if (mutation.has_value()) ctx_.events->MutationSyscallStarting(ctx_);
-  absl::StatusOr<std::string> out = backing::IoctlFd(fd, cmd, in, out_size);
+  absl::StatusOr<std::string> out =
+      backing::IoctlFd(caller, fd, cmd, in, out_size);
   // Model: AttrChangeSyscall (of a mutation; none for a removed object).
   if (mutation.has_value()) ctx_.events->MutationSyscall(ctx_, out.status());
   if (mutation.has_value()) mutation->End();
@@ -3349,6 +3356,24 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, fuse_ino_t ino,
     if (out.ok()) LogPhase3Failure("Ioctl", refreshed);
   }
   RETURN_IF_ERROR(out.status());
+  // The kernel keeps the attributes it cached of `ino` after a fileattr set
+  // (fs/fuse/ioctl.c:fuse_fileattr_set (Linux v7.3-rc7)), so a stat(2) right
+  // after would show the ctime, and on xfs the setuid and setgid bits, from
+  // before it. They are dropped before the reply, so that the caller's
+  // ioctl(2) returns only once its next stat(2) asks dcfs (removed object
+  // or not: the kernel's inode is the same). A drop that fails leaves the
+  // set's success alone: the backing change happened.
+  if (absl::Status dropped = ctx_.kernel_cache->DropAttributes(ino);
+      !dropped.ok()) {
+    // The caller's open file pins the inode, and a handler runs only after
+    // INIT, so the one cause is a connection aborted (EINVAL), which fails
+    // every later request too; any failure is still an error dcfs produced,
+    // at ERROR, as a failed reply is (FuseRequest::ReplyFailureAndLogIfNotOk).
+    LOG(ERROR) << "Ioctl: the drop of inode " << ino
+               << "'s cached attributes failed with " << dropped
+               << "; the kernel may keep the old attributes unless the "
+                  "connection was aborted";
+  }
   return req.ReplyIoctl(0, *out);
 }
 

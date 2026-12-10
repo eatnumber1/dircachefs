@@ -91,7 +91,7 @@ formal/trace_validate.sh 14
 .github/ci/profile.sh 1
 .github/ci/shard.sh 3
 .github/ci/test.sh 8
-README.md 18
+README.md 17
 test/qemu/BUILD.bazel 23
 test/qemu/cost_report_test.sh 13
 test/qemu/coverage.bzl 1
@@ -104,7 +104,7 @@ test/qemu/guest/cache_permissions.sh 3
 test/qemu/guest/cancel_inventory.sh 1
 test/qemu/guest/cancel.sh 2
 test/qemu/guest/casefold_tune_oops.sh 2
-test/qemu/guest/copy.sh 2
+test/qemu/guest/copy.sh 1
 test/qemu/guest/cost_lib.sh 8
 test/qemu/guest/crash.sh 1
 test/qemu/guest/create.sh 3

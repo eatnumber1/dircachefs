@@ -8,7 +8,6 @@
 generic/020 the test sets as many attributes as FSTYP=fuse allows in a generic default and ext4 answers ENOSPC at the 111st (its xattr block is full): the backing answers, not dcfs; the test knows the limit only for FSTYP=ext4
 generic/080 the mtime and ctime of a file written through a shared mmap are stale after close() (README.md: writes through a shared writable mmap after the last close() are seen late)
 generic/215 the mtime and ctime of a file written through a shared mmap are stale after close() (README.md: writes through a shared writable mmap after the last close() are seen late)
-generic/277 the kernel serves the previous ctime after chattr until the attribute timeout (README.md: after chattr through dcfs the kernel may serve the previous ctime)
 generic/294 `mount -o remount,ro` is ignored by dcfs (dcfs.ro is the way to make the dcfs mount read-only; README.md, limitations: remount,ro and statx attributes), so touch on the "read-only" mount succeeds
 generic/306 `mount -o remount,ro` is ignored by dcfs (dcfs.ro is the way to make the dcfs mount read-only; README.md, limitations: remount,ro and statx attributes), so touch on the "read-only" mount succeeds
 generic/424 statx(2) does not report the append, immutable, nodump and compressed attributes that chattr set: FUSE has no way to carry them (README.md, limitations: remount,ro and statx attributes)

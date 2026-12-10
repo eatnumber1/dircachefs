@@ -1493,6 +1493,12 @@ absl::StatusOr<std::string> IoctlFd(const FileDescriptor &fd, unsigned int cmd,
   return std::string(buf.data(), out_size);
 }
 
+absl::StatusOr<std::string> IoctlFd(const Credentials &caller,
+                                    const FileDescriptor &fd, unsigned int cmd,
+                                    std::string_view in, size_t out_size) {
+  return AsCaller(caller, [&] { return IoctlFd(fd, cmd, in, out_size); });
+}
+
 absl::Status FsyncFd(const FileDescriptor &fd, bool datasync) {
   return datasync ? Fdatasync(fd) : Fsync(fd);
 }

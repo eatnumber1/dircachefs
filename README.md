@@ -1645,12 +1645,15 @@ recovery protocol, concurrency, and the test strategy.
   `FS_IOC_FSGETXATTR`/`FS_IOC_FSSETXATTR` (`chattr`, `lsattr`) and
   `FS_IOC_GETVERSION` reach the backing file (but `chattr +F`, which
   would make a directory case-insensitive, fails with `EOPNOTSUPP`); any
-  other fails with `ENOTTY`. After `chattr` through dcfs the kernel may
-  serve the previous ctime until its attribute timeout: it does not drop
-  its cached attributes after a successful `FS_IOC_SETFLAGS` or
-  `FS_IOC_FSSETXATTR` on a FUSE file, and dcfs is not asked. The guest check
-  `immutable-ctime` (`DISABLED_immutable-ctime`) reproduces it and is kept
-  disabled until the kernel changes. `O_TMPFILE`, and linking such a file into a name, work. File
+  other fails with `ENOTTY`. A set goes to the backing file as the caller,
+  with the caller's capabilities, so the backing filesystem's own checks
+  answer as natively (`chattr +j` on ext4 needs `CAP_SYS_RESOURCE`).
+  The kernel keeps its cached attributes of a FUSE file after a
+  successful `FS_IOC_SETFLAGS` or `FS_IOC_FSSETXATTR`, so dcfs drops them
+  before it replies: a `stat` right after `chattr` shows the new ctime,
+  and after an xfs `FS_IOC_FSSETXATTR` the setuid and setgid bits it
+  cleared, as natively. `O_TMPFILE`, and linking such a file into a name,
+  work. File
   locks are handled by the kernel, locally within the mount.
 - **`mount -o remount,ro` does not make a dcfs mount read-only, and
   `statx(2)` does not report the `chattr` attributes.** A remount changes only

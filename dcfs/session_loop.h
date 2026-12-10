@@ -33,11 +33,12 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "dcfs/interrupts.h"
+#include "dcfs/kernel_cache.h"
 #include "fuse_lowlevel.h"
 
 namespace dcfs {
 
-class SessionLoop final : public Interrupts {
+class SessionLoop final : public Interrupts, public KernelCache {
  public:
   // `se` and `unique_out` are not owned and must outlive this. While
   // libfuse runs a request's handler, `unique_out` holds that request's
@@ -70,6 +71,15 @@ class SessionLoop final : public Interrupts {
   // Drains /dev/fuse (see the top of this file), then asks libfuse whether
   // the request being served was interrupted.
   bool Interrupted() override;
+
+  // fuse_lowlevel_notify_inval_inode with a negative offset: the attributes
+  // only. It takes no lock a request being served holds (fc->killsb shared,
+  // fi->lock; no i_rwsem: fs/fuse/notify.c:fuse_notify_inval_inode,
+  // fs/fuse/inode.c:fuse_reverse_inval_inode (Linux v7.3-rc7)), so it may be
+  // sent from inside the handler of a request on `ino` (docs/design.md,
+  // "Ioctls"). Fails with libfuse's errno; from a request's handler on an
+  // open file, EINVAL from an aborted connection is the one cause.
+  absl::Status DropAttributes(uint64_t ino) override;
 
  private:
   // Serves the next message, a queued one or else one read into `fbuf`:

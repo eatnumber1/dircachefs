@@ -4023,12 +4023,17 @@ qemu_cc_test(
     timeout = "moderate",
     srcs = ["guest/caller_capabilities_test.cc"],
     dcfs = True,
+    # SCSI disks share one virtio-mmio slot (refusals.bzl:virtio_devices):
+    # vdb, its filler and the coverage disk take three of the four.
     disks = [
         ("vdb", "ext4", "320M"),
-        # ReserveDisk's (APassthroughWriteUsesRootsReserve,
+        # StartReserveDisk's (APassthroughWriteUsesRootsReserve,
         # CallsAsTheCallerUseRootsReserveAsNatively), a quarter reserved for
         # root.
-        ("vdc", "ext4", "16M", "-m 25"),
+        ("sda", "ext4", "16M", "-m 25"),
+        # StartXfs's: the cases whose native answer turns on the backing file
+        # system.
+        ("sdb", "xfs", "320M"),
     ],
     deps = [
         ":guest",

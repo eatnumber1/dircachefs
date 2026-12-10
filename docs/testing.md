@@ -1212,8 +1212,7 @@ or unmodelled and the planned step that would address it, if there is one.
   uninterruptible; remount `ro` is ignored and `dcfs.ro` must be used
   (`xfstests.ext4.expected_failures`, generic/294); atime of directories and
   symlinks is the cache's; mtime and ctime after a store through a shared
-  mapping following the last close are late, and the kernel may serve the
-  previous ctime after `chattr` (generic/277); a frozen backing holds the whole
+  mapping following the last close are late; a frozen backing holds the whole
   daemon, cached reads included; no submounts or btrfs subvolumes (boundary
   stubs instead); the kernel's caches are not invalidated on out-of-band
   changes; and the setuid/setgid gaps (README "Limitations"). These are

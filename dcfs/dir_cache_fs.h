@@ -210,7 +210,9 @@ class DirCacheFS : private events::Bookkeeping {
   // dir_cache_fs.cc): FS_IOC_GETFLAGS/SETFLAGS and FS_IOC_FSGETXATTR/
   // FSSETXATTR (the VFS's fileattr calls, chattr/lsattr, which FUSE sends
   // as FUSE_IOCTL on a private open) and FS_IOC_GETVERSION. A set is a
-  // mutation of the object's attributes (its ctime). Anything else:
+  // mutation of the object's attributes (its ctime), made as the caller;
+  // after one that succeeds the kernel's cached attributes of `ino` are
+  // dropped (Context::kernel_cache). Anything else:
   // ENOTTY. (FICLONE, FICLONERANGE and FIDEDUPERANGE never arrive: the VFS
   // handles them itself, and FUSE has no remap_file_range.)
   absl::Status Ioctl(FuseRequest &req, fuse_ino_t ino, unsigned int cmd,

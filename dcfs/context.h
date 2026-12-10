@@ -14,6 +14,7 @@
 #include "absl/time/clock_interface.h"
 #include "absl/time/time.h"
 #include "dcfs/interrupts.h"
+#include "dcfs/kernel_cache.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
@@ -163,6 +164,10 @@ struct Context {
   // SessionLoop in the daemon, never in unit tests unless they set one.
   // Never null; not owned.
   Interrupts *interrupts = &NoInterrupts();
+  // The kernel's FUSE caches, for the attributes it keeps after a file
+  // attribute set (dcfs/kernel_cache.h): SessionLoop in the daemon, never in
+  // unit tests unless they set one. Never null; not owned.
+  KernelCache *kernel_cache = &NoKernelCache();
   // The `unique` of the FUSE request being served, 0 outside one (the join
   // key of the kernel's trace: docs/plan/notes/kernel-tracing-2026-10-31.md,
   // "The join: dcfs's events carry `unique`, nodeid and names"). libfuse 3

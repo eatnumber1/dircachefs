@@ -3,6 +3,7 @@
 
 #include <poll.h>
 #include <sys/poll.h>
+#include <sys/types.h>
 
 #include <cerrno>
 #include <cstdint>
@@ -103,6 +104,17 @@ bool SessionLoop::Interrupted() {
   if (serving_.empty()) return false;
   Drain();
   return fuse_req_interrupted(serving_.back()) != 0;
+}
+
+absl::Status SessionLoop::DropAttributes(uint64_t ino) {
+  // A negative offset: the attributes alone (fuse_lowlevel.h).
+  constexpr off_t kAttributesOnly = -1;
+  if (int err = fuse_lowlevel_notify_inval_inode(se_, ino, kAttributesOnly,
+                                                 /*len=*/0);
+      err != 0) {
+    return ErrnoToStatus(-err, "fuse_lowlevel_notify_inval_inode");
+  }
+  return absl::OkStatus();
 }
 
 void SessionLoop::Drain() {

@@ -21,6 +21,7 @@
 
 #include <fcntl.h>
 #include <linux/capability.h>
+#include <linux/fs.h>  // FS_IOC_GETFLAGS
 #include <linux/limits.h>
 #include <linux/stat.h>
 #include <sys/stat.h>
@@ -703,6 +704,26 @@ TEST_F(BackingFaultTest, ACallerHoldingCapSysResourceKeepsIt) {
   ASSERT_EQ(sets.size(), 2u);
   EXPECT_TRUE(sets[0].Has(CAP_SYS_RESOURCE));
   EXPECT_FALSE(sets[0].Has(CAP_SYS_ADMIN));
+  EXPECT_THAT(HoldsRootsCapabilities(), IsOk());
+}
+
+// A forwarded ioctl as a caller other than root (DirCacheFS::Ioctl's sets)
+// goes with the caller's capabilities alone, as the calls above: ext4's
+// journal-data flag asks for CAP_SYS_RESOURCE, xfs's FS_IOC_FSSETXATTR for
+// CAP_FSETID. The fixture's file system may lack the flags (ENOTTY): the
+// sets are lowered and put back either way.
+TEST_F(BackingFaultTest, AnIoctlAsACallerGoesWithItsOwnCapabilitiesAlone) {
+  ASSERT_THAT(HoldsRootsCapabilities(), IsOk());
+  absl::StatusOr<std::string> flags = backing::IoctlFd(
+      Credentials{.uid = kNonRootCaller, .gid = kNonRootCaller, .groups = {}},
+      file_fd_, FS_IOC_GETFLAGS, "", sizeof(int));
+  EXPECT_TRUE(flags.ok() || StatusToErrno(flags.status()) == ENOTTY)
+      << flags.status();
+  const std::vector<CapabilitySet> &sets = GetFaultState().capset_effective;
+  ASSERT_EQ(sets.size(), 2u);
+  CapabilitySet want;
+  want.Add(CAP_SETFCAP);
+  EXPECT_EQ(sets[0].ToKernel(), want.ToKernel());
   EXPECT_THAT(HoldsRootsCapabilities(), IsOk());
 }
 

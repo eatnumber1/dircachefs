@@ -110,6 +110,7 @@
 #include "dcfs/context.h"
 #include "dcfs/fd.h"
 #include "dcfs/fuse_ops.h"
+#include "dcfs/kernel_cache.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_dcfs.h"
@@ -712,6 +713,7 @@ using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::Field;
 using ::testing::HasSubstr;
+using ::testing::IsEmpty;
 using ::testing::Ne;
 using ::testing::Not;
 using ::testing::Optional;
@@ -3353,6 +3355,98 @@ TEST_F(DirCacheFSTest, IoctlForwardsItsAllowlist) {
             -EOPNOTSUPP);
 }
 
+// Collects the log lines at WARNING and above while it lives, and those at
+// ERROR and above in `errors` too.
+class WarningCapture : public absl::LogSink {
+ public:
+  WarningCapture() { absl::AddLogSink(this); }
+  WarningCapture(const WarningCapture &) = delete;
+  WarningCapture &operator=(const WarningCapture &) = delete;
+  WarningCapture(WarningCapture &&) = delete;
+  WarningCapture &operator=(WarningCapture &&) = delete;
+  ~WarningCapture() override { absl::RemoveLogSink(this); }
+  void Send(const absl::LogEntry &entry) override {
+    if (entry.log_severity() >= absl::LogSeverity::kWarning) {
+      lines.emplace_back(entry.text_message());
+    }
+    if (entry.log_severity() >= absl::LogSeverity::kError) {
+      errors.emplace_back(entry.text_message());
+    }
+  }
+  std::vector<std::string> lines;
+  std::vector<std::string> errors;
+};
+
+// Records the inodes whose kernel attributes dcfs drops (dcfs/kernel_cache.h),
+// answering each drop with `result`.
+class FakeKernelCache final : public KernelCache {
+ public:
+  absl::Status DropAttributes(uint64_t ino) override {
+    dropped.push_back(ino);
+    return result;
+  }
+
+  std::vector<uint64_t> dropped;
+  absl::Status result = absl::OkStatus();
+};
+
+// A file attribute set that succeeds drops the kernel's cached attributes of
+// its inode before the reply, since the kernel keeps them after a fileattr
+// set (fs/fuse/ioctl.c:fuse_fileattr_set (Linux v7.3-rc7)); a get, a refused
+// set and one the backing filesystem fails drop nothing. A drop that fails
+// leaves the set's success alone: the backing change happened.
+TEST_F(DirCacheFSTest, AFileAttributeSetDropsTheKernelsCachedAttributes) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  FakeKernelCache kernel;
+  ctx_.kernel_cache = &kernel;
+  absl::Cleanup restore = [this] { ctx_.kernel_cache = &NoKernelCache(); };
+  auto as_bytes = [](const int &v) {
+    return std::string(reinterpret_cast<const char *>(&v), sizeof(v));
+  };
+  Reply get = Ioctl(f, FS_IOC_GETFLAGS, "", sizeof(int));
+  ASSERT_EQ(get.error, 0);
+  int flags = 0;
+  std::memcpy(&flags, get.payload.data() + sizeof(struct fuse_ioctl_out),
+              sizeof(flags));
+  EXPECT_THAT(kernel.dropped, IsEmpty());
+
+  EXPECT_EQ(Ioctl(f, FS_IOC_SETFLAGS, as_bytes(flags | FS_NODUMP_FL), 0).error,
+            0);
+  EXPECT_THAT(kernel.dropped, ElementsAre(f));
+
+  Reply getx = Ioctl(f, FS_IOC_FSGETXATTR, "", sizeof(struct fsxattr));
+  ASSERT_EQ(getx.error, 0);
+  EXPECT_EQ(Ioctl(f, FS_IOC_FSSETXATTR,
+                  getx.payload.substr(sizeof(struct fuse_ioctl_out)), 0)
+                .error,
+            0);
+  EXPECT_THAT(kernel.dropped, ElementsAre(f, f));
+
+  EXPECT_EQ(
+      Ioctl(f, FS_IOC_SETFLAGS, as_bytes(flags | FS_CASEFOLD_FL), 0).error,
+      -EOPNOTSUPP);
+  EXPECT_NE(Ioctl(f, FS_IOC_SETFLAGS, as_bytes(-1), 0).error, 0);
+  EXPECT_THAT(kernel.dropped, ElementsAre(f, f));
+
+  // A failed drop (EINVAL: the connection was aborted, the one cause a set's
+  // handler can meet) is one ERROR saying what is known, and the reply is
+  // the backing's.
+  kernel.dropped.clear();
+  kernel.result = ErrnoToStatus(EINVAL, "fuse_lowlevel_notify_inval_inode");
+  WarningCapture capture;
+  EXPECT_EQ(Ioctl(f, FS_IOC_SETFLAGS, as_bytes(flags), 0).error, 0);
+  EXPECT_THAT(kernel.dropped, ElementsAre(f));
+  EXPECT_THAT(capture.errors,
+              ElementsAre(AllOf(
+                  HasSubstr(absl::StrCat("the drop of inode ", f,
+                                         "'s cached attributes failed")),
+                  HasSubstr("EINVAL"),
+                  HasSubstr("the kernel may keep the old attributes unless "
+                            "the connection was aborted"))));
+}
+
 // --- access times (step 23.8) -----------------------------------------------
 //
 // Reads go through passthrough: dcfs never sees them, and the backing
@@ -5817,23 +5911,6 @@ TEST(DefaultMaxHeldFdsTest, LeavesAReserve) {
   EXPECT_EQ(DirCacheFS::DefaultMaxHeldFds(131072), 65536u);
   EXPECT_EQ(DirCacheFS::DefaultMaxHeldFds(1048576), 983040u);
 }
-
-// Collects the log lines at WARNING and above while it lives.
-class WarningCapture : public absl::LogSink {
- public:
-  WarningCapture() { absl::AddLogSink(this); }
-  WarningCapture(const WarningCapture &) = delete;
-  WarningCapture &operator=(const WarningCapture &) = delete;
-  WarningCapture(WarningCapture &&) = delete;
-  WarningCapture &operator=(WarningCapture &&) = delete;
-  ~WarningCapture() override { absl::RemoveLogSink(this); }
-  void Send(const absl::LogEntry &entry) override {
-    if (entry.log_severity() >= absl::LogSeverity::kWarning) {
-      lines.emplace_back(entry.text_message());
-    }
-  }
-  std::vector<std::string> lines;
-};
 
 // Holding no descriptor at all (cap 0) disables the workaround: said once,
 // at WARNING, when dcfs starts, with what it costs; not again at each
