@@ -1,5 +1,4 @@
-# F1417: per_open_flags_test's O_DIRECT case on btrfs, and the btrfs
-# ordered-extent facts behind it
+# F1417: per_open_flags_test's O_DIRECT case on btrfs and its ordered extents
 
 Written by: Claude Sonnet 5.5 (the change's worker, 2026-12-08), after a
 first run by GLM-5.3-Flash, from the kernel read at Linux v6.18 and from
