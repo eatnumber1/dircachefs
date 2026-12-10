@@ -1,0 +1,5 @@
+2026-12-09	F1417	6	hamming/claude-opus-5-5+claude-opus-5-5	blocker	correctness	evidence-from-captures	docs/plan/review-findings/F1417/hamming-1-hamming-c.tsv:1	two outcomes name a runner no record backs and give no log path	no	fixed a4901f842
+2026-12-09	F1417	6	hamming/claude-opus-5-5+claude-opus-5-5	blocker	comment-accuracy		test/qemu/BUILD.bazel:3531	lists the btrfs dio test, which mounts no dcfs, among tests comparing dcfs with its backing	no	fixed 01f736f27
+2026-12-09	F1417	6	hamming/claude-opus-5-5+claude-opus-5-5	blocker	commit-hygiene	no-round-narration	test/qemu/BUILD.bazel:3531	four commit messages name the review by an uncommitted number	no	fixed a4901f842
+2026-12-09	F1417	6	hamming/claude-opus-5-5+claude-opus-5-5	blocker	commit-hygiene	commit-body	docs/plan/review-findings/F1417/hamming-4-hamming-s.tsv:1	two ledger commits have no body	no	fixed a4901f842
+2026-12-09	F1417	6	hamming/claude-opus-5-5+claude-opus-5-5	blocker	docs	markdown-style	docs/plan/notes/F1417-odirect-btrfs.md:1	the title wraps onto a second H1 line	could	fixed a4901f842
