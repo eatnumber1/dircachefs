@@ -57,8 +57,13 @@ code, not as rules. Each item below links the rule files it replaces.
    that says what it does and a Co-Authored-By trailer.
 5. To land: rebase on main, run the affected tests, run the history
    gate, fast-forward main. The gate runs from the lane at the tip:
-   `~/Sources/dircachefs/.git/hooks/history_gate.sh --record-in
-   ~/Sources/dircachefs MAIN TIP`. It refuses a code commit whose tests
+
+   ```bash
+   ~/Sources/dircachefs/.git/hooks/history_gate.sh \
+       --record-in ~/Sources/dircachefs MAIN TIP
+   ```
+
+   It refuses a code commit whose tests
    do not fail first (a commit with no behaviour change says so in a
    `No-behaviour-change:` trailer), a changed expected value without a
    `Weakens:` trailer, and a gated file without a `Russ-approved:` one.
@@ -66,8 +71,9 @@ code, not as rules. Each item below links the rule files it replaces.
    fast-forward (`git merge --ff-only`) from a clean main checkout,
    whose guard refuses a range the gate has not passed, then sends the
    other sessions one line with main's new tip. A fast-forward that is
-   refused because main moved means: rebase, test and gate again. Nobody works in the main checkout; a worker never touches
-   main ([main checkout](docs/rules/process/main-checkout-never-dirty.md)).
+   refused because main moved means: rebase, test and gate again.
+   Nobody works in the main checkout; a worker never touches main
+   ([main checkout](docs/rules/process/main-checkout-never-dirty.md)).
 
 ## How we stay fast
 
