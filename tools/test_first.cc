@@ -1451,6 +1451,9 @@ using CaseSet = absl::btree_set<std::string>;
 struct CaseEvidence {
   std::optional<CaseSet> changed;
   absl::btree_map<std::string, CaseSet> ran;
+  // Why the cases are unknown, by target ("" for the slice's own cases): said
+  // in the refusal, so that the strict rule never applies in silence.
+  absl::btree_map<std::string, std::string> unknown;
 };
 
 // "Suite.Case" of a Google Test name as a run prints it: a value-parameterised
@@ -1647,14 +1650,19 @@ bool IsCaseSource(std::string_view path) {
 // none if the diff or the file cannot be read.
 std::optional<CaseSet> ChangedCasesOf(CommandRunner &runner,
                                       const std::string &first,
-                                      const std::string &file) {
+                                      const std::string &file,
+                                      std::string &why) {
   bool python = file.ends_with(".py");
   std::optional<std::string> diff =
       Output(runner, {"git", "diff-tree", "-p", "-U0", "--no-commit-id",
                       "--no-renames", "--root", first, "--", file});
   std::optional<std::string> content =
       Output(runner, {"git", "show", absl::StrCat(first, ":", file)});
-  if (!diff.has_value() || !content.has_value()) return std::nullopt;
+  if (!diff.has_value() || !content.has_value()) {
+    why = absl::StrCat(diff.has_value() ? "git show" : "git diff-tree", " of ",
+                       file, " failed");
+    return std::nullopt;
+  }
   std::vector<std::string_view> lines = absl::StrSplit(*content, '\n');
   std::vector<CaseRange> ranges =
       python ? UnittestRanges(lines) : GoogleTestRanges(lines);
@@ -1672,18 +1680,22 @@ std::optional<CaseSet> ChangedCasesOf(CommandRunner &runner,
 // cannot be read, or the diff touches no case.
 std::optional<CaseSet> ChangedCases(CommandRunner &runner,
                                     const Changes &changes,
-                                    const std::string &first) {
+                                    const std::string &first,
+                                    std::string &why) {
   CaseSet cases;
   for (const std::string &file : changes.files) {
     if (!IsCaseSource(file) ||
         absl::c_linear_search(changes.starlark_files, file)) {
       continue;
     }
-    std::optional<CaseSet> of_file = ChangedCasesOf(runner, first, file);
+    std::optional<CaseSet> of_file = ChangedCasesOf(runner, first, file, why);
     if (!of_file.has_value()) return std::nullopt;
     cases.merge(*of_file);
   }
-  if (cases.empty()) return std::nullopt;
+  if (cases.empty()) {
+    why = "no changed case found in the test sources of the slice";
+    return std::nullopt;
+  }
   return cases;
 }
 
@@ -1745,21 +1757,38 @@ std::optional<std::string> TestXmlPath(const std::string &testlogs,
 // no earlier one's (a cached or remote result that wrote none leaves none).
 // None if Bazel cannot say or a file cannot be removed: the cases are then
 // unknown.
-std::optional<std::string> ClearTestXml(
-    CommandRunner &runner, const Options &options,
-    const std::vector<std::string> &targets) {
+std::optional<std::string> ClearTestXml(CommandRunner &runner,
+                                        const Options &options,
+                                        const std::vector<std::string> &targets,
+                                        std::string &why) {
   std::vector<std::string> argv = options.bazel;
   argv.emplace_back("info");
   argv.insert(argv.end(), options.bazel_flags.begin(),
               options.bazel_flags.end());
   argv.emplace_back("bazel-testlogs");
   std::optional<std::string> info = Output(runner, argv);
-  if (!info.has_value()) return std::nullopt;
-  std::string testlogs(absl::StripAsciiWhitespace(*info));
-  if (testlogs.empty()) return std::nullopt;
+  if (!info.has_value()) {
+    why = "`bazel info bazel-testlogs` failed";
+    return std::nullopt;
+  }
+  // The output holds stderr too (Bazel's progress and warnings, the gate's
+  // notices): the path is the last line that is
+  // an absolute path ending in /testlogs (<output path>/<config>/testlogs).
+  std::string testlogs;
+  for (std::string_view line : absl::StrSplit(*info, '\n')) {
+    line = absl::StripAsciiWhitespace(line);
+    if (line.starts_with('/') && line.ends_with("/testlogs")) {
+      testlogs = std::string(line);
+    }
+  }
+  if (testlogs.empty()) {
+    why = "`bazel info bazel-testlogs` printed no absolute path";
+    return std::nullopt;
+  }
   for (const std::string &target : targets) {
     std::optional<std::string> path = TestXmlPath(testlogs, target);
     if (!path.has_value() || !Output(runner, {"rm", "-f", *path}).has_value()) {
+      why = absl::StrCat("cannot remove the test.xml of ", target);
       return std::nullopt;
     }
   }
@@ -1770,13 +1799,24 @@ std::optional<std::string> ClearTestXml(
 // wrote under `testlogs`; none if there is none or it names no case.
 std::optional<CaseSet> RanCases(CommandRunner &runner,
                                 const std::string &testlogs,
-                                const std::string &target) {
+                                const std::string &target, std::string &why) {
   std::optional<std::string> path = TestXmlPath(testlogs, target);
-  if (!path.has_value()) return std::nullopt;
+  if (!path.has_value()) {
+    why = absl::StrCat("no test.xml path for ", target);
+    return std::nullopt;
+  }
   std::optional<std::string> xml = Output(runner, {"cat", *path});
-  if (!xml.has_value()) return std::nullopt;
+  if (!xml.has_value()) {
+    why = absl::StrCat("no test.xml for ", target, " at ", *path,
+                       " (the run wrote none)");
+    return std::nullopt;
+  }
   CaseSet cases = CasesInXml(*xml);
-  if (cases.empty()) return std::nullopt;
+  if (cases.empty()) {
+    why = absl::StrCat("the test.xml of ", target, " at ", *path,
+                       " names no case (", xml->size(), " bytes)");
+    return std::nullopt;
+  }
   return cases;
 }
 
@@ -1784,6 +1824,7 @@ std::optional<CaseSet> RanCases(CommandRunner &runner,
 // only when a passing own target needs it (JudgeFirst).
 CaseEvidence GatherCases(CommandRunner &runner,
                          const std::optional<std::string> &testlogs,
+                         const std::string &testlogs_why,
                          const Changes &changes, const Owners &owners,
                          const Report &report) {
   CaseEvidence evidence;
@@ -1793,16 +1834,30 @@ CaseEvidence GatherCases(CommandRunner &runner,
       passed.push_back(target);
     }
   }
-  if (passed.empty() || !testlogs.has_value() ||
-      report.at_first.outcome != Outcome::kTestsFailed ||
+  if (passed.empty()) return evidence;
+  if (report.at_first.outcome != Outcome::kTestsFailed ||
       !changes.starlark_files.empty()) {
+    evidence.unknown[""] =
+        report.at_first.outcome != Outcome::kTestsFailed
+            ? "the first run ended in a build failure, not failing tests"
+            : "the slice changes a Starlark test file";
     return evidence;
   }
-  evidence.changed = ChangedCases(runner, changes, report.first);
-  if (!evidence.changed.has_value()) return evidence;
+  if (!testlogs.has_value()) {
+    evidence.unknown[""] = testlogs_why;
+    return evidence;
+  }
+  std::string why;
+  evidence.changed = ChangedCases(runner, changes, report.first, why);
+  if (!evidence.changed.has_value()) {
+    evidence.unknown[""] = why;
+    return evidence;
+  }
   for (const std::string &target : passed) {
-    if (std::optional<CaseSet> ran = RanCases(runner, *testlogs, target)) {
+    if (std::optional<CaseSet> ran = RanCases(runner, *testlogs, target, why)) {
       evidence.ran.emplace(target, *std::move(ran));
+    } else {
+      evidence.unknown[target] = why;
     }
   }
   return evidence;
@@ -1846,6 +1901,17 @@ void RefuseCasesThatDidNotFail(const CaseSet &changed, const Stage &stage,
   }
 }
 
+// Why the cases of `target` are unknown: its own reason, else the slice's.
+std::string WhyUnknown(const CaseEvidence &evidence,
+                       const std::string &target) {
+  for (const std::string &key : {target, std::string()}) {
+    if (auto at = evidence.unknown.find(key); at != evidence.unknown.end()) {
+      return at->second;
+    }
+  }
+  return "not read";
+}
+
 // A reason for each own target that passed at the first commit, unless it ran
 // none of the cases the slice adds or changes: it selects other cases of the
 // source, and passes honestly. Those cases must then fail where they ran.
@@ -1869,7 +1935,8 @@ bool JudgeOwnsThatPassed(const Owners &owners, const CaseEvidence &evidence,
         " passed at the first commit, though its own source changed there",
         run.has_value()
             ? absl::StrCat(" and it ran ", absl::StrJoin(*run, ", "))
-            : "",
+            : absl::StrCat(" (cases unknown: ", WhyUnknown(evidence, target),
+                           ")"),
         " (it must fail there)"));
   }
   if (selects_other_cases && evidence.changed.has_value()) {
@@ -2150,9 +2217,11 @@ absl::Status RunStages(CommandRunner &runner, const Graphs &graphs,
   }
   std::vector<std::string> own = OwnTargets(changes, owners, build);
   // The cases an own target ran are read from its test.xml: the old ones go.
-  std::optional<std::string> testlogs = changes.starlark_files.empty()
-                                            ? ClearTestXml(runner, options, own)
-                                            : std::nullopt;
+  std::string testlogs_why = "the slice changes a Starlark test file";
+  std::optional<std::string> testlogs =
+      changes.starlark_files.empty()
+          ? ClearTestXml(runner, options, own, testlogs_why)
+          : std::nullopt;
   ASSIGN_OR_RETURN(report.at_first, Test(runner, report.first, options,
                                          own.empty() ? report.targets : own));
   if (own.empty() && report.at_first.outcome == Outcome::kPassed) {
@@ -2167,8 +2236,10 @@ absl::Status RunStages(CommandRunner &runner, const Graphs &graphs,
   if (DropSkippedOwners(changes, build, owners, report)) {
     return absl::OkStatus();
   }
-  JudgeFirst(changes, owners, build,
-             GatherCases(runner, testlogs, changes, owners, report), report);
+  JudgeFirst(
+      changes, owners, build,
+      GatherCases(runner, testlogs, testlogs_why, changes, owners, report),
+      report);
   if (report.at_first.errors.size() > kErrorsQuoted) {
     report.at_first.errors.resize(kErrorsQuoted);
   }

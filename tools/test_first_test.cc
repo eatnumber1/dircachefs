@@ -915,7 +915,8 @@ constexpr char kCaseSource[] =
     "  EXPECT_TRUE(false);\n"
     "}\n";
 
-constexpr char kVariantXml[] = "/tl/dcfs/foo_b_test/test.xml";
+constexpr char kVariantXml[] =
+    "/out/k8-fastbuild/testlogs/dcfs/foo_b_test/test.xml";
 
 // The XML of a variant that ran `ran`, as Bazel keeps a binary's log in it;
 // `prefix` is what the log has before the bracket of the RUN line.
@@ -956,7 +957,8 @@ ScriptedRunner CaseVariantRunner(std::string_view hunk,
   r.answers[absl::StrCat("git show ", kFirstSha, ":", file)] =
       Exit(0, std::string(source));
   // A stale file of an earlier run, which the run must not leave in place.
-  r.answers["bazel info bazel-testlogs"] = Exit(0, "/tl\n");
+  r.answers["bazel info bazel-testlogs"] =
+      Exit(0, "/out/k8-fastbuild/testlogs\n");
   // The workspace's link points elsewhere, at a file the run did not write.
   r.files["/ws/bazel-testlogs/dcfs/foo_b_test/test.xml"] =
       CaseXml("FooTest.Stale");
@@ -1016,6 +1018,101 @@ TEST(CheckTest, TheTestLogsAreThoseBazelInfoNamesNotTheWorkspaceLink) {
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_THAT(report.reasons,
               ElementsAre(AllOf(PassedVariant(), HasSubstr("FooTest.New"))));
+}
+
+TEST(CheckTest, TheGateAndBazelNoticesAroundTheInfoPathAreNotThePath) {
+  // The runner gives stdout and stderr together: Bazel's progress and
+  // warnings come with the path, as in the gate's real output.
+  ScriptedRunner runner =
+      CaseVariantRunner(kNewCaseHunk, Failed("FooTest.New"), "FooTest.Old");
+  runner.answers["bazel info bazel-testlogs"] =
+      Exit(0,
+           "Loading: 0 packages loaded\n"
+           "WARNING: For repository 'platforms', the root module requires "
+           "module version platforms@1.0.0\n"
+           "/out/k8-fastbuild/testlogs\n"
+           "INFO: a notice after it\n"
+           "/home/russ/.cache/bazel/install_base\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+}
+
+TEST(CheckTest, ARefusalSaysWhyTheCasesWereUnknown) {
+  ScriptedRunner runner =
+      CaseVariantRunner(kNewCaseHunk, Failed("FooTest.New"), "FooTest.Old");
+  runner.written_by_test.clear();
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(
+      report.reasons,
+      ElementsAre(AllOf(
+          PassedVariant(), HasSubstr("cases unknown"),
+          HasSubstr(
+              "no test.xml for //dcfs:foo_b_test "
+              "at /out/k8-fastbuild/testlogs/dcfs/foo_b_test/test.xml"))));
+  runner =
+      CaseVariantRunner(kNewCaseHunk, Failed("FooTest.New"), "FooTest.Old");
+  runner.answers["bazel info bazel-testlogs"] = Exit(1, "no server");
+  ASSERT_OK_AND_ASSIGN(report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("`bazel info bazel-testlogs` failed")));
+  runner = CaseVariantRunner("@@ -4,0 +4 @@\n+int helper;\n",
+                             Failed("FooTest.New"), "FooTest.Old");
+  ASSERT_OK_AND_ASSIGN(report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("no changed case found in the test "
+                                    "sources of the slice")));
+}
+
+// The reason a variant's refusal gives for the cases it could not know.
+Matcher<std::string> Unknown(std::string_view why) {
+  return AllOf(PassedVariant(), HasSubstr("cases unknown: "),
+               HasSubstr(std::string(why)));
+}
+
+TEST(CheckTest, EachReasonTheCasesAreUnknownIsSaid) {
+  std::string diff =
+      absl::StrCat("git diff-tree -p -U0 --no-commit-id --no-renames --root ",
+                   kFirstSha, " -- dcfs/foo_test.cc");
+  std::string show = absl::StrCat("git show ", kFirstSha, ":dcfs/foo_test.cc");
+  auto variant = [] {
+    return CaseVariantRunner(kNewCaseHunk, Failed("FooTest.New"),
+                             "FooTest.Old");
+  };
+  auto reasons = [](ScriptedRunner &runner) {
+    absl::StatusOr<Report> report = Check(runner, OptionsOf(runner));
+    EXPECT_THAT(report, IsOk());
+    return report.ok() ? report->reasons : std::vector<std::string>();
+  };
+  ScriptedRunner runner = variant();
+  runner.answers[diff] = Exit(1, "failed");
+  EXPECT_THAT(reasons(runner),
+              ElementsAre(Unknown("git diff-tree of dcfs/foo_test.cc failed")));
+  runner = variant();
+  runner.answers[show] = Exit(1, "failed");
+  EXPECT_THAT(reasons(runner),
+              ElementsAre(Unknown("git show of dcfs/foo_test.cc failed")));
+  runner = variant();
+  runner.failing_removals.insert(absl::StrCat("rm -f ", kVariantXml));
+  EXPECT_THAT(
+      reasons(runner),
+      ElementsAre(Unknown("cannot remove the test.xml of //dcfs:foo_b_test")));
+  runner = variant();
+  runner.written_by_test.clear();
+  EXPECT_THAT(reasons(runner),
+              ElementsAre(Unknown(
+                  "no test.xml for //dcfs:foo_b_test at "
+                  "/out/k8-fastbuild/testlogs/dcfs/foo_b_test/test.xml")));
+  runner = variant();
+  runner.written_by_test[kVariantXml] =
+      "<testsuites><testcase name=\"dcfs/foo_b_test\"/></testsuites>\n";
+  EXPECT_THAT(reasons(runner), ElementsAre(Unknown("names no case")));
+  runner = variant();
+  runner.test_results[kFirstSha] =
+      Exit(1,
+           "ERROR: dcfs/foo_test.cc: no member 'Bar'\n"
+           "//dcfs:foo_b_test              PASSED in 1s\n");
+  EXPECT_THAT(reasons(runner),
+              Contains(Unknown("the first run ended in a build failure")));
 }
 
 TEST(CheckTest, ABazelInfoThatFailsMakesTheCasesUnknown) {
@@ -2717,6 +2814,24 @@ TEST(CheckTest, ANewTargetThatFailsToBuildNamingItAtTheFirstCommitIsAccepted) {
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
   EXPECT_EQ(report.at_first.outcome, Outcome::kBuildFailed);
+}
+
+TEST(CheckTest, ASliceWithAStarlarkTestFileSaysItsCasesAreUnknown) {
+  // dcfs/foo_test.cc, which //dcfs:foo_b_test also compiles, passes there
+  // beside the Starlark file.
+  ScriptedRunner runner = BzlRunner();
+  runner.answers[DiffTree()] = Exit(0,
+                                    "A\tdcfs/foo_test.bzl\n"
+                                    "A\tdcfs/foo_test.cc\n"
+                                    "M\tdcfs/BUILD.bazel\n");
+  runner.graph.push_back(TestRule("//dcfs:foo_b_test", {"//dcfs:foo_test.cc"}));
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:foo_analysis_test       FAILED in 1s\n"
+           "//dcfs:foo_b_test              PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              Contains(Unknown("the slice changes a Starlark test file")));
 }
 
 constexpr int kNewTargetLine = 40;  // past old_test's statement
