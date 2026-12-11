@@ -55,10 +55,36 @@ class ScriptedRunner : public test_first::CommandRunner {
 // The options of a check of kFirst..kLast.
 Options MakeOptions() { return {.first = kFirst, .last = kLast}; }
 
+// git's exit code for a fatal error, a path not in the revision it shows
+// among them.
+constexpr int kFatal = 128;
+
+// The `git show` of a file the slice reads: its text at kLast's parent (`old`)
+// or at kLast.
+std::string ShowFile(bool old, std::string_view path) {
+  return absl::StrCat("git show ", kLast, old ? "^:" : ":", path);
+}
+
+// git's answer to ShowFile for a path not in the revision (git 2.43).
+test_first::CommandResult NoSuchPath(bool old, std::string_view path) {
+  return Exit(kFatal,
+              absl::StrCat("fatal: path '", path, "' does not exist in '",
+                           kLast, old ? "^" : "", "'\n"));
+}
+
 // The scripted answers for a slice whose first commit changes nothing and
 // whose last commit is `diff` with the message `message`.
 ScriptedRunner TwoCommits(std::string diff, std::string message) {
   ScriptedRunner r;
+  // Each file the diff changes, read whole to see what its hunks start
+  // inside: absent at both commits unless a test says.
+  if (absl::StatusOr<std::vector<FileDiff>> files = ParseDiff(diff);
+      files.ok()) {
+    for (const FileDiff &file : *files) {
+      r.answers[ShowFile(true, file.path)] = NoSuchPath(true, file.path);
+      r.answers[ShowFile(false, file.path)] = NoSuchPath(false, file.path);
+    }
+  }
   r.answers["git rev-parse --verify " + std::string(kFirst) + "^{commit}"] =
       Exit(0, kFirst);
   r.answers["git rev-parse --verify " + std::string(kLast) + "^{commit}"] =
@@ -749,11 +775,373 @@ TEST(Weakens, AnUnrelatedAddedLineDoesNotHideAChangedValue) {
   EXPECT_EQ(report.commits[0].findings[0].kind, FindingKind::kChangedValue);
 }
 
+// The findings of a commit whose diff is `diff`: none when it is accepted.
+// The file it changes reads `old_file` before the commit and `new_file`
+// after it, when they are given.
+std::vector<Finding> FindingsOf(
+    const std::string &diff, const std::optional<std::string> &old_file = {},
+    const std::optional<std::string> &new_file = {}) {
+  ScriptedRunner runner = TwoCommits(diff, "1.1: reformat\n");
+  absl::StatusOr<std::vector<FileDiff>> files = ParseDiff(diff);
+  EXPECT_TRUE(files.ok() && files->size() == 1);
+  if (files.ok() && files->size() == 1) {
+    std::string_view path = (*files)[0].path;
+    if (old_file) runner.answers[ShowFile(true, path)] = Exit(0, *old_file);
+    if (new_file) runner.answers[ShowFile(false, path)] = Exit(0, *new_file);
+  }
+  absl::StatusOr<Report> report = Check(runner, MakeOptions());
+  EXPECT_TRUE(report.ok()) << report.status();
+  if (!report.ok() || report->commits.empty()) return {};
+  return report->commits[0].findings;
+}
+
+// A rename that shifts the continuation lines of two calls by a column
+// changes no value: each removed line pairs with the added line that equals
+// it but for whitespace, not with the other call's line of the same shape.
+TEST(Weakens, ReIndentedLinesOfTwoCallsAreNotChangedValues) {
+  EXPECT_THAT(FindingsOf("diff --git a/tools/foo_test.py b/tools/foo_test.py\n"
+                         "--- a/tools/foo_test.py\n"
+                         "+++ b/tools/foo_test.py\n"
+                         "@@ -10,2 +10,2 @@\n"
+                         "-    body = _tar_gz({'DESCRIPTION': b'one',\n"
+                         "-                    'APKINDEX': b'one'})\n"
+                         "+    body = tar_gz({'DESCRIPTION': b'one',\n"
+                         "+                   'APKINDEX': b'one'})\n"
+                         "@@ -20,2 +20,2 @@\n"
+                         "-    other = _tar_gz({'DESCRIPTION': b'two',\n"
+                         "-                     'APKINDEX': b'two'})\n"
+                         "+    other = tar_gz({'DESCRIPTION': b'two',\n"
+                         "+                    'APKINDEX': b'two'})\n"),
+              IsEmpty());
+}
+
+// Re-wrapped command lines whose words and literals are the same change no
+// value, though a removed line and an added line normalize alike.
+TEST(Weakens, ReWrappedLinesAreNotChangedValues) {
+  EXPECT_THAT(FindingsOf("diff --git a/tools/foo_test.sh b/tools/foo_test.sh\n"
+                         "--- a/tools/foo_test.sh\n"
+                         "+++ b/tools/foo_test.sh\n"
+                         "@@ -30,3 +30,3 @@\n"
+                         "-expect 1 \\\n"
+                         "-  \"refused\" HEAD\n"
+                         "-expect 2 \"no verdict\"   HEAD\n"
+                         "+expect 1 \"refused\" HEAD\n"
+                         "+expect 2 \\\n"
+                         "+  \"no verdict\" HEAD\n"),
+              IsEmpty());
+}
+
+// A value changed in a line that is also re-wrapped is still a change: the
+// hunk is reported whole.
+TEST(Weakens, AChangedValueInAReWrappedLineIsAFinding) {
+  std::vector<Finding> findings = FindingsOf(
+      "diff --git a/tools/foo_test.sh b/tools/foo_test.sh\n"
+      "--- a/tools/foo_test.sh\n"
+      "+++ b/tools/foo_test.sh\n"
+      "@@ -30,2 +30 @@\n"
+      "-expect 1 \\\n"
+      "-  \"refused\" HEAD\n"
+      "+expect 1 \"rejected\" HEAD\n");
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].kind, FindingKind::kChangedValue);
+  EXPECT_EQ(findings[0].line, 30);
+  EXPECT_EQ(findings[0].old_text, "expect 1 \\\n  \"refused\" HEAD");
+  EXPECT_EQ(findings[0].new_text, "expect 1 \"rejected\" HEAD");
+
+  Report report{.first = kFirst, .last = kLast};
+  report.commits.push_back({.id = kLast, .findings = findings});
+  EXPECT_THAT(FormatReport(report),
+              HasSubstr("    - expect 1 \\\n        \"refused\" HEAD\n"
+                        "    + expect 1 \"rejected\" HEAD\n"));
+}
+
+// A value changed in a re-indented line is still a change.
+TEST(Weakens, AChangedValueInAReIndentedLineIsAFinding) {
+  std::vector<Finding> findings = FindingsOf(
+      "diff --git a/tools/foo_test.py b/tools/foo_test.py\n"
+      "--- a/tools/foo_test.py\n"
+      "+++ b/tools/foo_test.py\n"
+      "@@ -10,2 +10,2 @@\n"
+      "-    body = _tar_gz({'DESCRIPTION': b'one',\n"
+      "-                    'APKINDEX': b'one'})\n"
+      "+    body = tar_gz({'DESCRIPTION': b'one',\n"
+      "+                   'APKINDEX': b'uno'})\n");
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].line, 11);
+  EXPECT_EQ(findings[0].new_text, "                   'APKINDEX': b'uno'})");
+}
+
+// Whitespace inside a string literal is the literal's: "a b" becoming
+// "a  b" changes the value, though the line is also re-indented.
+TEST(Weakens, WhitespaceInsideALiteralIsAChangedValue) {
+  std::vector<Finding> findings = FindingsOf(
+      "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+      "--- a/dcfs/foo_test.cc\n"
+      "+++ b/dcfs/foo_test.cc\n"
+      "@@ -5 +5 @@\n"
+      "-  EXPECT_EQ(Render(), \"a b\");\n"
+      "+    EXPECT_EQ(Render(),  \"a  b\");\n");
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].old_text, "  EXPECT_EQ(Render(), \"a b\");");
+  EXPECT_EQ(findings[0].new_text, "    EXPECT_EQ(Render(),  \"a  b\");");
+}
+
+// Two hunks that swap two expected values change both: a removed line does
+// not pair with the equal added line of another hunk.
+TEST(Weakens, ValuesSwappedBetweenHunksAreChangedValues) {
+  std::vector<Finding> findings = FindingsOf(
+      "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+      "--- a/dcfs/foo_test.cc\n"
+      "+++ b/dcfs/foo_test.cc\n"
+      "@@ -10 +10 @@\n"
+      "-  EXPECT_EQ(r, 1);\n"
+      "+  EXPECT_EQ(r, 2);\n"
+      "@@ -20 +20 @@\n"
+      "-  EXPECT_EQ(r, 2);\n"
+      "+  EXPECT_EQ(r, 1);\n");
+  ASSERT_EQ(findings.size(), 2);
+  EXPECT_EQ(findings[0].line, 10);
+  EXPECT_EQ(findings[0].new_text, "  EXPECT_EQ(r, 2);");
+  EXPECT_EQ(findings[1].line, 20);
+  EXPECT_EQ(findings[1].new_text, "  EXPECT_EQ(r, 1);");
+}
+
+// An assertion moved unchanged to another hunk changes no value.
+TEST(Weakens, AnAssertionMovedToAnotherHunkIsNotAChangedValue) {
+  EXPECT_THAT(FindingsOf("diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+                         "--- a/dcfs/foo_test.cc\n"
+                         "+++ b/dcfs/foo_test.cc\n"
+                         "@@ -10 +9,0 @@\n"
+                         "-  EXPECT_EQ(r, 1);\n"
+                         "@@ -20,0 +20 @@\n"
+                         "+  EXPECT_EQ(r, 1);\n"),
+              IsEmpty());
+}
+
+// Whitespace inside a raw string literal is the literal's, quotes inside it
+// included: R"(say "a b")" becoming R"(say "a  b")" changes the value.
+TEST(Weakens, WhitespaceInsideARawLiteralIsAChangedValue) {
+  std::vector<Finding> findings = FindingsOf(
+      "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+      "--- a/dcfs/foo_test.cc\n"
+      "+++ b/dcfs/foo_test.cc\n"
+      "@@ -5 +5 @@\n"
+      "-  EXPECT_EQ(Render(), R\"(say \"a b\")\");\n"
+      "+    EXPECT_EQ(Render(), R\"(say \"a  b\")\");\n");
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].kind, FindingKind::kChangedValue);
+  EXPECT_EQ(findings[0].line, 5);
+}
+
+// Whitespace inside a later line of a raw string literal that spans lines is
+// the literal's, though the line opening it is a context line.
+TEST(Weakens, WhitespaceInsideALaterLineOfARawLiteralIsAChangedValue) {
+  std::vector<Finding> findings = FindingsOf(
+      "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+      "--- a/dcfs/foo_test.cc\n"
+      "+++ b/dcfs/foo_test.cc\n"
+      "@@ -5,3 +5,3 @@\n"
+      "   EXPECT_THAT(Lint(), HasSubstr(R\"(\n"
+      "-  EXPECT_EQ(a,  1);\n"
+      "+  EXPECT_EQ(a, 1);\n"
+      "   )\"));\n");
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].line, 6);
+  EXPECT_EQ(findings[0].old_text, "  EXPECT_EQ(a,  1);");
+  EXPECT_EQ(findings[0].new_text, "  EXPECT_EQ(a, 1);");
+}
+
+// A quoted line inside a raw string literal that spans lines keeps its
+// whitespace too.
+TEST(Weakens, WhitespaceInsideAQuotedLineOfARawLiteralIsAChangedValue) {
+  std::vector<Finding> findings = FindingsOf(
+      "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+      "--- a/dcfs/foo_test.cc\n"
+      "+++ b/dcfs/foo_test.cc\n"
+      "@@ -5,3 +5,3 @@\n"
+      "   EXPECT_EQ(Render(), R\"(first\n"
+      "-\"quoted  word\"\n"
+      "+\"quoted word\"\n"
+      "   last)\");\n");
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].line, 6);
+}
+
+// Re-indenting the code around a raw string literal that spans lines, its
+// lines unchanged, changes no value.
+TEST(Weakens, ReIndentingAroundAMultiLineRawLiteralIsNotAChangedValue) {
+  EXPECT_THAT(FindingsOf("diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+                         "--- a/dcfs/foo_test.cc\n"
+                         "+++ b/dcfs/foo_test.cc\n"
+                         "@@ -5,3 +5,3 @@\n"
+                         "-  EXPECT_EQ(Render(),  R\"x(a\n"
+                         "-  \"b  c\")x\");\n"
+                         "-  EXPECT_EQ(Other(),   \"d\");\n"
+                         "+    EXPECT_EQ(Render(), R\"x(a\n"
+                         "+  \"b  c\")x\");\n"
+                         "+    EXPECT_EQ(Other(), \"d\");\n"),
+              IsEmpty());
+}
+
+// A raw string literal opened more than three lines above a -U0 hunk: the
+// hunk's line is inside it, so its whitespace is the literal's, read from the
+// file at each side of the commit.
+TEST(Weakens, ALineInsideARawLiteralOpenedAboveTheHunkKeepsItsWhitespace) {
+  std::vector<Finding> findings = FindingsOf(
+      "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+      "--- a/dcfs/foo_test.cc\n"
+      "+++ b/dcfs/foo_test.cc\n"
+      "@@ -6 +6 @@\n"
+      "-  \"name\":\t1\n"
+      "+  \"name\": 1\n",
+      "TEST(Render, Json) {\n"
+      "  EXPECT_EQ(Render(), R\"({\n"
+      "first\n"
+      "second\n"
+      "third\n"
+      "  \"name\":\t1\n"
+      "})\");\n"
+      "}\n",
+      "TEST(Render, Json) {\n"
+      "  EXPECT_EQ(Render(), R\"({\n"
+      "first\n"
+      "second\n"
+      "third\n"
+      "  \"name\": 1\n"
+      "})\");\n"
+      "}\n");
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].line, 6);
+  EXPECT_EQ(findings[0].old_text, "  \"name\":\t1");
+  EXPECT_EQ(findings[0].new_text, "  \"name\": 1");
+}
+
+// The same with a raw literal that has an encoding prefix and a delimiter:
+// u8R"x(...)x".
+TEST(Weakens, ALineInsideAPrefixedRawLiteralKeepsItsWhitespace) {
+  std::string old_file =
+      "TEST(Render, Json) {\n"
+      "  EXPECT_EQ(Render(), u8R\"x({\n"
+      "first )\"\n"
+      "second\n"
+      "third\n"
+      "  \"name\":\t1\n"
+      "})x\");\n"
+      "}\n";
+  std::string new_file = old_file;
+  new_file.replace(new_file.find('\t'), 1, " ");
+  std::vector<Finding> findings = FindingsOf(
+      "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+      "--- a/dcfs/foo_test.cc\n"
+      "+++ b/dcfs/foo_test.cc\n"
+      "@@ -6 +6 @@\n"
+      "-  \"name\":\t1\n"
+      "+  \"name\": 1\n",
+      old_file, new_file);
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].line, 6);
+}
+
+// A Python triple-quoted string opened above the hunk is a literal too.
+TEST(Weakens, ALineInsideATripleQuotedStringKeepsItsWhitespace) {
+  std::string old_file =
+      "def test_render(self):\n"
+      "    self.assertEqual(render(), \"\"\"{\n"
+      "first\n"
+      "second\n"
+      "third\n"
+      "  \"name\":\t1\n"
+      "}\"\"\")\n";
+  std::string new_file = old_file;
+  new_file.replace(new_file.find('\t'), 1, " ");
+  std::vector<Finding> findings = FindingsOf(
+      "diff --git a/tools/foo_test.py b/tools/foo_test.py\n"
+      "--- a/tools/foo_test.py\n"
+      "+++ b/tools/foo_test.py\n"
+      "@@ -6 +6 @@\n"
+      "-  \"name\":\t1\n"
+      "+  \"name\": 1\n",
+      old_file, new_file);
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].line, 6);
+}
+
+// Outside any literal the same change is layout.
+TEST(Weakens, TheSameLineOutsideALiteralIsLayout) {
+  std::string old_file =
+      "TEST(Render, Json) {\n"
+      "  std::string s = R\"(a)\";\n"
+      "  EXPECT_THAT(f(), ElementsAre(\n"
+      "  \"name\",\t1));\n"
+      "}\n";
+  std::string new_file = old_file;
+  new_file.replace(new_file.find('\t'), 1, " ");
+  EXPECT_THAT(FindingsOf("diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+                         "--- a/dcfs/foo_test.cc\n"
+                         "+++ b/dcfs/foo_test.cc\n"
+                         "@@ -4 +4 @@\n"
+                         "-  \"name\",\t1));\n"
+                         "+  \"name\", 1));\n",
+                         old_file, new_file),
+              IsEmpty());
+}
+
 TEST(Weakens, AnUnscriptedCommandIsAnError) {
   ScriptedRunner runner;  // nothing scripted
   EXPECT_THAT(
       Check(runner, MakeOptions()),
       StatusIs(absl::StatusCode::kInternal, HasSubstr("unscripted command")));
+}
+
+// A diff of one changed assertion line in dcfs/foo_test.cc.
+constexpr char kChangedLineDiff[] =
+    "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+    "--- a/dcfs/foo_test.cc\n"
+    "+++ b/dcfs/foo_test.cc\n"
+    "@@ -5 +5 @@\n"
+    "-  EXPECT_EQ(a, 1);\n"
+    "+  EXPECT_EQ(a, 2);\n";
+
+// git failing to show a file for any reason but a path not in the revision
+// is no verdict: the file is not read as empty.
+TEST(Weakens, AFileGitCannotShowIsAnError) {
+  ScriptedRunner runner = TwoCommits(kChangedLineDiff, "1.1: change\n");
+  runner.answers[ShowFile(false, "dcfs/foo_test.cc")] =
+      Exit(kFatal, "fatal: unable to read 0123456789abcdef\n");
+  EXPECT_THAT(
+      Check(runner, MakeOptions()),
+      StatusIs(absl::StatusCode::kInternal, HasSubstr("unable to read")));
+}
+
+// The same for a failure whose message names another path.
+TEST(Weakens, AnotherPathMissingIsAnError) {
+  ScriptedRunner runner = TwoCommits(kChangedLineDiff, "1.1: change\n");
+  runner.answers[ShowFile(true, "dcfs/foo_test.cc")] =
+      NoSuchPath(true, "dcfs/other_test.cc");
+  EXPECT_THAT(Check(runner, MakeOptions()),
+              StatusIs(absl::StatusCode::kInternal));
+}
+
+// A root commit has no parent: its files are absent before it.
+TEST(Weakens, ARootCommitsParentHasNoFiles) {
+  ScriptedRunner runner = TwoCommits(kChangedLineDiff, "1.1: change\n");
+  runner.answers[ShowFile(true, "dcfs/foo_test.cc")] = Exit(
+      kFatal, absl::StrCat("fatal: invalid object name '", kLast, "^'.\n"));
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_EQ(report.commits.size(), 1);
+  EXPECT_EQ(report.commits[0].findings.size(), 1);
+}
+
+// git's own words for a path not in the revision, at either side, read as
+// an absent file and not an error.
+TEST(Weakens, APathNotInTheRevisionIsAnAbsentFile) {
+  ScriptedRunner runner = TwoCommits(kChangedLineDiff, "1.1: change\n");
+  runner.answers[ShowFile(true, "dcfs/foo_test.cc")] = Exit(
+      kFatal, absl::StrCat("fatal: path 'dcfs/foo_test.cc' exists on disk, "
+                           "but not in '",
+                           kLast, "^'\n"));
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_EQ(report.commits.size(), 1);
 }
 
 TEST(Weakens, AnEmptyFirstIsAnError) {

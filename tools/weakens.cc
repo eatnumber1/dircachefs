@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <initializer_list>
 #include <optional>
 #include <span>
 #include <string>
@@ -13,6 +14,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -21,6 +23,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/status.h"
@@ -39,6 +42,43 @@ absl::StatusOr<std::string> Capture(test_first::CommandRunner &runner,
                                   << result.exit_code << ": " << result.output;
   }
   return std::string(absl::StripTrailingAsciiWhitespace(result.output));
+}
+
+// Whether `output`, git's answer to `git show REVISION:PATH` with exit 128,
+// says only that the file is not there (git 2.43's own words, so a localized
+// git gives no verdict instead): the path is not in the revision, or the
+// revision is the parent of a root commit.
+bool IsAbsentFile(std::string_view output, std::string_view revision,
+                  std::string_view path) {
+  std::string in_revision = absl::StrCat(" in '", revision, "'");
+  return absl::StrContains(
+             output, absl::StrCat("fatal: path '", path, "' does not exist",
+                                  in_revision)) ||
+         absl::StrContains(
+             output, absl::StrCat("fatal: path '", path,
+                                  "' exists on disk, but not", in_revision)) ||
+         (revision.ends_with('^') &&
+          absl::StrContains(output, absl::StrCat("fatal: invalid object name '",
+                                                 revision, "'.")));
+}
+
+// The file `path` at `revision`: empty when it is not there (a root
+// commit's parent, a file the commit adds or deletes). Any other failure of
+// git is an error: the check cannot be made.
+absl::StatusOr<std::string> FileAt(test_first::CommandRunner &runner,
+                                   std::string_view revision,
+                                   std::string_view path) {
+  constexpr int kFatal = 128;  // git's exit code for a fatal error
+  std::vector<std::string> argv = {"git", "show",
+                                   absl::StrCat(revision, ":", path)};
+  ASSIGN_OR_RETURN(test_first::CommandResult result, runner.Run(argv));
+  if (result.exit_code == 0) return std::move(result.output);
+  if (result.exit_code == kFatal &&
+      IsAbsentFile(result.output, revision, path)) {
+    return std::string();
+  }
+  return InternalErrorBuilder() << "`" << absl::StrJoin(argv, " ") << "` exit "
+                                << result.exit_code << ": " << result.output;
 }
 
 // The gtest prefixes that declare a test case: the paren in the prefix keeps
@@ -148,6 +188,205 @@ std::optional<std::string> IdentityOf(std::string_view path,
   return std::nullopt;
 }
 
+// Whether the quote at `text[i]` opens a C++ raw string literal: an R right
+// before it, alone or after an encoding prefix (u8, u, U or L), that is not
+// the end of a longer name.
+bool IsRawQuote(std::string_view text, size_t i) {
+  if (i == 0 || text[i - 1] != 'R') return false;
+  std::string_view before = text.substr(0, i - 1);
+  return absl::c_any_of(
+      std::initializer_list<std::string_view>{"u8", "u", "U", "L", ""},
+      [before](std::string_view prefix) {
+        if (!absl::EndsWith(before, prefix)) return false;
+        std::string_view rest = before.substr(0, before.size() - prefix.size());
+        if (rest.empty()) return true;
+        char c = rest.back();
+        return !absl::ascii_isalnum(static_cast<unsigned char>(c)) && c != '_';
+      });
+}
+
+// The delimiter of the raw string literal whose opening quote is `text[i]`
+// (R"delim(...)delim": at most 16 characters, none a space, a parenthesis or
+// a backslash; C++23 [lex.string]), or none when `text[i]` does not open one.
+std::optional<std::string_view> RawDelimiter(std::string_view text, size_t i) {
+  constexpr size_t kMaxDelimiter = 16;
+  if (text[i] != '"' || !IsRawQuote(text, i)) return std::nullopt;
+  size_t open = text.find('(', i + 1);
+  if (open == std::string_view::npos || open - i - 1 > kMaxDelimiter) {
+    return std::nullopt;
+  }
+  std::string_view delimiter = text.substr(i + 1, open - i - 1);
+  if (delimiter.find_first_of(" )\\\t\v\f\n") != std::string_view::npos) {
+    return std::nullopt;
+  }
+  return delimiter;
+}
+
+// A literal that may span lines: what closes it, and where its body starts.
+struct LongLiteral {
+  std::string closer;
+  size_t body = 0;
+};
+
+// The literal that may span lines whose opening quote is `text[i]`: a C++ raw
+// string literal (closed by )delim") or a Python triple-quoted string (closed
+// by the same three quotes), or none.
+std::optional<LongLiteral> LongLiteralAt(std::string_view text, size_t i) {
+  if (std::optional<std::string_view> delimiter = RawDelimiter(text, i)) {
+    return LongLiteral{.closer = absl::StrCat(")", *delimiter, "\""),
+                       .body = i + delimiter->size() + 2};
+  }
+  for (std::string_view quotes : {R"(""")", "'''"}) {
+    if (text.substr(i).starts_with(quotes)) {
+      return LongLiteral{.closer = std::string(quotes),
+                         .body = i + quotes.size()};
+    }
+  }
+  return std::nullopt;
+}
+
+// The end of the string or char literal that starts at `text[i]`: the closing
+// quote (a backslash escapes the next character; a LongLiteralAt runs to its
+// closer), or the end of the text when the literal is not closed.
+size_t LiteralEnd(std::string_view text, size_t i) {
+  if (std::optional<LongLiteral> literal = LongLiteralAt(text, i)) {
+    size_t close = text.find(literal->closer, literal->body);
+    return close == std::string_view::npos ? text.size()
+                                           : close + literal->closer.size();
+  }
+  size_t j = i + 1;
+  while (j < text.size()) {
+    if (text[j] == '\\') {
+      j += 2;
+      continue;
+    }
+    if (text[j] == text[i]) break;
+    ++j;
+  }
+  return j < text.size() ? j + 1 : text.size();
+}
+
+// The end of the LongLiteralAt a line starts inside, `closer` being what
+// closes it (empty: the line starts outside any): past its closer, or the end
+// of the line when the literal goes on. 0 when the line starts outside.
+size_t OpenLiteralEnd(std::string_view text, std::string_view closer) {
+  if (closer.empty()) return 0;
+  size_t close = text.find(closer);
+  return close == std::string_view::npos ? text.size() : close + closer.size();
+}
+
+// What closes the LongLiteralAt still open at the end of a line that starts
+// inside the one `closer` closes (empty: none is open). A known limit: a
+// quote inside a comment is read as a literal's.
+std::string CloserAtEnd(std::string_view text, std::string closer) {
+  size_t i = 0;
+  if (!closer.empty()) {
+    size_t close = text.find(closer);
+    if (close == std::string_view::npos) return closer;
+    i = close + closer.size();
+  }
+  while (i < text.size()) {
+    if (text[i] != '"' && text[i] != '\'') {
+      ++i;
+      continue;
+    }
+    if (std::optional<LongLiteral> literal = LongLiteralAt(text, i)) {
+      if (text.find(literal->closer, literal->body) == std::string_view::npos) {
+        return std::move(literal->closer);
+      }
+    }
+    i = LiteralEnd(text, i);
+  }
+  return "";
+}
+
+// What closes the LongLiteralAt open at the start of the file's line `line`
+// (counted from 1; empty: none is open), the file read from its top.
+std::string CloserBefore(std::string_view contents, int line) {
+  std::string closer;
+  int at = 1;
+  for (std::string_view text : absl::StrSplit(contents, '\n')) {
+    if (at >= line) break;
+    closer = CloserAtEnd(text, std::move(closer));
+    ++at;
+  }
+  return closer;
+}
+
+// A removed or added line of a hunk, and what closes the LongLiteralAt it
+// starts inside (empty: none), as the lines before it in its side of the file
+// leave it.
+struct SideLine {
+  const HunkLine *line = nullptr;
+  std::string closer;
+};
+
+// Whether `c` opens or closes a bracket: whitespace on a bracket's inside is
+// layout (a re-wrapped call breaks its line there).
+bool IsOpening(char c) { return c == '(' || c == '[' || c == '{'; }
+bool IsClosing(char c) { return c == ')' || c == ']' || c == '}'; }
+
+// Whether `text[i]` is a backslash that continues the line (shell, Python and
+// C++ alike): only whitespace follows it.
+bool IsContinuation(std::string_view text, size_t i) {
+  return text[i] == '\\' &&
+         absl::StripLeadingAsciiWhitespace(text.substr(i + 1)).empty();
+}
+
+// Appends the tokens of `text` to `out`, a space between two of them where
+// whitespace (`space`, carried in and out) separates them outside a bracket.
+void SqueezeTokens(std::string_view text, std::string &out, bool &space) {
+  size_t i = 0;
+  while (i < text.size()) {
+    if (absl::ascii_isspace(static_cast<unsigned char>(text[i])) ||
+        IsContinuation(text, i)) {
+      space = true;
+      ++i;
+      continue;
+    }
+    // A string or char literal is one token, its whitespace its own.
+    size_t end =
+        text[i] == '"' || text[i] == '\'' ? LiteralEnd(text, i) : i + 1;
+    if (space && !out.empty() && !IsOpening(out.back()) &&
+        !IsClosing(text[i])) {
+      out += ' ';
+    }
+    space = false;
+    absl::StrAppend(&out, text.substr(i, end - i));
+    i = end;
+  }
+}
+
+// The lines as one text with their layout removed: whitespace (a line break
+// and a backslash that continues a line included) collapses to one space
+// between two tokens and goes on a bracket's inside, and a string or char
+// literal (LiteralEnd: to its closing quote, or the end of its line; a raw
+// one across lines) is kept byte for byte. Two lines that squeeze alike
+// differ in layout only.
+std::string Squeeze(std::span<const SideLine> lines) {
+  std::string out;
+  bool space = false;  // whitespace before the next token
+  for (const SideLine &side : lines) {
+    std::string_view text = side.line->text;
+    // The rest of a raw string literal opened on an earlier line.
+    size_t i = OpenLiteralEnd(text, side.closer);
+    absl::StrAppend(&out, text.substr(0, i));
+    SqueezeTokens(text.substr(i), out, space);
+    // The line break: whitespace, or a raw string literal's own.
+    space = CloserAtEnd(text, side.closer).empty();
+    if (!space) out += '\n';
+  }
+  return out;
+}
+
+// Normalize, for a line that starts inside the raw string literal `closer`
+// closes: that literal's rest normalizes to S.
+std::string NormalizeFrom(std::string_view text, std::string_view closer) {
+  size_t i = OpenLiteralEnd(text, closer);
+  if (i == 0) return Normalize(text);
+  return absl::StrCat("S ", Normalize(text.substr(i)));
+}
+
 // The test identities the commit adds, anywhere in it.
 absl::flat_hash_set<std::string> AddedIdentities(
     const std::vector<FileDiff> &files) {
@@ -167,42 +406,14 @@ absl::flat_hash_set<std::string> AddedIdentities(
   return added;
 }
 
-// The expected values a file's diff changes: each removed assertion line
-// paired with the first added line of the file that differs from it only in
-// a literal or an operator.
-std::vector<Finding> ChangedValues(std::string_view file,
-                                   const std::vector<const HunkLine *> &removed,
-                                   const std::vector<const HunkLine *> &added) {
-  std::vector<Finding> findings;
-  for (const HunkLine *old_line : removed) {
-    std::string normalized = Normalize(old_line->text);
-    for (const HunkLine *new_line : added) {
-      if (Normalize(new_line->text) != normalized) continue;
-      if (absl::StripAsciiWhitespace(new_line->text) ==
-          absl::StripAsciiWhitespace(old_line->text)) {
-        continue;
-      }
-      findings.push_back(Finding{
-          .kind = FindingKind::kChangedValue,
-          .file = std::string(file),
-          .line = old_line->old_line,
-          .old_text = old_line->text,
-          .new_text = new_line->text,
-      });
-      break;
-    }
-  }
-  return findings;
-}
-
 // What a removed line of the file's diff declares: the test case it deletes
 // (when the commit does not re-add it with the same identity), or none; an
 // assertion line is also collected in `removed_assertions`, for the pairing
 // with the added lines.
 std::optional<Finding> RemovedLineFinding(
     const FileDiff &file, const std::vector<HunkLine> &lines, size_t i,
-    const absl::flat_hash_set<std::string> &added,
-    std::vector<const HunkLine *> &removed_assertions) {
+    const absl::flat_hash_set<std::string> &added, const std::string &closer,
+    std::vector<SideLine> &removed_assertions) {
   const HunkLine &line = lines[i];
   if (std::optional<std::string> identity = IdentityOf(file.path, lines, i)) {
     if (added.contains(*identity)) return std::nullopt;
@@ -214,8 +425,128 @@ std::optional<Finding> RemovedLineFinding(
         .old_text = line.text,
     };
   }
-  if (IsAssertion(line.text)) removed_assertions.push_back(&line);
+  if (IsAssertion(line.text)) {
+    removed_assertions.push_back({.line = &line, .closer = closer});
+  }
   return std::nullopt;
+}
+
+// The removed and added lines of one hunk of a file's diff, and its removed
+// assertion lines.
+struct HunkSides {
+  std::vector<SideLine> removed;
+  std::vector<SideLine> added;
+  std::vector<SideLine> assertions;
+};
+
+// A line of the pairing of removed and added lines: its text squeezed and
+// normalized, and whether it is paired yet.
+struct PairLine {
+  const HunkLine *line = nullptr;
+  size_t hunk = 0;  // the index of its hunk
+  std::string squeezed;
+  std::string normalized;
+  bool paired = false;
+};
+
+std::vector<PairLine> PairLines(const std::vector<HunkSides> &hunks,
+                                std::vector<SideLine> HunkSides::*side) {
+  std::vector<PairLine> lines;
+  for (size_t h = 0; h < hunks.size(); ++h) {
+    for (const SideLine &line : hunks[h].*side) {
+      std::string squeezed = Squeeze({&line, 1});
+      std::string normalized = NormalizeFrom(squeezed, line.closer);
+      lines.push_back({.line = line.line,
+                       .hunk = h,
+                       .squeezed = std::move(squeezed),
+                       .normalized = std::move(normalized)});
+    }
+  }
+  return lines;
+}
+
+// The lines' texts, one per line.
+std::string JoinTexts(const std::vector<SideLine> &lines) {
+  return absl::StrJoin(lines, "\n", [](std::string *out, const SideLine &line) {
+    absl::StrAppend(out, line.line->text);
+  });
+}
+
+// A side of a hunk squeezed and normalized as one text.
+std::string NormalizeSide(const std::vector<SideLine> &lines) {
+  if (lines.empty()) return "";
+  return NormalizeFrom(Squeeze(lines), lines.front().closer);
+}
+
+// Pairs `old_line` with the first unpaired line of `added` that `matches`,
+// and returns that line's index; none when no line does.
+std::optional<size_t> Pair(
+    PairLine &old_line, std::vector<PairLine> &added,
+    absl::FunctionRef<bool(const PairLine &new_line)> matches) {
+  for (size_t i = 0; i < added.size(); ++i) {
+    PairLine &new_line = added[i];
+    if (new_line.paired || !matches(new_line)) continue;
+    old_line.paired = new_line.paired = true;
+    return i;
+  }
+  return std::nullopt;
+}
+
+// The expected values a file's diff changes. A hunk that only moves
+// whitespace changes none. Of the other hunks, each removed assertion line
+// pairs first with an added line of its own hunk that squeezes alike (so two
+// hunks that swap two values do not pair), then with an added line of the
+// file that normalizes alike but squeezes otherwise: a finding. Each added
+// line pairs once. A hunk with an unpaired removed assertion line whose two
+// sides normalize alike as a whole is re-wrapped with a changed literal or
+// operator: one finding for the hunk.
+std::vector<Finding> ChangedValues(std::string_view file,
+                                   std::vector<HunkSides> hunks) {
+  std::erase_if(hunks, [](const HunkSides &hunk) {
+    return Squeeze(hunk.removed) == Squeeze(hunk.added);
+  });
+  std::vector<PairLine> removed = PairLines(hunks, &HunkSides::assertions);
+  std::vector<PairLine> added = PairLines(hunks, &HunkSides::added);
+  for (PairLine &old_line : removed) {
+    Pair(old_line, added, [&old_line](const PairLine &new_line) {
+      return new_line.hunk == old_line.hunk &&
+             new_line.squeezed == old_line.squeezed;
+    });
+  }
+  std::vector<Finding> findings;
+  for (PairLine &old_line : removed) {
+    if (old_line.paired) continue;
+    if (std::optional<size_t> i =
+            Pair(old_line, added, [&old_line](const PairLine &new_line) {
+              return new_line.normalized == old_line.normalized &&
+                     new_line.squeezed != old_line.squeezed;
+            })) {
+      findings.push_back(Finding{
+          .kind = FindingKind::kChangedValue,
+          .file = std::string(file),
+          .line = old_line.line->old_line,
+          .old_text = old_line.line->text,
+          .new_text = added[*i].line->text,
+      });
+    }
+  }
+  for (size_t h = 0; h < hunks.size(); ++h) {
+    const HunkSides &hunk = hunks[h];
+    bool unpaired = absl::c_any_of(removed, [h](const PairLine &line) {
+      return line.hunk == h && !line.paired;
+    });
+    if (!unpaired || NormalizeSide(hunk.removed) != NormalizeSide(hunk.added)) {
+      continue;
+    }
+    findings.push_back(Finding{
+        .kind = FindingKind::kChangedValue,
+        .file = std::string(file),
+        .line = hunk.removed.front().line->old_line,
+        .old_text = JoinTexts(hunk.removed),
+        .new_text = JoinTexts(hunk.added),
+    });
+  }
+  return findings;
 }
 
 // The findings of one file's diff: the test cases it deletes (not re-added
@@ -223,32 +554,41 @@ std::optional<Finding> RemovedLineFinding(
 std::vector<Finding> FileFindings(
     const FileDiff &file, const absl::flat_hash_set<std::string> &added) {
   std::vector<Finding> findings;
-  std::vector<const HunkLine *> removed_assertions;
-  std::vector<const HunkLine *> added_lines;
+  std::vector<HunkSides> hunks;
   for (const Hunk &hunk : file.hunks) {
+    HunkSides &sides = hunks.emplace_back();
+    // What closes the literal open on each side, from the file's top to the
+    // hunk, then line by line.
+    std::string old_closer = CloserBefore(file.old_contents, hunk.old_start);
+    std::string new_closer = CloserBefore(file.new_contents, hunk.new_start);
     for (size_t i = 0; i < hunk.lines.size(); ++i) {
       const HunkLine &line = hunk.lines[i];
       if (line.marker == '+') {
-        added_lines.push_back(&line);
+        sides.added.push_back({.line = &line, .closer = new_closer});
+        new_closer = CloserAtEnd(line.text, new_closer);
         continue;
       }
-      if (line.marker != '-') continue;
+      if (line.marker != '-') {
+        old_closer = CloserAtEnd(line.text, old_closer);
+        new_closer = CloserAtEnd(line.text, new_closer);
+        continue;
+      }
+      sides.removed.push_back({.line = &line, .closer = old_closer});
       if (std::optional<Finding> finding = RemovedLineFinding(
-              file, hunk.lines, i, added, removed_assertions)) {
+              file, hunk.lines, i, added, old_closer, sides.assertions)) {
         findings.push_back(std::move(*finding));
       }
+      old_closer = CloserAtEnd(line.text, old_closer);
     }
   }
-  std::vector<Finding> changed =
-      ChangedValues(file.path, removed_assertions, added_lines);
+  std::vector<Finding> changed = ChangedValues(file.path, std::move(hunks));
   findings.insert(findings.end(), changed.begin(), changed.end());
   return findings;
 }
 
 // What a commit's diff does to the tests: the test cases it deletes (not
 // re-added with the same identity in the commit) and the expected values it
-// changes (a removed assertion line paired with the added line of the same
-// file that differs from it only in a literal or an operator).
+// changes (ChangedValues).
 std::vector<Finding> Findings(const std::vector<FileDiff> &files) {
   std::vector<Finding> findings;
   absl::flat_hash_set<std::string> added = AddedIdentities(files);
@@ -257,22 +597,6 @@ std::vector<Finding> Findings(const std::vector<FileDiff> &files) {
     findings.insert(findings.end(), file_findings.begin(), file_findings.end());
   }
   return findings;
-}
-
-// The end of the string or char literal that starts at `text[i]`: the closing
-// quote (a backslash escapes the next character), or the end of the text when
-// the literal is not closed.
-size_t LiteralEnd(std::string_view text, size_t i) {
-  size_t j = i + 1;
-  while (j < text.size()) {
-    if (text[j] == '\\') {
-      j += 2;
-      continue;
-    }
-    if (text[j] == text[i]) break;
-    ++j;
-  }
-  return j < text.size() ? j + 1 : text.size();
 }
 
 // Whether `c` is a suffix of a numeric literal: u/U/l/L/f/F.
@@ -648,6 +972,11 @@ absl::StatusOr<Report> Check(test_first::CommandRunner &runner,
     std::erase_if(files, [](const FileDiff &file) {
       return !test_first::IsTestFile(file.path);
     });
+    for (FileDiff &file : files) {
+      ASSIGN_OR_RETURN(file.old_contents,
+                       FileAt(runner, absl::StrCat(id, "^"), file.path));
+      ASSIGN_OR_RETURN(file.new_contents, FileAt(runner, id, file.path));
+    }
     std::vector<Finding> findings = Findings(files);
     if (findings.empty()) continue;
     ASSIGN_OR_RETURN(std::string message,
@@ -677,9 +1006,13 @@ std::string FormatReport(const Report &report) {
                         finding.file, ":", finding.line, "\n    - ",
                         finding.old_text, "\n");
       } else {
-        absl::StrAppend(&text, "  changed expected value at ", finding.file,
-                        ":", finding.line, "\n    - ", finding.old_text,
-                        "\n    + ", finding.new_text, "\n");
+        // A re-wrapped hunk's texts are several lines, indented as one.
+        absl::StrAppend(
+            &text, "  changed expected value at ", finding.file, ":",
+            finding.line, "\n    - ",
+            absl::StrReplaceAll(finding.old_text, {{"\n", "\n      "}}),
+            "\n    + ",
+            absl::StrReplaceAll(finding.new_text, {{"\n", "\n      "}}), "\n");
       }
     }
     std::optional<std::string> waiver = commit.waiver;

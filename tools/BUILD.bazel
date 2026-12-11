@@ -1885,6 +1885,7 @@ cc_library(
         "//dcfs:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:flat_hash_set",
+        "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",

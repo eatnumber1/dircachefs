@@ -41,6 +41,10 @@ struct Hunk {
 struct FileDiff {
   std::string path;
   std::vector<Hunk> hunks;
+  // The file before and after the commit, read to see which multi-line
+  // literal a hunk starts inside (empty when it is absent or not read).
+  std::string old_contents;
+  std::string new_contents;
 };
 
 // The files a commit changes, read from the `git diff-tree -p -U0` output of
