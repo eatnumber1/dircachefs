@@ -77,6 +77,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
@@ -505,6 +506,113 @@ TEST(InotifyTest, APassthroughWriteRaisesModifyOnTheMountAndOnTheBacking) {
                        backing_watch.DrainText());
   EXPECT_THAT(on_mount, ElementsAre("modify"));
   EXPECT_THAT(on_backing, ElementsAre("modify"));
+}
+
+// A sysctl write and inotify
+//
+// A write(2) to a sysctl file does raise IN_MODIFY on a watch of that file,
+// though the procfs code queues nothing: ksys_write calls vfs_write, which
+// calls fsnotify_modify(file) after any file's ->write_iter returns a positive
+// count (Linux v6.18, fs/read_write.c:vfs_write), and proc_sys_write
+// (fs/proc/proc_sysctl.c:proc_sys_write, proc_sys_call_handler) is such a
+// ->write_iter; the watch is on the same proc inode. So `sysctl -w` is seen.
+// What is not seen is a change that does not come through write(2) on a file
+// of this inode. Poll notification is separate and is only for tables with a
+// ->poll (fs/proc/proc_sysctl.c:proc_sys_poll, which otherwise answers
+// DEFAULT_POLLMASK): only the uts hostname and domainname have one
+// (kernel/utsname_sysctl.c, DEFINE_CTL_TABLE_POLL); vm.dirty_* have none.
+// This corrects the premise that a sysctl write raises no inotify event.
+
+// The integer in the sysctl file at `path`.
+absl::StatusOr<int64_t> ReadSysctl(const std::string &path) {
+  ASSIGN_OR_RETURN(std::string text, testonly::ReadFileToString(path));
+  int64_t value = 0;
+  if (!absl::SimpleAtoi(absl::StripAsciiWhitespace(text), &value)) {
+    return absl::InternalError(absl::StrCat(path, " holds: ", text));
+  }
+  return value;
+}
+
+// Writes a value different from the sysctl's current one to `path` with one
+// write(2) on an opened descriptor, as `sysctl -w` does, while a watch on
+// `path` with `mask` is in place, and returns the watch's queued events
+// (as text). The sysctl's old value is written back before returning.
+absl::StatusOr<std::vector<std::string>> EventsOfASysctlWrite(
+    const std::string &path, uint32_t mask) {
+  ASSIGN_OR_RETURN(int64_t old_value, ReadSysctl(path));
+  ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_RDWR));
+  absl::Cleanup restore = [&] {
+    std::string text = absl::StrCat(old_value);
+    (void)backing::Pwrite(fd, text.data(), text.size(), 0);
+  };
+  ASSIGN_OR_RETURN(Notifier notifier, Notifier::Create());
+  RETURN_IF_ERROR(notifier.Watch(path, mask));
+  std::string text = absl::StrCat(old_value + 1);
+  ASSIGN_OR_RETURN(size_t written,
+                   backing::Write(fd, text.data(), text.size()));
+  if (written != text.size()) return absl::InternalError("short sysctl write");
+  ASSIGN_OR_RETURN(int64_t now, ReadSysctl(path));
+  if (now != old_value + 1) {
+    return absl::InternalError("the write did not take");
+  }
+  return notifier.DrainText();
+}
+
+TEST(SysctlInotifyTest, ASysctlWriteRaisesModifyOnDirtyExpireCentisecs) {
+  EXPECT_THAT(
+      EventsOfASysctlWrite("/proc/sys/vm/dirty_expire_centisecs", IN_MODIFY),
+      IsOkAndHolds(ElementsAre("modify")));
+}
+
+TEST(SysctlInotifyTest, ASysctlWriteRaisesModifyOnDirtyWritebackCentisecs) {
+  EXPECT_THAT(
+      EventsOfASysctlWrite("/proc/sys/vm/dirty_writeback_centisecs", IN_MODIFY),
+      IsOkAndHolds(ElementsAre("modify")));
+}
+
+// A sysctl with no ->poll never reports POLLPRI or POLLERR to poll(2), after
+// a read or a change: proc_sys_poll returns DEFAULT_POLLMASK (no POLLPRI).
+TEST(SysctlInotifyTest, PollOfASysctlWithoutPollTableReportsNoChange) {
+  std::string path = "/proc/sys/vm/dirty_expire_centisecs";
+  ASSERT_OK_AND_ASSIGN(int64_t old_value, ReadSysctl(path));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor watcher, syscalls::open(path, O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(std::string first, testonly::ReadAll(watcher));
+  EXPECT_FALSE(first.empty());
+  EXPECT_THAT(syscalls::poll(watcher, POLLPRI, 0), IsOkAndHolds(0));
+
+  ASSERT_OK_AND_ASSIGN(FileDescriptor writer, syscalls::open(path, O_RDWR));
+  absl::Cleanup restore = [&] {
+    std::string text = absl::StrCat(old_value);
+    (void)backing::Pwrite(writer, text.data(), text.size(), 0);
+  };
+  std::string text = absl::StrCat(old_value + 1);
+  ASSERT_THAT(backing::Write(writer, text.data(), text.size()),
+              IsOkAndHolds(text.size()));
+  EXPECT_THAT(ReadSysctl(path), IsOkAndHolds(old_value + 1));
+  EXPECT_THAT(syscalls::poll(watcher, POLLPRI, 0), IsOkAndHolds(0));
+
+  // The control: the same steps on kernel.hostname, which has a ->poll
+  // (kernel/utsname_sysctl.c), do report POLLPRI, so the 0 above is the
+  // table's and not the poll call's.
+  std::string hostname_path = "/proc/sys/kernel/hostname";
+  ASSERT_OK_AND_ASSIGN(std::string old_name,
+                       testonly::ReadFileToString(hostname_path));
+  old_name = std::string(absl::StripAsciiWhitespace(old_name));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor name_watcher,
+                       syscalls::open(hostname_path, O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(std::string first_name, testonly::ReadAll(name_watcher));
+  EXPECT_FALSE(first_name.empty());
+  EXPECT_THAT(syscalls::poll(name_watcher, POLLPRI, 0), IsOkAndHolds(0));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor name_writer,
+                       syscalls::open(hostname_path, O_RDWR));
+  absl::Cleanup restore_name = [&] {
+    (void)backing::Pwrite(name_writer, old_name.data(), old_name.size(), 0);
+  };
+  std::string new_name = absl::StrCat(old_name, "x");
+  ASSERT_THAT(backing::Write(name_writer, new_name.data(), new_name.size()),
+              IsOkAndHolds(new_name.size()));
+  ASSERT_OK_AND_ASSIGN(short revents, syscalls::poll(name_watcher, POLLPRI, 0));
+  EXPECT_NE(revents & POLLPRI, 0);
 }
 
 // Reads every entry of the directory `path` (and drops them): a listing the
