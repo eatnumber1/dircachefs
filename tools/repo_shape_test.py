@@ -9,7 +9,7 @@ argv: anchor=<MODULE.bazel> shipped_sources=<//dcfs:shipped_sources>
 test_graph=<//tools:test_graph>. The second is the manifest of the shipped
 binaries' C and C++ sources, which approved_settings reads (from the
 runfiles, so the test is run from there); the third is the graph of every
-test, which host_tests_kernel_layer reads.
+test, which host_tests_kernel_layer and mechanized_labels read.
 """
 
 import os
@@ -40,6 +40,12 @@ class RepoShapeTest(unittest.TestCase):
         self.assertTrue(graph)
         self.assertEqual(
             [], repo_shape.host_tests_kernel_layer(ROOT["root"], graph))
+
+    def test_every_mechanized_label_names_a_check(self):
+        graph = repo_shape.query_graph(ROOT["test_graph"])
+        self.assertTrue(graph)
+        self.assertEqual(
+            [], repo_shape.mechanized_labels(ROOT["root"], graph))
 
 
 def main():

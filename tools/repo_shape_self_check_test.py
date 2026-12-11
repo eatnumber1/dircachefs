@@ -4905,6 +4905,134 @@ class HostTestsKernelLayerTest(unittest.TestCase):
                       "@@libfuse+//:libfuse", refused[0])
 
 
+def rule_file(mechanized):
+    """A rule file's text whose front matter has this `mechanized:` value;
+    the check reads no other key."""
+    return ("---\nid: rule-x\nkind: local\nmechanized: %s\n---\n\nText.\n"
+            % mechanized)
+
+
+class MechanizedLabelsTest(unittest.TestCase):
+    """repo_shape.mechanized_labels: every check a rule file's `mechanized:`
+    names exists: a `//pkg:target` is a test of //tools:test_graph, a
+    `repo_shape:NAME` a check of tools/repo_shape.py and a
+    `style_matcher:NAME` a tools/style_matchers/NAME.query (AGENTS.md: a
+    rule is a check that fails the build)."""
+
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        self.root = self._dir.name
+        write(self.root, "tools/style_matchers/real_matcher.query", "m\n")
+
+    # The tests the fixture graph holds, and a library that is not a test.
+    GRAPH = [
+        graph_rule("//t:real_test", "cc_test", deps=["//t:lib"]),
+        graph_rule("//t:shell_test", "sh_test"),
+        graph_rule("//t:lib", "cc_library"),
+    ]
+
+    def problems(self, rules):
+        for path, mechanized in rules.items():
+            write(self.root, path, rule_file(mechanized))
+        write(self.root, "graph.xml", '<?xml version="1.1"?><query>%s'
+              "</query>\n" % "".join(self.GRAPH))
+        graph = repo_shape.query_graph(os.path.join(self.root, "graph.xml"))
+        return repo_shape.mechanized_labels(self.root, graph)
+
+    def test_labels_that_name_existing_checks_pass(self):
+        self.assertEqual([], self.problems({
+            "docs/rules/style/a.md": "//t:real_test",
+            "docs/rules/style/b.md": "repo_shape:ascii_only",
+            "docs/rules/style/c.md": "style_matcher:real_matcher",
+            "docs/rules/process/d.md": "none",
+            "docs/rules/process/e.md":
+                "[//t:shell_test, repo_shape:host_tests_kernel_layer, "
+                "repo_shape:approved_settings, repo_shape:mechanized_labels]",
+        }))
+
+    def test_a_missing_target_is_refused(self):
+        problems = self.problems({"docs/rules/style/a.md": "//t:gone_test"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("docs/rules/style/a.md: mechanized: names "
+                      "//t:gone_test, which is no test target",
+                      problems[0])
+        self.assertIn("docs/rules/style/mechanize-rules.md", problems[0])
+
+    def test_a_target_that_is_not_a_test_is_refused(self):
+        problems = self.problems({"docs/rules/style/a.md": "//t:lib"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("names //t:lib, which is no test target",
+                      problems[0])
+
+    def test_a_missing_repo_shape_check_is_refused(self):
+        problems = self.problems(
+            {"docs/rules/design/a.md": "repo_shape:no_such_check"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("docs/rules/design/a.md: mechanized: names "
+                      "repo_shape:no_such_check, which is no check of "
+                      "tools/repo_shape.py", problems[0])
+
+    def test_a_missing_style_matcher_is_refused(self):
+        problems = self.problems(
+            {"docs/rules/style/a.md": "style_matcher:no_such_matcher"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("names style_matcher:no_such_matcher, which has no "
+                      "tools/style_matchers/no_such_matcher.query",
+                      problems[0])
+
+    def test_a_list_is_checked_item_by_item(self):
+        problems = self.problems({"docs/rules/agents/a.md":
+                                  "[//t:real_test, //t:gone_test, "
+                                  "repo_shape:ascii_only, repo_shape:gone]"})
+        self.assertEqual(2, len(problems), problems)
+        self.assertIn("names //t:gone_test", problems[0])
+        self.assertIn("names repo_shape:gone", problems[1])
+
+    def test_a_label_of_no_known_form_is_refused(self):
+        problems = self.problems(
+            {"docs/rules/style/a.md": "tools/agents/bash_guard.py"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("names tools/agents/bash_guard.py, which is neither "
+                      "//pkg:target, repo_shape:NAME nor style_matcher:NAME",
+                      problems[0])
+
+    def test_an_empty_bracket_list_is_refused(self):
+        # rules_gen parses `[]` as the empty list, which reads as `none`.
+        for value in ("[]", "[ ]", "[,]"):
+            with self.subTest(value=value):
+                problems = self.problems({"docs/rules/style/a.md": value})
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("docs/rules/style/a.md: mechanized: is an "
+                              "empty list", problems[0])
+
+    def test_an_indented_empty_bracket_list_is_refused(self):
+        # rules_gen also reads the key with leading spaces.
+        write(self.root, "docs/rules/style/a.md",
+              "---\nid: rule-x\nkind: local\n mechanized: []\n---\n\nText.\n")
+        problems = self.problems({})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("docs/rules/style/a.md: mechanized: is an empty list",
+                      problems[0])
+
+    def test_generated_pages_and_templates_are_not_rule_files(self):
+        write(self.root, "docs/rules/style/_sections.md",
+              rule_file("//t:gone_test"))
+        write(self.root, "docs/rules/mechanized.md",
+              rule_file("//t:gone_test"))
+        self.assertEqual([], self.problems({}))
+
+    def test_the_real_rule_files_fail_against_a_graph_without_their_tests(
+            self):
+        # The real rule files and style matchers, read against a graph that
+        # holds none of their targets: every `//` label is refused, and only
+        # those, so the real tree's other labels name real checks.
+        problems = repo_shape.mechanized_labels(REAL["root"], {})
+        self.assertTrue(problems)
+        self.assertEqual([], [p for p in problems
+                              if " which is no test target" not in p])
+
+
 class ShellInTheTreeTest(unittest.TestCase):
     """repo_shape.shell_in_the_tree: docs/rules/style/cpp-over-shell.md over
     the whole tree, not only test/qemu/: a new `.sh` file, or a shell shebang

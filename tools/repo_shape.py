@@ -174,6 +174,14 @@ Each function takes the root of a source tree and returns a list of problems
   (docs/rules/style/freeze-python.md);
 - agents_md_links: every relative link in AGENTS.md names a file in the
   tree, so a rule file it links cannot be renamed or deleted under it;
+- mechanized_labels: every check a rule file's `mechanized:` names (each
+  item of a list) exists: a `//pkg:target` is a test rule of
+  //tools:test_graph (not a test_suite, which the graph does not hold), a
+  `repo_shape:NAME` a check of this file and a `style_matcher:NAME` a
+  tools/style_matchers/NAME.query. It does not tell
+  whether the check covers the whole rule, nor whether a matcher is report
+  only. It reads //tools:test_graph, so it is not in CHECKS:
+  //tools:repo_shape_test runs it, and the command line with --test-graph;
 `python3 -I tools/repo_shape.py [root]` prints the problems of every check in
 `CHECKS` (the list //tools:repo_shape_test runs) and exits 1 if there are
 any. Commit subjects are checked by .github/ci/commit_subjects.sh, not here.
@@ -2662,6 +2670,87 @@ def host_tests_kernel_layer(root, graph):
     return problems
 
 
+# ---- mechanized_labels: a rule's `mechanized:` names checks that exist ----
+
+MECHANIZE_RULE = "docs/rules/style/mechanize-rules.md"
+STYLE_MATCHERS_DIR = "tools/style_matchers"
+MECHANIZED_LINE_RE = re.compile(r"^[ \t]*mechanized:\s*(.*?)\s*$", re.MULTILINE)
+
+
+def repo_shape_check_names():
+    """The checks a `repo_shape:NAME` label may name: CHECKS, and those that
+    read a Bazel output and so run apart from it."""
+    return ({check.__name__ for check in CHECKS} |
+            {approved_settings.__name__, host_tests_kernel_layer.__name__,
+             mechanized_labels.__name__})
+
+
+def mechanized_label_problem(root, graph, label):
+    """(what, fix) if `label` names no check, else None. A `//pkg:target` is
+    a test rule of `graph` (Bazel names every test rule class `*_test`)."""
+    if label.startswith("//"):
+        if graph.get(label, ("", {}))[0].endswith("_test"):
+            return None
+        return ("which is no test target of //tools:test_graph",
+                "name the test that fails when the rule is broken")
+    kind, _, name = label.partition(":")
+    if kind == "repo_shape" and name:
+        if name in repo_shape_check_names():
+            return None
+        return ("which is no check of tools/repo_shape.py",
+                "name the check by its function's name")
+    if kind == "style_matcher" and name:
+        query = "%s/%s.query" % (STYLE_MATCHERS_DIR, name)
+        if os.path.isfile(os.path.join(root, query)):
+            return None
+        return ("which has no %s" % query,
+                "name a matcher of %s/ by its file's stem" %
+                STYLE_MATCHERS_DIR)
+    return ("which is neither //pkg:target, repo_shape:NAME nor "
+            "style_matcher:NAME", "name the check in one of those forms")
+
+
+def mechanized_labels(root, graph):
+    """Every check a rule file's `mechanized:` names exists (AGENTS.md: a
+    rule is a check that fails the build): a `//pkg:target` is a test of
+    `graph` (//tools:test_graph), a `repo_shape:NAME` a check of this file
+    and a `style_matcher:NAME` a tools/style_matchers/NAME.query; each item
+    of a list is checked. A rule file is a docs/rules/<topic>/*.md not
+    starting with `_`, as tools/rules_gen.py reads them; one it cannot parse
+    is rules_gen's to report. An empty bracket list, which rules_gen reads
+    as `none`, is refused. Not seen: whether the check covers the whole
+    rule, and whether a matcher is report only."""
+    problems = []
+    for topic in rules_gen.topic_dirs(root):
+        directory = os.path.join(root, rules_gen.RULES_DIR, topic)
+        for name in sorted(os.listdir(directory)):
+            if not name.endswith(".md") or name.startswith("_"):
+                continue
+            path = "%s/%s/%s" % (rules_gen.RULES_DIR, topic, name)
+            text = read(root, path)
+            try:
+                fields, _ = rules_gen.parse_front_matter(text)
+            except ValueError:
+                continue
+            # rules_gen reads `[]` as the empty list, the same as `none`; a
+            # bracket list must name a check.
+            raw = MECHANIZED_LINE_RE.search(text.split("\n---\n", 1)[0])
+            if (raw and raw.group(1).startswith("[") and
+                    not fields.get("mechanized")):
+                problems.append(problem(
+                    path, "mechanized: is an empty list",
+                    "name the checks, or set `mechanized: none`",
+                    MECHANIZE_RULE))
+            for label in fields.get("mechanized", []):
+                found = mechanized_label_problem(root, graph, label)
+                if found:
+                    problems.append(problem(
+                        path, "mechanized: names %s, %s" % (label, found[0]),
+                        found[1] + ", or set `mechanized: none`",
+                        MECHANIZE_RULE))
+    return problems
+
+
 CARRIED_ANCHOR = "docs/rules/style/carried-third-party.md"
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
 MANIFEST_PATH = "/".join(CARRIED_MANIFEST)
@@ -4635,16 +4724,17 @@ def main(argv):
         "directory: run it from bazel-bin/dcfs/shipped_sources.runfiles/_main")
     parser.add_argument(
         "--test-graph", metavar="GRAPH",
-        help="also run host_tests_kernel_layer over this graph of the "
-        "tests (bazel-bin/tools/test_graph)")
+        help="also run host_tests_kernel_layer and mechanized_labels over "
+        "this graph of the tests (bazel-bin/tools/test_graph)")
     args = parser.parse_args(argv[1:])
     problems = all_problems(args.root)
     if args.shipped_sources:
         problems += approved_settings(
             args.root, shipped_sources(args.shipped_sources))
     if args.test_graph:
-        problems += host_tests_kernel_layer(
-            args.root, query_graph(args.test_graph))
+        graph = query_graph(args.test_graph)
+        problems += host_tests_kernel_layer(args.root, graph)
+        problems += mechanized_labels(args.root, graph)
     for message in problems:
         print(message)
     return 1 if problems else 0
