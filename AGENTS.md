@@ -23,6 +23,9 @@ code, not as rules. Each item below links the rule files it replaces.
    ([test weakening](docs/rules/process/test-weakening.md)).
 5. A red test on main is fixed first
    ([broken main](docs/rules/process/broken-main-blocks-merges.md)).
+6. No design or model may rest its correctness on anything finishing
+   within a time bound; a clock may decide efficiency, never correctness
+   ([no timers](docs/rules/style/no-timers.md)).
 
 ## What protects the machine
 

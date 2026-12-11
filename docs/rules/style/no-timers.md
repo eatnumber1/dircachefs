@@ -50,6 +50,15 @@ idle 256 core supercomputer to a 1 core raspberry pi under 40 loadavg."
   then it is named and justified in a comment: say what cannot signal and what
   the duration is a bound on. In the daemon each use is an `allow` line of
   `tools/banned_symbols.txt` that names it.
+- **A design's correctness never rests on a bound of time** (russ,
+  2026-11-20: "I think I'd previously pushed you away from bounded delay
+  assumptions because it's not actually bounded in reality. The kernel or dcfs
+  or both can be slow such that the assumed bound is broken."). The kernel's
+  writeback of an inode, a wakeup, a signal and a step of dcfs itself have no
+  bound a model may assume. A clock may decide efficiency, never correctness:
+  step 25.28f's `"aged"` sync point leaves the clock's test free in the model
+  (`FsyncChoices` in `formal/dcfs_sync.tla`), and every invariant of
+  `MC_sync_*_aged_free.cfg` holds whatever it decides.
 - **Mechanically:** `tools/banned_symbols.txt` bans `sleep`, `usleep`,
   `nanosleep`, `clock_nanosleep`, `alarm`, `timer_create`, `timerfd_create`,
   `sqlite3_busy_timeout` and `sqlite3_busy_handler` in the shipped binary
