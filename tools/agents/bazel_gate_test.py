@@ -381,6 +381,117 @@ class WeightTest(unittest.TestCase):
         self.assertIn("--jobs=4", self.gate.capped_args(["test", "//..."], 2))
 
 
+class RemoteWeightTest(unittest.TestCase):
+    """A `--config=remote` invocation compiles and runs most tests on
+    BuildBuddy, so it reserves one unit and its local work is capped to
+    that unit: two CPUs and two test jobs. --jobs is left alone, because
+    it bounds the remote actions too."""
+
+    def setUp(self):
+        self.gate = importlib.import_module("bazel_gate")
+
+    def flags(self, args, units):
+        # What the gate added, where it put it: the caps, by multiset
+        # difference, because a run's come before its `--`.
+        added = self.gate.capped_args(args, units)
+        for flag in args:
+            added.remove(flag)
+        return added
+
+    def cpu_cap(self, args, units):
+        caps = [int(flag.split("=")[-1]) for flag in self.flags(args, units)
+                if flag.startswith("--local_resources=cpu=")]
+        self.assertEqual(len(caps), 1)
+        return caps[0]
+
+    def test_a_remote_heavy_invocation_reserves_one_unit(self):
+        for command in ("build", "test", "coverage"):
+            for remote in (["--config=remote"], ["--config", "remote"]):
+                args = [command, *remote, "//dcfs:x", "//test/qemu/..."]
+                self.assertEqual(self.gate.weight(args), 1, args)
+        self.assertEqual(self.gate.weight(
+            ["--output_base=/x", "test", "--config=remote", "//formal:y"]), 1)
+
+    def test_a_remote_run_weighs_what_it_did_before(self):
+        # The program of a run executes outside Bazel's resource manager,
+        # so no cpu cap bounds it: --config=remote earns no discount.
+        for args, units in (
+                (["run", "--config=remote", "//test/qemu:x"], 2),
+                (["run", "--config", "remote", "//dcfs:x"], 2),
+                (["run", "--config=remote", "//tools/agents:x"], 1),
+                (["run", "--config=remote", "//tools:x", "--", "a"], 2)):
+            self.assertEqual(self.gate.weight(
+                args, guest_check=lambda _: True), units, args)
+            self.assertTrue(any(flag.startswith("--jobs=")
+                                for flag in self.flags(args, units)), args)
+        self.assertEqual(self.gate.weight(
+            ["run", "--config=remote", "//tools:x"],
+            guest_check=lambda _: False), 1)
+
+    def test_a_remote_selection_is_not_queried_for_guests(self):
+        def unexpected(targets):
+            self.fail("a remote invocation must not run the guest query")
+        self.assertEqual(self.gate.weight(
+            ["test", "--config=remote", "//tools/..."],
+            guest_check=unexpected), 1)
+
+    def test_a_remote_invocation_gets_the_local_caps_and_no_jobs_cap(self):
+        args = ["test", "--config=remote", "//dcfs/..."]
+        self.assertEqual(self.flags(args, 1), ["--local_resources=cpu=2",
+                                               "--local_test_jobs=2"])
+
+    def test_a_local_invocation_is_charged_and_capped_as_before(self):
+        self.assertEqual(self.gate.weight(["test", "//dcfs/..."]), 2)
+        self.assertEqual(self.flags(["test", "//dcfs/..."], 2), [
+            "--jobs=4", "--local_resources=cpu=4", "--local_test_jobs=2"])
+        self.assertEqual(self.gate.weight(["build", "//dcfs:dcfs"]), 1)
+        self.assertEqual(self.flags(["build", "//dcfs:dcfs"], 1), [
+            "--jobs=2", "--local_resources=cpu=2", "--local_test_jobs=2"])
+
+    def test_remote_in_a_value_is_not_remote(self):
+        for args in (["test", "--test_arg", "--config=remote", "//dcfs/..."],
+                     ["test", "--test_arg=--config=remote", "//dcfs/..."],
+                     ["run", "//dcfs:x", "--", "--config=remote"]):
+            self.assertEqual(self.gate.weight(args), 2, args)
+            self.assertTrue(any(flag.startswith("--jobs=")
+                                for flag in self.flags(args, 2)), args)
+
+    def test_a_remote_command_line_cannot_raise_the_local_caps(self):
+        for raising in (["--local_resources=cpu=64"],
+                        ["--local_resources=cpu=HOST_CPUS"],
+                        ["--local_resources", "cpu=64"],
+                        ["--local_test_jobs=64"],
+                        ["--local_test_jobs=0"],
+                        ["--local_test_jobs", "auto"],
+                        ["--jobs=64", "--local_resources=cpu=8",
+                         "--local_test_jobs=8"]):
+            args = ["test", "--config=remote", *raising, "//dcfs/..."]
+            capped = self.flags(args, 1)
+            self.assertIn("--local_resources=cpu=2", capped, args)
+            self.assertIn("--local_test_jobs=2", capped, args)
+        # Lowering stays the caller's right.
+        self.assertEqual(self.cpu_cap(
+            ["test", "--config=remote", "--local_resources=cpu=1", "//x"], 1),
+                         1)
+
+    def test_the_caps_of_all_admitted_invocations_fit_the_host(self):
+        # UNITS = 4 units of CPUS_PER_UNIT = 2 CPUs are the host's 8 cores.
+        # A remote invocation reserves one unit and its cpu cap is that
+        # unit's two CPUs: four run at once (two before) and the CPUs they
+        # may use are 4 * 2 = 8.
+        args = ["test", "--config=remote", "//dcfs/..."]
+        units = self.gate.weight(args)
+        admitted = self.gate.UNITS // units
+        self.assertEqual(admitted, 4)
+        self.assertEqual(self.cpu_cap(args, units),
+                         units * self.gate.CPUS_PER_UNIT)
+        self.assertLessEqual(admitted * self.cpu_cap(args, units), 8)
+        # Whatever mix fills the units: a cap never exceeds its units' CPUs.
+        full = ["test", "//dcfs/..."]
+        self.assertEqual(self.cpu_cap(full, 2), 2 * self.gate.CPUS_PER_UNIT)
+        self.assertEqual(2 * self.cpu_cap(full, 2), 8)
+
+
 class SlotsTest(unittest.TestCase):
 
     def setUp(self):
@@ -679,6 +790,17 @@ if sys.argv[4] == "join":
             child = self.start(1)
             self.acquired(child)
             children.append(child)
+        for child in children:
+            self.finish(child)
+
+    def test_four_remote_invocations_are_admitted_at_once(self):
+        units = self.gate.weight(["test", "--config=remote", "//dcfs/..."])
+        children = []
+        for _ in range(self.gate.UNITS // units):
+            child = self.start(units)
+            self.acquired(child)
+            children.append(child)
+        self.assertEqual(len(children), 4)
         for child in children:
             self.finish(child)
 

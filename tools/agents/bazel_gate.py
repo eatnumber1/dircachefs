@@ -48,8 +48,17 @@ UNMETERED = frozenset((
 # capped to jobs=2 and cpu=2: merely charging them less while allowing four
 # compiler jobs would admit 16 jobs on 8 cores. Caps are appended after user
 # flags and only lower them (capped_args).
+
+# A `--config=remote` invocation runs here only the tests tagged
+# no-remote-exec, each at most cpu:2. It reserves REMOTE = 1 unit and gets
+# cpu=2 and two test jobs, so UNITS / REMOTE = 4 of them use at most
+# 4 * 2 = 8 CPUs, the host's cores; any mix holds 2 CPUs a unit. No --jobs
+# cap: it bounds the remote actions too (README, "Remote invocations").
+# The bound relies on no local test claiming more than cpu:2. A `run` is
+# excluded: its program runs outside Bazel's resource manager.
 UNITS = 4
 FULL = 2
+REMOTE = 1
 CPUS_PER_UNIT = 2
 TEST_JOBS = 2
 # A single local, host-wide namespace, independent of cwd, lane, HOME and
@@ -393,6 +402,23 @@ def command_parts(argv):
     return argv[i], args
 
 
+def uses_remote(args):
+    """Whether `args` (the arguments of a command, before a `--`) name
+    `--config=remote` or `--config remote`. An option's value, such as
+    `--test_arg`'s, is not a flag. The weight does not rest on this being
+    right: capped_args bounds the local cpu of whatever it reads as remote."""
+    i = 0
+    while i < len(args):
+        name, equals, value = args[i].partition("=")
+        if name in OPTION_VALUES and not equals:
+            i += 1
+            value = args[i] if i < len(args) else ""
+        if name == "--config" and value == "remote":
+            return True
+        i += 1
+    return False
+
+
 def weight(argv, guest_check=None):
     """Classifies conservatively from argv, without loading a Bazel graph."""
     command, args = command_parts(argv)
@@ -402,6 +428,8 @@ def weight(argv, guest_check=None):
     # option's value into a free invocation. Only known cheap commands pass.
     if command not in HEAVY:
         return FULL
+    if command != "run" and uses_remote(args):
+        return REMOTE
     if command == "build":
         return 1
     targets = []
@@ -518,10 +546,12 @@ def capped_args(argv, units):
     cpus = units * CPUS_PER_UNIT
     boundary = argv.index("--") if "--" in argv else len(argv)
     given = caller_values(argv[startup_end(argv) or 0:boundary])
-    caps = ["--jobs=" + lowered(given.get("jobs"), cpus, INTEGER),
-            "--local_resources=cpu=" + lowered(given.get("cpu"), cpus, NUMBER),
+    caps = ["--local_resources=cpu=" + lowered(given.get("cpu"), cpus, NUMBER),
             "--local_test_jobs=" + lowered(given.get("test_jobs"), TEST_JOBS,
                                            INTEGER)]
+    command, args = command_parts(argv[:boundary])
+    if command == "run" or not uses_remote(args):
+        caps.insert(0, "--jobs=" + lowered(given.get("jobs"), cpus, INTEGER))
     return argv[:boundary] + caps + argv[boundary:]
 
 

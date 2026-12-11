@@ -390,6 +390,27 @@ eight cores. These are scheduler budgets, not OS CPU isolation; an arbitrary
 wrapper does not rewrite Bazel invocations inside scripts or arbitrary
 programs, and the hook is not a security boundary.
 
+**Remote invocations** (russ, 2026-12-11: charge a remote run less *and*
+reduce its local work). A `build`, `test` or `coverage` that names
+`--config=remote` (or `--config remote`; `.bazelrc` sends compiles and most
+tests to BuildBuddy, and only a test tagged `no-remote-exec` runs here)
+reserves **one unit**, whatever its targets, and no guest query runs for it.
+It gets `--local_resources=cpu=2 --local_test_jobs=2` and **no `--jobs`
+cap**: `--jobs` bounds remote actions too (`bazel help test`), so the config's
+`--jobs=64` stays, while local actions and tests are bounded by the cpu
+resource (`bazel help test`, `--local_resources`; a test's `cpu:N` tag draws on
+it, and the largest local claim is `cpu:2`, `CONCURRENT_CPUS` in
+`test/qemu/qemu_test.bzl`). Four remote invocations now run at once, not two,
+and the local CPUs they may use are 4 x 2 = 8, the host's cores; any mix of
+remote (1 unit, 2 CPUs) and full (2 units, 4 CPUs) invocations holds 2 CPUs a
+unit, at most 8. The safety rests on the cpu cap, not on the detection: a
+value that is not a plain number below the cap, or a command line that tries
+to raise it, still gets cpu=2. An invocation without `--config=remote` is
+charged and capped as before, and so is a `run`, whose program runs
+outside Bazel's resource manager, so no cpu cap bounds it. The bound relies
+on no local test claiming more than `cpu:2`. `bash_guard.py` lets an unwrapped
+`--config=remote` command through (it does not require the gate).
+
 **A cap only lowers.** Bazel takes the last occurrence of a flag ("When
 specified multiple times, the last instance wins", [user manual](
 https://bazel.build/docs/user-manual), "Options"), so the gate
