@@ -1585,8 +1585,16 @@ class ChecklistContextTest(unittest.TestCase):
         output = io.StringIO()
         err = io.StringIO()
         data = hook("kill 123")
-        code = bash_guard.main(io.StringIO(json.dumps(data)),
-                               err, {}, stdout=output)
+        # The kill rule reads the process table: on the machine's own /proc
+        # process 123 may be anyone's (a CI runner's was, and the kill was
+        # refused), so the table is a made one where 123 is the caller's.
+        with tempfile.TemporaryDirectory() as root:
+            procs = make_proc_table(root)
+            write_proc(root, 123, "sleep", LANE, ppid=CALLER_CLI,
+                       sid=CALLER_CLI)
+            with mock.patch.object(bash_guard, "Procs", return_value=procs):
+                code = bash_guard.main(io.StringIO(json.dumps(data)),
+                                       err, {}, stdout=output)
         self.assertEqual(code, 0)
         self.assertEqual(err.getvalue(), "")
         self.assertEqual(json.loads(output.getvalue()), {"hookSpecificOutput": {
