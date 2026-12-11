@@ -97,21 +97,24 @@ inline std::vector<std::string> Command(std::string program,
 // SIGTERMed through it and reaped when destroyed.
 class Background {
  public:
+  // `stop_signal` ends the program when this is destroyed. SIGTERM, unless
+  // the program's SIGTERM handler cannot be relied on to return.
   static absl::StatusOr<std::unique_ptr<Background> absl_nonnull> Start(
-      std::vector<std::string> argv) {
+      std::vector<std::string> argv, int stop_signal = SIGTERM) {
     argv.insert(argv.begin(), {std::string(kChroot), std::string(kDebian)});
     return Fork(
         [&] {
           syscalls::execv(kChroot, argv).IgnoreError();
           syscalls::_exit(kExitExecFailed);
         },
-        argv[2]);
+        argv[2], stop_signal);
   }
 
   // The same owning spawn path for an in-process child, so readiness tests
   // can send one notification and block on a socket without guest shell.
   static absl::StatusOr<std::unique_ptr<Background> absl_nonnull> Fork(
-      absl::FunctionRef<void()> child, std::string program) {
+      absl::FunctionRef<void()> child, std::string program,
+      int stop_signal = SIGTERM) {
     ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
     if (pid == 0) {
       child();
@@ -127,8 +130,8 @@ class Background {
       syscalls::waitpid(pid, &wait_status, 0).IgnoreError();
       return pidfd.status();
     }
-    return std::unique_ptr<Background>(
-        new Background(pid, *std::move(pidfd), std::move(program)));
+    return std::unique_ptr<Background>(new Background(
+        pid, *std::move(pidfd), std::move(program), stop_signal));
   }
 
   // sd_notify(3): READY=1 on NOTIFY_SOCKET marks completed startup. Also
@@ -152,7 +155,7 @@ class Background {
 
   // NOLINTNEXTLINE(bugprone-exception-escape): dcfs does not use exceptions
   ~Background() {
-    if (absl::Status s = syscalls::pidfd_send_signal(pidfd_, SIGTERM);
+    if (absl::Status s = syscalls::pidfd_send_signal(pidfd_, stop_signal_);
         !s.ok()) {
       LOG(ERROR) << "Stopping " << program_ << ": " << s;
     }
@@ -173,12 +176,17 @@ class Background {
   Background &operator=(Background &&) = delete;
 
  private:
-  Background(pid_t pid, FileDescriptor pidfd, std::string program)
-      : pid_(pid), pidfd_(std::move(pidfd)), program_(std::move(program)) {}
+  Background(pid_t pid, FileDescriptor pidfd, std::string program,
+             int stop_signal)
+      : pid_(pid),
+        pidfd_(std::move(pidfd)),
+        program_(std::move(program)),
+        stop_signal_(stop_signal) {}
 
   pid_t pid_;  // for waitpid only
   FileDescriptor pidfd_;
   std::string program_;
+  int stop_signal_;
 };
 
 inline absl::StatusOr<std::unique_ptr<Background> absl_nonnull> StartRpcbind() {
@@ -501,10 +509,7 @@ class Cthon04Test : public testing::Test {
       nfsd_started_ = false;
     };
 
-    // RpcMountdArgs keeps mountd in the foreground so we own its lifetime.
-    ASSIGN_OR_RETURN(
-        mountd_, Background::Start(
-                     Command("/usr/sbin/rpc.mountd", RpcMountdArgs(version))));
+    ASSIGN_OR_RETURN(mountd_, StartMountd(version));
     absl::Cleanup stop_mountd = [&] { mountd_.reset(); };
 
     std::move(stop_mountd).Cancel();
@@ -517,6 +522,19 @@ class Cthon04Test : public testing::Test {
     std::move(unmount_nfsd).Cancel();
     std::move(remove_passwd).Cancel();
     return absl::OkStatus();
+  }
+
+  // RpcMountdArgs keeps mountd in the foreground so we own its lifetime.
+  // mountd's SIGTERM handler logs and unregisters with rpcbind, which is
+  // not async-signal-safe: a SIGTERM that lands while mountd is starting
+  // leaves it hung in the handler, and its owner waiting for its exit
+  // forever (MountdStoppedWhileItStarts). mountd sends no readiness
+  // notification to wait for before stopping it, so it is stopped with
+  // SIGKILL, which runs no handler.
+  static absl::StatusOr<std::unique_ptr<Background> absl_nonnull> StartMountd(
+      NfsVersion version) {
+    return Background::Start(
+        Command("/usr/sbin/rpc.mountd", RpcMountdArgs(version)), SIGKILL);
   }
 
   // The three builds of tlock.c that third_party/cthon04/README.md lists

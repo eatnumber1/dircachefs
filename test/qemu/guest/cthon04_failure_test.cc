@@ -413,6 +413,21 @@ TEST_F(Cthon04FailureTest, FailedClientMountUnexportsBeforeReturning) {
   });
 }
 
+// mountd is stopped at every point of its startup: stopping it is a
+// destructor's wait for its exit, which must always come.
+TEST_F(Cthon04FailureTest, MountdStoppedWhileItStarts) {
+  ExpectIsolated([&] {
+    ASSERT_THAT(EnterDebian(), IsOk());
+    ASSERT_THAT(StartServer(NfsVersion::kV4), IsOk());
+    constexpr int kStartStopRounds = 60;
+    for (int round = 0; round < kStartStopRounds; ++round) {
+      mountd_.reset();
+      ASSERT_OK_AND_ASSIGN(mountd_, StartMountd(NfsVersion::kV4));
+    }
+    TearDown();
+  });
+}
+
 // The dcfs phase starts only once nfsd's threads are gone: nfsd keeps
 // references to what it exported, and dcfs must be the backing's only user.
 TEST_F(Cthon04FailureTest, DcfsIsNotStartedWhileNfsdThreadsAreUp) {
