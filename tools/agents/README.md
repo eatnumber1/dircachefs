@@ -391,25 +391,40 @@ wrapper does not rewrite Bazel invocations inside scripts or arbitrary
 programs, and the hook is not a security boundary.
 
 **Remote invocations** (russ, 2026-12-11: charge a remote run less *and*
-reduce its local work). A `build`, `test` or `coverage` that names
+reduce its local work; then "why limit parallelism of remote runs at all?").
+Only local work needs a bound. A `build`, `test` or `coverage` that names
 `--config=remote` (or `--config remote`; `.bazelrc` sends compiles and most
-tests to BuildBuddy, and only a test tagged `no-remote-exec` runs here)
-reserves **one unit**, whatever its targets, and no guest query runs for it.
-It gets `--local_resources=cpu=2 --local_test_jobs=2` and **no `--jobs`
-cap**: `--jobs` bounds remote actions too (`bazel help test`), so the config's
-`--jobs=64` stays, while local actions and tests are bounded by the cpu
-resource (`bazel help test`, `--local_resources`; a test's `cpu:N` tag draws on
-it, and the largest local claim is `cpu:2`, `CONCURRENT_CPUS` in
-`test/qemu/qemu_test.bzl`). Four remote invocations now run at once, not two,
-and the local CPUs they may use are 4 x 2 = 8, the host's cores; any mix of
-remote (1 unit, 2 CPUs) and full (2 units, 4 CPUs) invocations holds 2 CPUs a
-unit, at most 8. The safety rests on the cpu cap, not on the detection: a
-value that is not a plain number below the cap, or a command line that tries
-to raise it, still gets cpu=2. An invocation without `--config=remote` is
-charged and capped as before, and so is a `run`, whose program runs
-outside Bazel's resource manager, so no cpu cap bounds it. The bound relies
-on no local test claiming more than `cpu:2`. `bash_guard.py` lets an unwrapped
-`--config=remote` command through (it does not require the gate).
+tests to BuildBuddy) is classified by one unconfigured query,
+`selection_runs_locally`, over its targets and their tests: does any carry
+a tag that keeps it off an executor (`no-remote-exec`, which is the only one
+the repo sets, in `BUILD` files, `qemu_test.bzl` and `formal/trace.bzl`; also
+`no-remote`, `local` and `exclusive`)? If none does, and every flag is a
+selecting, filtering or reporting one (`FREE_FLAGS`: `--config=remote`,
+`--config=fast`, `--keep_going`, `--build_tests_only`, `--nocache_test_results`,
+`--noshow_progress`, `--test_output`, `--test_filter`, `--test_tag_filters`,
+`--test_size_filters`, `--test_arg`, `--test_env`, `--color`, `--curses`,
+`--remote_download_regex`, the flags the history gate and `test_first` pass),
+it **reserves nothing**, as `query` does. Any other flag (`--remote_executor=`,
+`--spawn_strategy`, `--strategy`, another `--config`, `--jobs`) may undo remote
+execution, so the selection reserves a unit. So does one with a local tag, a
+failed query, or a selection that cannot be read (no targets,
+`--target_pattern_file`): **one unit**, it fails closed.
+Both get `--local_resources=cpu=2 --local_test_jobs=2`, only lowered, and
+**no `--jobs` cap**: `--jobs` bounds remote actions too, so the config's
+`--jobs=64` stays, and local actions and tests are bounded by the cpu
+resource (`bazel help test`, `--local_resources`).
+Arithmetic: a unit is two CPUs, and a local test claims at most `cpu:2`
+(`CONCURRENT_CPUS` in `test/qemu/qemu_test.bzl`; the bound relies on it), so
+four metered invocations use at most 4 x 2 = 8 CPUs, the host's cores, and an
+unmetered one runs no local test: its only local load is the Bazel client.
+The only non-test target with a local tag is the genrule
+`//tools:cc_toolchain_probe` (one compiler probe, light); a build, or a
+remote test whose data reaches it, runs that action unmetered: the query does
+not follow dependencies. A `run` keeps its weight, as
+its program runs outside Bazel's resource manager, so no cpu cap bounds it.
+An invocation without `--config=remote` is charged and capped as before.
+`bash_guard.py` lets an unwrapped `--config=remote` command through (it does
+not require the gate).
 
 **A cap only lowers.** Bazel takes the last occurrence of a flag ("When
 specified multiple times, the last instance wins", [user manual](

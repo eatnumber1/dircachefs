@@ -49,13 +49,14 @@ UNMETERED = frozenset((
 # compiler jobs would admit 16 jobs on 8 cores. Caps are appended after user
 # flags and only lower them (capped_args).
 
-# A `--config=remote` invocation runs here only the tests tagged
-# no-remote-exec, each at most cpu:2. It reserves REMOTE = 1 unit and gets
-# cpu=2 and two test jobs, so UNITS / REMOTE = 4 of them use at most
-# 4 * 2 = 8 CPUs, the host's cores; any mix holds 2 CPUs a unit. No --jobs
-# cap: it bounds the remote actions too (README, "Remote invocations").
-# The bound relies on no local test claiming more than cpu:2. A `run` is
-# excluded: its program runs outside Bazel's resource manager.
+# A `--config=remote` build, test or coverage whose selection holds nothing
+# tagged to execute here (LOCAL_TAGS) reserves 0 units: it runs no local test,
+# and its only local load is the Bazel client. One that does, or whose query
+# fails, reserves REMOTE = 1 unit, so UNITS / REMOTE = 4 of them use at most
+# 4 * 2 = 8 CPUs: cpu=2 and two test jobs, each test claiming at most cpu:2
+# (the bound relies on that). Both get that cap and no --jobs cap, which
+# bounds the remote actions too. A `run` is neither: its program runs outside
+# Bazel's resource manager. README, "Remote invocations".
 UNITS = 4
 FULL = 2
 REMOTE = 1
@@ -274,7 +275,7 @@ def diff_coverage(run, executable, startup, units, spawn):
     the merge (the step has no C++ to check, or the tool said ok), else 1."""
     def bazel(args, capture):
         argv = startup + args
-        if units and args[0] in HEAVY:
+        if args[0] in HEAVY and (units or remote_caps(argv)):
             argv = capped_args(argv, units)
         # `test` prints its output on stderr; `info` is read from stdout, and
         # a startup warning on stderr is not a part of the path.
@@ -419,8 +420,73 @@ def uses_remote(args):
     return False
 
 
-def weight(argv, guest_check=None):
-    """Classifies conservatively from argv, without loading a Bazel graph."""
+def selected_targets(args):
+    """The target patterns of a command's `args`, skipping flags and the
+    values of the options in OPTION_VALUES; None when a pattern file names
+    them (this does not read it). A negative pattern is skipped as a flag,
+    which only widens a selection."""
+    targets = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg.split("=", 1)[0] == "--target_pattern_file":
+            return None
+        if arg in OPTION_VALUES:
+            i += 2
+            continue
+        if not arg.startswith("-"):
+            targets.append(arg)
+        i += 1
+    return targets
+
+
+# The flags a remote selection may carry and still reserve nothing: they
+# select, filter or report, and cannot move an action or test onto this
+# machine. They are what tools/history_gate.sh and test_first (--keep_going,
+# --test_output=errors, --color=no, --curses=no, --remote_download_regex)
+# and agents pass. Any other flag (--remote_executor=, --spawn_strategy,
+# --strategy, another --config, --jobs, ...) can undo remote execution, so
+# the selection reserves a unit.
+FREE_FLAGS = frozenset((
+    "--keep_going", "-k", "--nokeep_going", "--build_tests_only",
+    "--nobuild_tests_only", "--nocache_test_results", "--noshow_progress",
+    "--show_progress"))
+FREE_VALUE_FLAGS = frozenset((
+    "--test_output", "--test_filter", "--test_tag_filters",
+    "--test_size_filters", "--test_arg", "--test_env", "--color", "--curses",
+    "--remote_download_regex"))
+FREE_CONFIGS = frozenset(("remote", "fast"))
+
+
+def only_free_flags(args):
+    """Whether every flag of `args` (before a `--`) is on the lists above."""
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--":
+            break
+        name, equals, value = arg.partition("=")
+        if name == "--config":
+            if not equals:
+                i += 1
+                value = args[i] if i < len(args) else ""
+            if value not in FREE_CONFIGS:
+                return False
+        elif name in FREE_VALUE_FLAGS:
+            if not equals:
+                i += 1
+        elif arg.startswith("-") and arg not in FREE_FLAGS:
+            return False
+        i += 1
+    return True
+
+
+def weight(argv, guest_check=None, local_check=None):
+    """Classifies conservatively from argv, without loading a Bazel graph.
+
+    `local_check(targets)` says whether a remote selection reaches anything
+    that executes on this machine (selection_runs_locally); without it, or
+    when it cannot decide, a remote selection takes REMOTE."""
     command, args = command_parts(argv)
     if command in UNMETERED:
         return 0
@@ -429,7 +495,11 @@ def weight(argv, guest_check=None):
     if command not in HEAVY:
         return FULL
     if command != "run" and uses_remote(args):
-        return REMOTE
+        targets = selected_targets(args)
+        if (local_check is None or not targets or not only_free_flags(args)
+                or local_check(targets)):
+            return REMOTE
+        return 0
     if command == "build":
         return 1
     targets = []
@@ -482,6 +552,34 @@ def tools_have_guests(executable, startup, targets, run=subprocess.run):
     expression = ('let selected = tests(set(%s)) in '
                   'attr(srcs, "run-qemu[.]sh", $selected) + '
                   'filter("^//formal[:/]", $selected)') % patterns
+    done = run([executable] + startup + [
+        "query", "--output=label", "--noshow_progress", expression],
+               capture_output=True, text=True, check=False)
+    return done.returncode != 0 or bool(done.stdout.strip())
+
+
+# The tags that keep an action or test off a remote executor, as Bazel reads
+# them (https://bazel.build/reference/be/common-definitions#common.tags):
+# no-remote-exec, no-remote and local, and exclusive, which Bazel runs here.
+# The repo sets only no-remote-exec, in BUILD files and in qemu_test.bzl and
+# formal/trace.bzl, on tests and on the genrule //tools:cc_toolchain_probe
+# (one compiler probe); the others are matched in case a target takes them.
+# The query does not follow dependencies: a remote test whose data reaches
+# that genrule runs its small action unmetered. A tag list prints "[a, b]".
+LOCAL_TAGS = ("(^|[^-a-z_:])(no-remote-exec|no-remote|local|exclusive)"
+              "([^-a-z_:]|$)")
+
+
+def selection_runs_locally(executable, startup, targets, run=subprocess.run):
+    """Whether `targets` hold a test or a target tagged to execute here, by
+    one unconfigured query over the selection and its tests (no deps
+    traversal). A failed query says yes: the gate fails closed.
+    Query language: https://bazel.build/query/language#attr"""
+    patterns = " ".join('"%s"' % t.replace("\\", "\\\\").replace('"', '\\"')
+                        for t in targets)
+    expression = ('let selected = set(%s) in '
+                  'attr(tags, "%s", tests($selected) + $selected)'
+                  % (patterns, LOCAL_TAGS))
     done = run([executable] + startup + [
         "query", "--output=label", "--noshow_progress", expression],
                capture_output=True, text=True, check=False)
@@ -543,7 +641,8 @@ def lowered(given, cap, pattern):
 def capped_args(argv, units):
     """`argv` with the gate's caps appended before a `--`: the lowest of the
     cap and the value the caller gave, each flag by its last occurrence."""
-    cpus = units * CPUS_PER_UNIT
+    # An unmetered remote selection (units 0) keeps the caps of one unit.
+    cpus = max(units, 1) * CPUS_PER_UNIT
     boundary = argv.index("--") if "--" in argv else len(argv)
     given = caller_values(argv[startup_end(argv) or 0:boundary])
     caps = ["--local_resources=cpu=" + lowered(given.get("cpu"), cpus, NUMBER),
@@ -565,9 +664,16 @@ def runs_program(argv):
         arg.split("=", 1)[0] == "--script_path" for arg in args)
 
 
+def remote_caps(argv):
+    """Whether `argv` is a remote build, test or coverage: its local caps
+    apply whatever it reserves, even nothing."""
+    command, args = command_parts(argv)
+    return command in HEAVY and command != "run" and uses_remote(args)
+
+
 def client_args(argv, units, script=None):
     """The client's arguments: resource caps, and for a run the script path."""
-    if not units:
+    if not units and not remote_caps(argv):
         return argv
     boundary = startup_end(argv)
     if boundary is None:
@@ -895,6 +1001,8 @@ def main(argv, directory=LOCK_DIRECTORY):
             startup = bazel_args[:boundary]
             units = weight(
                 bazel_args, guest_check=lambda targets: tools_have_guests(
+                    executable, startup, targets),
+                local_check=lambda targets: selection_runs_locally(
                     executable, startup, targets))
         if units > 0:
             refusal = space_refusal(OUTPUT_ROOT)

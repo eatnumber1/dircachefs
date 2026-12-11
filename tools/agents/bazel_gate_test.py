@@ -428,6 +428,110 @@ class RemoteWeightTest(unittest.TestCase):
             ["run", "--config=remote", "//tools:x"],
             guest_check=lambda _: False), 1)
 
+    def test_a_remote_selection_with_no_local_test_reserves_nothing(self):
+        asked = []
+
+        def local(targets):
+            asked.append(targets)
+            return False
+        for command in ("build", "test", "coverage"):
+            self.assertEqual(self.gate.weight(
+                [command, "--config=remote", "--config=fast", "//tools/...",
+                 "--", "-//tools:x"], local_check=local), 0, command)
+        self.assertEqual(asked, [["//tools/..."]] * 3)
+
+    def test_a_flag_that_can_move_execution_reserves_one_unit(self):
+        for flag in (["--remote_executor="], ["--noremote_executor"],
+                     ["--spawn_strategy=local"], ["--strategy=X=local"],
+                     ["--strategy", "local"], ["--config=local"],
+                     ["--config", "other"], ["--jobs=64"],
+                     ["--remote_executor=", "--keep_going"]):
+            self.assertEqual(self.gate.weight(
+                ["test", "--config=remote", *flag, "//dcfs/..."],
+                local_check=lambda targets: False), 1, flag)
+
+    def test_the_flags_agents_pass_leave_a_remote_selection_free(self):
+        # What tools/history_gate.sh and test_first pass, and the flags that
+        # only filter or report.
+        flags = ["--config=fast", "--keep_going", "-k", "--test_output=errors",
+                 "--test_output", "all", "--color=no", "--curses=no",
+                 "--noshow_progress", "--test_filter=A.b",
+                 "--test_filter", "A.b", "--test_tag_filters=-x",
+                 "--test_size_filters=small", "--build_tests_only",
+                 "--nocache_test_results", "--test_arg=--remote_executor=",
+                 "--test_arg", "--spawn_strategy=local", "--test_env=A=b",
+                 "--remote_download_regex=.*/test[.]xml$"]
+        for command in ("build", "test", "coverage"):
+            for lead in (["--config=remote"], ["--config", "remote"]):
+                self.assertEqual(self.gate.weight(
+                    [command, *lead, *flags, "//dcfs/...", "--",
+                     "-//dcfs:x", "--remote_executor="],
+                    local_check=lambda targets: False), 0, command)
+
+    def test_a_remote_selection_with_a_local_test_reserves_one_unit(self):
+        for command in ("build", "test", "coverage"):
+            self.assertEqual(self.gate.weight(
+                [command, "--config=remote", "//test/qemu/..."],
+                local_check=lambda targets: True), 1, command)
+
+    def test_a_remote_selection_that_cannot_be_read_reserves_one_unit(self):
+        def unexpected(targets):
+            self.fail("nothing to ask about")
+        for args in (["test", "--config=remote"],
+                     ["test", "--config=remote", "--target_pattern_file=f"],
+                     ["test", "--config=remote", "--", "-//x:y"]):
+            self.assertEqual(self.gate.weight(
+                args, local_check=unexpected), 1, args)
+
+    def test_a_local_invocation_does_not_ask_the_local_query(self):
+        def unexpected(targets):
+            self.fail("only a remote selection is asked")
+        self.assertEqual(self.gate.weight(
+            ["test", "//dcfs/..."], local_check=unexpected), 2)
+        self.assertEqual(self.gate.weight(
+            ["build", "//dcfs:dcfs"], local_check=unexpected), 1)
+
+    def test_a_failed_local_query_says_local(self):
+        calls = []
+
+        def run(argv, **kwargs):
+            calls.append(argv)
+            return subprocess.CompletedProcess(argv, 1, "", "query failed")
+
+        self.assertTrue(self.gate.selection_runs_locally(
+            "bazel", ["--output_base=/x"], ["//tools/..."], run=run))
+        self.assertEqual(calls[0][:3], ["bazel", "--output_base=/x", "query"])
+        self.assertNotIn("deps(", calls[0][-1])
+        self.assertIn('tests($selected) + $selected', calls[0][-1])
+
+    def test_the_local_query_reads_the_result(self):
+        for stdout, expected in (("", False), ("//tools:t\n", True)):
+            def run(argv, **kwargs):
+                return subprocess.CompletedProcess(argv, 0, stdout, "")
+            self.assertEqual(self.gate.selection_runs_locally(
+                "bazel", [], ["//tools:t"], run=run), expected)
+
+    def test_the_local_tags_match_what_keeps_work_off_executors(self):
+        import re
+        for tags in ("[no-remote-exec]", "[e2e, no-sandbox, no-remote-exec, "
+                     "cpu:2]", "[no-remote]", "[local]", "[a, local, b]",
+                     "[exclusive]"):
+            self.assertTrue(re.search(self.gate.LOCAL_TAGS, tags), tags)
+        for tags in ("[]", "[e2e, cpu:2, no-sandbox]", "[localhost]",
+                     "[not-local]", "[cpu:local]", "[exclusive-if-local]"):
+            self.assertFalse(re.search(self.gate.LOCAL_TAGS, tags), tags)
+
+    def test_an_unmetered_remote_selection_keeps_the_local_caps(self):
+        for command in ("build", "test", "coverage"):
+            argv = [command, "--config=remote", "--local_test_jobs=9",
+                    "--local_resources=cpu=9", "//tools/..."]
+            self.assertEqual(self.gate.client_args(argv, 0)[len(argv):],
+                             ["--local_resources=cpu=2",
+                              "--local_test_jobs=2"])
+        # A free command is passed on untouched.
+        argv = ["query", "--config=remote", "//tools/..."]
+        self.assertEqual(self.gate.client_args(argv, 0), argv)
+
     def test_a_remote_selection_is_not_queried_for_guests(self):
         def unexpected(targets):
             self.fail("a remote invocation must not run the guest query")
