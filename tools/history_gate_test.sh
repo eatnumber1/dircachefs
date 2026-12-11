@@ -476,6 +476,9 @@ fi
 git update-ref refs/heads/elsewhere "$(git rev-parse untested)"
 git checkout -q main
 record "${base}" "$(git rev-parse clean)"
+# The guard wants a clean checkout (rule-main-checkout-never-dirty); out/ is
+# this test's own scratch directory.
+echo out/ >>"$(git rev-parse --git-path info/exclude)"
 git merge -q --ff-only clean || fail "main did not move over a passed range"
 if git update-ref refs/heads/main "${base}" 2>/dev/null; then
   fail "main moved backwards"
