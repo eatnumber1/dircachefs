@@ -134,6 +134,10 @@ struct Options {
   // (//tools:test_graph and //tools:test_list; tools/test_graph.h).
   std::string test_graph;
   std::string test_list;
+  // The same of the last commit, through which the tests of the code after
+  // the first commit are found; empty: test_graph and test_list serve.
+  std::string last_test_graph;
+  std::string last_test_list;
 };
 
 enum class Outcome { kNotRun, kPassed, kTestsFailed, kBuildFailed };
@@ -155,7 +159,13 @@ struct Report {
   std::vector<std::string> reasons;  // why the slice is rejected
   std::string first;                 // full commit ids
   std::string last;
-  std::vector<std::string> targets;  // the test targets that own them
+  // The tests of the last commit: those that read the test files, and those
+  // that read the code after the first commit.
+  std::vector<std::string> targets;
+  // The tests of the code after the first commit (TestsOfTheCodeAtFirst in
+  // test_first.cc) that ran there because no test failed: they are in
+  // `targets` too, and ran at the last commit.
+  std::vector<std::string> fallback;
   Stage at_first;
   Stage at_last;
 

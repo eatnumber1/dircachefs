@@ -24,6 +24,11 @@ struct ToolArgs {
   // like `buildozer`.
   std::string test_graph;
   std::string test_list;
+  // The same of the last commit, given together or not at all; without them
+  // the first commit's serve for the tests of the code
+  // (Options::last_test_graph).
+  std::string last_test_graph;
+  std::string last_test_list;
   // The gate, tools/agents/bazel_gate.py (and premerge.py beside it), which
   // runs the tool's `bazel test`; relative to the directory the command was
   // started in, like `buildozer`. A tool with none has no verdict.
@@ -43,6 +48,7 @@ struct ToolResult {
 inline constexpr char kUsage[] =
     "usage: test_first_tool --first=REV --last=REV "
     "--test_graph=FILE --test_list=FILE --bazel_gate=FILE "
+    "[--last_test_graph=FILE --last_test_list=FILE] "
     "[--bazel_flag=FLAG[,FLAG...]] [--workspace=DIR] [--buildozer=PROGRAM]\n"
     "       test_first_tool --non_test_files --first=REV [--workspace=DIR]\n";
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/test_first_cli.h"
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -87,7 +88,8 @@ ToolResult ListNonTestFiles(const ToolArgs &args, CommandRunner &runner) {
 ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
   if (args.non_test_files) return ListNonTestFiles(args, runner);
   if (args.first.empty() || args.last.empty() || args.test_graph.empty() ||
-      args.test_list.empty() || args.bazel_gate.empty()) {
+      args.test_list.empty() || args.bazel_gate.empty() ||
+      args.last_test_graph.empty() != args.last_test_list.empty()) {
     return {.exit_code = 2, .err = kUsage};
   }
   // Made absolute before the change of directory below, which would leave a
@@ -101,8 +103,12 @@ ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
     }
     buildozer = *std::move(resolved);
   }
-  absl::StatusOr<std::vector<std::string>> paths =
-      Resolved({args.test_graph, args.test_list, args.bazel_gate});
+  std::vector<std::string> files = {args.test_graph, args.test_list,
+                                    args.bazel_gate};
+  if (!args.last_test_graph.empty()) {
+    files.insert(files.end(), {args.last_test_graph, args.last_test_list});
+  }
+  absl::StatusOr<std::vector<std::string>> paths = Resolved(files);
   if (!paths.ok()) return NoVerdict(paths.status().ToString());
   if (!args.workspace.empty()) {
     if (absl::Status moved = syscalls::chdir(args.workspace); !moved.ok()) {
@@ -111,15 +117,19 @@ ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
   }
   absl::StatusOr<std::vector<std::string>> texts = ReadAll(runner, *paths);
   if (!texts.ok()) return NoVerdict(texts.status().ToString());
-  const Options options = {
-      .first = args.first,
-      .last = args.last,
-      .bazel_flags = args.bazel_flags,
-      .bazel = {std::string(kPython), std::string(kIsolated), (*paths)[2],
-                std::string(kBazel)},
-      .buildozer = std::move(buildozer),
-      .test_graph = std::move((*texts)[0]),
-      .test_list = std::move((*texts)[1])};
+  Options options = {.first = args.first,
+                     .last = args.last,
+                     .bazel_flags = args.bazel_flags,
+                     .bazel = {std::string(kPython), std::string(kIsolated),
+                               (*paths)[2], std::string(kBazel)},
+                     .buildozer = std::move(buildozer),
+                     .test_graph = std::move((*texts)[0]),
+                     .test_list = std::move((*texts)[1])};
+  constexpr size_t kLastGraph = 3;
+  if (texts->size() > kLastGraph) {
+    options.last_test_graph = std::move((*texts)[kLastGraph]);
+    options.last_test_list = std::move((*texts)[kLastGraph + 1]);
+  }
   absl::StatusOr<Report> report = Check(runner, options);
   if (!report.ok()) return NoVerdict(report.status().ToString());
   return {.exit_code = report->Accepted() ? 0 : kExitRejected,

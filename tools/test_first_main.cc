@@ -3,6 +3,7 @@
 //
 //   bazel run //tools:test_first_tool -- --first=REV --last=REV
 //       --test_graph=FILE --test_list=FILE --bazel_gate=FILE
+//       [--last_test_graph=FILE --last_test_list=FILE]
 //       [--bazel_flag=FLAG[,FLAG...]] [--workspace=DIR] [--buildozer=PROGRAM]
 //   bazel run //tools:test_first_tool -- --non_test_files --first=REV
 //
@@ -40,6 +41,11 @@ ABSL_FLAG(std::string, test_graph, "",
 ABSL_FLAG(std::string, test_list, "",
           "The genquery output //tools:test_list (the test targets); `bazel "
           "run` passes it.");
+ABSL_FLAG(std::string, last_test_graph, "",
+          "The test graph of the last commit, as --test_graph's (the gate "
+          "queries it); with --last_test_list, or neither.");
+ABSL_FLAG(std::string, last_test_list, "",
+          "The test list of the last commit, as --test_list's.");
 ABSL_FLAG(std::string, bazel_gate, "",
           "The gate, tools/agents/bazel_gate.py, which runs the tool's `bazel "
           "test` (with premerge.py beside it); `bazel run` passes it.");
@@ -89,6 +95,8 @@ int main(int argc, char **argv, char **envp) {
       .buildozer = absl::GetFlag(FLAGS_buildozer),
       .test_graph = absl::GetFlag(FLAGS_test_graph),
       .test_list = absl::GetFlag(FLAGS_test_list),
+      .last_test_graph = absl::GetFlag(FLAGS_last_test_graph),
+      .last_test_list = absl::GetFlag(FLAGS_last_test_list),
       .bazel_gate = absl::GetFlag(FLAGS_bazel_gate),
       .non_test_files = absl::GetFlag(FLAGS_non_test_files)};
   if (args.workspace.empty()) {

@@ -49,13 +49,18 @@ echo docs >README.md
 # BASE's Bazel gate, through which the gate runs the tree-wide checks at TIP:
 # a fake that logs the commit, tree, Bazel wrapper and arguments it ran with
 # and exits TREE_STATUS (3: Bazel's tests failed), printing Bazel's summary
-# line for the target TREE_FAIL with the verdict TREE_VERDICT (FAILED).
+# line for the target TREE_FAIL with the verdict TREE_VERDICT (FAILED). Its
+# queries of a judged commit's test graph (over BASE's test roots) answer
+# nothing.
 mkdir -p tools/agents
+printf 'TEST_ROOT_PACKAGES = [\n    "x",\n]\n' >tools/test_roots.bzl
 cat >tools/agents/bazel_gate.py <<'PY'
 import os, subprocess, sys
 def git(*args):
     return subprocess.run(["git"] + list(args), capture_output=True,
                           text=True, check=True).stdout.strip()
+if sys.argv[1:3] == ["bazel", "query"]:
+    sys.exit(0)
 if sys.argv[1:3] != ["bazel", "test"]:
     sys.exit("fake bazel: %s" % sys.argv[1:])
 with open(os.environ["TREE_LOG"], "a") as log:
@@ -125,7 +130,11 @@ record() {
 
 git checkout -q -b lowered "${base}"
 change "lower the baseline" sed -i 's/90.00/89.00/' dcfs/coverage_baseline.txt
+rm -f "${TREE_LOG}"
 refuses "gated_files_tool refused"
+# The first refusal ends the gate: no tree-wide check runs after it.
+[[ ! -e ${TREE_LOG} ]] \
+  || fail "the gate ran on after a refusal: $(cat "${TREE_LOG}")"
 
 git checkout -q -b weakened "${base}"
 change "weaken a test" sed -i 's/value(), 1)/value(), 2)/' lib_test.py
@@ -174,11 +183,11 @@ expect 2 "no record" --record-in "${root}/main" "${base}" HEAD
 ! recorded "${root}/main" || fail "a stub-judged pass was recorded"
 
 # The gate that judges is BASE's, not the copy started, which may be TIP's:
-# a TIP whose gate drops every reason is still refused.
+# a TIP whose gate never refuses is still refused.
 git checkout -q -b selfserve "${base}"
-change "a lenient gate" sed -i \
-  's/^if ((${#reasons\[@\]} > 0)); then$/reasons=()\n&/' tools/history_gate.sh
-grep -q '^reasons=()$' tools/history_gate.sh || fail "the lenient gate"
+change "a lenient gate" sed -i 's/^refuse() {.*}$/refuse() { :; }/' \
+  tools/history_gate.sh
+grep -q '^refuse() { :; }$' tools/history_gate.sh || fail "the lenient gate"
 change "change behaviour" sed -i 's/return 1/return 2/' lib.py
 GATE=tools/history_gate.sh refuses "with no test"
 
@@ -204,7 +213,21 @@ done
   echo "last-tree \$(git rev-parse "\${last}^{tree}")"
 } >>"${root}/log"
 [[ ! -e "${root}/stub_litter" ]] || touch litter
-exit "\$(cat "${root}/stub_exit" 2>/dev/null || echo 0)"
+# With stub_build_refused, a split whose tests carry a BUILD file is refused,
+# as a BUILD file that changes a library beside the test is.
+if [[ -e "${root}/stub_build_refused" ]] \
+  && git diff-tree --no-commit-id --name-only -r "\${first}" \
+    | grep -q BUILD.bazel; then
+  printf 'test-first: REJECTED\nrejected: a BUILD file\n'
+  exit 3
+fi
+status=\$(cat "${root}/stub_exit" 2>/dev/null || echo 0)
+if [[ \${status} == 3 ]]; then
+  echo "test-first: REJECTED"
+else
+  echo "test-first: ACCEPTED"
+fi
+exit "\${status}"
 EOF
 chmod +x "${stub}/test_first_tool"
 
@@ -244,6 +267,39 @@ HISTORY_GATE_TOOLS="${stub}" expect 1 REFUSED "${base}" HEAD
 echo 2 >"${root}/stub_exit"
 HISTORY_GATE_TOOLS="${stub}" expect 2 "no verdict" "${base}" HEAD
 rm "${root}/stub_exit"
+
+# The first refusal ends the gate: the commit after the refused one is not
+# judged, and no tree-wide check runs.
+rm -f "${root}/log" "${TREE_LOG}"
+git checkout -q -b refused_twice "${base}"
+change "fix one with its test" sh -c 'sed -i "s/return 1/return 2/" lib.py
+  echo "    assert value() == 2" >>lib_test.py'
+change "fix two with its test" sh -c 'sed -i "s/return 2/return 3/" lib.py
+  echo "    assert value() == 3" >>lib_test.py'
+echo 3 >"${root}/stub_exit"
+HISTORY_GATE_TOOLS="${stub}" expect 1 REFUSED "${base}" HEAD
+rm "${root}/stub_exit"
+[[ $(grep -c '^first-parent' "${root}/log") == 1 ]] \
+  || fail "the gate judged on after a refusal: $(cat "${root}/log")"
+[[ ! -e ${TREE_LOG} ]] \
+  || fail "the gate ran on after a refusal: $(cat "${TREE_LOG}")"
+
+# A split refused with its BUILD files and accepted without them passes, and
+# a passing range prints no REJECTED: the first try is a note.
+rm -f "${root}/log"
+git checkout -q -b build_retry "${base}"
+change "fix with test and target" sh -c 'sed -i "s/return 1/return 2/" lib.py
+  echo "    self.assertTrue(value() == 2)" >>lib_test.py
+  echo "# the target" >BUILD.bazel'
+touch "${root}/stub_build_refused"
+status=0
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) || status=$?
+rm "${root}/stub_build_refused"
+((status == 0)) && [[ ${out} == *PASSED* ]] \
+  || fail "the split without its BUILD files did not pass: ${out}"
+[[ $(grep -c '^first-files' "${root}/log") == 2 ]] \
+  || fail "no retry without the BUILD files: $(cat "${root}/log")"
+[[ ${out} != *REJECTED* ]] || fail "a passing range printed REJECTED: ${out}"
 
 # A merge in the range, and a tip that does not descend from the base.
 git checkout -q -b side "${base}"
@@ -324,6 +380,7 @@ for arg; do
   case \${arg} in
     --non_test_files) exec "${tools}/test_first_tool" "\$@" ;;
     --test_graph=*) graph=\$(cat "\${arg#*=}") ;;
+    --last_test_graph=*) cat "\${arg#*=}" >>"${root}/lastmarks" ;;
   esac
 done
 echo "\${mark} \${graph}" >>"${root}/marks"
@@ -346,6 +403,10 @@ want="base none"$'\n'"base graph at $(git rev-parse HEAD^)"
 [[ $(cat "${root}/marks") == "${want}" ]] \
   || fail "a judged run used a rebuilt tool or BASE's graph:" \
     "$(<"${root}/marks")"
+# Each judged run gets the graph of its commit too, for the tests of its code.
+want="graph at $(git rev-parse HEAD^)"$'\n'"graph at $(git rev-parse HEAD)"
+[[ $(cat "${root}/lastmarks") == "${want}" ]] \
+  || fail "a judged run lacked its commit's graph: $(<"${root}/lastmarks")"
 
 # The hook: nothing is guarded until the checkout opts in.
 git checkout -q --detach
@@ -394,8 +455,7 @@ cmp -s "${copy}" tools/githooks/reference-transaction \
 git checkout -q -b noreexec main
 change "a gate that judges itself" sh -c \
   "sed -i '/^# BASE.s gate judges/,/^fi\$/d' tools/history_gate.sh
-  sed -i 's/^if ((\${#reasons\\[@\\]} > 0)); then\$/reasons=()\\n&/' \
-    tools/history_gate.sh"
+  sed -i 's/^refuse() {.*}\$/refuse() { :; }/' tools/history_gate.sh"
 ! grep -q HISTORY_GATE_AT_BASE tools/history_gate.sh || fail "the re-run"
 change "change behaviour" sed -i 's/return 1/return 2/' lib.py
 main_at=$(git rev-parse main)

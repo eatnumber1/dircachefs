@@ -32,6 +32,7 @@ namespace dcfs::test_first {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::testing::Contains;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
@@ -229,6 +230,32 @@ TEST(RunToolTest, EachRequiredArgumentIsCheckedBeforeAnyCommandRuns) {
         ToolArgs{
             .first = "A", .last = "B", .test_graph = "g", .test_list = "l"}}) {
     SliceRunner runner;
+    ToolResult result = RunTool(args, runner);
+    EXPECT_EQ(result.exit_code, 2);
+    EXPECT_THAT(result.err, HasSubstr("usage: test_first_tool"));
+    EXPECT_THAT(runner.calls, IsEmpty());
+  }
+}
+
+TEST(RunToolTest, TheLastCommitsGraphFilesAreRead) {
+  SliceRunner runner;
+  ToolArgs args = Slice();
+  std::string directory = args.test_graph.substr(0, args.test_graph.rfind('/'));
+  args.last_test_graph = Touch("last_graph.xml", directory);
+  args.last_test_list = Touch("last_list.txt", directory);
+  ToolResult result = RunTool(args, runner);
+  EXPECT_EQ(result.exit_code, 0) << result.err;
+  EXPECT_THAT(runner.calls,
+              Contains(absl::StrCat("cat ", args.last_test_graph)));
+  EXPECT_THAT(runner.calls,
+              Contains(absl::StrCat("cat ", args.last_test_list)));
+}
+
+TEST(RunToolTest, OneOfTheLastCommitsGraphFilesAloneIsAUsageError) {
+  for (bool graph : {true, false}) {
+    SliceRunner runner;
+    ToolArgs args = Slice();
+    (graph ? args.last_test_graph : args.last_test_list) = args.test_graph;
     ToolResult result = RunTool(args, runner);
     EXPECT_EQ(result.exit_code, 2);
     EXPECT_THAT(result.err, HasSubstr("usage: test_first_tool"));

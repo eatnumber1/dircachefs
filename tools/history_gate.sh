@@ -26,7 +26,8 @@
 #     old code and pass on the new). A commit with no test is judged with the
 #     tests-only commit right before it as the pair, if there is one, and is
 #     refused otherwise unless it carries `No-behaviour-change: REASON`.
-# Then, at TIP, the tree-wide checks (TREE_CHECKS) pass.
+# Then, at TIP, the tree-wide checks (TREE_CHECKS) pass. The first refusal
+# ends the gate: nothing after it is judged or run.
 #
 # It runs in the checkout it is started in (a lane, or CI's checkout): no new
 # clone or worktree (AGENTS.md), and that checkout's Bazel output base stays
@@ -184,7 +185,6 @@ if [[ -z ${tools} ]]; then
   done
 fi
 
-reasons=()
 # Runs one tool; exit 3 is its refusal, any other failure is no verdict.
 run_tool() {
   local name=$1 status=0
@@ -230,6 +230,17 @@ graph_at() {
   graph=(--test_graph="${dir}/test_graph" --test_list="${dir}/test_list")
 }
 
+# The test graph of a judged commit (test_first_tool's --last_test_graph and
+# --last_test_list), through which it finds the tests of the code the commit
+# changes, those the commit adds included; then the graph of PARENT (graph_at).
+last_graph=()
+graphs_at() {
+  local commit=$1 parent=$2
+  graph_at "${commit}"
+  last_graph=("${graph[@]/#--test_/--last_test_}")
+  graph_at "${parent}"
+}
+
 # A commit whose parent's tree carries the commit's own changes to `files`
 # (the rest of stdin), with the commit's message.
 commit_with() {
@@ -258,17 +269,17 @@ judge_split() {
   first=$(commit_with "${commit}" <<<"${tests}") || die "cannot split ${commit}"
   last=$(git log -1 --format=%B "${commit}" | git commit-tree \
     "${commit}^{tree}" -p "${first}") || die "cannot split ${commit}"
-  graph_at "$(git rev-parse "${commit}^")"
-  run_tool test_first_tool "${judge[@]}" "${graph[@]}" --first="${first}" \
-    --last="${last}"
+  graphs_at "${commit}" "$(git rev-parse "${commit}^")"
+  run_tool test_first_tool "${judge[@]}" "${graph[@]}" "${last_graph[@]}" \
+    --first="${first}" --last="${last}"
 }
 
 if ((${#commits[@]} > 0)); then
   first=${commits[0]}
   run_tool gated_files_tool --first="${first}" --last="${tip}" \
-    || reasons+=("gated_files_tool refused ${base}..${tip}")
+    || refuse "gated_files_tool refused ${base}..${tip}"
   run_tool weakens_tool --first="${first}" --last="${tip}" \
-    || reasons+=("weakens_tool refused ${base}..${tip}")
+    || refuse "weakens_tool refused ${base}..${tip}"
 fi
 
 previous_tests_only=""
@@ -289,29 +300,37 @@ for commit in "${commits[@]}"; do
     "${commit}") ]]; then
     echo "test first: ${short}: waived by its ${WAIVER}: trailer"
   elif [[ -n ${tests} ]]; then
-    if judge_split "${commit}" "${tests}"; then
-      continue
-    fi
+    untested="${short}: its tests do not fail before its change and pass after"
     # A BUILD file that changes a library beside the test refuses the split;
     # without the BUILD files, the tests of existing targets may still show
-    # the red.
+    # the red. Then the first try's verdict is not the commit's: it is printed
+    # as a note, so that a commit that passes prints no REJECTED.
     no_build=$(grep -v '\(^\|/\)BUILD\.bazel$' <<<"${tests}" || true)
-    if [[ -z ${no_build} || ${no_build} == "${tests}" ]] \
-      || ! judge_split "${commit}" "${no_build}"; then
-      reasons+=("${short}: its tests do not fail before its change and pass \
-after")
+    if [[ -z ${no_build} || ${no_build} == "${tests}" ]]; then
+      judge_split "${commit}" "${tests}" || refuse "${untested}"
+    elif judge_split "${commit}" "${tests}" >"${scratch}/first_try"; then
+      cat "${scratch}/first_try"
+    else
+      echo "test first: ${short}: note: not accepted with its BUILD files;" \
+        "judged again without them"
+      sed -e 's/^test-first: REJECTED$/test-first: not accepted/' \
+        -e 's/^/  note: /' "${scratch}/first_try"
+      judge_split "${commit}" "${no_build}" || refuse "${untested}"
     fi
+    echo "test first: ${short}: ACCEPTED"
   elif [[ -n ${pair_first} ]]; then
-    graph_at "$(git rev-parse "${pair_first}^")"
-    run_tool test_first_tool "${judge[@]}" "${graph[@]}" \
+    graphs_at "${commit}" "$(git rev-parse "${pair_first}^")"
+    run_tool test_first_tool "${judge[@]}" "${graph[@]}" "${last_graph[@]}" \
       --first="${pair_first}" \
       --last="${commit}" \
-      || reasons+=("${short}: the tests of ${pair_first:0:12} before it do \
-not fail before it and pass after")
+      || refuse "${short}: the tests of ${pair_first:0:12} before it do not" \
+        "fail before it and pass after"
+    echo "test first: ${short}: ACCEPTED with ${pair_first:0:12}"
   else
     files=$(paste -sd' ' <<<"${behaviour}")
-    reasons+=("${short}: changes behaviour (${files}) with no test; add the \
-test that fails first, or a '${WAIVER}: REASON' trailer if it changes none")
+    refuse "${short}: changes behaviour (${files}) with no test; add the" \
+      "test that fails first, or a '${WAIVER}: REASON' trailer if it changes" \
+      "none"
   fi
 done
 
@@ -334,17 +353,11 @@ case ${status} in
     mapfile -t failed < <(sed -En \
       's#^(//[^ ]+) +(FAILED|TIMEOUT)( .*)?$#\1#p' "${scratch}/tree.out")
     ((${#failed[@]} > 0)) || failed=("a test under //tools")
-    for target in "${failed[@]}"; do
-      reasons+=("${target} fails at ${tip:0:12}")
-    done
+    refuse "${failed[0]} fails at ${tip:0:12}"
     ;;
   *) die "//tools/... gave no verdict at ${tip:0:12} (bazel exit ${status})" ;;
 esac
 
-if ((${#reasons[@]} > 0)); then
-  printf 'history gate: REFUSED: %s\n' "${reasons[@]}" >&2
-  exit 1
-fi
 if [[ -n ${HISTORY_GATE_TOOLS:-} ]]; then
   echo "history gate: PASSED ${base}..${tip} (HISTORY_GATE_TOOLS: not recorded)"
   exit 0

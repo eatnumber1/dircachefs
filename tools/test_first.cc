@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/test_first.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <iterator>
@@ -164,15 +165,11 @@ struct Changes {
       build_packages;  // packages whose BUILD.bazel changed
 };
 
-absl::StatusOr<std::vector<Change>> ChangedFiles(CommandRunner &runner,
-                                                 const std::string &commit) {
-  ASSIGN_OR_RETURN(
-      std::string text,
-      Capture(runner, {"git", "diff-tree", "--no-commit-id", "--name-status",
-                       "-r", "--no-renames", "--root", commit}));
+// The lines of `git diff-tree --name-status` or `git diff --name-status`.
+absl::StatusOr<std::vector<Change>> ParseChanges(std::string_view text) {
   std::vector<Change> changes;
   for (std::string_view line : absl::StrSplit(text, '\n', absl::SkipEmpty())) {
-    const size_t tab = line.find('\t');
+    size_t tab = line.find('\t');
     if (tab != 1) {
       return InternalErrorBuilder()
              << "unreadable line of git diff-tree: " << line;
@@ -180,6 +177,15 @@ absl::StatusOr<std::vector<Change>> ChangedFiles(CommandRunner &runner,
     changes.push_back({.status = line[0], .path = std::string(line.substr(2))});
   }
   return changes;
+}
+
+absl::StatusOr<std::vector<Change>> ChangedFiles(CommandRunner &runner,
+                                                 const std::string &commit) {
+  ASSIGN_OR_RETURN(
+      std::string text,
+      Capture(runner, {"git", "diff-tree", "--no-commit-id", "--name-status",
+                       "-r", "--no-renames", "--root", commit}));
+  return ParseChanges(text);
 }
 
 // The Bazel label of `path` in `commit`: the package is the nearest directory
@@ -1540,11 +1546,160 @@ bool DropSkippedOwners(const Changes &changes, const BuildChanges &build,
   return !report.reasons.empty();
 }
 
+// The tests the slice adds or changes, in the order of `owners.all`: those
+// whose own source it changes, the new ones, and, for a Starlark test file,
+// the targets its statements add or change. The other owners read a file the
+// slice changes but are not its own: a test of its own fails at the first
+// commit or the slice is refused, so they would show nothing there, and they
+// run once, at the last commit.
+std::vector<std::string> OwnTargets(const Changes &changes,
+                                    const Owners &owners,
+                                    const BuildChanges &build) {
+  std::vector<std::string> own = owners.own;
+  own.insert(own.end(), owners.added.begin(), owners.added.end());
+  if (!changes.starlark_files.empty()) {
+    absl::c_move(SliceTargets(changes, owners, build), std::back_inserter(own));
+  }
+  std::vector<std::string> targets;
+  for (const std::string &target : owners.all) {
+    if (absl::c_linear_search(own, target)) targets.push_back(target);
+  }
+  return targets;
+}
+
+// The graphs of the tests at the first commit (main's, as the tool was given
+// it) and at the last.
+struct Graphs {
+  const TestGraph &first;
+  const TestGraph &last;
+};
+
+// A file the commits after the first change (the code), by its label: one
+// they delete is read at the first commit, the rest at the last.
+struct CodeFile {
+  std::string label;
+  bool deleted = false;
+};
+
+// The files of the code; a file in no package has no label, and is left out.
+absl::StatusOr<std::vector<CodeFile>> FilesOfTheCode(CommandRunner &runner,
+                                                     const Report &report) {
+  ASSIGN_OR_RETURN(
+      std::string text,
+      Capture(runner, {"git", "diff", "--name-status", "--no-renames",
+                       report.first, report.last}));
+  ASSIGN_OR_RETURN(std::vector<Change> changed, ParseChanges(text));
+  std::vector<CodeFile> files;
+  for (const Change &change : changed) {
+    bool deleted = change.status == 'D';
+    absl::StatusOr<std::string> label =
+        LabelOf(runner, deleted ? report.first : report.last, change.path);
+    if (absl::IsInvalidArgument(label.status())) continue;
+    if (!label.ok()) return label.status();
+    files.push_back({.label = *std::move(label), .deleted = deleted});
+  }
+  return files;
+}
+
+// The labels of the `files` that are deleted, or of those that are not.
+std::vector<std::string> LabelsOf(const std::vector<CodeFile> &files,
+                                  bool deleted) {
+  std::vector<std::string> labels;
+  for (const CodeFile &file : files) {
+    if (file.deleted == deleted) labels.push_back(file.label);
+  }
+  return labels;
+}
+
+// The tests of the code that exist at the first commit, from its graph.
+absl::StatusOr<std::vector<std::string>> TestsOfTheCodeAtFirst(
+    CommandRunner &runner, const TestGraph &graph, const Report &report) {
+  ASSIGN_OR_RETURN(std::vector<CodeFile> files, FilesOfTheCode(runner, report));
+  std::vector<std::string> labels = LabelsOf(files, false);
+  absl::c_move(LabelsOf(files, true), std::back_inserter(labels));
+  return graph.TestsReading(labels);
+}
+
+// The tests of the code at the last commit: from its graph, which has the
+// tests and dependencies the code adds; for a deleted file, which that graph
+// lacks, its readers at the first commit that the last still has.
+absl::StatusOr<std::vector<std::string>> TestsOfTheCodeAtLast(
+    CommandRunner &runner, const Graphs &graphs, const Report &report) {
+  ASSIGN_OR_RETURN(std::vector<CodeFile> files, FilesOfTheCode(runner, report));
+  std::vector<std::string> tests =
+      graphs.last.TestsReading(LabelsOf(files, false));
+  for (std::string &test : graphs.first.TestsReading(LabelsOf(files, true))) {
+    // A test reads itself: it is still a test at the last commit.
+    if (!graphs.last.TestsReading({test}).empty() &&
+        !absl::c_linear_search(tests, test)) {
+      tests.push_back(std::move(test));
+    }
+  }
+  absl::c_sort(tests);
+  return tests;
+}
+
+// Adds what `more` found to `stage`, at the same commit.
+void Merge(Stage &stage, Stage more) {
+  stage.outcome = std::max(stage.outcome, more.outcome);
+  for (auto [to, from] : {std::pair(&stage.failing, &more.failing),
+                          std::pair(&stage.passed, &more.passed),
+                          std::pair(&stage.failed, &more.failed),
+                          std::pair(&stage.skipped, &more.skipped),
+                          std::pair(&stage.errors, &more.errors)}) {
+    for (std::string &line : *from) {
+      if (!absl::c_linear_search(*to, line)) to->push_back(std::move(line));
+    }
+  }
+}
+
+// When a slice with no test of its own finds no failure at the first commit,
+// the tests of the code it changes run there too (`report.fallback`), and then
+// at the last commit: a test that fails on main and that the slice's code
+// fixes has only its failure before the fix to show.
+absl::Status RunFallback(CommandRunner &runner, const TestGraph &graph,
+                         const Options &options, Report &report) {
+  ASSIGN_OR_RETURN(std::vector<std::string> code,
+                   TestsOfTheCodeAtFirst(runner, graph, report));
+  for (std::string &test : code) {
+    if (!absl::c_linear_search(report.targets, test)) {
+      report.fallback.push_back(std::move(test));
+    }
+  }
+  if (report.fallback.empty()) return absl::OkStatus();
+  ASSIGN_OR_RETURN(Stage more,
+                   Test(runner, report.first, options, report.fallback));
+  Merge(report.at_first, std::move(more));
+  report.targets.insert(report.targets.end(), report.fallback.begin(),
+                        report.fallback.end());
+  absl::c_sort(report.targets);
+  return absl::OkStatus();
+}
+
+// Adds the tests of the code to the targets of the last commit: a change of
+// the code must not break a test that reads it, though the slice's test files
+// are not among that test's inputs. They run there only, once.
+absl::Status AddTestsOfTheCode(CommandRunner &runner, const Graphs &graphs,
+                               Report &report) {
+  ASSIGN_OR_RETURN(std::vector<std::string> code,
+                   TestsOfTheCodeAtLast(runner, graphs, report));
+  for (std::string &test : code) {
+    if (!absl::c_linear_search(report.targets, test)) {
+      report.targets.push_back(std::move(test));
+    }
+  }
+  absl::c_sort(report.targets);
+  return absl::OkStatus();
+}
+
 // Runs the tests at both commits of the slice, detached from the branch; the
-// report is filled in as far as it got.
-absl::Status RunStages(CommandRunner &runner, const TestGraph &graph,
+// report is filled in as far as it got. The first runs the slice's own tests;
+// the last runs every test that reads a file of the slice, test or code. A
+// slice refused at the first commit is not tested at the last.
+absl::Status RunStages(CommandRunner &runner, const Graphs &graphs,
                        const Options &options, const Changes &changes,
                        Report &report) {
+  const TestGraph &graph = graphs.first;
   RETURN_IF_ERROR(Detach(runner, report.first));
   ASSIGN_OR_RETURN(
       BuildChanges build,
@@ -1560,8 +1715,14 @@ absl::Status RunStages(CommandRunner &runner, const TestGraph &graph,
         "no test target owns the test files of the first commit");
     return absl::OkStatus();
   }
-  ASSIGN_OR_RETURN(report.at_first,
-                   Test(runner, report.first, options, report.targets));
+  std::vector<std::string> own = OwnTargets(changes, owners, build);
+  ASSIGN_OR_RETURN(report.at_first, Test(runner, report.first, options,
+                                         own.empty() ? report.targets : own));
+  if (own.empty() && report.at_first.outcome == Outcome::kPassed) {
+    RETURN_IF_ERROR(RunFallback(runner, graph, options, report));
+  }
+  // What ran at the first commit, whose skip at the last is a refusal.
+  std::vector<std::string> ran_first = own.empty() ? report.targets : own;
   if (report.at_first.outcome == Outcome::kBuildFailed) {
     ASSIGN_OR_RETURN(build.toplevel,
                      Capture(runner, {"git", "rev-parse", "--show-toplevel"}));
@@ -1573,6 +1734,8 @@ absl::Status RunStages(CommandRunner &runner, const TestGraph &graph,
   if (report.at_first.errors.size() > kErrorsQuoted) {
     report.at_first.errors.resize(kErrorsQuoted);
   }
+  if (!report.reasons.empty()) return absl::OkStatus();
+  RETURN_IF_ERROR(AddTestsOfTheCode(runner, graphs, report));
   RETURN_IF_ERROR(Detach(runner, report.last));
   ASSIGN_OR_RETURN(report.at_last,
                    Test(runner, report.last, options, report.targets));
@@ -1580,9 +1743,12 @@ absl::Status RunStages(CommandRunner &runner, const TestGraph &graph,
     report.reasons.emplace_back(
         "the tests still fail at the last commit (they must pass there)");
   }
-  // A skip never counts as a pass: the owner may have turned incompatible
-  // inside the slice.
+  // A skip never counts as a pass for a test that ran at the first commit: it
+  // may have turned incompatible inside the slice. One that first runs here (a
+  // reader that is not the slice's own, or a test of the code) is dropped, as
+  // a skip at the first commit drops it (DropSkippedOwners).
   for (const std::string &target : report.at_last.skipped) {
+    if (!absl::c_linear_search(ran_first, target)) continue;
     report.reasons.push_back(absl::StrCat(
         target,
         " was skipped as incompatible with the configuration at the last "
@@ -2263,8 +2429,15 @@ absl::StatusOr<Report> Check(CommandRunner &runner, const Options &options) {
 
   ASSIGN_OR_RETURN(TestGraph graph,
                    TestGraph::Parse(options.test_graph, options.test_list));
+  std::optional<TestGraph> last_graph;
+  if (!options.last_test_graph.empty() || !options.last_test_list.empty()) {
+    ASSIGN_OR_RETURN(last_graph, TestGraph::Parse(options.last_test_graph,
+                                                  options.last_test_list));
+  }
   ASSIGN_OR_RETURN(std::string branch, CurrentBranch(runner));
-  absl::Status ran = RunStages(runner, graph, options, changes, report);
+  absl::Status ran = RunStages(
+      runner, {.first = graph, .last = last_graph ? *last_graph : graph},
+      options, changes, report);
   const absl::Status restored =
       Capture(runner, {"git", "checkout", "-q", branch}).status();
   if (!ran.ok()) {
@@ -2283,6 +2456,12 @@ std::string FormatReport(const Report &report) {
   if (!report.targets.empty()) {
     absl::StrAppend(&text, "targets: ", absl::StrJoin(report.targets, ", "),
                     "\n");
+  }
+  if (!report.fallback.empty()) {
+    absl::StrAppend(&text,
+                    "note: no test failed at the first commit, so the tests "
+                    "of the code the slice changes ran there too: ",
+                    absl::StrJoin(report.fallback, ", "), "\n");
   }
   AppendStage(text, "first", report.at_first);
   AppendStage(text, "last", report.at_last);
