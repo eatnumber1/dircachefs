@@ -4685,6 +4685,29 @@ def agents_md_links(root, tracked=None):
     return problems
 
 
+def rule_indexes_stale(root):
+    """Every file tools/rules_gen.py writes (the guide pages, the indexes and
+    the table of checked rules) is what it writes now, so a paragraph typed
+    into one by hand is reported, and so is a rule file or slice template
+    that does not parse (nothing can be generated from it)."""
+    parse = rules_gen.read_rules(root)[1] + rules_gen.read_slices(root)[1]
+    if parse:
+        return [
+            problem(message.partition(": ")[0],
+                    message.partition(": ")[2] or message,
+                    "fix the front matter or the template text",
+                    "docs/rules/style/markdown-style.md")
+            for message in parse
+        ]
+    return [
+        problem(path, reason,
+                "move the text to its rule file, then run `%s`" %
+                rules_gen.WRITE_COMMAND,
+                "docs/rules/style/markdown-style.md")
+        for path, reason in rules_gen.stale(root)
+    ]
+
+
 # Every rule, once: `all_problems` runs them, `//tools:repo_shape_test`
 # asserts each is clean and the command line (`python3 -I
 # tools/repo_shape.py`) prints their problems, so the three cannot differ
@@ -4700,7 +4723,7 @@ CHECKS = (
     ascii_only, kernel_citation_form, explicit_test_tier, repo_line_citations,
     xfstests_slow_shards, gate_trace_timeout, ltp_overlay,
     formal_model_registry, bazel_through_the_gate, one_copy_of_each_library,
-    python_frozen, agents_md_links, waiting_loops)
+    python_frozen, agents_md_links, waiting_loops, rule_indexes_stale)
 
 
 def all_problems(root):
