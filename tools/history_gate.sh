@@ -46,12 +46,17 @@ set -euo pipefail
 
 readonly DOCS_RE='(\.md$|^docs/)'
 readonly WAIVER=No-behaviour-change
-# The tests that read the whole tree, which test_first_tool runs only for a
-# commit whose files they depend on: a docs or tools commit can break them.
-readonly TREE_CHECKS=(//tools:repo_shape_test //tools:format_test
-  //tools:style_checks_test //tools:repo_shape_self_check_test
-  //tools:gpl_link_test //tools:google_stubs_current_test
-  //tools:test_scope_test //tools:totw_citations_test)
+# The tree-wide checks: test_first_tool runs a test only for a commit whose
+# files it depends on, and a docs or tools commit can break a test that reads
+# the whole tree. All of //tools, with no size filter, and the checks that read
+# the tree named, so they run even if TIP tags them manual. Not the PyPI lock
+# check: its unpinned numpy moves with PyPI, not with the range.
+readonly TREE_CHECKS=(--config=remote -- //tools/...
+  -//tools/embeddings:requirements.test //tools:repo_shape_test
+  //tools:format_test //tools:style_checks_test
+  //tools:repo_shape_self_check_test //tools:gpl_link_test
+  //tools:google_stubs_current_test //tools:test_scope_test
+  //tools:totw_citations_test //tools:raw_syscalls_test)
 
 die() { echo "history gate: $*" >&2; exit 2; }
 # The split commits are never on a branch: who made them does not matter, and
@@ -310,25 +315,31 @@ test that fails first, or a '${WAIVER}: REASON' trailer if it changes none")
   fi
 done
 
-# The tree-wide checks at TIP, one Bazel run each so that a refusal names its
-# target, through BASE's Bazel gate. Bazel exits 3 when the build passed and
-# a test failed (https://bazel.build/run/scripts#exit-codes); else no verdict.
+# The tree-wide checks at TIP, in one Bazel run through BASE's Bazel gate.
+# Bazel exits 3 when the build passed and a test failed
+# (https://bazel.build/run/scripts#exit-codes), and names each failed test in
+# its summary, `//x:y   FAILED in 1.2s`; any other failure is no verdict.
 git checkout -q --detach "${tip}" || die "cannot check out ${tip}"
 # A judged run's leftovers would be read in place of TIP's tree.
 [[ -z $(git status --porcelain) ]] \
   || die "the checkout ${wt} is not clean at ${tip:0:12}"
 [[ -f ${scratch}/agents/bazel_gate.py ]] \
   || die "${base} has no Bazel gate to run the tree-wide checks with"
-for target in "${TREE_CHECKS[@]}"; do
-  status=0
-  python3 -I "${scratch}/agents/bazel_gate.py" bazel test --config=remote \
-    "${target}" >&2 || status=$?
-  case ${status} in
-    0) ;;
-    3) reasons+=("${target} fails at ${tip:0:12}") ;;
-    *) die "${target} gave no verdict at ${tip:0:12} (bazel exit ${status})" ;;
-  esac
-done
+status=0
+python3 -I "${scratch}/agents/bazel_gate.py" bazel test "${TREE_CHECKS[@]}" \
+  2>&1 | tee "${scratch}/tree.out" >&2 || status=${PIPESTATUS[0]}
+case ${status} in
+  0) ;;
+  3)
+    mapfile -t failed < <(sed -En \
+      's#^(//[^ ]+) +(FAILED|TIMEOUT)( .*)?$#\1#p' "${scratch}/tree.out")
+    ((${#failed[@]} > 0)) || failed=("a test under //tools")
+    for target in "${failed[@]}"; do
+      reasons+=("${target} fails at ${tip:0:12}")
+    done
+    ;;
+  *) die "//tools/... gave no verdict at ${tip:0:12} (bazel exit ${status})" ;;
+esac
 
 if ((${#reasons[@]} > 0)); then
   printf 'history gate: REFUSED: %s\n' "${reasons[@]}" >&2

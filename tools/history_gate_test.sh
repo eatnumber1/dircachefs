@@ -47,8 +47,9 @@ printf 'def value():\n    return 1\n' >lib.py
 printf 'def test_value(self):\n    self.assertEqual(value(), 1)\n' >lib_test.py
 echo docs >README.md
 # BASE's Bazel gate, through which the gate runs the tree-wide checks at TIP:
-# a fake that logs the commit, tree and Bazel wrapper it ran with, and fails
-# the target TREE_FAIL with exit TREE_STATUS (3, Bazel's tests failed).
+# a fake that logs the commit, tree, Bazel wrapper and arguments it ran with
+# and exits TREE_STATUS (3: Bazel's tests failed), printing Bazel's summary
+# line for the target TREE_FAIL with the verdict TREE_VERDICT (FAILED).
 mkdir -p tools/agents
 cat >tools/agents/bazel_gate.py <<'PY'
 import os, subprocess, sys
@@ -61,8 +62,10 @@ with open(os.environ["TREE_LOG"], "a") as log:
     log.write("%s %s %s %s\n" % (
         git("rev-parse", "HEAD"), git("rev-parse", "HEAD^{tree}"),
         os.environ.get("BAZELISK_SKIP_WRAPPER"), " ".join(sys.argv[3:])))
-if os.environ.get("TREE_FAIL") in sys.argv:
-    sys.exit(int(os.environ.get("TREE_STATUS", "3")))
+if os.environ.get("TREE_FAIL"):
+    print("%-60s %s in 0.1s" % (os.environ["TREE_FAIL"],
+          os.environ.get("TREE_VERDICT", "FAILED")), file=sys.stderr)
+sys.exit(int(os.environ.get("TREE_STATUS", "0")))
 PY
 export TREE_LOG="${root}/tree_log"
 git add -A
@@ -140,22 +143,28 @@ change "a rename" sed -i 's/value/the_value/g' lib.py
 git commit -q --amend -m "a rename" -m "No-behaviour-change: a rename only"
 rm -f "${TREE_LOG}"
 passes
-# The tree-wide checks ran at TIP, on TIP's tree, through BASE's Bazel gate
-# with no tools/bazel wrapper, on BuildBuddy.
-tip_at="$(git rev-parse HEAD) $(git rev-parse 'HEAD^{tree}') 1 --config=remote"
-want=""
-for target in format_test google_stubs_current_test gpl_link_test \
-  repo_shape_self_check_test repo_shape_test style_checks_test \
-  test_scope_test totw_citations_test; do
-  want+="${tip_at} //tools:${target}"$'\n'
+# The tree-wide checks ran once, all of //tools but the PyPI lock check and
+# the named checks whatever TIP tags them, at TIP, on TIP's tree, through
+# BASE's Bazel gate with no tools/bazel wrapper, on BuildBuddy.
+want="$(git rev-parse HEAD) $(git rev-parse 'HEAD^{tree}') 1"
+want+=" --config=remote -- //tools/... -//tools/embeddings:requirements.test"
+for target in repo_shape_test format_test style_checks_test \
+  repo_shape_self_check_test gpl_link_test google_stubs_current_test \
+  test_scope_test totw_citations_test raw_syscalls_test; do
+  want+=" //tools:${target}"
 done
-[[ $(sort "${TREE_LOG}") == "${want%$'\n'}" ]] \
-  || fail "the tree checks did not each run once at TIP: $(cat "${TREE_LOG}")"
-# A failing tree check refuses the range, naming it; any other Bazel failure
-# is no verdict; HEAD is put back either way (expect).
-TREE_FAIL=//tools:format_test expect 1 "//tools:format_test" "${base}" HEAD
-TREE_FAIL=//tools:format_test TREE_STATUS=1 expect 2 "no verdict" \
+[[ $(cat "${TREE_LOG}") == "${want}" ]] \
+  || fail "the tree checks did not run once at TIP: $(cat "${TREE_LOG}")"
+# A failed or timed-out test refuses the range, naming it from Bazel's
+# summary, or in general when no summary line names one; any other Bazel
+# failure, 4 (no test ran) too, is no verdict; HEAD is put back (expect).
+TREE_FAIL=//tools:x_test TREE_STATUS=3 expect 1 "//tools:x_test fails at" \
   "${base}" HEAD
+TREE_FAIL=//tools:y_test TREE_VERDICT=TIMEOUT TREE_STATUS=3 \
+  expect 1 "//tools:y_test fails at" "${base}" HEAD
+TREE_STATUS=3 expect 1 "a test under //tools fails at" "${base}" HEAD
+TREE_STATUS=1 expect 2 "no verdict" "${base}" HEAD
+TREE_STATUS=4 expect 2 "no verdict" "${base}" HEAD
 # The gate runs in this checkout and makes no worktree; with tools it did not
 # build it refuses to record a pass anywhere.
 [[ $(git worktree list | wc -l) == 1 ]] \
