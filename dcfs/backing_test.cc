@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <linux/magic.h>
 #include <linux/stat.h>
+#include <sched.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
@@ -27,11 +28,13 @@
 #include "absl/algorithm/container.h"
 #include "absl/base/log_severity.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/functional/function_ref.h"
 #include "absl/log/scoped_mock_log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
@@ -51,6 +54,7 @@
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/backing_fixture.h"
 #include "dcfs/testonly/files.h"
@@ -1734,6 +1738,78 @@ TEST(ProcDirTest, OpenRefusesAProcThatIsNotProcfs) {
   g_fake_f_type.reset();
   EXPECT_THAT(opened, StatusIs(absl::StatusCode::kFailedPrecondition,
                                HasSubstr("/proc is not procfs")));
+}
+
+// How a child that ran ProcDir::Open exits (RefusalExit): 0 for the refusal
+// Open owes, or what else it got.
+constexpr int kRefused = 0;
+constexpr int kOpened = 1;
+constexpr int kOtherCode = 2;
+constexpr int kOtherMessage = 3;
+constexpr int kSetupFailed = 4;
+
+// kRefused if `opened` is FAILED_PRECONDITION naming `path` and the errno
+// `error` (by name: the payload ErrnoToStatus gives a status, which the
+// refusal's message keeps); otherwise what it is instead.
+int RefusalExit(const absl::StatusOr<ProcDir> &opened, std::string_view path,
+                int error) {
+  if (opened.ok()) return kOpened;
+  if (!absl::IsFailedPrecondition(opened.status())) return kOtherCode;
+  std::string whole = absl::StrCat(opened.status());
+  if (!absl::StrContains(whole, path) ||
+      !absl::StrContains(whole, ErrnoToErrorName(error))) {
+    return kOtherMessage;
+  }
+  return kRefused;
+}
+
+// The wait status of a child that runs `in_child` and exits with what it
+// returns.
+absl::StatusOr<int> WaitStatusOfChild(absl::FunctionRef<int()> in_child) {
+  ASSIGN_OR_RETURN(pid_t child, syscalls::fork());
+  if (child == 0) syscalls::_exit(in_child());
+  int wait_status = -1;
+  RETURN_IF_ERROR(syscalls::waitpid(child, &wait_status, 0).status());
+  return wait_status;
+}
+
+// A daemon with no descriptor left (here a descriptor limit of 0, so that
+// the open of /proc fails with EMFILE) refuses to start, the errno kept.
+TEST(ProcDirTest, OpenRefusesAProcItCannotOpen) {
+  EXPECT_THAT(
+      WaitStatusOfChild([] {
+        if (!syscalls::setrlimit(RLIMIT_NOFILE, {.rlim_cur = 0, .rlim_max = 0})
+                 .ok()) {
+          return kSetupFailed;
+        }
+        return RefusalExit(ProcDir::Open(), "/proc", EMFILE);
+      }),
+      IsOkAndHolds(kRefused));
+}
+
+// A /proc of a pid namespace the daemon has no pid in has no self for it
+// (fs/proc/self.c:proc_self_get_link (Linux v7.3-rc7)): dcfs could not tell a
+// caller's user namespace from its own, and refuses to start. The child
+// mounts the procfs of a pid namespace of its own over /proc, in a mount
+// namespace of its own, from that namespace's first process; the mount
+// outlives it.
+TEST(ProcDirTest, OpenRefusesAProcWithoutItsOwnUserNamespace) {
+  EXPECT_THAT(
+      WaitStatusOfChild([] {
+        if (!syscalls::unshare(CLONE_NEWPID | CLONE_NEWNS).ok() ||
+            !backing::Mount(nullptr, "/", nullptr, MS_REC | MS_PRIVATE, nullptr)
+                 .ok()) {
+          return kSetupFailed;
+        }
+        absl::StatusOr<int> mounted = WaitStatusOfChild([] {
+          return backing::Mount("proc", "/proc", "proc", 0, nullptr).ok()
+                     ? 0
+                     : kSetupFailed;
+        });
+        if (!mounted.ok() || *mounted != 0) return kSetupFailed;
+        return RefusalExit(ProcDir::Open(), "/proc/self/ns/user", ENOENT);
+      }),
+      IsOkAndHolds(kRefused));
 }
 
 // This process, as an opened ProcDir reads it: the test runs as root in the
