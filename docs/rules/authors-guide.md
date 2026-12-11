@@ -472,7 +472,6 @@ text on one page is [docs/style.md](/docs/style.md).
 - [No direct test run](/docs/rules/process/no-direct-test-run.md)
 - [Kill only your own processes](/docs/rules/process/kill-only-your-own.md)
 - [Quiet output](/docs/rules/process/quiet-output.md)
-- [Edit tool not scripts](/docs/rules/process/edit-tool-not-scripts.md)
 - [Pronouns](/docs/rules/process/russ-pronouns.md)
 
 ## Tests exercise the production path (russ, 2026-10-29)

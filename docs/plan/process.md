@@ -1475,30 +1475,6 @@ puts the rule's one sentence (`RULE_SUMMARY`) in every worker prompt.
   - Never pipe Bazel through `tail` or `head` in an `&&` chain
     ([`rule-no-pipe-bazel`](/docs/rules/process/no-pipe-bazel.md)).
   - A subagent returns a summary, not raw output.
-- **File changes go through the harness's own file-edit tool, not a script**
-  (russ, 2026-10-09: "In the future, can you use your edit tool rather than a
-  python script to edit files? It's prettier and easier for me to review in
-  the Claude webui."). In Main's reading (2026-11-19, row F1142) it holds for
-  every agent that changes files, the orchestrator, a coordinator or a worker,
-  since russ's words name no role; so it holds in any harness, whose own
-  file-edit tools are Claude Code's Edit and Write and OpenCode's tools under
-  its `edit` permission (`.opencode/opencode.jsonc`). Every file an agent
-  changes itself (code, rules, plan bookkeeping, memory notes) is changed by an
-  edit-tool call; Bash is for commands (git, gh, bazel, grep).
-  (Orchestrator's reading: this overrides any harness hint to prefer Bash for
-  edits.) In Main's reading (2026-11-19, row F1142), since the rule exists so
-  that text an agent writes is reviewable as a diff: a command's own computed
-  output is not an edit, whether a generator that writes files, such as
-  `//tools:rules_gen`, or a run's output redirected or `tee`'d to a capture or a
-  log. Text the agent authors stays an edit even when a shell writes it: a
-  heredoc or `echo` or `printf` redirected into a file, `sed -i`, or a script
-  that rewrites a source file goes through the edit tool.
-
-  Why the reach widened (Main's account, row F1142): on 2026-11-19 a worker
-  rewrote `tools/agents/gate_queue.py` with a Python heredoc, text it authored,
-  which a shell wrote, against russ's request. The rule then read as the
-  orchestrator's alone, and the rewrite stopped a lane. The rules foreman
-  reported editing rule files the same way.
 - **russ's pronouns are he/him** (russ, 2026-11-20: "My pronouns are
   he/him"). "He", "him" and "his" for russ are his stated pronouns, so a
   reviewer does not flag them as a guess.

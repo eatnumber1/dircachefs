@@ -179,10 +179,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   the Bazel gate, so the machine-wide limit on concurrent Bazel runs holds
   (russ, 2026-10-31: "Ok to your rule", relayed by Main).
   [process](/docs/rules/process/every-bazel-client-through-the-gate.md)
-- Every agent's file changes, a worker's included, go through the harness's own
-  file-edit tool, not a script (russ, 2026-10-09; the reach to every author is
-  Main's reading, row F1142).
-  [process](/docs/rules/process/edit-tool-not-scripts.md)
 - russ's pronouns are he/him (russ, 2026-11-20: "My pronouns are he/him"); "he"
   for russ is stated, not guessed; and a pronoun guessed from a name is not a
   finding (russ, 2026-11-27: "Pronouns guessed from names are acceptable.").

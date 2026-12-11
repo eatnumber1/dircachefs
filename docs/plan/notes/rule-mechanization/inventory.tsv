@@ -269,7 +269,6 @@ docs/rules/process/doc-only-verdicts.md	moot	-	-	-	Review verdict carry rules.
 docs/rules/process/docs-are-code.md	moot	-	-	-	Docs merge-gate and review history; docs still pass repo_shape long_lines, markdown_form, first_person_in_docs, ascii_only.
 docs/rules/process/dont-modify-linux.md	partial	.claude/settings.json deny Edit(~/Sources/linux/**), Edit(~/Sources/libfuse/**)	Add Edit deny for ~/Sources/fuse-generation-qemu, and a bash_guard rule refusing writes (redirects, sed -i, git commit/checkout/reset) under those three trees	med	Protects the machine and shared kernel tree; Bash writes and fuse-generation-qemu are unguarded.
 docs/rules/process/dont-start-unfinishable.md	moot	-	-	-	Quota-pool job sizing.
-docs/rules/process/edit-tool-not-scripts.md	checkable	-	bash_guard rule refusing heredoc/echo/printf redirection, tee or sed -i onto a tracked file of the repo	high	Agent tool usage for reviewability, low product value; generator output must be exempt, hence high FP.
 docs/rules/process/effort-per-dispatch.md	moot	-	-	-	Effort knob per dispatch.
 docs/rules/process/escalate-to-main.md	moot	-	-	-	Messaging to Main and tell.py. Keeps one safety clause: a refused command is never retried (stop-on-denial).
 docs/rules/process/every-bazel-client-through-the-gate.md	checked	repo_shape:bazel_through_the_gate	-	-	bazel_gate.py survives; check docstring cites parallelism-and-budget.md rather than this file.

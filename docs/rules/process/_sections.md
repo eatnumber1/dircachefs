@@ -141,7 +141,6 @@ What every agent that works a step does, wherever its brief is silent:
 <!-- rules: bazel-output-bases -->
 
 <!-- rules: quiet-output -->
-<!-- rules: edit-tool-not-scripts -->
 <!-- rules: russ-pronouns -->
 
 ## Tests exercise the production path (russ, 2026-10-29)
