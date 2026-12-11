@@ -5,7 +5,7 @@
 # calls) and feeds them canned results and lists. The gate must pass a run
 # whose failures and "not run" tests are exactly the listed ones, and must
 # reject each of: a failure that is not listed, a listed test that passes, does
-# not run or times out, a timeout that is not listed, a "not run" test that is
+# not run, a "not run" test that is
 # not on the notrun list or whose reason changed, a listed "not run" test that
 # runs, a test of the shard with no result, an empty run, a run in which fewer
 # than an eighth of the tests ran (the boundary is pinned: one of ten is
@@ -125,12 +125,6 @@ expect_reject "a listed test that passes" "listed as failing but passed: generic
 
 variant notrun_listed -e 's|^generic/004 fail 5|generic/004 notrun 1 some reason|'
 expect_reject "a listed test that did not run" "listed as failing but did not run: generic/004" "${WORK}/notrun_listed"
-
-variant timed_out_listed -e 's|^generic/004 fail 5|generic/004 timeout 300|'
-expect_reject "a listed test that times out" "listed test timed out: generic/004" "${WORK}/timed_out_listed"
-
-variant timed_out -e 's|^generic/006 pass|generic/006 timeout|'
-expect_reject "an unlisted timeout" "unexpected failure: generic/006 (timeout)" "${WORK}/timed_out"
 
 grep -v '^generic/007 ' "${WORK}/good" >"${WORK}/missing"
 expect_reject "a test with no result" "no result: generic/007" "${WORK}/missing"

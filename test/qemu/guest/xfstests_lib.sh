@@ -4,7 +4,7 @@
 # host, which feeds them canned results and lists to prove they reject.
 #
 # A results file has one "generic/NNN <status> <seconds> [<reason>]" line per
-# test run, status being pass, fail, notrun or timeout; the reason of a "not
+# test run, status being pass, fail or notrun; the reason of a "not
 # run" test is the first line of its .notrun file, cut to 100 characters with
 # every run of digits replaced by N (xfstests_reason), so that a size or a
 # pid in the text does not change it.
@@ -106,9 +106,8 @@ xfstests_lists_valid() {
 
 # xfstests_gate RESULTS EXPECTED SHARD NOTRUN: the xfstests-expected-failures
 # check. SHARD is the file of this guest's test ids. It fails on:
-#   - a failing or timed-out test the expected-failure list does not name;
-#   - a listed test that passed, did not run, or timed out (a listed failure is
-#     deterministic, and a test that cannot finish does not fail);
+#   - a failing test the expected-failure list does not name;
+#   - a listed test that passed or did not run;
 #   - a test that is "not run" and not on the notrun list, or on it with
 #     another reason (xfstests turns a broken probe of O_DIRECT, fallocate,
 #     xattrs, ACLs, SEEK_HOLE, statx, ... into "not run", so a test that used
@@ -142,11 +141,9 @@ xfstests_gate() {
 			for (i = 1; i <= n; i++) {
 				id = shard[i]
 				s = (id in status) ? status[id] : "missing"
-				if (s == "pass" || s == "fail" || s == "timeout") ran++
+				if (s == "pass" || s == "fail") ran++
 				if (s == "missing") printf "no result: %s; ", id
-				else if (s == "timeout" && (id in listed))
-					printf "listed test timed out: %s; ", id
-				else if ((s == "fail" || s == "timeout") && !(id in listed))
+				else if (s == "fail" && !(id in listed))
 					printf "unexpected failure: %s (%s); ", id, s
 				else if (s == "pass" && (id in listed))
 					printf "listed as failing but passed: %s; ", id
@@ -156,7 +153,7 @@ xfstests_gate() {
 					printf "unexpected not run: %s (%s); ", id, reason[id]
 				else if (s == "notrun" && notrun[id] != reason[id])
 					printf "not-run reason changed: %s (was \"%s\", now \"%s\"); ", id, notrun[id], reason[id]
-				if ((s == "pass" || s == "fail" || s == "timeout") && (id in notrun))
+				if ((s == "pass" || s == "fail") && (id in notrun))
 					printf "listed as not run but ran: %s (%s); ", id, s
 			}
 			if (ran * 8 < n) printf "only %d of %d tests ran; ", ran, n

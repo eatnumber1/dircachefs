@@ -1,4 +1,4 @@
-# Slow tests: unchanged 1500 s limit, same gate, excluded from the normal set.
+# Slow tests: same gate, excluded from the normal set.
 # Cost source: worst wall times across backings, 2026-10-23/25 slow serial logs.
 # Positions 1-20 descend by worst cost; 21-40 ascend. With K = ceil(count/2),
 # shard k pairs positions k and k+K; the xfs additions extend the light end.

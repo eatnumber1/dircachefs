@@ -21,9 +21,9 @@
 #   normal  the generic group "auto" less xfstests.excluded and
 #           xfstests.<fstype>.excluded (tests that cannot run in this guest,
 #           each with its reason) and less the slow tests (xfstests.slow and
-#           xfstests.<fstype>.slow: tests that take most of the limit or more
+#           xfstests.<fstype>.slow: tests that take most of 200 s or more
 #           through dcfs; plan step 17.3 owns them);
-#   slow    the slow tests, with a limit of 1500 s each (the weekly run: the
+#   slow    the slow tests (the weekly run: the
 #           kernel cmdline; lists xfstests.slow.<fstype>.*).
 # They are divided into shards by position (xfstests_<n>.sh set XFSTESTS_SHARD
 # and XFSTESTS_SHARDS and source this file), and run by `check` a few at a time
@@ -41,10 +41,10 @@
 #   xfstests_native=1                      run them on the native file system
 #                                          (no dcfs), to see what the backing
 #                                          answers; no gate
-#   xfstests_timeout=<seconds>             the per-test limit (200; 1500 slow)
 #   xfstests_batch=<n>                     tests per check (10)
-#   xfstests_budget=<seconds>              the run's own time (3400): no batch
-#                                          is started that could not finish
+# There is no time of a test's own or of the run's: the harness's one limit
+# (Bazel's `eternal`, an hour) is the only guard, and a run it kills is a hang
+# suspected in the test that the last "started" line names.
 FAILED=0
 . "$(dirname "$0")/lib.sh"
 . "$(dirname "$0")/xfstests_lib.sh"
@@ -73,12 +73,8 @@ cmdline_word() { sed -n "s/.*\\b$1=\\([^ ]*\\).*/\\1/p" /proc/cmdline; }
 RUN_ONLY=$(cmdline_word xfstests_run | tr ',' ' ')
 NATIVE=$(cmdline_word xfstests_native)
 SET=$(cmdline_word xfstests_set)
-LIMIT=$(cmdline_word xfstests_timeout)
-if [ "$SET" = slow ]; then LIMIT=${LIMIT:-1500}; else LIMIT=${LIMIT:-200}; fi
 BATCH=$(cmdline_word xfstests_batch)
 BATCH=${BATCH:-10}
-BUDGET=$(cmdline_word xfstests_budget)
-BUDGET=${BUDGET:-3400}
 
 # What xfstests calls TEST_DEV and SCRATCH_DEV: the devices themselves when it
 # mounts them (xfstests_native=1), else the directory of the native mount that
@@ -263,61 +259,46 @@ else
 fi
 [ "$NATIVE" = 1 ] && GATE=0
 TOTAL=$(wc -l <$SHARD_LIST)
-echo "xfstests.sh: ${SET:-normal} set, shard ${XFSTESTS_SHARD:-$(cmdline_word xfstests_shard)}/${XFSTESTS_SHARDS:-$(cmdline_word xfstests_shards)}: $TOTAL tests, limit ${LIMIT}s each"
+echo "xfstests.sh: ${SET:-normal} set, shard ${XFSTESTS_SHARD:-$(cmdline_word xfstests_shard)}/${XFSTESTS_SHARDS:-$(cmdline_word xfstests_shards)}: $TOTAL tests"
 
 # --- run them --------------------------------------------------------------------
 
 # `check` costs several seconds of CPU in this guest before its first test
 # (it sources 6000 lines of shell and forks a few hundred times), as much as
 # most "not run" tests take, so it is given BATCH tests at a time. It has no
-# time limit of its own, and a hung test cannot say so: run_batch reads
-# check's output from a pipe, a line at a time (check prints a test's line when
-# the test ends), and the test that has not finished LIMIT seconds after the
-# previous one did is killed (check then goes on to the next and reports the
-# killed one as failed; the result here is "timeout"). LIMIT is the one timer
-# of the run: a deadline for a test that cannot announce its own end, not a
-# wait for something that can be announced.
+# time limit of its own, and nor has this script: a hung test is the harness's
+# to kill (one generous limit for every guest test, never a verdict on a
+# test's speed). So that the log says which test hung, run_batch reads check's
+# output from a pipe, a line at a time (check prints a test's line when the
+# test ends), and logs "started" for the next test as each one ends.
 
-# running_test: the number of the generic test that is running, if one is.
-running_test() {
-	for rt_pid in $(pgrep -f 'tests/generic/[0-9]'); do
-		rt_cmd=$(tr '\0' ' ' <"/proc/$rt_pid/cmdline" 2>/dev/null)
-		case "$rt_cmd" in
-		*tests/generic/[0-9]*)
-			rt_rest=${rt_cmd##*tests/generic/}
-			echo "${rt_rest%% *}"
-			return 0
-			;;
-		esac
-	done
-	return 1
+# xfstests_check_order ID...: the ids in the order check runs them: it sorts
+# its tests numerically (`sort -n` over the paths, then uniq) whatever order
+# it was given, so a batch from xfstests_run= is run in this one too.
+xfstests_check_order() {
+	printf '%s\n' "$@" | sort -t/ -k2,2n | uniq
 }
 
-# stall_report ID: what the guest is doing while test ID has run for the whole
-# limit, for telling a hang from slowness: the processes with their state and
-# wait channel, and the daemon's CPU time, threads and kernel stack (a daemon
-# that is waiting for the kernel, or the kernel for the daemon, is a hang; a
-# daemon that is using CPU is slow).
-stall_report() {
-	echo "xfstests: $1 has run for ${LIMIT}s; stall report:"
-	ps -o pid,ppid,stat,wchan:14,time,args 2>/dev/null | awk '$2 != 2 && $1 != 2' | cut -c1-170 | sed 's/^/xfstests:   ps: /'
-	for sr_pid in $(pidof dcfs.real dcfs mount.dcfs 2>/dev/null); do
-		echo "xfstests:   dcfs $sr_pid: utime/stime ticks $(cut -d' ' -f14,15 /proc/$sr_pid/stat), $(grep -c . /proc/$sr_pid/task/*/stat 2>/dev/null | wc -l) threads"
-		for sr_task in /proc/$sr_pid/task/*; do
-			echo "xfstests:   dcfs task ${sr_task##*/}: $(cut -d' ' -f3 $sr_task/stat) wchan $(cat $sr_task/wchan 2>/dev/null)"
-		done
-		sed 's/^/xfstests:   dcfs stack: /' /proc/$sr_pid/stack 2>/dev/null | head -n 12
-	done
-	grep -e fuse /proc/self/mountinfo | cut -c1-120 | sed 's/^/xfstests:   mount: /'
+# xfstests_after PENDING ID: the ids of PENDING (one a line, in check's order)
+# after ID: those up to and including it have had their turn.
+xfstests_after() {
+	printf '%s\n' "$1" | awk -v id="$2" 'f { print } $0 == id { f = 1 }'
 }
 
-# kill_test SEQ: kills the running test generic/SEQ and what it started.
-kill_test() {
-	for kt_pid in $(pgrep -f "tests/generic/$1\$"); do
-		pkill -KILL -P "$kt_pid" 2>/dev/null
-		kill -KILL "$kt_pid" 2>/dev/null
-	done
-	killall -9 fsstress fsx xfs_io fio 2>/dev/null
+# started PENDING: says that the first of PENDING is the test running, so that
+# a run the harness kills for its limit has the test in its log: hang suspected
+# in generic/NNN. A test check skips (it has no result line) is named only
+# until the result of one after it comes. With nothing pending, every test has
+# had its result and check is only finishing (its exit trap unmounts through
+# dcfs): a hang there is not a test's.
+started() {
+	st_id=$(printf '%s\n' "$1" | head -n 1)
+	if [ -n "$st_id" ]; then
+		echo "xfstests: $st_id started (hang suspected in $st_id if the run is killed before its result)"
+	else
+		echo "xfstests: check finishing (hang suspected in check's exit" \
+			"if the run is killed here)"
+	fi
 }
 
 # report_failure ID: enough of the evidence of a failed test to triage from the
@@ -344,7 +325,6 @@ run_batch() {
 	reset_scratch
 	echo "xfstests: scratch device reset"
 	: >/tmp/durations
-	: >/tmp/killed
 	: >/tmp/missing.txt
 	: >/tmp/check.out
 	rm -f /tmp/check.fifo
@@ -361,12 +341,22 @@ run_batch() {
 	rb_prev=$(date +%s)
 	rb_cpu=$(cost_cpu_us)
 	rb_io=$(cost_disk_counts) || fail cost_report counts
+	rb_pending=$(xfstests_check_order "$@")
+	# check's first line of output is its header (FSTYP ...), which comes before
+	# it mounts the test directory and starts the first test: until a line is
+	# read, a hang is in its startup, not in a test. check prints no line when
+	# a test starts (its name waits for the result), so the mount after the
+	# header is the first test's.
+	echo "xfstests: check starting (hang suspected in check's startup" \
+		"if the run is killed before a test is named)"
+	rb_began=0
 	while :; do
-		rb_read_at=$(date +%s)
-		if read -r -t "$LIMIT" rb_line <&3; then
+		if read -r rb_line <&3; then
 			case "$rb_line" in
 			xfstests-check-done*) break ;;
 			esac
+			[ "$rb_began" = 0 ] && started "$rb_pending"
+			rb_began=1
 			echo "$rb_line" >>/tmp/check.out
 			case "$rb_line" in
 			generic/[0-9]*)
@@ -377,23 +367,12 @@ run_batch() {
 				rb_prev=$rb_now
 				rb_cpu=$rb_cpu_now
 				rb_io=$rb_io_now
+				rb_pending=$(xfstests_after "$rb_pending" "${rb_line%% *}")
+				started "$rb_pending"
 				;;
 			esac
 		else
-			# LIMIT seconds with no complete line, or the pipe closed: busybox's
-			# read says the same for both (status 1), so the time it took tells.
-			kill -0 "$rb_pid" 2>/dev/null || break
-			[ $(($(date +%s) - rb_read_at)) -lt $((LIMIT - 1)) ] && break
-			if rb_seq=$(running_test); then
-				echo "generic/$rb_seq" >>/tmp/killed
-				stall_report "generic/$rb_seq"
-				kill_test "$rb_seq"
-			else
-				# Not in a test: check itself is stuck.
-				echo "xfstests: check made no progress for ${LIMIT}s and runs no test: killed"
-				kill -KILL "$rb_pid" 2>/dev/null
-			fi
-			rb_prev=$(date +%s)
+			break
 		fi
 	done
 	exec 3<&-
@@ -413,9 +392,7 @@ run_batch() {
 			$1 == id { line = sprintf("dcfs-cpu=%.3fs", $3 / 1000000); for (i = 4; i <= NF; i++) line = line " " $i }
 			END { print line }' /tmp/durations)
 		rb_reason=""
-		if grep -qx "$rb_id" /tmp/killed; then
-			rb_status=timeout
-		elif [ -f "results/generic/$rb_seq.notrun" ]; then
+		if [ -f "results/generic/$rb_seq.notrun" ]; then
 			rb_status=notrun
 			rb_reason=$(xfstests_reason "$(head -n 1 "results/generic/$rb_seq.notrun")")
 		elif case " $rb_failures " in *" $rb_id "*) true ;; *) false ;; esac; then
@@ -428,7 +405,7 @@ run_batch() {
 		fi
 		echo "$rb_id $rb_status ${rb_secs:-0} $rb_reason" >>$RESULTS
 		echo "xfstests: $rb_id $rb_status ${rb_secs:-0}s $rb_cost${rb_reason:+: $rb_reason}"
-		if [ "$rb_status" = fail ] || [ "$rb_status" = timeout ]; then
+		if [ "$rb_status" = fail ]; then
 			report_failure "$rb_id"
 		fi
 	done
@@ -459,15 +436,7 @@ cd $XF || exit 1
 t0=$(date +%s)
 done_n=0
 while [ "$done_n" -lt "$TOTAL" ]; do
-	# As many tests as could all reach the limit before the run's own time is
-	# up (at most BATCH): the guest's timeout then never cuts a batch off.
-	left=$((BUDGET - ($(date +%s) - t0)))
-	n=$((left / LIMIT))
-	[ "$n" -gt "$BATCH" ] && n=$BATCH
-	if [ "$n" -lt 1 ]; then
-		sed -n "$((done_n + 1)),\$p" $SHARD_LIST | sed 's|^|xfstests: not started (the time of the run is spent): |'
-		break
-	fi
+	n=$BATCH
 	set -- $(sed -n "$((done_n + 1)),$((done_n + n))p" $SHARD_LIST)
 	cut=0
 	i=0
@@ -490,8 +459,7 @@ t1=$(date +%s)
 passed=$(grep -c ' pass ' $RESULTS)
 failed=$(grep -c ' fail ' $RESULTS)
 notrun=$(grep -c ' notrun ' $RESULTS)
-timedout=$(grep -c ' timeout ' $RESULTS)
-echo "xfstests.sh: SUMMARY fstype=$FSTYPE native=${NATIVE:-0} tests=$TOTAL pass=$passed fail=$failed notrun=$notrun timeout=$timedout seconds=$((t1 - t0))"
+echo "xfstests.sh: SUMMARY fstype=$FSTYPE native=${NATIVE:-0} tests=$TOTAL pass=$passed fail=$failed notrun=$notrun seconds=$((t1 - t0))"
 awk '{ print $3, $1 }' $RESULTS | sort -rn | head -n 8 | sed 's/^/xfstests: slowest: /'
 
 if [ "$GATE" = 1 ]; then

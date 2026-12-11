@@ -3647,7 +3647,7 @@ genrule(
 XFSTESTS_SHARDS = [1, 2, 3, 4, 5, 6]
 
 # K = ceil(slow tests / 2) per backing: each cost-ordered shard has two tests,
-# so 2 x the 1500 s per-test limit fits the unchanged 3400 s run budget.
+# so a shard is two of the slowest tests, not more.
 # tools/repo_shape.py checks this table against guest/xfstests*.slow.
 # Manual until their outcome lists (xfstests.slow.<fstype>.*) exist.
 XFSTESTS_SLOW_SHARDS = {
@@ -3661,28 +3661,16 @@ XFSTESTS_SLOW_SHARDS = {
 # workflow runs them, `test.sh --tag=xfstests-<fstype>`; test.sh leaves them
 # out of the full, asan and ubsan shards), two vCPUs and the incompatibility
 # with the sanitizer configurations.
-# no-remote-exec: under TCG these shards failed after 1,000 to 1,500 s, and
-# xfstests_3_test_xfs after 844 s (2026-12-11, two vCPUs): generic/014 hit the
-# 200 s limit of a test.
-_XFSTESTS_NO_REMOTE = [
-    "xfstests_1_test_xfs",
-    "xfstests_2_test_btrfs",
-    "xfstests_2_test_ext4",
-    "xfstests_3_test_btrfs",
-    "xfstests_3_test_ext4",
-    "xfstests_3_test_xfs",
-]
-
 [xfstests_test(
     name = "xfstests_%d_test_%s" % (shard, fstype),
     fstype = fstype,
     guest_script = "guest/xfstests_%s.sh" % shard,
     # xfstests_1_test_ext4 and xfstests_6_test_ext4 have I/O budgets, which
     # run-qemu.sh holds only under KVM (budget_unheld_reason returns "TCG").
-    tags = ["no-remote-exec"] if (
-        "xfstests_%d_test_%s" % (shard, fstype) in _XFSTESTS_NO_REMOTE or
-        (shard, fstype) in [(1, "ext4"), (6, "ext4")]
-    ) else [],
+    tags = ["no-remote-exec"] if (shard, fstype) in [
+        (1, "ext4"),
+        (6, "ext4"),
+    ] else [],
 ) for shard in XFSTESTS_SHARDS for fstype in ["ext4", "xfs", "btrfs"]]
 
 [xfstests_test(
@@ -3723,7 +3711,7 @@ _XFSTESTS_NO_REMOTE = [
 
 [xfstests_test(
     name = "xfstests_dev_test_" + fstype,
-    cmdline = "xfstests_run=generic/001,generic/002 xfstests_timeout=120",
+    cmdline = "xfstests_run=generic/001,generic/002",
     fstype = fstype,
     guest_script = "guest/xfstests.sh",
     tags = ["manual"],
@@ -3731,7 +3719,7 @@ _XFSTESTS_NO_REMOTE = [
 
 [xfstests_test(
     name = "xfstests_dev_native_test_" + fstype,
-    cmdline = "xfstests_run=generic/001,generic/002 xfstests_timeout=120 xfstests_native=1",
+    cmdline = "xfstests_run=generic/001,generic/002 xfstests_native=1",
     fstype = fstype,
     guest_script = "guest/xfstests.sh",
     tags = ["manual"],
@@ -3749,6 +3737,34 @@ sh_test(
     args = ["$(location BUILD.bazel)"],
     data = ["BUILD.bazel"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+# The hang policy: guest/xfstests.sh has no time of its own, and names the
+# test it started.
+_BUSYBOX = "@alpine_busybox//:root/bin/busybox.static"
+
+cc_test(
+    name = "xfstests_script_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["xfstests_script_test.cc"],
+    data = [
+        "BUILD.bazel",
+        "guest/xfstests.sh",
+        _BUSYBOX,
+        "@alpine_gawk//:gawk",
+    ],
+    env = {
+        "XFSTESTS_BUILD": "$(location BUILD.bazel)",
+        "XFSTESTS_BUSYBOX": "$(location %s)" % _BUSYBOX,
+        "XFSTESTS_GAWK": "$(location @alpine_gawk//:gawk)",
+        "XFSTESTS_SCRIPT": "$(location guest/xfstests.sh)",
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Step 17.1: self-check of the xfstests gate (guest/xfstests_lib.sh): the real

@@ -2737,9 +2737,11 @@ in it, what was left out and which tests that turns into "not run".
   and under load generic/464, 524, 610 and 754 found the cache database still
   locked by the old daemon (step 26.22).
   `check`'s output goes through a pipe that the script reads
-  a line at a time with `read -t`: a test that has not finished `LIMIT` (200 s)
-  after the previous one did is killed, and its result is "timeout". That
-  limit is the run's only timer (a hung test cannot announce its end).
+  a line at a time. No test has a time of its own, and the run has none: the
+  harness's one limit (`eternal`) is the only guard, and the script logs
+  "xfstests: generic/NNN started (hang suspected in generic/NNN if the run is
+  killed before its result)" as each test starts, so a run the limit kills
+  names the test. A slow test on a slow host (TCG) is no failure.
 - `xfstests_<n>_test_<fstype>` are the shards (six per file system,
   `enormous`, `eternal`, 1024 MiB, two vCPUs), `xfstests_test_<fstype>` the
   suites over them. Which tests are in which shard is their position in the
@@ -2751,8 +2753,8 @@ in it, what was left out and which tests that turns into "not run".
   dcfs (4-37 s natively for ten of them; `guest/xfstests.slow`, and
   `xfstests.<fstype>.slow` for the ones slow on one backing). They are not in
   the normal set. The slow set (`xfstests_slow_<n>_test_<fstype>`, 20 shards
-  each for ext4 and btrfs, 21 for xfs, two tests per shard, a limit of 1500 s
-  each, `manual`, tag `xfstests-slow`) is
+  each for ext4 and btrfs, 21 for xfs, two tests per shard,
+  `manual`, tag `xfstests-slow`) is
   meant for the weekly run, with the same gate and its own lists
   (`xfstests.slow.<fstype>.expected_failures` and `.notrun`, empty until step
   17.3 writes them from the first runs). BUILD passes set, shard and count on
@@ -2786,10 +2788,8 @@ in it, what was left out and which tests that turns into "not run".
   (`cmdline = "..."` of `qemu_test`): `xfstests_run=generic/001,generic/002` runs
   just those tests (no gate), `xfstests_native=1` runs them on the backing file
   system without dcfs (what the backing answers: the `xfstests_<n>_native_test_<fstype>`
-  and `xfstests_dev_test_<fstype>` targets, `manual`), `xfstests_timeout=` is
-  the per-test limit, `xfstests_batch=` the tests per `check` (10),
-  `xfstests_budget=` the run's own time (3400 s: no batch is started that
-  could not finish before the guest's timeout).
+  and `xfstests_dev_test_<fstype>` targets, `manual`), `xfstests_batch=` is
+  the tests per `check` (10).
 - The serial log has a line per test (`xfstests: generic/NNN pass 12s
   dcfs-cpu=2.500s reads=10 writes=40 sectors_read=80 sectors_written=900
   flushes=30`: the wall time since the previous test's end, the CPU of the
