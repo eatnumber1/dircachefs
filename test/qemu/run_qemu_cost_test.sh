@@ -430,45 +430,6 @@ if command -v taskset >/dev/null 2>&1; then
 fi
 echo "PASS: non-SMT pinning is off by default, enabled by DCFS_PIN_NON_SMT=1"
 
-# --- a shard whose work includes a duration, against the checked-in budgets ---
-#
-# xfstests_6_test_ext4 runs generic/364, which loops direct writes and fsyncs
-# for 10 s (`timeout 10s`): the requests it issues are a rate, not work. The
-# shard's write side moves by thousands between runs (two runs of main's tree,
-# 2026-12-11, one alone and one beside other guests), so the write-side lines
-# are absent and both COST lines are held to the remaining budgets. (The
-# 3540 s is what the target's `eternal` timeout leaves the guest.)
-XFSTESTS_QUIET="COST cpu_us=7729704 reads=2042 writes=10249"
-XFSTESTS_QUIET="$XFSTESTS_QUIET sectors_read=963126 sectors_written=4458384"
-XFSTESTS_QUIET="$XFSTESTS_QUIET flushes=1875 dcfs_reads=14 dcfs_writes=448"
-XFSTESTS_QUIET="$XFSTESTS_QUIET dcfs_read_bytes=57344"
-XFSTESTS_QUIET="$XFSTESTS_QUIET dcfs_write_bytes=15953920"
-XFSTESTS_LOADED="COST cpu_us=44861761 reads=2036 writes=31823"
-XFSTESTS_LOADED="$XFSTESTS_LOADED sectors_read=1001958 sectors_written=4617672"
-XFSTESTS_LOADED="$XFSTESTS_LOADED flushes=4205 dcfs_reads=6 dcfs_writes=1297"
-XFSTESTS_LOADED="$XFSTESTS_LOADED dcfs_read_bytes=24576"
-XFSTESTS_LOADED="$XFSTESTS_LOADED dcfs_write_bytes=15749120"
-CPU_FILE=$REAL_CPU_BUDGETS
-IO_FILE=$REAL_IO_BUDGETS
-awk '
-	/^#/ || /^$/ { next }
-	$1 == "//test/qemu:xfstests_6_test_ext4" &&
-	$2 ~ /^(writes|sectors_written|flushes|dcfs_writes|dcfs_write_bytes)$/ {
-		print FILENAME ":" FNR ": " $1 " has write-side budget line: " $0
-		bad = 1
-	}
-	END { exit bad }' "$REAL_IO_BUDGETS" ||
-  fail "xfstests_6_test_ext4 must not have write-side lines in io_budgets.txt"
-echo "PASS: xfstests_6_test_ext4 has no write-side lines in io_budgets.txt"
-for line in "$XFSTESTS_QUIET" "$XFSTESTS_LOADED"; do
-  canned "$line"
-  run //test/qemu:xfstests_6_test_ext4 TIMEOUT=3540
-  if [ "$RC" -ne 0 ]; then
-    fail "xfstests_6_test_ext4 over budgets: $(cat "$WORK/stdout")"
-  fi
-done
-echo "PASS: xfstests_6_test_ext4 is within budgets on quiet and loaded hosts"
-
 # The checked-in budgets: every line is OP KIND MAX with a number, the kind a
 # COST field, and no target twice (a second line would be ignored by the awk
 # that reads the first match last).

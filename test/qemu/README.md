@@ -1806,6 +1806,9 @@ requests issued) follow sqlite's checkpoints, and the lines for them keep their
 slack.
 
 **A shard that includes a duration has no write-side lines (26.37).**
+(The xfstests shards are cut by a hash of the test's name since 2026-12-11, so
+the budgets this section describes, those of `xfstests_1_test_ext4`, were
+dropped; per-test budgets replace them.)
 `xfstests_1_test_ext4` runs generic/364, a program that writes directly and
 fsyncs in two threads for `timeout 10s`: what it issues is the host's rate
 for ten seconds, not work. Its shard issued 853 to 1,060 writes and 402 to 489
@@ -2742,12 +2745,16 @@ in it, what was left out and which tests that turns into "not run".
   "xfstests: generic/NNN started (hang suspected in generic/NNN if the run is
   killed before its result)" as each test starts, so a run the limit kills
   names the test. A slow test on a slow host (TCG) is no failure.
-- `xfstests_<n>_test_<fstype>` are the shards (six per file system,
+- `xfstests_<n>_test_<fstype>` are the shards (twenty per file system,
   `enormous`, `eternal`, 1024 MiB, two vCPUs), `xfstests_test_<fstype>` the
-  suites over them. Which tests are in which shard is their position in the
-  list that runs, modulo the number of shards (`XFSTESTS_SHARDS` in
-  `BUILD.bazel` and the wrapper scripts), so a change to a list moves tests
-  between shards. Every one carries the tags `xfstests` and
+  suites over them. BUILD gives each guest
+  `xfstests_shard=<n> xfstests_shards=20` (`XFSTESTS_SHARDS`), and the shard
+  of a test is a hash of its name modulo 20 (`guest/xfstests.shard.awk`:
+  `h = 31 * h + byte` mod 2^32 over the id, Java's `String.hashCode`; an id
+  that is not ASCII is refused), so adding, removing or excluding a test
+  moves no other test and a shard's budgets and cache stay valid for the
+  tests they were measured on (`xfstests_script_test` pins the hash and
+  checks that property). Every one carries the tags `xfstests` and
   `xfstests-<fstype>`.
 - **Slow tests (17.3)**: 40 tests take most of the 200 s limit or more through
   dcfs (4-37 s natively for ten of them; `guest/xfstests.slow`, and

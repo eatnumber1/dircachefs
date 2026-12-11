@@ -3602,6 +3602,7 @@ filegroup(
         "guest/xfstests.*.excluded",
         "guest/xfstests.*.slow",
         "guest/xfstests.excluded",
+        "guest/xfstests.shard.awk",
         "guest/xfstests.slow",
     ]),
 )
@@ -3640,11 +3641,18 @@ genrule(
 )
 
 # xfstests' generic tests against dcfs on each backing file system, in
-# XFSTESTS_SHARDS guests each (guest/xfstests_<n>.sh; the shard of a test is
-# its position in the list of tests that run, modulo the number of shards).
+# XFSTESTS_SHARDS guests each (guest/xfstests.sh, told its shard on the
+# command line; the shard of a test is a hash of its name modulo the number of
+# shards, guest/xfstests.shard.awk, so a change to the lists moves no other
+# test). 20: 31 to 42 of the 735 selected tests a shard, 16 to 123 s under KVM
+# (six shards of positions ran 111 to 237 s); for parallelism and for pinning
+# a failure to a shard of about 35 tests, not for a time: no test has a limit.
 # Large: CI only. xfstests_dev_test_<fstype> is for working on the suite: edit
 # its cmdline to name the tests to run (no gate); see guest/xfstests.sh.
-XFSTESTS_SHARDS = [1, 2, 3, 4, 5, 6]
+XFSTESTS_SHARDS = range(1, 21)
+_XFSTESTS_SHARD_FLAGS = (
+    "xfstests_shard=%d xfstests_shards=" + str(len(XFSTESTS_SHARDS))
+)
 
 # K = ceil(slow tests / 2) per backing: each cost-ordered shard has two tests,
 # so a shard is two of the slowest tests, not more.
@@ -3664,13 +3672,8 @@ XFSTESTS_SLOW_SHARDS = {
 [xfstests_test(
     name = "xfstests_%d_test_%s" % (shard, fstype),
     fstype = fstype,
-    guest_script = "guest/xfstests_%s.sh" % shard,
-    # xfstests_1_test_ext4 and xfstests_6_test_ext4 have I/O budgets, which
-    # run-qemu.sh holds only under KVM (budget_unheld_reason returns "TCG").
-    tags = ["no-remote-exec"] if (shard, fstype) in [
-        (1, "ext4"),
-        (6, "ext4"),
-    ] else [],
+    cmdline = _XFSTESTS_SHARD_FLAGS % shard,
+    guest_script = "guest/xfstests.sh",
 ) for shard in XFSTESTS_SHARDS for fstype in ["ext4", "xfs", "btrfs"]]
 
 [xfstests_test(
@@ -3689,9 +3692,9 @@ XFSTESTS_SLOW_SHARDS = {
 # answers, for triage (guest/xfstests.sh, xfstests_native=1). No gate.
 [xfstests_test(
     name = "xfstests_%d_native_test_%s" % (shard, fstype),
-    cmdline = "xfstests_native=1",
+    cmdline = "xfstests_native=1 " + _XFSTESTS_SHARD_FLAGS % shard,
     fstype = fstype,
-    guest_script = "guest/xfstests_%s.sh" % shard,
+    guest_script = "guest/xfstests.sh",
     tags = ["manual"],
 ) for shard in XFSTESTS_SHARDS for fstype in ["ext4", "xfs", "btrfs"]]
 
@@ -3740,7 +3743,7 @@ sh_test(
 )
 
 # The hang policy: guest/xfstests.sh has no time of its own, and names the
-# test it started.
+# test it started; and the shard of a test is a hash of its name.
 _BUSYBOX = "@alpine_busybox//:root/bin/busybox.static"
 
 cc_test(
@@ -3750,6 +3753,7 @@ cc_test(
     srcs = ["xfstests_script_test.cc"],
     data = [
         "BUILD.bazel",
+        "guest/xfstests.shard.awk",
         "guest/xfstests.sh",
         _BUSYBOX,
         "@alpine_gawk//:gawk",
@@ -3758,11 +3762,13 @@ cc_test(
         "XFSTESTS_BUILD": "$(location BUILD.bazel)",
         "XFSTESTS_BUSYBOX": "$(location %s)" % _BUSYBOX,
         "XFSTESTS_GAWK": "$(location @alpine_gawk//:gawk)",
+        "XFSTESTS_SHARD_AWK": "$(location guest/xfstests.shard.awk)",
         "XFSTESTS_SCRIPT": "$(location guest/xfstests.sh)",
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@googletest//:gtest_main",
     ],
 )

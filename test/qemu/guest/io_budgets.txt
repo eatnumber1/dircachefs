@@ -57,33 +57,13 @@
 # daemon's periodic sync and ext4's block-bitmap prefetch: README, "No
 # clock-driven disk I/O"), and the read side again after their ext4 disks
 # mounted without the prefetch: 15 runs of each
-# target, one guest at a time (4 runs of xfstests_1_test_ext4), with the
+# target, one guest at a time, with the
 # owner's approval (russ, 2026-12-11: "Yes to re-measuring the I/O budgets").
 # A line whose new runs would have raised its budget keeps the old one, and
 # its comment is the range of the new runs: those are findings, listed in the
 # commit that re-measured them, not budgets. A target with no line is
 # reported, not held. test/qemu/README.md, "Budgets in three parts", has the
 # table of what varied (before the clocks were removed).
-#
-# //test/qemu:xfstests_1_test_ext4 and //test/qemu:xfstests_6_test_ext4 have
-# only read-side lines (step 26.37): a shard that runs generic/364 loops direct
-# writes and fsyncs for 10 s, so what it issues is a rate of the host, not of a
-# clock that the test could stop. That test was in shard 1 when its lines were
-# measured. The shard of a test is its position in the sorted list of selected
-# tests modulo 6 (xfstests_shard in guest/xfstests_lib.sh), so excluding a test
-# shifts every later one: commit 5b91c030c (2026-12-02, generic/130 excluded)
-# moved generic/364 to shard 6 and gave shard 1 the tests that read almost
-# nothing. The old shard-1 line (1,006,126 sectors read) described shard 6; a
-# budget follows the tests, not the shard's number, and must be measured again
-# whenever the assignment shifts. The writes of the shard that runs generic/364
-# were 13,644 to 13,965 at a load average of 36 (3 runs, 85% host CPU pressure,
-# 853 to 1,060 of them generic/364's) and 57,097 on CI's quiet runner (45,012
-# of them), with the same code; flushes 1,787 to 1,971 and 15,620; the daemon's
-# writes 2,392 to 2,514 and 14,896; the sectors written 4.46 to 4.55 million.
-# (After the clocks were removed, shard 6 on a busy host gave 8,817 to 11,864
-# writes and 1,457 to 2,216 flushes.) No line for a count that moves with the
-# host's speed can hold on both, so writes, sectors_written, flushes,
-# dcfs_writes and dcfs_write_bytes have none; the reads do not move (below).
 
 
 # //dcfs:backing_test (15 runs on 6.18 of Alpine v3.24). StoppedExt4Test
@@ -221,18 +201,3 @@
 //test/qemu:fault_ace_mixed_test_ext4 dcfs_writes 649   # observed 623..638
 //test/qemu:fault_ace_mixed_test_ext4 dcfs_read_bytes 18001920   # observed 18001920..18001920
 //test/qemu:fault_ace_mixed_test_ext4 dcfs_write_bytes 15769600   # observed 15704064..15736832
-
-# //test/qemu:xfstests_1_test_ext4 (4 runs; the shard is 123 tests of which 26
-# run, none of them reading much: generic/002, 025, 037, 097, 117, 123, 236,
-# 248 and the like)
-//test/qemu:xfstests_1_test_ext4 reads 1917   # observed 1895..1906
-//test/qemu:xfstests_1_test_ext4 sectors_read 35486   # observed 35310..35398
-//test/qemu:xfstests_1_test_ext4 dcfs_reads 23   # observed 1..12
-//test/qemu:xfstests_1_test_ext4 dcfs_read_bytes 94208   # observed 4096..49152
-
-# //test/qemu:xfstests_6_test_ext4 (4 runs; 122 tests of which 23 run,
-# generic/364 among them, the tests that the old shard-1 lines described)
-//test/qemu:xfstests_6_test_ext4 reads 2060   # observed 2036..2048
-//test/qemu:xfstests_6_test_ext4 sectors_read 1018446   # observed 956958..987702
-//test/qemu:xfstests_6_test_ext4 dcfs_reads 23   # observed 11..17
-//test/qemu:xfstests_6_test_ext4 dcfs_read_bytes 94208   # observed 45056..69632

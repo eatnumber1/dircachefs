@@ -25,11 +25,12 @@
 #           through dcfs; plan step 17.3 owns them);
 #   slow    the slow tests (the weekly run: the
 #           kernel cmdline; lists xfstests.slow.<fstype>.*).
-# They are divided into shards by position (xfstests_<n>.sh set XFSTESTS_SHARD
-# and XFSTESTS_SHARDS and source this file), and run by `check` a few at a time
-# under a time limit.
-# Slow shards use file cost order and K = ceil(count / 2) from BUILD, passed
-# as xfstests_set=slow, xfstests_shard=N and xfstests_shards=K on the cmdline.
+# BUILD gives each guest its shard N of K on the kernel command line
+# (xfstests_shard=N xfstests_shards=K). The normal set is divided by a hash of
+# each test's name (xfstests.shard.awk), so a change to the lists moves no
+# other test; the slow set (xfstests_set=slow) keeps file cost order and
+# K = ceil(count / 2), which pairs a heavy test with a light one. The tests of
+# a shard are run by `check` a few at a time.
 # The outcome of each test must be the listed one
 # (xfstests_lib.sh: xfstests_gate): a failure is listed, with its reason, in
 # <set>.<fstype>.expected_failures, a "not run" test with xfstests' reason in
@@ -254,12 +255,12 @@ if [ -n "$RUN_ONLY" ]; then
 	echo $RUN_ONLY | tr ' ' '\n' >$SHARD_LIST
 	GATE=0
 else
-	xfstests_shard "${XFSTESTS_SHARD:-$(cmdline_word xfstests_shard)}" "${XFSTESTS_SHARDS:-$(cmdline_word xfstests_shards)}" </tmp/selected.txt >$SHARD_LIST
+	awk -v n="$(cmdline_word xfstests_shard)" -v k="$(cmdline_word xfstests_shards)" -v by="$SET" -f "$LISTS/xfstests.shard.awk" </tmp/selected.txt >$SHARD_LIST || { fail xfstests-shard "the shard awk refused an id"; exit "$FAILED"; }
 	GATE=1
 fi
 [ "$NATIVE" = 1 ] && GATE=0
 TOTAL=$(wc -l <$SHARD_LIST)
-echo "xfstests.sh: ${SET:-normal} set, shard ${XFSTESTS_SHARD:-$(cmdline_word xfstests_shard)}/${XFSTESTS_SHARDS:-$(cmdline_word xfstests_shards)}: $TOTAL tests"
+echo "xfstests.sh: ${SET:-normal} set, shard $(cmdline_word xfstests_shard)/$(cmdline_word xfstests_shards): $TOTAL tests"
 
 # --- run them --------------------------------------------------------------------
 

@@ -991,7 +991,7 @@ Reading the table honestly:
   loaded runs per target; reads are mostly exact. `write_test_ext4` wrote 329 to
   336 requests against a budget of 325 at host load about 50 (step 26.36
   follow-up I, not resolved); a target whose writes move with the host's speed
-  has only read-side lines (`xfstests_1_test_ext4`).
+  has only read-side lines.
 - A count below its budget passes, so a counter that read nothing would pass
   everything; `run-qemu.sh` fails a target whose `reads` budget is above zero if
   the guest counted none, and `boot_test` and `ram_disks_test` fail if a direct

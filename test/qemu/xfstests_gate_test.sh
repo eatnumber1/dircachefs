@@ -5,12 +5,10 @@
 # calls) and feeds them canned results and lists. The gate must pass a run
 # whose failures and "not run" tests are exactly the listed ones, and must
 # reject each of: a failure that is not listed, a listed test that passes, does
-# not run, a "not run" test that is
-# not on the notrun list or whose reason changed, a listed "not run" test that
-# runs, a test of the shard with no result, an empty run, a run in which fewer
-# than an eighth of the tests ran (the boundary is pinned: one of ten is
-# rejected, two of ten accepted), and lists that name a test twice, a test
-# that is not in the group list or not run by the set, or a test in two lists.
+# not run, a "not run" test that is not on the notrun list or whose reason
+# changed, a listed "not run" test that runs, a test of the shard with no
+# result, an empty run, and lists that name a test twice, a test that is not in
+# the group list or not run by the set, or a test in two lists.
 #
 # The functions run under the guest's busybox ash and gawk (Alpine's, as the
 # guest's `awk` is), not the host's shell and tools.
@@ -139,38 +137,19 @@ expect_reject "a not-run reason that changed" 'not-run reason changed: generic/0
 variant ran -e 's|^generic/002 notrun 1 .*|generic/002 pass 2|'
 expect_reject "a listed not-run test that runs" "listed as not run but ran: generic/002 (pass)" "${WORK}/ran"
 
-# The floor: one of ten ran is rejected, two of ten accepted. (The two that run
-# are the listed failures, so nothing else is wrong with the run.)
+# No floor on how many ran (russ, 2026-12-11): the exact lists decide, in both
+# directions (rejected above: an unlisted test that does not run, a listed one
+# that runs). A shard of ten tests that are all "not run", all as listed, passes.
 cp "${WORK}/shard" "${WORK}/shard1"
-: >"${WORK}/notrun_none"
-for i in 001 002 003 004 005 006 007 008 009 010; do
-  printf 'generic/%s notrun 1 not supported\n' "${i}"
-done >"${WORK}/floor_results"
 : >"${WORK}/expected_none"
-for i in 002 003 004 005 006 007 008 009 010; do
-  printf 'generic/%s not supported\n' "${i}"
-done >"${WORK}/notrun_floor"
-# One test runs and passes (generic/001), nine are not run as listed.
-sed -i 's|^generic/001 notrun 1 not supported|generic/001 pass 3|' "${WORK}/floor_results"
-got=$(gate "${WORK}/floor_results" "${WORK}/expected_none" "${WORK}/shard1" "${WORK}/notrun_floor")
-[[ "${got}" == *"TEST xfstests-expected-failures FAIL ("*"only 1 of 10 tests ran"*$'\nrc=1' ]] ||
-  fail "one of ten ran: got '${got}'"
-echo "PASS: one test of ten running is rejected"
-sed -i 's|^generic/002 notrun 1 not supported|generic/002 pass 3|' "${WORK}/floor_results"
-grep -v '^generic/002 ' "${WORK}/notrun_floor" >"${WORK}/notrun_floor2"
-got=$(gate "${WORK}/floor_results" "${WORK}/expected_none" "${WORK}/shard1" "${WORK}/notrun_floor2")
-[[ "${got}" == *"TEST xfstests-expected-failures PASS"*$'\nrc=0' ]] ||
-  fail "two of ten ran: got '${got}'"
-echo "PASS: two tests of ten running is accepted"
-
-# Nothing ran: a broken runtime reports everything as not run.
 for i in 001 002 003 004 005 006 007 008 009 010; do
   printf 'generic/%s notrun 1 not supported\n' "${i}"
 done >"${WORK}/allnotrun"
 sed 's|^\(generic/[0-9]*\) .*|\1 not supported|' "${WORK}/allnotrun" >"${WORK}/notrun_all"
 got=$(gate "${WORK}/allnotrun" "${WORK}/expected_none" "${WORK}/shard1" "${WORK}/notrun_all")
-[[ "${got}" == *"only 0 of 10 tests ran"*$'\nrc=1' ]] || fail "nothing ran: got '${got}'"
-echo "PASS: a run where nothing ran is rejected"
+[[ "${got}" == *"TEST xfstests-expected-failures PASS"*$'\nrc=0' ]] ||
+  fail "all listed not run: got '${got}'"
+echo "PASS: a shard of tests all not run as listed is accepted"
 
 : >"${WORK}/empty"
 expect_reject "an empty run" "no results" "${WORK}/empty"

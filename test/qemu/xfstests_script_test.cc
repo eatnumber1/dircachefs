@@ -1,20 +1,35 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Holds guest/xfstests.sh to russ's hang policy (2026-12-11, "One generous
 // limit"): no test or run of it has a time of its own, so the harness's limit
-// is the only guard, and BUILD (XFSTESTS_BUILD) keeps no shard off remote
-// execution for the time it takes. The script is XFSTESTS_SCRIPT.
+// is the only guard, and BUILD keeps no shard off remote execution for the
+// time it takes. It names the test it starts in check's order. And the shard
+// of a test is a hash of its name (guest/xfstests.shard.awk): every test is in
+// one shard, and adding or removing a test moves no other. The guest's own
+// busybox sh and gawk run the pieces. The environment names the files:
+// XFSTESTS_SCRIPT, XFSTESTS_BUILD, XFSTESTS_SHARD_AWK, XFSTESTS_BUSYBOX and
+// XFSTESTS_GAWK.
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
+#include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 namespace {
+
+namespace fs = std::filesystem;
 
 std::string ReadFile(const char *path) {
   std::ostringstream out;
@@ -33,20 +48,52 @@ TEST(XfstestsHangPolicyTest, NoTimeOfItsOwn) {
                                  "_XFSTESTS_NO_REMOTE"));
 }
 
-// The two ordering functions of the script, run by the guest's busybox sh and
-// gawk (XFSTESTS_BUSYBOX, XFSTESTS_GAWK), as the guest runs them.
-std::string RunGuest(const std::string &call) {
-  namespace fs = std::filesystem;
-  const fs::path work = fs::path(getenv("TEST_TMPDIR")) / "order";
-  fs::create_directories(work);
-  for (const char *applet :
-       {"sh", "dirname", "readlink", "basename", "sort", "uniq", "head"}) {
-    fs::create_symlink(fs::absolute(getenv("XFSTESTS_BUSYBOX")), work / applet);
+class GuestToolsTest : public testing::Test {
+ protected:
+  void SetUp() override {
+    work_ = fs::path(getenv("TEST_TMPDIR")) / "guest";
+    fs::create_directories(work_);
+    // What the guest runs, and what the gawk wrapper runs.
+    for (const char *applet :
+         {"sh", "dirname", "readlink", "basename", "sort", "uniq", "head"}) {
+      fs::create_symlink(fs::absolute(getenv("XFSTESTS_BUSYBOX")),
+                         work_ / applet);
+    }
+    std::ofstream(work_ / "awk")
+        << "#!" << (work_ / "sh").string() << "\nexec "
+        << fs::absolute(getenv("XFSTESTS_GAWK")).string() << " \"$@\"\n";
+    fs::permissions(work_ / "awk", fs::perms::owner_all);
   }
-  std::ofstream(work / "awk")
-      << "#!" << (work / "sh").string() << "\nexec "
-      << fs::absolute(getenv("XFSTESTS_GAWK")).string() << " \"$@\"\n";
-  fs::permissions(work / "awk", fs::perms::owner_all);
+
+  void TearDown() override { fs::remove_all(work_); }
+
+  // What `commands` print on the standard output, run by the guest's sh with
+  // nothing but the guest's tools; `status` is theirs.
+  std::string Run(const std::string &commands, int *status = nullptr) {
+    std::ofstream(work_ / "run.sh") << commands << "\n";
+    const std::string command = absl::StrCat(
+        "/usr/bin/env -i PATH=", work_.string(), " ", (work_ / "sh").string(),
+        " ", (work_ / "run.sh").string(), " 2>/dev/null");
+    FILE *pipe = popen(command.c_str(), "r");
+    if (pipe == nullptr) {
+      ADD_FAILURE() << "popen failed";
+      return "";
+    }
+    std::string output;
+    char buffer[4096];
+    while (size_t got = fread(buffer, 1, sizeof buffer, pipe)) {
+      output.append(buffer, got);
+    }
+    const int closed = pclose(pipe);
+    if (status != nullptr) *status = closed;
+    return output;
+  }
+
+  fs::path work_;
+};
+
+// The two ordering functions of the script, run as the guest runs them.
+std::string ScriptFunctions() {
   const std::string script = ReadFile(getenv("XFSTESTS_SCRIPT"));
   std::string functions;
   for (const char *name :
@@ -55,48 +102,172 @@ std::string RunGuest(const std::string &call) {
     const size_t end = script.find("\n}\n", begin);
     functions += script.substr(begin, end + 3 - begin);
   }
-  std::ofstream(work / "run.sh") << functions << "\n" << call << "\n";
-  FILE *pipe = popen(("/usr/bin/env -i PATH=" + work.string() + " " +
-                      (work / "sh").string() + " " + (work / "run.sh").string())
-                         .c_str(),
-                     "r");
-  std::string output;
-  char buffer[4096];
-  while (size_t got = fread(buffer, 1, sizeof buffer, pipe)) {
-    output.append(buffer, got);
-  }
-  pclose(pipe);
-  fs::remove_all(work);
-  return output;
+  return functions;
 }
+
+class XfstestsStartedTest : public GuestToolsTest {};
 
 // check sorts its tests numerically: a batch given out of order, as
 // xfstests_run= can, is run (and named as started) in that order.
-TEST(XfstestsStartedTest, CheckRunsABatchInNumericOrder) {
-  EXPECT_EQ(RunGuest("xfstests_check_order generic/010 generic/002 generic/007 "
-                     "generic/002"),
+TEST_F(XfstestsStartedTest, CheckRunsABatchInNumericOrder) {
+  EXPECT_EQ(Run(ScriptFunctions() +
+                "xfstests_check_order generic/010 generic/002 generic/007 "
+                "generic/002"),
             "generic/002\ngeneric/007\ngeneric/010\n");
 }
 
 // A result gives its test's turn up with all before it: a test check skipped
 // is not named after a later one has a result.
-TEST(XfstestsStartedTest, AResultEndsEveryTurnUpToItsOwn) {
-  const std::string pending = "'generic/002\ngeneric/007\ngeneric/010'";
-  EXPECT_EQ(RunGuest("xfstests_after " + pending + " generic/002"),
+TEST_F(XfstestsStartedTest, AResultEndsEveryTurnUpToItsOwn) {
+  const std::string call =
+      ScriptFunctions() + "p='generic/002\ngeneric/007\ngeneric/010'\n";
+  EXPECT_EQ(Run(call + "xfstests_after \"$p\" generic/002"),
             "generic/007\ngeneric/010\n");
-  EXPECT_EQ(RunGuest("xfstests_after " + pending + " generic/010"), "");
-  EXPECT_EQ(RunGuest("xfstests_after " + pending + " generic/007"),
-            "generic/010\n");
+  EXPECT_EQ(Run(call + "xfstests_after \"$p\" generic/010"), "");
+  EXPECT_EQ(Run(call + "xfstests_after \"$p\" generic/007"), "generic/010\n");
+}
+
+// Java's String.hashCode over the bytes: what the guest's awk must agree with.
+uint32_t Hash(const std::string &name) {
+  uint32_t h = 0;
+  for (unsigned char byte : name) h = h * 31 + byte;
+  return h;
+}
+
+class XfstestsShardTest : public GuestToolsTest {
+ protected:
+  void SetUp() override {
+    GuestToolsTest::SetUp();
+    for (int i = 1; i <= 800; ++i) {
+      ids_.push_back(absl::StrFormat("generic/%03d", i));
+    }
+  }
+
+  // The ids of `ids` in shard n of k (`by` is the set: "slow" keeps order).
+  std::string Shard(const std::vector<std::string> &ids, int n, int k,
+                    const std::string &by = "", int *status = nullptr) {
+    std::ofstream(work_ / "ids") << absl::StrJoin(ids, "\n") << "\n";
+    return Run(
+        absl::StrCat("awk -v n=", n, " -v k=", k, " -v by='", by, "' -f ",
+                     fs::absolute(getenv("XFSTESTS_SHARD_AWK")).string(), " <",
+                     (work_ / "ids").string()),
+        status);
+  }
+
+  // The shard of each id, by running every shard of k over the ids.
+  std::map<std::string, int> Shards(const std::vector<std::string> &ids,
+                                    int k) {
+    std::map<std::string, int> shards;
+    for (int n = 1; n <= k; ++n) {
+      for (std::string_view id :
+           absl::StrSplit(Shard(ids, n, k), '\n', absl::SkipEmpty())) {
+        EXPECT_TRUE(shards.emplace(std::string(id), n).second)
+            << id << " is in two shards";
+      }
+    }
+    return shards;
+  }
+
+  std::vector<std::string> ids_;
+};
+
+TEST_F(XfstestsShardTest, EachTestIsInOneShardByItsHash) {
+  const auto shards = Shards(ids_, 20);
+  ASSERT_EQ(shards.size(), ids_.size());
+  std::vector<int> sizes(21);
+  for (const auto &[id, shard] : shards) {
+    EXPECT_EQ(shard, Hash(id) % 20 + 1) << id;
+    ++sizes[shard];
+  }
+  for (int n = 1; n <= 20; ++n) {
+    EXPECT_GE(sizes[n], 30) << "shard " << n;
+    EXPECT_LE(sizes[n], 50) << "shard " << n;
+  }
+}
+
+TEST_F(XfstestsShardTest, PinnedShards) {
+  const auto shards = Shards(ids_, 20);
+  EXPECT_EQ(shards.at("generic/001"), 18);
+  EXPECT_EQ(shards.at("generic/130"), 11);
+  EXPECT_EQ(shards.at("generic/364"), 10);
+  EXPECT_EQ(shards.at("generic/800"), 5);
+}
+
+TEST_F(XfstestsShardTest, AddingOrRemovingATestMovesNoOtherTest) {
+  const auto base = Shards(ids_, 20);
+  std::vector<std::string> fewer = ids_;
+  fewer.erase(fewer.begin() + 399);  // generic/400
+  auto expected_fewer = base;
+  expected_fewer.erase("generic/400");
+  EXPECT_EQ(Shards(fewer, 20), expected_fewer);
+  std::vector<std::string> more = ids_;
+  more.push_back("generic/801");
+  auto got = Shards(more, 20);
+  EXPECT_EQ(got.at("generic/801"), 6);
+  got.erase("generic/801");
+  EXPECT_EQ(got, base);
+}
+
+// A byte outside 32 to 126 would be hashed as another byte (or by characters,
+// not bytes, in a UTF-8 locale); the id is refused, and a refusal prints
+// nothing, however many ids of the asked shard came before the bad one: a
+// shortened shard would pass the gate on what is left.
+TEST_F(XfstestsShardTest, AnIdThatIsNotAsciiIsRefusedWholesale) {
+  for (const char *bad : {"generic/12\xc3\xa9", "generic/12\x01"}) {
+    std::vector<std::string> ids(ids_.begin(), ids_.begin() + 120);
+    ids.push_back(bad);
+    ids.insert(ids.end(), ids_.begin() + 121, ids_.begin() + 200);
+    // Shard 18 holds ids of the 120 before the bad one (generic/001 is in it).
+    ASSERT_THAT(
+        Shard(std::vector<std::string>(ids.begin(), ids.begin() + 120), 18, 20),
+        testing::Not(testing::IsEmpty()));
+    int status = 0;
+    EXPECT_EQ(Shard(ids, 18, 20, "", &status), "") << bad;
+    EXPECT_NE(status, 0) << bad;
+  }
+}
+
+// The script's selection step fails the run when the awk refuses: the line of
+// xfstests.sh that cuts the shard is run with a bad id in the list.
+TEST_F(XfstestsShardTest, TheScriptFailsTheRunWhenTheAwkRefuses) {
+  const std::string script = ReadFile(getenv("XFSTESTS_SCRIPT"));
+  const size_t at = script.find("-f \"$LISTS/xfstests.shard.awk\"");
+  ASSERT_NE(at, std::string::npos);
+  const size_t begin = script.rfind('\n', at) + 1;
+  std::string line = script.substr(begin, script.find('\n', at) - begin);
+  const fs::path selected = work_ / "selected.txt";
+  line.replace(line.find("/tmp/selected.txt"), 17, selected.string());
+  line.replace(line.find("$SHARD_LIST"), 11, (work_ / "shard.txt").string());
+  std::ofstream(selected) << "generic/001\ngeneric/00\xc3\xa9\ngeneric/002\n";
+  int status = 0;
+  const std::string out = Run(
+      absl::StrCat(
+          "fail() { echo \"FAIL $1\"; FAILED=1; }\nFAILED=0\nSET=\n",
+          "cmdline_word() { case $1 in xfstests_shard) echo 1;; *) echo 20;; "
+          "esac; }\n",
+          "LISTS=",
+          fs::absolute(getenv("XFSTESTS_SHARD_AWK")).parent_path().string(),
+          "\n", line, "\necho not reached\n"),
+      &status);
+  EXPECT_THAT(out, testing::StartsWith("FAIL xfstests-shard"));
+  EXPECT_THAT(out, testing::Not(testing::HasSubstr("not reached")));
+  EXPECT_NE(status, 0);
+}
+
+// The slow set keeps its cost order: positions n, n + k, n + 2k, ...
+TEST_F(XfstestsShardTest, TheSlowSetTakesEveryKthLine) {
+  EXPECT_EQ(Shard({"a", "b", "c", "d", "e"}, 2, 2, "slow"), "b\nd\n");
+  EXPECT_EQ(Shard({"a", "b", "c", "d", "e"}, 1, 2, "slow"), "a\nc\ne\n");
 }
 
 // Which line a hang would read as: a test, or check finishing once every
 // pending test has had its result.
-TEST(XfstestsStartedTest, NothingPendingIsCheckFinishing) {
+TEST_F(XfstestsStartedTest, NothingPendingIsCheckFinishing) {
   EXPECT_THAT(
-      RunGuest("started 'generic/007\ngeneric/010'"),
+      Run(ScriptFunctions() + "started 'generic/007\ngeneric/010'"),
       testing::StartsWith("xfstests: generic/007 started (hang suspected in "
                           "generic/007 if"));
-  EXPECT_THAT(RunGuest("started ''"),
+  EXPECT_THAT(Run(ScriptFunctions() + "started ''"),
               testing::StartsWith("xfstests: check finishing (hang suspected "
                                   "in check's exit"));
 }

@@ -53,12 +53,6 @@ xfstests_select() {
 		}' "$3" "$1" | sort
 }
 
-# xfstests_shard N K: the lines of stdin at positions N, N+K, N+2K, ... (N is
-# 1..K): shard N of K. Slow lists pair costs with K = ceil(count / 2).
-xfstests_shard() {
-	awk -v n="$1" -v k="$2" '(NR - 1) % k == n - 1'
-}
-
 # xfstests_lists_valid EXPECTED EXCLUDED GROUPLIST NOTRUN SELECTED: the
 # xfstests-lists check on the list files (EXCLUDED is the global and the
 # file system's lists in one file; SELECTED is the file of the ids that run).
@@ -114,9 +108,10 @@ xfstests_lists_valid() {
 #     to pass must not slip into it unseen), and a listed "not run" test that
 #     now ran;
 #   - a test with no result;
-#   - a run in which fewer than an eighth of the tests ran at all (about a
-#     fifth of them do, the rest being "not run" for what FUSE cannot do; a
-#     broken runtime reports everything as not run).
+#     (Not a floor on how many tests ran, russ 2026-12-11: these lists
+#     are exact in both directions, so a broken runtime that reports a test as
+#     "not run" is rejected by name, and a shard of tests all "not run" as
+#     listed is a shard of such tests.)
 # Prints the verdict (pass or fail, from lib.sh) and returns non-zero when it
 # failed.
 xfstests_gate() {
@@ -141,7 +136,6 @@ xfstests_gate() {
 			for (i = 1; i <= n; i++) {
 				id = shard[i]
 				s = (id in status) ? status[id] : "missing"
-				if (s == "pass" || s == "fail") ran++
 				if (s == "missing") printf "no result: %s; ", id
 				else if (s == "fail" && !(id in listed))
 					printf "unexpected failure: %s (%s); ", id, s
@@ -156,7 +150,6 @@ xfstests_gate() {
 				if ((s == "pass" || s == "fail") && (id in notrun))
 					printf "listed as not run but ran: %s (%s); ", id, s
 			}
-			if (ran * 8 < n) printf "only %d of %d tests ran; ", ran, n
 		}' "$1" "$2" "$3" "$4")
 	if [ -z "$xg_problems" ]; then
 		pass xfstests-expected-failures
