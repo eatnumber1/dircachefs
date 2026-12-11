@@ -47,7 +47,7 @@ def memory_test(name, target, plain, sanitized):
         timeout = "short",
         target_under_test = target,
         mem = select({
-            ":coverage_build": plain + 64,
+            ":coverage_build": plain + 128,
             ":coverage_asan_build": sanitized + 256,
             ":coverage_ubsan_build": sanitized + 256,
             ":asan_build": sanitized,

@@ -352,9 +352,10 @@ TEST_F(RunQemuVerdictTest, ACoverageRunWithEveryProfilePasses) {
       << outcome.output;
 }
 
-// A coverage run that lost a profile (the guest's tmpfs full) says so, naming
-// the target and the line; report-only until every target is clean.
-TEST_F(RunQemuVerdictTest, ALostCoverageProfileIsReported) {
+// A coverage run that lost a profile (the guest's tmpfs full) fails, naming
+// the target and the line: less coverage than ran must not pass (CI run
+// 48782633172: 29 tests lost profiles to a full tmpfs).
+TEST_F(RunQemuVerdictTest, ALostCoverageProfileFailsTheRun) {
   // A label with a '|' (sed's usual delimiter) is reported like any other.
   std::optional<std::string> target = SetEnv("TEST_TARGET", "//t:lo|st");
   constexpr std::string_view kLost =
@@ -362,13 +363,13 @@ TEST_F(RunQemuVerdictTest, ALostCoverageProfileIsReported) {
       "\"/cov/16254847151741618309_0.profraw\": No space left on device";
   Outcome outcome = CoverageRun(absl::StrCat(kLost, "\n"));
   RestoreEnv("TEST_TARGET", target);
-  EXPECT_EQ(outcome.exit_code, 0) << outcome.output;
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
   // The whole line: the serial log is echoed too, so its own copy of the
   // profile error would match a part.
   EXPECT_THAT(
       outcome.output,
       testing::HasSubstr(absl::StrCat(
-          "run-qemu.sh: WARNING: //t:lo|st lost a coverage profile: ", kLost)))
+          "run-qemu.sh: ERROR: //t:lo|st lost a coverage profile: ", kLost)))
       << outcome.output;
 }
 

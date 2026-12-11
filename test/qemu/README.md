@@ -619,6 +619,12 @@ passed with no room to spare (the cap depends on the size of the modules
 archive). Without coverage the same guests peak at 36-41 MiB of
 shmem. With 64 MiB more (`plain_cov_extra` in `mem_args_for`, `qemu_test.bzl`)
 the three removed tests peak at 66-71 MiB of shmem and 100-116 MiB used of 256.
+By CI run 48782633172 the images had grown to 92-94 MiB of shmem at the unit
+guests' 256 MiB (cap 108) and 117 MiB at 320 MiB (`MemTotal` 278, cap 139), and
+29 tests lost profiles or hit `No space left on device`; `plain_cov_extra` is
+now 128, which keeps every one of them under 40% of `MemTotal` in tmpfs (the
+share run-qemu.sh warns at). A coverage run that loses a profile fails
+(`run-qemu.sh`, "lost a coverage profile").
 Raise `plain_cov_extra`, not one test's `mem`, when the instrumented images
 grow: every guest shares them.
 

@@ -92,7 +92,7 @@ def initramfs_for(size, plain_dcfs = False, checked_dcfs = False):
         return ":initramfs_checked"
     return ":initramfs_checked" if size in ("small", "medium") else ":initramfs"
 
-def mem_args_for(mem, asan_mem, cov_extra = 256, plain_cov_extra = 64):
+def mem_args_for(mem, asan_mem, cov_extra = 256, plain_cov_extra = 128):
     """run-qemu.sh's --mem flag for the build configuration (a select())."""
     sanitizer_args = ["--mem", str(asan_mem)]
     sanitizer_cov_args = ["--mem", str(asan_mem + cov_extra)]

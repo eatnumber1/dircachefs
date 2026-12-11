@@ -1164,10 +1164,9 @@ if [ "$COVERAGE" -eq 1 ]; then
 	tar -x -C "$rawdir" -f "$COVDISK_IMG" ||
 		echo "run-qemu.sh: no profiles on the coverage disk (no instrumented process exited normally)"
 	rm -f "$COVDISK_IMG"
-	# A profile the guest could not write (its root tmpfs full) is reported, not
-	# yet a failure (it will fail once every target's coverage runs are clean).
-	awk -v t="${TEST_TARGET:-this run}" '/LLVM Profile Error/ {
-		print "run-qemu.sh: WARNING: " t " lost a coverage profile: " $0 }' "$LOG" >&2
+	# A profile the guest could not write (its root tmpfs full) fails the run.
+	lost=$(grep -m1 "LLVM Profile Error" "$LOG") && { echo "run-qemu.sh: ERROR:" \
+		"${TEST_TARGET:-this run} lost a coverage profile: $lost" >&2; exit 1; }
 	# shellcheck disable=SC2086 # COV_OBJECTS is a list of paths
 	"$COV_SCRIPT" "$COV_PROFDATA" "$COV_LLVM_COV" "$rawdir" \
 		"$COVERAGE_DIR/qemu-$(printf '%s' "${TEST_TARGET:-test}${LOG_NAME:+-${LOG_NAME%.log}}" | tr -c 'A-Za-z0-9_.-' _).dat" $COV_OBJECTS || {
