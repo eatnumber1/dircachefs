@@ -21,6 +21,8 @@ code, not as rules. Each item below links the rule files it replaces.
    ([warnings are errors](docs/rules/style/warnings-are-errors.md)).
 4. No test is weakened to make it pass or run faster
    ([test weakening](docs/rules/process/test-weakening.md)).
+5. A red test on main is fixed first
+   ([broken main](docs/rules/process/broken-main-blocks-merges.md)).
 
 ## What protects the machine
 

@@ -23,11 +23,10 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   2026-11-18: "they have my permission to skip all our normal tooling and commit
   directly to main"); that merge is a fast-forward, git merge --ff-only (row
   F1117). [process](/docs/rules/process/main-checkout-never-dirty.md)
-- A red test on main blocks every merge that can change that test's outcome —
-  its affected tests by Bazel rdeps, or a change to a global build input
-  (.bazelrc, MODULE.bazel, toolchains, .github/ CI config) — while other merges
-  proceed (russ, 2026-10-24: "Don't eyeball the test failures. Rule: If the main
-  branch is broken, merges block on it getting fixed."; amended 2026-10-27).
+- Main moves only over a range whose affected tests, the readers of its files
+  through the test graph, pass at the tip (russ, 2026-10-24: "Don't eyeball the
+  test failures. Rule: If the main branch is broken, merges block on it getting
+  fixed."; amended 2026-10-27).
   [process](/docs/rules/process/broken-main-blocks-merges.md)
 - A non-reproducible failure is cleared as green only after changes that make it
   more debuggable or observable (russ, 2026-10-30).
