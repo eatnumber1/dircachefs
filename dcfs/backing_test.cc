@@ -7,6 +7,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
+#include <sys/types.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -45,6 +46,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/mount_fds.h"
+#include "dcfs/proc_status.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
@@ -56,9 +58,13 @@
 #include "gtest/gtest.h"
 
 // The f_namelen fstatfs(2) reports for every descriptor while set: a
-// filesystem with a small name limit, which no mkfs we have can make.
+// filesystem with a small name limit, which no mkfs we have can make. And the
+// f_type it reports while set: a /proc that is not procfs, which a test
+// process cannot make of its own /proc without taking it from every other
+// test.
 namespace {
 std::optional<int64_t> g_fake_namelen;
+std::optional<int64_t> g_fake_f_type;
 }  // namespace
 
 extern "C" {
@@ -66,6 +72,7 @@ int __real_fstatfs64(int fd, struct statfs64 *buf);
 int __wrap_fstatfs64(int fd, struct statfs64 *buf) {
   int rc = __real_fstatfs64(fd, buf);
   if (rc == 0 && g_fake_namelen.has_value()) buf->f_namelen = *g_fake_namelen;
+  if (rc == 0 && g_fake_f_type.has_value()) buf->f_type = *g_fake_f_type;
   return rc;
 }
 }
@@ -1717,6 +1724,38 @@ TEST_F(BackingTest, NameBeyondTheBackingsLimitGetsItsEnametoolong) {
       LookupOrPopulate(ctx_, kRootInode, std::string(256, 'x'));
   ASSERT_FALSE(result.ok());
   EXPECT_EQ(ErrnoOf(result.status()), ENAMETOOLONG) << result.status();
+}
+
+// The startup's refusal of a /proc that is not procfs (a tmpfs mounted over
+// it, say): dcfs would read no caller's credentials there.
+TEST(ProcDirTest, OpenRefusesAProcThatIsNotProcfs) {
+  g_fake_f_type = TMPFS_MAGIC;
+  absl::StatusOr<ProcDir> opened = ProcDir::Open();
+  g_fake_f_type.reset();
+  EXPECT_THAT(opened, StatusIs(absl::StatusCode::kFailedPrecondition,
+                               HasSubstr("/proc is not procfs")));
+}
+
+// This process, as an opened ProcDir reads it: the test runs as root in the
+// init user namespace, which maps every id. That the reads go through the
+// descriptor, not a path, is caller_capabilities_test's WithProcCovered
+// cases'.
+TEST(ProcDirTest, ReadsThisProcess) {
+  ASSERT_OK_AND_ASSIGN(ProcDir proc, ProcDir::Open());
+  pid_t me = syscalls::getpid();
+  ASSERT_OK_AND_ASSIGN(ProcCredentials mine, proc.ReadCredentials(me));
+  EXPECT_EQ(mine.fsuid, 0u);
+  EXPECT_THAT(proc.SharesMyUserNamespace(me), IsOkAndHolds(true));
+  EXPECT_THAT(proc.MapsUidAndGid(me, 0, 2000), IsOkAndHolds(true));
+}
+
+// A ProcDir nothing opened reads nothing, as an unreadable /proc would.
+TEST(ProcDirTest, ADefaultProcDirReadsNothing) {
+  ProcDir none;
+  pid_t me = syscalls::getpid();
+  EXPECT_EQ(ErrnoOf(none.ReadCredentials(me).status()), EBADF);
+  EXPECT_EQ(ErrnoOf(none.SharesMyUserNamespace(me).status()), EBADF);
+  EXPECT_EQ(ErrnoOf(none.MapsUidAndGid(me, 0, 0).status()), EBADF);
 }
 
 }  // namespace

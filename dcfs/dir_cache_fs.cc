@@ -883,17 +883,20 @@ namespace {
 // the caller's write would, which depends on CAP_FSETID in the caller's own
 // user namespace too: setgid stays for a holder over the inode's owner and
 // group, as natively (docs/design.md, "Caller credentials"). An
-// unverifiable caller is taken as lacking it, the safe side. `st` is the
+// unverifiable caller is taken as lacking it, the safe side, and `proc` is
+// the daemon's /proc. `st` is the
 // owner and group read before (cached, or fresh for a removed object);
 // SetAttrFd decides on a fresh read of the group, so a backing chown in between
 // could make them disagree, which only keeps or clears setgid by the older ids,
 // as the kernel's own check races a chown.
-absl::Status SetCapFsetidOverInode(const FuseRequest &req, int to_set,
+absl::Status SetCapFsetidOverInode(const FuseRequest &req,
+                                   const backing::ProcDir &proc, int to_set,
                                    const cache::StatFields &st,
                                    Credentials &caller) {
   if ((to_set & FUSE_SET_ATTR_KILL_PRIV) == 0) return absl::OkStatus();
-  ASSIGN_OR_RETURN(caller.cap_fsetid_over_inode,
-                   req.CallerHasNamespacedCapFsetidOver(st.st_uid, st.st_gid));
+  ASSIGN_OR_RETURN(
+      caller.cap_fsetid_over_inode,
+      req.CallerHasNamespacedCapFsetidOver(proc, st.st_uid, st.st_gid));
   return absl::OkStatus();
 }
 
@@ -903,14 +906,16 @@ absl::Status SetCapFsetidOverInode(const FuseRequest &req, int to_set,
 // native chown asks (Credentials::cap_fsetid_for_chown; docs/design.md,
 // "Caller credentials"). An unverifiable caller and `st` are taken as for
 // SetCapFsetidOverInode.
-absl::Status SetCapFsetidForChown(const FuseRequest &req, int to_set,
+absl::Status SetCapFsetidForChown(const FuseRequest &req,
+                                  const backing::ProcDir &proc, int to_set,
                                   const cache::StatFields &st,
                                   Credentials &caller) {
   if (!backing::RunsAChown(to_set)) return absl::OkStatus();
-  ASSIGN_OR_RETURN(caller.cap_fsetid_for_chown, req.CallerHasCapFsetid());
+  ASSIGN_OR_RETURN(caller.cap_fsetid_for_chown, req.CallerHasCapFsetid(proc));
   if (caller.cap_fsetid_for_chown) return absl::OkStatus();
-  ASSIGN_OR_RETURN(caller.cap_fsetid_for_chown,
-                   req.CallerHasNamespacedCapFsetidOver(st.st_uid, st.st_gid));
+  ASSIGN_OR_RETURN(
+      caller.cap_fsetid_for_chown,
+      req.CallerHasNamespacedCapFsetidOver(proc, st.st_uid, st.st_gid));
   return absl::OkStatus();
 }
 
@@ -921,7 +926,7 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
                                  fuse_file_info *fi) {
   InodeId id = static_cast<InodeId>(ino);
   if (cache::IsStub(id)) return RefuseStub(req, id, "setattr");
-  ASSIGN_OR_RETURN(Credentials caller, req.Caller());
+  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   // Whether the REMOVEXATTR of security.capability came right before this
   // SETATTR (BackingFile::capability_removed): consumed by this SETATTR,
   // whatever it sets.
@@ -942,7 +947,8 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
   // "Setuid and setgid on writes") says why, and what a chown(path, -1, -1)
   // taken for it costs.
   if (write_removal && capability_removed) {
-    ASSIGN_OR_RETURN(bool writer_keeps_bits, req.CallerHasCapFsetid());
+    ASSIGN_OR_RETURN(bool writer_keeps_bits,
+                     req.CallerHasCapFsetid(opts_.proc_dir));
     if (writer_keeps_bits) return Getattr(req, ino, fi);
   }
   // Any other write's removal is a writer's without CAP_FSETID: setuid and
@@ -966,8 +972,10 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
     // is nothing to mark unknown or record, and a crash loses nothing that
     // could be stale (the record is in memory only).
     ASSIGN_OR_RETURN(cache::ReplyAttr before, RequireAttrOrRemoved(id));
-    RETURN_IF_ERROR(SetCapFsetidOverInode(req, to_set, before.attr.st, caller));
-    RETURN_IF_ERROR(SetCapFsetidForChown(req, to_set, before.attr.st, caller));
+    RETURN_IF_ERROR(SetCapFsetidOverInode(req, opts_.proc_dir, to_set,
+                                          before.attr.st, caller));
+    RETURN_IF_ERROR(SetCapFsetidForChown(req, opts_.proc_dir, to_set,
+                                         before.attr.st, caller));
     BackingCall("SetAttrFd");
     RETURN_IF_ERROR(backing::SetAttrFd(caller, it->second.fd, *attr, to_set));
     ASSIGN_OR_RETURN(cache::ReplyAttr fresh, RequireAttrOrRemoved(id));
@@ -982,8 +990,10 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
   // handle for whatever access each change needs (even when this inode has
   // a shared, possibly O_RDWR, backing fd open).
   ASSIGN_OR_RETURN(cache::CachedAttr current, RequireAttr(id));
-  RETURN_IF_ERROR(SetCapFsetidOverInode(req, to_set, current.st, caller));
-  RETURN_IF_ERROR(SetCapFsetidForChown(req, to_set, current.st, caller));
+  RETURN_IF_ERROR(
+      SetCapFsetidOverInode(req, opts_.proc_dir, to_set, current.st, caller));
+  RETURN_IF_ERROR(
+      SetCapFsetidForChown(req, opts_.proc_dir, to_set, current.st, caller));
 
   // Phase 1 of the write-through rule (see backing.cc's file comment):
   // mark the cached attributes, and the xattrs the backing filesystem
@@ -1297,7 +1307,7 @@ absl::Status DirCacheFS::Mknod(FuseRequest &req, fuse_ino_t parent_ino,
                                std::string_view name, mode_t mode, dev_t rdev) {
   InodeId parent = static_cast<InodeId>(parent_ino);
   if (cache::IsStub(parent)) return RefuseStub(req, parent, "mknod");
-  ASSIGN_OR_RETURN(Credentials caller, req.Caller());
+  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   ASSIGN_OR_RETURN(
       backing::NewChild child,
       CreateChild(parent, name, [&](const FileDescriptor &parent_fd) {
@@ -1314,7 +1324,7 @@ absl::Status DirCacheFS::Mkdir(FuseRequest &req, fuse_ino_t parent_ino,
                                std::string_view name, mode_t mode) {
   InodeId parent = static_cast<InodeId>(parent_ino);
   if (cache::IsStub(parent)) return RefuseStub(req, parent, "mkdir");
-  ASSIGN_OR_RETURN(Credentials caller, req.Caller());
+  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   ASSIGN_OR_RETURN(
       backing::NewChild child,
       CreateChild(parent, name, [&](const FileDescriptor &parent_fd) {
@@ -1354,7 +1364,7 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   }
   // Missing row -> ESTALE; see RequireAttr().
   RETURN_IF_ERROR(RequireAttr(parent).status());
-  ASSIGN_OR_RETURN(Credentials caller, req.Caller());
+  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
 
   // The child's id is needed for phase 3 (its row's fate depends on its
   // remaining link count), so an uncached name is resolved first. Phase 1
@@ -1439,7 +1449,7 @@ absl::Status DirCacheFS::Symlink(FuseRequest &req, std::string_view link,
                                  fuse_ino_t parent_ino, std::string_view name) {
   InodeId parent = static_cast<InodeId>(parent_ino);
   if (cache::IsStub(parent)) return RefuseStub(req, parent, "symlink");
-  ASSIGN_OR_RETURN(Credentials caller, req.Caller());
+  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   ASSIGN_OR_RETURN(
       backing::NewChild child,
       CreateChild(parent, name, [&](const FileDescriptor &parent_fd) {
@@ -1478,7 +1488,7 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, fuse_ino_t parent_ino,
   // Missing row -> ESTALE for both parents; see RequireAttr().
   RETURN_IF_ERROR(RequireAttr(parent).status());
   RETURN_IF_ERROR(RequireAttr(newparent).status());
-  ASSIGN_OR_RETURN(Credentials caller, req.Caller());
+  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
 
   // Resolve the source and the destination, then phase 1: phase 3 links
   // the names to these ids, and Mutation::Owns only notices overlaps from
@@ -2160,7 +2170,7 @@ absl::Status DirCacheFS::Write(FuseRequest &req, fuse_ino_t ino,
   auto backing_it = backing_files_.find(id);
   RET_CHECK(backing_it != backing_files_.end())
       << "Write on inode " << id << " with no BackingFile";
-  ASSIGN_OR_RETURN(Credentials caller, req.Caller());
+  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
 
   // Phase 1: the size/mtime/ctime (and side-effect xattrs) this write is
   // about to change. (A writable open already made `id` durably dirty, so
@@ -2811,7 +2821,7 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, fuse_ino_t ino,
   if (cache::IsStub(id)) return RefuseStub(req, id, "setxattr");
   if (auto it = removed_.find(id); it != removed_.end()) {
     // A removed object (step 23.2; see Setattr): through its descriptor.
-    ASSIGN_OR_RETURN(Credentials caller, req.Caller());
+    ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
     BackingCall("SetXattrFd");
     RETURN_IF_ERROR(
         backing::SetXattrFd(caller, it->second.fd, name, value, flags));
@@ -2819,7 +2829,7 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, fuse_ino_t ino,
   }
   // Missing row -> ESTALE; see RequireAttr().
   RETURN_IF_ERROR(RequireAttr(id).status());
-  ASSIGN_OR_RETURN(Credentials caller, req.Caller());
+  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
 
   // Phase 1: mark this one xattr unknown, not the whole set (see
   // cache::ForgetXattr), and the attributes (setxattr(2) bumps ctime).
@@ -3042,7 +3052,7 @@ absl::Status DirCacheFS::Listxattr(FuseRequest &req, fuse_ino_t ino,
   if (cache::IsStub(id)) {
     names.emplace();  // None (see Getxattr).
   } else if (auto it = removed_.find(id); it != removed_.end()) {
-    ASSIGN_OR_RETURN(Credentials caller, req.Caller());
+    ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
     BackingCall("ListXattrsFdSized");
     ASSIGN_OR_RETURN(backing::XattrBytes read,
                      backing::ListXattrsFdSized(caller, it->second.fd, size));
@@ -3063,7 +3073,7 @@ absl::Status DirCacheFS::Listxattr(FuseRequest &req, fuse_ino_t ino,
   if (!names.has_value()) {
     // A refresh that raced a writer: the client's own request goes to the
     // backing once, as the caller, and nothing is recorded.
-    ASSIGN_OR_RETURN(Credentials caller, req.Caller());
+    ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
     return list_as_caller(caller);
   }
   // The cache holds the names root lists. A caller without CAP_SYS_ADMIN
@@ -3073,7 +3083,7 @@ absl::Status DirCacheFS::Listxattr(FuseRequest &req, fuse_ino_t ino,
   // where dcfs does not know the type, by the backing, as the caller, and
   // recorded nowhere.
   if (std::ranges::any_of(*names, IsTrustedXattr)) {
-    ASSIGN_OR_RETURN(Credentials caller, req.Caller());
+    ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
     ASSIGN_OR_RETURN(TrustedNamesListedTo listed,
                      TrustedNamesListedToCaller(ctx_, caller, id));
     if (listed == TrustedNamesListedTo::kUnknown) return list_as_caller(caller);
@@ -3091,7 +3101,7 @@ absl::Status DirCacheFS::Removexattr(FuseRequest &req, fuse_ino_t ino,
   if (cache::IsStub(id)) return RefuseStub(req, id, "removexattr");
   if (auto it = removed_.find(id); it != removed_.end()) {
     // A removed object (step 23.2; see Setattr): through its descriptor.
-    ASSIGN_OR_RETURN(Credentials caller, req.Caller());
+    ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
     BackingCall("RemoveXattrFd");
     RETURN_IF_ERROR(backing::RemoveXattrFd(caller, it->second.fd, name));
     NoteXattrRemoved(id, name);
@@ -3099,7 +3109,7 @@ absl::Status DirCacheFS::Removexattr(FuseRequest &req, fuse_ino_t ino,
   }
   // Missing row -> ESTALE; see RequireAttr().
   RETURN_IF_ERROR(RequireAttr(id).status());
-  ASSIGN_OR_RETURN(Credentials caller, req.Caller());
+  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
 
   // Phase 1, as Setxattr.
   ASSIGN_OR_RETURN(cache::Mutation mutation,
@@ -3183,7 +3193,7 @@ absl::Status DirCacheFS::Create(FuseRequest &req, fuse_ino_t parent_ino,
   // same commit as the row), and with a WAL fsync only if a sync point in
   // the gap emptied that set.
   bool writable = (fi.flags & O_ACCMODE) != O_RDONLY;
-  ASSIGN_OR_RETURN(Credentials caller, req.Caller());
+  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   ASSIGN_OR_RETURN(backing::NewChild child,
                    CreateChild(
                        parent, name,
@@ -3251,7 +3261,7 @@ absl::Status DirCacheFS::Fallocate(FuseRequest &req, fuse_ino_t ino, int mode,
   auto backing_it = backing_files_.find(id);
   RET_CHECK(backing_it != backing_files_.end())
       << "Fallocate on inode " << id << " with no BackingFile";
-  ASSIGN_OR_RETURN(Credentials caller, req.Caller());
+  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   const FileDescriptor &fd = backing_it->second.WriteFd();
 
   // Phase 1 (none for a removed object, which has no row: see Setattr).
@@ -3309,7 +3319,7 @@ absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, fuse_ino_t ino_in,
   RET_CHECK(in_backing != backing_files_.end() &&
             out_backing != backing_files_.end())
       << "CopyFileRange on an inode with no BackingFile";
-  ASSIGN_OR_RETURN(Credentials caller, req.Caller());
+  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   const FileDescriptor &out_fd = out_backing->second.WriteFd();
 
   // Phase 1, as a declined Write: the destination's attributes and the
@@ -3467,7 +3477,8 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, fuse_ino_t ino,
     // included (backing::FilesystemIoctlFd), so that the backing's own
     // checks answer as natively: CAP_SYS_ADMIN, the mount's write access for
     // a label set, its limits on the range and the label's length.
-    ASSIGN_OR_RETURN(Credentials caller, req.CallerWithItsCapabilities());
+    ASSIGN_OR_RETURN(Credentials caller,
+                     req.CallerWithItsCapabilities(opts_.proc_dir));
     BackingCall("IoctlFd");
     ASSIGN_OR_RETURN(backing::IoctlAnswer answer,
                      backing::FilesystemIoctlFd(caller, fd, cmd, in, out_size));
@@ -3508,7 +3519,7 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, fuse_ino_t ino,
   // The set goes as the caller: the backing filesystem's own checks on the
   // caller's capabilities (ext4's journal-data flag, xfs's setuid on
   // FS_IOC_FSSETXATTR) must not see the daemon's.
-  ASSIGN_OR_RETURN(Credentials caller, req.Caller());
+  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   // A set changes the inode's flags and its ctime: a mutation of its
   // attributes (none for a removed object, which has no row: see Setattr).
   const bool removed = removed_.contains(id);
@@ -3566,7 +3577,7 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, fuse_ino_t parent_ino,
   if (cache::IsStub(parent)) return RefuseStub(req, parent, "tmpfile");
   // Missing row -> ESTALE; see RequireAttr().
   RETURN_IF_ERROR(RequireAttr(parent).status());
-  ASSIGN_OR_RETURN(Credentials caller, req.Caller());
+  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
   ASSIGN_OR_RETURN(FileDescriptor parent_fd,
                    backing::OpenNode(ctx_, parent, O_RDONLY | O_DIRECTORY));
   ASSIGN_OR_RETURN(FileDescriptor fd,

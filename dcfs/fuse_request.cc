@@ -22,6 +22,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "dcfs/backing.h"
 #include "dcfs/capability_set.h"
 #include "dcfs/credentials.h"
 #include "dcfs/proc_status.h"
@@ -219,6 +220,7 @@ std::optional<pid_t> CallerPid(const fuse_ctx &ctx) {
 // (Linux v7.3-rc7) ask for them. The namespace is looked up
 // only for a nonempty answer.
 absl::StatusOr<CapabilitySet> CapabilitiesShown(
+    const backing::ProcDir &proc_dir,
     const absl::StatusOr<ProcCredentials> &proc, pid_t pid, uid_t uid,
     CapabilitySet wanted) {
   RETURN_IF_ERROR(proc.status());
@@ -226,7 +228,7 @@ absl::StatusOr<CapabilitySet> CapabilitiesShown(
   CapabilitySet shown = CapabilitySet::FromKernel(
       proc->cap_effective.ToKernel() & wanted.ToKernel());
   if (shown.ToKernel() == 0) return shown;
-  ASSIGN_OR_RETURN(bool shared, SharesMyUserNamespace(pid));
+  ASSIGN_OR_RETURN(bool shared, proc_dir.SharesMyUserNamespace(pid));
   if (!shared) return CapabilitySet();
   return shown;
 }
@@ -234,12 +236,13 @@ absl::StatusOr<CapabilitySet> CapabilitiesShown(
 // Whether `proc` shows CAP_FSETID for `uid` (CapabilitiesShown), as
 // setattr_should_drop_suidgid's capable(CAP_FSETID) asks for it (fs/attr.c:75
 // (Linux v7.3-rc7)).
-absl::StatusOr<bool> CapFsetidShown(const absl::StatusOr<ProcCredentials> &proc,
+absl::StatusOr<bool> CapFsetidShown(const backing::ProcDir &proc_dir,
+                                    const absl::StatusOr<ProcCredentials> &proc,
                                     pid_t pid, uid_t uid) {
   CapabilitySet fsetid;
   fsetid.Add(CAP_FSETID);
   ASSIGN_OR_RETURN(CapabilitySet shown,
-                   CapabilitiesShown(proc, pid, uid, fsetid));
+                   CapabilitiesShown(proc_dir, proc, pid, uid, fsetid));
   return shown.Has(CAP_FSETID);
 }
 
@@ -251,35 +254,39 @@ absl::StatusOr<bool> CapFsetidShown(const absl::StatusOr<ProcCredentials> &proc,
 // CapFsetidShown for a chown, which SetCapFsetidForChown asks first, and from
 // the kernel's FATTR_KILL_SUIDGID for a truncate or write.
 absl::StatusOr<bool> NamespacedCapFsetidShownOver(
+    const backing::ProcDir &proc_dir,
     const absl::StatusOr<ProcCredentials> &proc, pid_t pid, uid_t uid,
     uid_t file_uid, gid_t file_gid) {
   RETURN_IF_ERROR(proc.status());
   if (proc->fsuid != uid) return false;
   if (!proc->cap_effective.Has(CAP_FSETID)) return false;
-  ASSIGN_OR_RETURN(bool shared, SharesMyUserNamespace(pid));
+  ASSIGN_OR_RETURN(bool shared, proc_dir.SharesMyUserNamespace(pid));
   if (shared) return false;
-  return TaskMapsUidAndGid(pid, file_uid, file_gid);
+  return proc_dir.MapsUidAndGid(pid, file_uid, file_gid);
 }
 
 }  // namespace
 
 const absl::StatusOr<ProcCredentials> &FuseRequest::CallerProcCredentials(
-    pid_t pid) const {
+    const backing::ProcDir &proc, pid_t pid) const {
   if (!caller_proc_credentials_.has_value()) {
-    caller_proc_credentials_ = ReadProcCredentials(pid);
+    caller_proc_credentials_ = proc.ReadCredentials(pid);
   }
   return *caller_proc_credentials_;
 }
 
-absl::StatusOr<Credentials> FuseRequest::Caller() const {
-  return CallerShowing(/*root_too=*/false);
+absl::StatusOr<Credentials> FuseRequest::Caller(
+    const backing::ProcDir &proc_dir) const {
+  return CallerShowing(proc_dir, /*root_too=*/false);
 }
 
-absl::StatusOr<Credentials> FuseRequest::CallerWithItsCapabilities() const {
-  return CallerShowing(/*root_too=*/true);
+absl::StatusOr<Credentials> FuseRequest::CallerWithItsCapabilities(
+    const backing::ProcDir &proc_dir) const {
+  return CallerShowing(proc_dir, /*root_too=*/true);
 }
 
-absl::StatusOr<Credentials> FuseRequest::CallerShowing(bool root_too) const {
+absl::StatusOr<Credentials> FuseRequest::CallerShowing(
+    const backing::ProcDir &proc_dir, bool root_too) const {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
   const fuse_ctx *ctx = fuse_req_ctx(*req_);
   Credentials caller{
@@ -293,12 +300,13 @@ absl::StatusOr<Credentials> FuseRequest::CallerShowing(bool root_too) const {
     return caller;
   }
   // A caller that already exited has no /proc entry any more.
-  const absl::StatusOr<ProcCredentials> &proc = CallerProcCredentials(*pid);
+  const absl::StatusOr<ProcCredentials> &proc =
+      CallerProcCredentials(proc_dir, *pid);
   if (proc.ok()) caller.groups = proc->groups;
   // Root's calls keep every capability (backing.cc's AsCaller): it asks for
   // none, which spares it the lookup of the namespace, unless `root_too`.
   absl::StatusOr<CapabilitySet> capabilities = CapabilitiesShown(
-      proc, *pid, caller.uid,
+      proc_dir, proc, *pid, caller.uid,
       caller.uid == 0 && !root_too ? CapabilitySet() : kEveryCapability);
   if (!capabilities.ok()) {
     // Rate limited: one per request while it lasts.
@@ -313,16 +321,18 @@ absl::StatusOr<Credentials> FuseRequest::CallerShowing(bool root_too) const {
   return caller;
 }
 
-absl::StatusOr<bool> FuseRequest::CallerHasCapFsetid() const {
-  return CallerCapFsetid(std::nullopt);
+absl::StatusOr<bool> FuseRequest::CallerHasCapFsetid(
+    const backing::ProcDir &proc) const {
+  return CallerCapFsetid(proc, std::nullopt);
 }
 
 absl::StatusOr<bool> FuseRequest::CallerHasNamespacedCapFsetidOver(
-    uid_t file_uid, gid_t file_gid) const {
-  return CallerCapFsetid(std::make_pair(file_uid, file_gid));
+    const backing::ProcDir &proc, uid_t file_uid, gid_t file_gid) const {
+  return CallerCapFsetid(proc, std::make_pair(file_uid, file_gid));
 }
 
 absl::StatusOr<bool> FuseRequest::CallerCapFsetid(
+    const backing::ProcDir &proc_dir,
     std::optional<std::pair<uid_t, gid_t>> over_owner_group) const {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
   // The request carries no capabilities (fuse_ctx has the ids, the pid and
@@ -338,13 +348,14 @@ absl::StatusOr<bool> FuseRequest::CallerCapFsetid(
            "taken as absent";
     return false;
   }
-  const absl::StatusOr<ProcCredentials> &proc = CallerProcCredentials(*pid);
+  const absl::StatusOr<ProcCredentials> &proc =
+      CallerProcCredentials(proc_dir, *pid);
   absl::StatusOr<bool> shown =
       over_owner_group.has_value()
-          ? NamespacedCapFsetidShownOver(proc, *pid, ctx->uid,
+          ? NamespacedCapFsetidShownOver(proc_dir, proc, *pid, ctx->uid,
                                          over_owner_group->first,
                                          over_owner_group->second)
-          : CapFsetidShown(proc, *pid, ctx->uid);
+          : CapFsetidShown(proc_dir, proc, *pid, ctx->uid);
   if (shown.ok()) return *shown;
   // Rate limited: one per request while it lasts.
   LOG_EVERY_N_SEC(WARNING, 60)

@@ -16,6 +16,7 @@
 #include <linux/capability.h>  // CAP_FSETID
 #include <linux/fs.h>          // FS_IOC_GETVERSION, FSLABEL_MAX
 #include <linux/limits.h>      // PATH_MAX, XATTR_*
+#include <linux/magic.h>       // PROC_SUPER_MAGIC
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
@@ -63,6 +64,7 @@
 #include "dcfs/kernel_release.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
+#include "dcfs/proc_status.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
@@ -2583,6 +2585,72 @@ absl::Status RequireCapFsetid(std::string_view program) {
             "fallocate and copy_file_range keep it, and a chown keeps it for "
             "a caller that holds it, so that the kernel's decision on what "
             "they clear of setuid and setgid is the only one";
+}
+
+ProcDir::ProcDir() : fd_(std::make_shared<const FileDescriptor>()) {}
+
+ProcDir::ProcDir(std::shared_ptr<const FileDescriptor> fd,
+                 dev_t user_namespace_dev, ino_t user_namespace_ino)
+    : fd_(std::move(fd)),
+      user_namespace_dev_(user_namespace_dev),
+      user_namespace_ino_(user_namespace_ino) {}
+
+absl::StatusOr<ProcDir> ProcDir::Open() {
+  // By path: at startup, the one time.
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   Openat(DirFd::Cwd(), "/proc", O_PATH | O_DIRECTORY),
+                   _ << "/proc");
+  ASSIGN_OR_RETURN(struct statfs fs, Fstatfs(fd), _ << "/proc");
+  if (fs.f_type != PROC_SUPER_MAGIC) {
+    return FailedPreconditionErrorBuilder()
+           << "/proc is not procfs (f_type "
+           << absl::StrFormat("%#x", static_cast<uint64_t>(fs.f_type))
+           << "): dcfs reads its callers' credentials there";
+  }
+  // A user namespace is its nsfs inode, which the magic link reaches.
+  ASSIGN_OR_RETURN(struct stat mine, Fstatat(fd, "self/ns/user"),
+                   _ << "/proc/self/ns/user");
+  return ProcDir(std::make_shared<const FileDescriptor>(std::move(fd)),
+                 mine.st_dev, mine.st_ino);
+}
+
+absl::StatusOr<std::string> ProcDir::ReadFile(std::string_view name) const {
+  ASSIGN_OR_RETURN(FileDescriptor file, Openat(*fd_, name, O_RDONLY));
+  std::string contents;
+  // Any size serves: the file is read to its end.
+  constexpr size_t kChunk = 4096;
+  char buf[kChunk];
+  while (true) {
+    ASSIGN_OR_RETURN(size_t n, Read(file, buf, sizeof(buf)));
+    if (n == 0) return contents;
+    contents.append(buf, n);
+  }
+}
+
+absl::StatusOr<ProcCredentials> ProcDir::ReadCredentials(pid_t tid) const {
+  ASSIGN_OR_RETURN(std::string status,
+                   ReadFile(absl::StrCat(tid, "/task/", tid, "/status")));
+  return ParseProcStatus(status);
+}
+
+absl::StatusOr<bool> ProcDir::SharesMyUserNamespace(pid_t tid) const {
+  ASSIGN_OR_RETURN(struct stat theirs,
+                   Fstatat(*fd_, absl::StrCat(tid, "/task/", tid, "/ns/user")));
+  return theirs.st_dev == user_namespace_dev_ &&
+         theirs.st_ino == user_namespace_ino_;
+}
+
+absl::StatusOr<bool> ProcDir::MapsUidAndGid(pid_t tid, uid_t uid,
+                                            gid_t gid) const {
+  for (auto [file, id] :
+       {std::pair<std::string_view, uint32_t>("uid_map", uid),
+        std::pair<std::string_view, uint32_t>("gid_map", gid)}) {
+    ASSIGN_OR_RETURN(std::string map,
+                     ReadFile(absl::StrCat(tid, "/task/", tid, "/", file)));
+    ASSIGN_OR_RETURN(bool maps, IdMapMaps(map, id));
+    if (!maps) return false;
+  }
+  return true;
 }
 
 absl::Status FsyncDirFd(const FileDescriptor &fd, bool datasync) {

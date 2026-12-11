@@ -647,6 +647,7 @@ cc_library(
     hdrs = ["fuse_request.h"],
     srcs = ["fuse_request.cc"],
     deps = [
+      ":backing",
       ":capability_set",
       ":credentials",
       ":proc_status",
@@ -744,6 +745,7 @@ qemu_cc_test(
       "-Wl,--wrap=fuse_reply_err",
     ],
     deps = [
+      ":backing",
       ":fuse_request",
       ":status",
       "@absl//absl/base:log_severity",
@@ -766,6 +768,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["fuse_request_channel_test.cc"],
     deps = [
+      ":backing",
       ":capability_set",
       ":credentials",
       ":fuse_request",
@@ -2298,6 +2301,7 @@ cc_library(
       ":file_handle",
       ":metadata_cache",
       ":migrate",
+      ":proc_status",
       ":ret_check",
       ":status",
       ":syscalls",
@@ -2347,6 +2351,7 @@ qemu_cc_test(
       ":metadata_cache",
       ":migrate",
       ":mount_fds",
+      ":proc_status",
       ":protocol_events",
       ":sqlite",
       ":status",

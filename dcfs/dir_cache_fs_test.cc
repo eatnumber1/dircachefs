@@ -417,6 +417,28 @@ bool FailInjected(const char *call) {
 }  // namespace
 }  // namespace dcfs
 
+extern "C" int __real_fstatfs64(int d, struct statfs64 *b);
+
+namespace dcfs {
+namespace {
+
+// Whether `dirfd` is a descriptor on procfs: backing::ProcDir's, whose calls
+// reach a caller's /proc entries, not the backing filesystem. They are none
+// of the backstop's, the fault sweep's or the slope tests' backing calls.
+// AT_FDCWD is not a descriptor: fstatfs fails, and the call counts.
+bool OnProcfs(int dirfd) {
+  struct statfs64 fs{};
+  return __real_fstatfs64(dirfd, &fs) == 0 && fs.f_type == PROC_SUPER_MAGIC;
+}
+
+// Whether a wrapped call's arguments start with a descriptor on procfs
+// (OnProcfs); a call whose first argument is no descriptor is not.
+bool BeneathProcfs(int dirfd, const auto &...) { return OnProcfs(dirfd); }
+bool BeneathProcfs(const auto &...) { return false; }
+
+}  // namespace
+}  // namespace dcfs
+
 extern "C" {
 // The kernel's side of FUSE_DEV_IOC_BACKING_OPEN, whoever issues it; every
 // other request goes to the real ioctl, its one argument passed on.
@@ -576,13 +598,15 @@ ssize_t __wrap_pread64(int fd, void *buf, size_t count, off_t offset) {
 }
 
 // The rest of the backstop's wraps (see dcfs::NoTransactionAt): each checks,
-// then makes the real call.
-#define DCFS_BACKSTOP(ret, name, params, args) \
-  ret __real_##name params;                    \
-  ret __wrap_##name params {                   \
-    dcfs::NoTransactionAt(#name);              \
-    if (dcfs::FailInjected(#name)) return -1;  \
-    return __real_##name args;                 \
+// then makes the real call; one beneath a procfs descriptor goes straight
+// through (dcfs::BeneathProcfs).
+#define DCFS_BACKSTOP(ret, name, params, args)               \
+  ret __real_##name params;                                  \
+  ret __wrap_##name params {                                 \
+    if (dcfs::BeneathProcfs args) return __real_##name args; \
+    dcfs::NoTransactionAt(#name);                            \
+    if (dcfs::FailInjected(#name)) return -1;                \
+    return __real_##name args;                               \
   }
 DCFS_BACKSTOP(int, unlinkat, (int d, const char *p, int f), (d, p, f))
 DCFS_BACKSTOP(int, renameat2,
@@ -644,9 +668,9 @@ DCFS_BACKSTOP(int, setxattr,
               (const char *p, const char *n, const void *v, size_t s, int f),
               (p, n, v, s, f))
 DCFS_BACKSTOP(int, removexattr, (const char *p, const char *n), (p, n))
+DCFS_BACKSTOP(int, fstatfs64, (int d, struct statfs64 *b), (d, b))
 DCFS_BACKSTOP(int, fstatat64, (int d, const char *p, struct stat64 *b, int f),
               (d, p, b, f))
-DCFS_BACKSTOP(int, fstatfs64, (int d, struct statfs64 *b), (d, b))
 int __real_fstatvfs64(int d, struct statvfs64 *b);
 int __wrap_fstatvfs64(int d, struct statvfs64 *b) {
   dcfs::NoTransactionAt("fstatvfs64");
@@ -665,8 +689,6 @@ DCFS_BACKSTOP(ssize_t, copy_file_range,
 // openat is variadic (the mode, with O_CREAT or O_TMPFILE).
 int __real_openat64(int dirfd, const char *path, int flags, ...);
 int __wrap_openat64(int dirfd, const char *path, int flags, ...) {
-  dcfs::NoTransactionAt("openat");
-  if (dcfs::FailInjected("openat")) return -1;
   mode_t mode = 0;
   if ((flags & O_CREAT) != 0 || (flags & O_TMPFILE) == O_TMPFILE) {
     va_list ap;
@@ -674,6 +696,11 @@ int __wrap_openat64(int dirfd, const char *path, int flags, ...) {
     mode = va_arg(ap, mode_t);
     va_end(ap);
   }
+  if (dcfs::OnProcfs(dirfd)) {
+    return __real_openat64(dirfd, path, flags, mode);
+  }
+  dcfs::NoTransactionAt("openat");
+  if (dcfs::FailInjected("openat")) return -1;
   return __real_openat64(dirfd, path, flags, mode);
 }
 }  // extern "C"
@@ -1661,11 +1688,12 @@ class DirCacheFSTest : public ::testing::Test {
   // (written_) up to a fixed cap, not the default derived from the test
   // process's descriptor limit (0 at the usual 1024).
   // The mount options are main.cc's for a plain command line, which
-  // Start() gives libfuse too.
+  // Start() gives libfuse too, and /proc is opened as main.cc opens it.
   DirCacheFS::Options options_{
       .sync_interval = absl::Hours(24),
       .max_held_fds = 64,
-      .mount_options = BuildMountOptions({}).value().options};
+      .mount_options = BuildMountOptions({}).value().options,
+      .proc_dir = backing::ProcDir::Open().value()};
   std::unique_ptr<DirCacheFS> fs_;
   // The bookkeeping the checker checks (null before Start).
   const events::Bookkeeping *Book() const {

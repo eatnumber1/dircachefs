@@ -52,6 +52,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/synchronization/notification.h"
 #include "absl/time/time.h"
+#include "dcfs/backing.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/capability_set.h"
 #include "dcfs/credentials.h"
@@ -114,6 +115,8 @@ struct FakeChannel {
   // If set, FakeGetattr runs it after Caller() and before
   // CallerHasCapFsetid().
   absl::AnyInvocable<void()> between_reads;
+  // The daemon's /proc, through which FakeGetattr's reads go.
+  backing::ProcDir proc_dir = backing::ProcDir::Open().value();
 };
 
 // Never actually called: this test drives the session entirely via
@@ -147,11 +150,14 @@ ssize_t FakeWritev(int, struct iovec *iov, int count, void *userdata) {
 void FakeGetattr(fuse_req_t req, fuse_ino_t, struct fuse_file_info *) {
   auto *channel = static_cast<FakeChannel *>(fuse_req_userdata(req));
   FuseRequest fr(req);
-  if (channel->read_caller) channel->caller = fr.Caller();
+  if (channel->read_caller) channel->caller = fr.Caller(channel->proc_dir);
   if (channel->between_reads) channel->between_reads();
-  if (channel->read_cap_fsetid) channel->cap_fsetid = fr.CallerHasCapFsetid();
+  if (channel->read_cap_fsetid) {
+    channel->cap_fsetid = fr.CallerHasCapFsetid(channel->proc_dir);
+  }
   if (channel->read_cap_fsetid_over) {
-    channel->cap_fsetid_over = fr.CallerHasNamespacedCapFsetidOver(0, 0);
+    channel->cap_fsetid_over =
+        fr.CallerHasNamespacedCapFsetidOver(channel->proc_dir, 0, 0);
   }
   if (channel->reply_attr_then_fail) {
     struct stat st = {};

@@ -348,6 +348,9 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
       backing::Openat(DirFd::Cwd(), args.source, O_RDONLY | O_DIRECTORY),
       _ << "SOURCE " << args.source);
   RETURN_IF_ERROR(RefuseMountsBelow(args.source));
+  // Likewise a caller's credentials are read through `proc_dir` alone, never
+  // through a "/proc/..." path once the daemon runs.
+  ASSIGN_OR_RETURN(backing::ProcDir proc_dir, backing::ProcDir::Open());
   RETURN_IF_ERROR(RefuseIfForcedReadOnly(source_fd, args.source));
   // What Init() declares to the kernel for passthrough (F169). With nothing
   // mounted below SOURCE (RefuseMountsBelow) and every backing file opened
@@ -472,6 +475,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
       // --fuse_opt's; Init() checks the first is there.
       .mount_options = mount_opts->options,
       .backing_stack_depth = backing_stack_depth,
+      .proc_dir = std::move(proc_dir),
   };
 
   DirCacheFS fs(ctx, opts);

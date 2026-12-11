@@ -20,6 +20,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "dcfs/backing.h"
 #include "dcfs/credentials.h"
 #include "dcfs/proc_status.h"
 #include "dcfs/status.h"
@@ -79,41 +80,43 @@ class FuseRequest {
 
   // The caller's filesystem identity: the uid/gid the kernel sent with the
   // request (fuse_req_ctx), and the calling thread's supplementary groups
-  // (ReadProcCredentials, from /proc/<tid>/task/<tid>/status -- the kernel
-  // does not send them). If they cannot be read (the caller already exited)
-  // or the request names no thread (a caller in a pid namespace the daemon
-  // cannot see, for which the kernel sends pid 0), the result has NO
-  // supplementary groups: never more than the caller has, at worst a
-  // spurious EACCES for access granted only through one of them; likewise
-  // for its capabilities (Credentials::capabilities). Does not consume the
-  // request; must be called before a Reply*.
-  absl::StatusOr<Credentials> Caller() const;
+  // (ProcDir::ReadCredentials through `proc`, the daemon's /proc, from
+  // <tid>/task/<tid>/status -- the kernel does not send them). If they cannot
+  // be read (the caller already exited) or the request names no thread (a
+  // caller in a pid namespace the daemon cannot see, for which the kernel sends
+  // pid 0), the result has NO supplementary groups: never more than the caller
+  // has, at worst a spurious EACCES for access granted only through one of
+  // them; likewise for its capabilities (Credentials::capabilities). Does not
+  // consume the request; must be called before a Reply*.
+  absl::StatusOr<Credentials> Caller(const backing::ProcDir &proc) const;
 
   // Caller, with root's capabilities read from /proc too, as any other
   // caller's are (Caller asks for none of root's: its calls keep the
   // daemon's), for backing::FilesystemIoctlFd, whose one check is the
   // caller's capability. Where /proc cannot vouch, none. Does not consume
   // the request; must be called before a Reply*.
-  absl::StatusOr<Credentials> CallerWithItsCapabilities() const;
+  absl::StatusOr<Credentials> CallerWithItsCapabilities(
+      const backing::ProcDir &proc) const;
 
   // Whether the caller holds CAP_FSETID, as far as /proc can vouch for it:
   // its status file shows the capability for the request's uid, and its
-  // user namespace is dcfs's (SharesMyUserNamespace, which needs ptrace
-  // access to the caller). Anything else, unreadable included (logged), is
-  // false: the safe side for what it decides, a write's removal of setuid
-  // and setgid (DirCacheFS::Setattr), and whether a chown runs with
-  // CAP_FSETID (Credentials::cap_fsetid_for_chown). Does not consume the
-  // request; must be called before a Reply*.
-  absl::StatusOr<bool> CallerHasCapFsetid() const;
+  // user namespace is dcfs's (ProcDir::SharesMyUserNamespace through `proc`,
+  // which needs ptrace access to the caller). Anything else, unreadable
+  // included (logged), is false: the safe side for what it decides, a write's
+  // removal of setuid and setgid (DirCacheFS::Setattr), and whether a chown
+  // runs with CAP_FSETID (Credentials::cap_fsetid_for_chown). Does not consume
+  // the request; must be called before a Reply*.
+  absl::StatusOr<bool> CallerHasCapFsetid(const backing::ProcDir &proc) const;
 
   // Whether the caller holds CAP_FSETID in a user namespace of its own, not
   // dcfs's, that maps an inode's owner `file_uid` and group `file_gid`: what
   // the kernel's capable_wrt_inode_uidgid counts beyond CallerHasCapFsetid's
-  // init-namespace capability. False for a caller in dcfs's namespace, one
-  // outside its pid namespace, or an unreadable /proc (logged, the safe
-  // side). Does not consume the request; must be called before a Reply*.
-  absl::StatusOr<bool> CallerHasNamespacedCapFsetidOver(uid_t file_uid,
-                                                        gid_t file_gid) const;
+  // init-namespace capability, as `proc` shows it. False for a caller in dcfs's
+  // namespace, one outside its pid namespace, or an unreadable /proc (logged,
+  // the safe side). Does not consume the request; must be called before a
+  // Reply*.
+  absl::StatusOr<bool> CallerHasNamespacedCapFsetidOver(
+      const backing::ProcDir &proc, uid_t file_uid, gid_t file_gid) const;
 
   // Fills in a fuse_entry_param from `attr` and replies with it.
   absl::Status ReplyEntry(fuse_ino_t nodeid, uint64_t generation,
@@ -187,21 +190,24 @@ class FuseRequest {
   // CallerHasCapFsetid, or with `over_owner_group` set, the namespaced
   // variant over that owner and group; the one place either is logged.
   absl::StatusOr<bool> CallerCapFsetid(
+      const backing::ProcDir &proc,
       std::optional<std::pair<uid_t, gid_t>> over_owner_group) const;
 
   // Sends `param` via fuse_reply_entry(); shared by ReplyEntry and
   // ReplyNegativeEntry.
   absl::Status ReplyEntryParam(const fuse_entry_param &param);
 
-  // What /proc says of `pid`, the thread that sent the request
-  // (ReadProcCredentials), read at the first call and kept: Caller and
+  // What `proc` says of `pid`, the thread that sent the request
+  // (ProcDir::ReadCredentials), read at the first call and kept: Caller and
   // CallerHasCapFsetid answer from one read of one task, with no window
   // between two reads in which its tid could name another.
-  const absl::StatusOr<ProcCredentials> &CallerProcCredentials(pid_t pid) const;
+  const absl::StatusOr<ProcCredentials> &CallerProcCredentials(
+      const backing::ProcDir &proc, pid_t pid) const;
 
   // Caller and CallerWithItsCapabilities: `root_too` reads root's
   // capabilities as well.
-  absl::StatusOr<Credentials> CallerShowing(bool root_too) const;
+  absl::StatusOr<Credentials> CallerShowing(const backing::ProcDir &proc,
+                                            bool root_too) const;
 
   std::optional<fuse_req_t> req_;
   int errno_sent_ = 0;

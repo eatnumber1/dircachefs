@@ -14,6 +14,7 @@
 #include "absl/log/log_sink.h"
 #include "absl/log/log_sink_registry.h"
 #include "absl/status/status.h"
+#include "dcfs/backing.h"
 #include "dcfs/status.h"
 #include "fuse_lowlevel.h"
 #include "gmock/gmock.h"
@@ -169,8 +170,9 @@ TEST(FuseRequestTest, ReplyNoneTwiceRepliesOnceAndLogsOnce) {
 TEST(FuseRequestTest, CapFsetidAfterTheReplyIsRefused) {
   FuseRequest req(reinterpret_cast<fuse_req_t>(0x1));
   req.ReplyNone();
-  EXPECT_FALSE(req.CallerHasCapFsetid().ok());
-  EXPECT_FALSE(req.CallerHasNamespacedCapFsetidOver(0, 0).ok());
+  backing::ProcDir proc;
+  EXPECT_FALSE(req.CallerHasCapFsetid(proc).ok());
+  EXPECT_FALSE(req.CallerHasNamespacedCapFsetidOver(proc, 0, 0).ok());
 }
 
 // A request its op did not reply to (a bug) is answered with ECOMM when it

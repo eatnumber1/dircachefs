@@ -95,6 +95,12 @@ class DirCacheFS : private events::Bookkeeping {
     // startup (BackingStackDepth in dcfs/mounts_below.h), which Init()
     // declares to the kernel for passthrough (F169).
     StackDepth backing_stack_depth;
+
+    // The daemon's /proc, opened at startup (backing::ProcDir::Open, which
+    // main.cc runs before the mount): where a request's caller credentials
+    // are read (FuseRequest::Caller). By default none, which leaves every
+    // caller without supplementary groups and capabilities.
+    backing::ProcDir proc_dir;
   };
 
   // The default Options::max_held_fds for a soft descriptor limit: what
