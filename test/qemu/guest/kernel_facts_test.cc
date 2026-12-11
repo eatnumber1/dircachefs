@@ -118,6 +118,7 @@ using ::absl_testing::IsOkAndHolds;
 using ::testing::AnyOf;
 using ::testing::Contains;
 using ::testing::ElementsAre;
+using ::testing::IsEmpty;
 using ::testing::Not;
 
 constexpr std::string_view kMnt = "/mnt";
@@ -537,29 +538,75 @@ absl::StatusOr<int64_t> ReadSysctl(const std::string &path) {
   return value;
 }
 
-// Writes a value different from the sysctl's current one to `path` with one
-// write(2) on an opened descriptor, as `sysctl -w` does, while a watch on
-// `path` with `mask` is in place, and returns the watch's queued events
-// (as text). The sysctl's old value is written back before returning.
+// Writes a value different from the sysctl's current one to `write_path`
+// with one write(2) on an opened descriptor, as `sysctl -w` does, while a
+// watch on `watch_path` with `mask` is in place, and returns the watch's
+// queued events (as text). The two paths name the same sysctl, perhaps by
+// way of different proc mounts. The new value must read back through
+// `watch_path`. The sysctl's old value is written back before returning.
 absl::StatusOr<std::vector<std::string>> EventsOfASysctlWrite(
-    const std::string &path, uint32_t mask) {
-  ASSIGN_OR_RETURN(int64_t old_value, ReadSysctl(path));
-  ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_RDWR));
+    const std::string &watch_path, const std::string &write_path,
+    uint32_t mask) {
+  ASSIGN_OR_RETURN(int64_t old_value, ReadSysctl(watch_path));
+  ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(write_path, O_RDWR));
   absl::Cleanup restore = [&] {
     std::string text = absl::StrCat(old_value);
     (void)backing::Pwrite(fd, text.data(), text.size(), 0);
   };
   ASSIGN_OR_RETURN(Notifier notifier, Notifier::Create());
-  RETURN_IF_ERROR(notifier.Watch(path, mask));
+  RETURN_IF_ERROR(notifier.Watch(watch_path, mask));
   std::string text = absl::StrCat(old_value + 1);
   ASSIGN_OR_RETURN(size_t written,
                    backing::Write(fd, text.data(), text.size()));
   if (written != text.size()) return absl::InternalError("short sysctl write");
-  ASSIGN_OR_RETURN(int64_t now, ReadSysctl(path));
+  ASSIGN_OR_RETURN(int64_t now, ReadSysctl(watch_path));
   if (now != old_value + 1) {
     return absl::InternalError("the write did not take");
   }
   return notifier.DrainText();
+}
+
+absl::StatusOr<std::vector<std::string>> EventsOfASysctlWrite(
+    const std::string &path, uint32_t mask) {
+  return EventsOfASysctlWrite(path, path, mask);
+}
+
+// What a watch on `watch_path` saw of a write through `write_path`, and then,
+// as the control that the watch works, of a write through `watch_path`
+// itself. The sysctl's old value is written back before returning.
+struct WriteAndControlEvents {
+  std::vector<std::string> through_write_path;
+  std::vector<std::string> through_watch_path;
+};
+
+absl::StatusOr<WriteAndControlEvents> EventsOfAWriteAndOfAControl(
+    const std::string &watch_path, const std::string &write_path,
+    uint32_t mask) {
+  ASSIGN_OR_RETURN(int64_t old_value, ReadSysctl(watch_path));
+  ASSIGN_OR_RETURN(FileDescriptor other, syscalls::open(write_path, O_RDWR));
+  ASSIGN_OR_RETURN(FileDescriptor same, syscalls::open(watch_path, O_RDWR));
+  absl::Cleanup restore = [&] {
+    std::string text = absl::StrCat(old_value);
+    (void)backing::Pwrite(same, text.data(), text.size(), 0);
+  };
+  ASSIGN_OR_RETURN(Notifier notifier, Notifier::Create());
+  RETURN_IF_ERROR(notifier.Watch(watch_path, mask));
+  WriteAndControlEvents events;
+  int64_t expected = old_value;
+  for (const FileDescriptor *fd : {&other, &same}) {
+    std::string text = absl::StrCat(++expected);
+    ASSIGN_OR_RETURN(size_t written,
+                     backing::Write(*fd, text.data(), text.size()));
+    if (written != text.size()) {
+      return absl::InternalError("short sysctl write");
+    }
+    ASSIGN_OR_RETURN(int64_t now, ReadSysctl(watch_path));
+    if (now != expected) return absl::InternalError("the write did not take");
+    ASSIGN_OR_RETURN(std::vector<std::string> drained, notifier.DrainText());
+    (fd == &other ? events.through_write_path : events.through_watch_path) =
+        std::move(drained);
+  }
+  return events;
 }
 
 TEST(SysctlInotifyTest, ASysctlWriteRaisesModifyOnDirtyExpireCentisecs) {
@@ -572,6 +619,119 @@ TEST(SysctlInotifyTest, ASysctlWriteRaisesModifyOnDirtyWritebackCentisecs) {
   EXPECT_THAT(
       EventsOfASysctlWrite("/proc/sys/vm/dirty_writeback_centisecs", IN_MODIFY),
       IsOkAndHolds(ElementsAre("modify")));
+}
+
+// A sysctl written through another mount
+//
+// Every proc mount is a superblock of its own (fs/proc/root.c:
+// proc_get_tree, get_tree_nodev, Linux v6.18), and proc_sys_make_inode
+// (fs/proc/proc_sysctl.c) makes the inodes of /proc/sys afresh in each,
+// one per superblock's dentry tree, though all of them point at the same
+// ctl_table. fsnotify_modify marks the inode of the file written, so a
+// watch on the inode of one mount's file is not reached by a write through
+// another mount's. A bind mount of /proc/sys shares the superblock and
+// the dentries, so it is the same inode and the watch sees the write.
+// Either way the value is the kernel's one (proc_sys_call_handler acts on
+// the ctl_table), which the first mount reads back.
+
+// A mount on a directory made for it, unmounted and removed with it.
+class ScratchMount {
+ public:
+  // A fresh proc, mounted on a new directory named for `tag` and this
+  // process.
+  static absl::StatusOr<ScratchMount> CreateProc(std::string_view tag) {
+    return Create("proc", "proc", /*bind=*/false, tag);
+  }
+
+  // A bind of the directory `source`, likewise.
+  static absl::StatusOr<ScratchMount> CreateBind(const std::string &source,
+                                                 std::string_view tag) {
+    return Create(source, std::nullopt, /*bind=*/true, tag);
+  }
+
+  ScratchMount(ScratchMount &&other) noexcept
+      : dir_(std::exchange(other.dir_, std::string())) {}
+  ScratchMount(const ScratchMount &) = delete;
+  ScratchMount &operator=(const ScratchMount &) = delete;
+  ScratchMount &operator=(ScratchMount &&) = delete;
+
+  ~ScratchMount() {
+    if (dir_.empty()) return;
+    (void)backing::Umount2(dir_, 0);
+    (void)backing::Unlinkat(DirFd::Cwd(), dir_, AT_REMOVEDIR);
+  }
+
+  const std::string &dir() const { return dir_; }
+
+ private:
+  explicit ScratchMount(std::string dir) : dir_(std::move(dir)) {}
+
+  static absl::StatusOr<ScratchMount> Create(
+      const std::string &source, std::optional<std::string_view> fstype,
+      bool bind, std::string_view tag) {
+    std::string dir = absl::StrCat("/tmp/", tag, "_", syscalls::getpid());
+    RETURN_IF_ERROR(backing::Mkdirat(DirFd::Cwd(), dir, 0755));
+    std::string type(fstype.value_or(""));
+    absl::Status mounted =
+        backing::Mount(source.c_str(), dir, fstype ? type.c_str() : nullptr,
+                       bind ? MS_BIND : 0, nullptr);
+    if (!mounted.ok()) {
+      (void)backing::Unlinkat(DirFd::Cwd(), dir, AT_REMOVEDIR);
+      return mounted;
+    }
+    return ScratchMount(std::move(dir));
+  }
+
+  std::string dir_;
+};
+
+constexpr std::string_view kDirtyExpire = "/vm/dirty_expire_centisecs";
+
+TEST(SysctlInotifyTest, AWriteThroughASecondProcMountRaisesNoEventOnTheFirst) {
+  ASSERT_OK_AND_ASSIGN(ScratchMount second,
+                       ScratchMount::CreateProc("second_proc"));
+  // The control: a write through the first mount does raise the event.
+  ASSERT_OK_AND_ASSIGN(
+      WriteAndControlEvents events,
+      EventsOfAWriteAndOfAControl(
+          absl::StrCat("/proc/sys", kDirtyExpire),
+          absl::StrCat(second.dir(), "/sys", kDirtyExpire), IN_MODIFY));
+  EXPECT_THAT(events.through_write_path, IsEmpty());
+  EXPECT_THAT(events.through_watch_path, ElementsAre("modify"));
+}
+
+TEST(SysctlInotifyTest, AWriteThroughABindOfProcSysRaisesModifyOnTheFirst) {
+  ASSERT_OK_AND_ASSIGN(ScratchMount bind,
+                       ScratchMount::CreateBind("/proc/sys", "bind_proc_sys"));
+  EXPECT_THAT(
+      EventsOfASysctlWrite(absl::StrCat("/proc/sys", kDirtyExpire),
+                           absl::StrCat(bind.dir(), kDirtyExpire), IN_MODIFY),
+      IsOkAndHolds(ElementsAre("modify")));
+}
+
+// In the new mount namespace's child: the second mount's write, with the
+// watch on the first mount's file. Returns the events, joined by commas.
+absl::StatusOr<std::string> EventsOfAWriteFromANewMountNamespace() {
+  RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWNS));
+  RETURN_IF_ERROR(
+      backing::Mount(nullptr, "/", nullptr, MS_REC | MS_PRIVATE, nullptr));
+  ASSIGN_OR_RETURN(ScratchMount second, ScratchMount::CreateProc("ns_proc"));
+  ASSIGN_OR_RETURN(
+      WriteAndControlEvents events,
+      EventsOfAWriteAndOfAControl(
+          absl::StrCat("/proc/sys", kDirtyExpire),
+          absl::StrCat(second.dir(), "/sys", kDirtyExpire), IN_MODIFY));
+  return absl::StrCat(
+      "second=", absl::StrJoin(events.through_write_path, ","),
+      " control=", absl::StrJoin(events.through_watch_path, ","));
+}
+
+// The same from a new mount namespace with a proc of its own (a container's
+// /proc): a new mount of proc is a new superblock whatever the namespace, so
+// the outcome is that of the second mount above.
+TEST(SysctlInotifyTest, AWriteFromANewMountNamespaceRaisesNoEventOnTheFirst) {
+  EXPECT_THAT(InChild(EventsOfAWriteFromANewMountNamespace),
+              IsOkAndHolds("second= control=modify"));
 }
 
 // A sysctl with no ->poll never reports POLLPRI or POLLERR to poll(2), after

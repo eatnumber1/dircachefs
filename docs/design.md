@@ -2107,6 +2107,17 @@ answer above agreed to it. Church wrote the wording of the items below.
 - **A new kind of dirty row** must say when the kernel would write its
   state back, and drives no `syncfs` before then.
 
+**A write through another proc mount raises no event on dcfs's watch.**
+dcfs watches `/proc/sys/vm/dirty_expire_centisecs` and
+`dirty_writeback_centisecs` for `IN_MODIFY` to notice a change. Every proc
+mount is a superblock of its own (`fs/proc/root.c:proc_get_tree`,
+`get_tree_nodev`, Linux v6.18) and makes its own inodes for `/proc/sys`
+(`fs/proc/proc_sysctl.c:proc_sys_make_inode`), so a write through a second
+proc mount, such as a container's `/proc`, changes the setting but raises
+nothing on the watch (a bind mount of `/proc/sys` shares the inode and does
+raise it). russ accepted this gap on 2026-12-11; no design change is
+needed. The facts are pinned by `SysctlInotifyTest` in `test/qemu/guest/kernel_facts_test.cc`.
+
 The rule does not cover two syncs: a client's own `FSYNC` or `FSYNCDIR`,
 which the caller asked for, and the clean shutdown's sync, which keeps
 dcfs's shutdown promise: after a clean shutdown the backing holds every
