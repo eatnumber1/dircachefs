@@ -1439,9 +1439,449 @@ bool JudgeAddedTests(const Changes &changes, const Owners &owners,
   return passed;
 }
 
+// A test case a slice adds or changes, and the cases a target ran, by name:
+// "Suite.Case" for Google Test, "Class.test_name" for unittest.
+using CaseSet = absl::btree_set<std::string>;
+
+// What the first commit says about its cases, and what the targets that passed
+// there ran. A target that shares the changed source but selects other cases
+// (a --gtest_filter in its args) passes there honestly, if it ran none of the
+// changed cases. `changed` unset or a target missing from `ran` means the cases
+// are unknown, and the strict rule stands: a passing own target is refused.
+struct CaseEvidence {
+  std::optional<CaseSet> changed;
+  absl::btree_map<std::string, CaseSet> ran;
+};
+
+// "Suite.Case" of a Google Test name as a run prints it: a value-parameterised
+// one is "Prefix/Suite.Case/0", a typed one "Suite/0.Case".
+std::string BaseCase(std::string_view name) {
+  constexpr size_t kParameterisedParts = 3;
+  constexpr size_t kTypedParts = 2;
+  if (!absl::StrContains(name, '/')) return std::string(name);
+  std::vector<std::string_view> parts = absl::StrSplit(name, '/');
+  if (parts.size() == kParameterisedParts) return std::string(parts[1]);
+  size_t dot = parts.back().find('.');
+  if (parts.size() == kTypedParts && dot != std::string_view::npos &&
+      absl::c_all_of(parts.back().substr(0, dot), absl::ascii_isdigit)) {
+    return absl::StrCat(parts[0], parts.back().substr(dot));
+  }
+  return std::string(name);
+}
+
+// Whether the case `ran` of a run is the case `changed` of the diff: the same
+// name, or one that ends with it after a dot (a unittest's module path).
+bool IsCase(std::string_view ran, std::string_view changed) {
+  return ran == changed ||
+         (ran.size() > changed.size() && ran.ends_with(changed) &&
+          ran[ran.size() - changed.size() - 1] == '.');
+}
+
+// The name of the Google Test case a line starts, "Suite.Case" of
+// `TEST_F(Suite, Case) {`; empty for any other line.
+std::string GoogleTestCase(std::string_view header) {
+  constexpr std::array<std::string_view, 4> kMacros = {"TEST_F(", "TEST_P(",
+                                                       "TEST(", "TYPED_TEST("};
+  for (std::string_view macro : kMacros) {
+    if (!absl::ConsumePrefix(&header, macro)) continue;
+    std::vector<std::string_view> args =
+        absl::StrSplit(header.substr(0, header.find(')')), ',');
+    if (args.size() < 2) return {};
+    return absl::StrCat(absl::StripAsciiWhitespace(args[0]), ".",
+                        absl::StripAsciiWhitespace(args[1]));
+  }
+  return {};
+}
+
+// A case of a source file: its name and its lines, first to last.
+struct CaseRange {
+  std::string name;
+  int first = 0;
+  int last = 0;
+};
+
+size_t IndentOf(std::string_view line) {
+  return line.size() - absl::StripLeadingAsciiWhitespace(line).size();
+}
+
+// The cases of a C++ file: a TEST header at the start of a line, to the first
+// line that is only `}` or `};` (where clang-format ends a test body).
+std::vector<CaseRange> GoogleTestRanges(
+    const std::vector<std::string_view> &lines) {
+  std::vector<CaseRange> ranges;
+  for (size_t at = 0; at < lines.size(); ++at) {
+    // A header may wrap after the comma: join the next line.
+    std::string joined(lines[at]);
+    if (lines[at].starts_with("TEST") && at + 1 < lines.size() &&
+        !absl::StrContains(joined, ')')) {
+      absl::StrAppend(&joined, lines[at + 1]);
+    }
+    std::string name = GoogleTestCase(joined);
+    if (name.empty()) continue;
+    size_t end = at;
+    while (end + 1 < lines.size() && lines[end] != "}" && lines[end] != "};") {
+      ++end;
+    }
+    ranges.push_back({.name = std::move(name),
+                      .first = static_cast<int>(at) + 1,
+                      .last = static_cast<int>(end) + 1});
+  }
+  return ranges;
+}
+
+// The last line of the method that starts at line `at`: the one before the next
+// that is not blank and is indented no deeper than the `def`.
+size_t MethodEnd(const std::vector<std::string_view> &lines, size_t at) {
+  size_t end = at;
+  while (end + 1 < lines.size() &&
+         (absl::StripAsciiWhitespace(lines[end + 1]).empty() ||
+          IndentOf(lines[end + 1]) > IndentOf(lines[at]))) {
+    ++end;
+  }
+  while (end > at && absl::StripAsciiWhitespace(lines[end]).empty()) --end;
+  return end;
+}
+
+// The test methods of a Python file, `Class.test_name`.
+std::vector<CaseRange> UnittestRanges(
+    const std::vector<std::string_view> &lines) {
+  std::vector<CaseRange> ranges;
+  std::string current_class;
+  size_t class_indent = 0;
+  for (size_t at = 0; at < lines.size(); ++at) {
+    std::string_view text = absl::StripLeadingAsciiWhitespace(lines[at]);
+    if (absl::ConsumePrefix(&text, "class ")) {
+      current_class = std::string(text.substr(0, text.find_first_of("(:")));
+      class_indent = IndentOf(lines[at]);
+      continue;
+    }
+    absl::ConsumePrefix(&text, "async ");
+    if (!absl::ConsumePrefix(&text, "def test_")) continue;
+    if (IndentOf(lines[at]) <= class_indent) current_class.clear();
+    // The decorators above the `def` are part of the method.
+    size_t first = at;
+    while (
+        first > 0 &&
+        absl::StripLeadingAsciiWhitespace(lines[first - 1]).starts_with('@')) {
+      --first;
+    }
+    ranges.push_back(
+        {.name = absl::StrCat(current_class, current_class.empty() ? "" : ".",
+                              "test_", text.substr(0, text.find('('))),
+         .first = static_cast<int>(first) + 1,
+         .last = static_cast<int>(MethodEnd(lines, at)) + 1});
+  }
+  return ranges;
+}
+
+// The lines a hunk header, "@@ -a,b +c,d @@", adds or changes in the new file:
+// c to c + d - 1 (d is one if left out). A hunk that only deletes follows line
+// c. Unset for a line that is no hunk header.
+std::optional<std::pair<int, int>> HunkLines(std::string_view header) {
+  size_t plus = header.find('+');
+  if (plus == std::string_view::npos) return std::nullopt;
+  std::string_view side = header.substr(plus + 1);
+  side = side.substr(0, side.find(' '));
+  std::vector<std::string_view> parts = absl::StrSplit(side, ',');
+  int start = 0;
+  int count = 1;
+  if (!absl::SimpleAtoi(parts[0], &start) ||
+      (parts.size() > 1 && !absl::SimpleAtoi(parts[1], &count))) {
+    return std::nullopt;
+  }
+  return std::pair(start, std::max(start, start + count - 1));
+}
+
+// Whether a line a diff removes was the header of a case.
+bool IsCaseHeader(std::string_view line, bool python) {
+  std::string_view text = absl::StripLeadingAsciiWhitespace(line);
+  absl::ConsumePrefix(&text, "async ");
+  return python ? text.starts_with("def test_") : !GoogleTestCase(line).empty();
+}
+
+// The lines of one hunk of `git diff -U0` (its header, then its lines) that it
+// adds or changes in the new file. A hunk that only deletes the header of a
+// case changes no case that stays.
+std::optional<std::pair<int, int>> ChangedLines(std::string_view hunk,
+                                                bool python) {
+  std::vector<std::string_view> lines = absl::StrSplit(hunk, '\n');
+  std::optional<std::pair<int, int>> range = HunkLines(lines[0]);
+  bool adds = absl::c_any_of(
+      lines, [](std::string_view line) { return line.starts_with('+'); });
+  bool removes_header = absl::c_any_of(lines, [&](std::string_view line) {
+    return line.starts_with('-') && IsCaseHeader(line.substr(1), python);
+  });
+  if (!adds && removes_header) return std::nullopt;
+  return range;
+}
+
+// The lines `git diff -U0` adds or changes in the new file, as ranges.
+std::vector<std::pair<int, int>> ChangedRanges(std::string_view diff,
+                                               bool python) {
+  std::vector<std::pair<int, int>> ranges;
+  // The text before the first "@@ " is the diff's own header.
+  std::vector<std::string_view> hunks =
+      absl::StrSplit(diff, absl::ByString("\n@@ "));
+  for (std::string_view hunk : std::span(hunks).subspan(1)) {
+    if (std::optional<std::pair<int, int>> range = ChangedLines(hunk, python)) {
+      ranges.push_back(*range);
+    }
+  }
+  return ranges;
+}
+
+// The result of a command, or none if it could not run or failed.
+std::optional<std::string> Output(CommandRunner &runner,
+                                  const std::vector<std::string> &argv) {
+  absl::StatusOr<CommandResult> result = runner.Run(argv);
+  if (!result.ok() || result->exit_code != 0) return std::nullopt;
+  return std::move(result->output);
+}
+
+bool IsCaseSource(std::string_view path) {
+  return path.ends_with(".cc") || path.ends_with(".cpp") ||
+         path.ends_with(".cxx") || path.ends_with(".py");
+}
+
+// The names of the cases of `file` at the first commit that its diff touches;
+// none if the diff or the file cannot be read.
+std::optional<CaseSet> ChangedCasesOf(CommandRunner &runner,
+                                      const std::string &first,
+                                      const std::string &file) {
+  bool python = file.ends_with(".py");
+  std::optional<std::string> diff =
+      Output(runner, {"git", "diff-tree", "-p", "-U0", "--no-commit-id",
+                      "--no-renames", "--root", first, "--", file});
+  std::optional<std::string> content =
+      Output(runner, {"git", "show", absl::StrCat(first, ":", file)});
+  if (!diff.has_value() || !content.has_value()) return std::nullopt;
+  std::vector<std::string_view> lines = absl::StrSplit(*content, '\n');
+  std::vector<CaseRange> ranges =
+      python ? UnittestRanges(lines) : GoogleTestRanges(lines);
+  CaseSet cases;
+  for (const auto &[from, to] : ChangedRanges(*diff, python)) {
+    for (const CaseRange &range : ranges) {
+      if (range.first <= to && from <= range.last) cases.insert(range.name);
+    }
+  }
+  return cases;
+}
+
+// The cases the first commit adds or changes (those whose header, name or body
+// the diff touches) in the test sources it changes; none if a diff or a file
+// cannot be read, or the diff touches no case.
+std::optional<CaseSet> ChangedCases(CommandRunner &runner,
+                                    const Changes &changes,
+                                    const std::string &first) {
+  CaseSet cases;
+  for (const std::string &file : changes.files) {
+    if (!IsCaseSource(file) ||
+        absl::c_linear_search(changes.starlark_files, file)) {
+      continue;
+    }
+    std::optional<CaseSet> of_file = ChangedCasesOf(runner, first, file);
+    if (!of_file.has_value()) return std::nullopt;
+    cases.merge(*of_file);
+  }
+  if (cases.empty()) return std::nullopt;
+  return cases;
+}
+
+// The value of the attribute `name` of an XML tag; empty if it has none.
+std::string_view XmlAttribute(std::string_view tag, std::string_view name) {
+  std::string key = absl::StrCat(" ", name, "=\"");
+  size_t at = tag.find(key);
+  if (at == std::string_view::npos) return {};
+  tag.remove_prefix(at + key.size());
+  return tag.substr(0, tag.find('"'));
+}
+
+// The cases named by the test.xml of a target: those of a Google Test run's
+// log (`[ RUN      ] Suite.Case`, a colour code after the bracket that
+// Bazel's log shows as `?[m`), which the XML of a binary that writes none of
+// its own (a QEMU guest's) keeps in its system-out, and the `classname.name`
+// of each `<testcase>` of one that does.
+CaseSet CasesInXml(std::string_view xml) {
+  CaseSet cases;
+  constexpr std::string_view kRun = "[ RUN      ] ";
+  for (size_t at = xml.find(kRun); at != std::string_view::npos;
+       at = xml.find(kRun, at + 1)) {
+    std::string_view rest = xml.substr(at + kRun.size());
+    while ((rest.starts_with('\x1b') || rest.starts_with('?')) &&
+           absl::StrContains(rest, 'm')) {
+      rest.remove_prefix(rest.find('m') + 1);
+    }
+    rest = rest.substr(0, rest.find_first_of(" \t\r\n\x1b<"));
+    if (!rest.empty()) cases.insert(BaseCase(rest));
+  }
+  for (size_t at = xml.find("<testcase "); at != std::string_view::npos;
+       at = xml.find("<testcase ", at + 1)) {
+    std::string_view tag = xml.substr(at, xml.find('>', at) - at);
+    // Bazel's own testcase has the target's path for a name and no classname.
+    std::string_view classname = XmlAttribute(tag, "classname");
+    std::string_view name = XmlAttribute(tag, "name");
+    if (classname.empty() || name.empty()) continue;
+    cases.insert(BaseCase(absl::StrCat(classname, ".", name)));
+  }
+  return cases;
+}
+
+// The path of the test.xml of `target` under `testlogs`; none for a target
+// that is no label of the main repository.
+std::optional<std::string> TestXmlPath(const std::string &testlogs,
+                                       const std::string &target) {
+  if (!target.starts_with("//")) return std::nullopt;
+  std::string path = target.substr(2);
+  size_t colon = path.find(':');
+  if (colon == std::string::npos) return std::nullopt;
+  path[colon] = '/';
+  return absl::StrCat(testlogs, "/", path, "/test.xml");
+}
+
+// The directory of the test logs of the runs `options` makes, as `bazel info`
+// gives it under the same flags (the `bazel-testlogs` link of the workspace
+// may point at another configuration's), after removing the test.xml of each of
+// `targets` from it, so that a test.xml found after the run is the run's and
+// no earlier one's (a cached or remote result that wrote none leaves none).
+// None if Bazel cannot say or a file cannot be removed: the cases are then
+// unknown.
+std::optional<std::string> ClearTestXml(
+    CommandRunner &runner, const Options &options,
+    const std::vector<std::string> &targets) {
+  std::vector<std::string> argv = options.bazel;
+  argv.emplace_back("info");
+  argv.insert(argv.end(), options.bazel_flags.begin(),
+              options.bazel_flags.end());
+  argv.emplace_back("bazel-testlogs");
+  std::optional<std::string> info = Output(runner, argv);
+  if (!info.has_value()) return std::nullopt;
+  std::string testlogs(absl::StripAsciiWhitespace(*info));
+  if (testlogs.empty()) return std::nullopt;
+  for (const std::string &target : targets) {
+    std::optional<std::string> path = TestXmlPath(testlogs, target);
+    if (!path.has_value() || !Output(runner, {"rm", "-f", *path}).has_value()) {
+      return std::nullopt;
+    }
+  }
+  return testlogs;
+}
+
+// The cases `target` ran at the first commit, read from the test.xml its run
+// wrote under `testlogs`; none if there is none or it names no case.
+std::optional<CaseSet> RanCases(CommandRunner &runner,
+                                const std::string &testlogs,
+                                const std::string &target) {
+  std::optional<std::string> path = TestXmlPath(testlogs, target);
+  if (!path.has_value()) return std::nullopt;
+  std::optional<std::string> xml = Output(runner, {"cat", *path});
+  if (!xml.has_value()) return std::nullopt;
+  CaseSet cases = CasesInXml(*xml);
+  if (cases.empty()) return std::nullopt;
+  return cases;
+}
+
+// What the first commit's cases and the passing own targets' runs say, read
+// only when a passing own target needs it (JudgeFirst).
+CaseEvidence GatherCases(CommandRunner &runner,
+                         const std::optional<std::string> &testlogs,
+                         const Changes &changes, const Owners &owners,
+                         const Report &report) {
+  CaseEvidence evidence;
+  std::vector<std::string> passed;
+  for (const std::string &target : owners.own) {
+    if (absl::c_linear_search(report.at_first.passed, target)) {
+      passed.push_back(target);
+    }
+  }
+  if (passed.empty() || !testlogs.has_value() ||
+      report.at_first.outcome != Outcome::kTestsFailed ||
+      !changes.starlark_files.empty()) {
+    return evidence;
+  }
+  evidence.changed = ChangedCases(runner, changes, report.first);
+  if (!evidence.changed.has_value()) return evidence;
+  for (const std::string &target : passed) {
+    if (std::optional<CaseSet> ran = RanCases(runner, *testlogs, target)) {
+      evidence.ran.emplace(target, *std::move(ran));
+    }
+  }
+  return evidence;
+}
+
+// The changed cases among those `target` ran; unset when either is unknown.
+std::optional<std::vector<std::string>> ChangedCasesRun(
+    const CaseEvidence &evidence, const std::string &target) {
+  auto ran = evidence.ran.find(target);
+  if (!evidence.changed.has_value() || ran == evidence.ran.end()) {
+    return std::nullopt;
+  }
+  std::vector<std::string> run;
+  for (const std::string &changed : *evidence.changed) {
+    if (absl::c_any_of(ran->second, [&](const std::string &name) {
+          return IsCase(name, changed);
+        })) {
+      run.push_back(changed);
+    }
+  }
+  return run;
+}
+
+// A reason for each changed case that failed in no target at the first commit.
+void RefuseCasesThatDidNotFail(const CaseSet &changed, const Stage &stage,
+                               Report &report) {
+  CaseSet failed;
+  for (const std::string &name : stage.failing) {
+    failed.insert(BaseCase(name));
+  }
+  for (const std::string &name : changed) {
+    if (absl::c_any_of(failed, [&](const std::string &failed_name) {
+          return IsCase(failed_name, name);
+        })) {
+      continue;
+    }
+    report.reasons.push_back(absl::StrCat(
+        name,
+        " did not fail at the first commit in any target that ran it, "
+        "though the slice adds or changes it (it must fail there)"));
+  }
+}
+
+// A reason for each own target that passed at the first commit, unless it ran
+// none of the cases the slice adds or changes: it selects other cases of the
+// source, and passes honestly. Those cases must then fail where they ran.
+// Whether one was refused.
+bool JudgeOwnsThatPassed(const Owners &owners, const CaseEvidence &evidence,
+                         Report &report) {
+  const Stage &stage = report.at_first;
+  bool refused = false;
+  bool selects_other_cases = false;
+  for (const std::string &target : owners.own) {
+    if (!absl::c_linear_search(stage.passed, target)) continue;
+    std::optional<std::vector<std::string>> run =
+        ChangedCasesRun(evidence, target);
+    if (run.has_value() && run->empty()) {
+      selects_other_cases = true;
+      continue;
+    }
+    refused = true;
+    report.reasons.push_back(absl::StrCat(
+        target,
+        " passed at the first commit, though its own source changed there",
+        run.has_value()
+            ? absl::StrCat(" and it ran ", absl::StrJoin(*run, ", "))
+            : "",
+        " (it must fail there)"));
+  }
+  if (selects_other_cases && evidence.changed.has_value()) {
+    RefuseCasesThatDidNotFail(*evidence.changed, stage, report);
+  }
+  return refused;
+}
+
 // What the first stage says against the slice.
 void JudgeFirst(const Changes &changes, const Owners &owners,
-                const BuildChanges &build, Report &report) {
+                const BuildChanges &build, const CaseEvidence &evidence,
+                Report &report) {
   const Stage &stage = report.at_first;
   if (stage.outcome == Outcome::kBuildFailed &&
       !NamesSomethingOf(stage.errors, changes.files,
@@ -1452,14 +1892,7 @@ void JudgeFirst(const Changes &changes, const Owners &owners,
         "file or target of the slice");
   }
   bool own_passed = JudgeAddedTests(changes, owners, build, report);
-  for (const std::string &target : owners.own) {
-    if (!absl::c_linear_search(stage.passed, target)) continue;
-    own_passed = true;
-    report.reasons.push_back(
-        absl::StrCat(target,
-                     " passed at the first commit, though its own source "
-                     "changed there (it must fail there)"));
-  }
+  own_passed = JudgeOwnsThatPassed(owners, evidence, report) || own_passed;
   if (stage.outcome == Outcome::kPassed && !own_passed) {
     report.reasons.emplace_back(
         "every test passed at the first commit (one must fail there)");
@@ -1716,6 +2149,10 @@ absl::Status RunStages(CommandRunner &runner, const Graphs &graphs,
     return absl::OkStatus();
   }
   std::vector<std::string> own = OwnTargets(changes, owners, build);
+  // The cases an own target ran are read from its test.xml: the old ones go.
+  std::optional<std::string> testlogs = changes.starlark_files.empty()
+                                            ? ClearTestXml(runner, options, own)
+                                            : std::nullopt;
   ASSIGN_OR_RETURN(report.at_first, Test(runner, report.first, options,
                                          own.empty() ? report.targets : own));
   if (own.empty() && report.at_first.outcome == Outcome::kPassed) {
@@ -1730,7 +2167,8 @@ absl::Status RunStages(CommandRunner &runner, const Graphs &graphs,
   if (DropSkippedOwners(changes, build, owners, report)) {
     return absl::OkStatus();
   }
-  JudgeFirst(changes, owners, build, report);
+  JudgeFirst(changes, owners, build,
+             GatherCases(runner, testlogs, changes, owners, report), report);
   if (report.at_first.errors.size() > kErrorsQuoted) {
     report.at_first.errors.resize(kErrorsQuoted);
   }

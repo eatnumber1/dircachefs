@@ -210,8 +210,8 @@ GATE=tools/history_gate.sh refuses "with no test"
 judged_flags() {
   local flag
   for flag in --modify_execution_info=TestRunner=+no-remote-exec \
-    --test_env=DCFS_JUDGE=kvm; do
-    grep -qx -- "${flag}" "${root}/flags" \
+    --test_env=DCFS_JUDGE=kvm '--remote_download_regex=.*/test\.xml$'; do
+    grep -qxF -- "${flag}" "${root}/flags" \
       || fail "a judged test_first_tool ran its Bazel without ${flag}"
   done
 }

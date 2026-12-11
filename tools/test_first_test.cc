@@ -35,8 +35,10 @@ using ::absl_testing::StatusIs;
 using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::ElementsAre;
+using ::testing::EndsWith;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Matcher;
 using ::testing::Not;
 using ::testing::SizeIs;
 using ::testing::StartsWith;
@@ -156,7 +158,12 @@ class ScriptedRunner : public CommandRunner {
       head = argv.back();
       return CommandResult{};
     }
+    if (line.starts_with("rm -f ") || line.starts_with("cat ")) {
+      return RunOnFiles(line, argv.back());
+    }
     if (line.starts_with("bazel test ")) {
+      // A run writes the files it is scripted to write.
+      for (auto &[path, content] : written_by_test) files[path] = content;
       if (auto at = test_lines.find(line); at != test_lines.end()) {
         return at->second;
       }
@@ -179,6 +186,18 @@ class ScriptedRunner : public CommandRunner {
     return found->second;
   }
 
+  // `rm -f PATH` and `cat PATH` over `files`.
+  CommandResult RunOnFiles(const std::string &line, const std::string &path) {
+    if (line.starts_with("rm -f ")) {
+      if (failing_removals.contains(line)) return Exit(1, "cannot remove");
+      files.erase(path);
+      return CommandResult{};
+    }
+    auto at = files.find(path);
+    if (at == files.end()) return Exit(1, "no such file");
+    return Exit(0, at->second);
+  }
+
   // The checkouts, in order.
   std::vector<std::string> Checkouts() const {
     std::vector<std::string> out;
@@ -197,6 +216,11 @@ class ScriptedRunner : public CommandRunner {
   absl::flat_hash_map<std::string, CommandResult> query_at_head;
   absl::flat_hash_set<std::string>
       failing_checkouts;  // the whole `git checkout` line
+  // The files `cat` reads and `rm -f` removes; `bazel test` writes
+  // `written_by_test` into them. `failing_removals` are whole `rm -f` lines.
+  absl::flat_hash_map<std::string, std::string> files;
+  absl::flat_hash_map<std::string, std::string> written_by_test;
+  absl::flat_hash_set<std::string> failing_removals;
   std::vector<std::string> calls;
   std::string head = "step-x";
   // The test graph Bazel built (the one the options carry).
@@ -876,6 +900,295 @@ TEST(CheckTest, OwnersThatAllFailedAreAccepted) {
            "//dcfs:foo_b_test              FAILED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+}
+
+// The two owners compile dcfs/foo_test.cc; //dcfs:foo_b_test selects other
+// cases of it (as the dir_cache_fs_*_test variants select by --gtest_filter).
+// The first commit adds the case FooTest.New to the file, which has FooTest.Old
+// before it; the main target fails at the first commit, the variant passes.
+constexpr char kCaseSource[] =
+    "TEST(FooTest, Old) {\n"
+    "  EXPECT_TRUE(true);\n"
+    "}\n"
+    "\n"
+    "TEST(FooTest, New) {\n"
+    "  EXPECT_TRUE(false);\n"
+    "}\n";
+
+constexpr char kVariantXml[] = "/tl/dcfs/foo_b_test/test.xml";
+
+// The XML of a variant that ran `ran`, as Bazel keeps a binary's log in it;
+// `prefix` is what the log has before the bracket of the RUN line.
+std::string CaseXml(std::string_view ran, std::string_view prefix = "?[0;32m") {
+  return absl::StrCat(
+      "<testsuites><testsuite name=\"dcfs/foo_b_test\"><testcase "
+      "name=\"dcfs/foo_b_test\" status=\"run\"></testcase><system-out>\n"
+      "Note: Google Test filter = x\n",
+      prefix, "[ RUN      ] ?[m", ran,
+      "\n</system-out></testsuite></testsuites>\n");
+}
+
+ScriptedRunner CaseVariantRunner(std::string_view hunk,
+                                 std::string_view failed_case,
+                                 std::string_view variant_ran,
+                                 std::string_view source = kCaseSource,
+                                 std::string_view file = "dcfs/foo_test.cc") {
+  ScriptedRunner r = TwoOwnersRunner();
+  std::string source_label =
+      absl::StrCat("//dcfs:", file.substr(file.rfind('/') + 1));
+  r.graph = {TestRule("//dcfs:foo_test", {source_label}),
+             TestRule("//dcfs:foo_b_test", {source_label})};
+  r
+      .answers[absl::StrCat("git diff-tree --no-commit-id --name-status -r "
+                            "--no-renames --root ",
+                            kFirstSha)] =
+      Exit(0, absl::StrCat("A\t", file, "\nM\tdcfs/BUILD.bazel\n"));
+  r.test_results[kFirstSha] = Exit(
+      kBazelTestsFailed,
+      absl::StrCat("//dcfs:foo_test                FAILED in 1s\n", failed_case,
+                   "\n"
+                   "//dcfs:foo_b_test              PASSED in 1s\n"));
+  r
+      .answers[absl::StrCat("git diff-tree -p -U0 --no-commit-id --no-renames "
+                            "--root ",
+                            kFirstSha, " -- ", file)] =
+      Exit(0, absl::StrCat("diff --git a/", file, " b/", file, "\n", hunk));
+  r.answers[absl::StrCat("git show ", kFirstSha, ":", file)] =
+      Exit(0, std::string(source));
+  // A stale file of an earlier run, which the run must not leave in place.
+  r.answers["bazel info bazel-testlogs"] = Exit(0, "/tl\n");
+  // The workspace's link points elsewhere, at a file the run did not write.
+  r.files["/ws/bazel-testlogs/dcfs/foo_b_test/test.xml"] =
+      CaseXml("FooTest.Stale");
+  r.files[kVariantXml] = CaseXml("FooTest.Stale");
+  r.written_by_test[kVariantXml] = CaseXml(variant_ran);
+  return r;
+}
+
+std::string Failed(std::string_view name) {
+  return absl::StrCat("[  FAILED  ] ", name, " (0 ms)");
+}
+
+constexpr char kNewCaseHunk[] =
+    "@@ -3,0 +4,4 @@\n+\n+TEST(FooTest, New) {\n+  EXPECT_TRUE(false);\n+}\n";
+
+// The reason of a variant refused for having passed.
+Matcher<std::string> PassedVariant() {
+  return HasSubstr(
+      "//dcfs:foo_b_test passed at the first commit, though its "
+      "own source");
+}
+
+TEST(CheckTest, AVariantThatRunsNoChangedCaseMayPassWhileTheMainTargetFails) {
+  ScriptedRunner runner =
+      CaseVariantRunner(kNewCaseHunk, Failed("FooTest.New"), "FooTest.Old");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+}
+
+TEST(CheckTest, TheTestXmlOfAnEarlierRunIsRemovedBeforeTheRun) {
+  ScriptedRunner runner =
+      CaseVariantRunner(kNewCaseHunk, Failed("FooTest.New"), "FooTest.Old");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  std::string removal = absl::StrCat("rm -f ", kVariantXml);
+  auto first_run = absl::c_find_if(runner.calls, [](const std::string &c) {
+    return c.starts_with("bazel test ");
+  });
+  auto removed = absl::c_find(runner.calls, removal);
+  ASSERT_NE(removed, runner.calls.end());
+  EXPECT_LT(removed, first_run);
+}
+
+TEST(CheckTest, AStaleTestXmlIsNotUsedWhenTheRunWroteNone) {
+  // The run's cached result wrote no test.xml: the stale one it replaced said
+  // the variant ran only FooTest.Stale, which would clear it.
+  ScriptedRunner runner =
+      CaseVariantRunner(kNewCaseHunk, Failed("FooTest.New"), "FooTest.Old");
+  runner.written_by_test.clear();
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons, ElementsAre(PassedVariant()));
+}
+
+TEST(CheckTest, TheTestLogsAreThoseBazelInfoNamesNotTheWorkspaceLink) {
+  // The stale file under the link says the variant ran only FooTest.Stale.
+  ScriptedRunner runner =
+      CaseVariantRunner(kNewCaseHunk, Failed("FooTest.New"), "FooTest.New");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre(AllOf(PassedVariant(), HasSubstr("FooTest.New"))));
+}
+
+TEST(CheckTest, ABazelInfoThatFailsMakesTheCasesUnknown) {
+  ScriptedRunner runner =
+      CaseVariantRunner(kNewCaseHunk, Failed("FooTest.New"), "FooTest.Old");
+  runner.answers["bazel info bazel-testlogs"] = Exit(1, "no server");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons, ElementsAre(PassedVariant()));
+}
+
+TEST(CheckTest, ATestXmlThatCannotBeRemovedMakesTheCasesUnknown) {
+  ScriptedRunner runner =
+      CaseVariantRunner(kNewCaseHunk, Failed("FooTest.New"), "FooTest.Old");
+  runner.failing_removals.insert(absl::StrCat("rm -f ", kVariantXml));
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons, ElementsAre(PassedVariant()));
+}
+
+TEST(CheckTest, AVariantThatRunsAChangedCaseAndPassesIsRefused) {
+  ScriptedRunner runner =
+      CaseVariantRunner(kNewCaseHunk, Failed("FooTest.New"), "FooTest.New");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre(AllOf(PassedVariant(), HasSubstr("FooTest.New"))));
+}
+
+TEST(CheckTest, AChangedCaseThatFailsInNoTargetIsRefused) {
+  ScriptedRunner runner =
+      CaseVariantRunner(kNewCaseHunk, Failed("FooTest.Old"), "FooTest.Old");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons, ElementsAre(AllOf(HasSubstr("FooTest.New"),
+                                                HasSubstr("did not fail"))));
+}
+
+TEST(CheckTest, AChangedBodyChangesItsCaseAndNoOther) {
+  // Line 6 of the source is inside FooTest.New's body: FooTest.Old, which the
+  // variant runs and passes, is not changed.
+  ScriptedRunner runner = CaseVariantRunner(
+      "@@ -6 +6 @@\n-  EXPECT_TRUE(true);\n"
+      "+  EXPECT_TRUE(false);\n",
+      Failed("FooTest.New"), "FooTest.Old");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  // Line 2 is inside FooTest.Old's: the variant that runs it and passes is
+  // refused.
+  runner = CaseVariantRunner(
+      "@@ -2 +2 @@\n-  EXPECT_TRUE(false);\n"
+      "+  EXPECT_TRUE(true);\n",
+      Failed("FooTest.Old"), "FooTest.Old");
+  ASSERT_OK_AND_ASSIGN(report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons, ElementsAre(PassedVariant()));
+}
+
+TEST(CheckTest, ADiffThatOnlyDeletesACaseHeaderChangesNoCase) {
+  // The hunk removes a header: no case that stays changed, so the strict rule
+  // stands (no changed case to judge by).
+  ScriptedRunner runner =
+      CaseVariantRunner("@@ -5 +4,0 @@\n-TEST(FooTest, Gone) {\n",
+                        Failed("FooTest.New"), "FooTest.Old");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons, ElementsAre(PassedVariant()));
+}
+
+TEST(CheckTest, ASliceThatChangesNoCaseKeepsTheStrictRule) {
+  // Line 4 is between the cases (a helper's, say).
+  ScriptedRunner runner = CaseVariantRunner(
+      "@@ -4,0 +4 @@\n+int helper;\n", Failed("FooTest.New"), "FooTest.Old");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons, ElementsAre(PassedVariant()));
+}
+
+TEST(CheckTest, AFailingDiffOrShowMakesTheCasesUnknown) {
+  std::string diff =
+      absl::StrCat("git diff-tree -p -U0 --no-commit-id --no-renames --root ",
+                   kFirstSha, " -- dcfs/foo_test.cc");
+  std::string show = absl::StrCat("git show ", kFirstSha, ":dcfs/foo_test.cc");
+  for (const std::string &line : {diff, show}) {
+    ScriptedRunner runner =
+        CaseVariantRunner(kNewCaseHunk, Failed("FooTest.New"), "FooTest.Old");
+    runner.answers[line] = Exit(1, "failed");
+    ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+    EXPECT_THAT(report.reasons, ElementsAre(PassedVariant())) << line;
+    runner.answers.erase(line);
+    ASSERT_OK_AND_ASSIGN(report, Check(runner, OptionsOf(runner)));
+    EXPECT_THAT(report.reasons, ElementsAre(PassedVariant())) << line;
+  }
+}
+
+TEST(CheckTest, APassingTargetIsRefusedWhenTheCasesAreUnknown) {
+  ScriptedRunner runner =
+      CaseVariantRunner(kNewCaseHunk, Failed("FooTest.New"), "FooTest.Old");
+  // The run wrote no test.xml: the cases it ran are unknown.
+  runner.written_by_test.clear();
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons, ElementsAre(PassedVariant()));
+  // A test.xml that names no case, as Bazel writes for a binary of no test
+  // framework, is as unknown.
+  runner =
+      CaseVariantRunner(kNewCaseHunk, Failed("FooTest.New"), "FooTest.Old");
+  runner.written_by_test[kVariantXml] =
+      "<testsuites><testsuite><testcase name=\"dcfs/foo_b_test\"/>"
+      "</testsuite></testsuites>\n";
+  ASSERT_OK_AND_ASSIGN(report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons, ElementsAre(PassedVariant()));
+}
+
+TEST(CheckTest, TheNamesAVariantRanAreReadAsTheSourceNamesThem) {
+  // Value-parameterised, typed, and a log with an ESC before the bracket.
+  for (std::string ran : {"Inst/FooTest.New/0", "FooTest/0.New"}) {
+    ScriptedRunner runner =
+        CaseVariantRunner(kNewCaseHunk, Failed("FooTest.New"), ran);
+    ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+    EXPECT_THAT(report.reasons,
+                ElementsAre(AllOf(PassedVariant(), HasSubstr("FooTest.New"))))
+        << ran;
+  }
+  ScriptedRunner runner =
+      CaseVariantRunner(kNewCaseHunk, Failed("FooTest.New"), "FooTest.New");
+  runner.written_by_test[kVariantXml] = CaseXml("FooTest.New", "\x1b[0;32m");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons, ElementsAre(PassedVariant()));
+}
+
+TEST(CheckTest, AWrappedHeaderMapsALineOfItsNameToTheCase) {
+  constexpr char kWrapped[] =
+      "TEST(FooTest, Old) {\n"
+      "}\n"
+      "TEST(FooTest,\n"
+      "     NewWithALongName) {\n"
+      "}\n";
+  // The hunk changes only line 4, the second line of the header.
+  ScriptedRunner runner = CaseVariantRunner(
+      "@@ -4 +4 @@\n-     NewName) {\n+     NewWithALongName) {\n",
+      Failed("FooTest.NewWithALongName"), "FooTest.NewWithALongName", kWrapped);
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre(AllOf(PassedVariant(),
+                                HasSubstr("FooTest.NewWithALongName"))));
+}
+
+constexpr char kPythonSource[] =
+    "class FooTest(unittest.TestCase):\n"
+    "    def test_old(self):\n"
+    "        pass\n"
+    "\n"
+    "    @mock.patch('x')\n"
+    "    @mock.patch('y')\n"
+    "    async def test_new(self):\n"
+    "        pass\n";
+
+// A unittest XML names a case by class and name.
+std::string UnittestXml(std::string_view name) {
+  return absl::StrCat(
+      "<testsuites><testsuite><testcase classname=\"foo_test.FooTest\" "
+      "name=\"",
+      name, "\"/></testsuite></testsuites>\n");
+}
+
+TEST(CheckTest, ADecoratedAsyncTestMethodIsACaseOfItsDecorators) {
+  // The hunk changes a decorator line only (line 5): it is test_new's.
+  std::string hunk =
+      "@@ -5 +5 @@\n-    @mock.patch('w')\n+    @mock.patch('x')\n";
+  ScriptedRunner runner =
+      CaseVariantRunner(hunk, "FAIL: test_new (foo_test.FooTest.test_new)",
+                        "unused", kPythonSource, "dcfs/foo_test.py");
+  runner.written_by_test[kVariantXml] = UnittestXml("test_old");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  runner.written_by_test[kVariantXml] = UnittestXml("test_new");
+  ASSERT_OK_AND_ASSIGN(report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(
+      report.reasons,
+      ElementsAre(AllOf(PassedVariant(), HasSubstr("FooTest.test_new"))));
 }
 
 TEST(CheckTest, ABuildFailureNamingTheTestFileAcceptsEveryOwner) {
@@ -1627,8 +1940,12 @@ TEST(CheckTest, StartsNoBazelButBazelTest) {
   ASSERT_THAT(Check(runner, OptionsOf(runner)), IsOk());
   EXPECT_THAT(runner.calls, Contains(StartsWith("bazel test ")));
   for (const std::string &call : runner.calls) {
-    if (call.starts_with("bazel ")) {
+    // Besides the run, only the question where its test logs are.
+    if (call.starts_with("bazel ") && !call.starts_with("bazel info ")) {
       EXPECT_THAT(call, StartsWith("bazel test ")) << call;
+    }
+    if (call.starts_with("bazel info ")) {
+      EXPECT_THAT(call, EndsWith(" bazel-testlogs")) << call;
     }
   }
 }

@@ -225,6 +225,9 @@ run_tool() {
 judge_flags=--config=remote
 judge_flags+=,--modify_execution_info=TestRunner=+no-remote-exec
 judge_flags+=,--test_env=DCFS_JUDGE=kvm
+# test_first_tool reads the cases a test ran from its test.xml: a result a
+# cache served downloads it too. The regex has no comma.
+judge_flags+=,--remote_download_regex='.*/test\.xml$'
 judge=("--bazel_flag=${judge_flags}")
 
 # The test graph of the code before a slice (test_first_tool's --test_graph
