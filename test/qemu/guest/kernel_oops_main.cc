@@ -9,10 +9,10 @@
 #include <cstddef>
 #include <cstdio>
 #include <string>
+#include <string_view>
+#include <system_error>
 
-#include "absl/status/status.h"
 #include "absl/strings/str_format.h"
-#include "dcfs/status.h"
 #include "test/qemu/guest/kernel_oops.h"
 
 namespace {
@@ -20,18 +20,19 @@ namespace {
 constexpr int kReadAll = 3;
 constexpr int kSizeBuffer = 10;
 
-int Fail(const absl::Status &status) {
-  absl::FPrintF(stderr, "kernel_oops: %s\n", status.ToString());
+int Fail(std::string_view call) {
+  absl::FPrintF(stderr, "kernel_oops: %s: %s\n", call,
+                std::generic_category().message(errno));
   return 1;
 }
 }  // namespace
 
 int main() {
   int size = klogctl(kSizeBuffer, nullptr, 0);
-  if (size < 0) return Fail(dcfs::ErrnoToStatus(errno, "klogctl(SIZE_BUFFER)"));
+  if (size < 0) return Fail("klogctl(SIZE_BUFFER)");
   std::string log(static_cast<std::size_t>(size), '\0');
   int read = klogctl(kReadAll, log.data(), size);
-  if (read < 0) return Fail(dcfs::ErrnoToStatus(errno, "klogctl(READ_ALL)"));
+  if (read < 0) return Fail("klogctl(READ_ALL)");
   log.resize(static_cast<std::size_t>(read));
   for (const std::string &line :
        dcfs::testonly::KernelOopsReport(dcfs::testonly::StripLogLevels(log))) {

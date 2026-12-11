@@ -919,6 +919,12 @@ cc_test(
 # The binary guest/init (mem_report) and guest/lib.sh (a boot that is cut early)
 # run: it reads the ring buffer with klogctl and prints the report. In /bin
 # of every initramfs that runs guest/init, as flight_recorder.
+#
+# It is in every guest's initramfs, which lives in the guest's RAM, so it is
+# kept small: stripped (an ASan build with -g and no strip was 14.3 MiB, 6.6%
+# of the unpacked ASan initramfs's 215 MiB, and took the boot floor of the
+# 576 MiB guests over their memory, CI run 48782633172), and with no
+# dependency on //dcfs or Abseil's status.
 cc_binary(
     name = "kernel_oops",
     testonly = 1,
@@ -929,10 +935,9 @@ cc_binary(
         ":ubsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
+    linkopts = ["-Wl,--strip-all"],
     deps = [
         ":kernel_oops_report",
-        "//dcfs:status",
-        "@absl//absl/status",
         "@absl//absl/strings:str_format",
     ],
 )
@@ -1148,7 +1153,11 @@ qemu_test(
         ("vdc", "xfs", "320M"),
     ],
     guest_script = "guest/ram_disks.sh",
-    asan_mem = 576,  # ASan: peak 322 MiB at 1024; at 384 the guest could not make its disks
+    # ASan: peak 322 MiB at 1024; at 384 the guest could not make its disks.
+    # The initramfs and the RAM disks are in tmpfs, capped at half of MemTotal:
+    # peak_shmem 287 MiB at 640 (MemTotal 593, cap 296), so 576 (cap about
+    # 265) does not unpack the initramfs (CI run 48782633172, 2026-12-11).
+    asan_mem = 640,
     mem = 384,  # RAM disks (step 26.17): peak 165 MiB at 256 (min available 51)
     modules = ["dm_flakey"],
     ram_disks = True,
