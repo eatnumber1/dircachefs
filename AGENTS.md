@@ -71,8 +71,10 @@ code, not as rules. Each item below links the rule files it replaces.
 6. One session lands at a time. Before starting the gate, a session
    sends the others "landing"; they start no gate until its tip line.
    If two announcements cross, the earlier one goes first.
-7. Each session russ talks to lands its own branches, only by a
-   fast-forward (`git merge --ff-only`) from a clean main checkout,
+7. Each session russ talks to lands its own branches, and in its turn
+   may land other sessions' ready branches too, stacked and gated as
+   one range (russ, 2026-12-10); only by a fast-forward
+   (`git merge --ff-only`) from a clean main checkout,
    whose guard refuses a range the gate has not passed, then sends the
    other sessions one line with main's new tip. A refused fast-forward
    leaves the refused change in the main checkout: `git stash` it
