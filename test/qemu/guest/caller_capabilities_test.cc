@@ -220,9 +220,12 @@ absl::Status WriteProc(std::string_view path, std::string_view text) {
 }
 
 // Reads a pid from `socket`, maps that process's user namespace (uid 0 alone,
-// and the gids of `gid_map`), and tells it so with one byte.
+// and the gids of `gid_map`), runs `once_mapped`, and tells it so with one
+// byte, whatever `once_mapped` returned (which this returns), so that the
+// child never waits for it.
 absl::Status MapUserNamespace(const FileDescriptor &socket,
-                              std::string_view gid_map) {
+                              std::string_view gid_map,
+                              absl::FunctionRef<absl::Status()> once_mapped) {
   pid_t pid = 0;
   ASSIGN_OR_RETURN(size_t n, backing::Read(socket, &pid, sizeof(pid)));
   if (n != sizeof(pid)) {
@@ -231,7 +234,9 @@ absl::Status MapUserNamespace(const FileDescriptor &socket,
   }
   RETURN_IF_ERROR(WriteProc(absl::StrCat("/proc/", pid, "/uid_map"), "0 0 1"));
   RETURN_IF_ERROR(WriteProc(absl::StrCat("/proc/", pid, "/gid_map"), gid_map));
-  return backing::Write(socket, "m", 1).status();
+  absl::Status done = once_mapped();
+  RETURN_IF_ERROR(backing::Write(socket, "m", 1).status());
+  return done;
 }
 
 // What `fn` returns, run in a child that is the root of a user namespace of
@@ -239,14 +244,18 @@ absl::Status MapUserNamespace(const FileDescriptor &socket,
 // supplementary groups. It holds every capability in that namespace and none
 // outside it. A map of more than the creator's own ids takes a writer with
 // CAP_SETUID and CAP_SETGID over the parent namespace (user_namespaces(7)),
-// so a thread of this process writes the maps once the child has unshared.
+// so a thread of this process writes the maps once the child has unshared,
+// and then runs `once_mapped` before the child goes on: the last thing done
+// with this process's /proc/<child pid>.
 absl::StatusOr<std::string> InUserNamespace(
     std::string_view gid_map,
-    absl::FunctionRef<absl::StatusOr<std::string>()> fn) {
+    absl::FunctionRef<absl::StatusOr<std::string>()> fn,
+    absl::FunctionRef<absl::Status()> once_mapped) {
   ASSIGN_OR_RETURN(auto ends, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
   auto &[here, there] = ends;
-  std::future<absl::Status> mapped = std::async(
-      std::launch::async, MapUserNamespace, std::cref(here), gid_map);
+  std::future<absl::Status> mapped =
+      std::async(std::launch::async, MapUserNamespace, std::cref(here), gid_map,
+                 once_mapped);
   absl::StatusOr<std::string> result =
       InChild([&]() -> absl::StatusOr<std::string> {
         RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWUSER));
@@ -267,6 +276,12 @@ absl::StatusOr<std::string> InUserNamespace(
   }
   RETURN_IF_ERROR(mapped.get());
   return result;
+}
+
+absl::StatusOr<std::string> InUserNamespace(
+    std::string_view gid_map,
+    absl::FunctionRef<absl::StatusOr<std::string>()> fn) {
+  return InUserNamespace(gid_map, fn, [] { return absl::OkStatus(); });
 }
 
 // bob's chown(path, -1, -1) of root's setuid file with security.capability,
@@ -1917,6 +1932,213 @@ TEST(CallerCapabilitiesTest,
                                    HoldsAllBut(CAP_SYS_ADMIN),
                                    "trusted.k user.k size=17 short=ERANGE"));
   }
+}
+
+// What `listed` says of the backing's `native` path and of `mounted`, the
+// same object through dcfs.
+std::string NativeAndThroughDcfs(
+    std::string_view native, std::string_view mounted,
+    absl::FunctionRef<std::string(std::string_view)> listed) {
+  return absl::StrCat("native ", listed(native), ", through dcfs ",
+                      listed(mounted));
+}
+
+// alice's symlink(2) in `dir`, then the link's Owner: "ok 1000:1000 777",
+// or the errno of the symlink.
+std::string AliceLinksIn(std::string_view dir) {
+  std::string link = Path(dir, "link");
+  absl::StatusOr<std::string> linked =
+      InChildHolding(Alice(), {}, [&]() -> absl::StatusOr<std::string> {
+        RETURN_IF_ERROR(syscalls::symlink("target", link));
+        return std::string("ok");
+      });
+  if (!linked.ok()) return Outcome(linked.status());
+  return absl::StrCat(*linked, " ", Owner(link));
+}
+
+// Covers /proc, in this process's mount namespace, with a tmpfs that holds
+// only the daemon `pid`'s own directory (a bind of the real one) and a `self`
+// link to it: what the daemon reaches by a /proc/self/fd/<n> path (backing.cc's
+// ReopenFd) stays, and every other process's /proc/<pid> is gone. Built at
+// `staging`, an empty directory, and moved over /proc whole.
+absl::Status CoverProcButFor(pid_t pid, std::string_view staging) {
+  RETURN_IF_ERROR(backing::Mount("tmpfs", staging, "tmpfs", 0, nullptr));
+  std::string own = Path(staging, absl::StrCat(pid));
+  RETURN_IF_ERROR(Mkdir(own));
+  RETURN_IF_ERROR(backing::Mount(absl::StrCat("/proc/", pid).c_str(), own,
+                                 nullptr, MS_BIND, nullptr));
+  RETURN_IF_ERROR(syscalls::symlink(absl::StrCat(pid), Path(staging, "self")));
+  return backing::Mount(std::string(staging).c_str(), "/proc", nullptr, MS_MOVE,
+                        nullptr);
+}
+
+// What `run` returns, run in a child with a mount namespace of its own, in
+// which a dcfs of the SpareMount `name` serves, made after `make` filled its
+// source. `run` covers /proc with the `cover` it is given (CoverProcButFor,
+// sparing the daemon), when it chooses; the cover is taken off before the
+// unmount, which the umount helper's reads of /proc need. The kernel does not
+// send a caller's supplementary groups or capabilities (fuse_ctx has only its
+// ids), so dcfs reads them from the caller's /proc entries, which only the
+// /proc dcfs opened at startup still has once the cover is on: no path after
+// startup (docs/rules/style/no-paths-after-startup.md).
+absl::StatusOr<std::string> WithProcCovered(
+    std::string_view name,
+    absl::FunctionRef<absl::Status(const MountSpec &)> make,
+    absl::FunctionRef<absl::StatusOr<std::string>(
+        const MountSpec &, absl::FunctionRef<absl::Status()>)>
+        run) {
+  ASSIGN_OR_RETURN(std::unique_ptr<SpareMount> spare, SpareMount::Make(name));
+  const MountSpec &spec = spare->spec();
+  RETURN_IF_ERROR(make(spec));
+  std::string staging = absl::StrCat(TestTmp(), "/", name, "_cover");
+  RETURN_IF_ERROR(Mkdir(staging));
+  return InChild([&]() -> absl::StatusOr<std::string> {
+    RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWNS));
+    // The cover, and the dcfs mount, stay in this namespace.
+    RETURN_IF_ERROR(
+        backing::Mount(nullptr, "/", nullptr, MS_REC | MS_PRIVATE, nullptr));
+    ASSIGN_OR_RETURN(std::unique_ptr<DcfsMount> mount, DcfsMount::Start(spec));
+    ASSIGN_OR_RETURN(pid_t daemon, mount->Running());
+    ASSIGN_OR_RETURN(std::string outcomes, run(spec, [&] {
+                       return CoverProcButFor(daemon, staging);
+                     }));
+    RETURN_IF_ERROR(backing::Umount2("/proc", MNT_DETACH));
+    RETURN_IF_ERROR(mount->Unmount());
+    return outcomes;
+  });
+}
+
+// alice links in a directory only her supplementary group kSharedGroup may
+// write, natively and through a dcfs whose /proc was covered after it
+// started (WithProcCovered). Read by a "/proc/..." path, her groups would be
+// unreadable, and the link refused with EACCES.
+TEST(CallerCapabilitiesTest, ACallersGroupsAreReadThroughTheProcOfStartup) {
+  EXPECT_THAT(
+      WithProcCovered(
+          "proc_covered",
+          [](const MountSpec &spec) -> absl::Status {
+            for (std::string_view name : {"native", "shared"}) {
+              std::string dir = Path(spec.source, name);
+              RETURN_IF_ERROR(Mkdir(dir));
+              RETURN_IF_ERROR(
+                  backing::Fchownat(DirFd::Cwd(), dir, 0, kSharedGroup, 0));
+              RETURN_IF_ERROR(syscalls::chmod(dir, 0770));
+            }
+            return absl::OkStatus();
+          },
+          [](const MountSpec &spec, absl::FunctionRef<absl::Status()> cover)
+              -> absl::StatusOr<std::string> {
+            RETURN_IF_ERROR(cover());
+            return NativeAndThroughDcfs(Path(spec.source, "native"),
+                                        Path(spec.mountpoint, "shared"),
+                                        AliceLinksIn);
+          }),
+      IsOkAndHolds("native ok 1000:1000 777, through dcfs ok 1000:1000 777"));
+}
+
+// alice, holding CAP_CHOWN, gives her own file to nobody, natively and
+// through a dcfs whose /proc was covered after it started: dcfs vouches for
+// the capability only after it finds her user namespace its own, through the
+// /proc of startup (ProcDir::SharesMyUserNamespace). Unvouched, her chown
+// would fail with EPERM.
+TEST(CallerCapabilitiesTest,
+     ACallersCapabilityIsVouchedThroughTheProcOfStartup) {
+  EXPECT_THAT(
+      WithProcCovered(
+          "proc_covered_chown",
+          [](const MountSpec &spec) -> absl::Status {
+            for (std::string_view name : {"native", "mounted"}) {
+              RETURN_IF_ERROR(MakeFile(Path(spec.source, name), kAliceUid,
+                                       kAliceGid, kReadOnly));
+            }
+            return absl::OkStatus();
+          },
+          [](const MountSpec &spec, absl::FunctionRef<absl::Status()> cover)
+              -> absl::StatusOr<std::string> {
+            RETURN_IF_ERROR(cover());
+            return NativeAndThroughDcfs(
+                Path(spec.source, "native"), Path(spec.mountpoint, "mounted"),
+                [](std::string_view path) {
+                  absl::StatusOr<std::string> chowned =
+                      InChildHolding(Alice(), std::vector<int>{CAP_CHOWN},
+                                     [&] { return ChownToNobody(path); });
+                  return absl::StrCat(
+                      chowned.ok() ? *chowned : Outcome(chowned.status()), " ",
+                      Owner(path));
+                });
+          }),
+      IsOkAndHolds("native ok 65534:1000 444, through dcfs ok 65534:1000 444"));
+}
+
+// The root of a user namespace mapping a file's owner (0) and group (2000)
+// truncates it, natively and through a dcfs whose /proc was covered once the
+// namespace was mapped, and keeps its setgid bit both ways
+// (ANamespacedCapFsetidHolderKeepsSetgidThroughDcfs): dcfs reads the
+// namespace's id maps through the /proc of startup
+// (ProcDir::MapsUidAndGid). Unread, setgid would go through dcfs.
+TEST(CallerCapabilitiesTest, ANamespacesIdMapsAreReadThroughTheProcOfStartup) {
+  EXPECT_THAT(
+      WithProcCovered(
+          "proc_covered_userns",
+          [](const MountSpec &spec) -> absl::Status {
+            for (std::string_view name : {"native", "mounted"}) {
+              RETURN_IF_ERROR(
+                  MakeFile(Path(spec.source, name), 0, kSharedGroup, 02666));
+            }
+            return absl::OkStatus();
+          },
+          [](const MountSpec &spec, absl::FunctionRef<absl::Status()> cover)
+              -> absl::StatusOr<std::string> {
+            std::string native = Path(spec.source, "native");
+            std::string mounted = Path(spec.mountpoint, "mounted");
+            ASSIGN_OR_RETURN(
+                std::string truncated,
+                InUserNamespace(
+                    "0 0 1\n2000 2000 1\n",
+                    [&]() -> absl::StatusOr<std::string> {
+                      return absl::StrCat(
+                          Outcome(backing::Truncate(native, kShorter)), " ",
+                          Outcome(backing::Truncate(mounted, kShorter)));
+                    },
+                    cover));
+            return absl::StrCat(truncated, "; native ", Owner(native),
+                                ", through dcfs ", Owner(mounted), ", backing ",
+                                Owner(Path(spec.source, "mounted")));
+          }),
+      IsOkAndHolds("ok ok; native 0:2000 2666, through dcfs 0:2000 2666, "
+                   "backing 0:2000 2666"));
+}
+
+// Root, holding every capability, trims the filesystem natively and through
+// a dcfs whose /proc was covered after it started. FITRIM's one check is the
+// caller's CAP_SYS_ADMIN (fs/ext4/ioctl.c:__ext4_ioctl (Linux v7.3-rc7)),
+// so dcfs makes it with the capabilities /proc shows for the caller, root's
+// included (backing::FilesystemIoctlFd), read through the /proc of startup.
+// Unread, root would be refused with EPERM.
+TEST(CallerCapabilitiesTest, ARootsTrimIsVouchedThroughTheProcOfStartup) {
+  EXPECT_THAT(
+      WithProcCovered(
+          "proc_covered_trim",
+          [](const MountSpec &spec) -> absl::Status {
+            for (std::string_view name : {"native", "mounted"}) {
+              RETURN_IF_ERROR(
+                  MakeFile(Path(spec.source, name), 0, 0, kOwnerWrites));
+            }
+            return absl::OkStatus();
+          },
+          [](const MountSpec &spec, absl::FunctionRef<absl::Status()> cover)
+              -> absl::StatusOr<std::string> {
+            RETURN_IF_ERROR(cover());
+            return NativeAndThroughDcfs(
+                Path(spec.source, "native"), Path(spec.mountpoint, "mounted"),
+                [](std::string_view path) {
+                  absl::StatusOr<FileDescriptor> fd =
+                      backing::Openat(DirFd::Cwd(), path, O_RDONLY | O_CLOEXEC);
+                  if (!fd.ok()) return Outcome(fd.status());
+                  return Outcome(Fitrim(*fd, kWholeRange).status());
+                });
+          }),
+      IsOkAndHolds("native ok, through dcfs ok"));
 }
 
 class CallerCapabilitiesEnvironment : public ::testing::Environment {
