@@ -31,6 +31,17 @@ if ! grep -qF 'git show "${start}:tools/history_gate.sh"' "$6" \
   echo "FAIL: CI's history job runs the tip's own gate" >&2
   exit 1
 fi
+# GitHub has KVM and no BuildBuddy key (russ, 2026-12-11): CI's history job
+# runs the gate --local, once the base's copy of the gate knows the option (an
+# older copy would refuse it), on a runner prepared with KVM.
+if ! grep -qF -- '--local' "$6" \
+  || ! grep -qF 'grep -q -- "--local" "$RUNNER_TEMP/history_gate.sh"' "$6"; then
+  echo "FAIL: CI's history job does not run the gate --local" >&2
+  exit 1
+fi
+history_job=$(sed -n '/^  history:/,/^  full:/p' "$6")
+[[ ${history_job} == *'.github/ci/prepare.sh'* ]] \
+  || { echo "FAIL: CI's history job has no KVM setup" >&2; exit 1; }
 export HISTORY_GATE_TOOLS="${tools}"
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=t@example.com
@@ -246,6 +257,10 @@ if [[ -e "${root}/stub_build_refused" ]] \
   printf 'test-first: REJECTED\nrejected: a BUILD file\n'
   exit 3
 fi
+if [[ -e "${root}/stub_nokey" ]]; then
+  echo "ERROR: PERMISSION_DENIED: Missing API key" >&2
+  exit "\$(cat "${root}/stub_nokey")"
+fi
 status=\$(cat "${root}/stub_exit" 2>/dev/null || echo 0)
 if [[ \${status} == 3 ]]; then
   echo "test-first: REJECTED"
@@ -281,6 +296,35 @@ want="first-parent ${base}"$'\n'"first-files two_test.py"
 grep -qx -- '--config=remote' "${root}/flags" \
   || fail "the pair's test_first_tool ran its Bazel without --config=remote"
 judged_flags
+
+# With --local the judged runs and the tree checks name no BuildBuddy: no
+# --config=remote, and no --remote_download_regex, which only a remote run
+# needs. A run without it is as before. The option reaches BASE's copy of the
+# gate, which does the judging.
+rm -f "${root}/flags" "${TREE_LOG}"
+HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED --local "${base}" HEAD
+[[ ! -e ${root}/flags ]] || ! grep -q remote "${root}/flags" \
+  || fail "a --local judged run named a remote flag: $(<"${root}/flags")"
+[[ -s ${TREE_LOG} ]] || fail "--local ran no tree checks"
+! grep -q remote "${TREE_LOG}" \
+  || fail "--local tree checks named a remote flag: $(<"${TREE_LOG}")"
+grep -qF -- ' -- //tools/... -//tools/embeddings:requirements.test' \
+  "${TREE_LOG}" || fail "--local tree checks lost their targets"
+rm -f "${root}/flags" "${TREE_LOG}"
+HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
+grep -qx -- '--config=remote' "${root}/flags" \
+  || fail "without --local, a judged run lost --config=remote"
+grep -qF -- ' --config=remote -- //tools/...' "${TREE_LOG}" \
+  || fail "without --local, the tree checks lost --config=remote"
+
+# A remote run whose Bazel has no BuildBuddy key says so, not "no verdict".
+# Whatever status the tool gives it: a failed build can read as a refusal (3).
+for status in 1 3; do
+  echo "${status}" >"${root}/stub_nokey"
+  HISTORY_GATE_TOOLS="${stub}" expect 2 \
+    "no BuildBuddy key: run with --local" "${base}" HEAD
+done
+rm "${root}/stub_nokey"
 
 # test_first_tool's refusal (3) refuses the range; any other failure is no
 # verdict (2); HEAD is put back either way (expect).

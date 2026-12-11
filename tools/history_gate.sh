@@ -4,9 +4,14 @@
 # 1): the protections of AGENTS.md that compare a change with main, which no
 # hermetic Bazel test can see.
 #
-#   tools/history_gate.sh BASE TIP
+#   tools/history_gate.sh [--local] BASE TIP
 #   tools/history_gate.sh --pushed BEFORE TIP        (CI, a push)
 #   tools/history_gate.sh --pull-request BEFORE TIP  (CI, a pull request)
+#
+# Bazel runs on BuildBuddy (.bazelrc's --config=remote) unless --local says
+# to run it all here: a runner without a BuildBuddy key (GitHub's) has KVM
+# for the guest tests instead (russ, 2026-12-11). Run remotely with no key,
+# the gate says so (no verdict, exit 2).
 #
 # CI's modes pick BASE. A pull request, a new branch (an all-zero BEFORE) or a
 # BEFORE the clone lacks is judged from where TIP left origin/main (`git
@@ -55,8 +60,8 @@ readonly WAIVER=No-behaviour-change
 # the tree named, so they run even if TIP tags them manual. Not the PyPI lock
 # check: its unpinned numpy moves with PyPI, not with the range.
 # A refusal is a verdict too: they test as the judged runs do (see `judge`
-# below).
-readonly TREE_CHECKS=(--config=remote -- //tools/...
+# below), with the flags of tree_flags.
+readonly TREE_CHECKS=(-- //tools/...
   -//tools/embeddings:requirements.test //tools:repo_shape_test
   //tools:format_test //tools:style_checks_test
   //tools:repo_shape_self_check_test //tools:gpl_link_test
@@ -76,7 +81,7 @@ export GIT_COMMITTER_EMAIL=history-gate@localhost
 # gated files (tools/gated_files.txt).
 export BAZELISK_SKIP_WRAPPER=1
 
-usage="usage: tools/history_gate.sh [--record-in REPO]"
+usage="usage: tools/history_gate.sh [--local] [--record-in REPO]"
 usage+=" [--pushed|--pull-request] BASE TIP"
 if [[ -z ${HISTORY_GATE_COPY:-} ]]; then
   copy=$(mktemp)
@@ -85,7 +90,13 @@ if [[ -z ${HISTORY_GATE_COPY:-} ]]; then
 fi
 rm -f "${HISTORY_GATE_COPY}"
 record_in=""
-if [[ ${1-} == --record-in ]]; then
+local_run=""
+while [[ ${1-} == --local || ${1-} == --record-in ]]; do
+  if [[ $1 == --local ]]; then
+    local_run=--local
+    shift
+    continue
+  fi
   (($# > 1)) || die "${usage}"
   [[ -z ${HISTORY_GATE_TOOLS:-} ]] \
     || die "HISTORY_GATE_TOOLS judges with tools it did not build: no record"
@@ -93,7 +104,7 @@ if [[ ${1-} == --record-in ]]; then
     || die "no repository at $2"
   record_in_arg=$2
   shift 2
-fi
+done
 mode=""
 if [[ ${1-} == --pushed || ${1-} == --pull-request ]]; then
   mode=$1
@@ -123,7 +134,8 @@ if [[ ${HISTORY_GATE_AT_BASE:-} != "${base}" ]]; then
   git show "${base}:tools/history_gate.sh" >"${copy}" \
     || die "${base} has no tools/history_gate.sh to judge with"
   HISTORY_GATE_AT_BASE=${base} HISTORY_GATE_COPY=${copy} exec bash "${copy}" \
-    ${record_in:+--record-in "${record_in_arg}"} "${base}" "${tip}"
+    ${local_run:+--local} ${record_in:+--record-in "${record_in_arg}"} \
+    "${base}" "${tip}"
 fi
 git merge-base --is-ancestor "${base}" "${tip}" \
   || refuse "$2 does not descend from $1"
@@ -201,30 +213,52 @@ if [[ -z ${tools} ]]; then
   done
 fi
 
+# A remote run on a machine with no BuildBuddy key fails every action with
+# "PERMISSION_DENIED: Missing API key" in Bazel's output (CI run 48782633172):
+# say what to do, instead of "no verdict".
+no_key() {
+  [[ -z ${local_run} ]] && grep -qF "Missing API key" "$1" \
+    && die "no BuildBuddy key: run with --local"
+  return 0
+}
+
 # Runs one tool; exit 3 is its refusal, any other failure is no verdict.
 run_tool() {
-  local name=$1 status=0
+  local name=$1 status=0 err="${scratch}/${1}.err"
   shift
-  "${tools}/${name}" "$@" --workspace="${wt}" || status=$?
+  "${tools}/${name}" "$@" --workspace="${wt}" 2> >(tee "${err}" >&2) \
+    || status=$?
+  wait $! 2>/dev/null || true # the tee, so that ${err} is whole
+  # Bazel's exit 1 for a failed build can read as a refusal (3): with no key,
+  # the tool's refusal is no verdict either.
+  ((status == 0)) || no_key "${err}"
   case ${status} in
     0) return 0 ;;
     3) return 1 ;;
-    *) die "${name} gave no verdict (exit ${status})" ;;
+    *)
+      die "${name} gave no verdict (exit ${status})"
+      ;;
   esac
 }
 
 # A judged run's Bazel builds and tests on BuildBuddy (.bazelrc's
-# --config=remote). A guest test emulated remotely (TCG) is a verdict, except
-# for a test unfit for emulation: it carries the no-remote-exec tag, which
-# runs it on this machine, with KVM (//tools:no_remote_exec_budgets_test and
+# --config=remote), or here with --local, which adds no flag. A guest test
+# emulated remotely (TCG) is a verdict, except for a test unfit for
+# emulation: it carries the no-remote-exec tag, which runs it on this
+# machine, with KVM (//tools:no_remote_exec_budgets_test and
 # //tools:no_remote_exec_accel_test keep the tags honest). The tree checks at
 # TIP take the same flags (TREE_CHECKS).
 # One flag: --bazel_flag is comma-separated and its last occurrence wins.
-judge_flags=--config=remote
-# test_first_tool reads the cases a test ran from its test.xml: a result a
-# cache served downloads it too. The regex has no comma.
-judge_flags+=,--remote_download_regex='.*/test\.xml$'
-judge=("--bazel_flag=${judge_flags}")
+tree_flags=()
+judge=()
+if [[ -z ${local_run} ]]; then
+  judge_flags=--config=remote
+  # test_first_tool reads the cases a test ran from its test.xml: a result a
+  # cache served downloads it too. The regex has no comma.
+  judge_flags+=,--remote_download_regex='.*/test\.xml$'
+  judge=("--bazel_flag=${judge_flags}")
+  tree_flags=(--config=remote)
+fi
 
 # The test graph of the code before a slice (test_first_tool's --test_graph
 # and --test_list): the tools' own, built at BASE, for a slice that starts
@@ -369,7 +403,8 @@ git checkout -q --detach "${tip}" || die "cannot check out ${tip}"
 [[ -f ${scratch}/agents/bazel_gate.py ]] \
   || die "${base} has no Bazel gate to run the tree-wide checks with"
 status=0
-python3 -I "${scratch}/agents/bazel_gate.py" bazel test "${TREE_CHECKS[@]}" \
+python3 -I "${scratch}/agents/bazel_gate.py" bazel test "${tree_flags[@]}" \
+  "${TREE_CHECKS[@]}" \
   2>&1 | tee "${scratch}/tree.out" >&2 || status=${PIPESTATUS[0]}
 case ${status} in
   0) ;;
@@ -379,7 +414,10 @@ case ${status} in
     ((${#failed[@]} > 0)) || failed=("a test under //tools")
     refuse "${failed[0]} fails at ${tip:0:12}"
     ;;
-  *) die "//tools/... gave no verdict at ${tip:0:12} (bazel exit ${status})" ;;
+  *)
+    no_key "${scratch}/tree.out"
+    die "//tools/... gave no verdict at ${tip:0:12} (bazel exit ${status})"
+    ;;
 esac
 
 if [[ -n ${HISTORY_GATE_TOOLS:-} ]]; then

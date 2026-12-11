@@ -751,7 +751,13 @@ jobs:
           # On main, origin/main is the tip: never let the tip judge itself.
           [[ $start != "$TIP" ]] || { echo "history: the range starts at its tip" >&2; exit 1; }
           git show "${start}:tools/history_gate.sh" >"$RUNNER_TEMP/history_gate.sh"
-          bash "$RUNNER_TEMP/history_gate.sh" "$mode" "$BEFORE" "$TIP"
+          # GitHub has KVM and no BuildBuddy key (russ, 2026-12-11), so the
+          # gate runs --local: every test here, the guest tests on KVM
+          # (prepare.sh above). The base's copy may predate the option and
+          # would refuse it: pass it only to a copy that knows it.
+          local=()
+          if grep -q -- "--local" "$RUNNER_TEMP/history_gate.sh"; then local=(--local); fi
+          bash "$RUNNER_TEMP/history_gate.sh" "${local[@]}" "$mode" "$BEFORE" "$TIP"
 
   full:
     # The large and enormous tiers (small and medium ran in `presubmit`), in three shards
