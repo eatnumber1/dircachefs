@@ -423,8 +423,8 @@ remote test whose data reaches it, runs that action unmetered: the query does
 not follow dependencies. A `run` keeps its weight, as
 its program runs outside Bazel's resource manager, so no cpu cap bounds it.
 An invocation without `--config=remote` is charged and capped as before.
-`bash_guard.py` lets an unwrapped `--config=remote` command through (it does
-not require the gate).
+`bash_guard.py` refuses an unwrapped `--config=remote` command like any other
+heavy one (russ, 2026-12-11), so agents' remote runs go through this gate.
 
 **A cap only lowers.** Bazel takes the last occurrence of a flag ("When
 specified multiple times, the last instance wins", [user manual](

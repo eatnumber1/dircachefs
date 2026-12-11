@@ -301,19 +301,21 @@ class AdmissionTest(unittest.TestCase):
                 rules(decide("bazel test //tools/...")), [ADMISSION])
             self.assertEqual(decide(GATE + "bazel test //tools/..."), [])
 
-    def test_a_remote_build_needs_no_gate(self):
-        # The gate meters this machine; --config=remote compiles elsewhere.
+    def test_a_remote_build_needs_the_gate(self):
+        # The gate decides 0 or 1 units for --config=remote (bazel_gate.py).
         for command in ("bazel build --config=remote //dcfs/...",
-                        "bazel test --config=remote --jobs=64 //dcfs/..."):
-            self.assertEqual(decide(command), [], command)
-
-    def test_only_the_remote_config_itself_excuses_the_gate(self):
-        for command in ("bazel test --config=remotely //dcfs/...",
-                        "bazel test --config=fast //dcfs/...",
+                        "bazel test --config=remote --jobs=64 //dcfs/...",
                         "bazel test --config remote //dcfs/...",
-                        "bazel run //tools:x -- --config=remote",
-                        "bazel --config=remote test //dcfs/..."):
+                        "bazel --config=remote test //dcfs/...",
+                        "bazel test --config=remote --config=fast //tools/..."):
             self.assertEqual(rules(decide(command)), [ADMISSION], command)
+            self.assertEqual(decide(GATE + command), [], command)
+
+    def test_a_remote_query_and_the_gated_remote_run_pass(self):
+        self.assertEqual(decide("bazel query --config=remote //..."), [])
+        self.assertEqual(decide(
+            GATE + "bazel test --config=remote --config=fast //tools/..."),
+                         [])
 
 
 class AllowedTest(unittest.TestCase):

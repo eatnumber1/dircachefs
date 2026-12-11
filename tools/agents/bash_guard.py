@@ -1273,11 +1273,10 @@ def decide(hook, project_dir, home, tree_is_dirty, procs=None):
         elif is_bazel(simple):
             wrapped = gated_bazel(simple)
             logical = wrapped or simple
-            # --config=remote (.bazelrc) compiles on BuildBuddy and caps
-            # its own local test jobs, so the gate has nothing to meter.
+            # --config=remote needs the gate too: it reserves one unit for
+            # a selection with a local test, and none otherwise.
             if (wrapped is None and bazel_command(simple)[0]
-                    not in bazel_gate.UNMETERED
-                    and "--config=remote" not in bazel_command(simple)[1]):
+                    not in bazel_gate.UNMETERED):
                 note, fix = "", "use `python3 -I %s bazel ...`." % BAZEL_GATE
                 if BAZEL_GATE_FAILURE:
                     note = (" (bazel_gate did not import: %s)"
