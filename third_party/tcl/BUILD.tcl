@@ -157,6 +157,12 @@ cc_library(
         "-Wl,--wrap=getgrnam_r",
     ],
     linkstatic = True,
+    # The --wrap'd getpwuid_r and the rest are defined by nss_shim.c in this
+    # library. In a sanitizer build (dynamic glibc) the archive member that
+    # defines them was not pulled in, they stayed undefined weak symbols, and
+    # TclpGetPwUid called address 0 at startup (SEGV pc 0 in
+    # sqlite_guest_test under ASan); every member is linked.
+    alwayslink = True,
     visibility = ["//visibility:public"],
 )
 
