@@ -3676,11 +3676,11 @@ _XFSTESTS_NO_REMOTE = [
     name = "xfstests_%d_test_%s" % (shard, fstype),
     fstype = fstype,
     guest_script = "guest/xfstests_%s.sh" % shard,
-    # xfstests_1_test_ext4 has I/O budgets, which run-qemu.sh holds only
-    # under KVM (budget_unheld_reason returns "TCG").
+    # xfstests_1_test_ext4 and xfstests_6_test_ext4 have I/O budgets, which
+    # run-qemu.sh holds only under KVM (budget_unheld_reason returns "TCG").
     tags = ["no-remote-exec"] if (
         "xfstests_%d_test_%s" % (shard, fstype) in _XFSTESTS_NO_REMOTE or
-        (shard, fstype) == (1, "ext4")
+        (shard, fstype) in [(1, "ext4"), (6, "ext4")]
     ) else [],
 ) for shard in XFSTESTS_SHARDS for fstype in ["ext4", "xfs", "btrfs"]]
 

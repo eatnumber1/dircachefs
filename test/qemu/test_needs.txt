@@ -479,6 +479,7 @@
 //test/qemu:xfstests_6_test_btrfs | cpus_faster | faster with 2: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s
 //test/qemu:xfstests_6_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:xfstests_6_test_ext4 | cpus_faster | faster with 2: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s
+//test/qemu:xfstests_6_test_ext4 | held_budgets | has lines in test/qemu/guest/io_budgets.txt
 //test/qemu:xfstests_6_test_xfs | cpus_faster | faster with 2: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s
 //test/qemu:xfstests_6_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:xfstests_dev_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)

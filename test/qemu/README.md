@@ -1562,11 +1562,13 @@ a wider tolerance.
 `backing_test` used 0.84 to 0.97 s of CPU on a quiet host and 0.56 to 0.66 s
 without (3 runs). The counts are not changed by it, but the CPU budget and the
 instruction budget cannot be measured in the same run: the switch replaces the
-CPU lines, it does not sit beside them. (The disks' I/O budgets are not
+CPU lines, it does not sit beside them. (The disks' I/O budgets were not
 immune to load either: at 87 to 91% host pressure `write_test_ext4`'s `writes`,
 `sectors_written` and `flushes` ran up to 3.5% over their budgets (no counter
-in those runs), probably because ext4's periodic journal commit fires by guest
-time (not measured);
+in those runs), because ext4's periodic journal commit fired by guest time.
+The test now mounts with a commit interval that never fires, and 15 runs on a
+busy host (2026-12-11) gave `writes` 317 to 318, `sectors_written` 133064 in
+every run and `flushes` 138 to 139;
 `docs/plan/notes/load-agnostic-tests-2026-10-17.md`, follow-up 11.)
 
 **Recommendation (not done here).** Replace `cpu_us` in `cpu_budgets.txt` by
@@ -1741,15 +1743,14 @@ with the page cache, which would move the reads:
 the disks' reads are exact in four of the ten tests and within 1% in five (the
 tenth, `readdir_boundary_test`, 6%), and the daemon's reads are exact in most
 and at most one I/O apart in the rest (the tests drop the caches at defined
-points, `drop_caches_quiesced`). A write count rises with the
-host's load only for a test that runs long with ext4 on a host disk:
+points, `drop_caches_quiesced`). A write count rose with the
+host's load for a test that ran long with ext4 on a host disk:
 `readdir_boundary_test` runs 19 s alone and up to 40 s beside other work, and
-ext4 commits its journal every 5 s and the daemon syncs every 5 s
-(`--sync_interval_sec`) for as long as it runs, so its write-side counts grow
-with its wall time. They are left out of `io_budgets.txt`, with the reason there;
-its reads are budgeted. The ACE tests, which unmount and sync constantly on RAM
-disks, did not move more than 2.4% while their wall time went from 20 s to
-52 s.
+ext4 committed its journal every 5 s and the daemon synced every 5 s
+(`--sync_interval_sec`) for as long as it ran, so its write-side counts grew
+with its wall time, and were left out of `io_budgets.txt`. The ACE tests, which
+unmount and sync constantly on RAM disks, did not move more than 2.4% while
+their wall time went from 20 s to 52 s.
 
 **No clock-driven disk I/O.** The guest scripts of the budgeted tests mount
 their filesystems with `testutil mount-long-commit DEV DIR` (`commit=2147483`
@@ -1771,8 +1772,18 @@ such reader (their background work, the transaction thread and `xfs_blockgc`,
 works on what the test dirtied). `dcfs_options` also gives dcfs `dcfs.sync_interval_sec=1000000` unless the test
 passes its own (a test that needs the periodic sync passes `5`, as
 `idle.sh` does; one that needs a sync point at a moment steps the clock past
-a 3600 s interval, `fd_pass_sync_interval`). The counts above were measured
-before this: they are to be re-measured, with the owner's approval.
+a 3600 s interval, `fd_pass_sync_interval`). The table above was measured
+before this. The budgets were re-measured after it (2026-12-11, with the
+owner's approval): 15 runs of each target, one guest at a time (4 of
+`xfstests_1_test_ext4`). `readdir_boundary_test` now has its write side: 15
+runs of 23.6 to 34.6 s wall time wrote 1243 to 1267 times (flushes 20 to 21,
+`dcfs_writes` 609 to 621), where before the same wall times gave flushes 27 to
+39 and `dcfs_writes` 764 to 1034. A budget that the new runs would have raised
+kept its old value (the header of `io_budgets.txt`): those are findings. The
+read-side lines were measured once more (15 runs each) after the ext4 disks
+mounted without the prefetch; the disks' reads of the ACE tests still moved by
+up to 8 requests in `fault_ace_mixed_test_ext4`, the cache disk's journal
+recovery being the candidate (its own 5 s commit timer is kept).
 
 **Reads and writes count requests issued, merged ones included (26.34).** The
 block layer merges adjacent requests by how fast the disk takes them, and that
