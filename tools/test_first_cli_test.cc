@@ -86,6 +86,9 @@ class SliceRunner : public CommandRunner {
     if (verb == "rev-parse" && argv[2] == "--abbrev-ref") {
       return CommandResult{.output = "main\n"};
     }
+    if (verb == "rev-parse" && argv[2] == "--show-toplevel") {
+      return CommandResult{.output = "/ws\n"};
+    }
     if (verb == "rev-parse") {
       // The revision of `git rev-parse --verify REV`, as the check asks for it.
       constexpr size_t kRevisionArg = 3;
