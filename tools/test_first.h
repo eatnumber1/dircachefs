@@ -146,6 +146,10 @@ struct Options {
   // refused for what it touches, and a commit that no test reads runs no
   // Bazel and is accepted.
   bool green_only = false;
+  // With `green_only`, the existing tests a `Fixes-test:` trailer names: the
+  // red stage runs exactly these at `first`, and each must fail there (a name
+  // that is no test is refused). They run at `last` too. Empty: no red stage.
+  std::vector<std::string> fixes_test;
 };
 
 enum class Outcome { kNotRun, kPassed, kTestsFailed, kBuildFailed };
@@ -170,10 +174,6 @@ struct Report {
   // The tests of the last commit: those that read the test files, and those
   // that read the code after the first commit.
   std::vector<std::string> targets;
-  // The tests of the code after the first commit (TestsOfTheCodeAtFirst in
-  // test_first.cc) that ran there because no test failed: they are in
-  // `targets` too, and ran at the last commit.
-  std::vector<std::string> fallback;
   Stage at_first;
   Stage at_last;
 

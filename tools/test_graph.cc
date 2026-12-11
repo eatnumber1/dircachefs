@@ -171,6 +171,37 @@ std::vector<std::string> TestGraph::TestsReading(
   return Sorted(found);
 }
 
+std::vector<std::string> TestGraph::TestsListing(
+    const std::vector<std::string> &labels) const {
+  absl::flat_hash_set<std::string> found;
+  for (const std::string &label : labels) {
+    auto holders = users_.find(label);
+    if (holders == users_.end()) continue;
+    for (const std::string &holder : holders->second) {
+      AddTestsHolding(holder, found);
+    }
+  }
+  return Sorted(found);
+}
+
+void TestGraph::AddTestsHolding(const std::string &holder,
+                                absl::flat_hash_set<std::string> &found) const {
+  if (tests_.contains(holder)) {
+    found.insert(holder);
+    return;
+  }
+  const Rule &rule = rules_.at(holder);
+  if (rule.generator.empty()) return;
+  for (const std::string &test : tests_) {
+    const Rule &candidate = rules_.at(test);
+    if (candidate.generator == rule.generator &&
+        PackageOf(test) == PackageOf(holder) &&
+        absl::c_linear_search(candidate.inputs, holder)) {
+      found.insert(test);
+    }
+  }
+}
+
 std::vector<std::string> TestGraph::TestsWithSource(
     const std::vector<std::string> &labels) const {
   absl::flat_hash_set<std::string> found;

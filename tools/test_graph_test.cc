@@ -155,6 +155,20 @@ TEST(TestGraphTest, TestsReachingPackagesReachARuleOfThemFromAnotherPackage) {
   EXPECT_THAT(graph.TestsReachingPackages({"unknown"}), IsEmpty());
 }
 
+TEST(TestGraphTest, TestsListingAFileAreTheOnesThatHoldItThemselves) {
+  // foo_test_bin lists foo_test.cc and is from foo_test's macro call, whose
+  // test depends on it, so foo_test is a direct reader; lint_test lists its
+  // own source, and reaches foo_test.cc only through the filegroup. lib.cc is
+  // listed by lib alone, which no macro call of a test defines.
+  ASSERT_OK_AND_ASSIGN(TestGraph graph, TestGraph::Parse(Xml(), kTests));
+  EXPECT_THAT(graph.TestsListing({"//dcfs:foo_test.cc"}),
+              ElementsAre("//dcfs:foo_test"));
+  EXPECT_THAT(graph.TestsListing({"//dcfs:lint_test.py"}),
+              ElementsAre("//dcfs:lint_test"));
+  EXPECT_THAT(graph.TestsListing({"//dcfs:lib.cc"}), IsEmpty());
+  EXPECT_THAT(graph.TestsListing({}), IsEmpty());
+}
+
 TEST(TestGraphTest, TheUsersOfALabelThatAreNeitherTestsNorTestonly) {
   ASSERT_OK_AND_ASSIGN(TestGraph graph, TestGraph::Parse(Xml(), kTests));
   // lint_test is a test and testonly_user is testonly.

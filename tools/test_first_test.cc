@@ -647,7 +647,6 @@ TEST(CheckTest, TheLastStageRunsTheTestsOfTheCodeOnce) {
            "//dcfs:foo_test                PASSED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
-  EXPECT_THAT(report.fallback, IsEmpty());
   EXPECT_THAT(report.targets,
               ElementsAre("//dcfs:baz_test", "//dcfs:foo_test"));
   EXPECT_THAT(BazelTests(runner),
@@ -742,9 +741,8 @@ TEST(CheckTest, TheTestsOfTheCodeComeFromTheLastCommitsGraph) {
 }
 
 // A slice whose first commit changes only a data file that foo_test reads, so
-// it has no test of its own: the first stage runs the data's readers. The
-// commits after it change dcfs/foo.cc, which baz_test reads; baz_test fails
-// at the first commit.
+// it has no test of its own. The commits after it change dcfs/foo.cc, which
+// baz_test reads.
 ScriptedRunner DataOnlyRunner() {
   ScriptedRunner r = HappyRunner();
   r.answers[absl::StrCat(
@@ -769,54 +767,71 @@ ScriptedRunner DataOnlyRunner() {
   return r;
 }
 
-TEST(CheckTest, WhenTheFirstStageFindsNoFailureTheCodesTestsRunThere) {
-  // A fix for a test that fails on main: baz_test, which the slice leaves
-  // alone, failing before the code changes is the evidence.
-  ScriptedRunner runner = DataOnlyRunner();
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
-  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
-  EXPECT_THAT(report.fallback, ElementsAre("//dcfs:baz_test"));
-  EXPECT_THAT(report.at_first.failed, ElementsAre("//dcfs:baz_test"));
-  EXPECT_THAT(report.targets,
-              ElementsAre("//dcfs:baz_test", "//dcfs:foo_test"));
-  EXPECT_THAT(
-      BazelTests(runner),
-      ElementsAre(TestLine("//dcfs:foo_test"), TestLine("//dcfs:baz_test"),
-                  TestLine("//dcfs:baz_test //dcfs:foo_test")));
-  std::string text = FormatReport(report);
-  EXPECT_THAT(text, HasSubstr("note: no test failed at the first commit, so "
-                              "the tests of the code the slice changes ran "
-                              "there too: //dcfs:baz_test"));
-  EXPECT_THAT(text, Not(HasSubstr("REJECTED")));
-}
-
-TEST(CheckTest, WhenTheFirstStageFindsAFailureTheCodesTestsDoNotRun) {
-  ScriptedRunner runner = DataOnlyRunner();
-  runner.query_at_head[absl::StrCat(kFirstSha, "|",
-                                    TestLine("//dcfs:foo_test"))] =
-      Exit(kBazelTestsFailed, "//dcfs:foo_test                FAILED in 1s\n");
-  runner.test_results[kLastSha] =
-      Exit(0, "//dcfs:foo_test                PASSED in 1s\n");
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
-  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
-  EXPECT_THAT(report.fallback, IsEmpty());
-  // baz_test, a test of the code, runs once: at the last commit.
-  EXPECT_THAT(BazelTests(runner),
-              ElementsAre(TestLine("//dcfs:foo_test"),
-                          TestLine("//dcfs:baz_test //dcfs:foo_test")));
-  EXPECT_THAT(FormatReport(report), Not(HasSubstr("note:")));
-}
-
-TEST(CheckTest, WhenEvenTheCodesTestsPassAtTheFirstCommitItIsRefused) {
+TEST(CheckTest, WhenNoReaderFailsAtTheFirstCommitTheCodesTestsDoNotRunThere) {
+  // Only a data file that foo_test reads changes, and foo_test passes at the
+  // first commit: the slice is refused. baz_test, which reads the code the
+  // commits after it change, does not stand in for a failure: it runs once, at
+  // the last commit, if there is one.
   ScriptedRunner runner = DataOnlyRunner();
   runner.test_results[kFirstSha] =
-      Exit(0, "//dcfs:baz_test                PASSED in 1s\n");
+      Exit(0, "//dcfs:foo_test                PASSED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons,
               Contains(HasSubstr("every test passed at the first commit")));
-  EXPECT_THAT(BazelTests(runner), ElementsAre(TestLine("//dcfs:foo_test"),
-                                              TestLine("//dcfs:baz_test")));
+  EXPECT_THAT(BazelTests(runner), ElementsAre(TestLine("//dcfs:foo_test")));
+  EXPECT_THAT(
+      runner.Checkouts(),
+      Not(Contains(absl::StrCat("git checkout -q --detach ", kLastSha))));
+}
+
+TEST(CheckTest, ADataOnlySliceRunsOnlyItsDirectReadersAtTheFirstCommit) {
+  // foo_test lists the data file itself; via_test reaches it only through lib.
+  // The red pass runs foo_test alone; via_test and baz_test (the code's
+  // test) run once, at the last commit.
+  ScriptedRunner runner = DataOnlyRunner();
+  runner.graph.push_back(
+      TestRule("//dcfs:lib", {"//dcfs:lib.cc"}, {"//dcfs:testdata/case.txt"}));
+  runner.graph.back().is_test = false;
+  runner.graph.push_back(
+      TestRule("//dcfs:via_test", {"//dcfs:via_test.cc"}, {"//dcfs:lib"}));
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed, "//dcfs:foo_test                FAILED in 1s\n");
+  runner.test_results[kLastSha] =
+      Exit(0,
+           "//dcfs:baz_test                PASSED in 1s\n"
+           "//dcfs:foo_test                PASSED in 1s\n"
+           "//dcfs:via_test                PASSED in 1s\n");
+  runner.query_at_head.clear();
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(BazelTests(runner),
+              ElementsAre(TestLine("//dcfs:foo_test"),
+                          TestLine("//dcfs:baz_test //dcfs:foo_test "
+                                   "//dcfs:via_test")));
+}
+
+TEST(CheckTest, ADataOnlySliceIsAcceptedWhenOneOfItsReadersFailsFirst) {
+  // Not every reader need fail: reader_test does, other_reader_test passes.
+  ScriptedRunner runner = DataOnlyRunner();
+  runner.graph.push_back(TestRule("//dcfs:other_reader_test",
+                                  {"//dcfs:other_reader_test.cc"},
+                                  {"//dcfs:testdata/case.txt"}));
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:foo_test                FAILED in 1s\n"
+           "//dcfs:other_reader_test       PASSED in 1s\n");
+  runner.test_results[kLastSha] =
+      Exit(0,
+           "//dcfs:baz_test                PASSED in 1s\n"
+           "//dcfs:foo_test                PASSED in 1s\n"
+           "//dcfs:other_reader_test       PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(BazelTests(runner),
+              ElementsAre(TestLine("//dcfs:foo_test //dcfs:other_reader_test"),
+                          TestLine("//dcfs:baz_test //dcfs:foo_test "
+                                   "//dcfs:other_reader_test")));
 }
 
 TEST(CheckTest, ARefusalAtTheFirstCommitRunsNothingAtTheLast) {
@@ -875,12 +890,134 @@ Options GreenOptions(const ScriptedRunner &runner) {
   return options;
 }
 
+Options FixesOptions(const ScriptedRunner &runner,
+                     std::vector<std::string> names) {
+  Options options = GreenOptions(runner);
+  options.fixes_test = std::move(names);
+  return options;
+}
+
+TEST(CheckTest, AFixesTestCommitRunsExactlyTheNamedTestsAtTheParent) {
+  // baz_test reads dcfs/foo.cc, which the commit changes: it fails before the
+  // fix and is the only test the red stage runs. Green runs the readers and it,
+  // once.
+  ScriptedRunner runner = GreenRunner();
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed, "//dcfs:baz_test                FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(
+      Report report, Check(runner, FixesOptions(runner, {"//dcfs:baz_test"})));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.at_first.failed, ElementsAre("//dcfs:baz_test"));
+  EXPECT_THAT(
+      BazelTests(runner),
+      ElementsAre(TestLine("//dcfs:baz_test"),
+                  TestLine("//dcfs:bar_test //dcfs:baz_test //dcfs:foo_test")));
+  // The checkout the green set is read at, the parent, the commit again.
+  EXPECT_THAT(runner.Checkouts(),
+              ElementsAre(std::string("git checkout -q --detach ") + kLastSha,
+                          std::string("git checkout -q --detach ") + kFirstSha,
+                          std::string("git checkout -q --detach ") + kLastSha,
+                          "git checkout -q step-x"));
+}
+
+TEST(CheckTest, AFixesTestThatPassesAtTheParentIsRefusedWithNoGreenRun) {
+  ScriptedRunner runner = GreenRunner();
+  runner.test_results[kFirstSha] =
+      Exit(0, "//dcfs:baz_test                PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(
+      Report report, Check(runner, FixesOptions(runner, {"//dcfs:baz_test"})));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons, Contains(AllOf(HasSubstr("//dcfs:baz_test"),
+                                             HasSubstr("must fail"))));
+  EXPECT_THAT(BazelTests(runner), SizeIs(1));
+}
+
+TEST(CheckTest, AFixesTestThatDidNotRunAtTheParentIsRefused) {
+  // Another test failed; baz_test has no verdict.
+  ScriptedRunner runner = GreenRunner();
+  runner.graph.push_back(
+      TestRule("//dcfs:code_test", {"//dcfs:code_test.cc"}, {"//dcfs:foo.cc"}));
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed, "//dcfs:code_test               FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(
+      Report report, Check(runner, FixesOptions(runner, {"//dcfs:baz_test",
+                                                         "//dcfs:code_test"})));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons, ElementsAre(AllOf(HasSubstr("//dcfs:baz_test"),
+                                                HasSubstr("did not fail"))));
+  EXPECT_THAT(BazelTests(runner),
+              ElementsAre(TestLine("//dcfs:baz_test //dcfs:code_test")));
+}
+
+TEST(CheckTest, AFixesTestThatNamesNoTestIsRefusedBeforeAnyBazelRun) {
+  ScriptedRunner runner = GreenRunner();
+  ASSERT_OK_AND_ASSIGN(
+      Report report, Check(runner, FixesOptions(runner, {"//dcfs:nope_test"})));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons, ElementsAre(AllOf(HasSubstr("//dcfs:nope_test"),
+                                                HasSubstr("names no test"))));
+  EXPECT_THAT(BazelTests(runner), IsEmpty());
+  EXPECT_THAT(runner.Checkouts(), ElementsAre("git checkout -q step-x"));
+}
+
+TEST(CheckTest, AFixesTestThatReadsNothingTheCommitChangesIsRefused) {
+  // qux_test is red on main for a reason of its own: it gets no credit for a
+  // change it does not read.
+  ScriptedRunner runner = GreenRunner();
+  ASSERT_OK_AND_ASSIGN(
+      Report report, Check(runner, FixesOptions(runner, {"//dcfs:qux_test"})));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              ElementsAre(AllOf(HasSubstr("//dcfs:qux_test"),
+                                HasSubstr("reads none of the files the "
+                                          "commit changes"))));
+  EXPECT_THAT(BazelTests(runner), IsEmpty());
+}
+
+TEST(CheckTest, AFixesTestThatIsTheCommitsOwnTestIsRefused) {
+  // The commit changes foo_test.cc, foo_test's own source: it may edit the
+  // test to make it pass, and its own cases need to fail first, not be named.
+  ScriptedRunner runner = GreenRunner();
+  ASSERT_OK_AND_ASSIGN(
+      Report report, Check(runner, FixesOptions(runner, {"//dcfs:foo_test"})));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              ElementsAre(AllOf(HasSubstr("//dcfs:foo_test"),
+                                HasSubstr("it is the commit's own test; it "
+                                          "needs no Fixes-test"))));
+  EXPECT_THAT(BazelTests(runner), IsEmpty());
+}
+
+TEST(CheckTest, AFixesTestThatFailsAtTheCommitIsRefused) {
+  ScriptedRunner runner = GreenRunner();
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed, "//dcfs:baz_test                FAILED in 1s\n");
+  runner.test_results[kLastSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:bar_test                PASSED in 1s\n"
+           "//dcfs:baz_test                FAILED in 1s\n"
+           "//dcfs:foo_test                PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(
+      Report report, Check(runner, FixesOptions(runner, {"//dcfs:baz_test"})));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(AllOf(HasSubstr("//dcfs:baz_test"),
+                             HasSubstr("did not pass at the last commit"))));
+}
+
+TEST(CheckTest, FixesTestWithoutGreenOnlyIsNoVerdict) {
+  ScriptedRunner runner = GreenRunner();
+  Options options = OptionsOf(runner);
+  options.fixes_test = {"//dcfs:qux_test"};
+  EXPECT_THAT(Check(runner, options),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
 TEST(CheckTest, AGreenOnlyCommitMakesNoBazelCallAtTheParent) {
   ScriptedRunner runner = GreenRunner();
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, GreenOptions(runner)));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
   EXPECT_EQ(report.at_first.outcome, Outcome::kNotRun);
-  EXPECT_THAT(report.fallback, IsEmpty());
   EXPECT_THAT(runner.Checkouts(),
               ElementsAre(std::string("git checkout -q --detach ") + kLastSha,
                           "git checkout -q step-x"));
@@ -1017,6 +1154,78 @@ TEST(CheckTest, AGreenOnlyCommitThatChangesAGlobalBuildInputRunsEveryTest) {
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, GreenOptions(runner)));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
   EXPECT_THAT(BazelTests(runner), ElementsAre(EveryTestLine()));
+}
+
+TEST(CheckTest, AFixesTestRunsEvenWhenEveryTestRuns) {
+  // MODULE.bazel changes, so //... runs; `//...` leaves out a manual test, so
+  // the named one is appended and must pass.
+  ScriptedRunner runner = GreenRunner();
+  ScriptGreenChange(runner, "M\tMODULE.bazel\n");
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed, "//dcfs:qux_test                FAILED in 1s\n");
+  runner.test_results[kLastSha] =
+      Exit(0, "//dcfs:qux_test                PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(
+      Report report, Check(runner, FixesOptions(runner, {"//dcfs:qux_test"})));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(BazelTests(runner),
+              ElementsAre(TestLine("//dcfs:qux_test"),
+                          TestLine("-- //... "
+                                   "-//tools/embeddings:requirements.test "
+                                   "//dcfs:qux_test")));
+}
+
+TEST(CheckTest, AFixesTestIsCheckedAgainstTheCodeBesideAGlobalInput) {
+  // .bazelrc changes and so does dcfs/foo.cc: //... runs, but a named test
+  // must still read the code, or any red test could ride on the config.
+  ScriptedRunner runner = GreenRunner();
+  ScriptGreenChange(runner, "M\t.bazelrc\nM\tdcfs/foo.cc\n");
+  ASSERT_OK_AND_ASSIGN(
+      Report report, Check(runner, FixesOptions(runner, {"//dcfs:qux_test"})));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              ElementsAre(AllOf(HasSubstr("//dcfs:qux_test"),
+                                HasSubstr("reads none of the files the "
+                                          "commit changes"))));
+  EXPECT_THAT(BazelTests(runner), IsEmpty());
+}
+
+TEST(CheckTest, AFixesTestIsCheckedAgainstALoadedMacroBesideAGlobalInput) {
+  // MODULE.bazel and a .bzl file dcfs/BUILD.bazel loads change: the macro's
+  // loaders are known, so the named test must be among theirs. other_test is
+  // red on main for its own reasons and in no loading package.
+  ScriptedRunner runner = GreenRunner();
+  ScriptGreenChange(runner, "M\tMODULE.bazel\nM\ttools/macro.bzl\n");
+  runner.answers[kGrepLoads] =
+      Exit(0, "dcfs/BUILD.bazel:3:load(\"//tools:macro.bzl\", \"m\")\n");
+  runner.graph.back() =
+      TestRule("//other:other_test", {"//other:other_test.cc"});
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      Check(runner, FixesOptions(runner, {"//other:other_test"})));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              ElementsAre(AllOf(HasSubstr("//other:other_test"),
+                                HasSubstr("reads none of the files the "
+                                          "commit changes"))));
+  EXPECT_THAT(BazelTests(runner), IsEmpty());
+}
+
+TEST(CheckTest, AFixesTestWhoseDataTheCommitEditsIsTheCommitsOwnTest) {
+  // baz_test lists dcfs/testdata/case.txt, which the commit edits: it could be
+  // made to pass by its golden file. TestsWithSource matches srcs only.
+  ScriptedRunner runner = GreenRunner();
+  ScriptGreenChange(runner, "M\tdcfs/testdata/case.txt\nM\tdcfs/foo.cc\n");
+  runner.graph[2] = TestRule("//dcfs:baz_test", {"//dcfs:baz_test.cc"},
+                             {"//dcfs:foo.cc", "//dcfs:testdata/case.txt"});
+  ASSERT_OK_AND_ASSIGN(
+      Report report, Check(runner, FixesOptions(runner, {"//dcfs:baz_test"})));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              ElementsAre(AllOf(HasSubstr("//dcfs:baz_test"),
+                                HasSubstr("it is the commit's own test; it "
+                                          "needs no Fixes-test"))));
+  EXPECT_THAT(BazelTests(runner), IsEmpty());
 }
 
 TEST(CheckTest, AGreenOnlyCommitThatChangesAFileInNoPackageRunsEveryTest) {
@@ -1930,6 +2139,23 @@ std::string IncompatibleNotice(std::string_view target,
       "satisfy constraint @@platforms//:incompatible\n"
       "ERROR: command succeeded, but not all targets were analyzed\n"
       "ERROR: Build did NOT complete successfully\n");
+}
+
+TEST(CheckTest, AFixesTestSkippedAtTheCommitIsRefused) {
+  // A skip is no pass: the named test must be shown to pass at the commit.
+  ScriptedRunner runner = GreenRunner();
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed, "//dcfs:baz_test                FAILED in 1s\n");
+  runner.test_results[kLastSha] =
+      Exit(1, IncompatibleNotice("//dcfs:baz_test") +
+                  "//dcfs:bar_test                PASSED in 1s\n"
+                  "//dcfs:foo_test                PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(
+      Report report, Check(runner, FixesOptions(runner, {"//dcfs:baz_test"})));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(AllOf(HasSubstr("//dcfs:baz_test"),
+                             HasSubstr("did not pass at the last commit"))));
 }
 
 TEST(CheckTest, AnIncompatibleOwnerIsSkippedNamedAndTheRestJudged) {
@@ -4080,6 +4306,21 @@ TEST(CheckTest, AnyStarlarkFileThatIsATestFileIsOwnedByItsLoaders) {
               ElementsAre("//dcfs:foo_analysis_test", "//dcfs:old_test"));
 }
 
+TEST(CheckTest, ABzlOnlyTestTreeChangeIsRefusedBeforeAnyBazelRun) {
+  // A macro or helper of the test tree changes: no target holds a case it
+  // adds, and no test lists it, so its loaders would show nothing at the
+  // first commit.
+  ScriptedRunner runner = BzlRunner();
+  runner.answers[DiffTree()] = Exit(0, "M\tdcfs/foo_test.bzl\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons, Contains(HasSubstr("Fixes-test:")));
+  EXPECT_THAT(BazelTests(runner), IsEmpty());
+  EXPECT_THAT(
+      runner.Checkouts(),
+      Not(Contains(absl::StrCat("git checkout -q --detach ", kLastSha))));
+}
+
 TEST(CheckTest, AStarlarkFileLoadedByNoPackageHasNoOwner) {
   ScriptedRunner runner = BzlRunner();
   ScriptLoads(runner, {"dcfs/foo_test.bzl"}, {});
@@ -4200,8 +4441,10 @@ TEST(CheckTest, ATestWhoseNameOnlyStartsLikeATouchedStatementIsNotCredited) {
       Exit(kBazelTestsFailed, "//dcfs:xy_inner                FAILED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
-  EXPECT_THAT(report.reasons,
-              Contains(HasSubstr("no test the slice adds fails at the first")));
+  // Nothing it touches is a test of the slice's, and no test lists a file it
+  // changes: refused before any Bazel run, not judged at the first commit.
+  EXPECT_THAT(report.reasons, Contains(HasSubstr("Fixes-test:")));
+  EXPECT_THAT(BazelTests(runner), IsEmpty());
 }
 
 TEST(CheckTest, AStatementOfThePackageNamedLikeAGeneratedTestIsNotCredited) {
@@ -4217,8 +4460,10 @@ TEST(CheckTest, AStatementOfThePackageNamedLikeAGeneratedTestIsNotCredited) {
       Exit(kBazelTestsFailed, "//dcfs:x_other                 FAILED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
-  EXPECT_THAT(report.reasons,
-              Contains(HasSubstr("no test the slice adds fails at the first")));
+  // Nothing it touches is a test of the slice's, and no test lists a file it
+  // changes: refused before any Bazel run, not judged at the first commit.
+  EXPECT_THAT(report.reasons, Contains(HasSubstr("Fixes-test:")));
+  EXPECT_THAT(BazelTests(runner), IsEmpty());
 }
 
 TEST(CheckTest, ATestAnUntouchedMacroStatementMakesIsNotCreditedToATouchedOne) {
@@ -4234,8 +4479,10 @@ TEST(CheckTest, ATestAnUntouchedMacroStatementMakesIsNotCreditedToATouchedOne) {
       Exit(kBazelTestsFailed, "//dcfs:x_util_case              FAILED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
-  EXPECT_THAT(report.reasons,
-              Contains(HasSubstr("no test the slice adds fails at the first")));
+  // Nothing it touches is a test of the slice's, and no test lists a file it
+  // changes: refused before any Bazel run, not judged at the first commit.
+  EXPECT_THAT(report.reasons, Contains(HasSubstr("Fixes-test:")));
+  EXPECT_THAT(BazelTests(runner), IsEmpty());
 }
 
 TEST(CheckTest, AFailureOfAnExternalTargetIsNotCreditedToATouchedStatement) {
@@ -4262,8 +4509,10 @@ TEST(CheckTest, ATestWhoseNameDoesNotStartWithATouchedStatementIsNotCredited) {
       Exit(kBazelTestsFailed, "//dcfs:y_inner                FAILED in 1s\n");
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
-  EXPECT_THAT(report.reasons,
-              Contains(HasSubstr("no test the slice adds fails at the first")));
+  // Nothing it touches is a test of the slice's, and no test lists a file it
+  // changes: refused before any Bazel run, not judged at the first commit.
+  EXPECT_THAT(report.reasons, Contains(HasSubstr("Fixes-test:")));
+  EXPECT_THAT(BazelTests(runner), IsEmpty());
 }
 
 TEST(CheckTest, AFailureInAnotherPackageIsNotCreditedToATouchedStatement) {
@@ -4640,8 +4889,10 @@ ScriptedRunner GenRunner() {
 void ExpectNothingIsAdded(ScriptedRunner &runner) {
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
-  EXPECT_THAT(report.reasons,
-              Contains(HasSubstr("no test the slice adds fails")));
+  // Nothing it touches is a test of the slice's, and no test lists a file it
+  // changes: refused before any Bazel run, not judged at the first commit.
+  EXPECT_THAT(report.reasons, Contains(HasSubstr("Fixes-test:")));
+  EXPECT_THAT(BazelTests(runner), IsEmpty());
 }
 
 // The first commit adds a testonly binary at `line`, after the statement.

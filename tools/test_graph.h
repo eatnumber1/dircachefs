@@ -36,6 +36,14 @@ class TestGraph {
   std::vector<std::string> TestsReading(
       const std::vector<std::string> &labels) const;
 
+  // The tests that list any of `labels` themselves, in srcs, data or args
+  // (the rule's own inputs, not what they reach through others): the test, or
+  // a rule its macro call defines beside it that the test depends on
+  // (qemu_cc_test's binary). A test that reaches a file only through a library
+  // or a filegroup is no direct reader. Sorted.
+  std::vector<std::string> TestsListing(
+      const std::vector<std::string> &labels) const;
+
   // The tests with any of `labels` in their own srcs: the srcs of the test
   // itself or of a rule its macro call defines beside it (qemu_cc_test's
   // binary). A file a test reads as data, or that a helper library it links
@@ -66,6 +74,10 @@ class TestGraph {
     std::vector<std::string> inputs;
   };
 
+  // Adds to `found` the test `holder` is, or the tests of the macro call that
+  // defines `holder` beside them and depend on it.
+  void AddTestsHolding(const std::string &holder,
+                       absl::flat_hash_set<std::string> &found) const;
   absl::Status ReadRules(std::string_view xml);
   absl::Status ReadTests(std::string_view test_list);
 

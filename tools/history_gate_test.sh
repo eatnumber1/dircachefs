@@ -158,6 +158,11 @@ refuses "weakens_tool refused"
 git checkout -q -b untested "${base}"
 change "change behaviour" sed -i 's/return 1/return 2/' lib.py
 refuses "changes behaviour (lib.py) with no test"
+# A commit that changes code and has no test of its own is refused at once,
+# before any Bazel run, and the refusal says what would let it through.
+msg="add a test, a No-behaviour-change trailer,"
+msg+=" or name the failing test with Fixes-test:"
+refuses "${msg}"
 
 # The split and the pair reach test_first_tool; a stub stands in for its run,
 # which needs Bazel, and logs what it was given.
@@ -184,6 +189,7 @@ for arg; do
   case \${arg} in
     --non_test_files) exec "${tools}/test_first_tool" "\$@" ;;
     --green_only) green=1 ;;
+    --fixes_test=*) fixes=\${arg#*=} ;;
     --first=*) first=\${arg#*=} ;;
     --last=*) last=\${arg#*=} ;;
     # Like the real flag: comma-separated, and the last occurrence wins.
@@ -193,6 +199,7 @@ done
 if [[ -n \${green} ]]; then
   # A waived commit: its parent is FIRST, and no stage runs there.
   echo "green \${first} \$(git rev-parse "\${last}^")" >>"${root}/log"
+  [[ -z \${fixes} ]] || echo "fixes \${fixes}" >>"${root}/log"
   status=\$(cat "${root}/stub_exit" 2>/dev/null || echo 0)
   [[ \${status} == 3 ]] && echo "test-first: REJECTED" \
     || echo "test-first: ACCEPTED"
@@ -298,6 +305,60 @@ change "a lenient gate" sed -i 's/^refuse() {.*}$/refuse() { :; }/' \
 grep -q '^refuse() { :; }$' tools/history_gate.sh || fail "the lenient gate"
 change "change behaviour" sed -i 's/return 1/return 2/' lib.py
 GATE=tools/history_gate.sh refuses "with no test"
+
+# A Fixes-test: commit has no test of its own: its named tests (the trailers
+# of the last paragraph, each a comma list) are the red stage, run at its
+# parent with the parent's graph, and its readers and dependents the green one.
+rm -f "${root}/log"
+git checkout -q -b fixes "${base}"
+change "fix with named tests" sh -c 'sed -i "s/return 1/return 2/" lib.py'
+git commit -q --amend -m "fix with named tests" \
+  -m "Fixes-test: //x:a_test, //x:b_test
+Fixes-test: //x:c_test
+Co-Authored-By: N/A"
+HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
+want="green ${base} ${base}"$'\n'"fixes //x:a_test,//x:b_test,//x:c_test"
+[[ $(cat "${root}/log") == "${want}" ]] \
+  || fail "the Fixes-test: commit was not judged with its tests:" \
+    "$(cat "${root}/log")"
+# The tests it names must fail first: the tool's refusal refuses the commit.
+echo 3 >"${root}/stub_exit"
+HISTORY_GATE_TOOLS="${stub}" expect 1 "Fixes-test:" "${base}" HEAD
+rm "${root}/stub_exit"
+# A value wrapped onto an indented line is one value: unfolded, not split.
+rm -f "${root}/log"
+git commit -q --amend -m "fix with a wrapped list" \
+  -m "Fixes-test: //x:a_test,
+    //x:b_test
+Co-Authored-By: N/A"
+HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
+want="green ${base} ${base}"$'\n'"fixes //x:a_test,//x:b_test"
+[[ $(cat "${root}/log") == "${want}" ]] \
+  || fail "a wrapped Fixes-test: value was split: $(cat "${root}/log")"
+# A commit with tests of its own and a Fixes-test: both are judged, the tests
+# of its own as any commit's (split from its code) and the named ones.
+rm -f "${root}/log"
+git checkout -q -b fixes_and_tests "${base}"
+change "fix with a test and a name" sh -c 'sed -i "s/return 1/return 2/" lib.py
+  echo "    self.assertTrue(value() == 2)" >>lib_test.py'
+git commit -q --amend -m "fix with a test and a name" \
+  -m "Fixes-test: //x:a_test
+Co-Authored-By: N/A"
+HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
+want="first-parent ${base}"$'\n'"first-files lib_test.py"
+want+=$'\n'"last-tree $(git rev-parse 'HEAD^{tree}')"
+want+=$'\n'"green ${base} ${base}"$'\n'"fixes //x:a_test"
+[[ $(cat "${root}/log") == "${want}" ]] \
+  || fail "a commit with tests and a Fixes-test: was not judged by both:" \
+    "$(cat "${root}/log")"
+git checkout -q fixes
+rm -f "${root}/log"
+# One commit cannot both change no behaviour and fix a failing test.
+git commit -q --amend -m "fix and no change" -m "Fixes-test: //x:a_test
+No-behaviour-change: none
+Co-Authored-By: N/A"
+HISTORY_GATE_TOOLS="${stub}" expect 1 "both" "${base}" HEAD
+rm -f "${root}/log"
 
 git checkout -q -b split "${base}"
 rm -f "${root}/log"

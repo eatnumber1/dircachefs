@@ -83,13 +83,19 @@ ToolResult ListNonTestFiles(const ToolArgs &args, CommandRunner &runner) {
   return {.out = std::move(out)};
 }
 
+// `--fixes_test` names the red stage of a commit judged alone.
+bool FixesWithoutGreen(const ToolArgs &args) {
+  return !args.fixes_test.empty() && !args.green_only;
+}
+
 }  // namespace
 
 ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
   if (args.non_test_files) return ListNonTestFiles(args, runner);
   if (args.first.empty() || args.last.empty() || args.test_graph.empty() ||
       args.test_list.empty() || args.bazel_gate.empty() ||
-      args.last_test_graph.empty() != args.last_test_list.empty()) {
+      args.last_test_graph.empty() != args.last_test_list.empty() ||
+      FixesWithoutGreen(args)) {
     return {.exit_code = 2, .err = kUsage};
   }
   // Made absolute before the change of directory below, which would leave a
@@ -125,7 +131,8 @@ ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
                      .buildozer = std::move(buildozer),
                      .test_graph = std::move((*texts)[0]),
                      .test_list = std::move((*texts)[1]),
-                     .green_only = args.green_only};
+                     .green_only = args.green_only,
+                     .fixes_test = args.fixes_test};
   constexpr size_t kLastGraph = 3;
   if (texts->size() > kLastGraph) {
     options.last_test_graph = std::move((*texts)[kLastGraph]);

@@ -74,7 +74,7 @@ class SliceRunner : public CommandRunner {
     if (argv[0] == "cat") {
       if (unreadable) return CommandResult{.exit_code = 1, .output = "EIO"};
       return CommandResult{.output =
-                               argv[1].ends_with("graph.xml") ? kGraph : kList};
+                               argv[1].ends_with("graph.xml") ? graph : kList};
     }
     return CommandResult{};  // merge-base, cat-file
   }
@@ -97,6 +97,7 @@ class SliceRunner : public CommandRunner {
           .output = argv[kRevisionArg].starts_with("A") ? "aaaa" : "bbbb"};
     }
     if (verb == "diff-tree") return CommandResult{.output = touched};
+    if (verb == "diff") return CommandResult{.output = code};
     if (verb == "checkout") {
       head = argv.back();
       return CommandResult{};
@@ -112,12 +113,16 @@ class SliceRunner : public CommandRunner {
         argv[kBazelArg] != "bazel" || argv[kCommandArg] != "test") {
       return std::nullopt;
     }
-    if (head != "aaaa") return CommandResult{};
+    if (head != "aaaa") {
+      return CommandResult{.output = "//dcfs:x_test PASSED in 1s\n"};
+    }
     return CommandResult{.exit_code = kBazelTestsFailed,
                          .output = "//dcfs:x_test FAILED in 1s\n"};
   }
 
   std::string touched = "A\tdcfs/x_test.cc\n";
+  std::string code;  // what `git diff` of the commits after the first lists
+  std::string graph = kGraph;
   bool unreadable = false;  // `cat` of the graph files fails
   std::string head;
   std::vector<std::string> calls;
@@ -156,6 +161,31 @@ TEST(RunToolTest, AGreenOnlySliceRunsNoTestAtTheFirstCommit) {
   EXPECT_EQ(result.exit_code, 0) << result.out << result.err;
   EXPECT_THAT(runner.calls, Not(Contains("git checkout -q --detach aaaa")));
   EXPECT_THAT(runner.calls, Contains("git checkout -q --detach bbbb"));
+}
+
+TEST(RunToolTest, AFixesTestIsRunAtTheFirstCommitAndMustFailThere) {
+  // x_test reads dcfs/x.cc, which the commit changes.
+  SliceRunner runner;
+  runner.touched = "M\tdcfs/x.cc\n";
+  runner.code = runner.touched;
+  runner.graph = kGraph;
+  runner.graph.insert(runner.graph.find("    </rule>"),
+                      "        <rule-input name=\"//dcfs:x.cc\"/>\n");
+  ToolArgs args = GreenSlice();
+  args.fixes_test = {"//dcfs:x_test"};
+  ToolResult result = RunTool(args, runner);
+  EXPECT_EQ(result.exit_code, 0) << result.out << result.err;
+  EXPECT_THAT(runner.calls, Contains("git checkout -q --detach aaaa"));
+}
+
+TEST(RunToolTest, FixesTestWithoutGreenOnlyIsAUsageErrorBeforeAnyCommand) {
+  SliceRunner runner;
+  ToolArgs args = Slice();
+  args.fixes_test = {"//dcfs:x_test"};
+  ToolResult result = RunTool(args, runner);
+  EXPECT_EQ(result.exit_code, 2);
+  EXPECT_THAT(result.err, HasSubstr("--fixes_test"));
+  EXPECT_THAT(runner.calls, IsEmpty());
 }
 
 TEST(RunToolTest, ARejectedSliceExitsThree) {

@@ -32,10 +32,16 @@
 #     rest, and //tools:test_first_tool runs the pair (the tests fail on the
 #     old code and pass on the new). A commit with no test is judged with the
 #     tests-only commit right before it as the pair, if there is one, and is
-#     refused otherwise unless it carries `No-behaviour-change: REASON`, and
-#     then no test has to fail first: test_first_tool --green_only runs, once,
-#     at the commit, the tests that read its test files and its code, and
-#     they must pass.
+#     refused otherwise (at once, before any Bazel run) unless it carries
+#     `No-behaviour-change: REASON`, and then no test has to fail first:
+#     test_first_tool --green_only runs, once, at the commit, the tests that
+#     read its test files and its code, and they must pass; or
+#     `Fixes-test: //pkg:target` (repeatable, comma lists allowed), naming
+#     existing tests that must fail at its parent: they are the red stage,
+#     and the green one is the same.
+#     The red stage runs only the targets with the slice's own new or changed
+#     cases or tests, or the named ones; no reader runs there for want of
+#     evidence.
 # Then, at TIP, the tree-wide checks (TREE_CHECKS) pass. The first refusal
 # ends the gate: nothing after it is judged or run.
 #
@@ -57,6 +63,7 @@ set -euo pipefail
 
 readonly DOCS_RE='(\.md$|^docs/)'
 readonly WAIVER=No-behaviour-change
+readonly FIXES=Fixes-test
 # The tree-wide checks: test_first_tool runs a test only for a commit whose
 # files it depends on, and a docs or tools commit can break a test that reads
 # the whole tree. All of //tools, with no size filter, and the checks that read
@@ -343,6 +350,30 @@ if ((${#commits[@]} > 0)); then
     || refuse "weakens_tool refused ${base}..${tip}"
 fi
 
+# Test first over a commit's own tests: split from its code, the tests must fail
+# on its parent's code and pass on the commit's (COMMIT, its TESTS).
+judge_own() {
+  local commit=$1 tests=$2 short=${1:0:12} untested no_build
+  untested="${short}: its tests do not fail before its change and pass after"
+  # A BUILD file that changes a library beside the test refuses the split;
+  # without the BUILD files, the tests of existing targets may still show
+  # the red. Then the first try's verdict is not the commit's: it is printed
+  # as a note, so that a commit that passes prints no REJECTED.
+  no_build=$(grep -v '\(^\|/\)BUILD\.bazel$' <<<"${tests}" || true)
+  if [[ -z ${no_build} || ${no_build} == "${tests}" ]]; then
+    judge_split "${commit}" "${tests}" || refuse "${untested}"
+  elif judge_split "${commit}" "${tests}" >"${scratch}/first_try"; then
+    cat "${scratch}/first_try"
+  else
+    echo "test first: ${short}: note: not accepted with its BUILD files;" \
+      "judged again without them"
+    sed -e 's/^test-first: REJECTED$/test-first: not accepted/' \
+      -e 's/^/  note: /' "${scratch}/first_try"
+    judge_split "${commit}" "${no_build}" || refuse "${untested}"
+  fi
+  echo "test first: ${short}: ACCEPTED"
+}
+
 previous_tests_only=""
 for commit in "${commits[@]}"; do
   short=${commit:0:12}
@@ -352,13 +383,19 @@ for commit in "${commits[@]}"; do
   tests=$(comm -23 <(sort <<<"${changed}") <(sort <<<"${non_test}") \
     | sed '/^$/d')
   behaviour=$(grep -Ev "${DOCS_RE}" <<<"${non_test}" || true)
+  waived=$(git log -1 --format="%(trailers:key=${WAIVER},valueonly)" \
+    "${commit}")
+  fixes=$(git log -1 --format="%(trailers:key=${FIXES},valueonly,unfold)" \
+    "${commit}" | sed '/^$/d' | paste -sd, | tr -d ' ')
   pair_first=${previous_tests_only}
   previous_tests_only=""
   if [[ -z ${behaviour} ]]; then
     [[ -n ${tests} ]] && previous_tests_only=${commit}
     echo "test first: ${short}: tests and docs only"
-  elif [[ -n $(git log -1 --format="%(trailers:key=${WAIVER},valueonly)" \
-    "${commit}") ]]; then
+  elif [[ -n ${waived} && -n ${fixes} ]]; then
+    refuse "${short}: carries both a ${WAIVER}: and a ${FIXES}: trailer; a" \
+      "commit that changes no behaviour fixes no failing test"
+  elif [[ -n ${waived} ]]; then
     # It changes no behaviour, so no test has to fail first: no stage runs at
     # its parent and no fallback; its tests run once, at the commit.
     parent=$(git rev-parse "${commit}^")
@@ -378,25 +415,24 @@ for commit in "${commits[@]}"; do
       || refuse "${short}: its ${WAIVER}: trailer says it changes no" \
         "behaviour, but the tests that read it fail"
     echo "test first: ${short}: waived by its ${WAIVER}: trailer, tests pass"
+  elif [[ -n ${fixes} ]]; then
+    # Both are judged when it has tests of its own too: they fail at its
+    # parent as any commit's do, and so do the tests it names, which a commit
+    # cannot edit to pass (test_first_tool refuses a name whose sources it
+    # changes).
+    [[ -z ${tests} ]] || judge_own "${commit}" "${tests}"
+    # Its red stage is the tests it names, which exist and fail at its parent;
+    # its green stage the readers and dependents at the commit, as a waived
+    # commit's. The parent's graph finds the named tests.
+    graphs_at "${commit}" "$(git rev-parse "${commit}^")"
+    run_tool test_first_tool "${judge[@]}" "${graph[@]}" "${last_graph[@]}" \
+      --first="$(git rev-parse "${commit}^")" --last="${commit}" \
+      --green_only --fixes_test="${fixes}" \
+      || refuse "${short}: a test its ${FIXES}: trailer names does not fail" \
+        "before it, or a test that reads it fails after"
+    echo "test first: ${short}: ACCEPTED by its ${FIXES}: trailer"
   elif [[ -n ${tests} ]]; then
-    untested="${short}: its tests do not fail before its change and pass after"
-    # A BUILD file that changes a library beside the test refuses the split;
-    # without the BUILD files, the tests of existing targets may still show
-    # the red. Then the first try's verdict is not the commit's: it is printed
-    # as a note, so that a commit that passes prints no REJECTED.
-    no_build=$(grep -v '\(^\|/\)BUILD\.bazel$' <<<"${tests}" || true)
-    if [[ -z ${no_build} || ${no_build} == "${tests}" ]]; then
-      judge_split "${commit}" "${tests}" || refuse "${untested}"
-    elif judge_split "${commit}" "${tests}" >"${scratch}/first_try"; then
-      cat "${scratch}/first_try"
-    else
-      echo "test first: ${short}: note: not accepted with its BUILD files;" \
-        "judged again without them"
-      sed -e 's/^test-first: REJECTED$/test-first: not accepted/' \
-        -e 's/^/  note: /' "${scratch}/first_try"
-      judge_split "${commit}" "${no_build}" || refuse "${untested}"
-    fi
-    echo "test first: ${short}: ACCEPTED"
+    judge_own "${commit}" "${tests}"
   elif [[ -n ${pair_first} ]]; then
     graphs_at "${commit}" "$(git rev-parse "${pair_first}^")"
     run_tool test_first_tool "${judge[@]}" "${graph[@]}" "${last_graph[@]}" \
@@ -407,9 +443,9 @@ for commit in "${commits[@]}"; do
     echo "test first: ${short}: ACCEPTED with ${pair_first:0:12}"
   else
     files=$(paste -sd' ' <<<"${behaviour}")
-    refuse "${short}: changes behaviour (${files}) with no test; add the" \
-      "test that fails first, or a '${WAIVER}: REASON' trailer if it changes" \
-      "none"
+    refuse "${short}: changes behaviour (${files}) with no test of its own:" \
+      "add a test, a ${WAIVER} trailer, or name the failing test with" \
+      "${FIXES}:"
   fi
 done
 

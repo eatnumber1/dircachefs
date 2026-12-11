@@ -61,6 +61,11 @@ ABSL_FLAG(bool, green_only, false,
           "whose parent is --first: no stage runs at --first; the tests that "
           "read its test files and its code run once at --last and must "
           "pass.");
+ABSL_FLAG(
+    std::vector<std::string>, fixes_test, {},
+    "With --green_only: the existing tests a `Fixes-test:` trailer names, "
+    "comma-separated; they run alone at --first and each must fail "
+    "there.");
 ABSL_FLAG(bool, non_test_files, false,
           "Print the files --first changes that are neither tests nor their "
           "evidence, one per line, and check nothing (tools/history_gate.sh "
@@ -104,6 +109,7 @@ int main(int argc, char **argv, char **envp) {
       .last_test_list = absl::GetFlag(FLAGS_last_test_list),
       .bazel_gate = absl::GetFlag(FLAGS_bazel_gate),
       .green_only = absl::GetFlag(FLAGS_green_only),
+      .fixes_test = absl::GetFlag(FLAGS_fixes_test),
       .non_test_files = absl::GetFlag(FLAGS_non_test_files)};
   if (args.workspace.empty()) {
     args.workspace = Env(envp, "BUILD_WORKSPACE_DIRECTORY");
