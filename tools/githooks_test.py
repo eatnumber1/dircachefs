@@ -25,6 +25,7 @@ class GitHooksTest(unittest.TestCase):
         self.git("init", "-q", check=True)
         source = Path(__file__).absolute().parent
         for path in ("tools/githooks/commit-msg",
+                     "tools/githooks/reference-transaction",
                      ".github/ci/commit_subjects.sh", "tools/install_hooks.sh"):
             destination = self.repo / path
             destination.parent.mkdir(parents=True, exist_ok=True)
@@ -91,6 +92,84 @@ class GitHooksTest(unittest.TestCase):
         result = self.commit_message(subject + "\n\n" + "x" * 72 +
                                      "\n\nCo-Authored-By: N/A")
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def main_with_a_passed_branch(self):
+        """A repository on main whose branch `feature` adds `feature.txt`
+        and has the history gate's record, with the guard on. Returns the
+        tip of main (OLD) and of `feature` (NEW)."""
+        message = "25.140: tools: c\n\nBody.\n\nCo-Authored-By: N/A\n"
+        # The copied hooks are the scratch repository's own, not dirt.
+        (self.repo / ".git/info/exclude").write_text(
+            "/tools/\n/.github/\n", encoding="utf-8")
+        (self.repo / "base.txt").write_text("base\n", encoding="utf-8")
+        self.git("add", "base.txt", check=True)
+        self.git("commit", "-q", "-F", "-", input=message, check=True)
+        self.git("branch", "-M", "main", check=True)
+        self.git("switch", "-q", "-c", "feature", check=True)
+        (self.repo / "feature.txt").write_text("feature\n", encoding="utf-8")
+        self.git("add", "feature.txt", check=True)
+        self.git("commit", "-q", "-F", "-", input=message, check=True)
+        self.git("switch", "-q", "main", check=True)
+        old = self.git("rev-parse", "main", check=True).stdout.strip()
+        new = self.git("rev-parse", "feature", check=True).stdout.strip()
+        record = self.repo / ".git/dcfs-history-gate/passed" / (
+            "%s..%s" % (old, new))
+        record.parent.mkdir(parents=True)
+        record.touch()
+        self.git("config", "dcfs.guardMain", "true", check=True)
+        return old, new
+
+    def test_fast_forward_of_main_from_a_clean_checkout_is_allowed(self):
+        _, new = self.main_with_a_passed_branch()
+        result = self.git("merge", "--ff-only", "feature")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            self.git("rev-parse", "main", check=True).stdout.strip(), new)
+
+    def assert_dirty_checkout_refuses_the_move(self, dirty):
+        # rule-main-checkout-never-dirty: nothing else is written in the
+        # main checkout when main moves.
+        old, _ = self.main_with_a_passed_branch()
+        dirty()
+        result = self.git("merge", "--ff-only", "feature")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("refused to move main", result.stderr)
+        self.assertIn("not clean", result.stderr)
+        self.assertIn("git stash", result.stderr)
+        self.assertNotIn("reset", result.stderr)
+        self.assertEqual(
+            self.git("rev-parse", "main", check=True).stdout.strip(), old)
+
+    def test_main_does_not_move_over_an_edited_tracked_file(self):
+        self.assert_dirty_checkout_refuses_the_move(
+            lambda: (self.repo / "base.txt").write_text(
+                "edited\n", encoding="utf-8"))
+
+    def test_main_does_not_move_over_a_staged_change(self):
+        # Only the index differs from NEW: the work tree has base.txt's
+        # content again, so only `git diff --cached` sees it.
+        def stage():
+            (self.repo / "base.txt").write_text("staged\n", encoding="utf-8")
+            self.git("add", "base.txt", check=True)
+            (self.repo / "base.txt").write_text("base\n", encoding="utf-8")
+        self.assert_dirty_checkout_refuses_the_move(stage)
+
+    def test_dirty_checkout_without_a_record_is_told_to_stash(self):
+        # The record check refuses first; its advice must not throw the
+        # dirt away either (AGENTS.md: `git stash`, check, drop).
+        old, new = self.main_with_a_passed_branch()
+        (self.repo / ".git/dcfs-history-gate/passed" /
+         ("%s..%s" % (old, new))).unlink()
+        (self.repo / "stray.txt").write_text("stray\n", encoding="utf-8")
+        result = self.git("merge", "--ff-only", "feature")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("stash", result.stderr)
+        self.assertNotIn("reset", result.stderr)
+
+    def test_main_does_not_move_over_an_untracked_file(self):
+        self.assert_dirty_checkout_refuses_the_move(
+            lambda: (self.repo / "stray.txt").write_text(
+                "stray\n", encoding="utf-8"))
 
     def test_hook_fails_when_message_file_is_missing(self):
         result = subprocess.run(

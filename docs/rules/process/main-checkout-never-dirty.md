@@ -1,7 +1,7 @@
 ---
 id: rule-main-checkout-never-dirty
 kind: local
-mechanized: none
+mechanized: //tools:githooks_test
 audience: [orchestrator]
 strength: rule
 section: merge-through-merge-lane
@@ -41,10 +41,8 @@ refuses every launch while the main checkout is not clean
 (`main_checkout_dirt`), so every foreman's launches failed until the
 checkout was cleaned (Main, message 704).
 
-Mechanized: none yet. Row F1139 is to prevent the edit: a PreToolUse hook
-on Edit, Write, MultiEdit and NotebookEdit that refuses a path under the main
-checkout outside `lanes/`, reusing `bash_guard.py`'s main-checkout lookup
-(`.claude/settings.json` hooks only `Bash|Monitor` and `Agent` today).
-`main_checkout_dirt` stays the backstop: it lists the paths that
-`git status --porcelain` reports, but cannot name whose edits they are,
-since an uncommitted edit has no author in git.
+Mechanized: the guard on main (`tools/githooks/reference-transaction`)
+refuses to move main unless the work tree and index equal the new tip
+exactly, with no untracked file (`git merge --ff-only` has written the
+tip's files by then); `//tools:githooks_test` shows a dirty checkout
+refused and a clean one allowed.

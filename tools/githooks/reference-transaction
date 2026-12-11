@@ -51,11 +51,13 @@ fi
 
 # `git merge --ff-only` updates the work tree and the index before main
 # (measured with git 2.43.0), so a refused fast-forward leaves NEW's files
-# staged on OLD: the message says how to put them back.
+# staged on OLD. A reset would also throw away whatever else is in the
+# checkout, and that may be someone's work, so the advice is AGENTS.md's:
+# `git stash` it all, check that it is only the change, drop it.
 refuse() {
   echo "reference-transaction: refused to move main: $*" >&2
-  echo "reference-transaction: if a merge or checkout changed the work tree," \
-    "\`git reset -q --hard\` puts it back at main" >&2
+  echo "reference-transaction: to put the checkout back at main, \`git" \
+    "stash\` it, check that the stash is only the change, and drop it" >&2
   exit 1
 }
 
@@ -75,4 +77,14 @@ while read -r old new ref; do
     || refuse "the history gate has not passed ${old}..${new};" \
       "in a lane at ${new}, run ${common}/hooks/history_gate.sh" \
       "--record-in $(git rev-parse --show-toplevel) ${old} ${new} first"
+  # Nothing but the fast-forward is written in the main checkout
+  # (rule-main-checkout-never-dirty): a work tree and index that equal NEW
+  # exactly, no untracked file among them. Measured at "prepared", with git
+  # 2.43.0, `git merge --ff-only` has already written NEW's files, so a clean
+  # checkout equals NEW here, and an edit, a staged change or a stray file
+  # of the caller's still shows against it.
+  git diff --quiet "${new}" && git diff --cached --quiet "${new}" \
+    && [[ -z $(git ls-files --others --exclude-standard) ]] \
+    || refuse "the main checkout is not clean: besides ${new}'s files it" \
+      "holds edits, staged changes or untracked files (\`git status\`)"
 done <<<"${updates}"

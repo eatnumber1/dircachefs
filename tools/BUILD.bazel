@@ -888,6 +888,7 @@ py_test(
     srcs = ["githooks_test.py"],
     data = [
         "githooks/commit-msg",
+        "githooks/reference-transaction",
         "install_hooks.sh",
         "//:.github/ci/commit_subjects.sh",
     ],
