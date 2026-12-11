@@ -89,7 +89,9 @@ absl::StatusOr<std::vector<BuildRule>> ReadBuildFile(
 // as in a list comprehension (`name = "t_%s" % case`) or a `for` block, so
 // `print label` prints nothing for it; or buildozer labels it by its package
 // alone (`//p` for a rule named after package p, or the implicit name it gives
-// the one unnamed call of a file). Which rules it makes is unknown.
+// the one unnamed call of a file). Which rules it makes buildozer cannot
+// tell: when a first commit changes code of the file outside its named rules,
+// `Check` reads them from Bazel's evaluation of the file (`bazel query`).
 struct UnnamedCall {
   std::string kind;
   int startline = 0;
@@ -118,7 +120,8 @@ struct Options {
   std::string first;  // the slice's first commit (any revision git resolves)
   std::string last;   // the slice's last commit
   std::vector<std::string> bazel_flags;  // added to `bazel test`
-  // The command that runs Bazel: the program and the arguments before `test`.
+  // The command that runs Bazel: the program and the arguments before `test`
+  // (and before `query`, for a BUILD file whose calls buildozer cannot name).
   // The tool's is the gate (`python3 -I bazel_gate.py bazel`), so that the
   // host-wide admission covers its `bazel test` (tools/agents/README.md,
   // "bazel_gate"). No default, as plain `bazel` would be the ungated client;

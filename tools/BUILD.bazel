@@ -1743,7 +1743,7 @@ cc_test(
 )
 
 # What test_first_tool needs to know about the tests, built by Bazel before the
-# tool runs, so the tool runs no `bazel query` of its own (tools/test_graph.h).
+# tool runs, so the tool queries no test graph of its own (tools/test_graph.h).
 # The scope is the test_suite
 # `every_test` of each package with tests (tools/test_roots.bzl).
 #

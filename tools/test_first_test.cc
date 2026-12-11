@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <initializer_list>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -1352,8 +1353,9 @@ TEST(CheckTest, ATestWithTheChangedFileInItsSrcsMustFailEvenBesideALintTest) {
 }
 
 // The owners come from a graph Bazel built before the tool ran, so the tool
-// runs no `bazel query` of its own (tools/test_graph.h). Bazel is run for
-// `bazel test` only.
+// runs no `bazel query` for them (tools/test_graph.h); it queries only a BUILD
+// file whose calls buildozer cannot name (below). Here, with no such file,
+// Bazel is run for `bazel test` only.
 TEST(CheckTest, StartsNoBazelButBazelTest) {
   ScriptedRunner runner = HappyRunner();
   ASSERT_THAT(Check(runner, OptionsOf(runner)), IsOk());
@@ -2339,20 +2341,13 @@ TEST(CheckTest, ANewTraceTestOwnsTheFileItsLogNames) {
 // of tests, formal/BUILD.bazel's shape: its dict at kDictLine, its call from
 // kSliceLine to kSliceLine + kSliceLines - 1, then its `for` clause and `]`.
 // buildozer lists the call among the calls but not among the rules (its name
-// is `"t_%s" % case`), so the rules it makes are unknown to the check.
+// is `"t_%s" % case`), so the rules it makes are not named by it: when the
+// first commit changes code outside the named statements, the check asks
+// Bazel's evaluation of the file for them (`bazel query --output=build`).
 constexpr int kDictLine = kSliceLine - 3;
 
 FileCall TraceCall() {
   return {.kind = "tla_trace_log_test", .line = kSliceLine};
-}
-
-// The hunk that adds the dict and the comprehension, from kDictLine.
-std::string ComprehensionHunk() {
-  return Hunk(kDictLine,
-              {"CASES = {\"a\": None}", "", "[", "    tla_trace_log_test(",
-               "        name = \"t_%s\" % case,", "        size = \"small\",",
-               "        log = \"testdata/%s.log\" % case,", "    )",
-               "    for case in CASES", "]"});
 }
 
 // The hunk that adds TraceTest() with its comment, above it.
@@ -2378,26 +2373,356 @@ ScriptedRunner ComprehensionRunner() {
   return r;
 }
 
-void ExpectNoVerdictAt(
-    ScriptedRunner &runner, std::string_view site,
-    std::string_view calls = "tla_trace_log_test at lines 20 to 24") {
-  EXPECT_THAT(Check(runner, OptionsOf(runner)),
-              StatusIs(absl::StatusCode::kFailedPrecondition,
-                       AllOf(HasSubstr("docs/rules/process/fail-no-answer.md"),
-                             HasSubstr(calls), HasSubstr(site))));
+// The command that evaluates the rules of dcfs/BUILD.bazel.
+constexpr char kQueryDcfs[] =
+    "bazel query --output=build --noshow_progress kind(rule, //dcfs:*)";
+// The column Bazel gives the calls of the scripted BUILD files (chosen).
+constexpr int kCallColumn = 5;
+
+// A rule as `bazel query --output=build` prints it: as Bazel evaluated the
+// BUILD file, so each rule a comprehension or a macro makes is one of its own.
+struct QueriedRule {
+  std::string kind;
+  std::string name;
+  std::vector<std::string> attributes;  // `attribute = value`, as printed
+  int line = kSliceLine;  // where the call that made it starts in the file
+  std::string generator;  // the macro call that made it; empty: none
+};
+
+// The query's output for `rules`, after a line of Bazel's own (the runner
+// gives standard output and standard error together). Each rule is preceded by
+// where it was made, and followed by the stack of the call that made it.
+std::string QueryOutput(const std::vector<QueriedRule> &rules) {
+  std::string text = "Loading: 0 packages loaded\n";
+  for (const QueriedRule &rule : rules) {
+    std::string at =
+        absl::StrCat("dcfs/BUILD.bazel:", rule.line, ":", kCallColumn);
+    absl::StrAppend(&text, "# /ws/", at, "\n", rule.kind, "(\n  name = \"",
+                    rule.name, "\",\n");
+    if (!rule.generator.empty()) {
+      absl::StrAppend(&text, "  generator_name = \"", rule.generator,
+                      "\",\n  generator_function = \"qemu_cc_test\",\n"
+                      "  generator_location = \"",
+                      at, "\",\n");
+    }
+    for (const std::string &attribute : rule.attributes) {
+      absl::StrAppend(&text, "  ", attribute, ",\n");
+    }
+    absl::StrAppend(&text, ")\n# Rule ", rule.name,
+                    " instantiated at (most recent call last):\n#   /ws/", at,
+                    " in <toplevel>\n\n");
+  }
+  return text;
+}
+
+// Scripts the query of dcfs's rules while `sha` is checked out.
+void ScriptQuery(ScriptedRunner &runner, std::string_view sha,
+                 const std::vector<QueriedRule> &rules) {
+  runner.query_at_head[absl::StrCat(sha, "|", kQueryDcfs)] =
+      Exit(0, QueryOutput(rules));
+}
+
+// old_test as Bazel evaluates it.
+QueriedRule QueriedOldTest(int line = kDefaultStartLine) {
+  return {.kind = "sh_test", .name = "old_test", .line = line};
+}
+
+// A genrule of a comprehension, as dcfs/BUILD.bazel makes its initramfs
+// images: `cmd` stands for whatever the edit changes.
+QueriedRule LoopGenrule(std::string name, std::string_view cmd,
+                        bool testonly = false, int line = kSliceLine) {
+  QueriedRule rule = {.kind = "genrule", .name = std::move(name), .line = line};
+  if (testonly) rule.attributes.emplace_back("testonly = True");
+  rule.attributes.push_back(absl::StrCat("cmd = \"", cmd, "\""));
+  return rule;
+}
+
+// The rules a test macro (qemu_cc_test's shape) makes for case `c` of a
+// comprehension: the test x_c, which reads the slice's data file, and its
+// testonly binary.
+std::vector<QueriedRule> MacroRules(std::string_view c,
+                                    std::string_view tags = "") {
+  std::string name = absl::StrCat("x_", c);
+  QueriedRule test = {
+      .kind = "sh_test",
+      .name = name,
+      .attributes = {R"(data = ["//dcfs:testdata/new_case.cfg"])"},
+      .generator = name};
+  if (!tags.empty()) test.attributes.push_back(absl::StrCat("tags = ", tags));
+  return {test,
+          {.kind = "cc_binary",
+           .name = absl::StrCat(name, "_bin"),
+           .attributes = {"testonly = True"},
+           .generator = name}};
+}
+
+// A slice that adds dcfs/testdata/new_case.cfg, which old_test reads (it fails
+// at the first commit and passes at the last), in a package whose BUILD file
+// makes rules in a comprehension called at kSliceLine, at both commits. The
+// first commit changes a line of the comprehension, which is code outside the
+// named statements, so Bazel's evaluation of the file says which rules it
+// changes; the tests script that evaluation.
+ScriptedRunner LoopRunner(std::string_view kind = "genrule") {
+  ScriptedRunner r = ComprehensionRunner();
+  FileCall loop = {.kind = std::string(kind), .line = kSliceLine};
+  ScriptBuildFile(r, kParentSha, "dcfs", {OldTest()}, {loop});
+  ScriptBuildFile(r, kFirstSha, "dcfs", {OldTest()}, {loop});
+  ScriptDcfsHunks(r, {ReplacedHunk(kSliceLine + 2, {"        cmd = \"x\","},
+                                   {"        cmd = CMDS[g],"})});
+  return r;
+}
+
+// The first commit changes how the comprehension makes g_a and not g_b: the
+// evaluation marks g_a alone, which is no test and is refused.
+TEST(CheckTest, AnEditInALoopMarksExactlyTheRulesWhoseDefinitionsChanged) {
+  ScriptedRunner runner = LoopRunner();
+  ScriptQuery(
+      runner, kParentSha,
+      {QueriedOldTest(), LoopGenrule("g_a", "x"), LoopGenrule("g_b", "x")});
+  ScriptQuery(
+      runner, kFirstSha,
+      {QueriedOldTest(), LoopGenrule("g_a", "y"), LoopGenrule("g_b", "x")});
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre("//dcfs:g_a (genrule) is changed and is neither a "
+                          "test nor testonly"));
   EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
 }
 
-// A first commit that adds a comprehension of new tests and an explicit one.
-// The explicit test fails first and passes last, but nothing shows that the
-// comprehension's do: no verdict, where a pass would credit them.
-TEST(CheckErrorsTest, ANewComprehensionOfTestsIsNoVerdict) {
-  ScriptedRunner runner = NewTargetRunner();
-  ScriptBuildFile(runner, kFirstSha, "dcfs",
-                  {OldTest(), NewTest("new_test", kLaterSliceLine)},
-                  {TraceCall()});
-  ScriptDcfsHunks(runner, {ComprehensionHunk(), TraceTestHunk()});
-  ExpectNoVerdictAt(runner, "dcfs/BUILD.bazel:17");
+// The shape of a test binary added to the shared initramfs: a file added to
+// the srcs of the testonly genrules of a comprehension. They may change in a
+// tests-only commit, so the slice is judged by its tests.
+TEST(CheckTest, AnEditOfTheTestonlyRulesOfALoopIsJudged) {
+  ScriptedRunner runner = LoopRunner();
+  ScriptQuery(runner, kParentSha,
+              {QueriedOldTest(), LoopGenrule("g_a", "x", true),
+               LoopGenrule("g_b", "x", true)});
+  ScriptQuery(runner, kFirstSha,
+              {QueriedOldTest(), LoopGenrule("g_a", "y", true),
+               LoopGenrule("g_b", "y", true)});
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.targets, ElementsAre("//dcfs:old_test"));
+}
+
+// A load added at line 1 is code outside the named statements, and moves
+// every rule a line down: their definitions are otherwise the same, so none is
+// marked.
+TEST(CheckTest, ALineShiftAloneMarksNoRuleOfALoop) {
+  ScriptedRunner runner = LoopRunner();
+  FileCall loop = {.kind = "genrule", .line = kSliceLine + 1};
+  ScriptBuildFile(
+      runner, kFirstSha, "dcfs",
+      {{.kind = "sh_test", .name = "old_test", .line = kDefaultStartLine + 1}},
+      {loop});
+  ScriptDcfsHunks(
+      runner,
+      {Hunk(1, {R"(load("//formal:trace.bzl", "tla_trace_log_test"))"})});
+  ScriptQuery(
+      runner, kParentSha,
+      {QueriedOldTest(), LoopGenrule("g_a", "x"), LoopGenrule("g_b", "x")});
+  ScriptQuery(runner, kFirstSha,
+              {QueriedOldTest(kDefaultStartLine + 1),
+               LoopGenrule("g_a", "x", false, kSliceLine + 1),
+               LoopGenrule("g_b", "x", false, kSliceLine + 1)});
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.targets, ElementsAre("//dcfs:old_test"));
+}
+
+// A comprehension of a test macro gains the case c: the evaluation has the
+// macro's new rules, so its new test x_c, which reads the slice's data file,
+// is an owner (main's graph lacks it) and fails first; its new binary is
+// testonly.
+ScriptedRunner NewMacroCaseRunner(std::string_view tags = "") {
+  ScriptedRunner runner = LoopRunner("qemu_cc_test");
+  ScriptDcfsHunks(runner, {ReplacedHunk(kDictLine, {R"(CASES = ["a"])"},
+                                        {R"(CASES = ["a", "c"])"})});
+  std::vector<QueriedRule> parent = {QueriedOldTest()};
+  absl::c_move(MacroRules("a"), std::back_inserter(parent));
+  std::vector<QueriedRule> first = parent;
+  absl::c_move(MacroRules("c", tags), std::back_inserter(first));
+  ScriptQuery(runner, kParentSha, parent);
+  ScriptQuery(runner, kFirstSha, first);
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:old_test                FAILED in 1s\n"
+           "//dcfs:x_c                     FAILED in 1s\n");
+  runner.test_results[kLastSha] =
+      Exit(0,
+           "//dcfs:old_test                PASSED in 1s\n"
+           "//dcfs:x_c                     PASSED in 1s\n");
+  return runner;
+}
+
+TEST(CheckTest, ANewRuleAMacroMakesInALoopIsMarked) {
+  ScriptedRunner runner = NewMacroCaseRunner();
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.targets, ElementsAre("//dcfs:old_test", "//dcfs:x_c"));
+}
+
+// Where a pass would credit it, the comprehension's new test must fail first.
+TEST(CheckTest, ANewTestOfALoopThatPassesAtTheFirstCommitIsRefused) {
+  ScriptedRunner runner = NewMacroCaseRunner();
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:old_test                FAILED in 1s\n"
+           "//dcfs:x_c                     PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              Contains("//dcfs:x_c passed at the first commit, though the "
+                       "slice adds it (it must fail there)"));
+}
+
+// Bazel reports a new test of a comprehension that does not build at the line
+// of the comprehension's call.
+TEST(CheckTest, ABuildErrorAtTheCallOfALoopNamesItsNewTest) {
+  ScriptedRunner runner = NewMacroCaseRunner();
+  runner.test_results[kFirstSha] =
+      Exit(1, absl::StrCat("ERROR: /ws/dcfs/BUILD.bazel:", kSliceLine + 1,
+                           ":8: RunfilesTree dcfs/x_c.runfiles failed: "
+                           "missing input file '//dcfs:elsewhere'\n"));
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+}
+
+// A new helper of a comprehension tagged manual is run by another target, so
+// it is no owner, though it reads the slice's data file.
+TEST(CheckTest, ANewManualHelperOfALoopIsNoOwner) {
+  ScriptedRunner runner = NewMacroCaseRunner(R"(["manual"])");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.targets, ElementsAre("//dcfs:old_test"));
+}
+
+// A rule the comprehension no longer makes is removed, and is refused if it is
+// no test.
+TEST(CheckTest, AProductionRuleALoopNoLongerMakesIsRefused) {
+  ScriptedRunner runner = LoopRunner();
+  ScriptQuery(
+      runner, kParentSha,
+      {QueriedOldTest(), LoopGenrule("g_a", "x"), LoopGenrule("g_b", "x")});
+  ScriptQuery(runner, kFirstSha, {QueriedOldTest(), LoopGenrule("g_a", "x")});
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre("//dcfs:g_b (genrule) is removed and is neither a "
+                          "test nor testonly"));
+}
+
+// A loop that turns x from a test into a binary with the same attributes
+// changes it: the kind is part of the definition.
+TEST(CheckTest, AKindChangedByALoopIsAChange) {
+  ScriptedRunner runner = LoopRunner();
+  ScriptQuery(runner, kParentSha,
+              {QueriedOldTest(), {.kind = "sh_test", .name = "x"}});
+  ScriptQuery(runner, kFirstSha,
+              {QueriedOldTest(), {.kind = "sh_binary", .name = "x"}});
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre("//dcfs:x (sh_binary) is changed and is neither a "
+                          "test nor testonly"));
+}
+
+// The first commit removes the testonly statement x and the loop now makes a
+// production x: at the first commit no statement names x, so its evaluation
+// judges it, as new against the parent's rules that no statement made.
+TEST(CheckTest, ARuleALoopMakesInPlaceOfARemovedStatementIsJudged) {
+  ScriptedRunner runner = LoopRunner();
+  FileCall loop = {.kind = "genrule", .line = kSliceLine};
+  ScriptBuildFile(runner, kParentSha, "dcfs",
+                  {OldTest(),
+                   {.kind = "genrule",
+                    .name = "x",
+                    .testonly = "True",
+                    .line = kLaterSliceLine}},
+                  {loop});
+  ScriptQuery(runner, kParentSha,
+              {QueriedOldTest(), LoopGenrule("x", "x", true, kLaterSliceLine)});
+  ScriptQuery(runner, kFirstSha, {QueriedOldTest(), LoopGenrule("x", "x")});
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre("//dcfs:x (genrule) is new and is neither a test "
+                          "nor testonly"));
+}
+
+// A loop's names change from g_%s to h_%s: the old rule is removed and the
+// new one added, and both are judged.
+TEST(CheckTest, ARenameInALoopRemovesOneRuleAndAddsAnother) {
+  ScriptedRunner runner = LoopRunner();
+  ScriptQuery(runner, kParentSha, {QueriedOldTest(), LoopGenrule("g_a", "x")});
+  ScriptQuery(runner, kFirstSha, {QueriedOldTest(), LoopGenrule("h_a", "x")});
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre("//dcfs:g_a (genrule) is removed and is neither a "
+                          "test nor testonly",
+                          "//dcfs:h_a (genrule) is new and is neither a test "
+                          "nor testonly"));
+}
+
+// The rules of a named statement (old_test, and those of the macro call x)
+// are judged by the statement's text, which did not change, though their
+// evaluation did (a .bzl the file loads changed): the evaluation judges only
+// what no named statement makes.
+TEST(CheckTest, TheEvaluatedRulesOfANamedStatementAreLeftToItsText) {
+  ScriptedRunner runner = LoopRunner();
+  ScriptQuery(runner, kParentSha, {QueriedOldTest(), LoopGenrule("g_a", "x")});
+  QueriedRule old_test = QueriedOldTest();
+  old_test.attributes.emplace_back("size = \"large\"");
+  ScriptQuery(runner, kFirstSha,
+              {old_test,
+               {.kind = "cc_binary", .name = "x_bin", .generator = "old_test"},
+               LoopGenrule("g_a", "x")});
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+}
+
+// A BUILD file the first commit adds with a comprehension has no parent to
+// query: every rule it makes is new.
+TEST(CheckTest, ANewBuildFileWithALoopIsEvaluatedAtTheFirstCommitAlone) {
+  ScriptedRunner runner = LoopRunner();
+  runner.answers[absl::StrCat("git cat-file -e ", kParentSha,
+                              ":dcfs/BUILD.bazel")] = Exit(kGitFatal, "");
+  ScriptQuery(runner, kFirstSha, {QueriedOldTest(), LoopGenrule("g_a", "x")});
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre("//dcfs:g_a (genrule) is new and is neither a test "
+                          "nor testonly"));
+  EXPECT_EQ(absl::c_count(runner.calls, kQueryDcfs), 1);
+}
+
+// A package that Bazel cannot load at either commit has no evaluation: no
+// verdict, and the branch is restored.
+TEST(CheckErrorsTest, AQueryOfALoopThatFailsIsNoVerdict) {
+  for (std::string_view sha : {kParentSha, kFirstSha}) {
+    ScriptedRunner runner = LoopRunner();
+    ScriptQuery(runner, kParentSha, {QueriedOldTest()});
+    ScriptQuery(runner, kFirstSha, {QueriedOldTest()});
+    runner.query_at_head[absl::StrCat(sha, "|", kQueryDcfs)] =
+        Exit(1, "ERROR: no such package 'dcfs'\n");
+    EXPECT_THAT(
+        Check(runner, OptionsOf(runner)),
+        StatusIs(absl::StatusCode::kInternal, HasSubstr("no such package")))
+        << sha;
+    EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
+  }
+}
+
+// An output whose rules cannot be read is no evaluation: a rule that does not
+// end, a line of it that is no attribute, a rule with no name.
+TEST(CheckErrorsTest, AQueryOutputThatCannotBeReadIsNoVerdict) {
+  for (std::string_view output :
+       {"genrule(\n  name = \"g\",\n", "genrule(\nname = \"g\",\n)\n",
+        "genrule(\n  cmd = \"x\",\n)\n"}) {
+    ScriptedRunner runner = LoopRunner();
+    ScriptQuery(runner, kParentSha, {QueriedOldTest()});
+    runner.query_at_head[absl::StrCat(kFirstSha, "|", kQueryDcfs)] =
+        Exit(0, std::string(output));
+    EXPECT_THAT(Check(runner, OptionsOf(runner)),
+                StatusIs(absl::StatusCode::kInternal,
+                         HasSubstr("unreadable output of bazel query")))
+        << output;
+  }
 }
 
 // The shape that has a verdict: each new test a call at the top level with a
@@ -2421,28 +2746,12 @@ TEST(CheckTest, ANewTestBesideAnUnchangedComprehensionIsJudged) {
 }
 
 // A code line outside the named statements may add, change or remove the
-// comprehension's rules: an entry of its dict, its call, or a load.
-TEST(CheckErrorsTest,
-     ACodeLineOutsideTheNamedStatementsOfSuchAFileIsNoVerdict) {
-  for (const auto &[hunk, site] : std::vector<std::pair<std::string, int>>{
-           {ReplacedHunk(kDictLine, {"CASES = {\"a\": None}"},
-                         {R"(CASES = {"a": None, "b": None})"}),
-            kDictLine},
-           {ReplacedHunk(kSliceLine + 1, {"        name = \"t_%s\" % case,"},
-                         {"        name = \"u_%s\" % case,"}),
-            kSliceLine + 1},
-           {Hunk(1, {R"(load("//formal:trace.bzl", "tla_trace_log_test"))"}),
-            1}}) {
-    ScriptedRunner runner = ComprehensionRunner();
-    ScriptDcfsHunks(runner, {hunk});
-    ExpectNoVerdictAt(runner, absl::StrCat("dcfs/BUILD.bazel:", site));
-  }
-}
 
 // A named rule and a comprehension on one line (kSliceLine), at both commits:
 // a change to the comprehension's list lies in the rule's lines too, but may
-// change the comprehension's rules.
-TEST(CheckErrorsTest, ACodeLineOfAnUnnamedCallOnTheLineOfARuleIsNoVerdict) {
+// change the comprehension's rules, so the file is evaluated: the new c is a
+// test that reads nothing of the slice.
+TEST(CheckTest, ACodeLineOfAnUnnamedCallOnTheLineOfARuleIsEvaluated) {
   ScriptedRunner runner = ComprehensionRunner();
   FileRule bar = {
       .kind = "bar_test", .name = "b", .line = kSliceLine, .lines = 1};
@@ -2455,20 +2764,16 @@ TEST(CheckErrorsTest, ACodeLineOfAnUnnamedCallOnTheLineOfARuleIsNoVerdict) {
                                  R"(bar_test(name = "b"))"},
                                 {R"([foo_test(name = n) for n in ["a", "c"]]; )"
                                  R"(bar_test(name = "b"))"})});
-  ExpectNoVerdictAt(runner,
-                    "dcfs/BUILD.bazel:20 at the parent, dcfs/BUILD.bazel:20",
-                    "foo_test at lines 20 to 20");
-}
-
-TEST(CheckErrorsTest, AComprehensionTheFirstCommitRemovesIsNoVerdict) {
-  ScriptedRunner runner = ComprehensionRunner();
-  ScriptBuildFile(runner, kFirstSha, "dcfs", {OldTest()});
-  ScriptDcfsHunks(
-      runner, {DeletedHunk(kDictLine - 1, {"CASES = {\"a\": None}", "", "[",
-                                           "    tla_trace_log_test(",
-                                           "        name = \"t\" + c,", "    )",
-                                           "    for c in CASES", "]"})});
-  ExpectNoVerdictAt(runner, "dcfs/BUILD.bazel:17 at the parent");
+  ScriptQuery(runner, kParentSha,
+              {QueriedOldTest(), {.kind = "foo_test", .name = "a"}});
+  ScriptQuery(runner, kFirstSha,
+              {QueriedOldTest(),
+               {.kind = "foo_test", .name = "a"},
+               {.kind = "foo_test", .name = "c"}});
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.targets, ElementsAre("//dcfs:old_test"));
+  EXPECT_THAT(runner.calls, Contains(kQueryDcfs));
 }
 
 // package, exports_files, glob and select make no rules, so beside them a code
