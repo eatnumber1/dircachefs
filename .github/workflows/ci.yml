@@ -739,9 +739,19 @@ jobs:
         run: |
           # --pushed and --pull-request pick the base (the script says how);
           # the gate runs in this checkout, whose output base the caches
-          # above restore.
+          # above restore. It starts from the base's own copy of the gate,
+          # never the tip's: a tip may not choose what judges it.
           if [[ $PULL_REQUEST == true ]]; then mode=--pull-request; else mode=--pushed; fi
-          tools/history_gate.sh "$mode" "$BEFORE" "$TIP"
+          start=$BEFORE
+          if [[ $start =~ ^0+$ ]] || ! git cat-file -e "${start}^{commit}" 2>/dev/null; then
+            # On main a lost BEFORE means main was created or rewritten.
+            [[ $PULL_REQUEST == true ]] || { echo "history: main was created or rewritten" >&2; exit 1; }
+            start=$(git merge-base origin/main "$TIP")
+          fi
+          # On main, origin/main is the tip: never let the tip judge itself.
+          [[ $start != "$TIP" ]] || { echo "history: the range starts at its tip" >&2; exit 1; }
+          git show "${start}:tools/history_gate.sh" >"$RUNNER_TEMP/history_gate.sh"
+          bash "$RUNNER_TEMP/history_gate.sh" "$mode" "$BEFORE" "$TIP"
 
   full:
     # The large and enormous tiers (small and medium ran in `presubmit`), in three shards

@@ -7,7 +7,7 @@
 # hook moves main only over a range the gate passed.
 #
 # Usage: history_gate_test.sh GATE HOOK INSTALL_HOOKS TEST_FIRST_TOOL
-#                             WEAKENS_TOOL GATED_FILES_TOOL
+#                             WEAKENS_TOOL GATED_FILES_TOOL CI_YML
 set -euo pipefail
 
 gate=$(realpath "$1")
@@ -21,6 +21,14 @@ mkdir "${tools}"
 ln -s "$(realpath "$3")" "${tools}/test_first_tool"
 ln -s "$(realpath "$4")" "${tools}/weakens_tool"
 ln -s "$(realpath "$5")" "${tools}/gated_files_tool"
+# CI's history job starts the base's copy of the gate, never the tip's.
+# On main, origin/main is the tip, so it must never fall back to it.
+if ! grep -qF 'git show "${start}:tools/history_gate.sh"' "$6" \
+  || ! grep -qF '[[ $start != "$TIP" ]]' "$6" \
+  || grep -qE '^ +tools/history_gate\.sh ' "$6"; then
+  echo "FAIL: CI's history job runs the tip's own gate" >&2
+  exit 1
+fi
 export HISTORY_GATE_TOOLS="${tools}"
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=t@example.com

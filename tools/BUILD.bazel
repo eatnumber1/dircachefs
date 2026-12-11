@@ -919,8 +919,10 @@ sh_test(
         "$(rootpath :test_first_tool)",
         "$(rootpath :weakens_tool)",
         "$(rootpath :gated_files_tool)",
+        "$(rootpath //:.github/workflows/ci.yml)",
     ],
     data = [
+        "//:.github/workflows/ci.yml",
         "githooks/reference-transaction",
         "history_gate.sh",
         "install_hooks.sh",
