@@ -118,6 +118,70 @@ Example:
 
 Co-Authored-By: N/A"
 
+# A known trailer key that starts a line outside the final trailer block is
+# refused, naming the key: the gate reads these keys from the last paragraph
+# only (git interpret-trailers --parse), so one elsewhere would be ignored.
+for key in No-behaviour-change Weakens Russ-approved Fixes-test; do
+  rejects_message "26.13: short" "Did the work.
+
+${key}: a value
+
+More text.
+
+Co-Authored-By: N/A" \
+    "${key}: starts a line outside the final trailer block; move it into"\
+" the last paragraph: abc1234 26.13: short"
+  accepts_message "26.13: short" "Did the work.
+
+More text.
+
+${key}: a value
+Co-Authored-By: N/A"
+done
+# git accepts a space before the colon, `Key : value`: a stray one is refused,
+# and a stray `Key: v` is not hidden by one in the final block.
+rejects_message "26.13: short" "Did the work.
+
+Weakens : a value
+
+Co-Authored-By: N/A" \
+  "Weakens: starts a line outside the final trailer block"
+rejects_message "26.13: short" "Did the work.
+
+Fixes-test: //a:b
+
+More text.
+
+Fixes-test : //c:d
+Co-Authored-By: N/A" \
+  "Fixes-test: starts a line outside the final trailer block"
+accepts_message "26.13: short" "Did the work.
+
+More text.
+
+Weakens : a value
+Co-Authored-By: N/A"
+# Case does not matter to git, so it does not to the check.
+rejects_message "26.13: short" "Did the work.
+
+weakens: a value
+
+Co-Authored-By: N/A" \
+  "starts a line outside the final trailer block"
+# Co-Authored-By is one of the keys.
+rejects_message "26.13: short" "Did the work.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+
+Reviewed-By: someone
+Co-Authored-By: N/A" \
+  "Co-Authored-By: starts a line outside the final trailer block"
+# A key inside a line, or an indented one, is prose.
+accepts_message "26.13: short" "Names the Weakens: trailer mid-line, and
+  Fixes-test: //a:b indented.
+
+Co-Authored-By: N/A"
+
 # A missing Co-Authored-By trailer fails on an agent commit (a Claude-Session
 # line or an agents: subject) and is fine once the trailer is there.
 rejects_message "26.13: short" "Did the work.
