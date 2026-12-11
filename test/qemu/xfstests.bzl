@@ -3,14 +3,14 @@
 
 Every target that runs xfstests goes through this macro, so that it always has
 the tags .github/ci/test.sh keys on (the `xfstests` job runs them, the full,
-asan and ubsan partitions leave them out), the two vCPUs the measured runs had
-(since step 26.14 the default is one) and the incompatibility with the
+asan and ubsan partitions leave them out), two vCPUs (since step 26.14 the
+default is one) and the incompatibility with the
 sanitizer configurations (test/qemu/README.md, "xfstests (Phase 17)").
 //test/qemu:xfstests_tags_test fails if BUILD.bazel starts an xfstests guest
 script any other way.
 """
 
-load(":qemu_test.bzl", "CONCURRENT_CPUS", "qemu_test")
+load(":qemu_test.bzl", "qemu_test")
 
 # Not under the sanitizers: the helpers and the tools of the guest's image are
 # glibc programs next to a musl userland, which the sanitizer builds (dynamic,
@@ -37,7 +37,9 @@ def xfstests_test(name, fstype, guest_script, tags = [], mem = 1024, **kwargs):
     qemu_test(
         name = name,
         disks = [("vda", fstype, "1G"), ("vdb", fstype, "1G")],
-        cpus = CONCURRENT_CPUS,
+        # Two vCPUs: 19 to 23% faster than one under TCG (README.md,
+        # "Under --config=remote"), and generic/650 hot-plugs CPU 1.
+        cpus = 2,
         guest_script = guest_script,
         mem = mem,
         rootfs = "//test/qemu:xfstests_rootfs",

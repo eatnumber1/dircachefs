@@ -11,7 +11,7 @@ load(":manual_tests.bzl", "manual_guest_tests_suite")
 load(":memory_test.bzl", "memory_test")
 load(":modules.bzl", "modules_cpio", "test_modules")
 load(":qemu_cc_test.bzl", "qemu_cc_test")
-load(":qemu_test.bzl", "CONCURRENT_CPUS", "qemu_test", "qemu_test_matrix")
+load(":qemu_test.bzl", "qemu_test", "qemu_test_matrix")
 load(":refusals_test.bzl", "refusals_test_suite")
 load(":xfstests.bzl", "xfstests_test")
 load("//third_party/xfstests:helpers.bzl", "XFSTESTS_HELPERS", "XFSTESTS_VFS_HELPERS")
@@ -479,6 +479,7 @@ qemu_cc_test(
 qemu_cc_test(
     name = "cpus_test",
     cpus = 2,
+    needs = ["smp"],
     size = "small",
     timeout = "short",
     srcs = ["guest/cpus_test.cc"],
@@ -494,6 +495,7 @@ qemu_cc_test(
 qemu_cc_test(
     name = "flight_pages_test",
     cpus = 2,
+    needs = ["smp"],
     size = "small",
     timeout = "short",
     srcs = ["guest/flight_pages_test.cc"],
@@ -726,6 +728,7 @@ cc_library(
 qemu_cc_test(
     name = "flight_reader_test",
     cpus = 2,
+    needs = ["smp"],
     size = "small",
     timeout = "short",
     srcs = ["guest/flight_reader_test.cc"],
@@ -997,6 +1000,7 @@ qemu_cc_test(
 qemu_cc_test(
     name = "flight_recorder_test",
     cpus = 2,
+    needs = ["smp"],
     size = "small",
     timeout = "short",
     srcs = ["guest/flight_recorder_test.cc"],
@@ -2521,7 +2525,10 @@ PJDFSTEST_SHARDS = ["rename", "chown", "rest"]
 
 [qemu_test_matrix(
     name = "pjdfstest_%s_test" % shard,
-    cpus = CONCURRENT_CPUS,  # two vCPUs: concurrency is the point (qemu_test.bzl)
+    # rest: 34% faster with two under TCG, over its limit with one. rename:
+    # over its limit with one in one of two runs (682 s of 840 s for the dcfs
+    # suite alone). chown: 265 to 340 s either way.
+    cpus = 1 if shard == "chown" else 2,
     disks = [("vdb", "ext4", "512M")],
     guest_script = "guest/pjdfstest_%s.sh" % shard,
     asan_mem = ASAN_BIG_DCFS_MEM,
@@ -2642,7 +2649,8 @@ qemu_test(
 # held inodes or FORGETs.
 qemu_test_matrix(
     name = "stress_short_test",
-    cpus = CONCURRENT_CPUS,  # two vCPUs: concurrency is the point (qemu_test.bzl)
+    cpus = 2,
+    needs = ["smp"],  # fsstress -p 4 workers in parallel in the kernel
     disks = [("vdb", "ext4", "512M")],
     guest_script = "guest/stress_short.sh",
     # Step 26.21: the run's page cache (the same ~108 MiB of file data at any
@@ -2664,7 +2672,8 @@ qemu_test_matrix(
 
 qemu_test_matrix(
     name = "stress_long_test",
-    cpus = CONCURRENT_CPUS,  # two vCPUs: concurrency is the point (qemu_test.bzl)
+    cpus = 2,
+    needs = ["smp"],  # fsstress -p 8 workers in parallel in the kernel
     disks = [("vdb", "ext4", "512M")],
     guest_script = "guest/stress_long.sh",
     asan_mem = ASAN_STRESS_LONG_MEM,
@@ -2680,7 +2689,8 @@ qemu_test_matrix(
 
 [qemu_test(
     name = "stress_random_test_" + fstype,
-    cpus = CONCURRENT_CPUS,  # two vCPUs: concurrency is the point (qemu_test.bzl)
+    cpus = 2,
+    needs = ["smp"],
     disks = [("vdb", fstype, "512M")],
     guest_script = "guest/stress_random.sh",
     asan_mem = ASAN_BIG_DCFS_MEM,
@@ -2900,7 +2910,7 @@ qemu_test_matrix(
 # default one inode per 16 KiB.
 qemu_test_matrix(
     name = "bench_smoke_test",
-    cpus = CONCURRENT_CPUS,  # two vCPUs: concurrency is the point (qemu_test.bzl)
+    cpus = 2,  # 42% faster than one under TCG (README.md)
     disks = [
         ("vdb", "ext4", "320M"),
         ("vdc", "ext4", "320M"),
@@ -3035,7 +3045,7 @@ qemu_test(
     # no-remote-exec: cancel.sh loosens BOUND_MS from 2000 to 8000 under TCG,
     # and the bound is the test's point.
     tags = ["no-remote-exec"],
-    cpus = CONCURRENT_CPUS,  # two vCPUs: concurrency is the point (qemu_test.bzl)
+    cpus = 2,  # 38% faster than one on KVM (README.md)
     disks = [
         ("vdb", "ext4", "320M"),
         ("vdc", "ext4", "320M"),
@@ -3053,7 +3063,6 @@ qemu_test(
 # delayed (dm-delay); prints the numbers, passes if every step ran.
 qemu_test(
     name = "cancel_inventory_test",
-    cpus = CONCURRENT_CPUS,  # two vCPUs: concurrency is the point (qemu_test.bzl)
     disks = [
         ("vdb", "ext4", "320M"),
         ("vdc", "ext4", "320M"),
@@ -3069,7 +3078,8 @@ qemu_test(
 
 qemu_test(
     name = "bench_full_test",
-    cpus = CONCURRENT_CPUS,  # two vCPUs: concurrency is the point (qemu_test.bzl)
+    cpus = 2,
+    needs = ["smp"],  # the client and the daemon overlap
     disks = [
         ("vdb", "ext4", "4G"),
         ("vdc", "ext4", "320M"),
@@ -3100,7 +3110,8 @@ qemu_test(
 # the shipped binary's (as memory_test's).
 qemu_test(
     name = "bench_readdir_test",
-    cpus = CONCURRENT_CPUS,  # two vCPUs: concurrency is the point (qemu_test.bzl)
+    cpus = 2,
+    needs = ["smp"],  # the client and the daemon overlap
     disks = [
         ("vdb", "ext4", "1G"),
         ("vdc", "ext4", "320M"),
@@ -3119,7 +3130,8 @@ qemu_test(
 # it is manual: run it by name.
 qemu_test(
     name = "bench_write_test",
-    cpus = CONCURRENT_CPUS,
+    cpus = 2,
+    needs = ["smp"],
     disks = [
         ("vdb", "ext4", "320M"),
         ("vdc", "ext4", "320M"),
@@ -3648,13 +3660,16 @@ XFSTESTS_SLOW_SHARDS = {
 # workflow runs them, `test.sh --tag=xfstests-<fstype>`; test.sh leaves them
 # out of the full, asan and ubsan shards), two vCPUs and the incompatibility
 # with the sanitizer configurations.
-# no-remote-exec: under TCG these shards failed after 1,000 to 1,500 s.
+# no-remote-exec: under TCG these shards failed after 1,000 to 1,500 s, and
+# xfstests_3_test_xfs after 844 s (2026-12-11, two vCPUs): generic/014 hit the
+# 200 s limit of a test.
 _XFSTESTS_NO_REMOTE = [
     "xfstests_1_test_xfs",
     "xfstests_2_test_btrfs",
     "xfstests_2_test_ext4",
     "xfstests_3_test_btrfs",
     "xfstests_3_test_ext4",
+    "xfstests_3_test_xfs",
 ]
 
 [xfstests_test(
@@ -4635,6 +4650,20 @@ test_suite(
         "//dcfs:__pkg__",
         "//tools:__pkg__",
     ],
+)
+
+# The manual tests that declare needs = ["smp"], which every_test leaves out,
+# for //tools:needs_smp_tests: a new manual test with the need is added here.
+test_suite(
+    name = "manual_smp_tests",
+    tags = ["manual"],
+    tests = [
+        ":bench_write_test",
+        ":stress_random_test_btrfs",
+        ":stress_random_test_ext4",
+        ":stress_random_test_xfs",
+    ],
+    visibility = ["//tools:__pkg__"],
 )
 
 # F317: the host's CPU and IO pressure notes for run-qemu.sh's verdicts.

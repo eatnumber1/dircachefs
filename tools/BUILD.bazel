@@ -1785,30 +1785,47 @@ genquery(
     scope = MANUAL_TEST_ROOTS,
 )
 
-# The tests tagged no-remote-exec, for no_remote_exec_budgets_test.
+# The tests tagged no-remote-exec, for no_remote_exec_budgets_test (and the
+# manual ones that declare the smp need, which the package suites leave out).
 genquery(
     name = "no_remote_exec_tests",
     expression = "attr(tags, 'no-remote-exec', tests(set(%s)))" % (
-        " ".join(TEST_ROOTS)
+        " ".join(TEST_ROOTS + ["//test/qemu:manual_smp_tests"])
     ),
     opts = ["--output=label"],
-    scope = TEST_ROOTS,
+    scope = TEST_ROOTS + ["//test/qemu:manual_smp_tests"],
+)
+
+# The tests that declare needs = ["smp"] (the macros add the tag needs-smp),
+# for no_remote_exec_budgets_test: each must carry no-remote-exec.
+genquery(
+    name = "needs_smp_tests",
+    # The package suites leave out manual tests, so the manual ones that
+    # declare the need are listed in //test/qemu:manual_smp_tests.
+    expression = "attr(tags, 'needs-smp', tests(set(%s)))" % (
+        " ".join(TEST_ROOTS + ["//test/qemu:manual_smp_tests"])
+    ),
+    opts = ["--output=label"],
+    scope = TEST_ROOTS + ["//test/qemu:manual_smp_tests"],
 )
 
 # Run-qemu.sh holds a test to its I/O budgets (test/qemu/guest/io_budgets.txt)
 # only under KVM, so a budgeted test on an executor's TCG would pass with its
-# I/O regression unchecked: every budgeted test carries no-remote-exec.
+# I/O regression unchecked: every budgeted test carries no-remote-exec. The
+# same goes for a test that declares the smp need.
 cc_test(
     name = "no_remote_exec_budgets_test",
     size = "small",
     timeout = "short",
     srcs = ["no_remote_exec_budgets_test.cc"],
     data = [
+        ":needs_smp_tests",
         ":no_remote_exec_tests",
         "//test/qemu:guest/io_budgets.txt",
     ],
     env = {
         "IO_BUDGETS": "$(rootpath //test/qemu:guest/io_budgets.txt)",
+        "NEEDS_SMP_TESTS": "$(rootpath :needs_smp_tests)",
         "TAGGED_TESTS": "$(rootpath :no_remote_exec_tests)",
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,

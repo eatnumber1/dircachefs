@@ -21,6 +21,7 @@ load(
     "device_refusal",
     "initramfs_refusal",
     "mem_refusal",
+    "needs_refusal",
     "qemu_test_matrix_refusal",
     "qemu_test_refusal",
     "virtio_devices",
@@ -61,11 +62,14 @@ E2E_ASAN_MEM = 704
 # Step 26.14: guest vCPUs. One for every test that does not need more: with one
 # vCPU the kernel's concurrent activity (flusher threads, kswapd, the daemon
 # and the client running at once) cannot land at a different moment in each
-# run. A test whose point is concurrency keeps two: the stress tests
-# (fsstress -p), the cancellation tests (requests in flight while a signal
-# arrives) and the benchmarks (they measure the daemon's threads).
+# run. A test keeps two when two are measurably faster (more than about 15% of
+# its duration, one run of each on the same kind of executor) or when its
+# behaviour may differ on one. A test that needs the two vCPUs to run at the
+# same time (the stress tests' fsstress -p, the flight recorder's per-CPU
+# buffers, the benchmarks that measure the client and the daemon overlapping)
+# says so with needs = ["smp"], which keeps it on this machine's KVM under
+# --config=remote (README.md, "Under --config=remote").
 E2E_CPUS = 1
-CONCURRENT_CPUS = 2
 
 # `size` also sets Bazel's default resource estimate (small assumes about 20
 # MB), which is wrong for a QEMU guest, so each test declares its real needs
@@ -158,6 +162,7 @@ def qemu_test(
         checked_dcfs = False,
         tags = [],
         cpus = E2E_CPUS,
+        needs = [],
         systemd_image = None,
         boots = 1,
         ram_disks = False,
@@ -194,9 +199,13 @@ def qemu_test(
             build configurations (step 17.1: the xfstests shards are
             incompatible with --config=asan and --config=ubsan).
         cpus: the guest's vCPUs (run-qemu.sh --cpus; step 26.14), also the
-            basis of the Bazel `cpu:` tag. Default E2E_CPUS (1); pass
-            CONCURRENT_CPUS for a test whose point is concurrency (stress,
-            cancellation, benchmarks).
+            basis of the Bazel `cpu:` tag. Default E2E_CPUS (1); pass 2 for a
+            test that two make measurably faster or whose behaviour may
+            differ on one.
+        needs: what the test needs of its environment, from NEEDS in
+            refusals.bzl (["smp"]): "smp" says the test needs two vCPUs
+            running at the same time (race tests require KVM), so the macro
+            tags it `no-remote-exec` and `needs-smp` and refuses cpus below 2.
         mem: guest RAM in MiB for the plain build (run-qemu.sh's --mem;
             default E2E_MEM), also the basis of the Bazel resource tag.
         asan_mem: guest RAM in MiB for --config=asan/ubsan builds (default:
@@ -268,6 +277,9 @@ def qemu_test(
     if refusal:
         fail(refusal)
     refusal = cpus_refusal("qemu_test", name, cpus)
+    if refusal:
+        fail(refusal)
+    refusal = needs_refusal("qemu_test", name, needs, cpus)
     if refusal:
         fail(refusal)
     refusal = device_refusal(
@@ -344,12 +356,15 @@ def qemu_test(
     mem_args = mem_args_for(mem, asan_mem)
     resource_tags = ["cpu:%d" % cpus, "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB)]
 
-    # A test of concurrency needs the second vCPU to really run in parallel,
-    # which an executor's TCG does not give (test/qemu/README.md, "Under
-    # --config=remote"): it stays on KVM.
+    # A test that needs two vCPUs running at the same time stays on KVM:
+    # race tests require it (test/qemu/README.md, "Under --config=remote").
+    # The marker tag needs-smp lets //tools:no_remote_exec_budgets_test check
+    # that every test that declares the need carries the other tag.
     concurrency_tags = []
-    if cpus >= CONCURRENT_CPUS and "no-remote-exec" not in tags:
-        concurrency_tags = ["no-remote-exec"]
+    if "smp" in needs:
+        concurrency_tags = ["needs-smp"]
+        if "no-remote-exec" not in tags:
+            concurrency_tags.append("no-remote-exec")
 
     initramfs = initramfs_for(size, plain_dcfs, checked_dcfs)
     if read_attribution:
@@ -419,6 +434,7 @@ def qemu_test_matrix(
         tags = [],
         tags_by_fstype = {},
         cpus = E2E_CPUS,
+        needs = [],
         ram_disks = False,
         read_attribution = False):
     """Declares one qemu_test per backing filesystem in `fstypes`.
@@ -446,6 +462,7 @@ def qemu_test_matrix(
         cmdline: same as qemu_test.
         checked_dcfs: same as qemu_test.
         cpus: same as qemu_test.
+        needs: same as qemu_test.
         tags: same as qemu_test, for every variant.
         tags_by_fstype: more tags for the variant of one file system, keyed
             by its name (e.g. {"btrfs": ["no-remote-exec"]}).
@@ -483,6 +500,7 @@ def qemu_test_matrix(
             checked_dcfs = checked_dcfs,
             tags = tags + tags_by_fstype.get(fstype, []),
             cpus = cpus,
+            needs = needs,
             ram_disks = ram_disks,
             read_attribution = read_attribution and fstype == "ext4",
         )

@@ -98,6 +98,31 @@ def cpus_refusal(macro, name, cpus):
         )
     return None
 
+# The needs a test can declare (the `needs` attribute of qemu_test,
+# qemu_test_matrix and qemu_cc_test). "smp": the test needs two or more vCPUs
+# running at the same time; race tests require KVM, so the macro tags it
+# `no-remote-exec` (and `needs-smp`, which //tools:no_remote_exec_budgets_test
+# reads).
+NEEDS = ["smp"]
+
+def needs_refusal(macro, name, needs, cpus):
+    """Why macro(name, needs = ...) refuses the declared needs, or None."""
+    for need in needs:
+        if need not in NEEDS:
+            return "%s(%s): unknown need %r, the allowed ones are %s" % (
+                macro,
+                name,
+                need,
+                NEEDS,
+            )
+    if "smp" in needs and cpus < 2:
+        return "%s(%s): needs = [\"smp\"] requires cpus >= 2, got %d" % (
+            macro,
+            name,
+            cpus,
+        )
+    return None
+
 def qemu_cc_test_refusal(name, size, timeout):
     """Why qemu_cc_test(name, ...) refuses this call, or None."""
     if size == None or timeout == None:

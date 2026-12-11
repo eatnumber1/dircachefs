@@ -116,7 +116,6 @@
 //test/qemu:caller_capabilities_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:caller_capabilities_test | module_xfs | the modules bundle has xfs
 //test/qemu:caller_capabilities_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:cancel_inventory_test | cpus_faster | goes to 1 CPU: no gain measured
 //test/qemu:cancel_inventory_test | module_dm_delay | the modules bundle has dm_delay
 //test/qemu:cancel_test | cpus_faster | 56.5 s at 1 vs 34.7 s; BOUND_MS
 //test/qemu:cancel_test | kvm | reads the accelerator: test/qemu/guest/cancel.sh reads DCFS_ACCEL
@@ -322,10 +321,7 @@
 //test/qemu:per_open_flags_test_ext4 | module_overlay | the modules bundle has overlay
 //test/qemu:per_open_flags_test_xfs | module_overlay | the modules bundle has overlay
 //test/qemu:per_open_flags_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:pjdfstest_chown_test_btrfs | cpus_faster | goes to 1 CPU: no gain measured
 //test/qemu:pjdfstest_chown_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:pjdfstest_chown_test_ext4 | cpus_faster | goes to 1 CPU: no gain measured
-//test/qemu:pjdfstest_chown_test_xfs | cpus_faster | goes to 1 CPU: no gain measured
 //test/qemu:pjdfstest_chown_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pjdfstest_rename_test_btrfs | cpus_faster | ext4 over its 840 s limit at 1 in one of two runs
 //test/qemu:pjdfstest_rename_test_btrfs | module_btrfs | the modules bundle has btrfs

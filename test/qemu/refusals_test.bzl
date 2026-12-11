@@ -12,6 +12,7 @@ load(
     "device_refusal",
     "initramfs_refusal",
     "mem_refusal",
+    "needs_refusal",
     "qemu_cc_test_refusal",
     "qemu_test_matrix_refusal",
     "qemu_test_refusal",
@@ -322,6 +323,22 @@ def _cpus_impl(ctx):
     )
     return unittest.end(env)
 
+def _needs_impl(ctx):
+    env = unittest.begin(ctx)
+    asserts.equals(env, None, needs_refusal("qemu_test", "q", [], 1))
+    asserts.equals(env, None, needs_refusal("qemu_test", "q", ["smp"], 2))
+    asserts.equals(
+        env,
+        "qemu_cc_test(c): unknown need \"gpu\", the allowed ones are [\"smp\"]",
+        needs_refusal("qemu_cc_test", "c", ["gpu"], 2),
+    )
+    asserts.equals(
+        env,
+        "qemu_test(q): needs = [\"smp\"] requires cpus >= 2, got 1",
+        needs_refusal("qemu_test", "q", ["smp"], 1),
+    )
+    return unittest.end(env)
+
 # unittest.make calls rule(), which only works at the top of a .bzl.
 _accepts_plain_call_test = unittest.make(_accepts_plain_call_impl)
 _accepts_ram_disk_call_test = unittest.make(_accepts_ram_disk_call_impl)
@@ -342,6 +359,7 @@ _matrix_no_disks_test = unittest.make(_matrix_no_disks_impl)
 _matrix_tiers_test = unittest.make(_matrix_tiers_impl)
 _cc_test_tier_test = unittest.make(_cc_test_tier_impl)
 _cpus_test = unittest.make(_cpus_impl)
+_needs_test = unittest.make(_needs_impl)
 _devices_test = unittest.make(_devices_impl)
 _device_limit_test = unittest.make(_device_limit_impl)
 
@@ -365,6 +383,7 @@ _TESTS = {
     "matrix_tiers": _matrix_tiers_test,
     "cc_test_tier": _cc_test_tier_test,
     "cpus": _cpus_test,
+    "needs": _needs_test,
     "devices": _devices_test,
     "device_limit": _device_limit_test,
 }

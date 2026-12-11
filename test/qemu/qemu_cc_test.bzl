@@ -44,6 +44,7 @@ load(
     "//test/qemu:refusals.bzl",
     "cpus_refusal",
     "device_refusal",
+    "needs_refusal",
     "qemu_cc_test_refusal",
     "virtio_devices",
 )
@@ -90,6 +91,7 @@ def qemu_cc_test(
         flight_recorder = None,
         kill_on = None,
         cpus = 1,
+        needs = [],
         rootfs = None,
         **kwargs):
     """Declares a dcfs unit test that boots the QEMU guest to run it.
@@ -156,6 +158,8 @@ def qemu_cc_test(
         cpus: the guest's vCPU count (run-qemu.sh --cpus; the test's
             `cpu:N` tag reserves as many host CPUs). The flight recorder's
             per-CPU page test needs two.
+        needs: same as qemu_test's: "smp" tags the test `no-remote-exec` and
+            `needs-smp` and requires cpus of at least 2.
         rootfs: optional label of an ext4 image (//test/qemu:sqlite_rootfs):
             run-qemu.sh attaches a copy of it as the disk after `disks` and
             names it on the kernel command line as dcfs_rootfs=/dev/vd<letter>
@@ -168,6 +172,9 @@ def qemu_cc_test(
     if refusal:
         fail(refusal)
     refusal = cpus_refusal("qemu_cc_test", name, cpus)
+    if refusal:
+        fail(refusal)
+    refusal = needs_refusal("qemu_cc_test", name, needs, cpus)
     if refusal:
         fail(refusal)
     refusal = device_refusal(
@@ -326,6 +333,11 @@ def qemu_cc_test(
         ]
     cpus_args = ["--cpus", str(cpus)] if cpus > 1 else []
     cpu_tag = "cpu:%d" % cpus
+    smp_tags = []
+    if "smp" in needs:
+        smp_tags = ["needs-smp"]
+        if "no-remote-exec" not in tags:
+            smp_tags.append("no-remote-exec")
     kill_args = []
     if kill_on:
         kill_args = ["--kill-on", kill_on]
@@ -352,7 +364,7 @@ def qemu_cc_test(
             "no-sandbox",
             cpu_tag,
             "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB),
-        ] + tags,
+        ] + smp_tags + tags,
         env = dict(env, DCFS_PRESSURE_PROBE = "$(rootpath //test/qemu:pressure_probe)"),
         size = size,
         timeout = timeout,

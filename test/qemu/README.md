@@ -319,11 +319,18 @@ address, so ASLR changes the iteration order of dcfs's `absl::flat_hash_*`
 members (`DirCacheFS::Destroy` reconciles the written files in that order);
 no test asserts that order.
 
-The tests that keep two vCPUs (`CONCURRENT_CPUS` in `qemu_test.bzl`) are those
-whose point is concurrency or its cost: the stress tests (`fsstress -p`),
-`cancel_test` and `cancel_inventory_test` (requests in flight while a signal
-arrives), pjdfstest, and the benchmarks. A new test gets one unless its script
-needs a second CPU to mean anything.
+A test keeps two vCPUs when two make it measurably faster (more than about
+15% of its duration, one run of each on the same kind of executor, 2026-12-11)
+or when it needs them (`needs = ["smp"]`, below). Measured with
+`--test_env=DCFS_FORCE_CPUS`, one vCPU then two: pjdfstest rest on xfs 437 s
+then 289 s and on btrfs over its 840 s limit then 428 s (chown shards:
+265 to 340 s with either, so they have one; rename ext4 reached its limit with
+one in one of two runs), bench_smoke on xfs
+211 s then 121 s and on ext4 over its 240 s limit then 115 s, xfstests shards
+2/xfs 898 s then 724 s and 5/ext4 600 s then 460 s (all remote, under TCG);
+`cancel_test` 57 s then 35 s on KVM. `cancel_inventory_test` is 53 s then 49 s
+on KVM, so it has one. A new test gets one unless its script needs a second
+CPU to mean anything or two make it faster.
 
 `//test/qemu:quiet_kernel_test` reads the settings back, checks that the
 guest has one vCPU, and that a dirty page stays dirty for 10 s without a
@@ -727,8 +734,19 @@ tag and a comment naming why:
   (`budget_unheld_reason` returns "TCG"): every test with a line in
   `guest/io_budgets.txt` (`//tools:no_remote_exec_budgets_test` fails when
   one lacks the tag);
-- its point is concurrency: `qemu_test` tags every test with two or more
-  vCPUs (`CONCURRENT_CPUS`), since race tests require KVM.
+- it needs two vCPUs running at the same time: race tests require KVM
+  (QEMU's TCG runs vCPUs as threads too, but the interleavings a race test
+  looks for are the hardware's). It declares `needs = ["smp"]` (`qemu_test`,
+  `qemu_test_matrix` and `qemu_cc_test`; `needs_refusal` in `refusals.bzl`
+  refuses any other need, and `smp` with fewer than two `cpus`), and the
+  macro adds `no-remote-exec` and a marker, `needs-smp`;
+  `//tools:no_remote_exec_budgets_test` fails when a `needs-smp` test lacks
+  the tag. The sixteen: `cpus_test`, the three flight tests, the six
+  `stress_short` and `stress_long` tests, the three `stress_random` tests,
+  `bench_full_test`, `bench_readdir_test` and `bench_write_test`.
+
+A test with two vCPUs and no `smp` need runs remotely like any other: two
+vCPUs are for speed, not for parallelism the verdict depends on.
 
 `test_needs.txt` lists what each guest test needs of its machine (smp, kvm,
 held budgets, kprobes, kernel modules, real time, ...); `//tools:test_needs_test`
