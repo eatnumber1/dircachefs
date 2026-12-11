@@ -701,7 +701,7 @@ qemu_cc_test(
 )
 
 # Step 17.2e: a FUSE caller's ids, groups and capabilities, and its user
-# namespace, from /proc (FuseRequest::Caller, CallerHasCapFsetid).
+# namespace, as /proc shows them (backing::ProcDir reads them).
 cc_library(
     name = "proc_status",
     # //test/qemu: kernel_facts_test pins the namespace check's kernel fact.
@@ -710,7 +710,6 @@ cc_library(
     srcs = ["proc_status.cc"],
     deps = [
       ":capability_set",
-      ":proc_file",
       ":status",
       ":syscalls",
       "@absl//absl/status",

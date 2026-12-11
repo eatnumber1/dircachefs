@@ -7,20 +7,16 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
-#include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/capability_set.h"
-#include "dcfs/proc_file.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 
@@ -84,24 +80,6 @@ absl::StatusOr<ProcCredentials> ParseProcStatus(std::string_view status) {
       .cap_effective = *cap_effective};
 }
 
-absl::StatusOr<ProcCredentials> ReadProcCredentials(pid_t tid) {
-  ASSIGN_OR_RETURN(
-      std::string status,
-      ReadProcFile(absl::StrCat("/proc/", tid, "/task/", tid, "/status")));
-  return ParseProcStatus(status);
-}
-
-absl::StatusOr<bool> SharesMyUserNamespace(pid_t tid) {
-  // procfs, off the backing filesystem: stat'ed by path (syscalls.h). A
-  // user namespace is its nsfs inode, which stat(2) of the magic link
-  // reaches.
-  ASSIGN_OR_RETURN(
-      struct stat theirs,
-      syscalls::stat(absl::StrCat("/proc/", tid, "/task/", tid, "/ns/user")));
-  ASSIGN_OR_RETURN(struct stat mine, syscalls::stat("/proc/self/ns/user"));
-  return theirs.st_dev == mine.st_dev && theirs.st_ino == mine.st_ino;
-}
-
 absl::StatusOr<bool> IdMapMaps(std::string_view map_text, uint32_t outer_id) {
   // The columns of an id map line: inside, outside, count.
   constexpr size_t kMapColumns = 3;
@@ -120,19 +98,6 @@ absl::StatusOr<bool> IdMapMaps(std::string_view map_text, uint32_t outer_id) {
     if (outer_id >= first && outer_id < end) return true;
   }
   return false;
-}
-
-absl::StatusOr<bool> TaskMapsUidAndGid(pid_t tid, uid_t uid, gid_t gid) {
-  for (auto [file, id] :
-       {std::pair<std::string_view, uint32_t>("uid_map", uid),
-        std::pair<std::string_view, uint32_t>("gid_map", gid)}) {
-    ASSIGN_OR_RETURN(
-        std::string map,
-        ReadProcFile(absl::StrCat("/proc/", tid, "/task/", tid, "/", file)));
-    ASSIGN_OR_RETURN(bool maps, IdMapMaps(map, id));
-    if (!maps) return false;
-  }
-  return true;
 }
 
 absl::StatusOr<bool> InInitUserNamespace() {

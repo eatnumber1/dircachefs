@@ -3038,10 +3038,13 @@ and nfsd take:
   holds. The flag is the process's one global (russ, 2026-10-11).
 
 Caller identity comes from the FUSE request (`fuse_req_ctx`), and the
-supplementary groups from `/proc/<pid>/task/<pid>/status` for the
-request's pid (`ReadProcCredentials`, `dcfs/proc_status.h`), which any
-process may read: dcfs needs no `CAP_SYS_PTRACE` for them (Docker's
-default capability set has none; `caller_capabilities_test`'s
+supplementary groups from `<pid>/task/<pid>/status` for the
+request's pid, read through the descriptor on `/proc` that the daemon
+opens at startup (`backing::ProcDir::ReadCredentials`, `dcfs/backing.h`;
+never a `/proc/...` path after startup, and `mount.dcfs` refuses to start
+unless `/proc` is procfs), which any process may read: dcfs needs no
+`CAP_SYS_PTRACE` for them (Docker's default capability set has none;
+`caller_capabilities_test`'s
 `ADaemonWithoutCapSysPtraceReadsGroupsButNotCaps` runs a daemon without
 it). Only requests a process makes (the mutations above) read them; the
 kernel's own requests (`FORGET`, `BATCH_FORGET`, `INTERRUPT`) carry no
@@ -3067,7 +3070,7 @@ init-namespace question (`FuseRequest::CallerHasCapFsetid`) its
 `/proc/<pid>/ns/user` is dcfs's; for the namespaced one
 (`FuseRequest::CallerHasNamespacedCapFsetidOver`) it is not dcfs's, and
 its `uid_map` and `gid_map` map the file's owner and group
-(`TaskMapsUidAndGid`: the kernel's
+(`backing::ProcDir::MapsUidAndGid`: the kernel's
 kernel/capability.c:capable_wrt_inode_uidgid (Linux v7.3-rc7)). The
 kernel's question is
 `capable(CAP_FSETID)` in the init user namespace
