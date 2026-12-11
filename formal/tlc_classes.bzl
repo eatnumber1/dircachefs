@@ -25,14 +25,16 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "crash_metaprefix_test": "default",  # 335,050
     "ident_btime_drop_test": "default",  # 183,493
     "ident_btime_test": "small",  # 69,511
+    "ident_files_subvols_test": "default",  # 1,074,402
+    "ident_mounts_test": "small",  # 60,785
     "ident_net_root_btime_drop_test": "small",  # 2,377
     "ident_net_root_btime_test": "small",  # 1,123
     "ident_net_test": "small",  # 63,030
     "ident_oob_test": "small",  # 69,511
     "ident_power_test": "default",  # 389,565
-    "ident_stubs_bad_time_test": "default",  # 163,691
-    "ident_stubs_btime_drop_test": "default",  # 226,283
-    "ident_stubs_test": "default",  # 1,362,097
+    "ident_subvol_redrawn_test": "default",  # 155,725
+    "ident_subvol_rollback_test": "small",  # 640
+    "ident_subvols_test": "small",  # 15,756
     "ident_target_net_test": "small",  # 9,945
     "ident_target_test": "default",  # 255,351
     "ident_test": "small",  # 14,361
@@ -82,6 +84,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_ident_btime_unmasked_match_test": "small",  # 8
     "known_bug_ident_btime_unmasked_verify_test": "small",  # 56
     "known_bug_ident_btime_zero_unknown_test": "small",  # 87
+    "known_bug_ident_files_subvols_wrap_test": "small",  # 57
     "known_bug_ident_generation_from_counter_test": "small",  # 2,248
     "known_bug_ident_net_forget_on_error_test": "small",  # 990
     "known_bug_ident_net_no_source_check_test": "small",  # 605
@@ -89,6 +92,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_ident_probe_by_name_gen_first_test": "small",  # 311
     "known_bug_ident_probe_by_name_handle_first_test": "small",  # 494
     "known_bug_ident_record_child_raw_test": "small",  # 31
+    "known_bug_ident_recursive_clone_test": "small",  # 5
     "known_bug_ident_refresh_overwrite_test": "small",  # 39
     "known_bug_ident_refresh_root_overwrite_test": "small",  # 9
     "known_bug_ident_refresh_root_unmasked_test": "small",  # 9
@@ -98,12 +102,13 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_ident_root_overwrite_test": "small",  # 1,963
     "known_bug_ident_root_unmasked_test": "small",  # 18
     "known_bug_ident_rowid_from_max_test": "small",  # 123
+    "known_bug_ident_shared_propagation_test": "small",  # 37
     "known_bug_ident_skip_identity_statx_test": "small",  # 215
-    "known_bug_ident_stub_generation_reused_test": "small",  # 303
-    "known_bug_ident_stub_kept_test": "small",  # 361
-    "known_bug_ident_stub_time_epoch_test": "small",  # 9
-    "known_bug_ident_stub_unknown_as_zero_test": "small",  # 2
-    "known_bug_ident_stub_unmasked_test": "small",  # 3
+    "known_bug_ident_source_not_held_test": "small",  # 36
+    "known_bug_ident_subvol_no_tree_limit_test": "small",  # 9
+    "known_bug_ident_subvol_otransid_rollback_test": "small",  # 227
+    "known_bug_ident_subvol_shared_nodeid_test": "small",  # 5
+    "known_bug_ident_subvol_zero_uuid_hash_test": "small",  # 34
     "known_bug_ident_trace_zero_unknown_test": "small",  # 6
     "known_bug_ident_unknown_as_zero_test": "small",  # 27
     "known_bug_interrupt_after_syscall_reduced_test": "small",  # 81,446
@@ -183,7 +188,10 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "limitation_ident_net_volatile_handles_test": "small",  # 658
     "limitation_ident_no_generations_test": "small",  # 3,332
     "limitation_ident_power_loss_test": "small",  # 1,030
-    "limitation_ident_stub_time_kept_test": "small",  # 231
+    "limitation_ident_subvol_generation_collision_test": "small",  # 34
+    "limitation_ident_subvol_tree_reuse_while_up_test": "small",  # 17
+    "limitation_ident_subvol_uuid_redrawn_test": "small",  # 10
+    "limitation_ident_subvol_zero_uuid_otransid_test": "small",  # 34
     "limitation_ident_target_net_wipe_test": "small",  # 432
     "limitation_ident_target_out_of_band_test": "small",  # 236
     "limitation_ident_target_uncached_nodeid_test": "small",  # 437

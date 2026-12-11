@@ -167,7 +167,9 @@ new stub gets the epoch, dcfs warns once at each refusal it records, and the
 stub's reply carries the row's times with the normal timeout, with no second
 statx (`dcfs/metadata_cache.cc:SetRefused`). A stub so kept can hold the times
 of the filesystem mounted at its name before another was mounted there; the
-ruling accepts that (`formal/limitations/ident_stub_time_kept.cfg`).
+ruling accepts that. The model's case of it went with the model's stubs
+(row F1346 step (a); russ, 2026-12-10, "I want to get rid of the boundary
+stubs."); the code's goes in that row's step (c).
 
 The same observer counts what operations cost (step 26.4b,
 `dcfs/testonly/cost_counter.h`): SQLite statement steps and outermost

@@ -1026,23 +1026,24 @@ served, and dcfs starts without refusing.
     tools behave as on the backing. Written when 23.13 lands and its
     acceptance test passes.
 
-**The model.** `formal/ident.tla` and `formal/lifetime.tla` already have
-boundaries (`Boundaries`, `StubIds`, `Refuse`, `StubGone`; `MC_ident_stubs`
-and `MC_lifetime_stubs` start with a filesystem mounted at each name and
-mount and unmount behind dcfs's back), so a boundary present at the first
-start is inside the model; the new part is the start-time step. Add it to
-both (a restart action that records a present name unknown when a mount now
-covers it, before serving) and a property that no name covered by a mount
-at start is served as its old contents; `known_bugs/` gets the variant
-without the step (warm cache served stale) whose test expects the
-counterexample. A bind mount on a stub relies on one thing more: the stub's nodeid and
+**The model.** `formal/ident.tla` has no boundaries any more: row F1346
+step (a) replaced its stubs with a subvolume's derived identity and a
+private clone of SOURCE's mount. Only `formal/lifetime.tla` keeps
+boundaries (`MC_lifetime_stubs` starts with a filesystem mounted at each
+name and mounts and unmounts behind dcfs's back), until row F1346 step (c)
+drops the stubs from the code, so a boundary present at the first start is
+inside that model; the new part is the start-time step. Add it there (a
+restart action that records a present name unknown when a mount now covers
+it, before serving) and a property that no name covered by a mount at start
+is served as its old contents; `known_bugs/` gets the variant without the
+step (warm cache served stale) whose test expects the counterexample. A
+bind mount on a stub relies on one thing more: the stub's nodeid and
 generation do not change while its name stays a boundary (design.md,
-"Boundary stubs": a name refused again keeps its stub). The model mints a
-generation for each new stub (`BugStubGenFixed` is the variant that does
-not); the step checks that `MC_ident_stubs` and `MC_lifetime_stubs` state
-the stability as an invariant (a boundary name's stub row never changes
-identity, a refusal forgotten and refused again included), and adds it
-with a known-bug variant if they do not. `dcfs.tla`'s write-through model has no refused state and
+"Boundary stubs": a name refused again keeps its stub). The step checks
+that `MC_lifetime_stubs` states the stability as an invariant (a boundary
+name's stub row never changes identity, a refusal forgotten and refused
+again included), and adds it with a known-bug variant if it does not.
+`dcfs.tla`'s write-through model has no refused state and
 is untouched; its trace validation is unaffected (the reconcile is a
 database-only unknown, not a backing mutation). If the model shows the
 reconcile can interact with the dirty set or recovery (it runs after

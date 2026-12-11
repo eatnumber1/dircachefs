@@ -35,8 +35,7 @@ escalates to Main.
 1. Phase 14's closure, reconciled (slice I1): which of 14.1-14.5 are built,
    with the commit or test that shows it, and the README and phase file
    made to agree.
-2. F486 (the `MC_ident_stubs` state count; take the row over from
-   Liskov), then 14.9 and 14.11.
+2. 14.9 and 14.11.
 3. 23.13a-c (stubs for submounts and subvolumes) before M3; 15.3, 15.4.
 4. Later: F323 (dcfs on overlayfs), research first; 13.5 waits on its
    kernel patch; 16 and 14.10b are M4.

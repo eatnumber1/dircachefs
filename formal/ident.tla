@@ -48,6 +48,21 @@
 (* handles (VolatileHandles); under Phase 14 an NFS client cannot open a  *)
 (* nodeid without a row by its number (OpenByIno = FALSE).                *)
 (*                                                                         *)
+(* A btrfs subvolume below the backing (row F1346, the design russ        *)
+(* approved on 2026-12-02, its generation as he chose on 2026-12-04) is   *)
+(* served with an identity derived from it and stored nowhere: nodeid     *)
+(* SubBase (2^63) plus its tree id, generation 32 bits of a hash of its   *)
+(* uuid, or for an all-zero uuid the low 32 bits of its otransid (GenOf,  *)
+(* SubGen; dcfs makes 0 another value; only if btrfs-progs can write such *)
+(* a root item, which row F1346 step (b)(v) decides, and the model takes  *)
+(* the case where it can), and a tree id at or above SubBase              *)
+(* refused with ENOTSUP. dcfs reads the backing through a                 *)
+(* private, non-recursive clone of its mount, so no filesystem mounted    *)
+(* below the backing appears (cview), and a directory another filesystem  *)
+(* covers is served as itself. SubvolBugs puts back the alternatives the  *)
+(* design rejects. The kernel is cited at Linux v6.18, the release tag    *)
+(* (read with git show v6.18:PATH), throughout.                           *)
+(*                                                                         *)
 (* Invariants (the PROPERTIES section): no two references the kernel or   *)
 (* an NFS client holds with one (nodeid, generation) stand for different  *)
 (* objects (OneHandleOneObject); a nodeid the kernel holds, and a handle  *)
@@ -57,17 +72,22 @@
 (* that is gone is not (GoneIsStale); a row whose object is gone resolves *)
 (* to ESTALE at every entry point, and no probe of another object takes   *)
 (* it over (ReuseDetected); dcfs never makes the kernel mark an inode bad *)
-(* (NoBadInode).                                                           *)
+(* (NoBadInode); a subvolume's handle survives a wipe and a power loss     *)
+(* (SubvolServedWhileLive); dcfs never serves a mount below the backing   *)
+(* (NoMountServed); no nodeid stands for both a file and a subvolume      *)
+(* (NodeidKindsDisjoint); SOURCE's own mount stays busy while dcfs runs    *)
+(* (SourceBusyWhileServing).                                               *)
 (*                                                                         *)
 (* Abstractions:                                                           *)
-(*  - One directory, names Names; objects Objs, each with a fixed inode   *)
-(*    number (InoOf: two objects with one number are a recycling) and a   *)
-(*    generation and birth time unique to it (GenOf). What dcfs can see   *)
-(*    of them is Evidence: the generation in the handle (ext4, xfs,       *)
-(*    btrfs), FS_IOC_GETVERSION (regular files and directories on those),  *)
-(*    the birth time. 0 is "unknown"; ZeroBt is the code's known 0 (the   *)
-(*    epoch). A probe may report a birth time omitted or poisoned          *)
-(*    (BtimeMayDrop: STATX_BTIME clear, with or without a dummy).          *)
+(*  - One directory, names Names; objects Objs. Each file has a fixed     *)
+(*    inode number (InoOf: two files of one backing with one number are a *)
+(*    recycling) and a generation and birth time no other file on its     *)
+(*    backing has (GenOf); a subvolume's identity is below. What dcfs can *)
+(*    see of an object is Evidence: the generation in the handle (ext4,   *)
+(*    xfs, btrfs), FS_IOC_GETVERSION (regular files and directories on    *)
+(*    those), the birth time. 0 is "unknown"; ZeroBt is the code's known  *)
+(*    0 (the epoch). A probe may report a birth time omitted or poisoned  *)
+(*    (BtimeMayDrop: STATX_BTIME clear, with or without a dummy).         *)
 (*  - Random generations are fresh: a draw never repeats an earlier one   *)
 (*    (the design's 2^-32 per reissued nodeid is taken as zero).          *)
 (*  - Each request is one step. A probe is one step too: the code reads   *)
@@ -82,24 +102,44 @@
 (*    object unlinked through dcfs until the kernel evicts the nodeid.    *)
 (*  - A power loss rolls the database back to its last durable commit (a  *)
 (*    phase 1, a durable point or checkpoint, the start: Persist); the    *)
-(*    filesystem keeps what it did (dcfs.tla's crash states cover the     *)
-(*    rest). A cache wipe happens while dcfs is stopped.                  *)
+(*    filesystem keeps what it did but subvolume creates btrfs had not    *)
+(*    committed (fsNew), which it may take back (dcfs.tla's crash states  *)
+(*    cover the rest). A cache wipe happens while dcfs is stopped.        *)
 (*  - The root (nodeid 1, generation 0) is modelled only by its birth    *)
 (*    time (rootBt), which the start compares with the root row's.         *)
+(*  - A subvolume is one object with a tree id and a generation; only its *)
+(*    identity is modelled. Its tree id is not handed out again while     *)
+(*    dcfs's clone keeps the btrfs superblock open (treeSeen; Unassume    *)
+(*    takes that back). Its generation is GenOf (for an all-zero uuid,    *)
+(*    ZeroUuid, the low 32 bits of its otransid), and RedrawGen once a    *)
+(*    start draws again the uuid of a root item an older kernel wrote     *)
+(*    (OldRootItems, redrawn). README.md, "The identity model", gives the *)
+(*    kernel's side, the rulings and the assumptions.                     *)
+(*  - A mount is the root of another filesystem, at a name: mnt is the   *)
+(*    host's, cview what dcfs's clone shows (nothing, in the design).     *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
-    Objs,          \* backing objects (files and directories, and Boundaries)
+    Objs,          \* backing objects (files and directories, and Subvols)
     Names,         \* the names of the directory
     InitBName,     \* the object at each name at the start (or None)
     InoOf,         \* each object's inode number
-    GenOf,         \* each object's generation (and birth time): unique
-    Boundaries,    \* objects that are another filesystem's root (refused)
-    Evidence,      \* what identifies an object besides its inode number:
+    GenOf,         \* each object's generation (and birth time): no other
+                   \* file on the same backing has it; a subvolume's is
+                   \* its derived one
+    Subvols,       \* objects that are btrfs subvolumes (row F1346)
+    TreeOf,        \* each subvolume's tree id
+    ZeroUuid,      \* subvolumes whose root item holds an all-zero uuid:
+                   \* GenOf is the low 32 bits of their otransid
+    OldRootItems,  \* subvolumes whose root item an older kernel wrote: a
+                   \* uuid drawn at each open of the superblock
+    SubBase,       \* 2^63: a subvolume's nodeid is SubBase + its tree id
+    MountRoots,    \* roots of other filesystems the host may mount at a name
+    InitMnt,       \* the host's mount at each name at the start (or None)
+    Evidence,     \* what identifies an object besides its inode number:
                    \* a subset of {"handle_gen", "getversion", "btime"}
     MaxRowId,      \* rows' nodeids are 1..MaxRowId (today)
-    StubIds,       \* boundary stubs' nodeids
     MaxMints,      \* bound on random generations drawn
     MaxHandles,    \* bound on the NFS client's handles
     MaxCrashes,    \* bound on daemon crashes
@@ -126,7 +166,19 @@ CONSTANTS
     \* Bugs, each put back by one constant (known_bugs/ident_*):
     BugSkipVerify,     \* no identity statx after open_by_handle_at
     BugGenFromId,      \* a row's generation follows from its id (a counter)
-    BugStubGenFixed,   \* a stub's generation is not drawn afresh
+    SubvolBugs,        \* row F1346's rejected alternatives, by name:
+                       \* "shared_nodeid" (one nodeid for every subvolume),
+                       \* "no_tree_limit" (no ENOTSUP: the sum wraps),
+                       \* "recursive_clone" (AT_RECURSIVE),
+                       \* "shared_propagation" (no mount_setattr),
+                       \* "zero_uuid_hash" (the hash of an all-zero uuid),
+                       \* "otransid_generation" (the otransid's low 32
+                       \* bits as every subvolume's generation, the design
+                       \* of 2026-12-02 before russ's ruling of 2026-12-04),
+                       \* "no_source_hold" (a start takes no descriptor
+                       \* on SOURCE's own mount, only its clone)
+    Unassume,          \* assumptions taken back, by name:
+                       \* "tree_reuse_while_up" (treeSeen)
     BugRowIdFromMax,   \* a row's id is MAX(id) + 1, not AUTOINCREMENT
     BugNoSourceCheck,  \* the start does not compare the backing's identity
     BugForgetOnError,  \* a row goes on any error from the backing, not only
@@ -148,17 +200,58 @@ Estale == "estale"
 \* or waits until it ends (hard mount); either way it reaches no object.
 Eio == "eio"
 
-Files == Objs \ Boundaries
+Files == Objs \ Subvols
 \* The objects only the other backing has (Swap brings them).
 SwapObjs == {SwapBName[n] : n \in Names} \ {None}
 RowIds == 1..MaxRowId
 Inos == {InoOf[o] : o \in Files}
 \* The nodeids of files and directories: row ids, or (Phase 14) inode numbers.
 Ids == IF Target THEN Inos ELSE RowIds
-AllIds == Ids \cup StubIds
+
+\* A subvolume dcfs serves (a tree id at or above SubBase is refused with
+\* ENOTSUP), and its nodeid: SubBase + tree id, which no_tree_limit lets
+\* wrap past 2^64, and shared_nodeid makes SubBase for every one.
+Servable(s) == TreeOf[s] < SubBase \/ "no_tree_limit" \in SubvolBugs
+SubId(s) ==
+    IF "shared_nodeid" \in SubvolBugs THEN SubBase
+    ELSE (SubBase + TreeOf[s]) % (2 * SubBase)
+SubIds == {SubId(s) : s \in {x \in Subvols : Servable(x)}}
+AllIds == Ids \cup SubIds
+
+\* Row ids and Phase 14's inode numbers are below 2^63 (an int64 row id; an
+\* inode number of ext4 or xfs), so only a subvolume's nodeid is above.
+\* btrfs's are not bounded so: its objectids run from 256 up to 2^64 - 256
+\* (BTRFS_FIRST_FREE_OBJECTID, BTRFS_LAST_FREE_OBJECTID,
+\* include/uapi/linux/btrfs_tree.h, Linux v6.18), and only dcfs's refusal
+\* of an inode number at or above 2^63 (RefuseReservedIno in
+\* dcfs/backing.cc) keeps them below. No configuration combines Target with
+\* Subvols; one that does must model that refusal, and show that a
+\* refused file is never replied, before this holds for it.
+ASSUME \A r \in Ids : r < SubBase
+\* dcfs's derived generation is never 0 (the design's rule; the model
+\* also uses 0 for "no answer").
+ASSUME \A s \in Subvols : GenOf[s] # 0
+\* A root item the kernel's reset read (OldRootItems) has a random uuid,
+\* never an all-zero one; the kernel writes a uuid into every root item it
+\* makes, so only the subvolumes at the start can be old.
+ASSUME /\ ZeroUuid \subseteq Subvols /\ OldRootItems \subseteq Subvols
+       /\ ZeroUuid \cap OldRootItems = {}
+       /\ \A s \in OldRootItems : \E n \in Names : InitBName[n] = s
 
 Max(S) == CHOOSE x \in S : \A y \in S : y <= x
-Min(S) == CHOOSE x \in S : \A y \in S : x <= y
+
+\* A subvolume's derived generation (row F1346; russ, 2026-12-04): 32 bits
+\* of a hash of its uuid, GenOf; for an all-zero uuid (ZeroUuid) the low 32
+\* bits of its otransid, GenOf too, if btrfs-progs can write such a root item
+\* (row F1346 step (b)(v) decides; the model takes the case where it can),
+\* where zero_uuid_hash gives every such subvolume the one hash of the
+\* zeros (ZeroHash); once its uuid is drawn again (redrawn, after the
+\* variables) the hash of the new one, above every GenOf (RedrawGen): no
+\* subvolume of its tree id had it before (two redrawn ones with one GenOf
+\* share it).
+MaxGen == Max({GenOf[o] : o \in Objs})
+RedrawGen(s) == MaxGen + GenOf[s]
+ZeroHash == 2 * MaxGen + 1
 
 -----------------------------------------------------------------------------
 (* What dcfs can see of an object (backing::ProbeObject): its inode number *)
@@ -203,26 +296,17 @@ TracedKnown(v) ==
 BtOutcome(kx, ky, x, y) ==
     IF ~kx \/ ~ky THEN "unknown" ELSE IF x = y THEN "same" ELSE "other"
 
-\* A row (inodes, or stubs): `obj` is the object it was made for (or, for a
-\* stub, its name: a stub stands for the refused name), and `bobj` the
-\* boundary a stub was last refused for, checking only. `tm` is the
-\* boundary whose access, modification and change times a stub holds, or
-\* Epoch, and `tmEver` whether it has held a boundary's (both checking
-\* only, and stubs only: an inode row's times are not modeled).
-Epoch == "epoch"
-NoRow == [ex |-> FALSE, stub |-> FALSE, obj |-> None, ino |-> 0, hino |-> 0,
-          hgen |-> 0, hep |-> 0, gen |-> 0, bt |-> 0, fgen |-> 0,
-          name |-> None, bobj |-> None, tm |-> None, tmEver |-> FALSE]
+\* A row (inodes): `obj` is the object it was made for (checking only). A
+\* subvolume has none.
+NoRow == [ex |-> FALSE, obj |-> None, ino |-> 0, hino |-> 0, hgen |-> 0,
+          hep |-> 0, gen |-> 0, bt |-> 0, fgen |-> 0]
 FileRow(x, i, g) ==
-    [ex |-> TRUE, stub |-> FALSE, obj |-> x, ino |-> i.ino, hino |-> i.hino,
+    [ex |-> TRUE, obj |-> x, ino |-> i.ino, hino |-> i.hino,
      hgen |-> i.hgen, hep |-> i.hep, gen |-> i.gen,
-     bt |-> Written(0, i, "upsert_raw" \in BtimeBugs, TRUE), fgen |-> g,
-     name |-> None, bobj |-> None, tm |-> None, tmEver |-> FALSE]
-StubRow(n, g) == [NoRow EXCEPT !.ex = TRUE, !.stub = TRUE, !.obj = n,
-                               !.fgen = g, !.name = n]
+     bt |-> Written(0, i, "upsert_raw" \in BtimeBugs, TRUE), fgen |-> g]
 
-\* A kernel inode: the generation it was made with, and the object (or
-\* refused name) of the reply that made it (checking only).
+\* A kernel inode: the generation it was made with, and the object of the
+\* reply that made it (checking only).
 NoK == [held |-> FALSE, gen |-> 0, obj |-> None]
 
 \* Two values of one field agree unless both are known and differ.
@@ -246,11 +330,10 @@ UpsertMatch(row, i) ==
 VARIABLES
     bName,     \* the backing directory: the object at each name, or None
     bState,    \* each object: "unborn", "alive" or "dead" (freed)
-    rows,      \* rows[r]: nodeid r's row (inodes or stubs), or NoRow
+    rows,      \* rows[r]: nodeid r's row, or NoRow
     nextId,    \* the next row id (AUTOINCREMENT)
-    stubHigh,  \* the highest stub nodeid handed out (last_stub_id), or 0
     dirty,     \* the dirty set: rows mutated since the last sync point
-    dur,       \* the last durable commit: [rows, nextId, stubHigh, dirty]
+    dur,       \* the last durable commit: [rows, nextId, dirty]
     rec,       \* rec[r]: the object a removed record answers for, or None
     kin,       \* kin[r]: the kernel's inode for nodeid r (this mount), or NoK
     nfs,       \* the NFS client's handles: [id, gen, obj]
@@ -271,15 +354,31 @@ VARIABLES
     rootBt,    \* the backing root's birth time (0 without "btime")
     dbRootBt,  \* the root row's
     dbRootOf,  \* the rootBt dbRootBt was last written from (checking only)
-    cmpSplit   \* a listing's compare differed from BtAgree (history)
+    cmpSplit,  \* a listing's compare differed from BtAgree (history)
+    \* Subvolumes and mounts (row F1346):
+    mnt,       \* the host's mount at each name, or None
+    cview,     \* the mount dcfs's clone shows at each name, or None
+    treeSeen,  \* the tree ids live at the start or handed out since: btrfs
+               \* hands none of them out while its superblock stays open
+    redrawn,   \* the OldRootItems whose uuid an open of the superblock drew
+               \* again since the start
+    mntServed, \* dcfs served a mount below the backing (history)
+    srcMounted, \* SOURCE's own mount, in the caller's mount namespace, is
+               \* there
+    srcHeld,   \* dcfs holds a descriptor on it (russ, 2026-12-10)
+    \* A power loss of the backing (row F1416):
+    fsNew,     \* the subvolumes made behind dcfs's back since the last
+               \* power loss: btrfs may not have committed their create
+    rolled     \* the subvolumes a power loss took back (history)
 
-dbVars == <<rows, nextId, stubHigh, dirty>>
 countVars == <<crashes, powers, wipes>>
 netVars == <<sid, dbSid, srv, hep, swaps, outages>>
 rootVars == <<rootBt, dbRootBt, dbRootOf>>
-vars == <<bName, bState, rows, nextId, stubHigh, dirty, dur, rec, kin, nfs,
-          mints, probe, run, clean, countVars, badMade, netVars, rootVars,
-          cmpSplit>>
+mntVars == <<mnt, cview, treeSeen, mntServed, redrawn, srcMounted>>
+fsVars == <<fsNew, rolled>>
+vars == <<bName, bState, rows, nextId, dirty, dur, rec, kin, nfs, mints,
+          probe, run, clean, countVars, badMade, netVars, rootVars, cmpSplit,
+          mntVars, fsVars, srcHeld>>
 
 \* What a probe of o that reports everything sees: `bt` is the birth time
 \* the code decides it knows, `raw` the statx field (a dummy when
@@ -309,24 +408,42 @@ RootSeen ==
 NoProbe == [n |-> None, st |-> None, ino |-> 0, bt |-> 0, raw |-> 0,
             hino |-> 0, hgen |-> 0, hep |-> 0, gen |-> 0, step |-> 0]
 
-Durable == [rows |-> rows, nextId |-> nextId, stubHigh |-> stubHigh,
-            dirty |-> dirty]
+Durable == [rows |-> rows, nextId |-> nextId, dirty |-> dirty]
 
-RowType == [ex : BOOLEAN, stub : BOOLEAN, obj : Objs \cup Names \cup {None},
-            ino : Nat, hino : Nat, hgen : Nat, hep : Nat, gen : Nat, bt : Nat,
-            fgen : Nat, name : Names \cup {None}, bobj : Objs \cup {None},
-            tm : Objs \cup {None, Epoch}, tmEver : BOOLEAN]
+RowType == [ex : BOOLEAN, obj : Files \cup {None}, ino : Nat, hino : Nat,
+            hgen : Nat, hep : Nat, gen : Nat, bt : Nat, fgen : Nat]
+
+NoMounts == [n \in Names |-> None]
+\* The clone dcfs reads the backing through, made at its start: none of
+\* the host's mounts below (OPEN_TREE_CLONE without AT_RECURSIVE), or with
+\* recursive_clone all of them.
+Clone(m) == IF "recursive_clone" \in SubvolBugs THEN m ELSE NoMounts
+\* The tree ids of the live subvolumes: what btrfs knows at the open of
+\* its superblock (fs/btrfs/disk-io.c:btrfs_init_root_free_objectid, Linux
+\* v6.18, starts past the highest).
+LiveTrees == {TreeOf[s] : s \in {x \in Subvols : bState[x] = "alive"}}
+\* The subvolumes a power loss took back on s's tree id. With the otransid
+\* as the generation (otransid_generation), the transaction counter rolls
+\* back with the create, so s, made on that tree id after the power loss,
+\* can get the otransid one of them had: the model takes that worst case.
+RolledOnTree(s) == {t \in rolled : TreeOf[t] = TreeOf[s] /\ t # s}
+\* A subvolume's generation, as dcfs derives it now.
+SubGen(s) ==
+    IF s \in redrawn THEN RedrawGen(s)
+    ELSE IF s \in ZeroUuid /\ "zero_uuid_hash" \in SubvolBugs THEN ZeroHash
+    ELSE IF "otransid_generation" \in SubvolBugs /\ RolledOnTree(s) # {}
+    THEN GenOf[CHOOSE t \in RolledOnTree(s) : TRUE]
+    ELSE GenOf[s]
 
 TypeOK ==
     /\ bName \in [Names -> Objs \cup {None}]
     /\ bState \in [Objs -> {"unborn", "alive", "dead"}]
-    /\ rows \in [AllIds -> RowType]
-    /\ nextId \in Nat /\ stubHigh \in StubIds \cup {0}
+    /\ rows \in [Ids -> RowType]
+    /\ nextId \in Nat
     /\ dirty \subseteq Ids
     /\ rec \in [Ids -> Files \cup {None}]
-    /\ kin \in [AllIds -> [held : BOOLEAN, gen : Nat,
-                           obj : Objs \cup Names \cup {None}]]
-    /\ nfs \subseteq [id : AllIds, gen : Nat, obj : Objs \cup Names]
+    /\ kin \in [AllIds -> [held : BOOLEAN, gen : Nat, obj : Objs \cup {None}]]
+    /\ nfs \subseteq [id : AllIds, gen : Nat, obj : Objs]
     /\ mints \in 0..MaxMints
     /\ run \in {"up", "down"} /\ clean \in BOOLEAN
     /\ badMade \in BOOLEAN
@@ -335,6 +452,13 @@ TypeOK ==
     /\ swaps \in 0..MaxSwaps /\ outages \in 0..MaxOutages
     /\ rootBt \in Nat /\ dbRootBt \in Nat /\ dbRootOf \in Nat
     /\ cmpSplit \in BOOLEAN
+    /\ mnt \in [Names -> MountRoots \cup {None}]
+    /\ cview \in [Names -> MountRoots \cup {None}]
+    /\ treeSeen \subseteq {TreeOf[s] : s \in Subvols}
+    /\ mntServed \in BOOLEAN
+    /\ redrawn \subseteq OldRootItems
+    /\ srcMounted \in BOOLEAN /\ srcHeld \in BOOLEAN
+    /\ fsNew \subseteq Subvols /\ rolled \subseteq Subvols
 
 Up == run = "up"
 \* The server answers (no outage).
@@ -361,16 +485,24 @@ ByIno(i) ==
     LET c == {x \in Files : bState[x] = "alive" /\ InoOf[x] = i}
     IN IF c = {} \/ ~OpenByIno THEN None ELSE CHOOSE x \in c : TRUE
 
+\* The live subvolumes dcfs serves at nodeid r (one, but for
+\* shared_nodeid): found by tree id, nothing stored.
+SubAt(r) == {s \in Subvols : bState[s] = "alive" /\ Servable(s) /\ SubId(s) = r}
+
 \* What a request on nodeid r that reaches the backing filesystem resolves
 \* to (OpenNode: open_by_handle_at, then VerifyBackingIdentity): the removed
 \* record's object, the row's object if its handle reaches one that
-\* matches the row, a stub's name (answered from its row), or ESTALE; EIO,
-\* or with TransientEstale ESTALE, while the server is out (nothing
-\* reached). Phase 14, without a row: the inode found by number (its plan:
-\* "any request for an uncached nodeid resolves through 14.2").
+\* matches the row, or ESTALE; EIO, or with TransientEstale ESTALE, while
+\* the server is out (nothing reached). Phase 14, without a row: the inode
+\* found by number (its plan: "any request for an uncached nodeid resolves
+\* through 14.2"). A subvolume's nodeid: the live subvolume with its tree
+\* id, or ESTALE.
 Resolve(r) ==
-    IF r \in Ids /\ rec[r] # None THEN rec[r]
-    ELSE IF rows[r].ex /\ rows[r].stub THEN rows[r].obj
+    IF r \notin Ids
+    THEN IF ~Answering THEN IF TransientEstale THEN Estale ELSE Eio
+         ELSE IF SubAt(r) = {} THEN Estale
+         ELSE CHOOSE s \in SubAt(r) : TRUE
+    ELSE IF rec[r] # None THEN rec[r]
     ELSE IF ~rows[r].ex /\ ~(Target /\ OpenByIno /\ r \in Inos) THEN Estale
     ELSE IF ~Answering THEN IF TransientEstale THEN Estale ELSE Eio
     ELSE IF ~rows[r].ex THEN IF ByIno(r) # None THEN ByIno(r) ELSE Estale
@@ -385,9 +517,13 @@ NotServed == IF Answering THEN {Estale} ELSE {Estale, Eio}
 
 \* The generation of dcfs's reply to LOOKUP(r, "."), or 0 for ESTALE
 \* (RequireAttr: no row). From the row (EntryFor); Phase 14, without a
-\* row: the generation of the inode found by number.
+\* row: the generation of the inode found by number; a subvolume's
+\* nodeid: the live subvolume's derived generation.
 DotAnswer(r) ==
-    IF rows[r].ex THEN rows[r].fgen
+    IF r \notin Ids
+    THEN IF Answering /\ SubAt(r) # {}
+         THEN SubGen(CHOOSE s \in SubAt(r) : TRUE) ELSE 0
+    ELSE IF rows[r].ex THEN rows[r].fgen
     ELSE IF Target /\ r \in Inos /\ Answering /\ ByIno(r) # None
          THEN HGen(ByIno(r))
     ELSE 0
@@ -398,9 +534,12 @@ Accepts(h) ==
     \/ kin[h.id].held /\ kin[h.id].gen = h.gen
     \/ DotAnswer(h.id) = h.gen
 
-\* An object (or a stub's name) still exists: alive, or a boundary at that
-\* name.
-Live(x) == IF x \in Names THEN bName[x] \in Boundaries ELSE bState[x] = "alive"
+\* An object still exists.
+Live(x) == bState[x] = "alive"
+
+\* A name as dcfs's clone shows it: the host's mount there is not in it
+\* (cview), so the directory it covers is served as itself.
+Shown(n) == cview[n] = None
 
 -----------------------------------------------------------------------------
 (* Steps shared by the actions.                                            *)
@@ -421,12 +560,7 @@ Freed(bs) ==
                     /\ ~(\E r \in Ids : rec'[r] = o)
                  THEN "dead" ELSE bs[o]]
 
-\* The stub rows of name n (stubs is keyed by its parent and name).
-StubOf(rs, n) == {s \in StubIds : rs[s].ex /\ rs[s].stub /\ rs[s].name = n}
-WithoutStubOf(rs, n) ==
-    [i \in AllIds |-> IF i \in StubOf(rs, n) THEN NoRow ELSE rs[i]]
-
-FileRowIds(rs) == {r \in Ids : rs[r].ex /\ ~rs[r].stub}
+FileRowIds(rs) == {r \in Ids : rs[r].ex}
 
 \* cache::UpsertInode over rows rs, for an object seen as i (ghost x):
 \* [rows, nextId, mints, id], and ok FALSE if a bound stops it.
@@ -440,7 +574,7 @@ Upsert(rs, i, x) ==
                nextId |-> nextId, mints |-> mints, id |-> r]
     ELSE LET m == {r \in FileRowIds(rs) : UpsertMatch(rs[r], i)}
              stale == {r \in FileRowIds(rs) : rs[r].ino = i.ino} \ m
-             kept == [k \in AllIds |-> IF k \in stale THEN NoRow ELSE rs[k]]
+             kept == [k \in Ids |-> IF k \in stale THEN NoRow ELSE rs[k]]
              live == FileRowIds(kept)
              r == IF BugRowIdFromMax
                   THEN IF live = {} THEN 1 ELSE Max(live) + 1
@@ -461,11 +595,11 @@ Upsert(rs, i, x) ==
                   mints |-> IF BugGenFromId THEN mints ELSE mints + 1,
                   id |-> r]
 
-\* A resolve of name n that found x, seen as i: the stub of n goes (a
-\* relisting finds it no boundary), its row is found or made, and its
-\* nodeid handed out (LookupOrPopulate, ResolveName, EntryFor, ReplyEntry).
-Record(n, i, x) ==
-    LET u == Upsert(WithoutStubOf(rows, n), i, x) IN
+\* A resolve of a name that found x, seen as i: its row is found or made,
+\* and its nodeid handed out (LookupOrPopulate, ResolveName, EntryFor,
+\* ReplyEntry).
+Record(i, x) ==
+    LET u == Upsert(rows, i, x) IN
     /\ u.ok
     /\ rows' = u.rows /\ nextId' = u.nextId /\ mints' = u.mints
     /\ Reply(u.id, u.rows[u.id].fgen, x)
@@ -494,104 +628,79 @@ ListingSplit(row, i) ==
 \* Every request that probes or mutates the backing waits out (or fails
 \* during) a server outage: Answering.
 Lookup(n) ==
-    /\ Up /\ Idle /\ Answering /\ ~ProbeByName /\ bName[n] \in Files
+    /\ Up /\ Idle /\ Answering /\ ~ProbeByName /\ Shown(n)
+    /\ bName[n] \in Files
     /\ \E i \in Seen(bName[n]) :
-         /\ Record(n, i, bName[n])
+         /\ Record(i, bName[n])
          /\ cmpSplit' = (cmpSplit \/ \E r \in FileRowIds(rows) :
                                         rows[r].ino = i.ino
                                         /\ ListingSplit(rows[r], i))
-    /\ UNCHANGED <<bName, bState, stubHigh, dirty, dur, rec, nfs, probe, run,
+    /\ UNCHANGED <<bName, bState, dirty, dur, rec, nfs, probe, run,
                    clean, countVars>>
 
-\* Whether a boundary root's statx may report a time that is no time (a
-\* nanosecond field of a second or more): FALSE here, overridden in
-\* MC_ident_stubs_bad_time.cfg and the configurations built on it.
-StubTimeMayBeBad == FALSE
+\* LOOKUP of a subvolume at n (row F1346): nodeid and generation derived
+\* from it (SubId, SubGen: its tree id and a hash of its uuid, or for an
+\* all-zero uuid its otransid, read with BTRFS_IOC_GET_SUBVOL_INFO), its
+\* attributes from its statx; nothing is stored. A tree id at or above
+\* SubBase is refused with ENOTSUP: no reply.
+SubLookup(n) ==
+    /\ Up /\ Idle /\ Answering /\ Shown(n) /\ bName[n] \in Subvols
+    /\ Servable(bName[n])
+    /\ Reply(SubId(bName[n]), SubGen(bName[n]), bName[n])
+    /\ UNCHANGED <<bName, bState, rows, nextId, dirty, dur, rec, nfs, mints,
+                   probe, run, clean, countVars>>
 
-\* Whether Refuse puts back the code before 78e79a6e0, which rewrote an
-\* existing stub's times to the epoch at a root statx whose times are no
-\* time: FALSE here, overridden (BugStubTimeEpoch <- MCTrue) only in
-\* known_bugs/ident_stub_time_epoch.cfg. Not a member of BtimeBugs, which
-\* names birth-time behaviours.
-BugStubTimeEpoch == FALSE
-
-\* LOOKUP of a refused name: its stub (cache::SetRefused): the same one if
-\* the name has one, its birth time rewritten from the boundary's probe
-\* (kSqlUpdateStubAttr), else the next nodeid up from the highest ever
-\* handed out, with a fresh random generation. A root statx whose times
-\* are no time (bad) leaves an existing stub's times as they were and
-\* gives a new stub the epoch (russ, 2026-12-01, option (a) of row F1357;
-\* BugStubTimeEpoch puts back the epoch it wrote before).
-Refuse(n) ==
-    /\ Up /\ Idle /\ Answering /\ bName[n] \in Boundaries
-    /\ \E i \in Seen(bName[n]), bad \in IF StubTimeMayBeBad THEN BOOLEAN
-                                                         ELSE {FALSE} :
-       IF StubOf(rows, n) # {}
-       THEN LET s == CHOOSE s \in StubOf(rows, n) : TRUE
-                bt == Written(rows[s].bt, i, "stub_raw" \in BtimeBugs,
-                              "stub_keep" \notin BtimeBugs)
-                tm == IF ~bad THEN bName[n]
-                      ELSE IF BugStubTimeEpoch THEN Epoch
-                      ELSE rows[s].tm
-            IN /\ Reply(s, rows[s].fgen, n)
-               /\ rows' = [rows EXCEPT ![s].bt = bt,
-                                        ![s].bobj = bName[n],
-                                        ![s].tm = tm,
-                                        ![s].tmEver = @ \/ ~bad]
-               /\ UNCHANGED <<stubHigh, mints>>
-       ELSE LET s == IF stubHigh = 0 THEN Min(StubIds) ELSE stubHigh + 1
-                g == IF BugStubGenFixed THEN 1 ELSE mints + 1
-                bt == Written(0, i, "stub_raw" \in BtimeBugs, TRUE)
-            IN /\ s \in StubIds /\ (BugStubGenFixed \/ mints < MaxMints)
-               /\ rows' = [rows EXCEPT
-                             ![s] = [StubRow(n, g) EXCEPT
-                                       !.bt = bt, !.bobj = bName[n],
-                                       !.tm = IF bad THEN Epoch
-                                              ELSE bName[n],
-                                       !.tmEver = ~bad]]
-               /\ stubHigh' = s
-               /\ mints' = IF BugStubGenFixed THEN mints ELSE mints + 1
-               /\ Reply(s, g, n)
-    /\ UNCHANGED <<bName, bState, nextId, dirty, dur, rec, nfs, probe, run,
-                   clean, countVars>>
+\* LOOKUP of a name where the clone shows a mount (recursive_clone,
+\* shared_propagation): dcfs serves another filesystem's root.
+MountLookup(n) ==
+    /\ Up /\ Idle /\ Answering /\ ~Shown(n)
+    /\ mntServed' = TRUE
+    /\ UNCHANGED <<bName, bState, rows, nextId, dirty, dur, rec, kin, nfs,
+                   mints, probe, run, clean, countVars, badMade, mnt, cview,
+                   treeSeen, redrawn, srcMounted, fsNew>>
 
 \* CREATE (MKDIR, ...) of n: a new object, maybe on a recycled inode
 \* number, probed and recorded (RecordNewChild).
 Create(n) ==
-    /\ Up /\ Idle /\ Answering /\ bName[n] = None
+    /\ Up /\ Idle /\ Answering /\ Shown(n) /\ bName[n] = None
     /\ \E o \in Files \ SwapObjs :
          /\ bState[o] = "unborn"
          /\ ~\E x \in Files : bState[x] = "alive" /\ InoOf[x] = InoOf[o]
          /\ bName' = [bName EXCEPT ![n] = o]
          /\ bState' = [bState EXCEPT ![o] = "alive"]
-         /\ \E i \in Seen(o) : Record(n, i, o)
-    /\ UNCHANGED <<stubHigh, dirty, dur, rec, nfs, probe, run, clean,
+         /\ \E i \in Seen(o) : Record(i, o)
+    /\ UNCHANGED <<dirty, dur, rec, nfs, probe, run, clean,
                    countVars>>
 
 \* UNLINK (RMDIR) of n: phase 1 marks its row dirty; the syscall; a removed
 \* record holds the object if the kernel holds its nodeid (HoldForRemoval);
-\* phase 3 deletes the row (the object has no link left).
+\* phase 3 deletes the row (the object has no link left). Not of a
+\* directory the host has a mount on: fs/namei.c:vfs_rmdir answers EBUSY
+\* when fs/namespace.c:__is_local_mountpoint (Linux v6.18) finds the
+\* mount in dcfs's mount namespace (row F1346's step (b) is to pin that).
 Unlink(n) ==
-    /\ Up /\ Idle /\ Answering /\ bName[n] \in Files
+    /\ Up /\ Idle /\ Answering /\ Shown(n) /\ mnt[n] = None
+    /\ bName[n] \in Files
     /\ LET o == bName[n]
            R == RowsOf(o)
        IN /\ MarkDirty(R)
           /\ bName' = [bName EXCEPT ![n] = None]
           /\ rec' = [r \in Ids |-> IF r \in R /\ kin[r].held THEN o
                                    ELSE rec[r]]
-          /\ rows' = [r \in AllIds |-> IF r \in R THEN NoRow ELSE rows[r]]
+          /\ rows' = [r \in Ids |-> IF r \in R THEN NoRow ELSE rows[r]]
           /\ Freed(bState)
-    /\ UNCHANGED <<nextId, stubHigh, kin, nfs, mints, probe, run, clean,
+    /\ UNCHANGED <<nextId, kin, nfs, mints, probe, run, clean,
                    countVars, badMade>>
 
-\* RENAME of n to a free name m: the object keeps its row and nodeid.
+\* RENAME of n to a free name m: the object keeps its row and nodeid (not
+\* of a directory with a mount on it: fs/namei.c:vfs_rename, Linux v6.18,
+\* answers EBUSY, as Unlink).
 Rename(n, m) ==
-    /\ Up /\ Idle /\ Answering /\ n # m /\ bName[n] \in Files
-    /\ bName[m] = None
+    /\ Up /\ Idle /\ Answering /\ n # m /\ Shown(n) /\ mnt[n] = None
+    /\ bName[n] \in Files /\ bName[m] = None
     /\ MarkDirty(RowsOf(bName[n]))
     /\ bName' = [bName EXCEPT ![m] = bName[n], ![n] = None]
-    /\ rows' = WithoutStubOf(rows, m)
-    /\ UNCHANGED <<bState, nextId, stubHigh, rec, kin, nfs, mints, probe, run,
+    /\ UNCHANGED <<bState, rows, nextId, rec, kin, nfs, mints, probe, run,
                    clean, countVars, badMade>>
 
 \* ESTALE the parent check confirms (StaleOrUnreadable asks the parent, by
@@ -610,29 +719,34 @@ Confirmed(r) == Resolve(r) = Estale /\ (Answering \/ BugUnconfirmedEstale)
 Access(r) ==
     /\ Up /\ Idle
     /\ kin[r].held \/ \E h \in nfs : h.id = r
-    /\ rows[r].ex /\ ~rows[r].stub
+    /\ rows[r].ex
     /\ Confirmed(r) \/ (BugForgetOnError /\ Resolve(r) = Eio)
     /\ rows' = [rows EXCEPT ![r] = NoRow]
-    /\ UNCHANGED <<bName, bState, nextId, stubHigh, dirty, dur, rec, kin, nfs,
+    /\ UNCHANGED <<bName, bState, nextId, dirty, dur, rec, kin, nfs,
                    mints, probe, run, clean, countVars, badMade>>
 
 \* The NFS client presents handle h and the kernel holds no inode with its
 \* generation: LOOKUP(h.id, "."). dcfs answers from the row (EntryFor;
-\* Phase 14 without a row: by inode number, recording a row). The kernel
-\* makes its inode either way (fuse_lookup_name) and then compares
+\* Phase 14 without a row: by inode number, recording a row; a subvolume's
+\* nodeid: the live subvolume with its tree id, derived again). The kernel
+\* makes its inode either way (fs/fuse/inode.c:fuse_get_dentry,
+\* fs/fuse/dir.c:fuse_lookup_name, Linux v6.18) and then compares
 \* generations.
 DotLookup(h) ==
     /\ Up /\ Idle /\ h \in nfs
     /\ ~(kin[h.id].held /\ kin[h.id].gen = h.gen)
     /\ DotAnswer(h.id) # 0
-    /\ IF rows[h.id].ex
+    /\ IF h.id \notin Ids
+       THEN /\ Reply(h.id, DotAnswer(h.id), CHOOSE s \in SubAt(h.id) : TRUE)
+            /\ UNCHANGED rows
+       ELSE IF rows[h.id].ex
        THEN /\ Reply(h.id, rows[h.id].fgen, rows[h.id].obj)
             /\ UNCHANGED rows
        ELSE LET x == ByIno(h.id) IN
             /\ \E i \in Seen(x) :
                  rows' = [rows EXCEPT ![h.id] = FileRow(x, i, HGen(x))]
             /\ Reply(h.id, HGen(x), x)
-    /\ UNCHANGED <<bName, bState, nextId, stubHigh, dirty, dur, rec, nfs,
+    /\ UNCHANGED <<bName, bState, nextId, dirty, dur, rec, nfs,
                    mints, probe, run, clean, countVars>>
 
 \* A request on nodeid r that reaches its object through an
@@ -643,13 +757,13 @@ DotLookup(h) ==
 Refresh(r) ==
     /\ Up /\ Idle /\ Answering /\ rec[r] = None
     /\ kin[r].held \/ \E h \in nfs : h.id = r
-    /\ rows[r].ex /\ ~rows[r].stub /\ Resolve(r) \in Files
+    /\ rows[r].ex /\ Resolve(r) \in Files
     /\ \E i \in Seen(Resolve(r)) :
          rows' = [rows EXCEPT
                    ![r].bt = Written(rows[r].bt, i,
                                      "refresh_raw" \in BtimeBugs,
                                      "refresh_overwrite" \in BtimeBugs)]
-    /\ UNCHANGED <<bName, bState, nextId, stubHigh, dirty, dur, rec, kin, nfs,
+    /\ UNCHANGED <<bName, bState, nextId, dirty, dur, rec, kin, nfs,
                    mints, probe, run, clean, countVars, badMade>>
 
 \* LINK of the object a removed record holds (rec[r], still alive) to a
@@ -660,7 +774,7 @@ Relink(r, n) ==
     /\ Up /\ Idle /\ Answering /\ rec[r] # None /\ bState[rec[r]] = "alive"
     /\ ~rows[r].ex /\ bName[n] = None
     /\ \E i \in Seen(rec[r]) :
-         rows' = [WithoutStubOf(rows, n) EXCEPT
+         rows' = [rows EXCEPT
                    ![r] = [FileRow(rec[r], i, kin[r].gen) EXCEPT
                              !.bt = Written(0, i,
                                             "reinstate_raw" \in BtimeBugs,
@@ -668,7 +782,7 @@ Relink(r, n) ==
     /\ bName' = [bName EXCEPT ![n] = rec[r]]
     /\ rec' = [rec EXCEPT ![r] = None]
     /\ MarkDirty({r})
-    /\ UNCHANGED <<bState, nextId, stubHigh, kin, nfs, mints, probe, run,
+    /\ UNCHANGED <<bState, nextId, kin, nfs, mints, probe, run,
                    clean, countVars, badMade>>
 
 \* The NFS client gets a handle of an inode the kernel holds
@@ -677,7 +791,7 @@ NfsTake(r) ==
     /\ Up /\ kin[r].held /\ Cardinality(nfs) < MaxHandles
     /\ nfs' = nfs \cup {[id |-> r, gen |-> kin[r].gen, obj |-> kin[r].obj]}
     /\ nfs' # nfs
-    /\ UNCHANGED <<bName, bState, rows, nextId, stubHigh, dirty, dur, rec, kin,
+    /\ UNCHANGED <<bName, bState, rows, nextId, dirty, dur, rec, kin,
                    mints, probe, run, clean, countVars, badMade>>
 
 \* The kernel evicts its inode for r (the last FORGET): a removed record
@@ -686,7 +800,7 @@ Evict(r) ==
     /\ Up /\ kin[r].held
     /\ kin' = [kin EXCEPT ![r] = NoK]
     /\ rec' = IF r \in Ids THEN [rec EXCEPT ![r] = None] ELSE rec
-    /\ UNCHANGED <<bName, rows, nextId, stubHigh, dirty, dur, nfs, mints,
+    /\ UNCHANGED <<bName, rows, nextId, dirty, dur, nfs, mints,
                    probe, run, clean, countVars, badMade>>
     /\ Freed(bState)
 
@@ -694,7 +808,7 @@ Evict(r) ==
 Sync ==
     /\ Up /\ Idle /\ dirty # {}
     /\ dirty' = {}
-    /\ UNCHANGED <<bName, bState, rows, nextId, stubHigh, dur, rec, kin, nfs,
+    /\ UNCHANGED <<bName, bState, rows, nextId, dur, rec, kin, nfs,
                    mints, probe, run, clean, countVars, badMade>>
 
 \* A durable commit (a phase 1 elsewhere, the cache's durable point: an
@@ -702,7 +816,7 @@ Sync ==
 Persist ==
     /\ Up /\ Track /\ dur # Durable
     /\ dur' = Durable
-    /\ UNCHANGED <<bName, bState, rows, nextId, stubHigh, dirty, rec, kin, nfs,
+    /\ UNCHANGED <<bName, bState, rows, nextId, dirty, rec, kin, nfs,
                    mints, probe, run, clean, countVars, badMade>>
 
 -----------------------------------------------------------------------------
@@ -712,12 +826,13 @@ Persist ==
 (* one descriptor (Lookup).                                                *)
 
 ProbeStat(n) ==
-    /\ Up /\ Idle /\ Answering /\ ProbeByName /\ bName[n] \in Files
+    /\ Up /\ Idle /\ Answering /\ ProbeByName /\ Shown(n)
+    /\ bName[n] \in Files
     /\ \E i \in Seen(bName[n]) :
          probe' = [NoProbe EXCEPT !.n = n, !.st = bName[n],
                                   !.ino = InoOf[bName[n]],
                                   !.bt = i.bt, !.raw = i.raw, !.step = 1]
-    /\ UNCHANGED <<bName, bState, rows, nextId, stubHigh, dirty, dur, rec, kin,
+    /\ UNCHANGED <<bName, bState, rows, nextId, dirty, dur, rec, kin,
                    nfs, mints, run, clean, countVars, badMade>>
 
 ProbeRead ==
@@ -735,68 +850,174 @@ ProbeRead ==
           THEN /\ probe' = [p EXCEPT !.step = 2]
                /\ UNCHANGED <<rows, nextId, mints, kin, badMade>>
           ELSE /\ probe' = NoProbe
-               /\ Record(probe.n, [ino |-> p.ino, hino |-> p.hino,
+               /\ Record([ino |-> p.ino, hino |-> p.hino,
                                    hgen |-> p.hgen, hep |-> hep,
                                    gen |-> p.gen, bt |-> p.bt,
                                    raw |-> p.raw], probe.st)
-    /\ UNCHANGED <<bName, bState, stubHigh, dirty, dur, rec, nfs, run, clean,
+    /\ UNCHANGED <<bName, bState, dirty, dur, rec, nfs, run, clean,
                    countVars>>
 
 -----------------------------------------------------------------------------
 (* Changes behind dcfs's back (OutOfBand), while it runs or not.           *)
 
+\* Not of a directory the host has a mount on (EBUSY, as Unlink); one the
+\* clone has a copy of a mount on loses it (fs/namei.c:vfs_rmdir calls
+\* fs/mount.h:detach_mounts, Linux v6.18).
 OobUnlink(n) ==
-    /\ OutOfBand /\ bName[n] # None
+    /\ OutOfBand /\ bName[n] # None /\ mnt[n] = None
     /\ bName' = [bName EXCEPT ![n] = None]
-    /\ UNCHANGED <<rows, nextId, stubHigh, dirty, dur, rec, kin, nfs, mints,
-                   probe, run, clean, countVars, badMade>>
+    /\ cview' = [cview EXCEPT ![n] = None]
+    /\ UNCHANGED <<rows, nextId, dirty, dur, rec, kin, nfs, mints,
+                   probe, run, clean, countVars, badMade, mnt, treeSeen,
+                   mntServed, redrawn, srcMounted, fsNew>>
     /\ Freed(bState)
 
-\* A new object at n, maybe on a recycled inode number (or a filesystem
-\* mounted there: a boundary).
+\* A new object at n, maybe on a recycled inode number, or a subvolume
+\* (btrfs subvolume create or snapshot), maybe on the tree id of one that
+\* was deleted: never one live when its superblock opened or handed out
+\* since (fs/btrfs/disk-io.c:btrfs_get_free_objectid only counts up, from
+\* above the highest objectid in the root tree at mount:
+\* fs/btrfs/disk-io.c:init_tree_roots, Linux v6.18), and dcfs's clone
+\* keeps the superblock open while it runs; Unassume's
+\* "tree_reuse_while_up" takes that back. The kernel draws a random uuid
+\* for every subvolume it makes (fs/btrfs/ioctl.c:create_subvol,
+\* fs/btrfs/transaction.c:create_pending_snapshot, Linux v6.18): one with
+\* an all-zero uuid
+\* (ZeroUuid) is taken to come from a tool run on the unmounted filesystem
+\* (an assumption until row F1346 step (b)(v) finds what writes one), so
+\* not while dcfs runs.
 OobCreate(n) ==
     /\ OutOfBand /\ bName[n] = None
     /\ \E o \in Objs \ SwapObjs :
          /\ bState[o] = "unborn"
          /\ o \in Files =>
               ~\E x \in Files : bState[x] = "alive" /\ InoOf[x] = InoOf[o]
+         /\ o \in Subvols =>
+              /\ TreeOf[o] \notin LiveTrees
+              /\ Up /\ "tree_reuse_while_up" \notin Unassume
+                   => TreeOf[o] \notin treeSeen
+              /\ o \in ZeroUuid => ~Up
          /\ bName' = [bName EXCEPT ![n] = o]
          /\ bState' = [bState EXCEPT ![o] = "alive"]
-    /\ UNCHANGED <<rows, nextId, stubHigh, dirty, dur, rec, kin, nfs, mints,
-                   probe, run, clean, countVars, badMade>>
+         /\ treeSeen' = IF o \in Subvols THEN treeSeen \cup {TreeOf[o]}
+                        ELSE treeSeen
+         \* fs/btrfs/ioctl.c:create_subvol (Linux v6.18) ends the
+         \* transaction without committing it, so a power loss can take
+         \* the create back; not an all-zero uuid's, whose tool committed
+         \* before the filesystem was mounted (README.md).
+         /\ fsNew' = IF o \in Subvols \ ZeroUuid THEN fsNew \cup {o}
+                     ELSE fsNew
+    /\ UNCHANGED <<rows, nextId, dirty, dur, rec, kin, nfs, mints,
+                   probe, run, clean, countVars, badMade, mnt, cview,
+                   mntServed, redrawn, srcMounted>>
 
+\* Not of a directory the host has a mount on (EBUSY, as Unlink). Shown(n)
+\* leaves out a directory only the clone has a mount on, which the host
+\* can rename: cview is NoMounts unless SubvolBugs holds "recursive_clone"
+\* or "shared_propagation", and there MountLookup(n) can already serve the
+\* mount before any rename, so the rename adds no counterexample.
 OobRename(n, m) ==
     /\ OutOfBand /\ n # m /\ bName[n] # None /\ bName[m] = None
+    /\ mnt[n] = None /\ Shown(n)
     /\ bName' = [bName EXCEPT ![m] = bName[n], ![n] = None]
-    /\ UNCHANGED <<bState, rows, nextId, stubHigh, dirty, dur, rec, kin, nfs,
-                   mints, probe, run, clean, countVars, badMade>>
+    /\ UNCHANGED <<bState, rows, nextId, dirty, dur, rec, kin, nfs,
+                   mints, probe, run, clean, countVars, badMade, mntVars,
+                   fsNew>>
+
+\* The host mounts another filesystem on the directory at n, or unmounts
+\* it. dcfs's clone is private, so neither reaches it; with
+\* shared_propagation it is a peer of the host's mount
+\* (fs/namespace.c:clone_mnt, Linux v6.18, copies mnt_group_id) and both
+\* do.
+OobMount(n) ==
+    /\ OutOfBand /\ bName[n] # None /\ mnt[n] = None
+    /\ \E m \in MountRoots \ {mnt[x] : x \in Names} :
+         /\ mnt' = [mnt EXCEPT ![n] = m]
+         /\ cview' = IF Up /\ "shared_propagation" \in SubvolBugs
+                     THEN [cview EXCEPT ![n] = m] ELSE cview
+    /\ UNCHANGED <<bName, bState, rows, nextId, dirty, dur, rec, kin, nfs,
+                   mints, probe, run, clean, countVars, badMade, treeSeen,
+                   mntServed, redrawn, srcMounted, fsNew>>
+
+OobUmount(n) ==
+    /\ OutOfBand /\ mnt[n] # None
+    /\ mnt' = [mnt EXCEPT ![n] = None]
+    /\ cview' = IF Up /\ "shared_propagation" \in SubvolBugs
+                THEN [cview EXCEPT ![n] = None] ELSE cview
+    /\ UNCHANGED <<bName, bState, rows, nextId, dirty, dur, rec, kin, nfs,
+                   mints, probe, run, clean, countVars, badMade, treeSeen,
+                   mntServed, redrawn, srcMounted, fsNew>>
+
+\* The host unmounts SOURCE's own mount, or mounts it again (modelled only
+\* where the host's mount table is, MountRoots not empty). A mount below
+\* it keeps it busy (fs/namespace.c:do_umount, Linux v6.18, refuses with
+\* EBUSY while fs/pnode.c:propagate_mount_busy finds a child or a
+\* reference beyond the expected ones; a lazy umount, MNT_DETACH, is not
+\* modelled), and so does dcfs's descriptor on it (srcHeld, a reference
+\* to the mount). dcfs's clone is another mount and does not make
+\* SOURCE's busy (row F1346 step (b)(i) pins that).
+SourceUmount ==
+    /\ OutOfBand /\ MountRoots # {} /\ srcMounted
+    /\ mnt = NoMounts /\ ~srcHeld
+    /\ srcMounted' = FALSE
+    /\ UNCHANGED <<bName, bState, rows, nextId, dirty, dur, rec, kin, nfs,
+                   mints, probe, run, clean, countVars, badMade, mnt, cview,
+                   treeSeen, mntServed, redrawn, fsNew>>
+
+SourceMount ==
+    /\ OutOfBand /\ ~srcMounted
+    /\ srcMounted' = TRUE
+    /\ UNCHANGED <<bName, bState, rows, nextId, dirty, dur, rec, kin, nfs,
+                   mints, probe, run, clean, countVars, badMade, mnt, cview,
+                   treeSeen, mntServed, redrawn, fsNew>>
 
 -----------------------------------------------------------------------------
 (* Runs.                                                                   *)
 
 \* The kernel's mount goes (a new one holds no inode) and dcfs's memory
-\* (removed records, a probe in flight) with it.
+\* (removed records, a probe in flight) with it, and so do its
+\* descriptors: an exiting process's files are closed
+\* (fs/file.c:exit_files, Linux v6.18), the one on SOURCE's mount among
+\* them.
 Reset ==
     /\ kin' = [r \in AllIds |-> NoK]
     /\ rec' = [r \in Ids |-> None]
     /\ probe' = NoProbe
     /\ run' = "down"
+    /\ srcHeld' = FALSE
+
+\* The descriptor a start takes on SOURCE's own mount, as opened in the
+\* caller's mount namespace (russ, 2026-12-10: "Keep it. Hold a descriptor
+\* on the original mount."), unless no_source_hold leaves it out.
+TakeHold == srcHeld' = ("no_source_hold" \notin SubvolBugs)
 
 \* The daemon dies: the database keeps what it committed.
 Crash ==
     /\ Up /\ crashes < MaxCrashes
     /\ Reset /\ clean' = FALSE /\ crashes' = crashes + 1
     /\ bName' = bName /\ Freed(bState)
-    /\ UNCHANGED <<rows, nextId, stubHigh, dirty, dur, nfs, mints, powers,
+    /\ UNCHANGED <<rows, nextId, dirty, dur, nfs, mints, powers,
                    wipes, badMade>>
 
-\* A power loss: the database rolls back to its last durable commit.
+\* A power loss: the database rolls back to its last durable commit, and
+\* btrfs takes back any of the subvolume creates it had not committed
+\* (fsNew; row F1416), which then never were: their names go and so do
+\* they. Not one with a mount on its directory (the model does not carry
+\* the host's mounts across the creates it takes back). The other changes
+\* the backing loses are dcfs.tla's crash states.
 PowerLoss ==
     /\ Up /\ powers < MaxPowerLosses
     /\ Reset /\ clean' = FALSE /\ powers' = powers + 1
-    /\ rows' = dur.rows /\ nextId' = dur.nextId /\ stubHigh' = dur.stubHigh
+    /\ rows' = dur.rows /\ nextId' = dur.nextId
     /\ dirty' = dur.dirty
-    /\ bName' = bName /\ Freed(bState)
+    /\ \E R \in SUBSET {s \in fsNew :
+                          bState[s] = "alive"
+                          /\ \A n \in Names : bName[n] = s => mnt[n] = None} :
+         /\ bName' = [n \in Names |-> IF bName[n] \in R THEN None
+                                      ELSE bName[n]]
+         /\ rolled' = rolled \cup R
+    /\ fsNew' = {}
+    /\ Freed(bState)
     /\ UNCHANGED <<dur, nfs, mints, crashes, wipes, badMade>>
 
 \* DESTROY and FinishRun: the sync point, a checkpoint, the clean flag.
@@ -805,22 +1026,36 @@ Stop ==
     /\ Reset /\ clean' = TRUE /\ dirty' = {}
     /\ dur' = IF Track THEN [Durable EXCEPT !.dirty = {}] ELSE dur
     /\ bName' = bName /\ Freed(bState)
-    /\ UNCHANGED <<rows, nextId, stubHigh, nfs, mints, countVars, badMade>>
+    /\ UNCHANGED <<rows, nextId, nfs, mints, countVars, badMade>>
 
 \* The cache database is deleted while dcfs is stopped.
 Wipe ==
     /\ run = "down" /\ wipes < MaxWipes
-    /\ rows' = [r \in AllIds |-> NoRow] /\ nextId' = 1 /\ stubHigh' = 0
+    /\ rows' = [r \in Ids |-> NoRow] /\ nextId' = 1
     /\ dirty' = {}
     /\ dur' = IF Track
-              THEN [rows |-> [r \in AllIds |-> NoRow], nextId |-> 1,
-                    stubHigh |-> 0, dirty |-> {}]
+              THEN [rows |-> [r \in Ids |-> NoRow], nextId |-> 1,
+                    dirty |-> {}]
               ELSE dur
     /\ clean' = TRUE /\ wipes' = wipes + 1
     /\ dbSid' = 0 /\ dbRootBt' = 0 /\ dbRootOf' = 0
     /\ UNCHANGED <<bName, bState, rec, kin, nfs, mints, probe, run, crashes,
                    powers, badMade, sid, srv, hep, swaps, outages, rootBt,
                    cmpSplit>>
+
+\* A start's clone of the backing's mount (row F1346), and the tree ids
+\* btrfs knows: its superblock may have been opened again since the last
+\* run. If it was, the root item of each live subvolume an older kernel
+\* wrote that the kernel has not written back since is read again with a
+\* new random uuid (fs/btrfs/root-tree.c:btrfs_read_root_item, Linux
+\* v6.18): any subset of them, since a run may have written some back
+\* (fs/btrfs/root-tree.c:btrfs_update_root); once each at most.
+NewClone ==
+    /\ cview' = Clone(mnt)
+    /\ treeSeen' = LiveTrees
+    /\ \E R \in SUBSET {s \in OldRootItems \ redrawn : bState[s] = "alive"} :
+         redrawn' = redrawn \cup R
+    /\ UNCHANGED <<mnt, mntServed, srcMounted>>
 
 \* The start's check of the backing (main.cc after backing::ProbeRoot) with
 \* root probe p: the identity the database recorded (or none), and the
@@ -838,7 +1073,7 @@ RootChecked(p) ==
 \* ESTALE (no removed record exists yet, so a live object is a named one: no nlink-0
 \* case).
 Start ==
-    /\ run = "down"
+    /\ run = "down" /\ srcMounted /\ TakeHold
     /\ \E p \in RootSeen :
          /\ BugNoSourceCheck \/ RootChecked(p)
          /\ dbRootBt' = Written(dbRootBt, p, "root_raw" \in BtimeBugs,
@@ -848,11 +1083,12 @@ Start ==
     /\ dirty' = {}
     /\ dur' = IF Track THEN [Durable EXCEPT !.dirty = {}] ELSE dur
     /\ rows' = IF clean THEN rows
-               ELSE [r \in AllIds |->
-                       IF r \in dirty /\ rows[r].ex /\ ~rows[r].stub
+               ELSE [r \in Ids |->
+                       IF r \in dirty /\ rows[r].ex
                           /\ Confirmed(r)
                        THEN NoRow ELSE rows[r]]
-    /\ UNCHANGED <<bName, bState, nextId, stubHigh, rec, kin, nfs, mints,
+    /\ NewClone
+    /\ UNCHANGED <<bName, bState, nextId, rec, kin, nfs, mints,
                    probe, countVars, badMade, sid, srv, hep, swaps, outages,
                    rootBt, cmpSplit>>
 
@@ -865,18 +1101,23 @@ Start ==
 \* only way on.) The root's birth time, where the root row has one,
 \* refuses as another identity does.
 StartRefused ==
-    /\ run = "down" /\ ~BugNoSourceCheck
+    /\ run = "down" /\ srcMounted /\ ~BugNoSourceCheck
+    \* The start that refuses opened SOURCE as any start does; the model
+    \* goes on to the administrator's next, cold start (run' = "up"),
+    \* which takes the hold too.
+    /\ TakeHold
     /\ \E p \in RootSeen :
          /\ ~RootChecked(p)
          /\ dbRootBt' = Written(0, p, "root_raw" \in BtimeBugs, TRUE)
     /\ dbRootOf' = rootBt
     /\ run' = "up" /\ clean' = FALSE /\ dbSid' = sid
-    /\ rows' = [r \in AllIds |-> NoRow] /\ nextId' = 1 /\ stubHigh' = 0
+    /\ rows' = [r \in Ids |-> NoRow] /\ nextId' = 1
     /\ dirty' = {}
     /\ dur' = IF Track
-              THEN [rows |-> [r \in AllIds |-> NoRow], nextId |-> 1,
-                    stubHigh |-> 0, dirty |-> {}]
+              THEN [rows |-> [r \in Ids |-> NoRow], nextId |-> 1,
+                    dirty |-> {}]
               ELSE dur
+    /\ NewClone
     /\ UNCHANGED <<bName, bState, rec, kin, nfs, mints, probe, countVars,
                    badMade, sid, srv, hep, swaps, outages, rootBt, cmpSplit>>
 
@@ -891,10 +1132,13 @@ StartRefused ==
 \* with another root handle has other handle bytes everywhere, so giving
 \* it colliding ones (MC_ident_net.cfg) is the worst case for the start's
 \* root check. This one's objects are out of reach from then on (dead, for
-\* dcfs). Between runs, or (SwapWhileUp) while dcfs runs.
+\* dcfs). Between runs, or (SwapWhileUp) while dcfs runs. Not while the
+\* host has a mount below: mnt names directories of the backing replaced,
+\* which the model does not carry across (no configuration has both).
 Swap ==
     /\ swaps < MaxSwaps /\ SwapObjs # {}
     /\ ~Up \/ SwapWhileUp
+    /\ mnt = NoMounts
     /\ bName' = SwapBName
     /\ bState' = [o \in Objs |->
                     IF o \in SwapObjs THEN "alive"
@@ -903,7 +1147,7 @@ Swap ==
     /\ rootBt' = IF SwapRootBt = "other" /\ "btime" \in Evidence
                  THEN rootBt + 1 ELSE rootBt
     /\ swaps' = swaps + 1
-    /\ UNCHANGED <<rows, nextId, stubHigh, dirty, dur, rec, kin, nfs, mints,
+    /\ UNCHANGED <<rows, nextId, dirty, dur, rec, kin, nfs, mints,
                    probe, run, clean, countVars, badMade, dbSid, srv, hep,
                    outages, dbRootBt, dbRootOf, cmpSplit>>
 
@@ -913,7 +1157,7 @@ Swap ==
 ServerDown ==
     /\ Answering /\ outages < MaxOutages
     /\ srv' = "down" /\ outages' = outages + 1
-    /\ UNCHANGED <<bName, bState, rows, nextId, stubHigh, dirty, dur, rec, kin,
+    /\ UNCHANGED <<bName, bState, rows, nextId, dirty, dur, rec, kin,
                    nfs, mints, probe, run, clean, countVars, badMade, sid,
                    dbSid, hep, swaps, rootVars, cmpSplit>>
 
@@ -921,7 +1165,7 @@ ServerUp ==
     /\ ~Answering
     /\ srv' = "up"
     /\ hep' = IF VolatileHandles THEN hep + 1 ELSE hep
-    /\ UNCHANGED <<bName, bState, rows, nextId, stubHigh, dirty, dur, rec, kin,
+    /\ UNCHANGED <<bName, bState, rows, nextId, dirty, dur, rec, kin,
                    nfs, mints, probe, run, clean, countVars, badMade, sid,
                    dbSid, swaps, outages, rootVars, cmpSplit>>
 
@@ -935,7 +1179,7 @@ RefreshRoot ==
          dbRootBt' = Written(dbRootBt, p, "refresh_raw" \in BtimeBugs,
                              "refresh_overwrite" \in BtimeBugs)
     /\ dbRootOf' = rootBt
-    /\ UNCHANGED <<bName, bState, rows, nextId, stubHigh, dirty, dur, rec, kin,
+    /\ UNCHANGED <<bName, bState, rows, nextId, dirty, dur, rec, kin,
                    nfs, mints, probe, run, clean, countVars, badMade, netVars,
                    rootBt, cmpSplit>>
 
@@ -946,9 +1190,8 @@ Init ==
     /\ bState = [o \in Objs |->
                    IF \E n \in Names : InitBName[n] = o
                    THEN "alive" ELSE "unborn"]
-    /\ rows = [r \in AllIds |-> NoRow]
+    /\ rows = [r \in Ids |-> NoRow]
     /\ nextId = 1
-    /\ stubHigh = 0
     /\ dirty = {}
     /\ dur = Durable
     /\ rec = [r \in Ids |-> None]
@@ -964,29 +1207,47 @@ Init ==
     /\ srv = "up" /\ hep = 0
     /\ swaps = 0 /\ outages = 0
     \* A birth time no file has; the database is populated (dbSid = sid).
-    /\ rootBt = IF "btime" \in Evidence
-                THEN Max({GenOf[o] : o \in Objs}) + 1 ELSE 0
+    /\ rootBt = IF "btime" \in Evidence THEN MaxGen + 1 ELSE 0
     /\ dbRootBt = rootBt /\ dbRootOf = rootBt
     /\ cmpSplit = FALSE
+    /\ mnt = InitMnt /\ cview = Clone(InitMnt)
+    /\ treeSeen = LiveTrees
+    /\ mntServed = FALSE
+    /\ redrawn = {}
+    /\ srcMounted = TRUE
+    \* The run at Init has started, so it took the hold as Start does.
+    /\ srcHeld = ("no_source_hold" \notin SubvolBugs)
+    /\ fsNew = {} /\ rolled = {}
 
-\* The actions that leave the server, the backing's identity and the root
-\* alone (netVars, rootVars), and those that do not.
+\* The actions that leave the server, the backing's identity, the root,
+\* the mounts, the backing's power loss and dcfs's hold on SOURCE alone
+\* (netVars, rootVars, mntVars, fsVars, srcHeld), and those that do not:
+\* the hold is taken by a start and dropped with the process (Reset).
 Next ==
-    \/ /\ \/ \E n \in Names : Refuse(n) \/ Create(n)
-                              \/ Unlink(n) \/ ProbeStat(n) \/ OobUnlink(n)
-                              \/ OobCreate(n)
-          \/ \E n, m \in Names : Rename(n, m) \/ OobRename(n, m)
-          \/ \E r \in AllIds : Access(r) \/ NfsTake(r) \/ Evict(r)
-          \/ \E r \in Ids : Refresh(r)
+    \/ /\ \/ \E n \in Names : SubLookup(n) \/ Create(n) \/ Unlink(n)
+                              \/ ProbeStat(n)
+          \/ \E n, m \in Names : Rename(n, m)
+          \/ \E r \in AllIds : NfsTake(r) \/ Evict(r)
+          \/ \E r \in Ids : Access(r) \/ Refresh(r)
           \/ \E r \in Ids, n \in Names : Relink(r, n)
           \/ \E h \in nfs : DotLookup(h)
           \/ ProbeRead \/ Sync \/ Persist
-          \/ Crash \/ PowerLoss \/ Stop
-       /\ UNCHANGED <<netVars, rootVars, cmpSplit>>
+       /\ UNCHANGED <<netVars, rootVars, cmpSplit, mntVars, fsVars, srcHeld>>
+    \/ /\ Crash \/ Stop
+       /\ UNCHANGED <<netVars, rootVars, cmpSplit, mntVars, fsVars>>
+    \/ /\ PowerLoss
+       /\ UNCHANGED <<netVars, rootVars, cmpSplit, mntVars>>
     \/ /\ \E n \in Names : Lookup(n)
-       /\ UNCHANGED <<netVars, rootVars>>
-    \/ Wipe \/ Start \/ StartRefused
-    \/ Swap \/ ServerDown \/ ServerUp \/ RefreshRoot
+       /\ UNCHANGED <<netVars, rootVars, mntVars, fsVars, srcHeld>>
+    \/ /\ \/ \E n \in Names : OobUnlink(n) \/ OobCreate(n) \/ OobMount(n)
+                              \/ OobUmount(n) \/ MountLookup(n)
+          \/ \E n, m \in Names : OobRename(n, m)
+          \/ SourceUmount \/ SourceMount
+       /\ UNCHANGED <<netVars, rootVars, cmpSplit, rolled, srcHeld>>
+    \/ /\ Start \/ StartRefused
+       /\ UNCHANGED fsVars
+    \/ /\ Wipe \/ Swap \/ ServerDown \/ ServerUp \/ RefreshRoot
+       /\ UNCHANGED <<mntVars, fsVars, srcHeld>>
 
 Spec == Init /\ [][Next]_vars
 
@@ -1019,13 +1280,18 @@ ServedWhileLive ==
     (Up /\ Idle /\ Answering) => \A h \in nfs : Live(h.obj) =>
                                    Accepts(h) /\ Resolve(h.id) = h.obj
 
-\* ... and one of an object that is gone is not served (not for a stub
-\* whose boundary went behind dcfs's back: answered from its row, until its
-\* parent is listed again; docs/design.md "Boundary stubs").
+\* ... in particular a subvolume's, across wipes and power losses (row
+\* F1346: nothing is stored), where ServedWhileLive is not listed for
+\* files ...
+SubvolServedWhileLive ==
+    (Up /\ Idle /\ Answering) =>
+      \A h \in nfs : h.obj \in Subvols /\ Live(h.obj) =>
+                      Accepts(h) /\ Resolve(h.id) = h.obj
+
+\* ... and one of an object that is gone is not served.
 GoneIsStale ==
     Up => \A h \in nfs :
-            ~Live(h.obj) /\ ~(h.obj \in Names /\ OutOfBand)
-              => ~Accepts(h) \/ Resolve(h.id) \in NotServed
+            ~Live(h.obj) => ~Accepts(h) \/ Resolve(h.id) \in NotServed
 
 \* (3) A row whose object is gone (its inode number maybe recycled)
 \* resolves to ESTALE (EIO during an outage) at every entry point: a reopen
@@ -1034,7 +1300,7 @@ GoneIsStale ==
 \* object).
 ReuseDetected ==
     Up => \A r \in Ids :
-            rows[r].ex /\ ~rows[r].stub /\ ~Live(rows[r].obj) =>
+            rows[r].ex /\ ~Live(rows[r].obj) =>
               /\ Resolve(r) \in NotServed
               /\ \A o \in Files :
                    bState[o] = "alive" => ~UpsertMatch(rows[r], IdentOf(o))
@@ -1060,25 +1326,9 @@ CompareAgrees == ~cmpSplit
 KnownBtimeKept ==
     [][(Up /\ Up') =>
          \A r \in Ids :
-           rows[r].ex /\ ~rows[r].stub /\ rows'[r].ex
+           rows[r].ex /\ rows'[r].ex
            /\ rows'[r].obj = rows[r].obj /\ KnownBt(rows[r].bt)
              => rows'[r].bt = rows[r].bt]_vars
-
-\* ... a stub's birth time is unknown or its boundary's ...
-StubBtimeIsItsBoundarys ==
-    \A s \in StubIds : rows[s].ex => rows[s].bt \in {0, Btime(rows[s].bobj)}
-
-\* ... a stub that has held a boundary's times never goes back to the
-\* epoch (a root statx whose times are no time keeps them) ...
-StubTimesNotOverwritten ==
-    \A s \in StubIds : rows[s].ex /\ rows[s].tmEver => rows[s].tm # Epoch
-
-\* ... and what it does not give (limitations/ident_stub_time_kept.cfg):
-\* a stub's times are its boundary's or the epoch, which fails once
-\* another filesystem is mounted at the name and its root's times are no
-\* time ...
-StubTimesAreItsBoundarys ==
-    \A s \in StubIds : rows[s].ex => rows[s].tm \in {rows[s].bobj, Epoch}
 
 \* ... the root row's is unknown or the root's it was written from ...
 RootBtimeIsTheRoots == dbRootBt \in {0, dbRootOf}
@@ -1097,5 +1347,24 @@ RecordedOutcomeAgrees ==
                 rows[r].bt, Btime(x))
         = BtOutcome(KnownBt(rows[r].bt), KnownBt(Btime(x)),
                     rows[r].bt, Btime(x))
+
+\* (6) The clone (row F1346): dcfs never serves another filesystem
+\* mounted below the backing, whether mounted before its start or after.
+NoMountServed == ~mntServed
+
+\* (7) Files and subvolumes (row F1416): every nodeid the kernel or the
+\* client holds for a subvolume is SubBase or above, and every one held for
+\* a file below, so no nodeid stands for one of each. It rests on row ids
+\* and inode numbers below 2^63 (the ASSUME on Ids) and on the refusal of a
+\* tree id at or above SubBase (Servable).
+NodeidKindsDisjoint ==
+    \A h \in Refs : (h.obj \in Subvols) = (h.id >= SubBase)
+
+\* (8) SOURCE's own mount cannot be unmounted while dcfs serves (russ,
+\* 2026-12-10: "Keep it. Hold a descriptor on the original mount."): an
+\* umount of it fails with EBUSY, as README.md's unmount order relies on.
+\* SourceUmount knows only the kernel's rule (srcHeld, mounts below), so
+\* this fails on any path to Up that does not take the hold.
+SourceBusyWhileServing == Up => srcMounted
 
 =============================================================================

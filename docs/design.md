@@ -1105,6 +1105,33 @@ ids in every row, the `filesystems` table, `MountFds` keyed by device id,
 `IsBoundary`, and `StartupPurge`, which today only forgets
 `filesystems` rows left by databases built before submounts were refused.
 
+### Subvolumes and the clone of SOURCE (planned, not built)
+
+Row F1346 replaces the boundary stubs; its model is built
+(`formal/ident.tla`, `formal/README.md`, "The identity model"), the code
+is not. dcfs will read the backing only through a private, non-recursive
+clone of SOURCE's mount (`open_tree` with `OPEN_TREE_CLONE` and no
+`AT_RECURSIVE`, then `mount_setattr` to make it private), so no mount
+below SOURCE is in it and a directory another filesystem covers is served
+as itself. A btrfs subvolume below SOURCE gets an identity derived from
+it and stored nowhere: nodeid 2^63 plus its tree id, generation 32 bits
+of a hash of its uuid, never 0 (russ, 2026-12-04, "Yes to using the UUID
+hash"), and a tree id at or above 2^63 refused with `ENOTSUP`. The stubs
+table and `cache_state.last_stub_id` go, with no migration: dcfs has not
+shipped (russ, 2026-12-10, "We haven't shipped dcfs yet, so schema
+migrations are not yet necessary."), so a cache of the old schema starts
+fresh.
+
+The clone is another mount and does not keep SOURCE's own mount busy.
+dcfs will also hold a descriptor on SOURCE as opened in the caller's
+mount namespace (russ, 2026-12-10: "Keep it. Hold a descriptor on the
+original mount."), so unmounting SOURCE while dcfs runs still fails with
+`EBUSY` (`fs/namespace.c:do_umount`, Linux v6.18), as README.md says, and
+the unmount order above (children first, dcfs before the mounts it
+requires) still guards the disk. The model checks it as
+`SourceBusyWhileServing` (`MC_ident_mounts.cfg`;
+`known_bugs/ident_source_not_held` is the clone alone).
+
 ### How kernel submount support would plug in (not built)
 
 The kernel already supports FUSE submounts: an entry whose attributes carry
@@ -4113,7 +4140,9 @@ new stub gets the epoch, dcfs warns once at each refusal it records, and the
 stub's reply carries the row's times with the normal timeout, with no second
 statx (`dcfs/metadata_cache.cc:SetRefused`). A stub so kept can hold the times
 of the filesystem mounted at its name before another was mounted there; the
-ruling accepts that (`formal/limitations/ident_stub_time_kept.cfg`).
+ruling accepts that. The model's case of it went with the model's stubs
+(row F1346 step (a); russ, 2026-12-10, "I want to get rid of the boundary
+stubs."); the code's goes in that row's step (c).
 
 The same observer counts what operations cost (step 26.4b,
 `dcfs/testonly/cost_counter.h`): SQLite statement steps and outermost

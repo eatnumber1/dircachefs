@@ -2071,13 +2071,12 @@ IDENT = [
 
 # The identity model (README.md, "The identity model"): today's identity,
 # with changes behind dcfs's back, with a power loss and the weakest
-# supported evidence, with the birth time as the only evidence, with
-# boundary stubs, and Phase 14's identity; step 14.10's network backing
-# (a swapped backing, a server outage), today's and Phase 14's; row F332's
-# birth time a probe may lose, and the root's birth time at the start.
-# The suffix maps to the test's timeout: "long" past "moderate"'s 300 s
-# (stubs: 1,362,097 distinct states, 6 min 48 s at load 7-12, 2026-11-04,
-# since a stub carries its boundary's birth time).
+# supported evidence, with the birth time as the only evidence, and Phase
+# 14's identity; step 14.10's network backing (a swapped backing, a server
+# outage), today's and Phase 14's; row F332's birth time a probe may lose,
+# and the root's birth time at the start; row F1346's subvolumes and mounts
+# on the source; row F1416's files and subvolumes together, and a power
+# loss that takes back a subvolume create.
 [
     tlc_test(
         name = "ident%s_test" % suffix,
@@ -2094,9 +2093,11 @@ IDENT = [
         "_power": "moderate",
         "_btime": "moderate",
         "_btime_drop": "moderate",
-        "_stubs": "long",
-        "_stubs_bad_time": "moderate",
-        "_stubs_btime_drop": "moderate",
+        "_subvols": "moderate",
+        "_mounts": "moderate",
+        "_subvol_redrawn": "moderate",
+        "_files_subvols": "moderate",
+        "_subvol_rollback": "moderate",
         "_target": "moderate",
         "_net": "moderate",
         "_net_root_btime": "moderate",
@@ -2129,8 +2130,6 @@ IDENT_KNOWN_BUGS = {
     "ident_probe_by_name_gen_first": "Invariant HeldResolvesToItsObject is violated",
     # Generations that follow from the row id, not random.
     "ident_generation_from_counter": "Invariant OneHandleOneObject is violated",
-    # A stub's generation not drawn afresh.
-    "ident_stub_generation_reused": "Invariant OneHandleOneObject is violated",
     # Row ids as MAX(id) + 1, not AUTOINCREMENT.
     "ident_rowid_from_max": "Invariant NoBadInode is violated",
     # Step 14.10: a start that does not compare the backing's identity.
@@ -2159,12 +2158,6 @@ IDENT_KNOWN_BUGS = {
     "ident_btime_zero_unknown": "Invariant ReuseDetected is violated",
     # C4.
     "ident_refresh_unmasked": "Invariant ServedWhileLive is violated",
-    # C5a.
-    "ident_stub_unmasked": "Invariant StubBtimeIsItsBoundarys is violated",
-    # C5b.
-    "ident_stub_unknown_as_zero": "Invariant StubBtimeIsItsBoundarys is violated",
-    # C5c.
-    "ident_stub_kept": "Invariant StubBtimeIsItsBoundarys is violated",
     # C6a, C6b.
     "ident_unknown_as_zero": "Invariant ServedWhileLive is violated",
     # C7.
@@ -2181,9 +2174,19 @@ IDENT_KNOWN_BUGS = {
     "ident_refresh_root_unmasked": "Invariant RootBtimeIsTheRoots is violated",
     # C9e.
     "ident_refresh_root_overwrite": "Action property KnownRootBtimeKept is violated",
-    # Row F1357: the code before 78e79a6e0, put back by BugStubTimeEpoch, wrote
-    # a stub's times to the epoch at a root's times that are no time.
-    "ident_stub_time_epoch": "Invariant StubTimesNotOverwritten is violated",
+    # Row F1346: a subvolume's derived identity and the private clone.
+    "ident_subvol_shared_nodeid": "Invariant NoBadInode is violated",
+    "ident_subvol_no_tree_limit": "Invariant NoBadInode is violated",
+    "ident_recursive_clone": "Invariant NoMountServed is violated",
+    "ident_shared_propagation": "Invariant NoMountServed is violated",
+    # Row F1346, russ's ruling of 2026-12-04: an all-zero uuid's hash.
+    "ident_subvol_zero_uuid_hash": "Invariant HandlesResolveToTheirObject is violated",
+    # Row F1416, russ's answer of 2026-12-07: files and subvolumes
+    # together, and a power loss that takes back a subvolume create.
+    "ident_files_subvols_wrap": "Invariant NodeidKindsDisjoint is violated",
+    "ident_subvol_otransid_rollback": "Invariant HandlesResolveToTheirObject is violated",
+    # Row F1346 step (d), russ's ruling of 2026-12-10: SOURCE's mount busy.
+    "ident_source_not_held": "Invariant SourceBusyWhileServing is violated",
 }
 
 [
@@ -2214,8 +2217,13 @@ IDENT_LIMITATIONS = {
     "ident_target_net_wipe": "Invariant ServedWhileLive is violated",
     # Row F332: the birth time the only evidence, and a probe may omit it.
     "ident_btime_only_drop": "Invariant ReuseDetected is violated",
-    # Row F1357: option (a) keeps a stub's times across a remount.
-    "ident_stub_time_kept": "Invariant StubTimesAreItsBoundarys is violated",
+    # Row F1346: what a subvolume's derived identity assumes of btrfs.
+    "ident_subvol_tree_reuse_while_up": "Invariant HeldResolvesToItsObject is violated",
+    "ident_subvol_generation_collision": "Invariant HandlesResolveToTheirObject is violated",
+    # Row F1346, russ's rulings of 2026-12-04: the otransid of an all-zero
+    # uuid, and a uuid an older kernel's root item gets at each mount.
+    "ident_subvol_zero_uuid_otransid": "Invariant HandlesResolveToTheirObject is violated",
+    "ident_subvol_uuid_redrawn": "Invariant SubvolServedWhileLive is violated",
 }
 
 [

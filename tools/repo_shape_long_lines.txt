@@ -71,7 +71,7 @@ docs/plan/phases/15-mount-dcfs-wrapper.md 17
 docs/plan/phases/17-xfstests-subset.md 14
 docs/plan/phases/20-statistics.md 1
 docs/plan/phases/22-cancellation.md 2
-docs/plan/phases/23-semantics-gaps.md 10
+docs/plan/phases/23-semantics-gaps.md 8
 docs/plan/phases/24-alpine-series-pins.md 2
 docs/plan/phases/25-style-convergence.md 51
 docs/plan/phases/26-bumpers.md 26
