@@ -2597,9 +2597,14 @@ ProcDir::ProcDir(std::shared_ptr<const FileDescriptor> fd,
 
 absl::StatusOr<ProcDir> ProcDir::Open() {
   // By path: at startup, the one time.
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   Openat(DirFd::Cwd(), "/proc", O_PATH | O_DIRECTORY),
-                   _ << "/proc");
+  absl::StatusOr<FileDescriptor> opened =
+      Openat(DirFd::Cwd(), "/proc", O_PATH | O_DIRECTORY);
+  if (!opened.ok()) {
+    return FailedPreconditionErrorBuilder()
+           << "cannot open /proc, where dcfs reads its callers' credentials: "
+           << opened.status();
+  }
+  FileDescriptor fd = *std::move(opened);
   ASSIGN_OR_RETURN(struct statfs fs, Fstatfs(fd), _ << "/proc");
   if (fs.f_type != PROC_SUPER_MAGIC) {
     return FailedPreconditionErrorBuilder()
@@ -2608,10 +2613,15 @@ absl::StatusOr<ProcDir> ProcDir::Open() {
            << "): dcfs reads its callers' credentials there";
   }
   // A user namespace is its nsfs inode, which the magic link reaches.
-  ASSIGN_OR_RETURN(struct stat mine, Fstatat(fd, "self/ns/user"),
-                   _ << "/proc/self/ns/user");
+  absl::StatusOr<struct stat> mine = Fstatat(fd, "self/ns/user");
+  if (!mine.ok()) {
+    return FailedPreconditionErrorBuilder()
+           << "cannot read /proc/self/ns/user, against which dcfs tells a "
+              "caller's user namespace from its own: "
+           << mine.status();
+  }
   return ProcDir(std::make_shared<const FileDescriptor>(std::move(fd)),
-                 mine.st_dev, mine.st_ino);
+                 mine->st_dev, mine->st_ino);
 }
 
 absl::StatusOr<std::string> ProcDir::ReadFile(std::string_view name) const {
