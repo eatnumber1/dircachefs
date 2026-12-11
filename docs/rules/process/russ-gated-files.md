@@ -1,7 +1,7 @@
 ---
 id: rule-russ-gated-files
 kind: local
-mechanized: none
+mechanized: [//tools:gated_files_test, //tools:history_gate_test]
 audience: [orchestrator]
 strength: rule
 section: russ-gated-files

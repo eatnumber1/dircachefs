@@ -1,7 +1,7 @@
 ---
 id: rule-broken-main-blocks-merges
 kind: local
-mechanized: [//tools/agents:merge_lane_test, //tools/agents:merge_lane_unbounded_test, //tools/agents:premerge_test, //tools/agents:premerge_set_test]
+mechanized: none
 audience: [orchestrator]
 strength: rule
 section: broken-main-blocks-merges

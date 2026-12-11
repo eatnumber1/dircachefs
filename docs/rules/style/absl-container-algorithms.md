@@ -1,7 +1,7 @@
 ---
 id: rule-absl-container-algorithms
 kind: local
-mechanized: none
+mechanized: style_matcher:iterator_pair_algorithm
 audience: [author, style-review]
 strength: rule
 section: 1.2

@@ -51,8 +51,7 @@ repository.
   [everything through Bazel](/docs/rules/style/everything-through-bazel.md),
   [Bazel with KVM](/docs/rules/process/bazel-kvm.md); every command goes
   through `tools/agents/bazel_gate.py`.
-- The kernel is the pinned Alpine linux-virt, cited at its pinned tag:
-  [kernel pin](/docs/rules/design/kernel-pin-major-minor.md).
+- The kernel is the pinned Alpine linux-virt, cited at its pinned tag.
 - Routing:
   [route before dispatch](/docs/rules/process/route-before-dispatch.md),
   [model choice](/docs/rules/process/model-choice.md). Free routes first;

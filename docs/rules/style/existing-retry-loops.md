@@ -1,7 +1,7 @@
 ---
 id: rule-existing-retry-loops
 kind: local
-mechanized: none
+mechanized: repo_shape:waiting_loops
 audience: [author, style-review, correctness]
 strength: rule
 section: 1.12

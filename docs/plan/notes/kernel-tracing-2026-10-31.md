@@ -89,8 +89,8 @@ MODULE.bazel.lock", and `alpine_package` "takes the branch's current version
 of each named package". What is checked is authenticity (the index's and each
 apk's RSA signature, the index's `C:` checksum, the data hash), not identity.
 
-That is the ruling of the rule
-[kernel-pin-major-minor](/docs/rules/design/kernel-pin-major-minor.md) (russ,
+That is the ruling of the rule kernel-pin-major-minor (deleted on
+2026-12-10, when russ moved to pinning the exact patch version; russ,
 2026-10-18: "if the Alpine precompiled kernels float with their patch version,
 and a pinned one won't be available long-term, I don't want to switch to
 compiling the kernel ourselves ... we'll pin to a major+minor, and let the patch

@@ -1,7 +1,7 @@
 ---
 id: rule-tests-in-qemu
 kind: local
-mechanized: none
+mechanized: repo_shape:host_tests_kernel_layer
 audience: [author, style-review, correctness]
 strength: rule
 section: 2

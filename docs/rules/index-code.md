@@ -37,9 +37,6 @@ indexes to read for which task.
   no redesign avoids it without costing another requirement, and robust kernel
   facts tests are built (russ, 2026-11-30).
   [design](/docs/rules/design/undocumented-kernel-behaviour.md)
-- Pin the test kernel by major.minor and let the patch version float; no
-  from-source kernel build (russ, 2026-10-18).
-  [design](/docs/rules/design/kernel-pin-major-minor.md)
 - No backward compatibility until the first deployment (russ, 2026-10-10/11:
   "we've never shipped dcfs"). [design](/docs/rules/design/no-backcompat.md)
 - File names are bytes; escape them whenever printed (from phase 9).

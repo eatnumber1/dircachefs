@@ -320,8 +320,6 @@ the guide. A rule a check enforces is in
 
 ## 1.1 Enforced mechanically
 
-- [Formatting is enforced and is
-  Google's](/docs/rules/style/formatting-enforced.md)
 - [A mechanical reformat commit](/docs/rules/style/reformat-commit.md)
 - [A check works from the authoritative
   model](/docs/rules/style/authoritative-model.md)
@@ -345,7 +343,6 @@ the guide. A rule a check enforces is in
 - [Function names](/docs/rules/style/function-names.md)
 - [Every pointer says whether it may be
   null](/docs/rules/style/pointer-nullability.md)
-- [Locals are non-const by default](/docs/rules/style/locals-non-const.md)
 - [Flags are defined only in main](/docs/rules/style/flags-in-main-only.md)
 - [No function pointers for
   callables](/docs/rules/style/no-function-pointers.md)
@@ -353,8 +350,6 @@ the guide. A rule a check enforces is in
 - [Reach for Abseil before writing a
   helper](/docs/rules/style/reach-for-abseil.md)
 - [Where gloop has a helper, use it](/docs/rules/style/reach-for-gloop.md)
-- [Abseil container algorithms](/docs/rules/style/absl-container-algorithms.md)
-- [absl::FixedArray for a buffer sized once](/docs/rules/style/fixed-arrays.md)
 - [ADL hooks are hidden friends](/docs/rules/style/adl-hooks-hidden-friends.md)
 - [Composition over
   inheritance](/docs/rules/style/composition-over-inheritance.md)
@@ -501,7 +496,6 @@ the guide. A rule a check enforces is in
 - [A FUSE operation keeps the backing
   contract](/docs/rules/style/fuse-keeps-backing-contract.md)
 - [What is not a retry loop](/docs/rules/style/not-retry-loops.md)
-- [Existing retry loops](/docs/rules/style/existing-retry-loops.md)
 
 ## 1.13 Rely on library defaults, and test the ones we rely on
 
@@ -510,11 +504,9 @@ the guide. A rule a check enforces is in
 
 ## 2. Tests
 
-- [Test first](/docs/rules/style/test-first.md)
 - [A test comment has no step number](/docs/rules/style/test-comments.md)
 - [Test against the minimum
   kernel](/docs/rules/style/test-against-minimum-kernel.md)
-- [Every test runs in a QEMU guest](/docs/rules/style/tests-in-qemu.md)
 - [Suite-wide test state](/docs/rules/style/suite-wide-test-state.md)
 - [GoogleTest](/docs/rules/style/googletest.md)
 - [Extend an existing test or write a new
@@ -534,7 +526,6 @@ the guide. A rule a check enforces is in
 - [Kernel invariants are pinned by a
   test](/docs/rules/style/kernel-invariants-pinned.md)
 - [Tests are load-agnostic](/docs/rules/style/load-agnostic-tests.md)
-- [Never lower the coverage baseline](/docs/rules/style/never-lower-coverage.md)
 - [A ported test takes a behavior
   sentence](/docs/rules/style/ported-test-names.md)
 
@@ -547,7 +538,6 @@ the guide. A rule a check enforces is in
 - [Bazel dependency lists](/docs/rules/style/bazel-dependency-lists.md)
 - [Third-party code is fetched by
   Bazel](/docs/rules/style/third-party-by-bazel.md)
-- [Carried third-party code](/docs/rules/style/carried-third-party.md)
 - [MODULE.bazel pins](/docs/rules/style/module-bazel-pins.md)
 - [Third-party dependencies stay
   unmodified](/docs/rules/style/third-party-unmodified.md)
@@ -592,4 +582,3 @@ the guide. A rule a check enforces is in
 
 - [No test-only things in production
   code](/docs/rules/style/no-test-only-things.md)
-- [No test peers](/docs/rules/style/no-test-peers.md)

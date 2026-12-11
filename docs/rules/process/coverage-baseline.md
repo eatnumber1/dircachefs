@@ -1,7 +1,7 @@
 ---
 id: rule-coverage-baseline
 kind: local
-mechanized: none
+mechanized: [//tools:coverage_gate_self_check_test, //tools:gated_files_test, //tools:history_gate_test]
 audience: [orchestrator]
 strength: rule
 section: coverage-baseline

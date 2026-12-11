@@ -34,7 +34,6 @@ text on one page is [docs/style.md](/docs/style.md).
 ## Assumptions
 
 - [Test minimum kernel](/docs/rules/design/test-minimum-kernel.md)
-- [Kernel pin major minor](/docs/rules/design/kernel-pin-major-minor.md)
 - [Undocumented kernel behaviour only when nothing else
   serves](/docs/rules/design/undocumented-kernel-behaviour.md)
 - [Root required](/docs/rules/design/root-required.md)

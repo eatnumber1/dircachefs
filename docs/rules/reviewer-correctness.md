@@ -28,7 +28,6 @@ the guide. A rule a check enforces is in
 ## Assumptions
 
 - [Test minimum kernel](/docs/rules/design/test-minimum-kernel.md)
-- [Kernel pin major minor](/docs/rules/design/kernel-pin-major-minor.md)
 - [Undocumented kernel behaviour only when nothing else
   serves](/docs/rules/design/undocumented-kernel-behaviour.md)
 - [Root required](/docs/rules/design/root-required.md)
@@ -318,15 +317,12 @@ the guide. A rule a check enforces is in
 - [A FUSE operation keeps the backing
   contract](/docs/rules/style/fuse-keeps-backing-contract.md)
 - [What is not a retry loop](/docs/rules/style/not-retry-loops.md)
-- [Existing retry loops](/docs/rules/style/existing-retry-loops.md)
 
 ## 2. Tests
 
-- [Test first](/docs/rules/style/test-first.md)
 - [A test comment has no step number](/docs/rules/style/test-comments.md)
 - [Test against the minimum
   kernel](/docs/rules/style/test-against-minimum-kernel.md)
-- [Every test runs in a QEMU guest](/docs/rules/style/tests-in-qemu.md)
 - [Suite-wide test state](/docs/rules/style/suite-wide-test-state.md)
 - [GoogleTest](/docs/rules/style/googletest.md)
 - [Extend an existing test or write a new
@@ -347,7 +343,6 @@ the guide. A rule a check enforces is in
   test](/docs/rules/style/kernel-invariants-pinned.md)
 - [Tests are load-agnostic](/docs/rules/style/load-agnostic-tests.md)
 - [Deciding measures are load-agnostic](/docs/rules/style/deciding-measures.md)
-- [Never lower the coverage baseline](/docs/rules/style/never-lower-coverage.md)
 - [A ported test takes a behavior
   sentence](/docs/rules/style/ported-test-names.md)
 
@@ -364,4 +359,3 @@ the guide. A rule a check enforces is in
 
 - [No test-only things in production
   code](/docs/rules/style/no-test-only-things.md)
-- [No test peers](/docs/rules/style/no-test-peers.md)

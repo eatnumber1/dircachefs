@@ -1,7 +1,7 @@
 ---
 id: rule-fixed-arrays
 kind: local
-mechanized: none
+mechanized: repo_shape:fixed_arrays
 audience: [author, style-review]
 strength: rule
 section: 1.2

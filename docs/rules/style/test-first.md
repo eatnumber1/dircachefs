@@ -1,7 +1,7 @@
 ---
 id: rule-test-first
 kind: local
-mechanized: none
+mechanized: [//tools:history_gate_test, //tools:test_first_test]
 audience: [author, style-review, correctness]
 strength: rule
 section: 2

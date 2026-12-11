@@ -1,7 +1,7 @@
 ---
 id: rule-never-lower-coverage
 kind: local
-mechanized: none
+mechanized: [//tools/diff_coverage:diff_coverage_test, //tools:coverage_gate_self_check_test, //tools:gated_files_test, //tools:history_gate_test]
 audience: [author, style-review, correctness]
 strength: rule
 section: 2

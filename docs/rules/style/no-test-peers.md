@@ -1,7 +1,7 @@
 ---
 id: rule-no-test-peers
 kind: local
-mechanized: none
+mechanized: repo_shape:no_testonly_friends
 audience: [author, style-review, correctness]
 strength: rule
 section: 8

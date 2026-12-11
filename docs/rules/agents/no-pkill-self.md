@@ -1,7 +1,7 @@
 ---
 id: rule-no-pkill-self
 kind: local
-mechanized: none
+mechanized: //tools/agents:bash_guard_test
 audience: [author]
 strength: rule
 section: no-pkill-self

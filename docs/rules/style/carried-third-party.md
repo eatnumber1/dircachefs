@@ -1,7 +1,7 @@
 ---
 id: rule-carried-third-party
 kind: local
-mechanized: none
+mechanized: repo_shape:carried_copies
 audience: [author, style-review]
 strength: rule
 section: 3

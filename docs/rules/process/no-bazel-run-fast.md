@@ -1,7 +1,7 @@
 ---
 id: rule-no-bazel-run-fast
 kind: local
-mechanized: none
+mechanized: //tools/agents:bash_guard_test
 audience: [author, orchestrator]
 strength: rule
 section: no-bazel-run-fast

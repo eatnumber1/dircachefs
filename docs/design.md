@@ -323,16 +323,6 @@ the slope at zero.
   `rule-kernel-headers-match-test-kernel`). Until 24.2 lands, the test kernel
   is 6.18 (v3.24) and 6.12 is not tested yet. The one exception to the
   headers rule is the `USER_NS_INIT_INO` `#ifndef` block (russ, 2026-10-18).
-- **Pin the test kernel by major.minor; let the patch version float** (russ,
-  2026-10-18: "if the Alpine precompiled kernels float with their patch
-  version, and a pinned one won't be available long-term, I don't want to
-  switch to compiling the kernel ourselves. We can change the pin, but when
-  we do we'll pin to a major+minor, and let the patch version float."). The
-  test kernel is Alpine's `linux-virt`, pinned by its branch's series (6.18
-  today, branch v3.24). There is no from-source kernel build; step 3.2 stays
-  retired. Lanes' kernel versions may diverge; the 150G disk-cache cap covers
-  that (russ, 2026-10-18: "as long as the bazel build cache is large enough
-  to handle that, I'm ok with it").
 - **Undocumented kernel behaviour only when nothing else serves** (russ,
   2026-11-30, to Brooks in the step 24.8 discussion: "As a general rule,
   it's ok to rely on kernel facts (1) only when no documented API is

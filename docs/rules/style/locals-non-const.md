@@ -1,7 +1,7 @@
 ---
 id: rule-locals-non-const
 kind: local
-mechanized: none
+mechanized: style_matcher:const_local_value
 audience: [author, style-review]
 strength: rule
 section: 1.2

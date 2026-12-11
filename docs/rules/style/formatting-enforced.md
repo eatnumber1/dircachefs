@@ -1,7 +1,7 @@
 ---
 id: rule-formatting-enforced
 kind: local
-mechanized: none
+mechanized: //tools:format_test
 audience: [author, style-review]
 strength: rule
 section: 1.1

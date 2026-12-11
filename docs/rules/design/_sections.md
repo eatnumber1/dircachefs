@@ -103,7 +103,6 @@ Non-goals:
   would serialize two daemons' transactions but not their three-phase
   protocols or their in-memory state.
 <!-- rules: test-minimum-kernel -->
-<!-- rules: kernel-pin-major-minor -->
 <!-- rules: undocumented-kernel-behaviour -->
 <!-- rules: root-required -->
 - **Kernel features.**

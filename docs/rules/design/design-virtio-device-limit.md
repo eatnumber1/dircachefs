@@ -1,7 +1,7 @@
 ---
 id: rule-design-virtio-device-limit
 kind: local
-mechanized: //test/qemu:refusals_test
+mechanized: [//test/qemu:refusals_test_device_limit, //test/qemu:refusals_test_devices]
 audience: [author]
 strength: rule
 section: design-virtio-device-limit

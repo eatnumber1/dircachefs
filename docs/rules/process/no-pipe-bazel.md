@@ -1,7 +1,7 @@
 ---
 id: rule-no-pipe-bazel
 kind: local
-mechanized: none
+mechanized: //tools/agents:bash_guard_test
 audience: [author, orchestrator]
 strength: rule
 section: no-pipe-bazel
