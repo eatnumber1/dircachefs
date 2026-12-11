@@ -21,6 +21,7 @@
 #include <sys/sysmacros.h>
 #include <sys/types.h>
 
+#include <cerrno>
 #include <cstdint>
 #include <cstring>
 #include <ctime>
@@ -163,16 +164,48 @@ absl::StatusOr<std::string> StartOutcome(MountSpec spec) {
   return std::string("mounted");
 }
 
-// A mount of an empty directory of its own, for a daemon the test starts
-// beside the environment's.
-absl::StatusOr<MountSpec> SpareMount(std::string_view name) {
-  MountSpec spec{.source = absl::StrCat(TestTmp(), "/", name, "_src"),
-                 .mountpoint = absl::StrCat(TestTmp(), "/", name, "_mnt"),
-                 .cache_db = absl::StrCat("/cache/", name, ".db")};
-  RETURN_IF_ERROR(Mkdir(spec.source));
-  RETURN_IF_ERROR(Mkdir(spec.mountpoint));
-  return spec;
+// Removes the cache database `db`, with SQLite's -wal and -shm beside it
+// (https://sqlite.org/tempfiles.html), once its daemon is gone: /cache is in
+// the guest's initramfs, in memory, so a database left there takes memory
+// from every test after it. A file already absent is fine: SQLite removes
+// the -wal at its last close, and a refused start makes no database.
+void RemoveCacheDb(std::string_view db) {
+  for (std::string_view suffix : {"", "-wal", "-shm"}) {
+    std::string path = absl::StrCat(db, suffix);
+    absl::Status removed = syscalls::unlink(path);
+    EXPECT_TRUE(removed.ok() || StatusToErrno(removed) == ENOENT)
+        << path << ": " << removed;
+  }
 }
+
+// A mount of an empty directory of its own, for a daemon the test starts
+// beside the environment's. Its cache database is removed (RemoveCacheDb)
+// when this dies, so it must outlive the daemon.
+class SpareMount {
+ public:
+  static absl::StatusOr<std::unique_ptr<SpareMount>> Make(
+      std::string_view name) {
+    MountSpec spec{.source = absl::StrCat(TestTmp(), "/", name, "_src"),
+                   .mountpoint = absl::StrCat(TestTmp(), "/", name, "_mnt"),
+                   .cache_db = absl::StrCat("/cache/", name, ".db")};
+    RETURN_IF_ERROR(Mkdir(spec.source));
+    RETURN_IF_ERROR(Mkdir(spec.mountpoint));
+    return std::unique_ptr<SpareMount>(new SpareMount(std::move(spec)));
+  }
+
+  ~SpareMount() { RemoveCacheDb(spec_.cache_db); }
+  SpareMount(const SpareMount &) = delete;
+  SpareMount &operator=(const SpareMount &) = delete;
+  SpareMount(SpareMount &&) = delete;
+  SpareMount &operator=(SpareMount &&) = delete;
+
+  const MountSpec &spec() const { return spec_; }
+
+ private:
+  explicit SpareMount(MountSpec spec) : spec_(std::move(spec)) {}
+
+  MountSpec spec_;
+};
 
 // Writes `text` to the procfs file `path` in one write(2), as a user
 // namespace's map must be written (user_namespaces(7)).
@@ -270,7 +303,9 @@ TEST(CallerCapabilitiesTest, ANonOwnersChownStripsTheCapabilityThenFails) {
 // root's write of a setuid file with security.capability then clears setuid
 // where the native filesystem keeps it, the safe side.
 TEST(CallerCapabilitiesTest, ADaemonWithoutCapSysPtraceReadsGroupsButNotCaps) {
-  ASSERT_OK_AND_ASSIGN(MountSpec spec, SpareMount("noptrace"));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<SpareMount> spare,
+                       SpareMount::Make("noptrace"));
+  const MountSpec &spec = spare->spec();
   std::string grp = Path(spec.source, "grp");
   ASSERT_THAT(Mkdir(grp), IsOk());
   ASSERT_THAT(backing::Fchownat(DirFd::Cwd(), grp, 0, 2000, 0), IsOk());
@@ -315,7 +350,9 @@ TEST(CallerCapabilitiesTest, ADaemonWithoutCapSysPtraceReadsGroupsButNotCaps) {
 // namespace: mount.dcfs refuses to start (dcfs/main.cc's
 // RequireInitUserNamespace).
 TEST(CallerCapabilitiesTest, MountDcfsRefusesAChildUserNamespace) {
-  ASSERT_OK_AND_ASSIGN(MountSpec spec, SpareMount("userns"));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<SpareMount> spare,
+                       SpareMount::Make("userns"));
+  const MountSpec &spec = spare->spec();
   EXPECT_THAT(InUserNamespace("0 0 1", [&] { return StartOutcome(spec); }),
               IsOkAndHolds(HasSubstr("must run in the init user namespace")));
 }
@@ -326,7 +363,9 @@ TEST(CallerCapabilitiesTest, MountDcfsRefusesAChildUserNamespace) {
 // way of AsCallerWithCapFsetidOf), and would fail each with EPERM: mount.dcfs
 // refuses to start instead.
 TEST(CallerCapabilitiesTest, MountDcfsRefusesADaemonWithoutCapFsetid) {
-  ASSERT_OK_AND_ASSIGN(MountSpec spec, SpareMount("nofsetid"));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<SpareMount> spare,
+                       SpareMount::Make("nofsetid"));
+  const MountSpec &spec = spare->spec();
   EXPECT_THAT(InChild([&]() -> absl::StatusOr<std::string> {
                 RETURN_IF_ERROR(syscalls::prctl<PR_CAPBSET_DROP>(CAP_FSETID));
                 return StartOutcome(spec);
@@ -1198,10 +1237,11 @@ class DiskUnderDcfs {
     // Owns the disk's mount from here on, so that a failure below unmounts it.
     std::unique_ptr<DiskUnderDcfs> mounted(
         new DiskUnderDcfs(disk, Path(disk, absl::StrCat(name, "_native")),
-                          Path(disk, absl::StrCat(name, "_src"))));
+                          Path(disk, absl::StrCat(name, "_src")),
+                          absl::StrCat("/cache/", name, ".db")));
     MountSpec spec{.source = mounted->dirs_.src,
                    .mountpoint = absl::StrCat(disk, "_mnt"),
-                   .cache_db = absl::StrCat("/cache/", name, ".db")};
+                   .cache_db = mounted->cache_db_};
     for (const std::string &dir : {spec.source, mounted->dirs_.native}) {
       RETURN_IF_ERROR(MakeDir(dir, kAliceUid, kAliceGid, kDirMode));
     }
@@ -1211,10 +1251,14 @@ class DiskUnderDcfs {
     return mounted;
   }
 
-  // Unmounts dcfs, then the disk, however the test ended.
+  // Unmounts dcfs, then the disk, however the test ended, and removes the
+  // cache database once the daemon is gone (DcfsMount's destructor kills
+  // one that did not unmount).
   ~DiskUnderDcfs() {
     if (dcfs_ != nullptr) EXPECT_THAT(dcfs_->Unmount(), IsOk());
+    dcfs_.reset();
     EXPECT_THAT(backing::Umount2(disk_, 0), IsOk());
+    RemoveCacheDb(cache_db_);
   }
   DiskUnderDcfs(const DiskUnderDcfs &) = delete;
   DiskUnderDcfs &operator=(const DiskUnderDcfs &) = delete;
@@ -1227,12 +1271,15 @@ class DiskUnderDcfs {
   const CaseDirs &dirs() const { return dirs_; }
 
  private:
-  DiskUnderDcfs(std::string disk, std::string native, std::string src)
+  DiskUnderDcfs(std::string disk, std::string native, std::string src,
+                std::string cache_db)
       : disk_(std::move(disk)),
-        dirs_{.native = std::move(native), .src = std::move(src)} {}
+        dirs_{.native = std::move(native), .src = std::move(src)},
+        cache_db_(std::move(cache_db)) {}
 
   std::string disk_;
   CaseDirs dirs_;
+  std::string cache_db_;
   std::unique_ptr<DcfsMount> dcfs_;
 };
 
