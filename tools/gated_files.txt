@@ -11,3 +11,6 @@ tools/approved_binaries.txt | docs/style.md 3, rule-no-binary-blobs: no binary b
 tools/repo_shape_absl_macros.txt | its header: the list only grows if russ rules a case in
 tools/gated_files.txt | rule-russ-gated-files: the list of gated files
 tools/approved_settings.txt | rule-knobless: every dcfs setting needs russ's approval (russ, 2026-12-11)
+.bazelrc | rule-russ-gated-files: a global build input; changing it can change every test's outcome
+.bazelversion | rule-russ-gated-files: a global build input; the Bazel version every test runs under
+MODULE.bazel | rule-russ-gated-files: a global build input; the dependencies and toolchains every test builds with
