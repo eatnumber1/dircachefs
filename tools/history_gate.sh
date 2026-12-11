@@ -32,7 +32,10 @@
 #     rest, and //tools:test_first_tool runs the pair (the tests fail on the
 #     old code and pass on the new). A commit with no test is judged with the
 #     tests-only commit right before it as the pair, if there is one, and is
-#     refused otherwise unless it carries `No-behaviour-change: REASON`.
+#     refused otherwise unless it carries `No-behaviour-change: REASON`, and
+#     then no test has to fail first: test_first_tool --green_only runs, once,
+#     at the commit, the tests that read its test files and its code, and
+#     they must pass.
 # Then, at TIP, the tree-wide checks (TREE_CHECKS) pass. The first refusal
 # ends the gate: nothing after it is judged or run.
 #
@@ -356,7 +359,25 @@ for commit in "${commits[@]}"; do
     echo "test first: ${short}: tests and docs only"
   elif [[ -n $(git log -1 --format="%(trailers:key=${WAIVER},valueonly)" \
     "${commit}") ]]; then
-    echo "test first: ${short}: waived by its ${WAIVER}: trailer"
+    # It changes no behaviour, so no test has to fail first: no stage runs at
+    # its parent and no fallback; its tests run once, at the commit.
+    parent=$(git rev-parse "${commit}^")
+    graph_at "${commit}"
+    last_graph=("${graph[@]/#--test_/--last_test_}")
+    # Only a deleted file's readers come from the parent's graph (they are the
+    # tests that still exist at the commit and read it before): with no
+    # deletion the commit's own graph serves for both, and the parent's is not
+    # queried. A renamed file is a deleted one: --no-renames, as test_first_tool
+    # reads the diff.
+    if [[ -n $(git diff --no-renames --diff-filter=D --name-only "${parent}" \
+      "${commit}") ]]; then
+      graph_at "${parent}"
+    fi
+    run_tool test_first_tool "${judge[@]}" "${graph[@]}" "${last_graph[@]}" \
+      --first="${parent}" --last="${commit}" --green_only \
+      || refuse "${short}: its ${WAIVER}: trailer says it changes no" \
+        "behaviour, but the tests that read it fail"
+    echo "test first: ${short}: waived by its ${WAIVER}: trailer, tests pass"
   elif [[ -n ${tests} ]]; then
     untested="${short}: its tests do not fail before its change and pass after"
     # A BUILD file that changes a library beside the test refuses the split;

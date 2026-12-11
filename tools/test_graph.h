@@ -47,6 +47,12 @@ class TestGraph {
   std::vector<std::string> TestsOfPackages(
       const std::vector<std::string> &packages) const;
 
+  // The tests that reach a rule of the packages, through their inputs: a
+  // change of a package's BUILD file may change any rule of it, and so what
+  // every test that is built from one of them reads. Sorted.
+  std::vector<std::string> TestsReachingPackages(
+      const std::vector<std::string> &packages) const;
+
   // The rules with `label` among their inputs that are neither tests nor
   // testonly: what a new filegroup is not allowed to feed. Sorted.
   std::vector<std::string> NonTestUsers(std::string_view label) const;

@@ -2077,11 +2077,13 @@ struct Graphs {
 // A file the commits after the first change (the code), by its label: one
 // they delete is read at the first commit, the rest at the last.
 struct CodeFile {
-  std::string label;
+  std::string path;
+  std::string label;  // empty for a file in no package
   bool deleted = false;
+  bool no_package = false;
 };
 
-// The files of the code; a file in no package has no label, and is left out.
+// The files of the code; a file in no package has no label (`no_package`).
 absl::StatusOr<std::vector<CodeFile>> FilesOfTheCode(CommandRunner &runner,
                                                      const Report &report) {
   ASSIGN_OR_RETURN(
@@ -2094,9 +2096,14 @@ absl::StatusOr<std::vector<CodeFile>> FilesOfTheCode(CommandRunner &runner,
     bool deleted = change.status == 'D';
     absl::StatusOr<std::string> label =
         LabelOf(runner, deleted ? report.first : report.last, change.path);
-    if (absl::IsInvalidArgument(label.status())) continue;
+    if (absl::IsInvalidArgument(label.status())) {
+      files.push_back(
+          {.path = change.path, .deleted = deleted, .no_package = true});
+      continue;
+    }
     if (!label.ok()) return label.status();
-    files.push_back({.label = *std::move(label), .deleted = deleted});
+    files.push_back(
+        {.path = change.path, .label = *std::move(label), .deleted = deleted});
   }
   return files;
 }
@@ -2106,7 +2113,9 @@ std::vector<std::string> LabelsOf(const std::vector<CodeFile> &files,
                                   bool deleted) {
   std::vector<std::string> labels;
   for (const CodeFile &file : files) {
-    if (file.deleted == deleted) labels.push_back(file.label);
+    if (file.deleted == deleted && !file.no_package) {
+      labels.push_back(file.label);
+    }
   }
   return labels;
 }
@@ -2263,6 +2272,125 @@ absl::Status RunStages(CommandRunner &runner, const Graphs &graphs,
         " was skipped as incompatible with the configuration at the last "
         "commit, so it was not shown to pass there (run it under its "
         "config)"));
+  }
+  return absl::OkStatus();
+}
+
+// The files every target of the build may read, in the root: a change of one
+// can change any test.
+constexpr std::array<std::string_view, 4> kGlobalBuildInputs = {
+    "MODULE.bazel", "MODULE.bazel.lock", ".bazelrc", ".bazelversion"};
+
+// Every test of the repository: Bazel's `//...` leaves out the tests tagged
+// manual, and the one test the history gate's tree checks leave out too, the
+// PyPI lock check (tools/history_gate.sh, TREE_CHECKS), which moves with PyPI.
+// `--` first, so that the exclusion is no flag.
+std::vector<std::string> EveryTest() {
+  return {"--", "//...", "-//tools/embeddings:requirements.test"};
+}
+
+// Whether the commit changes a file that every test may read: one in the root
+// that configures the build, or one in no Bazel package.
+bool ChangesAGlobalInput(const std::vector<CodeFile> &files) {
+  return absl::c_any_of(files, [](const CodeFile &file) {
+    return file.no_package ||
+           absl::c_linear_search(kGlobalBuildInputs, file.path);
+  });
+}
+
+// The packages whose tests the commit's build files can change, or that every
+// test may be affected: those of the BUILD files it changes; for a BUILD file
+// it deletes, the nearest package above, which now holds its files (none above:
+// they are in no package); and those that load a .bzl file it changes, directly
+// or through other .bzl files (found at the commit checked out), a .bzl file
+// that no BUILD file loads being one only MODULE.bazel can use.
+struct ChangedPackages {
+  std::vector<std::string> packages;
+  bool every_test = false;
+};
+
+// Records the package that now holds the files of the BUILD file `path` the
+// commit deletes.
+absl::Status AddPackageAbove(CommandRunner &runner, const std::string &last,
+                             const std::string &path,
+                             ChangedPackages &changed) {
+  absl::StatusOr<std::string> above = LabelOf(runner, last, path);
+  if (absl::IsInvalidArgument(above.status())) {
+    changed.every_test = true;
+    return absl::OkStatus();
+  }
+  if (!above.ok()) return above.status();
+  changed.packages.push_back(above->substr(2, above->find(':') - 2));
+  return absl::OkStatus();
+}
+
+absl::StatusOr<ChangedPackages> FindChangedPackages(
+    CommandRunner &runner, const std::string &last,
+    const std::vector<CodeFile> &files) {
+  ChangedPackages changed;
+  std::vector<std::string> starlark;
+  for (const CodeFile &file : files) {
+    if (file.deleted && IsBuildFile(file.path)) {
+      RETURN_IF_ERROR(AddPackageAbove(runner, last, file.path, changed));
+    }
+    if (file.deleted) continue;
+    if (IsBuildFile(file.path)) {
+      changed.packages.push_back(PackageOfBuildFile(file.path));
+    }
+    if (file.path.ends_with(".bzl")) starlark.push_back(file.path);
+  }
+  if (starlark.empty()) return changed;
+  ASSIGN_OR_RETURN(std::vector<std::string> loading,
+                   LoadingPackages(runner, starlark));
+  if (loading.empty()) changed.every_test = true;
+  changed.packages.insert(changed.packages.end(), loading.begin(),
+                          loading.end());
+  return changed;
+}
+
+// Adds each of `more` to `targets` that is not among them, and sorts.
+void AddTargets(std::vector<std::string> &targets,
+                std::vector<std::string> more) {
+  for (std::string &target : more) {
+    if (!absl::c_linear_search(targets, target)) {
+      targets.push_back(std::move(target));
+    }
+  }
+  absl::c_sort(targets);
+}
+
+// The one stage of a commit that changes no behaviour (Options::green_only),
+// run at the last commit: every test that reads a test file it changes, every
+// test that reads the code it changes, the tests of the packages whose BUILD
+// files or macros it changes and those that reach their rules, and, if it
+// changes a file every test may read (a .bzl file no BUILD file loads
+// included), every test, once, through the last
+// commit's graph, which has the tests and dependencies it adds. Nothing runs
+// at the first commit, and no fallback; no test may fail.
+absl::Status RunGreenStage(CommandRunner &runner, const Graphs &graphs,
+                           const Options &options, const Changes &changes,
+                           Report &report) {
+  RETURN_IF_ERROR(Detach(runner, report.last));
+  ASSIGN_OR_RETURN(Owners owners,
+                   FindOwners(runner, graphs.last, changes, BuildChanges{}));
+  report.targets = std::move(owners.all);
+  RETURN_IF_ERROR(AddTestsOfTheCode(runner, graphs, report));
+  ASSIGN_OR_RETURN(std::vector<CodeFile> files, FilesOfTheCode(runner, report));
+  ASSIGN_OR_RETURN(ChangedPackages changed,
+                   FindChangedPackages(runner, report.last, files));
+  AddTargets(report.targets, graphs.last.TestsOfPackages(changed.packages));
+  AddTargets(report.targets,
+             graphs.last.TestsReachingPackages(changed.packages));
+  std::vector<std::string> run = report.targets;
+  if (changed.every_test || ChangesAGlobalInput(files)) {
+    run = EveryTest();
+    report.targets = {"//..."};
+  }
+  if (run.empty()) return absl::OkStatus();
+  ASSIGN_OR_RETURN(report.at_last, Test(runner, report.last, options, run));
+  if (report.at_last.outcome != Outcome::kPassed) {
+    report.reasons.emplace_back(
+        "the tests fail at the last commit (they must pass there)");
   }
   return absl::OkStatus();
 }
@@ -2897,6 +3025,32 @@ absl::StatusOr<std::vector<std::string>> NonTestFiles(
   return files;
 }
 
+namespace {
+
+// What the commits of the check touch, or none when `report` carries the
+// reasons the first commit is refused. A green-only commit is classified whole,
+// at the last commit: its test files find the tests that read them, and the
+// code that is no test file is no refusal.
+absl::StatusOr<std::optional<Changes>> ClassifyForCheck(CommandRunner &runner,
+                                                        const Options &options,
+                                                        Report &report) {
+  if (options.green_only) {
+    Report whole = {.first = report.last};
+    return ClassifyFirstCommit(runner, whole);
+  }
+  ASSIGN_OR_RETURN(Changes changes, ClassifyFirstCommit(runner, report));
+  if (!report.reasons.empty()) return std::nullopt;
+  if (changes.labels.empty() && changes.starlark_files.empty()) {
+    report.reasons.emplace_back(
+        "the first commit changes no test file (only build files, deletions "
+        "or evidence)");
+    return std::nullopt;
+  }
+  return changes;
+}
+
+}  // namespace
+
 absl::StatusOr<Report> Check(CommandRunner &runner, const Options &options) {
   // Nothing to default to: the plain `bazel` that an empty command would mean
   // is the ungated client (docs/rules/process/parallelism-and-budget.md), and
@@ -2927,14 +3081,9 @@ absl::StatusOr<Report> Check(CommandRunner &runner, const Options &options) {
            << options.first << " is not an ancestor of " << options.last;
   }
 
-  ASSIGN_OR_RETURN(Changes changes, ClassifyFirstCommit(runner, report));
-  if (!report.reasons.empty()) return report;
-  if (changes.labels.empty() && changes.starlark_files.empty()) {
-    report.reasons.emplace_back(
-        "the first commit changes no test file (only build files, deletions "
-        "or evidence)");
-    return report;
-  }
+  ASSIGN_OR_RETURN(std::optional<Changes> changes,
+                   ClassifyForCheck(runner, options, report));
+  if (!changes.has_value()) return report;
 
   ASSIGN_OR_RETURN(TestGraph graph,
                    TestGraph::Parse(options.test_graph, options.test_list));
@@ -2944,9 +3093,11 @@ absl::StatusOr<Report> Check(CommandRunner &runner, const Options &options) {
                                                   options.last_test_list));
   }
   ASSIGN_OR_RETURN(std::string branch, CurrentBranch(runner));
-  absl::Status ran = RunStages(
-      runner, {.first = graph, .last = last_graph ? *last_graph : graph},
-      options, changes, report);
+  Graphs graphs = {.first = graph, .last = last_graph ? *last_graph : graph};
+  absl::Status ran =
+      options.green_only
+          ? RunGreenStage(runner, graphs, options, *changes, report)
+          : RunStages(runner, graphs, options, *changes, report);
   const absl::Status restored =
       Capture(runner, {"git", "checkout", "-q", branch}).status();
   if (!ran.ok()) {

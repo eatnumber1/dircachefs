@@ -207,6 +207,17 @@ std::vector<std::string> TestGraph::TestsOfPackages(
   return Sorted(found);
 }
 
+std::vector<std::string> TestGraph::TestsReachingPackages(
+    const std::vector<std::string> &packages) const {
+  absl::flat_hash_set<std::string_view> wanted(packages.begin(),
+                                               packages.end());
+  std::vector<std::string> labels;
+  for (const auto &[label, rule] : rules_) {
+    if (wanted.contains(PackageOf(label))) labels.push_back(label);
+  }
+  return TestsReading(labels);
+}
+
 std::vector<std::string> TestGraph::NonTestUsers(std::string_view label) const {
   absl::flat_hash_set<std::string> found;
   auto users = users_.find(label);

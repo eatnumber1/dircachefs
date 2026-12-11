@@ -832,6 +832,229 @@ TEST(CheckTest, ARefusalAtTheFirstCommitRunsNothingAtTheLast) {
   EXPECT_THAT(FormatReport(report), Not(HasSubstr("at last")));
 }
 
+// A commit with a `No-behaviour-change:` trailer (Options::green_only): FIRST
+// is its parent and LAST the commit. It changes the test file dcfs/foo_test.cc,
+// which bar_test also reads, and the code dcfs/foo.cc, which baz_test reads;
+// qux_test reads neither. Nothing is scripted for the parent: a Bazel call or a
+// checkout there is an error.
+ScriptedRunner GreenRunner() {
+  ScriptedRunner r;
+  r.answers["git status --porcelain"] = Exit(0, "");
+  r.answers["git rev-parse --abbrev-ref HEAD"] = Exit(0, "step-x\n");
+  r.answers["git rev-parse --verify FIRST^{commit}"] = Exit(0, kFirstSha);
+  r.answers["git rev-parse --verify LAST^{commit}"] = Exit(0, kLastSha);
+  r.answers[std::string("git merge-base --is-ancestor ") + kFirstSha + " " +
+            kLastSha] = Exit(0, "");
+  r.answers[std::string("git diff-tree --no-commit-id --name-status -r "
+                        "--no-renames --root ") +
+            kLastSha] = Exit(0, "M\tdcfs/foo_test.cc\nM\tdcfs/foo.cc\n");
+  r.answers[absl::StrCat("git diff --name-status --no-renames ", kFirstSha, " ",
+                         kLastSha)] =
+      Exit(0, "M\tdcfs/foo.cc\nM\tdcfs/foo_test.cc\n");
+  r.answers[absl::StrCat("git cat-file -e ", kLastSha,
+                         ":dcfs/testdata/BUILD.bazel")] = Exit(kGitFatal, "");
+  r.answers[absl::StrCat("git cat-file -e ", kLastSha, ":dcfs/BUILD.bazel")] =
+      Exit(0, "");
+  r.graph = {
+      TestRule("//dcfs:foo_test", {"//dcfs:foo_test.cc"}),
+      TestRule("//dcfs:bar_test", {"//dcfs:bar_test.cc"},
+               {"//dcfs:foo_test.cc"}),
+      TestRule("//dcfs:baz_test", {"//dcfs:baz_test.cc"}, {"//dcfs:foo.cc"}),
+      TestRule("//dcfs:qux_test", {"//dcfs:qux_test.cc"})};
+  r.test_results[kLastSha] =
+      Exit(0,
+           "//dcfs:bar_test                PASSED in 1s\n"
+           "//dcfs:baz_test                PASSED in 1s\n"
+           "//dcfs:foo_test                PASSED in 1s\n");
+  return r;
+}
+
+Options GreenOptions(const ScriptedRunner &runner) {
+  Options options = OptionsOf(runner);
+  options.green_only = true;
+  return options;
+}
+
+TEST(CheckTest, AGreenOnlyCommitMakesNoBazelCallAtTheParent) {
+  ScriptedRunner runner = GreenRunner();
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, GreenOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_EQ(report.at_first.outcome, Outcome::kNotRun);
+  EXPECT_THAT(report.fallback, IsEmpty());
+  EXPECT_THAT(runner.Checkouts(),
+              ElementsAre(std::string("git checkout -q --detach ") + kLastSha,
+                          "git checkout -q step-x"));
+  EXPECT_THAT(FormatReport(report), Not(HasSubstr("at first")));
+}
+
+TEST(CheckTest, AGreenOnlyCommitRunsTheReadersAndTheDependentsOnce) {
+  ScriptedRunner runner = GreenRunner();
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, GreenOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.targets, ElementsAre("//dcfs:bar_test", "//dcfs:baz_test",
+                                          "//dcfs:foo_test"));
+  EXPECT_THAT(
+      BazelTests(runner),
+      ElementsAre(TestLine("//dcfs:bar_test //dcfs:baz_test //dcfs:foo_test")));
+}
+
+TEST(CheckTest, AGreenOnlyCommitWhoseTestFailsIsRefused) {
+  ScriptedRunner runner = GreenRunner();
+  runner.test_results[kLastSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:baz_test                FAILED in 1s\n"
+           "//dcfs:foo_test                PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, GreenOptions(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.at_last.failed, ElementsAre("//dcfs:baz_test"));
+  EXPECT_THAT(report.reasons, Contains(HasSubstr("fail at the last")));
+  EXPECT_EQ(runner.Checkouts().back(), "git checkout -q step-x");
+}
+
+// The `git grep` that reads every Starlark load.
+constexpr char kGrepLoads[] = "git grep -n -A1 -e load( -- *.bzl *BUILD.bazel";
+
+// The commit changes only `files` (name-status lines), whose package files the
+// runner answers for: dcfs and tools have a BUILD file, and the root has none
+// unless `root_package`.
+void ScriptGreenChange(ScriptedRunner &r, std::string_view files,
+                       bool root_package = true) {
+  r.answers[absl::StrCat(
+      "git diff-tree --no-commit-id --name-status -r --no-renames --root ",
+      kLastSha)] = Exit(0, std::string(files));
+  r.answers[absl::StrCat("git diff --name-status --no-renames ", kFirstSha, " ",
+                         kLastSha)] = Exit(0, std::string(files));
+  r.answers[absl::StrCat("git cat-file -e ", kLastSha, ":tools/BUILD.bazel")] =
+      Exit(0, "");
+  r.answers[absl::StrCat("git cat-file -e ", kLastSha, ":BUILD.bazel")] =
+      Exit(root_package ? 0 : kGitFatal, "");
+}
+
+TEST(CheckTest, AGreenOnlyCommitThatChangesABuildFileRunsTheTestsOfItsPackage) {
+  // dcfs/BUILD.bazel changes: foo_test is in the package, and far_test reaches
+  // //dcfs:lib, a rule of it; qux_test is neither.
+  ScriptedRunner runner = GreenRunner();
+  ScriptGreenChange(runner, "M\tdcfs/BUILD.bazel\n");
+  runner.graph = {
+      TestRule("//dcfs:foo_test", {"//dcfs:foo_test.cc"}),
+      TestRule("//dcfs:lib", {"//dcfs:lib.cc"}),
+      TestRule("//far:far_test", {"//far:far_test.cc"}, {"//dcfs:lib"}),
+      TestRule("//other:qux_test", {"//other:qux_test.cc"})};
+  runner.graph[1].is_test = false;
+  runner.test_results[kLastSha] = Exit(0, "//dcfs:foo_test PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, GreenOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(BazelTests(runner),
+              ElementsAre(TestLine("//dcfs:foo_test //far:far_test")));
+}
+
+TEST(CheckTest, AGreenOnlyCommitThatChangesAMacroRunsTheTestsOfItsLoaders) {
+  // tools/macro.bzl is no test file; dcfs/BUILD.bazel loads it.
+  ScriptedRunner runner = GreenRunner();
+  ScriptGreenChange(runner, "M\ttools/macro.bzl\n");
+  runner.answers[kGrepLoads] =
+      Exit(0, "dcfs/BUILD.bazel:3:load(\"//tools:macro.bzl\", \"m\")\n");
+  runner.graph = {TestRule("//dcfs:foo_test", {"//dcfs:foo_test.cc"}),
+                  TestRule("//other:qux_test", {"//other:qux_test.cc"})};
+  runner.test_results[kLastSha] = Exit(0, "//dcfs:foo_test PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, GreenOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(BazelTests(runner), ElementsAre(TestLine("//dcfs:foo_test")));
+}
+
+// The line that runs every test but the one the history gate's tree checks
+// leave out (tools/history_gate.sh, TREE_CHECKS).
+std::string EveryTestLine() {
+  return TestLine("-- //... -//tools/embeddings:requirements.test");
+}
+
+TEST(CheckTest, AGreenOnlyCommitThatDeletesABuildFileRunsTheParentPackage) {
+  // dcfs/sub/BUILD.bazel is deleted: its files move into package dcfs.
+  ScriptedRunner runner = GreenRunner();
+  ScriptGreenChange(runner, "D\tdcfs/sub/BUILD.bazel\n");
+  runner.answers[absl::StrCat("git cat-file -e ", kFirstSha,
+                              ":dcfs/sub/BUILD.bazel")] = Exit(0, "");
+  runner.answers[absl::StrCat("git cat-file -e ", kLastSha,
+                              ":dcfs/sub/BUILD.bazel")] = Exit(kGitFatal, "");
+  runner.graph = {TestRule("//dcfs:foo_test", {"//dcfs:foo_test.cc"}),
+                  TestRule("//other:qux_test", {"//other:qux_test.cc"})};
+  runner.test_results[kLastSha] = Exit(0, "//dcfs:foo_test PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, GreenOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(BazelTests(runner), ElementsAre(TestLine("//dcfs:foo_test")));
+}
+
+TEST(CheckTest, AGreenOnlyCommitThatDeletesTheLastBuildFileRunsEveryTest) {
+  // Nothing above dcfs/sub has a BUILD file: its files are in no package.
+  ScriptedRunner runner = GreenRunner();
+  ScriptGreenChange(runner, "D\tdcfs/sub/BUILD.bazel\n",
+                    /*root_package=*/false);
+  runner.answers[absl::StrCat("git cat-file -e ", kFirstSha,
+                              ":dcfs/sub/BUILD.bazel")] = Exit(0, "");
+  runner.answers[absl::StrCat("git cat-file -e ", kLastSha,
+                              ":dcfs/sub/BUILD.bazel")] = Exit(kGitFatal, "");
+  runner.answers[absl::StrCat("git cat-file -e ", kLastSha,
+                              ":dcfs/BUILD.bazel")] = Exit(kGitFatal, "");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, GreenOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(BazelTests(runner), ElementsAre(EveryTestLine()));
+}
+
+TEST(CheckTest,
+     AGreenOnlyCommitThatChangesAMacroNoBuildFileLoadsRunsEveryTest) {
+  // A module extension: only MODULE.bazel uses it, so no package loads it.
+  ScriptedRunner runner = GreenRunner();
+  ScriptGreenChange(runner, "M\ttools/extension.bzl\n");
+  runner.answers[kGrepLoads] = Exit(1, "");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, GreenOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(BazelTests(runner), ElementsAre(EveryTestLine()));
+}
+
+TEST(CheckTest, AGreenOnlyCommitThatChangesAGlobalBuildInputRunsEveryTest) {
+  ScriptedRunner runner = GreenRunner();
+  ScriptGreenChange(runner, "M\tMODULE.bazel\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, GreenOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(BazelTests(runner), ElementsAre(EveryTestLine()));
+}
+
+TEST(CheckTest, AGreenOnlyCommitThatChangesAFileInNoPackageRunsEveryTest) {
+  ScriptedRunner runner = GreenRunner();
+  ScriptGreenChange(runner, "M\tNOTES\n", /*root_package=*/false);
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, GreenOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(BazelTests(runner), ElementsAre(EveryTestLine()));
+}
+
+TEST(CheckTest, AGreenOnlyCommitWhoseEveryTestRunFailsIsRefused) {
+  ScriptedRunner runner = GreenRunner();
+  ScriptGreenChange(runner, "M\t.bazelrc\n");
+  runner.test_results[kLastSha] =
+      Exit(kBazelTestsFailed, "//dcfs:baz_test FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, GreenOptions(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons, Contains(HasSubstr("fail at the last")));
+}
+
+TEST(CheckTest, AGreenOnlyCommitWithNoReaderRunsNoBazel) {
+  ScriptedRunner runner = GreenRunner();
+  runner.graph = {TestRule("//dcfs:qux_test", {"//dcfs:qux_test.cc"})};
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, GreenOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(BazelTests(runner), IsEmpty());
+}
+
+TEST(CheckTest, AGreenOnlyCommitFindsTheDependentsInTheCommitsOwnGraph) {
+  // new_test reads dcfs/foo.cc and exists only at the commit.
+  ScriptedRunner runner = GreenRunner();
+  runner.last_graph = runner.graph;
+  runner.last_graph.push_back(
+      TestRule("//dcfs:new_test", {"//dcfs:new_test.cc"}, {"//dcfs:foo.cc"}));
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, GreenOptions(runner)));
+  EXPECT_THAT(report.targets, Contains("//dcfs:new_test"));
+}
+
 TEST(CheckTest, RejectsTestsThatStillFailAtTheLastCommit) {
   ScriptedRunner runner = HappyRunner();
   runner.test_results[kLastSha] =
@@ -2615,8 +2838,6 @@ TEST(CheckTest, ABuildErrorNamingAnotherFileWithTheSameNameInsideIsRefused) {
   EXPECT_THAT(report.reasons,
               ElementsAre(HasSubstr("name no test file or target")));
 }
-
-constexpr char kGrepLoads[] = "git grep -n -A1 -e load( -- *.bzl *BUILD.bazel";
 
 // The label of the file at `path` in a package that is its directory.
 std::string LabelOfFile(std::string_view path) {

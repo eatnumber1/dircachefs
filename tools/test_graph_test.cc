@@ -133,6 +133,28 @@ TEST(TestGraphTest, TestsOfPackagesIncludeTheRootPackage) {
   EXPECT_THAT(graph.TestsOfPackages({}), IsEmpty());
 }
 
+TEST(TestGraphTest, TestsReachingPackagesReachARuleOfThemFromAnotherPackage) {
+  // far_test is in another package and reaches //dcfs:lib, a rule of dcfs
+  // that is no test.
+  std::string xml = absl::StrCat(
+      R"(<?xml version="1.1" encoding="UTF-8" standalone="no"?>)", "\n",
+      "<query version=\"2\">\n",
+      Rule("//dcfs:lib", "lib", Label("//dcfs:lib.cc"), Input("//dcfs:lib.cc")),
+      Rule("//far:far_test", "far_test", Label("//far:far_test.cc"),
+           Input("//far:far_test.cc") + Input("//dcfs:lib")),
+      Rule("//near:near_test", "near_test", Label("//near:near_test.cc"),
+           Input("//near:near_test.cc")),
+      "</query>\n");
+  ASSERT_OK_AND_ASSIGN(
+      TestGraph graph,
+      TestGraph::Parse(xml, "//far:far_test\n//near:near_test\n"));
+  EXPECT_THAT(graph.TestsReachingPackages({"dcfs"}),
+              ElementsAre("//far:far_test"));
+  EXPECT_THAT(graph.TestsReachingPackages({"dcfs", "near"}),
+              ElementsAre("//far:far_test", "//near:near_test"));
+  EXPECT_THAT(graph.TestsReachingPackages({"unknown"}), IsEmpty());
+}
+
 TEST(TestGraphTest, TheUsersOfALabelThatAreNeitherTestsNorTestonly) {
   ASSERT_OK_AND_ASSIGN(TestGraph graph, TestGraph::Parse(Xml(), kTests));
   // lint_test is a test and testonly_user is testonly.

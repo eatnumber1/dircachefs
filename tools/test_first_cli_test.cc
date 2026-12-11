@@ -35,6 +35,7 @@ using ::absl_testing::IsOk;
 using ::testing::Contains;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Not;
 
 // The test graph and test list of the slice: //dcfs:x_test has the file in its
 // srcs.
@@ -141,6 +142,20 @@ TEST(RunToolTest, AnAcceptedSliceExitsZeroAndPrintsTheReport) {
   EXPECT_THAT(result.out, HasSubstr("test-first: ACCEPTED"));
   EXPECT_THAT(result.out, HasSubstr("  failing: //dcfs:x_test"));
   EXPECT_THAT(result.err, IsEmpty());
+}
+
+ToolArgs GreenSlice() {
+  ToolArgs args = Slice();
+  args.green_only = true;
+  return args;
+}
+
+TEST(RunToolTest, AGreenOnlySliceRunsNoTestAtTheFirstCommit) {
+  SliceRunner runner;
+  ToolResult result = RunTool(GreenSlice(), runner);
+  EXPECT_EQ(result.exit_code, 0) << result.out << result.err;
+  EXPECT_THAT(runner.calls, Not(Contains("git checkout -q --detach aaaa")));
+  EXPECT_THAT(runner.calls, Contains("git checkout -q --detach bbbb"));
 }
 
 TEST(RunToolTest, ARejectedSliceExitsThree) {

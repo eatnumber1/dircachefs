@@ -124,7 +124,8 @@ ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
                                (*paths)[2], std::string(kBazel)},
                      .buildozer = std::move(buildozer),
                      .test_graph = std::move((*texts)[0]),
-                     .test_list = std::move((*texts)[1])};
+                     .test_list = std::move((*texts)[1]),
+                     .green_only = args.green_only};
   constexpr size_t kLastGraph = 3;
   if (texts->size() > kLastGraph) {
     options.last_test_graph = std::move((*texts)[kLastGraph]);

@@ -159,59 +159,6 @@ git checkout -q -b untested "${base}"
 change "change behaviour" sed -i 's/return 1/return 2/' lib.py
 refuses "changes behaviour (lib.py) with no test"
 
-git checkout -q -b clean "${base}"
-change "docs" sh -c 'echo more >>README.md'
-change "a new test" sh -c \
-  'printf "def test_more(self):\n    pass\n" >more_test.py'
-change "a rename" sed -i 's/value/the_value/g' lib.py
-# Git reads trailers from the last paragraph only: the waiver and the
-# co-author share it.
-git commit -q --amend -m "a rename" -m "No-behaviour-change: a rename only
-Co-Authored-By: N/A"
-rm -f "${TREE_LOG}"
-passes
-# The tree-wide checks ran once, all of //tools but the PyPI lock check and
-# the named checks whatever TIP tags them, at TIP, on TIP's tree, through
-# BASE's Bazel gate with no tools/bazel wrapper, built on BuildBuddy and
-# tested as the judged runs are (judged_flags): a test tagged no-remote-exec
-# runs here, the rest remotely.
-want="$(git rev-parse HEAD) $(git rev-parse 'HEAD^{tree}') 1"
-want+=" --config=remote"
-want+=" -- //tools/... -//tools/embeddings:requirements.test"
-for target in repo_shape_test format_test style_checks_test \
-  repo_shape_self_check_test gpl_link_test google_stubs_current_test \
-  test_scope_test totw_citations_test raw_syscalls_test; do
-  want+=" //tools:${target}"
-done
-[[ $(cat "${TREE_LOG}") == "${want}" ]] \
-  || fail "the tree checks did not run once at TIP: $(cat "${TREE_LOG}")"
-# A failed or timed-out test refuses the range, naming it from Bazel's
-# summary, or in general when no summary line names one; any other Bazel
-# failure, 4 (no test ran) too, is no verdict; HEAD is put back (expect).
-TREE_FAIL=//tools:x_test TREE_STATUS=3 expect 1 "//tools:x_test fails at" \
-  "${base}" HEAD
-TREE_FAIL=//tools:y_test TREE_VERDICT=TIMEOUT TREE_STATUS=3 \
-  expect 1 "//tools:y_test fails at" "${base}" HEAD
-TREE_STATUS=3 expect 1 "a test under //tools fails at" "${base}" HEAD
-TREE_STATUS=1 expect 2 "no verdict" "${base}" HEAD
-TREE_STATUS=4 expect 2 "no verdict" "${base}" HEAD
-# The gate runs in this checkout and makes no worktree; with tools it did not
-# build it refuses to record a pass anywhere.
-[[ $(git worktree list | wc -l) == 1 ]] \
-  || fail "a worktree was made: $(git worktree list)"
-git init -q "${root}/main"
-expect 2 "no record" --record-in "${root}/main" "${base}" HEAD
-! recorded "${root}/main" || fail "a stub-judged pass was recorded"
-
-# The gate that judges is BASE's, not the copy started, which may be TIP's:
-# a TIP whose gate never refuses is still refused.
-git checkout -q -b selfserve "${base}"
-change "a lenient gate" sed -i 's/^refuse() {.*}$/refuse() { :; }/' \
-  tools/history_gate.sh
-grep -q '^refuse() { :; }$' tools/history_gate.sh || fail "the lenient gate"
-change "change behaviour" sed -i 's/return 1/return 2/' lib.py
-GATE=tools/history_gate.sh refuses "with no test"
-
 # The split and the pair reach test_first_tool; a stub stands in for its run,
 # which needs Bazel, and logs what it was given.
 # A judged run forces no test local: a test unfit for emulation carries the
@@ -236,12 +183,21 @@ cat >"${stub}/test_first_tool" <<EOF
 for arg; do
   case \${arg} in
     --non_test_files) exec "${tools}/test_first_tool" "\$@" ;;
+    --green_only) green=1 ;;
     --first=*) first=\${arg#*=} ;;
     --last=*) last=\${arg#*=} ;;
     # Like the real flag: comma-separated, and the last occurrence wins.
     --bazel_flag=*) echo "\${arg#*=}" | tr , '\\n' >"${root}/flags" ;;
   esac
 done
+if [[ -n \${green} ]]; then
+  # A waived commit: its parent is FIRST, and no stage runs there.
+  echo "green \${first} \$(git rev-parse "\${last}^")" >>"${root}/log"
+  status=\$(cat "${root}/stub_exit" 2>/dev/null || echo 0)
+  [[ \${status} == 3 ]] && echo "test-first: REJECTED" \
+    || echo "test-first: ACCEPTED"
+  exit "\${status}"
+fi
 {
   echo "first-parent \$(git rev-parse "\${first}^")"
   echo "first-files \$(git diff-tree --no-commit-id --name-only -r \
@@ -271,7 +227,80 @@ exit "\${status}"
 EOF
 chmod +x "${stub}/test_first_tool"
 
+git checkout -q -b clean "${base}"
+change "docs" sh -c 'echo more >>README.md'
+change "a new test" sh -c \
+  'printf "def test_more(self):\n    pass\n" >more_test.py'
+change "a rename" sed -i 's/value/the_value/g' lib.py
+# Git reads trailers from the last paragraph only: the waiver and the
+# co-author share it.
+git commit -q --amend -m "a rename" -m "No-behaviour-change: a rename only
+Co-Authored-By: N/A"
+rm -f "${TREE_LOG}" "${root}/log"
+HISTORY_GATE_TOOLS="${stub}" passes
+# The waived commit runs its tests once, at the commit, with its parent as
+# FIRST and no stage there; the test-only commit before it is no pair for it.
+parent=$(git rev-parse HEAD^)
+[[ $(cat "${root}/log") == "green ${parent} ${parent}" ]] \
+  || fail "the waived commit was not judged green-only: $(cat "${root}/log")"
+# Its failing tests refuse it, and the refusal ends the gate.
+echo 3 >"${root}/stub_exit"
+rm -f "${TREE_LOG}"
+HISTORY_GATE_TOOLS="${stub}" expect 1 "the tests that read it fail" \
+  "${base}" HEAD
+rm "${root}/stub_exit"
+[[ ! -e ${TREE_LOG} ]] \
+  || fail "the gate ran on after a refusal: $(cat "${TREE_LOG}")"
+rm -f "${root}/log"
+HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
+# The tree-wide checks ran once, all of //tools but the PyPI lock check and
+# the named checks whatever TIP tags them, at TIP, on TIP's tree, through
+# BASE's Bazel gate with no tools/bazel wrapper, built on BuildBuddy and
+# tested as the judged runs are (judged_flags): a test tagged no-remote-exec
+# runs here, the rest remotely.
+want="$(git rev-parse HEAD) $(git rev-parse 'HEAD^{tree}') 1"
+want+=" --config=remote"
+want+=" -- //tools/... -//tools/embeddings:requirements.test"
+for target in repo_shape_test format_test style_checks_test \
+  repo_shape_self_check_test gpl_link_test google_stubs_current_test \
+  test_scope_test totw_citations_test raw_syscalls_test; do
+  want+=" //tools:${target}"
+done
+[[ $(cat "${TREE_LOG}") == "${want}" ]] \
+  || fail "the tree checks did not run once at TIP: $(cat "${TREE_LOG}")"
+# A failed or timed-out test refuses the range, naming it from Bazel's
+# summary, or in general when no summary line names one; any other Bazel
+# failure, 4 (no test ran) too, is no verdict; HEAD is put back (expect).
+# The waived commit of this range runs through the stub: the real tool needs
+# Bazel for its green stage.
+export HISTORY_GATE_TOOLS="${stub}"
+TREE_FAIL=//tools:x_test TREE_STATUS=3 expect 1 "//tools:x_test fails at" \
+  "${base}" HEAD
+TREE_FAIL=//tools:y_test TREE_VERDICT=TIMEOUT TREE_STATUS=3 \
+  expect 1 "//tools:y_test fails at" "${base}" HEAD
+TREE_STATUS=3 expect 1 "a test under //tools fails at" "${base}" HEAD
+TREE_STATUS=1 expect 2 "no verdict" "${base}" HEAD
+TREE_STATUS=4 expect 2 "no verdict" "${base}" HEAD
+export HISTORY_GATE_TOOLS="${tools}"
+# The gate runs in this checkout and makes no worktree; with tools it did not
+# build it refuses to record a pass anywhere.
+[[ $(git worktree list | wc -l) == 1 ]] \
+  || fail "a worktree was made: $(git worktree list)"
+git init -q "${root}/main"
+expect 2 "no record" --record-in "${root}/main" "${base}" HEAD
+! recorded "${root}/main" || fail "a stub-judged pass was recorded"
+
+# The gate that judges is BASE's, not the copy started, which may be TIP's:
+# a TIP whose gate never refuses is still refused.
+git checkout -q -b selfserve "${base}"
+change "a lenient gate" sed -i 's/^refuse() {.*}$/refuse() { :; }/' \
+  tools/history_gate.sh
+grep -q '^refuse() { :; }$' tools/history_gate.sh || fail "the lenient gate"
+change "change behaviour" sed -i 's/return 1/return 2/' lib.py
+GATE=tools/history_gate.sh refuses "with no test"
+
 git checkout -q -b split "${base}"
+rm -f "${root}/log"
 change "fix with its test" sh -c 'sed -i "s/return 1/return 2/" lib.py
   echo "    self.assertTrue(value() == 2)" >>lib_test.py'
 HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
@@ -476,6 +505,7 @@ for arg; do
     --non_test_files) exec "${tools}/test_first_tool" "\$@" ;;
     --test_graph=*) graph=\$(cat "\${arg#*=}") ;;
     --last_test_graph=*) cat "\${arg#*=}" >>"${root}/lastmarks" ;;
+    --green_only) echo green >>"${root}/greens" ;;
   esac
 done
 echo "\${mark} \${graph}" >>"${root}/marks"
@@ -502,6 +532,62 @@ want="base none"$'\n'"base graph at $(git rev-parse HEAD^)"
 want="graph at $(git rev-parse HEAD^)"$'\n'"graph at $(git rev-parse HEAD)"
 [[ $(cat "${root}/lastmarks") == "${want}" ]] \
   || fail "a judged run lacked its commit's graph: $(<"${root}/lastmarks")"
+
+# A waived commit directly on BASE is judged green-only with its own commit's
+# graph, so the tests it adds are found: the parent's graph is BASE's, which
+# lacks them. With no deleted file the parent's graph is not queried: the
+# commit's serves for both (--test_graph's readers of a deleted file are the
+# only use of the parent's).
+rm -f "${root}/marks" "${root}/lastmarks" "${root}/greens"
+git checkout -q -b waived_on_base "${fakebase}"
+change "a test and a rename" sh -c \
+  'sed -i "s/value/the_value/g" lib.py
+  printf "def test_new(self):\n    assert the_value() == 1\n" >new_test.py
+  echo data >old.txt
+  echo moved >old_moved.txt'
+git commit -q --amend -m "a test and a rename" -m "No-behaviour-change: a rename
+Co-Authored-By: N/A"
+added=$(git rev-parse HEAD)
+FAKE_TOOLS="${fake}" HISTORY_GATE_TOOLS="" expect 0 PASSED \
+  "${fakebase}" HEAD
+[[ $(cat "${root}/greens") == green ]] \
+  || fail "the waived commit's tests did not run green-only"
+[[ $(cat "${root}/lastmarks") == "graph at ${added}" ]] \
+  || fail "a green-only run lacked its commit's graph: $(<"${root}/lastmarks")"
+[[ $(cat "${root}/marks") == "base graph at ${added}" ]] \
+  || fail "a green-only run did not use its commit's graph for both:" \
+    "$(<"${root}/marks")"
+# A waived commit that deletes a file reads the parent's graph for the readers
+# of the deleted file.
+rm -f "${root}/marks" "${root}/lastmarks"
+change "delete the data" sh -c 'git rm -q old.txt
+  echo "# kept" >>lib.py'
+git commit -q --amend -m "delete the data" -m "No-behaviour-change: a revert
+Co-Authored-By: N/A"
+FAKE_TOOLS="${fake}" HISTORY_GATE_TOOLS="" expect 0 PASSED \
+  "${fakebase}" HEAD
+want="base graph at ${added}"$'\n'"base graph at ${added}"
+[[ $(cat "${root}/marks") == "${want}" ]] \
+  || fail "a deleting green-only run lacked its parent's graph:" \
+    "$(<"${root}/marks")"
+deleted=$(git rev-parse HEAD)
+# A renamed file is a deleted one too: git must not pair it with its new name.
+change "rename the data" sh -c 'git mv old_moved.txt new_moved.txt
+  echo "# renamed" >>lib.py'
+git commit -q --amend -m "rename the data" -m "No-behaviour-change: a move
+Co-Authored-By: N/A"
+rm -f "${root}/marks" "${root}/lastmarks"
+FAKE_TOOLS="${fake}" HISTORY_GATE_TOOLS="" expect 0 PASSED \
+  "${fakebase}" HEAD
+want="base graph at ${added}"$'\n'"base graph at ${added}"
+want+=$'\n'"base graph at ${deleted}"
+[[ $(cat "${root}/marks") == "${want}" ]] \
+  || fail "a renaming green-only run lacked its parent's graph:" \
+    "$(<"${root}/marks")"
+want="graph at ${added}"$'\n'"graph at ${deleted}"
+want+=$'\n'"graph at $(git rev-parse HEAD)"
+[[ $(cat "${root}/lastmarks") == "${want}" ]] \
+  || fail "a green-only run lacked its commit's graph: $(<"${root}/lastmarks")"
 
 # The hook: nothing is guarded until the checkout opts in.
 git checkout -q --detach

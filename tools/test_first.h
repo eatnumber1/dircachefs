@@ -138,6 +138,14 @@ struct Options {
   // the first commit are found; empty: test_graph and test_list serve.
   std::string last_test_graph;
   std::string last_test_list;
+  // Judge `last` alone, as a commit that states it changes no behaviour (a
+  // `No-behaviour-change:` trailer): `first` is its parent. No stage runs at
+  // `first`, and no fallback; the one stage at `last` runs every test that
+  // reads a test file the commit changes and every test that reads the code
+  // it changes, and they must pass. The commit may change code, so nothing is
+  // refused for what it touches, and a commit that no test reads runs no
+  // Bazel and is accepted.
+  bool green_only = false;
 };
 
 enum class Outcome { kNotRun, kPassed, kTestsFailed, kBuildFailed };
