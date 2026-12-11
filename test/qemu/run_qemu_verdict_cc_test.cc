@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Host-side test of run-qemu.sh's verdict of a power cut's first boot (F317):
+// Guest test of run-qemu.sh's verdict of a power cut's first boot (F317):
 // a boot the watchdog killed names the watchdog and the boot, and a failed
 // boot says the host's CPU and IO pressure. A fake qemu prints a canned serial
 // log (nothing here needs root or a kernel); the other verdict cases are in
@@ -83,15 +83,17 @@ class RunQemuVerdictTest : public testing::Test {
     for (const char *file : {"kernel", "initrd", "qboot.rom", "mke2fs.conf"}) {
       Write(file, "", false);
     }
-    run_qemu_ = fs::absolute(getenv("RUN_QEMU"));
+    run_qemu_ = fs::path(getenv("TEST_SRCDIR")) / "scripts/run-qemu.sh";
     setenv("DCFS_PRESSURE_PROBE",
-           fs::absolute(getenv("PRESSURE_PROBE")).c_str(), 1);
+           (fs::path(getenv("TEST_SRCDIR")) / "pressure_probe").c_str(), 1);
     unsetenv("TEST_TIMEOUT");
     unsetenv("TIMEOUT");
     unsetenv("DCFS_FORCE_TCG");
     setenv("TEST_TMPDIR", work_.c_str(), 1);
     setenv("TEST_UNDECLARED_OUTPUTS_DIR", (work_ / "out").c_str(), 1);
-    old_path_ = getenv("PATH");
+    // The guest's init exports no PATH (its shell uses a built-in default).
+    const char *path = getenv("PATH");
+    old_path_ = path != nullptr ? path : "/bin:/sbin:/usr/bin:/usr/sbin";
   }
 
   void TearDown() override {
@@ -100,6 +102,7 @@ class RunQemuVerdictTest : public testing::Test {
     unsetenv("TIMEOUT");
     unsetenv("TEST_TIMEOUT");
     unsetenv("DCFS_FORCE_TCG");
+    unsetenv("DCFS_KVM_DEVICE");
     unsetenv("DCFS_PRESSURE_PROBE");
     unsetenv("DCFS_PRESSURE_FILE");
     unsetenv("DCFS_IO_PRESSURE_FILE");
@@ -381,20 +384,23 @@ TEST_F(RunQemuVerdictTest, UnderTcgTheGuestTimeoutsAreTcgs) {
   EXPECT_EQ(GuestTimeout(true, 900), 840);
 }
 
-// With a usable /dev/kvm run-qemu.sh picks KVM, and the defaults are 1800 s
-// and, for a unit test, 60 s, which a "short" target keeps and a "moderate"
-// one (300 s, less 60) exceeds. A machine without one (a remote executor)
-// gets TCG's, having no other accelerator.
+// With a usable KVM device run-qemu.sh picks KVM, and the defaults are
+// 1800 s and, for a unit test, 60 s, which a "short" target keeps and a
+// "moderate" one (300 s, less 60) exceeds. Without one (a remote executor)
+// it gets TCG's, having no other accelerator. DCFS_KVM_DEVICE names the
+// device (default /dev/kvm), so a guest, which has none, runs both halves:
+// a writable file stands for the device, a missing path for its absence.
 TEST_F(RunQemuVerdictTest, TheGuestTimeoutsFollowTheAccelerator) {
-  if (access("/dev/kvm", W_OK) != 0) {
-    EXPECT_EQ(GuestTimeout(false), 7200);
-    EXPECT_EQ(GuestTimeout(true), 300);
-    return;
-  }
+  Write("kvm", "", false);
+  setenv("DCFS_KVM_DEVICE", (work_ / "kvm").c_str(), 1);
   EXPECT_EQ(GuestTimeout(false), 1800);
   EXPECT_EQ(GuestTimeout(true), 60);
   EXPECT_EQ(GuestTimeout(true, 60), 60);
   EXPECT_EQ(GuestTimeout(true, 300), 240);
+
+  setenv("DCFS_KVM_DEVICE", (work_ / "no-such-device").c_str(), 1);
+  EXPECT_EQ(GuestTimeout(false), 7200);
+  EXPECT_EQ(GuestTimeout(true), 300);
 }
 
 }  // namespace

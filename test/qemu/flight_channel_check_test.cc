@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Host-side test of flight_channel_check, the program run-qemu.sh calls for
+// Guest test of flight_channel_check, the program run-qemu.sh calls for
 // the flight recorder's channel (--qemu-args, --check, both taking the path of
 // the boot's serial log, serial.log for the default boot): the check must fail
 // on every file that is not exactly the pattern, or a test built on it would
@@ -32,7 +32,7 @@ using ::testing::HasSubstr;
 class FlightChannelCheckTest : public testing::Test {
  protected:
   void SetUp() override {
-    check_ = fs::absolute(getenv("FLIGHT_CHANNEL_CHECK"));
+    check_ = fs::path(getenv("TEST_SRCDIR")) / "flight_channel_check";
     std::string pattern = absl::StrCat(getenv("TEST_TMPDIR"), "/flight.XXXXXX");
     ASSERT_NE(mkdtemp(pattern.data()), nullptr);
     work_ = pattern;

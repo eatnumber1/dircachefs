@@ -557,14 +557,12 @@ cc_library(
     ],
 )
 
-cc_test(
+qemu_cc_test(
     name = "flight_channel_check_test",
     size = "small",
     timeout = "short",
     srcs = ["flight_channel_check_test.cc"],
     data = [":flight_channel_check"],
-    env = {"FLIGHT_CHANNEL_CHECK": "$(rootpath :flight_channel_check)"},
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":flight_channel_pattern",
         "//dcfs:subprocess",
@@ -868,7 +866,7 @@ cc_binary(
     ],
 )
 
-cc_test(
+qemu_cc_test(
     name = "flight_check_binaries_test",
     size = "small",
     timeout = "short",
@@ -879,16 +877,6 @@ cc_test(
         ":flight_recorder_killed_check",
         ":flight_recorder_markers_check",
     ],
-    env = {
-        "FLIGHT_RECORDER_CHECK": "$(rootpath :flight_recorder_check)",
-        "FLIGHT_RECORDER_MARKERS_CHECK":
-            "$(rootpath :flight_recorder_markers_check)",
-        "FLIGHT_RECORDER_FAILED_CHECK":
-            "$(rootpath :flight_recorder_failed_check)",
-        "FLIGHT_RECORDER_KILLED_CHECK":
-            "$(rootpath :flight_recorder_killed_check)",
-    },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":flight_decoder_test_helpers",
         ":flight_recorder_names",
@@ -4650,14 +4638,12 @@ cc_binary(
     visibility = ["//visibility:public"],
 )
 
-cc_test(
+qemu_cc_test(
     name = "pressure_probe_test",
     size = "small",
     timeout = "short",
     srcs = ["pressure_probe_test.cc"],
     data = [":pressure_probe"],
-    env = {"PRESSURE_PROBE": "$(rootpath :pressure_probe)"},
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "//dcfs:subprocess",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -4672,7 +4658,7 @@ cc_test(
 # it and carries the host's CPU and IO pressure (fake qemu printing a canned
 # serial log; no guest). The rest of run-qemu.sh's verdicts are in
 # run_qemu_verdict_test.
-cc_test(
+qemu_cc_test(
     name = "run_qemu_verdict_cc_test",
     size = "small",
     timeout = "short",
@@ -4681,11 +4667,6 @@ cc_test(
         ":pressure_probe",
         "scripts/run-qemu.sh",
     ],
-    env = {
-        "PRESSURE_PROBE": "$(rootpath :pressure_probe)",
-        "RUN_QEMU": "$(rootpath scripts/run-qemu.sh)",
-    },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "//dcfs:subprocess",
         "//dcfs/testonly:assert_ok_and_assign",

@@ -823,7 +823,9 @@ fi
 # (2-12x slower, see the timeouts below).
 # DCFS_FORCE_TCG=1 (e.g. bazel test --test_env=DCFS_FORCE_TCG=1) forces TCG
 # even where /dev/kvm is usable, to test the fallback.
-if [ -w /dev/kvm ] && [ -z "${DCFS_FORCE_TCG:-}" ]; then
+# DCFS_KVM_DEVICE names the device instead of /dev/kvm, so run-qemu.sh's own
+# test, in a guest with no KVM, runs both accelerators' timeouts.
+if [ -w "${DCFS_KVM_DEVICE:-/dev/kvm}" ] && [ -z "${DCFS_FORCE_TCG:-}" ]; then
 	ACCEL=kvm
 	CPU=host
 	# KVM guests get the TSC and LAPIC timer frequencies from kvmclock/CPUID

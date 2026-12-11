@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Host-side test of pressure_probe, the program run-qemu.sh asks for a run's
+// Guest test of pressure_probe, the program run-qemu.sh asks for a run's
 // pressure notes (--begin, --end, --verdict), and of how it reads the "some"
 // total of a PSI file through them.
 #include <stdlib.h>
@@ -27,7 +27,7 @@ namespace fs = std::filesystem;
 class PressureProbeTest : public testing::Test {
  protected:
   void SetUp() override {
-    probe_ = fs::absolute(getenv("PRESSURE_PROBE"));
+    probe_ = fs::path(getenv("TEST_SRCDIR")) / "pressure_probe";
     std::string pattern = absl::StrCat(getenv("TEST_TMPDIR"), "/probe.XXXXXX");
     ASSERT_NE(mkdtemp(pattern.data()), nullptr);
     work_ = pattern;

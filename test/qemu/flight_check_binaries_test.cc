@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Host-side test of the flight recorder check programs run-qemu.sh calls
+// Guest test of the flight recorder check programs run-qemu.sh calls
 // (--qemu-args, --check, both taking the path of the boot's serial log): each
 // refuses a stream that is not its answer (test/qemu/flight_check_main.h;
 // flight_channel_check_test.cc has the channel check's cases).
@@ -58,12 +58,12 @@ class FlightRecorderCheckBinaryTest : public testing::Test {
 
   // `program MODE LOG` with LOG `log_name` in the work directory (no
   // arguments at all if `mode` is empty).
-  Result Run(const char *program_env, const std::string &mode,
+  Result Run(const char *program, const std::string &mode,
              const std::string &log_name) {
-    const std::string program = fs::absolute(getenv(program_env));
+    const fs::path path = fs::path(getenv("TEST_SRCDIR")) / program;
     const std::string err_path = work_ / "err";
     std::vector<std::string> argv = {"sh", "-c",
-                                     "exec \"$0\" \"$@\" 2>\"$ERR\"", program};
+                                     "exec \"$0\" \"$@\" 2>\"$ERR\"", path};
     if (!mode.empty()) {
       argv.push_back(mode);
       argv.push_back((work_ / log_name).string());
@@ -106,7 +106,7 @@ std::string GoodStream() {
 
 TEST_F(FlightRecorderCheckBinaryTest, AcceptsAStreamThatIsAnAnswer) {
   WriteFile("flight.raw", GoodStream());
-  Result result = Run("FLIGHT_RECORDER_CHECK", "--check", "serial.log");
+  Result result = Run("flight_recorder_check", "--check", "serial.log");
   EXPECT_EQ(result.status, 0) << result.err;
   EXPECT_THAT(result.out, StartsWith("flight_recorder_check: the stream ("));
 }
@@ -115,26 +115,26 @@ TEST_F(FlightRecorderCheckBinaryTest, SaysWhatIsWrongWithAStreamThatIsNot) {
   std::string stream = GoodStream();
   stream.resize(stream.size() - 10);  // cuts the stats record
   WriteFile("flight.raw", stream);
-  Result result = Run("FLIGHT_RECORDER_CHECK", "--check", "serial.log");
+  Result result = Run("flight_recorder_check", "--check", "serial.log");
   EXPECT_EQ(result.status, 1);
   EXPECT_THAT(result.err, StartsWith("flight_recorder_check: "));
   EXPECT_THAT(result.err, HasSubstr("the stream is cut"));
 }
 
 TEST_F(FlightRecorderCheckBinaryTest, RefusesAMissingFile) {
-  Result result = Run("FLIGHT_RECORDER_CHECK", "--check", "serial.log");
+  Result result = Run("flight_recorder_check", "--check", "serial.log");
   EXPECT_EQ(result.status, 1);
   EXPECT_THAT(result.err, HasSubstr("cannot open"));
 }
 
 TEST_F(FlightRecorderCheckBinaryTest, ArgumentsThatAreNotAModeAndALogAreUsage) {
-  Result result = Run("FLIGHT_RECORDER_CHECK", "", "");
+  Result result = Run("flight_recorder_check", "", "");
   EXPECT_EQ(result.status, 2);
   EXPECT_THAT(result.err, HasSubstr("usage: flight_recorder_check"));
 }
 
 TEST_F(FlightRecorderCheckBinaryTest, QemuArgsNameTheBootsFile) {
-  Result result = Run("FLIGHT_RECORDER_CHECK", "--qemu-args", "boot2.log");
+  Result result = Run("flight_recorder_check", "--qemu-args", "boot2.log");
   EXPECT_EQ(result.status, 0);
   EXPECT_THAT(result.out, HasSubstr(absl::StrCat("path=", work_.string(),
                                                  "/flight-boot2.raw ")));
@@ -172,14 +172,14 @@ std::string MarkerStream(int per_cpu) {
 
 TEST_F(FlightRecorderCheckBinaryTest, TheMarkersCheckAcceptsEveryMarker) {
   WriteFile("flight.raw", MarkerStream(testonly::kFlightMarkersPerCpu));
-  Result result = Run("FLIGHT_RECORDER_MARKERS_CHECK", "--check", "serial.log");
+  Result result = Run("flight_recorder_markers_check", "--check", "serial.log");
   EXPECT_EQ(result.status, 0) << result.err;
   EXPECT_THAT(result.out, StartsWith("flight_recorder_markers_check: "));
 }
 
 TEST_F(FlightRecorderCheckBinaryTest, TheMarkersCheckRefusesALostMarker) {
   WriteFile("flight.raw", MarkerStream(testonly::kFlightMarkersPerCpu - 1));
-  Result result = Run("FLIGHT_RECORDER_MARKERS_CHECK", "--check", "serial.log");
+  Result result = Run("flight_recorder_markers_check", "--check", "serial.log");
   EXPECT_EQ(result.status, 1);
   EXPECT_THAT(result.err, HasSubstr("cpu0 has 299 markers, want 300"));
 }
@@ -187,19 +187,19 @@ TEST_F(FlightRecorderCheckBinaryTest, TheMarkersCheckRefusesALostMarker) {
 TEST_F(FlightRecorderCheckBinaryTest, TheMarkersCheckRefusesAPlainStream) {
   // The stream of flight_recorder_check's tests: well formed, no markers.
   WriteFile("flight.raw", GoodStream());
-  Result result = Run("FLIGHT_RECORDER_MARKERS_CHECK", "--check", "serial.log");
+  Result result = Run("flight_recorder_markers_check", "--check", "serial.log");
   EXPECT_EQ(result.status, 1);
   EXPECT_THAT(result.err, HasSubstr("markers, want"));
 }
 
 TEST_F(FlightRecorderCheckBinaryTest, TheFailedCheckAcceptsAnEmptyFileOnly) {
   WriteFile("flight.raw", "");
-  Result empty = Run("FLIGHT_RECORDER_FAILED_CHECK", "--check", "serial.log");
+  Result empty = Run("flight_recorder_failed_check", "--check", "serial.log");
   EXPECT_EQ(empty.status, 0) << empty.err;
   EXPECT_THAT(empty.out, StartsWith("flight_recorder_failed_check: "));
 
   WriteFile("flight.raw", GoodStream());
-  Result sent = Run("FLIGHT_RECORDER_FAILED_CHECK", "--check", "serial.log");
+  Result sent = Run("flight_recorder_failed_check", "--check", "serial.log");
   EXPECT_EQ(sent.status, 1);
   EXPECT_THAT(sent.err, HasSubstr("the failed recorder sent"));
 }
@@ -207,7 +207,7 @@ TEST_F(FlightRecorderCheckBinaryTest, TheFailedCheckAcceptsAnEmptyFileOnly) {
 TEST_F(FlightRecorderCheckBinaryTest, TheKilledCheckWantsTheHungTasksEvent) {
   // A stream with no event of the hung task, whatever else it holds.
   WriteFile("flight.raw", GoodStream());
-  Result result = Run("FLIGHT_RECORDER_KILLED_CHECK", "--check", "serial.log");
+  Result result = Run("flight_recorder_killed_check", "--check", "serial.log");
   EXPECT_EQ(result.status, 1);
   EXPECT_THAT(result.err, HasSubstr("no event of dcfs-hung"));
 }

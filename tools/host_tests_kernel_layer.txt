@@ -12,8 +12,4 @@
 # "unreviewed, seeded 2026-12-10" marks a row that was on main when the check
 # landed and that russ has not yet ruled on.
 
-//test/qemu:flight_channel_check_test | unreviewed, seeded 2026-12-10 | runs the flight channel check program through //dcfs:subprocess, which links //dcfs:syscalls
-//test/qemu:flight_check_binaries_test | unreviewed, seeded 2026-12-10 | runs the flight recorder check programs through //dcfs:subprocess, which links //dcfs:syscalls
-//test/qemu:pressure_probe_test | unreviewed, seeded 2026-12-10 | runs pressure_probe through //dcfs:subprocess, which links //dcfs:syscalls
-//test/qemu:run_qemu_verdict_cc_test | unreviewed, seeded 2026-12-10 | runs run-qemu.sh against a fake qemu through //dcfs:subprocess, which links //dcfs:syscalls
-//tools:test_scope_test | unreviewed, seeded 2026-12-10 | links //dcfs:syscalls (realpath, chdir) and //dcfs:backing_syscalls directly, and runs buildozer through //tools:process_runner
+//tools:test_scope_test | russ, 2026-12-10 | links //dcfs:syscalls (realpath, chdir) and //dcfs:backing_syscalls directly, and runs buildozer through //tools:process_runner; a check of the repository's own files (git ls-files, every BUILD file), not of dcfs
