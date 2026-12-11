@@ -162,11 +162,10 @@ passes
 # The tree-wide checks ran once, all of //tools but the PyPI lock check and
 # the named checks whatever TIP tags them, at TIP, on TIP's tree, through
 # BASE's Bazel gate with no tools/bazel wrapper, built on BuildBuddy and
-# tested here with KVM, as the judged runs are (judged_flags).
+# tested as the judged runs are (judged_flags): a test tagged no-remote-exec
+# runs here, the rest remotely.
 want="$(git rev-parse HEAD) $(git rev-parse 'HEAD^{tree}') 1"
 want+=" --config=remote"
-want+=" --modify_execution_info=TestRunner=+no-remote-exec"
-want+=" --test_env=DCFS_JUDGE=kvm"
 want+=" -- //tools/... -//tools/embeddings:requirements.test"
 for target in repo_shape_test format_test style_checks_test \
   repo_shape_self_check_test gpl_link_test google_stubs_current_test \
@@ -204,16 +203,19 @@ GATE=tools/history_gate.sh refuses "with no test"
 
 # The split and the pair reach test_first_tool; a stub stands in for its run,
 # which needs Bazel, and logs what it was given.
-# A judged run's verdict comes from this machine's KVM, not from a remote
-# emulated guest: no test runs remotely, and its result has its own cache key,
-# so that no remote-emulated result is served for it.
+# A judged run forces no test local: a test unfit for emulation carries the
+# no-remote-exec tag itself (//tools:no_remote_exec_budgets_test and
+# //tools:no_remote_exec_accel_test keep the tags honest), so an untagged
+# test's remote result is a verdict. The Bazel also keeps test.xml.
 judged_flags() {
   local flag
   for flag in --modify_execution_info=TestRunner=+no-remote-exec \
-    --test_env=DCFS_JUDGE=kvm '--remote_download_regex=.*/test\.xml$'; do
-    grep -qxF -- "${flag}" "${root}/flags" \
-      || fail "a judged test_first_tool ran its Bazel without ${flag}"
+    --test_env=DCFS_JUDGE=kvm; do
+    ! grep -qxF -- "${flag}" "${root}/flags" \
+      || fail "a judged test_first_tool ran its Bazel with ${flag}"
   done
+  grep -qxF -- '--remote_download_regex=.*/test\.xml$' "${root}/flags" \
+    || fail "a judged test_first_tool ran its Bazel without test.xml"
 }
 stub="${root}/stub"
 mkdir "${stub}"

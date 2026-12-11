@@ -54,11 +54,9 @@ readonly WAIVER=No-behaviour-change
 # the whole tree. All of //tools, with no size filter, and the checks that read
 # the tree named, so they run even if TIP tags them manual. Not the PyPI lock
 # check: its unpinned numpy moves with PyPI, not with the range.
-# A refusal is a verdict too: they test as the judged runs do, here with KVM
-# and a cache key of their own (see `judge` below).
-readonly TREE_CHECKS=(--config=remote
-  --modify_execution_info=TestRunner=+no-remote-exec
-  --test_env=DCFS_JUDGE=kvm -- //tools/...
+# A refusal is a verdict too: they test as the judged runs do (see `judge`
+# below).
+readonly TREE_CHECKS=(--config=remote -- //tools/...
   -//tools/embeddings:requirements.test //tools:repo_shape_test
   //tools:format_test //tools:style_checks_test
   //tools:repo_shape_self_check_test //tools:gpl_link_test
@@ -215,16 +213,14 @@ run_tool() {
   esac
 }
 
-# A judged run's Bazel builds on BuildBuddy (.bazelrc's --config=remote), so
-# the gate does not load this machine, but no test of it runs there: a guest
-# test emulated remotely (TCG) is not the verdict the gate wants, which is this
-# machine's with KVM. DCFS_JUDGE gives the judged results their own cache key,
-# so that a result of an unjudged or remote run is never served for them. The
-# tree checks at TIP take the same flags (TREE_CHECKS).
+# A judged run's Bazel builds and tests on BuildBuddy (.bazelrc's
+# --config=remote). A guest test emulated remotely (TCG) is a verdict, except
+# for a test unfit for emulation: it carries the no-remote-exec tag, which
+# runs it on this machine, with KVM (//tools:no_remote_exec_budgets_test and
+# //tools:no_remote_exec_accel_test keep the tags honest). The tree checks at
+# TIP take the same flags (TREE_CHECKS).
 # One flag: --bazel_flag is comma-separated and its last occurrence wins.
 judge_flags=--config=remote
-judge_flags+=,--modify_execution_info=TestRunner=+no-remote-exec
-judge_flags+=,--test_env=DCFS_JUDGE=kvm
 # test_first_tool reads the cases a test ran from its test.xml: a result a
 # cache served downloads it too. The regex has no comma.
 judge_flags+=,--remote_download_regex='.*/test\.xml$'
