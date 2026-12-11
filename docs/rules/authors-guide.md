@@ -500,7 +500,6 @@ text on one page is [docs/style.md](/docs/style.md).
   ratchet](/docs/rules/process/nonreproducible-failure-ratchet.md)
 - [Provider terms are russ's to
   judge](/docs/rules/process/provider-terms-are-russs.md)
-- [No way around the trust prompt](/docs/rules/process/no-trust-gate-bypass.md)
 - [Keys stay on this machine and go through their
   tool](/docs/rules/process/keys-stay-on-this-machine.md)
 - [Default to the repository](/docs/rules/process/default-to-the-repo.md)

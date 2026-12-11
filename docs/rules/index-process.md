@@ -137,11 +137,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   2026-11-07, relayed by Main: "Whenever there is a question in the future of
   provider terms ask me and I will review them and judge.").
   [process](/docs/rules/process/provider-terms-are-russs.md)
-- In a workspace russ has not trusted, an agent gets that workspace's own
-  permission rules only by russ accepting its trust prompt in person; no edit of
-  the trust flag and no `--allowedTools` or `--settings` carrying those rules
-  (russ, 2026-10-28); a fixed tool list per role is outside the ruling (russ,
-  2026-11-06). [process](/docs/rules/process/no-trust-gate-bypass.md)
 - A problem is reported solved only when its outcome is observed against the
   intent, not when the parts of its mechanism have merged; a mechanism not yet
   deployed is named as such (russ, 2026-10-31).

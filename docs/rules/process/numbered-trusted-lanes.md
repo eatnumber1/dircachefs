@@ -57,7 +57,7 @@ git mistake there can move `main`. Main gave no reason with the ruling, and
 this file does not record one.
 
 A new lane waits until russ has trusted it in person; nothing an agent runs
-automates that trust (`no-trust-gate-bypass.md`). A lane's holder is the
+automates that trust. A lane's holder is the
 coordinator whose claim is open.
 
 Why: foremen had made a fresh worktree per step, each with a cold Bazel output

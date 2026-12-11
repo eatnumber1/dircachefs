@@ -267,7 +267,6 @@ the guide. A rule a check enforces is in
 
 - [Provider terms are russ's to
   judge](/docs/rules/process/provider-terms-are-russs.md)
-- [No way around the trust prompt](/docs/rules/process/no-trust-gate-bypass.md)
 - [Keys stay on this machine and go through their
   tool](/docs/rules/process/keys-stay-on-this-machine.md)
 
