@@ -713,7 +713,10 @@ tag and a comment naming why:
   targets' own and are never raised for a remote run);
 - its script or source takes another branch under TCG, skipping a check,
   loosening a bound or shrinking the workload (`kvm_boot_test`, `pmu_test`,
-  `cancel_test`, `memory_test`);
+  `cancel_test`, `memory_test`; `//tools:no_remote_exec_accel_test` fails
+  when an untagged test's own script or source reads the accelerator:
+  `DCFS_FORCE_TCG`, `DCFS_ACCEL`, `dcfs_accel`, `/dev/kvm`, the CPUID
+  hypervisor signature; it does not see a probe such as `pmu_test`'s);
 - `run-qemu.sh` holds its I/O budgets only under KVM
   (`budget_unheld_reason` returns "TCG"): every test with a line in
   `guest/io_budgets.txt` (`//tools:no_remote_exec_budgets_test` fails when

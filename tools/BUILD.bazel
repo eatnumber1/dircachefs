@@ -1805,6 +1805,38 @@ cc_test(
     ],
 )
 
+# A guest test whose own script or source reads the accelerator (DCFS_FORCE_TCG,
+# dcfs_accel, /dev/kvm, the CPUID hypervisor signature: the test lists them)
+# takes another branch without KVM, so on an executor's TCG it could pass
+# without testing what it claims: it carries no-remote-exec. Reads the files
+# through MODULE.bazel's real path, so it is `external` (never cached).
+cc_test(
+    name = "no_remote_exec_accel_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["no_remote_exec_accel_test.cc"],
+    data = [
+        ":no_remote_exec_tests",
+        ":test_graph",
+        "//:MODULE.bazel",
+    ],
+    env = {
+        "MODULE_BAZEL": "$(rootpath //:MODULE.bazel)",
+        "TAGGED_TESTS": "$(rootpath :no_remote_exec_tests)",
+        "TEST_GRAPH": "$(rootpath :test_graph)",
+    },
+    tags = [
+        "external",
+        "no-remote-exec",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Runs git, Bazel and buildozer as child processes for the test-first check.
 cc_library(
     name = "process_runner",
