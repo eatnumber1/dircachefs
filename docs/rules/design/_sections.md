@@ -148,7 +148,11 @@ model that relies on it lists it as temporary
 - **Requests run as C++ coroutines over io_uring**, with FUSE over io_uring
   for requests and io_uring for backing I/O. io_uring is required, with no
   fallback (russ, 2026-10-17, `docs/plan/README.md`, "Coroutines over
-  io_uring"). The test kernel (Alpine 6.18.59) builds
+  io_uring"); FUSE over io_uring is not: it arrived in 6.14 and the
+  minimum kernel is 6.12, so dcfs uses it where the kernel offers it and
+  the FUSE device otherwise (russ, 2026-12-10: "Keep 6.12 as the minimum
+  and make io_uring optional."; row F1431). The test kernel (Alpine
+  6.18.59) builds
   `CONFIG_FUSE_IO_URING=y`, but the `fuse` module parameter `enable_uring`
   defaults to false (`fs/fuse/dev_uring.c:15-18`; `FUSE_INIT` offers it only
   if `fuse_uring_enabled()`, `fs/fuse/inode.c:1521`), so it stays off until
