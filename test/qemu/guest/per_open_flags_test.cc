@@ -333,7 +333,9 @@ class Served {
     ASSIGN_OR_RETURN(std::unique_ptr<DcfsMount> mount,
                      DcfsMount::Start({.source = source,
                                        .mountpoint = mnt,
-                                       .cache_db = absl::StrCat(root, ".db")}));
+                                       .cache_db = absl::StrCat(root, ".db"),
+                                       // INFO and up: the passthrough line.
+                                       .flags = {"stderrthreshold=0"}}));
     return std::unique_ptr<Served>(new Served(
         {.dir = Path(source, "native"), .real = Path(real, "native")},
         {.dir = Path(mnt, "served"), .real = Path(real, "served")},
@@ -402,7 +404,7 @@ class PerOpenFlagsTest : public ::testing::Test {
     EXPECT_EQ(through_dcfs, native);
     ASSIGN_OR_RETURN(std::string log, served->Stop());
     // The path is the one the test names.
-    EXPECT_EQ(log.find(kRefusal) != std::string::npos, declined) << log;
+    EXPECT_EQ(log.find(kPassthroughOff) != std::string::npos, declined) << log;
     return native;
   }
 

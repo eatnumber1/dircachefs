@@ -660,7 +660,6 @@ cc_library(
     deps = [
       ":capability_set",
       ":credentials",
-      ":fd_raw",
       ":proc_status",
       ":ret_check",
       ":status",
@@ -1443,6 +1442,7 @@ cc_library(
       ":backing",
       ":context",
       ":credentials",
+      ":mounts_below",
       ":fuse_request",
       ":metadata_cache",
       ":mount_options",
@@ -1549,8 +1549,9 @@ DIR_CACHE_FS_TEST_WRAPS = [
     # A cache filesystem that refuses reads (PreadFailsFor); pread64 is
     # pread under _FILE_OFFSET_BITS=64.
     "-Wl,--wrap=pread64",
-    # Step 8.2c: the harness's fake kernel passthrough.
-    "-Wl,--wrap=fuse_passthrough_open",
+    # Step 8.2c: the harness's fake kernel passthrough; ioctl is where
+    # FUSE_DEV_IOC_BACKING_OPEN reaches it.
+    "-Wl,--wrap=ioctl",
     "-Wl,--wrap=fuse_passthrough_close",
     # The credential switch's setgroups, setfsuid and setfsgid
     # (CredentialFault).
@@ -1988,10 +1989,15 @@ cc_library(
       ":status",
       ":syscalls",
       ":backing_syscalls",
+      "@absl//absl/algorithm:container",
+      "@absl//absl/container:flat_hash_map",
+      "@absl//absl/functional:function_ref",
+      "@absl//absl/log",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
+      "@absl//absl/strings:str_format",
     ],
 )
 
@@ -2000,12 +2006,16 @@ qemu_cc_test(
     size = "small",
     timeout = "short",
     srcs = ["mounts_below_test.cc"],
+    # BackingStackDepthFollowsRealOverlays stacks overlayfs (Alpine's
+    # CONFIG_OVERLAY_FS=m).
+    modules = ["overlay"],
     deps = [
       ":mounts_below",
       ":syscalls",
       ":backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/status",
+      "@absl//absl/status:status_macros",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",

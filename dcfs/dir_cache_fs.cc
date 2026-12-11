@@ -45,6 +45,7 @@
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_options.h"
+#include "dcfs/mounts_below.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
@@ -227,10 +228,10 @@ absl::Status DirCacheFS::Init(struct fuse_conn_info &conn) {
   fuse_set_feature_flag(&conn, FUSE_CAP_READDIRPLUS);
   fuse_set_feature_flag(&conn, FUSE_CAP_CACHE_SYMLINKS);
   // fuse_set_feature_flag() only sets want_ext (and returns true) when the
-  // kernel's capable_ext -- populated from the FUSE_INIT request the
-  // kernel sent before calling us -- already has the flag, so this return
-  // value is the definitive "did the kernel grant passthrough" answer,
-  // known here at startup rather than only per-open.
+  // kernel's capable_ext -- from the FUSE_INIT request -- has the flag: the
+  // kernel offered passthrough, which is not yet a grant. It decides on
+  // dcfs's reply, the declared stack depth included, and says so only in
+  // the first backing registration (RegisterBackingFile).
   bool passthrough = fuse_set_feature_flag(&conn, FUSE_CAP_PASSTHROUGH);
   // Ioctls on directories (FS_IOC_GETFLAGS and friends: chattr/lsattr of a
   // directory); without it libfuse answers them ENOTTY itself.
@@ -261,16 +262,15 @@ absl::Status DirCacheFS::Init(struct fuse_conn_info &conn) {
   // (dcfs/session_loop.h) queues a message it read ahead, and a spliced one
   // lives in libfuse's per-thread pipe, which the next read reuses.
   fuse_unset_feature_flag(&conn, FUSE_CAP_SPLICE_READ);
-  // FUSE_BACKING_STACKED_OVER (1), not the default FUSE_BACKING_STACKED_UNDER
-  // (0): dcfs's source directory is arbitrary and may itself be on a
-  // stacked filesystem (e.g. overlayfs), which the default forbids
-  // passthrough to (see the max_backing_stack_depth comment in
-  // fuse_common.h). Note this is *not* what makes the kernel grant
-  // passthrough at all -- fs/fuse/inode.c only requires the resulting
-  // max_stack_depth (max_backing_stack_depth + 1, sent to the kernel) to
-  // be > 0, which the default 0 already satisfies -- it only widens what
-  // a backing file is allowed to be.
-  conn.max_backing_stack_depth = FUSE_BACKING_STACKED_OVER;
+  // The backing's own stack depth, never compared with the kernel's limit:
+  // one it refuses leaves passthrough off, and the EPERM of every backing
+  // open reaches MakeBackingFile's backing_id 0 as ELOOP does
+  // (docs/design.md, "The stack depth dcfs declares"). A depth not known
+  // exactly declares at least what dcfs declared before F169.
+  const StackDepth &backing = opts_.backing_stack_depth;
+  conn.max_backing_stack_depth = static_cast<uint32_t>(
+      backing.exact ? backing.at_least
+                    : std::max(backing.at_least, FUSE_BACKING_STACKED_OVER));
 
   // POSIX ACLs. Without FUSE_CAP_POSIX_ACL the kernel checks permissions
   // on the mount (default_permissions) against the mode bits alone, and
@@ -324,7 +324,10 @@ absl::Status DirCacheFS::Init(struct fuse_conn_info &conn) {
   LOG(LEVEL(passthrough ? absl::LogSeverity::kInfo
                         : absl::LogSeverity::kWarning))
       << "FUSE kernel protocol " << conn.proto_major << "." << conn.proto_minor
-      << "; FUSE_CAP_PASSTHROUGH " << (passthrough ? "granted" : "NOT granted")
+      << "; FUSE_CAP_PASSTHROUGH "
+      << (passthrough ? "requested" : "NOT granted (not offered)")
+      << ", backing stack depth " << backing << " declared as "
+      << conn.max_backing_stack_depth
       << "; FUSE_CAP_POSIX_ACL, FUSE_CAP_DONT_MASK and "
          "FUSE_CAP_HANDLE_KILLPRIV_V2 requested"
       << "; FUSE_CAP_ATOMIC_O_TRUNC, FUSE_CAP_OVER_IO_URING and "
@@ -1837,7 +1840,7 @@ absl::Status DirCacheFS::Link(FuseRequest &req, fuse_ino_t ino,
 }
 
 absl::StatusOr<DirCacheFS::BackingFile> DirCacheFS::MakeBackingFile(
-    InodeId id, FuseRequest &req) {
+    InodeId id) {
   // A removed object (step 23.2) is reopened through the descriptor its
   // record holds (an open of /proc/<pid>/fd/<n> of an O_PATH descriptor on
   // an unlinked file); anything else by handle.
@@ -1867,16 +1870,37 @@ absl::StatusOr<DirCacheFS::BackingFile> DirCacheFS::MakeBackingFile(
   // backing file on `fd`'s object, opened with each client's flags
   // (fs/fuse/passthrough.c:fuse_passthrough_open, Linux v7.3-rc7): `fd`
   // names the object; no client I/O goes through it. A 0 backing_id means
-  // either the kernel never granted FUSE_CAP_PASSTHROUGH (logged once at
-  // Init) or this registration otherwise failed; either way it is not a
-  // dcfs-level error -- Read()/Write() below serve the data themselves.
-  // This is called at most once per inode (see BackingFile's comment):
-  // every later Open()/Create() of the same inode reuses the backing_id
-  // this call returns.
-  ASSIGN_OR_RETURN(int backing_id, req.PassthroughOpen(*fd));
+  // the kernel refused (RegisterBackingFile), not a dcfs-level error:
+  // Read()/Write() below serve the data themselves. This is called at most
+  // once per inode (see BackingFile's comment): every later Open()/Create()
+  // of the same inode reuses the backing_id this call returns.
+  int backing_id = RegisterBackingFile(*fd);
 
   return BackingFile{
       .fd = *std::move(fd), .backing_id = backing_id, .writable = writable};
+}
+
+int DirCacheFS::RegisterBackingFile(const FileDescriptor &fd) {
+  if (session_ == nullptr || passthrough_off_.load()) return 0;
+  // The session owns its descriptor.
+  BorrowedFd device(fuse_session_fd(session_));
+  absl::StatusOr<int> id = syscalls::ioctl_fuse_backing_open(device.get(), fd);
+  if (id.ok()) return *id;
+  // Not libfuse's fuse_passthrough_open, which logs every refusal at ERR:
+  // EPERM is the connection's (passthrough off), the rest the file's.
+  int err = GetErrnoFromStatus(id.status()).value_or(0);
+  if (err == EPERM) {
+    if (!passthrough_off_.exchange(true)) {
+      LOG(INFO) << "the kernel left FUSE passthrough off for this connection ("
+                << id.status() << "); dcfs serves every file's I/O itself";
+    }
+  } else if (!told_file_refused_.exchange(true)) {
+    LOG(INFO) << "the kernel refused passthrough for a backing file"
+              << (err == ELOOP ? " stacked too deep" : "") << " ("
+              << id.status()
+              << "); dcfs serves such files' I/O itself, and says so once";
+  }
+  return 0;
 }
 
 absl::Status DirCacheFS::Open(FuseRequest &req, fuse_ino_t ino,
@@ -1944,7 +1968,7 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
         }));
       }
     }
-    ASSIGN_OR_RETURN(BackingFile backing_file, MakeBackingFile(id, req));
+    ASSIGN_OR_RETURN(BackingFile backing_file, MakeBackingFile(id));
     backing_id = backing_file.backing_id;
     backing_it = backing_files_.emplace(id, std::move(backing_file)).first;
     open_files_held_.insert(id);
@@ -3052,7 +3076,7 @@ absl::Status DirCacheFS::Create(FuseRequest &req, fuse_ino_t parent_ino,
                              .status();
                        },
                        writable));
-  absl::StatusOr<BackingFile> made = MakeBackingFile(child.id, req);
+  absl::StatusOr<BackingFile> made = MakeBackingFile(child.id);
   if (!made.ok()) return CreatedButNotCompleted(parent, name, made.status());
   BackingFile backing_file = *std::move(made);
   backing_file.refs = 1;
@@ -3343,7 +3367,7 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, fuse_ino_t parent_ino,
                    backing::RecordTmpfile(ctx_, parent, fd));
   // The descriptor is the file's shared backing file (it is O_RDWR, and a
   // brand new inode cannot have another): registered once, as Create's.
-  ASSIGN_OR_RETURN(int backing_id, req.PassthroughOpen(fd));
+  int backing_id = RegisterBackingFile(fd);
   const bool writable = (fi.flags & O_ACCMODE) != O_RDONLY;
   backing_files_.emplace(child.id,
                          BackingFile{.fd = std::move(fd),

@@ -21,7 +21,6 @@
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
 #include "dcfs/credentials.h"
-#include "dcfs/fd.h"
 #include "dcfs/proc_status.h"
 #include "dcfs/status.h"
 #include "fuse_lowlevel.h"
@@ -129,19 +128,10 @@ class FuseRequest {
   // An ioctl's result: `result` (0) and its output buffer.
   absl::Status ReplyIoctl(int result, std::string_view buf);
 
-  // Wraps fuse_passthrough_open(): the kernel serves this open's reads and
-  // writes itself, through its own backing file on `fd`'s object opened with
-  // the client's flags, not through `fd`
-  // (fs/fuse/passthrough.c:fuse_passthrough_open, Linux v7.3-rc7). Returns
-  // the backing id for fi.backing_id when positive; 0 means the kernel did
-  // not grant FUSE_CAP_PASSTHROUGH or could not set this open up, a normal
-  // outcome to fall back on (only a dead request, a bug, gives a non-ok
-  // status). Unlike the Reply* methods this does not consume the request: a
-  // Reply* call must still follow.
-  absl::StatusOr<int> PassthroughOpen(const FileDescriptor &fd);
-
-  // Wraps fuse_passthrough_close(), undoing a PassthroughOpen() that
-  // returned a positive backing id. Also does not consume the request.
+  // Wraps fuse_passthrough_close(), undoing a registration
+  // (DirCacheFS::RegisterBackingFile) that returned a positive backing id.
+  // Unlike the Reply* methods this does not consume the request: a Reply*
+  // call must still follow.
   absl::Status PassthroughClose(int backing_id);
 
   absl::Status ReplyBuf(std::string_view buf);

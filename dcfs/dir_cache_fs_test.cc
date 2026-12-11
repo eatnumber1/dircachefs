@@ -224,12 +224,15 @@ XattrCalls &Calls() {
 }
 
 // A fake kernel passthrough (the harness's session has no FUSE device, so
-// libfuse's fuse_passthrough_open fails with ENOTTY and every open is a
-// fallback open): while `enabled`, an open is granted the next backing id and
-// a close is recorded, failing with EBADF if `close_fails`.
+// FUSE_DEV_IOC_BACKING_OPEN on it fails with ENOTTY and every open is a
+// fallback open): while `enabled`, a registration is counted in `asked` and
+// granted the next backing id, or refused with `refuse_errno` when that is
+// set, and a close is recorded, failing with EBADF if `close_fails`.
 struct FakePassthrough {
   bool enabled = false;
   bool close_fails = false;
+  int refuse_errno = 0;
+  int asked = 0;
   int next_id = 100;
   std::vector<int> closed;
 };
@@ -383,10 +386,25 @@ bool FailInjected(const char *call) {
 }  // namespace dcfs
 
 extern "C" {
-int __real_fuse_passthrough_open(fuse_req_t req, int fd);
-int __wrap_fuse_passthrough_open(fuse_req_t req, int fd) {
+// The kernel's side of FUSE_DEV_IOC_BACKING_OPEN, whoever issues it; every
+// other request goes to the real ioctl, its one argument passed on.
+// The request is ioctl(2)'s unsigned long, which is uint64_t on the 64-bit
+// targets dcfs builds for.
+int __real_ioctl(int fd, uint64_t request, ...);
+int __wrap_ioctl(int fd, uint64_t request, ...) {
+  va_list args;
+  va_start(args, request);
+  void *arg = va_arg(args, void *);
+  va_end(args);
   dcfs::FakePassthrough &fake = dcfs::Passthrough();
-  if (!fake.enabled) return __real_fuse_passthrough_open(req, fd);
+  if (request != FUSE_DEV_IOC_BACKING_OPEN || !fake.enabled) {
+    return __real_ioctl(fd, request, arg);
+  }
+  ++fake.asked;
+  if (fake.refuse_errno != 0) {
+    errno = fake.refuse_errno;
+    return -1;
+  }
   return fake.next_id++;
 }
 int __real_fuse_passthrough_close(fuse_req_t req, int backing_id);
@@ -799,6 +817,7 @@ class DirCacheFSTest : public ::testing::Test {
     se_ = fuse_session_new(&args, &ops_, sizeof(ops_), fs_.get());
     fuse_opt_free_args(&args);
     ASSERT_NE(se_, nullptr);
+    fs_->set_session(se_);  // As main.cc does.
     struct fuse_custom_io io = {};
     // Requests come in through Send(); a read is SessionLoop draining
     // the device at an interruption point, which gets what a test queued
@@ -1690,6 +1709,7 @@ class DirCacheFSTest : public ::testing::Test {
       fuse_session_destroy(se);
       return nullptr;
     }
+    fs->set_session(se);  // As main.cc does.
     return se;
   }
 
@@ -9477,6 +9497,86 @@ TEST_F(DirCacheFSTest, OpenRepliesWithTheGrantedBackingIdAndReleaseClosesIt) {
   EXPECT_THAT(Passthrough().closed, testing::IsEmpty());
   ASSERT_EQ(Release(f, second_fh).error, 0);
   EXPECT_THAT(Passthrough().closed, ElementsAre(id));
+}
+
+// The lines DirCacheFS logs about passthrough while it lives, at any severity.
+class PassthroughLog : public absl::LogSink {
+ public:
+  PassthroughLog() { absl::AddLogSink(this); }
+  PassthroughLog(const PassthroughLog &) = delete;
+  PassthroughLog &operator=(const PassthroughLog &) = delete;
+  PassthroughLog(PassthroughLog &&) = delete;
+  PassthroughLog &operator=(PassthroughLog &&) = delete;
+  ~PassthroughLog() override { absl::RemoveLogSink(this); }
+  void Send(const absl::LogEntry &entry) override {
+    if (absl::StrContains(entry.text_message(), "passthrough")) {
+      lines.emplace_back(entry.text_message());
+    }
+  }
+  std::vector<std::string> lines;
+};
+
+// A connection the kernel left passthrough off for refuses its first backing
+// registration with EPERM (fs/fuse/backing.c:fuse_backing_open, Linux
+// v7.3-rc7, for a daemon that holds CAP_SYS_ADMIN): dcfs says so once and
+// asks no more, whatever the file, and every open is served by dcfs.
+TEST_F(DirCacheFSTest, PassthroughOffIsLoggedOnceAndNotAskedForAgain) {
+  for (std::string_view name : {"f", "g", "h"}) WriteFile(Path(name));
+  Start();
+  Passthrough().enabled = true;
+  Passthrough().refuse_errno = EPERM;
+  PassthroughLog log;
+  for (std::string_view name : {"f", "g", "h"}) {
+    SCOPED_TRACE(name);
+    ASSERT_OK_AND_ASSIGN(InodeId id, Id(name));
+    auto [open, fh] = Open(id, O_RDONLY);
+    ASSERT_EQ(open.error, 0);
+    struct fuse_open_out out{};
+    ASSERT_GE(open.payload.size(), sizeof(out));
+    std::memcpy(&out, open.payload.data(), sizeof(out));
+    EXPECT_EQ(out.backing_id, 0);
+    EXPECT_EQ(Release(id, fh).error, 0);
+  }
+  // chosen: an ordinary file's mode.
+  constexpr mode_t kNewFileMode = 0644;
+  Created created = Create(kRootInode, "new", O_RDWR, kNewFileMode);
+  ASSERT_EQ(created.reply.error, 0);
+  EXPECT_EQ(created.backing_id, 0);
+  EXPECT_EQ(Release(created.id, created.fh).error, 0);
+  EXPECT_EQ(Passthrough().asked, 1);
+  EXPECT_THAT(log.lines, ElementsAre(HasSubstr("the kernel left FUSE "
+                                               "passthrough off for this "
+                                               "connection")));
+}
+
+// A backing file the kernel refuses alone (ELOOP: its filesystem is stacked
+// at or above the declared depth) is served by dcfs; the next file is still
+// asked for, and the refusal is logged once, not per file.
+TEST_F(DirCacheFSTest, ATooDeepBackingFileIsRefusedPerFileAndLoggedOnce) {
+  for (std::string_view name : {"f", "g", "h"}) WriteFile(Path(name));
+  Start();
+  Passthrough().enabled = true;
+  Passthrough().refuse_errno = ELOOP;
+  PassthroughLog log;
+  auto backing_id_of_open = [&](std::string_view name) {
+    absl::StatusOr<InodeId> id = Id(name);
+    EXPECT_THAT(id, IsOk());
+    auto [open, fh] = Open(*id, O_RDONLY);
+    EXPECT_EQ(open.error, 0);
+    struct fuse_open_out out{};
+    EXPECT_GE(open.payload.size(), sizeof(out));
+    std::memcpy(&out, open.payload.data(), sizeof(out));
+    EXPECT_EQ(Release(*id, fh).error, 0);
+    return out.backing_id;
+  };
+  EXPECT_EQ(backing_id_of_open("f"), 0);
+  EXPECT_EQ(backing_id_of_open("g"), 0);
+  Passthrough().refuse_errno = 0;
+  EXPECT_GT(backing_id_of_open("h"), 0);
+  EXPECT_EQ(Passthrough().asked, 3);
+  EXPECT_THAT(log.lines,
+              ElementsAre(HasSubstr("the kernel refused passthrough for a "
+                                    "backing file stacked too deep")));
 }
 
 // A passthrough id that cannot be closed at the last release is reported;

@@ -7,7 +7,9 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_format.h"
 #include "dcfs/fd.h"
 
 // A standalone startup policy check (see amendment 12 in the plan and the
@@ -69,6 +71,48 @@ absl::StatusOr<bool> ForcedReadOnly(const FileDescriptor &fd);
 // so for `fd`; OK otherwise. `source` is the user's SOURCE, for the message.
 absl::Status RefuseIfForcedReadOnly(const FileDescriptor &fd,
                                     std::string_view source);
+
+// What dcfs learned of a filesystem's stack depth: the kernel's
+// s_stack_depth of its superblock, which /proc/self/mountinfo does not show
+// and which dcfs therefore works out from the stacking filesystems' mount
+// options (StackDepthIn).
+struct StackDepth {
+  // The depth when `exact`; otherwise the least it can be.
+  int at_least = 0;
+  // False when some layer's depth could not be learned: a FUSE filesystem's
+  // is the value its daemon declared at INIT, which nothing shows (F169's
+  // probe is not built), and a stacking filesystem's layer whose path does
+  // not name it in this mount namespace.
+  bool exact = true;
+
+  friend bool operator==(const StackDepth &, const StackDepth &) = default;
+
+  // "1", or ">=1" when not exact.
+  template <typename Sink>
+  friend void AbslStringify(Sink &sink, const StackDepth &depth) {
+    absl::Format(&sink, "%s%d", depth.exact ? "" : ">=", depth.at_least);
+  }
+};
+
+// The mount id (STATX_MNT_ID, mountinfo's field 1) of the mount an absolute
+// path resolves to in this process's mount namespace, or an error.
+using MountIdOfPath =
+    absl::FunctionRef<absl::StatusOr<uint64_t>(const std::string &path)>;
+
+// The stack depth of mount `mount_id`'s superblock, from the text of
+// /proc/self/mountinfo, following each stacking filesystem's layer paths with
+// `mount_id_of`: overlayfs is one above its deepest layer, ecryptfs one above
+// its lower directory, a FUSE filesystem unknown, anything else 0
+// (docs/design.md, "The stack depth dcfs declares", has the kernel's rules).
+// A layer path that is relative, does not resolve, or resolves to a mount
+// already being followed (a later mount hides it) is unknown, and so is a
+// mount not listed.
+StackDepth StackDepthIn(std::string_view mountinfo, uint64_t mount_id,
+                        MountIdOfPath mount_id_of);
+
+// StackDepthIn for the mount `fd` is on, in this process's mount namespace,
+// with each layer path resolved by statx(2).
+absl::StatusOr<StackDepth> BackingStackDepth(const FileDescriptor &fd);
 
 }  // namespace dcfs
 

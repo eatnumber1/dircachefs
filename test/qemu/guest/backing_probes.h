@@ -62,16 +62,28 @@ absl::StatusOr<size_t> ResidentPages(std::string_view path, size_t length);
 // Mounts an overlayfs of `lower` (a directory) over a fresh upper layer under
 // `root`, named `name`, and returns its merged directory. nfs_export=on lets
 // dcfs open files by handle. An overlayfs over the test disk has stack depth
-// 1 and gets passthrough; one over that has depth 2, which the kernel refuses
-// (fs/fuse/backing.c:fuse_backing_open, Linux v7.3-rc7).
+// 1, which dcfs declares, and gets passthrough; one over that has depth 2,
+// and the kernel leaves passthrough off for a FUSE connection that declares
+// it (fs/fuse/inode.c:process_init_reply, Linux v7.3-rc7).
 absl::StatusOr<std::string> Overlay(std::string_view root,
                                     std::string_view name,
                                     std::string_view lower);
 
-// What libfuse logs for the passthrough registration the kernel refused with
-// ELOOP (strerror(ELOOP)).
-inline constexpr std::string_view kRefusal =
-    "passthrough_open: Too many levels of symbolic links";
+// What dcfs logs, once per connection, for the first backing file the kernel
+// refused passthrough with ELOOP: its filesystem is at or above the depth the
+// connection declared (fs/fuse/backing.c:fuse_backing_open, Linux v7.3-rc7).
+inline constexpr std::string_view kTooDeep =
+    "the kernel refused passthrough for a backing file stacked too deep";
+
+// What dcfs logs, once per connection, when the kernel left passthrough off
+// for it: its first backing open fails with EPERM
+// (fs/fuse/backing.c:fuse_backing_open, Linux v7.3-rc7).
+inline constexpr std::string_view kPassthroughOff =
+    "the kernel left FUSE passthrough off for this connection";
+
+// What libfuse logs for each passthrough registration that fails, which dcfs
+// no longer asks libfuse for.
+inline constexpr std::string_view kLibfuseRefusal = "passthrough_open:";
 
 }  // namespace dcfs
 

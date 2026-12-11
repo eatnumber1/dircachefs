@@ -318,6 +318,12 @@ absl::StatusOr<int> ioctl(const FileDescriptor &fd, unsigned long request,
       "ioctl");
 }
 
+// ioctl(2) FUSE_DEV_IOC_BACKING_OPEN on the FUSE device `device`: registers
+// `backing` as a passthrough backing file and returns its backing id, or the
+// kernel's errno (fs/fuse/backing.c:fuse_backing_open, Linux v7.3-rc7).
+absl::StatusOr<int> ioctl_fuse_backing_open(const FileDescriptor &device,
+                                            const FileDescriptor &backing);
+
 // The record getdents64(2) writes into the caller's buffer. The kernel
 // defines it in include/linux/dirent.h, which is not an exported header (the
 // sysroot has no definition), so the layout, which is the syscall's ABI, is

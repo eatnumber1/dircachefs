@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// dcfs serves a backing the kernel refuses FUSE passthrough for. The kernel
-// refuses per backing file: FUSE_DEV_IOC_BACKING_OPEN fails with ELOOP when
-// the backing filesystem's s_stack_depth is at least the connection's
-// max_stack_depth (fuse_backing_open, fs/fuse/backing.c:111-114 (Linux
-// v7.3-rc7)), which dcfs sets to 2 (FUSE_BACKING_STACKED_OVER). An overlayfs
-// over the test disk has depth 1 and gets passthrough; an overlayfs over that
-// overlayfs has depth 2 and does not, so dcfs's own read, write and fallocate
-// serve it. Each scenario runs on a directory of the backing itself and on one
-// served by dcfs, and the two answers must be the same (the backing is the
-// reference); the dcfs log says whether the kernel granted passthrough.
+// dcfs serves a backing the kernel refuses FUSE passthrough for with its own
+// read, write and fallocate (docs/design.md, "The stack depth dcfs
+// declares"). An overlayfs over the test disk (depth 1) gets passthrough; over
+// an overlayfs over an overlayfs dcfs declares 2, which the kernel does not
+// take: the first backing open fails with EPERM and dcfs asks no more; an
+// overlayfs hiding its own lower one makes dcfs declare 1 and the kernel
+// refuse each file with ELOOP (fs/fuse/backing.c:fuse_backing_open, Linux
+// v7.3-rc7). Each scenario runs on files of the backing and of dcfs, and the
+// answers must be the same; dcfs logs once whether, and why, passthrough was
+// refused.
 #include <fcntl.h>
 #include <linux/falloc.h>
 
@@ -18,6 +18,7 @@
 #include <string_view>
 
 #include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
@@ -38,10 +39,10 @@ namespace {
 using ::testing::HasSubstr;
 using ::testing::Not;
 
-// The same operations on a file under `dir`, and what each one answered: a
+// The same operations on the file `path`, and what each one answered: a
 // write, a fallocate that extends the file, a punched hole, a truncate and
 // reads of the result.
-absl::StatusOr<std::string> Exercise(const std::string &dir) {
+absl::StatusOr<std::string> Exercise(const std::string &path) {
   // chosen: the first write, which the read back below compares with.
   constexpr std::string_view kHello = "hello world";
   // chosen: two 4 KiB pages (PAGE_SHIFT 12, arch/Kconfig:1357-1359, Linux
@@ -58,7 +59,6 @@ absl::StatusOr<std::string> Exercise(const std::string &dir) {
   constexpr off_t kGrownBytes = 9000;
   // chosen: the mode asked for; umask(2) under 022 leaves it as it is.
   constexpr mode_t kFileMode = 0644;
-  const std::string path = absl::StrCat(dir, "/file");
   std::string out;
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    syscalls::open(path, O_RDWR | O_CREAT | O_TRUNC, kFileMode));
@@ -99,9 +99,10 @@ absl::StatusOr<std::string> Exercise(const std::string &dir) {
 class StackedBackingTest : public ::testing::Test {
  protected:
   // Layers on the test disk: depth 1 is an overlayfs over a directory of it,
-  // depth 2 an overlayfs over that overlayfs.
-  static absl::StatusOr<std::string> Stack(int depth) {
-    const std::string root = absl::StrCat(TestTmp(), "/stack", depth);
+  // depth 2 an overlayfs over that overlayfs. `name` names the test's own
+  // directory for them.
+  static absl::StatusOr<std::string> Stack(std::string_view name, int depth) {
+    const std::string root = absl::StrCat(TestTmp(), "/stack_", name);
     RETURN_IF_ERROR(Mkdir(root));
     RETURN_IF_ERROR(Mkdir(absl::StrCat(root, "/base")));
     ASSIGN_OR_RETURN(std::string top,
@@ -112,40 +113,110 @@ class StackedBackingTest : public ::testing::Test {
     return top;
   }
 
-  // Runs Exercise() on the backing's own directory and on dcfs's, and returns
-  // the daemon's log.
-  static absl::StatusOr<std::string> Differential(int depth) {
-    ASSIGN_OR_RETURN(std::string top, Stack(depth));
+  // An overlayfs over the test disk, and a second one over it mounted on the
+  // first one's own merged directory, which it hides; returns that directory.
+  static absl::StatusOr<std::string> OverItsOwnLower() {
+    std::string root = absl::StrCat(TestTmp(), "/stack_hidden");
+    RETURN_IF_ERROR(Mkdir(root));
+    RETURN_IF_ERROR(Mkdir(absl::StrCat(root, "/base")));
+    ASSIGN_OR_RETURN(std::string one,
+                     Overlay(root, "one", absl::StrCat(root, "/base")));
+    std::string upper = absl::StrCat(root, "/two_upper");
+    std::string work = absl::StrCat(root, "/two_work");
+    RETURN_IF_ERROR(Mkdir(upper));
+    RETURN_IF_ERROR(Mkdir(work));
+    std::string options =
+        absl::StrCat("lowerdir=", one, ",upperdir=", upper, ",workdir=", work,
+                     ",index=on,nfs_export=on");
+    RETURN_IF_ERROR(
+        backing::Mount("overlay", one, "overlay", 0, options.c_str()));
+    return one;
+  }
+
+  // Runs Exercise() on kFiles distinct files in the directory `top` of the
+  // backing and in dcfs's, and returns the daemon's log.
+  static absl::StatusOr<std::string> Differential(std::string_view name,
+                                                  const std::string &top) {
+    // chosen: more than one, so a refusal logged per file shows up as more
+    // than one line.
+    constexpr int kFiles = 3;
     RETURN_IF_ERROR(Mkdir(absl::StrCat(top, "/native")));
     RETURN_IF_ERROR(Mkdir(absl::StrCat(top, "/served")));
-    const std::string mnt = absl::StrCat(TestTmp(), "/mnt", depth);
+    const std::string mnt = absl::StrCat(TestTmp(), "/mnt_", name);
     RETURN_IF_ERROR(Mkdir(mnt));
     ASSIGN_OR_RETURN(
         std::unique_ptr<DcfsMount> mount,
         DcfsMount::Start(
             {.source = top,
              .mountpoint = mnt,
-             .cache_db = absl::StrCat(TestTmp(), "/cache", depth, ".db")}));
-    ASSIGN_OR_RETURN(std::string native,
-                     Exercise(absl::StrCat(top, "/native")));
-    ASSIGN_OR_RETURN(std::string served,
-                     Exercise(absl::StrCat(mnt, "/served")));
-    ExpectSameAsBacking(native, served);
-    EXPECT_THAT(native, HasSubstr("write=OK")) << "the reference must work";
+             .cache_db = absl::StrCat(TestTmp(), "/cache_", name, ".db"),
+             // INFO and up, the INIT line and the passthrough lines included.
+             .flags = {"stderrthreshold=0"}}));
+    for (int i = 0; i < kFiles; ++i) {
+      std::string file = absl::StrCat("file_", i);
+      ASSIGN_OR_RETURN(std::string native,
+                       Exercise(absl::StrCat(top, "/native/", file)));
+      ASSIGN_OR_RETURN(std::string served,
+                       Exercise(absl::StrCat(mnt, "/served/", file)));
+      ExpectSameAsBacking(native, served);
+      EXPECT_THAT(native, HasSubstr("write=OK")) << "the reference must work";
+    }
     ASSIGN_OR_RETURN(std::string log, mount->Log());
     RETURN_IF_ERROR(mount->Unmount());
     return log;
   }
 };
 
+// How many times `needle` occurs in `text`.
+int Occurrences(std::string_view text, std::string_view needle) {
+  int count = 0;
+  for (size_t at = text.find(needle); at != std::string_view::npos;
+       at = text.find(needle, at + needle.size())) {
+    ++count;
+  }
+  return count;
+}
+
 TEST_F(StackedBackingTest, AnOverlayOverAnOverlayIsServedByDcfsItself) {
-  ASSERT_OK_AND_ASSIGN(std::string log, Differential(2));
-  EXPECT_THAT(log, HasSubstr(kRefusal)) << "ELOOP is what refused passthrough";
+  ASSERT_OK_AND_ASSIGN(std::string top, Stack("two", 2));
+  ASSERT_OK_AND_ASSIGN(std::string log, Differential("two", top));
+  EXPECT_EQ(Occurrences(log, kPassthroughOff), 1)
+      << "dcfs declared depth 2, which the kernel does not take; dcfs says so "
+         "once and stops asking\n"
+      << log;
+  EXPECT_THAT(log, Not(HasSubstr("granted"))) << "INIT grants nothing yet";
+  EXPECT_THAT(log, Not(HasSubstr(kLibfuseRefusal)));
+  EXPECT_THAT(log, Not(HasSubstr(kTooDeep)));
+}
+
+TEST_F(StackedBackingTest, AHiddenLayerIsRefusedPerFileAndServedByDcfs) {
+  ASSERT_OK_AND_ASSIGN(std::string top, OverItsOwnLower());
+  ASSERT_OK_AND_ASSIGN(std::string log, Differential("hidden", top));
+  EXPECT_EQ(Occurrences(log, kTooDeep), 1)
+      << "ELOOP refuses each file; dcfs says so once\n"
+      << log;
+  EXPECT_THAT(log, Not(HasSubstr(kLibfuseRefusal)));
+  EXPECT_THAT(log, Not(HasSubstr(kPassthroughOff)));
 }
 
 TEST_F(StackedBackingTest, AnOverlayOverTheDiskGetsPassthrough) {
-  ASSERT_OK_AND_ASSIGN(std::string log, Differential(1));
-  EXPECT_THAT(log, Not(HasSubstr("passthrough_open")));
+  ASSERT_OK_AND_ASSIGN(std::string top, Stack("one", 1));
+  ASSERT_OK_AND_ASSIGN(std::string log, Differential("one", top));
+  EXPECT_THAT(log, Not(HasSubstr(kLibfuseRefusal)));
+  EXPECT_THAT(log, Not(HasSubstr(kPassthroughOff)));
+  EXPECT_THAT(log, Not(HasSubstr(kTooDeep)));
+}
+
+// The backing directory is below the overlayfs's root: dcfs finds the
+// overlayfs by the mount its directory is on, not by its mount point.
+TEST_F(StackedBackingTest, ADirectoryInsideAnOverlayGetsPassthrough) {
+  ASSERT_OK_AND_ASSIGN(std::string top, Stack("inside", 1));
+  std::string inside = absl::StrCat(top, "/inside");
+  ASSERT_THAT(Mkdir(inside), absl_testing::IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string log, Differential("inside", inside));
+  EXPECT_THAT(log, Not(HasSubstr(kLibfuseRefusal)));
+  EXPECT_THAT(log, Not(HasSubstr(kPassthroughOff)));
+  EXPECT_THAT(log, Not(HasSubstr(kTooDeep)));
 }
 
 }  // namespace

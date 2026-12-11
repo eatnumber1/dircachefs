@@ -5,6 +5,7 @@
 #include <bits/types/sigset_t.h>
 #include <fcntl.h>
 #include <linux/capability.h>
+#include <linux/fuse.h>
 #include <linux/limits.h>
 #include <linux/mman.h>
 #include <linux/prctl.h>
@@ -17,6 +18,7 @@
 #include <signal.h>
 #include <sys/fsuid.h>
 #include <sys/inotify.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/mount.h>
 #include <sys/poll.h>
@@ -594,6 +596,15 @@ absl::StatusOr<int> call_with_fd(const FileDescriptor &fd,
                                  std::string_view what) {
   int rc = call(FdAccess::Get(fd));
   if (rc == -1) return ErrnoToStatus(errno, what);
+  return rc;
+}
+
+absl::StatusOr<int> ioctl_fuse_backing_open(const FileDescriptor &device,
+                                            const FileDescriptor &backing) {
+  struct fuse_backing_map map = {};
+  map.fd = FdAccess::Get(backing);
+  int rc = ::ioctl(FdAccess::Get(device), FUSE_DEV_IOC_BACKING_OPEN, &map);
+  if (rc == -1) return ErrnoToStatus(errno, "FUSE_DEV_IOC_BACKING_OPEN");
   return rc;
 }
 

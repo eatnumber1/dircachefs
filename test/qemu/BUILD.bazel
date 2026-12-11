@@ -4324,16 +4324,23 @@ alias(
     actual = ":removed_test_ext4",
 )
 
-# dcfs serves a backing the kernel refuses FUSE passthrough for (an overlayfs
-# over an overlayfs: ELOOP, stack depth 2) with its own reads, writes and
-# fallocate, and the results equal the backing's; an overlayfs over the disk
-# (depth 1) still gets passthrough. The overlay module is Alpine's
-# CONFIG_OVERLAY_FS=m.
+# dcfs and overlayfs stacked (F169). stacked_backing_test.cc: dcfs serves a
+# backing the kernel refuses FUSE passthrough for (an overlayfs over an
+# overlayfs, depth 2: passthrough off, EPERM; an overlayfs hiding its own
+# lower one: ELOOP) with its own reads, writes and fallocate, and the results
+# equal the backing's; an overlayfs over the disk (depth 1) still gets
+# passthrough. overlay_over_dcfs_test.cc: an overlayfs with its upper (and,
+# separately, its lower) directory on dcfs over ext4 mounts, copies up and
+# renames as over ext4 itself, since dcfs declares its backing's depth (0).
+# The overlay module is Alpine's CONFIG_OVERLAY_FS=m.
 qemu_cc_test(
     name = "stacked_backing_test",
     size = "small",
     timeout = "moderate",
-    srcs = ["guest/stacked_backing_test.cc"],
+    srcs = [
+        "guest/overlay_over_dcfs_test.cc",
+        "guest/stacked_backing_test.cc",
+    ],
     dcfs = True,
     disks = [("vdb", "ext4", "320M")],
     modules = ["overlay"],
@@ -4345,7 +4352,10 @@ qemu_cc_test(
         "//dcfs:backing_syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
         "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",

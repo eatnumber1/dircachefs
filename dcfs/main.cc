@@ -348,6 +348,11 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
       _ << "SOURCE " << args.source);
   RETURN_IF_ERROR(RefuseMountsBelow(args.source));
   RETURN_IF_ERROR(RefuseIfForcedReadOnly(source_fd, args.source));
+  // What Init() declares to the kernel for passthrough (F169). With nothing
+  // mounted below SOURCE (RefuseMountsBelow) and every backing file opened
+  // by handle on this mount's filesystem, its depth is every backing file's.
+  ASSIGN_OR_RETURN(StackDepth backing_stack_depth,
+                   BackingStackDepth(source_fd));
   ASSIGN_OR_RETURN(struct stat backing_root, backing::Fstat(source_fd));
 
   // The cache database holds metadata as sensitive as the backing tree's --
@@ -465,6 +470,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
       // default_permissions and allow_other ahead of
       // --fuse_opt's; Init() checks the first is there.
       .mount_options = mount_opts->options,
+      .backing_stack_depth = backing_stack_depth,
   };
 
   DirCacheFS fs(ctx, opts);
@@ -499,6 +505,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   if (session == nullptr) {
     return InternalErrorBuilder() << "fuse_session_new failed";
   }
+  fs.set_session(session);
 
   if (fuse_set_signal_handlers(session) != 0) {
     fuse_session_destroy(session);

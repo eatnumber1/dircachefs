@@ -4,13 +4,17 @@
 #include <fcntl.h>
 
 #include <cerrno>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -26,6 +30,7 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::testing::ElementsAre;
 using ::testing::IsEmpty;
 using ::testing::UnorderedElementsAre;
 
@@ -254,6 +259,276 @@ TEST_F(MountsBelowTest, ForcedReadOnlyReadsTheMountOfADescriptor) {
   absl::StatusOr<bool> forced = ForcedReadOnly(bind);
   EXPECT_THAT(backing::Umount2(Path("plain"), MNT_DETACH), IsOk());
   EXPECT_THAT(forced, IsOkAndHolds(true));
+}
+
+// --- StackDepthIn (F169) -----------------------------------------------------
+
+// Mount 22 is an ext4 root; 40 an overlayfs over two of its directories; 41
+// an overlayfs over 40's merged directory; 50 a FUSE filesystem; 60 an
+// ecryptfs over 40.
+constexpr std::string_view kStackMountinfo =
+    "22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/vda rw\n"
+    "40 22 0:40 / /one rw,relatime - overlay overlay "
+    "rw,lowerdir=/base,upperdir=/one_upper,workdir=/one_work\n"
+    "41 22 0:41 / /two rw,relatime - overlay overlay "
+    "rw,lowerdir=/one,upperdir=/two_upper,workdir=/two_work\n"
+    "50 22 0:50 / /fuse rw,nosuid,nodev - fuse.sshfs host:/ "
+    "rw,user_id=0,group_id=0\n"
+    "60 22 0:60 / /secret rw,relatime - ecryptfs /one/secret "
+    "rw,ecryptfs_sig=0\n"
+    "70 22 0:70 / /broken rw\n";
+
+// The mount ids in kStackMountinfo, and 80 for the overlayfs a test adds.
+constexpr uint64_t kRootMount = 22;
+constexpr uint64_t kOverlayOne = 40;
+constexpr uint64_t kOverlayTwo = 41;
+constexpr uint64_t kFuseMount = 50;
+constexpr uint64_t kEcryptfs = 60;
+constexpr uint64_t kMalformed = 70;
+constexpr uint64_t kTestOverlay = 80;
+constexpr uint64_t kNotListed = 99;
+
+// A resolver over `mounts` (an absolute path's mount id) that records each
+// path it was asked for in `asked`; any other path is ENOENT.
+class FakeMounts {
+ public:
+  explicit FakeMounts(std::vector<std::pair<std::string, uint64_t>> mounts)
+      : mounts_(std::move(mounts)) {}
+
+  absl::StatusOr<uint64_t> operator()(const std::string &path) {
+    asked_.push_back(path);
+    for (const auto &[mount_path, id] : mounts_) {
+      if (mount_path == path) return id;
+    }
+    return absl::NotFoundError(path);
+  }
+
+  const std::vector<std::string> &asked() const { return asked_; }
+
+ private:
+  std::vector<std::pair<std::string, uint64_t>> mounts_;
+  std::vector<std::string> asked_;
+};
+
+StackDepth Exact(int depth) { return {.at_least = depth, .exact = true}; }
+StackDepth AtLeast(int depth) { return {.at_least = depth, .exact = false}; }
+
+FakeMounts StackMounts() {
+  return FakeMounts({{"/base", kRootMount},
+                     {"/one_upper", kRootMount},
+                     {"/one", kOverlayOne},
+                     {"/two_upper", kRootMount},
+                     {"/one/secret", kOverlayOne}});
+}
+
+TEST(StackDepthInTest, AnOrdinaryFilesystemIsAtDepthZero) {
+  FakeMounts mounts = StackMounts();
+  EXPECT_EQ(StackDepthIn(kStackMountinfo, kRootMount, std::ref(mounts)),
+            Exact(0));
+  EXPECT_THAT(mounts.asked(), IsEmpty());
+}
+
+TEST(StackDepthInTest, AnOverlayIsOneAboveItsDeepestLayer) {
+  FakeMounts mounts = StackMounts();
+  EXPECT_EQ(StackDepthIn(kStackMountinfo, kOverlayOne, std::ref(mounts)),
+            Exact(1));
+  EXPECT_THAT(mounts.asked(), ElementsAre("/base", "/one_upper"));
+}
+
+TEST(StackDepthInTest, AnOverlayOverAnOverlayIsAtDepthTwo) {
+  FakeMounts mounts = StackMounts();
+  EXPECT_EQ(StackDepthIn(kStackMountinfo, kOverlayTwo, std::ref(mounts)),
+            Exact(2));
+}
+
+// An overlayfs whose layers are all on overlayfs 41: its depth is 3, and 41's
+// own layers (and 40's under them) are followed once, not once per layer.
+TEST(StackDepthInTest, AMountThatIsALayerOfManyIsFollowedOnce) {
+  std::string mountinfo = absl::StrCat(
+      kStackMountinfo,
+      "80 22 0:80 / /o rw - overlay overlay rw,lowerdir=/two/a:/two/b:/two/c,"
+      "upperdir=/two/u,workdir=/two/w\n");
+  FakeMounts mounts({{"/two/a", kOverlayTwo},
+                     {"/two/b", kOverlayTwo},
+                     {"/two/c", kOverlayTwo},
+                     {"/two/u", kOverlayTwo},
+                     {"/one", kOverlayOne},
+                     {"/two_upper", kRootMount},
+                     {"/base", kRootMount},
+                     {"/one_upper", kRootMount}});
+  EXPECT_EQ(StackDepthIn(mountinfo, kTestOverlay, std::ref(mounts)), Exact(3));
+  EXPECT_THAT(mounts.asked(),
+              ElementsAre("/two/a", "/one", "/base", "/one_upper", "/two_upper",
+                          "/two/b", "/two/c", "/two/u"));
+}
+
+TEST(StackDepthInTest, AnEcryptfsIsOneAboveItsLowerDirectory) {
+  FakeMounts mounts = StackMounts();
+  EXPECT_EQ(StackDepthIn(kStackMountinfo, kEcryptfs, std::ref(mounts)),
+            Exact(2));
+  EXPECT_THAT(mounts.asked(),
+              ElementsAre("/one/secret", "/base", "/one_upper"));
+}
+
+TEST(StackDepthInTest, AFuseFilesystemsDepthIsUnknown) {
+  for (std::string_view fstype :
+       {"fuse", "fuseblk", "fuse.sshfs", "virtiofs"}) {
+    SCOPED_TRACE(fstype);
+    std::string mountinfo =
+        absl::StrCat("50 22 0:50 / /f rw - ", fstype, " src rw\n");
+    FakeMounts mounts({});
+    EXPECT_EQ(StackDepthIn(mountinfo, kFuseMount, std::ref(mounts)),
+              AtLeast(0));
+  }
+  // A name that only starts like one is an ordinary filesystem.
+  FakeMounts mounts({});
+  EXPECT_EQ(StackDepthIn("50 22 0:50 / /f rw - fusectl src rw\n", kFuseMount,
+                         std::ref(mounts)),
+            Exact(0));
+}
+
+TEST(StackDepthInTest, AnOverlayOverFuseIsAtLeastOne) {
+  std::string mountinfo = absl::StrCat(
+      kStackMountinfo,
+      "80 22 0:80 / /o rw - overlay overlay rw,lowerdir=/fuse,upperdir=/u,"
+      "workdir=/w\n");
+  FakeMounts mounts({{"/fuse", kFuseMount}, {"/u", kRootMount}});
+  EXPECT_EQ(StackDepthIn(mountinfo, kTestOverlay, std::ref(mounts)),
+            AtLeast(1));
+}
+
+TEST(StackDepthInTest, AnUnknownLayerStillCountsTheKnownOnes) {
+  std::string mountinfo = absl::StrCat(
+      kStackMountinfo,
+      "80 22 0:80 / /o rw - overlay overlay rw,lowerdir=/fuse:/one,"
+      "upperdir=/u,workdir=/w\n");
+  FakeMounts with_fuse({{"/fuse", kFuseMount},
+                        {"/one", kOverlayOne},
+                        {"/u", kRootMount},
+                        {"/base", kRootMount},
+                        {"/one_upper", kRootMount}});
+  EXPECT_EQ(StackDepthIn(mountinfo, kTestOverlay, std::ref(with_fuse)),
+            AtLeast(2));
+}
+
+TEST(StackDepthInTest, LowerLayersSplitAtUnescapedColons) {
+  // The mounter's lowerdir "/a\:b:/c\\d::/e" (a colon and a backslash in
+  // names, escaped for overlayfs; "::" before a data layer), with
+  // seq_escape's octal for the backslashes and a comma in "/f,g".
+  std::string mountinfo =
+      absl::StrCat(kStackMountinfo,
+                   "80 22 0:80 / /o rw - overlay overlay "
+                   "rw,lowerdir=/a\\134:b:/c\\134\\134d::/e,upperdir=/f\\054g,"
+                   "workdir=/w,redirect_dir=on\n");
+  FakeMounts mounts({{"/a:b", kRootMount},
+                     {"/c\\d", kRootMount},
+                     {"/e", kRootMount},
+                     {"/f,g", kRootMount}});
+  EXPECT_EQ(StackDepthIn(mountinfo, kTestOverlay, std::ref(mounts)), Exact(1));
+  EXPECT_THAT(mounts.asked(), ElementsAre("/a:b", "/c\\d", "/e", "/f,g"));
+}
+
+TEST(StackDepthInTest, LayersAddedOneByOneAreTakenAsTheyAre) {
+  // lowerdir+ and datadir+ keep a backslash (ovl_mount_dir_noesc).
+  std::string mountinfo =
+      "80 22 0:80 / /o rw - overlay overlay "
+      "rw,lowerdir+=/one,lowerdir+=/x\\134:y,datadir+=/z\n";
+  FakeMounts mounts({{"/one", kOverlayOne},
+                     {"/x\\:y", kRootMount},
+                     {"/z", kRootMount},
+                     {"/base", kRootMount},
+                     {"/one_upper", kRootMount}});
+  EXPECT_EQ(StackDepthIn(absl::StrCat(kStackMountinfo, mountinfo), kTestOverlay,
+                         std::ref(mounts)),
+            Exact(2));
+  EXPECT_THAT(mounts.asked(),
+              ElementsAre("/one", "/base", "/one_upper", "/x\\:y", "/z"));
+}
+
+TEST(StackDepthInTest, ALayerThatCannotBeFollowedIsUnknown) {
+  // Relative (resolved from the mounter's working directory), not found
+  // here, and hidden by the overlayfs itself, mounted over its own lower
+  // directory.
+  for (std::string_view lower : {"base", "/gone", "/self"}) {
+    SCOPED_TRACE(lower);
+    std::string mountinfo = absl::StrCat(
+        "22 1 8:1 / / rw - ext4 /dev/vda rw\n",
+        "80 22 0:80 / /self rw - overlay overlay rw,lowerdir=", lower,
+        ",upperdir=/u,workdir=/w\n");
+    FakeMounts mounts({{"/self", kTestOverlay}, {"/u", kRootMount}});
+    EXPECT_EQ(StackDepthIn(mountinfo, kTestOverlay, std::ref(mounts)),
+              AtLeast(1));
+  }
+}
+
+TEST(StackDepthInTest, AMountNotListedOrMalformedIsUnknown) {
+  FakeMounts mounts({});
+  EXPECT_EQ(StackDepthIn(kStackMountinfo, kNotListed, std::ref(mounts)),
+            AtLeast(0));
+  EXPECT_EQ(StackDepthIn(kStackMountinfo, kMalformed, std::ref(mounts)),
+            AtLeast(0));
+}
+
+// The kernel's own answers: a tmpfs (depth 0), an overlayfs over two of its
+// directories (1), and an overlayfs over that one (2), each read from the
+// mount a descriptor is on.
+TEST_F(MountsBelowTest, BackingStackDepthFollowsRealOverlays) {
+  ASSERT_THAT(backing::Mount("tmpfs", Path("mnt"), "tmpfs", 0, nullptr),
+              IsOk());
+  mounted_ = true;
+  for (std::string_view dir : {"base", "one", "one_upper", "one_work", "two",
+                               "two_upper", "two_work"}) {
+    ASSERT_THAT(
+        backing::Mkdirat(DirFd::Cwd(), Path(absl::StrCat("mnt/", dir)), 0755),
+        IsOk());
+  }
+  auto overlay = [&](std::string_view name, std::string_view lower) {
+    std::string options =
+        absl::StrCat("lowerdir=", Path(absl::StrCat("mnt/", lower)),
+                     ",upperdir=", Path(absl::StrCat("mnt/", name, "_upper")),
+                     ",workdir=", Path(absl::StrCat("mnt/", name, "_work")));
+    return backing::Mount("overlay", Path(absl::StrCat("mnt/", name)),
+                          "overlay", 0, options.c_str());
+  };
+  auto depth_at = [&](std::string_view rel) -> absl::StatusOr<StackDepth> {
+    ASSIGN_OR_RETURN(
+        FileDescriptor fd,
+        backing::Openat(DirFd::Cwd(), Path(rel), O_RDONLY | O_DIRECTORY));
+    return BackingStackDepth(fd);
+  };
+  EXPECT_THAT(depth_at("mnt/base"), IsOkAndHolds(Exact(0)));
+  ASSERT_THAT(overlay("one", "base"), IsOk());
+  EXPECT_THAT(depth_at("mnt/one"), IsOkAndHolds(Exact(1)));
+  ASSERT_THAT(overlay("two", "one"), IsOk());
+  EXPECT_THAT(depth_at("mnt/two"), IsOkAndHolds(Exact(2)));
+  EXPECT_THAT(backing::Umount2(Path("mnt/two"), MNT_DETACH), IsOk());
+  EXPECT_THAT(backing::Umount2(Path("mnt/one"), MNT_DETACH), IsOk());
+}
+
+// An overlayfs whose layers were on a tmpfs since detached: its mount options
+// still name them, but the paths no longer reach them.
+TEST_F(MountsBelowTest, BackingStackDepthOfLayersGoneFromView) {
+  ASSERT_THAT(backing::Mount("tmpfs", Path("mnt"), "tmpfs", 0, nullptr),
+              IsOk());
+  mounted_ = true;
+  for (std::string_view dir : {"base", "upper", "work"}) {
+    ASSERT_THAT(
+        backing::Mkdirat(DirFd::Cwd(), Path(absl::StrCat("mnt/", dir)), 0755),
+        IsOk());
+  }
+  std::string options = absl::StrCat("lowerdir=", Path("mnt/base"),
+                                     ",upperdir=", Path("mnt/upper"),
+                                     ",workdir=", Path("mnt/work"));
+  ASSERT_THAT(
+      backing::Mount("overlay", Path("plain"), "overlay", 0, options.c_str()),
+      IsOk());
+  ASSERT_THAT(backing::Umount2(Path("mnt"), MNT_DETACH), IsOk());
+  mounted_ = false;
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor fd,
+      backing::Openat(DirFd::Cwd(), Path("plain"), O_RDONLY | O_DIRECTORY));
+  EXPECT_THAT(BackingStackDepth(fd), IsOkAndHolds(AtLeast(1)));
+  EXPECT_THAT(backing::Umount2(Path("plain"), MNT_DETACH), IsOk());
 }
 
 }  // namespace

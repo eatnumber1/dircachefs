@@ -8,9 +8,6 @@
 //dcfs:syscalls_flock
 //dcfs:syscalls_process
 
-# the FUSE request: libfuse's passthrough open takes the number
-//dcfs:fuse_request
-
 # the tests' helpers that need a number (DescriptorNumber, ReleaseDescriptor), and the test of FileDescriptor itself
 //dcfs/testonly:files
 //dcfs:fd_test_bin

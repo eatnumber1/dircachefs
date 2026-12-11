@@ -2415,9 +2415,10 @@ carry over unchanged.
 ### One backing file per inode
 
 `Open` and `Create` reopen the object by handle and register the
-descriptor with the kernel for passthrough (`fuse_passthrough_open`). The
+descriptor with the kernel for passthrough (`FUSE_DEV_IOC_BACKING_OPEN` on
+the session's device, `DirCacheFS::RegisterBackingFile`). The
 kernel refuses a second, different backing file for one inode (`EBUSY` in
-`fuse_inode_uncached_io_start`), and every `fuse_passthrough_open` call
+`fuse_inode_uncached_io_start`), and every registration
 creates a new kernel-side backing object even for the same descriptor. So
 dcfs keeps one `BackingFile` per inode, shared by every open of it,
 registered once: opened `O_RDWR` if possible, falling back to `O_RDONLY`
@@ -2427,12 +2428,67 @@ kernel from the FUSE file's own mode; a read-only open cannot write
 through a shared mapping even though the backing descriptor is `O_RDWR`.
 Passthrough is granted per backing file. The kernel refuses it when the
 backing filesystem's stack depth is at or above the connection's
-`max_stack_depth` (overlay on overlay, or dcfs over dcfs), with `ELOOP` from
-`fuse_backing_open` (fs/fuse/backing.c:111-114 (Linux v7.3-rc7)). dcfs sends
-`max_backing_stack_depth = FUSE_BACKING_STACKED_OVER`, so the limit is 2: a
-backing on an overlayfs over a disk (depth 1) gets passthrough and one on an
-overlayfs over an overlayfs (depth 2) does not (libfuse logs the
-refusal; `test/qemu/guest/stacked_backing_test.cc`). Where the kernel refuses
+`max_stack_depth`, with `ELOOP` from `fuse_backing_open`
+(fs/fuse/backing.c:fuse_backing_open, Linux v7.3-rc7).
+
+### The stack depth dcfs declares
+
+At INIT dcfs declares its backing filesystem's own stack depth as
+`max_backing_stack_depth`; libfuse sends one more as `max_stack_depth`
+(lib/fuse_lowlevel.c:_do_init, libfuse 3.18.2), which is also the depth of
+dcfs's own superblock (fs/fuse/inode.c:process_init_reply, Linux v7.3-rc7).
+There is no setting: dcfs works the depth out at startup
+(`BackingStackDepth` in `dcfs/mounts_below.h`), from the mount its SOURCE
+directory is on in `/proc/self/mountinfo`. overlayfs is one above the
+deepest of its upper, lower and data layers
+(fs/overlayfs/super.c:ovl_fill_super_creds and ovl_get_lowerstack), read
+back from its mount options (fs/overlayfs/params.c:ovl_show_options) and
+followed recursively; ecryptfs is one above its lower directory, the mount's
+source (fs/ecryptfs/main.c:ecryptfs_get_tree); a FUSE filesystem (`fuse`,
+`fuseblk`, `fuse.<subtype>`, `virtiofs`) is at the depth its daemon declared,
+which nothing shows. Every other filesystem is at 0 except proc,
+binfmt_misc and hugetlbfs, which pin their depth to the kernel's limit so
+that nothing stacks on them (fs/proc/root.c:proc_fill_super,
+fs/binfmt_misc.c:bm_fill_super, fs/hugetlbfs/inode.c:hugetlbfs_fill_super;
+all Linux v7.3-rc7); none of the three has file handles, which dcfs's
+backing needs, and overlayfs and ecryptfs refuse them as layers, so dcfs
+never meets them. With nothing mounted below SOURCE
+(dcfs refuses to start otherwise) and every backing file opened by handle on
+that one filesystem, its depth is every backing file's.
+
+- Over ext4, xfs or btrfs dcfs declares 0 and is itself at depth 1, so an
+  overlayfs can take a directory of dcfs as its upper or lower layer
+  (Docker's overlay storage on dcfs;
+  `test/qemu/guest/overlay_over_dcfs_test.cc`). A passthrough FUSE
+  filesystem above dcfs (mergerfs) is no longer refused by depth either, by
+  the same kernel check; no test covers that yet.
+- Over an overlayfs on a disk (depth 1) dcfs declares 1 and its files get
+  passthrough (`test/qemu/guest/stacked_backing_test.cc`).
+- dcfs never compares the depth with the kernel's limit
+  (`FILESYSTEM_MAX_STACK_DEPTH`, 2;
+  [reuse the paths you have](reuse-existing-paths.md)). Over an overlayfs
+  over an overlayfs (depth 2) it declares 2; the kernel takes no
+  `max_stack_depth` over its limit and leaves passthrough off, silently, so
+  every registration fails with `EPERM` (fuse_backing_open again; dcfs holds
+  `CAP_SYS_ADMIN`, so `EPERM` means passthrough is off). dcfs logs that
+  once, asks no more for the connection, and serves the files itself, as
+  below. It registers through its own ioctl, not libfuse's
+  `fuse_passthrough_open`, which logs every refusal as an error.
+- A layer whose depth dcfs cannot learn makes the depth a lower bound: a FUSE
+  filesystem's (its daemon chose it at INIT, and nothing shows it), and a
+  layer path that is relative, no longer resolves, or resolves to a mount
+  that hides it (an overlayfs mounted over its own lower directory). dcfs
+  then declares at least `FUSE_BACKING_STACKED_OVER` (1), its declaration
+  before it worked the depth out; a file the kernel then refuses with
+  `ELOOP` is served by dcfs, each file asked for on its own, and the first
+  refusal logged once.
+  The probe F169 describes for a FUSE filesystem's depth (a throwaway FUSE
+  connection declaring 1, then 2, and registering one of its files) is not
+  built.
+
+Any declaration is safe: a wrong one only costs passthrough or the stacking
+of something on dcfs, never a result (`test/qemu/guest/stacked_backing_test.cc`
+compares each case with the backing). Where the kernel refuses
 passthrough, `Read` and `Write` serve the data through that shared descriptor
 (a write through `BackingFile::WriteFd`), except a request whose flags carry
 `O_DIRECT` or `O_NOATIME`: `DirCacheFS::IoFd` serves it through a descriptor of
@@ -3734,7 +3790,9 @@ fork):
     POSIX ACLs, `FUSE_CAP_DONT_MASK` and `FUSE_CAP_HANDLE_KILLPRIV_V2`
     (refusing the mount without them);
     turns off atomic `O_TRUNC` and FUSE-over-io_uring; and logs whether the
-    kernel granted passthrough. The first answered `FUSE_INIT` is the
+    kernel offered passthrough (whether it took dcfs's reply shows only at
+    the first backing registration, "The stack depth dcfs declares"). The
+    first answered `FUSE_INIT` is the
     "ready" the wrapper waits for (below).
 
 ### Shutdown

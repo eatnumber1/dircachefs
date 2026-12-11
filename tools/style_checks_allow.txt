@@ -637,7 +637,6 @@ dcfs/umount_helper_test.cc|LockDir|concurrency-mt-unsafe|1
 dcfs/umount_helper_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|5
 test/qemu/guest/rename_observer_test.cc|RunScenario|status_uninitialized|3
 test/qemu/guest/stacked_backing_test.cc|Differential|const_local_value|1
-test/qemu/guest/stacked_backing_test.cc|Exercise|const_local_value|1
 test/qemu/guest/stacked_backing_test.cc|Stack|const_local_value|1
 tools/banned_symbols_fixture.cc|main|concurrency-mt-unsafe|1
 tools/banned_symbols_fixture.cc|main|cppcoreguidelines-avoid-magic-numbers|2

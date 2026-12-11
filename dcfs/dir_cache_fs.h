@@ -5,6 +5,7 @@
 #include <sys/resource.h>
 #include <sys/types.h>
 
+#include <atomic>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -30,6 +31,7 @@
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_options.h"
+#include "dcfs/mounts_below.h"
 #include "dcfs/protocol_events.h"
 #include "fuse_lowlevel.h"
 
@@ -88,6 +90,11 @@ class DirCacheFS : private events::Bookkeeping {
     // checks to dcfs, which makes none (see Access()). Empty by default, so
     // a caller that forgets them is refused too.
     std::vector<std::string> mount_options;
+
+    // The stack depth of the backing filesystem's superblock, worked out at
+    // startup (BackingStackDepth in dcfs/mounts_below.h), which Init()
+    // declares to the kernel for passthrough (F169).
+    StackDepth backing_stack_depth;
   };
 
   // The default Options::max_held_fds for a soft descriptor limit: what
@@ -109,6 +116,12 @@ class DirCacheFS : private events::Bookkeeping {
   // The Context it serves from (fuse_ops.cc reaches the protocol events,
   // Context::events, through it).
   Context &context() { return ctx_; }
+
+  // The session serving this DirCacheFS, whose FUSE device registers backing
+  // files for passthrough (RegisterBackingFile). main.cc sets it once
+  // fuse_session_new has made the session; without one, nothing is
+  // registered and dcfs serves every file's I/O itself.
+  void set_session(struct fuse_session *session) { session_ = session; }
 
   absl::Status Init(struct fuse_conn_info &conn);
   absl::Status Destroy();
@@ -748,10 +761,27 @@ class DirCacheFS : private events::Bookkeeping {
   // anything else (e.g. ESTALE) is returned unchanged, exactly as a single
   // OpenNode call would report it. The returned BackingFile has refs == 0
   // and writable_refs == 0; the caller (Open()/Create()) sets those.
-  absl::StatusOr<BackingFile> MakeBackingFile(InodeId id, FuseRequest &req);
+  absl::StatusOr<BackingFile> MakeBackingFile(InodeId id);
+
+  // Asks the kernel to serve `fd`'s object's reads and writes itself
+  // (FUSE_DEV_IOC_BACKING_OPEN on the session's device): its backing id, or 0
+  // for dcfs to serve them. Never an error: a refusal is a fallback.
+  int RegisterBackingFile(const FileDescriptor &fd);
 
   Context &ctx_;
   Options opts_;
+  struct fuse_session *session_ = nullptr;
+  // Set by the first registration the kernel refuses with EPERM: dcfs holds
+  // CAP_SYS_ADMIN (main.cc refuses to start without it), so the connection
+  // has passthrough off (fs/fuse/backing.c:fuse_backing_open, Linux
+  // v7.3-rc7), for good. No registration is asked for after it. Atomic:
+  // opens on several threads read it, and the one exchange that sets it is
+  // the one that logs.
+  std::atomic<bool> passthrough_off_ = false;
+  // Set by the first registration refused for its file alone (ELOOP, or
+  // anything else); the exchange that sets it logs, once: they recur per
+  // file.
+  std::atomic<bool> told_file_refused_ = false;
 
   // fi.fh handles: never a raw pointer (fi.fh crosses the kernel boundary
   // and outlives nothing we control), just a small monotonically
