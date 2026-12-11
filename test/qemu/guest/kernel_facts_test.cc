@@ -2,7 +2,8 @@
 // What the kernel and dcfs do for O_DIRECT and inotify, the kernel's rules
 // for setuid, setgid, file capabilities and the user namespace that dcfs
 // relies on, what becomes of a killed process's files and flocks, what a
-// stopped ext4 or shut-down xfs answers fsync and syncfs, and which requests a
+// stopped ext4 or shut-down xfs answers fsync and syncfs, what an ext4 whose
+// journal aborted answers them and refuses, and which requests a
 // FUSE file without passthrough sends for a sync write and with which flags,
 // pinned.
 //
@@ -46,6 +47,7 @@
 #include <sys/poll.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
+#include <sys/statvfs.h>
 #include <sys/uio.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
@@ -99,6 +101,7 @@
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/capabilities.h"
+#include "dcfs/testonly/dm_device.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/process.h"
 #include "fuse_kernel.h"
@@ -115,6 +118,7 @@ using ::absl_testing::IsOkAndHolds;
 using ::testing::AnyOf;
 using ::testing::Contains;
 using ::testing::ElementsAre;
+using ::testing::Not;
 
 constexpr std::string_view kMnt = "/mnt";
 
@@ -1397,6 +1401,408 @@ TEST_F(ShutDownXfsFactsTest, SyncfsFails) {
       testonly::RunCommand({kTestutil, "shutdown", mount_point_, "nologflush"}),
       IsOk());
   EXPECT_EQ(Result(backing::Syncfs(root_)), "EIO");
+}
+
+// ---------------------------------------------------------------------------
+// An ext4 whose journal aborted
+//
+// What a sync point that calls syncfs or fsync for the durability of a change
+// meets on an ext4 whose journal commit failed. A failed commit aborts the
+// journal, and the aborted commit's buffers are never written to their place
+// (Linux v7.3-rc7: fs/jbd2/commit.c:jbd2_journal_commit_transaction clears
+// jbddirty of a forgotten buffer once is_journal_aborted), so the change is
+// gone from the disk. ext4 itself stops only when a handle next starts
+// (fs/ext4/ext4_jbd2.c:ext4_journal_check_start, "Detected aborted journal",
+// which calls ext4_abort and fails with EROFS), and an idle filesystem starts
+// none. Until then:
+// - the call that asked for the commit fails: ext4_sync_fs waits with
+//   jbd2_log_wait_commit (fs/ext4/super.c:ext4_sync_fs), which answers EIO
+//   for an aborted journal (fs/jbd2/journal.c:jbd2_log_wait_commit);
+// - an fsync of a directory is ext4_force_commit (fs/ext4/fsync.c:
+//   ext4_fsync_journal), which finds no transaction left and returns 0 with
+//   no I/O at all (fs/jbd2/journal.c:__jbd2_journal_force_commit), though the
+//   disk still fails writes;
+// - another syncfs fails while the disk fails writes, as the cache flush
+//   fails (fs/ext4/super.c:ext4_sync_fs, blkdev_issue_flush). Once the disk
+//   works, one syncfs fails and the next succeeds: the failed write of a
+//   block-device buffer left AS_EIO on the block device's mapping
+//   (fs/buffer.c:mark_buffer_write_io_error), and sync_filesystem reads and
+//   clears it once, in sync_blockdev (fs/sync.c:sync_filesystem, via
+//   mm/filemap.c:filemap_check_errors).
+// The ext4 is the test's own (test/qemu/BUILD.bazel, kernel_facts_test_ext4
+// and _btrfs: vdc, under a device-mapper device, dcfs/testonly/dm_device.h,
+// whose table the test switches between linear and a dm-flakey that fails
+// every write). The xfs variant has no ext4 on vdc, and skips these.
+// ---------------------------------------------------------------------------
+
+// The ext4 on vdc, under a device-mapper device that works, to be mounted.
+class AbortedJournalFactsTest : public ::testing::Test {
+ protected:
+  // The device's table: every I/O reaches the disk; then every write fails and
+  // reads work (dm-flakey, always in its down interval, as fault_lib.sh's
+  // error-writes).
+  static constexpr std::string_view kWorks = "/dev/vdc 0";
+  static constexpr std::string_view kFailsWrites =
+      "/dev/vdc 0 0 1 1 error_writes";
+  // commit=2147483: the journal commits when a sync asks for it, not on its
+  // timer, so a change is still uncommitted when the writes start to fail.
+  // The value is the largest whole number of seconds that fits ext4's bound
+  // INT_MAX / HZ at HZ=1000 (fs/ext4/super.c:ext4_parse_param, Opt_commit, at
+  // Linux v7.3-rc7), about 25 days: no timer can commit within a test.
+  // noinit_itable: no thread zeroing inode tables, whose handles would find
+  // the abort; the filesystem is idle.
+  static constexpr std::string_view kOptions = "commit=2147483,noinit_itable";
+
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(bool xfs, VariantIsXfs());
+    if (xfs) GTEST_SKIP() << "vdc is xfs in this variant";
+    ASSERT_NO_FATAL_FAILURE(
+        ExpectVdcMagic(kExt4MagicOffset, std::string_view("\x53\xEF", 2)));
+    // The cache flush through dm-flakey is what fails a syncfs while the disk
+    // fails writes: a write-through disk has no flush to fail.
+    ASSERT_OK_AND_ASSIGN(
+        std::string cache,
+        testonly::ReadFileToString("/sys/block/vdc/queue/write_cache"));
+    ASSERT_EQ(cache, "write back\n");
+    ASSERT_OK_AND_ASSIGN(uint64_t sectors, testonly::DiskSectors("vdc"));
+    ASSERT_OK_AND_ASSIGN(testonly::DmDevice dm,
+                         testonly::DmDevice::Create("aborted_journal", sectors,
+                                                    "linear", kWorks));
+    dm_ = std::make_unique<testonly::DmDevice>(std::move(dm));
+    ASSERT_OK_AND_ASSIGN(mount_point_, syscalls::mkdtemp(absl::StrCat(
+                                           TestTmp(), "/aborted_XXXXXX")));
+  }
+
+  // After the test's own unmounts: nothing may have the device open.
+  void TearDown() override {
+    if (dm_ != nullptr) EXPECT_THAT(dm_->Remove(), IsOk());
+  }
+
+  absl::Status MountExt4(std::string_view options) const {
+    return backing::Mount(dm_->path().c_str(), mount_point_, "ext4", 0,
+                          std::string(options).c_str());
+  }
+
+  // "yes" if statvfs reports the filesystem read-only.
+  static std::string ReadOnlyInStatvfs(const FileDescriptor &root) {
+    absl::StatusOr<struct statvfs> vfs = backing::Fstatvfs(root);
+    if (!vfs.ok()) return Result(vfs.status());
+    return (vfs->f_flag & ST_RDONLY) != 0 ? "yes" : "no";
+  }
+
+  // The device's name for ext4's sysfs directory (sb->s_id): "dm-<minor>".
+  std::string SysfsDirectory() const {
+    return absl::StrCat("/sys/fs/ext4/",
+                        dm_->path().substr(dm_->path().rfind('/') + 1));
+  }
+
+  std::unique_ptr<testonly::DmDevice> dm_;
+  std::string mount_point_;
+};
+
+// The facts of the first bullets above, over one lost change: a directory
+// created, never committed.
+TEST_F(AbortedJournalFactsTest, AnIdleExt4ReportsSuccessOverALostChange) {
+  std::string lost = Path(mount_point_, "lost");
+  std::vector<std::string> steps;
+  {
+    ASSERT_THAT(MountExt4(kOptions), IsOk());
+    absl::Cleanup unmount = [&] {
+      EXPECT_THAT(backing::Umount2(mount_point_, 0), IsOk());
+    };
+    // Declared after the cleanup, so closed before the unmount.
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor root,
+        backing::Openat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+    // Whatever the mount wrote is committed: the change is all the next
+    // commit holds.
+    ASSERT_EQ(Result(backing::Syncfs(root)), "ok");
+    ASSERT_THAT(Mkdir(lost), IsOk());  // metadata only
+    ASSERT_THAT(dm_->Switch("flakey", kFailsWrites), IsOk());
+    steps.push_back(
+        absl::StrCat("syncfs, which commits: ", Result(backing::Syncfs(root))));
+    steps.push_back(
+        absl::StrCat("fsync of the root: ", Result(backing::Fsync(root))));
+    steps.push_back(
+        absl::StrCat("syncfs again: ", Result(backing::Syncfs(root))));
+    ASSERT_THAT(dm_->Switch("linear", kWorks), IsOk());
+    steps.push_back(absl::StrCat("the disk works; syncfs: ",
+                                 Result(backing::Syncfs(root))));
+    steps.push_back(
+        absl::StrCat("syncfs again: ", Result(backing::Syncfs(root))));
+    steps.push_back(
+        absl::StrCat("fsync of the root: ", Result(backing::Fsync(root))));
+    steps.push_back(absl::StrCat("stat of the change: ",
+                                 Result(syscalls::stat(lost).status())));
+  }
+  ASSERT_THAT(MountExt4(kOptions), IsOk());
+  absl::Cleanup unmount = [&] {
+    EXPECT_THAT(backing::Umount2(mount_point_, 0), IsOk());
+  };
+  steps.push_back(absl::StrCat("after a remount, stat of the change: ",
+                               Result(syscalls::stat(lost).status())));
+  EXPECT_THAT(steps,
+              ElementsAre("syncfs, which commits: EIO", "fsync of the root: ok",
+                          "syncfs again: EIO", "the disk works; syncfs: EIO",
+                          "syncfs again: ok", "fsync of the root: ok",
+                          "stat of the change: ok",
+                          "after a remount, stat of the change: ENOENT"));
+}
+
+// A device-mapper device whose table the kernel refuses is not left made:
+// linear's constructor fails on a well-formed table (its device and offset)
+// that names a device that does not exist, after the device was created, and
+// a later Create of the name still works (else it fails with EBUSY, and so
+// would the next test run's).
+TEST(DmDeviceTest, AFailedCreateLeavesNoDeviceBehind) {
+  constexpr std::string_view kName = "dm_failed_create";
+  EXPECT_THAT(
+      testonly::DmDevice::Create(kName, 8, "linear", "/dev/no_such_device 0"),
+      Not(IsOk()));
+  ASSERT_OK_AND_ASSIGN(testonly::DmDevice dm,
+                       testonly::DmDevice::Create(kName, 8, "error", ""));
+  EXPECT_THAT(dm.Remove(), IsOk());
+}
+
+// Whether a kernel of release `release` (uname's) is Linux 6.15 or later, where
+// ext4 stops with emergency_ro (f3054e53c2f3, v6.15-rc1; 8f984530c242 "ext4:
+// correct behavior under errors=remount-ro mode"). Before it, ext4_handle_error
+// set the shutdown flag (fs/ext4/super.c:ext4_handle_error, Linux v6.12).
+bool StopsWithEmergencyReadOnly(std::string_view release) {
+  constexpr int kMajor = 6;
+  constexpr int kMinor = 15;
+  std::vector<std::string_view> parts =
+      absl::StrSplit(release, absl::ByAnyChar(".-"));
+  int major = 0;
+  int minor = 0;
+  return parts.size() >= 2 && absl::SimpleAtoi(parts[0], &major) &&
+         absl::SimpleAtoi(parts[1], &minor) &&
+         (major > kMajor || (major == kMajor && minor >= kMinor));
+}
+
+// What a chmod, a syncfs, a second syncfs and an fsync of the root answer on an
+// ext4 whose journal aborted, once a write found the abort, by kernel.
+struct AnswersAfterTheAbort {
+  std::string chmod;
+  std::string syncfs;
+  std::string syncfs_again;
+  std::string fsync;
+};
+
+// Three regimes, by kernel.
+AnswersAfterTheAbort AnswersAfterTheAbortOn(std::string_view release) {
+  // 6.15 and later: emergency_ro, so every entry that asks
+  // ext4_emergency_state fails with EROFS (fs/ext4/ext4.h:ext4_emergency_state;
+  // fs/ext4/inode.c:ext4_setattr, fs/ext4/fsync.c:ext4_sync_file,
+  // fs/ext4/super.c:ext4_sync_fs, Linux v7.3-rc7): no later sync point sees
+  // success.
+  if (StopsWithEmergencyReadOnly(release)) {
+    return {.chmod = "EROFS",
+            .syncfs = "EROFS",
+            .syncfs_again = "EROFS",
+            .fsync = "EROFS"};
+  }
+  // Before 6.15, with syncfs reporting a stopped ext4 (6.13 on, or a 6.12.y
+  // that took 150c174a6053; SyncfsReportsStoppedExt4): the shutdown flag, so
+  // ext4_setattr and ext4_sync_file return EIO (fs/ext4/inode.c:ext4_setattr,
+  // fs/ext4/fsync.c:ext4_sync_file, Linux v6.12) and so does ext4_sync_fs
+  // (fs/ext4/super.c:ext4_sync_fs, Linux v6.13): no later sync point sees
+  // success either.
+  if (SyncfsReportsStoppedExt4(release)) {
+    return {
+        .chmod = "EIO", .syncfs = "EIO", .syncfs_again = "EIO", .fsync = "EIO"};
+  }
+  // Before 6.15, without it (plain 6.12): ext4_sync_fs returns 0 on shutdown
+  // (fs/ext4/super.c:ext4_sync_fs, Linux v6.12), so syncfs reaches
+  // sync_blockdev, which reports once the AS_EIO the failed write left, as
+  // above: one syncfs fails, and the next succeeds over the lost change.
+  return {
+      .chmod = "EIO", .syncfs = "EIO", .syncfs_again = "ok", .fsync = "EIO"};
+}
+
+// What the same ext4 does with writes after its journal aborted: the first
+// handle to start finds the abort (fs/ext4/ext4_jbd2.c:ext4_journal_check_start
+// as above) and fails with EROFS, and ext4_abort, which is __ext4_error with
+// force_ro, stops the filesystem whatever the errors= option says
+// (fs/ext4/ext4.h:ext4_abort; fs/ext4/super.c:ext4_handle_error), errors=panic
+// aside. How it stops differs by kernel (AnswersAfterTheAbortOn); neither sets
+// SB_RDONLY, so statvfs does not report the filesystem read-only.
+TEST_F(AbortedJournalFactsTest, WritesAfterTheAbortAreRefused) {
+  ASSERT_OK_AND_ASSIGN(struct utsname uts, syscalls::uname());
+  AnswersAfterTheAbort answers = AnswersAfterTheAbortOn(uts.release);
+  // The default errors= option, and errors=remount-ro, as fault_shutdown.sh
+  // mounts its backing ext4. Each pass names its own files: the filesystem is
+  // the same.
+  std::vector<std::string> passes = {
+      std::string(kOptions), absl::StrCat(kOptions, ",errors=remount-ro")};
+  for (size_t pass = 0; pass < passes.size(); ++pass) {
+    SCOPED_TRACE(passes[pass]);
+    std::vector<std::string> steps;
+    ASSERT_THAT(MountExt4(passes[pass]), IsOk());
+    absl::Cleanup unmount = [&] {
+      EXPECT_THAT(backing::Umount2(mount_point_, 0), IsOk());
+    };
+    std::string file = Path(mount_point_, absl::StrCat("file", pass));
+    {
+      // Declared after the cleanup, so closed before the unmount.
+      ASSERT_OK_AND_ASSIGN(
+          FileDescriptor root,
+          backing::Openat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+      ASSERT_THAT(WriteFile(file, ""), IsOk());
+      ASSERT_EQ(Result(backing::Syncfs(root)), "ok");
+      ASSERT_THAT(Mkdir(Path(mount_point_, absl::StrCat("lost", pass))),
+                  IsOk());
+      ASSERT_THAT(dm_->Switch("flakey", kFailsWrites), IsOk());
+      steps.push_back(absl::StrCat("syncfs, which commits: ",
+                                   Result(backing::Syncfs(root))));
+      ASSERT_THAT(dm_->Switch("linear", kWorks), IsOk());
+      steps.push_back(absl::StrCat(
+          "the disk works; mkdir: ",
+          Result(Mkdir(Path(mount_point_, absl::StrCat("after", pass))))));
+      steps.push_back(absl::StrCat(
+          "chmod: ",
+          Result(backing::Fchmodat(DirFd::Cwd(), file, S_IRUSR | S_IWUSR, 0))));
+      steps.push_back(
+          absl::StrCat("read-only in statvfs: ", ReadOnlyInStatvfs(root)));
+      steps.push_back(absl::StrCat("syncfs: ", Result(backing::Syncfs(root))));
+      steps.push_back(
+          absl::StrCat("syncfs again: ", Result(backing::Syncfs(root))));
+      steps.push_back(
+          absl::StrCat("fsync of the root: ", Result(backing::Fsync(root))));
+    }
+    EXPECT_THAT(
+        steps, ElementsAre("syncfs, which commits: EIO",
+                           "the disk works; mkdir: EROFS",
+                           absl::StrCat("chmod: ", answers.chmod),
+                           "read-only in statvfs: no",
+                           absl::StrCat("syncfs: ", answers.syncfs),
+                           absl::StrCat("syncfs again: ", answers.syncfs_again),
+                           absl::StrCat("fsync of the root: ", answers.fsync)));
+  }
+}
+
+// How many errors ext4 has recorded, as /sys/fs/ext4/<device>/errors_count
+// shows it, read from the in-memory copy of the on-disk superblock
+// (fs/ext4/sysfs.c:ext4_attr_show). The time of the first error is not read:
+// the filesystem is shared with the other tests, so whether an error is the
+// first depends on which ran before.
+absl::StatusOr<uint32_t> ReadErrorCount(std::string_view sysfs) {
+  ASSIGN_OR_RETURN(std::string text,
+                   testonly::ReadFileToString(Path(sysfs, "errors_count")));
+  uint32_t count = 0;
+  if (!absl::SimpleAtoi(absl::StripAsciiWhitespace(text), &count)) {
+    return InternalErrorBuilder() << "errors_count: " << text;
+  }
+  return count;
+}
+
+// What ext4 recorded since `then`: "errors_count +1".
+std::string RecordedSince(uint32_t then, std::string_view sysfs) {
+  absl::StatusOr<uint32_t> now = ReadErrorCount(sysfs);
+  if (!now.ok()) return Result(now.status());
+  return absl::StrCat("errors_count +", *now - then);
+}
+
+// The next run over an ext4 whose journal aborted, on the live mount: a new
+// description of the root, opened after the error, finds no read-only
+// filesystem, and the lost change is still there to stat. An idle filesystem
+// has not stopped, so its first syncfs fails with the AS_EIO the failed writes
+// left, once, and the next succeeds; one that a write found aborted answers as
+// AnswersAfterTheAbortOn says by kernel. The failed writes are block-device
+// buffers, whose error lands in the block device's mapping (Linux v7.3-rc7:
+// fs/buffer.c: mark_buffer_write_io_error), not in the superblock's s_wb_err
+// that syncfs checks per description (fs/sync.c:ksys_syncfs,
+// errseq_check_and_advance).
+TEST_F(AbortedJournalFactsTest, TheNextRunsSyncfsSucceedsOverTheLostChange) {
+  ASSERT_OK_AND_ASSIGN(struct utsname uts, syscalls::uname());
+  AnswersAfterTheAbort answers = AnswersAfterTheAbortOn(uts.release);
+  // The first run writes nothing after the abort, then it tries to. Each pass
+  // names its own files: the filesystem is the same, and the facts above used
+  // it, so its error record is compared with the one at the pass's mount.
+  for (bool writes : {false, true}) {
+    SCOPED_TRACE(writes ? "a write after the abort" : "idle");
+    std::string_view pass = writes ? "_writes" : "_idle";
+    std::vector<std::string> steps;
+    std::string lost = Path(mount_point_, absl::StrCat("next_lost", pass));
+    uint32_t at_mount = 0;
+    {
+      ASSERT_THAT(MountExt4(kOptions), IsOk());
+      absl::Cleanup unmount = [&] {
+        EXPECT_THAT(backing::Umount2(mount_point_, 0), IsOk());
+      };
+      ASSERT_OK_AND_ASSIGN(at_mount, ReadErrorCount(SysfsDirectory()));
+      {
+        // The first run's description, declared after the cleanup, so closed
+        // before the unmount.
+        ASSERT_OK_AND_ASSIGN(FileDescriptor root,
+                             backing::Openat(DirFd::Cwd(), mount_point_,
+                                             O_RDONLY | O_DIRECTORY));
+        ASSERT_EQ(Result(backing::Syncfs(root)), "ok");
+        ASSERT_THAT(Mkdir(lost), IsOk());  // metadata only
+        ASSERT_THAT(dm_->Switch("flakey", kFailsWrites), IsOk());
+        steps.push_back(absl::StrCat("syncfs, which commits: ",
+                                     Result(backing::Syncfs(root))));
+        ASSERT_THAT(dm_->Switch("linear", kWorks), IsOk());
+        if (writes) {
+          steps.push_back(absl::StrCat(
+              "the disk works; mkdir: ",
+              Result(Mkdir(
+                  Path(mount_point_, absl::StrCat("next_after", pass))))));
+        }
+      }
+      // The next run's description, opened after the error.
+      ASSERT_OK_AND_ASSIGN(
+          FileDescriptor root,
+          backing::Openat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+      steps.push_back(absl::StrCat("the next run: ",
+                                   RecordedSince(at_mount, SysfsDirectory())));
+      steps.push_back(
+          absl::StrCat("read-only in statvfs: ", ReadOnlyInStatvfs(root)));
+      steps.push_back(absl::StrCat("syncfs: ", Result(backing::Syncfs(root))));
+      steps.push_back(
+          absl::StrCat("syncfs again: ", Result(backing::Syncfs(root))));
+      steps.push_back(
+          absl::StrCat("fsync of the root: ", Result(backing::Fsync(root))));
+      steps.push_back(absl::StrCat("stat of the change: ",
+                                   Result(syscalls::stat(lost).status())));
+    }
+    ASSERT_THAT(MountExt4(kOptions), IsOk());
+    absl::Cleanup unmount = [&] {
+      EXPECT_THAT(backing::Umount2(mount_point_, 0), IsOk());
+    };
+    steps.push_back(absl::StrCat("after a remount: ",
+                                 RecordedSince(at_mount, SysfsDirectory())));
+    steps.push_back(absl::StrCat("stat of the change: ",
+                                 Result(syscalls::stat(lost).status())));
+    // ext4 records an error when a handle starts after the abort
+    // (fs/ext4/ext4_jbd2.c:ext4_journal_check_start), ext4_handle_error saving
+    // it and committing the superblock (fs/ext4/super.c:save_error_info). An
+    // idle filesystem starts none, so records nothing; nor does the unmount
+    // (the `aborted` test in fs/ext4/super.c:ext4_put_super), nor the next
+    // mount: jbd2's record of the abort never reached the failing disk
+    // (fs/ext4/super.c:ext4_clear_journal_err).
+    if (!writes) {
+      EXPECT_THAT(steps,
+                  ElementsAre("syncfs, which commits: EIO",
+                              "the next run: errors_count +0",
+                              "read-only in statvfs: no", "syncfs: EIO",
+                              "syncfs again: ok", "fsync of the root: ok",
+                              "stat of the change: ok",
+                              "after a remount: errors_count +0",
+                              "stat of the change: ENOENT"));
+    } else {
+      EXPECT_THAT(
+          steps,
+          ElementsAre(
+              "syncfs, which commits: EIO", "the disk works; mkdir: EROFS",
+              "the next run: errors_count +1", "read-only in statvfs: no",
+              absl::StrCat("syncfs: ", answers.syncfs),
+              absl::StrCat("syncfs again: ", answers.syncfs_again),
+              absl::StrCat("fsync of the root: ", answers.fsync),
+              "stat of the change: ok", "after a remount: errors_count +1",
+              "stat of the change: ENOENT"));
+    }
+  }
 }
 
 // fusectl, where the kernel keeps a directory per FUSE connection.

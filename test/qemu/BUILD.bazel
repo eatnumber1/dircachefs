@@ -1810,7 +1810,11 @@ cc_library(
     dcfs = True,
     # testutil: ShutDownXfsFactsTest shuts the xfs down with it.
     data = ["//tools:testutil"],
-    # vdc: the ext4 StoppedExt4FactsTest stops, and in the xfs variant the
+    # dm_flakey: AbortedJournalFactsTest fails the writes of vdc's ext4 with
+    # it, under a device-mapper device.
+    modules = ["dm_flakey"],
+    # vdc: the ext4 StoppedExt4FactsTest stops and AbortedJournalFactsTest
+    # aborts the journal of (under device-mapper), and in the xfs variant the
     # xfs ShutDownXfsFactsTest shuts down (each test skips where vdc is not
     # its filesystem). A third disk (vdd) would be a fifth virtio-mmio
     # device: the four are the vda filler, vdb, vdc and the coverage disk.

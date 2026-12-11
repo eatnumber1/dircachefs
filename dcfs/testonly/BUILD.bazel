@@ -91,10 +91,15 @@ cc_library(
     ],
 )
 
-# File helpers for tests, over the syscalls:: wrappers.
+# File helpers for tests, over the syscalls:: wrappers; and dm_device.h, a
+# device-mapper device a test makes and switches the table of, over the
+# control device's ioctls (a cc test's guest has no dmsetup).
 cc_library(
     name = "files",
-    hdrs = ["files.h"],
+    hdrs = [
+        "dm_device.h",
+        "files.h",
+    ],
     visibility = [
         "//dcfs:cost_attribution_fd_package",
         "//bench:__pkg__",
