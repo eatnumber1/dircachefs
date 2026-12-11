@@ -154,9 +154,13 @@ rm -f "${TREE_LOG}"
 passes
 # The tree-wide checks ran once, all of //tools but the PyPI lock check and
 # the named checks whatever TIP tags them, at TIP, on TIP's tree, through
-# BASE's Bazel gate with no tools/bazel wrapper, on BuildBuddy.
+# BASE's Bazel gate with no tools/bazel wrapper, built on BuildBuddy and
+# tested here with KVM, as the judged runs are (judged_flags).
 want="$(git rev-parse HEAD) $(git rev-parse 'HEAD^{tree}') 1"
-want+=" --config=remote -- //tools/... -//tools/embeddings:requirements.test"
+want+=" --config=remote"
+want+=" --modify_execution_info=TestRunner=+no-remote-exec"
+want+=" --test_env=DCFS_JUDGE=kvm"
+want+=" -- //tools/... -//tools/embeddings:requirements.test"
 for target in repo_shape_test format_test style_checks_test \
   repo_shape_self_check_test gpl_link_test google_stubs_current_test \
   test_scope_test totw_citations_test raw_syscalls_test; do
@@ -193,6 +197,17 @@ GATE=tools/history_gate.sh refuses "with no test"
 
 # The split and the pair reach test_first_tool; a stub stands in for its run,
 # which needs Bazel, and logs what it was given.
+# A judged run's verdict comes from this machine's KVM, not from a remote
+# emulated guest: no test runs remotely, and its result has its own cache key,
+# so that no remote-emulated result is served for it.
+judged_flags() {
+  local flag
+  for flag in --modify_execution_info=TestRunner=+no-remote-exec \
+    --test_env=DCFS_JUDGE=kvm; do
+    grep -qx -- "${flag}" "${root}/flags" \
+      || fail "a judged test_first_tool ran its Bazel without ${flag}"
+  done
+}
 stub="${root}/stub"
 mkdir "${stub}"
 ln -s "${tools}/weakens_tool" "${tools}/gated_files_tool" "${stub}/"
@@ -203,7 +218,8 @@ for arg; do
     --non_test_files) exec "${tools}/test_first_tool" "\$@" ;;
     --first=*) first=\${arg#*=} ;;
     --last=*) last=\${arg#*=} ;;
-    --bazel_flag=*) echo "\${arg}" >>"${root}/flags" ;;
+    # Like the real flag: comma-separated, and the last occurrence wins.
+    --bazel_flag=*) echo "\${arg#*=}" | tr , '\\n' >"${root}/flags" ;;
   esac
 done
 {
@@ -237,8 +253,9 @@ change "fix with its test" sh -c 'sed -i "s/return 1/return 2/" lib.py
 HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
 # The judged runs build and test on BuildBuddy: a guest test stays local by
 # its no-remote-exec tag, the rest need not load this machine.
-grep -qx -- '--bazel_flag=--config=remote' "${root}/flags" \
+grep -qx -- '--config=remote' "${root}/flags" \
   || fail "test_first_tool ran its Bazel without --config=remote"
+judged_flags
 want="first-parent ${base}
 first-files lib_test.py
 last-tree $(git rev-parse 'HEAD^{tree}')"
@@ -252,8 +269,9 @@ change "the fix" sed -i 's/return 1/return 2/' lib.py
 HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
 want="first-parent ${base}"$'\n'"first-files two_test.py"
 [[ $(head -2 "${root}/log") == "${want}" ]] || fail "pair: $(cat "${root}/log")"
-grep -qx -- '--bazel_flag=--config=remote' "${root}/flags" \
+grep -qx -- '--config=remote' "${root}/flags" \
   || fail "the pair's test_first_tool ran its Bazel without --config=remote"
+judged_flags
 
 # test_first_tool's refusal (3) refuses the range; any other failure is no
 # verdict (2); HEAD is put back either way (expect).

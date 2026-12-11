@@ -52,7 +52,11 @@ readonly WAIVER=No-behaviour-change
 # the whole tree. All of //tools, with no size filter, and the checks that read
 # the tree named, so they run even if TIP tags them manual. Not the PyPI lock
 # check: its unpinned numpy moves with PyPI, not with the range.
-readonly TREE_CHECKS=(--config=remote -- //tools/...
+# A refusal is a verdict too: they test as the judged runs do, here with KVM
+# and a cache key of their own (see `judge` below).
+readonly TREE_CHECKS=(--config=remote
+  --modify_execution_info=TestRunner=+no-remote-exec
+  --test_env=DCFS_JUDGE=kvm -- //tools/...
   -//tools/embeddings:requirements.test //tools:repo_shape_test
   //tools:format_test //tools:style_checks_test
   //tools:repo_shape_self_check_test //tools:gpl_link_test
@@ -197,10 +201,17 @@ run_tool() {
   esac
 }
 
-# A judged run's Bazel builds and tests on BuildBuddy (.bazelrc's
-# --config=remote), so the gate does not load this machine; a guest test
-# stays local by its no-remote-exec tag.
-judge=(--bazel_flag=--config=remote)
+# A judged run's Bazel builds on BuildBuddy (.bazelrc's --config=remote), so
+# the gate does not load this machine, but no test of it runs there: a guest
+# test emulated remotely (TCG) is not the verdict the gate wants, which is this
+# machine's with KVM. DCFS_JUDGE gives the judged results their own cache key,
+# so that a result of an unjudged or remote run is never served for them. The
+# tree checks at TIP take the same flags (TREE_CHECKS).
+# One flag: --bazel_flag is comma-separated and its last occurrence wins.
+judge_flags=--config=remote
+judge_flags+=,--modify_execution_info=TestRunner=+no-remote-exec
+judge_flags+=,--test_env=DCFS_JUDGE=kvm
+judge=("--bazel_flag=${judge_flags}")
 
 # The test graph of the code before a slice (test_first_tool's --test_graph
 # and --test_list): the tools' own, built at BASE, for a slice that starts
