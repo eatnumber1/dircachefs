@@ -4119,6 +4119,10 @@ qemu_cc_test(
     timeout = "moderate",
     srcs = ["guest/caller_capabilities_test.cc"],
     dcfs = True,
+    # peak_shmem 94 MiB (initramfs, cache databases) plus 8 MiB of coverage
+    # profiles on tmpfs, capped at half of MemTotal: at 256 (cap 108) the
+    # cache and the profiles ran out, ENOSPC (CI run 48782633172, coverage).
+    mem = 320,
     # SCSI disks share one virtio-mmio slot (refusals.bzl:virtio_devices):
     # vdb, its filler and the coverage disk take three of the four.
     disks = [
