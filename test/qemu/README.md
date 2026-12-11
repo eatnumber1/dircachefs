@@ -1927,7 +1927,7 @@ Every `dcfs/BUILD.bazel` test target is one of these. It builds:
 - `foo_test`: an `sh_test` running `scripts/run-qemu.sh --unit`, tagged
   `no-sandbox` (**not** `exclusive`: unit-test VMs are cheap enough to run
   in parallel with each other). It passes iff the
-  serial log contains `DCFS-TEST-EXIT=0`; the log is copied to
+  serial log's last `DCFS-TEST-EXIT=` line is `=0`; the log is copied to
   `$TEST_UNDECLARED_OUTPUTS_DIR/serial.log`.
 
 `TEST_TMPDIR` is set in the guest (`/tmp/test_tmpdir`, on tmpfs by

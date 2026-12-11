@@ -19,7 +19,7 @@
 #       <bzImage> <initramfs.cpio.gz> [disk-spec...]
 #       For qemu_cc_test (test/qemu/qemu_cc_test.bzl): boots the guest,
 #       which runs /test/run (guest/init's unit-test branch) and prints
-#       DCFS-TEST-EXIT=<rc>. Exit 0 iff that line says rc=0.
+#       DCFS-TEST-EXIT=<rc>. Exit 0 iff the last such line says rc=0.
 #
 #   run-qemu.sh --qemu <qemu-system-x86_64> --qboot <qboot.rom> \
 #       <bzImage> <initramfs.cpio.gz> <dcfs_test-basename> [disk-spec...]
@@ -1394,7 +1394,7 @@ if [ -n "$COST_FAIL" ]; then
 fi
 flight_check || { result "FAIL (flight check; see $LOG)"; exit 1; }
 if [ "$UNIT" -eq 1 ]; then
-	if grep -q "^DCFS-TEST-EXIT=0" "$LOG"; then
+	if grep "^DCFS-TEST-EXIT=" "$LOG" | tail -n 1 | grep -q "^DCFS-TEST-EXIT=0"; then
 		result "PASS ($(awk "BEGIN{printf \"%.3f\", $end-$start}")s)"
 		exit 0
 	else

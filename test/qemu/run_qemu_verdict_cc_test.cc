@@ -227,6 +227,15 @@ class RunQemuVerdictTest : public testing::Test {
     return outcome;
   }
 
+  // Runs run-qemu.sh --unit over a fake guest whose serial log is `lines`
+  // (after a MEM line), the way guest/init ends one.
+  Outcome UnitRun(std::string_view lines) {
+    Write("canned", absl::StrCat("TEST first PASS\n", lines), false);
+    fs::remove(work_ / "out" / "serial.log");
+    PointPressureAtCannedFiles();
+    return RunQemu({"--unit"}, {work_ / "kernel", work_ / "initrd"});
+  }
+
   // The seconds run-qemu.sh says it gives the guest, for a unit test (--unit)
   // or an end-to-end one, over a fake guest that passed; with `test_timeout`,
   // as Bazel runs it for a target of that timeout. -1 when it says none.
@@ -370,6 +379,29 @@ TEST_F(RunQemuVerdictTest, ALostCoverageProfileFailsTheRun) {
       outcome.output,
       testing::HasSubstr(absl::StrCat(
           "run-qemu.sh: ERROR: //t:lo|st lost a coverage profile: ", kLost)))
+      << outcome.output;
+}
+
+// The verdict of a unit test is the guest's own last exit line: a test that
+// prints a DCFS-TEST-EXIT= line of its own (run_qemu_verdict_cc_test echoes
+// the log of an inner run-qemu.sh) does not decide it.
+constexpr std::string_view kMemLine =
+    "MEM total=268435456 min_avail=200000000 "
+    "peak_used=50000000 peak_shmem=1000000\n";
+
+TEST_F(RunQemuVerdictTest, AnEarlierPassingExitLineDoesNotPassAFailedGuest) {
+  Outcome outcome = UnitRun(
+      absl::StrCat("DCFS-TEST-EXIT=0\n", kMemLine, "DCFS-TEST-EXIT=1\n"));
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+  EXPECT_THAT(outcome.output, testing::HasSubstr("== RESULT: FAIL"))
+      << outcome.output;
+}
+
+TEST_F(RunQemuVerdictTest, AnEarlierFailingExitLineDoesNotFailAPassedGuest) {
+  Outcome outcome = UnitRun(
+      absl::StrCat("DCFS-TEST-EXIT=1\n", kMemLine, "DCFS-TEST-EXIT=0\n"));
+  EXPECT_EQ(outcome.exit_code, 0) << outcome.output;
+  EXPECT_THAT(outcome.output, testing::HasSubstr("== RESULT: PASS"))
       << outcome.output;
 }
 

@@ -21,7 +21,7 @@ Builds:
     guest/init mounts the first disk at /tmp/test_tmpdir instead of
     tmpfs.
   - `<name>`: an sh_test running scripts/run-qemu.sh --unit, which passes
-    iff the serial log contains DCFS-TEST-EXIT=0.
+    iff the serial log's last DCFS-TEST-EXIT= line is =0.
 
 fully_static_link: normal builds link `<name>_bin` fully statically (no
 dynamic loader in the initramfs). glibc cannot be fully statically linked
