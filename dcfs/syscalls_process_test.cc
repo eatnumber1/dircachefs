@@ -4,6 +4,8 @@
 #include <fcntl.h>
 #include <sched.h>
 #include <signal.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 // include-cleaner looks for the W* macros in <stdlib.h>, not <cstdlib>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
 #include <stdlib.h>
@@ -159,6 +161,25 @@ TEST(SyscallsProcessTest, SchedSetaffinityWithAnEmptyMaskIsEinval) {
   CPU_ZERO(&mask);
   absl::Status rc = syscalls::sched_setaffinity(0, mask);
   EXPECT_EQ(StatusToErrno(rc), EINVAL);
+}
+
+// A test stands in for the peer a daemon notifies through $NOTIFY_SOCKET
+// (sd_notify(3)) with a bound datagram socket. socket(2) and bind(2) must keep
+// their errno, as the other wrappers do.
+TEST(SyscallsProcessTest, SocketAndBindKeepOwnershipAndErrors) {
+  absl::StatusOr<FileDescriptor> socket =
+      syscalls::socket(AF_UNIX, SOCK_DGRAM, 0);
+  ASSERT_THAT(socket, IsOk());
+  EXPECT_THAT(syscalls::fcntl(*socket, F_GETFD), IsOkAndHolds(FD_CLOEXEC));
+  sockaddr_un address = {};
+  address.sun_family = AF_UNIX;
+  // unix(7): an empty sun_path requests an unused abstract address on Linux.
+  const sockaddr &generic = reinterpret_cast<const sockaddr &>(address);
+  EXPECT_THAT(syscalls::bind(*socket, generic, sizeof(address.sun_family)),
+              IsOk());
+  EXPECT_EQ(StatusToErrno(syscalls::bind(*socket, generic, 0)), EINVAL);
+  EXPECT_EQ(StatusToErrno(syscalls::socket(-1, SOCK_DGRAM, 0).status()),
+            EAFNOSUPPORT);
 }
 
 }  // namespace

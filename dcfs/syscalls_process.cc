@@ -3,6 +3,7 @@
 
 #include <sched.h>
 #include <signal.h>
+#include <sys/socket.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -64,6 +65,20 @@ absl::StatusOr<WaitIdResult> waitid(pid_t pid, int options) {
 absl::Status kill(pid_t pid, int sig) {
   if (::kill(pid, sig) == -1) {
     return ErrnoToStatus(errno, absl::StrCat("kill(", pid, ", ", sig, ")"));
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<FileDescriptor> socket(int domain, int type, int protocol) {
+  int fd = ::socket(domain, type | SOCK_CLOEXEC, protocol);
+  if (fd == -1) return ErrnoToStatus(errno, "socket");
+  return FdAccess::Wrap(fd);
+}
+
+absl::Status bind(const FileDescriptor &fd, const sockaddr &address,
+                  socklen_t length) {
+  if (::bind(FdAccess::Get(fd), &address, length) == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("bind(", FdAccess::Get(fd), ")"));
   }
   return absl::OkStatus();
 }

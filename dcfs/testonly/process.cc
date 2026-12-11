@@ -2,9 +2,12 @@
 #include "dcfs/testonly/process.h"
 
 #include <stdlib.h>  // NOLINT(modernize-deprecated-headers): include-cleaner finds WIFEXITED here
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/un.h>
 
+#include <cstring>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -16,6 +19,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "dcfs/fd.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
@@ -68,6 +72,20 @@ absl::StatusOr<std::vector<int>> DescriptorsOn(pid_t pid,
   }
   absl::c_sort(found);
   return found;
+}
+
+absl::StatusOr<FileDescriptor> BoundUnixDatagramSocket(std::string_view path) {
+  sockaddr_un address = {};
+  address.sun_family = AF_UNIX;
+  if (path.size() >= sizeof(address.sun_path)) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("socket path too long: ", path));
+  }
+  std::memcpy(address.sun_path, path.data(), path.size());
+  ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::socket(AF_UNIX, SOCK_DGRAM, 0));
+  RETURN_IF_ERROR(syscalls::bind(
+      fd, reinterpret_cast<const sockaddr &>(address), sizeof(address)));
+  return fd;
 }
 
 }  // namespace dcfs::testonly

@@ -3,6 +3,7 @@
 #define DCFS_SYSCALLS_PROCESS_H_
 
 #include <sched.h>
+#include <sys/socket.h>
 #include <sys/types.h>
 
 #include <span>
@@ -20,7 +21,9 @@ namespace dcfs::syscalls {
 // this library only). fork(2), execv(2) (returns only on failure; `argv[0]`
 // is the program's name for itself, not searched for), waitpid(2) (returns
 // the pid it reaped, 0 with WNOHANG when nothing changed), kill(2), dup2(2),
-// pause(2), waitid(2), sched_setaffinity(2) and _exit(2).
+// pause(2), waitid(2), sched_setaffinity(2) and _exit(2). Also socket(2) and
+// bind(2): the receiving end of the notifications a daemon sends through
+// $NOTIFY_SOCKET (sd_notify(3)), which a supervisor makes; the daemon does not.
 absl::StatusOr<pid_t> fork();
 absl::Status execv(std::string_view path, std::span<const std::string> argv);
 absl::StatusOr<pid_t> waitpid(pid_t pid, int *status, int options);
@@ -37,6 +40,11 @@ struct WaitIdResult {
 // again.
 absl::StatusOr<WaitIdResult> waitid(pid_t pid, int options);
 absl::Status kill(pid_t pid, int sig);
+// socket(2) with SOCK_CLOEXEC added to `type`.
+absl::StatusOr<FileDescriptor> socket(int domain, int type, int protocol);
+// bind(2): `length` is the address size, as specified by its address family.
+absl::Status bind(const FileDescriptor &fd, const sockaddr &address,
+                  socklen_t length);
 // `newfd` is the number the copy gets (STDOUT_FILENO), not a descriptor held.
 absl::Status dup2(const FileDescriptor &oldfd, int newfd);
 absl::Status pause();  // returns (EINTR) once a signal handler ran

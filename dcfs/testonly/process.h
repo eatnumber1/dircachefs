@@ -10,6 +10,7 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "dcfs/fd.h"
 
 namespace dcfs::testonly {
 
@@ -28,6 +29,12 @@ absl::Status RunCommand(const std::vector<std::string> &argv);
 // the entries of /proc/<pid>/fd that stat(2) follows to the same inode.
 absl::StatusOr<std::vector<int>> DescriptorsOn(pid_t pid,
                                                std::string_view path);
+
+// A Unix datagram socket bound to `path` (unix(7)), for a test that stands in
+// for the peer a daemon notifies through $NOTIFY_SOCKET (sd_notify(3)). The
+// socket file stays at `path` until the caller unlinks it. InvalidArgument if
+// `path` does not fit sockaddr_un's sun_path; otherwise bind(2)'s errno.
+absl::StatusOr<FileDescriptor> BoundUnixDatagramSocket(std::string_view path);
 
 }  // namespace dcfs::testonly
 

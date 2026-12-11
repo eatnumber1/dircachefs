@@ -158,9 +158,13 @@ qemu_cc_test(
     timeout = "short",
     srcs = ["process_test.cc"],
     deps = [
+        ":assert_ok_and_assign",
         ":process",
+        "//dcfs:status",
+        "//dcfs:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
 )
