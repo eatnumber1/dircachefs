@@ -4662,6 +4662,10 @@ qemu_cc_test(
     name = "run_qemu_verdict_cc_test",
     size = "small",
     timeout = "short",
+    # no-remote-exec: it sets run-qemu.sh's accelerator switches
+    # (DCFS_FORCE_TCG, DCFS_KVM_DEVICE) for the runner it drives
+    # (//tools:no_remote_exec_accel_test).
+    tags = ["no-remote-exec"],
     srcs = ["run_qemu_verdict_cc_test.cc"],
     data = [
         ":pressure_probe",
