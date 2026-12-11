@@ -360,7 +360,7 @@ run_batch() {
 	exec 3</tmp/check.fifo
 	rb_prev=$(date +%s)
 	rb_cpu=$(cost_cpu_us)
-	rb_io=$(cost_disk_counts)
+	rb_io=$(cost_disk_counts) || fail cost_report counts
 	while :; do
 		rb_read_at=$(date +%s)
 		if read -r -t "$LIMIT" rb_line <&3; then
@@ -372,7 +372,7 @@ run_batch() {
 			generic/[0-9]*)
 				rb_now=$(date +%s)
 				rb_cpu_now=$(cost_cpu_us)
-				rb_io_now=$(cost_disk_counts)
+				rb_io_now=$(cost_disk_counts) || fail cost_report counts
 				echo "${rb_line%% *} $((rb_now - rb_prev)) $((rb_cpu_now - rb_cpu)) $(cost_disk_delta "$rb_io" "$rb_io_now")" >>/tmp/durations
 				rb_prev=$rb_now
 				rb_cpu=$rb_cpu_now

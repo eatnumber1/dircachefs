@@ -38,8 +38,11 @@ cost_sum_disk_stats() {
 }
 
 # cost_disk_counts: the disks' counters now, as cost_sum_disk_stats prints them.
+# It fails when the probe cannot run (a chroot without cost_report said "not
+# found" and counted zeros for six weeks): callers must not treat that as zeros.
+# By name, not /bin/cost_report: the chroot's PATH has it in /usr/local/bin.
 cost_disk_counts() {
-	/bin/cost_report counts "$COST_CGROUP" "${COV:-}" "${ROOTFS:-}"
+	command cost_report counts "$COST_CGROUP" "${COV:-}" "${ROOTFS:-}"
 }
 
 # cost_disk_delta BEFORE AFTER: two cost_disk_counts, as the I/O of the test in
@@ -64,7 +67,7 @@ cost_cgroup_io() {
 # page cache are the test's I/O too, and happen at a moment that depends on
 # nothing but the sync). COST_DISKS_BEFORE is cost_disk_counts at the start.
 cost_report() {
-	/bin/cost_report report "$COST_CGROUP" "${COV:-}" "${ROOTFS:-}" "$COST_DISKS_BEFORE"
+	command cost_report report "$COST_CGROUP" "${COV:-}" "${ROOTFS:-}" "$COST_DISKS_BEFORE"
 }
 
 # cost_field NAME WORDS...: the value of NAME in words of name=value.
