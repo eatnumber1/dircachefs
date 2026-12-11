@@ -63,11 +63,11 @@ env * sqlite3+/sqlite3.c | russ, 2026-12-10 | getenv in the os_win aSyscall tabl
 
 # dcfs's mount options (dcfs/mount_dcfs.cc, SplitHelperOptionsImpl and
 # kSettableFlags).
-option dcfs.ro | unreviewed, seeded 2026-12-10 | mounts read-only
-option dcfs.foreground | unreviewed, seeded 2026-12-10 | the daemon stays in the foreground
-option dcfs.cache_db | unreviewed, seeded 2026-12-10 | the path of the cache database
-option dcfs.cache_dir | unreviewed, seeded 2026-12-10 | parsed only to refuse it (unimplemented, plan step 15.3)
-option dcfs.allow_other | unreviewed, seeded 2026-12-10 | parsed only to refuse it (dcfs always allows other users)
+option dcfs.ro | russ, 2026-12-10 | mounts read-only
+option dcfs.foreground | russ, 2026-12-10 | the daemon stays in the foreground
+option dcfs.cache_db | russ, 2026-12-10 | the path of the cache database
+option dcfs.cache_dir | russ, 2026-12-10 | parsed only to refuse it (unimplemented, plan step 15.3)
+option dcfs.allow_other | russ, 2026-12-10 | parsed only to refuse it (dcfs always allows other users)
 option dcfs.fuse_opt | unreviewed, seeded 2026-12-10 | passes one libfuse mount option through, any of libfuse's
 option dcfs.attr_timeout_sec | unreviewed, seeded 2026-12-10 | sets the flag attr_timeout_sec
 option dcfs.entry_timeout_sec | unreviewed, seeded 2026-12-10 | sets the flag entry_timeout_sec
@@ -80,28 +80,28 @@ option dcfs.vmodule | russ, 2026-11-14 (Abseil's flags) | sets Abseil's vmodule
 # The helpers' command lines (dcfs/mount_dcfs.cc ParseHelperArgsImpl and
 # ParseUmountArgs, dcfs/fsck.cc ParseFsckArgs): what mount(8), umount(8) and
 # fsck(8) pass.
-arg mount.dcfs -s | unreviewed, seeded 2026-12-10 | mount(8)'s sloppy, accepted
-arg mount.dcfs -f | unreviewed, seeded 2026-12-10 | mount(8)'s fake: does everything but the mount
-arg mount.dcfs -n | unreviewed, seeded 2026-12-10 | mount(8)'s no-mtab, accepted
-arg mount.dcfs -v | unreviewed, seeded 2026-12-10 | mount(8)'s verbose
-arg mount.dcfs -V | unreviewed, seeded 2026-12-10 | prints the version
-arg mount.dcfs -o | unreviewed, seeded 2026-12-10 | the mount options (the option rows above)
-arg mount.dcfs -N | unreviewed, seeded 2026-12-10 | mount(8)'s namespace: mounts in another mount namespace
-arg mount.dcfs -t | unreviewed, seeded 2026-12-10 | the fstype's subtype, ignored
-arg umount.fuse.dcfs -l | unreviewed, seeded 2026-12-10 | umount(8)'s lazy: does not wait for the daemon
-arg umount.fuse.dcfs --lazy | unreviewed, seeded 2026-12-10 | the same, long
-arg umount.fuse.dcfs -v | unreviewed, seeded 2026-12-10 | umount(8)'s verbose
-arg umount.fuse.dcfs --verbose | unreviewed, seeded 2026-12-10 | the same, long
-arg umount.fuse.dcfs -N | unreviewed, seeded 2026-12-10 | umount(8)'s namespace: unmounts in another mount namespace
-arg umount.fuse.dcfs --namespace | unreviewed, seeded 2026-12-10 | the same, long
-arg umount.fuse.dcfs -V | unreviewed, seeded 2026-12-10 | prints the version
-arg umount.fuse.dcfs -t | unreviewed, seeded 2026-12-10 | umount(8)'s types, forwarded to umount
-arg umount.fuse.dcfs --types | unreviewed, seeded 2026-12-10 | the same, long
-arg umount.fuse.dcfs -O | unreviewed, seeded 2026-12-10 | umount(8)'s test-opts, forwarded to umount
-arg umount.fuse.dcfs --test-opts | unreviewed, seeded 2026-12-10 | the same, long
-arg fsck.dcfs -V | unreviewed, seeded 2026-12-10 | prints the version
-arg fsck.dcfs -o | unreviewed, seeded 2026-12-10 | the mount options of the fstab line (dcfs.cache_db)
-arg fsck.dcfs -n | unreviewed, seeded 2026-12-10 | fsck(8)'s report-only, also passed to the backing's fsck
-arg fsck.dcfs -a | unreviewed, seeded 2026-12-10 | fsck(8)'s repair, also passed to the backing's fsck
-arg fsck.dcfs -p | unreviewed, seeded 2026-12-10 | fsck(8)'s repair, also passed to the backing's fsck
-arg fsck.dcfs -y | unreviewed, seeded 2026-12-10 | fsck(8)'s repair, also passed to the backing's fsck
+arg mount.dcfs -s | russ, 2026-12-10 | mount(8)'s sloppy, accepted
+arg mount.dcfs -f | russ, 2026-12-10 | mount(8)'s fake: does everything but the mount
+arg mount.dcfs -n | russ, 2026-12-10 | mount(8)'s no-mtab, accepted
+arg mount.dcfs -v | russ, 2026-12-10 | mount(8)'s verbose
+arg mount.dcfs -V | russ, 2026-12-10 | prints the version
+arg mount.dcfs -o | russ, 2026-12-10 | the mount options (the option rows above)
+arg mount.dcfs -N | russ, 2026-12-10 | mount(8)'s namespace: mounts in another mount namespace
+arg mount.dcfs -t | russ, 2026-12-10 | the fstype's subtype, ignored
+arg umount.fuse.dcfs -l | russ, 2026-12-10 | umount(8)'s lazy: does not wait for the daemon
+arg umount.fuse.dcfs --lazy | russ, 2026-12-10 | the same, long
+arg umount.fuse.dcfs -v | russ, 2026-12-10 | umount(8)'s verbose
+arg umount.fuse.dcfs --verbose | russ, 2026-12-10 | the same, long
+arg umount.fuse.dcfs -N | russ, 2026-12-10 | umount(8)'s namespace: unmounts in another mount namespace
+arg umount.fuse.dcfs --namespace | russ, 2026-12-10 | the same, long
+arg umount.fuse.dcfs -V | russ, 2026-12-10 | prints the version
+arg umount.fuse.dcfs -t | russ, 2026-12-10 | umount(8)'s types, forwarded to umount
+arg umount.fuse.dcfs --types | russ, 2026-12-10 | the same, long
+arg umount.fuse.dcfs -O | russ, 2026-12-10 | umount(8)'s test-opts, forwarded to umount
+arg umount.fuse.dcfs --test-opts | russ, 2026-12-10 | the same, long
+arg fsck.dcfs -V | russ, 2026-12-10 | prints the version
+arg fsck.dcfs -o | russ, 2026-12-10 | the mount options of the fstab line (dcfs.cache_db)
+arg fsck.dcfs -n | russ, 2026-12-10 | fsck(8)'s report-only, also passed to the backing's fsck
+arg fsck.dcfs -a | russ, 2026-12-10 | fsck(8)'s repair, also passed to the backing's fsck
+arg fsck.dcfs -p | russ, 2026-12-10 | fsck(8)'s repair, also passed to the backing's fsck
+arg fsck.dcfs -y | russ, 2026-12-10 | fsck(8)'s repair, also passed to the backing's fsck
