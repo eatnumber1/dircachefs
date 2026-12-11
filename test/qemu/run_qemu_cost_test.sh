@@ -41,10 +41,11 @@ for t in mke2fs mkfs-xfs mkfs-btrfs; do
   printf '#!/bin/sh\nexit 0\n' >"$WORK/bin/$t"
 done
 chmod +x "$WORK"/bin/*
-: >"$WORK/kernel"
-: >"$WORK/initrd"
-: >"$WORK/qboot.rom"
-: >"$WORK/mke2fs.conf"
+# kvm stands for /dev/kvm (DCFS_KVM_DEVICE in run()): run-qemu.sh holds a run
+# to its budgets only under KVM, which the host of this test need not have.
+for f in kernel initrd qboot.rom mke2fs.conf kvm; do
+  : >"$WORK/$f"
+done
 
 cat >"$WORK/cpu_budgets.txt" <<'EOT'
 # a comment
@@ -89,7 +90,7 @@ run() {
   shift
   RC=0
   rm -f "$WORK/out/serial.log"
-  env -u DCFS_NOISY -u DCFS_FORCE_TCG -u DCFS_PIN_NON_SMT DCFS_PRESSURE_FILE="$WORK/quiet-psi" TEST_TARGET="$r_target" "$@" TEST_TMPDIR="$WORK" TEST_UNDECLARED_OUTPUTS_DIR="$WORK/out" \
+  env -u DCFS_NOISY -u DCFS_FORCE_TCG -u DCFS_PIN_NON_SMT DCFS_KVM_DEVICE="$WORK/kvm" DCFS_PRESSURE_FILE="$WORK/quiet-psi" TEST_TARGET="$r_target" "$@" TEST_TMPDIR="$WORK" TEST_UNDECLARED_OUTPUTS_DIR="$WORK/out" \
     sh "$RUN_QEMU" --unit --qemu "$WORK/bin/qemu" --qboot "$WORK/qboot.rom" \
     --mke2fs "$WORK/bin/mke2fs" --mke2fs-conf "$WORK/mke2fs.conf" \
     --mkfs-xfs "$WORK/bin/mkfs-xfs" --mkfs-btrfs "$WORK/bin/mkfs-btrfs" \
