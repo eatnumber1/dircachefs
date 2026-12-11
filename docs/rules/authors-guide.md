@@ -87,10 +87,6 @@ text on one page is [docs/style.md](/docs/style.md).
 
 - [File names are bytes](/docs/rules/design/design-names-are-bytes.md)
 
-## Everything runs in QEMU
-
-- [Everything runs in QEMU](/docs/rules/design/design-everything-in-qemu.md)
-
 ## A guest has four virtio devices
 
 - [A guest has four virtio

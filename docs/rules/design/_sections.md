@@ -2725,10 +2725,6 @@ the call chain added.
 
 ## Test strategy
 
-### Everything runs in QEMU
-
-<!-- rules: design-everything-in-qemu -->
-
 ### A guest has four virtio devices
 
 <!-- rules: design-virtio-device-limit -->
