@@ -119,10 +119,9 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   `~/Sources/fuse-generation-qemu`; copy borrowed files in full (russ,
   2026-09-27). [process](/docs/rules/process/dont-modify-linux.md),
   [process](/docs/rules/process/borrowed-files-in-full.md)
-- Polling loops are banned only in checked-in code (russ, 2026-10-20: "Polling
-  loops are only banned in checked-in code. Agents may use polling loops while
-  working on a change."). Never leave an orphaned background loop, and no
-  `pkill -f` of a pattern in your own command line.
+- No polling loop in checked-in code; no `pgrep -f` or `pkill -f` of your own
+  pattern (russ, 2026-10-20: "Polling loops are only banned in checked-in code.
+  Agents may use polling loops while working on a change.").
   [AGENTS.md](/docs/rules/agents/no-polling-loops.md),
   [AGENTS.md](/docs/rules/agents/no-pkill-self.md)
 - Timers in the codebase stay banned except a wait on what cannot signal and

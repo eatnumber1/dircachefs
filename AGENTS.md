@@ -45,6 +45,9 @@ code, not as rules. Each item below links the rule files it replaces.
    that will never be used again, once no build or run uses it; never a
    live lane's (russ, 2026-10-25)
    ([output bases](docs/rules/process/bazel-output-bases.md)).
+8. A background wait loop also checks that what it waits for is alive
+   (`kill -0 PID`), so it ends when the run dies
+   ([no polling loops](docs/rules/agents/no-polling-loops.md)).
 
 ## How a change lands
 

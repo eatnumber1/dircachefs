@@ -1,7 +1,7 @@
 ---
 id: rule-no-polling-loops
 kind: local
-mechanized: none
+mechanized: [repo_shape:waiting_loops, //tools:banned_symbols_test, //tools/agents:bash_guard_test]
 audience: [author]
 strength: rule
 section: no-polling-loops
@@ -10,12 +10,15 @@ layout: bullet
 title: No polling loops
 index: process
 index_order: 320
-index_text: Polling loops are banned only in checked-in code (russ, 2026-10-20: "Polling loops are only banned in checked-in code. Agents may use polling loops while working on a change."). Never leave an orphaned background loop, and no `pkill -f` of a pattern in your own command line.
+index_text: No polling loop in checked-in code; no `pgrep -f` or `pkill -f` of your own pattern (russ, 2026-10-20: "Polling loops are only banned in checked-in code. Agents may use polling loops while working on a change.").
 ---
 
-Polling loops are only banned in checked-in code. Agents may use polling
-loops while working on a change (russ's words). What stays forbidden is
-leaving an orphaned background loop: one that outlives its run, or whose
-pattern matches its own command line (`while pgrep -f ...; do sleep`,
-`until grep -q MARKER log; do sleep`), since the marker never arrives once
-the run it waits for dies. About 90 such orphans were found on 2026-10-07.
+No polling loop in checked-in code; no `pgrep -f` or `pkill -f` of your own
+pattern. russ, 2026-10-20: "Polling loops are only banned in checked-in
+code. Agents may use polling loops while working on a change." About 90
+orphaned background loops, each waiting on a pattern that matched its own
+command line, were found on 2026-10-07.
+
+Mechanized: `repo_shape:waiting_loops` (checked-in loops),
+`//tools:banned_symbols_test` (sleep and timers in the daemon) and
+`//tools/agents:bash_guard_test` (`pkill -f` of your own pattern).
