@@ -181,8 +181,12 @@ common:remote --remote_executor=grpcs://remote.buildbuddy.io
 # The pinned clang needs glibc 2.34 or later; BuildBuddy's default executor
 # image is Ubuntu 16.04, where it does not start (GLIBC_2.34 not found).
 common:remote --remote_default_exec_properties=container-image=docker://gcr.io/flame-public/rbe-ubuntu24-04:latest
+# Guest tests (test/qemu) run on the executors, which have no /dev/kvm:
+# run-qemu.sh falls back to TCG there by itself. A test that does not fit
+# under emulation carries the tag `no-remote-exec` on its own target, and runs
+# here with KVM like every test without this config.
 # No gate meters a remote run (tools/agents/bash_guard.py), so it sets its
-# own limits: many remote actions, two tests at a time on this machine.
+# own limits: many remote actions, two tagged tests at a time on this machine.
 common:remote --jobs=64
 common:remote --local_test_jobs=2
 

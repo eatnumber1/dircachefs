@@ -1771,6 +1771,39 @@ genquery(
     scope = TEST_ROOTS,
 )
 
+# The tests tagged no-remote-exec, for no_remote_exec_budgets_test.
+genquery(
+    name = "no_remote_exec_tests",
+    expression = "attr(tags, 'no-remote-exec', tests(set(%s)))" % (
+        " ".join(TEST_ROOTS)
+    ),
+    opts = ["--output=label"],
+    scope = TEST_ROOTS,
+)
+
+# Run-qemu.sh holds a test to its I/O budgets (test/qemu/guest/io_budgets.txt)
+# only under KVM, so a budgeted test on an executor's TCG would pass with its
+# I/O regression unchecked: every budgeted test carries no-remote-exec.
+cc_test(
+    name = "no_remote_exec_budgets_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["no_remote_exec_budgets_test.cc"],
+    data = [
+        ":no_remote_exec_tests",
+        "//test/qemu:guest/io_budgets.txt",
+    ],
+    env = {
+        "IO_BUDGETS": "$(rootpath //test/qemu:guest/io_budgets.txt)",
+        "TAGGED_TESTS": "$(rootpath :no_remote_exec_tests)",
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Runs git, Bazel and buildozer as child processes for the test-first check.
 cc_library(
     name = "process_runner",

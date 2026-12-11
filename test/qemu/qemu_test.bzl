@@ -344,6 +344,13 @@ def qemu_test(
     mem_args = mem_args_for(mem, asan_mem)
     resource_tags = ["cpu:%d" % cpus, "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB)]
 
+    # A test of concurrency needs the second vCPU to really run in parallel,
+    # which an executor's TCG does not give (test/qemu/README.md, "Under
+    # --config=remote"): it stays on KVM.
+    concurrency_tags = []
+    if cpus >= CONCURRENT_CPUS and "no-remote-exec" not in tags:
+        concurrency_tags = ["no-remote-exec"]
+
     initramfs = initramfs_for(size, plain_dcfs, checked_dcfs)
     if read_attribution:
         initramfs = ":initramfs_read_attribution"
@@ -370,10 +377,7 @@ def qemu_test(
         tags = [
             "e2e",
             "no-sandbox",
-            # A guest needs /dev/kvm: BuildBuddy's executors have none, and
-            # run-qemu.sh would fall back to TCG there.
-            "no-remote-exec",
-        ] + resource_tags + tags,
+        ] + resource_tags + tags + concurrency_tags,
         env = {"DCFS_PRESSURE_PROBE": "$(rootpath //test/qemu:pressure_probe)"},
         size = size,
         timeout = timeout,
@@ -413,6 +417,7 @@ def qemu_test_matrix(
         cmdline = "",
         checked_dcfs = False,
         tags = [],
+        tags_by_fstype = {},
         cpus = E2E_CPUS,
         ram_disks = False,
         read_attribution = False):
@@ -441,7 +446,9 @@ def qemu_test_matrix(
         cmdline: same as qemu_test.
         checked_dcfs: same as qemu_test.
         cpus: same as qemu_test.
-        tags: same as qemu_test.
+        tags: same as qemu_test, for every variant.
+        tags_by_fstype: more tags for the variant of one file system, keyed
+            by its name (e.g. {"btrfs": ["no-remote-exec"]}).
         ram_disks: same as qemu_test.
         read_attribution: enable read diagnostics on the ext4 variant only.
         fstypes: filesystems to generate variants for, in order; the first
@@ -450,6 +457,9 @@ def qemu_test_matrix(
     refusal = qemu_test_matrix_refusal(name, disks, size, other_size, timeout)
     if refusal:
         fail(refusal)
+    for fstype in tags_by_fstype:
+        if fstype not in fstypes:
+            fail("%s: tags_by_fstype key %s is not in fstypes" % (name, fstype))
     for fstype in fstypes:
         # The mkfs options (a fourth element) are ext4's: the other variants
         # drop them.
@@ -471,7 +481,7 @@ def qemu_test_matrix(
             power_cut = power_cut,
             cmdline = cmdline,
             checked_dcfs = checked_dcfs,
-            tags = tags,
+            tags = tags + tags_by_fstype.get(fstype, []),
             cpus = cpus,
             ram_disks = ram_disks,
             read_attribution = read_attribution and fstype == "ext4",

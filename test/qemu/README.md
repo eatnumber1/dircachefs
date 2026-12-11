@@ -695,6 +695,35 @@ re-measure after a change: run the tier with `--test_output=all` into a log
 (`> .review/NAME.log 2>&1`; or read `bazel-testlogs/**/test.log` with Read
 or Grep) and compare the `MEM` lines with the table.
 
+## Under `--config=remote` (BuildBuddy)
+
+`bazel test --config=remote` runs guest tests on BuildBuddy's executors,
+which have no `/dev/kvm`: `run-qemu.sh` finds it unwritable and picks TCG
+by itself (it prints `using tcg`). Every guest test without the tag below
+now runs under emulation there: a test that passes under TCG while
+checking less than under KVM must carry the tag. `DCFS_FORCE_TCG` is set
+only by `tcg_boot_test` and `//dcfs:syscalls_tcg_test`, which test the TCG
+path itself.
+
+A test that stays on this machine, with KVM (at most `--local_test_jobs` at
+a time, and in a plain `bazel test` too), carries Bazel's `no-remote-exec`
+tag and a comment naming why:
+
+- its guest reached its own time limit under TCG (timeouts are the
+  targets' own and are never raised for a remote run);
+- its script or source takes another branch under TCG, skipping a check,
+  loosening a bound or shrinking the workload (`kvm_boot_test`, `pmu_test`,
+  `cancel_test`, `memory_test`);
+- `run-qemu.sh` holds its I/O budgets only under KVM
+  (`budget_unheld_reason` returns "TCG"): every test with a line in
+  `guest/io_budgets.txt` (`//tools:no_remote_exec_budgets_test` fails when
+  one lacks the tag);
+- its point is concurrency: `qemu_test` tags every test with two or more
+  vCPUs (`CONCURRENT_CPUS`), since race tests require KVM.
+
+`formal/trace.bzl`'s trace tests and the tools' tests keep their own
+`no-remote-exec` tags. Without `--config=remote` the tag changes nothing.
+
 ## CI
 
 `.github/workflows/ci.yml` runs the three tiers as three jobs (`fast`,

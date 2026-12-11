@@ -1652,6 +1652,8 @@ qemu_cc_test(
     args = ["--gtest_filter=SlopeTest.*"],
     disks = [("vdb", "ext4", "32M")],
     linkopts = DIR_CACHE_FS_TEST_WRAPS,
+    # no-remote-exec: under TCG it hit its 300 s timeout.
+    tags = ["no-remote-exec"],
     deps = DIR_CACHE_FS_TEST_DEPS,
 )
 
@@ -2383,6 +2385,10 @@ cc_library(
 qemu_cc_test(
     name = "backing_test",
     cost_attribution = True,
+    # no-remote-exec: run-qemu.sh holds its I/O budgets only under KVM
+    # (budget_unheld_reason returns "TCG"), so on an executor an I/O-count
+    # regression would pass.
+    tags = ["no-remote-exec"],
     size = "small",
     timeout = "short",
     srcs = ["backing_test.cc"],
