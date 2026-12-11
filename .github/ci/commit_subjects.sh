@@ -6,11 +6,12 @@
 # Also (docs/style.md 7, "Commit subject" and "Commit body"): a subject and
 # every body line are at most 72 columns, except a body line that is indented
 # (starts with a space or a tab), quoted with `>`, contains a URL, or is a
-# `Co-Authored-By:` or `Claude-Session:` line. An agent commit (its body has a
-# `Claude-Session:` line, or its subject is `agents:`) has a `Co-Authored-By:`
-# line in its final trailer block, as `git interpret-trailers --parse` reads
-# it. Columns are bytes (LC_ALL=C), which is the same as columns while names
-# and messages are ASCII.
+# `Co-Authored-By:` or `Claude-Session:` line. Every commit has a
+# `Co-Authored-By:` line in its final trailer block, as
+# `git interpret-trailers --parse` reads it (russ, 2026-12-10). Its
+# value is `N/A` (no co-author) or `Name <address>`, one line per
+# co-author. Columns are bytes (LC_ALL=C), which is the same as
+# columns while names and messages are ASCII.
 #
 # Usage: commit_subjects.sh RANGE   (e.g. "$BEFORE..$GITHUB_SHA"; an empty
 #                                    or all-zero base checks the tip only)
@@ -27,12 +28,17 @@
 set -euo pipefail
 
 readonly MAX_COLUMNS=72
+# A co-author's `Name <address>`: a name (no angle brackets, not
+# blank at either end) and an address without spaces or brackets.
+readonly COAUTHOR_RE='^[^[:space:]<>]([^<>]*[^[:space:]<>])?'\
+' <[^[:space:]<>]+@[^[:space:]<>]+>$'
 
-# Checks one commit: HASH, SUBJECT and BODY (the lines after the subject,
-# possibly empty). Prints each problem and returns 1 if there is one.
+# Checks the columns of one commit: HASH, SUBJECT and BODY (the lines
+# after the subject, possibly empty). Prints each problem and returns 1
+# if there is one.
 check_commit() {
   local hash=$1 subject=$2 body=$3
-  local LC_ALL=C line number=0 bad=0 has_trailer=0 has_session=0
+  local LC_ALL=C line number=0 bad=0
   if ((${#subject} > MAX_COLUMNS)); then
     echo "subject is ${#subject} columns (max ${MAX_COLUMNS}):" \
       "${hash} ${subject}" >&2
@@ -41,11 +47,8 @@ check_commit() {
   while IFS= read -r line; do
     number=$((number + 1))
     case "${line}" in
-      Claude-Session:*) has_session=1 ;;
-    esac
-    case "${line}" in
       ' '* | $'\t'* | '>'* | *'http://'* | *'https://'* | \
-        Co-Authored-By:* | Claude-Session:*) continue ;;
+        [Cc][Oo]-[Aa]uthored-[Bb]y:* | Claude-Session:*) continue ;;
     esac
     if ((${#line} > MAX_COLUMNS)); then
       echo "body line ${number} is ${#line} columns" \
@@ -53,23 +56,42 @@ check_commit() {
       bad=1
     fi
   done <<<"${body}"
-  # git's own reading of the trailer block (git-interpret-trailers(1)): a
-  # Co-Authored-By line counts only there.
-  local trailers
+  return "${bad}"
+}
+
+# Checks the Co-Authored-By trailers of one commit, as git's own reading
+# of its final trailer block (git-interpret-trailers(1)): a
+# Co-Authored-By line counts only there. Every commit needs one, and
+# each value is N/A or `Name <address>`. Prints each problem and returns
+# 1 if there is one.
+check_trailers() {
+  local hash=$1 subject=$2 body=$3
+  local LC_ALL=C trailers value bad=0 found=0
   if ! trailers=$(printf '%s\n%s\n' "${subject}" "${body}" \
     | git interpret-trailers --parse --no-divider); then
     echo "git interpret-trailers failed: ${hash} ${subject}" >&2
     return 1
   fi
-  if [[ $'\n'"${trailers}" == *$'\n'Co-Authored-By:* ]]; then
-    has_trailer=1
-  fi
-  if ((has_session)) || [[ "${subject}" == agents:* ]]; then
-    if ((!has_trailer)); then
-      echo "missing Co-Authored-By trailer in the final trailer block:" \
-        "${hash} ${subject}" >&2
-      bad=1
+  while IFS= read -r line; do
+    case "${line,,}" in
+      co-authored-by:*) ;;
+      *) continue ;;
+    esac
+    found=1
+    value=${line#*:}
+    value=${value#"${value%%[![:space:]]*}"}
+    if [[ "${value}" == "N/A" ]] ||
+      [[ "${value}" =~ ${COAUTHOR_RE} ]]; then
+      continue
     fi
+    echo "malformed Co-Authored-By value: ${hash} ${subject}" \
+      "(want N/A or Name <address>): ${value}" >&2
+    bad=1
+  done <<<"${trailers}"
+  if ((!found)); then
+    echo "missing Co-Authored-By trailer in the final trailer block:" \
+      "${hash} ${subject}" >&2
+    bad=1
   fi
   return "${bad}"
 }
@@ -96,6 +118,7 @@ check_messages() {
       body=${rest#*$'\n'}
     fi
     check_commit "${hash}" "${subject}" "${body}" || bad=1
+    check_trailers "${hash}" "${subject}" "${body}" || bad=1
   done
   return "${bad}"
 }

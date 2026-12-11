@@ -15,6 +15,8 @@
 # fast-forwards (AGENTS.md).
 #
 # TIP must descend from BASE with no merge commit between. Over BASE..TIP:
+#   - BASE's .github/ci/commit_subjects.sh: every commit names its
+#     co-author (a `Co-Authored-By:` trailer, N/A if none);
 #   - //tools:gated_files_tool: the coverage baseline never drops (a raise
 #     cites a run in a `Coverage-run:` line), and the files of
 #     tools/gated_files.txt change only with a `Russ-approved:` line;
@@ -132,6 +134,18 @@ if [[ -n $(git rev-list --min-parents=2 "${base}..${tip}") ]]; then
     "rebase on main (AGENTS.md)" >&2
   exit 1
 fi
+# Commit messages (every commit has a Co-Authored-By trailer, russ,
+# 2026-12-10): BASE's checker judges the range, as its tools/ do. It reads
+# the messages from git, so it runs in this checkout's repository.
+subjects=$(mktemp)
+git show "${base}:.github/ci/commit_subjects.sh" >"${subjects}" \
+  || die "${base} has no .github/ci/commit_subjects.sh to judge with"
+if ! bash "${subjects}" "${base}..${tip}"; then
+  rm -f "${subjects}"
+  refuse "${base}..${tip} has a commit that fails" \
+    ".github/ci/commit_subjects.sh"
+fi
+rm -f "${subjects}"
 mapfile -t commits < <(git rev-list --reverse "${base}..${tip}")
 common=$(git rev-parse --path-format=absolute --git-common-dir)
 wt=$(git rev-parse --show-toplevel) || die "no work tree here"

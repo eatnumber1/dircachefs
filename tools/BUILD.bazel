@@ -920,8 +920,10 @@ sh_test(
         "$(rootpath :weakens_tool)",
         "$(rootpath :gated_files_tool)",
         "$(rootpath //:.github/workflows/ci.yml)",
+        "$(rootpath //:.github/ci/commit_subjects.sh)",
     ],
     data = [
+        "//:.github/ci/commit_subjects.sh",
         "//:.github/workflows/ci.yml",
         "githooks/reference-transaction",
         "history_gate.sh",

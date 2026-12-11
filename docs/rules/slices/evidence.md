@@ -32,11 +32,16 @@ Haiku clerk writes
 `Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>`, a Sonnet
 implementer `Claude Sonnet 5.5`. Other trailers may stand in that block
 before or after it, such as the `Claude-Session:` line the harness adds
-after it (row F1364). `.github/ci/commit_subjects.sh` requires the
-`Co-Authored-By` line in the final trailer block of an agent commit, as
+after it (row F1364). Every commit, human or agent, has a
+`Co-Authored-By` line in its final trailer block (russ, 2026-12-10); a
+human commit with no co-author writes `Co-Authored-By: N/A`. Its value
+is `N/A` or `Name <address>`. `.github/ci/commit_subjects.sh` checks
+that line in the final trailer block, as
 `git interpret-trailers --parse` reads it, and accepts other trailers
-beside it, a `Claude-Session:` line at any width and any other within 72
-columns unless it holds a URL.
+beside it, a `Claude-Session:` line at any width and any other within
+72 columns unless it holds a URL. CI judges only the commits of the
+pushed or pull request range, and the commit-msg hook only the message
+being written, so history keeps its old messages.
 A commit that weakens a test carries a `Weakens:` trailer
 (docs/rules/process/test-weakening.md).
 The `Reviewed-By:` trailers of a step's tip are land's, built from the

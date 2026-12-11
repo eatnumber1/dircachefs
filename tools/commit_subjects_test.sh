@@ -88,16 +88,25 @@ rejects_message() {
 }
 
 # A 72-column subject passes, a 73-column one fails and is named.
-accepts_message "26.13: $(filler 65)" "Plain body."
-rejects_message "26.13: $(filler 66)" "Plain body." \
+accepts_message "26.13: $(filler 65)" "Plain body.
+
+Co-Authored-By: N/A"
+rejects_message "26.13: $(filler 66)" "Plain body.
+
+Co-Authored-By: N/A" \
   "subject is 73 columns (max 72): abc1234 26.13: $(filler 66)"
 
 # A 73-column body line fails and is named by its number; the same
 # width is fine at 72.
 accepts_message "26.13: short" "Para one.
-$(filler 72)"
+$(filler 72)
+
+Co-Authored-By: N/A"
 rejects_message "26.13: short" "Para one.
-$(filler 73)" "body line 2 is 73 columns (max 72): abc1234 $(filler 73)"
+$(filler 73)
+
+Co-Authored-By: N/A" \
+  "body line 2 is 73 columns (max 72): abc1234 $(filler 73)"
 
 # Exempt body lines: a URL, a quote, an indented block, a tab block.
 accepts_message "26.13: short" "See https://example.com/$(filler 80) for it.
@@ -105,7 +114,9 @@ accepts_message "26.13: short" "See https://example.com/$(filler 80) for it.
 Example:
 
     $(filler 90)
-	$(filler 90)"
+	$(filler 90)
+
+Co-Authored-By: N/A"
 
 # A missing Co-Authored-By trailer fails on an agent commit (a Claude-Session
 # line or an agents: subject) and is fine once the trailer is there.
@@ -160,8 +171,53 @@ rejects_message "agents: short" "Did the work." \
 accepts_message "agents: F985: an agent instruction edit" "Did the work.
 
 Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>"
-# A human commit with no session and no trailer passes.
-accepts_message "26.13: short" "Did the work."
+# Every commit names its co-author: a human commit with no trailer is
+# refused, and N/A is the value for no co-author.
+rejects_message "26.13: short" "Did the work." \
+  "missing Co-Authored-By trailer in the final trailer block:"\
+" abc1234 26.13: short"
+accepts_message "26.13: short" "Did the work.
+
+Co-Authored-By: N/A"
+accepts_message "26.13: short" "Did the work.
+
+Co-Authored-By: Jane Doe <jane@example.invalid>"
+# A value that is neither N/A nor Name <address> is refused and named.
+rejects_message "26.13: short" "Did the work.
+
+Co-Authored-By: Jane Doe" \
+  "malformed Co-Authored-By value: abc1234 26.13: short"
+rejects_message "26.13: short" "Did the work.
+
+Co-Authored-By: N/A (human)" \
+  "malformed Co-Authored-By value: abc1234 26.13: short"
+rejects_message "26.13: short" "Did the work.
+
+Co-Authored-By: <jane@example.invalid>" \
+  "malformed Co-Authored-By value: abc1234 26.13: short"
+rejects_message "26.13: short" "Did the work.
+
+Co-Authored-By: Jane Doe <jane@example.invalid>
+Co-Authored-By: Jane Doe <" \
+  "malformed Co-Authored-By value: abc1234 26.13: short"
+# Git matches the key without regard to case, so the check does too, and
+# judges every line that matches.
+accepts_message "26.13: short" "Did the work.
+
+Co-authored-by: N/A"
+rejects_message "26.13: short" "Did the work.
+
+Co-Authored-By: N/A
+co-authored-by: junk" \
+  "malformed Co-Authored-By value: abc1234 26.13: short"
+# A trailer under a bad spelling is refused on an agent commit too.
+rejects_message "agents: short" "Did the work.
+
+Co-Authored-By: Claude Haiku 5.5" \
+  "malformed Co-Authored-By value: abc1234 agents: short"
+# Subject-only input (--stdin, --stdin-log) carries no body, so the
+# trailer is judged only on messages.
+printf '%s\n' "26.13: short" | "${script}" --stdin
 # A Co-Authored-By line right under the subject is in the title paragraph,
 # no trailer block to git (git-interpret-trailers(1)).
 rejects_message "agents: short" \

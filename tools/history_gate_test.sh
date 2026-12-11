@@ -8,11 +8,13 @@
 #
 # Usage: history_gate_test.sh GATE HOOK INSTALL_HOOKS TEST_FIRST_TOOL
 #                             WEAKENS_TOOL GATED_FILES_TOOL CI_YML
+#                             COMMIT_SUBJECTS
 set -euo pipefail
 
 gate=$(realpath "$1")
 hook=$(realpath "$2")
 install=$(realpath "$3")
+subjects=$(realpath "$8")
 shift
 root=$(mktemp -d)
 trap 'rm -rf "${root}"' EXIT
@@ -41,6 +43,8 @@ mkdir -p dcfs tools/githooks
 cp "${gate}" tools/history_gate.sh
 cp "${hook}" tools/githooks/reference-transaction
 cp "${install}" tools/install_hooks.sh
+mkdir -p .github/ci
+cp "${subjects}" .github/ci/commit_subjects.sh
 printf 'lines 90.00\nbranches 80.00\n' >dcfs/coverage_baseline.txt
 echo 'tools/gated_files.txt | the list' >tools/gated_files.txt
 printf 'def value():\n    return 1\n' >lib.py
@@ -86,7 +90,7 @@ change() {
   shift
   "$@"
   git add -A
-  git commit -q -m "${message}"
+  git commit -q -m "${message}" -m "Co-Authored-By: N/A"
 }
 
 # Expects the gate, run with the rest as its arguments, to exit STATUS with a
@@ -149,7 +153,10 @@ change "docs" sh -c 'echo more >>README.md'
 change "a new test" sh -c \
   'printf "def test_more(self):\n    pass\n" >more_test.py'
 change "a rename" sed -i 's/value/the_value/g' lib.py
-git commit -q --amend -m "a rename" -m "No-behaviour-change: a rename only"
+# Git reads trailers from the last paragraph only: the waiver and the
+# co-author share it.
+git commit -q --amend -m "a rename" -m "No-behaviour-change: a rename only
+Co-Authored-By: N/A"
 rm -f "${TREE_LOG}"
 passes
 # The tree-wide checks ran once, all of //tools but the PyPI lock check and
@@ -326,6 +333,30 @@ git checkout -q -b merged clean
 git merge -q --no-ff -m "merge" side
 refuses "has a merge commit"
 expect 1 "does not descend" "$(git rev-parse untested)" clean
+
+# A commit with no Co-Authored-By trailer is refused, and the range's
+# commits are judged by BASE's .github/ci/commit_subjects.sh (commit
+# messages are read from git, so the first refusal names the commit).
+git checkout -q -b untrailed "${base}"
+git commit -q --allow-empty -m "no co-author"
+refuses "missing Co-Authored-By trailer"
+# TIP cannot loosen the check: it replaces the script with one that
+# accepts everything, and the commit with no trailer is still refused,
+# since BASE's copy judges.
+git checkout -q -b loosened "${base}"
+printf 'exit 0\n' >.github/ci/commit_subjects.sh
+git add -A
+git commit -q -m "loosen the check" -m "Co-Authored-By: N/A"
+git commit -q --allow-empty -m "no co-author"
+refuses "missing Co-Authored-By trailer"
+# A BASE with no commit_subjects.sh gives the gate nothing to judge with:
+# no verdict (2), not a pass.
+git checkout -q -b nochecker "${base}"
+git rm -q .github/ci/commit_subjects.sh
+git commit -q -m "drop the check" -m "Co-Authored-By: N/A"
+nochecker=$(git rev-parse HEAD)
+git commit -q --allow-empty -m "after" -m "Co-Authored-By: N/A"
+expect 2 "has no .github/ci/commit_subjects.sh" "${nochecker}" HEAD
 
 # CI's modes. A push to main that created it (an all-zero BEFORE), or whose
 # BEFORE is gone or no ancestor, rewrote main: refused, never an empty range.

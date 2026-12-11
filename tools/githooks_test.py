@@ -40,9 +40,17 @@ class GitHooksTest(unittest.TestCase):
         return self.git("commit", "--allow-empty", "-F", "-", input=message)
 
     def test_accepts_good_message(self):
-        message = "25.140: tools: good message\n\nShort body.\n"
+        message = ("25.140: tools: good message\n\nShort body.\n\n"
+                   "Co-Authored-By: N/A\n")
         result = self.commit_message(message)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_rejects_message_without_co_author_trailer(self):
+        # docs/style.md, Commit body: every commit names its co-author.
+        result = self.commit_message(
+            "25.140: tools: no trailer\n\nBody.\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("missing Co-Authored-By trailer", result.stderr)
 
     def test_accepts_raw_editor_message_with_long_template_comments(self):
         # githooks(5), commit-msg: the hook sees the proposed message file.
@@ -50,7 +58,8 @@ class GitHooksTest(unittest.TestCase):
         # docs/style.md, Commit body: this comment exceeds the 72-column limit.
         comment = "# modified: " + "long/path/" * 8
         message = "\n".join((comment, "25.140: tools: editor message", "",
-                             "Short body.", comment, ""))
+                             "Short body.", "",
+                             "Co-Authored-By: N/A", comment, ""))
         path = self.repo / "editor message"
         path.write_text(message, encoding="utf-8")
         result = subprocess.run(
@@ -70,7 +79,8 @@ class GitHooksTest(unittest.TestCase):
 
     def test_rejects_long_body(self):
         # docs/style.md, Commit body: unquoted prose wraps at 72 columns.
-        message = "25.140: tools: short\n\n" + "x" * 73 + "\n"
+        message = ("25.140: tools: short\n\n" + "x" * 73 +
+                   "\n\nCo-Authored-By: N/A\n")
         result = self.commit_message(message)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("body line 2 is 73 columns (max 72)", result.stderr)
@@ -78,7 +88,8 @@ class GitHooksTest(unittest.TestCase):
     def test_accepts_boundary_widths_without_final_newline(self):
         # docs/style.md, Docs and commits: subject and prose limits are 72.
         subject = "25.140: " + "x" * 64
-        result = self.commit_message(subject + "\n\n" + "x" * 72)
+        result = self.commit_message(subject + "\n\n" + "x" * 72 +
+                                     "\n\nCo-Authored-By: N/A")
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_hook_fails_when_message_file_is_missing(self):
