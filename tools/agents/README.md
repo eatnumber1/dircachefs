@@ -406,17 +406,21 @@ selecting, filtering or reporting one (`FREE_FLAGS`: `--config=remote`,
 `--remote_download_regex`, the flags the history gate and `test_first` pass),
 it **reserves nothing**, as `query` does. Any other flag (`--remote_executor=`,
 `--spawn_strategy`, `--strategy`, another `--config`, `--jobs`) may undo remote
-execution, so the selection reserves a unit. So does one with a local tag, a
-failed query, or a selection that cannot be read (no targets,
-`--target_pattern_file`): **one unit**, it fails closed.
-Both get `--local_resources=cpu=2 --local_test_jobs=2`, only lowered, and
-**no `--jobs` cap**: `--jobs` bounds remote actions too, so the config's
-`--jobs=64` stays, and local actions and tests are bounded by the cpu
+execution, so the selection reserves a full slot. So does one with a local
+tag, a failed query, or a selection that cannot be read (no targets,
+`--target_pattern_file`): **two units**, as a local test run, and it fails
+closed. It gets `--local_resources=cpu=4 --local_test_jobs=2`, so two
+guests of two vCPUs run at once (at one unit and `cpu=2` they ran one at a
+time, which made a landing's gate the slowest run here; russ, 2026-12-11).
+An unmetered one gets `cpu=2` as a backstop. Each cap is only lowered, and
+there is **no `--jobs` cap**: `--jobs` bounds remote actions too, so the
+config's `--jobs=64` stays, and local actions and tests are bounded by the cpu
 resource (`bazel help test`, `--local_resources`).
 Arithmetic: a unit is two CPUs, and a local test claims at most `cpu:2`
 (`CONCURRENT_CPUS` in `test/qemu/qemu_test.bzl`; the bound relies on it), so
-four metered invocations use at most 4 x 2 = 8 CPUs, the host's cores, and an
-unmetered one runs no local test: its only local load is the Bazel client.
+two metered remote invocations use at most 2 x 4 = 8 CPUs, the host's cores,
+and an unmetered one runs no local test: its only local load is the Bazel
+client.
 The only non-test target with a local tag is the genrule
 `//tools:cc_toolchain_probe` (one compiler probe, light); a build, or a
 remote test whose data reaches it, runs that action unmetered: the query does

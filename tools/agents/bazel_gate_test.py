@@ -383,9 +383,10 @@ class WeightTest(unittest.TestCase):
 
 class RemoteWeightTest(unittest.TestCase):
     """A `--config=remote` invocation compiles and runs most tests on
-    BuildBuddy, so it reserves one unit and its local work is capped to
-    that unit: two CPUs and two test jobs. --jobs is left alone, because
-    it bounds the remote actions too."""
+    BuildBuddy. One with no local test reserves nothing and keeps a cap of
+    two CPUs; one with local tests reserves a full slot, capped at four
+    CPUs and two test jobs. --jobs is left alone, because it bounds the
+    remote actions too."""
 
     def setUp(self):
         self.gate = importlib.import_module("bazel_gate")
@@ -404,13 +405,13 @@ class RemoteWeightTest(unittest.TestCase):
         self.assertEqual(len(caps), 1)
         return caps[0]
 
-    def test_a_remote_heavy_invocation_reserves_one_unit(self):
+    def test_a_remote_heavy_invocation_reserves_a_full_slot(self):
         for command in ("build", "test", "coverage"):
             for remote in (["--config=remote"], ["--config", "remote"]):
                 args = [command, *remote, "//dcfs:x", "//test/qemu/..."]
-                self.assertEqual(self.gate.weight(args), 1, args)
+                self.assertEqual(self.gate.weight(args), 2, args)
         self.assertEqual(self.gate.weight(
-            ["--output_base=/x", "test", "--config=remote", "//formal:y"]), 1)
+            ["--output_base=/x", "test", "--config=remote", "//formal:y"]), 2)
 
     def test_a_remote_run_weighs_what_it_did_before(self):
         # The program of a run executes outside Bazel's resource manager,
@@ -440,7 +441,7 @@ class RemoteWeightTest(unittest.TestCase):
                  "--", "-//tools:x"], local_check=local), 0, command)
         self.assertEqual(asked, [["//tools/..."]] * 3)
 
-    def test_a_flag_that_can_move_execution_reserves_one_unit(self):
+    def test_a_flag_that_can_move_execution_reserves_a_full_slot(self):
         for flag in (["--remote_executor="], ["--noremote_executor"],
                      ["--spawn_strategy=local"], ["--strategy=X=local"],
                      ["--strategy", "local"], ["--config=local"],
@@ -448,7 +449,7 @@ class RemoteWeightTest(unittest.TestCase):
                      ["--remote_executor=", "--keep_going"]):
             self.assertEqual(self.gate.weight(
                 ["test", "--config=remote", *flag, "//dcfs/..."],
-                local_check=lambda targets: False), 1, flag)
+                local_check=lambda targets: False), 2, flag)
 
     def test_the_flags_agents_pass_leave_a_remote_selection_free(self):
         # What tools/history_gate.sh and test_first pass, and the flags that
@@ -468,20 +469,20 @@ class RemoteWeightTest(unittest.TestCase):
                      "-//dcfs:x", "--remote_executor="],
                     local_check=lambda targets: False), 0, command)
 
-    def test_a_remote_selection_with_a_local_test_reserves_one_unit(self):
+    def test_a_remote_selection_with_a_local_test_reserves_a_full_slot(self):
         for command in ("build", "test", "coverage"):
             self.assertEqual(self.gate.weight(
                 [command, "--config=remote", "//test/qemu/..."],
-                local_check=lambda targets: True), 1, command)
+                local_check=lambda targets: True), 2, command)
 
-    def test_a_remote_selection_that_cannot_be_read_reserves_one_unit(self):
+    def test_a_remote_selection_that_cannot_be_read_reserves_a_full_slot(self):
         def unexpected(targets):
             self.fail("nothing to ask about")
         for args in (["test", "--config=remote"],
                      ["test", "--config=remote", "--target_pattern_file=f"],
                      ["test", "--config=remote", "--", "-//x:y"]):
             self.assertEqual(self.gate.weight(
-                args, local_check=unexpected), 1, args)
+                args, local_check=unexpected), 2, args)
 
     def test_a_local_invocation_does_not_ask_the_local_query(self):
         def unexpected(targets):
@@ -537,12 +538,14 @@ class RemoteWeightTest(unittest.TestCase):
             self.fail("a remote invocation must not run the guest query")
         self.assertEqual(self.gate.weight(
             ["test", "--config=remote", "//tools/..."],
-            guest_check=unexpected), 1)
+            guest_check=unexpected), 2)
 
     def test_a_remote_invocation_gets_the_local_caps_and_no_jobs_cap(self):
+        # A remote selection with local tests holds a full slot, so two
+        # guests of two vCPUs each run at once, as in a local invocation.
         args = ["test", "--config=remote", "//dcfs/..."]
-        self.assertEqual(self.flags(args, 1), ["--local_resources=cpu=2",
-                                               "--local_test_jobs=2"])
+        self.assertEqual(self.flags(args, self.gate.weight(args)),
+                         ["--local_resources=cpu=4", "--local_test_jobs=2"])
 
     def test_a_local_invocation_is_charged_and_capped_as_before(self):
         self.assertEqual(self.gate.weight(["test", "//dcfs/..."]), 2)
@@ -570,9 +573,15 @@ class RemoteWeightTest(unittest.TestCase):
                         ["--jobs=64", "--local_resources=cpu=8",
                          "--local_test_jobs=8"]):
             args = ["test", "--config=remote", *raising, "//dcfs/..."]
-            capped = self.flags(args, 1)
-            self.assertIn("--local_resources=cpu=2", capped, args)
+            # A flag that is not free makes the selection a metered one.
+            units = self.gate.weight(args)
+            self.assertEqual(self.gate.REMOTE, units, args)
+            capped = self.flags(args, units)
+            self.assertIn("--local_resources=cpu=4", capped, args)
             self.assertIn("--local_test_jobs=2", capped, args)
+            # An unmetered selection's backstop cannot be raised either.
+            self.assertIn("--local_resources=cpu=2", self.flags(args, 0),
+                          args)
         # Lowering stays the caller's right.
         self.assertEqual(self.cpu_cap(
             ["test", "--config=remote", "--local_resources=cpu=1", "//x"], 1),
@@ -580,13 +589,13 @@ class RemoteWeightTest(unittest.TestCase):
 
     def test_the_caps_of_all_admitted_invocations_fit_the_host(self):
         # UNITS = 4 units of CPUS_PER_UNIT = 2 CPUs are the host's 8 cores.
-        # A remote invocation reserves one unit and its cpu cap is that
-        # unit's two CPUs: four run at once (two before) and the CPUs they
-        # may use are 4 * 2 = 8.
+        # A remote invocation with local tests reserves a full slot and its
+        # cpu cap is that slot's four CPUs: two run at once and the CPUs
+        # they may use are 2 * 4 = 8.
         args = ["test", "--config=remote", "//dcfs/..."]
         units = self.gate.weight(args)
         admitted = self.gate.UNITS // units
-        self.assertEqual(admitted, 4)
+        self.assertEqual(admitted, 2)
         self.assertEqual(self.cpu_cap(args, units),
                          units * self.gate.CPUS_PER_UNIT)
         self.assertLessEqual(admitted * self.cpu_cap(args, units), 8)
@@ -897,16 +906,18 @@ if sys.argv[4] == "join":
         for child in children:
             self.finish(child)
 
-    def test_four_remote_invocations_are_admitted_at_once(self):
+    def test_two_remote_invocations_with_local_tests_run_at_once(self):
         units = self.gate.weight(["test", "--config=remote", "//dcfs/..."])
         children = []
         for _ in range(self.gate.UNITS // units):
             child = self.start(units)
             self.acquired(child)
             children.append(child)
-        self.assertEqual(len(children), 4)
+        # Finish the children before judging: a failed count must not leave
+        # them holding the shard open.
         for child in children:
             self.finish(child)
+        self.assertEqual(len(children), 2)
 
     def test_waiter_blocks_on_every_occupied_unit_and_takes_each_release(self):
         # Four lights hold one unit each. The waiter needs two and blocks on

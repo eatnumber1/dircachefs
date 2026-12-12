@@ -50,16 +50,17 @@ UNMETERED = frozenset((
 # flags and only lower them (capped_args).
 
 # A `--config=remote` build, test or coverage whose selection holds nothing
-# tagged to execute here (LOCAL_TAGS) reserves 0 units: it runs no local test,
-# and its only local load is the Bazel client. One that does, or whose query
-# fails, reserves REMOTE = 1 unit, so UNITS / REMOTE = 4 of them use at most
-# 4 * 2 = 8 CPUs: cpu=2 and two test jobs, each test claiming at most cpu:2
-# (the bound relies on that). Both get that cap and no --jobs cap, which
-# bounds the remote actions too. A `run` is neither: its program runs outside
-# Bazel's resource manager. README, "Remote invocations".
+# tagged to execute here (LOCAL_TAGS) reserves 0 units: its only local load
+# is the Bazel client, and it keeps cpu=2 as a backstop. One that does, or
+# whose query fails, reserves REMOTE = a full slot, as a local test run:
+# cpu=4 and two test jobs, so two guests of two vCPUs run at once (at one
+# unit they ran one at a time; russ, 2026-12-11). UNITS / REMOTE = 2 of them
+# use at most 2 * 4 = 8 CPUs. Neither gets a --jobs cap, which bounds remote
+# actions too. A `run` is neither: its program runs outside Bazel's
+# resource manager. README, "Remote invocations".
 UNITS = 4
 FULL = 2
-REMOTE = 1
+REMOTE = FULL
 CPUS_PER_UNIT = 2
 TEST_JOBS = 2
 # A single local, host-wide namespace, independent of cwd, lane, HOME and
@@ -446,7 +447,7 @@ def selected_targets(args):
 # --test_output=errors, --color=no, --curses=no, --remote_download_regex)
 # and agents pass. Any other flag (--remote_executor=, --spawn_strategy,
 # --strategy, another --config, --jobs, ...) can undo remote execution, so
-# the selection reserves a unit.
+# the selection reserves a full slot (REMOTE).
 FREE_FLAGS = frozenset((
     "--keep_going", "-k", "--nokeep_going", "--build_tests_only",
     "--nobuild_tests_only", "--nocache_test_results", "--noshow_progress",
