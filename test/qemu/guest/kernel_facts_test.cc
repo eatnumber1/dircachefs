@@ -3,9 +3,10 @@
 // for setuid, setgid, file capabilities and the user namespace that dcfs
 // relies on, what becomes of a killed process's files and flocks, what a
 // stopped ext4 or shut-down xfs answers fsync and syncfs, what an ext4 whose
-// journal aborted answers them and refuses, and which requests a
+// journal aborted answers them and refuses, which requests a
 // FUSE file without passthrough sends for a sync write and with which flags,
-// pinned.
+// which capability checks the kernel makes before it sends a FUSE request,
+// and how /proc marks a kernel thread, pinned.
 //
 // Each test states a fact about the kernel that dcfs relies on, or that its
 // users meet, and fails when the fact stops being true, so that a kernel
@@ -33,6 +34,7 @@
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
 #include <linux/capability.h>
+#include <linux/fs.h>  // FS_IOC_*FLAGS, FS_IMMUTABLE_FL
 #include <linux/magic.h>
 #include <linux/nsfs.h>
 #include <linux/posix_acl.h>
@@ -48,6 +50,7 @@
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
+#include <sys/sysmacros.h>
 #include <sys/uio.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
@@ -61,6 +64,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <future>
 #include <memory>
 #include <optional>
 #include <span>
@@ -86,6 +90,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "absl/synchronization/mutex.h"
 #include "absl/types/optional_ref.h"
 #include "dcfs/backing_syscalls.h"
@@ -920,15 +925,20 @@ std::string ResultAs(absl::FunctionRef<absl::Status()> fn,
   return result.ok() ? *result : Result(result.status());
 }
 
+// Takes `cap` out of this thread's effective and permitted sets.
+absl::Status DropMyCapability(int cap) {
+  ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
+  sets.effective = testonly::Without(sets.effective, cap);
+  sets.permitted = testonly::Without(sets.permitted, cap);
+  return syscalls::capset(sets);
+}
+
 // `fn`'s Result, run in a child that is root without `cap` in its effective
 // and permitted sets.
 std::string ResultWithout(int cap, absl::FunctionRef<absl::Status()> fn) {
   return ResultAs(
       [&]() -> absl::Status {
-        ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
-        sets.effective = testonly::Without(sets.effective, cap);
-        sets.permitted = testonly::Without(sets.permitted, cap);
-        RETURN_IF_ERROR(syscalls::capset(sets));
+        RETURN_IF_ERROR(DropMyCapability(cap));
         return fn();
       },
       std::nullopt);
@@ -2096,6 +2106,18 @@ constexpr uint64_t kRecordedFileSize = kPage;
 // headers plus max_write). chosen: 128 KiB, well above the tests' largest
 // write, which is 100 bytes.
 constexpr uint32_t kMaxWrite = 128 * 1024;
+// The xattrs of every object the server serves, each of value
+// kServedXattrValue, and its listing of them, NUL-terminated names.
+constexpr std::string_view kServedTrustedXattr = "trusted.k";
+constexpr std::string_view kServedUserXattr = "user.k";
+constexpr std::string_view kServedXattrs("trusted.k\0user.k\0", 17);
+constexpr std::string_view kServedXattrValue = "v";
+// What the server answers a MKNOD. chosen: an errno none of the kernel's own
+// checks of a mknod(2) returns (fs/namei.c:vfs_mknod and may_create answer
+// EPERM, EACCES or EEXIST), so the caller's errno tells which refused it.
+constexpr int kMknodAnswer = EXDEV;
+// Room enough for the server's xattr value and for its list.
+constexpr size_t kXattrBuffer = 64;
 
 // "READ O_DIRECT|O_NOATIME"-style text of a request `opcode_name` and those of
 // its `flags` that dcfs's declined path acts on
@@ -2115,18 +2137,22 @@ std::string RequestRecord(std::string_view opcode_name, uint32_t flags) {
 }
 
 // A FUSE server, on a thread of its own, of a root directory holding one
-// regular file. It records each READ, WRITE and FSYNC with the flags the
-// kernel sent, and records it before it replies, so a syscall that waited for
-// a request's reply returns after the record is made.
+// regular file, both root's. It records each READ, WRITE and FSYNC with the
+// flags the kernel sent (Take), and each xattr request, SETATTR, MKNOD and
+// IOCTL with what it names and the uid it carries (TakeChecked), and records
+// a request before it replies, so a syscall that waited for a request's reply
+// returns after the record is made.
 class RecordingFuseServer {
  public:
-  // Mounts the server at `mountpoint`, an empty directory.
+  // Mounts the server at `mountpoint`, an empty directory, with the FUSE
+  // mount options `options` (",default_permissions": none if empty) after
+  // the device's.
   static absl::StatusOr<std::unique_ptr<RecordingFuseServer>> Mount(
-      std::string mountpoint) {
+      std::string mountpoint, std::string_view options = "") {
     RETURN_IF_ERROR(Mkdir(mountpoint));
     ASSIGN_OR_RETURN(FileDescriptor device,
                      backing::Openat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
-    std::string data = testonly::FuseMountData(device);
+    std::string data = absl::StrCat(testonly::FuseMountData(device), options);
     RETURN_IF_ERROR(
         backing::Mount("recording-fact", mountpoint, "fuse", 0, data.c_str()));
     return std::unique_ptr<RecordingFuseServer>(
@@ -2152,10 +2178,31 @@ class RecordingFuseServer {
   // The path of the served file.
   std::string File() const { return Path(mountpoint_, kRecordedFile); }
 
+  // The path of `name` in the served root.
+  std::string InRoot(std::string_view name) const {
+    return Path(mountpoint_, name);
+  }
+
   // The records made since the last call, in order.
   std::vector<std::string> Take() {
     absl::MutexLock lock(mutex_);
     return std::exchange(records_, {});
+  }
+
+  // The records of TakeChecked's kinds of request, made since the last call,
+  // in order, that contain `part`: "SETXATTR trusted.k by 0", "SETATTR uid
+  // 1000 by 0", "MKNOD name 1:3 by 0", "IOCTL FS_IOC_SETFLAGS by 0" (the uid
+  // last). They are not a failure when left untaken: the kernel sends some on
+  // its own, a GETXATTR of security.capability before a write or a chown
+  // (security/commoncap.c:cap_inode_need_killpriv), which a test filters out
+  // with `part`.
+  std::vector<std::string> TakeChecked(std::string_view part) {
+    absl::MutexLock lock(mutex_);
+    std::vector<std::string> taken;
+    for (std::string &record : std::exchange(checked_, {})) {
+      if (absl::StrContains(record, part)) taken.push_back(std::move(record));
+    }
+    return taken;
   }
 
  private:
@@ -2167,6 +2214,48 @@ class RecordingFuseServer {
   void Record(std::string record) {
     absl::MutexLock lock(mutex_);
     records_.push_back(std::move(record));
+  }
+
+  // Records `what` of the request `header` for TakeChecked, with its uid.
+  void RecordChecked(const fuse_in_header &header, std::string_view what) {
+    absl::MutexLock lock(mutex_);
+    checked_.push_back(absl::StrCat(what, " by ", header.uid));
+  }
+
+  // "SETATTR uid 1000 gid 1000": the owner and group `in` sets, if it does.
+  static std::string SetattrRecord(const fuse_setattr_in &in) {
+    std::string what = "SETATTR";
+    if ((in.valid & FATTR_UID) != 0) absl::StrAppend(&what, " uid ", in.uid);
+    if ((in.valid & FATTR_GID) != 0) absl::StrAppend(&what, " gid ", in.gid);
+    return what;
+  }
+
+  // "IOCTL FS_IOC_SETFLAGS": the two ioctls the tests expect by name, any
+  // other by its number, which a kernel that sends another then shows.
+  static std::string IoctlRecord(uint32_t cmd) {
+    if (cmd == FS_IOC_FSGETXATTR) return "IOCTL FS_IOC_FSGETXATTR";
+    if (cmd == FS_IOC_SETFLAGS) return "IOCTL FS_IOC_SETFLAGS";
+    return absl::StrFormat("IOCTL %#x", cmd);
+  }
+
+  // A GETXATTR: kServedXattrValue for either served name, else ENODATA.
+  void AnswerGetxattr(const fuse_in_header &header,
+                      std::span<const char> body) {
+    auto in = BodyAs<fuse_getxattr_in>(body);
+    std::string_view name =
+        NameAt(body.subspan(std::min(body.size(), sizeof(in))));
+    RecordChecked(header, absl::StrCat("GETXATTR ", name));
+    if (name != kServedTrustedXattr && name != kServedUserXattr) {
+      ReplyError(header, ENODATA);
+      return;
+    }
+    ReplySized(header, in.size, kServedXattrValue);
+  }
+
+  // The NUL-terminated name at the start of `body`.
+  static std::string_view NameAt(std::span<const char> body) {
+    std::string_view name(body.data(), body.size());
+    return name.substr(0, name.find('\0'));
   }
 
   // Serves until the device is gone (ENODEV once the connection is aborted).
@@ -2247,12 +2336,60 @@ class RecordingFuseServer {
         Reply(header, &out, sizeof(out));
         return;
       }
-      case FUSE_GETATTR:
-      case FUSE_SETATTR: {
+      case FUSE_SETATTR:
+        RecordChecked(header, SetattrRecord(BodyAs<fuse_setattr_in>(body)));
+        [[fallthrough]];
+      case FUSE_GETATTR: {
         fuse_attr_out out = {};
         out.attr_valid = kValidSeconds;
         out.attr = AttrOf(header.nodeid);
         Reply(header, &out, sizeof(out));
+        return;
+      }
+      case FUSE_GETXATTR:
+        AnswerGetxattr(header, body);
+        return;
+      case FUSE_LISTXATTR: {
+        auto in = BodyAs<fuse_getxattr_in>(body);
+        RecordChecked(header, "LISTXATTR");
+        ReplySized(header, in.size, kServedXattrs);
+        return;
+      }
+      case FUSE_SETXATTR:
+        // Without FUSE_SETXATTR_EXT, which the INIT reply does not grant,
+        // the name follows the old, shorter fuse_setxattr_in
+        // (fs/fuse/xattr.c:fuse_setxattr).
+        RecordChecked(
+            header,
+            absl::StrCat("SETXATTR ",
+                         NameAt(body.subspan(std::min<size_t>(
+                             body.size(), FUSE_COMPAT_SETXATTR_IN_SIZE)))));
+        Reply(header, nullptr, 0);
+        return;
+      case FUSE_REMOVEXATTR:
+        RecordChecked(header, absl::StrCat("REMOVEXATTR ", NameAt(body)));
+        Reply(header, nullptr, 0);
+        return;
+      case FUSE_MKNOD: {
+        auto in = BodyAs<fuse_mknod_in>(body);
+        RecordChecked(header,
+                      absl::StrFormat("MKNOD %s %u:%u",
+                                      NameAt(body.subspan(std::min(
+                                          body.size(), sizeof(fuse_mknod_in)))),
+                                      major(in.rdev), minor(in.rdev)));
+        ReplyError(header, kMknodAnswer);
+        return;
+      }
+      case FUSE_IOCTL: {
+        auto in = BodyAs<fuse_ioctl_in>(body);
+        RecordChecked(header, IoctlRecord(in.cmd));
+        // Success, with out_size zero bytes for what the caller reads (no
+        // attribute set, for FS_IOC_FSGETXATTR):
+        // fs/fuse/ioctl.c:fuse_priv_ioctl takes a reply of exactly that size.
+        fuse_ioctl_out out = {};
+        std::string bytes(reinterpret_cast<const char *>(&out), sizeof(out));
+        bytes.append(in.out_size, '\0');
+        Reply(header, bytes.data(), bytes.size());
         return;
       }
       case FUSE_OPEN: {
@@ -2309,6 +2446,23 @@ class RecordingFuseServer {
     WriteReply(header, bytes);
   }
 
+  // The reply to a GETXATTR or LISTXATTR whose caller's buffer is `size`
+  // bytes, of `value`: its size if `size` is 0 (the caller asks how much),
+  // ERANGE if it is too small, else `value` (fs/fuse/xattr.c:fuse_getxattr
+  // and fuse_listxattr).
+  void ReplySized(const fuse_in_header &header, uint32_t size,
+                  std::string_view value) {
+    if (size == 0) {
+      fuse_getxattr_out out = {};
+      out.size = static_cast<uint32_t>(value.size());
+      Reply(header, &out, sizeof(out));
+    } else if (size < value.size()) {
+      ReplyError(header, ERANGE);
+    } else {
+      Reply(header, value.data(), value.size());
+    }
+  }
+
   void ReplyError(const fuse_in_header &header, int error) {
     fuse_out_header reply = {};
     reply.len = sizeof(reply);
@@ -2332,6 +2486,7 @@ class RecordingFuseServer {
   const FileDescriptor device_;
   absl::Mutex mutex_;
   std::vector<std::string> records_ ABSL_GUARDED_BY(mutex_);
+  std::vector<std::string> checked_ ABSL_GUARDED_BY(mutex_);
   // Last, so that it starts once the members it uses are made.
   std::thread serving_;
 };
@@ -2399,6 +2554,230 @@ TEST(FuseRequestFactsTest, AReadOrWriteCarriesTheFlagsTheFileHasThen) {
   ASSERT_THAT(syscalls::fcntl(fd, F_SETFL, flags), IsOk());
   EXPECT_THAT(backing::Pwrite(fd, buf.data(), kBytes, 0), IsOkAndHolds(kBytes));
   EXPECT_THAT(server->Take(), ElementsAre("WRITE"));
+}
+
+// ---------------------------------------------------------------------------
+// The capability checks the kernel makes before a FUSE request is sent
+//
+// Which capabilities a request from uid 0 carries to the backing (follow-up
+// F1471) rests on a split by who checks: what the kernel checks on the FUSE
+// side, against the credentials the request is made with (the ones whose
+// fsuid fills its uid: fs/fuse/dev.c:fuse_get_req at v6.18), is
+// checked before the request exists, so dcfs may do it as it does today,
+// with no reading of /proc; what only the backing checks needs the caller's
+// own capabilities. These tests pin the first half on a server of the test's
+// own, mounted with default_permissions as dcfs is: a root without the
+// capability is refused, and the server never sees the request the check
+// guards (it may see what the kernel asks before the check, as each test
+// lists); root with every capability is not, and the server sees the
+// request. At Linux v7.3-rc7:
+// - trusted.* xattrs: fs/xattr.c:xattr_permission asks CAP_SYS_ADMIN for a
+//   set, get or remove (EPERM for a change, ENODATA for a get); a listing is
+//   not filtered (fs/xattr.c:vfs_listxattr, fs/fuse/xattr.c:fuse_listxattr),
+//   so the server's list reaches a caller without the capability whole.
+// - chown: fs/attr.c:setattr_prepare (chown_ok), which
+//   fs/fuse/dir.c:fuse_do_setattr calls before it sends SETATTR, asks
+//   CAP_CHOWN for a change of owner, with default_permissions only (without
+//   it, ATTR_FORCE skips the check). Before it, fs/attr.c:notify_change asks
+//   whether the file carries a capability to remove, as chown_common's
+//   ATTR_KILL_PRIV has it (security/commoncap.c:cap_inode_need_killpriv:
+//   a GETXATTR of security.capability), whoever calls.
+// - mknod: fs/namei.c:vfs_mknod asks CAP_MKNOD for a character or block
+//   device, but not for the 0:0 character device, the whiteout.
+// - immutable flag: fs/file_attr.c:vfs_fileattr_set reads the attributes
+//   it holds as they are (its old_ma, zeroed, so without flags_valid: a
+//   FUSE_IOCTL FS_IOC_FSGETXATTR, fs/fuse/ioctl.c:fuse_fileattr_get), then
+//   fileattr_set_prepare asks CAP_LINUX_IMMUTABLE for a change of
+//   FS_IMMUTABLE_FL before fuse_fileattr_set sends FS_IOC_SETFLAGS.
+// ---------------------------------------------------------------------------
+
+// The server's mount options for these tests: dcfs always mounts with
+// default_permissions (dcfs/mount_dcfs.cc, dcfs/mount_options.cc).
+constexpr std::string_view kAsDcfsMounts = ",default_permissions";
+
+TEST(FuseCheckedCapabilityFactsTest, TrustedXattrsWithoutCapSysAdminStayLocal) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RecordingFuseServer> server,
+                       RecordingFuseServer::Mount(
+                           Path(TestTmp(), "checked_trusted"), kAsDcfsMounts));
+  std::string file = server->File();
+  constexpr uint8_t kValue[] = {'v'};
+  auto set = [&] {
+    return backing::Setxattr(file, kServedTrustedXattr, kValue, 0);
+  };
+  auto get = [&]() -> absl::Status {
+    std::array<char, kXattrBuffer> value = {};
+    return backing::Getxattr(file, kServedTrustedXattr, value.data(),
+                             value.size())
+        .status();
+  };
+  auto remove = [&] { return backing::Removexattr(file, kServedTrustedXattr); };
+  EXPECT_EQ(ResultWithout(CAP_SYS_ADMIN, set), "EPERM");
+  EXPECT_EQ(ResultWithout(CAP_SYS_ADMIN, get), "ENODATA");
+  EXPECT_EQ(ResultWithout(CAP_SYS_ADMIN, remove), "EPERM");
+  EXPECT_THAT(server->TakeChecked("trusted.k"), IsEmpty());
+
+  EXPECT_EQ(ResultAs(set, std::nullopt), "ok");
+  EXPECT_EQ(ResultAs(get, std::nullopt), "ok");
+  EXPECT_EQ(ResultAs(remove, std::nullopt), "ok");
+  EXPECT_THAT(server->TakeChecked("trusted.k"),
+              ElementsAre("SETXATTR trusted.k by 0", "GETXATTR trusted.k by 0",
+                          "REMOVEXATTR trusted.k by 0"));
+}
+
+TEST(FuseCheckedCapabilityFactsTest, AListingReachesTheServerAndIsNotFiltered) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RecordingFuseServer> server,
+                       RecordingFuseServer::Mount(
+                           Path(TestTmp(), "checked_list"), kAsDcfsMounts));
+  std::string file = server->File();
+  absl::StatusOr<std::string> listed =
+      InChild([&]() -> absl::StatusOr<std::string> {
+        RETURN_IF_ERROR(DropMyCapability(CAP_SYS_ADMIN));
+        std::array<char, kXattrBuffer> list = {};
+        ASSIGN_OR_RETURN(size_t n,
+                         backing::Listxattr(file, list.data(), list.size()));
+        return absl::StrJoin(absl::StrSplit(std::string_view(list.data(), n),
+                                            '\0', absl::SkipEmpty()),
+                             " ");
+      });
+  EXPECT_THAT(listed, IsOkAndHolds("trusted.k user.k"));
+  EXPECT_THAT(server->TakeChecked("LISTXATTR"), ElementsAre("LISTXATTR by 0"));
+}
+
+TEST(FuseCheckedCapabilityFactsTest, AChownWithoutCapChownStaysLocal) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RecordingFuseServer> server,
+                       RecordingFuseServer::Mount(
+                           Path(TestTmp(), "checked_chown"), kAsDcfsMounts));
+  std::string file = server->File();
+  // The served file is root's (RecordingFuseServer::AttrOf).
+  auto give_to_alice = [&] {
+    return backing::Fchownat(DirFd::Cwd(), file, kAliceUid,
+                             static_cast<gid_t>(-1), 0);
+  };
+  // Every checked record (an empty part matches all): the killpriv probe,
+  // then, for root alone, the SETATTR.
+  constexpr std::string_view kKillprivProbe =
+      "GETXATTR security.capability by 0";
+  EXPECT_EQ(ResultWithout(CAP_CHOWN, give_to_alice), "EPERM");
+  EXPECT_THAT(server->TakeChecked(""), ElementsAre(kKillprivProbe));
+
+  EXPECT_EQ(ResultAs(give_to_alice, std::nullopt), "ok");
+  EXPECT_THAT(server->TakeChecked(""),
+              ElementsAre(kKillprivProbe,
+                          absl::StrCat("SETATTR uid ", kAliceUid, " by 0")));
+}
+
+TEST(FuseCheckedCapabilityFactsTest, ADeviceWithoutCapMknodStaysLocal) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<RecordingFuseServer> server,
+                       RecordingFuseServer::Mount(
+                           Path(TestTmp(), "checked_mknod"), kAsDcfsMounts));
+  auto make = [&](std::string_view name, dev_t dev) {
+    return [&server, name, dev] {
+      return backing::Mknodat(DirFd::Cwd(), server->InRoot(name),
+                              S_IFCHR | S_IRUSR | S_IWUSR, dev);
+    };
+  };
+  // 1:3 is /dev/null's number (Documentation/admin-guide/devices.txt).
+  EXPECT_EQ(ResultWithout(CAP_MKNOD, make("null", makedev(1, 3))), "EPERM");
+  EXPECT_EQ(ResultWithout(CAP_MKNOD, make("whiteout", makedev(0, 0))),
+            ErrnoToErrorName(kMknodAnswer));
+  EXPECT_THAT(server->TakeChecked("MKNOD"),
+              ElementsAre("MKNOD whiteout 0:0 by 0"));
+
+  EXPECT_EQ(ResultAs(make("root_null", makedev(1, 3)), std::nullopt),
+            ErrnoToErrorName(kMknodAnswer));
+  EXPECT_THAT(server->TakeChecked("MKNOD"),
+              ElementsAre("MKNOD root_null 1:3 by 0"));
+}
+
+TEST(FuseCheckedCapabilityFactsTest,
+     TheImmutableFlagWithoutCapLinuxImmutableStaysLocal) {
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<RecordingFuseServer> server,
+      RecordingFuseServer::Mount(Path(TestTmp(), "checked_immutable"),
+                                 kAsDcfsMounts));
+  std::string file = server->File();
+  auto set_immutable = [&]() -> absl::Status {
+    ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(file, O_RDONLY));
+    int flags = FS_IMMUTABLE_FL;
+    return backing::Ioctl(fd, FS_IOC_SETFLAGS, &flags).status();
+  };
+  EXPECT_EQ(ResultWithout(CAP_LINUX_IMMUTABLE, set_immutable), "EPERM");
+  EXPECT_THAT(server->TakeChecked("IOCTL"),
+              ElementsAre("IOCTL FS_IOC_FSGETXATTR by 0"));
+
+  EXPECT_EQ(ResultAs(set_immutable, std::nullopt), "ok");
+  EXPECT_THAT(server->TakeChecked("IOCTL"),
+              ElementsAre("IOCTL FS_IOC_FSGETXATTR by 0",
+                          "IOCTL FS_IOC_SETFLAGS by 0"));
+}
+
+// ---------------------------------------------------------------------------
+// What /proc shows of the thread a request comes from
+//
+// FUSE gives a request the id of the thread it is made in
+// (fs/fuse/dev.c:fuse_get_req at v6.18), and /proc shows that
+// thread's own credentials, not the ones it acts with (fs/proc/array.c:
+// task_state reads the real_cred). For a kernel thread, which acts for
+// others with credentials of theirs, /proc shows root's full set, so the
+// coming design (F1471) gives a request from one the daemon's capabilities
+// instead of reading them: it tells such a thread by the flags field of its
+// stat file (fs/proc/array.c:do_task_stat prints task->flags) and by the
+// Kthread line of its status file (task_state, from Linux 6.4).
+// ---------------------------------------------------------------------------
+
+// From include/linux/sched.h (v6.18 and v7.3-rc7), which no uapi header
+// exports.
+constexpr uint64_t kPfKthread = 0x00200000;
+constexpr uint64_t kPfIoWorker = 0x00000010;
+
+// "<comm> PF_KTHREAD PF_IO_WORKER Kthread:<n>" for thread `tid` of process
+// `pid`: its name, those of the two flags its stat file's field 9 has, and
+// its status file's Kthread line, or the error that stopped the reading.
+std::string ThreadMarks(pid_t pid, pid_t tid) {
+  std::string dir = absl::StrCat("/proc/", pid, "/task/", tid);
+  absl::StatusOr<std::string> stat = ReadProcFile(Path(dir, "stat"));
+  if (!stat.ok()) return Result(stat.status());
+  // The name is in parentheses and may hold anything, ") " included, so
+  // the fields are counted from the last ')' (proc_pid_stat(5)): the state
+  // is field 3, the flags field 9.
+  size_t open = stat->find('(');
+  size_t close = stat->rfind(')');
+  if (open == std::string::npos || close == std::string::npos) return *stat;
+  std::vector<std::string_view> fields = absl::StrSplit(
+      std::string_view(*stat).substr(close + 1), ' ', absl::SkipEmpty());
+  constexpr size_t kFlagsAfterName = 9 - 3;
+  uint64_t flags = 0;
+  if (fields.size() <= kFlagsAfterName ||
+      !absl::SimpleAtoi(fields[kFlagsAfterName], &flags)) {
+    return *stat;
+  }
+  std::string marks = stat->substr(open + 1, close - open - 1);
+  if ((flags & kPfKthread) != 0) absl::StrAppend(&marks, " PF_KTHREAD");
+  if ((flags & kPfIoWorker) != 0) absl::StrAppend(&marks, " PF_IO_WORKER");
+  absl::StatusOr<std::string> status = ReadProcFile(Path(dir, "status"));
+  if (!status.ok()) return Result(status.status());
+  for (std::string_view line : absl::StrSplit(*status, '\n')) {
+    if (absl::ConsumePrefix(&line, "Kthread:")) {
+      absl::StrAppend(&marks, " Kthread:", absl::StripAsciiWhitespace(line));
+    }
+  }
+  return marks;
+}
+
+TEST(ProcFactsTest, AKernelThreadIsMarkedAndAUserThreadIsNot) {
+  // kthreadd is pid 2, the second thread init/main.c:rest_init starts (the
+  // guest runs its tests in the first pid namespace).
+  constexpr pid_t kKthreadd = 2;
+  EXPECT_EQ(ThreadMarks(kKthreadd, kKthreadd), "kthreadd PF_KTHREAD Kthread:1");
+  // A thread of this process, as a request's caller is: its name is the
+  // process's, which it inherited.
+  ASSERT_OK_AND_ASSIGN(std::string name, ReadProcFile("/proc/self/comm"));
+  pid_t me = syscalls::getpid();
+  std::string mine = std::async(std::launch::async, [me] {
+                       return ThreadMarks(me, syscalls::gettid());
+                     }).get();
+  EXPECT_EQ(mine, absl::StrCat(absl::StripTrailingAsciiWhitespace(name),
+                               " Kthread:0"));
 }
 
 // The mount, and the check that the guest never ran short of memory: the
