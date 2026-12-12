@@ -1651,12 +1651,20 @@ recovery protocol, concurrency, and the test strategy.
   which on btrfs and xfs shares the extents as a reflink would:
   `cp --reflink=auto` (coreutils' default) gets that. Of the other
   ioctls only `FS_IOC_GETFLAGS`/`FS_IOC_SETFLAGS` and
-  `FS_IOC_FSGETXATTR`/`FS_IOC_FSSETXATTR` (`chattr`, `lsattr`) and
-  `FS_IOC_GETVERSION` reach the backing file (but `chattr +F`, which
+  `FS_IOC_FSGETXATTR`/`FS_IOC_FSSETXATTR` (`chattr`, `lsattr`),
+  `FS_IOC_GETVERSION`, `FITRIM` (`fstrim`) and `FS_IOC_GETFSLABEL`/
+  `FS_IOC_SETFSLABEL` (`xfs_io -c label`, `btrfs filesystem label` on the
+  mount) reach the backing filesystem (but `chattr +F`, which
   would make a directory case-insensitive, fails with `EOPNOTSUPP`); any
-  other fails with `ENOTTY`. A set goes to the backing file as the caller,
-  with the caller's capabilities, so the backing filesystem's own checks
-  answer as natively (`chattr +j` on ext4 needs `CAP_SYS_RESOURCE`).
+  other fails with `ENOTTY`. A set, a trim and a label go to the backing
+  as the caller, with the caller's capabilities, so the backing
+  filesystem's own checks answer as natively (`chattr +j` on ext4 needs
+  `CAP_SYS_RESOURCE`, `fstrim` and a label set `CAP_SYS_ADMIN`; a
+  read-only backing refuses a label set with `EROFS`, but a dcfs mount
+  started or remounted `dcfs.ro`, or bound read-only, does not), and a
+  label read through dcfs fills the
+  caller's whole buffer (the rest with zeros) where the backing writes
+  only its own label size.
   The kernel keeps its cached attributes of a FUSE file after a
   successful `FS_IOC_SETFLAGS` or `FS_IOC_FSSETXATTR`, so dcfs drops them
   before it replies: a `stat` right after `chattr` shows the new ctime,

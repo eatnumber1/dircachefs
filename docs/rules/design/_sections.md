@@ -1502,7 +1502,7 @@ Step 23.4.
   with the casefold feature it would make a directory case-insensitive,
   which dcfs's cache of byte names cannot follow (Phase 16 refuses such
   directories); `FSSETXATTR` has no casefold bit. Everything else, and
-  anything from a 32-bit caller, is `ENOTTY`. After a successful set,
+  anything else from a 32-bit caller, is `ENOTTY`. After a successful set,
   neither `fuse_fileattr_set` (`fs/fuse/ioctl.c`) nor `vfs_fileattr_set`
   drops the FUSE inode's cached attributes, so `stat` would serve the
   ctime of the `GETATTR` before the `chattr`, and on xfs the setuid and
@@ -1528,6 +1528,62 @@ Step 23.4.
   `FileAttributeIoctlsGoAsNatively` (`caller_capabilities_test`: mode and
   ctime by `stat` right after the set) and `copy_test`'s
   `immutable-ctime` show it. dcfs requests `FUSE_CAP_IOCTL_DIR` for directories.
+- **Discard and the label** (russ, 2026-12-11: "yes I want them. Behave like
+  the backing."): `FITRIM`, `FS_IOC_GETFSLABEL` and `FS_IOC_SETFSLABEL` are
+  forwarded too, on the same descriptor, as the caller
+  (`backing::FilesystemIoctlFd`), so that the backing filesystem's own
+  checks decide: `CAP_SYS_ADMIN` for a trim and a label set, write access to
+  the backing's mount for a set (`EROFS` on a read-only one), its limits on
+  the range and the label's length (`EINVAL`), and a disk without discard
+  support (`EOPNOTSUPP`) (`fs/ext4/ioctl.c`,
+  `fs/xfs/xfs_discard.c:xfs_ioc_trim`, `fs/xfs/xfs_ioctl.c`,
+  `fs/btrfs/ioctl.c`; Linux v6.12 and v7.3-rc7;
+  `kernel_facts_trim_label_test` pins each filesystem's answers,
+  `trim_label_test` that dcfs gives them). `CAP_SYS_ADMIN` is their one
+  check and the kernel makes none for a FUSE ioctl, so they carry the
+  capabilities `/proc` shows for the caller whatever its uid
+  (`FuseRequest::CallerWithItsCapabilities`), root's included, where other
+  calls as root keep the daemon's: a root that dropped `CAP_SYS_ADMIN` (a
+  container's) is refused as natively (`caller_capabilities_test`,
+  `ARootWithoutCapSysAdminIsRefusedATrimAsNatively`). A failure comes back
+  with the bytes the filesystem wrote into the caller's input, as natively
+  (a btrfs trim that fails partway writes its range back;
+  `fs/fuse/ioctl.c:fuse_do_ioctl` copies a reply's bytes out and then
+  returns its result); a failure that left the input as it came, an early
+  refusal, and a failed get come back with none
+  (`ABackingFailureComesBackWithItsBuffer`). The kernel frames them for a
+  FUSE server from their `_IOC` encoding (`fs/fuse/ioctl.c:fuse_do_ioctl`):
+  `FITRIM`'s `struct fstrim_range` goes in and comes back, the label's
+  `char[FSLABEL_MAX]` comes back from a get and goes in with a set. `fstrim`
+  and `xfs_io` open the mount point, so they arrive on the root directory.
+  They address the backing filesystem, not the object: no object's
+  attributes change and nothing dcfs records does, so there is no mutation,
+  refresh or drop (`formal/README.md`, "What is modelled, and what is not");
+  a trim discards the backing's free space, never that of dcfs's cache
+  filesystem. Their arguments are the same for a 32-bit caller, whose are
+  forwarded. Three differences remain, each FUSE's, and a limit of dcfs's. A
+  get copies out only the filesystem's own label size (ext4 17 bytes, xfs
+  13, btrfs the label without its NUL), leaving the rest of the caller's
+  buffer as it was; through FUSE the whole `FSLABEL_MAX` comes back, the
+  rest zeros (dcfs zeroes its buffer). A trim runs on dcfs's one thread
+  until it is done: a fatal signal to the caller, which stops a native trim
+  between groups (`ext4_trim_interrupted`, `xfs_trim_should_stop`), does not
+  reach the daemon's thread, and other requests wait for it (row
+  F1485). And a read-only view does not refuse a label set: the
+  kernel makes no write check for a FUSE ioctl, and dcfs refuses nothing for
+  it, so a mount started `dcfs.ro`, one remounted read-only and a
+  `mount --bind -o ro` of it all let the set through to a writable backing,
+  where natively each gives `EROFS` (`trim_label_test`,
+  `AMountStartedReadOnlyDoesNotRefuseALabelSet`,
+  `AMountRemountedReadOnlyDoesNotRefuseALabelSet`,
+  `AReadOnlyBindOfTheMountDoesNotRefuseALabelSet`); a read-only backing
+  refuses it itself. Row F1474 is to decide the read-only state at
+  request time from the daemon's own mountinfo entry. dcfs's own limit: a
+  caller outside dcfs's pid namespace comes with pid 0, for which `/proc`
+  vouches for nothing, so a root there trims and sets the label with no
+  capability and gets the backing's `EPERM`, where natively a root holding
+  `CAP_SYS_ADMIN` in the init user namespace succeeds
+  (`ARootOutsideDcfsPidNamespaceTrimsWithoutCapSysAdmin`).
 - **Writable opens and the flags.** The backing filesystem decides at open
   time whether a file may be written (immutable, append-only, a read-only
   filesystem), and the kernel's check on the FUSE side does not see those

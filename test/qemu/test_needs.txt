@@ -434,6 +434,8 @@
 //test/qemu:sync_point_cost_test | kprobes | opens a kprobe: test/qemu/guest/sync_point_cost_test.cc reads a kprobe
 //test/qemu:sync_point_cost_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:sync_point_cost_test | module_xfs | the modules bundle has xfs
+//test/qemu:trim_label_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:trim_label_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:write_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:write_test_ext4 | held_budgets | has lines in test/qemu/guest/io_budgets.txt
 //test/qemu:write_test_xfs | module_xfs | the modules bundle has xfs

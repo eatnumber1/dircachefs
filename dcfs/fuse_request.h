@@ -89,6 +89,13 @@ class FuseRequest {
   // request; must be called before a Reply*.
   absl::StatusOr<Credentials> Caller() const;
 
+  // Caller, with root's capabilities read from /proc too, as any other
+  // caller's are (Caller asks for none of root's: its calls keep the
+  // daemon's), for backing::FilesystemIoctlFd, whose one check is the
+  // caller's capability. Where /proc cannot vouch, none. Does not consume
+  // the request; must be called before a Reply*.
+  absl::StatusOr<Credentials> CallerWithItsCapabilities() const;
+
   // Whether the caller holds CAP_FSETID, as far as /proc can vouch for it:
   // its status file shows the capability for the request's uid, and its
   // user namespace is dcfs's (SharesMyUserNamespace, which needs ptrace
@@ -125,7 +132,9 @@ class FuseRequest {
   absl::Status ReplyCreate(const fuse_entry_param &entry,
                            const fuse_file_info &fi);
   absl::Status ReplyWrite(size_t count);
-  // An ioctl's result: `result` (0) and its output buffer.
+  // An ioctl's result and its output buffer: `result` 0, or a negative
+  // errno, which the kernel returns to the caller after copying the buffer
+  // out (fs/fuse/ioctl.c:fuse_do_ioctl) and which errno_sent reports.
   absl::Status ReplyIoctl(int result, std::string_view buf);
 
   // Wraps fuse_passthrough_close(), undoing a registration
@@ -149,7 +158,8 @@ class FuseRequest {
   absl::Status ReplyErrno(int errnum);
 
   // The errno of the reply sent so far: what ReplyErrno (or ReplyFailure)
-  // sent, 0 if none was (a successful reply, or none yet: see replied()).
+  // sent, or ReplyIoctl's negative result; 0 if none was (a successful
+  // reply, or none yet: see replied()).
   int errno_sent() const { return errno_sent_; }
   // Whether a Reply* method has been called.
   bool replied() const { return !req_.has_value(); }
@@ -188,6 +198,10 @@ class FuseRequest {
   // CallerHasCapFsetid answer from one read of one task, with no window
   // between two reads in which its tid could name another.
   const absl::StatusOr<ProcCredentials> &CallerProcCredentials(pid_t pid) const;
+
+  // Caller and CallerWithItsCapabilities: `root_too` reads root's
+  // capabilities as well.
+  absl::StatusOr<Credentials> CallerShowing(bool root_too) const;
 
   std::optional<fuse_req_t> req_;
   int errno_sent_ = 0;

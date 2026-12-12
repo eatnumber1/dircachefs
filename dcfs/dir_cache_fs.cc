@@ -3358,20 +3358,59 @@ absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, fuse_ino_t ino_in,
 
 namespace {
 
-// The ioctls Ioctl forwards, and whether each changes the object.
-// FS_IOC_GETFLAGS/SETFLAGS take an int (FUSE's fileattr ioctls send 4
-// bytes; the _IOC size says long), FS_IOC_FSGETXATTR/FSSETXATTR a struct
-// fsxattr, FS_IOC_GETVERSION returns an int (the _IOC size says long).
+// What a forwarded ioctl is to the object it is sent on, and to dcfs.
+enum class IoctlEffect {
+  // Reads the object (its flags, its generation): forwarded as root.
+  kReadsObject,
+  // Changes the object's flags and its ctime: a mutation of its attributes,
+  // made as the caller.
+  kChangesObject,
+  // Addresses the backing filesystem, not the object (FITRIM discards its
+  // free space; the label is its superblock's): no object changes and
+  // nothing dcfs records does (formal/README.md, "What is modelled, and
+  // what is not"), so no mutation, no refresh and no drop. Made as the
+  // caller, so that the backing filesystem's own check of CAP_SYS_ADMIN
+  // decides as natively.
+  kAddressesFilesystem,
+};
+
+// The ioctls Ioctl forwards (FITRIM and the label: russ, 2026-12-11,
+// "Behave like the backing"). Their arguments are plain buffers, framed by
+// the kernel from their _IOC direction and size (fs/fuse/ioctl.c:
+// fuse_do_ioctl; Linux v6.12 and v7.3-rc7; docs/design.md, "Ioctls" and
+// "Discard and the label", has each one's). `same_in_compat`: the layout is
+// the same for a 32-bit caller (three __u64, a char array), so its ioctl is
+// forwarded as it is.
 struct ForwardedIoctl {
   unsigned int cmd;
-  bool changes;
+  IoctlEffect effect;
+  bool same_in_compat;
 };
 constexpr ForwardedIoctl kForwardedIoctls[] = {
-    {.cmd = FS_IOC_GETFLAGS, .changes = false},
-    {.cmd = FS_IOC_SETFLAGS, .changes = true},
-    {.cmd = FS_IOC_FSGETXATTR, .changes = false},
-    {.cmd = FS_IOC_FSSETXATTR, .changes = true},
-    {.cmd = FS_IOC_GETVERSION, .changes = false},
+    {.cmd = FS_IOC_GETFLAGS,
+     .effect = IoctlEffect::kReadsObject,
+     .same_in_compat = false},
+    {.cmd = FS_IOC_SETFLAGS,
+     .effect = IoctlEffect::kChangesObject,
+     .same_in_compat = false},
+    {.cmd = FS_IOC_FSGETXATTR,
+     .effect = IoctlEffect::kReadsObject,
+     .same_in_compat = false},
+    {.cmd = FS_IOC_FSSETXATTR,
+     .effect = IoctlEffect::kChangesObject,
+     .same_in_compat = false},
+    {.cmd = FS_IOC_GETVERSION,
+     .effect = IoctlEffect::kReadsObject,
+     .same_in_compat = false},
+    {.cmd = FITRIM,
+     .effect = IoctlEffect::kAddressesFilesystem,
+     .same_in_compat = true},
+    {.cmd = FS_IOC_GETFSLABEL,
+     .effect = IoctlEffect::kAddressesFilesystem,
+     .same_in_compat = true},
+    {.cmd = FS_IOC_SETFSLABEL,
+     .effect = IoctlEffect::kAddressesFilesystem,
+     .same_in_compat = true},
 };
 
 }  // namespace
@@ -3386,9 +3425,10 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, fuse_ino_t ino,
   for (const ForwardedIoctl &f : kForwardedIoctls) {
     if (f.cmd == cmd) forwarded = &f;
   }
-  // Not forwarded, or from a 32-bit caller (whose argument layout differs:
-  // the kernel only converts the fileattr ones, which arrive native).
-  if (forwarded == nullptr || (flags & FUSE_IOCTL_COMPAT)) {
+  // Not forwarded, or from a 32-bit caller whose argument layout differs
+  // (the kernel only converts the fileattr ones, which arrive native).
+  if (forwarded == nullptr ||
+      ((flags & FUSE_IOCTL_COMPAT) && !forwarded->same_in_compat)) {
     return req.ReplyErrno(ENOTTY);
   }
 
@@ -3396,9 +3436,11 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, fuse_ino_t ino,
   // (a FS_IOC_GETVERSION on a file the caller opened, or the private open
   // FUSE makes for the fileattr ioctls), the removed record's (reopened),
   // or a fresh one by handle, opened as root (open_by_handle_at needs
-  // CAP_DAC_READ_SEARCH) before a set switches to the caller. Read-only is
-  // enough for every command forwarded (the kernel checked the caller's
-  // right to change the flags, fileattr_set_prepare, before sending a set).
+  // CAP_DAC_READ_SEARCH) before a set switches to the caller; never a path
+  // (docs/rules/design/fds-never-paths.md). Read-only is enough for every
+  // command forwarded: the kernel checked a fileattr set's rights before
+  // sending it (fileattr_set_prepare), and a label set's write access is to
+  // the mount (mnt_want_write_file), not the descriptor.
   std::optional<FileDescriptor> opened;
   absl::optional_ref<const FileDescriptor> shared = OpenFdOf(id);
   if (!shared.has_value()) {
@@ -3415,10 +3457,35 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, fuse_ino_t ino,
   }
   const FileDescriptor &fd = shared.has_value() ? *shared : *opened;
 
-  if (!forwarded->changes) {
+  if (forwarded->effect == IoctlEffect::kReadsObject) {
     BackingCall("IoctlFd");
     ASSIGN_OR_RETURN(std::string out, backing::IoctlFd(fd, cmd, in, out_size));
     return req.ReplyIoctl(0, out);
+  }
+  if (forwarded->effect == IoctlEffect::kAddressesFilesystem) {
+    // As the caller, with the capabilities /proc shows for it, root's
+    // included (backing::FilesystemIoctlFd), so that the backing's own
+    // checks answer as natively: CAP_SYS_ADMIN, the mount's write access for
+    // a label set, its limits on the range and the label's length.
+    ASSIGN_OR_RETURN(Credentials caller, req.CallerWithItsCapabilities());
+    BackingCall("IoctlFd");
+    ASSIGN_OR_RETURN(backing::IoctlAnswer answer,
+                     backing::FilesystemIoctlFd(caller, fd, cmd, in, out_size));
+    // A failure's errno with the buffer as the filesystem left it, where it
+    // wrote into the caller's own input (btrfs writes FITRIM's range back
+    // after a failed trim; fs/fuse/ioctl.c:fuse_do_ioctl copies a reply's
+    // bytes out before it returns its result). Unchanged, or output-only, it
+    // goes back empty: natively an early refusal copies nothing out, and
+    // dcfs's zeros would overwrite the caller's buffer.
+    if (answer.result != 0 &&
+        (in.size() < out_size || answer.out == in.substr(0, out_size))) {
+      answer.out.clear();
+    }
+    RETURN_IF_ERROR(req.ReplyIoctl(answer.result, answer.out));
+    // Replied already: the failure is returned for the request's log and its
+    // end (fuse_ops.cc's Serve), not to be sent again.
+    if (answer.result != 0) return ErrnoToStatus(-answer.result, "ioctl");
+    return absl::OkStatus();
   }
   // Step 23.7 (review M1): chattr +F (FS_CASEFOLD_FL) makes an empty
   // directory case-insensitive on an ext4 with the casefold feature, and

@@ -1881,6 +1881,49 @@ cc_library(
     ],
 ) for fstype in ["ext4", "xfs", "btrfs"]]
 
+# FITRIM (fstrim) and the label ioctls through dcfs answer as on the backing
+# filesystem (guest/trim_label_test.cc; russ, 2026-12-11: "Behave like the
+# backing"), on each backing file system.
+[qemu_cc_test(
+    name = "trim_label_test_" + fstype,
+    size = "small" if fstype == "ext4" else "medium",
+    srcs = ["guest/trim_label_test.cc"],
+    dcfs = True,
+    # vdc: the disk whose discard support the test takes away, for the rest
+    # of the boot (guest/trim_label_probes.h: TakeDiscardAway).
+    disks = [
+        ("vdb", fstype, "320M"),
+        ("vdc", fstype, "320M"),
+    ],
+    deps = [
+        ":backing_probes",
+        ":guest",
+        ":trim_label_probes",
+        "//dcfs:backing_syscalls",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/cleanup",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in ["ext4", "xfs", "btrfs"]]
+
+test_suite(
+    name = "trim_label_test",
+    tests = [
+        ":trim_label_test_btrfs",
+        ":trim_label_test_ext4",
+        ":trim_label_test_xfs",
+    ],
+)
+
 # What a process can wait on for a btrfs commit
 # (guest/kernel_facts_btrfs_commit_test.cc), on a btrfs of its own with no
 # dcfs mounted on it, whose syncfs would commit. Part of the weekly kernel
@@ -4099,6 +4142,7 @@ qemu_cc_test(
         ("sdc", "btrfs", "320M"),
     ],
     deps = [
+        ":trim_label_probes",
         ":guest",
         "//dcfs:status",
         "//dcfs:syscalls",

@@ -157,7 +157,7 @@ expect_eq getversion "$("$TESTUTIL" getversion /src/plain 2>&1)" \
 	"$("$TESTUTIL" getversion "$MNT/plain" 2>&1)"
 expect_eq getflags-dir "$("$TESTUTIL" getflags /src/dir 2>&1)" \
 	"$("$TESTUTIL" getflags "$MNT/dir" 2>&1)"
-expect_eq ioctl-unknown-enotty "ioctl getfslabel=ENOTTY" \
+expect_eq ioctl-unknown-enotty "ioctl get_encryption_policy=ENOTTY" \
 	"$("$TESTUTIL" ioctl-unknown "$MNT/plain" 2>&1)"
 
 # chattr +i through dcfs: the backing file is immutable, dcfs refuses to

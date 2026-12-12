@@ -57,6 +57,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/trim_label_probes.h"
 
 namespace dcfs {
 namespace {
@@ -1779,6 +1780,60 @@ std::string AsRootWithoutBothWays(
                    ", backing ", state(Path(dirs.src, name)));
   std::cout << "MEASURE " << name << ": " << result << "\n";
   return result;
+}
+
+// FITRIM and a label set make one check, capable(CAP_SYS_ADMIN)
+// (fs/ext4/ioctl.c:__ext4_ioctl and ext4_ioctl_setlabel (Linux v7.3-rc7)),
+// and the kernel makes none for a FUSE ioctl (fs/fuse/ioctl.c:fuse_do_ioctl),
+// so dcfs makes them with the capabilities /proc shows for the caller, root
+// included (backing::FilesystemIoctlFd): a root that dropped CAP_SYS_ADMIN is
+// refused through dcfs as natively, and the label stays.
+std::string LabelOfFile(std::string_view path) {
+  absl::StatusOr<FileDescriptor> fd =
+      backing::Openat(DirFd::Cwd(), path, O_RDONLY | O_CLOEXEC);
+  if (!fd.ok()) return Outcome(fd.status());
+  absl::StatusOr<std::string> buffer = GetFsLabelBuffer(*fd, '\0');
+  if (!buffer.ok()) return Outcome(buffer.status());
+  return absl::StrCat("label=", LabelOf(*buffer));
+}
+
+TEST(CallerCapabilitiesTest, ARootWithoutCapSysAdminIsRefusedATrimAsNatively) {
+  EXPECT_EQ(
+      AsRootWithoutBothWays(
+          "trim_without_sys_admin", CAP_SYS_ADMIN,
+          {.uid = 0, .gid = 0, .mode = kOwnerWrites},
+          [](std::string_view base) -> absl::StatusOr<std::string> {
+            ASSIGN_OR_RETURN(
+                FileDescriptor fd,
+                backing::Openat(DirFd::Cwd(), base, O_RDONLY | O_CLOEXEC));
+            RETURN_IF_ERROR(Fitrim(fd, kWholeRange).status());
+            return "trimmed";
+          },
+          LabelOfFile,
+          {.native = Native(), .mounted = std::string(kMnt), .src = Src()}),
+      absl::StrCat("native ", HoldsAllBut(CAP_SYS_ADMIN),
+                   "EPERM label=, through dcfs ", HoldsAllBut(CAP_SYS_ADMIN),
+                   "EPERM label=, backing label="));
+}
+
+TEST(CallerCapabilitiesTest,
+     ARootWithoutCapSysAdminIsRefusedALabelSetAsNatively) {
+  EXPECT_EQ(
+      AsRootWithoutBothWays(
+          "label_without_sys_admin", CAP_SYS_ADMIN,
+          {.uid = 0, .gid = 0, .mode = kOwnerWrites},
+          [](std::string_view base) -> absl::StatusOr<std::string> {
+            ASSIGN_OR_RETURN(
+                FileDescriptor fd,
+                backing::Openat(DirFd::Cwd(), base, O_RDONLY | O_CLOEXEC));
+            RETURN_IF_ERROR(SetFsLabel(fd, "dropped"));
+            return "set";
+          },
+          LabelOfFile,
+          {.native = Native(), .mounted = std::string(kMnt), .src = Src()}),
+      absl::StrCat("native ", HoldsAllBut(CAP_SYS_ADMIN),
+                   "EPERM label=, through dcfs ", HoldsAllBut(CAP_SYS_ADMIN),
+                   "EPERM label=, backing label="));
 }
 
 // Known gap (F1471, above): ext4's journal-data flag needs CAP_SYS_RESOURCE

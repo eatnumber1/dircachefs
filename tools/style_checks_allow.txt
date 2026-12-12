@@ -50,7 +50,6 @@ dcfs/backing.cc|FillHeldAttrs|const_local_value|3
 dcfs/backing.cc|GetXattrOPath|const_local_value|1
 dcfs/backing.cc|InitRoot|readability-avoid-nested-conditional-operator|1
 dcfs/backing.cc|InitRoot|readability-implicit-bool-conversion|2
-dcfs/backing.cc|IoctlFd|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/backing.cc|ListXattrOPath|const_local_value|1
 dcfs/backing.cc|LookupOrPopulate|readability-avoid-nested-conditional-operator|1
 dcfs/backing.cc|LookupOrPopulate|readability-function-cognitive-complexity|1
@@ -303,8 +302,8 @@ dcfs/fuse_ops.cc|LogRequest|const_local_value|2
 dcfs/fuse_ops.cc|Serve|const_local_value|1
 dcfs/fuse_ops_test.cc|TEST|const_local_value|1
 dcfs/fuse_ops_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|6
-dcfs/fuse_request.cc|FuseRequest::Caller|const_local_value|2
 dcfs/fuse_request.cc|FuseRequest::CallerCapFsetid|const_local_value|2
+dcfs/fuse_request.cc|FuseRequest::CallerShowing|const_local_value|2
 dcfs/fuse_request.cc|FuseRequest::FuseRequest|performance-move-const-arg|1
 dcfs/fuse_request.cc|FuseRequest::~FuseRequest|misc-include-cleaner|1
 dcfs/fuse_request_channel_test.cc|<file scope>|misc-include-cleaner|2

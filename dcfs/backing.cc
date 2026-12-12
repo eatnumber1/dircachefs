@@ -14,7 +14,7 @@
 
 #include <fcntl.h>
 #include <linux/capability.h>  // CAP_FSETID
-#include <linux/fs.h>          // FS_IOC_GETVERSION
+#include <linux/fs.h>          // FS_IOC_GETVERSION, FSLABEL_MAX
 #include <linux/limits.h>      // PATH_MAX, XATTR_*
 #include <sys/stat.h>
 #include <sys/statfs.h>
@@ -340,10 +340,17 @@ absl::StatusOr<SavedGroups> SwitchTo(const Credentials &caller) {
   return saved;
 }
 
+// Whose capabilities a root caller's backing call carries: the daemon's
+// (CallerEffective's rule for every call but these), or its own, as /proc
+// shows them in `caller.capabilities` (FuseRequest::CallerWithItsCapabilities),
+// for the calls whose one check is the caller's capability (FITRIM and a
+// label set: FilesystemIoctlFd).
+enum class RootCapabilities { kTheDaemons, kItsOwn };
+
 // The effective set for a backing call as `caller`, from `sets` (the
 // thread's after the switch), plus `required` (unmasked: capset(2) fails
-// with EPERM for one the daemon lacks). Root keeps its own. Any other caller
-// gets exactly its own capabilities, those the daemon's permitted set has:
+// with EPERM for one the daemon lacks). Root keeps its own; any other caller,
+// and root with kItsOwn, gets its own, those the daemon's permitted set has:
 // the filesystem ones the switch took out come back, and the rest it lacks
 // go, CAP_SYS_RESOURCE among them (ext4's reserve, quota hard limits). But
 // CAP_SETFCAP stays: the kernel's own killpriv REMOVEXATTR of
@@ -351,8 +358,8 @@ absl::StatusOr<SavedGroups> SwitchTo(const Credentials &caller) {
 // credentials").
 CapabilitySet CallerEffective(const Credentials &caller,
                               const syscalls::CapabilitySets &sets,
-                              CapabilitySet required) {
-  if (caller.uid == 0) {
+                              CapabilitySet required, RootCapabilities root) {
+  if (caller.uid == 0 && root == RootCapabilities::kTheDaemons) {
     return CapabilitySet::FromKernel(sets.effective.ToKernel() |
                                      required.ToKernel());
   }
@@ -373,7 +380,8 @@ CapabilitySet CallerEffective(const Credentials &caller,
 // capget(2) fails, so does the call, and `op` is not made.
 template <typename Op>
 std::invoke_result_t<Op> AsCallerRaising(const Credentials &caller,
-                                         CapabilitySet required, Op &&op) {
+                                         CapabilitySet required,
+                                         RootCapabilities root, Op &&op) {
   ASSIGN_OR_RETURN(SavedGroups saved, SwitchTo(caller));
   mode_t saved_umask =
       syscalls::umask(caller.umask & (S_IRWXU | S_IRWXG | S_IRWXO));
@@ -386,10 +394,11 @@ std::invoke_result_t<Op> AsCallerRaising(const Credentials &caller,
     }
     RestoreRoot(saved);
   };
-  if (caller.uid != 0 || required.ToKernel() != 0) {
+  if (caller.uid != 0 || root == RootCapabilities::kItsOwn ||
+      required.ToKernel() != 0) {
     ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
     syscalls::CapabilitySets over = sets;
-    over.effective = CallerEffective(caller, sets, required);
+    over.effective = CallerEffective(caller, sets, required, root);
     if (over.effective.ToKernel() != sets.effective.ToKernel()) {
       RETURN_IF_ERROR(syscalls::capset(over));
       if ((sets.effective.ToKernel() & ~over.effective.ToKernel()) != 0) {
@@ -403,7 +412,8 @@ std::invoke_result_t<Op> AsCallerRaising(const Credentials &caller,
 // AsCallerRaising, requiring nothing.
 template <typename Op>
 std::invoke_result_t<Op> AsCaller(const Credentials &caller, Op &&op) {
-  return AsCallerRaising(caller, CapabilitySet(), std::forward<Op>(op));
+  return AsCallerRaising(caller, CapabilitySet(), RootCapabilities::kTheDaemons,
+                         std::forward<Op>(op));
 }
 
 // Puts CAP_FSETID back into the calling thread's effective set, from its
@@ -429,7 +439,8 @@ std::invoke_result_t<Op> AsCallerKeepingCapFsetid(const Credentials &caller,
                                                   Op &&op) {
   CapabilitySet fsetid;
   fsetid.Add(CAP_FSETID);
-  return AsCallerRaising(caller, fsetid, std::forward<Op>(op));
+  return AsCallerRaising(caller, fsetid, RootCapabilities::kTheDaemons,
+                         std::forward<Op>(op));
 }
 
 // Takes CAP_FSETID out of the calling thread's effective set; it stays in
@@ -1482,13 +1493,33 @@ absl::StatusOr<size_t> CopyFileRangeFd(const Credentials &caller,
   });
 }
 
+// The largest argument of a command DirCacheFS::Ioctl forwards: the label's
+// char[FSLABEL_MAX] (struct fstrim_range is 24 bytes, struct fsxattr 28, the
+// flags and the generation an int).
+static_assert(sizeof(struct fstrim_range) <= FSLABEL_MAX);
+static_assert(sizeof(struct fsxattr) <= FSLABEL_MAX);
+
+namespace {
+
+// The buffer an ioctl of the allowlist is made on: large enough for every
+// forwarded command's argument, so the backing filesystem reads and writes
+// within it whatever sizes the request claims; and zeroed, because a
+// filesystem may write less than the output the request asked for (a label
+// get copies ext4's 17 bytes, xfs's 13 and on btrfs the label without its
+// NUL; FS_IOC_GETVERSION an int of the long the kernel sizes it as), and the
+// rest goes back to the caller. `in` first.
+absl::FixedArray<char> IoctlBuffer(std::string_view in, size_t out_size) {
+  absl::FixedArray<char> buf(
+      std::max<size_t>({in.size(), out_size, FSLABEL_MAX}), '\0');
+  absl::c_copy(in, buf.begin());
+  return buf;
+}
+
+}  // namespace
+
 absl::StatusOr<std::string> IoctlFd(const FileDescriptor &fd, unsigned int cmd,
                                     std::string_view in, size_t out_size) {
-  // Large enough for every forwarded command's argument (struct fsxattr is
-  // the largest, 28 bytes); the backing filesystem reads and writes at most
-  // that much, whatever sizes the request claims.
-  absl::FixedArray<char> buf(std::max<size_t>({in.size(), out_size, 64}));
-  absl::c_copy(in, buf.begin());
+  absl::FixedArray<char> buf = IoctlBuffer(in, out_size);
   RETURN_IF_ERROR(Ioctl(fd, static_cast<int>(cmd), buf.data()).status());
   return std::string(buf.data(), out_size);
 }
@@ -1497,6 +1528,24 @@ absl::StatusOr<std::string> IoctlFd(const Credentials &caller,
                                     const FileDescriptor &fd, unsigned int cmd,
                                     std::string_view in, size_t out_size) {
   return AsCaller(caller, [&] { return IoctlFd(fd, cmd, in, out_size); });
+}
+
+absl::StatusOr<IoctlAnswer> FilesystemIoctlFd(const Credentials &caller,
+                                              const FileDescriptor &fd,
+                                              unsigned int cmd,
+                                              std::string_view in,
+                                              size_t out_size) {
+  return AsCallerRaising(
+      caller, CapabilitySet(), RootCapabilities::kItsOwn,
+      [&]() -> absl::StatusOr<IoctlAnswer> {
+        // A refusal at the door is dcfs's, not the backing's answer.
+        RETURN_IF_ERROR(BackingDoor());
+        absl::FixedArray<char> buf = IoctlBuffer(in, out_size);
+        absl::StatusOr<int> done = Ioctl(fd, static_cast<int>(cmd), buf.data());
+        return IoctlAnswer{
+            .result = done.ok() ? 0 : -StatusToErrno(done.status()),
+            .out = std::string(buf.data(), out_size)};
+      });
 }
 
 absl::Status FsyncFd(const FileDescriptor &fd, bool datasync) {

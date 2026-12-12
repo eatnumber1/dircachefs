@@ -178,6 +178,8 @@ absl::Status FuseRequest::ReplyWrite(size_t count) {
 
 absl::Status FuseRequest::ReplyIoctl(int result, std::string_view buf) {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
+  // A negative result is the caller's errno, as ReplyErrno's (errno_sent).
+  if (result < 0) errno_sent_ = -result;
   absl::Status st = ReplyOutcomeToStatus(
       -fuse_reply_ioctl(*req_, result, buf.data(), buf.size()),
       "fuse_reply_ioctl");
@@ -270,6 +272,14 @@ const absl::StatusOr<ProcCredentials> &FuseRequest::CallerProcCredentials(
 }
 
 absl::StatusOr<Credentials> FuseRequest::Caller() const {
+  return CallerShowing(/*root_too=*/false);
+}
+
+absl::StatusOr<Credentials> FuseRequest::CallerWithItsCapabilities() const {
+  return CallerShowing(/*root_too=*/true);
+}
+
+absl::StatusOr<Credentials> FuseRequest::CallerShowing(bool root_too) const {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
   const fuse_ctx *ctx = fuse_req_ctx(*req_);
   Credentials caller{
@@ -286,10 +296,10 @@ absl::StatusOr<Credentials> FuseRequest::Caller() const {
   const absl::StatusOr<ProcCredentials> &proc = CallerProcCredentials(*pid);
   if (proc.ok()) caller.groups = proc->groups;
   // Root's calls keep every capability (backing.cc's AsCaller): it asks for
-  // none, which spares it the lookup of the namespace.
-  absl::StatusOr<CapabilitySet> capabilities =
-      CapabilitiesShown(proc, *pid, caller.uid,
-                        caller.uid == 0 ? CapabilitySet() : kEveryCapability);
+  // none, which spares it the lookup of the namespace, unless `root_too`.
+  absl::StatusOr<CapabilitySet> capabilities = CapabilitiesShown(
+      proc, *pid, caller.uid,
+      caller.uid == 0 && !root_too ? CapabilitySet() : kEveryCapability);
   if (!capabilities.ok()) {
     // Rate limited: one per request while it lasts.
     LOG_EVERY_N_SEC(WARNING, 60)

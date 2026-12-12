@@ -277,8 +277,8 @@
  *       FS_IOC_GETFSUUID: prints the filesystem UUID as "<len> <hex>"
  *       (what dcfs identifies a backing by; step 14.10's NFS facts).
  *   testutil ioctl-unknown <path>
- *       An ioctl dcfs does not forward (FS_IOC_GETFSLABEL on a file):
- *       prints its outcome.
+ *       An ioctl dcfs does not forward (FS_IOC_GET_ENCRYPTION_POLICY on a
+ *       file): prints its outcome.
  *   testutil tmpfile <dir> <name> <empty|proc|excl|none>
  *       open(<dir>, O_TMPFILE|O_RDWR, 0640), writes "tmp", and prints its
  *       nlink, then links it as <dir>/<name>: "empty" with linkat(fd, "",
@@ -351,6 +351,7 @@
 #include <linux/capability.h>
 #include <linux/fiemap.h>
 #include <linux/fs.h>
+#include <linux/fscrypt.h>
 #include <linux/perf_event.h>
 #include <poll.h>
 #include <sched.h>
@@ -1492,7 +1493,7 @@ static void step(const char *name, int ret) {
 }
 
 static int cmd_ioctl_unknown(const char *path) {
-  char label[FSLABEL_MAX];
+  struct fscrypt_policy_v1 policy;
   int fd = open(path, O_RDONLY | O_NONBLOCK);
 
   if (fd == -1) {
@@ -1500,7 +1501,8 @@ static int cmd_ioctl_unknown(const char *path) {
     return 1;
   }
   printf("ioctl");
-  step("getfslabel", ioctl(fd, FS_IOC_GETFSLABEL, label));
+  step("get_encryption_policy",
+       ioctl(fd, FS_IOC_GET_ENCRYPTION_POLICY, &policy));
   printf("\n");
   return 0;
 }

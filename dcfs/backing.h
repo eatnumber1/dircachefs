@@ -232,11 +232,34 @@ absl::StatusOr<std::string> IoctlFd(const FileDescriptor &fd, unsigned int cmd,
 // IoctlFd as `caller` (AsCaller): for a set, whose checks the backing
 // filesystem makes on the caller's capabilities beyond those the kernel made
 // on the FUSE side (ext4's journal-data flag needs CAP_SYS_RESOURCE, xfs's
-// FS_IOC_FSSETXATTR keeps setuid only for CAP_FSETID). `fd` is opened before,
-// by root, as for the other calls on a descriptor.
+// FS_IOC_FSSETXATTR keeps setuid only for CAP_FSETID). `fd` is opened
+// before, by root, as for the other calls on a descriptor.
 absl::StatusOr<std::string> IoctlFd(const Credentials &caller,
                                     const FileDescriptor &fd, unsigned int cmd,
                                     std::string_view in, size_t out_size);
+
+// What a forwarded ioctl answered: `result`, 0 or the backing's -errno, and
+// the output buffer as the backing filesystem left it, which a filesystem
+// may have written on a failure too (btrfs copies FITRIM's range back before
+// it returns btrfs_trim_fs's error, fs/btrfs/ioctl.c:btrfs_ioctl_fitrim,
+// Linux v7.3-rc7).
+struct IoctlAnswer {
+  int result = 0;
+  std::string out;
+};
+
+// IoctlFd as `caller`, with the capabilities /proc shows for it whatever
+// its uid, root's included (FuseRequest::CallerWithItsCapabilities), for
+// FITRIM and the label ioctls: their one check is the caller's
+// CAP_SYS_ADMIN, which the kernel does not make on the FUSE side
+// (fs/fuse/ioctl.c:fuse_do_ioctl), so a root that dropped it must not trim
+// or relabel with the daemon's. The backing's failure is an answer, with
+// its buffer; an error Status is dcfs's own (the switch, a poisoned door).
+absl::StatusOr<IoctlAnswer> FilesystemIoctlFd(const Credentials &caller,
+                                              const FileDescriptor &fd,
+                                              unsigned int cmd,
+                                              std::string_view in,
+                                              size_t out_size);
 
 // An unnamed regular file in the already-open directory `parent_fd`
 // (openat(".", O_TMPFILE | O_RDWR), plus O_EXCL if `flags` has it, which

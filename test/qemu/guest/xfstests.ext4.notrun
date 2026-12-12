@@ -177,14 +177,12 @@ generic/242 Reflink not supported by scratch filesystem type: fuse
 generic/243 Reflink not supported by scratch filesystem type: fuse
 generic/244 Quota user tools not installed
 generic/250 require /backing/scratch/fs to be valid block disk
-generic/251 FITRIM not supported on /mnt/scratch
 generic/252 require /backing/scratch/fs to be valid block disk
 generic/253 Reflink not supported by scratch filesystem type: fuse
 generic/254 Reflink not supported by scratch filesystem type: fuse
 generic/255 xfs_io fiemap failed (old kernel/wrong fs?)
 generic/256 Filesystem fuse not supported in _scratch_mkfs_sized
 generic/259 Reflink not supported by scratch filesystem type: fuse
-generic/260 FITRIM not supported on /mnt/scratch
 generic/261 Reflink not supported by scratch filesystem type: fuse
 generic/262 Reflink not supported by scratch filesystem type: fuse
 generic/264 Reflink not supported by scratch filesystem type: fuse
@@ -208,7 +206,6 @@ generic/282 Reflink not supported by scratch filesystem type: fuse
 generic/283 Reflink not supported by scratch filesystem type: fuse
 generic/284 Reflink not supported by scratch filesystem type: fuse
 generic/287 Reflink not supported by scratch filesystem type: fuse
-generic/288 FITRIM not supported on /mnt/scratch
 generic/289 Reflink not supported by scratch filesystem type: fuse
 generic/290 Reflink not supported by scratch filesystem type: fuse
 generic/291 Reflink not supported by scratch filesystem type: fuse
@@ -340,7 +337,7 @@ generic/487 This test requires a valid $SCRATCH_LOGDEV
 generic/488 Filesystem fuse not supported in _scratch_mkfs_sized
 generic/489 require /backing/scratch/fs to be valid block disk
 generic/491 fuse does not support freezing
-generic/492 xfs_io label failed (old kernel/wrong fs?)
+generic/492 fuse does not define maximum label length
 generic/493 swapfiles are not supported
 generic/494 swapfiles are not supported
 generic/495 swapfiles are not supported
@@ -376,7 +373,6 @@ generic/531 /xfstests/src/t_open_tmpfiles not built
 generic/534 require /backing/scratch/fs to be valid block disk
 generic/535 require /backing/scratch/fs to be valid block disk
 generic/536 src/godown executable not found
-generic/537 FSTRIM not supported
 generic/538 /xfstests/src/aio-dio-regress/aio-dio-write-verify not built
 generic/540 Reflink not supported by scratch filesystem type: fuse
 generic/541 Reflink not supported by scratch filesystem type: fuse

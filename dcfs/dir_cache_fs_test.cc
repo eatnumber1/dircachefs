@@ -39,6 +39,7 @@
 #include <fcntl.h>
 #include <linux/capability.h>
 #include <linux/fs.h>
+#include <linux/fscrypt.h>
 #include <linux/fuse.h>
 #include <linux/limits.h>
 #include <linux/magic.h>
@@ -66,6 +67,7 @@
 #include <deque>
 #include <iostream>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -102,6 +104,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "absl/synchronization/notification.h"
 #include "absl/time/simulated_clock.h"
 #include "absl/time/time.h"
 #include "absl/types/span.h"
@@ -241,6 +244,33 @@ struct FakePassthrough {
 FakePassthrough &Passthrough() {
   static auto *fake = new FakePassthrough();
   return *fake;
+}
+
+// The backing filesystem's side of one ioctl command (`cmd`) while
+// `enabled`: what dcfs sends it on and as whom, recorded at the call, for
+// the claims no filesystem's answer shows by itself (the object of the
+// descriptor, the thread's filesystem uid and CAP_SYS_ADMIN). The real
+// ioctl runs after, unless `err` is set: then it fails with that, as a
+// filesystem that refused it would.
+// With `answer`, the real ioctl does not run either: the answer's bytes are
+// written to the argument and the call returns 0, as a filesystem that
+// wrote them would, or with `err` too fails after writing them. `in` records
+// the argument's first `in_size` bytes as the call found them.
+struct FsIoctlProbe {
+  bool enabled = false;
+  uint32_t cmd = 0;
+  int err = 0;
+  size_t in_size = 0;
+  std::optional<std::string> answer;
+  int calls = 0;
+  uid_t fsuid = 0;
+  bool cap_sys_admin = false;
+  struct stat object = {};
+  std::string in;
+};
+FsIoctlProbe &FsIoctl() {
+  static absl::NoDestructor<FsIoctlProbe> probe;
+  return *probe;
 }
 
 // Inode numbers every statx reports differently while set: a backing inode
@@ -398,6 +428,30 @@ int __wrap_ioctl(int fd, uint64_t request, ...) {
   va_start(args, request);
   void *arg = va_arg(args, void *);
   va_end(args);
+  // Its low 32 bits: the kernel takes the command as an unsigned int, and
+  // dcfs passes it through an int (backing::IoctlFd), which a command with
+  // its top bit set (_IOC_READ) sign-extends.
+  if (dcfs::FsIoctlProbe &probe = dcfs::FsIoctl();
+      probe.enabled && static_cast<uint32_t>(request) == probe.cmd) {
+    ++probe.calls;
+    probe.fsuid = dcfs::syscalls::fsuid();
+    absl::StatusOr<dcfs::syscalls::CapabilitySets> sets =
+        dcfs::syscalls::capget();
+    probe.cap_sys_admin = sets.ok() && sets->effective.Has(CAP_SYS_ADMIN);
+    dcfs::BorrowedFd borrowed(fd);
+    absl::StatusOr<struct stat> st = dcfs::backing::Fstat(borrowed.get());
+    probe.object = {};
+    if (st.ok()) probe.object = *st;
+    probe.in.assign(static_cast<const char *>(arg), probe.in_size);
+    if (probe.answer.has_value()) {
+      std::memcpy(arg, probe.answer->data(), probe.answer->size());
+    }
+    if (probe.err != 0) {
+      errno = probe.err;
+      return -1;
+    }
+    if (probe.answer.has_value()) return 0;
+  }
   dcfs::FakePassthrough &fake = dcfs::Passthrough();
   if (request != FUSE_DEV_IOC_BACKING_OPEN || !fake.enabled) {
     return __real_ioctl(fd, request, arg);
@@ -876,6 +930,7 @@ class DirCacheFSTest : public ::testing::Test {
     ListxattrSizedHook() = {};
     Calls() = XattrCalls();
     Passthrough() = FakePassthrough();
+    FsIoctl() = {};
     for (const std::string &mount : mounts_below_) {
       backing::Umount2(mount, MNT_DETACH).IgnoreError();
     }
@@ -1359,10 +1414,18 @@ class DirCacheFSTest : public ::testing::Test {
     return Send(FUSE_WRITE, static_cast<uint64_t>(id), body, uid, gid);
   }
 
-  // An IOCTL of `id` with `cmd`, input `in` and `out_size` bytes of output:
-  // the reply (its payload a fuse_ioctl_out and the output).
+  // An IOCTL of `id` with `cmd`, input `in` and `out_size` bytes of output,
+  // by `uid`:`gid`: the reply (its payload a fuse_ioctl_out and the output).
   Reply Ioctl(InodeId id, unsigned int cmd, std::string_view in,
-              uint32_t out_size, uint32_t flags = 0) {
+              uint32_t out_size, uint32_t flags = 0, uid_t uid = 0,
+              gid_t gid = 0) {
+    return Send(FUSE_IOCTL, static_cast<uint64_t>(id),
+                IoctlBody(cmd, in, out_size, flags), uid, gid);
+  }
+
+  // A FUSE_IOCTL body for `cmd`.
+  static std::string IoctlBody(unsigned int cmd, std::string_view in,
+                               uint32_t out_size, uint32_t flags = 0) {
     struct fuse_ioctl_in arg = {};
     arg.cmd = cmd;
     arg.flags = flags;
@@ -1371,7 +1434,7 @@ class DirCacheFSTest : public ::testing::Test {
     std::string body;
     AppendBytes(body, arg);
     body.append(in);
-    return Send(FUSE_IOCTL, static_cast<uint64_t>(id), body);
+    return body;
   }
 
   Reply Opendir(InodeId id) {
@@ -3339,7 +3402,10 @@ TEST_F(DirCacheFSTest, IoctlForwardsItsAllowlist) {
   std::memcpy(&gen, output(version).data(), sizeof(gen));
   EXPECT_EQ(gen, attr.backing_gen);
   // Not forwarded: ENOTTY; a set the backing filesystem refuses: its errno.
-  EXPECT_EQ(Ioctl(f, FS_IOC_GETFSLABEL, "", FSLABEL_MAX).error, -ENOTTY);
+  EXPECT_EQ(Ioctl(f, FS_IOC_GET_ENCRYPTION_POLICY,
+                  std::string(sizeof(struct fscrypt_policy_v1), '\0'), 0)
+                .error,
+            -ENOTTY);
   EXPECT_EQ(Ioctl(f, FS_IOC_GETFLAGS, "", sizeof(int), FUSE_IOCTL_COMPAT).error,
             -ENOTTY);
   const int bogus = -1;
@@ -3354,6 +3420,373 @@ TEST_F(DirCacheFSTest, IoctlForwardsItsAllowlist) {
   std::string cf(reinterpret_cast<const char *>(&casefold), sizeof(casefold));
   EXPECT_EQ(Ioctl(d, FS_IOC_SETFLAGS, cf, 0, FUSE_IOCTL_DIR).error,
             -EOPNOTSUPP);
+}
+
+// chosen: a caller without capabilities (FuseRequest::Caller vouches for
+// none of a forged request whose uid is not the harness's).
+constexpr uid_t kNoCapsUid = 1000;
+// chosen: a range none of the filesystems would write back, so that only a
+// copy can show it.
+constexpr struct fstrim_range kSentRange = {.start = 1, .len = 2, .minlen = 3};
+constexpr struct fstrim_range kWroteRange = {
+    .start = 7, .len = 11, .minlen = 13};
+// chosen: a length below ext4's 4 KiB block, which FITRIM refuses.
+constexpr uint64_t kBelowABlock = 512;
+// One byte more than ext4 keeps of a label (EXT4_LABEL_MAX, fs/ext4/ext4.h).
+constexpr size_t kExt4LabelTooLong = 17;
+
+// The bytes of `value`, as an ioctl's argument.
+template <typename T>
+std::string ArgBytes(const T &value) {
+  return {reinterpret_cast<const char *>(&value), sizeof(value)};
+}
+
+// A label in the char[FSLABEL_MAX] the label ioctls take, NUL-padded.
+std::string LabelArg(std::string_view label) {
+  std::string arg(label);
+  arg.resize(FSLABEL_MAX, '\0');
+  return arg;
+}
+
+// An ioctl reply's output, after its fuse_ioctl_out.
+std::string IoctlOutput(const Reply &reply) {
+  if (reply.payload.size() < sizeof(struct fuse_ioctl_out)) return "";
+  return reply.payload.substr(sizeof(struct fuse_ioctl_out));
+}
+
+// What an ioctl answered the caller: the reply's error if the request
+// failed, else its fuse_ioctl_out's result (0, or a backing's -errno that
+// came with its buffer: fs/fuse/ioctl.c:fuse_do_ioctl returns it).
+int IoctlResult(const Reply &reply) {
+  if (reply.error != 0) return reply.error;
+  struct fuse_ioctl_out out = {};
+  if (reply.payload.size() < sizeof(out)) return -EPROTO;
+  std::memcpy(&out, reply.payload.data(), sizeof(out));
+  return out.result;
+}
+
+// Arms FsIoctl() for `cmd` until the returned cleanup runs.
+[[nodiscard]] auto ProbeIoctl(uint32_t cmd, int err = 0) {
+  FsIoctl() = {.enabled = true, .cmd = cmd, .err = err};
+  return absl::Cleanup([] { FsIoctl() = {}; });
+}
+
+// `request`, by a root that dropped CAP_SYS_ADMIN, served by a daemon that
+// holds it. A forged request carries the harness's pid, whose /proc status
+// is this (the main) thread's (FuseRequest::CallerWithItsCapabilities), so
+// this thread takes CAP_SYS_ADMIN out of its effective set around the
+// request, which a thread made before that drop serves with the set it was
+// made with (clone(2) copies the creator's credentials): what the backing
+// call carries is then the caller's, not the daemon's.
+Reply AsRootWithoutCapSysAdmin(absl::FunctionRef<Reply()> request) {
+  Reply reply;
+  absl::Notification dropped;
+  std::thread daemon(
+      [&dropped, request](Reply *out) {
+        dropped.WaitForNotification();
+        *out = request();
+      },
+      &reply);
+  absl::StatusOr<syscalls::CapabilitySets> sets = syscalls::capget();
+  CHECK_OK(sets);
+  syscalls::CapabilitySets without = *sets;
+  without.effective = testonly::Without(without.effective, CAP_SYS_ADMIN);
+  CHECK_OK(syscalls::capset(without));
+  dropped.Notify();
+  daemon.join();
+  EXPECT_THAT(syscalls::capset(*sets), IsOk());
+  return reply;
+}
+
+// russ, 2026-12-11: "Behave like the backing". FITRIM, FS_IOC_GETFSLABEL
+// and FS_IOC_SETFSLABEL go to a descriptor on the object they are sent on
+// (the root directory as fstrim(8) sends them, FUSE_IOCTL_DIR; a file, open
+// or not), as the caller: its filesystem uid, and CAP_SYS_ADMIN exactly when
+// /proc shows the caller holding it, root included (a root that dropped it
+// does not trim with the daemon's). The argument goes down as it came, and
+// the backing filesystem's refusal comes back as it is. The backing's
+// answer is made up here (FsIoctl()'s err, ENOSPC, which none of them
+// gives), so that nothing is trimmed or relabelled.
+TEST_F(DirCacheFSTest, TrimAndLabelIoctlsGoToTheObjectAsTheCaller) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [opened, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(opened.error, 0);
+  ASSERT_OK_AND_ASSIGN(struct stat root_st,
+                       backing::Fstatat(DirFd::Cwd(), source_));
+  ASSERT_OK_AND_ASSIGN(struct stat f_st,
+                       backing::Fstatat(DirFd::Cwd(), Path("f")));
+  struct fstrim_range range = kSentRange;
+  struct Command {
+    unsigned int cmd;
+    std::string in;
+    uint32_t out_size;
+  };
+  Command commands[] = {
+      {.cmd = FITRIM,
+       .in = ArgBytes(range),
+       .out_size = sizeof(struct fstrim_range)},
+      {.cmd = FS_IOC_GETFSLABEL, .in = "", .out_size = FSLABEL_MAX},
+      {.cmd = FS_IOC_SETFSLABEL, .in = LabelArg("dcfs"), .out_size = 0},
+  };
+  struct Target {
+    std::string name;
+    InodeId id;
+    uint32_t flags;
+    ino_t ino;
+  };
+  Target targets[] = {
+      {.name = "root",
+       .id = kRootInode,
+       .flags = FUSE_IOCTL_DIR,
+       .ino = root_st.st_ino},
+      {.name = "file", .id = f, .flags = 0, .ino = f_st.st_ino},
+  };
+  for (const Command &c : commands) {
+    for (const Target &t : targets) {
+      struct Caller {
+        std::string name;
+        uid_t uid;
+        bool holds_cap_sys_admin;
+      };
+      for (const Caller &caller :
+           {Caller{.name = "root", .uid = 0, .holds_cap_sys_admin = true},
+            Caller{.name = "root without CAP_SYS_ADMIN",
+                   .uid = 0,
+                   .holds_cap_sys_admin = false},
+            Caller{.name = "user",
+                   .uid = kNoCapsUid,
+                   .holds_cap_sys_admin = false}}) {
+        SCOPED_TRACE(absl::StrCat(c.cmd, " ", t.name, " ", caller.name));
+        uid_t uid = caller.uid;
+        auto unprobe = ProbeIoctl(c.cmd, ENOSPC);
+        FsIoctl().in_size = c.in.size();
+        auto request = [&] {
+          return Ioctl(t.id, c.cmd, c.in, c.out_size, t.flags, uid, uid);
+        };
+        Reply reply = uid == 0 && !caller.holds_cap_sys_admin
+                          ? AsRootWithoutCapSysAdmin(request)
+                          : request();
+        EXPECT_EQ(IoctlResult(reply), -ENOSPC);
+        EXPECT_EQ(FsIoctl().calls, 1);
+        EXPECT_EQ(FsIoctl().in, c.in);
+        EXPECT_EQ(FsIoctl().fsuid, uid);
+        EXPECT_EQ(FsIoctl().cap_sys_admin, caller.holds_cap_sys_admin);
+        EXPECT_EQ(FsIoctl().object.st_ino, t.ino);
+        EXPECT_EQ(FsIoctl().object.st_dev, root_st.st_dev);
+      }
+    }
+  }
+  // The thread is root again after each.
+  EXPECT_EQ(syscalls::fsuid(), 0u);
+  EXPECT_EQ(Release(f, fh).error, 0);
+}
+
+// What the backing filesystem answers through dcfs is what it answers
+// natively (on this test's ext4): the label it holds, NUL-padded to
+// FSLABEL_MAX (ext4 copies out 17 bytes; the rest of the reply is zeros,
+// not whatever dcfs's buffer held), the label set through dcfs, a label too
+// long (EINVAL), a set by a caller without CAP_SYS_ADMIN (EPERM) where a
+// get is answered; and FITRIM's range back, its EINVAL for a length below a
+// block and its EPERM without CAP_SYS_ADMIN. A 32-bit caller's are
+// forwarded too: their arguments have one layout.
+TEST_F(DirCacheFSTest, TrimAndLabelIoctlsAnswerAsTheBacking) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor native,
+      backing::Openat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
+  auto native_label = [&]() -> std::string {
+    std::string buf(FSLABEL_MAX, '\0');
+    CHECK_OK(backing::Ioctl(native, FS_IOC_GETFSLABEL, buf.data()));
+    return buf.substr(0, buf.find('\0'));
+  };
+  std::string set = LabelArg("native");
+  ASSERT_THAT(backing::Ioctl(native, FS_IOC_SETFSLABEL, set.data()), IsOk());
+
+  Reply get =
+      Ioctl(kRootInode, FS_IOC_GETFSLABEL, "", FSLABEL_MAX, FUSE_IOCTL_DIR);
+  ASSERT_EQ(get.error, 0);
+  EXPECT_EQ(IoctlOutput(get), LabelArg("native"));
+  EXPECT_EQ(Ioctl(kRootInode, FS_IOC_SETFSLABEL, LabelArg("viadcfs"), 0,
+                  FUSE_IOCTL_DIR)
+                .error,
+            0);
+  EXPECT_EQ(native_label(), "viadcfs");
+  // ext4 keeps 16 bytes (EXT4_LABEL_MAX).
+  std::string too_long = LabelArg(std::string(kExt4LabelTooLong, 'L'));
+  absl::Status natively =
+      backing::Ioctl(native, FS_IOC_SETFSLABEL, too_long.data()).status();
+  EXPECT_EQ(StatusToErrno(natively), EINVAL);
+  EXPECT_EQ(IoctlResult(Ioctl(f, FS_IOC_SETFSLABEL, too_long, 0)), -EINVAL);
+  EXPECT_EQ(IoctlResult(Ioctl(f, FS_IOC_SETFSLABEL, LabelArg("bob"), 0, 0,
+                              kNoCapsUid, kNoCapsUid)),
+            -EPERM);
+  // A root that dropped CAP_SYS_ADMIN is refused as natively.
+  EXPECT_EQ(IoctlResult(AsRootWithoutCapSysAdmin([&] {
+              return Ioctl(f, FS_IOC_SETFSLABEL, LabelArg("root"), 0);
+            })),
+            -EPERM);
+  Reply got =
+      Ioctl(f, FS_IOC_GETFSLABEL, "", FSLABEL_MAX, 0, kNoCapsUid, kNoCapsUid);
+  EXPECT_EQ(got.error, 0);
+  EXPECT_EQ(IoctlOutput(got), LabelArg("viadcfs"));
+  Reply compat =
+      Ioctl(f, FS_IOC_GETFSLABEL, "", FSLABEL_MAX, FUSE_IOCTL_COMPAT);
+  EXPECT_EQ(compat.error, 0);
+  EXPECT_EQ(IoctlOutput(compat), LabelArg("viadcfs"));
+
+  struct fstrim_range whole = {
+      .start = 0, .len = std::numeric_limits<uint64_t>::max(), .minlen = 0};
+  Reply trimmed = Ioctl(kRootInode, FITRIM, ArgBytes(whole),
+                        sizeof(struct fstrim_range), FUSE_IOCTL_DIR);
+  ASSERT_EQ(trimmed.error, 0);
+  ASSERT_EQ(IoctlOutput(trimmed).size(), sizeof(struct fstrim_range));
+  struct fstrim_range back = {};
+  std::memcpy(&back, IoctlOutput(trimmed).data(), sizeof(back));
+  EXPECT_EQ(back.start, 0u);
+  ASSERT_OK_AND_ASSIGN(struct statvfs vfs, backing::Fstatvfs(native));
+  EXPECT_LE(back.len, uint64_t{vfs.f_blocks} * vfs.f_frsize);
+  struct fstrim_range short_range = {
+      .start = 0, .len = kBelowABlock, .minlen = 0};
+  struct fstrim_range native_short = short_range;
+  EXPECT_EQ(
+      StatusToErrno(backing::Ioctl(native, FITRIM, &native_short).status()),
+      EINVAL);
+  EXPECT_EQ(IoctlResult(Ioctl(f, FITRIM, ArgBytes(short_range),
+                              sizeof(struct fstrim_range))),
+            -EINVAL);
+  EXPECT_EQ(
+      IoctlResult(Ioctl(f, FITRIM, ArgBytes(whole), sizeof(struct fstrim_range),
+                        0, kNoCapsUid, kNoCapsUid)),
+      -EPERM);
+  EXPECT_EQ(IoctlResult(AsRootWithoutCapSysAdmin([&] {
+              return Ioctl(f, FITRIM, ArgBytes(whole),
+                           sizeof(struct fstrim_range));
+            })),
+            -EPERM);
+  EXPECT_EQ(Ioctl(f, FITRIM, ArgBytes(whole), sizeof(struct fstrim_range),
+                  FUSE_IOCTL_COMPAT)
+                .error,
+            0);
+  // None of them is a mutation: nothing is dirty, f's attributes are valid.
+  EXPECT_THAT(Dirty(), Not(Contains(f)));
+  EXPECT_THAT(Dirty(), Not(Contains(kRootInode)));
+  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  EXPECT_TRUE(attr.valid);
+}
+
+// FITRIM's range goes down as the caller sent it and comes back as the
+// backing filesystem wrote it, all of it: here a range no filesystem would
+// write (FsIoctl() answers, the real ioctl does not run), so that only a
+// copy can show it.
+TEST_F(DirCacheFSTest, ATrimsRangeComesBackAsTheBackingWroteIt) {
+  Start();
+  struct fstrim_range sent = kSentRange;
+  struct fstrim_range wrote = kWroteRange;
+  auto unprobe = ProbeIoctl(FITRIM);
+  FsIoctl().in_size = sizeof(sent);
+  FsIoctl().answer = ArgBytes(wrote);
+  Reply reply = Ioctl(kRootInode, FITRIM, ArgBytes(sent),
+                      sizeof(struct fstrim_range), FUSE_IOCTL_DIR);
+  ASSERT_EQ(reply.error, 0);
+  EXPECT_EQ(FsIoctl().in, ArgBytes(sent));
+  EXPECT_EQ(IoctlOutput(reply), ArgBytes(wrote));
+}
+
+// A backing's failure comes back with what it wrote into the buffer, as
+// natively: btrfs copies FITRIM's range back before it returns
+// btrfs_trim_fs's error (fs/btrfs/ioctl.c:btrfs_ioctl_fitrim), and FUSE
+// copies the reply's bytes out before it returns the result
+// (fs/fuse/ioctl.c:fuse_do_ioctl). A failure that left the range as it came
+// (an early refusal: EPERM, EOPNOTSUPP, EINVAL) brings no bytes, as natively
+// it copies none; nor does a get's, whose buffer was never the caller's.
+// Made up here (FsIoctl() writes, then fails).
+TEST_F(DirCacheFSTest, ABackingFailureComesBackWithItsBuffer) {
+  Start();
+  struct fstrim_range sent = kSentRange;
+  struct fstrim_range wrote = kWroteRange;
+  {
+    auto unprobe = ProbeIoctl(FITRIM, EINVAL);
+    Reply reply = Ioctl(kRootInode, FITRIM, ArgBytes(sent),
+                        sizeof(struct fstrim_range), FUSE_IOCTL_DIR);
+    EXPECT_EQ(IoctlResult(reply), -EINVAL);
+    EXPECT_EQ(IoctlOutput(reply), "");
+  }
+  {
+    auto unprobe = ProbeIoctl(FITRIM, EIO);
+    FsIoctl().answer = ArgBytes(wrote);
+    Reply reply = Ioctl(kRootInode, FITRIM, ArgBytes(sent),
+                        sizeof(struct fstrim_range), FUSE_IOCTL_DIR);
+    EXPECT_EQ(IoctlResult(reply), -EIO);
+    EXPECT_EQ(IoctlOutput(reply), ArgBytes(wrote));
+  }
+  {
+    auto unprobe = ProbeIoctl(FS_IOC_GETFSLABEL, EIO);
+    FsIoctl().answer = "dcfs";
+    Reply reply =
+        Ioctl(kRootInode, FS_IOC_GETFSLABEL, "", FSLABEL_MAX, FUSE_IOCTL_DIR);
+    EXPECT_EQ(IoctlResult(reply), -EIO);
+    EXPECT_EQ(IoctlOutput(reply), "");
+  }
+}
+
+// Records each request's end status and its reply's errno, in order.
+class RequestOutcomes : public ProtocolEvents {
+ public:
+  void RequestEnd(Context &, const absl::Status &status) override {
+    ends.push_back(StatusToErrno(status));
+  }
+  void Replied(Context &, int errnum) override { replies.push_back(errnum); }
+  std::vector<int> ends;
+  std::vector<int> replies;
+};
+
+// A forwarded ioctl that the backing failed is a failed request to the
+// protocol events and the request's log, though its reply is ReplyIoctl's
+// result with a buffer, not ReplyErrno: the end status and the reply's errno
+// (fuse_ops.cc's Serve; TraceRecorder's `errno`) are the backing's; a
+// success is 0 in both.
+TEST_F(DirCacheFSTest, AFailedForwardedIoctlIsAFailedRequest) {
+  Start();
+  RequestOutcomes outcomes;
+  observers_->Add(&outcomes);
+  {
+    auto unprobe = ProbeIoctl(FITRIM, EOPNOTSUPP);
+    EXPECT_EQ(IoctlResult(Ioctl(kRootInode, FITRIM, ArgBytes(kSentRange),
+                                sizeof(struct fstrim_range), FUSE_IOCTL_DIR)),
+              -EOPNOTSUPP);
+  }
+  {
+    auto unprobe = ProbeIoctl(FITRIM);
+    FsIoctl().answer = ArgBytes(kWroteRange);
+    EXPECT_EQ(IoctlResult(Ioctl(kRootInode, FITRIM, ArgBytes(kSentRange),
+                                sizeof(struct fstrim_range), FUSE_IOCTL_DIR)),
+              0);
+  }
+  observers_->Remove(&outcomes);
+  EXPECT_THAT(outcomes.ends, ElementsAre(EOPNOTSUPP, 0));
+  EXPECT_THAT(outcomes.replies, ElementsAre(EOPNOTSUPP, 0));
+}
+
+// Known limit (docs/design.md, "Discard and the label"): a caller outside
+// dcfs's pid namespace comes with pid 0, for which /proc has nothing to vouch
+// for (FuseRequest::CallerWithItsCapabilities), so a root there makes FITRIM
+// and a label set with no capability, and gets the backing's EPERM where
+// natively a root holding CAP_SYS_ADMIN in the init user namespace succeeds.
+TEST_F(DirCacheFSTest, ARootOutsideDcfsPidNamespaceTrimsWithoutCapSysAdmin) {
+  Start();
+  request_pid_ = 0;
+  auto unprobe = ProbeIoctl(FITRIM, ENOSPC);
+  Reply reply = Ioctl(kRootInode, FITRIM, ArgBytes(kSentRange),
+                      sizeof(struct fstrim_range), FUSE_IOCTL_DIR);
+  request_pid_.reset();
+  EXPECT_EQ(IoctlResult(reply), -ENOSPC);
+  EXPECT_EQ(FsIoctl().calls, 1);
+  EXPECT_EQ(FsIoctl().fsuid, 0u);
+  EXPECT_FALSE(FsIoctl().cap_sys_admin);
 }
 
 // Collects the log lines at WARNING and above while it lives, and those at
@@ -9428,6 +9861,51 @@ TEST_F(PoisonedBackingTest, FailedSetfsuidRestorePoisonsTheDoor) {
 TEST_F(PoisonedBackingTest, FailedSetfsgidRestorePoisonsTheDoor) {
   RunPoisonedThenRestart([] { Setfsgid() = {.fail_at = 2, .err = EPERM}; },
                          {.fsgid = kCallerGid});
+}
+
+// A forwarded FITRIM, made as the caller, whose switch back to root fails
+// poisons the door as a mutation's switch does: the ioctl ran once, at the
+// caller's fsuid, and SessionLoop serves nothing more. Its reply is what the
+// backing answered the caller (EPERM: no CAP_SYS_ADMIN), as nothing of the
+// request comes after the ioctl to meet the door. Nothing is marked dirty: a
+// FITRIM changes nothing dcfs records. In a forked child, as the tests
+// above.
+TEST_F(PoisonedBackingTest, AForwardedTrimWhoseRestoreFailsPoisonsTheDoor) {
+  ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
+  if (child == 0) {
+    [&] {
+      Start();
+      auto unprobe = ProbeIoctl(FITRIM);
+      struct fstrim_range whole = {
+          .start = 0, .len = std::numeric_limits<uint64_t>::max(), .minlen = 0};
+      struct fuse_getattr_in getattr_in = {};
+      std::string getattr_body;
+      AppendBytes(getattr_body, getattr_in);
+      uint64_t trim = QueueRequest(
+          FUSE_IOCTL, kRootInode,
+          IoctlBody(FITRIM, ArgBytes(whole), sizeof(whole), FUSE_IOCTL_DIR),
+          kCallerUid, kCallerGid);
+      QueueRequest(FUSE_GETATTR, kRootInode, getattr_body);
+      SessionLoop loop(se_, ctx_.request_unique);
+      // The ioctl's switch is the first setfsuid, its restore the second.
+      Setfsuid() = {.fail_at = 2, .err = EPERM};
+      absl::Status served = loop.Run();
+      EXPECT_EQ(KernelReadsLeft(), 1u)
+          << "a request was served after poisoning";
+      EXPECT_EQ(IoctlResult(TakeReply(trim)), -EPERM);
+      EXPECT_EQ(FsIoctl().calls, 1);
+      EXPECT_EQ(FsIoctl().fsuid, kCallerUid);
+      EXPECT_THAT(BackingDoor(), Not(IsOk()));
+      EXPECT_EQ(served, BackingDoor());
+      EXPECT_THAT(Dirty(), Not(Contains(kRootInode)));
+    }();
+    syscalls::_exit(HasFailure() ? 1 : 0);
+  }
+  int wait_status = -1;
+  ASSERT_THAT(syscalls::waitpid(child, &wait_status, 0), IsOkAndHolds(child));
+  // 0: exited with status 0, every check passed (the child reports any
+  // other).
+  EXPECT_EQ(wait_status, 0);
 }
 
 // A RELEASE says whether the open it ends could write (the lifetime model's
