@@ -2620,6 +2620,25 @@ absl::StatusOr<ProcDir> ProcDir::Open() {
               "caller's user namespace from its own: "
            << mine.status();
   }
+  // FUSE sends a caller's pid in the daemon's pid namespace; a /proc of
+  // another names other processes by it (russ, 2026-12-11: "Refuse to start
+  // unless /proc/self is the daemon's own pid."). self links to the reader's
+  // pid in the /proc's namespace (fs/proc/self.c:proc_self_get_link (Linux
+  // v7.3-rc7)); a pid has at most 7 digits (include/linux/threads.h:
+  // PID_MAX_LIMIT, 4M), which this holds with room.
+  constexpr size_t kSelfLinkBytes = 16;
+  char self[kSelfLinkBytes];
+  ASSIGN_OR_RETURN(size_t length, Readlinkat(fd, "self", self, sizeof(self)),
+                   _ << "/proc/self");
+  std::string_view theirs(self, length);
+  std::string own = absl::StrCat(syscalls::getpid());
+  if (theirs != own) {
+    return FailedPreconditionErrorBuilder()
+           << "/proc/self is pid " << theirs << ", not this process's pid "
+           << own
+           << ": the /proc mounted is not this pid namespace's, and would "
+              "name other processes by the pids of dcfs's callers";
+  }
   return ProcDir(std::make_shared<const FileDescriptor>(std::move(fd)),
                  mine->st_dev, mine->st_ino);
 }

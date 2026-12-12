@@ -812,10 +812,10 @@ class ProcDir {
 
   // Opens /proc (O_PATH: the *at calls beneath it need no more) and reads
   // this process's user namespace through it. FAILED_PRECONDITION unless
-  // /proc is procfs (PROC_SUPER_MAGIC) and its self/ns/user can be read: a
-  // daemon that could not read its callers' credentials would grant them
-  // less than the backing does, and dcfs refuses to start rather than run
-  // so (docs/rules/design/root-required.md).
+  // /proc is procfs (PROC_SUPER_MAGIC) of this pid namespace (its self is
+  // this process's pid) and its self/ns/user can be read: dcfs refuses to
+  // start rather than read its callers' credentials wrongly or not at all
+  // (docs/rules/design/root-required.md).
   static absl::StatusOr<ProcDir> Open();
 
   // The credentials of thread `tid` (a thread group's leader is its
