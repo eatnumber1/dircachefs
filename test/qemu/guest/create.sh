@@ -137,7 +137,7 @@ run_pass() {
 
 # --- build the backing tree -------------------------------------------------
 
-mount /dev/vdb /src
+"$TESTUTIL" mount-long-commit /dev/vdb /src || fail setup /src
 FSTYPE=$(backing_fstype "$SRC")
 # "d" is for mkdir-boundary-refused/link-into-boundary below: it must never be
 # listed through dcfs before vdc is mounted under it at runtime.
@@ -304,7 +304,7 @@ fi
 # it is looked up in the stub, which refuses it (ENOTSUP, without dcfs's
 # Link running; `ln f1 d/mp` links into the directory mp).
 mkdir /src/d/mp
-mount /dev/vdc /src/d/mp
+"$TESTUTIL" mount-long-commit /dev/vdc /src/d/mp || fail setup mp
 expect_fail mkdir-boundary-refused "File exists" mkdir "$MNT/d/mp"
 expect_fail link-into-boundary "ot supported" ln "$MNT/f1" "$MNT/d/mp"
 listing=$(ls -1 "$MNT/d" 2>&1)

@@ -73,10 +73,24 @@ constexpr int kPaddingFilesPerSide = 3000;
 // guest's geometry is not read, and a block of over 64 inodes would exceed it.
 constexpr int kXfsInodesPerChunk = 64;
 
+// The backing filesystem's journal commits when asked, not by its timer, so
+// that the disks' write counts do not depend on how long the test ran: ext4
+// and btrfs take commit=2147483 seconds (tools/testutil.c,
+// cmd_mount_long_commit, has the bounds), ext4 also mounts without its
+// background reads of block bitmaps; xfs has no such option.
 absl::Status MountBacking(const FaultDisk &disk) {
   Mkdir(kSrc).IgnoreError();  // the guest may have it
+  if (kFstype == "xfs") {
+    return backing::Mount(disk.Path().c_str(), kSrc,
+                          std::string(kFstype).c_str(), 0, nullptr);
+  }
+  if (kFstype == "ext4") {
+    return backing::Mount(disk.Path().c_str(), kSrc,
+                          std::string(kFstype).c_str(), 0,
+                          "commit=2147483,no_prefetch_block_bitmaps");
+  }
   return backing::Mount(disk.Path().c_str(), kSrc, std::string(kFstype).c_str(),
-                        0, nullptr);
+                        0, "commit=2147483");
 }
 
 absl::Status MakePadding(std::string_view dir, int files) {
@@ -155,10 +169,11 @@ TEST_F(FaultLookupTest, AReadErrorOfAColdLookupGoesBackAndIsNotRecorded) {
   backing_mounted_ = true;
 
   ASSERT_OK_AND_ASSIGN(
-      mount_,
-      DcfsMount::Start({.source = std::string(kSrc),
-                        .mountpoint = std::string(kMnt),
-                        .cache_db = absl::StrCat(TestTmp(), "/dcfs.db")}));
+      mount_, DcfsMount::Start({.source = std::string(kSrc),
+                                .mountpoint = std::string(kMnt),
+                                .cache_db = absl::StrCat(TestTmp(), "/dcfs.db"),
+                                // No periodic sync point by the clock.
+                                .flags = {"sync_interval_sec=1000000"}}));
   ASSERT_THAT(testonly::ListDirectory(kMnt), IsOk());
 
   ASSERT_THAT(DropCachesQuiesced(kSrc), IsOk());

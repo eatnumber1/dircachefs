@@ -69,11 +69,13 @@ alive() {
 heal_and_remount() {
 	fault_mode "$FD_CACHE" healthy || fail heal "fault_mode healthy failed"
 	fd_umount_disks
-	mount "$(fault_dev "$FD_BACK")" "$SRC" || fail remount-backing "cannot mount the backing filesystem"
-	mount "$(fault_dev "$FD_CACHE")" "$CACHE_DIR" || fail remount-cache "cannot mount the healed cache filesystem"
+	fd_mount_backing || fail remount-backing "cannot mount the backing filesystem"
+	fd_mount_cache || fail remount-cache "cannot mount the healed cache filesystem"
 }
 
-fd_setup || {
+# `long`: no journal commit by the clock, so the disks' write counts are the
+# test's.
+fd_setup long || {
 	fail setup "wrapping or mounting the disks failed"
 	exit "$FAILED"
 }
@@ -144,12 +146,14 @@ fd_crash
 
 # --- 2. a cache-disk write error at a sync point -----------------------------
 
-# A third run, whose sync interval is short, over the same cache database.
+# A third run over the same cache database; its sync point comes when the
+# test moves the clock past the interval (fd_pass_sync_interval), not by
+# waiting.
 fd_umount_disks
 fault_mode "$FD_BACK" healthy
-mount "$(fault_dev "$FD_BACK")" "$SRC"
-mount "$(fault_dev "$FD_CACHE")" "$CACHE_DIR"
-if fd_start "$LOG3" --sync_interval_sec=2; then
+fd_mount_backing
+fd_mount_cache
+if fd_start "$LOG3" --sync_interval_sec=3600; then
 	pass sync-run-mount
 else
 	fail sync-run-mount "daemon did not mount within 10s"
@@ -171,7 +175,7 @@ touch "$MNT/d1/made"
 fault_mode "$FD_CACHE" error-writes || fail inject-cache-sync-errors "fault_mode failed"
 echo junk >"$CACHE_DIR/junk" 2>/dev/null || true
 sync
-sleep 3
+fd_pass_sync_interval
 # The first request after the interval runs the sync point: the backing
 # filesystem is synced, and clearing the dirty set fails. The listing is
 # testutil's getdents64, not busybox ls, which shows a failed getdents64 as

@@ -59,7 +59,9 @@ alive() {
 	[ -n "$DAEMON_PID" ] && kill -0 "$DAEMON_PID" 2>/dev/null
 }
 
-fd_setup || {
+# `long`: no journal commit by the clock, so the disks' write counts are the
+# test's.
+fd_setup long || {
 	fail setup "wrapping or mounting the disks failed"
 	exit "$FAILED"
 }
@@ -124,8 +126,8 @@ if alive; then pass daemon-alive-after-write-error; else fail daemon-alive-after
 fd_crash
 fault_mode "$FD_BACK" healthy || fail heal-write-errors "fault_mode failed"
 fd_umount_disks
-mount "$(fault_dev "$FD_BACK")" "$SRC" || fail remount-backing "cannot mount the healed backing filesystem"
-mount "$(fault_dev "$FD_CACHE")" "$CACHE_DIR" || fail remount-cache "cannot mount the cache filesystem"
+fd_mount_backing || fail remount-backing "cannot mount the healed backing filesystem"
+fd_mount_cache || fail remount-cache "cannot mount the cache filesystem"
 if fd_start "$LOG2"; then
 	pass restart
 else

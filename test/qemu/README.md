@@ -1751,6 +1751,29 @@ its reads are budgeted. The ACE tests, which unmount and sync constantly on RAM
 disks, did not move more than 2.4% while their wall time went from 20 s to
 52 s.
 
+**No clock-driven disk I/O.** The guest scripts of the budgeted tests mount
+their filesystems with `testutil mount-long-commit DEV DIR` (`commit=2147483`
+on ext4 and btrfs, nothing on xfs, which has no such option; `fd_setup long`
+for the fault tests, and the ACE tests' backing disk; their cache disk
+keeps its own timer, `mount-no-prefetch`), `StoppedExt4Test` and
+`fault_lookup_test` the same way (a unit test's own disk, mounted by
+`guest/init`, still has the 5 s commit). ext4 is also mounted with
+`no_prefetch_block_bitmaps`: its `ext4lazyinit` thread, started by the mount,
+reads the block bitmaps in the background until the test ends
+(`ext4_run_li_request`, `ext4_mb_prefetch`, fs/ext4/super.c, Linux v6.18), so
+the reads a test counted depended on how long the guest ran (KVM, TCG, host
+load). It is a mount option, not a remount: the request's mode is fixed when
+the mount registers it, and a remount only returns early from
+`ext4_register_li_request`. The helper mounts with the type given, ext4, then
+btrfs, then xfs, each after the kernel's own EINVAL for a disk of another
+type, so it reads nothing more than the mount does. btrfs and xfs have no
+such reader (their background work, the transaction thread and `xfs_blockgc`,
+works on what the test dirtied). `dcfs_options` also gives dcfs `dcfs.sync_interval_sec=1000000` unless the test
+passes its own (a test that needs the periodic sync passes `5`, as
+`idle.sh` does; one that needs a sync point at a moment steps the clock past
+a 3600 s interval, `fd_pass_sync_interval`). The counts above were measured
+before this: they are to be re-measured, with the owner's approval.
+
 **Reads and writes count requests issued, merged ones included (26.34).** The
 block layer merges adjacent requests by how fast the disk takes them, and that
 moved the completed `writes` without the test doing anything different.

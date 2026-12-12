@@ -78,7 +78,7 @@ centiseconds() {
 	echo $((10#$whole * 100 + 10#${frac:-0}))
 }
 
-mount /dev/vdb /src
+"$TESTUTIL" mount-long-commit /dev/vdb /src || fail setup /src
 sync
 
 mkdir -p /cache /mnt

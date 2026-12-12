@@ -103,7 +103,7 @@ mount /dev/$DEV $SRC
 sync
 
 mkdir -p /cache /mnt
-if start_daemon "$LOG"; then
+if start_daemon "$LOG" --sync_interval_sec=5; then
 	pass mount
 else
 	fail mount "daemon did not mount within 10s"
@@ -118,7 +118,8 @@ pass warm-find
 echo written >"$MNT/written"
 stat "$MNT/written" >/dev/null
 # The create made the dirty set non-empty: let a periodic sync point (the
-# first request --sync_interval_sec, 5 s, after the last one) empty it now,
+# first request --sync_interval_sec, 5 s, given at the start, after the last
+# one) empty it now,
 # so that its syncfs (on ext4, a cache flush the counters show as a write)
 # does not land in the window.
 sleep 6

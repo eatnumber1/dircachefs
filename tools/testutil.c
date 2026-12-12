@@ -112,6 +112,18 @@
  *       write to it (a rename, say) blocks until it is thawed -- a way to
  *       hold a dcfs mutation inside its backing syscall (busybox has no
  *       fsfreeze applet).
+ *   testutil mount-long-commit <dev> <dir>
+ *       mounts <dev> at <dir> with a journal commit interval that never
+ *       fires and no background reads: ext4 (commit=2147483 and
+ *       no_prefetch_block_bitmaps), else btrfs (commit=2147483), else xfs
+ *       (no such option), each type listed in /proc/filesystems tried by
+ *       mount(2), the next after the kernel's EINVAL for a disk of another
+ *       type, so that no read is the helper's own and no module is asked
+ *       for. The disk's counts then do not grow with how long the test ran;
+ *       prints "ERR <errno-name>" on failure.
+ *   testutil mount-no-prefetch <dev> <dir>
+ *       the same without the commit option, for a disk whose own timer a
+ *       test keeps: only ext4's no_prefetch_block_bitmaps.
  *   testutil shutdown <path> <default|logflush|nologflush>
  *       FS_IOC_SHUTDOWN (ext4's EXT4_IOC_SHUTDOWN, xfs's XFS_IOC_GOINGDOWN,
  *       btrfs's BTRFS_IOC_SHUTDOWN: one number) on the filesystem <path> is
@@ -886,6 +898,50 @@ static int cmd_syncfs(const char *path) {
   }
   close(fd);
   return 0;
+}
+
+/* commit=2147483: the largest whole seconds under ext4's bound INT_MAX / HZ
+ * at HZ=1000 (fs/ext4/super.c:ext4_parse_param, Opt_commit, Linux v7.3-rc7),
+ * about 25 days; btrfs takes any u32 (fs/btrfs/super.c) and its transaction
+ * thread sleeps that long (fs/btrfs/disk-io.c). no_prefetch_block_bitmaps:
+ * the lazyinit thread the mount starts reads block bitmaps for as long as
+ * the guest runs (fs/ext4/super.c:ext4_run_li_request); a remount cannot
+ * stop it (its mode is set when it is registered), so this mounts. xfs has
+ * no commit option (sysctl fs.xfs.xfssyncd_centisecs). COMMIT 0 leaves the
+ * commit interval alone. Only a type in /proc/filesystems is tried: mount(2)
+ * of another asks the kernel to load a module the test did not declare. */
+static int cmd_mount_quiet(const char *dev, const char *dir, int commit) {
+  static const char *const kTypes[] = {"ext4", "btrfs", "xfs"};
+  static const char *const kLong[] = {
+      "commit=2147483,no_prefetch_block_bitmaps", "commit=2147483", ""};
+  static const char *const kShort[] = {"no_prefetch_block_bitmaps", "", ""};
+  char registered[4096] = "";
+  FILE *file = fopen("/proc/filesystems", "r");
+
+  if (file == NULL) {
+    print_err(errno);
+    return 1;
+  }
+  registered[fread(registered, 1, sizeof(registered) - 1, file)] = '\0';
+  fclose(file);
+  for (int i = 0; i < 3; i++) {
+    char name[16];
+
+    snprintf(name, sizeof(name), "\t%s\n", kTypes[i]);
+    if (strstr(registered, name) == NULL) continue;
+    if (syscall(SYS_mount, dev, dir, kTypes[i], 0UL,
+                commit ? kLong[i] : kShort[i]) == 0)
+      return 0;
+    if (errno != EINVAL) {
+      print_err(errno);
+      return 1;
+    }
+  }
+  fprintf(stderr,
+          "testutil: %s is not mounted: of ext4, btrfs and xfs, no registered "
+          "type took it\n",
+          dev);
+  return 1;
 }
 
 static int cmd_fsfreeze(const char *path, const char *how) {
@@ -2913,6 +2969,10 @@ int main(int argc, char *argv[]) {
   if (argc == 3 && strcmp(argv[1], "syncfs") == 0) return cmd_syncfs(argv[2]);
   if (argc == 4 && strcmp(argv[1], "fsfreeze") == 0)
     return cmd_fsfreeze(argv[2], argv[3]);
+  if (argc == 4 && strcmp(argv[1], "mount-long-commit") == 0)
+    return cmd_mount_quiet(argv[2], argv[3], 1);
+  if (argc == 4 && strcmp(argv[1], "mount-no-prefetch") == 0)
+    return cmd_mount_quiet(argv[2], argv[3], 0);
   if (argc == 4 && strcmp(argv[1], "shutdown") == 0)
     return cmd_shutdown(argv[2], argv[3]);
   if (argc == 6 && strcmp(argv[1], "fallocate") == 0)

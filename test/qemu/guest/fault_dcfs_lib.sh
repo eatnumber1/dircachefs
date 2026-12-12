@@ -52,32 +52,41 @@ fd_fstype() {
 }
 
 # FD_LONG_COMMIT=1: mount the backing filesystem with a journal commit interval
-# of 600 s (ext4 and btrfs: commit=600; xfs has no such option), so that what a
-# test does stays in the running transaction, uncommitted, until the cut.
+# that never fires (testutil mount-long-commit: ext4 and btrfs; xfs has no
+# such option), so that what a test does stays in the running transaction,
+# uncommitted, until the cut or a sync. FD_LONG_COMMIT_CACHE=1 does the same
+# for the cache filesystem, which a crash-state test leaves to its own timer.
+# `fd_setup long` sets both.
 FD_LONG_COMMIT=0
+FD_LONG_COMMIT_CACHE=0
 
-fd_mount_backing() {
-  fmb_opts=""
-  if [ "$FD_LONG_COMMIT" = 1 ]; then
-    case "$(fd_fstype "$FD_BACK_DEV")" in
-    ext4 | btrfs) fmb_opts="-o commit=600" ;;
-    xfs) ;;
-    *)
-      echo "fault_dcfs_lib: $FD_BACK_DEV is not ext4, xfs or btrfs" >&2
-      return 1
-      ;;
-    esac
-  fi
-  # shellcheck disable=SC2086 # fmb_opts is a list of words
-  mount $fmb_opts "$(fault_dev "$FD_BACK")" "$SRC"
+# fd_mount NAME DIR LONG: the dm device NAME at DIR; if LONG is 1, by
+# testutil mount-long-commit: a commit interval that never fires and, on ext4,
+# no background reads of block bitmaps, both set at the mount.
+fd_mount() {
+  fm_cmd=mount; [ "$3" != 1 ] || fm_cmd="$TESTUTIL mount-long-commit"
+  # shellcheck disable=SC2086 # fm_cmd is a command and its subcommand
+  $fm_cmd "$(fault_dev "$1")" "$2"
+}
+fd_mount_backing() { fd_mount "$FD_BACK" "$SRC" "$FD_LONG_COMMIT"; }
+fd_mount_cache() { fd_mount "$FD_CACHE" "$CACHE_DIR" "$FD_LONG_COMMIT_CACHE"; }
+
+# fd_pass_sync_interval: moves the real-time clock past the 3600 s
+# --sync_interval_sec that a test gave dcfs, so that the next request runs
+# the periodic sync point (MaybeSyncNow reads the clock at the start of each
+# request); nothing waits, and the count of what the disks did does not
+# depend on how long the test took.
+fd_pass_sync_interval() {
+  date -s "@$(($(date +%s) + 3601))" >/dev/null
 }
 
 fd_setup() {
+  [ "$1" = long ] && FD_LONG_COMMIT=1 && FD_LONG_COMMIT_CACHE=1
   fault_wrap "$FD_BACK" "$FD_BACK_DEV" || return 1
   fault_wrap "$FD_CACHE" "$FD_CACHE_DEV" || return 1
   mkdir -p "$SRC" "$CACHE_DIR" "$MNT"
   fd_mount_backing || return 1
-  mount "$(fault_dev "$FD_CACHE")" "$CACHE_DIR" || return 1
+  fd_mount_cache || return 1
 }
 
 fd_start() {
@@ -124,7 +133,7 @@ fd_umount_disks() {
 fd_restore() {
   fd_umount_disks
   fault_mode "$FD_BACK" healthy && fault_mode "$FD_CACHE" healthy || return 1
-  fd_mount_backing && mount "$(fault_dev "$FD_CACHE")" "$CACHE_DIR" || return 1
+  fd_mount_backing && fd_mount_cache || return 1
 }
 
 fd_freeze() {

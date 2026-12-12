@@ -396,10 +396,15 @@ quiesce_daemon() {
 
 # dcfs_options [--flag[=value]...]: the -o string of a foreground
 # mount of $DB, with each flag as the dcfs.<flag> option
-# (phase 15: the plain --source command line is gone).
+# (phase 15: the plain --source command line is gone). The first flag is a
+# sync interval that never elapses in a test (1000000 s), so that dcfs's
+# periodic sync point, which fires by the clock, does not put its syncfs in a
+# count that the test holds; a caller's own --sync_interval_sec follows it and
+# wins (absl flags: the last value is the one), as a test about the interval,
+# or one that needs a sync point at a given moment, passes.
 dcfs_options() {
 	do_opts="dcfs.cache_db=$DB,dcfs.foreground"
-	for do_flag in "$@"; do
+	for do_flag in --sync_interval_sec=1000000 "$@"; do
 		do_opts="$do_opts,dcfs.${do_flag#--}"
 	done
 	echo "$do_opts"

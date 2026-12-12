@@ -185,7 +185,7 @@ drop_backing_writes() {
 # FSYNCDIR of t, which no cache of the kernel's answers), whose start runs the
 # sync point.
 sync_point_dcfs() {
-	date -s "@$(($(date +%s) + 3601))" >/dev/null
+	fd_pass_sync_interval
 	"$TESTUTIL" fsync "$MNT/t" || fail ace-fsync "fsync of $MNT/t failed"
 }
 persist_dcfs() {
@@ -252,18 +252,13 @@ finish() {
 	ACE_N=$((ACE_N + 1))
 }
 
-fd_setup || {
-	fail setup "wrapping or mounting the disks failed"
-	exit "$FAILED"
+# The cache disk keeps its own commit timer, but not ext4's background reads.
+fd_mount_cache() {
+	"$TESTUTIL" mount-no-prefetch "$(fault_dev "$FD_CACHE")" "$CACHE_DIR"
 }
 FD_LONG_COMMIT=1
-fd_umount_disks
-fd_mount_backing || {
-	fail setup "mounting the backing filesystem with a long commit interval failed"
-	exit "$FAILED"
-}
-mount "$(fault_dev "$FD_CACHE")" "$CACHE_DIR" || {
-	fail setup "mounting the cache filesystem failed"
+fd_setup || {
+	fail setup "wrapping or mounting the disks failed"
 	exit "$FAILED"
 }
 

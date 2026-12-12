@@ -144,7 +144,7 @@ normalize_stat() {
 
 # --- build the backing tree (before dcfs ever sees it) ---------------------
 
-mount /dev/vdb /src
+"$TESTUTIL" mount-long-commit /dev/vdb /src || fail setup /src
 # "d" is for write-boundary-refused below: it must never be listed through
 # dcfs before vdc is mounted under it at runtime.
 mkdir -p /src/d
@@ -168,7 +168,7 @@ fi
 # --- 23.5), so writing into it fails with ENOTSUP -------------------------
 
 mkdir /src/d/mp
-mount /dev/vdc /src/d/mp
+"$TESTUTIL" mount-long-commit /dev/vdc /src/d/mp || fail setup mp
 # 2>&1 must precede the target redirect: see create.sh's create-excl for why
 # (a failed ">" target is reported by the shell itself, using whatever fd 2
 # points to *at the moment that redirect is attempted*).

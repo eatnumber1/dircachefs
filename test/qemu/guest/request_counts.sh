@@ -46,7 +46,7 @@ trap cleanup EXIT
 
 require_commands find stat cat ls awk
 
-mount /dev/vdb "$SRC"
+/bin/testutil mount-long-commit /dev/vdb "$SRC" || fail setup src
 mkdir -p /cache "$DIR" "$SRC/ls" "$SRC/t"
 i=0
 while [ "$i" -lt 100 ]; do
