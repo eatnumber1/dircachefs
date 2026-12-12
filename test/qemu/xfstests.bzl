@@ -49,6 +49,13 @@ XFSTESTS_COMPATIBLE = select({
     "//conditions:default": [],
 })
 
+# The kernel modules of every xfstests guest beyond its file systems: loop
+# (tests that mount a loop device, and generic/564's losetup) and overlay
+# (generic/631 and the idmapped-mount tests). The UML kernel has both built in
+# (third_party/linux/uml/needs.config), so both environments give xfstests the
+# same features and one set of expected-outcome lists serves both.
+_KERNEL_MODULES = ["loop", "overlay"]
+
 def xfstests_test(
         name,
         fstype,
@@ -76,6 +83,7 @@ def xfstests_test(
         cpus = cpus,
         guest_script = guest_script,
         mem = mem,
+        modules = _KERNEL_MODULES,
         rootfs = "//test/qemu:xfstests_rootfs",
         size = "enormous",
         tags = ["xfstests", "xfstests-" + fstype] + tags,
