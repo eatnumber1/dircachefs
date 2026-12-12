@@ -1747,6 +1747,9 @@ constexpr int kOpened = 1;
 constexpr int kOtherCode = 2;
 constexpr int kOtherMessage = 3;
 constexpr int kSetupFailed = 4;
+// A grandchild's verdict was not kRefused, or it could not be waited for (its
+// wait status is not passed on).
+constexpr int kInnerNotRefused = 5;
 
 // kRefused if `opened` is FAILED_PRECONDITION naming `path` and the errno
 // `error` (by name: the payload ErrnoToStatus gives a status, which the
@@ -1810,6 +1813,35 @@ TEST(ProcDirTest, OpenRefusesAProcWithoutItsOwnUserNamespace) {
         return RefusalExit(ProcDir::Open(), "/proc/self/ns/user", ENOENT);
       }),
       IsOkAndHolds(kRefused));
+}
+
+// kRefused if `opened` is the refusal of a /proc of another pid namespace:
+// FAILED_PRECONDITION saying so; otherwise what it is instead.
+int OtherPidNamespaceRefusalExit(const absl::StatusOr<ProcDir> &opened) {
+  if (opened.ok()) return kOpened;
+  if (!absl::IsFailedPrecondition(opened.status())) return kOtherCode;
+  if (!absl::StrContains(absl::StrCat(opened.status()),
+                         "not this pid namespace's")) {
+    return kOtherMessage;
+  }
+  return kRefused;
+}
+
+// A daemon in a pid namespace whose /proc is another's, here the outer one
+// still mounted, refuses to start: FUSE sends a caller's pid in the daemon's
+// namespace, and /proc would name another process by it (russ, 2026-12-11:
+// "Refuse to start unless /proc/self is the daemon's own pid."). Open runs in
+// the first process of a pid namespace the child unshares.
+TEST(ProcDirTest, OpenRefusesAProcOfAnotherPidNamespace) {
+  EXPECT_THAT(WaitStatusOfChild([] {
+                if (!syscalls::unshare(CLONE_NEWPID).ok()) return kSetupFailed;
+                absl::StatusOr<int> inner = WaitStatusOfChild([] {
+                  return OtherPidNamespaceRefusalExit(ProcDir::Open());
+                });
+                // Only an exit with 0 leaves a wait status of 0.
+                return inner.ok() && *inner == 0 ? kRefused : kInnerNotRefused;
+              }),
+              IsOkAndHolds(kRefused));
 }
 
 // This process, as an opened ProcDir reads it: the test runs as root in the

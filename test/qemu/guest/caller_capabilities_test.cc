@@ -377,6 +377,23 @@ TEST(CallerCapabilitiesTest, MountDcfsRefusesAChildUserNamespace) {
               IsOkAndHolds(HasSubstr("must run in the init user namespace")));
 }
 
+// A daemon in a pid namespace of its own whose /proc is still the outer
+// namespace's would look a caller's pid up as another process's (FUSE sends
+// pids in the daemon's namespace, /proc names them in its own): mount.dcfs
+// refuses to start (russ, 2026-12-11: "Refuse to start unless /proc/self is
+// the daemon's own pid."). The daemon is the first process of the namespace
+// this child unshares.
+TEST(CallerCapabilitiesTest, MountDcfsRefusesAProcOfAnotherPidNamespace) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<SpareMount> spare,
+                       SpareMount::Make("pidns_proc"));
+  const MountSpec &spec = spare->spec();
+  EXPECT_THAT(InChild([&]() -> absl::StatusOr<std::string> {
+                RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWPID));
+                return StartOutcome(spec);
+              }),
+              IsOkAndHolds(HasSubstr("not this pid namespace's")));
+}
+
 // A daemon without CAP_FSETID in its permitted set could not keep it for a
 // truncate, fallocate, copy_file_range or fallback write, or for a chown by a
 // caller that holds it (backing.cc's AsCallerKeepingCapFsetid, the chown's by
