@@ -2135,8 +2135,13 @@ necessary, but if you think one is necessary, come to me."
   gate exemption to work that moves tests off of local. The gate is *WAY* too
   slow, and we need to fix that ASAP."). The trailer is
   `Local-tests-deferred: <reason>`. It covers only work that moves tests off
-  local, and needs no approval of russ's per commit. The mechanism is in
-  review and not on main.
+  local, and needs no approval of russ's per commit. The history gate
+  (`tools/history_gate.sh`) refuses it on a commit that changes anything
+  under `dcfs/`, whose reason names neither `no-remote-exec` nor a need, or
+  that changes nothing under `test/qemu/` or `third_party/linux/`; it leaves
+  the tests tagged `no-remote-exec` out of that commit's judged runs, prints
+  them, and still runs the tree checks at the tip in full. The tests left
+  out are run on main after the landing, and a red one is fixed first.
 - **A test comment does not start with its step number.** The test name
   states the behavior and the commit names the step (russ, 2026-10-17).
   Existing prefixes go when the test is touched.
@@ -2288,8 +2293,10 @@ necessary, but if you think one is necessary, come to me."
   guard is sized, "One generous limit": every guest test has Bazel's
   `eternal` timeout, with no per-test tuning and no factor for KVM versus
   emulation. A limit that fires says "hang suspected", never a failure.
-  Mechanically: `//tools:guest_timeout_test` and `repo_shape`'s
-  `guest_time_verdicts` are in review and not on main.
+  Mechanically: the guest test macros set the one limit and refuse a
+  `timeout`, and `repo_shape`'s `explicit_test_tier` asks a guest test for a
+  size and no timeout. A check that no guest script or test turns elapsed
+  time into a verdict (`guest_time_verdicts`) is in review and not on main.
 - **A measure that decides is one that host load cannot move** (russ,
   2026-11-07, on 25.28f.1's benchmark: "Remember, it must not be load
   dependent"; asked whether that covers every performance report: "Only
@@ -2392,11 +2399,16 @@ necessary, but if you think one is necessary, come to me."
   `no-remote-exec` tag, and two checks keep the tag honest:
   `//tools:no_remote_exec_accel_test` and
   `//tools:no_remote_exec_budgets_test` (`test/qemu/README.md`, "Under
-  `--config=remote`"). The needs list, `test/qemu/test_needs.txt`, and its
-  check are in review and not on main.
+  `--config=remote`"). The needs list, `test/qemu/test_needs.txt`, says what
+  each guest test needs, and `test/qemu/need_kernel_config.txt` says which
+  kernel options each need implies.
 
-  **Mechanically:** none yet for the rule itself; the two checks above cover
-  the tag only.
+  **Mechanically:** `//tools:test_needs_test` checks the needs list against
+  the tree both ways (a derived need with no row fails, and a row with nothing
+  behind it fails) and the table against the vocabulary; it also checks the
+  generated `//tools:guest_tests_without_needs.txt`, the guest tests that
+  need nothing beyond a baseline kernel. Nothing yet places a test in an
+  environment from its needs: the tag still decides.
 
 ## 3. Bazel
 

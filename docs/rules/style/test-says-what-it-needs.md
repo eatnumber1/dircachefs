@@ -23,8 +23,13 @@ Today (on main) a test that must stay on this machine carries Bazel's
 `no-remote-exec` tag, and two checks keep the tag honest:
 `//tools:no_remote_exec_accel_test` and
 `//tools:no_remote_exec_budgets_test` (`test/qemu/README.md`, "Under
-`--config=remote`"). The needs list, `test/qemu/test_needs.txt`, and its
-check are in review and not on main.
+`--config=remote`"). The needs list, `test/qemu/test_needs.txt`, says what
+each guest test needs, and `test/qemu/need_kernel_config.txt` says which
+kernel options each need implies.
 
-**Mechanically:** none yet for the rule itself; the two checks above cover
-the tag only.
+**Mechanically:** `//tools:test_needs_test` checks the needs list against
+the tree both ways (a derived need with no row fails, and a row with nothing
+behind it fails) and the table against the vocabulary; it also checks the
+generated `//tools:guest_tests_without_needs.txt`, the guest tests that
+need nothing beyond a baseline kernel. Nothing yet places a test in an
+environment from its needs: the tag still decides.

@@ -42,5 +42,7 @@ weakened test since a timeout does not test correctness."). On how the
 guard is sized, "One generous limit": every guest test has Bazel's
 `eternal` timeout, with no per-test tuning and no factor for KVM versus
 emulation. A limit that fires says "hang suspected", never a failure.
-Mechanically: `//tools:guest_timeout_test` and `repo_shape`'s
-`guest_time_verdicts` are in review and not on main.
+Mechanically: the guest test macros set the one limit and refuse a
+`timeout`, and `repo_shape`'s `explicit_test_tier` asks a guest test for a
+size and no timeout. A check that no guest script or test turns elapsed
+time into a verdict (`guest_time_verdicts`) is in review and not on main.

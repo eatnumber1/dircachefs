@@ -71,8 +71,13 @@ this work to move tests off of local." And: "Yes though, I am granting a
 gate exemption to work that moves tests off of local. The gate is *WAY* too
 slow, and we need to fix that ASAP."). The trailer is
 `Local-tests-deferred: <reason>`. It covers only work that moves tests off
-local, and needs no approval of russ's per commit. The mechanism is in
-review and not on main.
+local, and needs no approval of russ's per commit. The history gate
+(`tools/history_gate.sh`) refuses it on a commit that changes anything
+under `dcfs/`, whose reason names neither `no-remote-exec` nor a need, or
+that changes nothing under `test/qemu/` or `third_party/linux/`; it leaves
+the tests tagged `no-remote-exec` out of that commit's judged runs, prints
+them, and still runs the tree checks at the tip in full. The tests left
+out are run on main after the landing, and a red one is fixed first.
 
 ### Test tiers (`rule-test-tiers`)
 
