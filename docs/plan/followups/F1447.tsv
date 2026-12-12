@@ -1,0 +1,1 @@
+F1447	2026-12-11	Product	when russ says which commands	Offer open with russ: a permissions settings change so reads of test logs under the Bazel output base stop being refused (permissions.allow rules or additionalDirectories for ~/.cache/bazel). Workers and this session stop on each such denial today.	open

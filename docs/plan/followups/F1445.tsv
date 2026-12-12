@@ -1,0 +1,1 @@
+F1445	2026-12-11	Product	after the capability stack lands	FUSE-on-FUSE: dcfs measures a FUSE backing's stack depth at startup and declares its own (russ, 2026-12-11: no knob, "we can figure out the correct value at startup"; test by mounting three dcfs instances on top of each other). The probe needs a throwaway FUSE connection in a private mount namespace.	open
