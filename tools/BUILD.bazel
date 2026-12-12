@@ -1818,6 +1818,20 @@ cc_test(
     ],
 )
 
+# The guest tests of //tools:test_graph and what their own sources read, shared
+# by no_remote_exec_accel_test and test_needs_test.
+cc_library(
+    name = "guest_test_graph",
+    testonly = True,
+    srcs = ["guest_test_graph.cc"],
+    hdrs = ["guest_test_graph.h"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/strings",
+    ],
+)
+
 # A guest test whose own script or source reads the accelerator (DCFS_FORCE_TCG,
 # dcfs_accel, /dev/kvm, the CPUID hypervisor signature: the test lists them)
 # takes another branch without KVM, so on an executor's TCG it could pass
@@ -1844,6 +1858,46 @@ cc_test(
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":guest_test_graph",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# test/qemu/test_needs.txt says what each guest test needs of the machine it
+# runs on. This derives what the sources, the runner flags, the modules bundle
+# and io_budgets.txt show and requires a row for it, and it accounts for every
+# test with two or more CPUs. Reads the files through MODULE.bazel's real
+# path, so it is `external` (never cached).
+cc_test(
+    name = "test_needs_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["test_needs_test.cc"],
+    data = [
+        ":manual_test_graph",
+        ":test_graph",
+        "//:MODULE.bazel",
+        ":test_roots.bzl",
+        "//test/qemu:guest/io_budgets.txt",
+        "//test/qemu:test_needs.txt",
+    ],
+    env = {
+        "IO_BUDGETS": "$(rootpath //test/qemu:guest/io_budgets.txt)",
+        "MANUAL_TEST_GRAPH": "$(rootpath :manual_test_graph)",
+        "MODULE_BAZEL": "$(rootpath //:MODULE.bazel)",
+        "TEST_ROOTS_BZL": "$(rootpath :test_roots.bzl)",
+        "TEST_GRAPH": "$(rootpath :test_graph)",
+        "TEST_NEEDS": "$(rootpath //test/qemu:test_needs.txt)",
+    },
+    tags = [
+        "external",
+        "no-remote-exec",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":guest_test_graph",
         "@absl//absl/algorithm:container",
         "@absl//absl/strings",
         "@googletest//:gtest_main",

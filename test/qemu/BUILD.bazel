@@ -58,6 +58,7 @@ exports_files([
     "scripts/run-qemu.sh",
     "scripts/cov-lcov.sh",
     "scripts/check-lcov.sh",
+    "test_needs.txt",
 ])
 
 # Set by --define=dcfs_sanitizer=asan/ubsan (see .bazelrc's build:asan /

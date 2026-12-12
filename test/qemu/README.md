@@ -730,6 +730,10 @@ tag and a comment naming why:
 - its point is concurrency: `qemu_test` tags every test with two or more
   vCPUs (`CONCURRENT_CPUS`), since race tests require KVM.
 
+`test_needs.txt` lists what each guest test needs of its machine (smp, kvm,
+held budgets, kprobes, kernel modules, real time, ...); `//tools:test_needs_test`
+derives what the sources show and fails on a missing, stale or unsorted row.
+
 `formal/trace.bzl`'s trace tests and the tools' tests keep their own
 `no-remote-exec` tags. Without `--config=remote` the tag changes nothing.
 

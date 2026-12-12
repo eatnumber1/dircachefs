@@ -1,0 +1,600 @@
+# What each guest test needs of the machine it runs on. An environment (KVM,
+# User-Mode Linux, an emulator) declares what it provides, and a test runs
+# where its needs are provided: "this test cannot run on UML" is derived from
+# a need that UML lacks, and is not recorded here. A guest test with no row
+# needs nothing special.
+#
+# Format: //label | need | evidence, one row for each need of a test; a test
+# may have several. The label is a guest test as //tools:test_graph spells it
+# (a test that runs scripts/run-qemu.sh with a modules bundle). The evidence
+# says what in the test shows the need. Rows are sorted as lines and have no
+# duplicate (label, need).
+#
+# Checked by //tools:test_needs_test, which reads the same test graph as
+# //tools:no_remote_exec_accel_test and fails on:
+#   - a row for a label that is not a guest test (a stale row), or an unknown
+#     need;
+#   - a need that the sources or the arguments of the test show and no row
+#     declares: kvm (an own source reads the accelerator, as the accelerator
+#     check defines it), kprobes (an own source opens a kprobe, or the BPF cost
+#     attribution is in the test's initramfs), held_budgets (lines in
+#     guest/io_budgets.txt), module_<name> for each module of the modules
+#     bundle beyond the baseline, scsi (virtio_scsi in the bundle), nfs_server
+#     (nfsd in the bundle), virtio_devices (--flight-check), killable_machine
+#     (--power-cut), systemd_image (--systemd-image);
+#   - a row of held_budgets, kprobes, module_*, scsi, nfs_server,
+#     virtio_devices, killable_machine or systemd_image that nothing in the
+#     test shows (they are derived both ways);
+#   - a guest test with no modules bundle (a guest test is an sh_test that
+#     runs run-qemu.sh with --modules, or a formal/trace.bzl
+#     _tla_trace_test, which takes its bundle from its `modules` attribute);
+#   - a test with two or more CPUs without exactly one of an smp and a
+#     cpus_faster row, or either of those on a test with fewer.
+#
+# The needs:
+#   smp               two or more CPUs with real parallelism (hand-listed).
+#   kvm               reads the accelerator or the PMU.
+#   held_budgets      has I/O budget lines, which run-qemu.sh holds only on
+#                     plain KVM.
+#   kprobes           BPF kprobes (the flight probe, the cost attribution).
+#   virtio_devices    a QEMU-specific device beyond the virtio-blk disks every
+#                     guest test has (the virtio-serial flight channel).
+#   scsi              a virtio-scsi controller and its disks.
+#   module_<name>     a kernel module beyond the baseline every test loads
+#                     (ext4, fuse, virtio_blk), one row for each module of
+#                     the test's bundle: module_btrfs, module_xfs,
+#                     module_dm_delay, module_dm_flakey, module_dm_log_writes,
+#                     module_dm_snapshot, module_loop, module_overlay,
+#                     module_lockd, module_nfsd, module_nfsv3, module_nfsv4,
+#                     module_sd_mod, module_virtio_scsi.
+#   nfs_server        the guest runs an NFS server (nfsd).
+#   real_time         wall-clock time passes at the true rate: the verdict
+#                     breaks under time travel (hand-listed, see the
+#                     evidence).
+#   stable_timing     durations are meaningful: an unloaded machine with
+#                     real CPUs (benchmark numbers). A test that needs this
+#                     and real_time has two rows.
+#   kernel_min_6_18   a kernel-version fact: needs Linux 6.18 or later.
+#   killable_machine  the runner can kill the machine process at a chosen
+#                     point (--power-cut); KVM, QEMU or UML can provide it.
+#   systemd_image     boots a systemd cloud image twice (--systemd-image).
+#
+# cpus_faster is not a need. It marks a test that has cpus >= 2, needs no
+# real parallelism (so it may run anywhere) and keeps two CPUs because it is
+# materially faster, or behaves differently, with one. The evidence is the
+# measurement: times at 1 CPU against 2 and the limit it hit. Two cases are
+# not measurements: "goes to 1 CPU: no gain measured" marks a test whose cpus
+# Product is lowering (the row stays until that change lands), and "not
+# measured" marks the manual xfstests targets, which run the runner of the
+# measured xfstests_{1..6}_test_* shards.
+#
+# smp is listed for the four tests whose subject is per-CPU state, for the
+# stress tests (fsstress workers run in parallel in the kernel, and the
+# kernel-side races they provoke are part of the test) and for the
+# benchmarks whose numbers change with one CPU (the client and the daemon
+# overlap on two).
+#
+# The check also reads the manual guest tests (tests tagged manual are in no
+# wildcard's suite): //test/qemu:every_manual_test lists them by name, and
+# //tools:manual_test_graph is the graph of that suite.
+#
+# Not rows, by decision: virtio-blk disks (every guest test has them; the
+# replacement is a generic block device and the tests name no virtio
+# detail), the filesystem modules of the baseline, and sleeps that wait for
+# time to pass (tools/repo_shape_sleeps.txt: a verdict that holds however
+# long the wait takes is not real_time).
+//dcfs:backing_test | held_budgets | has lines in test/qemu/guest/io_budgets.txt
+//dcfs:backing_test | kprobes | BPF cost attribution reaches the guest through //test/qemu:cost_attribution
+//dcfs:device_id_test | module_btrfs | the modules bundle has btrfs
+//dcfs:mounts_below_test | module_overlay | the modules bundle has overlay
+//test/qemu:atime_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:atime_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:bench_full_test | module_dm_delay | the modules bundle has dm_delay
+//test/qemu:bench_full_test | smp | the client and the daemon overlap on 2 CPUs and the numbers change on 1
+//test/qemu:bench_full_test | stable_timing | prints google/benchmark numbers, no verdict; durations mean something only on an unloaded machine with real CPUs
+//test/qemu:bench_readdir_test | module_dm_delay | the modules bundle has dm_delay
+//test/qemu:bench_readdir_test | smp | the client and the daemon overlap on 2 CPUs and the numbers change on 1
+//test/qemu:bench_readdir_test | stable_timing | prints google/benchmark numbers, no verdict; durations mean something only on an unloaded machine with real CPUs
+//test/qemu:bench_smoke_test_btrfs | cpus_faster | xfs 211 s at 1 vs 121 s; ext4 over its 240 s limit at 1
+//test/qemu:bench_smoke_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:bench_smoke_test_btrfs | module_dm_delay | the modules bundle has dm_delay
+//test/qemu:bench_smoke_test_ext4 | cpus_faster | xfs 211 s at 1 vs 121 s; ext4 over its 240 s limit at 1
+//test/qemu:bench_smoke_test_ext4 | module_dm_delay | the modules bundle has dm_delay
+//test/qemu:bench_smoke_test_xfs | cpus_faster | xfs 211 s at 1 vs 121 s; ext4 over its 240 s limit at 1
+//test/qemu:bench_smoke_test_xfs | module_dm_delay | the modules bundle has dm_delay
+//test/qemu:bench_smoke_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:bench_write_test | module_dm_delay | the modules bundle has dm_delay
+//test/qemu:bench_write_test | smp | the client and the daemon overlap on 2 CPUs and the numbers change on 1
+//test/qemu:bench_write_test | stable_timing | prints request counts and google/benchmark numbers, no verdict; durations mean something only on an unloaded machine with real CPUs
+//test/qemu:boot_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:boot_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:boot_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:boundary_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:boundary_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:caller_capabilities_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:caller_capabilities_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:caller_capabilities_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:caller_capabilities_test | module_xfs | the modules bundle has xfs
+//test/qemu:caller_capabilities_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:cancel_inventory_test | cpus_faster | goes to 1 CPU: no gain measured
+//test/qemu:cancel_inventory_test | module_dm_delay | the modules bundle has dm_delay
+//test/qemu:cancel_test | cpus_faster | 56.5 s at 1 vs 34.7 s; BOUND_MS
+//test/qemu:cancel_test | kvm | reads the accelerator: test/qemu/guest/cancel.sh reads DCFS_ACCEL
+//test/qemu:cancel_test | module_dm_delay | the modules bundle has dm_delay
+//test/qemu:cancel_test | real_time | the interrupted request must return within BOUND_MS of the signal (guest/cancel.sh)
+//test/qemu:casefold_tune_oops_test | kernel_min_6_18 | EXT4_IOC_SET_TUNE_SB_PARAM exists from Linux 6.18 (guest/casefold_tune_oops.sh)
+//test/qemu:copy_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:copy_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:cost_attribution_test | kprobes | opens a kprobe: test/qemu/cost_attribution.cc reads a kprobe
+//test/qemu:cost_collection_test | kprobes | BPF cost attribution reaches the guest through //test/qemu:cost_attribution
+//test/qemu:cpus_test | smp | the test is that the guest reports 2 online CPUs
+//test/qemu:crash_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:crash_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:create_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:create_test_ext4 | held_budgets | has lines in test/qemu/guest/io_budgets.txt
+//test/qemu:create_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:credentials_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:credentials_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:cthon04_failure_test | module_nfsd | the modules bundle has nfsd
+//test/qemu:cthon04_failure_test | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:cthon04_failure_test | nfs_server | the modules bundle has nfsd
+//test/qemu:cthon04_tlock1_ext4_nfs3 | module_lockd | the modules bundle has lockd
+//test/qemu:cthon04_tlock1_ext4_nfs3 | module_nfsd | the modules bundle has nfsd
+//test/qemu:cthon04_tlock1_ext4_nfs3 | module_nfsv3 | the modules bundle has nfsv3
+//test/qemu:cthon04_tlock1_ext4_nfs3 | nfs_server | the modules bundle has nfsd
+//test/qemu:cthon04_tlock1_ext4_nfs4 | module_nfsd | the modules bundle has nfsd
+//test/qemu:cthon04_tlock1_ext4_nfs4 | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:cthon04_tlock1_ext4_nfs4 | nfs_server | the modules bundle has nfsd
+//test/qemu:enospc_backing_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:enospc_backing_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:enospc_backing_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:enospc_backing_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:enospc_backing_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:enospc_cache_test | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_ace_a_test | held_budgets | has lines in test/qemu/guest/io_budgets.txt
+//test/qemu:fault_ace_a_test | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_ace_a_test | module_loop | the modules bundle has loop
+//test/qemu:fault_ace_b_test | held_budgets | has lines in test/qemu/guest/io_budgets.txt
+//test/qemu:fault_ace_b_test | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_ace_b_test | module_loop | the modules bundle has loop
+//test/qemu:fault_ace_fs_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:fault_ace_fs_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_ace_fs_test_btrfs | module_loop | the modules bundle has loop
+//test/qemu:fault_ace_fs_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_ace_fs_test_xfs | module_loop | the modules bundle has loop
+//test/qemu:fault_ace_fs_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:fault_ace_mixed_long_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:fault_ace_mixed_long_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_ace_mixed_long_test_btrfs | module_loop | the modules bundle has loop
+//test/qemu:fault_ace_mixed_long_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_ace_mixed_long_test_ext4 | module_loop | the modules bundle has loop
+//test/qemu:fault_ace_mixed_long_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_ace_mixed_long_test_xfs | module_loop | the modules bundle has loop
+//test/qemu:fault_ace_mixed_long_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:fault_ace_mixed_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:fault_ace_mixed_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_ace_mixed_test_btrfs | module_loop | the modules bundle has loop
+//test/qemu:fault_ace_mixed_test_ext4 | held_budgets | has lines in test/qemu/guest/io_budgets.txt
+//test/qemu:fault_ace_mixed_test_ext4 | kprobes | BPF cost attribution reaches the guest through //test/qemu:initramfs_read_attribution
+//test/qemu:fault_ace_mixed_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_ace_mixed_test_ext4 | module_loop | the modules bundle has loop
+//test/qemu:fault_ace_mixed_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_ace_mixed_test_xfs | module_loop | the modules bundle has loop
+//test/qemu:fault_ace_mixed_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:fault_backing_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:fault_backing_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_backing_test_btrfs | module_loop | the modules bundle has loop
+//test/qemu:fault_backing_test_ext4 | held_budgets | has lines in test/qemu/guest/io_budgets.txt
+//test/qemu:fault_backing_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_backing_test_ext4 | module_loop | the modules bundle has loop
+//test/qemu:fault_backing_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_backing_test_xfs | module_loop | the modules bundle has loop
+//test/qemu:fault_backing_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:fault_cache_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:fault_cache_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_cache_test_btrfs | module_loop | the modules bundle has loop
+//test/qemu:fault_cache_test_ext4 | held_budgets | has lines in test/qemu/guest/io_budgets.txt
+//test/qemu:fault_cache_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_cache_test_ext4 | module_loop | the modules bundle has loop
+//test/qemu:fault_cache_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_cache_test_xfs | module_loop | the modules bundle has loop
+//test/qemu:fault_cache_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:fault_freeze_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:fault_freeze_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_freeze_test_btrfs | module_loop | the modules bundle has loop
+//test/qemu:fault_freeze_test_btrfs | real_time | a probe is given PROBE_WAIT tenths of a second to end (guest/fault_freeze.sh)
+//test/qemu:fault_freeze_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_freeze_test_ext4 | module_loop | the modules bundle has loop
+//test/qemu:fault_freeze_test_ext4 | real_time | a probe is given PROBE_WAIT tenths of a second to end (guest/fault_freeze.sh)
+//test/qemu:fault_freeze_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_freeze_test_xfs | module_loop | the modules bundle has loop
+//test/qemu:fault_freeze_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:fault_freeze_test_xfs | real_time | a probe is given PROBE_WAIT tenths of a second to end (guest/fault_freeze.sh)
+//test/qemu:fault_lookup_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:fault_lookup_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_lookup_test_btrfs | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:fault_lookup_test_btrfs | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_lookup_test_btrfs | scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_lookup_test_ext4 | held_budgets | has lines in test/qemu/guest/io_budgets.txt
+//test/qemu:fault_lookup_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_lookup_test_ext4 | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:fault_lookup_test_ext4 | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_lookup_test_ext4 | scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_lookup_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_lookup_test_xfs | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:fault_lookup_test_xfs | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_lookup_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:fault_lookup_test_xfs | scsi | the modules bundle has virtio_scsi
+//test/qemu:fault_power_kill_test_btrfs | killable_machine | runner flag --power-cut (the QEMU process is killed)
+//test/qemu:fault_power_kill_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:fault_power_kill_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_power_kill_test_ext4 | killable_machine | runner flag --power-cut (the QEMU process is killed)
+//test/qemu:fault_power_kill_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_power_kill_test_xfs | killable_machine | runner flag --power-cut (the QEMU process is killed)
+//test/qemu:fault_power_kill_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_power_kill_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:fault_power_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:fault_power_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_power_test_btrfs | module_loop | the modules bundle has loop
+//test/qemu:fault_power_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_power_test_ext4 | module_loop | the modules bundle has loop
+//test/qemu:fault_power_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_power_test_xfs | module_loop | the modules bundle has loop
+//test/qemu:fault_power_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:fault_recover_btrfs_unpinned_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:fault_recover_btrfs_unpinned_test | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_recover_btrfs_unpinned_test | module_loop | the modules bundle has loop
+//test/qemu:fault_recover_btrfs_unpinned_test | real_time | the fault window is given by uptime: sleep_until (guest/fault_recover.sh)
+//test/qemu:fault_recover_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:fault_recover_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_recover_test_btrfs | module_loop | the modules bundle has loop
+//test/qemu:fault_recover_test_btrfs | real_time | the fault window is given by uptime: sleep_until (guest/fault_recover.sh)
+//test/qemu:fault_recover_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_recover_test_ext4 | module_loop | the modules bundle has loop
+//test/qemu:fault_recover_test_ext4 | real_time | the fault window is given by uptime: sleep_until (guest/fault_recover.sh)
+//test/qemu:fault_recover_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_recover_test_xfs | module_loop | the modules bundle has loop
+//test/qemu:fault_recover_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:fault_recover_test_xfs | real_time | the fault window is given by uptime: sleep_until (guest/fault_recover.sh)
+//test/qemu:fault_selftest_test | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_selftest_test | module_loop | the modules bundle has loop
+//test/qemu:fault_selftest_test | real_time | the fault window is given by uptime: sleep_until_uptime (guest/fault_selftest.sh)
+//test/qemu:fault_shutdown_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:fault_shutdown_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_shutdown_test_btrfs | module_loop | the modules bundle has loop
+//test/qemu:fault_shutdown_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_shutdown_test_ext4 | module_loop | the modules bundle has loop
+//test/qemu:fault_shutdown_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:fault_shutdown_test_xfs | module_loop | the modules bundle has loop
+//test/qemu:fault_shutdown_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:flight_channel_kill_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
+//test/qemu:flight_channel_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
+//test/qemu:flight_pages_test | smp | pins a writer to each CPU (sched_setaffinity) and reads per_cpu/cpuN/trace_pipe_raw
+//test/qemu:flight_probe_test | kprobes | opens a kprobe: test/qemu/guest/flight_probe_test.cc reads a kprobe
+//test/qemu:flight_reader_test | smp | pins a writer to each CPU (sched_setaffinity) and checks per-CPU frame counts
+//test/qemu:flight_recorder_failed_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
+//test/qemu:flight_recorder_kill_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
+//test/qemu:flight_recorder_test | smp | pins a writer to each CPU (sched_setaffinity) and reads each CPU's buffer
+//test/qemu:flight_recorder_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
+//test/qemu:handles_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:handles_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:idle_short_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:idle_short_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:kernel_facts_btrfs_commit_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_btrfs_dio_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:kernel_facts_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:kernel_facts_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:kernel_facts_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:kvm_boot_test | kvm | reads the accelerator: test/qemu/guest/kvm_boot_test.cc reads dcfs_accel= on the kernel command line
+//test/qemu:memory_test_btrfs | kvm | reads the accelerator: test/qemu/guest/memory.sh reads DCFS_ACCEL
+//test/qemu:memory_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:memory_test_ext4 | kvm | reads the accelerator: test/qemu/guest/memory.sh reads DCFS_ACCEL
+//test/qemu:memory_test_xfs | kvm | reads the accelerator: test/qemu/guest/memory.sh reads DCFS_ACCEL
+//test/qemu:memory_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:mount_dcfs_systemd_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:mount_dcfs_systemd_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:mount_dcfs_systemd_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:mount_dcfs_systemd_test | module_xfs | the modules bundle has xfs
+//test/qemu:mount_dcfs_systemd_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:mount_dcfs_systemd_test | systemd_image | runner flag --systemd-image (qcow2 overlay of a cloud image, two boots)
+//test/qemu:mount_dcfs_test | module_dm_delay | the modules bundle has dm_delay
+//test/qemu:names_random_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:names_random_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:names_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:names_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:nfs_backing_test | module_nfsd | the modules bundle has nfsd
+//test/qemu:nfs_backing_test | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:nfs_backing_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:nfs_backing_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:nfs_backing_test | nfs_server | the modules bundle has nfsd
+//test/qemu:nfs_backing_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:nfs_test | module_nfsd | the modules bundle has nfsd
+//test/qemu:nfs_test | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:nfs_test | nfs_server | the modules bundle has nfsd
+//test/qemu:passthrough_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:passthrough_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:per_open_flags_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:per_open_flags_test_btrfs | module_overlay | the modules bundle has overlay
+//test/qemu:per_open_flags_test_ext4 | module_overlay | the modules bundle has overlay
+//test/qemu:per_open_flags_test_xfs | module_overlay | the modules bundle has overlay
+//test/qemu:per_open_flags_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:pjdfstest_chown_test_btrfs | cpus_faster | goes to 1 CPU: no gain measured
+//test/qemu:pjdfstest_chown_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:pjdfstest_chown_test_ext4 | cpus_faster | goes to 1 CPU: no gain measured
+//test/qemu:pjdfstest_chown_test_xfs | cpus_faster | goes to 1 CPU: no gain measured
+//test/qemu:pjdfstest_chown_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:pjdfstest_rename_test_btrfs | cpus_faster | ext4 over its 840 s limit at 1 in one of two runs
+//test/qemu:pjdfstest_rename_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:pjdfstest_rename_test_ext4 | cpus_faster | ext4 over its 840 s limit at 1 in one of two runs
+//test/qemu:pjdfstest_rename_test_xfs | cpus_faster | ext4 over its 840 s limit at 1 in one of two runs
+//test/qemu:pjdfstest_rename_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:pjdfstest_rest_test_btrfs | cpus_faster | faster with 2: xfs 437 s at 1 vs 289 s; btrfs over its 840 s limit at 1
+//test/qemu:pjdfstest_rest_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:pjdfstest_rest_test_ext4 | cpus_faster | faster with 2: xfs 437 s at 1 vs 289 s; btrfs over its 840 s limit at 1
+//test/qemu:pjdfstest_rest_test_xfs | cpus_faster | faster with 2: xfs 437 s at 1 vs 289 s; btrfs over its 840 s limit at 1
+//test/qemu:pjdfstest_rest_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:pmu_test | kvm | opens perf_event_open's instructions counter: the PMU the KVM guest has (guest/pmu.sh)
+//test/qemu:power_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:power_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:pynfs_test | module_nfsd | the modules bundle has nfsd
+//test/qemu:pynfs_test | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:pynfs_test | nfs_server | the modules bundle has nfsd
+//test/qemu:ram_disks_test | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:ram_disks_test | module_loop | the modules bundle has loop
+//test/qemu:ram_disks_test | module_xfs | the modules bundle has xfs
+//test/qemu:readdir_boundary_test | held_budgets | has lines in test/qemu/guest/io_budgets.txt
+//test/qemu:readdir_boundary_test | stable_timing | the verdict is a ratio of the daemon's CPU ticks at N and 4N (guest/readdir_boundary.sh)
+//test/qemu:readonly_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:readonly_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:removed_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:removed_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:rename_crash_test | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:rename_crash_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:rename_crash_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:rename_crash_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:rename_diff_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:rename_diff_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:rename_observer_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:rename_observer_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:rename_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:rename_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:request_counts_test | held_budgets | has lines in test/qemu/guest/io_budgets.txt
+//test/qemu:run_qemu_verdict_cc_test | kvm | reads the accelerator: test/qemu/run_qemu_verdict_cc_test.cc reads DCFS_FORCE_TCG
+//test/qemu:scsi_disks_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:scsi_disks_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:scsi_disks_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:setattr_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:setattr_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:setid_diff_test_btrfs_chown | module_btrfs | the modules bundle has btrfs
+//test/qemu:setid_diff_test_btrfs_copy_file_range | module_btrfs | the modules bundle has btrfs
+//test/qemu:setid_diff_test_btrfs_fallocate | module_btrfs | the modules bundle has btrfs
+//test/qemu:setid_diff_test_btrfs_otrunc | module_btrfs | the modules bundle has btrfs
+//test/qemu:setid_diff_test_btrfs_punch | module_btrfs | the modules bundle has btrfs
+//test/qemu:setid_diff_test_btrfs_truncate | module_btrfs | the modules bundle has btrfs
+//test/qemu:setid_diff_test_btrfs_write | module_btrfs | the modules bundle has btrfs
+//test/qemu:setid_diff_test_btrfs_zero | module_btrfs | the modules bundle has btrfs
+//test/qemu:setid_diff_test_xfs_chown | module_xfs | the modules bundle has xfs
+//test/qemu:setid_diff_test_xfs_copy_file_range | module_xfs | the modules bundle has xfs
+//test/qemu:setid_diff_test_xfs_fallocate | module_xfs | the modules bundle has xfs
+//test/qemu:setid_diff_test_xfs_otrunc | module_xfs | the modules bundle has xfs
+//test/qemu:setid_diff_test_xfs_punch | module_xfs | the modules bundle has xfs
+//test/qemu:setid_diff_test_xfs_truncate | module_xfs | the modules bundle has xfs
+//test/qemu:setid_diff_test_xfs_write | module_xfs | the modules bundle has xfs
+//test/qemu:setid_diff_test_xfs_zero | module_xfs | the modules bundle has xfs
+//test/qemu:sibylfs_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:sibylfs_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:sqlite_durability_short_test | module_dm_log_writes | the modules bundle has dm_log_writes
+//test/qemu:sqlite_durability_short_test | module_dm_snapshot | the modules bundle has dm_snapshot
+//test/qemu:sqlite_durability_short_test | module_loop | the modules bundle has loop
+//test/qemu:sqlite_durability_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:sqlite_durability_test_btrfs | module_dm_log_writes | the modules bundle has dm_log_writes
+//test/qemu:sqlite_durability_test_btrfs | module_dm_snapshot | the modules bundle has dm_snapshot
+//test/qemu:sqlite_durability_test_btrfs | module_loop | the modules bundle has loop
+//test/qemu:sqlite_durability_test_ext4 | module_dm_log_writes | the modules bundle has dm_log_writes
+//test/qemu:sqlite_durability_test_ext4 | module_dm_snapshot | the modules bundle has dm_snapshot
+//test/qemu:sqlite_durability_test_ext4 | module_loop | the modules bundle has loop
+//test/qemu:sqlite_durability_test_xfs | module_dm_log_writes | the modules bundle has dm_log_writes
+//test/qemu:sqlite_durability_test_xfs | module_dm_snapshot | the modules bundle has dm_snapshot
+//test/qemu:sqlite_durability_test_xfs | module_loop | the modules bundle has loop
+//test/qemu:sqlite_durability_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:stacked_backing_test | module_overlay | the modules bundle has overlay
+//test/qemu:stress_long_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:stress_long_test_btrfs | smp | fsstress -p 8 workers in parallel in the kernel
+//test/qemu:stress_long_test_ext4 | smp | fsstress -p 8 workers in parallel in the kernel
+//test/qemu:stress_long_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:stress_long_test_xfs | smp | fsstress -p 8 workers in parallel in the kernel
+//test/qemu:stress_random_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:stress_random_test_btrfs | smp | fsstress -p 8 workers in parallel in the kernel
+//test/qemu:stress_random_test_ext4 | smp | fsstress -p 8 workers in parallel in the kernel
+//test/qemu:stress_random_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:stress_random_test_xfs | smp | fsstress -p 8 workers in parallel in the kernel
+//test/qemu:stress_short_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:stress_short_test_btrfs | smp | fsstress -p 4 workers in parallel in the kernel
+//test/qemu:stress_short_test_ext4 | smp | fsstress -p 4 workers in parallel in the kernel
+//test/qemu:stress_short_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:stress_short_test_xfs | smp | fsstress -p 4 workers in parallel in the kernel
+//test/qemu:sync_point_cost_test | kprobes | opens a kprobe: test/qemu/guest/sync_point_cost_test.cc reads a kprobe
+//test/qemu:sync_point_cost_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:sync_point_cost_test | module_xfs | the modules bundle has xfs
+//test/qemu:write_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:write_test_ext4 | held_budgets | has lines in test/qemu/guest/io_budgets.txt
+//test/qemu:write_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xattr_limits_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_1_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_1_native_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_1_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_1_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_1_native_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_1_test_btrfs | cpus_faster | faster with 2: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s
+//test/qemu:xfstests_1_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_1_test_ext4 | cpus_faster | faster with 2: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s
+//test/qemu:xfstests_1_test_ext4 | held_budgets | has lines in test/qemu/guest/io_budgets.txt
+//test/qemu:xfstests_1_test_xfs | cpus_faster | faster with 2: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s
+//test/qemu:xfstests_1_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_2_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_2_native_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_2_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_2_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_2_native_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_2_test_btrfs | cpus_faster | faster with 2: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s
+//test/qemu:xfstests_2_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_2_test_ext4 | cpus_faster | faster with 2: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s
+//test/qemu:xfstests_2_test_xfs | cpus_faster | faster with 2: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s
+//test/qemu:xfstests_2_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_3_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_3_native_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_3_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_3_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_3_native_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_3_test_btrfs | cpus_faster | faster with 2: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s
+//test/qemu:xfstests_3_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_3_test_ext4 | cpus_faster | faster with 2: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s
+//test/qemu:xfstests_3_test_xfs | cpus_faster | faster with 2: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s ; generic/650 hot-plugs CPU 1 and is notrun on one vCPU
+//test/qemu:xfstests_3_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_4_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_4_native_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_4_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_4_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_4_native_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_4_test_btrfs | cpus_faster | faster with 2: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s ; generic/650 hot-plugs CPU 1 and is notrun on one vCPU
+//test/qemu:xfstests_4_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_4_test_ext4 | cpus_faster | faster with 2: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s ; generic/650 hot-plugs CPU 1 and is notrun on one vCPU
+//test/qemu:xfstests_4_test_xfs | cpus_faster | faster with 2: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s
+//test/qemu:xfstests_4_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_5_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_5_native_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_5_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_5_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_5_native_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_5_test_btrfs | cpus_faster | faster with 2: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s
+//test/qemu:xfstests_5_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_5_test_ext4 | cpus_faster | faster with 2: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s
+//test/qemu:xfstests_5_test_xfs | cpus_faster | faster with 2: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s
+//test/qemu:xfstests_5_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_6_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_6_native_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_6_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_6_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_6_native_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_6_test_btrfs | cpus_faster | faster with 2: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s
+//test/qemu:xfstests_6_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_6_test_ext4 | cpus_faster | faster with 2: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s
+//test/qemu:xfstests_6_test_xfs | cpus_faster | faster with 2: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s
+//test/qemu:xfstests_6_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_dev_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_dev_native_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_dev_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_dev_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_dev_native_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_dev_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_dev_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_dev_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_dev_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_dev_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_slow_10_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_10_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_slow_10_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_10_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_10_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_slow_11_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_11_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_slow_11_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_11_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_11_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_slow_12_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_12_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_slow_12_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_12_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_12_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_slow_13_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_13_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_slow_13_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_13_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_13_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_slow_14_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_14_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_slow_14_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_14_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_14_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_slow_15_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_15_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_slow_15_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_15_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_15_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_slow_16_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_16_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_slow_16_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_16_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_16_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_slow_17_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_17_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_slow_17_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_17_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_17_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_slow_18_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_18_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_slow_18_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_18_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_18_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_slow_19_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_19_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_slow_19_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_19_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_19_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_slow_1_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_1_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_slow_1_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_1_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_1_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_slow_20_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_20_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_slow_20_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_20_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_20_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_slow_21_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_21_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_slow_2_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_2_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_slow_2_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_2_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_2_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_slow_3_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_3_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_slow_3_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_3_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_3_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_slow_4_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_4_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_slow_4_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_4_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_4_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_slow_5_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_5_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_slow_5_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_5_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_5_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_slow_6_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_6_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_slow_6_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_6_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_6_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_slow_7_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_7_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_slow_7_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_7_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_7_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_slow_8_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_8_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_slow_8_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_8_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_8_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_slow_9_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_9_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_slow_9_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_9_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..6_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_slow_9_test_xfs | module_xfs | the modules bundle has xfs
+//tools:nfs_stock_trace_test | module_nfsv4 | the modules bundle has nfsv4

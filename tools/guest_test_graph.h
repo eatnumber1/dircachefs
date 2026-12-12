@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The guest tests of //tools:test_graph and what their own sources read, for
+// the checks that classify them (no_remote_exec_accel_test,
+// test_needs_test).
+#ifndef TOOLS_GUEST_TEST_GRAPH_H_
+#define TOOLS_GUEST_TEST_GRAPH_H_
+
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace guest_graph {
+
+constexpr std::string_view kRunner = "//test/qemu:scripts/run-qemu.sh";
+constexpr std::string_view kForceTcg = "DCFS_FORCE_TCG";
+// The initramfs every script-driven trace test shares: what it packs is not
+// a test's own.
+constexpr std::string_view kTracedBaseInitramfs =
+    "//test/qemu:initramfs_traced";
+
+// Every way a guest script or program learns which accelerator it runs under
+// (what run-qemu.sh decides in its "using tcg" branch and hands on): the
+// host's variable that forces TCG, the guest's copy of the choice (guest/init
+// exports DCFS_ACCEL from dcfs_accel= on the kernel command line, which
+// strace_lib.sh's budget_unheld_reason reads too), and what the guest sees of
+// the hypervisor. A line reads a switch when it holds all the words of one.
+struct Switch {
+  std::string_view name;
+  std::vector<std::string_view> words;
+};
+
+// Every switch the accelerator reads are made of.
+const std::vector<Switch> &Switches();
+
+struct Rule {
+  std::string kind;
+  std::string generator;
+  std::string location;
+  std::vector<std::string> srcs;
+  std::vector<std::string> hdrs;
+  std::vector<std::string> deps;
+  std::vector<std::string> data;
+  std::vector<std::string> args;
+  std::string modules;       // the `modules` label attribute, if any
+  std::string initramfs;     // a _tla_trace_test's initramfs label
+  std::string guest_script;  // a _tla_trace_test's guest_script, if any
+  std::vector<std::string> outs;
+  std::vector<std::string> tags;
+  std::vector<std::string> inputs;  // every <rule-input>
+  std::set<std::string> env_names;
+};
+
+// The rules of the XML a genquery of the test graph prints, by label.
+std::map<std::string, Rule> ReadGraph(const std::string &xml);
+
+// The file a label names, under the repository root.
+std::filesystem::path PathOf(const std::string &label,
+                             const std::filesystem::path &root);
+
+// The labels of the sources of one guest test: a qemu_cc_test's binary and
+// the repository libraries it links, a qemu_test's guest script and the files
+// it sources.
+std::vector<std::string> OwnFiles(const std::string &label,
+                                  const std::map<std::string, Rule> &rules,
+                                  const std::filesystem::path &root);
+
+// "file:line: reads SWITCH" for each code line of the file that reads one of
+// the switches; a comment is not a read.
+std::vector<std::string> Reads(const std::filesystem::path &path,
+                               const std::filesystem::path &root,
+                               const std::vector<Switch> &switches);
+
+// Whether the rule boots QEMU through run-qemu.sh: a qemu_test's sh_test, or
+// formal/trace.bzl's _tla_trace_test, which builds its arguments in its
+// implementation. The host-only tests of the runner (a fake qemu) are the
+// first kind too.
+bool RunsQemu(const Rule &rule);
+
+// The genrule that makes the initramfs of a guest test, or null: for a
+// qemu_cc_test the `<name>_initramfs` beside it, for a _tla_trace_test the
+// genrule whose output is its `initramfs` label, or the genrule it names.
+const Rule *InitramfsOf(const std::string &label,
+                        const std::map<std::string, Rule> &rules);
+
+// A guest test: a rule that boots QEMU with a modules bundle (the host-only
+// tests of the runner use a fake qemu and have none).
+bool IsGuestTest(const Rule &rule);
+
+// The name of the modules bundle of a guest test (modules_<name>.cpio.gz): in
+// the `modules` attribute of a _tla_trace_test, in the arguments of a
+// qemu_test. Empty for a guest test that names none.
+std::optional<std::string> ModulesBundle(const Rule &rule);
+
+// The guest's CPUs, from the cpu:N tag qemu_test sets; 1 without one.
+int Cpus(const Rule &rule);
+
+// What the own files of a guest test read of the accelerator, as Reads
+// returns it. A file that does not exist adds a line to problems.
+std::vector<std::string> AcceleratorReads(
+    const std::string &label, const std::map<std::string, Rule> &rules,
+    const std::filesystem::path &root, std::vector<std::string> *problems);
+
+}  // namespace guest_graph
+
+#endif  // TOOLS_GUEST_TEST_GRAPH_H_
