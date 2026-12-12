@@ -225,6 +225,26 @@ TEST_F(XfstestsShardTest, TheLongTestsAreInDifferentShards) {
   EXPECT_EQ(long_ones.size(), 3) << "generic/585, 611 and 251 share a shard";
 }
 
+// BUILD picks the shard that gets a second CPU (generic/650's) with the same
+// hash in Starlark (xfstests.bzl): its answers for 400 ids are in
+// XFSTESTS_STARLARK_SHARDS as "id=shard" words.
+TEST_F(XfstestsShardTest, TheStarlarkHashAgreesWithTheAwk) {
+  const char *env = getenv("XFSTESTS_STARLARK_SHARDS");
+  ASSERT_NE(env, nullptr);
+  const std::string words = env;
+  const auto shards = Shards(ids_, ShardCount());
+  int seen = 0;
+  for (std::string_view word : absl::StrSplit(words, ' ', absl::SkipEmpty())) {
+    const size_t eq = word.find('=');
+    ASSERT_NE(eq, std::string_view::npos) << word;
+    const std::string id(word.substr(0, eq));
+    EXPECT_EQ(shards.at(id), atoi(std::string(word.substr(eq + 1)).c_str()))
+        << id;
+    ++seen;
+  }
+  EXPECT_EQ(seen, 400);
+}
+
 TEST_F(XfstestsShardTest, AddingOrRemovingATestMovesNoOtherTest) {
   const auto base = Shards(ids_, ShardCount());
   std::vector<std::string> fewer = ids_;

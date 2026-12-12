@@ -12,6 +12,33 @@ script any other way.
 
 load(":qemu_test.bzl", "qemu_test")
 
+# The printable ASCII characters from 32: the position of one in this string
+# is its byte less 32 (Starlark has no ord()).
+_ASCII = (
+    " !\"#$%&'()*+,-./0123456789:;<=>?@" +
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`" +
+    "abcdefghijklmnopqrstuvwxyz{|}~"
+)
+
+def xfstests_shard_of(test_id, shards):
+    """The shard of a test: guest/xfstests.shard.awk's hash, in Starlark.
+
+    h = 31 * h + byte (mod 2^32) over the bytes of the id, the shard h mod
+    shards plus one. An id with a byte outside 32 to 126 fails the load, as
+    the awk refuses it. xfstests_script_test compares the two.
+
+    Args:
+        test_id: "generic/NNN".
+        shards: the number of shards.
+
+    Returns:
+        The shard, 1 to shards.
+    """
+    h = 0
+    for c in test_id.elems():
+        h = (h * 31 + 32 + _ASCII.index(c)) % 4294967296
+    return h % shards + 1
+
 # Not under the sanitizers: the helpers and the tools of the guest's image are
 # glibc programs next to a musl userland, which the sanitizer builds (dynamic,
 # with the sanitizer runtime) cannot be put in; a shard run under ASan failed
