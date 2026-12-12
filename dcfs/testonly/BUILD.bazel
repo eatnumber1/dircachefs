@@ -7,6 +7,7 @@ load("@protobuf//bazel:proto_library.bzl", "proto_library")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
+load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 
 package(default_testonly = 1)
 
@@ -596,5 +597,12 @@ style_findings_here()
 filegroup(
     name = "all_cxx_sources",
     srcs = glob(["*.cc", "*.h"]),
+    visibility = ["//tools:__pkg__"],
+)
+
+# The manual guest tests, for //tools:manual_test_graph. Last: it reads only
+# the targets declared above it (tools/test_needs_test checks the order).
+manual_guest_tests_suite(
+    name = "every_manual_test",
     visibility = ["//tools:__pkg__"],
 )

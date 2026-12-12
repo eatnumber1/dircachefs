@@ -2,6 +2,7 @@
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load(":flags_test.bzl", "flags_test")
 load(":no_exceptions_test.bzl", "no_exceptions_test")
+load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 
 # Manual: this deliberately invalid library is compiled only by the check,
 # which captures the diagnostic instead of failing the build action.
@@ -79,5 +80,12 @@ filegroup(
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
 test_suite(
     name = "every_test",
+    visibility = ["//tools:__pkg__"],
+)
+
+# The manual guest tests, for //tools:manual_test_graph. Last: it reads only
+# the targets declared above it (tools/test_needs_test checks the order).
+manual_guest_tests_suite(
+    name = "every_manual_test",
     visibility = ["//tools:__pkg__"],
 )

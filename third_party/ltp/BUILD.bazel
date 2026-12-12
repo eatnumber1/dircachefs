@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 
 exports_files([
     "BUILD.ltp",
@@ -25,3 +26,10 @@ build_test(
 )
 
 test_suite(name = "every_test")
+
+# The manual guest tests, for //tools:manual_test_graph. Last: it reads only
+# the targets declared above it (tools/test_needs_test checks the order).
+manual_guest_tests_suite(
+    name = "every_manual_test",
+    visibility = ["//tools:__pkg__"],
+)

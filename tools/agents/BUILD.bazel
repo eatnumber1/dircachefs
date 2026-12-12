@@ -4,6 +4,7 @@ load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//tools:style_checks.bzl", "style_findings_here")
+load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 
 # The gate and the module it imports, run as `python3 -I bazel_gate.py bazel
 # ...` by //tools:test_first_tool, which has them as data: the gate it runs is
@@ -308,3 +309,10 @@ filegroup(
 )
 
 style_findings_here()
+
+# The manual guest tests, for //tools:manual_test_graph. Last: it reads only
+# the targets declared above it (tools/test_needs_test checks the order).
+manual_guest_tests_suite(
+    name = "every_manual_test",
+    visibility = ["//tools:__pkg__"],
+)

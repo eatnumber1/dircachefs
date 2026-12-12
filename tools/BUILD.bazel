@@ -10,7 +10,8 @@ load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//tools:first_party_objects.bzl", "linked_objects")
 load("//tools:shipped_sources.bzl", "shipped_sources")
 load("//tools:style_checks.bzl", "style_findings_here")
-load("//tools:test_roots.bzl", "TEST_ROOTS")
+load("//tools:test_roots.bzl", "MANUAL_TEST_ROOTS", "TEST_ROOTS")
+load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 
 # File-handle test client (name_to_handle_at / open_by_handle_at /
 # FS_IOC_GETVERSION). Used by the QEMU suite (see
@@ -1772,6 +1773,18 @@ genquery(
     scope = TEST_ROOTS,
 )
 
+# The manual guest tests and what they link, as test_graph has the others
+# (test_graph's scope, each package's every_test, leaves out a manual test).
+genquery(
+    name = "manual_test_graph",
+    expression = "filter('^//', deps(set(%s)))" % " ".join(MANUAL_TEST_ROOTS),
+    opts = [
+        "--output=xml",
+        "--noimplicit_deps",
+    ],
+    scope = MANUAL_TEST_ROOTS,
+)
+
 # The tests tagged no-remote-exec, for no_remote_exec_budgets_test.
 genquery(
     name = "no_remote_exec_tests",
@@ -2379,3 +2392,10 @@ py_test(
 
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
 test_suite(name = "every_test")
+
+# The manual guest tests, for //tools:manual_test_graph. Last: it reads only
+# the targets declared above it (tools/test_needs_test checks the order).
+manual_guest_tests_suite(
+    name = "every_manual_test",
+    visibility = ["//tools:__pkg__"],
+)

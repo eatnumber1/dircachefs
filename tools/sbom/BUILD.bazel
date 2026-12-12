@@ -3,6 +3,7 @@ load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 
 # //third_party/llvm:source_overlay_test ties the SBOM's llvm-project pin to
 # the source archive's tag.
@@ -85,5 +86,12 @@ py_test(
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
 test_suite(
     name = "every_test",
+    visibility = ["//tools:__pkg__"],
+)
+
+# The manual guest tests, for //tools:manual_test_graph. Last: it reads only
+# the targets declared above it (tools/test_needs_test checks the order).
+manual_guest_tests_suite(
+    name = "every_manual_test",
     visibility = ["//tools:__pkg__"],
 )

@@ -7,6 +7,7 @@ load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/dedup:ir.bzl", "ir_modules", "ir_modules_here")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//tools/warnings:flags_test.bzl", "flags_test")
+load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 
 # Shared by :main, :main_static (the QEMU-initramfs copy, see below),
 # :main_static_traced and :main_static_checked so their dependency lists
@@ -2781,5 +2782,12 @@ ir_modules(
 filegroup(
     name = "all_cxx_sources",
     srcs = glob(["*.cc", "*.h"]),
+    visibility = ["//tools:__pkg__"],
+)
+
+# The manual guest tests, for //tools:manual_test_graph. Last: it reads only
+# the targets declared above it (tools/test_needs_test checks the order).
+manual_guest_tests_suite(
+    name = "every_manual_test",
     visibility = ["//tools:__pkg__"],
 )

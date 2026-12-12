@@ -3,6 +3,7 @@ load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//third_party/tlaplus:tlc.bzl", "tlc_test")
+load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 
 # Steps 26.5 and 26.5d: the mutation tester (README.md). `bazel run
 # //tools/mutation:mutate -- generate --out mutants.json`, then `-- run
@@ -216,5 +217,12 @@ filegroup(
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
 test_suite(
     name = "every_test",
+    visibility = ["//tools:__pkg__"],
+)
+
+# The manual guest tests, for //tools:manual_test_graph. Last: it reads only
+# the targets declared above it (tools/test_needs_test checks the order).
+manual_guest_tests_suite(
+    name = "every_manual_test",
     visibility = ["//tools:__pkg__"],
 )

@@ -39,3 +39,6 @@ TEST_ROOT_PACKAGES = [
 ]
 
 TEST_ROOTS = ["//%s:every_test" % package for package in TEST_ROOT_PACKAGES]
+
+# The suites of each package's manual guest tests: //tools:manual_test_graph.
+MANUAL_TEST_ROOTS = ["//%s:every_manual_test" % package for package in TEST_ROOT_PACKAGES]

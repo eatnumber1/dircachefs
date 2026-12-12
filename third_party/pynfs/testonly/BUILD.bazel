@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("//third_party/pynfs:parser_boundary_test.bzl", "parser_boundary_test")
+load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 
 parser_boundary_test(
     name = "parser_boundary_test",
@@ -9,5 +10,12 @@ parser_boundary_test(
 
 test_suite(
     name = "every_test",
+    visibility = ["//tools:__pkg__"],
+)
+
+# The manual guest tests, for //tools:manual_test_graph. Last: it reads only
+# the targets declared above it (tools/test_needs_test checks the order).
+manual_guest_tests_suite(
+    name = "every_manual_test",
     visibility = ["//tools:__pkg__"],
 )
