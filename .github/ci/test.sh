@@ -33,7 +33,7 @@
 #                    having run in `presubmit`.
 #   --tag=NAME       only the tests tagged NAME (default: every test except the
 #                    ones tagged `xfstests`, which have a job of their own,
-#                    step 17.1: eighteen shards of 11 to 21 minutes would
+#                    step 17.1: sixty-nine shards of minutes each would
 #                    double the full, asan and ubsan jobs); --tag also takes
 #                    --shard and --sizes;
 #   --weekly         test the weekly deferred tests (step 5.13: ASan and UBSan
