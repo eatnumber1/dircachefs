@@ -2809,7 +2809,10 @@ Step 23.4.
   project quota limits for `CAP_FOWNER`
   (`fs/xfs/xfs_ioctl.c:xfs_fileattr_set`), and ext4's project id change
   ignores them for `CAP_SYS_RESOURCE` (`dquot_transfer`; all Linux
-  v7.3-rc7). A `SETFLAGS` that changes `FS_CASEFOLD_FL`
+  v7.3-rc7). A uid-0 request keeps the daemon's capabilities there, but
+  for a `SETFLAGS`'s `CAP_SYS_RESOURCE`, which is the caller's own ("Caller
+  credentials", which capabilities a uid-0 request carries). A `SETFLAGS`
+  that changes `FS_CASEFOLD_FL`
   (`chattr +F`/`-F`) is refused with `EOPNOTSUPP` (review M1): on an ext4
   with the casefold feature it would make a directory case-insensitive,
   which dcfs's cache of byte names cannot follow (Phase 16 refuses such
@@ -2895,7 +2898,11 @@ Step 23.4.
   vouches for nothing, so a root there trims and sets the label with no
   capability and gets the backing's `EPERM`, where natively a root holding
   `CAP_SYS_ADMIN` in the init user namespace succeeds
-  (`ARootOutsideDcfsPidNamespaceTrimsWithoutCapSysAdmin`).
+  (`ARootOutsideDcfsPidNamespaceTrimsWithoutCapSysAdmin`). The same limit
+  holds for ext4's journal-data flag on `FS_IOC_SETFLAGS`, which such a
+  root sets without `CAP_SYS_RESOURCE`, refused where natively it is not
+  (`ARootOutsideDcfsPidNamespaceSetsFlagsWithoutCapSysResource`; "Caller
+  credentials", rule 2).
 - **Writable opens and the flags.** The backing filesystem decides at open
   time whether a file may be written (immutable, append-only, a read-only
   filesystem), and the kernel's check on the FUSE side does not see those
@@ -3168,14 +3175,116 @@ side. The switch back to fsuid 0 raises `CAP_FS_SET` alone
 read before back with a `capset`, before that switch (which needs
 `CAP_SETUID` and `CAP_SETGID`), on every path; one that fails poisons the
 door, as a failed switch back does. Unknown means absent: a caller `/proc`
-cannot vouch for gets none of them. Root's calls are unchanged: they keep
-every capability; a root caller that dropped `CAP_SYS_RESOURCE` still
-gets ext4's reserve through the default `resuid` 0, as natively, but
-skips quota hard limits, where natively it would not.
+cannot vouch for gets none of them. Root's calls keep every capability
+of the daemon's, except at the sites listed under rule 2 below (FITRIM,
+the label set, the journal-data flag). A root caller that dropped
+`CAP_SYS_RESOURCE` still gets ext4's reserve through the default
+`resuid` 0, as natively (`ARootWithoutCapSysResourceGetsTheReserveAsNatively`).
 `caller_capabilities_test`'s `CallsAsTheCallerUseRootsReserveAsNatively`
 checks a fallocate and a mkdir at the reserve, natively and through dcfs,
 for a caller with and without `CAP_SYS_RESOURCE`; `backing_fault_test`
 checks the sets and the poisoned door.
+
+**Which capabilities a uid-0 request carries** (F1471; russ, 2026-12-11
+and 2026-12-12). FUSE sends a request's uid, gid and pid, not its
+capabilities, and `/proc` shows the calling task's own credentials, which
+are not the request's where a kernel path acts with others inside the
+task: overlayfs acts on its layers with its mounter's
+(fs/overlayfs/copy_up.c:ovl_copy_up_flags, fs/overlayfs/inode.c:
+ovl_fileattr_set, `with_ovl_creds` (Linux v7.3-rc7)), so its requests of
+a layer on dcfs carry uid 0 and the pid of a caller that may be root
+without some capability, or not root at all. A uid-0 request's backing
+call therefore follows three rules.
+
+1. A check the kernel's FUSE side makes before it sends the request runs
+   against the credentials whose fsuid fills the request's uid, so the
+   request's arrival is the proof: for those the call keeps the daemon's
+   capabilities, as for every uid-0 call. These are `trusted.*` xattr
+   sets, gets and removals (`CAP_SYS_ADMIN`), a chown (`CAP_CHOWN`), a
+   device mknod (`CAP_MKNOD`), the immutable and append-only flags
+   (`CAP_LINUX_IMMUTABLE`), and DAC and ownership (`default_permissions`;
+   `CAP_DAC_OVERRIDE`, `CAP_FOWNER`), pinned by `kernel_facts_test`'s
+   `FuseCheckedCapabilityFactsTest`. This is what lets overlayfs's
+   requests go as on the disk (`overlay_over_dcfs_test`'s
+   `OverlayOverDcfsTest`). It grants nothing to a caller other than root.
+2. At three sites whose check only the backing makes, the call gets the
+   caller's own capability as `/proc` shows it
+   (`FuseRequest::CallerWithItsCapabilities`), uid 0 included: FITRIM and
+   a label set (`CAP_SYS_ADMIN`; `backing::FilesystemIoctlFd`;
+   `ARootWithoutCapSysAdminIsRefusedATrimAsNatively`,
+   `ARootWithoutCapSysAdminIsRefusedALabelSetAsNatively`), and ext4's
+   journal-data flag on `FS_IOC_SETFLAGS` (`CAP_SYS_RESOURCE`,
+   fs/ext4/ioctl.c:ext4_ioctl_setflags (Linux v7.3-rc7);
+   `ARootSetsJournalDataOnlyWithCapSysResourceAsNatively`,
+   `dir_cache_fs_test`'s `AFlagsSetCarriesTheCallersOwnCapSysResource`).
+   Unknown means absent here too, a known limit: a root `/proc` cannot
+   vouch for (a caller outside dcfs's pid namespace, which comes with pid
+   0, as a privileged container's; one that exited; one in another user
+   namespace) trims, relabels and sets the journal-data flag with none,
+   and is refused where the disk lets it
+   (`ARootOutsideDcfsPidNamespaceTrimsWithoutCapSysAdmin`,
+   `ARootOutsideDcfsPidNamespaceSetsFlagsWithoutCapSysResource`). For the
+   flags, `backing::FlagsSetFd` takes out `CAP_SYS_RESOURCE` alone and
+   keeps the daemon's other capabilities: the backing's own
+   `vfs_fileattr_set` repeats the ownership and immutable checks, which
+   must pass for what overlayfs forwards with its mounter's credentials
+   (a copy-up's `FS_NOATIME_FL`, a chattr through it), whatever the
+   caller's `/proc` shows (`AnUpperOnDcfsTakesFileFlagsAsOnTheDisk`).
+   overlayfs takes `CAP_SYS_RESOURCE` out of its mounter's credentials
+   (fs/overlayfs/super.c:ovl_fill_super_creds (Linux v7.3-rc7)), so a chattr
+   +j through an overlayfs is refused on the disk; through dcfs too,
+   except for a caller that holds `CAP_SYS_RESOURCE` itself, which
+   `/proc` shows. Undecided (F1471): xfs's `FS_IOC_FSSETXATTR` clears
+   setuid and setgid unless the caller holds `CAP_FSETID`
+   (fs/xfs/xfs_ioctl.c:xfs_fileattr_set (Linux v7.3-rc7)), and root keeps
+   the daemon's there, so a root without it keeps them through dcfs
+   (`ARootWithoutCapFsetidKeepsSetIdOnXfsThroughDcfs`); the caller's own
+   would make an overlayfs with its upper on dcfs over xfs clear them
+   where on xfs itself it keeps them, since `ovl_fileattr_set` forwards
+   that ioctl with its mounter's credentials.
+
+   The other checks only the backing makes, as far as is known so far,
+   still see the daemon's capability on a uid-0 call: ext4's reserve
+   (fs/ext4/balloc.c:ext4_has_free_clusters's `capable(CAP_SYS_RESOURCE)`),
+   which matches the disk anyway, since root is the default reserved uid
+   (`ARootWithoutCapSysResourceGetsTheReserveAsNatively`); quota hard
+   limits (fs/quota/dquot.c:ignore_hardlimit), a known gap (F1472): a
+   root lacking `CAP_SYS_RESOURCE` that writes to another owner's file
+   past that owner's hard limit gets `EDQUOT` natively and succeeds
+   through dcfs; btrfs's qgroup limits under `quota_override`
+   (fs/btrfs/qgroup.c:qgroup_reserve), known and untested the same way;
+   and xfs's `CAP_FSETID` on `FS_IOC_FSSETXATTR`, undecided above (F1471;
+   all Linux v7.3-rc7).
+3. The exception (russ, 2026-12-12): `trusted.*` names are listed to
+   every uid-0 request, whatever its capabilities
+   (`DirCacheFS::ListsTrustedXattrs`), though ext4 and xfs list them only
+   to a holder of `CAP_SYS_ADMIN`. A copy-up lists the lower file's
+   xattrs with the mounter's credentials inside the calling task
+   (fs/overlayfs/copy_up.c:ovl_copy_xattr (Linux v7.3-rc7)), and
+   filtering by that caller's capabilities would leave `trusted.*`
+   xattrs behind for every caller that is not full root
+   (`ALowerOnDcfsTrustedXattrIsCopiedUpAsOnTheDisk`). Only names are
+   exposed: a get of a `trusted.*` value without `CAP_SYS_ADMIN` is
+   refused by the kernel before dcfs is asked (fs/xattr.c:xattr_permission
+   (Linux v7.3-rc7)). `ARootWithoutCapSysAdminListsTrustedOnlyThroughDcfs`
+   pins this decided limit.
+
+Kernel threads and io_uring workers (`PF_KTHREAD`, `PF_IO_WORKER` in
+`/proc/<pid>/stat`; `ProcFactsTest`'s
+`AKernelThreadIsMarkedAndAUserThreadIsNot`) show their own credentials
+in `/proc`, a kernel thread root's full set, while the request they make
+may carry any. Rule 2 needs no guard for them: its calls are ioctls, and
+io_uring has no ioctl operation (io_uring/opdef.c:io_issue_defs), a FUSE
+file has no `uring_cmd` (only `/dev/fuse` has one,
+fs/fuse/dev.c:fuse_dev_operations), and the one kernel-thread caller of a
+file attribute set, ksmbd, changes `FS_COMPR_FL` alone
+(fs/smb/server/vfs.c:__ksmbd_vfs_set_compression; all Linux v7.3-rc7),
+never the journal-data flag. The guard becomes necessary if writes and
+allocations ever take the caller's own `CAP_SYS_RESOURCE`: io_uring's
+writes, fallocates and mkdirs, and aio's fsync on a kworker, reach those.
+No request without a caller reaches a rule-2 call either: an ioctl
+always has one, and dcfs asks for no writeback cache (below), so no
+`WRITE` without a caller reaches the reserve.
 
 The cost, per backing call made as a caller other than root under a
 daemon that holds a capability the caller lacks (any root daemon): one
