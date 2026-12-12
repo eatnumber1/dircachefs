@@ -5,9 +5,11 @@
 #ifndef TOOLS_TEST_NEEDS_ROWS_H_
 #define TOOLS_TEST_NEEDS_ROWS_H_
 
+#include <cstdint>
 #include <map>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "tools/guest_test_graph.h"
@@ -24,6 +26,13 @@ struct Row {
 // The rows of the file and a problem for each line that is not one.
 std::vector<Row> ParseRows(const std::string &text,
                            std::vector<std::string> *problems);
+
+// The hash of a test's name that shards the xfstests lists
+// (guest/xfstests.shard.awk): Java's String.hashCode over the bytes.
+uint32_t NameHash(std::string_view name);
+
+// The shard, 1..k, of a test's name when the lists are sharded k ways.
+int ShardOf(std::string_view name, int k);
 
 // The guest tests of the graph with no row, or only cpus_faster rows: the
 // ones that can run in any environment, since cpus_faster is not a need.

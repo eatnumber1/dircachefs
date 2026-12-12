@@ -71,6 +71,13 @@
 #                     cost cgroup's io.stat for a verdict. held_budgets is
 #                     different: a budget line holds the COST line of the
 #                     run, on plain KVM, whatever the script reads.
+#   second_cpu        a second CPU must exist, though nothing needs it to run in
+#                     parallel (so it is not smp, and no local execution
+#                     follows): the xfstests guest that runs generic/650,
+#                     which hot-plugs CPU 1, or a test that writes a CPU's
+#                     online file. Derived both ways from the shard
+#                     selection of the lists and the command line, and from
+#                     the sources. UML cannot provide it.
 #   fuse_io_uring     FUSE over io_uring (CONFIG_FUSE_IO_URING, Linux 6.14 or
 #                     later), which is not io_uring itself.
 #   real_time         wall-clock time passes at the true rate: the verdict
@@ -538,16 +545,16 @@
 //test/qemu:xfstests_17_native_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:xfstests_17_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:xfstests_17_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_18_native_test_btrfs | cpus_faster | the shard of xfstests_18_test_btrfs: generic/650 hot-plugs CPU 1, so the shard needs a second CPU
 //test/qemu:xfstests_18_native_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_18_native_test_ext4 | cpus_faster | the shard of xfstests_18_test_ext4: generic/650 hot-plugs CPU 1, so the shard needs a second CPU
-//test/qemu:xfstests_18_native_test_xfs | cpus_faster | the shard of xfstests_18_test_xfs: generic/650 hot-plugs CPU 1, so the shard needs a second CPU
+//test/qemu:xfstests_18_native_test_btrfs | second_cpu | generic/650 is in shard 18 of 20 and hot-plugs CPU 1; it is notrun on one vCPU, so the shard needs a second CPU
+//test/qemu:xfstests_18_native_test_ext4 | second_cpu | generic/650 is in shard 18 of 20 and hot-plugs CPU 1; it is notrun on one vCPU, so the shard needs a second CPU
 //test/qemu:xfstests_18_native_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_18_test_btrfs | cpus_faster | generic/650 hot-plugs CPU 1 and is notrun on one vCPU, so the shard needs a second CPU
+//test/qemu:xfstests_18_native_test_xfs | second_cpu | generic/650 is in shard 18 of 20 and hot-plugs CPU 1; it is notrun on one vCPU, so the shard needs a second CPU
 //test/qemu:xfstests_18_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_18_test_ext4 | cpus_faster | generic/650 hot-plugs CPU 1 and is notrun on one vCPU, so the shard needs a second CPU
-//test/qemu:xfstests_18_test_xfs | cpus_faster | generic/650 hot-plugs CPU 1 and is notrun on one vCPU, so the shard needs a second CPU
+//test/qemu:xfstests_18_test_btrfs | second_cpu | generic/650 is in shard 18 of 20 and hot-plugs CPU 1; it is notrun on one vCPU, so the shard needs a second CPU
+//test/qemu:xfstests_18_test_ext4 | second_cpu | generic/650 is in shard 18 of 20 and hot-plugs CPU 1; it is notrun on one vCPU, so the shard needs a second CPU
 //test/qemu:xfstests_18_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_18_test_xfs | second_cpu | generic/650 is in shard 18 of 20 and hot-plugs CPU 1; it is notrun on one vCPU, so the shard needs a second CPU
 //test/qemu:xfstests_19_native_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:xfstests_19_native_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:xfstests_19_test_btrfs | module_btrfs | the modules bundle has btrfs

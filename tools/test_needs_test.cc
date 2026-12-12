@@ -25,6 +25,7 @@
 #include "absl/algorithm/container.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
@@ -84,6 +85,7 @@ const std::set<std::string> &Vocabulary() {
                                             "real_time",
                                             "rseq",
                                             "scsi",
+                                            "second_cpu",
                                             "smp",
                                             "stable_timing",
                                             "systemd_image",
@@ -104,9 +106,10 @@ const std::set<std::string> &Vocabulary() {
 // are hand-listed.
 bool IsExact(const std::string &need) {
   static const auto *const kNeeds = new std::set<std::string>{
-      "held_budgets",  "io_counters",    "killable_machine",
-      "kprobes",       "nfs_server",     "scsi",
-      "systemd_image", "virtio_devices", "virtio_disk_names"};
+      "held_budgets",     "io_counters",   "killable_machine",
+      "kprobes",          "nfs_server",    "scsi",
+      "second_cpu",       "systemd_image", "virtio_devices",
+      "virtio_disk_names"};
   return kNeeds->contains(need) || absl::StartsWith(need, "module_");
 }
 
@@ -125,11 +128,133 @@ bool BundleModules(const std::string &bundle, std::set<std::string> *modules) {
   return true;
 }
 
+// The test ids of a list file of the xfstests guest (guest/xfstests.sh): the
+// first word of each line that is not a comment, in order. A list that cannot
+// be read is a problem, not an empty list: a renamed list would drop its
+// entries without a word.
+std::vector<std::string> ListIds(const fs::path &path, const fs::path &root,
+                                 const std::string &label,
+                                 std::vector<std::string> *problems) {
+  std::vector<std::string> ids;
+  std::ifstream in(path);
+  if (!in) {
+    problems->push_back(absl::StrCat(label, ": cannot read the list ",
+                                     fs::relative(path, root).string()));
+    return ids;
+  }
+  std::string line;
+  while (std::getline(in, line)) {
+    const std::string_view text = absl::StripAsciiWhitespace(line);
+    if (text.empty() || text.front() == '#') continue;
+    ids.emplace_back(text.substr(0, text.find_first_of(" \t")));
+  }
+  return ids;
+}
+
+// The test whose shard hot-plugs CPU 1 and is notrun on one vCPU.
+constexpr std::string_view kHotPlug = "generic/650";
+
+// The groups of generic/650 in the suite's own script: its _begin_fstest
+// line, as mkxfstests_rootfs.py reads it to build the group list.
+// `tests` is the suite's tests directory. Nothing if it has none.
+std::optional<std::vector<std::string>> GroupsOf(const fs::path &tests) {
+  std::ifstream in(tests / kHotPlug);
+  std::string line;
+  while (std::getline(in, line)) {
+    std::string_view text = line;
+    if (!absl::ConsumePrefix(&text, "_begin_fstest")) continue;
+    if (!text.empty() && text.front() != ' ' && text.front() != '\t') continue;
+    std::vector<std::string> groups;
+    for (std::string_view group :
+         absl::StrSplit(text, absl::ByAnyChar(" \t"), absl::SkipEmpty())) {
+      groups.emplace_back(group);
+    }
+    return groups;
+  }
+  return std::nullopt;
+}
+
+// Why an xfstests guest runs generic/650, or "": the same selection as
+// guest/xfstests.sh makes, from the command line, the lists, the groups the
+// suite gives the test and the hash of the name (guest/xfstests.shard.awk).
+std::string RunsHotPlug(const std::string &label, const Rule &rule,
+                        const fs::path &root, const fs::path &xfstests_tests,
+                        std::vector<std::string> *problems) {
+  if (!absl::c_linear_search(rule.args, "xfstests.sh")) return "";
+  std::map<std::string, std::string> words;
+  std::string fstype;
+  for (size_t i = 0; i < rule.args.size(); ++i) {
+    std::string_view arg = rule.args[i];
+    if (arg == "--cmdline" && i + 1 < rule.args.size()) {
+      std::string_view value = rule.args[++i];
+      absl::ConsumePrefix(&value, "'");
+      absl::ConsumeSuffix(&value, "'");
+      for (std::string_view word : absl::StrSplit(value, ' ')) {
+        const size_t eq = word.find('=');
+        if (eq != std::string_view::npos) {
+          words[std::string(word.substr(0, eq))] =
+              std::string(word.substr(eq + 1));
+        }
+      }
+    } else if (absl::ConsumePrefix(&arg, "vdb:")) {
+      // xfstests.bzl gives vda and vdb the same file system type.
+      fstype = std::string(arg.substr(0, arg.find(':')));
+    }
+  }
+  if (words.contains("xfstests_run")) {
+    for (std::string_view id : absl::StrSplit(words["xfstests_run"], ',')) {
+      if (id == kHotPlug) return "xfstests_run names generic/650";
+    }
+    return "";
+  }
+  int shard = 0;
+  int shards = 0;
+  if (!absl::SimpleAtoi(words["xfstests_shard"], &shard) ||
+      !absl::SimpleAtoi(words["xfstests_shards"], &shards) || shards < 1) {
+    return "";
+  }
+  const fs::path guest = root / "test/qemu/guest";
+  std::vector<std::string> slow =
+      ListIds(guest / "xfstests.slow", root, label, problems);
+  const std::vector<std::string> own_slow =
+      ListIds(guest / absl::StrCat("xfstests.", fstype, ".slow"), root, label,
+              problems);
+  slow.insert(slow.end(), own_slow.begin(), own_slow.end());
+  if (words["xfstests_set"] == "slow") {
+    const auto at = absl::c_find(slow, kHotPlug);
+    if (at != slow.end() && (at - slow.begin()) % shards == shard - 1) {
+      return absl::StrCat("generic/650 is in position ", at - slow.begin() + 1,
+                          " of the slow list, shard ", shard, " of ", shards);
+    }
+    return "";
+  }
+  std::vector<std::string> out =
+      ListIds(guest / "xfstests.excluded", root, label, problems);
+  const std::vector<std::string> own_out =
+      ListIds(guest / absl::StrCat("xfstests.", fstype, ".excluded"), root,
+              label, problems);
+  out.insert(out.end(), own_out.begin(), own_out.end());
+  out.insert(out.end(), slow.begin(), slow.end());
+  if (absl::c_linear_search(out, kHotPlug)) return "";
+  const std::optional<std::vector<std::string>> groups =
+      GroupsOf(xfstests_tests);
+  if (!groups.has_value()) {
+    problems->push_back(absl::StrCat(
+        label,
+        ": cannot read the groups of generic/650 (its _begin_fstest "
+        "line) under the suite's tests"));
+    return "";
+  }
+  if (!absl::c_linear_search(*groups, "auto")) return "";
+  if (test_needs::ShardOf(kHotPlug, shards) != shard) return "";
+  return absl::StrCat("generic/650 is in shard ", shard, " of ", shards);
+}
+
 // What the sources of a test show it needs: need -> evidence.
 std::map<std::string, std::string> Derived(
     const std::string &label, const std::map<std::string, Rule> &rules,
     const std::set<std::string> &budgeted, const fs::path &root,
-    std::vector<std::string> *problems) {
+    const fs::path &xfstests_tests, std::vector<std::string> *problems) {
   const Rule &rule = rules.at(label);
   std::map<std::string, std::string> needs;
   if (!rule.env_names.contains(std::string(guest_graph::kForceTcg))) {
@@ -151,6 +276,14 @@ std::map<std::string, std::string> Derived(
       {"a disk's kernel name in sysfs", {"/sys/class/block/vd"}},
       {"a disk's kernel name in sysfs", {"/sys/fs/", "/vd"}},
       {"a disk's kernel name from its path", {"DiskSectors(", "\"vd"}}};
+  // A test that takes a CPU offline or online needs one to exist; it does
+  // not need the parallelism.
+  static const auto *const kCpuOnline = new std::vector<guest_graph::Switch>{
+      // A redirect into the file or tee with it; a read of it is none.
+      {"a CPU's online file",
+       {"/online"},
+       R"((>|tee)[^|;&]*/system/cpu/cpu[^/ ]*/online)"},
+      {"a CPU's online file", {"/system/cpu/cpu", "/online", "Write"}}};
   static const auto *const kCounters = new std::vector<guest_graph::Switch>{
       {"the disk's sectors read", {"$(sectors_read"}},
       {"the cost self-check", {"$(cost_selfcheck"}},
@@ -162,15 +295,17 @@ std::map<std::string, std::string> Derived(
     auto *all = new std::vector<guest_graph::Switch>(*kKprobes);
     all->insert(all->end(), kDiskNames->begin(), kDiskNames->end());
     all->insert(all->end(), kCounters->begin(), kCounters->end());
+    all->insert(all->end(), kCpuOnline->begin(), kCpuOnline->end());
     return all;
   }();
   auto need_of = [&](const std::string &read) -> std::string {
-    for (const auto *group : {kKprobes, kDiskNames, kCounters}) {
+    for (const auto *group : {kKprobes, kDiskNames, kCounters, kCpuOnline}) {
       for (const guest_graph::Switch &s : *group) {
         if (absl::EndsWith(read, absl::StrCat(" reads ", s.name))) {
           return group == kKprobes     ? "kprobes"
                  : group == kDiskNames ? "virtio_disk_names"
-                                       : "io_counters";
+                 : group == kCounters  ? "io_counters"
+                                       : "second_cpu";
         }
       }
     }
@@ -185,6 +320,11 @@ std::map<std::string, std::string> Derived(
     for (const std::string &read : guest_graph::Reads(path, root, *kSwitches)) {
       needs.emplace(need_of(read), read);
     }
+  }
+  if (const std::string hot_plug =
+          RunsHotPlug(label, rule, root, xfstests_tests, problems);
+      !hot_plug.empty()) {
+    needs["second_cpu"] = absl::StrCat(hot_plug, ": it hot-plugs CPU 1");
   }
   // The attribution tool and its BPF programs reach a test through its data
   // or through the initramfs genrule qemu_cc_test makes beside it.
@@ -236,7 +376,8 @@ std::map<std::string, std::string> Derived(
 std::vector<std::string> Problems(const std::map<std::string, Rule> &rules,
                                   const std::string &text,
                                   const std::set<std::string> &budgeted,
-                                  const fs::path &root) {
+                                  const fs::path &root,
+                                  const fs::path &xfstests_tests) {
   std::vector<std::string> problems;
   const std::vector<Row> rows = ParseRows(text, &problems);
   std::map<std::string, std::map<std::string, const Row *>> declared;
@@ -272,7 +413,7 @@ std::vector<std::string> Problems(const std::map<std::string, Rule> &rules,
     const auto found = declared.find(label);
     const auto &mine = found == declared.end() ? none : found->second;
     const std::map<std::string, std::string> derived =
-        Derived(label, rules, budgeted, root, &problems);
+        Derived(label, rules, budgeted, root, xfstests_tests, &problems);
     for (const auto &[need, evidence] : derived) {
       const auto row = mine.find(need);
       if (row == mine.end()) {
@@ -287,16 +428,19 @@ std::vector<std::string> Problems(const std::map<std::string, Rule> &rules,
                                         " that nothing in it shows"));
       }
     }
-    const bool smp = mine.contains("smp");
-    const bool spare = mine.contains("cpus_faster");
-    if (guest_graph::Cpus(rule) >= 2 && smp == spare) {
+    // smp covers second_cpu: parallelism needs the CPU.
+    const int accounts = (mine.contains("smp") || mine.contains("second_cpu")) +
+                         mine.contains("cpus_faster");
+    const int any = mine.contains("smp") + mine.contains("cpus_faster") +
+                    mine.contains("second_cpu");
+    if (guest_graph::Cpus(rule) >= 2 && accounts != 1) {
       problems.push_back(absl::StrCat(label, " has ", guest_graph::Cpus(rule),
-                                      " CPUs: declare exactly ",
-                                      "one of smp and cpus_faster"));
+                                      " CPUs: declare exactly one of smp, ",
+                                      "cpus_faster and second_cpu"));
     }
-    if (guest_graph::Cpus(rule) < 2 && (smp || spare)) {
-      problems.push_back(absl::StrCat(
-          label, " has fewer than 2 CPUs: no smp or ", "cpus_faster row"));
+    if (guest_graph::Cpus(rule) < 2 && any > 0) {
+      problems.push_back(absl::StrCat(label, " has fewer than 2 CPUs: no smp, ",
+                                      "cpus_faster or second_cpu row"));
     }
   }
   return problems;
@@ -517,7 +661,8 @@ class FixtureTest : public ::testing::Test {
     }
     std::string xml = extra_xml;
     for (const Guest &guest : guests) absl::StrAppend(&xml, Xml(guest));
-    return Problems(guest_graph::ReadGraph(xml), text, budgeted, root_);
+    return Problems(guest_graph::ReadGraph(xml), text, budgeted, root_,
+                    root_ / "xfstests/tests");
   }
 
   fs::path root_;
@@ -813,10 +958,12 @@ TEST_F(FixtureTest, ADerivedNeedWithNothingBehindItFails) {
   for (const std::string need :
        {"held_budgets", "killable_machine", "kprobes", "nfs_server", "scsi",
         "systemd_image", "virtio_devices", "module_xfs", "virtio_disk_names",
-        "io_counters"}) {
+        "io_counters", "second_cpu"}) {
     SCOPED_TRACE(need);
+    Guest guest;
+    if (need == "second_cpu") guest.cpus = 2;  // or the CPUs are the problem
     EXPECT_THAT(
-        Check({Guest{}}, kQuiet, absl::StrCat("//t:a_test | ", need, " | x\n")),
+        Check({guest}, kQuiet, absl::StrCat("//t:a_test | ", need, " | x\n")),
         ElementsAre(absl::StrCat("line 1: //t:a_test declares ", need,
                                  " that nothing in it shows")));
   }
@@ -851,8 +998,8 @@ TEST_F(FixtureTest, ATestWithTwoCpusIsAccountedFor) {
   Guest guest;
   guest.cpus = 2;
   EXPECT_THAT(Check({guest}, kQuiet, ""),
-              ElementsAre("//t:a_test has 2 CPUs: declare exactly one of smp "
-                          "and cpus_faster"));
+              ElementsAre("//t:a_test has 2 CPUs: declare exactly one of smp, "
+                          "cpus_faster and second_cpu"));
   EXPECT_THAT(Check({guest}, kQuiet, "//t:a_test | smp | two readers\n"),
               IsEmpty());
   EXPECT_THAT(
@@ -861,14 +1008,224 @@ TEST_F(FixtureTest, ATestWithTwoCpusIsAccountedFor) {
   EXPECT_THAT(Check({guest}, kQuiet,
                     "//t:a_test | cpus_faster | x\n"
                     "//t:a_test | smp | y\n"),
-              ElementsAre("//t:a_test has 2 CPUs: declare exactly one of smp "
-                          "and cpus_faster"));
+              ElementsAre("//t:a_test has 2 CPUs: declare exactly one of smp, "
+                          "cpus_faster and second_cpu"));
+}
+
+// A second CPU that must exist, with no parallelism wanted of it: a third
+// way for a test to keep two CPUs.
+TEST_F(FixtureTest, ASecondCpuAccountsForTwoCpus) {
+  Guest guest;
+  guest.cpus = 2;
+  guest.flags = {"--cmdline", "'xfstests_shard=18 xfstests_shards=20'",
+                 "vdb:ext4:1G"};
+  guest.script = "xfstests.sh";
+  const std::map<std::string, std::string> files = {
+      {"xfstests.sh", "echo hi\n"},
+      {"test/qemu/guest/xfstests.excluded", ""},
+      {"test/qemu/guest/xfstests.ext4.excluded", ""},
+      {"test/qemu/guest/xfstests.slow", ""},
+      {"test/qemu/guest/xfstests.ext4.slow", ""},
+      {"xfstests/tests/generic/650", "_begin_fstest auto rw\n"}};
+  EXPECT_THAT(Check({guest}, files, "//t:a_test | second_cpu | x\n"),
+              IsEmpty());
+  // smp covers it: a test that needs the parallelism needs the CPU.
+  EXPECT_THAT(Check({guest}, files,
+                    "//t:a_test | second_cpu | x\n//t:a_test | smp | y\n"),
+              IsEmpty());
+  EXPECT_THAT(
+      Check({guest}, files,
+            "//t:a_test | cpus_faster | y\n//t:a_test | second_cpu | x\n"),
+      ElementsAre("//t:a_test has 2 CPUs: declare exactly one of smp, "
+                  "cpus_faster and second_cpu"));
+  EXPECT_THAT(
+      Check({guest}, files,
+            "//t:a_test | cpus_faster | y\n//t:a_test | smp | x\n"),
+      ::testing::Contains("//t:a_test has 2 CPUs: declare exactly one of smp, "
+                          "cpus_faster and second_cpu"));
+  Guest one;
+  one.flags = guest.flags;
+  one.script = "xfstests.sh";
+  EXPECT_THAT(Check({one}, files, "//t:a_test | second_cpu | x\n"),
+              ElementsAre(::testing::HasSubstr("fewer than 2 CPUs")));
+}
+
+// The xfstests shards that run generic/650, which hot-plugs CPU 1, derive
+// second_cpu from the lists and the hash of the name, as the guest selects.
+class SecondCpuTest : public FixtureTest {
+ protected:
+  // The problems of an xfstests guest with this command line and fs. The
+  // lists the guest reads exist (empty) unless `lists` names them, and the
+  // suite has generic/650 in "auto" unless `group` says otherwise ("" has no
+  // such file).
+  std::vector<std::string> Run(
+      const std::string &cmdline, const std::string &fs = "ext4",
+      const std::map<std::string, std::string> &lists = {},
+      const std::string &rows = "//t:a_test | cpus_faster | x\n",
+      bool default_lists = true,
+      const std::string &group = "_begin_fstest auto rw stress soak\n") {
+    Guest guest;
+    guest.cpus = 2;
+    guest.script = "xfstests.sh";
+    guest.flags = {"--cmdline", absl::StrCat("'", cmdline, "'"),
+                   absl::StrCat("vdb:", fs, ":1G")};
+    std::map<std::string, std::string> files = {{"xfstests.sh", "echo hi\n"}};
+    if (default_lists) {
+      for (const char *name : {"xfstests.excluded", "xfstests.slow"}) {
+        files[absl::StrCat("test/qemu/guest/", name)] = "";
+      }
+      for (const char *kind : {"excluded", "slow"}) {
+        files[absl::StrCat("test/qemu/guest/xfstests.", fs, ".", kind)] = "";
+      }
+    }
+    for (const auto &[name, text] : lists) {
+      files[absl::StrCat("test/qemu/guest/", name)] = text;
+    }
+    if (!group.empty()) files["xfstests/tests/generic/650"] = group;
+    return Check({guest}, files, rows);
+  }
+
+  // Whether the guest has the need: the row second_cpu is missing, or the
+  // cpus_faster row stands for a second CPU the test needs.
+  bool Needs(const std::vector<std::string> &problems) {
+    return absl::c_any_of(problems, [](const std::string &p) {
+      return absl::StrContains(p, "lacks need second_cpu");
+    });
+  }
+};
+
+TEST_F(SecondCpuTest, TheShardOfGeneric650NeedsASecondCpu) {
+  EXPECT_TRUE(Needs(Run("xfstests_shard=18 xfstests_shards=20")));
+  EXPECT_THAT(Run("xfstests_shard=18 xfstests_shards=20"),
+              ::testing::Contains(
+                  ::testing::HasSubstr("generic/650 is in shard 18 of 20")));
+  for (int shard : {1, 17, 19, 20}) {
+    EXPECT_FALSE(Needs(
+        Run(absl::StrCat("xfstests_shard=", shard, " xfstests_shards=20"))))
+        << shard;
+  }
+}
+
+// Changing the shard count moves the shard of generic/650.
+TEST_F(SecondCpuTest, AnotherShardCountMovesTheRow) {
+  const int shard = test_needs::ShardOf("generic/650", 7);
+  EXPECT_TRUE(
+      Needs(Run(absl::StrCat("xfstests_shard=", shard, " xfstests_shards=7"))));
+  EXPECT_FALSE(Needs(Run(
+      absl::StrCat("xfstests_shard=", shard % 7 + 1, " xfstests_shards=7"))));
+}
+
+TEST_F(SecondCpuTest, TheNativeShardRunsTheSameTests) {
+  EXPECT_TRUE(
+      Needs(Run("xfstests_native=1 xfstests_shard=18 xfstests_shards=20")));
+}
+
+// A test the lists leave out of the normal set is not in a shard of it. (The
+// lists are files of the fixture's tree, so each case is a test of its own.)
+const char kShard18[] = "xfstests_shard=18 xfstests_shards=20";
+
+TEST_F(SecondCpuTest, AnExcludedTestIsNotSelected) {
+  EXPECT_FALSE(Needs(
+      Run(kShard18, "ext4", {{"xfstests.excluded", "generic/650 no cpu\n"}})));
+}
+
+TEST_F(SecondCpuTest, AnExcludedTestOfThisFileSystemIsNotSelected) {
+  EXPECT_FALSE(Needs(Run(
+      kShard18, "ext4", {{"xfstests.ext4.excluded", "# c\ngeneric/650 x\n"}})));
+}
+
+TEST_F(SecondCpuTest, ASlowTestIsNotInTheNormalSet) {
+  EXPECT_FALSE(Needs(
+      Run(kShard18, "ext4", {{"xfstests.ext4.slow", "generic/650 slow\n"}})));
+}
+
+TEST_F(SecondCpuTest, AnotherFileSystemsListDoesNotApply) {
+  EXPECT_TRUE(Needs(
+      Run(kShard18, "xfs", {{"xfstests.ext4.excluded", "generic/650 x\n"}})));
+}
+
+// The slow set keeps the file order: the lines at n, n + k, n + 2k, ...
+TEST_F(SecondCpuTest, TheSlowSetSelectsByPosition) {
+  const std::map<std::string, std::string> lists = {
+      {"xfstests.slow", "generic/001 a\ngeneric/650 b\ngeneric/003 c\n"},
+      {"xfstests.ext4.slow", "generic/004 d\n"}};
+  EXPECT_TRUE(Needs(Run("xfstests_set=slow xfstests_shard=2 xfstests_shards=2",
+                        "ext4", lists)));
+  EXPECT_FALSE(Needs(Run("xfstests_set=slow xfstests_shard=1 xfstests_shards=2",
+                         "ext4", lists)));
+  // Without it in the slow list, the slow set has no generic/650.
+  EXPECT_FALSE(Needs(Run("xfstests_set=slow xfstests_shard=2 xfstests_shards=2",
+                         "ext4", {{"xfstests.slow", "generic/001 a\n"}})));
+}
+
+// generic/650 is selected only while the suite puts it in "auto": a later
+// xfstests that drops it makes the rows fail, not stay.
+TEST_F(SecondCpuTest, ATestOutOfAutoIsNotSelected) {
+  EXPECT_FALSE(Needs(Run(kShard18, "ext4", {}, "//t:a_test | cpus_faster | x\n",
+                         true, "_begin_fstest rw stress soak\n")));
+  EXPECT_TRUE(Needs(Run(kShard18, "ext4", {}, "//t:a_test | cpus_faster | x\n",
+                        true, "# a comment\n_begin_fstest quick auto\n")));
+}
+
+TEST_F(SecondCpuTest, AMissingGroupLineOrFileIsAProblem) {
+  EXPECT_THAT(
+      Run(kShard18, "ext4", {}, "//t:a_test | cpus_faster | x\n", true, ""),
+      ::testing::Contains(
+          ::testing::HasSubstr("cannot read the groups of generic/650")));
+  EXPECT_THAT(Run(kShard18, "ext4", {}, "//t:a_test | cpus_faster | x\n", true,
+                  "echo no begin line\n"),
+              ::testing::Contains(::testing::HasSubstr(
+                  "cannot read the groups of generic/650")));
+}
+
+// A list the selection reads and the tree does not have is a renamed list
+// whose entries were dropped without a word.
+TEST_F(SecondCpuTest, AMissingListIsAProblem) {
+  EXPECT_THAT(
+      Run(kShard18, "ext4", {}, "//t:a_test | cpus_faster | x\n", false),
+      ::testing::Contains(::testing::HasSubstr(
+          "cannot read the list test/qemu/guest/xfstests.excluded")));
+}
+
+TEST_F(SecondCpuTest, ARunNamedOnTheCommandLine) {
+  EXPECT_TRUE(Needs(Run("xfstests_run=generic/001,generic/650")));
+  EXPECT_FALSE(Needs(Run("xfstests_run=generic/001,generic/002")));
+}
+
+TEST_F(SecondCpuTest, ADeclaredRowSatisfiesTheDerivation) {
+  EXPECT_THAT(Run("xfstests_shard=18 xfstests_shards=20", "ext4", {},
+                  "//t:a_test | second_cpu | generic/650 hot-plugs CPU 1\n"),
+              IsEmpty());
+}
+
+TEST_F(FixtureTest, WritingACpusOnlineFileNeedsASecondCpu) {
+  Guest guest;
+  guest.cpus = 2;
+  for (const char *line :
+       {"echo 1 > /sys/devices/system/cpu/cpu1/online",
+        "echo 0 >/sys/devices/system/cpu/cpu$n/online",
+        "echo 1 | tee /sys/devices/system/cpu/cpu1/online",
+        "echo 1 | tee -a /sys/devices/system/cpu/cpu1/online "
+        ">/dev/null"}) {
+    SCOPED_TRACE(line);
+    EXPECT_THAT(Check({guest}, {{"a.sh", absl::StrCat(line, "\n")}},
+                      "//t:a_test | cpus_faster | x\n"),
+                ::testing::Contains(::testing::HasSubstr(
+                    "//t:a_test lacks need second_cpu: t/a.sh:1")));
+  }
+  for (const char *line : {"cat /sys/devices/system/cpu/cpu1/online",
+                           "# echo 1 > /sys/devices/system/cpu/cpu1/online"}) {
+    SCOPED_TRACE(line);
+    EXPECT_THAT(Check({guest}, {{"a.sh", absl::StrCat(line, "\n")}},
+                      "//t:a_test | cpus_faster | x\n"),
+                IsEmpty());
+  }
 }
 
 TEST_F(FixtureTest, ATestWithOneCpuDoesNotDeclareSmp) {
   EXPECT_THAT(Check({Guest{}}, kQuiet, "//t:a_test | smp | x\n"),
-              ElementsAre("//t:a_test has fewer than 2 CPUs: no smp or "
-                          "cpus_faster row"));
+              ElementsAre("//t:a_test has fewer than 2 CPUs: no smp, "
+                          "cpus_faster or second_cpu row"));
 }
 
 TEST_F(FixtureTest, AnUnknownNeedFails) {
@@ -1159,6 +1516,52 @@ TEST(KernelConfigTest, ARowRepeatingABaselineOptionFails) {
       ElementsAre(::testing::HasSubstr("CONFIG_BLOCK")));
 }
 
+// A test that needs a second CPU does not fit anywhere: unlike cpus_faster,
+// which is no need, second_cpu is one.
+TEST(FitTest, ATestThatNeedsASecondCpuDoesNotFit) {
+  const auto rules =
+      guest_graph::ReadGraph(Guests({Guest{.name = "second", .cpus = 2},
+                                     Guest{.name = "faster", .cpus = 2}}));
+  std::vector<std::string> problems;
+  const auto rows = ParseRows(
+      "//t:faster | cpus_faster | x\n"
+      "//t:second | second_cpu | y\n",
+      &problems);
+  EXPECT_THAT(test_needs::FitsAsItIs(rules, rows),
+              ::testing::ElementsAre("//t:faster"));
+  EXPECT_THAT(test_needs::WithNeeds(rules, rows),
+              ::testing::ElementsAre("//t:second"));
+}
+
+// The hash the derivation uses is the guest's: the awk that shards the lists
+// puts each of these names in the shard the C++ says.
+TEST(ShardTest, TheShardOfAnIdIsTheGuestsAwk) {
+  const char *awk = std::getenv("XFSTESTS_SHARD_AWK");
+  const char *gawk = std::getenv("XFSTESTS_GAWK");
+  ASSERT_NE(awk, nullptr);
+  ASSERT_NE(gawk, nullptr);
+  const fs::path dir = fs::path(std::getenv("TEST_TMPDIR")) / "shard";
+  fs::create_directories(dir);
+  for (const std::string id :
+       {"generic/650", "generic/001", "generic/476", "generic/999", "xfs/123",
+        "btrfs/007", "generic/1"}) {
+    for (int k : {1, 7, 20, 21}) {
+      const int n = test_needs::ShardOf(id, k);
+      ASSERT_GE(n, 1);
+      ASSERT_LE(n, k);
+      std::ofstream(dir / "ids") << id << "\n";
+      const std::string command =
+          absl::StrCat(gawk, " -v n=", n, " -v k=", k, " -v by= -f ", awk, " <",
+                       (dir / "ids").string(), " >", (dir / "out").string());
+      ASSERT_EQ(std::system(command.c_str()), 0) << command;
+      std::ifstream in(dir / "out");
+      std::string out((std::istreambuf_iterator<char>(in)),
+                      std::istreambuf_iterator<char>());
+      EXPECT_EQ(out, id + "\n") << id << " k=" << k;
+    }
+  }
+}
+
 class ManualSuiteTest : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -1245,6 +1648,19 @@ std::string Slurp(const char *variable) {
   return text.str();
 }
 
+// The suite's tests directory of the real tree: the one that holds
+// generic/650, among the scripts the target gives the test.
+fs::path XfstestsTests() {
+  const char *scripts = std::getenv("XFSTESTS_SCRIPTS");
+  if (scripts == nullptr) return {};
+  for (std::string_view path : absl::StrSplit(scripts, ' ')) {
+    if (absl::EndsWith(path, "/tests/generic/650")) {
+      return fs::path(path).parent_path().parent_path();
+    }
+  }
+  return {};
+}
+
 class RealTreeTest : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -1267,8 +1683,9 @@ class RealTreeTest : public ::testing::Test {
 };
 
 TEST_F(RealTreeTest, TheNeedsFileMatchesTheTree) {
-  EXPECT_THAT(Problems(rules_, Slurp("TEST_NEEDS"), budgeted_, root_),
-              IsEmpty());
+  EXPECT_THAT(
+      Problems(rules_, Slurp("TEST_NEEDS"), budgeted_, root_, XfstestsTests()),
+      IsEmpty());
 }
 
 TEST_F(RealTreeTest, TheTlaTraceTestsAreGuestTests) {
@@ -1470,7 +1887,7 @@ TEST_F(RealTreeTest, TheTestsOfTheOptionNeedsDeclareThem) {
 // run above is not a check that sees nothing.
 TEST_F(RealTreeTest, WithNoRowsItFindsTheNeeds) {
   EXPECT_THAT(
-      Problems(rules_, "", budgeted_, root_),
+      Problems(rules_, "", budgeted_, root_, XfstestsTests()),
       ::testing::IsSupersetOf(
           {::testing::HasSubstr("//test/qemu:kvm_boot_test lacks need kvm"),
            ::testing::HasSubstr("//dcfs:backing_test lacks need held_budgets"),

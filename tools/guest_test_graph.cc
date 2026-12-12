@@ -5,6 +5,7 @@
 #include <fstream>
 #include <map>
 #include <optional>
+#include <regex>
 #include <set>
 #include <string>
 #include <string_view>
@@ -296,9 +297,12 @@ std::vector<std::string> Reads(const fs::path &path, const fs::path &root,
       continue;
     }
     for (const Switch &s : switches) {
-      if (absl::c_all_of(s.words, [&](std::string_view w) {
-            return absl::StrContains(line, w);
-          })) {
+      if (absl::c_all_of(
+              s.words,
+              [&](std::string_view w) { return absl::StrContains(line, w); }) &&
+          (s.regex.empty() ||
+           std::regex_search(std::string(line),
+                             std::regex(std::string(s.regex))))) {
         reads.push_back(absl::StrCat(fs::relative(path, root).string(), ":",
                                      number, " reads ", s.name));
       }

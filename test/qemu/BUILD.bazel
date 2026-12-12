@@ -54,6 +54,7 @@ exports_files([
     "guest/init",
     "guest/io_budgets.txt",
     "guest/strace_lib.sh",
+    "guest/xfstests.shard.awk",
     "scripts/mkinitramfs.sh",
     "scripts/run-qemu.sh",
     "scripts/cov-lcov.sh",

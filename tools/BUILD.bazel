@@ -1934,6 +1934,9 @@ cc_test(
     timeout = "short",
     srcs = ["test_needs_test.cc"],
     data = [
+        "@xfstests//:scripts",
+        "@alpine_gawk//:gawk",
+        "//test/qemu:guest/xfstests.shard.awk",
         ":guest_tests_without_needs.txt",
         ":test_needs_fit",
         ":manual_test_graph",
@@ -1954,6 +1957,9 @@ cc_test(
         "TEST_GRAPH": "$(rootpath :test_graph)",
         "TEST_NEEDS": "$(rootpath //test/qemu:test_needs.txt)",
         "TEST_NEEDS_FIT": "$(rootpath :test_needs_fit)",
+        "XFSTESTS_GAWK": "$(rootpath @alpine_gawk//:gawk)",
+        "XFSTESTS_SCRIPTS": "$(rootpaths @xfstests//:scripts)",
+        "XFSTESTS_SHARD_AWK": "$(rootpath //test/qemu:guest/xfstests.shard.awk)",
     },
     tags = [
         "external",
