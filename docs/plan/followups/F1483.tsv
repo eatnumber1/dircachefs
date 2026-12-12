@@ -1,0 +1,1 @@
+F1483	2026-12-11	Mechanization	before the FITRIM and label forwarding lands	xfstests generic/251 fails on ext4 through dcfs with ENOSPC from cp once FITRIM is forwarded, and passes natively and through dcfs on xfs and btrfs. Find out whether dcfs is at fault before listing it as an expected failure.	open
