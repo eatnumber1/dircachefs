@@ -1,0 +1,1 @@
+F1467	2026-12-11	Mechanization	when a count-based catch is wanted	Pure CPU regressions: no count sees an in-memory quadratic loop with no system call or SQL. The census proposes dcfs's own loop counters with a linear bound at N and 4N. CPU time cannot decide (measured spread 12 to 28% quiet, up to 17 times loaded). Put the choice to russ.	open

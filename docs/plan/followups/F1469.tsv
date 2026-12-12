@@ -1,0 +1,1 @@
+F1469	2026-12-11	Mechanization	when mount options are next touched	Delete dcfs.fuse_opt; accept suid, nosuid, dev, nodev, exec, noexec and the SELinux context= option as mount(8) passes them. Rename cache_db to cache_dir (plan step 15.3).	open
