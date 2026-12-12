@@ -76,6 +76,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -249,8 +250,8 @@ FakePassthrough &Passthrough() {
 // The backing filesystem's side of one ioctl command (`cmd`) while
 // `enabled`: what dcfs sends it on and as whom, recorded at the call, for
 // the claims no filesystem's answer shows by itself (the object of the
-// descriptor, the thread's filesystem uid and CAP_SYS_ADMIN). The real
-// ioctl runs after, unless `err` is set: then it fails with that, as a
+// descriptor, the thread's fsuid, CAP_SYS_ADMIN and CAP_SYS_RESOURCE). The
+// real ioctl runs after, unless `err` is set: then it fails with that, as a
 // filesystem that refused it would.
 // With `answer`, the real ioctl does not run either: the answer's bytes are
 // written to the argument and the call returns 0, as a filesystem that
@@ -265,6 +266,7 @@ struct FsIoctlProbe {
   int calls = 0;
   uid_t fsuid = 0;
   bool cap_sys_admin = false;
+  bool cap_sys_resource = false;
   struct stat object = {};
   std::string in;
 };
@@ -460,6 +462,7 @@ int __wrap_ioctl(int fd, uint64_t request, ...) {
     absl::StatusOr<dcfs::syscalls::CapabilitySets> sets =
         dcfs::syscalls::capget();
     probe.cap_sys_admin = sets.ok() && sets->effective.Has(CAP_SYS_ADMIN);
+    probe.cap_sys_resource = sets.ok() && sets->effective.Has(CAP_SYS_RESOURCE);
     dcfs::BorrowedFd borrowed(fd);
     absl::StatusOr<struct stat> st = dcfs::backing::Fstat(borrowed.get());
     probe.object = {};
@@ -3499,18 +3502,20 @@ int IoctlResult(const Reply &reply) {
   return absl::Cleanup([] { FsIoctl() = {}; });
 }
 
-// `request`, by a root that dropped CAP_SYS_ADMIN, served by a daemon that
-// holds it. A forged request carries the harness's pid, whose /proc status
-// is this (the main) thread's (FuseRequest::CallerWithItsCapabilities), so
-// this thread takes CAP_SYS_ADMIN out of its effective set around the
-// request, which a thread made before that drop serves with the set it was
-// made with (clone(2) copies the creator's credentials): what the backing
-// call carries is then the caller's, not the daemon's.
-Reply AsRootWithoutCapSysAdmin(absl::FunctionRef<Reply()> request) {
-  Reply reply;
+// `request`, by a root that dropped `cap`, served by a daemon that holds it.
+// A forged request carries the harness's pid, whose /proc status is this (the
+// main) thread's (FuseRequest::CallerWithItsCapabilities), so this thread
+// takes `cap` out of its effective set around the request, which a thread
+// made before that drop serves with the set it was made with (clone(2)
+// copies the creator's credentials): what the backing call carries is then
+// the caller's, not the daemon's.
+// What `request` returns, the Reply or more, run on that thread.
+template <typename Request>
+std::invoke_result_t<Request &> AsRootWithout(int cap, Request request) {
+  std::invoke_result_t<Request &> reply;
   absl::Notification dropped;
   std::thread daemon(
-      [&dropped, request](Reply *out) {
+      [&dropped, &request](std::invoke_result_t<Request &> *out) {
         dropped.WaitForNotification();
         *out = request();
       },
@@ -3518,12 +3523,17 @@ Reply AsRootWithoutCapSysAdmin(absl::FunctionRef<Reply()> request) {
   absl::StatusOr<syscalls::CapabilitySets> sets = syscalls::capget();
   CHECK_OK(sets);
   syscalls::CapabilitySets without = *sets;
-  without.effective = testonly::Without(without.effective, CAP_SYS_ADMIN);
+  without.effective = testonly::Without(without.effective, cap);
   CHECK_OK(syscalls::capset(without));
   dropped.Notify();
   daemon.join();
   EXPECT_THAT(syscalls::capset(*sets), IsOk());
   return reply;
+}
+
+// AsRootWithout of CAP_SYS_ADMIN.
+Reply AsRootWithoutCapSysAdmin(absl::FunctionRef<Reply()> request) {
+  return AsRootWithout(CAP_SYS_ADMIN, request);
 }
 
 // russ, 2026-12-11: "Behave like the backing". FITRIM, FS_IOC_GETFSLABEL
@@ -3815,6 +3825,76 @@ TEST_F(DirCacheFSTest, ARootOutsideDcfsPidNamespaceTrimsWithoutCapSysAdmin) {
   EXPECT_EQ(FsIoctl().calls, 1);
   EXPECT_EQ(FsIoctl().fsuid, 0u);
   EXPECT_FALSE(FsIoctl().cap_sys_admin);
+}
+
+// Whether the calling thread's effective set holds CAP_SYS_RESOURCE.
+bool HoldsCapSysResource() {
+  absl::StatusOr<syscalls::CapabilitySets> sets = syscalls::capget();
+  return sets.ok() && sets->effective.Has(CAP_SYS_RESOURCE);
+}
+
+// An FS_IOC_SETFLAGS carries CAP_SYS_RESOURCE exactly when /proc shows the
+// caller holding it, root included (backing::FlagsSetFd): ext4's journal-data
+// flag asks for it, and only the backing checks it (docs/design.md, "Caller
+// credentials", rule 2). The thread that served it holds it again after.
+// The backing's answer is made up (ENOSPC), so no flag changes.
+TEST_F(DirCacheFSTest, AFlagsSetCarriesTheCallersOwnCapSysResource) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  std::string in = ArgBytes(FS_NODUMP_FL);
+  struct Caller {
+    std::string name;
+    uid_t uid;
+    bool holds_cap_sys_resource;
+  };
+  for (const Caller &caller :
+       {Caller{.name = "root", .uid = 0, .holds_cap_sys_resource = true},
+        Caller{.name = "root without CAP_SYS_RESOURCE",
+               .uid = 0,
+               .holds_cap_sys_resource = false},
+        Caller{.name = "user",
+               .uid = kNoCapsUid,
+               .holds_cap_sys_resource = false}}) {
+    SCOPED_TRACE(caller.name);
+    uid_t uid = caller.uid;
+    auto unprobe = ProbeIoctl(FS_IOC_SETFLAGS, ENOSPC);
+    FsIoctl().in_size = in.size();
+    // The reply, and whether the serving thread holds CAP_SYS_RESOURCE
+    // again after it.
+    auto request = [&] {
+      Reply reply = Ioctl(f, FS_IOC_SETFLAGS, in, 0, 0, uid, uid);
+      return std::pair(reply, HoldsCapSysResource());
+    };
+    auto [reply, held_after] = uid == 0 && !caller.holds_cap_sys_resource
+                                   ? AsRootWithout(CAP_SYS_RESOURCE, request)
+                                   : request();
+    EXPECT_EQ(IoctlResult(reply), -ENOSPC);
+    EXPECT_EQ(FsIoctl().calls, 1);
+    EXPECT_EQ(FsIoctl().fsuid, uid);
+    EXPECT_EQ(FsIoctl().cap_sys_resource, caller.holds_cap_sys_resource);
+    EXPECT_TRUE(held_after);
+  }
+}
+
+// Known limit (docs/design.md, "Caller credentials", rule 2): as for FITRIM
+// (ARootOutsideDcfsPidNamespaceTrimsWithoutCapSysAdmin), a root outside
+// dcfs's pid namespace comes with pid 0, for which /proc vouches for
+// nothing, so its FS_IOC_SETFLAGS goes without CAP_SYS_RESOURCE.
+TEST_F(DirCacheFSTest,
+       ARootOutsideDcfsPidNamespaceSetsFlagsWithoutCapSysResource) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  request_pid_ = 0;
+  auto unprobe = ProbeIoctl(FS_IOC_SETFLAGS, ENOSPC);
+  Reply reply = Ioctl(f, FS_IOC_SETFLAGS, ArgBytes(FS_NODUMP_FL), 0);
+  request_pid_.reset();
+  EXPECT_EQ(IoctlResult(reply), -ENOSPC);
+  EXPECT_EQ(FsIoctl().calls, 1);
+  EXPECT_EQ(FsIoctl().fsuid, 0u);
+  EXPECT_FALSE(FsIoctl().cap_sys_resource);
+  EXPECT_TRUE(HoldsCapSysResource());
 }
 
 // Collects the log lines at WARNING and above while it lives, and those at

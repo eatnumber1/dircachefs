@@ -18,6 +18,7 @@
 
 #include <fcntl.h>
 #include <linux/capability.h>
+#include <linux/fs.h>
 #include <sys/stat.h>
 
 #include <cstddef>
@@ -27,6 +28,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/functional/function_ref.h"
@@ -220,6 +222,92 @@ absl::StatusOr<std::string> UseOverlay(std::string_view name,
                       "; upper e: ", Names(Path(upper_on_disk, "e")));
 }
 
+// The flags among A (FS_NOATIME_FL), d (FS_NODUMP_FL) and J
+// (FS_JOURNAL_DATA_FL) that FS_IOC_GETFLAGS reads from `path` as this process:
+// "flags=Ad", "flags=-" for none, or the errno.
+std::string Flags(std::string_view path) {
+  absl::StatusOr<FileDescriptor> fd = syscalls::open(path, O_RDONLY);
+  if (!fd.ok()) return Outcome(fd.status());
+  int flags = 0;
+  if (absl::Status got = backing::Ioctl(*fd, FS_IOC_GETFLAGS, &flags).status();
+      !got.ok()) {
+    return Outcome(got);
+  }
+  std::string letters;
+  if ((flags & FS_NOATIME_FL) != 0) letters += 'A';
+  if ((flags & FS_NODUMP_FL) != 0) letters += 'd';
+  if ((flags & FS_JOURNAL_DATA_FL) != 0) letters += 'J';
+  return absl::StrCat("flags=", letters.empty() ? "-" : letters);
+}
+
+// chattr +<flag> on `path`: FS_IOC_GETFLAGS, then FS_IOC_SETFLAGS with `flag`
+// added.
+absl::Status AddFlag(std::string_view path, int flag) {
+  ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_RDONLY));
+  int flags = 0;
+  RETURN_IF_ERROR(backing::Ioctl(fd, FS_IOC_GETFLAGS, &flags).status());
+  flags |= flag;
+  return backing::Ioctl(fd, FS_IOC_SETFLAGS, &flags).status();
+}
+
+// An overlayfs named `name`, laid out as `layers`, of a fresh lower directory
+// with alice's file `a` (mode 0644) to which root gave FS_NOATIME_FL, used by
+// `uid` holding `caps`: an append to `a` (a copy-up), then chattr +d and
+// chattr +j on it through the overlayfs, what each returned, and the flags
+// (Flags) the upper's `a` carries on the test disk after each.
+absl::StatusOr<std::string> SetFlagsThroughOverlay(std::string_view name,
+                                                   const Layers &layers,
+                                                   uid_t uid,
+                                                   std::span<const int> caps) {
+  std::string lower = Path(layers.lower_base, absl::StrCat(name, "_lower"));
+  std::string merged = Path(TestTmp(), absl::StrCat(name, "_merged"));
+  std::string upper = Path(layers.upper_base, absl::StrCat(name, "_upper"));
+  std::string work = Path(layers.upper_base, absl::StrCat(name, "_work"));
+  for (const std::string &dir : {lower, merged, upper, work}) {
+    RETURN_IF_ERROR(Mkdir(dir));
+  }
+  RETURN_IF_ERROR(SearchableByAll(merged));
+  std::string lower_a = Path(lower, "a");
+  RETURN_IF_ERROR(WriteFile(lower_a, "lower\n"));
+  RETURN_IF_ERROR(
+      backing::Fchownat(DirFd::Cwd(), lower_a, kAliceUid, kAliceGid, 0));
+  RETURN_IF_ERROR(syscalls::chmod(lower_a, 0644));
+  RETURN_IF_ERROR(AddFlag(lower_a, FS_NOATIME_FL));
+  std::string options =
+      absl::StrCat("lowerdir=", lower, ",upperdir=", upper, ",workdir=", work);
+  absl::Status mounted =
+      backing::Mount("overlay", merged, "overlay", 0, options.c_str());
+  if (!mounted.ok()) {
+    std::cout << "MEASURE kernel: " << OverlayfsLog() << "\n";
+    return absl::StrCat("mount ", Outcome(mounted));
+  }
+  std::string upper_a =
+      Path(Path(layers.upper_on_disk, absl::StrCat(name, "_upper")), "a");
+  std::string merged_a = Path(merged, "a");
+  // Each step runs in a child of its own, so that root reads the upper's
+  // flags between them.
+  std::vector<std::string> steps;
+  ASSIGN_OR_RETURN(std::string copyup,
+                   AsHolding(uid, caps, [&]() -> absl::StatusOr<std::string> {
+                     absl::StatusOr<FileDescriptor> fd =
+                         syscalls::open(merged_a, O_WRONLY | O_APPEND);
+                     if (!fd.ok()) return Outcome(fd.status());
+                     return Outcome(backing::Write(*fd, "x\n", 2).status());
+                   }));
+  steps.push_back(absl::StrCat("copy-up ", copyup, " ", Flags(upper_a)));
+  for (const auto &[letter, flag] :
+       {std::pair('d', FS_NODUMP_FL), std::pair('j', FS_JOURNAL_DATA_FL)}) {
+    ASSIGN_OR_RETURN(std::string set,
+                     AsHolding(uid, caps, [&]() -> absl::StatusOr<std::string> {
+                       return Outcome(AddFlag(merged_a, flag));
+                     }));
+    steps.push_back(absl::StrCat("chattr +", std::string(1, letter), " ", set,
+                                 " ", Flags(upper_a)));
+  }
+  RETURN_IF_ERROR(backing::Umount2(merged, 0));
+  return absl::StrJoin(steps, "; ");
+}
+
 // Every capability, as root holds them.
 std::vector<int> AllCapabilities() {
   std::vector<int> caps;
@@ -337,6 +425,54 @@ TEST_F(OverlayOverDcfsTest, AnUpperOnDcfsGoesAsOnTheDisk) {
 
 TEST_F(OverlayOverDcfsTest, ALowerOnDcfsGoesAsOnTheDisk) {
   ExpectSameAsNative("lower", false);
+}
+
+// overlayfs sets an upper's flags with its mounter's credentials in the
+// calling task, a copy-up's FS_NOATIME_FL (copy_up.c:ovl_copy_fileattr) and a
+// chattr through it (inode.c:ovl_fileattr_set), so the backing's repeat of the
+// ownership check passes alice's chattr +d at fsuid 0
+// (fs/file_attr.c:vfs_fileattr_set), and chattr +j is refused: the mounter's
+// credentials lack CAP_SYS_RESOURCE (super.c:ovl_fill_super_creds; all Linux
+// v7.3-rc7). Through dcfs the same, for alice and for root without
+// CAP_SYS_RESOURCE; root holding it is left out, as dcfs sees its own
+// CAP_SYS_RESOURCE in /proc, not the mounter's (docs/design.md, "Caller
+// credentials", rule 2).
+TEST_F(OverlayOverDcfsTest, AnUpperOnDcfsTakesFileFlagsAsOnTheDisk) {
+  Layers natively{
+      .lower_base = native_, .upper_base = native_, .upper_on_disk = native_};
+  Layers through{
+      .lower_base = native_, .upper_base = mnt_, .upper_on_disk = source_};
+  std::vector<int> no_sys_resource;
+  for (int cap : AllCapabilities()) {
+    if (cap != CAP_SYS_RESOURCE) no_sys_resource.push_back(cap);
+  }
+  struct User {
+    std::string name;
+    uid_t uid;
+    std::vector<int> caps;
+  };
+  User users[] = {
+      {.name = "root_no_sys_resource", .uid = 0, .caps = no_sys_resource},
+      {.name = "alice", .uid = kAliceUid, .caps = {}},
+  };
+  for (const User &user : users) {
+    SCOPED_TRACE(user.name);
+    ASSERT_OK_AND_ASSIGN(
+        std::string native_result,
+        SetFlagsThroughOverlay(absl::StrCat("flags_", user.name, "_native"),
+                               natively, user.uid, user.caps));
+    ASSERT_OK_AND_ASSIGN(
+        std::string dcfs_result,
+        SetFlagsThroughOverlay(absl::StrCat("flags_", user.name, "_dcfs"),
+                               through, user.uid, user.caps));
+    std::cout << "MEASURE flags " << user.name << " native: " << native_result
+              << "\nMEASURE flags " << user.name << " dcfs: " << dcfs_result
+              << "\n";
+    EXPECT_EQ(native_result,
+              "copy-up ok flags=A; chattr +d ok flags=Ad; "
+              "chattr +j EPERM flags=Ad");
+    EXPECT_EQ(dcfs_result, native_result);
+  }
 }
 
 // A copy-up lists and copies the lower's xattrs with the mounter's

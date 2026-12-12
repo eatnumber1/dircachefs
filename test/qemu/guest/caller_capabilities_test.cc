@@ -1721,27 +1721,26 @@ TEST(CallerCapabilitiesTest, TrustedXattrNamesAreListedAsNatively) {
   }
 }
 
-// Known gap (follow-up F1471: which capabilities a uid-0 request carries).
-// A FUSE request from uid 0 runs on the backing with every capability of the
-// daemon's, whatever the calling process holds
-// (dcfs/fuse_request.cc:FuseRequest::Caller: "Root's calls keep every
-// capability", and dcfs/backing.cc:AsCaller), so a root with
-// fewer capabilities, as a container's root, gets through dcfs what the
-// backing refuses it natively. Each test below pins that difference: it
-// asserts the native outcome and the different one through dcfs. When the
-// gap is closed each must fail, and must then be changed to expect the
-// native outcome both ways.
+// Which capabilities a uid-0 request carries (follow-up F1471; docs/design.md,
+// "Caller credentials"). A check the kernel's FUSE side makes before it sends
+// the request has already seen the request's true credentials, so for those
+// the backing call keeps the daemon's capabilities, as for every uid-0 call
+// (dcfs/fuse_request.cc:FuseRequest::Caller, dcfs/backing.cc:AsCaller). A
+// check only the backing makes gets the caller's own capability as /proc
+// shows it, root's included: FITRIM, the label and ext4's journal-data flag
+// below go as natively for a root that dropped the capability.
 //
-// The other half of the dilemma: overlayfs copies up with its mounter's
-// credentials inside the calling task (fs/overlayfs/copy_up.c:
-// ovl_copy_up_flags's with_ovl_creds (Linux v7.3-rc7)), so a request it
-// makes of an upper on dcfs carries uid 0 with
-// the pid of a caller that may be root without CAP_SYS_ADMIN, or not root
-// at all.
-// test/qemu/guest/overlay_over_dcfs_test.cc:AnUpperOnDcfsGoesAsOnTheDisk
-// (OverlayOverDcfsTest) asserts that such copy-ups go as on the disk
-// for root, root without CAP_SYS_ADMIN and alice, and is what giving a uid-0
-// request its caller's own capabilities breaks.
+// Why not the caller's own capabilities everywhere: overlayfs acts on its
+// layers with its mounter's credentials inside the calling task
+// (fs/overlayfs/copy_up.c:ovl_copy_up_flags and
+// fs/overlayfs/inode.c:ovl_fileattr_set, with_ovl_creds (Linux v7.3-rc7)), so
+// a request it makes of a layer on dcfs carries uid 0 with the pid of a
+// caller that may be root without CAP_SYS_ADMIN, or not root at all, and
+// /proc shows that caller, not the mounter.
+// test/qemu/guest/overlay_over_dcfs_test.cc (OverlayOverDcfsTest) asserts
+// that such requests go as on the disk. The two tests after the journal-data
+// one pin where dcfs differs from the backing for a root that dropped a
+// capability, and why.
 
 // Root, as InChildHolding runs it: uid 0 holding only the capabilities it
 // is given.
@@ -1757,17 +1756,45 @@ std::vector<int> EveryCapabilityBut(int dropped) {
   return caps;
 }
 
+// A `dropped` for AsRootWithout that is no capability: root holds them all.
+constexpr int kDropsNone = -1;
+
 // How AsRootWithout says the effective set it found held every capability
-// but `cap`: "holds all but 24: ".
+// but `cap`: "holds all but 24: ", or with kDropsNone every one, "holds all:
+// ".
 std::string HoldsAllBut(int cap) {
+  if (cap == kDropsNone) return "holds all: ";
   return absl::StrCat("holds all but ", cap, ": ");
+}
+
+// What AsRootWithout says of `sets`' effective set: "holds all", then " but "
+// and the capabilities up to CAP_LAST_CAP it lacks, if any, then " and " and
+// those above that it holds, if any.
+std::string Holds(const syscalls::CapabilitySets &sets) {
+  // A CapabilitySet has 64 bits (capability_set.h).
+  constexpr int kCapabilityBits = 64;
+  std::vector<int> lacked;
+  std::vector<int> beyond;
+  for (int cap = 0; cap < kCapabilityBits; ++cap) {
+    bool held = sets.effective.Has(cap);
+    if (cap <= CAP_LAST_CAP && !held) lacked.push_back(cap);
+    if (cap > CAP_LAST_CAP && held) beyond.push_back(cap);
+  }
+  std::string holds = "holds all";
+  if (!lacked.empty()) {
+    absl::StrAppend(&holds, " but ", absl::StrJoin(lacked, " "));
+  }
+  if (!beyond.empty()) {
+    absl::StrAppend(&holds, " and ", absl::StrJoin(beyond, " "));
+  }
+  return holds;
 }
 
 // What `fn` returns (or its error's Outcome), run by InChildHolding as
 // Root() holding EveryCapabilityBut(`dropped`), after what capget(2) in
-// that child shows of its effective set: the capabilities up to
-// CAP_LAST_CAP it lacks, and any above that it holds, "holds all but 24:
-// <result>" where it lacks `dropped` alone. So the verdict shows the
+// that child shows of its effective set (Holds), "holds all but 24:
+// <result>" where it lacks `dropped` alone ("holds all: <result>" where it
+// lacks none, for kDropsNone). So the verdict shows the
 // scenario ran as intended: a root holding none would show every number.
 absl::StatusOr<std::string> AsRootWithout(
     int dropped, absl::FunctionRef<absl::StatusOr<std::string>()> fn) {
@@ -1775,21 +1802,9 @@ absl::StatusOr<std::string> AsRootWithout(
       Root(), EveryCapabilityBut(dropped),
       [&]() -> absl::StatusOr<std::string> {
         ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
-        // A CapabilitySet has 64 bits (capability_set.h).
-        constexpr int kCapabilityBits = 64;
-        std::vector<int> lacked;
-        std::vector<int> beyond;
-        for (int cap = 0; cap < kCapabilityBits; ++cap) {
-          bool held = sets.effective.Has(cap);
-          if (cap <= CAP_LAST_CAP && !held) lacked.push_back(cap);
-          if (cap > CAP_LAST_CAP && held) beyond.push_back(cap);
-        }
         absl::StatusOr<std::string> got = fn();
-        return absl::StrCat(
-            "holds all but ", absl::StrJoin(lacked, " "),
-            beyond.empty() ? ""
-                           : absl::StrCat(" and ", absl::StrJoin(beyond, " ")),
-            ": ", got.ok() ? *got : Outcome(got.status()));
+        return absl::StrCat(Holds(sets), ": ",
+                            got.ok() ? *got : Outcome(got.status()));
       });
 }
 
@@ -1874,14 +1889,30 @@ TEST(CallerCapabilitiesTest,
                    "EPERM label=, backing label="));
 }
 
-// Known gap (F1471, above): ext4's journal-data flag needs CAP_SYS_RESOURCE
-// (fs/ext4/ioctl.c:ext4_ioctl_setflags (Linux v7.3-rc7)). Root without it is
-// refused natively, but sets the flag through dcfs.
+// ext4's journal-data flag needs CAP_SYS_RESOURCE, a check only the backing
+// makes (fs/ext4/ioctl.c:ext4_ioctl_setflags (Linux v7.3-rc7)), so dcfs makes
+// an FS_IOC_SETFLAGS with the caller's own CAP_SYS_RESOURCE as /proc shows
+// it, root's included: root holding every capability sets the flag, and root
+// without it is refused, as natively.
 TEST(CallerCapabilitiesTest,
-     ARootWithoutCapSysResourceSetsJournalDataOnlyThroughDcfs) {
+     ARootSetsJournalDataOnlyWithCapSysResourceAsNatively) {
   EXPECT_EQ(
       AsRootWithoutBothWays(
-          "gap_journal_data", CAP_SYS_RESOURCE,
+          "journal_data_full_root", kDropsNone,
+          {.uid = 0, .gid = 0, .mode = kOwnerWrites},
+          [](std::string_view base) {
+            return AddFlag(base, FS_JOURNAL_DATA_FL);
+          },
+          OwnerAndFlags,
+          {.native = Native(), .mounted = std::string(kMnt), .src = Src()}),
+      absl::StrCat("native ", HoldsAllBut(kDropsNone),
+                   "ok ctime later 0:0 644 flags=J, through dcfs ",
+                   HoldsAllBut(kDropsNone),
+                   "ok ctime later 0:0 644 flags=J, "
+                   "backing 0:0 644 flags=J"));
+  EXPECT_EQ(
+      AsRootWithoutBothWays(
+          "journal_data_without_sys_resource", CAP_SYS_RESOURCE,
           {.uid = 0, .gid = 0, .mode = kOwnerWrites},
           [](std::string_view base) {
             return AddFlag(base, FS_JOURNAL_DATA_FL);
@@ -1891,13 +1922,18 @@ TEST(CallerCapabilitiesTest,
       absl::StrCat("native ", HoldsAllBut(CAP_SYS_RESOURCE),
                    "EPERM ctime same 0:0 644 flags=-, through dcfs ",
                    HoldsAllBut(CAP_SYS_RESOURCE),
-                   "ok ctime later 0:0 644 flags=J, backing 0:0 644 flags=J"));
+                   "EPERM ctime same 0:0 644 flags=-, "
+                   "backing 0:0 644 flags=-"));
 }
 
-// Known gap (F1471, above): xfs's FS_IOC_FSSETXATTR clears setuid and setgid
-// unless the caller holds CAP_FSETID (fs/xfs/xfs_ioctl.c:xfs_fileattr_set
-// (Linux v7.3-rc7)). Root without it loses both natively, but keeps them
-// through dcfs.
+// Known gap, undecided (F1471, above): xfs's FS_IOC_FSSETXATTR clears setuid
+// and setgid unless the caller holds CAP_FSETID
+// (fs/xfs/xfs_ioctl.c:xfs_fileattr_set (Linux v7.3-rc7)). Root without it
+// loses both natively, but keeps them through dcfs. The caller's own
+// capability would close it, and would make an overlayfs with its upper on
+// dcfs over xfs clear them where on xfs itself it keeps them: overlayfs
+// forwards an FS_IOC_FSSETXATTR to its upper with its mounter's credentials
+// (fs/overlayfs/inode.c:ovl_fileattr_set (Linux v7.3-rc7)).
 TEST(CallerCapabilitiesTest, ARootWithoutCapFsetidKeepsSetIdOnXfsThroughDcfs) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DiskUnderDcfs> xfs,
                        StartXfs("gap_fsetid_xfs"));
@@ -1910,11 +1946,15 @@ TEST(CallerCapabilitiesTest, ARootWithoutCapFsetidKeepsSetIdOnXfsThroughDcfs) {
                          "ok ctime later 0:0 6755, backing 0:0 6755"));
 }
 
-// Known gap (F1471, above): ext4 and xfs list trusted.* names only to a
-// holder of CAP_SYS_ADMIN (TrustedXattrNamesAreListedAsNatively's
-// sources). Root without it is listed user.k alone natively, but trusted.k
-// too through dcfs (dcfs/dir_cache_fs.cc:ListsTrustedXattrs takes uid 0 as
-// enough).
+// A decided limit (russ, 2026-12-12; docs/design.md, "Caller credentials",
+// rule 3): ext4 and xfs list trusted.* names only to a holder of
+// CAP_SYS_ADMIN (TrustedXattrNamesAreListedAsNatively's sources). Root
+// without it is listed user.k alone natively, but trusted.k too through dcfs
+// (dcfs/dir_cache_fs.cc:ListsTrustedXattrs takes uid 0 as enough), since an
+// overlayfs copy-up lists with its mounter's credentials inside the calling
+// task (ALowerOnDcfsTrustedXattrIsCopiedUpAsOnTheDisk). Only names: the kernel
+// refuses a trusted.* value's get without CAP_SYS_ADMIN before dcfs is asked
+// (fs/xattr.c:xattr_permission (Linux v7.3-rc7)).
 TEST(CallerCapabilitiesTest,
      ARootWithoutCapSysAdminListsTrustedOnlyThroughDcfs) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DiskUnderDcfs> xfs,
