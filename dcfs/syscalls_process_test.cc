@@ -11,6 +11,7 @@
 #include <stdlib.h>
 
 #include <cerrno>
+#include <cstddef>
 #include <cstdlib>
 #include <string>
 #include <vector>
@@ -43,6 +44,35 @@ TEST(SyscallsProcessTest, ForkWaitpidReportsTheChildsExitStatus) {
               ::absl_testing::IsOkAndHolds(*pid));
   EXPECT_TRUE(WIFEXITED(status));
   EXPECT_EQ(WEXITSTATUS(status), 7);
+}
+
+// With no set_tid, clone3 is fork: a child that exits and is reaped.
+TEST(SyscallsProcessTest, Clone3WithoutPidsMakesAChild) {
+  // Any exit status the child would not get by chance.
+  constexpr int kChildsExit = 7;
+  absl::StatusOr<pid_t> pid = syscalls::clone3({});
+  ASSERT_THAT(pid, IsOk());
+  if (*pid == 0) syscalls::_exit(kChildsExit);
+  int status = 0;
+  ASSERT_THAT(syscalls::waitpid(*pid, &status, 0), IsOkAndHolds(*pid));
+  EXPECT_TRUE(WIFEXITED(status));
+  EXPECT_EQ(WEXITSTATUS(status), kChildsExit);
+}
+
+// More pids than pid namespace levels can exist is EINVAL: MAX_PID_NS_LEVEL
+// is 32 (include/linux/pid_namespace.h; kernel/fork.c:copy_clone_args_from_user
+// (Linux v7.3-rc7)).
+TEST(SyscallsProcessTest, Clone3WithMorePidsThanLevelsIsEinval) {
+  constexpr size_t kMorePidsThanLevels = 33;
+  std::vector<pid_t> pids(kMorePidsThanLevels, 1);
+  EXPECT_EQ(StatusToErrno(syscalls::clone3(pids).status()), EINVAL);
+}
+
+// A pid that is taken is EEXIST (kernel/pid.c:alloc_pid (Linux v7.3-rc7)):
+// pid 1, the guest's init, in the test's own pid namespace.
+TEST(SyscallsProcessTest, Clone3AtATakenPidIsEexist) {
+  std::vector<pid_t> pids = {1};
+  EXPECT_EQ(StatusToErrno(syscalls::clone3(pids).status()), EEXIST);
 }
 
 TEST(SyscallsProcessTest, KillStopsAChildAndWaitpidSeesTheSignal) {

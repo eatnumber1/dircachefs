@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/syscalls_process.h"
 
+#include <linux/sched.h>  // struct clone_args
 #include <sched.h>
 #include <signal.h>
 #include <sys/socket.h>
+#include <sys/syscall.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
@@ -27,6 +30,16 @@ namespace dcfs::syscalls {
 absl::StatusOr<pid_t> fork() {
   pid_t pid = ::fork();
   if (pid == -1) return ErrnoToStatus(errno, "fork");
+  return pid;
+}
+
+absl::StatusOr<pid_t> clone3(std::span<const pid_t> set_tid) {
+  struct clone_args args{};
+  args.exit_signal = SIGCHLD;
+  args.set_tid = reinterpret_cast<uintptr_t>(set_tid.data());
+  args.set_tid_size = set_tid.size();
+  auto pid = static_cast<pid_t>(::syscall(SYS_clone3, &args, sizeof(args)));
+  if (pid == -1) return ErrnoToStatus(errno, "clone3");
   return pid;
 }
 

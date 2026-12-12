@@ -25,6 +25,12 @@ namespace dcfs::syscalls {
 // bind(2): the receiving end of the notifications a daemon sends through
 // $NOTIFY_SOCKET (sd_notify(3)), which a supervisor makes; the daemon does not.
 absl::StatusOr<pid_t> fork();
+// clone3(2), which glibc does not wrap, as fork(2) is (exit_signal SIGCHLD,
+// no flags) but at the pids `set_tid` names, the caller's own pid namespace's
+// first, then each ancestor's (alloc_pid, kernel/pid.c (Linux v7.3-rc7)):
+// the child's pid, 0 in the child. The child has the caller's one thread
+// alone, so only a single-threaded caller may have it call what takes locks.
+absl::StatusOr<pid_t> clone3(std::span<const pid_t> set_tid);
 absl::Status execv(std::string_view path, std::span<const std::string> argv);
 absl::StatusOr<pid_t> waitpid(pid_t pid, int *status, int options);
 // What waitid(2) reports of a child: si_pid (0 when WNOHANG found nothing to
