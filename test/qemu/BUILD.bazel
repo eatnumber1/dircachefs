@@ -634,6 +634,21 @@ cc_library(
     ],
 )
 
+# The guest's memory sampler (guest/init) renames each line over its file,
+# which a reader never finds empty (guest/systemd_run.sh reads it once). In
+# the guest: its busybox awk and sh, and /init, are what the sampler runs on.
+qemu_cc_test(
+    name = "memsampler_test",
+    size = "small",
+    srcs = ["memsampler_test.cc"],
+    deps = [
+        "//dcfs:subprocess",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
 cc_test(
     name = "flight_decoder_test",
     size = "small",

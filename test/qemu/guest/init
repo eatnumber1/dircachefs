@@ -176,7 +176,7 @@ export DCFS_SANITIZER
 
 # Guest memory sampler (step 6.2): one awk process, started below and killed
 # by mem_report, that every 0.1 s reads /proc/meminfo and every process's
-# /proc/<pid>/status and keeps the extremes, rewriting them to /dev/memstat
+# /proc/<pid>/status and keeps the extremes, renaming them over /dev/memstat
 # each time (devtmpfs, so no file system the test uses and nothing the OOM
 # killer can take away). mem_report prints them as one `MEM ...` line just
 # before the verdict, so every test's serial log says how much of its RAM it
@@ -259,8 +259,13 @@ BEGIN {
 		}
 		close(cmd)
 		n++
-		printf "MEM total=%d min_avail=%d peak_used=%d peak_cached=%d peak_anon=%d peak_shmem=%d peak_ramdisks=%d peak_shmem_other=%d peak_slab=%d dcfs_hwm=%d top=%s:%d samples=%d up=%s\n", total, minav, pused, pcached, panon, pshmem, pram, pother, pslab, dcfs, topname, top, n, u[1] > out
-		close(out)
+		# Written beside the file and renamed over it: a reader (mem_report,
+		# guest/systemd_run.sh) opens the last line or this one, never an
+		# empty file, which a rewrite in place leaves between its truncate
+		# and its write. The rename runs through a pipe, as the nap below
+		# does, so that it has happened when close returns.
+		printf "MEM total=%d min_avail=%d peak_used=%d peak_cached=%d peak_anon=%d peak_shmem=%d peak_ramdisks=%d peak_shmem_other=%d peak_slab=%d dcfs_hwm=%d top=%s:%d samples=%d up=%s\n", total, minav, pused, pcached, panon, pshmem, pram, pother, pslab, dcfs, topname, top, n, u[1] > (out ".new")
+		close(out ".new"); r = "mv -f '" out ".new' '" out "'"; r | getline; close(r)
 		# Once, after the first sample, if asked (-v announce=1): a line on
 		# stdout, for a reader that wants to know the file has a sample
 		# (guest/systemd_run.sh reads it from a fifo).
@@ -273,6 +278,9 @@ BEGIN {
 		nap = "sleep 0.1"
 		nap | getline
 		close(nap)
+		# A test's end to the loop (//test/qemu:memsampler_test):
+		# -v cycles=N stops after N samples; unset, it runs until killed.
+		if (cycles && n >= cycles) exit
 	}
 }
 EOF_SAMPLER
@@ -293,14 +301,12 @@ reclaim_counters() {
 # sample), then any OOM-killer lines as MEM-OOM: lines and the kernel's oopses
 # and warnings as KERNEL-OOPS: lines.
 mem_report() {
-  # Read the sampler's last line while it still runs, then stop it: the
-  # awk truncates the file each cycle before it writes, and a kill that
-  # lands in that window leaves it empty (a run on a loaded runner lost
-  # its MEM line that way). A test that ends within the first sample's
-  # time (a unit test of a few milliseconds on a slow-starting sampler)
-  # still gets its line: wait for a sample, for up to two seconds.
+  # Read the sampler's last line while it still runs, then stop it (the
+  # sampler renames each line into place, so the file, once there, is never
+  # empty). A test that ends within the first sample's time (a unit test of
+  # a few milliseconds on a slow-starting sampler) still gets its line: wait
+  # for a sample, for up to two seconds.
   waited=0
-  memline=
   while [ "$waited" -lt 20 ]; do
     memline=$(cat "$MEMSTAT" 2>/dev/null)
     [ -n "$memline" ] && break
