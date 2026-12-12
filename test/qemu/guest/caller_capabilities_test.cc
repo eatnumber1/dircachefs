@@ -1926,6 +1926,35 @@ TEST(CallerCapabilitiesTest,
                    "backing 0:0 644 flags=-"));
 }
 
+// A pin of how ext4 gives its reserve, and that dcfs matches it; it passes
+// without the journal-data change too, which leaves the reserve alone. ext4
+// gives the reserve to the reserved uid as well as to a holder of
+// CAP_SYS_RESOURCE (fs/ext4/balloc.c:ext4_has_free_clusters's s_resuid, 0
+// unless mkfs or tune2fs chose another (Linux v7.3-rc7)), so root lacking the
+// capability gets it natively, as that uid, and through dcfs, whose backing
+// calls for a uid-0 request run at fsuid 0. On sda filled to the reserve, its
+// fallocate and its mkdir succeed both ways.
+TEST(CallerCapabilitiesTest,
+     ARootWithoutCapSysResourceGetsTheReserveAsNatively) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DiskUnderDcfs> disk,
+                       StartReserveDisk("reserved_root_no_sys_resource"));
+  std::string native = disk->native();
+  std::string mounted = disk->mountpoint();
+  EXPECT_THAT(
+      AsRootWithout(
+          CAP_SYS_RESOURCE,
+          [&]() -> absl::StatusOr<std::string> {
+            return absl::StrCat(
+                "fallocate native ", Outcome(FallocateBlock(Path(native, "f"))),
+                ", through dcfs ", Outcome(FallocateBlock(Path(mounted, "f"))),
+                "; mkdir native ", Outcome(Mkdir(Path(native, "d"))),
+                ", through dcfs ", Outcome(Mkdir(Path(mounted, "d"))));
+          }),
+      IsOkAndHolds(absl::StrCat(HoldsAllBut(CAP_SYS_RESOURCE),
+                                "fallocate native ok, through dcfs ok; "
+                                "mkdir native ok, through dcfs ok")));
+}
+
 // Known gap, undecided (F1471, above): xfs's FS_IOC_FSSETXATTR clears setuid
 // and setgid unless the caller holds CAP_FSETID
 // (fs/xfs/xfs_ioctl.c:xfs_fileattr_set (Linux v7.3-rc7)). Root without it
