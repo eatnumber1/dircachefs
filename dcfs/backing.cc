@@ -342,28 +342,46 @@ absl::StatusOr<SavedGroups> SwitchTo(const Credentials &caller) {
   return saved;
 }
 
-// Whose capabilities a root caller's backing call carries: the daemon's
-// (CallerEffective's rule for every call but these), or its own, as /proc
-// shows them in `caller.capabilities` (FuseRequest::CallerWithItsCapabilities),
-// for the calls whose one check is the caller's capability (FITRIM and a
-// label set: FilesystemIoctlFd).
-enum class RootCapabilities { kTheDaemons, kItsOwn };
+// Whose capabilities a root caller's backing call carries (docs/design.md,
+// "Caller credentials"). A check the kernel's FUSE side made before it sent
+// the request saw the request's true credentials, which /proc may not show
+// (overlayfs acts with its mounter's inside the calling task), so those keep
+// the daemon's; a check only the backing makes gets the caller's own, as /proc
+// shows them in `caller.capabilities` (FuseRequest::CallerWithItsCapabilities).
+enum class RootCapabilities {
+  // The daemon's: every call but those below.
+  kTheDaemons,
+  // Its own: the calls whose one check is the caller's capability (FITRIM and
+  // a label set: FilesystemIoctlFd).
+  kItsOwn,
+  // The daemon's, but CAP_SYS_RESOURCE only if its own holds it: an
+  // FS_IOC_SETFLAGS (FlagsSetFd), whose ownership and immutable checks the
+  // kernel made on the FUSE side, and whose journal-data flag only the
+  // backing checks.
+  kTheDaemonsButItsOwnSysResource,
+};
 
 // The effective set for a backing call as `caller`, from `sets` (the
 // thread's after the switch), plus `required` (unmasked: capset(2) fails
-// with EPERM for one the daemon lacks). Root keeps its own; any other caller,
-// and root with kItsOwn, gets its own, those the daemon's permitted set has:
-// the filesystem ones the switch took out come back, and the rest it lacks
-// go, CAP_SYS_RESOURCE among them (ext4's reserve, quota hard limits). But
-// CAP_SETFCAP stays: the kernel's own killpriv REMOVEXATTR of
-// security.capability comes as the caller (docs/design.md, "Caller
-// credentials").
+// with EPERM for one the daemon lacks). Root keeps its own (less
+// CAP_SYS_RESOURCE where its own lacks it, with
+// kTheDaemonsButItsOwnSysResource); any other caller, and root with kItsOwn,
+// gets its own, those the daemon's permitted set has: the filesystem ones the
+// switch took out come back, and the rest it lacks go, CAP_SYS_RESOURCE among
+// them (ext4's reserve, quota hard limits). But CAP_SETFCAP stays: the
+// kernel's own killpriv REMOVEXATTR of security.capability comes as the caller
+// (docs/design.md, "Caller credentials").
 CapabilitySet CallerEffective(const Credentials &caller,
                               const syscalls::CapabilitySets &sets,
                               CapabilitySet required, RootCapabilities root) {
-  if (caller.uid == 0 && root == RootCapabilities::kTheDaemons) {
-    return CapabilitySet::FromKernel(sets.effective.ToKernel() |
-                                     required.ToKernel());
+  if (caller.uid == 0 && root != RootCapabilities::kItsOwn) {
+    CapabilitySet effective = CapabilitySet::FromKernel(
+        sets.effective.ToKernel() | required.ToKernel());
+    if (root == RootCapabilities::kTheDaemonsButItsOwnSysResource &&
+        !caller.capabilities.Has(CAP_SYS_RESOURCE)) {
+      effective.Remove(CAP_SYS_RESOURCE);
+    }
+    return effective;
   }
   CapabilitySet effective = CapabilitySet::FromKernel(
       (caller.capabilities.ToKernel() & sets.permitted.ToKernel()) |
@@ -396,7 +414,7 @@ std::invoke_result_t<Op> AsCallerRaising(const Credentials &caller,
     }
     RestoreRoot(saved);
   };
-  if (caller.uid != 0 || root == RootCapabilities::kItsOwn ||
+  if (caller.uid != 0 || root != RootCapabilities::kTheDaemons ||
       required.ToKernel() != 0) {
     ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
     syscalls::CapabilitySets over = sets;
@@ -1530,6 +1548,15 @@ absl::StatusOr<std::string> IoctlFd(const Credentials &caller,
                                     const FileDescriptor &fd, unsigned int cmd,
                                     std::string_view in, size_t out_size) {
   return AsCaller(caller, [&] { return IoctlFd(fd, cmd, in, out_size); });
+}
+
+absl::StatusOr<std::string> FlagsSetFd(const Credentials &caller,
+                                       const FileDescriptor &fd,
+                                       std::string_view in, size_t out_size) {
+  return AsCallerRaising(
+      caller, CapabilitySet(),
+      RootCapabilities::kTheDaemonsButItsOwnSysResource,
+      [&] { return IoctlFd(fd, FS_IOC_SETFLAGS, in, out_size); });
 }
 
 absl::StatusOr<IoctlAnswer> FilesystemIoctlFd(const Credentials &caller,

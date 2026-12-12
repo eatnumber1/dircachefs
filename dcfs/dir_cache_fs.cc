@@ -2995,7 +2995,11 @@ TrustedNamesListedTo TrustedNamesListedBy(int64_t f_type) {
 // (backing.cc's AsCaller), and for a caller /proc shows holding
 // CAP_SYS_ADMIN in dcfs's user namespace (Credentials::capabilities: none
 // where /proc cannot vouch for them, or where the caller is in another
-// user namespace, whose capabilities capable() does not count).
+// user namespace, whose capabilities capable() does not count). Root's
+// listing is whole even where it lacks CAP_SYS_ADMIN, a decided limit: an
+// overlayfs copy-up lists a lower file's xattrs with its mounter's
+// credentials inside the calling task, whose /proc shows the caller's
+// (docs/design.md, "Caller credentials", rule 3).
 bool ListsTrustedXattrs(const Credentials &caller) {
   return caller.uid == 0 || caller.capabilities.Has(CAP_SYS_ADMIN);
 }
@@ -3518,8 +3522,15 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, fuse_ino_t ino,
   }
   // The set goes as the caller: the backing filesystem's own checks on the
   // caller's capabilities (ext4's journal-data flag, xfs's setuid on
-  // FS_IOC_FSSETXATTR) must not see the daemon's.
-  ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
+  // FS_IOC_FSSETXATTR) must not see the daemon's. A FS_IOC_SETFLAGS reads
+  // root's own capabilities too, for its CAP_SYS_RESOURCE alone
+  // (backing::FlagsSetFd); whether FS_IOC_FSSETXATTR should do the same for
+  // CAP_FSETID is undecided (F1471: overlayfs forwards it with its mounter's
+  // credentials, fs/overlayfs/inode.c:ovl_fileattr_set (Linux v7.3-rc7)).
+  bool sets_flags = cmd == FS_IOC_SETFLAGS;
+  ASSIGN_OR_RETURN(Credentials caller,
+                   sets_flags ? req.CallerWithItsCapabilities(opts_.proc_dir)
+                              : req.Caller(opts_.proc_dir));
   // A set changes the inode's flags and its ctime: a mutation of its
   // attributes (none for a removed object, which has no row: see Setattr).
   const bool removed = removed_.contains(id);
@@ -3540,7 +3551,8 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, fuse_ino_t ino,
   BackingCall("IoctlFd");
   if (mutation.has_value()) ctx_.events->MutationSyscallStarting(ctx_);
   absl::StatusOr<std::string> out =
-      backing::IoctlFd(caller, fd, cmd, in, out_size);
+      sets_flags ? backing::FlagsSetFd(caller, fd, in, out_size)
+                 : backing::IoctlFd(caller, fd, cmd, in, out_size);
   // Model: AttrChangeSyscall (of a mutation; none for a removed object).
   if (mutation.has_value()) ctx_.events->MutationSyscall(ctx_, out.status());
   if (mutation.has_value()) mutation->End();

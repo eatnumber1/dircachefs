@@ -231,14 +231,27 @@ absl::StatusOr<size_t> CopyFileRangeFd(const Credentials &caller,
 // dir_cache_fs.cc, whose arguments are plain buffers (no pointers).
 absl::StatusOr<std::string> IoctlFd(const FileDescriptor &fd, unsigned int cmd,
                                     std::string_view in, size_t out_size);
-// IoctlFd as `caller` (AsCaller): for a set, whose checks the backing
-// filesystem makes on the caller's capabilities beyond those the kernel made
-// on the FUSE side (ext4's journal-data flag needs CAP_SYS_RESOURCE, xfs's
-// FS_IOC_FSSETXATTR keeps setuid only for CAP_FSETID). `fd` is opened
-// before, by root, as for the other calls on a descriptor.
+// IoctlFd as `caller` (AsCaller): for FS_IOC_FSSETXATTR, whose checks the
+// backing filesystem makes on the caller's capabilities beyond those the
+// kernel made on the FUSE side (xfs's keeps setuid only for CAP_FSETID; a
+// uid-0 caller keeps the daemon's: F1471). FS_IOC_SETFLAGS goes through
+// FlagsSetFd. `fd` is opened before, by root, as for the other calls on a
+// descriptor.
 absl::StatusOr<std::string> IoctlFd(const Credentials &caller,
                                     const FileDescriptor &fd, unsigned int cmd,
                                     std::string_view in, size_t out_size);
+
+// IoctlFd of FS_IOC_SETFLAGS as `caller`, with CAP_SYS_RESOURCE only if
+// `caller.capabilities` holds it, root included: only the backing checks it,
+// for ext4's journal-data flag (fs/ext4/ioctl.c:ext4_ioctl_setflags (Linux
+// v7.3-rc7)). Root keeps the daemon's others, for the backing's repeat of
+// the ownership and immutable checks the kernel made on the FUSE side,
+// which overlayfs passes with its mounter's credentials inside a caller whose
+// /proc shows none (docs/design.md, "Caller credentials";
+// overlay_over_dcfs_test.cc:AnUpperOnDcfsTakesFileFlagsAsOnTheDisk).
+absl::StatusOr<std::string> FlagsSetFd(const Credentials &caller,
+                                       const FileDescriptor &fd,
+                                       std::string_view in, size_t out_size);
 
 // What a forwarded ioctl answered: `result`, 0 or the backing's -errno, and
 // the output buffer as the backing filesystem left it, which a filesystem
