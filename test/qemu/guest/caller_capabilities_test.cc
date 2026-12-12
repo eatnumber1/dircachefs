@@ -388,7 +388,13 @@ TEST(CallerCapabilitiesTest, MountDcfsRefusesAProcOfAnotherPidNamespace) {
                        SpareMount::Make("pidns_proc"));
   const MountSpec &spec = spare->spec();
   EXPECT_THAT(InChild([&]() -> absl::StatusOr<std::string> {
-                RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWPID));
+                // A mount namespace of its own too, private, so that a mount
+                // left by a failed run dies with this child: once the
+                // daemon, the namespace's first process, is gone, no
+                // `umount -l` can be forked into it.
+                RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWPID | CLONE_NEWNS));
+                RETURN_IF_ERROR(backing::Mount(nullptr, "/", nullptr,
+                                               MS_REC | MS_PRIVATE, nullptr));
                 return StartOutcome(spec);
               }),
               IsOkAndHolds(HasSubstr("not this pid namespace's")));

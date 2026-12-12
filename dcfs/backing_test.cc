@@ -6,11 +6,13 @@
 #include <linux/stat.h>
 #include <sched.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <array>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
@@ -34,6 +36,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
@@ -1751,6 +1754,13 @@ constexpr int kSetupFailed = 4;
 // wait status is not passed on).
 constexpr int kInnerNotRefused = 5;
 
+// The wait status of a child that exited with `code`: the exit status is the
+// status's second byte (glibc's bits/waitstatus.h, __WEXITSTATUS).
+constexpr int ExitedWith(int code) {
+  constexpr int kExitStatusShift = 8;
+  return code << kExitStatusShift;
+}
+
 // kRefused if `opened` is FAILED_PRECONDITION naming `path` and the errno
 // `error` (by name: the payload ErrnoToStatus gives a status, which the
 // refusal's message keeps); otherwise what it is instead.
@@ -1842,6 +1852,90 @@ TEST(ProcDirTest, OpenRefusesAProcOfAnotherPidNamespace) {
                 return inner.ok() && *inner == 0 ? kRefused : kInnerNotRefused;
               }),
               IsOkAndHolds(kRefused));
+}
+
+// The wait status of a child made by clone3(2) at pid `pid` both in this
+// process's pid namespace and in its parent's, which runs `in_child` and
+// exits with what it returns. EEXIST if either number is taken
+// (kernel/pid.c:alloc_pid (Linux v7.3-rc7)). This process must be
+// single-threaded (syscalls::clone3).
+absl::StatusOr<int> WaitStatusOfChildAt(pid_t pid,
+                                        absl::FunctionRef<int()> in_child) {
+  std::array<pid_t, 2> both = {pid, pid};
+  ASSIGN_OR_RETURN(pid_t child, syscalls::clone3(both));
+  if (child == 0) syscalls::_exit(in_child());
+  int wait_status = -1;
+  RETURN_IF_ERROR(syscalls::waitpid(child, &wait_status, 0).status());
+  return wait_status;
+}
+
+// The same with a /proc of an ancestor pid namespace whose pid for the
+// daemon is, by chance, the same number as its pid in its own: /proc/self is
+// then that number, as getpid() is, but the /proc still names other
+// processes by the daemon's callers' pids (each level's number is allocated
+// on its own, kernel/pid.c:alloc_pid (Linux v7.3-rc7)). The chance is made
+// here: the namespace's first process makes a process at one pid in both
+// namespaces, the highest the outer namespace's pid_max allows that neither
+// has taken (a new namespace's pid_max is PID_MAX_LIMIT, above the outer's
+// default: kernel/pid_namespace.c:create_pid_namespace (Linux v7.3-rc7)).
+TEST(ProcDirTest, OpenRefusesAProcOfAnAncestorPidNamespaceAtTheSamePid) {
+  EXPECT_THAT(
+      WaitStatusOfChild([] {
+        absl::StatusOr<std::string> max_text =
+            testonly::ReadFileToString("/proc/sys/kernel/pid_max");
+        pid_t max = 0;
+        if (!max_text.ok() ||
+            !absl::SimpleAtoi(absl::StripAsciiWhitespace(*max_text), &max) ||
+            !syscalls::unshare(CLONE_NEWPID).ok()) {
+          return kSetupFailed;
+        }
+        absl::StatusOr<int> first = WaitStatusOfChild([max] {
+          // Down from the highest, past the pids either namespace has taken.
+          for (pid_t pid = max - 1; pid > 1; --pid) {
+            absl::StatusOr<int> made = WaitStatusOfChildAt(pid, [] {
+              return OtherPidNamespaceRefusalExit(ProcDir::Open());
+            });
+            if (StatusToErrno(made.status()) == EEXIST) continue;
+            // Any other error of clone3 (EPERM, EINVAL, ENOSYS) is the setup's.
+            if (made.ok()) return *made == 0 ? kRefused : kInnerNotRefused;
+            return kSetupFailed;
+          }
+          return kSetupFailed;  // no pid both namespaces had free
+        });
+        if (!first.ok() || *first == ExitedWith(kSetupFailed)) {
+          return kSetupFailed;
+        }
+        return *first == 0 ? kRefused : kInnerNotRefused;
+      }),
+      IsOkAndHolds(kRefused));
+}
+
+// A /proc whose self/status cannot be read refuses the start too. The open of
+// self/status is the first after the open of /proc, so some descriptor limit
+// lets the one and not the other: the limits are tried upward until the open
+// of /proc succeeds.
+TEST(ProcDirTest, OpenRefusesAProcWhoseSelfStatusItCannotRead) {
+  EXPECT_THAT(
+      WaitStatusOfChild([] {
+        // A limit that cannot be read is 0: no limit is tried.
+        struct rlimit was =
+            syscalls::getrlimit(RLIMIT_NOFILE).value_or(rlimit{});
+        for (rlim_t limit = 1; limit < was.rlim_cur; ++limit) {
+          if (!syscalls::setrlimit(
+                   RLIMIT_NOFILE, {.rlim_cur = limit, .rlim_max = was.rlim_max})
+                   .ok()) {
+            return kSetupFailed;
+          }
+          absl::StatusOr<ProcDir> opened = ProcDir::Open();
+          if (absl::StrContains(absl::StrCat(opened.status()),
+                                "cannot open /proc,")) {
+            continue;
+          }
+          return RefusalExit(opened, "/proc/self/status", EMFILE);
+        }
+        return kSetupFailed;
+      }),
+      IsOkAndHolds(kRefused));
 }
 
 // This process, as an opened ProcDir reads it: the test runs as root in the
