@@ -3686,6 +3686,7 @@ XFSTESTS_SLOW_SHARDS = {
     fstype = fstype,
     cmdline = _XFSTESTS_SHARD_FLAGS % shard,
     guest_script = "guest/xfstests.sh",
+    uml = shard == 1 and fstype == "ext4",
 ) for shard in XFSTESTS_SHARDS for fstype in ["ext4", "xfs", "btrfs"]]
 
 [xfstests_test(

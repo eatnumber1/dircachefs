@@ -42,7 +42,7 @@ struct Options {
   std::string mem = "192";
   std::string guest_init, guest_wrapper;
   std::string label, needs_file, provides_file;
-  std::string kernel, initramfs;
+  std::string kernel, initramfs, e2e_script, rootfs, append, cpu_budgets;
   std::vector<std::string> disk_specs;
 };
 
@@ -72,6 +72,10 @@ bool ParseArguments(int argc, char **argv, Options *options) {
     if (argument == "--guest-init") value = &options->guest_init;
     if (argument == "--guest-wrapper") value = &options->guest_wrapper;
     if (argument == "--label") value = &options->label;
+    if (argument == "--e2e") value = &options->e2e_script;
+    if (argument == "--rootfs") value = &options->rootfs;
+    if (argument == "--cpu-budgets") value = &options->cpu_budgets;
+    if (argument == "--append") value = &options->append;
     if (argument == "--needs") value = &options->needs_file;
     if (argument == "--provides") value = &options->provides_file;
     if (value == nullptr) {
@@ -88,12 +92,22 @@ bool ParseArguments(int argc, char **argv, Options *options) {
   options->kernel = positional[0];
   options->initramfs = positional[1];
   options->disk_specs.assign(positional.begin() + 2, positional.end());
-  for (const std::string *required :
-       {&options->mke2fs, &options->mke2fs_conf, &options->mkfs_xfs,
-        &options->mkfs_btrfs, &options->guest_init, &options->guest_wrapper,
-        &options->label, &options->needs_file, &options->provides_file}) {
-    if (required->empty()) return Fail("a required option is missing");
-  }
+  const std::string missing =
+      dcfs::uml::MissingOption({{"--mke2fs", options->mke2fs},
+                                {"--mke2fs-conf", options->mke2fs_conf},
+                                {"--mkfs-xfs", options->mkfs_xfs},
+                                {"--mkfs-btrfs", options->mkfs_btrfs},
+                                {"--guest-init", options->guest_init},
+                                {"--guest-wrapper", options->guest_wrapper},
+                                {"--label", options->label},
+                                {"--needs", options->needs_file},
+                                {"--provides", options->provides_file},
+                                {"--cpu-budgets", options->cpu_budgets}});
+  if (!missing.empty()) return Fail(missing);
+  const std::string refusal = dcfs::uml::ShellOptionsRefusal(
+      !options->e2e_script.empty(), !options->rootfs.empty(),
+      !options->append.empty());
+  if (!refusal.empty()) return Fail(refusal);
   return true;
 }
 
@@ -105,8 +119,12 @@ bool CheckNeeds(const Options &options) {
       !ReadFile(options.provides_file, &provides)) {
     return false;
   }
-  const std::string refusal =
-      dcfs::uml::NeedsRefusal(options.label, needs, provides);
+  std::string cpu_budgets;
+  if (!ReadFile(options.cpu_budgets, &cpu_budgets)) return false;
+  std::string refusal = dcfs::uml::NeedsRefusal(options.label, needs, provides);
+  if (refusal.empty()) {
+    refusal = dcfs::uml::CpuBudgetRefusal(options.label, cpu_budgets);
+  }
   return refusal.empty() || Fail(refusal);
 }
 
@@ -261,14 +279,30 @@ int main(int argc, char **argv) {
   }
 
   std::vector<std::string> ubds;
+  std::vector<Disk> disks;
   for (const std::string &spec : options.disk_specs) {
     Disk disk;
     std::string error;
     if (!dcfs::uml::ParseDisk(spec, &disk, &error)) return Fail(error), 2;
+    disks.push_back(disk);
     const std::string image =
         absl::StrCat(work, "/vd", std::string(1, disk.letter), ".img");
     if (!MakeImage(options, disk, image)) return 2;
     ubds.push_back(absl::StrCat("ubd", disk.letter - 'a', "=", image));
+  }
+  // run-qemu.sh --rootfs: the image is the next disk after the test's, and
+  // dcfs_rootfs= names it for guest/init. A copy: UML writes its disks.
+  char rootfs_letter = '\0';
+  if (!options.rootfs.empty()) {
+    std::string error;
+    if (!dcfs::uml::RootfsLetter(disks, &rootfs_letter, &error)) {
+      return Fail(error), 2;
+    }
+    const std::string image = absl::StrCat(work, "/rootfs.img");
+    if (!dcfs::uml::CopyDiskImage(options.rootfs, image, &error)) {
+      return Fail(error), 2;
+    }
+    ubds.push_back(absl::StrCat("ubd", rootfs_letter - 'a', "=", image));
   }
 
   // The QEMU initramfs, then an archive that puts the wrapper over /init and
@@ -305,6 +339,10 @@ int main(int argc, char **argv) {
       "rdinit=/init", "con0=fd:0,fd:1",
       "con=null",     "loglevel=3",
       "panic=-1",     "dcfs_accel=uml"};
+  for (std::string &word : dcfs::uml::GuestWords(
+           options.e2e_script, rootfs_letter, options.append)) {
+    command.push_back(std::move(word));
+  }
   command.insert(command.end(), ubds.begin(), ubds.end());
   char *absolute = realpath(command[0].c_str(), nullptr);
   if (absolute == nullptr) return Fail("cannot find the kernel"), 2;
@@ -312,7 +350,8 @@ int main(int argc, char **argv) {
   std::free(absolute);
 
   const auto start = std::chrono::steady_clock::now();
-  Verdict verdict;
+  Verdict verdict(options.e2e_script.empty() ? dcfs::uml::Mode::kUnit
+                                             : dcfs::uml::Mode::kShell);
   const int status = BootAndStream(command, &verdict);
   const double seconds =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start)

@@ -11,10 +11,12 @@ test/qemu/scripts/run-qemu.sh for the boot/verdict mechanics and
 test/qemu/guest/init for the guest side.
 """
 
+load("@rules_cc//cc:defs.bzl", "cc_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//test/qemu:coverage.bzl", "E2E_COVERAGE_OBJECTS", "coverage_args", "coverage_data")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load(
     "//test/qemu:refusals.bzl",
     "ONE_LIMIT",
@@ -25,6 +27,7 @@ load(
     "needs_refusal",
     "qemu_test_matrix_refusal",
     "qemu_test_refusal",
+    "uml_qemu_test_refusal",
     "virtio_devices",
 )
 
@@ -146,6 +149,108 @@ def resolve_mem(mem, asan_mem, default, asan_default):
         fail(refusal)
     return mem, asan_mem
 
+_UML_MKFS_DATA = [
+    "@alpine_fstools//:mke2fs",
+    "//third_party/e2fsprogs:mke2fs.conf",
+    "@alpine_fstools//:mkfs_xfs",
+    "@alpine_fstools//:mkfs_btrfs",
+]
+
+def uml_test_target(
+        label_name,
+        initramfs,
+        size,
+        mem,
+        asan_mem,
+        disks,
+        tags,
+        e2e_script = None,
+        rootfs = None,
+        cmdline = "",
+        target_compatible_with = []):
+    """`<label_name>_uml`: the guest of `label_name` on the UML kernel.
+
+    The same initramfs and guest/init run as under QEMU; uml_runner.cc puts
+    uml_guest over /init and /bin/reboot and makes the disks as ubd files.
+    A shell-driven test (`e2e_script`: dcfs_test=<script> on the command
+    line, the verdict ALL-TESTS-PASSED or TEST-FAILED) may have a `rootfs`
+    image, which becomes the next disk after `disks`, and `cmdline` words.
+
+    The limit is Bazel's: the runner has none, so a run that reaches it
+    shows as a Bazel timeout, not as HANG-SUSPECTED.
+
+    Args:
+        label_name: the QEMU target's name (its row of test_needs.txt).
+        initramfs: the initramfs label the QEMU target boots.
+        size: the test's tier.
+        mem: guest RAM in MiB for the plain build.
+        asan_mem: guest RAM for the sanitizer builds.
+        disks: the disk tuples of the QEMU target.
+        tags: the QEMU target's tags.
+        e2e_script: the guest script's basename, for a shell-driven test.
+        rootfs: the label of the rootfs image, for a shell-driven test.
+        cmdline: extra kernel command-line words, a shell-driven test's.
+        target_compatible_with: more constraints of the target.
+    """
+    disk_args = [
+        "'" + ":".join(d) + "'" if len(d) > 3 else ":".join(d)
+        for d in disks
+    ]
+    e2e_args = ["--e2e", e2e_script] if e2e_script else []
+    rootfs_args = ["--rootfs", "$(rootpath " + rootfs + ")"] if rootfs else []
+    append_args = ["--append", "'" + cmdline + "'"] if cmdline else []
+    cc_test(
+        name = label_name + "_uml",
+        size = size,
+        timeout = ONE_LIMIT,
+        deps = ["//test/qemu:uml_runner_lib"],
+        data = _UML_MKFS_DATA + [
+            "//third_party/linux:uml_6_18",
+            initramfs,
+            "//test/qemu:guest/init",
+            "//test/qemu:uml_guest",
+            "//test/qemu:test_needs.txt",
+            "//test/qemu:uml_provides.txt",
+            "//test/qemu:guest/cpu_budgets.txt",
+        ] + ([rootfs] if rootfs else []),
+        args = [
+            "--mke2fs",
+            "$(rootpath @alpine_fstools//:mke2fs)",
+            "--mke2fs-conf",
+            "$(rootpath //third_party/e2fsprogs:mke2fs.conf)",
+            "--mkfs-xfs",
+            "$(rootpath @alpine_fstools//:mkfs_xfs)",
+            "--mkfs-btrfs",
+            "$(rootpath @alpine_fstools//:mkfs_btrfs)",
+            "--guest-init",
+            "$(rootpath //test/qemu:guest/init)",
+            "--guest-wrapper",
+            "$(rootpath //test/qemu:uml_guest)",
+            "--label",
+            "//%s:%s" % (native.package_name(), label_name),
+            "--needs",
+            "$(rootpath //test/qemu:test_needs.txt)",
+            "--provides",
+            "$(rootpath //test/qemu:uml_provides.txt)",
+            "--cpu-budgets",
+            "$(rootpath //test/qemu:guest/cpu_budgets.txt)",
+        ] + e2e_args + rootfs_args + append_args + mem_args_for(
+            mem,
+            asan_mem,
+        ) + [
+            "$(rootpath //third_party/linux:uml_6_18)",
+            "$(rootpath " + initramfs + ")",
+        ] + disk_args,
+        # Sanitizer and coverage builds change the test binary and its guest,
+        # not the UML kernel, and the runner carries neither: until a UML
+        # guest runs them, the target is not part of those builds.
+        target_compatible_with = HOST_ONLY_COMPATIBLE + target_compatible_with,
+        tags = [
+            "cpu:1",
+            "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB),
+        ] + tags,
+    )
+
 def qemu_test(
         name,
         guest_script,
@@ -168,7 +273,8 @@ def qemu_test(
         boots = 1,
         ram_disks = False,
         target_compatible_with = [],
-        read_attribution = False):
+        read_attribution = False,
+        uml = False):
     """Declares a QEMU end-to-end test.
 
     Args:
@@ -269,6 +375,16 @@ def qemu_test(
             constantly), "medium" (presubmit), "large"/"enormous" (CI).
             See README.md's "Test tiers".
         timeout: refused: every guest test has the one limit, ONE_LIMIT.
+        uml: also declare `<name>_uml`, the same guest on the User-Mode Linux
+            kernel (uml_runner.cc; test/qemu/README.md). What the runner does
+            not carry is refused (uml_qemu_test_refusal): more than one vCPU,
+            `needs`, kernel_failure, power_cut, boots, ram_disks,
+            systemd_image, read_attribution, SCSI disks and a cmdline with a
+            quote. Honoured: guest_script, size, tags, disks, rootfs, mem,
+            asan_mem, cmdline, plain_dcfs, checked_dcfs and
+            target_compatible_with; `modules` are the guest's `module_<name>`
+            rows of test_needs.txt, which the runner checks against
+            uml_provides.txt.
     """
     refusal = qemu_test_refusal(name, size, timeout, kernel_failure, systemd_image, rootfs, boots, power_cut, ram_disks, mem, disks)
     if refusal:
@@ -286,6 +402,22 @@ def qemu_test(
     )
     if refusal:
         fail(refusal)
+    if uml:
+        refusal = uml_qemu_test_refusal(
+            name,
+            cpus,
+            needs,
+            kernel_failure,
+            power_cut,
+            boots,
+            ram_disks,
+            systemd_image,
+            read_attribution,
+            cmdline,
+            disks,
+        )
+        if refusal:
+            fail(refusal)
     # A disk-spec with mke2fs options has spaces: Bazel shell-tokenizes `args`.
     disk_args = ["'" + ":".join(d) + "'" if len(d) > 3 else ":".join(d) for d in disks]
     guest_script_basename = guest_script.split("/")[-1]
@@ -395,6 +527,26 @@ def qemu_test(
         timeout = ONE_LIMIT,
         target_compatible_with = target_compatible_with,
     )
+    if uml:
+        # An xfstests shard is run by the CI job of its file system (test.sh
+        # --tag=xfstests-<fstype>) as the QEMU target: its UML target is
+        # `manual`, run by name, not a second way of the same behaviour.
+        uml_tags = list(tags)
+        if [t for t in tags if t.startswith("xfstests")]:
+            uml_tags.append("manual")
+        uml_test_target(
+            name,
+            initramfs,
+            size,
+            mem,
+            asan_mem,
+            disks,
+            uml_tags,
+            e2e_script = guest_script_basename,
+            rootfs = rootfs,
+            cmdline = cmdline,
+            target_compatible_with = target_compatible_with,
+        )
 
 # Step 5.2: dcfs's own README/plan promise ext4, xfs and btrfs, but every
 # e2e test used to hard-code "ext4" in its disks= tuple. qemu_test_matrix

@@ -68,7 +68,7 @@ def xfstests_test(
         mem: guest RAM in MiB (measured: README.md, "Guest memory").
         cpus: the guest's vCPUs: one, or two for the shard that runs
             generic/650, which hot-plugs CPU 1 (BUILD.bazel).
-        **kwargs: for qemu_test (cmdline, ...).
+        **kwargs: for qemu_test (cmdline, `uml`, ...).
     """
     qemu_test(
         name = name,

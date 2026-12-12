@@ -176,6 +176,46 @@ def uml_refusal(
             )
     return None
 
+def uml_qemu_test_refusal(
+        name,
+        cpus,
+        needs,
+        kernel_failure,
+        power_cut,
+        boots,
+        ram_disks,
+        systemd_image,
+        read_attribution,
+        cmdline,
+        disks):
+    """Why qemu_test(name, uml = True, ...) refuses this call, or None.
+
+    What uml_runner.cc does not carry into a shell-driven guest: the guest
+    has one CPU (and so no `smp` need), the runner does not expect a kernel
+    failure, cut the power, boot twice, hold the disks in RAM, boot a systemd
+    image or make the read attribution of the checking build, it names no SCSI
+    disk (ubd disks only), and a command line with a quote would split the
+    words it passes to the guest.
+    """
+    for what, given in [
+        ("cpus > 1", cpus > 1),
+        ("needs", needs),
+        ("kernel_failure", kernel_failure),
+        ("power_cut", power_cut),
+        ("boots > 1", boots > 1),
+        ("ram_disks", ram_disks),
+        ("systemd_image", systemd_image),
+        ("read_attribution", read_attribution),
+        ("a cmdline with a quote", "'" in cmdline),
+        ("SCSI disks", [d for d in disks if d[0].startswith("sd")]),
+    ]:
+        if given:
+            return "qemu_test(%s): uml = True does not support %s" % (
+                name,
+                what,
+            )
+    return None
+
 def qemu_cc_test_refusal(name, size, timeout):
     """Why qemu_cc_test(name, ...) refuses this call, or None."""
     if size == None:

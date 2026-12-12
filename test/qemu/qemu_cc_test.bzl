@@ -34,11 +34,10 @@ shared libraries and the ELF interpreter from the toolchain's glibc sysroot
 sysroot paths, so the dynamic loader finds them with no rpath surgery.
 """
 
-load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_test")
+load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//test/qemu:coverage.bzl", "coverage_args", "coverage_data")
 load("//test/qemu:guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
 load(
@@ -51,7 +50,16 @@ load(
     "uml_refusal",
     "virtio_devices",
 )
-load("//test/qemu:qemu_test.bzl", "BUDGET_ARGS", "BUDGET_DATA", "QEMU_OVERHEAD_MB", "mem_args_for", "resolve_mem", "sanitizer_args")
+load(
+    "//test/qemu:qemu_test.bzl",
+    "BUDGET_ARGS",
+    "BUDGET_DATA",
+    "QEMU_OVERHEAD_MB",
+    "mem_args_for",
+    "resolve_mem",
+    "sanitizer_args",
+    "uml_test_target",
+)
 
 # Keep the full ASan quarantine and budget its resident shadow, not the huge
 # virtual mapping. README.md "Sanitizer memory budget" derives these from
@@ -400,68 +408,12 @@ def qemu_cc_test(
         )
         if refusal:
             fail(refusal)
-        _uml_test(name, initramfs_out, size, mem, asan_mem, disks, tags)
-
-def _uml_test(name, initramfs, size, mem, asan_mem, disks, tags):
-    """`<name>_uml`: the guest of `name` on the UML kernel (uml_runner.cc).
-
-    The same initramfs and guest/init run as under QEMU; the runner puts
-    uml_guest over /init and /bin/reboot and makes the disks as ubd files.
-    """
-    mkfs = [
-        "@alpine_fstools//:mke2fs",
-        "//third_party/e2fsprogs:mke2fs.conf",
-        "@alpine_fstools//:mkfs_xfs",
-        "@alpine_fstools//:mkfs_btrfs",
-    ]
-    disk_args = [
-        "'" + ":".join(d) + "'" if len(d) > 3 else ":".join(d)
-        for d in disks
-    ]
-    cc_test(
-        name = name + "_uml",
-        size = size,
-        # The one limit of every guest test (Bazel's: the runner has none; a
-        # run that reaches it shows as a Bazel timeout, not as HANG-SUSPECTED).
-        timeout = ONE_LIMIT,
-        deps = ["//test/qemu:uml_runner_lib"],
-        data = mkfs + [
-            "//third_party/linux:uml_6_18",
-            ":" + initramfs,
-            "//test/qemu:guest/init",
-            "//test/qemu:uml_guest",
-            "//test/qemu:test_needs.txt",
-            "//test/qemu:uml_provides.txt",
-        ],
-        args = [
-            "--mke2fs",
-            "$(rootpath @alpine_fstools//:mke2fs)",
-            "--mke2fs-conf",
-            "$(rootpath //third_party/e2fsprogs:mke2fs.conf)",
-            "--mkfs-xfs",
-            "$(rootpath @alpine_fstools//:mkfs_xfs)",
-            "--mkfs-btrfs",
-            "$(rootpath @alpine_fstools//:mkfs_btrfs)",
-            "--guest-init",
-            "$(rootpath //test/qemu:guest/init)",
-            "--guest-wrapper",
-            "$(rootpath //test/qemu:uml_guest)",
-            "--label",
-            "//%s:%s" % (native.package_name(), name),
-            "--needs",
-            "$(rootpath //test/qemu:test_needs.txt)",
-            "--provides",
-            "$(rootpath //test/qemu:uml_provides.txt)",
-        ] + mem_args_for(mem, asan_mem) + [
-            "$(rootpath //third_party/linux:uml_6_18)",
-            "$(rootpath :" + initramfs + ")",
-        ] + disk_args,
-        # Sanitizer and coverage builds change the test binary and its guest,
-        # not the UML kernel, and the runner carries neither: until a UML
-        # guest runs them, the target is not part of those builds.
-        target_compatible_with = HOST_ONLY_COMPATIBLE,
-        tags = [
-            "cpu:1",
-            "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB),
-        ] + tags,
-    )
+        uml_test_target(
+            name,
+            ":" + initramfs_out,
+            size,
+            mem,
+            asan_mem,
+            disks,
+            tags,
+        )

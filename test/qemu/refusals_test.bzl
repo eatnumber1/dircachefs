@@ -16,6 +16,7 @@ load(
     "qemu_cc_test_refusal",
     "qemu_test_matrix_refusal",
     "qemu_test_refusal",
+    "uml_qemu_test_refusal",
     "uml_refusal",
     "virtio_devices",
 )
@@ -374,6 +375,32 @@ def _uml_impl(ctx):
         )
     return unittest.end(env)
 
+def _uml_qemu_test_impl(ctx):
+    env = unittest.begin(ctx)
+    disks = [("vda", "ext4", "1G")]
+    ok = ("q", 1, [], None, [], 1, False, None, False, "", disks)
+    asserts.equals(env, None, uml_qemu_test_refusal(*ok))
+    for what, index, value in [
+        ("cpus > 1", 1, 2),
+        ("needs", 2, ["smp"]),
+        ("kernel_failure", 3, "expected"),
+        ("power_cut", 4, ["a"]),
+        ("boots > 1", 5, 2),
+        ("ram_disks", 6, True),
+        ("systemd_image", 7, "//x:image"),
+        ("read_attribution", 8, True),
+        ("a cmdline with a quote", 9, "a='b c'"),
+        ("SCSI disks", 10, [("sda", "ext4", "1G")]),
+    ]:
+        args = list(ok)
+        args[index] = value
+        asserts.equals(
+            env,
+            "qemu_test(q): uml = True does not support %s" % what,
+            uml_qemu_test_refusal(*args),
+        )
+    return unittest.end(env)
+
 # unittest.make calls rule(), which only works at the top of a .bzl.
 _accepts_plain_call_test = unittest.make(_accepts_plain_call_impl)
 _accepts_ram_disk_call_test = unittest.make(_accepts_ram_disk_call_impl)
@@ -396,6 +423,7 @@ _cc_test_tier_test = unittest.make(_cc_test_tier_impl)
 _cpus_test = unittest.make(_cpus_impl)
 _needs_test = unittest.make(_needs_impl)
 _uml_test = unittest.make(_uml_impl)
+_uml_qemu_test_test = unittest.make(_uml_qemu_test_impl)
 _devices_test = unittest.make(_devices_impl)
 _device_limit_test = unittest.make(_device_limit_impl)
 
@@ -421,6 +449,7 @@ _TESTS = {
     "cpus": _cpus_test,
     "needs": _needs_test,
     "uml": _uml_test,
+    "uml_qemu_test": _uml_qemu_test_test,
     "devices": _devices_test,
     "device_limit": _device_limit_test,
 }
