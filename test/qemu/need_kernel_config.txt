@@ -1,0 +1,69 @@
+# What kernel configuration provides each need of test/qemu/test_needs.txt.
+# The intended end state: this table is the source of the kernel options for
+# each test environment. A kernel declares the needs it provides, its config
+# fragment is generated from the rows of those needs, and its check asserts
+# that the built .config has every option of every need it claims.
+#
+# Format: need | options | source. One row for each need of the vocabulary
+# of //tools:test_needs_test (test_needs.txt lists it), and a `baseline` row
+# for what every guest test needs of any kernel. The file is read by Bazel
+# rules too: skip the lines that are empty or start with `#`, split the rest
+# with line.split("|") and strip each field. The fields hold no `|`.
+#   options  CONFIG_NAME=y (or =m) separated by single spaces, sorted, each
+#            with every option it depends on that is not on by default (MD,
+#            FTRACE, ...) and that baseline does not have: baseline is
+#            always part of a kernel's fragment, so no other row repeats an
+#            option of it. Options are sorted and none repeats. Or
+#            `not a kernel option: <reason>` for a need that no kernel
+#            configuration provides, so that every need is accounted for.
+#   source   where the kernel says so: file:SYMBOL in the Linux tree below,
+#            then what in dcfs requires it. No line numbers.
+# Options a symbol selects (EXPORTFS, DM_BUFIO, SUNRPC, ...) and symbols
+# without a prompt that follow from others (BPF_EVENTS) are not listed.
+# Rows are sorted as lines, with no duplicate need.
+#
+# What is out: the runner's options (virtio transport and drivers, the
+# console, the initramfs, module loading) belong to the environment's own
+# kernel, not to a test's need; UML-specific options likewise. Options are
+# written =y: a kernel that loads modules builds them =m instead.
+#
+# Derived from Linux v7.3-rc7 (git -C ~/Sources/linux describe). The flat list
+# third_party/linux/required_options.txt is today's list for Alpine's QEMU
+# kernel and stays as it is, until a kernel is generated from this table.
+#
+# Checked by //tools:test_needs_test (every need of the vocabulary has one row,
+# sorted, spelled CONFIG_[A-Z0-9_]+=y or =m).
+aio | CONFIG_AIO=y | init/Kconfig:AIO (default y, prompt only with EXPERT)
+baseline | CONFIG_ADVISE_SYSCALLS=y CONFIG_BINFMT_ELF=y CONFIG_BINFMT_SCRIPT=y CONFIG_BLK_CGROUP=y CONFIG_BLOCK=y CONFIG_CGROUPS=y CONFIG_DEVTMPFS=y CONFIG_EXT4_FS=y CONFIG_FHANDLE=y CONFIG_FILE_LOCKING=y CONFIG_FUSE_FS=y CONFIG_FUTEX=y CONFIG_INOTIFY_USER=y CONFIG_IO_URING=y CONFIG_IPC_NS=y CONFIG_MEMBARRIER=y CONFIG_MULTIUSER=y CONFIG_NAMESPACES=y CONFIG_NET=y CONFIG_NET_NS=y CONFIG_PID_NS=y CONFIG_POSIX_TIMERS=y CONFIG_PROC_FS=y CONFIG_SYSFS=y CONFIG_SYSVIPC=y CONFIG_TMPFS=y CONFIG_USER_NS=y CONFIG_UTS_NS=y | fs/Kconfig.binfmt:BINFMT_ELF (guest/init execs the test binaries) and fs/Kconfig.binfmt:BINFMT_SCRIPT (it runs sh scripts), init/Kconfig:CGROUPS (guest/init mounts cgroup2 and makes the cost cgroup), init/Kconfig:BLK_CGROUP (guest/init writes +io to cgroup.subtree_control; guest/cost_lib.sh reads io.stat), block/Kconfig:BLOCK (the test disks), drivers/base/Kconfig:DEVTMPFS (guest/init mounts devtmpfs on /dev), fs/ext4/Kconfig:EXT4_FS (the default disk type that guest/init mounts), init/Kconfig:FHANDLE (dcfs/main.cc and dcfs/backing.cc call open_by_handle_at; it selects EXPORTFS), fs/Kconfig:FILE_LOCKING (dcfs/instance_lock.cc and dcfs/syscalls_flock.cc use flock), fs/fuse/Kconfig:FUSE_FS (dcfs is a FUSE daemon), fs/proc/Kconfig:PROC_FS and fs/sysfs/Kconfig:SYSFS (guest/init mounts proc and sysfs), fs/Kconfig:TMPFS (guest/init mounts tmpfs on /tmp), init/Kconfig:IO_URING (Product: the daemon's backing calls go through io_uring, dcfs/syscalls_io_uring.h; required_options.txt lists it), init/Kconfig:NAMESPACES, USER_NS, PID_NS, UTS_NS, IPC_NS and NET_NS (guest/init and guest/boot.sh, which needs the namespace entries of procfs, and the credential code; NAMESPACES depends on MULTIUSER, IPC_NS on SYSVIPC, NET_NS on NET), init/Kconfig:FUTEX, MEMBARRIER, ADVISE_SYSCALLS, POSIX_TIMERS, SYSVIPC and fs/notify/inotify/Kconfig:INOTIFY_USER (the libc and runtime set, as required_options.txt lists them)
+cpus_faster | not a kernel option: not a need, it marks a test that keeps two CPUs because that is faster | test/qemu/test_needs.txt header
+fscrypt | CONFIG_FS_ENCRYPTION=y | fs/crypto/Kconfig:FS_ENCRYPTION (ext4 selects its algorithms when it is on)
+fuse_io_uring | CONFIG_FUSE_IO_URING=y | fs/fuse/Kconfig:FUSE_IO_URING (depends on FUSE_FS and IO_URING; Linux 6.14 or later), init/Kconfig:IO_URING
+held_budgets | not a kernel option: run-qemu.sh holds I/O budgets only on plain KVM | test/qemu/test_needs.txt header
+kernel_min_6_18 | not a kernel option: a kernel version fact (Linux 6.18 or later), not a symbol | test/qemu/test_needs.txt header
+killable_machine | not a kernel option: the runner kills the machine process (--power-cut) | test/qemu/test_needs.txt header
+kprobes | CONFIG_BPF_SYSCALL=y CONFIG_DEBUG_INFO_BTF=y CONFIG_DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT=y CONFIG_DEBUG_KERNEL=y CONFIG_FTRACE=y CONFIG_KPROBES=y CONFIG_KPROBE_EVENTS=y CONFIG_PERF_EVENTS=y | kernel/trace/Kconfig:KPROBE_EVENTS (depends on KPROBES, which arch/um does not provide: HAVE_KPROBES), kernel/trace/Kconfig:BPF_EVENTS (no prompt, on when BPF_SYSCALL, KPROBE_EVENTS and PERF_EVENTS are), lib/Kconfig.debug:DEBUG_INFO_BTF (cost_attribution reads BTF), lib/Kconfig.debug:DEBUG_INFO_BTF (inside `if DEBUG_INFO`, which a choice entry such as DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT selects; that choice depends on DEBUG_KERNEL), kernel/trace/Kconfig:FTRACE (KPROBE_EVENTS is inside `if FTRACE`)
+kvm | not a kernel option: the test reads the accelerator or the PMU, a property of the host | test/qemu/test_needs.txt header
+module_btrfs | CONFIG_BTRFS_FS=y CONFIG_BTRFS_FS_POSIX_ACL=y | fs/btrfs/Kconfig:BTRFS_FS, fs/btrfs/Kconfig:BTRFS_FS_POSIX_ACL
+module_dm_delay | CONFIG_BLK_DEV_DM=y CONFIG_DM_DELAY=y CONFIG_MD=y | drivers/md/Kconfig:DM_DELAY (depends on BLK_DEV_DM, under menuconfig MD)
+module_dm_flakey | CONFIG_BLK_DEV_DM=y CONFIG_DM_FLAKEY=y CONFIG_MD=y | drivers/md/Kconfig:DM_FLAKEY (depends on BLK_DEV_DM, under menuconfig MD)
+module_dm_log_writes | CONFIG_BLK_DEV_DM=y CONFIG_DM_LOG_WRITES=y CONFIG_MD=y | drivers/md/Kconfig:DM_LOG_WRITES (depends on BLK_DEV_DM, under menuconfig MD)
+module_dm_snapshot | CONFIG_BLK_DEV_DM=y CONFIG_DM_SNAPSHOT=y CONFIG_MD=y | drivers/md/Kconfig:DM_SNAPSHOT (depends on BLK_DEV_DM and selects DM_BUFIO, under menuconfig MD)
+module_lockd | CONFIG_INET=y CONFIG_NETWORK_FILESYSTEMS=y CONFIG_NFS_FS=y | fs/Kconfig:LOCKD (no prompt: depends on FILE_LOCKING, selected by NFS_FS and NFSD), fs/nfs/Kconfig:NFS_FS
+module_loop | CONFIG_BLK_DEV_LOOP=y | drivers/block/Kconfig:BLK_DEV_LOOP
+module_nfsd | CONFIG_INET=y CONFIG_NETWORK_FILESYSTEMS=y CONFIG_NFSD=y | fs/nfsd/Kconfig:NFSD (depends on INET, FILE_LOCKING and FSNOTIFY, which INOTIFY_USER selects)
+module_nfsv3 | CONFIG_INET=y CONFIG_NETWORK_FILESYSTEMS=y CONFIG_NFS_FS=y CONFIG_NFS_V3=y | fs/nfs/Kconfig:NFS_V3 (depends on NFS_FS), fs/nfs/Kconfig:NFS_FS
+module_nfsv4 | CONFIG_INET=y CONFIG_NETWORK_FILESYSTEMS=y CONFIG_NFS_FS=y CONFIG_NFS_V4=y | fs/nfs/Kconfig:NFS_V4 (depends on NFS_FS), fs/nfs/Kconfig:NFS_FS
+module_overlay | CONFIG_OVERLAY_FS=y | fs/overlayfs/Kconfig:OVERLAY_FS
+module_sd_mod | CONFIG_BLK_DEV_SD=y CONFIG_SCSI=y | drivers/scsi/Kconfig:BLK_DEV_SD (depends on SCSI)
+module_virtio_scsi | CONFIG_SCSI=y CONFIG_SCSI_LOWLEVEL=y CONFIG_SCSI_VIRTIO=y | drivers/scsi/Kconfig:SCSI_VIRTIO (inside if SCSI_LOWLEVEL && SCSI; its VIRTIO dependency is the runner's, not listed)
+module_xfs | CONFIG_XFS_FS=y CONFIG_XFS_POSIX_ACL=y | fs/xfs/Kconfig:XFS_FS, fs/xfs/Kconfig:XFS_POSIX_ACL
+nfs_server | CONFIG_INET=y CONFIG_NETWORK_FILESYSTEMS=y CONFIG_NFSD=y CONFIG_NFSD_LEGACY_CLIENT_TRACKING=y CONFIG_NFSD_V4=y | fs/nfsd/Kconfig:NFSD_V4 (bool, depends on NFSD and PROC_FS), fs/nfsd/Kconfig:NFSD_LEGACY_CLIENT_TRACKING (default n, depends on NFSD_V4; guest/nfs.sh relies on it for the NFSv4 recovery state), fs/nfsd/Kconfig:NFSD
+quota | CONFIG_QFMT_V2=y CONFIG_QUOTA=y CONFIG_XFS_FS=y CONFIG_XFS_QUOTA=y | fs/quota/Kconfig:QUOTA (selects QUOTACTL, which has no prompt), fs/quota/Kconfig:QFMT_V2, fs/xfs/Kconfig:XFS_QUOTA (depends on XFS_FS)
+real_time | not a kernel option: wall-clock time passes at the true rate, a property of the machine | test/qemu/test_needs.txt header
+rseq | CONFIG_RSEQ=y | init/Kconfig:RSEQ (depends on HAVE_RSEQ, which arch/Kconfig:HAVE_RSEQ defines and arch/um does not select, so no UML kernel has it; glibc runs without it)
+scsi | not a kernel option: a QEMU virtio-scsi controller and its disks (the driver is module_virtio_scsi) | test/qemu/test_needs.txt header
+smp | not a kernel option: real parallelism of the machine (SMP is a symbol, but the machine must also have the CPUs; arch/um/Kconfig:SMP needs UML_SUBARCH_SUPPORTS_SMP) | test/qemu/test_needs.txt header
+stable_timing | not a kernel option: an unloaded machine with real CPUs | test/qemu/test_needs.txt header
+systemd_image | CONFIG_AUTOFS_FS=y CONFIG_KCMP=y CONFIG_POSIX_MQUEUE=y CONFIG_SECCOMP=y CONFIG_SECCOMP_FILTER=y | fs/autofs/Kconfig:AUTOFS_FS, init/Kconfig:KCMP, init/Kconfig:POSIX_MQUEUE (depends on NET, which baseline has), arch/Kconfig:SECCOMP (the kernel options of systemd's README list; the rest of that list is in baseline); the guest boots a systemd cloud image (--systemd-image); arch/Kconfig:SECCOMP_FILTER (systemd's requirement list; nothing in dcfs or the guest init uses a filter)
+unicode | CONFIG_UNICODE=y | fs/unicode/Kconfig:UNICODE (the casefold feature of ext4 and chattr +F need the UTF-8 tables)
+virtio_devices | not a kernel option: a QEMU-specific device (the virtio-serial flight channel) | test/qemu/test_needs.txt header

@@ -12,8 +12,10 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <optional>
+#include <regex>
 #include <set>
 #include <sstream>
 #include <string>
@@ -30,13 +32,17 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/guest_test_graph.h"
+#include "tools/test_needs_rows.h"
 
 namespace {
 
 namespace fs = std::filesystem;
 using guest_graph::Rule;
+using test_needs::ParseRows;
+using test_needs::Row;
 using ::testing::ElementsAre;
 using ::testing::IsEmpty;
+using ::testing::Not;
 using ::testing::SizeIs;
 
 // The modules every guest test loads for its filesystems and disks; a row
@@ -63,11 +69,25 @@ const std::vector<std::string> &KnownModules() {
 // with one, and needs no real parallelism.
 const std::set<std::string> &Vocabulary() {
   static const auto *const kNeeds = [] {
-    auto *needs = new std::set<std::string>{
-        "cpus_faster",   "held_budgets", "kernel_min_6_18", "killable_machine",
-        "kprobes",       "kvm",          "nfs_server",      "real_time",
-        "scsi",          "smp",          "stable_timing",   "systemd_image",
-        "virtio_devices"};
+    auto *needs = new std::set<std::string>{"aio",
+                                            "cpus_faster",
+                                            "fscrypt",
+                                            "fuse_io_uring",
+                                            "held_budgets",
+                                            "kernel_min_6_18",
+                                            "killable_machine",
+                                            "kprobes",
+                                            "kvm",
+                                            "nfs_server",
+                                            "quota",
+                                            "real_time",
+                                            "rseq",
+                                            "scsi",
+                                            "smp",
+                                            "stable_timing",
+                                            "systemd_image",
+                                            "unicode",
+                                            "virtio_devices"};
     for (const std::string &module : KnownModules()) {
       if (!Baseline().contains(module)) needs->insert("module_" + module);
     }
@@ -85,33 +105,6 @@ bool IsExact(const std::string &need) {
       "held_budgets", "killable_machine", "kprobes",       "nfs_server",
       "scsi",         "systemd_image",    "virtio_devices"};
   return kNeeds->contains(need) || absl::StartsWith(need, "module_");
-}
-
-struct Row {
-  int line = 0;
-  std::string label;
-  std::string need;
-  std::string evidence;
-};
-
-// The rows of the file and a problem for each line that is not one.
-std::vector<Row> ParseRows(const std::string &text,
-                           std::vector<std::string> *problems) {
-  std::vector<Row> rows;
-  int number = 0;
-  for (std::string_view line : absl::StrSplit(text, '\n')) {
-    ++number;
-    if (line.empty() || line.front() == '#') continue;
-    std::vector<std::string> fields = absl::StrSplit(line, " | ");
-    if (fields.size() != 3 || !absl::StartsWith(fields[0], "//") ||
-        fields[1].empty() || fields[2].empty()) {
-      problems->push_back(absl::StrCat(
-          "line ", number, ": not `//label | need | evidence`: ", line));
-      continue;
-    }
-    rows.push_back({number, fields[0], fields[1], fields[2]});
-  }
-  return rows;
 }
 
 // Whether a bundle name is made of known modules, and which.
@@ -752,6 +745,268 @@ TEST_F(FixtureTest, AMalformedRowFails) {
                           "//t:a_test | real_time"));
 }
 
+// One line for each way the table of kernel options (need_kernel_config.txt)
+// disagrees with the needs: `needs` is the vocabulary, and `baseline` has a
+// row too.
+std::vector<std::string> KernelConfigProblems(
+    const std::string &table, const std::set<std::string> &needs) {
+  std::vector<std::string> problems;
+  std::set<std::string> known = needs;
+  known.insert("baseline");
+  std::set<std::string> seen;
+  std::string previous;
+  // The options of the baseline row, by name: every kernel has them, so no
+  // other row lists one.
+  std::set<std::string> baseline;
+  for (std::string_view line : absl::StrSplit(table, '\n')) {
+    if (!absl::ConsumePrefix(&line, "baseline | ")) continue;
+    for (std::string_view option :
+         absl::StrSplit(*absl::StrSplit(line, " | ").begin(), ' ')) {
+      baseline.insert(std::string(option.substr(0, option.find('='))));
+    }
+  }
+  int number = 0;
+  for (std::string_view line : absl::StrSplit(table, '\n')) {
+    ++number;
+    if (line.empty() || line.front() == '#') continue;
+    const std::vector<std::string> fields = absl::StrSplit(line, " | ");
+    if (fields.size() != 3 || fields[0].empty() || fields[1].empty() ||
+        fields[2].empty()) {
+      problems.push_back(absl::StrCat(
+          "line ", number, ": not `need | options | source`: ", line));
+      continue;
+    }
+    const std::string &need = fields[0];
+    if (!previous.empty() && line < previous) {
+      problems.push_back(absl::StrCat("line ", number, ": ", need,
+                                      " is out of order: sort the rows"));
+    }
+    previous = std::string(line);
+    if (!known.contains(need)) {
+      problems.push_back(
+          absl::StrCat("line ", number, ": ", need, " is not a need"));
+    }
+    if (!seen.insert(need).second) {
+      problems.push_back(
+          absl::StrCat("line ", number, ": ", need, " has two rows"));
+    }
+    constexpr std::string_view kNone = "not a kernel option: ";
+    std::string_view options = fields[1];
+    if (absl::ConsumePrefix(&options, kNone)) {
+      if (absl::StripAsciiWhitespace(options).empty()) {
+        problems.push_back(absl::StrCat("line ", number, ": ", need,
+                                        ": no reason after `not a kernel "
+                                        "option:`"));
+      }
+      continue;
+    }
+    static const std::regex *const kOption =
+        new std::regex("CONFIG_[A-Z0-9_]+=[ym]");
+    bool ok = true;
+    const std::vector<std::string> parts = absl::StrSplit(fields[1], ' ');
+    for (const std::string &option : parts) {
+      ok = ok && std::regex_match(option, *kOption);
+    }
+    std::set<std::string> names;
+    std::string last;
+    for (const std::string &option : parts) {
+      if (!ok) break;
+      const std::string name = option.substr(0, option.find('='));
+      if (!last.empty() && option < last) {
+        problems.push_back(absl::StrCat("line ", number, ": ", need, ": ",
+                                        option,
+                                        " is out of order: sort the "
+                                        "options"));
+      }
+      last = option;
+      if (!names.insert(name).second) {
+        problems.push_back(absl::StrCat("line ", number, ": ", need, " lists ",
+                                        name, " twice"));
+      }
+      if (need != "baseline" && baseline.contains(name)) {
+        problems.push_back(absl::StrCat("line ", number, ": ", need, " lists ",
+                                        name, ", which baseline has"));
+      }
+    }
+    if (!ok) {
+      problems.push_back(
+          absl::StrCat("line ", number, ": ", need,
+                       ": options are CONFIG_[A-Z0-9_]+=y or =m separated by "
+                       "single spaces: ",
+                       fields[1]));
+    }
+  }
+  for (const std::string &need : known) {
+    if (!seen.contains(need)) {
+      problems.push_back(absl::StrCat(need, " has no row"));
+    }
+  }
+  return problems;
+}
+
+std::string Guests(const std::vector<Guest> &guests) {
+  std::string xml;
+  for (const Guest &guest : guests) absl::StrAppend(&xml, Xml(guest));
+  return xml;
+}
+
+// A guest with no row, one with only a cpus_faster row, one with a need and
+// one with smp: the first two fit as they are.
+TEST(FitTest, TestsWithNoRowOrOnlyCpusFasterFit) {
+  const auto rules = guest_graph::ReadGraph(
+      Guests({Guest{.name = "none"}, Guest{.name = "faster", .cpus = 2},
+              Guest{.name = "xfs", .bundle = "ext4_fuse_virtio_blk_xfs"},
+              Guest{.name = "parallel", .cpus = 2}}));
+  std::vector<std::string> problems;
+  const auto rows = ParseRows(
+      "//t:faster | cpus_faster | measured\n"
+      "//t:parallel | smp | races\n"
+      "//t:xfs | module_xfs | the bundle has xfs\n",
+      &problems);
+  ASSERT_THAT(problems, IsEmpty());
+  EXPECT_THAT(test_needs::FitsAsItIs(rules, rows),
+              ::testing::ElementsAre("//t:faster", "//t:none"));
+  EXPECT_THAT(test_needs::WithNeeds(rules, rows),
+              ::testing::ElementsAre("//t:parallel", "//t:xfs"));
+}
+
+// A test with cpus_faster and a need has a need.
+TEST(FitTest, ACpusFasterTestWithAnotherRowHasNeeds) {
+  const auto rules =
+      guest_graph::ReadGraph(Guests({Guest{.name = "both", .cpus = 2}}));
+  std::vector<std::string> problems;
+  const auto rows = ParseRows(
+      "//t:both | cpus_faster | measured\n//t:both | kvm | reads /dev/kvm\n",
+      &problems);
+  EXPECT_THAT(test_needs::FitsAsItIs(rules, rows), IsEmpty());
+  EXPECT_THAT(test_needs::WithNeeds(rules, rows),
+              ::testing::ElementsAre("//t:both"));
+}
+
+// A rule that is not a guest test is in neither set.
+TEST(FitTest, ARuleThatIsNotAGuestTestIsInNeitherSet) {
+  const auto rules = guest_graph::ReadGraph(
+      "<rule class=\"cc_test\" location=\"t:1:1\" name=\"//t:unit\">"
+      "</rule>\n");
+  EXPECT_THAT(test_needs::FitsAsItIs(rules, {}), IsEmpty());
+  EXPECT_THAT(test_needs::WithNeeds(rules, {}), IsEmpty());
+}
+
+const std::set<std::string> kSmallNeeds = {"kvm", "module_xfs"};
+
+const char kSmallTable[] =
+    "baseline | CONFIG_EXT4_FS=y | fs/ext4/Kconfig:EXT4_FS\n"
+    "kvm | not a kernel option: the host's accelerator | header\n"
+    "module_xfs | CONFIG_BLOCK=y CONFIG_XFS_FS=m | fs/xfs/Kconfig:XFS_FS\n";
+
+TEST(KernelConfigTest, ACompleteTablePasses) {
+  EXPECT_THAT(KernelConfigProblems(kSmallTable, kSmallNeeds), IsEmpty());
+}
+
+TEST(KernelConfigTest, ANeedWithNoRowFails) {
+  EXPECT_THAT(KernelConfigProblems(kSmallTable, {"kvm", "module_xfs", "smp"}),
+              ElementsAre(::testing::HasSubstr("smp has no row")));
+}
+
+TEST(KernelConfigTest, TheBaselineNeedsARow) {
+  EXPECT_THAT(KernelConfigProblems("kvm | not a kernel option: host | h\n"
+                                   "module_xfs | CONFIG_XFS_FS=y | s\n",
+                                   kSmallNeeds),
+              ElementsAre(::testing::HasSubstr("baseline has no row")));
+}
+
+TEST(KernelConfigTest, ARowForAnUnknownNeedFails) {
+  EXPECT_THAT(
+      KernelConfigProblems(absl::StrCat(kSmallTable, "zzz | CONFIG_A=y | s\n"),
+                           kSmallNeeds),
+      ElementsAre(::testing::HasSubstr("zzz is not a need")));
+}
+
+TEST(KernelConfigTest, ADuplicateNeedFails) {
+  EXPECT_THAT(
+      KernelConfigProblems(
+          absl::StrCat(kSmallTable, "module_xfs | CONFIG_XFS_FS=y | t\n"),
+          kSmallNeeds),
+      ::testing::Contains(::testing::HasSubstr("module_xfs has two rows")));
+}
+
+TEST(KernelConfigTest, RowsOutOfOrderFail) {
+  EXPECT_THAT(KernelConfigProblems("baseline | CONFIG_EXT4_FS=y | s\n"
+                                   "module_xfs | CONFIG_XFS_FS=y | s\n"
+                                   "kvm | not a kernel option: host | h\n",
+                                   kSmallNeeds),
+              ElementsAre(::testing::HasSubstr("kvm is out of order")));
+}
+
+TEST(KernelConfigTest, AMalformedOptionFails) {
+  for (const char *options :
+       {"CONFIG_foo=y", "CONFIG_X=n", "CONFIG_X", "CONFIG_X=yes", "X=y",
+        "CONFIG_X=y  CONFIG_Y=y", "CONFIG_X=y,CONFIG_Y=y", ""}) {
+    EXPECT_THAT(KernelConfigProblems(
+                    absl::StrCat(
+                        "baseline | ", options, " | s\nkvm | not a kernel ",
+                        "option: host | h\nmodule_xfs | CONFIG_XFS_FS=y | s\n"),
+                    kSmallNeeds),
+                ::testing::Contains(::testing::HasSubstr("line 1")))
+        << options;
+  }
+}
+
+TEST(KernelConfigTest, ANotAKernelOptionRowNeedsAReason) {
+  for (const char *options : {"not a kernel option", "not a kernel option:",
+                              "not a kernel option: "}) {
+    EXPECT_THAT(
+        KernelConfigProblems(
+            absl::StrCat("baseline | CONFIG_EXT4_FS=y | s\nkvm | ", options,
+                         " | h\nmodule_xfs | CONFIG_XFS_FS=y | s\n"),
+            kSmallNeeds),
+        ElementsAre(::testing::HasSubstr("kvm")))
+        << options;
+  }
+}
+
+TEST(KernelConfigTest, ARowWithoutASourceOrWithAnExtraFieldFails) {
+  EXPECT_THAT(KernelConfigProblems(
+                  absl::StrCat(kSmallTable, "x | CONFIG_A=y\n"), kSmallNeeds),
+              Not(IsEmpty()));
+  EXPECT_THAT(KernelConfigProblems("baseline | CONFIG_A=y | s | extra\n", {}),
+              Not(IsEmpty()));
+}
+
+// The header promises options sorted, with none repeated, and a row that
+// lists an option the baseline has.
+TEST(KernelConfigTest, OptionsOutOfOrderOrRepeatedFail) {
+  for (const char *options :
+       {"CONFIG_XFS_FS=y CONFIG_BLOCK=y", "CONFIG_BLOCK=y CONFIG_BLOCK=y",
+        "CONFIG_BLOCK=m CONFIG_BLOCK=y"}) {
+    EXPECT_THAT(
+        KernelConfigProblems(
+            absl::StrCat("baseline | CONFIG_EXT4_FS=y | s\nkvm | not a ",
+                         "kernel option: host | h\nmodule_xfs | ", options,
+                         " | s\n"),
+            kSmallNeeds),
+        ElementsAre(::testing::HasSubstr("module_xfs")))
+        << options;
+  }
+}
+
+TEST(KernelConfigTest, ARowRepeatingABaselineOptionFails) {
+  EXPECT_THAT(
+      KernelConfigProblems(
+          "baseline | CONFIG_BLOCK=y CONFIG_EXT4_FS=y | s\nkvm | not a kernel "
+          "option: host | h\nmodule_xfs | CONFIG_BLOCK=y CONFIG_XFS_FS=y | "
+          "s\n",
+          kSmallNeeds),
+      ElementsAre(::testing::HasSubstr("CONFIG_BLOCK")));
+  // =m of an option the baseline has as =y is the same option.
+  EXPECT_THAT(
+      KernelConfigProblems(
+          "baseline | CONFIG_BLOCK=y | s\nkvm | not a kernel option: host | "
+          "h\nmodule_xfs | CONFIG_BLOCK=m CONFIG_XFS_FS=y | s\n",
+          kSmallNeeds),
+      ElementsAre(::testing::HasSubstr("CONFIG_BLOCK")));
+}
+
 class ManualSuiteTest : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -914,6 +1169,147 @@ TEST_F(RealTreeTest, TheOwnFilesOfTheTlaTraceTestsAreRead) {
   EXPECT_THAT(
       guest_graph::OwnFiles("//test/qemu:trace_create_test", rules_, root_),
       ::testing::Contains("//test/qemu:guest/create.sh"));
+}
+
+// Every need of the file has a row of the table, which `baseline` joins.
+TEST_F(RealTreeTest, TheKernelConfigTableCoversTheNeeds) {
+  std::vector<std::string> problems;
+  std::set<std::string> used;
+  for (const Row &row : ParseRows(Slurp("TEST_NEEDS"), &problems)) {
+    used.insert(row.need);
+  }
+  ASSERT_THAT(problems, IsEmpty());
+  const std::string table = Slurp("NEED_KERNEL_CONFIG");
+  EXPECT_THAT(KernelConfigProblems(table, Vocabulary()), IsEmpty());
+  EXPECT_THAT(
+      KernelConfigProblems(table, used),
+      ::testing::Not(::testing::Contains(::testing::HasSubstr("has no row"))));
+  EXPECT_THAT(Vocabulary(), ::testing::IsSupersetOf(used));
+}
+
+// //tools:guest_tests_without_needs.txt, as the genrule made it, against the
+// graphs and the needs file read here by other means: a guest test is in it
+// exactly when it has no row of a need.
+TEST_F(RealTreeTest, TheGeneratedFitFileHoldsTheGuestTestsWithNoNeeds) {
+  std::vector<std::string> problems;
+  std::set<std::string> needy;
+  for (const Row &row : ParseRows(Slurp("TEST_NEEDS"), &problems)) {
+    if (row.need != "cpus_faster") needy.insert(row.label);
+  }
+  ASSERT_THAT(problems, IsEmpty());
+  const std::vector<std::string> lines =
+      absl::StrSplit(absl::StripSuffix(Slurp("FIT_FILE"), "\n"), '\n');
+  ASSERT_THAT(lines, ::testing::Not(::testing::Contains("")));
+  EXPECT_TRUE(absl::c_is_sorted(lines));
+  EXPECT_TRUE(absl::c_adjacent_find(lines) == lines.end())
+      << "a label is listed twice";
+  const std::set<std::string> fit(lines.begin(), lines.end());
+  for (const std::string &label : fit) {
+    ASSERT_TRUE(rules_.contains(label)) << label << " is not in the graphs";
+    EXPECT_TRUE(guest_graph::IsGuestTest(rules_.at(label))) << label;
+    EXPECT_FALSE(needy.contains(label)) << label << " has a need";
+  }
+  for (const auto &[label, rule] : rules_) {
+    if (guest_graph::IsGuestTest(rule) && !needy.contains(label)) {
+      EXPECT_TRUE(fit.contains(label)) << label << " has no need: not listed";
+    }
+  }
+  EXPECT_THAT(fit, ::testing::Contains("//dcfs:fd_test"));
+  EXPECT_THAT(fit,
+              ::testing::Not(::testing::Contains("//test/qemu:boot_test")));
+}
+
+// The tool that writes the file refuses an input that is missing or empty,
+// instead of writing an empty list that looks like a result.
+TEST_F(RealTreeTest, TheFitToolRefusesAMissingOrEmptyInput) {
+  const char *tool = std::getenv("TEST_NEEDS_FIT");
+  ASSERT_NE(tool, nullptr);
+  const fs::path dir = fs::path(std::getenv("TEST_TMPDIR")) / "fit_tool";
+  fs::create_directories(dir);
+  const std::vector<std::string> inputs = {
+      Slurp("TEST_GRAPH"), Slurp("MANUAL_TEST_GRAPH"), Slurp("TEST_NEEDS")};
+  auto run = [&](const std::vector<std::string> &contents, int missing) -> int {
+    std::string command = std::string(tool);
+    for (int i = 0; i < 3; ++i) {
+      const fs::path file = dir / absl::StrCat("in", i);
+      fs::remove(file);
+      if (i != missing) std::ofstream(file) << contents[i];
+      absl::StrAppend(&command, " ", file.string());
+    }
+    absl::StrAppend(&command, " ", (dir / "out").string(), " 2>/dev/null");
+    return std::system(command.c_str());
+  };
+  EXPECT_EQ(run(inputs, -1), 0);
+  for (int i = 0; i < 3; ++i) {
+    std::vector<std::string> empty = inputs;
+    empty[i] = "";
+    EXPECT_NE(run(empty, -1), 0) << "input " << i << " empty";
+    EXPECT_NE(run(inputs, i), 0) << "input " << i << " missing";
+  }
+}
+
+// The options of each row of the table: need -> options.
+std::map<std::string, std::set<std::string>> OptionsOf(
+    const std::string &table) {
+  std::map<std::string, std::set<std::string>> options;
+  for (std::string_view line : absl::StrSplit(table, '\n')) {
+    if (line.empty() || line.front() == '#') continue;
+    const std::vector<std::string> fields = absl::StrSplit(line, " | ");
+    for (std::string_view option : absl::StrSplit(fields[1], ' ')) {
+      options[fields[0]].insert(std::string(option));
+    }
+  }
+  return options;
+}
+
+// The needs that a kernel option provides are in the vocabulary, with the
+// options their tests rely on.
+TEST_F(RealTreeTest, TheOptionNeedsAreInTheVocabularyAndTheTable) {
+  EXPECT_THAT(Vocabulary(),
+              ::testing::IsSupersetOf({"unicode", "fscrypt", "quota", "aio",
+                                       "fuse_io_uring", "rseq"}));
+  const auto options = OptionsOf(Slurp("NEED_KERNEL_CONFIG"));
+  EXPECT_THAT(options.at("unicode"), ElementsAre("CONFIG_UNICODE=y"));
+  EXPECT_THAT(options.at("fscrypt"), ElementsAre("CONFIG_FS_ENCRYPTION=y"));
+  EXPECT_THAT(options.at("quota"),
+              ::testing::IsSupersetOf({"CONFIG_QUOTA=y", "CONFIG_QFMT_V2=y",
+                                       "CONFIG_XFS_QUOTA=y"}));
+  EXPECT_THAT(options.at("aio"), ElementsAre("CONFIG_AIO=y"));
+  EXPECT_THAT(options.at("fuse_io_uring"),
+              ElementsAre("CONFIG_FUSE_IO_URING=y"));
+  EXPECT_THAT(options.at("systemd_image"),
+              ElementsAre("CONFIG_AUTOFS_FS=y", "CONFIG_KCMP=y",
+                          "CONFIG_POSIX_MQUEUE=y", "CONFIG_SECCOMP=y",
+                          "CONFIG_SECCOMP_FILTER=y"));
+  EXPECT_THAT(options.at("rseq"), ElementsAre("CONFIG_RSEQ=y"));
+  // arch/um does not select HAVE_RSEQ, so no UML kernel has RSEQ.
+  EXPECT_THAT(options.at("baseline"),
+              Not(::testing::Contains("CONFIG_RSEQ=y")));
+  EXPECT_THAT(
+      options.at("baseline"),
+      ::testing::IsSupersetOf(
+          {"CONFIG_IO_URING=y", "CONFIG_NAMESPACES=y", "CONFIG_USER_NS=y",
+           "CONFIG_PID_NS=y", "CONFIG_UTS_NS=y", "CONFIG_IPC_NS=y",
+           "CONFIG_NET_NS=y", "CONFIG_FUTEX=y", "CONFIG_MEMBARRIER=y",
+           "CONFIG_ADVISE_SYSCALLS=y", "CONFIG_POSIX_TIMERS=y",
+           "CONFIG_INOTIFY_USER=y", "CONFIG_SYSVIPC=y"}));
+}
+
+// The tests that rely on the casefold feature or on FUSE over io_uring
+// declare it.
+TEST_F(RealTreeTest, TheTestsOfTheOptionNeedsDeclareThem) {
+  std::vector<std::string> problems;
+  std::set<std::pair<std::string, std::string>> declared;
+  for (const Row &row : ParseRows(Slurp("TEST_NEEDS"), &problems)) {
+    declared.emplace(row.label, row.need);
+  }
+  for (const char *label :
+       {"//test/qemu:copy_test_ext4", "//test/qemu:casefold_tune_oops_test",
+        "//test/qemu:kernel_bug_ext4_casefold_tune_test"}) {
+    EXPECT_TRUE(declared.contains({label, "unicode"})) << label;
+  }
+  EXPECT_TRUE(
+      declared.contains({"//test/qemu:lifecycle_test", "fuse_io_uring"}));
 }
 
 // Positive control: the derivation finds what the file is for, so a clean

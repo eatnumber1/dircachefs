@@ -58,6 +58,7 @@ exports_files([
     "scripts/run-qemu.sh",
     "scripts/cov-lcov.sh",
     "scripts/check-lcov.sh",
+    "need_kernel_config.txt",
     "test_needs.txt",
 ])
 

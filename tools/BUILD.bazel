@@ -1882,6 +1882,53 @@ cc_test(
     ],
 )
 
+# The rows of test/qemu/test_needs.txt and the sets of guest tests they sort.
+cc_library(
+    name = "test_needs_rows",
+    testonly = True,
+    srcs = ["test_needs_rows.cc"],
+    hdrs = ["test_needs_rows.h"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":guest_test_graph",
+        "@absl//absl/strings",
+    ],
+)
+
+# Prints the guest tests that fit as they are (see test_needs_fit.cc).
+cc_binary(
+    name = "test_needs_fit",
+    testonly = True,
+    srcs = ["test_needs_fit.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":guest_test_graph",
+        ":test_needs_rows",
+        "@absl//absl/strings",
+    ],
+)
+
+# The guest tests with no row, or only cpus_faster rows, in test_needs.txt:
+# the set that can move to another environment with no further work, one
+# label on a line. Built from the test graph and the needs file, so it cannot
+# go stale; a rule or test depends on //tools:guest_tests_without_needs.txt.
+genrule(
+    name = "guest_tests_without_needs",
+    testonly = True,
+    srcs = [
+        ":manual_test_graph",
+        ":test_graph",
+        "//test/qemu:test_needs.txt",
+    ],
+    outs = ["guest_tests_without_needs.txt"],
+    cmd = "$(location :test_needs_fit) $(location :test_graph) " +
+          "$(location :manual_test_graph) " +
+          "$(location //test/qemu:test_needs.txt) $@",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    tools = [":test_needs_fit"],
+    visibility = ["//visibility:public"],
+)
+
 # test/qemu/test_needs.txt says what each guest test needs of the machine it
 # runs on. This derives what the sources, the runner flags, the modules bundle
 # and io_budgets.txt show and requires a row for it, and it accounts for every
@@ -1893,20 +1940,26 @@ cc_test(
     timeout = "short",
     srcs = ["test_needs_test.cc"],
     data = [
+        ":guest_tests_without_needs.txt",
+        ":test_needs_fit",
         ":manual_test_graph",
         ":test_graph",
         "//:MODULE.bazel",
         ":test_roots.bzl",
         "//test/qemu:guest/io_budgets.txt",
+        "//test/qemu:need_kernel_config.txt",
         "//test/qemu:test_needs.txt",
     ],
     env = {
+        "FIT_FILE": "$(rootpath :guest_tests_without_needs.txt)",
         "IO_BUDGETS": "$(rootpath //test/qemu:guest/io_budgets.txt)",
         "MANUAL_TEST_GRAPH": "$(rootpath :manual_test_graph)",
         "MODULE_BAZEL": "$(rootpath //:MODULE.bazel)",
+        "NEED_KERNEL_CONFIG": "$(rootpath //test/qemu:need_kernel_config.txt)",
         "TEST_ROOTS_BZL": "$(rootpath :test_roots.bzl)",
         "TEST_GRAPH": "$(rootpath :test_graph)",
         "TEST_NEEDS": "$(rootpath //test/qemu:test_needs.txt)",
+        "TEST_NEEDS_FIT": "$(rootpath :test_needs_fit)",
     },
     tags = [
         "external",
@@ -1915,6 +1968,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":guest_test_graph",
+        ":test_needs_rows",
         "@absl//absl/algorithm:container",
         "@absl//absl/strings",
         "@googletest//:gtest_main",

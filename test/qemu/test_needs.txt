@@ -48,6 +48,18 @@
 #                     module_lockd, module_nfsd, module_nfsv3, module_nfsv4,
 #                     module_sd_mod, module_virtio_scsi.
 #   nfs_server        the guest runs an NFS server (nfsd).
+#   unicode           the kernel has UTF-8 tables (CONFIG_UNICODE): the casefold
+#                     feature of ext4 and chattr +F.
+#   fscrypt           per-file encryption (CONFIG_FS_ENCRYPTION). No test
+#                     uses it yet.
+#   quota             disk quotas (CONFIG_QUOTA and the per-filesystem options).
+#                     No test uses them yet.
+#   aio               POSIX AIO (CONFIG_AIO). No test uses it yet: xfstests'
+#                     aio-dio tests are in the notrun lists, not built.
+#   rseq              restartable sequences (CONFIG_RSEQ), which an architecture
+#                     must support (UML does not). No test uses it yet.
+#   fuse_io_uring     FUSE over io_uring (CONFIG_FUSE_IO_URING, Linux 6.14 or
+#                     later), which is not io_uring itself.
 #   real_time         wall-clock time passes at the true rate: the verdict
 #                     breaks under time travel (hand-listed, see the
 #                     evidence).
@@ -122,7 +134,9 @@
 //test/qemu:cancel_test | module_dm_delay | the modules bundle has dm_delay
 //test/qemu:cancel_test | real_time | the interrupted request must return within BOUND_MS of the signal (guest/cancel.sh)
 //test/qemu:casefold_tune_oops_test | kernel_min_6_18 | EXT4_IOC_SET_TUNE_SB_PARAM exists from Linux 6.18 (guest/casefold_tune_oops.sh)
+//test/qemu:casefold_tune_oops_test | unicode | EXT4_IOC_SET_TUNE_SB_PARAM turns the casefold feature on, which needs the UTF-8 tables (guest/casefold_tune_oops.sh)
 //test/qemu:copy_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:copy_test_ext4 | unicode | the disk is made with -O casefold -E encoding=utf8, and chattr +F through dcfs is checked (guest/copy.sh casefold-refused)
 //test/qemu:copy_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:cost_attribution_test | kprobes | opens a kprobe: test/qemu/cost_attribution.cc reads a kprobe
 //test/qemu:cost_collection_test | kprobes | BPF cost attribution reaches the guest through //test/qemu:cost_attribution
@@ -281,6 +295,7 @@
 //test/qemu:idle_short_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:kernel_bug_ext4_casefold_tune_test | unicode | the reproducer turns the casefold feature on and lists a +F directory (guest/kernel_bug_repro.sh ext4_casefold_tune)
 //test/qemu:kernel_facts_btrfs_commit_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_dio_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_test_btrfs | module_btrfs | the modules bundle has btrfs
@@ -289,6 +304,7 @@
 //test/qemu:kernel_facts_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kvm_boot_test | kvm | reads the accelerator: test/qemu/guest/kvm_boot_test.cc reads dcfs_accel= on the kernel command line
+//test/qemu:lifecycle_test | fuse_io_uring | the io-uring-refused case sets /sys/module/fuse/parameters/enable_uring (guest/lifecycle.sh); it skips without it, and Linux 6.14 added it
 //test/qemu:memory_test_btrfs | kvm | reads the accelerator: test/qemu/guest/memory.sh reads DCFS_ACCEL
 //test/qemu:memory_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:memory_test_ext4 | kvm | reads the accelerator: test/qemu/guest/memory.sh reads DCFS_ACCEL
