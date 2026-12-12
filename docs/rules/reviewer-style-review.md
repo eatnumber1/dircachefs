@@ -528,6 +528,12 @@ the guide. A rule a check enforces is in
 - [Tests are load-agnostic](/docs/rules/style/load-agnostic-tests.md)
 - [A ported test takes a behavior
   sentence](/docs/rules/style/ported-test-names.md)
+- [Test each behaviour one
+  way](/docs/rules/style/test-each-behaviour-one-way.md)
+- [Power failure is a machine
+  kill](/docs/rules/style/power-failure-is-machine-kill.md)
+- [A test says what it needs, not where it
+  runs](/docs/rules/style/test-says-what-it-needs.md)
 
 ## 3. Bazel
 

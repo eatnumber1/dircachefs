@@ -36,3 +36,11 @@ tests."). A target's budget lines are re-measured together or not at all,
 with one run count in the section header of the budget file (russ,
 2026-10-17: "Agreed"). The census of the tests that still break this is
 `docs/plan/notes/load-agnostic-tests-2026-10-17.md`.
+
+**Time is only a hang guard** (russ, 2026-12-11: "A hang guard is not a
+weakened test since a timeout does not test correctness."). On how the
+guard is sized, "One generous limit": every guest test has Bazel's
+`eternal` timeout, with no per-test tuning and no factor for KVM versus
+emulation. A limit that fires says "hang suspected", never a failure.
+Mechanically: `//tools:guest_timeout_test` and `repo_shape`'s
+`guest_time_verdicts` are in review and not on main.

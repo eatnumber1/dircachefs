@@ -53,6 +53,10 @@ the guide. A rule a check enforces is in
 
 - [Cancellation](/docs/rules/design/design-cancellation.md)
 
+## Shutdown
+
+- [dcfs never unmounts itself](/docs/rules/design/dcfs-never-unmounts.md)
+
 ## Runtime invariant checks
 
 - [Runtime invariant checks](/docs/rules/design/runtime-invariant-checks.md)

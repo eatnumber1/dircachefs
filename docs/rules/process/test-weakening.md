@@ -220,6 +220,9 @@ goes to no judge (above), and a reason the judge rejects is a finding the
 author fixes. The check cannot tell a true reason from an invented one,
 as the `Russ-approved:` lines cannot.
 
+Changing a hang guard is not a weakening (russ, 2026-12-11: "A hang guard
+is not a weakened test since a timeout does not test correctness.").
+
 Why: russ asked for the check on 2026-10-29 ("yes") and agreed to reopen it
 on 2026-11-04 ("Yes, I agree") when the 2026-10-30 process cut of the
 history checks was revisited.

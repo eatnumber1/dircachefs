@@ -86,6 +86,10 @@ the guide. A rule a check enforces is in
 
 - [File names are bytes](/docs/rules/design/design-names-are-bytes.md)
 
+## Shutdown
+
+- [dcfs never unmounts itself](/docs/rules/design/dcfs-never-unmounts.md)
+
 ## Runtime invariant checks
 
 - [Runtime invariant checks](/docs/rules/design/runtime-invariant-checks.md)
@@ -344,6 +348,10 @@ the guide. A rule a check enforces is in
 - [Deciding measures are load-agnostic](/docs/rules/style/deciding-measures.md)
 - [A ported test takes a behavior
   sentence](/docs/rules/style/ported-test-names.md)
+- [Test each behaviour one
+  way](/docs/rules/style/test-each-behaviour-one-way.md)
+- [Power failure is a machine
+  kill](/docs/rules/style/power-failure-is-machine-kill.md)
 
 ## 5. Python
 

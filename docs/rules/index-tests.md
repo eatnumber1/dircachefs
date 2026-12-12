@@ -84,3 +84,15 @@ the date where there is one and a link to the section that holds its reasoning.
   string by its fields](/docs/rules/style/test-strings-by-fields.md),
   [The forged-request harness](/docs/rules/style/forged-request-harness.md),
   [Guest script line protocol](/docs/rules/style/guest-script-line-protocol.md).
+- A behaviour is tested one way: two tests that cover the same behaviour are
+  deduplicated, and a suite that fully subsumes another is not run beside it
+  (russ, 2026-12-11).
+  [style 2](/docs/rules/style/test-each-behaviour-one-way.md)
+- Killing the machine (the QEMU or User-Mode Linux process) is the one
+  definition of power failure for dcfs; a test whose disk discards writes while
+  the guest runs stops dcfs cleanly first (russ, 2026-12-11).
+  [style 2](/docs/rules/style/power-failure-is-machine-kill.md)
+- A guest test declares what it needs from its environment, an environment
+  declares what it provides, and where a test runs follows from that; no test is
+  forced local for its own sake (russ, 2026-12-11).
+  [style 2](/docs/rules/style/test-says-what-it-needs.md)

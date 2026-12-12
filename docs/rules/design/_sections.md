@@ -2646,6 +2646,8 @@ handlers), as does an external unmount. Then, in order:
 After a crash the dead FUSE mount stays in place and must be unmounted
 before dcfs can start again.
 
+<!-- rules: dcfs-never-unmounts -->
+
 ### Daemonization (mount.dcfs)
 
 `mount.dcfs` forks first, before any thread, the database or the mount

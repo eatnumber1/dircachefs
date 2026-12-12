@@ -26,6 +26,8 @@ code, not as rules. Each item below links the rule files it replaces.
 6. No design or model may rest its correctness on anything finishing
    within a time bound; a clock may decide efficiency, never correctness
    ([no timers](docs/rules/style/no-timers.md)).
+7. A behaviour is tested one way
+   ([one way](docs/rules/style/test-each-behaviour-one-way.md)).
 
 ## What protects the machine
 
@@ -96,6 +98,8 @@ code, not as rules. Each item below links the rule files it replaces.
 1. A rule is a check that fails the build. Anything else is advice and
    belongs on this page or nowhere.
 2. Before adding process, delete some.
-3. `tools/agents` is frozen. Effort goes to dcfs, its tests and its model.
+3. `tools/agents` is frozen
+   ([repository tools](docs/rules/process/repository-tools.md)). Effort
+   goes to dcfs, its tests and its model.
 4. russ and a few sessions, with workers for bounded jobs. A worker gets a
    brief, does the job in a lane and reports; it does not coordinate.

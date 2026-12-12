@@ -84,6 +84,12 @@ practice:
   leaves entries added or removed during it unspecified), and a guarantee
   it gives is not lost (`rename` is atomic). Plan step 12.19 pins the
   non-guarantees so a model or a test notices a stronger dcfs.
+- **A forwarded operation is answered as the backing answers it,** with
+  the backing's own permission check and errors. russ, 2026-12-11, on
+  `FS_IOC_SHUTDOWN`: "For filesystem shutdown on a dcfs mount, yes I want
+  it. Behave like the backing." On `FITRIM` and the filesystem label
+  ioctls: "yes I want them. Behave like the backing." The three ioctls are
+  in progress and not on main.
 - **A cache hit is the intended difference.** Answering without touching
   the backing, and so without spinning the disk up, is the whole point and
   the only divergence that needs no further reason.

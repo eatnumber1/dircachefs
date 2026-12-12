@@ -59,6 +59,15 @@ idle 256 core supercomputer to a 1 core raspberry pi under 40 loadavg."
   step 25.28f's `"aged"` sync point leaves the clock's test free in the model
   (`FsyncChoices` in `formal/dcfs_sync.tla`), and every invariant of
   `MC_sync_*_aged_free.cfg` holds whatever it decides.
+- **No watchdog on a wait that can signal.** A worked case, 2026-12-11: a
+  proposed limit on how long the history gate waits for a BuildBuddy
+  executor was withdrawn under this rule. The remote service can signal, so
+  the wait ends when it does or when the caller cancels; the gate instead
+  shows what it is waiting on. russ had asked that every timer be justified
+  against the rule: "Remember our rule against timers. Pretty much
+  everything you're discussing is timers. Is that appropriate? Go read the
+  actual rule, it's not a blanket ban on timers but you need to justify to
+  me why this all makes sense or not."
 - **Mechanically:** `tools/banned_symbols.txt` bans `sleep`, `usleep`,
   `nanosleep`, `clock_nanosleep`, `alarm`, `timer_create`, `timerfd_create`,
   `sqlite3_busy_timeout` and `sqlite3_busy_handler` in the shipped binary

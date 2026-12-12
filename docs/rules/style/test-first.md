@@ -31,3 +31,12 @@ than 0 (one kept elsewhere is refused here), and the
 change's own row is the one its subject names as its owner: `F<n>: ` at its
 start, or right after `plan: `, `process: `, `notes: ` or `agents: `
 ([commit subject](/docs/rules/style/commit-subject.md)).
+
+**A gate exemption for moving tests off this machine** (russ, 2026-12-11:
+"Yes. The trailer does not need my approval per commit, but only covers
+this work to move tests off of local." And: "Yes though, I am granting a
+gate exemption to work that moves tests off of local. The gate is *WAY* too
+slow, and we need to fix that ASAP."). The trailer is
+`Local-tests-deferred: <reason>`. It covers only work that moves tests off
+local, and needs no approval of russ's per commit. The mechanism is in
+review and not on main.

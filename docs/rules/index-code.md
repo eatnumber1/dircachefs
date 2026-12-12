@@ -143,3 +143,6 @@ indexes to read for which task.
   handling](/docs/rules/style/branching-not-error-handling.md),
   [What is not a retry loop](/docs/rules/style/not-retry-loops.md),
   [Existing retry loops](/docs/rules/style/existing-retry-loops.md).
+- dcfs never unmounts itself: on a backing failure or a signal it leaves a dead
+  mount until the administrator's umount (russ, 2026-12-11).
+  [design](/docs/rules/design/dcfs-never-unmounts.md)

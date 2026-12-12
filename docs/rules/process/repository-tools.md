@@ -21,3 +21,8 @@ this: the orchestrator landed steps all day with a private squash script,
 lost 25.162's code half. Enforcement of the merge path is 25.173's hook
 (F139) (russ, 2026-10-24: "I've been noticing this issue where we have a
 policy you're not following repeatedly. What can we do about it?").
+
+**The tooling stays frozen.** russ, 2026-12-11, refusing a queue priority
+for landings: "No, leave it. We did a process reset because of decisions
+like this. We kept adding to the tooling."
+`tools/agents` stays frozen (`AGENTS.md`, "How we stay fast").

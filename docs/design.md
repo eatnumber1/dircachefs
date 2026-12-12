@@ -170,6 +170,12 @@ practice:
   leaves entries added or removed during it unspecified), and a guarantee
   it gives is not lost (`rename` is atomic). Plan step 12.19 pins the
   non-guarantees so a model or a test notices a stronger dcfs.
+- **A forwarded operation is answered as the backing answers it,** with
+  the backing's own permission check and errors. russ, 2026-12-11, on
+  `FS_IOC_SHUTDOWN`: "For filesystem shutdown on a dcfs mount, yes I want
+  it. Behave like the backing." On `FITRIM` and the filesystem label
+  ioctls: "yes I want them. Behave like the backing." The three ioctls are
+  in progress and not on main.
 - **A cache hit is the intended difference.** Answering without touching
   the backing, and so without spinning the disk up, is the whole point and
   the only divergence that needs no further reason.
@@ -3975,6 +3981,19 @@ handlers), as does an external unmount. Then, in order:
 
 After a crash the dead FUSE mount stays in place and must be unmounted
 before dcfs can start again.
+
+**dcfs never unmounts itself; the administrator's `umount` is the way a
+dcfs mount goes away.** russ, 2026-12-11: "On a backing failure do not
+unmount. We can be a dead mount until the administrator intervenes." And:
+"Yes, on a signal just leave a dead mount."
+
+So when the backing fails, and when dcfs is stopped by a signal, the mount
+stays in place and dead until the administrator unmounts it. This covers
+dcfs's own decision to unmount. The administrator's `umount` is how a
+dcfs mount goes away.
+
+**Mechanically:** none yet. The code for this is in review on another
+branch and is not on main.
 
 ### Daemonization (mount.dcfs)
 

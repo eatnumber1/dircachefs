@@ -757,6 +757,9 @@ goes to no judge (above), and a reason the judge rejects is a finding the
 author fixes. The check cannot tell a true reason from an invented one,
 as the `Russ-approved:` lines cannot.
 
+Changing a hang guard is not a weakening (russ, 2026-12-11: "A hang guard
+is not a weakened test since a timeout does not test correctness.").
+
 Why: russ asked for the check on 2026-10-29 ("yes") and agreed to reopen it
 on 2026-11-04 ("Yes, I agree") when the 2026-10-30 process cut of the
 history checks was revisited.
@@ -1785,6 +1788,15 @@ its observability merged.
   changes russ's own use of those tools, so it merges only dcfs's keys, never
   overwrites the file, keeps a backup, is reported to russ and never adds a
   permission or trust entry.
+
+  **Open work is a row, and durable guidance is in the repository.** russ,
+  2026-12-11: "Make sure to keep a task list (we have a follow-ups directory
+  of tasks)". Each session's open work is a row in `docs/plan/followups/`.
+  And: "Remember that everything should be going into the repository, not your
+  private memory". A ruling of russ's goes into a rule file under
+  `docs/rules/`, verbatim, not only into a session's memory or `AGENTS.md`
+  (russ, 2026-12-11: "Make new rules if appropriate in the repository.
+  Don't just add to AGENTS.md").
 - **A problem is reported solved when its outcome is observed, not when its
   mechanism merges** (russ, 2026-10-31: "I thought the namespaces were supposed
   to prevent foremen from dirtying main."). The lane launcher had merged and
@@ -1906,6 +1918,11 @@ this: the orchestrator landed steps all day with a private squash script,
 lost 25.162's code half. Enforcement of the merge path is 25.173's hook
 (F139) (russ, 2026-10-24: "I've been noticing this issue where we have a
 policy you're not following repeatedly. What can we do about it?").
+
+**The tooling stays frozen.** russ, 2026-12-11, refusing a queue priority
+for landings: "No, leave it. We did a process reset because of decisions
+like this. We kept adding to the tooling."
+`tools/agents` stays frozen (`AGENTS.md`, "How we stay fast").
 
 ## Questions for russ, and rulings (russ, 2026-10-17)
 

@@ -1949,6 +1949,15 @@ idle 256 core supercomputer to a 1 core raspberry pi under 40 loadavg."
   step 25.28f's `"aged"` sync point leaves the clock's test free in the model
   (`FsyncChoices` in `formal/dcfs_sync.tla`), and every invariant of
   `MC_sync_*_aged_free.cfg` holds whatever it decides.
+- **No watchdog on a wait that can signal.** A worked case, 2026-12-11: a
+  proposed limit on how long the history gate waits for a BuildBuddy
+  executor was withdrawn under this rule. The remote service can signal, so
+  the wait ends when it does or when the caller cancels; the gate instead
+  shows what it is waiting on. russ had asked that every timer be justified
+  against the rule: "Remember our rule against timers. Pretty much
+  everything you're discussing is timers. Is that appropriate? Go read the
+  actual rule, it's not a blanket ban on timers but you need to justify to
+  me why this all makes sense or not."
 - **Mechanically:** `tools/banned_symbols.txt` bans `sleep`, `usleep`,
   `nanosleep`, `clock_nanosleep`, `alarm`, `timer_create`, `timerfd_create`,
   `sqlite3_busy_timeout` and `sqlite3_busy_handler` in the shipped binary
@@ -2119,6 +2128,15 @@ necessary, but if you think one is necessary, come to me."
   change's own row is the one its subject names as its owner: `F<n>: ` at its
   start, or right after `plan: `, `process: `, `notes: ` or `agents: `
   ([commit subject](/docs/rules/style/commit-subject.md)).
+
+  **A gate exemption for moving tests off this machine** (russ, 2026-12-11:
+  "Yes. The trailer does not need my approval per commit, but only covers
+  this work to move tests off of local." And: "Yes though, I am granting a
+  gate exemption to work that moves tests off of local. The gate is *WAY* too
+  slow, and we need to fix that ASAP."). The trailer is
+  `Local-tests-deferred: <reason>`. It covers only work that moves tests off
+  local, and needs no approval of russ's per commit. The mechanism is in
+  review and not on main.
 - **A test comment does not start with its step number.** The test name
   states the behavior and the commit names the step (russ, 2026-10-17).
   Existing prefixes go when the test is touched.
@@ -2263,6 +2281,14 @@ necessary, but if you think one is necessary, come to me."
   with one run count in the section header of the budget file (russ,
   2026-10-17: "Agreed"). The census of the tests that still break this is
   `docs/plan/notes/load-agnostic-tests-2026-10-17.md`.
+
+  **Time is only a hang guard** (russ, 2026-12-11: "A hang guard is not a
+  weakened test since a timeout does not test correctness."). On how the
+  guard is sized, "One generous limit": every guest test has Bazel's
+  `eternal` timeout, with no per-test tuning and no factor for KVM versus
+  emulation. A limit that fires says "hang suspected", never a failure.
+  Mechanically: `//tools:guest_timeout_test` and `repo_shape`'s
+  `guest_time_verdicts` are in review and not on main.
 - **A measure that decides is one that host load cannot move** (russ,
   2026-11-07, on 25.28f.1's benchmark: "Remember, it must not be load
   dependent"; asked whether that covers every performance report: "Only
@@ -2313,6 +2339,63 @@ necessary, but if you think one is necessary, come to me."
 - **A test ported from a script takes a behavior sentence as its name**, like
   any test (orchestrator ruling, 2026-10-18); the script's check name may
   appear in a comment.
+- **A behaviour is tested one way; two tests that cover the same behaviour
+  are deduplicated.** russ, 2026-12-11: "You should set a goal (rule?) that
+  we only want to test behaviors one way. Two tests which cover the same
+  behavior should be deduplicated." And: "We keep our tests. If our tests
+  fully subsume the xfstests, then don't run the xfstests." Earlier the same
+  day, on xfstests' fault tests: "if it overlaps our fault tests completely,
+  then delete our tests. Prefer to use theirs."
+
+  (Reading agreed with the Product session, 2026-12-11, not russ's words:)
+  two tests duplicate each other when every assertion one makes about dcfs
+  is also made by the other. The mechanism used (which device-mapper target,
+  which harness) does not decide it. Partial overlap is not duplication, and
+  neither is the same property checked over different operation sequences.
+  When the overlap is complete, keep the upstream suite's test and delete
+  ours; when ours asserts more, keep ours and do not run the subsumed
+  upstream test.
+
+  **Mechanically:** none yet.
+- **Killing the machine is the one definition of power failure for dcfs.**
+  russ, 2026-12-11, choosing between an in-guest approximation of power loss
+  and a real kill: "Ok, your recommendation. Clean dcfs stop before the disk
+  discards, with machine kill as the only power-failure definition." The
+  machine is the QEMU or the User-Mode Linux process.
+
+  A test in which the disk discards writes while the guest keeps running is
+  not a power-failure test of dcfs. There dcfs is stopped cleanly before the
+  disk starts discarding, and the test is of the backing filesystem's
+  recovery underneath dcfs and of dcfs restarting over a recovered backing.
+
+  (The reason, from the Product session, 2026-12-11, not russ's words:) a
+  discarding device still acknowledges the writes it drops, which real power
+  loss never shows, and a second, approximate definition would test one
+  behaviour two ways ([test each behaviour one
+  way](/docs/rules/style/test-each-behaviour-one-way.md)).
+
+  Two related rulings, russ's words, for the device-backed xfstests runner
+  (planned; not built). On dcfs's cache when xfstests unmounts: "Agreed,
+  keep the cache across clean unmounts and wipe it when xfstests re-makes
+  the filesystem." On a backing rolled back behind the cache: "Agreed. Roll
+  back both where the test is about crashes, and wipe the cache otherwise."
+
+  **Mechanically:** none yet.
+- **A guest test declares what it needs from its environment; an environment
+  declares what it provides; where a test runs follows from the two.** The
+  decision of 2026-12-11. On the CPUs a test gets, russ: "Drop them to one
+  CPU, except for tests which can leverage multiple cores to run faster or
+  ones where behavior may differ. For those, just stop forcing them local."
+
+  Today (on main) a test that must stay on this machine carries Bazel's
+  `no-remote-exec` tag, and two checks keep the tag honest:
+  `//tools:no_remote_exec_accel_test` and
+  `//tools:no_remote_exec_budgets_test` (`test/qemu/README.md`, "Under
+  `--config=remote`"). The needs list, `test/qemu/test_needs.txt`, and its
+  check are in review and not on main.
+
+  **Mechanically:** none yet for the rule itself; the two checks above cover
+  the tag only.
 
 ## 3. Bazel
 

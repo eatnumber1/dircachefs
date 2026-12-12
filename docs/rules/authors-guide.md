@@ -87,6 +87,10 @@ text on one page is [docs/style.md](/docs/style.md).
 
 - [File names are bytes](/docs/rules/design/design-names-are-bytes.md)
 
+## Shutdown
+
+- [dcfs never unmounts itself](/docs/rules/design/dcfs-never-unmounts.md)
+
 ## A guest has four virtio devices
 
 - [A guest has four virtio
@@ -768,6 +772,12 @@ text on one page is [docs/style.md](/docs/style.md).
 - [Never lower the coverage baseline](/docs/rules/style/never-lower-coverage.md)
 - [A ported test takes a behavior
   sentence](/docs/rules/style/ported-test-names.md)
+- [Test each behaviour one
+  way](/docs/rules/style/test-each-behaviour-one-way.md)
+- [Power failure is a machine
+  kill](/docs/rules/style/power-failure-is-machine-kill.md)
+- [A test says what it needs, not where it
+  runs](/docs/rules/style/test-says-what-it-needs.md)
 
 ## 3. Bazel
 

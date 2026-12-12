@@ -65,3 +65,12 @@ under `~/.config` (`~/.config/opencode/opencode.json`, git config) also
 changes russ's own use of those tools, so it merges only dcfs's keys, never
 overwrites the file, keeps a backup, is reported to russ and never adds a
 permission or trust entry.
+
+**Open work is a row, and durable guidance is in the repository.** russ,
+2026-12-11: "Make sure to keep a task list (we have a follow-ups directory
+of tasks)". Each session's open work is a row in `docs/plan/followups/`.
+And: "Remember that everything should be going into the repository, not your
+private memory". A ruling of russ's goes into a rule file under
+`docs/rules/`, verbatim, not only into a session's memory or `AGENTS.md`
+(russ, 2026-12-11: "Make new rules if appropriate in the repository.
+Don't just add to AGENTS.md").
