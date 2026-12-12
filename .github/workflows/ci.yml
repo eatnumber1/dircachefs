@@ -1506,6 +1506,13 @@ jobs:
         run: >-
           ./.github/ci/noisy.sh plain-kernel-facts-dio-${{ matrix.shard }}
           --targets=//test/qemu:kernel_facts_btrfs_dio_test
+      - name: Kernel facts on discard and labels on ${{ matrix.fs }}
+        # test/qemu/guest/kernel_facts_trim_label_test.cc: what FITRIM and the
+        # label ioctls answer natively, which dcfs forwards them to give.
+        if: ${{ matrix.suite == 'plain' }}
+        run: >-
+          ./.github/ci/noisy.sh plain-kernel-facts-trim-label-${{ matrix.shard }}
+          --targets=//test/qemu:kernel_facts_trim_label_test_${{ matrix.fs }}
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh

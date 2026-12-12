@@ -1816,6 +1816,71 @@ alias(
     actual = ":kernel_facts_test_ext4",
 )
 
+# The discard and filesystem label ioctls (FITRIM, FS_IOC_GETFSLABEL,
+# FS_IOC_SETFSLABEL) as a guest test makes them, natively or through dcfs,
+# and the queue knob that takes a disk's discard support away.
+cc_library(
+    name = "trim_label_probes",
+    testonly = 1,
+    srcs = ["guest/trim_label_probes.cc"],
+    hdrs = ["guest/trim_label_probes.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# What ext4, xfs and btrfs each answer natively to FITRIM and to the label
+# ioctls (guest/kernel_facts_trim_label_test.cc), on the test's own disk with
+# no dcfs: what dcfs forwards them to give. Part of the weekly kernel facts
+# (.github/workflows/ci.yml), as the targets above are.
+cc_library(
+    name = "kernel_facts_trim_label_lib",
+    testonly = 1,
+    srcs = ["guest/kernel_facts_trim_label_test.cc"],
+    # alwayslink: nothing refers to the tests, which register themselves.
+    alwayslink = True,
+    deps = [
+        ":guest",
+        ":trim_label_probes",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+[qemu_cc_test(
+    name = "kernel_facts_trim_label_test_" + fstype,
+    size = "small",
+    srcs = [],
+    # vdc: the disk whose discard support the tests take away, for the rest
+    # of the boot (guest/trim_label_probes.h: TakeDiscardAway).
+    disks = [
+        ("vdb", fstype, "320M"),
+        ("vdc", fstype, "320M"),
+    ],
+    # manual: as the kernel_facts tests.
+    tags = ["manual"],
+    deps = [
+        ":kernel_facts_trim_label_lib",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in ["ext4", "xfs", "btrfs"]]
+
 # What a process can wait on for a btrfs commit
 # (guest/kernel_facts_btrfs_commit_test.cc), on a btrfs of its own with no
 # dcfs mounted on it, whose syncfs would commit. Part of the weekly kernel

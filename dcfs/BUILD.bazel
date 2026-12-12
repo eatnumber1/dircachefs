@@ -2606,6 +2606,7 @@ USERS_UNIVERSE = [
     "//test/qemu:kernel_facts_btrfs_commit_lib",
     "//test/qemu:kernel_facts_btrfs_dio_lib",
     "//test/qemu:kernel_facts_lib",
+    "//test/qemu:kernel_facts_trim_label_lib",
 ]
 
 USERS_QUERY = (

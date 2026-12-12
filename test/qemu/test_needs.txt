@@ -303,6 +303,8 @@
 //test/qemu:kernel_facts_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_trim_label_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_trim_label_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kvm_boot_test | kvm | reads the accelerator: test/qemu/guest/kvm_boot_test.cc reads dcfs_accel= on the kernel command line
 //test/qemu:lifecycle_test | fuse_io_uring | the io-uring-refused case sets /sys/module/fuse/parameters/enable_uring (guest/lifecycle.sh); it skips without it, and Linux 6.14 added it
 //test/qemu:memory_test_btrfs | kvm | reads the accelerator: test/qemu/guest/memory.sh reads DCFS_ACCEL
