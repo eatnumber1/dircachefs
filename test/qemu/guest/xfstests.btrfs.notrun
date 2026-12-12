@@ -2,6 +2,8 @@
 # (guest/xfstests_lib.sh: xfstests_reason): "generic/NNN <reason>". Generated from a run by
 # test/qemu/scripts/xfstests-notrun.sh; the gate fails on a "not run" test that is not here,
 # on one whose reason changed and on one here that now runs.
+# A reason that differs between the QEMU and UML guests is listed for each:
+# "generic/NNN qemu: <reason> || uml: <reason>"; the run of each gives its own.
 generic/009 xfs_io fiemap failed (old kernel/wrong fs?)
 generic/010 /xfstests/src/dbtest not built
 generic/012 xfs_io fiemap failed (old kernel/wrong fs?)
@@ -44,7 +46,7 @@ generic/063 xfs_io fiemap failed (old kernel/wrong fs?)
 generic/064 xfs_io fiemap failed (old kernel/wrong fs?)
 generic/065 require /backing/scratch/fs to be valid block disk
 generic/066 require /backing/scratch/fs to be valid block disk
-generic/067 This test requires loopback device support
+generic/067 require /backing/scratch/fs to be valid block disk
 generic/068 fuse does not support freezing
 generic/072 xfs_io fcollapse failed (old kernel/wrong fs?)
 generic/073 require /backing/scratch/fs to be valid block disk
@@ -291,7 +293,7 @@ generic/405 require /backing/scratch/fs to be valid block disk
 generic/407 Reflink not supported by test filesystem type: fuse
 generic/408 Dedupe not supported by test filesystem type: fuse
 generic/411 require /backing/scratch/fs to be local device
-generic/413 mount /backing/scratch/fs with dax failed
+generic/413 qemu: mount /backing/scratch/fs with dax failed || uml: Kernel does not report huge page size
 generic/414 Reflink not supported by scratch filesystem type: fuse
 generic/415 Reflink not supported by scratch filesystem type: fuse
 generic/416 Filesystem fuse not supported in _scratch_mkfs_sized
@@ -393,8 +395,7 @@ generic/559 duperemove utility required, skipped this test
 generic/560 duperemove utility required, skipped this test
 generic/561 duperemove utility required, skipped this test
 generic/562 Reflink not supported by scratch filesystem type: fuse
-generic/563 This test requires loopback device support
-generic/564 This test requires loopback device support
+generic/563 require /backing/scratch/fs to be valid block disk
 generic/566 Quota user tools not installed
 generic/569 swapfiles are not supported
 generic/572 fsverity utility required, skipped this test
@@ -425,7 +426,7 @@ generic/600 Quota user tools not installed
 generic/601 Quota user tools not installed
 generic/602 No encryption support for fuse
 generic/603 setquota doesn't support project quota (-P)
-generic/605 mount /backing/scratch/fs with dax=always failed
+generic/605 qemu: mount /backing/scratch/fs with dax=always failed || uml: Kernel does not report huge page size
 generic/606 mount /backing/scratch/fs with dax=always failed
 generic/607 xfs_io chattr +x failed (old kernel/wrong fs?)
 generic/608 mount /backing/scratch/fs with dax=always failed
@@ -446,7 +447,6 @@ generic/627 kernel does not support asynchronous I/O
 generic/628 Reflink not supported by scratch filesystem type: fuse
 generic/629 require /backing/scratch/fs to be valid block disk
 generic/630 Dedupe not supported by scratch filesystem type: fuse
-generic/631 this test requires overlay support
 generic/635 src/godown executable not found
 generic/636 swapfiles are not supported
 generic/640 require /backing/scratch/fs to be valid block disk
@@ -497,7 +497,7 @@ generic/693 No encryption support for fuse
 generic/694 This test requires at least NGB free on /mnt/test to run
 generic/695 require /backing/scratch/fs to be valid block disk
 generic/698 idmapped mounts not support by fuse
-generic/699 this test requires overlay support
+generic/699 idmapped mounts not support by fuse
 generic/700 Require selinux to be enabled
 generic/701 This test requires at least NGB free on /mnt/test to run
 generic/702 Reflink not supported by scratch filesystem type: fuse
@@ -537,7 +537,7 @@ generic/742 xfs_io fiemap failed (old kernel/wrong fs?)
 generic/743 require /backing/scratch/fs to be valid block disk
 generic/744 fuse does not support duplicate fsid
 generic/745 require /backing/scratch/fs to be valid block disk
-generic/746 This test requires loopback device support
+generic/746 xfs_io fiemap failed (old kernel/wrong fs?)
 generic/747 Filesystem fuse not supported in _scratch_mkfs_sized
 generic/751 Cannot find debugfs on /sys/kernel/debug
 generic/752 xfs_io exchangerange not supported on fuse
@@ -561,7 +561,7 @@ generic/778 multi-block atomic writes not supported by this filesystem
 generic/779 require /backing/scratch/fs to be valid block disk
 generic/781 require /backing/scratch/fs to be valid block disk
 generic/782 require /backing/scratch/fs to be valid block disk
-generic/783 this test requires overlay support
+generic/783 fuse does not support casefold feature
 generic/784 require /backing/scratch/fs to be valid block disk
 generic/785 require /backing/scratch/fs to be valid block disk
 generic/786 Require fcntl setdeleg support

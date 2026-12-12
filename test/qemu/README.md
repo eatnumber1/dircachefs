@@ -2679,7 +2679,10 @@ in it, what was left out and which tests that turns into "not run".
   `xfstests_lib.sh` has the checks and `xfstests_gate_test` their known-bad
   fixtures. `scripts/xfstests-notrun.sh` writes a notrun list from the serial
   logs of a run; read it before listing it, since a reason that says a probe
-  broke (`xfs_io ... failed`) is a finding.
+  broke (`xfs_io ... failed`) is a finding. The QEMU and UML guests share
+  the lists; a test whose reason differs between them (generic/413 and 605:
+  QEMU's dax mount fails, UML has no huge page size) lists one for each,
+  `generic/413 qemu: R1 || uml: R2`, and each guest's run gives its own.
 - The scratch device gets a new file system (`mkfs`, whose status is checked,
   after its native mount is unmounted, which also needs the daemon gone) before
   each batch, and the guest's `/cache` and `/tmp` are tmpfs. The image's `mount`
