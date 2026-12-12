@@ -6,6 +6,8 @@
 
 #include <signal.h>
 
+#include <filesystem>
+#include <fstream>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -21,6 +23,7 @@ namespace {
 
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::std::literals::string_view_literals::operator""sv;
 
 constexpr int kExitedZero = 0;
 constexpr int kExitedThree = 3 << 8;
@@ -33,8 +36,8 @@ constexpr std::string_view kMem =
 // The reason a console of `text` (lines, with the console's carriage returns
 // where `crlf`) fails, "" when it passes, UML having ended with `status`.
 std::string Reason(std::string_view text, int status = kExitedZero,
-                   bool crlf = true) {
-  Verdict verdict;
+                   bool crlf = true, Mode mode = Mode::kUnit) {
+  Verdict verdict(mode);
   for (std::string_view line : absl::StrSplit(text, '\n', absl::SkipEmpty())) {
     verdict.Feed(crlf ? absl::StrCat(line, "\r") : std::string(line));
   }
@@ -167,9 +170,10 @@ TEST(UmlVerdictTest, TheExitLineIsMatchedAsRunQemuMatchesIt) {
 TEST(UmlVerdictTest, ANulByteInTheConsoleIsNotBinary) {
   Verdict verdict;
   verdict.Feed("UML-GUEST-INIT");
-  verdict.Feed(std::string("a line with a NUL\0 in it", 24));
+  verdict.Feed(std::string("a line before the exit line, NUL\0 in it"sv));
   verdict.Feed(kMem);
   verdict.Feed("DCFS-TEST-EXIT=0");
+  verdict.Feed(std::string("a later ordinary line\0 with a NUL"sv));
   EXPECT_THAT(verdict.FailureReason(kExitedZero), IsEmpty());
 }
 
@@ -247,6 +251,252 @@ TEST(UmlVerdictOrderTest, OutOfMemoryComesBeforeAKernelFailure) {
 
 TEST(UmlVerdictOrderTest, AnInvariantViolationComesBeforeUmlsEnd) {
   EXPECT_THAT(Reason(Passed(kViolation), kExitedThree), HasSubstr("invariant"));
+}
+
+// A shell-driven guest test (run-qemu.sh without --unit): guest/init prints
+// ALL-TESTS-PASSED or TEST-FAILED, and run-qemu.sh passes a log with the
+// first and without the second, after every check of the unit-test verdict.
+std::string ShellReason(std::string_view text, int status = kExitedZero) {
+  return Reason(text, status, /*crlf=*/true, Mode::kShell);
+}
+
+std::string ShellPassed(std::string_view extra = "") {
+  return absl::StrCat("UML-GUEST-INIT\nTEST first PASS\n", extra, kMem,
+                      "\nALL-TESTS-PASSED\n");
+}
+
+TEST(UmlShellVerdictTest, AllTestsPassedPasses) {
+  EXPECT_THAT(ShellReason(ShellPassed()), IsEmpty());
+}
+
+TEST(UmlShellVerdictTest, TestFailedFails) {
+  EXPECT_THAT(
+      ShellReason(absl::StrCat("UML-GUEST-INIT\n", kMem, "\nTEST-FAILED\n")),
+      HasSubstr("TEST-FAILED"));
+}
+
+TEST(UmlShellVerdictTest, NoVerdictWordFailsAndSaysSo) {
+  EXPECT_THAT(ShellReason(absl::StrCat("UML-GUEST-INIT\n", kMem, "\n")),
+              HasSubstr("no ALL-TESTS-PASSED"));
+}
+
+// run-qemu.sh: `grep -q ^ALL-TESTS-PASSED && ! grep -q ^TEST-FAILED`, so a
+// TEST-FAILED line anywhere fails a log that also passed, and the words only
+// pass or fail at the start of a line.
+TEST(UmlShellVerdictTest, ATestFailedLineAnywhereFailsAPassingLog) {
+  EXPECT_THAT(ShellReason(absl::StrCat("UML-GUEST-INIT\nTEST-FAILED\n", kMem,
+                                       "\nALL-TESTS-PASSED\n")),
+              HasSubstr("TEST-FAILED"));
+  EXPECT_THAT(ShellReason(absl::StrCat(ShellPassed(), "TEST-FAILED\n")),
+              HasSubstr("TEST-FAILED"));
+}
+
+TEST(UmlShellVerdictTest, TheWordsMidLineAreNoVerdict) {
+  EXPECT_THAT(ShellReason(absl::StrCat("UML-GUEST-INIT\nthe ALL-TESTS-PASSED "
+                                       "word\n",
+                                       kMem, "\n")),
+              HasSubstr("no ALL-TESTS-PASSED"));
+  EXPECT_THAT(
+      ShellReason(absl::StrCat(ShellPassed(), "a quote of TEST-FAILED\n")),
+      IsEmpty());
+}
+
+TEST(UmlShellVerdictTest, AnExitLineIsNotTheShellVerdict) {
+  EXPECT_THAT(ShellReason(Passed()), HasSubstr("no ALL-TESTS-PASSED"));
+}
+
+// Each of these fails the unit verdict of the same log, and must fail here
+// though the log says ALL-TESTS-PASSED: a test cannot pass under UML with a
+// log that fails under QEMU.
+TEST(UmlShellVerdictTest, EveryFailureOfTheUnitVerdictFailsAPassingLog) {
+  EXPECT_THAT(ShellReason(ShellPassed("[    2.0] Kernel panic - x\n")),
+              HasSubstr("kernel failure"));
+  EXPECT_THAT(ShellReason(ShellPassed("[    2.0] BUG: unable to handle\n")),
+              HasSubstr("kernel failure"));
+  EXPECT_THAT(ShellReason(ShellPassed("[    2.0] Oops: 0002 [#1] SMP\n")),
+              HasSubstr("kernel failure"));
+  EXPECT_THAT(ShellReason(ShellPassed("KERNEL-OOPS: Call Trace:\n")),
+              HasSubstr("kernel failure"));
+  EXPECT_THAT(ShellReason(ShellPassed("WARNING: CPU: 0 PID: 1 at fs/x.c:1\n")),
+              HasSubstr("kernel failure"));
+  EXPECT_THAT(ShellReason(ShellPassed("kernel BUG at fs/x.c:1!\n")),
+              HasSubstr("kernel failure"));
+  EXPECT_THAT(ShellReason(ShellPassed("MEM-OOM: Out of memory: Killed\n")),
+              HasSubstr("out of memory"));
+  EXPECT_THAT(ShellReason(ShellPassed("DCFS-INVARIANT-VIOLATION tri-state\n")),
+              HasSubstr("invariant"));
+  EXPECT_THAT(ShellReason(absl::StrCat("UML-GUEST-INIT\nALL-TESTS-PASSED\n")),
+              HasSubstr("no MEM line"));
+  EXPECT_THAT(ShellReason(absl::StrCat(ShellPassed(), ShellPassed())),
+              HasSubstr("rebooted"));
+  EXPECT_THAT(ShellReason(ShellPassed(), kKilledByTerm),
+              HasSubstr("signal 15"));
+  EXPECT_THAT(ShellReason(ShellPassed(), kExitedThree), HasSubstr("status 3"));
+}
+
+TEST(UmlShellVerdictTest, TheSameWordsInATestsOwnOutputPass) {
+  EXPECT_THAT(ShellReason(ShellPassed("TEST xBUG: in a name PASS\n"
+                                      "a test prints xOops: here\n")),
+              IsEmpty());
+}
+
+// run-qemu.sh's greps for these lines have no -a, and GNU grep ends a line at
+// each NUL byte of a log, so `^` matches right after one.
+TEST(UmlShellVerdictTest, TestFailedAfterANulFailsAPassingLog) {
+  EXPECT_THAT(ShellReason(ShellPassed(std::string("x\0TEST-FAILED\n"sv))),
+              HasSubstr("TEST-FAILED"));
+}
+
+TEST(UmlShellVerdictTest, AllTestsPassedAfterANulPasses) {
+  EXPECT_THAT(
+      ShellReason(absl::StrCat("UML-GUEST-INIT\n", kMem,
+                               std::string("\nx\0ALL-TESTS-PASSED\n"sv))),
+      IsEmpty());
+}
+
+TEST(UmlVerdictTest, OutOfMemoryAfterANulFails) {
+  EXPECT_THAT(Reason(Passed(std::string("x\0MEM-OOM: k\n"sv))),
+              HasSubstr("out of memory"));
+}
+
+TEST(UmlVerdictTest, AMemLineAfterANulIsAMemLine) {
+  EXPECT_THAT(Reason(absl::StrCat("UML-GUEST-INIT\nx", std::string(1, '\0'),
+                                  kMem, "\nDCFS-TEST-EXIT=0\n")),
+              IsEmpty());
+}
+
+std::vector<Disk> Letters(std::string_view letters) {
+  std::vector<Disk> disks;
+  for (char letter : letters) disks.push_back(Disk{letter, "ext4", 1, {}});
+  return disks;
+}
+
+TEST(UmlRootfsTest, NoDisksMakeTheRootfsVda) {
+  char letter = 0;
+  std::string error;
+  ASSERT_TRUE(RootfsLetter({}, &letter, &error));
+  EXPECT_EQ(letter, 'a');
+}
+
+TEST(UmlRootfsTest, TheRootfsIsAfterTheHighestDisk) {
+  char letter = 0;
+  std::string error;
+  ASSERT_TRUE(RootfsLetter(Letters("ac"), &letter, &error));
+  EXPECT_EQ(letter, 'd');
+  ASSERT_TRUE(RootfsLetter(Letters("cb"), &letter, &error));
+  EXPECT_EQ(letter, 'd');
+  ASSERT_TRUE(RootfsLetter(Letters("ab"), &letter, &error));
+  EXPECT_EQ(letter, 'c');
+}
+
+TEST(UmlRootfsTest, NoLetterPastZ) {
+  char letter = 0;
+  std::string error;
+  ASSERT_TRUE(RootfsLetter(Letters("y"), &letter, &error));
+  EXPECT_EQ(letter, 'z');
+  EXPECT_FALSE(RootfsLetter(Letters("z"), &letter, &error));
+  EXPECT_THAT(error, HasSubstr("no disk letter"));
+}
+
+TEST(UmlShellOptionsTest, RootfsAndAppendNeedAScript) {
+  EXPECT_THAT(ShellOptionsRefusal(true, true, true), IsEmpty());
+  EXPECT_THAT(ShellOptionsRefusal(false, false, false), IsEmpty());
+  EXPECT_THAT(ShellOptionsRefusal(false, true, false), HasSubstr("--e2e"));
+  EXPECT_THAT(ShellOptionsRefusal(false, false, true), HasSubstr("--e2e"));
+}
+
+TEST(UmlGuestWordsTest, TheWordsAreRunQemusInOrder) {
+  EXPECT_THAT(GuestWords("x.sh", 'c', "a=1  b=2 "),
+              ::testing::ElementsAre("dcfs_test=x.sh", "dcfs_rootfs=/dev/vdc",
+                                     "a=1", "b=2"));
+  EXPECT_THAT(GuestWords("x.sh", '\0', ""),
+              ::testing::ElementsAre("dcfs_test=x.sh"));
+  EXPECT_THAT(GuestWords("", '\0', "   "), IsEmpty());
+}
+
+TEST(UmlCopyTest, ACopyIsWritableAndEqual) {
+  const std::string dir = ::testing::TempDir();
+  const std::string from = dir + "/copy_from.img";
+  const std::string to = dir + "/copy_to.img";
+  {
+    std::ofstream(from, std::ios::binary) << "disk";
+  }
+  std::filesystem::permissions(from, std::filesystem::perms::owner_read);
+  std::string error;
+  ASSERT_TRUE(CopyDiskImage(from, to, &error)) << error;
+  std::ifstream in(to, std::ios::binary);
+  std::string text((std::istreambuf_iterator<char>(in)), {});
+  EXPECT_EQ(text, "disk");
+  EXPECT_NE(std::filesystem::status(to).permissions() &
+                std::filesystem::perms::owner_write,
+            std::filesystem::perms::none);
+}
+
+TEST(UmlCopyTest, AMissingSourceFailsAndSays) {
+  std::string error;
+  EXPECT_FALSE(CopyDiskImage(::testing::TempDir() + "/no_such.img",
+                             ::testing::TempDir() + "/out.img", &error));
+  EXPECT_THAT(error, HasSubstr("cannot copy the rootfs"));
+}
+
+TEST(UmlCopyTest, AMissingDestinationDirectoryFailsAndSays) {
+  const std::string from = ::testing::TempDir() + "/copy_src.img";
+  {
+    std::ofstream(from, std::ios::binary) << "disk";
+  }
+  std::string error;
+  EXPECT_FALSE(
+      CopyDiskImage(from, ::testing::TempDir() + "/no/dir/out", &error));
+  EXPECT_THAT(error, HasSubstr("cannot copy the rootfs"));
+}
+
+TEST(UmlCopyTest, AFailedWriteIsReportedWithItsCause) {
+  const std::string from = ::testing::TempDir() + "/copy_full_src.img";
+  {
+    std::ofstream(from, std::ios::binary) << "disk";
+  }
+  std::string error;
+  EXPECT_FALSE(CopyDiskImage(from, "/dev/full", &error));
+  EXPECT_THAT(error, HasSubstr("cannot copy the rootfs"));
+  EXPECT_THAT(error, HasSubstr("No space left"));
+}
+
+TEST(UmlCopyTest, ASourceThatCannotBeReadFails) {
+  std::string error;
+  EXPECT_FALSE(CopyDiskImage(::testing::TempDir(),
+                             ::testing::TempDir() + "/dir_copy.img", &error));
+  EXPECT_THAT(error, HasSubstr("cannot copy the rootfs"));
+}
+
+TEST(UmlOptionsTest, AMissingRequiredOptionIsNamed) {
+  EXPECT_THAT(MissingOption({{"--label", "x"}, {"--cpu-budgets", "f"}}),
+              IsEmpty());
+  EXPECT_THAT(MissingOption({{"--label", "x"}, {"--cpu-budgets", ""}}),
+              HasSubstr("--cpu-budgets"));
+}
+
+// run-qemu.sh's awk prints $3 of the row, empty here, and does not hold the
+// run; the runner refuses it all the same: a cpu_us row with no value is
+// malformed, and refusing is the safe side.
+TEST(UmlCpuBudgetTest, ARowWithNoValueIsRefusedAndSaysSo) {
+  EXPECT_THAT(CpuBudgetRefusal("//a:b", "//a:b cpu_us\n"),
+              HasSubstr("no value"));
+}
+
+TEST(UmlCpuBudgetTest, AwkSplitsOnAnyRunOfBlanks) {
+  EXPECT_THAT(CpuBudgetRefusal("//a:b", "//a:b\tcpu_us\t5\n"),
+              HasSubstr("cpu_us budget"));
+  EXPECT_THAT(CpuBudgetRefusal("//a:b", "//a:b   cpu_us \t 5\n"),
+              HasSubstr("cpu_us budget"));
+}
+
+TEST(UmlCpuBudgetTest, ACpuBudgetRowIsRefused) {
+  constexpr std::string_view kBudgets =
+      "# comment\n//a:b cpu_us 100\n//c:d reads 3\n//a:bb cpu_us 5\n";
+  EXPECT_THAT(CpuBudgetRefusal("//a:b", kBudgets), HasSubstr("cpu_us budget"));
+  EXPECT_THAT(CpuBudgetRefusal("//a:bb", kBudgets), HasSubstr("cpu_us budget"));
+  EXPECT_THAT(CpuBudgetRefusal("//c:d", kBudgets), IsEmpty());
+  EXPECT_THAT(CpuBudgetRefusal("//a:b2", kBudgets), IsEmpty());
 }
 
 TEST(UmlNeedsTest, AHeldBudgetsRowIsRefused) {

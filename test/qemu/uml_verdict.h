@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "test/qemu/uml_boot_marker.h"
@@ -31,6 +32,41 @@ std::optional<std::uint64_t> ParseSize(std::string_view text);
 // Fills `disk`; on a bad spec returns false and says why in `error`.
 bool ParseDisk(std::string_view spec, Disk *disk, std::string *error);
 
+// run-qemu.sh's rootfs disk: the letter after the highest of `disks` (a, with
+// none). False, and why in `error`, when the letters run out.
+bool RootfsLetter(const std::vector<Disk> &disks, char *letter,
+                  std::string *error);
+
+// "" when the options of a shell test are consistent: --rootfs and --append
+// are for a test with a script (--e2e), else why not.
+std::string ShellOptionsRefusal(bool has_script, bool has_rootfs,
+                                bool has_append);
+
+// The words a shell test adds to the guest's kernel command line, in
+// run-qemu.sh's order: dcfs_test=<script> (when there is a script),
+// dcfs_rootfs=/dev/vd<letter> (when `rootfs_letter` is not '\0'), then the
+// words of `append` (split at spaces; empty words dropped).
+std::vector<std::string> GuestWords(std::string_view script, char rootfs_letter,
+                                    std::string_view append);
+
+// Copies the file `from` to `to` (replacing it) as a file the owner may write,
+// whatever the mode of `from`: UML writes its disks, and Bazel's outputs are
+// read-only. False, and why (with the errno text) in `error`, when opening,
+// reading, writing or closing fails.
+bool CopyDiskImage(const std::string &from, const std::string &to,
+                   std::string *error);
+
+// "" when no value of `options` ({name, value}) is empty, else the first one's
+// name: a runner started without an option must not mean "none".
+std::string MissingOption(
+    const std::vector<std::pair<std::string, std::string>> &options);
+
+// "" when `cpu_budgets_text` (guest/cpu_budgets.txt) has no cpu_us row for
+// `label`, else why not: run-qemu.sh fails such a test that printed no COST
+// line, and this runner does not check for one.
+std::string CpuBudgetRefusal(std::string_view label,
+                             std::string_view cpu_budgets_text);
+
 // "" when the rows of test_needs.txt for `label` name only needs that
 // uml_provides.txt lists (a test with no row needs nothing special), else why
 // not. Both are the files' contents.
@@ -44,9 +80,16 @@ std::string NeedsRefusal(std::string_view label, std::string_view needs_text,
 std::string UnsupportedKnob(
     const std::function<std::optional<std::string>(std::string_view)> &get);
 
+// How a guest test ends: a unit test (run-qemu.sh --unit) with a
+// DCFS-TEST-EXIT= line, a shell-driven test with ALL-TESTS-PASSED or
+// TEST-FAILED.
+enum class Mode { kUnit, kShell };
+
 // What the guest's console showed, as run-qemu.sh reads the serial log.
 class Verdict {
  public:
+  explicit Verdict(Mode mode = Mode::kUnit) : mode_(mode) {}
+
   void Feed(std::string_view line);
 
   // Whether /init ran a second time: the guest restarted itself.
@@ -60,7 +103,10 @@ class Verdict {
   std::string FailureReason(int wait_status) const;
 
  private:
+  Mode mode_;
   std::string last_exit_, first_failure_, oom_, invariant_;
+  bool saw_passed_ = false;
+  bool saw_failed_ = false;
   int boots_ = 0;
   bool saw_mem_ = false;
   bool initramfs_failed_ = false;

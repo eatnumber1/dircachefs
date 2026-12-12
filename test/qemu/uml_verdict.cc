@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test/qemu/uml_verdict.h"
 
+#include <fcntl.h>
 #include <sys/wait.h>
+#include <unistd.h>
 
+#include <algorithm>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <optional>
 #include <set>
@@ -40,9 +45,20 @@ bool IsKernelFailure(std::string_view line) {
   return false;
 }
 
+// Whether `line` starts with `prefix`, or a NUL byte in it is followed by
+// `prefix`: the greps of run-qemu.sh without -a (for the ^MEM-OOM:, ^MEM
+// total=, ^ALL-TESTS-PASSED and ^TEST-FAILED lines) end a line at each NUL
+// byte, so that `^` matches right after one.
+bool StartsLineWith(std::string_view line, std::string_view prefix) {
+  for (std::string_view piece : absl::StrSplit(line, '\0')) {
+    if (absl::StartsWith(piece, prefix)) return true;
+  }
+  return false;
+}
+
 // run-qemu.sh's OOM_RE.
 bool IsOutOfMemory(std::string_view line) {
-  return absl::StartsWith(line, "MEM-OOM:") ||
+  return StartsLineWith(line, "MEM-OOM:") ||
          absl::StrContains(line, "System is deadlocked on memory") ||
          absl::StrContains(line, "Out of memory and no killable");
 }
@@ -105,6 +121,105 @@ bool ParseDisk(std::string_view spec, Disk *disk, std::string *error) {
   return true;
 }
 
+bool RootfsLetter(const std::vector<Disk> &disks, char *letter,
+                  std::string *error) {
+  char highest = 'a' - 1;
+  for (const Disk &disk : disks) highest = std::max(highest, disk.letter);
+  if (highest >= 'z') {
+    *error = "no disk letter is left for the rootfs (the disks reach vdz)";
+    return false;
+  }
+  *letter = highest + 1;
+  return true;
+}
+
+std::string ShellOptionsRefusal(bool has_script, bool has_rootfs,
+                                bool has_append) {
+  if (!has_script && (has_rootfs || has_append)) {
+    return "--rootfs and --append are for a shell test (--e2e)";
+  }
+  return "";
+}
+
+std::vector<std::string> GuestWords(std::string_view script, char rootfs_letter,
+                                    std::string_view append) {
+  std::vector<std::string> words;
+  if (!script.empty()) words.push_back(absl::StrCat("dcfs_test=", script));
+  if (rootfs_letter != '\0') {
+    words.push_back(
+        absl::StrCat("dcfs_rootfs=/dev/vd", std::string(1, rootfs_letter)));
+  }
+  for (std::string_view word : absl::StrSplit(append, ' ', absl::SkipEmpty())) {
+    words.emplace_back(word);
+  }
+  return words;
+}
+
+bool CopyDiskImage(const std::string &from, const std::string &to,
+                   std::string *error) {
+  const auto fail = [&](std::string_view what, int code) {
+    *error = absl::StrCat("cannot copy the rootfs ", from, " to ", to, ": ",
+                          what, ": ", std::strerror(code));
+    return false;
+  };
+  const int in = open(from.c_str(), O_RDONLY);
+  if (in < 0) return fail("open the source", errno);
+  const int out = open(to.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (out < 0) {
+    const int code = errno;
+    close(in);
+    return fail("create the copy", code);
+  }
+  char buffer[1 << 16];
+  int code = 0;
+  for (;;) {
+    const ssize_t count = read(in, buffer, sizeof buffer);
+    if (count == 0) break;
+    if (count < 0) {
+      if (errno == EINTR) continue;
+      code = errno;
+      break;
+    }
+    for (ssize_t done = 0; done < count && code == 0;) {
+      const ssize_t written = write(out, buffer + done, count - done);
+      if (written < 0 && errno != EINTR) code = errno;
+      if (written > 0) done += written;
+    }
+    if (code != 0) break;
+  }
+  close(in);
+  if (close(out) != 0 && code == 0) code = errno;
+  return code == 0 || fail("copy the bytes", code);
+}
+
+std::string MissingOption(
+    const std::vector<std::pair<std::string, std::string>> &options) {
+  for (const auto &[name, value] : options) {
+    if (value.empty()) return absl::StrCat(name, " is missing");
+  }
+  return "";
+}
+
+std::string CpuBudgetRefusal(std::string_view label,
+                             std::string_view cpu_budgets_text) {
+  for (const auto &row : Rows(cpu_budgets_text)) {
+    const std::vector<std::string> fields =
+        absl::StrSplit(row[0], absl::ByAnyChar(" \t"), absl::SkipEmpty());
+    if (fields.size() >= 2 && fields[0] == label && fields[1] == "cpu_us") {
+      if (fields.size() == 2) {
+        // run-qemu.sh's awk prints an empty $3 and does not hold the run;
+        // such a row is malformed, and refusing it is the safe side.
+        return absl::StrCat(label, " has a cpu_us row with no value");
+      }
+      return absl::StrCat(label,
+                          " has a cpu_us budget, which run-qemu.sh holds "
+                          "(it fails a run with no COST line) and UML does "
+                          "not");
+    }
+  }
+  return "";
+}
+
 std::string NeedsRefusal(std::string_view label, std::string_view needs_text,
                          std::string_view provides_text) {
   std::set<std::string> provided;
@@ -142,7 +257,9 @@ void Verdict::Feed(std::string_view line) {
   line = absl::StripSuffix(line, "\r");
   if (line == kBootMarker) ++boots_;
   if (absl::StartsWith(line, "DCFS-TEST-EXIT=")) last_exit_ = std::string(line);
-  if (absl::StartsWith(line, "MEM total=")) saw_mem_ = true;
+  if (StartsLineWith(line, "ALL-TESTS-PASSED")) saw_passed_ = true;
+  if (StartsLineWith(line, "TEST-FAILED")) saw_failed_ = true;
+  if (StartsLineWith(line, "MEM total=")) saw_mem_ = true;
   if (absl::StrContains(line, "Initramfs unpacking failed")) {
     initramfs_failed_ = true;
   }
@@ -174,6 +291,13 @@ std::string Verdict::FailureReason(int wait_status) const {
   }
   if (!WIFEXITED(wait_status) || WEXITSTATUS(wait_status) != 0) {
     return absl::StrCat("UML exited with status ", WEXITSTATUS(wait_status));
+  }
+  // run-qemu.sh without --unit: `grep -q ^ALL-TESTS-PASSED && ! grep -q
+  // ^TEST-FAILED`.
+  if (mode_ == Mode::kShell) {
+    if (saw_failed_) return "the guest printed TEST-FAILED";
+    if (!saw_passed_) return "no ALL-TESTS-PASSED line";
+    return "";
   }
   // run-qemu.sh: the last DCFS-TEST-EXIT= line, and it passes when that line
   // starts with DCFS-TEST-EXIT=0 (so "DCFS-TEST-EXIT=0x" passes there too).
