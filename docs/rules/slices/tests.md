@@ -65,6 +65,24 @@ change's own row is the one its subject names as its owner: `F<n>: ` at its
 start, or right after `plan: `, `process: `, `notes: ` or `agents: `
 ([commit subject](/docs/rules/style/commit-subject.md)).
 
+**A stack is judged once** (russ, 2026-12-12: "I want to change how the
+gate works. A full stack should be tests-first, not each commit"; and
+"Also, cached passes count"). The history gate (`tools/history_gate.sh`)
+judges a range BASE..TIP once: BEFORE, the test files the range adds or
+changes, as TIP has them, are put on BASE's code and the tests they own
+must fail there; AFTER, at TIP, the whole tree's tests run through Bazel
+and all pass, a result Bazel serves from its cache counting as a pass.
+The commits may come in any order and none need build or pass alone.
+BEFORE is skipped only if every code commit carries
+`No-behaviour-change:`; `Fixes-test:`, `Weakens:` and `Russ-approved:`
+count wherever in the range they appear; `Local-tests-deferred:` applies
+to the range only if every commit of it carries it (russ, 2026-12-12:
+"Every commit in the stack needs the trailer"). AFTER keeps going past a
+failure (`--keep_going`), so one attempt caches every pass and names
+every failure; the gate is then only as green as main (russ, 2026-12-12,
+asked to accept that: "I'll take your recommendation."), and a test that
+fails intermittently on main is a red test on main and is fixed first.
+
 **A gate exemption for moving tests off this machine** (russ, 2026-12-11:
 "Yes. The trailer does not need my approval per commit, but only covers
 this work to move tests off of local." And: "Yes though, I am granting a
@@ -75,9 +93,15 @@ local, and needs no approval of russ's per commit. The history gate
 (`tools/history_gate.sh`) refuses it on a commit that changes anything
 under `dcfs/`, whose reason names neither `no-remote-exec` nor a need, or
 that changes nothing under `test/qemu/` or `third_party/linux/`; it leaves
-the tests tagged `no-remote-exec` out of that commit's judged runs, prints
-them, and still runs the tree checks at the tip in full. The tests left
-out are run on main after the landing, and a red one is fixed first.
+the tests tagged `no-remote-exec` out of the range's BEFORE and AFTER
+runs and prints them, if every commit of the range carries it; the named
+tree checks are not left out. Each commit that carries it meets the
+refusals above as stated, except that, for a commit that changes neither
+code nor tests (docs or rows only), the change under `test/qemu/` or
+`third_party/linux/` is not asked for: it needs the trailer with a
+reason naming a need. (That is Mechanization's reading of "every
+commit"; russ may correct it.) The tests left out are run on main after
+the landing, and a red one is fixed first.
 
 ### Test tiers (`rule-test-tiers`)
 

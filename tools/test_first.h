@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The test-first check (plan step 25.52): a slice's first commit changes only
 // tests, with which the failing capture and the change's own row may ride, and
-// the tests that commit adds or changes fail there and pass at the slice's
-// last commit. The logic only; the git and Bazel processes are run by
-// a CommandRunner, so the unit tests script them.
+// the tests that commit adds or changes fail there. That they pass at the
+// slice's last commit is the history gate's AFTER run of the whole tree
+// (tools/history_gate.sh). The logic only; the git and Bazel processes are run
+// by a CommandRunner, so the unit tests script them.
 #ifndef DCFS_TOOLS_TEST_FIRST_H_
 #define DCFS_TOOLS_TEST_FIRST_H_
 
@@ -134,21 +135,10 @@ struct Options {
   // (//tools:test_graph and //tools:test_list; tools/test_graph.h).
   std::string test_graph;
   std::string test_list;
-  // The same of the last commit, through which the tests of the code after
-  // the first commit are found; empty: test_graph and test_list serve.
-  std::string last_test_graph;
-  std::string last_test_list;
-  // Judge `last` alone, as a commit that states it changes no behaviour (a
-  // `No-behaviour-change:` trailer): `first` is its parent. No stage runs at
-  // `first`, and no fallback; the one stage at `last` runs every test that
-  // reads a test file the commit changes and every test that reads the code
-  // it changes, and they must pass. The commit may change code, so nothing is
-  // refused for what it touches, and a commit that no test reads runs no
-  // Bazel and is accepted.
-  bool green_only = false;
-  // With `green_only`, the existing tests a `Fixes-test:` trailer names: the
-  // red stage runs exactly these at `first`, and each must fail there (a name
-  // that is no test is refused). They run at `last` too. Empty: no red stage.
+  // The existing tests a `Fixes-test:` trailer of the range names: they run
+  // with the slice's own at `first`, and each must fail there (a name that is
+  // no test, or is a test of the slice's own, is refused). With no test file
+  // in `first` they are the only tests run.
   std::vector<std::string> fixes_test;
 };
 
@@ -171,11 +161,12 @@ struct Report {
   std::vector<std::string> reasons;  // why the slice is rejected
   std::string first;                 // full commit ids
   std::string last;
-  // The tests of the last commit: those that read the test files, and those
-  // that read the code after the first commit.
+  // The tests that own the first commit's test files.
   std::vector<std::string> targets;
+  // The targets the first stage ran: the history gate has each run again at
+  // the tip and requires it to pass there.
+  std::vector<std::string> ran;
   Stage at_first;
-  Stage at_last;
 
   bool Accepted() const { return reasons.empty(); }
 };

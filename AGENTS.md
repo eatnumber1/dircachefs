@@ -73,17 +73,24 @@ code, not as rules. Each item below links the rule files it replaces.
        --record-in ~/Sources/dircachefs MAIN TIP
    ```
 
-   It refuses a code commit whose tests do not fail first (a commit
-   with no behaviour change says so in a `No-behaviour-change:`
-   trailer), a changed expected value without a `Weakens:` trailer, a
-   gated file without a `Russ-approved:` one, and a tip that fails a
-   tree-wide check.
-   A `Local-tests-deferred: REASON` trailer (russ, 2026-12-11: "I am
-   granting a gate exemption to work that moves tests off of local. The
-   gate is *WAY* too slow, and we need to fix that ASAP.") judges a commit
-   on its remote-runnable tests and lists the `no-remote-exec` ones it left
-   out, to run on main after landing; it covers only that work, and the gate
-   refuses it on product code.
+   It judges the range once, not each commit (russ, 2026-12-12: "I want
+   to change how the gate works. A full stack should be tests-first, not
+   each commit"; and "Also, cached passes count"). BEFORE: the tests the
+   range adds or changes are put on MAIN's code and must fail there; the
+   commits may come in any order, and none need build or pass alone.
+   AFTER: at TIP, the whole tree's tests run through Bazel, with
+   `--keep_going`, and a result Bazel serves from its cache is a pass. So
+   the gate is only as green as main: a test that fails intermittently on
+   main is a red test on main and is fixed first (russ, 2026-12-12, on
+   that: "I'll take your recommendation."). `Local-tests-deferred:` leaves
+   the local tests out only if every commit of the range carries it
+   (russ, 2026-12-12: "Every commit in the stack needs the trailer").
+   It refuses a range with a code commit that lacks `No-behaviour-change:`
+   and no test (BEFORE is skipped only if every code commit carries it;
+   `Fixes-test:` counts wherever in the range it appears), a changed
+   expected value without a `Weakens:` trailer, a gated file without a
+   `Russ-approved:` one, and a tip that fails a test.
+
 6. One session lands at a time. Before starting the gate, a session
    sends the others "landing"; they start no gate until its tip line.
    If two announcements cross, the earlier one goes first.

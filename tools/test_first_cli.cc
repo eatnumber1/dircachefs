@@ -83,19 +83,12 @@ ToolResult ListNonTestFiles(const ToolArgs &args, CommandRunner &runner) {
   return {.out = std::move(out)};
 }
 
-// `--fixes_test` names the red stage of a commit judged alone.
-bool FixesWithoutGreen(const ToolArgs &args) {
-  return !args.fixes_test.empty() && !args.green_only;
-}
-
 }  // namespace
 
 ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
   if (args.non_test_files) return ListNonTestFiles(args, runner);
   if (args.first.empty() || args.last.empty() || args.test_graph.empty() ||
-      args.test_list.empty() || args.bazel_gate.empty() ||
-      args.last_test_graph.empty() != args.last_test_list.empty() ||
-      FixesWithoutGreen(args)) {
+      args.test_list.empty() || args.bazel_gate.empty()) {
     return {.exit_code = 2, .err = kUsage};
   }
   // Made absolute before the change of directory below, which would leave a
@@ -111,9 +104,6 @@ ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
   }
   std::vector<std::string> files = {args.test_graph, args.test_list,
                                     args.bazel_gate};
-  if (!args.last_test_graph.empty()) {
-    files.insert(files.end(), {args.last_test_graph, args.last_test_list});
-  }
   absl::StatusOr<std::vector<std::string>> paths = Resolved(files);
   if (!paths.ok()) return NoVerdict(paths.status().ToString());
   if (!args.workspace.empty()) {
@@ -131,13 +121,7 @@ ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
                      .buildozer = std::move(buildozer),
                      .test_graph = std::move((*texts)[0]),
                      .test_list = std::move((*texts)[1]),
-                     .green_only = args.green_only,
                      .fixes_test = args.fixes_test};
-  constexpr size_t kLastGraph = 3;
-  if (texts->size() > kLastGraph) {
-    options.last_test_graph = std::move((*texts)[kLastGraph]);
-    options.last_test_list = std::move((*texts)[kLastGraph + 1]);
-  }
   absl::StatusOr<Report> report = Check(runner, options);
   if (!report.ok()) return NoVerdict(report.status().ToString());
   return {.exit_code = report->Accepted() ? 0 : kExitRejected,

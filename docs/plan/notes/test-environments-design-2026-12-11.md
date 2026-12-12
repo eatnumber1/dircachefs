@@ -235,30 +235,44 @@ the first refusal ends it. In order:
    `Russ-approved:` line.
 3. **Weakened tests** (`//tools:weakens_tool`): a commit that deletes a
    test case or changes an expected value carries `Weakens: REASON`.
-4. **Test first, commit by commit** (`//tools:test_first_tool`). A commit
-   that changes more than tests and docs is split into its tests on its
-   parent's code and the rest. The red stage runs only the targets with
-   the commit's own new or changed cases, and they must fail; the green
-   stage runs them and the tests that read the change, and they must
-   pass. A commit of tests and docs only is not judged alone: it pairs
-   with the code commit after it.
-5. **The tree checks at TIP**: all of `//tools/...` and the checks that
-   read the whole tree.
+4. **BEFORE, once for the range** (`//tools:test_first_tool`; russ,
+   2026-12-12: "I want to change how the gate works. A full stack should be
+   tests-first, not each commit"). The test files the range adds or changes,
+   as TIP has them, are put on BASE's code, and the tests they own, with
+   those a `Fixes-test:` names, run there and must fail. The commits may
+   come in any order; none need build or pass alone. It is skipped only if
+   every code commit carries `No-behaviour-change:`. Known limit: a BUILD
+   file that loads a symbol the range's own `.bzl` adds cannot load on BASE's
+   code, and the failure it gives is judged as any build failure.
+5. **AFTER, at TIP**: `bazel test --keep_going` of the targets BEFORE ran
+   (each must be reported PASSED; a `Fixes-test:` one must have run, not
+   been served from the cache), the test roots
+   (`tools/test_roots.bzl`) and the checks that read the whole tree. A
+   result Bazel serves from its cache is a pass (russ, 2026-12-12: "Also,
+   cached passes count"), so an unchanged tree reruns almost nothing
+   (measured, F1487: 12 never-cached tool checks) and a one-line change
+   reruns exactly what depends on it. No reader selection remains.
+   Known limits, which stacking widens (F1491): a build failure on BASE is
+   accepted as red when its error names a file or target of the range, and
+   under a stack any API change of the range makes its users' test files red
+   without a case failing; the BUILD-file retry can turn a refusal into an
+   acceptance when dropping the BUILD file makes the test fail to compile.
 
 | Trailer | What it does |
 |---|---|
-| `No-behaviour-change: REASON` | no test has to fail first; the tests that read the commit run once, at the commit, and must pass |
-| `Fixes-test: //pkg:target` | names existing tests as the red stage: they must fail at the parent and pass at the commit |
+| `No-behaviour-change: REASON` | on every code commit of the range: no test has to fail first |
+| `Fixes-test: //pkg:target` | on any commit: names existing tests that run in BEFORE and must fail on BASE |
 | `Weakens: REASON` | permits a deleted test case or a changed expected value |
 | `Russ-approved: PATH (...)` | permits a change to a gated file |
-| `Local-tests-deferred: REASON` | the commit's red and green stages leave out the tests tagged `no-remote-exec`; the gate lists them with the command that runs them after landing |
+| `Local-tests-deferred: REASON` | on every commit of the range (russ, 2026-12-12: "Every commit in the stack needs the trailer"; a docs- or rows-only commit needs only the trailer with a reason naming a need, Mechanization's reading): BEFORE and AFTER leave out the tests tagged `no-remote-exec`; the gate lists them with the command that runs them after landing |
 
-- A code commit with no test, no pairing commit and neither of the first
-  two trailers is refused at once, before any Bazel run.
+- A range with a code commit that lacks `No-behaviour-change:`, and no
+  test and no `Fixes-test:` in any commit, is refused at once, before any
+  Bazel run.
 - `Local-tests-deferred:` is refused unless its reason names
   `no-remote-exec` or a need, the commit changes nothing under `dcfs/`,
-  and it changes a path under `test/qemu` or `third_party/linux`. The
-  tree checks at TIP still run in full. Whoever lands such a commit runs
+  and it changes a path under `test/qemu` or `third_party/linux`, each
+  judged per commit. Whoever lands such a commit runs
   the listed tests on main afterwards; a red one is fixed first.
 - **Exit status**: 0 passed, 1 refused, 2 no verdict (the gate could not
   run).

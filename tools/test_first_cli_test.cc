@@ -149,43 +149,22 @@ TEST(RunToolTest, AnAcceptedSliceExitsZeroAndPrintsTheReport) {
   EXPECT_THAT(result.err, IsEmpty());
 }
 
-ToolArgs GreenSlice() {
+TEST(RunToolTest, FixesTestsOfASliceWithNoTestFileRunAloneAtTheFirstCommit) {
+  SliceRunner runner;
+  runner.touched = "";
   ToolArgs args = Slice();
-  args.green_only = true;
-  return args;
-}
-
-TEST(RunToolTest, AGreenOnlySliceRunsNoTestAtTheFirstCommit) {
-  SliceRunner runner;
-  ToolResult result = RunTool(GreenSlice(), runner);
-  EXPECT_EQ(result.exit_code, 0) << result.out << result.err;
-  EXPECT_THAT(runner.calls, Not(Contains("git checkout -q --detach aaaa")));
-  EXPECT_THAT(runner.calls, Contains("git checkout -q --detach bbbb"));
-}
-
-TEST(RunToolTest, AFixesTestIsRunAtTheFirstCommitAndMustFailThere) {
-  // x_test reads dcfs/x.cc, which the commit changes.
-  SliceRunner runner;
-  runner.touched = "M\tdcfs/x.cc\n";
-  runner.code = runner.touched;
-  runner.graph = kGraph;
-  runner.graph.insert(runner.graph.find("    </rule>"),
-                      "        <rule-input name=\"//dcfs:x.cc\"/>\n");
-  ToolArgs args = GreenSlice();
   args.fixes_test = {"//dcfs:x_test"};
   ToolResult result = RunTool(args, runner);
   EXPECT_EQ(result.exit_code, 0) << result.out << result.err;
   EXPECT_THAT(runner.calls, Contains("git checkout -q --detach aaaa"));
+  EXPECT_THAT(runner.calls, Not(Contains("git checkout -q --detach bbbb")));
 }
 
-TEST(RunToolTest, FixesTestWithoutGreenOnlyIsAUsageErrorBeforeAnyCommand) {
+TEST(RunToolTest, ASliceRunsNothingAtTheLastCommit) {
   SliceRunner runner;
-  ToolArgs args = Slice();
-  args.fixes_test = {"//dcfs:x_test"};
-  ToolResult result = RunTool(args, runner);
-  EXPECT_EQ(result.exit_code, 2);
-  EXPECT_THAT(result.err, HasSubstr("--fixes_test"));
-  EXPECT_THAT(runner.calls, IsEmpty());
+  ToolResult result = RunTool(Slice(), runner);
+  EXPECT_EQ(result.exit_code, 0) << result.out << result.err;
+  EXPECT_THAT(runner.calls, Not(Contains("git checkout -q --detach bbbb")));
 }
 
 TEST(RunToolTest, ARejectedSliceExitsThree) {
@@ -278,32 +257,6 @@ TEST(RunToolTest, EachRequiredArgumentIsCheckedBeforeAnyCommandRuns) {
         ToolArgs{
             .first = "A", .last = "B", .test_graph = "g", .test_list = "l"}}) {
     SliceRunner runner;
-    ToolResult result = RunTool(args, runner);
-    EXPECT_EQ(result.exit_code, 2);
-    EXPECT_THAT(result.err, HasSubstr("usage: test_first_tool"));
-    EXPECT_THAT(runner.calls, IsEmpty());
-  }
-}
-
-TEST(RunToolTest, TheLastCommitsGraphFilesAreRead) {
-  SliceRunner runner;
-  ToolArgs args = Slice();
-  std::string directory = args.test_graph.substr(0, args.test_graph.rfind('/'));
-  args.last_test_graph = Touch("last_graph.xml", directory);
-  args.last_test_list = Touch("last_list.txt", directory);
-  ToolResult result = RunTool(args, runner);
-  EXPECT_EQ(result.exit_code, 0) << result.err;
-  EXPECT_THAT(runner.calls,
-              Contains(absl::StrCat("cat ", args.last_test_graph)));
-  EXPECT_THAT(runner.calls,
-              Contains(absl::StrCat("cat ", args.last_test_list)));
-}
-
-TEST(RunToolTest, OneOfTheLastCommitsGraphFilesAloneIsAUsageError) {
-  for (bool graph : {true, false}) {
-    SliceRunner runner;
-    ToolArgs args = Slice();
-    (graph ? args.last_test_graph : args.last_test_list) = args.test_graph;
     ToolResult result = RunTool(args, runner);
     EXPECT_EQ(result.exit_code, 2);
     EXPECT_THAT(result.err, HasSubstr("usage: test_first_tool"));

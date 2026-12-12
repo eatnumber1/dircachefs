@@ -184,7 +184,7 @@ TEST_F(MainTest, BazelFlagsArriveAsSeparateArguments) {
   ASSERT_OK_AND_ASSIGN(
       CommandResult result,
       Tool({"--first=A", "--last=B", "--bazel_flag=--config=fast,--jobs=2"}));
-  EXPECT_EQ(result.exit_code, 3) << result.output;  // the fake's tests fail
+  EXPECT_EQ(result.exit_code, 0) << result.output;  // fails first: accepted
   EXPECT_THAT(Calls(), HasSubstr("--curses=no --config=fast --jobs=2 "
                                  "//dcfs:x_test"));
   // The graph is a declared, cached build output (test_graph.h), not a query.
@@ -193,7 +193,7 @@ TEST_F(MainTest, BazelFlagsArriveAsSeparateArguments) {
 
 TEST_F(MainTest, TheWorkspaceDefaultsToBuildWorkspaceDirectory) {
   ASSERT_OK_AND_ASSIGN(CommandResult result, Tool({"--first=A", "--last=B"}));
-  EXPECT_EQ(result.exit_code, 3) << result.output;
+  EXPECT_EQ(result.exit_code, 0) << result.output;
   EXPECT_THAT(Calls(), HasSubstr(absl::StrCat("(in ", kWorkspace, ")")));
 }
 
@@ -201,14 +201,14 @@ TEST_F(MainTest, TheWorkspaceFlagBeatsTheEnvironment) {
   backing::Mkdirat(DirFd::Cwd(), "/tmp/other", kExecutableMode).IgnoreError();
   ASSERT_OK_AND_ASSIGN(CommandResult result, Tool({"--first=A", "--last=B",
                                                    "--workspace=/tmp/other"}));
-  EXPECT_EQ(result.exit_code, 3) << result.output;
+  EXPECT_EQ(result.exit_code, 0) << result.output;
   EXPECT_THAT(Calls(), HasSubstr("(in /tmp/other)"));
   EXPECT_THAT(Calls(), Not(HasSubstr(absl::StrCat("(in ", kWorkspace, ")"))));
 }
 
 TEST_F(MainTest, BazelTestRunsThroughTheGateAndNeverPlain) {
   ASSERT_OK_AND_ASSIGN(CommandResult result, Tool({"--first=A", "--last=B"}));
-  EXPECT_EQ(result.exit_code, 3) << result.output;
+  EXPECT_EQ(result.exit_code, 0) << result.output;
   EXPECT_THAT(CallLines(),
               Contains(StartsWith(absl::StrCat(
                   "python3 -I ", kGate,
@@ -229,7 +229,7 @@ TEST_F(MainTest, TheGatePathIsAbsoluteBeforeTheWorkspaceIsEntered) {
       CommandResult result,
       ToolWithoutGate(
           {"--first=A", "--last=B", "--bazel_gate=fake-gate/bazel_gate.py"}));
-  EXPECT_EQ(result.exit_code, 3) << result.output;
+  EXPECT_EQ(result.exit_code, 0) << result.output;
   EXPECT_THAT(
       CallLines(),
       Contains(StartsWith(absl::StrCat("python3 -I ", kGate, " bazel test "))));

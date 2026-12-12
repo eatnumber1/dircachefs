@@ -19,7 +19,9 @@
 # no ancestor of TIP rewrote the branch and is refused, since main only
 # fast-forwards (AGENTS.md).
 #
-# TIP must descend from BASE with no merge commit between. Over BASE..TIP:
+# TIP must descend from BASE with no merge commit between. Over BASE..TIP
+# (russ, 2026-12-12: "I want to change how the gate works. A full stack should
+# be tests-first, not each commit"), once, not once per commit:
 #   - BASE's .github/ci/commit_subjects.sh: every commit names its
 #     co-author (a `Co-Authored-By:` trailer, N/A if none);
 #   - //tools:gated_files_tool: the coverage baseline never drops (a raise
@@ -27,23 +29,32 @@
 #     tools/gated_files.txt change only with a `Russ-approved:` line;
 #   - //tools:weakens_tool: a commit that deletes a test case or changes an
 #     expected value carries a `Weakens: REASON` trailer;
-#   - test first, commit by commit: a commit that changes more than tests and
-#     docs (*.md, docs/) is split into its tests on its parent's code and the
-#     rest, and //tools:test_first_tool runs the pair (the tests fail on the
-#     old code and pass on the new). A commit with no test is judged with the
-#     tests-only commit right before it as the pair, if there is one, and is
-#     refused otherwise (at once, before any Bazel run) unless it carries
-#     `No-behaviour-change: REASON`, and then no test has to fail first:
-#     test_first_tool --green_only runs, once, at the commit, the tests that
-#     read its test files and its code, and they must pass; or
-#     `Fixes-test: //pkg:target` (repeatable, comma lists allowed), naming
-#     existing tests that must fail at its parent: they are the red stage,
-#     and the green one is the same.
-#     The red stage runs only the targets with the slice's own new or changed
-#     cases or tests, or the named ones; no reader runs there for want of
-#     evidence.
-# Then, at TIP, the tree-wide checks (TREE_CHECKS) pass. The first refusal
-# ends the gate: nothing after it is judged or run.
+#   - BEFORE: the test files the range adds or changes (and one it deletes is
+#     absent), as TIP has them, are put on BASE's code, and
+#     //tools:test_first_tool runs the tests they own there: they must fail.
+#     It runs unless EVERY code commit (one that changes more than tests and
+#     docs: *.md, docs/) carries `No-behaviour-change: REASON`. A range
+#     with a code commit that lacks it and no test and no
+#     `Fixes-test:
+#     //pkg:target` (repeatable, comma lists allowed, any commit of the
+#     range) is refused at once, before any Bazel run; the named existing
+#     tests run on BASE with the range's own, and each must fail. The
+#     commits may come in any order, and none need build or pass alone;
+#   - AFTER: at TIP, `bazel test --keep_going` of the targets BEFORE ran,
+#     the test roots (tools/test_roots.bzl) and the checks of AFTER_EXTRA:
+#     every test passes, and a result Bazel serves from its cache counts
+#     (russ, 2026-12-12: "Also, cached passes count"), except for a test a
+#     Fixes-test: names, which runs uncached at TIP. A test BEFORE ran that is
+#     skipped, has no status or is not reported is no pass. The gate is
+#     only as green as main (russ, 2026-12-12: "I'll take your
+#     recommendation."): a test that fails intermittently on main is a red
+#     test on main and is fixed first.
+# Known limits, which stacking widens (F1491): a build failure on BASE is
+# accepted as red when its error names a file or target of the range, and
+# under a stack any API change of the range makes its users' test files red
+# without a case failing; the BUILD-file retry can turn a refusal into an
+# acceptance when dropping the BUILD file makes the test fail to compile.
+# The first refusal ends the gate: nothing after it is judged or run.
 #
 # It runs in the checkout it is started in (a lane, or CI's checkout): no new
 # clone or worktree (AGENTS.md), and that checkout's Bazel output base stays
@@ -62,28 +73,33 @@
 set -euo pipefail
 
 readonly DOCS_RE='(\.md$|^docs/)'
+# What test_first_tool accepts beside tests (test_first.cc, IsEvidence).
+EVIDENCE_RE='^(docs/plan/followups/'
+EVIDENCE_RE+='|docs/plan/notes/[^/]+/captures/'
+EVIDENCE_RE+='|tools/repo_shape_[a-z_]+\.txt$)'
+readonly EVIDENCE_RE
 readonly WAIVER=No-behaviour-change
 readonly FIXES=Fixes-test
 # `Local-tests-deferred: REASON` (russ, 2026-12-11: "I am granting a gate
-# exemption to work that moves tests off of local"): the commit is judged on
-# the tests that run remotely; the tests tagged no-remote-exec are left out of
-# its red and green stages, listed, with the command that runs them after it
-# lands. It covers only that work (deferred_commit below).
+# exemption to work that moves tests off of local"): BEFORE and AFTER leave
+# out the tests tagged no-remote-exec (not the named tree checks, all tagged)
+# and list them with the command that runs them after landing. For a stack
+# (russ, 2026-12-12: "Every commit in the stack needs the trailer") only if
+# EVERY commit carries it, each meeting deferred_commit's refusals below; a
+# docs- or rows-only commit needs just a reason naming a need (my reading).
 readonly DEFERRED=Local-tests-deferred
 # What a reason names: the tag, or a need of test/qemu/test_needs.txt (its
 # vocabulary, spelled here because the list may not be in the tree yet).
 readonly DEFERRED_NEEDS='no-remote-exec|smp|held_budgets|real_time|'\
 'stable_timing|cpus_faster'
-# The tree-wide checks: test_first_tool runs a test only for a commit whose
-# files it depends on, and a docs or tools commit can break a test that reads
-# the whole tree. All of //tools, with no size filter, and the checks that read
-# the tree named, so they run even if TIP tags them manual. Not the PyPI lock
-# check: its unpinned numpy moves with PyPI, not with the range.
-# A refusal is a verdict too: they test as the judged runs do (see `judge`
-# below), with the flags of tree_flags.
-readonly TREE_CHECKS=(-- //tools/...
-  -//tools/embeddings:requirements.test //tools:repo_shape_test
-  //tools:format_test //tools:style_checks_test
+# What AFTER runs besides the test roots (and the range's own tests): the
+# checks that read the whole tree, named so that they run even if TIP tags them
+# manual, and without the tag filter of a deferred range (they are all tagged
+# no-remote-exec). The roots leave out the PyPI lock check, whose unpinned
+# numpy moves with PyPI, not with the range. A refusal is a verdict too: they
+# test as the judged runs do (see `judge` below), with the flags of tree_flags.
+readonly AFTER_EXTRA=(//tools:repo_shape_test //tools:format_test
+  //tools:style_checks_test
   //tools:repo_shape_self_check_test //tools:gpl_link_test
   //tools:google_stubs_current_test //tools:test_scope_test
   //tools:totw_citations_test //tools:raw_syscalls_test)
@@ -187,6 +203,28 @@ cd "${wt}"
 [[ -z $(git status --porcelain) ]] || die "the checkout ${wt} is not clean"
 head=$(git symbolic-ref -q HEAD || git rev-parse HEAD)
 scratch=$(mktemp -d)
+# The process a judged run started in the background (run_tool, after_run) and
+# its descendants: a SIGTERM or SIGINT ends them, by the PIDs held, before the
+# checkout is put back, or the tool's own last `git checkout` would move it
+# again after the restore. Bash runs a trap only between foreground commands,
+# so each such run is a background child that is waited for.
+running=""
+kill_tree() {
+  local pid=$1 child
+  for child in $(ps -o pid= --ppid "${pid}" 2>/dev/null); do
+    kill_tree "${child}"
+  done
+  kill "${pid}" 2>/dev/null || true
+}
+on_signal() {
+  trap '' TERM INT
+  if [[ -n ${running} ]]; then
+    kill_tree "${running}"
+    wait "${running}" 2>/dev/null || true
+  fi
+  exit 143
+}
+trap on_signal TERM INT
 # Puts the checkout back on the branch or commit it was on.
 restore() {
   git checkout -q "${head#refs/heads/}" || echo "history gate: cannot put" \
@@ -195,12 +233,12 @@ restore() {
 }
 trap restore EXIT
 git checkout -q --detach "${base}" || die "cannot check out ${base}"
-# BASE's means of querying the test graph (graph_at): its Bazel gate and the
-# packages its //tools:test_graph roots at.
+# BASE's Bazel gate, through which the gate queries and runs the tests at TIP,
+# and how to read the test roots (read_roots).
 mkdir "${scratch}/agents"
 cp tools/agents/*.py "${scratch}/agents/" 2>/dev/null || true
-roots_sed='/^TEST_ROOT_PACKAGES = \[/,/^\]/s/^ *"\(.*\)",$/\/\/\1:every_test/p'
-mapfile -t roots < <(sed -n "${roots_sed}" tools/test_roots.bzl 2>/dev/null)
+roots_sed='/^TEST_ROOT_PACKAGES = \[$/,/^\]$/'
+roots_sed+='s/^[[:space:]]*"\(.*\)",[[:space:]]*$/\/\/\1:every_test/p'
 
 # The tools: HISTORY_GATE_TOOLS's, or built at BASE through the gate. `bazel
 # run --script_path=FILE` writes a script that runs the target with its
@@ -250,9 +288,14 @@ no_key() {
 run_tool() {
   local name=$1 status=0 err="${scratch}/${1}.err"
   shift
-  "${tools}/${name}" "$@" --workspace="${wt}" 2> >(tee "${err}" >&2) \
-    || status=$?
-  wait $! 2>/dev/null || true # the tee, so that ${err} is whole
+  # The tool's messages go to a file and are shown when it ends: a tee in a
+  # process substitution would be the tool's child, not the gate's, and
+  # ${err} could be read before it is whole.
+  "${tools}/${name}" "$@" --workspace="${wt}" 2>"${err}" &
+  running=$!
+  wait "${running}" || status=$?
+  running=""
+  cat "${err}" >&2
   # Bazel's exit 1 for a failed build can read as a refusal (3): with no key,
   # the tool's refusal is no verdict either.
   ((status == 0)) || no_key "${err}"
@@ -270,10 +313,14 @@ run_tool() {
 # emulated remotely (TCG) is a verdict, except for a test unfit for
 # emulation: it carries the no-remote-exec tag, which runs it on this
 # machine, with KVM (//tools:no_remote_exec_budgets_test and
-# //tools:no_remote_exec_accel_test keep the tags honest). The tree checks at
-# TIP take the same flags (TREE_CHECKS).
+# //tools:no_remote_exec_accel_test keep the tags honest). AFTER takes the same
+# flags (tree_flags).
 # One flag: --bazel_flag is comma-separated and its last occurrence wins.
 tree_flags=()
+# `--test_tag_filters=-no-remote-exec` while a deferred range is judged: AFTER's
+# runs of the range's own tests and the test roots take it, the named tree
+# checks do not (they are all tagged no-remote-exec).
+filter_flags=()
 judge=()
 if [[ -z ${local_run} ]]; then
   judge_flags=--config=remote
@@ -285,76 +332,130 @@ if [[ -z ${local_run} ]]; then
 fi
 judge_base=("${judge[@]}")
 
-# The test graph of the code before a slice (test_first_tool's --test_graph
-# and --test_list): the tools' own, built at BASE, for a slice that starts
-# there; for one further up the range, where a commit of the range may have
-# added the test the slice changes, the same queries as BASE's
-# //tools:test_graph and //tools:test_list (`bazel query`, whose XML
-# tools/test_graph.h reads), from BASE's roots through BASE's Bazel gate over
-# PARENT's BUILD files. So a commit of the range cannot change how a later
-# slice's graph is made, only the BUILD files it is made from.
-graph=()
-graph_at() {
-  local parent=$1 dir="${scratch}/graph-$1" set
-  graph=()
-  [[ ${parent} == "${base}" ]] && return 0
-  if [[ ! -d ${dir} ]]; then
-    ((${#roots[@]} > 0)) && [[ -f ${scratch}/agents/bazel_gate.py ]] \
-      || die "${base} has no test roots or Bazel gate to query a graph with"
-    set="set(${roots[*]})"
-    git checkout -q --detach "${parent}" || die "cannot check out ${parent}"
-    mkdir "${dir}"
-    python3 -I "${scratch}/agents/bazel_gate.py" bazel query --output=xml \
-      --noimplicit_deps "filter('^//', deps(${set}))" >"${dir}/test_graph" \
-      && python3 -I "${scratch}/agents/bazel_gate.py" bazel query \
-        --output=label "tests(${set})" >"${dir}/test_list" \
-      || die "cannot query the test graph at ${parent}"
-  fi
-  graph=(--test_graph="${dir}/test_graph" --test_list="${dir}/test_list")
-}
-
-# The test graph of a judged commit (test_first_tool's --last_test_graph and
-# --last_test_list), through which it finds the tests of the code the commit
-# changes, those the commit adds included; then the graph of PARENT (graph_at).
-last_graph=()
-graphs_at() {
-  local commit=$1 parent=$2
-  graph_at "${commit}"
-  last_graph=("${graph[@]/#--test_/--last_test_}")
-  graph_at "${parent}"
-}
-
-# A commit whose parent's tree carries the commit's own changes to `files`
-# (the rest of stdin), with the commit's message.
+# A commit on BASE whose tree carries TIP's version of each path on stdin (a
+# path TIP lacks is absent): BASE's code with the range's tests.
 commit_with() {
-  local commit=$1 path mode type sha rest
+  local path mode sha rest tree
   export GIT_INDEX_FILE="${scratch}/index"
-  git read-tree "${commit}^" || die "cannot read ${commit}^"
+  git read-tree "${base}" || die "cannot read ${base}"
   while IFS= read -r path; do
-    rest=$(git ls-tree "${commit}" -- "${path}")
+    [[ -n ${path} ]] || continue
+    rest=$(git ls-tree "${tip}" -- "${path}")
     if [[ -z ${rest} ]]; then
       git update-index --force-remove -- "${path}" || die "cannot drop ${path}"
     else
-      read -r mode type sha _ <<<"${rest}"
+      read -r mode _ sha _ <<<"${rest}"
       git update-index --add --cacheinfo "${mode},${sha},${path}" \
         || die "cannot add ${path}"
     fi
   done
-  local tree
-  tree=$(git write-tree) || die "cannot write the tree of ${commit}"
+  tree=$(git write-tree) || die "cannot write the tree of the tests"
   unset GIT_INDEX_FILE
-  git log -1 --format=%B "${commit}" | git commit-tree "${tree}" -p "${commit}^"
+  echo "the tests of ${base}..${tip} on ${base}" \
+    | git commit-tree "${tree}" -p "${base}"
 }
 
-# Test first over the pair FIRST..LAST, or over COMMIT split as above.
+# BEFORE: test_first_tool runs the range's tests on BASE's code (FIRST, from
+# the tests on stdin) and they must fail there; LAST is TIP's tree on FIRST,
+# which the tool does not run (AFTER does).
 judge_split() {
-  local commit=$1 tests=$2 first last
-  first=$(commit_with "${commit}" <<<"${tests}") || die "cannot split ${commit}"
-  last=$(git log -1 --format=%B "${commit}" | git commit-tree \
-    "${commit}^{tree}" -p "${first}") || die "cannot split ${commit}"
-  graphs_at "${commit}" "$(git rev-parse "${commit}^")"
-  run_tool test_first_tool "${judge[@]}" "${graph[@]}" "${last_graph[@]}" \
-    --first="${first}" --last="${last}"
+  local tests=$1 first last
+  local fixes_arg=()
+  [[ -z ${fixes_all} ]] || fixes_arg=(--fixes_test="${fixes_all}")
+  first=$(commit_with <<<"${tests}") || die "cannot split ${base}..${tip}"
+  last=$(echo "${base}..${tip}" | git commit-tree "${tip}^{tree}" \
+    -p "${first}") || die "cannot split ${base}..${tip}"
+  local status=0
+  run_tool test_first_tool "${judge[@]}" "${fixes_arg[@]}" \
+    --first="${first}" --last="${last}" >"${scratch}/split.out" || status=$?
+  cat "${scratch}/split.out"
+  return "${status}"
+}
+
+# The range's own tests must fail on BASE's code. A BUILD file that changes a
+# library beside the test refuses the split; without the BUILD files, the tests
+# of existing targets may still show the red. Then the first try's verdict is
+# not the range's: it is printed as a note, so that a range that passes prints
+# no REJECTED. (A BUILD file that loads a symbol a .bzl file of the range adds
+# cannot load on BASE's code: that is a build failure naming the BUILD file,
+# which the tool judges as it judges any, not a verdict of its own.)
+judge_before() {
+  local tests=$1 untested no_build
+  untested="BEFORE: the tests of ${base}..${tip} do not fail on the code of"
+  untested+=" ${base:0:12} (the tests the range adds or changes, and those a"
+  untested+=" ${FIXES}: trailer names, must fail there)"
+  no_build=$(grep -v '\(^\|/\)BUILD\.bazel$' <<<"${tests}" || true)
+  if [[ -z ${no_build} || ${no_build} == "${tests}" ]]; then
+    judge_split "${tests}" || refuse "${untested}"
+  elif judge_split "${tests}" >"${scratch}/first_try"; then
+    cat "${scratch}/first_try"
+  else
+    echo "history gate: BEFORE: note: not accepted with its BUILD files;" \
+      "judged again without them"
+    sed -e 's/^test-first: REJECTED$/test-first: not accepted/' \
+      -e 's/^/  note: /' "${scratch}/first_try"
+    judge_split "${no_build}" || refuse "${untested}"
+  fi
+  # The targets BEFORE ran: AFTER has each pass at TIP.
+  before_ran=$(sed -n 's/^ran: //p' "${scratch}/split.out" | tail -n1)
+  echo "history gate: BEFORE: ACCEPTED ${base:0:12}..${tip:0:12}"
+}
+
+# Known limits of `Local-tests-deferred:`: any commit that touches test/qemu
+# or third_party/linux and nothing under dcfs/ can carry it, so its honesty
+# rests on the reason being read in history; and a range whose own tests are
+# all tagged gets no verdict (Bazel exits 4 when the filter drops them all).
+
+# `Local-tests-deferred: REASON` covers only work that moves tests off this
+# machine. It is refused unless the reason names no-remote-exec or a need as a
+# whole word, the commit changes nothing under dcfs/, and, if it changes code
+# or tests ($4 not empty), it changes a path under test/qemu or
+# third_party/linux. A docs- or rows-only commit needs only the trailer with
+# such a reason. $1 commit, $2 reason, $3 files, $4 its code and test files.
+deferred_commit() {
+  local commit=$1 reason=$2 changed=$3 short=${1:0:12} dcfs word_re
+  dcfs=$(grep -m1 '^dcfs/' <<<"${changed}" || true)
+  [[ -z ${dcfs} ]] \
+    || refuse "${short}: ${DEFERRED}: covers only work that moves tests off" \
+      "this machine, and this commit changes ${dcfs}"
+  word_re="(^|[^A-Za-z0-9_-])(${DEFERRED_NEEDS})([^A-Za-z0-9_-]|$)"
+  [[ ${reason} =~ ${word_re} ]] \
+    || refuse "${short}: the reason of ${DEFERRED}: must name no-remote-exec" \
+      "or a need (${DEFERRED_NEEDS//|/, }): '${reason}'"
+  [[ -z ${4} ]] || grep -Eq '^(test/qemu/|third_party/linux/)' \
+    <<<"${changed}" \
+    || refuse "${short}: ${DEFERRED}: needs a change under test/qemu or" \
+      "third_party/linux"
+}
+
+# The test roots of the tree checked out, as Bazel targets.
+read_roots() {
+  mapfile -t roots < <(sed -n "${roots_sed}" tools/test_roots.bzl 2>/dev/null)
+  ((${#roots[@]} > 0)) \
+    || die "${tip:0:12} has no test roots (tools/test_roots.bzl)"
+  [[ -f ${scratch}/agents/bazel_gate.py ]] \
+    || die "${base} has no Bazel gate to run the tests with"
+}
+
+# A deferred range leaves the tests tagged no-remote-exec out of both runs and
+# lists them, with the command that runs them after it lands. $1 reasons.
+defer_range() {
+  local tagged="${scratch}/tagged.out" flags
+  git checkout -q --detach "${tip}" || die "cannot check out ${tip}"
+  read_roots
+  python3 -I "${scratch}/agents/bazel_gate.py" bazel query --output=label \
+    "attr(tags, 'no-remote-exec', tests(set(${roots[*]})))" >"${tagged}" \
+    || refuse "${DEFERRED}: the tests tagged no-remote-exec cannot" \
+      "be read at the commit, so none is left out"
+  flags=${judge_base[0]:---bazel_flag=}
+  judge_base=("${flags}${judge_base[0]:+,}--test_tag_filters=-no-remote-exec")
+  filter_flags=(--test_tag_filters=-no-remote-exec)
+  echo "history gate: ${DEFERRED}: $1"
+  echo "  not run for this range (tagged no-remote-exec); run those this" \
+    "change can affect on main after landing, a red one is fixed first:"
+  sed 's/^/    /' "${tagged}"
+  echo "    python3 -I tools/agents/bazel_gate.py bazel test" \
+    "${tree_flags[*]} $(paste -sd' ' "${tagged}")"
 }
 
 if ((${#commits[@]} > 0)); then
@@ -365,80 +466,28 @@ if ((${#commits[@]} > 0)); then
     || refuse "weakens_tool refused ${base}..${tip}"
 fi
 
-# Test first over a commit's own tests: split from its code, the tests must fail
-# on its parent's code and pass on the commit's (COMMIT, its TESTS).
-judge_own() {
-  local commit=$1 tests=$2 short=${1:0:12} untested no_build
-  untested="${short}: its tests do not fail before its change and pass after"
-  # A BUILD file that changes a library beside the test refuses the split;
-  # without the BUILD files, the tests of existing targets may still show
-  # the red. Then the first try's verdict is not the commit's: it is printed
-  # as a note, so that a commit that passes prints no REJECTED.
-  no_build=$(grep -v '\(^\|/\)BUILD\.bazel$' <<<"${tests}" || true)
-  if [[ -z ${no_build} || ${no_build} == "${tests}" ]]; then
-    judge_split "${commit}" "${tests}" || refuse "${untested}"
-  elif judge_split "${commit}" "${tests}" >"${scratch}/first_try"; then
-    cat "${scratch}/first_try"
-  else
-    echo "test first: ${short}: note: not accepted with its BUILD files;" \
-      "judged again without them"
-    sed -e 's/^test-first: REJECTED$/test-first: not accepted/' \
-      -e 's/^/  note: /' "${scratch}/first_try"
-    judge_split "${commit}" "${no_build}" || refuse "${untested}"
-  fi
-  echo "test first: ${short}: ACCEPTED"
-}
-
-# Known limits of `Local-tests-deferred:`: any commit that touches test/qemu
-# or third_party/linux and nothing under dcfs/ can carry it, so its honesty
-# rests on the reason being read in history; and a commit whose own tests are
-# all tagged gets no verdict (Bazel exits 4 when the filter drops them all).
-
-# `Local-tests-deferred: REASON` covers only work that moves tests off this
-# machine. It is refused unless the reason names no-remote-exec or a need as a
-# whole word, the commit changes nothing under dcfs/, and it changes a path
-# under test/qemu or third_party/linux. Its judged runs leave the tagged tests
-# out, and the gate lists every tagged test among the test roots at the commit
-# (a list it cannot read refuses the commit). $1 commit, $2 reason, $3 files.
-deferred_commit() {
-  local commit=$1 reason=$2 changed=$3 short=${1:0:12} dcfs word_re
-  local tagged="${scratch}/tagged.out" flags
-  dcfs=$(grep -m1 '^dcfs/' <<<"${changed}" || true)
-  [[ -z ${dcfs} ]] \
-    || refuse "${short}: ${DEFERRED}: covers only work that moves tests off" \
-      "this machine, and this commit changes ${dcfs}"
-  word_re="(^|[^A-Za-z0-9_-])(${DEFERRED_NEEDS})([^A-Za-z0-9_-]|$)"
-  [[ ${reason} =~ ${word_re} ]] \
-    || refuse "${short}: the reason of ${DEFERRED}: must name no-remote-exec" \
-      "or a need (${DEFERRED_NEEDS//|/, }): '${reason}'"
-  grep -Eq '^(test/qemu/|third_party/linux/)' <<<"${changed}" \
-    || refuse "${short}: ${DEFERRED}: needs a change under test/qemu or" \
-      "third_party/linux"
-  [[ -f ${scratch}/agents/bazel_gate.py ]] && ((${#roots[@]} > 0)) \
-    || refuse "${short}: ${DEFERRED}: ${base} has no Bazel gate or test roots" \
-      "to read the tag no-remote-exec with"
-  git checkout -q --detach "${commit}" || die "cannot check out ${commit}"
-  python3 -I "${scratch}/agents/bazel_gate.py" bazel query --output=label \
-    "attr(tags, 'no-remote-exec', tests(set(${roots[*]})))" >"${tagged}" \
-    || refuse "${short}: ${DEFERRED}: the tests tagged no-remote-exec cannot" \
-      "be read at the commit, so none is left out"
-  flags=${judge_base[0]:---bazel_flag=}
-  judge=("${flags}${judge_base[0]:+,}--test_tag_filters=-no-remote-exec")
-  echo "test first: ${short}: ${DEFERRED}: ${reason}"
-  echo "  not run for this commit (tagged no-remote-exec); run those this" \
-    "change can affect on main after landing, a red one is fixed first:"
-  sed 's/^/    /' "${tagged}"
-  echo "    python3 -I tools/agents/bazel_gate.py bazel test" \
-    "${tree_flags[*]} $(paste -sd' ' "${tagged}")"
-}
-
-previous_tests_only=""
+# What each commit says, and what the range's tests are (russ, 2026-12-12: "I
+# want to change how the gate works. A full stack should be tests-first, not
+# each commit"): the tests of every commit, those a `Fixes-test:` trailer
+# names, whether a code commit lacks `No-behaviour-change:`, and whether every
+# commit carries `Local-tests-deferred:`. The tests come from the commits
+# that are not waived code commits.
+range_tests=""
+fixes_all=""
+unwaived=""
+all_commits=0
+deferred_commits=0
+deferred_reasons=""
 for commit in "${commits[@]}"; do
   short=${commit:0:12}
-  non_test=$(run_tool test_first_tool --non_test_files --first="${commit}")
+  status=0
+  non_test=$(run_tool test_first_tool --non_test_files --first="${commit}") \
+    || status=$?
+  ((status != 1)) \
+    || refuse "${short}: test_first_tool would not list its files (see above)"
+  ((status == 0)) || exit "${status}"
   changed=$(git -c core.quotePath=false diff-tree --no-commit-id \
-    --name-only -r --no-renames \
-    "${commit}")
+    --name-only -r --no-renames "${commit}")
   tests=$(comm -23 <(sort <<<"${changed}") <(sort <<<"${non_test}") \
     | sed '/^$/d')
   behaviour=$(grep -Ev "${DOCS_RE}" <<<"${non_test}" || true)
@@ -449,98 +498,178 @@ for commit in "${commits[@]}"; do
   deferred=$(git log -1 \
     --format="%(trailers:key=${DEFERRED},valueonly,unfold)" "${commit}" \
     | sed '/^$/d')
-  judge=("${judge_base[@]}")
-  [[ -z ${deferred} ]] \
-    || deferred_commit "${commit}" "${deferred}" "${changed}"
-  pair_first=${previous_tests_only}
-  previous_tests_only=""
-  if [[ -z ${behaviour} ]]; then
-    [[ -n ${tests} ]] && previous_tests_only=${commit}
-    echo "test first: ${short}: tests and docs only"
-  elif [[ -n ${waived} && -n ${fixes} ]]; then
+  all_commits=$((all_commits + 1))
+  if [[ -n ${deferred} ]]; then
+    deferred_commits=$((deferred_commits + 1))
+    deferred_reasons+="${deferred_reasons:+; }${deferred}"
+    # Evidence (a row, a capture, a ratchet list) is no test: tests holds it
+    # too, since the tool lists it as neither a test nor code.
+    deferred_commit "${commit}" "${deferred}" "${changed}" "${behaviour}$(
+      grep -Ev "${EVIDENCE_RE}" <<<"${tests}" || true)"
+  fi
+  # A commit that says it changes no behaviour is no source of the range's
+  # tests: its test update, failing on BASE because of what it renames, would
+  # stand in for the test an untested behaviour commit lacks.
+  [[ -n ${behaviour} && -n ${waived} ]] || range_tests+="${tests}"$'\n'
+  [[ -z ${fixes} ]] || fixes_all+="${fixes_all:+,}${fixes}"
+  [[ -n ${behaviour} ]] || continue
+  if [[ -n ${waived} && -n ${fixes} ]]; then
     refuse "${short}: carries both a ${WAIVER}: and a ${FIXES}: trailer; a" \
       "commit that changes no behaviour fixes no failing test"
-  elif [[ -n ${waived} ]]; then
-    # It changes no behaviour, so no test has to fail first: no stage runs at
-    # its parent and no fallback; its tests run once, at the commit.
-    parent=$(git rev-parse "${commit}^")
-    graph_at "${commit}"
-    last_graph=("${graph[@]/#--test_/--last_test_}")
-    # Only a deleted file's readers come from the parent's graph (they are the
-    # tests that still exist at the commit and read it before): with no
-    # deletion the commit's own graph serves for both, and the parent's is not
-    # queried. A renamed file is a deleted one: --no-renames, as test_first_tool
-    # reads the diff.
-    if [[ -n $(git diff --no-renames --diff-filter=D --name-only "${parent}" \
-      "${commit}") ]]; then
-      graph_at "${parent}"
-    fi
-    run_tool test_first_tool "${judge[@]}" "${graph[@]}" "${last_graph[@]}" \
-      --first="${parent}" --last="${commit}" --green_only \
-      || refuse "${short}: its ${WAIVER}: trailer says it changes no" \
-        "behaviour, but the tests that read it fail"
-    echo "test first: ${short}: waived by its ${WAIVER}: trailer, tests pass"
-  elif [[ -n ${fixes} ]]; then
-    # Both are judged when it has tests of its own too: they fail at its
-    # parent as any commit's do, and so do the tests it names, which a commit
-    # cannot edit to pass (test_first_tool refuses a name whose sources it
-    # changes).
-    [[ -z ${tests} ]] || judge_own "${commit}" "${tests}"
-    # Its red stage is the tests it names, which exist and fail at its parent;
-    # its green stage the readers and dependents at the commit, as a waived
-    # commit's. The parent's graph finds the named tests.
-    graphs_at "${commit}" "$(git rev-parse "${commit}^")"
-    run_tool test_first_tool "${judge[@]}" "${graph[@]}" "${last_graph[@]}" \
-      --first="$(git rev-parse "${commit}^")" --last="${commit}" \
-      --green_only --fixes_test="${fixes}" \
-      || refuse "${short}: a test its ${FIXES}: trailer names does not fail" \
-        "before it, or a test that reads it fails after"
-    echo "test first: ${short}: ACCEPTED by its ${FIXES}: trailer"
-  elif [[ -n ${tests} ]]; then
-    judge_own "${commit}" "${tests}"
-  elif [[ -n ${pair_first} ]]; then
-    graphs_at "${commit}" "$(git rev-parse "${pair_first}^")"
-    run_tool test_first_tool "${judge[@]}" "${graph[@]}" "${last_graph[@]}" \
-      --first="${pair_first}" \
-      --last="${commit}" \
-      || refuse "${short}: the tests of ${pair_first:0:12} before it do not" \
-        "fail before it and pass after"
-    echo "test first: ${short}: ACCEPTED with ${pair_first:0:12}"
-  else
-    files=$(paste -sd' ' <<<"${behaviour}")
-    refuse "${short}: changes behaviour (${files}) with no test of its own:" \
-      "add a test, a ${WAIVER} trailer, or name the failing test with" \
-      "${FIXES}:"
+  fi
+  if [[ -z ${waived} && -z ${unwaived} ]]; then
+    unwaived="${short}: changes behaviour ($(paste -sd' ' <<<"${behaviour}"))"
   fi
 done
+# The tests the range leaves in the tree, as TIP has them (one it deletes is
+# absent): a test a commit adds and a later one removes is no test of the
+# range.
+fixes_all=$(tr ',' '\n' <<<"${fixes_all}" | sed '/^$/d' | sort -u | paste -sd,)
+range_tests=$(comm -12 <(sed '/^$/d' <<<"${range_tests}" | sort -u) \
+  <(git -c core.quotePath=false diff --name-only --no-renames "${base}" \
+    "${tip}" | sort))
+if ((all_commits > 0 && all_commits == deferred_commits)); then
+  defer_range "${deferred_reasons}"
+fi
+judge=("${judge_base[@]}")
+before_ran=""
 
-# The tree-wide checks at TIP, in one Bazel run through BASE's Bazel gate.
-# Bazel exits 3 when the build passed and a test failed
-# (https://bazel.build/run/scripts#exit-codes), and names each failed test in
-# its summary, `//x:y   FAILED in 1.2s`; any other failure is no verdict.
+# BEFORE: unless every code commit says it changes no behaviour, the tests the
+# range adds or changes (and those Fixes-test: names), as TIP has them, run on
+# BASE's code, and they must fail there. The order of the commits does not
+# matter, and none need build or pass alone.
+if [[ -n ${unwaived} ]]; then
+  if [[ -z ${range_tests} && -z ${fixes_all} ]]; then
+    refuse "${unwaived} with no test of its own: add a test, a ${WAIVER}" \
+      "trailer, or name the failing test with ${FIXES}:"
+  fi
+  judge_before "${range_tests}"
+else
+  echo "history gate: BEFORE: not run (no code commit lacks a ${WAIVER}:" \
+    "trailer)"
+fi
+
+# AFTER: at TIP, every test of the tree's test roots passes, and so does each
+# test BEFORE ran (a root leaves out the manual tests and skips incompatible
+# ones, so they are named); a result Bazel serves from its cache is a pass
+# (russ, 2026-12-12: "Also, cached passes count"), except a test a Fixes-test:
+# names, which runs uncached (gate design: "Fixes-test targets run uncached in
+# AFTER"). Bazel exits 3 when a test failed and names it in its summary, `//x:y
+# FAILED in 1.2s`; any other failure is no verdict. Every run keeps going, so
+# one attempt caches every pass and names every failure. A summary line this
+# cannot read can only refuse, never pass.
 git checkout -q --detach "${tip}" || die "cannot check out ${tip}"
 # A judged run's leftovers would be read in place of TIP's tree.
 [[ -z $(git status --porcelain) ]] \
   || die "the checkout ${wt} is not clean at ${tip:0:12}"
-[[ -f ${scratch}/agents/bazel_gate.py ]] \
-  || die "${base} has no Bazel gate to run the tree-wide checks with"
-status=0
-python3 -I "${scratch}/agents/bazel_gate.py" bazel test "${tree_flags[@]}" \
-  "${TREE_CHECKS[@]}" \
-  2>&1 | tee "${scratch}/tree.out" >&2 || status=${PIPESTATUS[0]}
-case ${status} in
-  0) ;;
-  3)
-    mapfile -t failed < <(sed -En \
-      's#^(//[^ ]+) +(FAILED|TIMEOUT)( .*)?$#\1#p' "${scratch}/tree.out")
-    ((${#failed[@]} > 0)) || failed=("a test under //tools")
-    refuse "${failed[0]} fails at ${tip:0:12}"
-    ;;
-  *)
-    no_key "${scratch}/tree.out"
-    die "//tools/... gave no verdict at ${tip:0:12} (bazel exit ${status})"
-    ;;
-esac
+read_roots
+failures=()
+fail_after() { failures+=("$*"); }
+# Runs `bazel test` of the targets after the flags NAME's, output in NAME.out:
+# FLAGS is `filtered` (a deferred range's tag filter), `plain`, or `fresh`
+# (filtered, and never served from the cache). With `named`, a target that is
+# no target at TIP or is incompatible there is a refusal with its reason (Bazel
+# exits 1 on it), not no verdict.
+after_run() {
+  local name=$1 flags=$2 named=$3 status=0 target
+  shift 3
+  local use=("${tree_flags[@]}")
+  [[ ${flags} == plain ]] || use+=("${filter_flags[@]}")
+  [[ ${flags} != fresh ]] || use+=(--nocache_test_results)
+  (python3 -I "${scratch}/agents/bazel_gate.py" bazel test --keep_going \
+    --test_summary=short "${use[@]}" -- "$@" \
+    2>&1 | tee "${scratch}/${name}.out" >&2
+    exit "${PIPESTATUS[0]}") &
+  running=$!
+  wait "${running}" || status=$?
+  running=""
+  case ${status} in
+    0) ;;
+    3)
+      mapfile -t failed < <(sed -En \
+        's#^(//[^ ]+) +(FAILED|TIMEOUT)( .*)?$#\1#p' "${scratch}/${name}.out")
+      ((${#failed[@]} > 0)) || failed=("a test of the tree")
+      failures+=("AFTER: ${failed[0]} fails at ${tip:0:12}")
+      ;;
+    1)
+      no_key "${scratch}/${name}.out"
+      local found=""
+      if [[ ${named} == named ]]; then
+        for target in "$@"; do
+          if grep -F "Skipping '${target}'" "${scratch}/${name}.out" \
+            | grep -q "no such"; then
+            fail_after "AFTER: ${target}, a test BEFORE ran, is no target at" \
+              "${tip:0:12} (removed or renamed by the range)"
+            found=1
+          elif grep -qF "Target ${target} is incompatible" \
+            "${scratch}/${name}.out"; then
+            fail_after "AFTER: ${target}, a test BEFORE ran, is incompatible" \
+              "with the configuration at ${tip:0:12}: run it under its own" \
+              "config"
+            found=1
+          fi
+        done
+      fi
+      [[ -n ${found} ]] \
+        || die "the tests gave no verdict at ${tip:0:12} (bazel exit 1)"
+      ;;
+    *)
+      no_key "${scratch}/${name}.out"
+      die "the tests gave no verdict at ${tip:0:12} (bazel exit ${status})"
+      ;;
+  esac
+}
+# Whether NAME.out reports TARGET passed, run or served from the cache.
+reported_passed() {
+  awk -v t="$2" '$1 == t && $2 == "PASSED" { ok = 1 }
+    $1 == t && $2 == "(cached)" && $3 == "PASSED" { ok = 1 }
+    END { exit !ok }' "${scratch}/$1.out"
+}
+if [[ -n ${before_ran} ]]; then
+  own=()
+  fixed=()
+  for target in ${before_ran}; do
+    # A deferred range leaves the tagged tests out of both runs.
+    if ((${#filter_flags[@]} > 0)) && grep -qxF "${target}" \
+      "${scratch}/tagged.out"; then
+      continue
+    fi
+    if [[ ,${fixes_all}, == *",${target},"* ]]; then
+      fixed+=("${target}")
+    else
+      own+=("${target}")
+    fi
+  done
+  # A test a Fixes-test: names runs at TIP whatever the cache holds: an earlier
+  # run of the same tree would otherwise refuse every rerun.
+  ((${#fixed[@]} == 0)) || after_run fixed fresh named "${fixed[@]}"
+  ((${#own[@]} == 0)) || after_run own filtered named "${own[@]}"
+  for target in "${fixed[@]}" "${own[@]}"; do
+    name=own
+    [[ ,${fixes_all}, != *",${target},"* ]] || name=fixed
+    reported_passed "${name}" "${target}" && continue
+    ((${#failures[@]} > 0)) && continue
+    fail_after "AFTER: ${target}, a test BEFORE ran, was not reported" \
+      "PASSED at ${tip:0:12} (skipped, no status, not run or failed)"
+  done
+fi
+after_run roots filtered unnamed "${roots[@]}" \
+  -//tools/embeddings:requirements.test
+after_run checks plain unnamed "${AFTER_EXTRA[@]}"
+if ((${#failures[@]} > 0)); then
+  refuse "${failures[0]}"
+fi
+# Bazel's last line says how many of the tests it ran (`Executed 11 out of
+# 1453 tests: ...`): the rest were served from its cache, or skipped.
+summary=$(grep -E '^Executed [0-9]+ out of [0-9]+ tests?' \
+  "${scratch}/roots.out" | tail -n1 || true)
+if [[ ${summary} =~ ^Executed\ ([0-9]+)\ out\ of\ ([0-9]+) ]]; then
+  echo "history gate: AFTER: PASSED ${BASH_REMATCH[2]} tests," \
+    "${BASH_REMATCH[1]} run, $((BASH_REMATCH[2] - BASH_REMATCH[1])) served" \
+    "from Bazel's cache"
+else
+  echo "history gate: AFTER: PASSED (Bazel gave no count of the tests it ran)"
+fi
 
 if [[ -n ${HISTORY_GATE_TOOLS:-} ]]; then
   echo "history gate: PASSED ${base}..${tip} (HISTORY_GATE_TOOLS: not recorded)"

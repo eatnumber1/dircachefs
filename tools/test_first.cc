@@ -2067,94 +2067,6 @@ std::vector<std::string> OwnTargets(const Changes &changes,
   return targets;
 }
 
-// The graphs of the tests at the first commit (main's, as the tool was given
-// it) and at the last.
-struct Graphs {
-  const TestGraph &first;
-  const TestGraph &last;
-};
-
-// A file the commits after the first change (the code), by its label: one
-// they delete is read at the first commit, the rest at the last.
-struct CodeFile {
-  std::string path;
-  std::string label;  // empty for a file in no package
-  bool deleted = false;
-  bool no_package = false;
-};
-
-// The files of the code; a file in no package has no label (`no_package`).
-absl::StatusOr<std::vector<CodeFile>> FilesOfTheCode(CommandRunner &runner,
-                                                     const Report &report) {
-  ASSIGN_OR_RETURN(
-      std::string text,
-      Capture(runner, {"git", "diff", "--name-status", "--no-renames",
-                       report.first, report.last}));
-  ASSIGN_OR_RETURN(std::vector<Change> changed, ParseChanges(text));
-  std::vector<CodeFile> files;
-  for (const Change &change : changed) {
-    bool deleted = change.status == 'D';
-    absl::StatusOr<std::string> label =
-        LabelOf(runner, deleted ? report.first : report.last, change.path);
-    if (absl::IsInvalidArgument(label.status())) {
-      files.push_back(
-          {.path = change.path, .deleted = deleted, .no_package = true});
-      continue;
-    }
-    if (!label.ok()) return label.status();
-    files.push_back(
-        {.path = change.path, .label = *std::move(label), .deleted = deleted});
-  }
-  return files;
-}
-
-// The labels of the `files` that are deleted, or of those that are not.
-std::vector<std::string> LabelsOf(const std::vector<CodeFile> &files,
-                                  bool deleted) {
-  std::vector<std::string> labels;
-  for (const CodeFile &file : files) {
-    if (file.deleted == deleted && !file.no_package) {
-      labels.push_back(file.label);
-    }
-  }
-  return labels;
-}
-
-// The tests of the code at the last commit: from its graph, which has the
-// tests and dependencies the code adds; for a deleted file, which that graph
-// lacks, its readers at the first commit that the last still has.
-absl::StatusOr<std::vector<std::string>> TestsOfTheCodeAtLast(
-    CommandRunner &runner, const Graphs &graphs, const Report &report) {
-  ASSIGN_OR_RETURN(std::vector<CodeFile> files, FilesOfTheCode(runner, report));
-  std::vector<std::string> tests =
-      graphs.last.TestsReading(LabelsOf(files, false));
-  for (std::string &test : graphs.first.TestsReading(LabelsOf(files, true))) {
-    // A test reads itself: it is still a test at the last commit.
-    if (!graphs.last.TestsReading({test}).empty() &&
-        !absl::c_linear_search(tests, test)) {
-      tests.push_back(std::move(test));
-    }
-  }
-  absl::c_sort(tests);
-  return tests;
-}
-
-// Adds the tests of the code to the targets of the last commit: a change of
-// the code must not break a test that reads it, though the slice's test files
-// are not among that test's inputs. They run there only, once.
-absl::Status AddTestsOfTheCode(CommandRunner &runner, const Graphs &graphs,
-                               Report &report) {
-  ASSIGN_OR_RETURN(std::vector<std::string> code,
-                   TestsOfTheCodeAtLast(runner, graphs, report));
-  for (std::string &test : code) {
-    if (!absl::c_linear_search(report.targets, test)) {
-      report.targets.push_back(std::move(test));
-    }
-  }
-  absl::c_sort(report.targets);
-  return absl::OkStatus();
-}
-
 // The targets the red stage runs: the slice's own, and the tests a touched
 // macro statement generates (a failure of one is credited, though none is
 // required to fail, AddedOrGeneratedBySlice); with neither (a data file or a
@@ -2174,172 +2086,6 @@ std::vector<std::string> RedTargets(const TestGraph &graph,
   }
   if (red.empty()) red = graph.TestsListing(changes.labels);
   return red;
-}
-
-// Runs the tests at both commits of the slice, detached from the branch; the
-// report is filled in as far as it got. The first runs the slice's own tests;
-// the last runs every test that reads a file of the slice, test or code. A
-// slice refused at the first commit is not tested at the last.
-absl::Status RunStages(CommandRunner &runner, const Graphs &graphs,
-                       const Options &options, const Changes &changes,
-                       Report &report) {
-  const TestGraph &graph = graphs.first;
-  RETURN_IF_ERROR(Detach(runner, report.first));
-  ASSIGN_OR_RETURN(
-      BuildChanges build,
-      BuildFileViolations(runner, graph, options, report.first,
-                          changes.build_packages, changes.source_labels,
-                          !changes.starlark_files.empty()));
-  report.reasons = std::move(build.reasons);
-  if (!report.reasons.empty()) return absl::OkStatus();
-  ASSIGN_OR_RETURN(Owners owners, FindOwners(runner, graph, changes, build));
-  report.targets = owners.all;
-  if (report.targets.empty()) {
-    report.reasons.emplace_back(
-        "no test target owns the test files of the first commit");
-    return absl::OkStatus();
-  }
-  std::vector<std::string> own = OwnTargets(changes, owners, build);
-  // The cases an own target ran are read from its test.xml: the old ones go.
-  std::string testlogs_why = "the slice changes a Starlark test file";
-  std::optional<std::string> testlogs =
-      changes.starlark_files.empty()
-          ? ClearTestXml(runner, options, own, testlogs_why)
-          : std::nullopt;
-  std::vector<std::string> red = RedTargets(graph, changes, owners, build, own);
-  if (red.empty()) {
-    report.reasons.emplace_back(
-        "no test target holds a case or a test the first commit adds or "
-        "changes, and no test lists a file it changes itself (a macro, a "
-        "helper or a file its tests reach only through others): add a test, "
-        "a No-behaviour-change trailer, or name the failing test with "
-        "Fixes-test:");
-    return absl::OkStatus();
-  }
-  ASSIGN_OR_RETURN(report.at_first, Test(runner, report.first, options, red));
-  if (report.at_first.outcome == Outcome::kBuildFailed) {
-    ASSIGN_OR_RETURN(build.toplevel,
-                     Capture(runner, {"git", "rev-parse", "--show-toplevel"}));
-  }
-  if (DropSkippedOwners(changes, build, owners, report)) {
-    return absl::OkStatus();
-  }
-  JudgeFirst(
-      changes, owners, build,
-      GatherCases(runner, testlogs, testlogs_why, changes, owners, report),
-      report);
-  if (report.at_first.errors.size() > kErrorsQuoted) {
-    report.at_first.errors.resize(kErrorsQuoted);
-  }
-  if (!report.reasons.empty()) return absl::OkStatus();
-  RETURN_IF_ERROR(AddTestsOfTheCode(runner, graphs, report));
-  RETURN_IF_ERROR(Detach(runner, report.last));
-  ASSIGN_OR_RETURN(report.at_last,
-                   Test(runner, report.last, options, report.targets));
-  if (report.at_last.outcome != Outcome::kPassed) {
-    report.reasons.emplace_back(
-        "the tests still fail at the last commit (they must pass there)");
-  }
-  // A skip never counts as a pass for a test that ran at the first commit: it
-  // may have turned incompatible inside the slice. One that first runs here (a
-  // reader that is not the slice's own, or a test of the code) is dropped, as
-  // a skip at the first commit drops it (DropSkippedOwners).
-  for (const std::string &target : report.at_last.skipped) {
-    if (!absl::c_linear_search(red, target)) continue;
-    report.reasons.push_back(absl::StrCat(
-        target,
-        " was skipped as incompatible with the configuration at the last "
-        "commit, so it was not shown to pass there (run it under its "
-        "config)"));
-  }
-  return absl::OkStatus();
-}
-
-// The files every target of the build may read, in the root: a change of one
-// can change any test.
-constexpr std::array<std::string_view, 4> kGlobalBuildInputs = {
-    "MODULE.bazel", "MODULE.bazel.lock", ".bazelrc", ".bazelversion"};
-
-// Every test of the repository: Bazel's `//...` leaves out the tests tagged
-// manual, and the one test the history gate's tree checks leave out too, the
-// PyPI lock check (tools/history_gate.sh, TREE_CHECKS), which moves with PyPI.
-// `--` first, so that the exclusion is no flag.
-std::vector<std::string> EveryTest() {
-  return {"--", "//...", "-//tools/embeddings:requirements.test"};
-}
-
-// Whether `file` is one every test may read: one in the root that configures
-// the build, or one in no Bazel package.
-bool IsGlobalInput(const CodeFile &file) {
-  return file.no_package ||
-         absl::c_linear_search(kGlobalBuildInputs, file.path);
-}
-
-// Whether the commit changes a file that every test may read.
-bool ChangesAGlobalInput(const std::vector<CodeFile> &files) {
-  return absl::c_any_of(files, IsGlobalInput);
-}
-
-// Whether a global input is all the commit changes (a .bzl file no BUILD file
-// loads is one too, `unloaded_starlark`: only MODULE.bazel can use it; one a
-// BUILD file loads is not, its loaders' tests are known). Then any test is
-// affected, and a named test need read nothing in particular.
-bool ChangesOnlyGlobalInputs(const std::vector<CodeFile> &files,
-                             bool unloaded_starlark) {
-  return absl::c_all_of(files, [&](const CodeFile &file) {
-    return IsGlobalInput(file) ||
-           (unloaded_starlark && file.path.ends_with(".bzl"));
-  });
-}
-
-// The packages whose tests the commit's build files can change, or that every
-// test may be affected: those of the BUILD files it changes; for a BUILD file
-// it deletes, the nearest package above, which now holds its files (none above:
-// they are in no package); and those that load a .bzl file it changes, directly
-// or through other .bzl files (found at the commit checked out), a .bzl file
-// that no BUILD file loads being one only MODULE.bazel can use.
-struct ChangedPackages {
-  std::vector<std::string> packages;
-  bool every_test = false;
-};
-
-// Records the package that now holds the files of the BUILD file `path` the
-// commit deletes.
-absl::Status AddPackageAbove(CommandRunner &runner, const std::string &last,
-                             const std::string &path,
-                             ChangedPackages &changed) {
-  absl::StatusOr<std::string> above = LabelOf(runner, last, path);
-  if (absl::IsInvalidArgument(above.status())) {
-    changed.every_test = true;
-    return absl::OkStatus();
-  }
-  if (!above.ok()) return above.status();
-  changed.packages.push_back(above->substr(2, above->find(':') - 2));
-  return absl::OkStatus();
-}
-
-absl::StatusOr<ChangedPackages> FindChangedPackages(
-    CommandRunner &runner, const std::string &last,
-    const std::vector<CodeFile> &files) {
-  ChangedPackages changed;
-  std::vector<std::string> starlark;
-  for (const CodeFile &file : files) {
-    if (file.deleted && IsBuildFile(file.path)) {
-      RETURN_IF_ERROR(AddPackageAbove(runner, last, file.path, changed));
-    }
-    if (file.deleted) continue;
-    if (IsBuildFile(file.path)) {
-      changed.packages.push_back(PackageOfBuildFile(file.path));
-    }
-    if (file.path.ends_with(".bzl")) starlark.push_back(file.path);
-  }
-  if (starlark.empty()) return changed;
-  ASSIGN_OR_RETURN(std::vector<std::string> loading,
-                   LoadingPackages(runner, starlark));
-  if (loading.empty()) changed.every_test = true;
-  changed.packages.insert(changed.packages.end(), loading.begin(),
-                          loading.end());
-  return changed;
 }
 
 // Adds each of `more` to `targets` that is not among them, and sorts.
@@ -2367,43 +2113,26 @@ void RefuseNamesOfNoTest(const TestGraph &graph, const Options &options,
   }
 }
 
-// A named test is refused before any run when the commit is no cause of its
-// failure: it is the commit's own test (its sources, or a data or golden file
-// it lists, change in the commit, which could edit it to pass: its own cases
-// must fail at the parent, as any commit's, and need no name), or it is not
-// among `affected`, the tests that read what the commit changes
-// (`any_test_affected`: the commit changes nothing but files every test reads).
-void RefuseNamesTheCommitDoesNotFix(const TestGraph &last,
-                                    const Options &options,
-                                    const Changes &changes,
-                                    const std::vector<std::string> &affected,
-                                    bool any_test_affected, Report &report) {
-  // Its sources, or any data or golden file it lists, change in the commit.
-  std::vector<std::string> own = last.TestsWithSource(changes.source_labels);
-  AddTargets(own, last.TestsListing(changes.labels));
+// A named test is refused before any run when it is the slice's own test: its
+// sources, or a data or golden file it lists, change in the slice, which could
+// edit it to pass (its own cases must fail first, as any slice's, and need no
+// name).
+void RefuseNamesOfOwnTests(const TestGraph &graph, const Options &options,
+                           const Changes &changes, Report &report) {
+  std::vector<std::string> own = graph.TestsWithSource(changes.source_labels);
+  AddTargets(own, graph.TestsListing(changes.labels));
   for (const std::string &name : options.fixes_test) {
-    if (absl::c_linear_search(own, name)) {
-      report.reasons.push_back(absl::StrCat(
-          name,
-          " names a test whose own sources the commit changes: it is the "
-          "commit's own test; it needs no Fixes-test"));
-    } else if (!any_test_affected && !absl::c_linear_search(affected, name)) {
-      report.reasons.push_back(absl::StrCat(
-          name,
-          " reads none of the files the commit changes, so the change cannot "
-          "be what fixes it (Fixes-test: names a test the change affects)"));
-    }
+    if (!absl::c_linear_search(own, name)) continue;
+    report.reasons.push_back(absl::StrCat(
+        name,
+        " names a test whose own sources the slice changes: it is the "
+        "slice's own test; it needs no Fixes-test"));
   }
 }
 
-// The red stage of a `Fixes-test:` commit (Options::fixes_test), the only one a
-// green-only commit may have: the named tests run alone at the first commit,
-// and each must fail there. Leaves the reasons in `report`.
-absl::Status RunFixesRed(CommandRunner &runner, const Options &options,
-                         Report &report) {
-  RETURN_IF_ERROR(Detach(runner, report.first));
-  ASSIGN_OR_RETURN(report.at_first,
-                   Test(runner, report.first, options, options.fixes_test));
+// A reason for each test a `Fixes-test:` trailer names that did not fail at the
+// first commit.
+void RequireNamesFailed(const Options &options, Report &report) {
   for (const std::string &name : options.fixes_test) {
     if (absl::c_linear_search(report.at_first.failed, name)) continue;
     bool passed = absl::c_linear_search(report.at_first.passed, name);
@@ -2415,79 +2144,88 @@ absl::Status RunFixesRed(CommandRunner &runner, const Options &options,
                : "; it timed out, failed to build, had no status or was not "
                  "run)"));
   }
+}
+
+// The one stage of a slice that changes no test file (Options::fixes_test
+// names the tests): they run alone at the first commit, and each must fail
+// there. Leaves the reasons in `report`.
+absl::Status RunFixesOnly(CommandRunner &runner, const TestGraph &graph,
+                          const Options &options, Report &report) {
+  RefuseNamesOfNoTest(graph, options, report);
+  if (!report.reasons.empty()) return absl::OkStatus();
+  RETURN_IF_ERROR(Detach(runner, report.first));
+  report.ran = options.fixes_test;
+  ASSIGN_OR_RETURN(report.at_first,
+                   Test(runner, report.first, options, options.fixes_test));
+  RequireNamesFailed(options, report);
   return absl::OkStatus();
 }
 
-// What the green stage runs: `targets`, or every test; each named test too, so
-// that a manual test `//...` leaves out, or a skipped one, is not credited
-// without a pass.
-std::vector<std::string> GreenRun(const Options &options,
-                                  std::vector<std::string> targets,
-                                  bool every_test) {
-  if (every_test) targets = EveryTest();
-  for (const std::string &name : options.fixes_test) {
-    if (!absl::c_linear_search(targets, name)) targets.push_back(name);
-  }
-  return targets;
-}
-
-// A named test must pass at the last commit: a skip or a missing verdict is
-// no pass.
-void RequireNamesPassed(const Options &options, Report &report) {
-  for (const std::string &name : options.fixes_test) {
-    if (absl::c_linear_search(report.at_last.passed, name)) continue;
-    report.reasons.push_back(absl::StrCat(
-        name,
-        " did not pass at the last commit (Fixes-test: names it; it must "
-        "pass there, not be skipped, fail or not run)"));
-  }
-}
-
-// The one stage of a commit that changes no behaviour (Options::green_only),
-// run at the last commit: every test that reads a test file it changes, every
-// test that reads the code it changes, the tests of the packages whose BUILD
-// files or macros it changes and those that reach their rules, and, if it
-// changes a file every test may read (a .bzl file no BUILD file loads
-// included), every test, once, through the last commit's graph, which has the
-// tests and dependencies it adds. With `fixes_test` the named tests run alone
-// at the first commit first, and run here too. Nothing else runs at the first
-// commit, and no fallback; no test may fail.
-absl::Status RunGreenStage(CommandRunner &runner, const Graphs &graphs,
-                           const Options &options, const Changes &changes,
-                           Report &report) {
-  RefuseNamesOfNoTest(graphs.first, options, report);
+// Runs the slice's own tests at the first commit, detached from the branch,
+// with the tests Options::fixes_test names; the report is filled in as far as
+// it got. Nothing runs at the last commit: the history gate runs the whole
+// tree there (tools/history_gate.sh, AFTER).
+absl::Status RunStages(CommandRunner &runner, const TestGraph &graph,
+                       const Options &options, const Changes &changes,
+                       Report &report) {
+  RETURN_IF_ERROR(Detach(runner, report.first));
+  ASSIGN_OR_RETURN(
+      BuildChanges build,
+      BuildFileViolations(runner, graph, options, report.first,
+                          changes.build_packages, changes.source_labels,
+                          !changes.starlark_files.empty()));
+  report.reasons = std::move(build.reasons);
   if (!report.reasons.empty()) return absl::OkStatus();
-  RETURN_IF_ERROR(Detach(runner, report.last));
-  ASSIGN_OR_RETURN(Owners owners,
-                   FindOwners(runner, graphs.last, changes, BuildChanges{}));
-  report.targets = std::move(owners.all);
-  RETURN_IF_ERROR(AddTestsOfTheCode(runner, graphs, report));
-  ASSIGN_OR_RETURN(std::vector<CodeFile> files, FilesOfTheCode(runner, report));
-  ASSIGN_OR_RETURN(ChangedPackages changed,
-                   FindChangedPackages(runner, report.last, files));
-  AddTargets(report.targets, graphs.last.TestsOfPackages(changed.packages));
-  AddTargets(report.targets,
-             graphs.last.TestsReachingPackages(changed.packages));
-  bool every_test = changed.every_test || ChangesAGlobalInput(files);
-  RefuseNamesTheCommitDoesNotFix(
-      graphs.last, options, changes, report.targets,
-      every_test && ChangesOnlyGlobalInputs(files, changed.every_test), report);
-  if (!report.reasons.empty()) return absl::OkStatus();
-  if (!options.fixes_test.empty()) {
-    RETURN_IF_ERROR(RunFixesRed(runner, options, report));
-    if (!report.reasons.empty()) return absl::OkStatus();
-    RETURN_IF_ERROR(Detach(runner, report.last));
-  }
-  std::vector<std::string> run = GreenRun(options, report.targets, every_test);
-  if (every_test) report.targets = {"//..."};
-  AddTargets(report.targets, options.fixes_test);
-  if (run.empty()) return absl::OkStatus();
-  ASSIGN_OR_RETURN(report.at_last, Test(runner, report.last, options, run));
-  if (report.at_last.outcome != Outcome::kPassed) {
+  ASSIGN_OR_RETURN(Owners owners, FindOwners(runner, graph, changes, build));
+  report.targets = owners.all;
+  if (report.targets.empty()) {
     report.reasons.emplace_back(
-        "the tests fail at the last commit (they must pass there)");
+        "no test target owns the test files of the first commit");
+    return absl::OkStatus();
   }
-  RequireNamesPassed(options, report);
+  std::vector<std::string> own = OwnTargets(changes, owners, build);
+  // The cases an own target ran are read from its test.xml: the old ones go.
+  std::string testlogs_why = "the slice changes a Starlark test file";
+  std::optional<std::string> testlogs =
+      changes.starlark_files.empty()
+          ? ClearTestXml(runner, options, own, testlogs_why)
+          : std::nullopt;
+  RefuseNamesOfNoTest(graph, options, report);
+  RefuseNamesOfOwnTests(graph, options, changes, report);
+  if (!report.reasons.empty()) return absl::OkStatus();
+  std::vector<std::string> red = RedTargets(graph, changes, owners, build, own);
+  AddTargets(red, options.fixes_test);
+  if (red.empty()) {
+    report.reasons.emplace_back(
+        "no test target holds a case or a test the first commit adds or "
+        "changes, and no test lists a file it changes itself (a macro, a "
+        "helper or a file its tests reach only through others): add a test, "
+        "a No-behaviour-change trailer, or name the failing test with "
+        "Fixes-test:");
+    return absl::OkStatus();
+  }
+  ASSIGN_OR_RETURN(report.at_first, Test(runner, report.first, options, red));
+  if (report.at_first.outcome == Outcome::kBuildFailed) {
+    ASSIGN_OR_RETURN(build.toplevel,
+                     Capture(runner, {"git", "rev-parse", "--show-toplevel"}));
+  }
+  if (DropSkippedOwners(changes, build, owners, report)) {
+    return absl::OkStatus();
+  }
+  // What really ran: a target skipped as incompatible is not named.
+  for (const std::string &target : red) {
+    if (!absl::c_linear_search(report.at_first.skipped, target)) {
+      report.ran.push_back(target);
+    }
+  }
+  JudgeFirst(
+      changes, owners, build,
+      GatherCases(runner, testlogs, testlogs_why, changes, owners, report),
+      report);
+  if (report.at_first.errors.size() > kErrorsQuoted) {
+    report.at_first.errors.resize(kErrorsQuoted);
+  }
+  RequireNamesFailed(options, report);
   return absl::OkStatus();
 }
 
@@ -3123,20 +2861,22 @@ absl::StatusOr<std::vector<std::string>> NonTestFiles(
 
 namespace {
 
-// What the commits of the check touch, or none when `report` carries the
-// reasons the first commit is refused. A green-only commit is classified whole,
-// at the last commit: its test files find the tests that read them, and the
-// code that is no test file is no refusal.
+// What the first commit touches, or none when `report` carries the reasons it
+// is refused. A first commit with no test file is refused unless
+// Options::fixes_test names the tests to run.
 absl::StatusOr<std::optional<Changes>> ClassifyForCheck(CommandRunner &runner,
                                                         const Options &options,
                                                         Report &report) {
-  if (options.green_only) {
-    Report whole = {.first = report.last};
-    return ClassifyFirstCommit(runner, whole);
+  if (!options.fixes_test.empty()) {
+    // A slice that changes nothing runs the named tests alone.
+    ASSIGN_OR_RETURN(std::vector<Change> changed,
+                     ChangedFiles(runner, report.first));
+    if (changed.empty()) return Changes{};
   }
   ASSIGN_OR_RETURN(Changes changes, ClassifyFirstCommit(runner, report));
   if (!report.reasons.empty()) return std::nullopt;
-  if (changes.labels.empty() && changes.starlark_files.empty()) {
+  if (changes.labels.empty() && changes.starlark_files.empty() &&
+      options.fixes_test.empty()) {
     report.reasons.emplace_back(
         "the first commit changes no test file (only build files, deletions "
         "or evidence)");
@@ -3154,11 +2894,6 @@ absl::StatusOr<Report> Check(CommandRunner &runner, const Options &options) {
   if (options.bazel.empty()) {
     return InvalidArgumentErrorBuilder()
            << "no command to run Bazel (Options::bazel is empty)";
-  }
-  if (!options.fixes_test.empty() && !options.green_only) {
-    return InvalidArgumentErrorBuilder()
-           << "Options::fixes_test needs green_only: only a commit judged "
-              "alone has its red stage named";
   }
   ASSIGN_OR_RETURN(std::string dirty,
                    Capture(runner, {"git", "status", "--porcelain"}));
@@ -3188,17 +2923,12 @@ absl::StatusOr<Report> Check(CommandRunner &runner, const Options &options) {
 
   ASSIGN_OR_RETURN(TestGraph graph,
                    TestGraph::Parse(options.test_graph, options.test_list));
-  std::optional<TestGraph> last_graph;
-  if (!options.last_test_graph.empty() || !options.last_test_list.empty()) {
-    ASSIGN_OR_RETURN(last_graph, TestGraph::Parse(options.last_test_graph,
-                                                  options.last_test_list));
-  }
   ASSIGN_OR_RETURN(std::string branch, CurrentBranch(runner));
-  Graphs graphs = {.first = graph, .last = last_graph ? *last_graph : graph};
-  absl::Status ran =
-      options.green_only
-          ? RunGreenStage(runner, graphs, options, *changes, report)
-          : RunStages(runner, graphs, options, *changes, report);
+  bool no_test_files =
+      changes->labels.empty() && changes->starlark_files.empty();
+  absl::Status ran = no_test_files
+                         ? RunFixesOnly(runner, graph, options, report)
+                         : RunStages(runner, graph, options, *changes, report);
   const absl::Status restored =
       Capture(runner, {"git", "checkout", "-q", branch}).status();
   if (!ran.ok()) {
@@ -3218,8 +2948,10 @@ std::string FormatReport(const Report &report) {
     absl::StrAppend(&text, "targets: ", absl::StrJoin(report.targets, ", "),
                     "\n");
   }
+  if (!report.ran.empty()) {
+    absl::StrAppend(&text, "ran: ", absl::StrJoin(report.ran, " "), "\n");
+  }
   AppendStage(text, "first", report.at_first);
-  AppendStage(text, "last", report.at_last);
   for (const std::string &reason : report.reasons) {
     absl::StrAppend(&text, "rejected: ", reason, "\n");
   }
