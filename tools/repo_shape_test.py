@@ -7,9 +7,10 @@ so the target is tagged `external` (never served from the test cache).
 
 argv: anchor=<MODULE.bazel> shipped_sources=<//dcfs:shipped_sources>
 test_graph=<//tools:test_graph>. The second is the manifest of the shipped
-binaries' C and C++ sources, which approved_settings reads (from the
-runfiles, so the test is run from there); the third is the graph of every
-test, which host_tests_kernel_layer and mechanized_labels read.
+binaries' C and C++ sources, which approved_settings and fds_never_paths
+read (from the runfiles, so the test is run from there); the third is the
+graph of every test, which host_tests_kernel_layer and mechanized_labels
+read.
 """
 
 import os
@@ -34,6 +35,12 @@ class RepoShapeTest(unittest.TestCase):
         self.assertTrue(sources)
         self.assertEqual(
             [], repo_shape.approved_settings(ROOT["root"], sources))
+
+    def test_no_unlisted_function_resolves_a_path(self):
+        sources = repo_shape.shipped_sources(ROOT["shipped_sources"])
+        self.assertTrue(sources)
+        self.assertEqual(
+            [], repo_shape.fds_never_paths(ROOT["root"], sources))
 
     def test_no_unlisted_host_test_links_the_kernel_layer(self):
         graph = repo_shape.query_graph(ROOT["test_graph"])

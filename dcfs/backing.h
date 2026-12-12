@@ -866,6 +866,11 @@ class ProcDir {
   // reader may open.
   absl::StatusOr<bool> MapsUidAndGid(pid_t tid, uid_t uid, gid_t gid) const;
 
+  // The descriptor itself, /proc's root (O_PATH), for what the daemon reads
+  // of its own process beneath it: its mount table and its start time
+  // (dcfs/umount_helper.h). Invalid in a default ProcDir.
+  const FileDescriptor &fd() const { return *fd_; }
+
  private:
   ProcDir(std::shared_ptr<const FileDescriptor> fd, dev_t user_namespace_dev,
           ino_t user_namespace_ino);

@@ -2621,6 +2621,11 @@ absl::Status RequireCapFsetid(std::string_view program) {
 
 namespace {
 
+// <tid>/task/<tid>/<leaf>, thread `tid`'s entry `leaf` beneath /proc.
+std::string TaskEntry(pid_t tid, std::string_view leaf) {
+  return absl::StrCat(tid, "/task/", tid, "/", leaf);
+}
+
 // The whole of the file `name` beneath `dir`, read to its end.
 absl::StatusOr<std::string> ReadFileBeneath(const FileDescriptor &dir,
                                             std::string_view name) {
@@ -2711,14 +2716,13 @@ absl::StatusOr<std::string> ProcDir::ReadFile(std::string_view name) const {
 }
 
 absl::StatusOr<ProcCredentials> ProcDir::ReadCredentials(pid_t tid) const {
-  ASSIGN_OR_RETURN(std::string status,
-                   ReadFile(absl::StrCat(tid, "/task/", tid, "/status")));
+  ASSIGN_OR_RETURN(std::string status, ReadFile(TaskEntry(tid, "status")));
   return ParseProcStatus(status);
 }
 
 absl::StatusOr<bool> ProcDir::SharesMyUserNamespace(pid_t tid) const {
   ASSIGN_OR_RETURN(struct stat theirs,
-                   Fstatat(*fd_, absl::StrCat(tid, "/task/", tid, "/ns/user")));
+                   Fstatat(*fd_, TaskEntry(tid, "ns/user")));
   return theirs.st_dev == user_namespace_dev_ &&
          theirs.st_ino == user_namespace_ino_;
 }
@@ -2728,8 +2732,7 @@ absl::StatusOr<bool> ProcDir::MapsUidAndGid(pid_t tid, uid_t uid,
   for (auto [file, id] :
        {std::pair<std::string_view, uint32_t>("uid_map", uid),
         std::pair<std::string_view, uint32_t>("gid_map", gid)}) {
-    ASSIGN_OR_RETURN(std::string map,
-                     ReadFile(absl::StrCat(tid, "/task/", tid, "/", file)));
+    ASSIGN_OR_RETURN(std::string map, ReadFile(TaskEntry(tid, file)));
     ASSIGN_OR_RETURN(bool maps, IdMapMaps(map, id));
     if (!maps) return false;
   }

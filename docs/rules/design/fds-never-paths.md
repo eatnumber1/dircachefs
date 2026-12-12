@@ -1,7 +1,7 @@
 ---
 id: rule-fds-never-paths
 kind: local
-mechanized: none
+mechanized: [repo_shape:fds_never_paths, //test/qemu:fds_never_paths_test]
 audience: [author, correctness]
 strength: rule
 section: fds-never-paths
@@ -21,7 +21,11 @@ the mount covers the path, the path leads back into dcfs.
    opened by path once. The submount check reads SOURCE's path and
    `/proc/self/mountinfo` in the same window; it is a policy decision that
    identity never depends on. `/proc/sys/kernel/random/boot_id` is read
-   once too.
+   once too. procfs's root (`backing::ProcDir`, refused unless it is the
+   daemon's own pid namespace's) and the lock directory `/run/dcfs` are
+   opened then, and the daemon reaches its callers' and its own `/proc`
+   files, its lock file and its links with `*at` calls on them (russ,
+   2026-12-11: "FDs only.").
 2. Backing filesystems are reached through one **mount fd** per device id
    (`MountFds`). It must be a real directory descriptor (`O_RDONLY |
    O_DIRECTORY`), not `O_PATH`: `open_by_handle_at` resolves its mount fd
@@ -45,3 +49,15 @@ the mount covers the path, the path leads back into dcfs.
    descriptor, not from a stored path.
 6. Handles are stored serialized with their device id and are the only
    durable reference to a backing object.
+7. The one exemption, permanent (russ, 2026-12-11: "Let's not use
+   IGNORE_MTAB, and instead permit that as the one path exemption"):
+   libfuse's mtab handling. After mount(2) and as the mount ends,
+   libfuse's `mtab_needs_update` (lib/mount_util.c) lstats `/etc/mtab`;
+   where `/etc/mtab` and `/run/mount/utab` exist it also checks both
+   with access(2), takes the realpath(3) of the mount point's parent
+   (`fuse_mnt_resolve_path`, lib/mount.c) and runs
+   `/bin/mount --no-canonicalize -i -f` to record the mount. This is
+   libfuse's own record of the mount table, not dcfs's code; russ chose
+   to keep it rather than build libfuse with `IGNORE_MTAB`. The guest
+   test exempts exactly these calls and nothing broader
+   (`test/qemu/guest/path_syscalls.h`, `WithoutLibfuseMtab`).

@@ -70,6 +70,7 @@ class StyleMatchersTest(unittest.TestCase):
         self.assertTrue(regex, "char_pointer_string.query has no exit regex")
         for path in ("dcfs/syscalls.cc", "dcfs/syscalls_flock.cc",
                      "dcfs/syscalls_process.cc", "dcfs/sqlite.cc",
+                     "dcfs/sqlite_files_at.cc",
                      "dcfs/fuse_request.cc", "./dcfs/syscalls.cc",
                      "/x/execroot/_main/dcfs/sqlite.cc"):
             self.assertTrue(re.search(regex.group(1), path),
@@ -80,6 +81,7 @@ class StyleMatchersTest(unittest.TestCase):
                      "dcfs/backing_syscalls.h", "dcfs/fuse_ops.cc",
                      "dcfs/syscalls_test.cc", "dcfs/syscalls_process_test.cc",
                      "dcfs/sqlite_test.cc", "dcfs/fuse_request_test.cc",
+                     "dcfs/sqlite_files_at.h", "dcfs/sqlite_files_at_test.cc",
                      "dcfs/main.cc", "bench/syscalls.cc"):
             self.assertFalse(re.search(regex.group(1), path),
                              "the exit regex matches " + path)

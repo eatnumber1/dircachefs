@@ -8,6 +8,9 @@
 //dcfs:syscalls_flock
 //dcfs:syscalls_process
 
+# SQLite's unix VFS's system calls (dcfs/sqlite_files_at.h): SQLite takes and closes the number of each file it opens; numbers go only to SQLite
+//dcfs:sqlite_files_at
+
 # the tests' helpers that need a number (DescriptorNumber, ReleaseDescriptor), and the test of FileDescriptor itself
 //dcfs/testonly:files
 //dcfs:fd_test_bin

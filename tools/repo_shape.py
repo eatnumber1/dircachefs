@@ -158,6 +158,14 @@ Each function takes the root of a source tree and returns a list of problems
   setting still read (docs/rules/design/knobless.md). It needs the
   manifest, so it is not in CHECKS: //tools:repo_shape_test runs it, and
   the command line with --shipped-sources;
+- fds_never_paths: a shipped source calls a wrapper of dcfs/syscalls.h or
+  dcfs/backing_syscalls.h that resolves a path from the current directory
+  or from / (a path-only wrapper, or an *at wrapper passed DirFd::Cwd() or
+  an absolute path) only in a function that
+  tools/repo_shape_fds_never_paths.txt lists with its reason, a list that
+  only shrinks (docs/rules/design/fds-never-paths.md: after startup the
+  daemon holds no path). It needs the manifest too: //tools:repo_shape_test
+  runs it, and the command line with --shipped-sources;
 - host_tests_kernel_layer: a host test (one whose script is not
   run-qemu.sh) does not link //dcfs:syscalls, //dcfs:backing_syscalls or
   libfuse through `deps` or `implementation_deps` unless
@@ -2575,6 +2583,281 @@ def approved_settings(root, sources):
     return problems
 
 
+# ---- fds_never_paths: no path after startup ----
+
+FDS_NEVER_PATHS_LIST = ("tools", "repo_shape_fds_never_paths.txt")
+FDS_NEVER_PATHS_RULE = "docs/rules/design/fds-never-paths.md"
+# The headers whose wrappers are the only way dcfs makes a syscall
+# (//tools:raw_syscalls_test refuses a raw libc call anywhere else), and
+# the files that define those wrappers, which are not read for calls.
+PATH_WRAPPER_HEADERS = (("dcfs/syscalls.h", "syscalls"),
+                        ("dcfs/backing_syscalls.h", "backing"))
+PATH_WRAPPER_DEFINITIONS = frozenset({
+    "dcfs/syscalls.cc", "dcfs/syscalls_process.cc", "dcfs/syscalls_flock.cc",
+    "dcfs/backing_syscalls.cc"})
+# A parameter the kernel resolves as a path: a string parameter of one of
+# these names (path, pathname, from and to of rename, target of mount,
+# linkpath, and the pattern mkdtemp and mkstemp create). A wrapper with a
+# DirFd parameter is an *at call, which resolves from the current
+# directory only when passed DirFd::Cwd() or an absolute path.
+PATH_PARAMETER_RE = re.compile(
+    r"(?:std::string_view|std::string\s*&|const\s+char\s*\*)\s*"
+    r"(?:path|pathname|from|to|target|linkpath|oldpath|newpath|pattern)\b")
+DIRFD_PARAMETER_RE = re.compile(r"\bDirFd\b")
+# What makes an *at call's path absolute or its directory the current one:
+# DirFd::Cwd() (AT_FDCWD), a string literal that starts with "/" (an
+# absl::StrCat of one included) and the /proc/self/fd paths of dcfs/fd.h.
+# An absolute path held in a variable and passed with a real directory is
+# not seen.
+FROM_CWD_OR_ROOT_RE = re.compile(
+    r"\bDirFd::Cwd\s*\(\s*\)|\"/|\bProcFd(?:Info)?Path\s*\(")
+# The owners of a `finding` row: a path call after startup that the rule
+# does not allow and that is listed only until its owner fixes it (russ,
+# 2026-12-11: "Agreed. FDs only.").
+FINDING_OWNERS = frozenset({"owner: Product", "owner: Mechanization"})
+# A namespace whose code calls the backing wrappers unqualified.
+BACKING_NAMESPACE_RE = re.compile(r"\bnamespace\s+(?:dcfs::)?backing\s*\{")
+# A function header's names that are not the function's: `requires(` of a
+# constrained template, attributes and the rest.
+NOT_A_FUNCTION_NAME = frozenset({
+    "requires", "decltype", "alignas", "noexcept", "sizeof", "__attribute__",
+    "if", "for", "while", "switch", "catch", "return"})
+FUNCTION_NAME_RE = re.compile(r"(~?[A-Za-z_][\w:~]*)\s*\(")
+NAMESPACE_HEADER_RE = re.compile(r"\b(?:namespace|extern)\b[^()]*$")
+CLASS_HEADER_RE = re.compile(r"\b(?:class|struct|union)\s+(?:\w+\s+)*?(\w+)"
+                             r"\s*(?:final\s*)?(?::[^{]*)?$")
+
+
+def matching_paren(blank, open_at):
+    """The offset of the `)` that closes the `(` at `open_at`, or -1."""
+    depth = 0
+    for pos in range(open_at, len(blank)):
+        if blank[pos] == "(":
+            depth += 1
+        elif blank[pos] == ")":
+            depth -= 1
+            if depth == 0:
+                return pos
+    return -1
+
+
+def path_wrappers(root):
+    """(path-only syscalls, *at syscalls, path-only backing, *at backing):
+    the names of the wrappers of PATH_WRAPPER_HEADERS that take a path, by
+    their parameters (PATH_PARAMETER_RE). Read from the headers, so a new
+    wrapper that takes a path is checked without a change here."""
+    found = []
+    for header, _ in PATH_WRAPPER_HEADERS:
+        blank = code_only(read(root, *header.split("/")))
+        path_only, at = set(), set()
+        for match in re.finditer(r"\b([A-Za-z_]\w*)\s*\(", blank):
+            close = matching_paren(blank, match.end() - 1)
+            parameters = blank[match.end():close]
+            if close < 0 or not PATH_PARAMETER_RE.search(parameters):
+                continue
+            if DIRFD_PARAMETER_RE.search(parameters):
+                at.add(match.group(1))
+            else:
+                path_only.add(match.group(1))
+        found.append((path_only, at))
+    return (found[0][0], found[0][1], found[1][0], found[1][1])
+
+
+def function_spans(blank):
+    """[(start, end, name)] of the bodies of the functions defined in
+    `blank` (C++ with strings and comments blanked), outermost only: a
+    lambda's or a local class's body is inside its function's. `name` is
+    the qualified name before the header's `(` (`Foo::Bar`), with the class
+    a body is written inside prefixed (`Baz::Qux`); a constructor's
+    member initializers in braces are part of its body. A preprocessor
+    line is no header (`#if FUSE_MAKE_VERSION(3, 12)` before a namespace)."""
+    blank = PREPROCESSOR_RE.sub(blanked, blank)
+    spans = []
+    scopes = []  # the class name, or None, of each brace open around here
+    header_from = 0
+    body = None  # [start, depth, name] of the function being read
+    pending = None  # a constructor whose initializer list goes on
+    for match in re.finditer(r"[{};]", blank):
+        char, at = match.group(0), match.start()
+        if body is not None:
+            body[1] += {"{": 1, "}": -1, ";": 0}[char]
+            if body[1] == 0:
+                spans.append((body[0], at, body[2]))
+                rest = blank[at + 1:].lstrip()
+                pending = body[2] if rest[:1] in (",", "{") else None
+                body = None
+                header_from = at + 1
+            continue
+        if char in ";}":
+            if char == "}" and scopes:
+                scopes.pop()
+            header_from = at + 1
+            pending = None
+            continue
+        header = blank[header_from:at]
+        name = pending
+        if (name is None and "(" in header and
+                not NAMESPACE_HEADER_RE.search(header)):
+            name = next((m.group(1)
+                         for m in FUNCTION_NAME_RE.finditer(header)
+                         if m.group(1) not in NOT_A_FUNCTION_NAME), None)
+            classes = [s for s in scopes if s]
+            if name is not None and "::" not in name and classes:
+                name = "::".join(classes + [name])
+        if name is not None:
+            body = [at, 1, name]
+            pending = None
+            continue
+        cls = CLASS_HEADER_RE.search(header.strip())
+        scopes.append(cls.group(1) if cls else None)
+        header_from = at + 1
+    return spans
+
+
+def path_call_sites(display, text, wrappers):
+    """[(line, function, call)] of the calls in one C++ source of a wrapper
+    that resolves a path from the current directory or from /: a
+    path-only wrapper always, an *at wrapper when FROM_CWD_OR_ROOT_RE
+    matches its arguments. `call` is the call as written (syscalls::open,
+    backing::Openat, or the bare name inside namespace backing); `function`
+    is its function's name (function_spans), or "(file scope)"."""
+    path_only, at, backing_path_only, backing_at = wrappers
+    blank = code_only(text)
+    code = without_comments(text)
+    patterns = [(re.compile(
+        r"(?<![\w.:])(?<!->)(?:(?:::)?dcfs::)?(syscalls|backing)::(\w+)"
+        r"\s*\("), True)]
+    if BACKING_NAMESPACE_RE.search(blank):
+        patterns.append((re.compile(r"(?<![\w.:])(?<!->)()(\w+)\s*\("),
+                         False))
+    spans = None
+    sites = []
+    for pattern, qualified in patterns:
+        for match in pattern.finditer(blank):
+            space, name = match.group(1), match.group(2)
+            if qualified:
+                kinds = ((path_only, at) if space == "syscalls" else
+                         (backing_path_only, backing_at))
+            else:
+                kinds = (backing_path_only, backing_at)
+            if name not in kinds[0] | kinds[1]:
+                continue
+            if spans is None:
+                spans = function_spans(blank)
+            inside = [s for s in spans if s[0] < match.start() < s[1]]
+            if not qualified and not inside:
+                continue  # a declaration or a definition, not a call
+            if name in kinds[1]:
+                close = matching_paren(blank, match.end() - 1)
+                arguments = code[match.end():close if close >= 0 else None]
+                if not FROM_CWD_OR_ROOT_RE.search(arguments):
+                    continue
+            sites.append((blank.count("\n", 0, match.start()) + 1,
+                          inside[0][2] if inside else "(file scope)",
+                          "%s::%s" % (space, name) if qualified else name))
+    return sorted(sites)
+
+
+def fds_never_paths(root, sources):
+    """A shipped source (`sources`, the C and C++ files
+    //dcfs:shipped_sources lists) calls a wrapper of dcfs/syscalls.h or
+    dcfs/backing_syscalls.h that resolves a path from the current directory
+    or from / (path_wrappers, path_call_sites) only in a function that
+    tools/repo_shape_fds_never_paths.txt lists (path | function | reason,
+    or, for a finding to be fixed, `finding | PATH:FUNCTION | owner:
+    Product|Mechanization | ruling`), and every row names a function that
+    still calls one, so a fix must take its rows away: the list only
+    shrinks (docs/rules/design/fds-never-paths.md: after startup the daemon
+    holds no path). Not seen: a call through a function pointer, an
+    absolute path held in a variable and passed to an *at wrapper with a
+    real directory, the calls of the wrappers of other headers
+    (syscalls_process.h, syscalls_flock.h), and third-party code (SQLite,
+    libfuse, Abseil), which calls libc itself; the guest test
+    //test/qemu:fds_never_paths_test sees what the daemon really does.
+    Whether a listed function runs only at startup is the row's claim, not
+    checked here."""
+    list_path = "/".join(FDS_NEVER_PATHS_LIST)
+    problems = []
+    wrappers = path_wrappers(root)
+    for (header, _), names in zip(PATH_WRAPPER_HEADERS,
+                                  (wrappers[0] | wrappers[1],
+                                   wrappers[2] | wrappers[3])):
+        if not names:
+            problems.append(problem(
+                header, "declares no wrapper that takes a path, so the "
+                "check would pass every call (its parameters are named "
+                "otherwise than PATH_PARAMETER_RE knows)",
+                "name the path parameters of its wrappers `path` or "
+                "`pathname`, or teach PATH_PARAMETER_RE the new name",
+                FDS_NEVER_PATHS_RULE))
+    found = {}
+    for display, path in sources:
+        if (not display.startswith("dcfs/") or
+                display in PATH_WRAPPER_DEFINITIONS or
+                not display.endswith((".cc", ".h"))):
+            continue
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        for line, function, call in path_call_sites(display, text,
+                                                    wrappers):
+            found.setdefault((display, function), []).append((line, call))
+    rows = []
+    for row in table_rows(root, FDS_NEVER_PATHS_LIST):
+        if row[0] != "finding":
+            rows.append(row)
+            continue
+        where = row[1].split(":", 1) if len(row) > 1 else []
+        if (len(row) != 4 or len(where) != 2 or not all(where) or
+                row[2] not in FINDING_OWNERS or not row[3]):
+            problems.append(problem(
+                list_path,
+                "has the finding row `%s`, not of the form `finding | "
+                "PATH:FUNCTION | owner: Product|Mechanization | ruling`" %
+                " | ".join(row),
+                "write the row in that form", FDS_NEVER_PATHS_RULE))
+            continue
+        rows.append(where + [row[2]])
+    counts = {}
+    for row in rows:
+        key = tuple(row[:2])
+        counts[key] = counts.get(key, 0) + 1
+    for key in sorted(k for k, n in counts.items() if n > 1):
+        problems.append(problem(
+            list_path, "lists %s | %s %d times" % (key + (counts[key],)),
+            "keep one row for it", FDS_NEVER_PATHS_RULE))
+    for row in rows:
+        if len(row) < 3 or not all(row[:3]):
+            problems.append(problem(
+                list_path,
+                "has the row `%s` without three non-empty fields (path | "
+                "function | reason)" % " | ".join(row),
+                "write all three fields of the row", FDS_NEVER_PATHS_RULE))
+    listed = {tuple(row[:2]) for row in rows if len(row) >= 2}
+    unlisted = sorted((key[0], line, key[1], call)
+                      for key in set(found) - listed
+                      for line, call in found[key])
+    for path, line, function, call in unlisted:
+        problems.append(problem(
+            "%s:%d" % (path, line),
+            "%s calls %s, which resolves a path from the current "
+            "directory or from / (after startup the daemon reaches "
+            "objects through descriptors and handles, never paths)" % (
+                function, call),
+            "reach the object through a held descriptor (an *at call "
+            "on a directory fd, open_by_handle_at, /proc/self/fd/N of "
+            "a held fd); a call that runs only at startup or in a "
+            "helper process gets a row `%s | %s | reason` in %s" % (
+                path, function, list_path),
+            FDS_NEVER_PATHS_RULE))
+    for key in sorted(listed - set(found)):
+        problems.append(problem(
+            list_path,
+            "lists %s | %s, which calls no wrapper that resolves a path "
+            "(the list only shrinks)" % key,
+            "remove the row", FDS_NEVER_PATHS_RULE))
+    return problems
+
+
 # ---- host_tests_kernel_layer: a host test does not link the kernel layer ----
 
 HOST_KERNEL_LIST = ("tools", "host_tests_kernel_layer.txt")
@@ -2700,7 +2983,7 @@ def repo_shape_check_names():
     read a Bazel output and so run apart from it."""
     return ({check.__name__ for check in CHECKS} |
             {approved_settings.__name__, host_tests_kernel_layer.__name__,
-             mechanized_labels.__name__})
+             mechanized_labels.__name__, fds_never_paths.__name__})
 
 
 def mechanized_label_problem(root, graph, label):
@@ -4760,7 +5043,8 @@ def main(argv):
         os.path.dirname(os.path.realpath(__file__))))
     parser.add_argument(
         "--shipped-sources", metavar="MANIFEST",
-        help="also run approved_settings over the sources this manifest "
+        help="also run approved_settings and fds_never_paths over the "
+        "sources this manifest "
         "(bazel-bin/dcfs/shipped_sources.txt) lists, read from the current "
         "directory: run it from bazel-bin/dcfs/shipped_sources.runfiles/_main")
     parser.add_argument(
@@ -4770,8 +5054,9 @@ def main(argv):
     args = parser.parse_args(argv[1:])
     problems = all_problems(args.root)
     if args.shipped_sources:
-        problems += approved_settings(
-            args.root, shipped_sources(args.shipped_sources))
+        sources = shipped_sources(args.shipped_sources)
+        problems += approved_settings(args.root, sources)
+        problems += fds_never_paths(args.root, sources)
     if args.test_graph:
         graph = query_graph(args.test_graph)
         problems += host_tests_kernel_layer(args.root, graph)

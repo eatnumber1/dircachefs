@@ -388,7 +388,8 @@ use it as design guidance rather than firm rules."
   Exit points convert back, and a `string_view` is not NUL-terminated, so
   the conversion is a copy: `std::string(view).c_str()` (russ: "This
   should mostly happen (or exclusively) in syscalls.h"); the other exits
-  are the SQLite C API in `sqlite.cc` and `fuse_reply_*` in
+  are the SQLite C API in `sqlite.cc`, the unix VFS's system calls
+  `sqlite_files_at.cc` gives SQLite, and `fuse_reply_*` in
   `fuse_request.cc`/`fuse_ops.cc`. Nothing between an entry and an exit
   holds a `char *` to a string. (`char *` as a byte buffer handed to
   `read(2)` is not a string: a `FixedArray<char>`, 1.2.) Mechanically: the
@@ -403,7 +404,8 @@ use it as design guidance rather than firm rules."
   `char *`, the parameters of `main` itself, or what a template
   instantiation or a macro (an absl `CHECK_*`, `RET_CHECK_EQ`) declares.
   It exempts by file only the exits `dcfs/syscalls.cc`, `syscalls_flock.cc`,
-  `syscalls_process.cc`, `sqlite.cc` and `fuse_request.cc`, and in
+  `syscalls_process.cc`, `sqlite.cc`, `sqlite_files_at.cc` and
+  `fuse_request.cc`, and in
   `dcfs/fuse_ops.cc` only the parameters of a libfuse callback (a function
   whose first parameter is a `fuse_req_t`), not its body or its return
   type. The headers (`syscalls*.h`, `sqlite.h`,

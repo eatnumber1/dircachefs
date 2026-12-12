@@ -5522,6 +5522,310 @@ class ErrorMessageTest(unittest.TestCase):
                     self.assertTrue(fix.value.strip())
 
 
+FDS_LIST = "tools/repo_shape_fds_never_paths.txt"
+FDS_HEADER = "# path | function | reason\n"
+FDS_RULE = "docs/rules/design/fds-never-paths.md"
+# Fixture wrappers, in the shapes of dcfs/syscalls.h and
+# dcfs/backing_syscalls.h: a path-only call, *at calls (one of them with
+# the path after the directory, as symlinkat), descriptor calls and a call
+# that takes a string that is no path.
+FDS_SYSCALLS_H = """namespace dcfs::syscalls {
+// open(2), with a path.
+absl::StatusOr<FileDescriptor> open(std::string_view path, int flags,
+                                    mode_t mode = 0);
+absl::StatusOr<std::string> mkdtemp(std::string_view pattern);
+absl::StatusOr<FileDescriptor> mkstemp(std::string &pattern);
+absl::StatusOr<struct stat> fstat(const FileDescriptor &fd);
+absl::StatusOr<FileDescriptor> openat(DirFd dirfd, std::string_view pathname,
+                                      int flags = 0, mode_t mode = 0);
+absl::Status symlinkat(std::string_view target, DirFd newdirfd,
+                       std::string_view linkpath);
+void syslog(int priority, std::string_view message);
+absl::Status mount(const char *source, std::string_view target,
+                   const char *fstype, unsigned long flags, const void *data);
+}  // namespace dcfs::syscalls
+"""
+FDS_BACKING_H = """namespace dcfs::backing {
+absl::StatusOr<FileDescriptor> Openat(DirFd dirfd, std::string_view pathname,
+                                      int flags = 0, mode_t mode = 0);
+absl::Status Truncate(std::string_view path, off_t length);
+absl::Status Fsync(const FileDescriptor &fd);
+absl::StatusOr<int> Ioctl(const FileDescriptor &fd, uint64_t request,
+                          auto &&...args) {
+  RETURN_IF_ERROR(BackingDoor());
+  return syscalls::ioctl(fd, request, args...);
+}
+}  // namespace dcfs::backing
+"""
+
+
+class FdsNeverPathsTest(unittest.TestCase):
+    """repo_shape.fds_never_paths: a shipped source calls a wrapper of
+    dcfs/syscalls.h or dcfs/backing_syscalls.h that resolves a path from
+    the current directory or from / only in a function that
+    tools/repo_shape_fds_never_paths.txt lists, with its reason; the list
+    only shrinks (docs/rules/design/fds-never-paths.md)."""
+
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        self.root = self._dir.name
+        write(self.root, "dcfs/syscalls.h", FDS_SYSCALLS_H)
+        write(self.root, "dcfs/backing_syscalls.h", FDS_BACKING_H)
+
+    def problems(self, files, listed=""):
+        write(self.root, FDS_LIST, FDS_HEADER + listed)
+        sources = []
+        for path, text in files.items():
+            write(self.root, "src/" + path, text)
+            sources.append((path, os.path.join(self.root, "src", path)))
+        return repo_shape.fds_never_paths(self.root, sources)
+
+    def test_the_path_wrappers_are_read_from_the_headers(self):
+        self.assertEqual(
+            ({"open", "mkdtemp", "mkstemp", "mount"}, {"openat", "symlinkat"},
+             {"Truncate"}, {"Openat"}),
+            repo_shape.path_wrappers(self.root))
+
+    def test_a_header_with_no_path_wrapper_is_reported(self):
+        # A parse that finds nothing would pass every source: refused.
+        write(self.root, "dcfs/syscalls.h", "namespace dcfs::syscalls {}\n")
+        problems = self.problems({})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("dcfs/syscalls.h: declares no wrapper that takes a "
+                      "path", problems[0])
+
+    def test_an_unlisted_path_call_is_reported_with_its_function(self):
+        problems = self.problems({"dcfs/a.cc":
+                                  "namespace dcfs {\n"
+                                  "absl::Status Serve(int x) {\n"
+                                  "  auto fd = syscalls::open(\"/x\", 0);\n"
+                                  "  return fd.status();\n"
+                                  "}\n"
+                                  "}  // namespace dcfs\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("dcfs/a.cc:3: Serve calls syscalls::open, which "
+                      "resolves a path from the current directory or from /",
+                      problems[0])
+        self.assertIn(FDS_RULE, problems[0])
+
+    def test_a_listed_function_is_clean(self):
+        self.assertEqual([], self.problems(
+            {"dcfs/a.cc": "void Start() {\n  syscalls::open(p, 0);\n"
+                          "  ::dcfs::syscalls::mkdtemp(p);\n}\n"},
+            "dcfs/a.cc | Start | startup: opens SOURCE\n"))
+
+    def test_a_path_call_after_the_mount_in_run_daemon_is_reported(self):
+        # dcfs/main.cc's list row is PrepareDaemon, the startup before
+        # fuse_session_mount: a path call RunDaemon makes after the mount is
+        # a finding, though RunDaemon calls PrepareDaemon.
+        main = ("namespace dcfs {\nnamespace {\n"
+                "absl::Status PrepareDaemon(const Args &args) {\n"
+                "  return backing::Openat(DirFd::Cwd(), args.source, 0)"
+                ".status();\n}\n"
+                "absl::Status RunDaemon(const Args &args) {\n"
+                "  RETURN_IF_ERROR(PrepareDaemon(args));\n"
+                "  fuse_session_mount(session, mountpoint);\n"
+                "  return syscalls::open(\"/run/x\", 0).status();\n}\n"
+                "}  // namespace\n}  // namespace dcfs\n")
+        listed = "dcfs/main.cc | PrepareDaemon | startup: opens SOURCE\n"
+        problems = self.problems({"dcfs/main.cc": main}, listed)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("dcfs/main.cc:9: RunDaemon calls syscalls::open",
+                      problems[0])
+
+    def test_the_row_must_name_the_same_file(self):
+        problems = self.problems(
+            {"dcfs/b.cc": "void Start() {\n  syscalls::open(p, 0);\n}\n",
+             "dcfs/a.cc": "void Start() {\n  syscalls::open(p, 0);\n}\n"},
+            "dcfs/a.cc | Start | startup: opens SOURCE\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("dcfs/b.cc:2: Start calls syscalls::open", problems[0])
+
+    def test_an_at_call_from_the_current_directory_is_reported(self):
+        for call in ("backing::Openat(DirFd::Cwd(), name, O_RDONLY)",
+                     "syscalls::openat(DirFd::Cwd(), name)",
+                     "syscalls::symlinkat(target, DirFd::Cwd(), name)"):
+            with self.subTest(call=call):
+                problems = self.problems(
+                    {"dcfs/a.cc": "void Lookup() {\n  %s;\n}\n" % call})
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("dcfs/a.cc:2: Lookup calls ", problems[0])
+
+    def test_an_at_call_with_an_absolute_path_is_reported(self):
+        for path in ('"/etc/x"', 'absl::StrCat("/proc/", pid, "/stat")',
+                     "ProcFdPath(fd)", "ProcFdInfoPath(fd)"):
+            with self.subTest(path=path):
+                problems = self.problems({"dcfs/a.cc":
+                                          "void Lookup() {\n"
+                                          "  backing::Openat(dir, %s, 0);\n"
+                                          "}\n" % path})
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("dcfs/a.cc:2: Lookup calls backing::Openat",
+                              problems[0])
+
+    def test_an_at_call_on_a_held_directory_is_clean(self):
+        self.assertEqual([], self.problems({"dcfs/a.cc":
+                                            "void Lookup() {\n"
+                                            "  backing::Openat(dir, name, 0);\n"
+                                            "  syscalls::openat(\n"
+                                            "      parent, \"child\");\n"
+                                            "  backing::Fsync(fd);\n"
+                                            "  syscalls::fstat(fd);\n"
+                                            "  syscalls::syslog(1, \"/x\");\n"
+                                            "}\n"}))
+
+    def test_comments_strings_members_and_other_namespaces_are_not_calls(self):
+        self.assertEqual([], self.problems({"dcfs/a.cc":
+                                            "void F() {\n"
+                                            "  // syscalls::open(p, 0)\n"
+                                            "  /* backing::Truncate(p, 0) */\n"
+                                            "  s = \"syscalls::open(p, 0)\";\n"
+                                            "  file.open(p);\n"
+                                            "  ptr->open(p);\n"
+                                            "  std::open(p);\n"
+                                            "  other::syscalls::open(p);\n"
+                                            "  Truncate(p, 0);\n"
+                                            "}\n"}))
+
+    def test_a_declaration_is_not_a_call(self):
+        self.assertEqual([], self.problems({"dcfs/a.h":
+                                            "namespace dcfs::backing {\n"
+                                            "absl::Status Truncate(\n"
+                                            "    std::string_view path, "
+                                            "off_t length);\n"
+                                            "}\n"}))
+
+    def test_an_unqualified_call_inside_namespace_backing_is_a_call(self):
+        problems = self.problems({"dcfs/backing.cc":
+                                  "namespace dcfs::backing {\n"
+                                  "absl::Status TruncateOPath(int fd) {\n"
+                                  "  return Truncate(ProcFdPath(fd), 0);\n"
+                                  "}\n"
+                                  "absl::Status Reopen(int fd) {\n"
+                                  "  return Openat(DirFd::Cwd(), p, 0);\n"
+                                  "}\n"
+                                  "}  // namespace dcfs::backing\n"})
+        self.assertEqual(2, len(problems), problems)
+        self.assertIn("dcfs/backing.cc:3: TruncateOPath calls Truncate",
+                      problems[0])
+        self.assertIn("dcfs/backing.cc:6: Reopen calls Openat", problems[1])
+
+    def test_the_wrappers_own_definitions_are_not_read(self):
+        self.assertEqual([], self.problems({
+            "dcfs/backing_syscalls.cc":
+                "namespace dcfs::backing {\n"
+                "absl::Status Truncate(std::string_view path, off_t n) {\n"
+                "  return syscalls::truncate(path, n);\n}\n}\n",
+            "dcfs/syscalls.cc":
+                "absl::Status open(std::string_view path, int flags) {\n"
+                "  return Check(::open(p, flags));\n}\n"}))
+
+    def test_a_method_lambda_and_constructor_take_their_functions_name(self):
+        problems = self.problems({"dcfs/a.cc":
+                                  "Foo::Foo(int x) : a_{x}, b_(x) {\n"
+                                  "  syscalls::open(p, 0);\n"
+                                  "}\n"
+                                  "absl::StatusOr<struct stat> Foo::Bar() "
+                                  "const {\n"
+                                  "  auto f = [&]() {\n"
+                                  "    if (x) { syscalls::open(p, 0); }\n"
+                                  "  };\n"
+                                  "}\n"
+                                  "class Baz {\n"
+                                  " public:\n"
+                                  "  void Qux() { syscalls::open(p, 0); }\n"
+                                  "};\n"})
+        self.assertEqual(
+            ["dcfs/a.cc:2: Foo::Foo calls syscalls::open",
+             "dcfs/a.cc:6: Foo::Bar calls syscalls::open",
+             "dcfs/a.cc:11: Baz::Qux calls syscalls::open"],
+            [p.split(", which")[0] for p in problems])
+
+    def test_a_call_outside_any_function_is_reported_as_file_scope(self):
+        problems = self.problems({"dcfs/a.cc":
+                                  "auto kFd = syscalls::open(p, 0);\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("dcfs/a.cc:1: (file scope) calls syscalls::open",
+                      problems[0])
+
+    def test_a_row_whose_function_no_longer_calls_one_is_reported(self):
+        problems = self.problems({"dcfs/a.cc": "void Start() {}\n"},
+                                 "dcfs/a.cc | Start | startup: why\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("%s: lists dcfs/a.cc | Start, which calls no wrapper "
+                      "that resolves a path" % FDS_LIST, problems[0])
+
+    def test_a_row_without_a_reason_is_reported(self):
+        for row in ("dcfs/a.cc | Start\n", "dcfs/a.cc | Start | \n",
+                    "dcfs/a.cc | | why\n"):
+            with self.subTest(row=row):
+                problems = self.problems(
+                    {"dcfs/a.cc": "void Start() {\n  syscalls::open(p, 0);"
+                                  "\n}\n"}, row)
+                self.assertTrue(problems)
+                self.assertIn("three non-empty fields", problems[0])
+
+    def test_a_duplicate_row_is_reported(self):
+        row = "dcfs/a.cc | Start | startup: why\n"
+        problems = self.problems(
+            {"dcfs/a.cc": "void Start() {\n  syscalls::open(p, 0);\n}\n"},
+            row + row)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("lists dcfs/a.cc | Start 2 times", problems[0])
+
+    FINDING_CODE = {"dcfs/a.cc": "void Serve() {\n  syscalls::open(p, 0);\n}\n"}
+
+    def test_a_finding_row_with_its_owner_is_clean(self):
+        for owner in ("Product", "Mechanization"):
+            with self.subTest(owner=owner):
+                self.assertEqual([], self.problems(
+                    self.FINDING_CODE,
+                    "finding | dcfs/a.cc:Serve | owner: %s | fds-only, "
+                    "russ 2026-12-11\n" % owner))
+
+    def test_a_finding_row_needs_a_known_owner_and_a_ruling(self):
+        for row in ("finding | dcfs/a.cc:Serve | owner: Someone | why\n",
+                    "finding | dcfs/a.cc:Serve | Product | why\n",
+                    "finding | dcfs/a.cc:Serve | owner: Product\n",
+                    "finding | dcfs/a.cc:Serve | owner: Product | \n",
+                    "finding | dcfs/a.cc | owner: Product | why\n"):
+            with self.subTest(row=row):
+                problems = self.problems(self.FINDING_CODE, row)
+                self.assertTrue(problems)
+                self.assertIn("finding | PATH:FUNCTION | owner: Product|"
+                              "Mechanization | ruling", problems[0])
+
+    def test_a_finding_row_that_matches_no_call_is_refused(self):
+        # A fix removes its rows: a finding row left behind fails.
+        problems = self.problems(
+            {"dcfs/a.cc": "void Serve() {}\n"},
+            "finding | dcfs/a.cc:Serve | owner: Product | fds-only, "
+            "russ 2026-12-11\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("lists dcfs/a.cc | Serve, which calls no wrapper that "
+                      "resolves a path", problems[0])
+
+    def test_the_real_list_refuses_a_new_path_call(self):
+        # The real headers and list: a function no row names, calling the
+        # real wrappers, is reported (the list is no blanket pass).
+        sources = []
+        path = os.path.join(self.root, "src/dcfs/injected.cc")
+        write(self.root, "src/dcfs/injected.cc",
+              "void AfterMount() {\n"
+              "  syscalls::stat(\"/\");\n"
+              "  backing::Openat(DirFd::Cwd(), \"x\", 0);\n"
+              "}\n")
+        sources.append(("dcfs/injected.cc", path))
+        problems = [p for p in repo_shape.fds_never_paths(REAL["root"],
+                                                          sources)
+                    if p.startswith("dcfs/injected.cc")]
+        self.assertEqual(
+            ["dcfs/injected.cc:2: AfterMount calls syscalls::stat",
+             "dcfs/injected.cc:3: AfterMount calls backing::Openat"],
+            [p.split(", which")[0] for p in problems])
+
+
 def main():
     rest = []
     for arg in sys.argv[1:]:

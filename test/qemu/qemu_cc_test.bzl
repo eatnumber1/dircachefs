@@ -95,6 +95,7 @@ def qemu_cc_test(
         modules = [],
         dcfs = False,
         dmsetup = False,
+        strace = False,
         cost_attribution = False,
         cov_objects = [],
         env = {},
@@ -142,6 +143,9 @@ def qemu_cc_test(
         dmsetup: put /sbin/dmsetup, libdevmapper and musl in the guest, at
             their Alpine paths, for a test that wraps a disk (test/qemu/guest/
             fault_disk.h; the target also needs modules = ["dm_flakey"]).
+        strace: put /usr/bin/strace and musl in the guest, at their Alpine
+            paths, for a test that traces the daemon (DcfsMount's run_under,
+            test/qemu/guest/guest.h).
         cost_attribution: exclude SQLite WAL-index writes from the final
             dcfs_write_bytes budget. Only //dcfs:backing_test requests this;
             ordinary tests keep raw io.stat totals and never trace.
@@ -253,15 +257,19 @@ def qemu_cc_test(
             data_pairs.append(
                 "../../bin/%s:$(location %s)" % (_relpath(label), label),
             )
-    dmsetup_data = []
-    dmsetup_pairs = []
+    alpine_data = []
+    alpine_pairs = []
     if dmsetup:
-        dmsetup_data = ["@alpine_dmsetup//:root"]
+        alpine_data = ["@alpine_dmsetup//:root"]
 
         # One pair per file of the filegroup that the guest needs (dmsetup,
         # libdevmapper, musl), installed like cost_report above at the path
         # the file has under alpine_dmsetup/root/.
-        dmsetup_pairs = ["$(locations @alpine_dmsetup//:root)"]
+        alpine_pairs = ["$(locations @alpine_dmsetup//:root)"]
+    if strace:
+        # strace and its musl, the same way.
+        alpine_data.append("@alpine_strace//:root")
+        alpine_pairs.append("$(locations @alpine_strace//:root)")
     dcfs_label = []
     if dcfs:
         if type(dcfs) == "string":
@@ -283,7 +291,7 @@ def qemu_cc_test(
             "//test/qemu:flight_recorder",
             "//test/qemu:kernel_oops",
             ":" + bin_name,
-        ] + data + dcfs_label + attribution_data + dmsetup_data,
+        ] + data + dcfs_label + attribution_data + alpine_data,
         outs = [initramfs_out],
         cmd = " ".join([
             GUEST_LIBS_ENV,
@@ -296,7 +304,7 @@ def qemu_cc_test(
             "$(location :" + bin_name + ")",
             disk0,
             "'" + " ".join(args) + "'",
-        ] + data_pairs + dmsetup_pairs),
+        ] + data_pairs + alpine_pairs),
         tools = ["//test/qemu:scripts/mkinitramfs.sh"] + GUEST_LIBS_TOOLS,
     )
 

@@ -26,6 +26,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/escape.h"
 #include "dcfs/fd.h"
 #include "dcfs/instance_lock.h"
@@ -50,23 +51,51 @@ constexpr std::string_view kFuseConnections = "/sys/fs/fuse/connections";
 // (under -v, with Abseil's own prefix turned off: dcfs/main.cc).
 constexpr std::string_view kSelf = kUmountFuseDcfsHelperName;
 
-// Makes `dir` (the one level: /run is the system's) if it is not there.
-absl::Status MakeLockDir(std::string_view dir) {
-  absl::Status made = syscalls::mkdir(dir, 0700);
-  if (!made.ok() && StatusToErrno(made) != EEXIST) {
-    return absl::StatusBuilder(made) << "creating " << dir;
-  }
-  return absl::OkStatus();
-}
-
 bool SameFile(const struct stat &a, const struct stat &b) {
   return a.st_dev == b.st_dev && a.st_ino == b.st_ino;
 }
 
+// The daemon's names in its lock directory: the lock file's or a link's
+// (DaemonLockPath and its kin) relative to the directory.
+constexpr std::string_view kInLockDir = ".";
+
+// The daemon's side (HoldDaemonLock and RemoveDaemonFiles): every call is
+// relative to a descriptor held from startup, the lock directory or procfs's
+// root, through the backing:: wrappers (dcfs/backing_syscalls_users.txt says
+// why): once the backing door is poisoned, they refuse.
+
+// The whole text of `name` under `dir` (a procfs file), read to its end.
+absl::StatusOr<std::string> ReadFileAt(const FileDescriptor &dir,
+                                       std::string_view name) {
+  ASSIGN_OR_RETURN(FileDescriptor fd, backing::Openat(dir, name, O_RDONLY));
+  std::string contents;
+  // Any size reads the file to its end; procfs makes it as it is read.
+  constexpr size_t kChunk = 65536;
+  char buf[kChunk];
+  while (true) {
+    ASSIGN_OR_RETURN(size_t n, backing::Read(fd, buf, sizeof(buf)));
+    if (n == 0) return contents;
+    contents.append(buf, n);
+  }
+}
+
+// Whether `name` in `dir` names the file `fd` is open on now (PathStillNames,
+// by descriptor).
+absl::StatusOr<bool> NameStillNames(const FileDescriptor &fd,
+                                    const FileDescriptor &dir,
+                                    std::string_view name) {
+  ASSIGN_OR_RETURN(struct stat held, backing::Fstat(fd));
+  absl::StatusOr<struct stat> named = backing::Fstatat(dir, name);
+  if (named.ok()) return SameFile(held, *named);
+  if (StatusToErrno(named.status()) == ENOENT) return false;
+  return absl::StatusBuilder(named.status()) << name;
+}
+
 // Removes the `what` link a killed daemon of this device number left at
-// `link`, if there is one (HoldDaemonLock).
-absl::Status RemoveStaleLink(std::string_view link, std::string_view what) {
-  if (absl::Status removed = syscalls::unlink(link);
+// `link` in `dir`, if there is one (HoldDaemonLock).
+absl::Status RemoveStaleLink(const FileDescriptor &dir, std::string_view link,
+                             std::string_view what) {
+  if (absl::Status removed = backing::Unlinkat(dir, link, 0);
       !removed.ok() && StatusToErrno(removed) != ENOENT) {
     return absl::StatusBuilder(removed) << "replacing the " << what;
   }
@@ -75,30 +104,39 @@ absl::Status RemoveStaleLink(std::string_view link, std::string_view what) {
 
 // Removes one of the daemon's files in the lock directory. One that someone
 // else removed already is no failure; any other failure is a warning.
-void RemoveDaemonFile(std::string_view path) {
-  if (absl::Status removed = syscalls::unlink(path);
+void RemoveDaemonFile(const FileDescriptor &dir, std::string_view name) {
+  if (absl::Status removed = backing::Unlinkat(dir, name, 0);
       !removed.ok() && StatusToErrno(removed) != ENOENT) {
     LOG(WARNING) << removed;
   }
 }
 
 // Makes the owner link (DaemonOwnerLinkPath) say that this process made the
-// links of its device number, replacing one a killed daemon left.
-absl::Status LinkOwner(std::string_view owner_link) {
+// links of its device number, replacing one a killed daemon left. Its start
+// time is read through `proc`.
+absl::Status LinkOwner(const DaemonLock &lock, const FileDescriptor &proc) {
   pid_t pid = syscalls::getpid();
-  ASSIGN_OR_RETURN(uint64_t start_time, ProcessStartTime(pid));
-  RETURN_IF_ERROR(RemoveStaleLink(owner_link, "owner link"));
-  return syscalls::symlink(absl::StrCat(pid, " ", start_time), owner_link);
+  ASSIGN_OR_RETURN(std::string stat,
+                   ReadFileAt(proc, absl::StrCat(pid, "/stat")));
+  std::optional<uint64_t> start_time = StartTimeOfStat(stat);
+  if (!start_time.has_value()) {
+    return InternalErrorBuilder()
+           << "/proc/" << pid << "/stat has no start time: " << stat;
+  }
+  RETURN_IF_ERROR(RemoveStaleLink(lock.dir, lock.owner_name, "owner link"));
+  return backing::Symlinkat(absl::StrCat(pid, " ", *start_time), lock.dir,
+                            lock.owner_name);
 }
 
 // Makes the links of `lock`, replacing a killed daemon's. Its cache link goes
 // first, then the owner link is made, then the cache link: a helper that finds
 // the cache link finds its owner, and one that finds this owner never finds
 // the killed daemon's database beside it.
-absl::Status MakeLinks(const DaemonLock &lock, std::string_view cache_db) {
-  RETURN_IF_ERROR(RemoveStaleLink(lock.cache_link, "cache link"));
-  RETURN_IF_ERROR(LinkOwner(lock.owner_link));
-  return syscalls::symlink(cache_db, lock.cache_link);
+absl::Status MakeLinks(const DaemonLock &lock, const FileDescriptor &proc,
+                       std::string_view cache_db) {
+  RETURN_IF_ERROR(RemoveStaleLink(lock.dir, lock.cache_name, "cache link"));
+  RETURN_IF_ERROR(LinkOwner(lock, proc));
+  return backing::Symlinkat(cache_db, lock.dir, lock.cache_name);
 }
 
 void SayFree(std::string_view target, std::string_view cache_name) {
@@ -106,35 +144,37 @@ void SayFree(std::string_view target, std::string_view cache_name) {
             << cache_name << " is free; returning";
 }
 
-// Takes the lock on the lock file `lock.path` of the mount on `device`, and
-// returns the descriptor that holds it. Waits for an earlier daemon of the
-// device number that is still shutting down (docs/design.md, "Which lock
+// Takes the lock on the lock file `lock.lock_name` of the mount on `device`,
+// and returns the descriptor that holds it. Waits for an earlier daemon of
+// the device number that is still shutting down (docs/design.md, "Which lock
 // key").
 absl::StatusOr<FileDescriptor> TakeLockFile(const DaemonLock &lock,
                                             std::string_view device) {
   bool announced = false;
   while (true) {
-    ASSIGN_OR_RETURN(FileDescriptor fd,
-                     syscalls::open(lock.path, O_RDWR | O_CREAT, 0600));
+    ASSIGN_OR_RETURN(
+        FileDescriptor fd,
+        backing::Openat(lock.dir, lock.lock_name, O_RDWR | O_CREAT, 0600));
     if (absl::Status locked = syscalls::flock(fd, LOCK_EX | LOCK_NB);
         !locked.ok()) {
       if (StatusToErrno(locked) != EWOULDBLOCK) {
-        return absl::StatusBuilder(locked) << "locking " << lock.path;
+        return absl::StatusBuilder(locked) << "locking " << lock.lock_name;
       }
       if (!announced) {
         LOG(INFO) << "The daemon of an earlier mount (device " << device
-                  << ") is still shutting down (" << lock.path
-                  << " is locked); waiting for it to exit";
+                  << ") is still shutting down (" << kDaemonLockDir << "/"
+                  << lock.lock_name << " is locked); waiting for it to exit";
         announced = true;
       }
       // A signal ends the wait (EINTR): the daemon's handlers are those of a
       // shutdown request.
       RETURN_IF_ERROR(syscalls::flock(fd, LOCK_EX))
-          << "waiting for the lock " << lock.path;
+          << "waiting for the lock " << lock.lock_name;
     }
     // The holder removes the file before it exits: the file this lock is on
-    // may no longer be the one at the path.
-    ASSIGN_OR_RETURN(bool current, PathStillNames(fd, lock.path));
+    // may no longer be the one at the name.
+    ASSIGN_OR_RETURN(bool current,
+                     NameStillNames(fd, lock.dir, lock.lock_name));
     if (current) return fd;
   }
 }
@@ -285,10 +325,25 @@ absl::StatusOr<std::string> CanonicalMountpoint(std::string_view mountpoint) {
   return syscalls::realpath(mountpoint);
 }
 
-absl::StatusOr<DaemonLock> HoldDaemonLock(std::string_view mountinfo,
+absl::StatusOr<FileDescriptor> OpenDaemonLockDir(std::string_view dir) {
+  // Only root reads the links: they name the cache database.
+  constexpr mode_t kLockDirMode = 0700;
+  absl::Status made = syscalls::mkdir(dir, kLockDirMode);
+  if (!made.ok() && StatusToErrno(made) != EEXIST) {
+    return absl::StatusBuilder(made) << "creating " << dir;
+  }
+  return backing::Openat(DirFd::Cwd(), dir, O_PATH | O_DIRECTORY);
+}
+
+absl::StatusOr<std::string> ReadMountinfoAt(const FileDescriptor &proc) {
+  return ReadFileAt(proc, "self/mountinfo");
+}
+
+absl::StatusOr<DaemonLock> HoldDaemonLock(FileDescriptor dir,
+                                          const FileDescriptor &proc,
+                                          std::string_view mountinfo,
                                           std::string_view mountpoint,
-                                          std::string_view cache_db,
-                                          std::string_view dir) {
+                                          std::string_view cache_db) {
   std::optional<std::string> device =
       MountDeviceOfFuseDcfs(mountinfo, mountpoint);
   if (!device.has_value()) {
@@ -296,16 +351,16 @@ absl::StatusOr<DaemonLock> HoldDaemonLock(std::string_view mountinfo,
            << "The FUSE mount of " << EscapeBytes(mountpoint)
            << " is not in /proc/self/mountinfo";
   }
-  RETURN_IF_ERROR(MakeLockDir(dir));
-  DaemonLock lock{.path = DaemonLockPath(*device, dir),
-                  .owner_link = DaemonOwnerLinkPath(*device, dir),
-                  .cache_link = DaemonCacheLinkPath(*device, dir)};
+  DaemonLock lock{.dir = std::move(dir),
+                  .lock_name = DaemonLockPath(*device, kInLockDir),
+                  .owner_name = DaemonOwnerLinkPath(*device, kInLockDir),
+                  .cache_name = DaemonCacheLinkPath(*device, kInLockDir)};
   ASSIGN_OR_RETURN(FileDescriptor fd, TakeLockFile(lock, *device));
   // Removed while still held, as a shutdown does: a daemon waiting for this
-  // lock then takes it on the file at the path, and none finds a lock file
+  // lock then takes it on the file at the name, and none finds a lock file
   // nobody uses. `fd` closes after it.
   absl::Cleanup remove_files = [&lock] { RemoveDaemonFiles(lock); };
-  RETURN_IF_ERROR(MakeLinks(lock, cache_db));
+  RETURN_IF_ERROR(MakeLinks(lock, proc, cache_db));
   std::move(remove_files).Cancel();
   // Never closed: the kernel releases the lock when this process exits.
   std::move(fd).Leak();
@@ -314,9 +369,9 @@ absl::StatusOr<DaemonLock> HoldDaemonLock(std::string_view mountinfo,
 
 void RemoveDaemonFiles(const DaemonLock &lock) {
   // The reverse of HoldDaemonLock's order: the cache link, then its owner.
-  RemoveDaemonFile(lock.cache_link);
-  RemoveDaemonFile(lock.owner_link);
-  RemoveDaemonFile(lock.path);
+  RemoveDaemonFile(lock.dir, lock.cache_name);
+  RemoveDaemonFile(lock.dir, lock.owner_name);
+  RemoveDaemonFile(lock.dir, lock.lock_name);
 }
 
 absl::StatusOr<DaemonOwner> ReadDaemonOwner(std::string_view device,

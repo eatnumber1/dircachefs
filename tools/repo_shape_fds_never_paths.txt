@@ -1,0 +1,59 @@
+# The functions of the shipped sources that may call a wrapper of
+# dcfs/syscalls.h or dcfs/backing_syscalls.h resolving a path from the
+# current directory or from / (tools/repo_shape.py, fds_never_paths;
+# docs/rules/design/fds-never-paths.md: after startup the daemon holds no
+# path). The list only shrinks: a function that no longer calls one is
+# reported until its row goes. A row is the reason the function's calls keep
+# to the rule; the check reads calls by function, so a row also covers a
+# path call added to the same function later (the guest test
+# //test/qemu:fds_never_paths_test sees what the daemon really does).
+# The check sees a path only where a wrapper is called: a row on a helper
+# that takes a path (a startup row on ReadProcValue or CanonicalMountpoint,
+# say) admits every caller of the helper, so a call of it added after the
+# mount (in RunDaemon, or anything RunDaemon calls) is not seen here; only
+# the guest test sees it.
+#
+# path | function | reason
+#
+# Findings: path calls the daemon makes after startup, which the rule does
+# not allow (russ, 2026-12-11: "Agreed. FDs only."). Each is interim: its
+# owner fixes it and the fix removes its row.
+#
+# finding | path:function | owner: Product|Mechanization | ruling
+#
+# The daemon's startup, before fuse_session_mount (PrepareDaemon).
+dcfs/main.cc | PrepareDaemon | startup: opens SOURCE and stats or makes dcfs.cache_db's directory before fuse_session_mount (the rule's item 1)
+dcfs/main.cc | OpenHardenedCacheFile | startup: opens dcfs.cache_db and its -wal and -shm files (the rule's item 1)
+dcfs/main.cc | ReadProcValue | startup: reads /proc/sys/kernel/random/boot_id (the rule's item 1), /proc/sys/fs/nr_open (RaiseFileLimit) and /proc/sys/vm/dirtytime_expire_seconds (RunDaemon, before fuse_session_mount)
+dcfs/main.cc | MountHelperMain | startup: the mount helper checks that MOUNTPOINT is a directory, before the daemon starts
+dcfs/absolute_paths.cc | MakePathsAbsolute | startup: the mount helper makes SOURCE, MOUNTPOINT and dcfs.cache_db absolute (realpath of the current directory) before the daemon starts
+dcfs/mounts_below.cc | BackingStackDepth | startup: PrepareDaemon reads the stack depth of SOURCE's layers (statx of each layer's path in mountinfo) before fuse_session_mount
+dcfs/mounts_below.cc | Canonicalize | startup: the submount check canonicalizes SOURCE's path (the rule's item 1)
+dcfs/proc_status.cc | InInitUserNamespace | startup: RequireInitUserNamespace refuses to start outside the init user namespace (a stat of /proc/self/ns/user)
+dcfs/startup_channel.cc | DetachDaemon | startup: the forked daemon's chdir("/") and stdio on /dev/null, before fuse_session_mount
+dcfs/umount_helper.cc | OpenDaemonLockDir | startup: MountHelperMain makes and opens the lock directory /run/dcfs before fuse_session_mount, which the daemon reaches by descriptor after it
+dcfs/backing.cc | ProcDir::Open | startup: OpenDaemonDirs opens /proc before fuse_session_mount, which the daemon reads by descriptor after it (its callers' credentials, its mount table and its start time)
+dcfs/proc_file.cc | ReadProcFile | startup: RefuseMountsBelow, RefuseIfForcedReadOnly and BackingStackDepth read /proc/self/mountinfo before fuse_session_mount; helper: the umount helper and remount read it and a daemon's start time (ProcessStartTime)
+dcfs/umount_helper.cc | CanonicalMountpoint | startup: RunDaemon takes how mountinfo will name MOUNTPOINT before fuse_session_mount
+#
+# The /proc/self/fd/N magic link of a descriptor the daemon holds, where a
+# syscall refuses an O_PATH descriptor (the rule's item 5).
+dcfs/backing.cc | ListXattrOPath | the rule's item 5: listxattr on /proc/self/fd/N of a held O_PATH descriptor
+dcfs/backing.cc | GetXattrOPath | the rule's item 5: getxattr on /proc/self/fd/N of a held O_PATH descriptor
+dcfs/backing.cc | SetXattrOPath | the rule's item 5: setxattr on /proc/self/fd/N of a held O_PATH descriptor
+dcfs/backing.cc | RemoveXattrOPath | the rule's item 5: removexattr on /proc/self/fd/N of a held O_PATH descriptor
+dcfs/backing.cc | FchmodOPath | the rule's item 5: fchmodat on /proc/self/fd/N of a held O_PATH descriptor
+dcfs/backing.cc | FutimensOPath | the rule's item 5: utimensat on /proc/self/fd/N of a held O_PATH descriptor
+dcfs/backing.cc | ReopenFd | the rule's item 5: reopens a held O_PATH descriptor through /proc/self/fd/N
+dcfs/device_id.cc | IoctlAllowingOPath | the rule's item 5: reopens a held O_PATH descriptor through /proc/self/fd/N for an ioctl that refuses O_PATH
+#
+# Helper processes of the same binary, which are not the daemon.
+dcfs/fsck.cc | CheckCacheDatabase | helper: fsck.dcfs opens and deletes the cache database by path
+dcfs/remount.cc | RemountDcfs | helper: mount -o remount runs mount.dcfs, which remounts MOUNTPOINT by path
+dcfs/subprocess.cc | Exec | helper: fsck.dcfs's child changes directory before execve
+dcfs/instance_lock.cc | InstanceLock::Holder | helper: the umount helper stats the cache database through /proc/self/fd/N
+dcfs/umount_helper.cc | WhatToWaitFor | helper: the umount helper finds the FUSE connection to wait for under /sys/fs/fuse/connections
+dcfs/umount_helper.cc | ReadDaemonOwner | helper: the umount helper reads the daemon's owner link in /run/dcfs
+dcfs/umount_helper.cc | CacheName | helper: the umount helper names the cache database through /proc/self/fd/N
+dcfs/umount_helper.cc | CacheToWaitFor | helper: the umount helper opens the cache link in /run/dcfs
+dcfs/umount_helper.cc | PathStillNames | helper: the umount helper checks that fusectl and the FUSE connection's directory still have their names

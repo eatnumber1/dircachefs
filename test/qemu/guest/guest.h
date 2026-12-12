@@ -52,6 +52,12 @@ struct MountSpec {
   std::string mountpoint;  // an existing directory
   std::string cache_db;    // the cache database, in a directory that exists
   std::vector<std::string> flags;  // e.g. "max_file_size=1G", no "dcfs." prefix
+  // A command the daemon runs under (a tracer: strace ... --), empty for
+  // none. Its last word is the program to run in place of kDcfsBinary, a
+  // path whose last component is mount.dcfs, which the binary's argv[0]
+  // dispatch reads; the mount helper's arguments follow it. The daemon's pid
+  // is then the command's, and its exit status the command's.
+  std::vector<std::string> run_under;
 };
 
 // Where guest/init puts the dcfs binary of a `qemu_cc_test` with `dcfs = True`

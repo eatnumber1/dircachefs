@@ -227,14 +227,19 @@ DcfsMount::~DcfsMount() {
 
 absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Spawn(
     MountSpec spec) {
-  std::vector<std::string> argv = {
-      "mount.dcfs", "-o",
-      absl::StrCat("dcfs.cache_db=", spec.cache_db, ",dcfs.foreground")};
+  std::string options =
+      absl::StrCat("dcfs.cache_db=", spec.cache_db, ",dcfs.foreground");
   for (const std::string &flag : spec.flags) {
-    absl::StrAppend(&argv[2], ",dcfs.", flag);
+    absl::StrAppend(&options, ",dcfs.", flag);
   }
+  std::vector<std::string> argv = spec.run_under;
+  if (argv.empty()) argv.emplace_back("mount.dcfs");
+  argv.emplace_back("-o");
+  argv.push_back(std::move(options));
   argv.push_back(spec.source);
   argv.push_back(spec.mountpoint);
+  std::string program =
+      spec.run_under.empty() ? std::string(kDcfsBinary) : spec.run_under[0];
 
   std::string log_path = "/tmp/dcfs-XXXXXX";
   ASSIGN_OR_RETURN(FileDescriptor log, syscalls::mkstemp(log_path));
@@ -247,7 +252,7 @@ absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Spawn(
         !syscalls::dup2(log, STDERR_FILENO).ok()) {
       syscalls::_exit(kExitSetupFailed);
     }
-    syscalls::execv(kDcfsBinary, argv).IgnoreError();
+    syscalls::execv(program, argv).IgnoreError();
     syscalls::_exit(kExitExecFailed);
   }
   std::move(remove_log).Cancel();

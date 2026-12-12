@@ -169,13 +169,15 @@ trap 'rm -rf "$WORK"' EXIT
 ROOT="$WORK/root"
 
 # Installs the file $1 of @alpine_strace//:root or @alpine_dmsetup//:root at
-# its Alpine path in the guest, if the guest needs it: strace, dmsetup
-# (guest/fault_lib.sh) and their libraries (musl, libdevmapper).
+# its Alpine path in the guest: strace, dmsetup (guest/fault_lib.sh), the
+# packages' other programs and their libraries (musl, libdevmapper). A file
+# this list does not name is an error: a new one is decided on, never
+# dropped unseen.
 install_alpine() {
   rel=${1#*alpine_*/root/}
   case $rel in
-  usr/bin/strace | sbin/dmsetup | lib/* | usr/lib/*)
-    install -D "$1" "$ROOT/$rel" ;;
+  usr/bin/strace* | sbin/dm* | *lib/*) install -D "$1" "$ROOT/$rel" ;;
+  *) echo "mkinitramfs.sh: $1: not an Alpine file it installs" >&2; exit 1 ;;
   esac
 }
 
@@ -200,7 +202,7 @@ if [ "$MODE" = "unit" ]; then
   fi
 
   for pair in "$@"; do
-    case $pair in *alpine_dmsetup/root/*) install_alpine "$pair"; continue ;; esac
+    case $pair in *alpine_*/root/*) install_alpine "$pair"; continue ;; esac
     src=${pair#*:}
     dest="$ROOT/test/data/${pair%%:*}"
     mkdir -p "$(dirname "$dest")"

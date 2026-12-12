@@ -41,11 +41,6 @@ the guide. A rule a check enforces is in
 
 - [Matching a row to a backing object](/docs/rules/design/identity-match.md)
 
-## File descriptors and handles, never paths
-
-- [File descriptors and handles, never
-  paths](/docs/rules/design/fds-never-paths.md)
-
 ## The write-through protocol
 
 - [The write-through protocol](/docs/rules/design/write-through-phases.md)

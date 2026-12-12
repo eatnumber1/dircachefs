@@ -27,11 +27,15 @@
 
 namespace dcfs {
 
-// The daemon's lock file and its links: where they are, for RemoveDaemonFiles.
+// The daemon's lock file and its links, for RemoveDaemonFiles: their names in
+// the lock directory, which is held by its descriptor (OpenDaemonLockDir), as
+// is everything the daemon reaches after its mount
+// (docs/rules/design/fds-never-paths.md).
 struct DaemonLock {
-  std::string path;
-  std::string owner_link;
-  std::string cache_link;
+  FileDescriptor dir;
+  std::string lock_name;
+  std::string owner_name;
+  std::string cache_name;
 };
 
 // The daemon that made a mount's links: its pid and its start time
@@ -47,10 +51,22 @@ struct DaemonOwner {
 // afterwards the daemon, which is the one that would answer, cannot look at it.
 absl::StatusOr<std::string> CanonicalMountpoint(std::string_view mountpoint);
 
+// The daemon's side, at startup, before its mount: the lock directory `dir`
+// (made, the one level, if it is not there: /run is the system's), opened
+// O_PATH, for HoldDaemonLock and RemoveDaemonFiles to reach by descriptor.
+absl::StatusOr<FileDescriptor> OpenDaemonLockDir(
+    std::string_view dir = kDaemonLockDir);
+
+// The daemon's side, after its mount: the mount table of its mount namespace
+// (proc_pid_mountinfo(5)), read through `proc`, procfs's root held from
+// startup.
+absl::StatusOr<std::string> ReadMountinfoAt(const FileDescriptor &proc);
+
 // After the FUSE mount of `mountpoint` exists (and before the loop serves it),
-// takes the lock for its device, named by mountinfo's line for it, in `dir`
-// (created, one level, if it is not there), and makes the links there: the
-// owner link, to "PID START" of this process, and the cache link, to
+// takes the lock for its device, named by mountinfo's line for it, in the
+// lock directory `dir` (OpenDaemonLockDir), and makes the links there: the
+// owner link, to "PID START" of this process (its start time read through
+// `proc`, procfs's root held from startup), and the cache link, to
 // `cache_db`, the database whose instance lock this daemon holds (absolute:
 // the helper resolves it from its own working directory). One symlink(2)
 // makes each; links a killed daemon of the device number left are replaced.
@@ -58,16 +74,24 @@ absl::StatusOr<std::string> CanonicalMountpoint(std::string_view mountpoint);
 // released before the error returns. A held lock is an earlier daemon of the
 // device number still shutting down: the daemon waits for it (a signal ends
 // the wait: Cancelled); docs/design.md, "Which lock key", says why and how the
-// file at the path is compared after. The descriptor is never closed.
-absl::StatusOr<DaemonLock> HoldDaemonLock(
-    std::string_view mountinfo, std::string_view mountpoint,
-    std::string_view cache_db, std::string_view dir = kDaemonLockDir);
+// file at the name is compared after. The lock file's descriptor is never
+// closed; `dir` is kept in the DaemonLock. Every call is relative to `dir` or
+// `proc`: the daemon resolves no path once it is mounted.
+absl::StatusOr<DaemonLock> HoldDaemonLock(FileDescriptor dir,
+                                          const FileDescriptor &proc,
+                                          std::string_view mountinfo,
+                                          std::string_view mountpoint,
+                                          std::string_view cache_db);
 
 // What the daemon does when it has shut down, while it still holds both the
 // lock file's lock and the instance lock (dcfs/main.cc lets go of that one
 // last): removes the links and the lock file, so that nothing of it is left in
-// `dir` when the helper's wait ends. A failure is logged at WARNING: the
-// daemon goes on shutting down.
+// the lock directory when the helper's wait ends, with unlinkat(2) on its
+// descriptor. A failure is logged at WARNING: the daemon goes on shutting
+// down. Once the backing door is poisoned (dcfs/backing_door.h) every unlink
+// is refused and the files stay, as a killed daemon's do: the helper waits
+// only while the owner holds the instance lock, and the next daemon of the
+// device number takes the lock file and replaces the links.
 void RemoveDaemonFiles(const DaemonLock &lock);
 
 // The helper's side: the daemon that made the links of the mount on `device`

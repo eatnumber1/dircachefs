@@ -38,6 +38,7 @@ MAIN_DEPS = [
     ":proc_status",
     ":remount",
     ":sqlite",
+    ":sqlite_files_at",
     ":startup_channel",
     ":umount_helper",
     ":fsck",
@@ -122,6 +123,49 @@ cc_library(
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
+      "@sqlite//:sqlite3",
+    ],
+)
+
+# The cache database's files reached by the directory's held descriptor
+# (docs/rules/design/fds-never-paths.md): SQLite's unix VFS's system calls.
+cc_library(
+    name = "sqlite_files_at",
+    srcs = ["sqlite_files_at.cc"],
+    hdrs = ["sqlite_files_at.h"],
+    deps = [
+      ":backing_syscalls",
+      ":fd_raw",
+      ":sqlite",
+      ":status",
+      ":syscalls",
+      "@absl//absl/status",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+      "@sqlite//:sqlite3",
+    ],
+)
+
+qemu_cc_test(
+    name = "sqlite_files_at_test",
+    size = "small",
+    srcs = ["sqlite_files_at_test.cc"],
+    deps = [
+      ":backing_door",
+      ":backing_syscalls",
+      ":sqlite",
+      ":sqlite_files_at",
+      ":syscalls",
+      ":syscalls_process",
+      "//dcfs/testonly:assert_ok_and_assign",
+      "@absl//absl/base:no_destructor",
+      "@absl//absl/log",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+      "@googletest//:gtest_main",
       "@sqlite//:sqlite3",
     ],
 )
@@ -1061,6 +1105,7 @@ cc_library(
     srcs = ["umount_helper.cc"],
     hdrs = ["umount_helper.h"],
     deps = [
+      ":backing_syscalls",
       ":escape",
       ":instance_lock",
       ":mount_dcfs",
@@ -1189,7 +1234,14 @@ qemu_cc_test(
       # Closes the instance lock's descriptor and fails procfs's stat at will.
       "-Wl,--wrap=stat64",
       # Records whether a cache link is in place when an owner link is made.
-      "-Wl,--wrap=symlink",
+      "-Wl,--wrap=symlinkat",
+      # Fail on demand: the lock's flock, and backing::Fstatat and
+      # backing::Fstat by their mangled names (the daemon's looks at its lock
+      # file's name and at its descriptor).
+      "-Wl,--wrap=flock",
+      "-Wl,--wrap=_ZN4dcfs7backing7FstatatENS_5DirFdENSt3__117basic_string_" +
+      "viewIcNS2_11char_traitsIcEEEEi",
+      "-Wl,--wrap=_ZN4dcfs7backing5FstatERKNS_14FileDescriptorE",
     ],
     deps = [
       ":backing_door",
@@ -1203,6 +1255,7 @@ qemu_cc_test(
       "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/base:log_severity",
       "@absl//absl/base:nullability",
+      "@absl//absl/log",
       "@absl//absl/log:log_entry",
       "@absl//absl/log:log_sink",
       "@absl//absl/log:log_sink_registry",

@@ -3965,6 +3965,54 @@ cc_library(
     ],
 )
 
+# After startup the daemon holds no path (docs/rules/design/fds-never-paths.md):
+# the shipped daemon, run under strace from its start, makes no syscall that
+# resolves a path from the current directory or from / once its mount is up,
+# through a workload of lookups, reads, writes, creates, renames, links,
+# xattrs and unlinks. The verdict (path_syscalls.h) is checked on canned
+# strace lines in the same binary.
+cc_library(
+    name = "path_syscalls",
+    testonly = 1,
+    srcs = ["guest/path_syscalls.cc"],
+    hdrs = ["guest/path_syscalls.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "//dcfs:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+qemu_cc_test(
+    name = "fds_never_paths_test",
+    size = "small",
+    srcs = ["guest/fds_never_paths_test.cc"],
+    # The shipped build, not the checking one: what is checked is what ships.
+    dcfs = "//dcfs:main_static",
+    disks = [("vdb", "ext4", "64M")],
+    strace = True,
+    deps = [
+        ":guest",
+        ":path_syscalls",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/log",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # What the guest tests that compare dcfs with its backing share (Outcome,
 # AlignedBuffer, ResidentPages, Overlay, kRefusal): kernel_facts_test,
 # stacked_backing_test and per_open_flags_test. kernel_facts_btrfs_dio_test,
