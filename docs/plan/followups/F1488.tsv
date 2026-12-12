@@ -1,0 +1,1 @@
+F1488	2026-12-11	Mechanization	when the capability work (F1471) is next touched	A guest test that runs a FITRIM from a sibling pid namespace of dcfs, to pin the premise that the kernel sends pid 0 for such a caller; today only a forged pid 0 is tested (ARootOutsideDcfsPidNamespaceTrimsWithoutCapSysAdmin). From Product's read of forward-trim-label.	open
