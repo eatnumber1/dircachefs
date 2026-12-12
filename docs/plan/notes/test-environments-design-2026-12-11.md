@@ -66,8 +66,9 @@ Each item: the fact; its source; its owner; what checks it.
   `test/qemu/need_kernel_config.txt`, with a `baseline` row.
   Mechanization. `//tools:test_needs_test`.
 - **Tests that need nothing beyond baseline.**
-  `//tools:guest_tests_without_needs.txt`, generated. Mechanization. A
-  partition test.
+  `//tools:guest_tests_without_needs.txt`, generated. Mechanization.
+  `//tools:test_needs_test` reads the generated file and checks it against
+  the test graph and the needs list, both ways.
 - **A kernel's configuration.** Fragments under
   `third_party/linux/<env>/`, to be generated from the table for the
   needs the kernel claims. Product. The kernel rule's own check: every
@@ -167,3 +168,190 @@ two for speed (F1438).
   share code.
 - No second power-failure definition (see Decisions).
 - No time limits inside runners or guest scripts: the one outer limit.
+
+## Mechanization's side
+
+Product wrote the sections above. The ones below are Mechanization's:
+how a test reaches an environment, how tests are selected and admitted,
+the time policy, xfstests, and the open work on that side. They describe
+main as of 2026-12-11; a change that makes a line false corrects it in
+the same commit. They replace the outside document "How dircachefs tests
+run".
+
+### The environments, by what they provide
+
+The need words are those of `test/qemu/test_needs.txt`.
+
+| Environment | Runs where | Provides | Lacks |
+|---|---|---|---|
+| Host-native | this machine, an executor, a GitHub runner | nothing a guest test needs: it runs the host tests (unit tests, the tools' tests, the model checks) | a kernel of ours, root |
+| QEMU with KVM | this machine; a GitHub runner | every need on main, `kvm`, `smp`, `held_budgets` and `stable_timing` among them | nothing |
+| QEMU under TCG | BuildBuddy's executors (`--config=remote`); any machine without `/dev/kvm` | the needs that are kernel options or QEMU's own devices, and a second vCPU | `kvm`, `smp`, `held_budgets`, `stable_timing` |
+| User-Mode Linux | an executor | see Product's sections above | not on main |
+
+- QEMU picks KVM when `/dev/kvm` is writable and TCG otherwise
+  (`test/qemu/README.md`). An executor has no `/dev/kvm`.
+- Under TCG a guest test is slower and its duration varies more, which
+  is why time decides nothing (below).
+- `run-qemu.sh` holds a test's I/O budgets only under plain KVM, so a
+  test with budget lines (`held_budgets`) stays here.
+- A race test needs two vCPUs running at once on real hardware (`smp`):
+  TCG has two vCPUs, but not the hardware's interleavings.
+
+### How a test reaches an environment
+
+- **A test says what it needs, not where it runs**
+  (`docs/rules/style/test-says-what-it-needs.md`).
+- **The needs list**, `test/qemu/test_needs.txt`: one row for each need
+  of a guest test, with evidence. `//tools:test_needs_test` derives most
+  needs from the test's sources and arguments and fails on a missing, a
+  stale or an unsorted row; `smp`, `real_time` and `stable_timing` are
+  hand-listed.
+- **The option table**, `test/qemu/need_kernel_config.txt`: the kernel
+  options each need implies beyond the `baseline` row, each with its
+  source in the kernel tree. The same test checks it.
+- **The fit set**, `//tools:guest_tests_without_needs.txt`, is generated
+  from the test graph and the needs list: the guest tests with no row, or
+  only `cpus_faster` rows.
+- **What keeps a test on this machine today** is still Bazel's
+  `no-remote-exec` tag. A test carries it when it declares
+  `needs = ["smp"]` (the macro adds it), when it has I/O budget lines, or
+  when its own script or source reads the accelerator.
+  `//tools:no_remote_exec_budgets_test` and
+  `//tools:no_remote_exec_accel_test` fail on a test that should carry
+  the tag and does not. Deriving the tag, and each environment's targets,
+  from the needs list is Product's slices 3 and 5.
+
+### Selection: the history gate
+
+`tools/history_gate.sh BASE TIP` judges a range before main moves; the
+main checkout's hook refuses a fast-forward the gate has not passed. It
+builds its tools at BASE, so a change cannot loosen its own checker, and
+the first refusal ends it. In order:
+
+1. **Commit subjects**, by BASE's `.github/ci/commit_subjects.sh`.
+2. **Gated files** (`//tools:gated_files_tool`): the coverage baseline
+   never drops, and a file of `tools/gated_files.txt` changes only with a
+   `Russ-approved:` line.
+3. **Weakened tests** (`//tools:weakens_tool`): a commit that deletes a
+   test case or changes an expected value carries `Weakens: REASON`.
+4. **Test first, commit by commit** (`//tools:test_first_tool`). A commit
+   that changes more than tests and docs is split into its tests on its
+   parent's code and the rest. The red stage runs only the targets with
+   the commit's own new or changed cases, and they must fail; the green
+   stage runs them and the tests that read the change, and they must
+   pass. A commit of tests and docs only is not judged alone: it pairs
+   with the code commit after it.
+5. **The tree checks at TIP**: all of `//tools/...` and the checks that
+   read the whole tree.
+
+| Trailer | What it does |
+|---|---|
+| `No-behaviour-change: REASON` | no test has to fail first; the tests that read the commit run once, at the commit, and must pass |
+| `Fixes-test: //pkg:target` | names existing tests as the red stage: they must fail at the parent and pass at the commit |
+| `Weakens: REASON` | permits a deleted test case or a changed expected value |
+| `Russ-approved: PATH (...)` | permits a change to a gated file |
+| `Local-tests-deferred: REASON` | the commit's red and green stages leave out the tests tagged `no-remote-exec`; the gate lists them with the command that runs them after landing |
+
+- A code commit with no test, no pairing commit and neither of the first
+  two trailers is refused at once, before any Bazel run.
+- `Local-tests-deferred:` is refused unless its reason names
+  `no-remote-exec` or a need, the commit changes nothing under `dcfs/`,
+  and it changes a path under `test/qemu` or `third_party/linux`. The
+  tree checks at TIP still run in full. Whoever lands such a commit runs
+  the listed tests on main afterwards; a red one is fixed first.
+- **Exit status**: 0 passed, 1 refused, 2 no verdict (the gate could not
+  run).
+- **Where it runs.** On this machine the judged runs use
+  `--config=remote`: remote executors, except for the tagged tests, which
+  run here under KVM. With `--local` everything runs where the gate does.
+
+### Admission
+
+`tools/agents/bazel_gate.py` admits Bazel clients on this machine
+(`tools/agents/README.md`, "Remote invocations"). The budget is 4 units
+of 2 CPUs each.
+
+| Invocation | Reserves | Local caps |
+|---|---|---|
+| a query or another known cheap command | nothing | none |
+| `--config=remote` with no locally executing target and only selecting, filtering or reporting flags | nothing | `cpu=2` as a backstop |
+| `--config=remote` with a locally tagged test, a flag that may undo remote execution, or a selection that cannot be read | 2 units | `cpu=4`, two local tests at once |
+| a local test run | 2 units | `cpu=4`, two local tests at once |
+
+So two runs with local tests fit the machine at once, and remote-only
+runs are not limited.
+
+### CI on GitHub
+
+GitHub's runners have KVM and no BuildBuddy key, so CI runs everything
+on the runner, without BuildBuddy (russ, 2026-12-11: "On Github, it
+should run without BuildBuddy. GitHub has KVM."). The jobs of
+`.github/workflows/ci.yml`: `subjects`, `fast`, `presubmit`, `coverage`,
+`reproducible`, `mutation-changed`, `history` (the history gate with
+`--local` over the pushed range), `full`, `xfstests` (one runner per
+backing file system), `asan`, `ubsan`, `osv`, `noisy`,
+`sanitizers-weekly` and `badges`. A runner that lost KVM runs less:
+`.github/ci/test.sh` leaves out the xfstests shards and the xfs and
+btrfs pjdfstest targets there, and says so.
+
+### Time
+
+- **One generous limit.** Every guest test has Bazel's `eternal` timeout,
+  set by its macro, which refuses a `timeout` argument; there is no
+  per-test tuning and no factor for KVM against TCG
+  (`docs/rules/style/load-agnostic-tests.md`; `test/qemu/README.md`,
+  "Guest timeout").
+- **A fired limit is not a failure.** A guest the limit stopped, with no
+  failed check in its log, is reported `== RESULT: HANG-SUSPECTED ... ==`,
+  distinct from `FAIL`.
+- **No watchdog on a wait that can signal**
+  (`docs/rules/style/no-timers.md`). The gate does not bound how long it
+  waits for an executor.
+- A count may decide a verdict; a duration may not. The replacements for
+  the remaining time verdicts are Product's (row F1436).
+
+### xfstests
+
+- **Shards.** Each backing file system's normal set runs in 20 shards. A
+  test's shard is a hash of its name (`guest/xfstests.shard.awk`), so
+  adding or removing a test moves no other test.
+- **Exact lists, both ways.** A test that fails must be on the file
+  system's `expected_failures` list and one that is "not run" on its
+  `notrun` list; a listed test that passes or runs fails the shard, and
+  so does a shard with no results. There is no "enough tests ran" floor.
+- **No timers in the runner.** It logs which test started, so a run the
+  one limit stops names the test.
+- **The slow set** (`xfstests_slow_<n>_test_<fstype>`, tagged `manual`
+  and `xfstests-slow`) is meant for the weekly run and stays on a machine
+  with KVM.
+- **The device-backed runner** is decided and not started (row F1460):
+  xfstests' device tests against real scratch and test devices, with dcfs
+  in between. russ's rulings for it are in
+  `docs/rules/style/power-failure-is-machine-kill.md`: dcfs is stopped
+  cleanly before a disk discards writes; the cache is kept across clean
+  unmounts and wiped when xfstests re-makes the file system; where a test
+  is about crashes both disks are rolled back, otherwise the cache is
+  wiped. The served-equals-backing comparison, by the checker the diff
+  tests already use, is to run where the runner is about to wipe a cache
+  and at the end of a shard.
+
+### Known gaps and open work
+
+- **A data file's local-only readers are skipped silently** (row F1486).
+  The gate neither runs nor lists the `no-remote-exec` readers of a file
+  that a tests-only or data-file commit changes.
+- **Whether Bazel's test cache can replace the gate's reader selection**
+  (row F1487, not on main yet): a measurement, in progress, no result.
+- **A commit whose BUILD file loads a symbol its own `.bzl` adds gets no
+  verdict**: its tests cannot load on the parent's code. The way through
+  is to split the commit so the `.bzl` lands first. A fix is not on main.
+- **A remote infrastructure failure reads as a refusal** (row F1449; not
+  on main): an executor or cache error during a judged run is reported
+  as failing tests. Rerun the gate.
+- **UML hides an undeclared need** (Product's open questions, above):
+  every feature is built in, so a test that uses one it did not declare
+  passes there.
+- **`Local-tests-deferred:` rests on its reason being read**: any commit
+  that touches `test/qemu` or `third_party/linux` and nothing under
+  `dcfs/` can carry it.
