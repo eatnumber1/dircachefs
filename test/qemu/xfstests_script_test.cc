@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -134,10 +135,19 @@ uint32_t Hash(const std::string &name) {
   return h;
 }
 
+// BUILD's count of the gate shards (XFSTESTS_SHARDS), from which every
+// target's command line is made; 0 if BUILD does not hand it over, so that
+// the test fails and does not crash.
+int ShardCount() {
+  const char *count = getenv("XFSTESTS_SHARD_COUNT");
+  return count == nullptr ? 0 : atoi(count);
+}
+
 class XfstestsShardTest : public GuestToolsTest {
  protected:
   void SetUp() override {
     GuestToolsTest::SetUp();
+    ASSERT_GT(ShardCount(), 0) << "BUILD sets no XFSTESTS_SHARD_COUNT";
     for (int i = 1; i <= 800; ++i) {
       ids_.push_back(absl::StrFormat("generic/%03d", i));
     }
@@ -172,38 +182,60 @@ class XfstestsShardTest : public GuestToolsTest {
 };
 
 TEST_F(XfstestsShardTest, EachTestIsInOneShardByItsHash) {
-  const auto shards = Shards(ids_, 20);
+  const auto shards = Shards(ids_, ShardCount());
   ASSERT_EQ(shards.size(), ids_.size());
-  std::vector<int> sizes(21);
+  std::vector<int> sizes(ShardCount() + 1);
   for (const auto &[id, shard] : shards) {
-    EXPECT_EQ(shard, Hash(id) % 20 + 1) << id;
+    EXPECT_EQ(shard, Hash(id) % ShardCount() + 1) << id;
     ++sizes[shard];
   }
-  for (int n = 1; n <= 20; ++n) {
+  for (int n = 1; n <= ShardCount(); ++n) {
     EXPECT_GE(sizes[n], 30) << "shard " << n;
     EXPECT_LE(sizes[n], 50) << "shard " << n;
   }
 }
 
 TEST_F(XfstestsShardTest, PinnedShards) {
-  const auto shards = Shards(ids_, 20);
-  EXPECT_EQ(shards.at("generic/001"), 18);
-  EXPECT_EQ(shards.at("generic/130"), 11);
-  EXPECT_EQ(shards.at("generic/364"), 10);
-  EXPECT_EQ(shards.at("generic/800"), 5);
+  const auto shards = Shards(ids_, ShardCount());
+  ASSERT_EQ(ShardCount(), 23);
+  EXPECT_EQ(shards.at("generic/001"), 6);
+  EXPECT_EQ(shards.at("generic/130"), 1);
+  EXPECT_EQ(shards.at("generic/364"), 19);
+  EXPECT_EQ(shards.at("generic/800"), 11);
+}
+
+// The count is prime. h = 31 * h + byte makes the hashes of two ids that
+// differ in a few digits differ by a product of small numbers (generic/611 and
+// generic/251 by 3720 = 60 * 62), so they share a shard for every count that
+// divides it (20, 24, 30, 40, 60); a prime count shares one only where the
+// hashes differ by a multiple of the prime itself. The long tests, which run
+// 600 to 760 s each on btrfs, then do not meet in one shard.
+TEST_F(XfstestsShardTest, TheCountIsPrime) {
+  const int k = ShardCount();
+  ASSERT_GT(k, 1);
+  for (int d = 2; d * d <= k; ++d)
+    EXPECT_NE(k % d, 0) << k << " is " << d << " times more";
+}
+
+TEST_F(XfstestsShardTest, TheLongTestsAreInDifferentShards) {
+  const auto shards = Shards(ids_, ShardCount());
+  const std::set<int> long_ones = {shards.at("generic/585"),
+                                   shards.at("generic/611"),
+                                   shards.at("generic/251")};
+  EXPECT_EQ(long_ones.size(), 3) << "generic/585, 611 and 251 share a shard";
 }
 
 TEST_F(XfstestsShardTest, AddingOrRemovingATestMovesNoOtherTest) {
-  const auto base = Shards(ids_, 20);
+  const auto base = Shards(ids_, ShardCount());
   std::vector<std::string> fewer = ids_;
   fewer.erase(fewer.begin() + 399);  // generic/400
   auto expected_fewer = base;
   expected_fewer.erase("generic/400");
-  EXPECT_EQ(Shards(fewer, 20), expected_fewer);
+  EXPECT_EQ(Shards(fewer, ShardCount()), expected_fewer);
   std::vector<std::string> more = ids_;
   more.push_back("generic/801");
-  auto got = Shards(more, 20);
-  EXPECT_EQ(got.at("generic/801"), 6);
+  auto got = Shards(more, ShardCount());
+  EXPECT_EQ(got.at("generic/801"), 12);
   got.erase("generic/801");
   EXPECT_EQ(got, base);
 }
@@ -217,12 +249,12 @@ TEST_F(XfstestsShardTest, AnIdThatIsNotAsciiIsRefusedWholesale) {
     std::vector<std::string> ids(ids_.begin(), ids_.begin() + 120);
     ids.push_back(bad);
     ids.insert(ids.end(), ids_.begin() + 121, ids_.begin() + 200);
-    // Shard 18 holds ids of the 120 before the bad one (generic/001 is in it).
-    ASSERT_THAT(
-        Shard(std::vector<std::string>(ids.begin(), ids.begin() + 120), 18, 20),
-        testing::Not(testing::IsEmpty()));
+    // Shard 6 holds ids of the 120 before the bad one (generic/001 is in it).
+    ASSERT_THAT(Shard(std::vector<std::string>(ids.begin(), ids.begin() + 120),
+                      6, ShardCount()),
+                testing::Not(testing::IsEmpty()));
     int status = 0;
-    EXPECT_EQ(Shard(ids, 18, 20, "", &status), "") << bad;
+    EXPECT_EQ(Shard(ids, 6, ShardCount(), "", &status), "") << bad;
     EXPECT_NE(status, 0) << bad;
   }
 }

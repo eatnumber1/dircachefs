@@ -887,7 +887,7 @@ jobs:
 
   xfstests:
     # Step 17.1: xfstests' generic tests against dcfs, one runner per backing
-    # file system (.github/ci/test.sh --tag=xfstests-<fstype>): the twenty
+    # file system (.github/ci/test.sh --tag=xfstests-<fstype>): the 23
     # shards of a file system (chosen by a hash of each test's name) on the
     # runner's four vCPUs. Their own job because sixty shards would roughly
     # double `full` (test.sh leaves the tag out of its

@@ -313,9 +313,11 @@ btrfs pjdfstest targets there, and says so.
 
 ### xfstests
 
-- **Shards.** Each backing file system's normal set runs in 20 shards. A
-  test's shard is a hash of its name (`guest/xfstests.shard.awk`), so
-  adding or removing a test moves no other test.
+- **Shards.** Each backing file system's normal set runs in 23 shards (a
+  prime: with 20, three of the longest btrfs tests, whose hashes differ
+  by multiples of 60, shared one). A test's shard is a hash of its name
+  (`guest/xfstests.shard.awk`), so adding or removing a test moves no
+  other test.
 - **Exact lists, both ways.** A test that fails must be on the file
   system's `expected_failures` list and one that is "not run" on its
   `notrun` list; a listed test that passes or runs fails the shard, and

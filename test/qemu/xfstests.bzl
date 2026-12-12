@@ -3,8 +3,8 @@
 
 Every target that runs xfstests goes through this macro, so that it always has
 the tags .github/ci/test.sh keys on (the `xfstests` job runs them, the full,
-asan and ubsan partitions leave them out), one vCPU (two for shard 18, see
-cpus) and the incompatibility with the sanitizer configurations
+asan and ubsan partitions leave them out), one vCPU (two for the shard of
+generic/650, see cpus) and the incompatibility with the sanitizer configurations
 (test/qemu/README.md, "xfstests (Phase 17)").
 //test/qemu:xfstests_tags_test fails if BUILD.bazel starts an xfstests guest
 script any other way.
@@ -39,8 +39,8 @@ def xfstests_test(
         guest_script: the guest/xfstests*.sh script.
         tags: more tags (the slow and native variants add `manual`).
         mem: guest RAM in MiB (measured: README.md, "Guest memory").
-        cpus: the guest's vCPUs: one, or two for shard 18, where generic/650
-            hot-plugs CPU 1 (BUILD.bazel).
+        cpus: the guest's vCPUs: one, or two for the shard that runs
+            generic/650, which hot-plugs CPU 1 (BUILD.bazel).
         **kwargs: for qemu_test (cmdline, ...).
     """
     qemu_test(

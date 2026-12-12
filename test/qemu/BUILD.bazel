@@ -3622,14 +3622,15 @@ genrule(
 
 # xfstests' generic tests against dcfs on each backing file system, in
 # XFSTESTS_SHARDS guests each (guest/xfstests.sh, told its shard on the
-# command line; the shard of a test is a hash of its name modulo the number of
-# shards, guest/xfstests.shard.awk, so a change to the lists moves no other
-# test). 20: 31 to 42 of the 735 selected tests a shard, 16 to 123 s under KVM
-# (six shards of positions ran 111 to 237 s); for parallelism and for pinning
-# a failure to a shard of about 35 tests, not for a time: no test has a limit.
+# command line; a test's shard is a hash of its name modulo the count,
+# guest/xfstests.shard.awk, so a change to the lists moves no other test).
+# 23, a prime: h = 31 * h + byte puts ids that differ in a few digits apart by
+# a product of small numbers (generic/611 and 251 by 3720 = 60 * 62), so they
+# share a shard under any count that divides it (20, 24, 30, 40, 60); with 20
+# the three longest btrfs tests, 585, 611 and 251, shared shard 15.
 # Large: CI only. xfstests_dev_test_<fstype> is for working on the suite: edit
 # its cmdline to name the tests to run (no gate); see guest/xfstests.sh.
-XFSTESTS_SHARDS = range(1, 21)
+XFSTESTS_SHARDS = range(1, 24)
 _XFSTESTS_SHARD_FLAGS = (
     "xfstests_shard=%d xfstests_shards=" + str(len(XFSTESTS_SHARDS))
 )
@@ -3648,11 +3649,11 @@ XFSTESTS_SLOW_SHARDS = {
 # the tags `xfstests` and `xfstests-<fstype>` (the `xfstests` job of the
 # workflow runs them, `test.sh --tag=xfstests-<fstype>`; test.sh leaves them
 # out of the full, asan and ubsan shards), one vCPU and the incompatibility
-# with the sanitizer configurations. Shard 18 keeps two: generic/650 hot-plugs
+# with the sanitizer configurations. Shard 15 keeps two: generic/650 hot-plugs
 # CPU 1 and is notrun on one vCPU (test_needs.txt).
 [xfstests_test(
     name = "xfstests_%d_test_%s" % (shard, fstype),
-    cpus = 2 if shard == 18 else 1,
+    cpus = 2 if shard == 15 else 1,
     fstype = fstype,
     cmdline = _XFSTESTS_SHARD_FLAGS % shard,
     guest_script = "guest/xfstests.sh",
@@ -3675,12 +3676,8 @@ XFSTESTS_SLOW_SHARDS = {
 # answers, for triage (guest/xfstests.sh, xfstests_native=1). No gate.
 [xfstests_test(
     name = "xfstests_%d_native_test_%s" % (shard, fstype),
-    # Two CPUs where the native shard failed at one (its run is 3540 s at
-    # the limit, or an expected-failures check): 5, 6 btrfs, 16 btrfs and
-    # xfs, 17 xfs, and 18 (generic/650 hot-plugs CPU 1).
-    cpus = 2 if (shard in [5, 18] or (shard == 6 and fstype == "btrfs") or
-                 (shard == 16 and fstype != "ext4") or
-                 (shard == 17 and fstype == "xfs")) else 1,
+    # One CPU, but shard 15, where generic/650 hot-plugs CPU 1.
+    cpus = 2 if shard == 15 else 1,
     cmdline = "xfstests_native=1 " + _XFSTESTS_SHARD_FLAGS % shard,
     fstype = fstype,
     guest_script = "guest/xfstests.sh",
@@ -3752,6 +3749,7 @@ cc_test(
         "XFSTESTS_BUSYBOX": "$(location %s)" % _BUSYBOX,
         "XFSTESTS_GAWK": "$(location @alpine_gawk//:gawk)",
         "XFSTESTS_SHARD_AWK": "$(location guest/xfstests.shard.awk)",
+        "XFSTESTS_SHARD_COUNT": str(len(XFSTESTS_SHARDS)),
         "XFSTESTS_SCRIPT": "$(location guest/xfstests.sh)",
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,

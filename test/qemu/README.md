@@ -227,7 +227,7 @@ guest test has the one limit ("Guest timeout").
 |---|---|---|---|
 | small | `bazel test --config=fast //...` | unit tests, ext4 variant of each e2e matrix test, boot, cache_permissions, lifecycle | about 1 minute, plus about 2.5 for the 15 tests F304 moved here (`test-tiers.md` says about a minute: an open decision, see the note) |
 | medium | `bazel test --config=presubmit //...` (small + medium) | xfs and btrfs variants, readdir_boundary, release_leak, mount_dcfs_systemd_test, pjdfstest on three filesystems (nine shards of 122 to 213 s), destroy_test, sibylfs_sample_test, the rename and power trace tests | a few minutes, plus about 20 for the tests F304 moved here (small and medium together) |
-| large / enormous | `bazel test //...` (everything except `manual`; CI) | idle_long_test and bench_full_test (large), xfstests' generic tests on three filesystems (enormous: six shards each, `xfstests_<n>_test_<fstype>`; tag `xfstests`, run by their own CI job, not by `full`, `asan` or `ubsan`: see "xfstests (Phase 17)") | the minutes of idle_long_test (642 s) and bench_full_test (509 s); xfstests adds about 20 minutes per backing file system |
+| large / enormous | `bazel test //...` (everything except `manual`; CI) | idle_long_test and bench_full_test (large), xfstests' generic tests on three filesystems (enormous: 23 shards each, `xfstests_<n>_test_<fstype>`; tag `xfstests`, run by their own CI job, not by `full`, `asan` or `ubsan`: see "xfstests (Phase 17)") | the minutes of idle_long_test (642 s) and bench_full_test (509 s); xfstests adds about 20 minutes per backing file system |
 
 F304 (2026-10-31) set each test's size from its measured time, four tests at a
 time (`docs/plan/notes/f304-sizing-2026-10-31.md`): small under 60 s, medium
@@ -319,8 +319,8 @@ members (`DirCacheFS::Destroy` reconciles the written files in that order);
 no test asserts that order.
 
 A test has one vCPU unless it needs two (`needs = ["smp"]`, below) or, as
-xfstests shard 18 does, its guest behaves differently on one: generic/650
-hot-plugs CPU 1 and is notrun on one vCPU, so shard 18 keeps two
+xfstests shard 15 does, its guest behaves differently on one: generic/650
+hot-plugs CPU 1 and is notrun on one vCPU, so shard 15 keeps two
 (`test_needs.txt`, `cpus_faster`). Every other test that once kept two for
 speed runs at one; its duration at one CPU is in the commit that cut it
 (2026-12-11, "one CPU for the tests that kept two for speed"). A new test
@@ -2705,12 +2705,13 @@ in it, what was left out and which tests that turns into "not run".
   "xfstests: generic/NNN started (hang suspected in generic/NNN if the run is
   killed before its result)" as each test starts, so a run the limit kills
   names the test. A slow test on a slow host (TCG) is no failure.
-- `xfstests_<n>_test_<fstype>` are the shards (twenty per file system,
-  `enormous`, `eternal`, 1024 MiB, one vCPU; shard 18 has two),
+- `xfstests_<n>_test_<fstype>` are the shards (twenty-three per file
+  system, a prime count, see `BUILD.bazel`; `enormous`, `eternal`, 1024 MiB,
+  one vCPU; shard 15 has two),
   `xfstests_test_<fstype>` the
   suites over them. BUILD gives each guest
-  `xfstests_shard=<n> xfstests_shards=20` (`XFSTESTS_SHARDS`), and the shard
-  of a test is a hash of its name modulo 20 (`guest/xfstests.shard.awk`:
+  `xfstests_shard=<n> xfstests_shards=23` (`XFSTESTS_SHARDS`), and the shard
+  of a test is a hash of its name modulo 23 (`guest/xfstests.shard.awk`:
   `h = 31 * h + byte` mod 2^32 over the id, Java's `String.hashCode`; an id
   that is not ASCII is refused), so adding, removing or excluding a test
   moves no other test and a shard's budgets and cache stay valid for the
