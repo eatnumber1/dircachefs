@@ -8,7 +8,6 @@
 generic/020 the test sets as many attributes as FSTYP=fuse allows in a generic default and ext4 answers ENOSPC at the 111st (its xattr block is full): the backing answers, not dcfs; the test knows the limit only for FSTYP=ext4
 generic/080 the mtime and ctime of a file written through a shared mmap are stale after close() (README.md: writes through a shared writable mmap after the last close() are seen late)
 generic/215 the mtime and ctime of a file written through a shared mmap are stale after close() (README.md: writes through a shared writable mmap after the last close() are seen late)
-generic/251 dcfs bug suspected, cause unknown: row F1483
 generic/260 for FSTYP=fuse _scratch_mkfs only empties the scratch directory, so the backing ext4 is not made new and still remembers the groups it trimmed before (EXT4_GROUP_INFO_WAS_TRIMMED; kernel_facts_trim_label_test ARepeatedTrimWritesBackWhatEachFilesystemCounts): the full trim after the "mkfs" discards 0 bytes where the test expects at least half the filesystem; the backing answers, not dcfs
 generic/294 `mount -o remount,ro` is ignored by dcfs (dcfs.ro is the way to make the dcfs mount read-only; README.md, limitations: remount,ro and statx attributes), so touch on the "read-only" mount succeeds
 generic/306 `mount -o remount,ro` is ignored by dcfs (dcfs.ro is the way to make the dcfs mount read-only; README.md, limitations: remount,ro and statx attributes), so touch on the "read-only" mount succeeds

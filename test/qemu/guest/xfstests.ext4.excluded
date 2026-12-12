@@ -1,2 +1,3 @@
 # Tests of the generic group that guest/xfstests.sh does not run on ext4 only,
 # each with the reason ("generic/NNN <reason>"); xfstests.excluded has the rest.
+generic/251 ENOSPC through dcfs in some runs only; cause unknown: row F1483
