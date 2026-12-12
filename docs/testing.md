@@ -801,7 +801,7 @@ and the model's `InterruptBound`, step 22.5, 2026-10-18). Evidence:
   scenario is interrupted at every backing call, and the calls after the
   interrupt must stay within the request kind's run, mirroring the model's
   `InterruptBound`.
-- **Guest** (`cancel_test`, small, two vCPUs, on a dm-delay backing):
+- **Guest** (`cancel_test`, small, one vCPU, on a dm-delay backing):
   an interrupted or killed `ls` of a cold 20,000-entry directory returns
   within 2 s of the signal, the daemon keeps serving, and the later full
   listing equals the backing's. Measured 0.8 s against 12.1 s with the

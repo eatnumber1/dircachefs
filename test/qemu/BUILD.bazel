@@ -2546,10 +2546,6 @@ PJDFSTEST_SHARDS = ["rename", "chown", "rest"]
 
 [qemu_test_matrix(
     name = "pjdfstest_%s_test" % shard,
-    # rest: 34% faster with two under TCG, over its limit with one. rename:
-    # over its limit with one in one of two runs (682 s of 840 s for the dcfs
-    # suite alone). chown: 265 to 340 s either way.
-    cpus = 1 if shard == "chown" else 2,
     disks = [("vdb", "ext4", "512M")],
     guest_script = "guest/pjdfstest_%s.sh" % shard,
     asan_mem = ASAN_BIG_DCFS_MEM,
@@ -2899,7 +2895,6 @@ qemu_test_matrix(
 # default one inode per 16 KiB.
 qemu_test_matrix(
     name = "bench_smoke_test",
-    cpus = 2,  # 42% faster than one under TCG (README.md)
     disks = [
         ("vdb", "ext4", "320M"),
         ("vdc", "ext4", "320M"),
@@ -3030,7 +3025,6 @@ qemu_test(
     # no-remote-exec: cancel.sh loosens BOUND_MS from 2000 to 8000 under TCG,
     # and the bound is the test's point.
     tags = ["no-remote-exec"],
-    cpus = 2,  # 38% faster than one on KVM (README.md)
     disks = [
         ("vdb", "ext4", "320M"),
         ("vdc", "ext4", "320M"),
@@ -3636,10 +3630,12 @@ XFSTESTS_SLOW_SHARDS = {
 # xfstests.bzl: every xfstests target is made by xfstests_test, which gives it
 # the tags `xfstests` and `xfstests-<fstype>` (the `xfstests` job of the
 # workflow runs them, `test.sh --tag=xfstests-<fstype>`; test.sh leaves them
-# out of the full, asan and ubsan shards), two vCPUs and the incompatibility
-# with the sanitizer configurations.
+# out of the full, asan and ubsan shards), one vCPU and the incompatibility
+# with the sanitizer configurations. Shard 18 keeps two: generic/650 hot-plugs
+# CPU 1 and is notrun on one vCPU (test_needs.txt).
 [xfstests_test(
     name = "xfstests_%d_test_%s" % (shard, fstype),
+    cpus = 2 if shard == 18 else 1,
     fstype = fstype,
     cmdline = _XFSTESTS_SHARD_FLAGS % shard,
     guest_script = "guest/xfstests.sh",
@@ -3647,6 +3643,7 @@ XFSTESTS_SLOW_SHARDS = {
 
 [xfstests_test(
     name = "xfstests_slow_%d_test_%s" % (shard, fstype),
+    cpus = 2,
     cmdline = "xfstests_set=slow xfstests_shard=%d xfstests_shards=%d" % (
         shard,
         XFSTESTS_SLOW_SHARDS[fstype],
@@ -3661,6 +3658,12 @@ XFSTESTS_SLOW_SHARDS = {
 # answers, for triage (guest/xfstests.sh, xfstests_native=1). No gate.
 [xfstests_test(
     name = "xfstests_%d_native_test_%s" % (shard, fstype),
+    # Two CPUs where the native shard failed at one (its run is 3540 s at
+    # the limit, or an expected-failures check): 5, 6 btrfs, 16 btrfs and
+    # xfs, 17 xfs, and 18 (generic/650 hot-plugs CPU 1).
+    cpus = 2 if (shard in [5, 18] or (shard == 6 and fstype == "btrfs") or
+                 (shard == 16 and fstype != "ext4") or
+                 (shard == 17 and fstype == "xfs")) else 1,
     cmdline = "xfstests_native=1 " + _XFSTESTS_SHARD_FLAGS % shard,
     fstype = fstype,
     guest_script = "guest/xfstests.sh",

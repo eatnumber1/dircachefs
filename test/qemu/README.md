@@ -318,18 +318,13 @@ address, so ASLR changes the iteration order of dcfs's `absl::flat_hash_*`
 members (`DirCacheFS::Destroy` reconciles the written files in that order);
 no test asserts that order.
 
-A test keeps two vCPUs when two make it measurably faster (more than about
-15% of its duration, one run of each on the same kind of executor, 2026-12-11)
-or when it needs them (`needs = ["smp"]`, below). Measured with
-`--test_env=DCFS_FORCE_CPUS`, one vCPU then two: pjdfstest rest on xfs 437 s
-then 289 s and on btrfs over its 840 s limit then 428 s (chown shards:
-265 to 340 s with either, so they have one; rename ext4 reached its limit with
-one in one of two runs), bench_smoke on xfs
-211 s then 121 s and on ext4 over its 240 s limit then 115 s, xfstests shards
-2/xfs 898 s then 724 s and 5/ext4 600 s then 460 s (all remote, under TCG);
-`cancel_test` 57 s then 35 s on KVM. `cancel_inventory_test` is 53 s then 49 s
-on KVM, so it has one. A new test gets one unless its script needs a second
-CPU to mean anything or two make it faster.
+A test has one vCPU unless it needs two (`needs = ["smp"]`, below) or, as
+xfstests shard 18 does, its guest behaves differently on one: generic/650
+hot-plugs CPU 1 and is notrun on one vCPU, so shard 18 keeps two
+(`test_needs.txt`, `cpus_faster`). Every other test that once kept two for
+speed runs at one; its duration at one CPU is in the commit that cut it
+(2026-12-11, "one CPU for the tests that kept two for speed"). A new test
+gets one unless its script needs a second CPU to mean anything.
 
 `//test/qemu:quiet_kernel_test` reads the settings back, checks that the
 guest has one vCPU, and that a dirty page stays dirty for 10 s without a
@@ -2711,7 +2706,8 @@ in it, what was left out and which tests that turns into "not run".
   killed before its result)" as each test starts, so a run the limit kills
   names the test. A slow test on a slow host (TCG) is no failure.
 - `xfstests_<n>_test_<fstype>` are the shards (twenty per file system,
-  `enormous`, `eternal`, 1024 MiB, two vCPUs), `xfstests_test_<fstype>` the
+  `enormous`, `eternal`, 1024 MiB, one vCPU; shard 18 has two),
+  `xfstests_test_<fstype>` the
   suites over them. BUILD gives each guest
   `xfstests_shard=<n> xfstests_shards=20` (`XFSTESTS_SHARDS`), and the shard
   of a test is a hash of its name modulo 20 (`guest/xfstests.shard.awk`:

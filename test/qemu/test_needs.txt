@@ -124,12 +124,9 @@
 //test/qemu:bench_readdir_test | module_dm_delay | the modules bundle has dm_delay
 //test/qemu:bench_readdir_test | smp | the client and the daemon overlap on 2 CPUs and the numbers change on 1
 //test/qemu:bench_readdir_test | stable_timing | prints google/benchmark numbers, no verdict; durations mean something only on an unloaded machine with real CPUs
-//test/qemu:bench_smoke_test_btrfs | cpus_faster | xfs 211 s at 1 vs 121 s; ext4 over its 240 s limit at 1
 //test/qemu:bench_smoke_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:bench_smoke_test_btrfs | module_dm_delay | the modules bundle has dm_delay
-//test/qemu:bench_smoke_test_ext4 | cpus_faster | xfs 211 s at 1 vs 121 s; ext4 over its 240 s limit at 1
 //test/qemu:bench_smoke_test_ext4 | module_dm_delay | the modules bundle has dm_delay
-//test/qemu:bench_smoke_test_xfs | cpus_faster | xfs 211 s at 1 vs 121 s; ext4 over its 240 s limit at 1
 //test/qemu:bench_smoke_test_xfs | module_dm_delay | the modules bundle has dm_delay
 //test/qemu:bench_smoke_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:bench_write_test | module_dm_delay | the modules bundle has dm_delay
@@ -147,7 +144,6 @@
 //test/qemu:caller_capabilities_test | module_xfs | the modules bundle has xfs
 //test/qemu:caller_capabilities_test | scsi | the modules bundle has virtio_scsi
 //test/qemu:cancel_inventory_test | module_dm_delay | the modules bundle has dm_delay
-//test/qemu:cancel_test | cpus_faster | 56.5 s at 1 vs 34.7 s; BOUND_MS
 //test/qemu:cancel_test | kvm | reads the accelerator: test/qemu/guest/cancel.sh reads DCFS_ACCEL
 //test/qemu:cancel_test | module_dm_delay | the modules bundle has dm_delay
 //test/qemu:cancel_test | real_time | the interrupted request must return within BOUND_MS of the signal (guest/cancel.sh)
@@ -389,15 +385,9 @@
 //test/qemu:per_open_flags_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pjdfstest_chown_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:pjdfstest_chown_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:pjdfstest_rename_test_btrfs | cpus_faster | ext4 over its 840 s limit at 1 in one of two runs
 //test/qemu:pjdfstest_rename_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:pjdfstest_rename_test_ext4 | cpus_faster | ext4 over its 840 s limit at 1 in one of two runs
-//test/qemu:pjdfstest_rename_test_xfs | cpus_faster | ext4 over its 840 s limit at 1 in one of two runs
 //test/qemu:pjdfstest_rename_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:pjdfstest_rest_test_btrfs | cpus_faster | faster with 2: xfs 437 s at 1 vs 289 s; btrfs over its 840 s limit at 1
 //test/qemu:pjdfstest_rest_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:pjdfstest_rest_test_ext4 | cpus_faster | faster with 2: xfs 437 s at 1 vs 289 s; btrfs over its 840 s limit at 1
-//test/qemu:pjdfstest_rest_test_xfs | cpus_faster | faster with 2: xfs 437 s at 1 vs 289 s; btrfs over its 840 s limit at 1
 //test/qemu:pjdfstest_rest_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pmu_test | kvm | opens perf_event_open's instructions counter: the PMU the KVM guest has (guest/pmu.sh)
 //test/qemu:power_test_btrfs | io_counters | guest/power.sh:123 compares the disk's sectors-read counter for a verdict
@@ -513,215 +503,102 @@
 //test/qemu:write_test_xfs | io_counters | guest/write.sh:104 compares the disk's sectors-read counter for a verdict
 //test/qemu:write_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:xattr_limits_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_10_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_10_native_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_10_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
-//test/qemu:xfstests_10_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_10_native_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_10_test_btrfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_10_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_10_test_ext4 | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
-//test/qemu:xfstests_10_test_xfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_10_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_11_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_11_native_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_11_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
-//test/qemu:xfstests_11_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_11_native_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_11_test_btrfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_11_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_11_test_ext4 | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
-//test/qemu:xfstests_11_test_xfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_11_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_12_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_12_native_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_12_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
-//test/qemu:xfstests_12_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_12_native_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_12_test_btrfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_12_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_12_test_ext4 | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
-//test/qemu:xfstests_12_test_xfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_12_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_13_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_13_native_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_13_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
-//test/qemu:xfstests_13_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_13_native_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_13_test_btrfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_13_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_13_test_ext4 | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
-//test/qemu:xfstests_13_test_xfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_13_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_14_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_14_native_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_14_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
-//test/qemu:xfstests_14_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_14_native_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_14_test_btrfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_14_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_14_test_ext4 | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
-//test/qemu:xfstests_14_test_xfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_14_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_15_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_15_native_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_15_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
-//test/qemu:xfstests_15_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_15_native_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_15_test_btrfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_15_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_15_test_ext4 | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
-//test/qemu:xfstests_15_test_xfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_15_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:xfstests_16_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_16_native_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_16_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_16_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_16_native_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_16_test_btrfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_16_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_16_test_ext4 | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
-//test/qemu:xfstests_16_test_xfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_16_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_17_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_17_native_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_17_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_17_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_17_native_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_17_test_btrfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_17_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_17_test_ext4 | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
-//test/qemu:xfstests_17_test_xfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_17_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_18_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_18_native_test_btrfs | cpus_faster | the shard of xfstests_18_test_btrfs: generic/650 hot-plugs CPU 1, so the shard needs a second CPU
 //test/qemu:xfstests_18_native_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_18_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
-//test/qemu:xfstests_18_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
+//test/qemu:xfstests_18_native_test_ext4 | cpus_faster | the shard of xfstests_18_test_ext4: generic/650 hot-plugs CPU 1, so the shard needs a second CPU
+//test/qemu:xfstests_18_native_test_xfs | cpus_faster | the shard of xfstests_18_test_xfs: generic/650 hot-plugs CPU 1, so the shard needs a second CPU
 //test/qemu:xfstests_18_native_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_18_test_btrfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s) ; generic/650 hot-plugs CPU 1 and is notrun on one vCPU
+//test/qemu:xfstests_18_test_btrfs | cpus_faster | generic/650 hot-plugs CPU 1 and is notrun on one vCPU, so the shard needs a second CPU
 //test/qemu:xfstests_18_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_18_test_ext4 | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s) ; generic/650 hot-plugs CPU 1 and is notrun on one vCPU
-//test/qemu:xfstests_18_test_xfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s) ; generic/650 hot-plugs CPU 1 and is notrun on one vCPU
+//test/qemu:xfstests_18_test_ext4 | cpus_faster | generic/650 hot-plugs CPU 1 and is notrun on one vCPU, so the shard needs a second CPU
+//test/qemu:xfstests_18_test_xfs | cpus_faster | generic/650 hot-plugs CPU 1 and is notrun on one vCPU, so the shard needs a second CPU
 //test/qemu:xfstests_18_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_19_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_19_native_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_19_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
-//test/qemu:xfstests_19_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_19_native_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_19_test_btrfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_19_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_19_test_ext4 | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
-//test/qemu:xfstests_19_test_xfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_19_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_1_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_1_native_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_1_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
-//test/qemu:xfstests_1_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_1_native_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_1_test_btrfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_1_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_1_test_ext4 | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
-//test/qemu:xfstests_1_test_xfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_1_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_20_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_20_native_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_20_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
-//test/qemu:xfstests_20_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_20_native_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_20_test_btrfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_20_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_20_test_ext4 | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
-//test/qemu:xfstests_20_test_xfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_20_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_2_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_2_native_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_2_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
-//test/qemu:xfstests_2_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_2_native_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_2_test_btrfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_2_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_2_test_ext4 | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
-//test/qemu:xfstests_2_test_xfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_2_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_3_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_3_native_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_3_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
-//test/qemu:xfstests_3_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_3_native_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_3_test_btrfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_3_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_3_test_ext4 | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
-//test/qemu:xfstests_3_test_xfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_3_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_4_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_4_native_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_4_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
-//test/qemu:xfstests_4_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_4_native_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_4_test_btrfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_4_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_4_test_ext4 | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
-//test/qemu:xfstests_4_test_xfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_4_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:xfstests_5_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_5_native_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:xfstests_5_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_5_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_5_native_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_5_test_btrfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_5_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_5_test_ext4 | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
-//test/qemu:xfstests_5_test_xfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_5_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:xfstests_6_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_6_native_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_6_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
-//test/qemu:xfstests_6_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_6_native_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_6_test_btrfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_6_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_6_test_ext4 | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
-//test/qemu:xfstests_6_test_xfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_6_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_7_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_7_native_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_7_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
-//test/qemu:xfstests_7_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_7_native_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_7_test_btrfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_7_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_7_test_ext4 | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
-//test/qemu:xfstests_7_test_xfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_7_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_8_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_8_native_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_8_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
-//test/qemu:xfstests_8_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_8_native_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_8_test_btrfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_8_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_8_test_ext4 | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
-//test/qemu:xfstests_8_test_xfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_8_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_9_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_9_native_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_9_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
-//test/qemu:xfstests_9_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_9_native_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_9_test_btrfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_9_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_9_test_ext4 | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
-//test/qemu:xfstests_9_test_xfs | cpus_faster | faster with 2 (measured on the six-shard layout, the same runner: 2/xfs 898 vs 724 s, 5/ext4 600 vs 460 s)
 //test/qemu:xfstests_9_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_dev_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_dev_native_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_dev_native_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
-//test/qemu:xfstests_dev_native_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_dev_native_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:xfstests_dev_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_dev_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:xfstests_dev_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
-//test/qemu:xfstests_dev_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_dev_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:xfstests_slow_10_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_slow_10_test_btrfs | module_btrfs | the modules bundle has btrfs

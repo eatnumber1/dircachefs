@@ -3,9 +3,9 @@
 
 Every target that runs xfstests goes through this macro, so that it always has
 the tags .github/ci/test.sh keys on (the `xfstests` job runs them, the full,
-asan and ubsan partitions leave them out), two vCPUs (since step 26.14 the
-default is one) and the incompatibility with the
-sanitizer configurations (test/qemu/README.md, "xfstests (Phase 17)").
+asan and ubsan partitions leave them out), one vCPU (two for shard 18, see
+cpus) and the incompatibility with the sanitizer configurations
+(test/qemu/README.md, "xfstests (Phase 17)").
 //test/qemu:xfstests_tags_test fails if BUILD.bazel starts an xfstests guest
 script any other way.
 """
@@ -22,7 +22,14 @@ XFSTESTS_COMPATIBLE = select({
     "//conditions:default": [],
 })
 
-def xfstests_test(name, fstype, guest_script, tags = [], mem = 1024, **kwargs):
+def xfstests_test(
+        name,
+        fstype,
+        guest_script,
+        tags = [],
+        mem = 1024,
+        cpus = 1,
+        **kwargs):
     """A qemu_test of an xfstests guest script on a backing file system.
 
     Args:
@@ -32,14 +39,14 @@ def xfstests_test(name, fstype, guest_script, tags = [], mem = 1024, **kwargs):
         guest_script: the guest/xfstests*.sh script.
         tags: more tags (the slow and native variants add `manual`).
         mem: guest RAM in MiB (measured: README.md, "Guest memory").
+        cpus: the guest's vCPUs: one, or two for shard 18, where generic/650
+            hot-plugs CPU 1 (BUILD.bazel).
         **kwargs: for qemu_test (cmdline, ...).
     """
     qemu_test(
         name = name,
         disks = [("vda", fstype, "1G"), ("vdb", fstype, "1G")],
-        # Two vCPUs: 19 to 23% faster than one under TCG (README.md,
-        # "Under --config=remote"), and generic/650 hot-plugs CPU 1.
-        cpus = 2,
+        cpus = cpus,
         guest_script = guest_script,
         mem = mem,
         rootfs = "//test/qemu:xfstests_rootfs",
