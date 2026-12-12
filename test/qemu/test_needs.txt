@@ -58,6 +58,19 @@
 #                     aio-dio tests are in the notrun lists, not built.
 #   rseq              restartable sequences (CONFIG_RSEQ), which an architecture
 #                     must support (UML does not). No test uses it yet.
+#   virtio_disk_names the test names a disk by the kernel's name for it in sysfs
+#                     (/sys/block/vdb, /sys/fs/ext4/vdc, a name taken from a
+#                     device path), which is vdX under virtio-blk and ubdX
+#                     under UML. Naming /dev/vdb to mount or format a disk
+#                     is not one: the runner names its disks.
+#                     Known limits of the derivation, with no instance today:
+#                     a name a C++ test builds at run time is missed, and a
+#                     line that holds both /sys/fs/ and /dev/vd is taken for
+#                     a sysfs name.
+#   io_counters       the test reads the disk's sectors-read counter or the
+#                     cost cgroup's io.stat for a verdict. held_budgets is
+#                     different: a budget line holds the COST line of the
+#                     run, on plain KVM, whatever the script reads.
 #   fuse_io_uring     FUSE over io_uring (CONFIG_FUSE_IO_URING, Linux 6.14 or
 #                     later), which is not io_uring itself.
 #   real_time         wall-clock time passes at the true rate: the verdict
@@ -97,9 +110,13 @@
 # long the wait takes is not real_time).
 //dcfs:backing_test | held_budgets | has lines in test/qemu/guest/io_budgets.txt
 //dcfs:backing_test | kprobes | BPF cost attribution reaches the guest through //test/qemu:cost_attribution
+//dcfs:backing_test | virtio_disk_names | dcfs/backing_test.cc:1304 names a disk by its kernel name in sysfs
 //dcfs:device_id_test | module_btrfs | the modules bundle has btrfs
 //dcfs:mounts_below_test | module_overlay | the modules bundle has overlay
+//test/qemu:atime_test_btrfs | io_counters | guest/atime.sh:172 compares the disk's sectors-read counter for a verdict
 //test/qemu:atime_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:atime_test_ext4 | io_counters | guest/atime.sh:172 compares the disk's sectors-read counter for a verdict
+//test/qemu:atime_test_xfs | io_counters | guest/atime.sh:172 compares the disk's sectors-read counter for a verdict
 //test/qemu:atime_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:bench_full_test | module_dm_delay | the modules bundle has dm_delay
 //test/qemu:bench_full_test | smp | the client and the daemon overlap on 2 CPUs and the numbers change on 1
@@ -118,6 +135,7 @@
 //test/qemu:bench_write_test | module_dm_delay | the modules bundle has dm_delay
 //test/qemu:bench_write_test | smp | the client and the daemon overlap on 2 CPUs and the numbers change on 1
 //test/qemu:bench_write_test | stable_timing | prints request counts and google/benchmark numbers, no verdict; durations mean something only on an unloaded machine with real CPUs
+//test/qemu:boot_test | io_counters | guest/boot.sh:133 checks the cost counters against the disk's
 //test/qemu:boot_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:boot_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:boot_test | scsi | the modules bundle has virtio_scsi
@@ -135,16 +153,26 @@
 //test/qemu:cancel_test | real_time | the interrupted request must return within BOUND_MS of the signal (guest/cancel.sh)
 //test/qemu:casefold_tune_oops_test | kernel_min_6_18 | EXT4_IOC_SET_TUNE_SB_PARAM exists from Linux 6.18 (guest/casefold_tune_oops.sh)
 //test/qemu:casefold_tune_oops_test | unicode | EXT4_IOC_SET_TUNE_SB_PARAM turns the casefold feature on, which needs the UTF-8 tables (guest/casefold_tune_oops.sh)
+//test/qemu:copy_test_btrfs | io_counters | guest/copy.sh:251 compares the disk's sectors-read counter for a verdict
 //test/qemu:copy_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:copy_test_ext4 | io_counters | guest/copy.sh:251 compares the disk's sectors-read counter for a verdict
 //test/qemu:copy_test_ext4 | unicode | the disk is made with -O casefold -E encoding=utf8, and chattr +F through dcfs is checked (guest/copy.sh casefold-refused)
+//test/qemu:copy_test_xfs | io_counters | guest/copy.sh:251 compares the disk's sectors-read counter for a verdict
 //test/qemu:copy_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:cost_attribution_test | kprobes | opens a kprobe: test/qemu/cost_attribution.cc reads a kprobe
 //test/qemu:cost_collection_test | kprobes | BPF cost attribution reaches the guest through //test/qemu:cost_attribution
+//test/qemu:cost_collection_test | virtio_disk_names | cost_collection_test.cc:101 names a disk by its kernel name in sysfs
 //test/qemu:cpus_test | smp | the test is that the guest reports 2 online CPUs
+//test/qemu:crash_test_btrfs | io_counters | guest/crash.sh:234 compares the disk's sectors-read counter for a verdict
 //test/qemu:crash_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:crash_test_ext4 | io_counters | guest/crash.sh:234 compares the disk's sectors-read counter for a verdict
+//test/qemu:crash_test_xfs | io_counters | guest/crash.sh:234 compares the disk's sectors-read counter for a verdict
 //test/qemu:crash_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:create_test_btrfs | io_counters | guest/create.sh:396 compares the disk's sectors-read counter for a verdict
 //test/qemu:create_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:create_test_ext4 | held_budgets | has lines in test/qemu/guest/io_budgets.txt
+//test/qemu:create_test_ext4 | io_counters | guest/create.sh:396 compares the disk's sectors-read counter for a verdict
+//test/qemu:create_test_xfs | io_counters | guest/create.sh:396 compares the disk's sectors-read counter for a verdict
 //test/qemu:create_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:credentials_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:credentials_test_xfs | module_xfs | the modules bundle has xfs
@@ -158,6 +186,7 @@
 //test/qemu:cthon04_tlock1_ext4_nfs4 | module_nfsd | the modules bundle has nfsd
 //test/qemu:cthon04_tlock1_ext4_nfs4 | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:cthon04_tlock1_ext4_nfs4 | nfs_server | the modules bundle has nfsd
+//test/qemu:destroy_test | io_counters | guest/destroy.sh:125 compares the disk's sectors-read counter for a verdict
 //test/qemu:enospc_backing_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:enospc_backing_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:enospc_backing_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
@@ -254,17 +283,21 @@
 //test/qemu:fault_power_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_power_test_xfs | module_loop | the modules bundle has loop
 //test/qemu:fault_power_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:fault_recover_btrfs_unpinned_test | io_counters | guest/fault_recover.sh:238 compares the disk's sectors-read counter for a verdict
 //test/qemu:fault_recover_btrfs_unpinned_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:fault_recover_btrfs_unpinned_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_recover_btrfs_unpinned_test | module_loop | the modules bundle has loop
 //test/qemu:fault_recover_btrfs_unpinned_test | real_time | the fault window is given by uptime: sleep_until (guest/fault_recover.sh)
+//test/qemu:fault_recover_test_btrfs | io_counters | guest/fault_recover.sh:238 compares the disk's sectors-read counter for a verdict
 //test/qemu:fault_recover_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:fault_recover_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_recover_test_btrfs | module_loop | the modules bundle has loop
 //test/qemu:fault_recover_test_btrfs | real_time | the fault window is given by uptime: sleep_until (guest/fault_recover.sh)
+//test/qemu:fault_recover_test_ext4 | io_counters | guest/fault_recover.sh:238 compares the disk's sectors-read counter for a verdict
 //test/qemu:fault_recover_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_recover_test_ext4 | module_loop | the modules bundle has loop
 //test/qemu:fault_recover_test_ext4 | real_time | the fault window is given by uptime: sleep_until (guest/fault_recover.sh)
+//test/qemu:fault_recover_test_xfs | io_counters | guest/fault_recover.sh:238 compares the disk's sectors-read counter for a verdict
 //test/qemu:fault_recover_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_recover_test_xfs | module_loop | the modules bundle has loop
 //test/qemu:fault_recover_test_xfs | module_xfs | the modules bundle has xfs
@@ -291,7 +324,11 @@
 //test/qemu:flight_recorder_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
 //test/qemu:handles_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:handles_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:idle_long_test | io_counters | guest/idle.sh:85 reads /proc/diskstats for the backing-idle and counters-live verdicts
+//test/qemu:idle_short_test_btrfs | io_counters | guest/idle.sh:85 reads /proc/diskstats for the backing-idle and counters-live verdicts
 //test/qemu:idle_short_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:idle_short_test_ext4 | io_counters | guest/idle.sh:85 reads /proc/diskstats for the backing-idle and counters-live verdicts
+//test/qemu:idle_short_test_xfs | io_counters | guest/idle.sh:85 reads /proc/diskstats for the backing-idle and counters-live verdicts
 //test/qemu:idle_short_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_dm_flakey | the modules bundle has dm_flakey
@@ -300,9 +337,12 @@
 //test/qemu:kernel_facts_btrfs_dio_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:kernel_facts_test_btrfs | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
 //test/qemu:kernel_facts_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:kernel_facts_test_ext4 | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
 //test/qemu:kernel_facts_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_test_xfs | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
 //test/qemu:kernel_facts_trim_label_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_trim_label_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kvm_boot_test | kvm | reads the accelerator: test/qemu/guest/kvm_boot_test.cc reads dcfs_accel= on the kernel command line
@@ -312,6 +352,7 @@
 //test/qemu:memory_test_ext4 | kvm | reads the accelerator: test/qemu/guest/memory.sh reads DCFS_ACCEL
 //test/qemu:memory_test_xfs | kvm | reads the accelerator: test/qemu/guest/memory.sh reads DCFS_ACCEL
 //test/qemu:memory_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:mount_dcfs_systemd_test | io_counters | guest/mount_dcfs_systemd.sh:921 compares the disk's sectors-read counter for a verdict
 //test/qemu:mount_dcfs_systemd_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:mount_dcfs_systemd_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:mount_dcfs_systemd_test | module_virtio_scsi | the modules bundle has virtio_scsi
@@ -321,7 +362,10 @@
 //test/qemu:mount_dcfs_test | module_dm_delay | the modules bundle has dm_delay
 //test/qemu:names_random_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:names_random_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:names_test_btrfs | io_counters | guest/names.sh:176 compares the disk's sectors-read counter for a verdict
 //test/qemu:names_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:names_test_ext4 | io_counters | guest/names.sh:176 compares the disk's sectors-read counter for a verdict
+//test/qemu:names_test_xfs | io_counters | guest/names.sh:176 compares the disk's sectors-read counter for a verdict
 //test/qemu:names_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:nfs_backing_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:nfs_backing_test | module_nfsv4 | the modules bundle has nfsv4
@@ -329,10 +373,14 @@
 //test/qemu:nfs_backing_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:nfs_backing_test | nfs_server | the modules bundle has nfsd
 //test/qemu:nfs_backing_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:nfs_test | io_counters | guest/nfs.sh:452 compares the disk's sectors-read counter for a verdict
 //test/qemu:nfs_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:nfs_test | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:nfs_test | nfs_server | the modules bundle has nfsd
+//test/qemu:passthrough_test_btrfs | io_counters | guest/passthrough.sh:129 compares the disk's sectors-read counter for a verdict
 //test/qemu:passthrough_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:passthrough_test_ext4 | io_counters | guest/passthrough.sh:129 compares the disk's sectors-read counter for a verdict
+//test/qemu:passthrough_test_xfs | io_counters | guest/passthrough.sh:129 compares the disk's sectors-read counter for a verdict
 //test/qemu:passthrough_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:per_open_flags_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:per_open_flags_test_btrfs | module_overlay | the modules bundle has overlay
@@ -352,17 +400,25 @@
 //test/qemu:pjdfstest_rest_test_xfs | cpus_faster | faster with 2: xfs 437 s at 1 vs 289 s; btrfs over its 840 s limit at 1
 //test/qemu:pjdfstest_rest_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pmu_test | kvm | opens perf_event_open's instructions counter: the PMU the KVM guest has (guest/pmu.sh)
+//test/qemu:power_test_btrfs | io_counters | guest/power.sh:123 compares the disk's sectors-read counter for a verdict
 //test/qemu:power_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:power_test_ext4 | io_counters | guest/power.sh:123 compares the disk's sectors-read counter for a verdict
+//test/qemu:power_test_xfs | io_counters | guest/power.sh:123 compares the disk's sectors-read counter for a verdict
 //test/qemu:power_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pynfs_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:pynfs_test | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:pynfs_test | nfs_server | the modules bundle has nfsd
+//test/qemu:ram_disks_test | io_counters | guest/ram_disks.sh:112 compares the disk's sectors-read counter for a verdict
 //test/qemu:ram_disks_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:ram_disks_test | module_loop | the modules bundle has loop
 //test/qemu:ram_disks_test | module_xfs | the modules bundle has xfs
+//test/qemu:ram_disks_test | virtio_disk_names | guest/ram_disks.sh:73 names a disk by its kernel name in sysfs
 //test/qemu:readdir_boundary_test | held_budgets | has lines in test/qemu/guest/io_budgets.txt
 //test/qemu:readdir_boundary_test | stable_timing | the verdict is a ratio of the daemon's CPU ticks at N and 4N (guest/readdir_boundary.sh)
+//test/qemu:readonly_test_btrfs | io_counters | guest/readonly.sh:218 compares the disk's sectors-read counter for a verdict
 //test/qemu:readonly_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:readonly_test_ext4 | io_counters | guest/readonly.sh:218 compares the disk's sectors-read counter for a verdict
+//test/qemu:readonly_test_xfs | io_counters | guest/readonly.sh:218 compares the disk's sectors-read counter for a verdict
 //test/qemu:readonly_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:removed_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:removed_test_xfs | module_xfs | the modules bundle has xfs
@@ -370,18 +426,27 @@
 //test/qemu:rename_crash_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:rename_crash_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:rename_crash_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:rename_diff_test | io_counters | guest/rename_diff_test.cc:598 compares the cost cgroup's io.stat read count for a verdict
+//test/qemu:rename_diff_test_btrfs | io_counters | guest/rename_diff_test.cc:598 compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:rename_diff_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:rename_diff_test_xfs | io_counters | guest/rename_diff_test.cc:598 compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:rename_diff_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:rename_observer_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:rename_observer_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:rename_test_btrfs | io_counters | guest/rename.sh:93 compares the disk's sectors-read counter for a verdict
 //test/qemu:rename_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:rename_test_ext4 | io_counters | guest/rename.sh:93 compares the disk's sectors-read counter for a verdict
+//test/qemu:rename_test_xfs | io_counters | guest/rename.sh:93 compares the disk's sectors-read counter for a verdict
 //test/qemu:rename_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:request_counts_test | held_budgets | has lines in test/qemu/guest/io_budgets.txt
 //test/qemu:run_qemu_verdict_cc_test | kvm | reads the accelerator: test/qemu/run_qemu_verdict_cc_test.cc reads DCFS_FORCE_TCG
 //test/qemu:scsi_disks_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:scsi_disks_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:scsi_disks_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:setattr_test_btrfs | io_counters | guest/setattr.sh:108 compares the disk's sectors-read counter for a verdict
 //test/qemu:setattr_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:setattr_test_ext4 | io_counters | guest/setattr.sh:108 compares the disk's sectors-read counter for a verdict
+//test/qemu:setattr_test_xfs | io_counters | guest/setattr.sh:108 compares the disk's sectors-read counter for a verdict
 //test/qemu:setattr_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:setid_diff_test_btrfs_chown | module_btrfs | the modules bundle has btrfs
 //test/qemu:setid_diff_test_btrfs_copy_file_range | module_btrfs | the modules bundle has btrfs
@@ -434,10 +499,18 @@
 //test/qemu:sync_point_cost_test | kprobes | opens a kprobe: test/qemu/guest/sync_point_cost_test.cc reads a kprobe
 //test/qemu:sync_point_cost_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:sync_point_cost_test | module_xfs | the modules bundle has xfs
+//test/qemu:sync_point_cost_test | virtio_disk_names | guest/sync_point_cost_test.cc:496 names a disk by its kernel name in sysfs
+//test/qemu:trace_crash_test | io_counters | guest/crash.sh:234 compares the disk's sectors-read counter for a verdict
+//test/qemu:trace_create_test | io_counters | guest/create.sh:396 compares the disk's sectors-read counter for a verdict
+//test/qemu:trace_power_test | io_counters | guest/power.sh:123 compares the disk's sectors-read counter for a verdict
+//test/qemu:trace_rename_test | io_counters | guest/rename.sh:93 compares the disk's sectors-read counter for a verdict
 //test/qemu:trim_label_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:trim_label_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:write_test_btrfs | io_counters | guest/write.sh:104 compares the disk's sectors-read counter for a verdict
 //test/qemu:write_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:write_test_ext4 | held_budgets | has lines in test/qemu/guest/io_budgets.txt
+//test/qemu:write_test_ext4 | io_counters | guest/write.sh:104 compares the disk's sectors-read counter for a verdict
+//test/qemu:write_test_xfs | io_counters | guest/write.sh:104 compares the disk's sectors-read counter for a verdict
 //test/qemu:write_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:xattr_limits_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:xfstests_10_native_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..20_test_*, which are faster with 2 (manual target)

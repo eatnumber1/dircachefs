@@ -74,6 +74,7 @@ const std::set<std::string> &Vocabulary() {
                                             "fscrypt",
                                             "fuse_io_uring",
                                             "held_budgets",
+                                            "io_counters",
                                             "kernel_min_6_18",
                                             "killable_machine",
                                             "kprobes",
@@ -87,7 +88,8 @@ const std::set<std::string> &Vocabulary() {
                                             "stable_timing",
                                             "systemd_image",
                                             "unicode",
-                                            "virtio_devices"};
+                                            "virtio_devices",
+                                            "virtio_disk_names"};
     for (const std::string &module : KnownModules()) {
       if (!Baseline().contains(module)) needs->insert("module_" + module);
     }
@@ -102,8 +104,9 @@ const std::set<std::string> &Vocabulary() {
 // are hand-listed.
 bool IsExact(const std::string &need) {
   static const auto *const kNeeds = new std::set<std::string>{
-      "held_budgets", "killable_machine", "kprobes",       "nfs_server",
-      "scsi",         "systemd_image",    "virtio_devices"};
+      "held_budgets",  "io_counters",    "killable_machine",
+      "kprobes",       "nfs_server",     "scsi",
+      "systemd_image", "virtio_devices", "virtio_disk_names"};
   return kNeeds->contains(need) || absl::StartsWith(need, "module_");
 }
 
@@ -137,15 +140,51 @@ std::map<std::string, std::string> Derived(
   if (budgeted.contains(label)) needs["held_budgets"] = "io_budgets.txt";
   static const auto *const kKprobes = new std::vector<guest_graph::Switch>{
       {"a kprobe", {"kprobe"}}, {"the BPF cost attribution", {"cost_bpf"}}};
+  // A disk named by the kernel's name in sysfs (UML calls its disks ubdX, not
+  // vdX), or a kernel name taken from a device path; naming /dev/vdb to mount
+  // or format it is the runner's to solve and is not one. The counters read
+  // for a verdict (a call, not the definition of the helper every script
+  // sources): the disk's sectors read, the cost self-check, the cost cgroup's
+  // io.stat.
+  static const auto *const kDiskNames = new std::vector<guest_graph::Switch>{
+      {"a disk's kernel name in sysfs", {"/sys/block/vd"}},
+      {"a disk's kernel name in sysfs", {"/sys/class/block/vd"}},
+      {"a disk's kernel name in sysfs", {"/sys/fs/", "/vd"}},
+      {"a disk's kernel name from its path", {"DiskSectors(", "\"vd"}}};
+  static const auto *const kCounters = new std::vector<guest_graph::Switch>{
+      {"the disk's sectors read", {"$(sectors_read"}},
+      {"the cost self-check", {"$(cost_selfcheck"}},
+      {"the cost cgroup's io.stat", {"CostCgroupReadRequests(", "ASSIGN"}},
+      {"the kernel's /proc/diskstats", {"/proc/diskstats"}}};
+  // One pass over each file for all the switches; the name of the switch
+  // that matched says which need it shows.
+  static const auto *const kSwitches = [&] {
+    auto *all = new std::vector<guest_graph::Switch>(*kKprobes);
+    all->insert(all->end(), kDiskNames->begin(), kDiskNames->end());
+    all->insert(all->end(), kCounters->begin(), kCounters->end());
+    return all;
+  }();
+  auto need_of = [&](const std::string &read) -> std::string {
+    for (const auto *group : {kKprobes, kDiskNames, kCounters}) {
+      for (const guest_graph::Switch &s : *group) {
+        if (absl::EndsWith(read, absl::StrCat(" reads ", s.name))) {
+          return group == kKprobes     ? "kprobes"
+                 : group == kDiskNames ? "virtio_disk_names"
+                                       : "io_counters";
+        }
+      }
+    }
+    return "";
+  };
   for (const std::string &file : guest_graph::OwnFiles(label, rules, root)) {
     const fs::path path = guest_graph::PathOf(file, root);
     if (!absl::StartsWith(file, "//") || rules.contains(file) ||
         !fs::exists(path)) {
       continue;
     }
-    const std::vector<std::string> reads =
-        guest_graph::Reads(path, root, *kKprobes);
-    if (!reads.empty()) needs["kprobes"] = reads.front();
+    for (const std::string &read : guest_graph::Reads(path, root, *kSwitches)) {
+      needs.emplace(need_of(read), read);
+    }
   }
   // The attribution tool and its BPF programs reach a test through its data
   // or through the initramfs genrule qemu_cc_test makes beside it.
@@ -558,6 +597,101 @@ TEST_F(FixtureTest, TheCostAttributionBinaryInTheInitramfsNeedsKprobes) {
                           "//test/qemu:cost_attribution"));
 }
 
+// A test that names a disk by the kernel's name in sysfs, or takes the name
+// from a device path, breaks where the kernel names disks otherwise (UML:
+// ubdX). Naming /dev/vdb to mount or format it does not.
+TEST_F(FixtureTest, ANameOfADiskInSysfsNeedsVirtioDiskNames) {
+  for (const char *line : {"cat /sys/block/vdb/queue/write_cache",
+                           "echo 1 > /sys/fs/ext4/vdc/trigger_fs_error",
+                           "ls /sys/class/block/vdb"}) {
+    SCOPED_TRACE(line);
+    EXPECT_THAT(Check({Guest{}}, {{"a.sh", absl::StrCat(line, "\n")}}, ""),
+                ElementsAre(::testing::HasSubstr(
+                    "//t:a_test lacks need virtio_disk_names: t/a.sh:1")));
+  }
+}
+
+// block_sysfs finds the device by the major and minor of its /dev node, so
+// naming /dev/vdb to it is naming the node; and a name stripped from a
+// variable (a loop device from losetup) is no kernel name of a disk by itself.
+TEST_F(FixtureTest, NamingADiskToMountItOrInAComment) {
+  for (const char *line :
+       {"mount /dev/vdb /mnt", "mkfs.ext4 /dev/vdc",
+        "# cat /sys/block/vdb/queue/write_cache", "block_sysfs \"$dev\"",
+        "block_sysfs vdb", "n=${dev#/dev/}; cat /sys/block/$n/dev"}) {
+    SCOPED_TRACE(line);
+    EXPECT_THAT(Check({Guest{}}, {{"a.sh", absl::StrCat(line, "\n")}}, ""),
+                IsEmpty());
+  }
+}
+
+TEST_F(FixtureTest, ACxxTestNamingADiskInSysfsNeedsVirtioDiskNames) {
+  Guest guest;
+  guest.trace = true;
+  guest.trace_source = "a.cc";
+  EXPECT_THAT(
+      Check({guest},
+            {{"a.cc", "auto s = ReadFile(\"/sys/block/vdc/queue/x\");\n"}}, ""),
+      ElementsAre(::testing::HasSubstr("lacks need virtio_disk_names")));
+  EXPECT_THAT(Check({guest}, {{"a.cc", "// \"/sys/block/vdc/queue/x\"\n"}}, ""),
+              IsEmpty());
+}
+
+TEST_F(FixtureTest, ReadingTheIoCountersForAVerdictNeedsIoCounters) {
+  for (const char *line : {"before=$(sectors_read vdb)",
+                           "if out=$(cost_selfcheck /src \"$dev\"); then"}) {
+    SCOPED_TRACE(line);
+    EXPECT_THAT(Check({Guest{}}, {{"a.sh", absl::StrCat(line, "\n")}}, ""),
+                ElementsAre(::testing::HasSubstr(
+                    "//t:a_test lacks need io_counters: t/a.sh:1")));
+  }
+  for (const char *line :
+       {"sectors_read() {", "# before=$(sectors_read vdb)"}) {
+    SCOPED_TRACE(line);
+    EXPECT_THAT(Check({Guest{}}, {{"a.sh", absl::StrCat(line, "\n")}}, ""),
+                IsEmpty());
+  }
+}
+
+// The kernel's own table of device counters, read by the test's script.
+TEST_F(FixtureTest, ReadingProcDiskstatsNeedsIoCounters) {
+  EXPECT_THAT(
+      Check({Guest{}},
+            {{"a.sh", "while read -r a b; do :; done </proc/diskstats\n"}}, ""),
+      ElementsAre(
+          ::testing::HasSubstr("//t:a_test lacks need io_counters: t/a.sh:1")));
+  EXPECT_THAT(Check({Guest{}}, {{"a.sh", "# reads /proc/diskstats\n"}}, ""),
+              IsEmpty());
+}
+
+// A script that a test's script sources is the test's own.
+TEST_F(FixtureTest, ASourcedScriptReadingProcDiskstatsNeedsIoCounters) {
+  EXPECT_THAT(Check({Guest{}},
+                    {{"a.sh", ". \"$(dirname \"$0\")/idle.sh\"\n"},
+                     {"idle.sh", "cat /proc/diskstats\n"}},
+                    ""),
+              ElementsAre(::testing::HasSubstr(
+                  "//t:a_test lacks need io_counters: t/idle.sh:1")));
+}
+
+TEST_F(FixtureTest, TheCgroupReadCounterInACxxTestNeedsIoCounters) {
+  Guest guest;
+  guest.trace = true;
+  guest.trace_source = "a.cc";
+  EXPECT_THAT(
+      Check({guest},
+            {{"a.cc",
+              "ASSERT_OK_AND_ASSIGN(auto r, CostCgroupReadRequests(d));\n"}},
+            ""),
+      ElementsAre(::testing::HasSubstr("lacks need io_counters")));
+  EXPECT_THAT(Check({guest},
+                    {{"a.cc",
+                      "absl::StatusOr<uint64_t> "
+                      "CostCgroupReadRequests(std::string_view d);\n"}},
+                    ""),
+              IsEmpty());
+}
+
 TEST_F(FixtureTest, EachModuleBeyondTheBaselineNeedsItsOwnRow) {
   Guest guest;
   guest.bundle = "dm_flakey_ext4_fuse_loop_virtio_blk_xfs";
@@ -678,13 +812,31 @@ TEST_F(FixtureTest, AGuestTestWithoutAModulesBundleIsAProblem) {
 TEST_F(FixtureTest, ADerivedNeedWithNothingBehindItFails) {
   for (const std::string need :
        {"held_budgets", "killable_machine", "kprobes", "nfs_server", "scsi",
-        "systemd_image", "virtio_devices", "module_xfs"}) {
+        "systemd_image", "virtio_devices", "module_xfs", "virtio_disk_names",
+        "io_counters"}) {
     SCOPED_TRACE(need);
     EXPECT_THAT(
         Check({Guest{}}, kQuiet, absl::StrCat("//t:a_test | ", need, " | x\n")),
         ElementsAre(absl::StrCat("line 1: //t:a_test declares ", need,
                                  " that nothing in it shows")));
   }
+}
+
+// A test made in a list comprehension has a binary whose generator is named
+// for the binary (rename_diff_test_bin), not for the test: it is still the
+// test's own, by its name.
+TEST_F(FixtureTest, ABinaryNamedForTheTestIsItsOwnWhateverItsGenerator) {
+  const std::string binary =
+      "<rule class=\"cc_binary\" location=\"t:1:1\" name=\"//t:a_test_bin\">\n"
+      "<string name=\"generator_name\" value=\"a_test_bin\"/>\n"
+      "<string name=\"generator_location\" value=\"t:1:1\"/>\n"
+      "<list name=\"srcs\">\n<label value=\"//t:a.cc\"/>\n</list>\n</rule>\n";
+  EXPECT_THAT(
+      Check({Guest{}},
+            {{"a.sh", "echo hi\n"},
+             {"a.cc", "bool k = access(\"/dev/kvm\", 0);\n"}},
+            "", {}, binary),
+      ElementsAre("//t:a_test lacks need kvm: t/a.cc:1 reads /dev/kvm"));
 }
 
 TEST_F(FixtureTest, ARowForARuleThatIsNotAGuestTestIsStale) {
@@ -1226,8 +1378,10 @@ TEST_F(RealTreeTest, TheFitToolRefusesAMissingOrEmptyInput) {
   ASSERT_NE(tool, nullptr);
   const fs::path dir = fs::path(std::getenv("TEST_TMPDIR")) / "fit_tool";
   fs::create_directories(dir);
-  const std::vector<std::string> inputs = {
-      Slurp("TEST_GRAPH"), Slurp("MANUAL_TEST_GRAPH"), Slurp("TEST_NEEDS")};
+  // Small inputs: the tool reads and parses each one on every run.
+  const std::vector<std::string> inputs = {Guests({Guest{.name = "a"}}),
+                                           Guests({Guest{.name = "b"}}),
+                                           "# no rows\n"};
   auto run = [&](const std::vector<std::string> &contents, int missing) -> int {
     std::string command = std::string(tool);
     for (int i = 0; i < 3; ++i) {

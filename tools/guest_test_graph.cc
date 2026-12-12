@@ -177,8 +177,12 @@ std::vector<std::string> OwnFiles(const std::string &label,
   std::set<std::string> seen;
   std::vector<std::string> pending;
   for (const auto &[other, rule] : rules) {
+    // A test made in a list comprehension has a binary whose generator is
+    // named for the binary, so the binary named for the test counts too.
     if (rule.kind == "cc_binary" && absl::StartsWith(other, package) &&
-        rule.generator == test.generator && rule.location == test.location) {
+        (rule.generator == test.generator ||
+         other == absl::StrCat(label, "_bin")) &&
+        rule.location == test.location) {
       pending.push_back(other);
     }
   }
