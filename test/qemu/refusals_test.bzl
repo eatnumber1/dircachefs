@@ -34,6 +34,10 @@ _OK = {
 }
 
 _TIER = "size is required (the test tier; see test/qemu/README.md)"
+_ONE_LIMIT = (
+    "timeout is not a test's to set: every guest test has the one limit, " +
+    "\"eternal\" (test/qemu/README.md, \"Guest timeout\")"
+)
 _RAM = {"ram_disks": True, "mem": 512}
 _VDB = ("vdb", "ext4", "64")
 
@@ -58,10 +62,14 @@ def _size_required_impl(ctx):
     asserts.equals(env, "qemu_test(t): " + _TIER, _qemu_test(size = None))
     return unittest.end(env)
 
-def _timeout_not_required_impl(ctx):
+def _timeout_refused_impl(ctx):
     env = unittest.begin(ctx)
-    for timeout in [None, "short", "eternal"]:
-        asserts.equals(env, None, _qemu_test(timeout = timeout))
+    for timeout in ["short", "eternal"]:
+        asserts.equals(
+            env,
+            "qemu_test(t): " + _ONE_LIMIT,
+            _qemu_test(timeout = timeout),
+        )
     return unittest.end(env)
 
 def _kernel_failure_impl(ctx):
@@ -202,7 +210,7 @@ def _matrix_tiers_impl(ctx):
     )
     asserts.equals(
         env,
-        None,
+        "qemu_test_matrix(m): " + _ONE_LIMIT,
         qemu_test_matrix_refusal("m", disks, "small", "medium", "short"),
     )
     return unittest.end(env)
@@ -212,7 +220,11 @@ def _cc_test_tier_impl(ctx):
     expected = "qemu_cc_test(c): " + _TIER
     asserts.equals(env, None, qemu_cc_test_refusal("c", "small", None))
     asserts.equals(env, expected, qemu_cc_test_refusal("c", None, None))
-    asserts.equals(env, None, qemu_cc_test_refusal("c", "small", "short"))
+    asserts.equals(
+        env,
+        "qemu_cc_test(c): " + _ONE_LIMIT,
+        qemu_cc_test_refusal("c", "small", "short"),
+    )
     return unittest.end(env)
 
 _VDC = ("vdc", "ext4", "64")
@@ -342,7 +354,7 @@ def _needs_impl(ctx):
 _accepts_plain_call_test = unittest.make(_accepts_plain_call_impl)
 _accepts_ram_disk_call_test = unittest.make(_accepts_ram_disk_call_impl)
 _size_required_test = unittest.make(_size_required_impl)
-_timeout_not_required_test = unittest.make(_timeout_not_required_impl)
+_timeout_refused_test = unittest.make(_timeout_refused_impl)
 _kernel_failure_test = unittest.make(_kernel_failure_impl)
 _systemd_and_rootfs_test = unittest.make(_systemd_and_rootfs_impl)
 _boots_test = unittest.make(_boots_impl)
@@ -366,7 +378,7 @@ _TESTS = {
     "accepts_plain_call": _accepts_plain_call_test,
     "accepts_ram_disk_call": _accepts_ram_disk_call_test,
     "size_required": _size_required_test,
-    "timeout_not_required": _timeout_not_required_test,
+    "timeout_refused": _timeout_refused_test,
     "kernel_failure": _kernel_failure_test,
     "systemd_and_rootfs": _systemd_and_rootfs_test,
     "boots": _boots_test,
