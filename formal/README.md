@@ -387,6 +387,27 @@ on the detail:
   periodic sync's timing (any request may be a sync point at any time, and
   `CacheDurable` may run between any two requests' steps; the durability
   model has the clock).
+- No step, because they have no effect on dcfs's state: FITRIM,
+  `FS_IOC_GETFSLABEL` and `FS_IOC_SETFSLABEL`, which dcfs forwards to the
+  backing filesystem as the caller (russ, 2026-12-11: "Behave like the
+  backing"; `DirCacheFS::Ioctl`). FITRIM discards free space of the
+  backing filesystem the caller's descriptor is on, never of dcfs's own
+  cache filesystem, and changes no object. The label is no part of dcfs's
+  state, as its two possible readers show: what dcfs serves of the
+  filesystem is the backing's `fstatvfs`, read when asked
+  (`DirCacheFS::Statfs`), and statfs and statx have no label; and what is
+  keyed by the backing's identity is not keyed by its label: the instance
+  lock is an `flock` of the cache database, and the database's identity
+  record (`cache_state.source_device_id`) holds the filesystem's UUID
+  (`FS_IOC_GETFSUUID`, on btrfs `BTRFS_IOC_FS_INFO`'s fsid), which a label
+  change leaves alone. Neither changes an inode's attributes (no ctime:
+  unlike a flag-setting ioctl, no attrchange) nor a name. The trace
+  projection gives an IOCTL of D with these commands no step, as it gives
+  `FS_IOC_GETFLAGS` none ([Trace validation](#trace-validation)). A label
+  set writes the superblock (xfs synchronously, `xfs_sync_sb_buf`; btrfs
+  by committing a transaction; ext4 through its journal): on xfs and
+  btrfs a sync dcfs did not make, left out as every other process's sync
+  of the backing is (it can only narrow what a power loss may leave).
 - A handle that fails to open while its object exists is not modelled:
   xfs and btrfs answer ESTALE for an inode the device cannot read, and
   dcfs took every ESTALE as "gone" (forgetting the row and replying
@@ -1489,8 +1510,10 @@ Which requests are which model request, in D's trace:
   IOCTL of a file (a file's attributes are outside the model);
   SETATTR, SETXATTR and REMOVEXATTR of D and an IOCTL of D that sets its
   flags are an attrchange (step 12.11; before it a `dir-attrs` cut), one
-  that reads them (`lsattr`) nothing (the ioctl's command travels in the
-  request's `flags`).
+  that reads them (`lsattr`) nothing, and so is a FITRIM or a label
+  ioctl of D (no effect on dcfs's state: [What is modelled, and what is
+  not](#what-is-modelled-and-what-is-not)); the ioctl's command travels in
+  the request's `flags`.
 - A getattr of D inside another request (an `EntryFor(D)` replying D's
   entry from its parent's lookup, readdirplus or ".." lookup) is a getattr
   request of its own. A refresh of D's unknown attributes that no request
