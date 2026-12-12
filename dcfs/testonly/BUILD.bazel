@@ -161,7 +161,6 @@ cc_library(
 qemu_cc_test(
     name = "process_test",
     size = "small",
-    timeout = "short",
     srcs = ["process_test.cc"],
     deps = [
         ":assert_ok_and_assign",
@@ -178,7 +177,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "files_test",
     size = "small",
-    timeout = "short",
     srcs = ["files_test.cc"],
     disks = [("vdb", "ext4", "32M")],
     deps = [
@@ -223,7 +221,6 @@ cc_library(
 qemu_cc_test(
     name = "status_wire_test",
     size = "small",
-    timeout = "short",
     srcs = ["status_wire_test.cc"],
     deps = [
         ":status_wire",
@@ -461,7 +458,6 @@ cc_library(
 qemu_cc_test(
     name = "trace_recorder_test",
     size = "small",
-    timeout = "short",
     srcs = ["trace_recorder_test.cc"],
     deps = [
         ":assert_ok_and_assign",

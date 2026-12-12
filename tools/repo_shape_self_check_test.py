@@ -153,11 +153,11 @@ def good_tree(root):
     write_ltp_overlay(root, ltp_good_build(), ltp_good_readme())
     write(root, "test/qemu/BUILD.bazel",
           'qemu_test(name = "a_test", guest_script = "guest/a.sh",\n'
-          '          size = "small", timeout = "short")\n'
+          '          size = "small")\n'
           'qemu_test(name = "s", guest_script = "guest/shard_%s.sh" % x,\n'
-          '          size = "small", timeout = "short")\n'
+          '          size = "small")\n'
           'qemu_test(name = "l", guest_script = "guest/legacy.sh",\n'
-          '          size = "small", timeout = "short")\n'
+          '          size = "small")\n'
           'XFSTESTS_SLOW_SHARDS = {"ext4": 1, "xfs": 1, "btrfs": 1}\n')
     write(root, "test/qemu/guest/xfstests.slow", "generic/476 heavy\n")
     for fstype in ("ext4", "xfs", "btrfs"):
@@ -2897,17 +2897,20 @@ class TestTierTest(unittest.TestCase):
         self.assertEqual([], self.tier_problems({
             "tools/BUILD.bazel": 'sh_test(name = "a", **kwargs)\n'}))
 
-    def test_a_guest_test_needs_a_size_only(self):
+    def test_a_guest_test_declares_a_size_and_no_timeout(self):
         # Every guest test has the one limit its macro sets.
         for macro in sorted(repo_shape.GUEST_TEST_MACROS):
             with self.subTest(macro=macro):
                 self.assertEqual([], self.tier_problems({
                     "dcfs/BUILD.bazel":
                         '%s(name = "a", size = "small")\n' % macro}))
-                self.assert_one_tier_problem(
-                    self.tier_problems(
-                        {"dcfs/BUILD.bazel": '%s(name = "a")\n' % macro}),
-                    "dcfs/BUILD.bazel")
+                for call in ('%s(name = "a")',
+                             '%s(name = "a", size = "small", '
+                             'timeout = "eternal")'):
+                    self.assert_one_tier_problem(
+                        self.tier_problems(
+                            {"dcfs/BUILD.bazel": call % macro + "\n"}),
+                        "dcfs/BUILD.bazel")
 
     def test_a_macro_that_sets_a_size_and_no_timeout_is_reported(self):
         self.assert_one_tier_problem(

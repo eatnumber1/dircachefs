@@ -15,7 +15,7 @@
 .github/ci/profile.sh 1
 .github/ci/shard.sh 1
 .github/ci/test.sh 6
-dcfs/BUILD.bazel 40
+dcfs/BUILD.bazel 39
 dcfs/asan_runtime_test.cc 1
 dcfs/backing.cc 14
 dcfs/backing.h 10

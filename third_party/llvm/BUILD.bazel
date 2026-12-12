@@ -79,7 +79,6 @@ llvm_library(
 qemu_cc_test(
     name = "support_test",
     size = "small",
-    timeout = "short",
     srcs = ["support_test.cc"],
     deps = [
         ":support",

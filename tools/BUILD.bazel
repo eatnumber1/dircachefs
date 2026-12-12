@@ -83,7 +83,6 @@ cc_library(
 qemu_cc_test(
     name = "nfs_stock_trace_test",
     size = "small",
-    timeout = "short",
     srcs = ["nfs_stock_trace_test.cc"],
     # Test-local libc faults; ordinary calls still reach the guest kernel.
     linkopts = [
@@ -115,7 +114,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "nfs_stock_trace_no_client_test",
     size = "small",
-    timeout = "short",
     srcs = ["nfs_stock_trace_no_client_test.cc"],
     deps = [
         ":nfs_stock_trace",
@@ -144,7 +142,6 @@ cc_library(
 qemu_cc_test(
     name = "stress_phase_test",
     size = "small",
-    timeout = "short",
     srcs = ["stress_phase_test.cc"],
     deps = [
         ":stress_phase",
@@ -1654,7 +1651,6 @@ cc_library(
 qemu_cc_test(
     name = "test_graph_test",
     size = "small",
-    timeout = "short",
     srcs = ["test_graph_test.cc"],
     deps = [
         ":test_graph_lib",
@@ -1671,7 +1667,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "test_first_test",
     size = "small",
-    timeout = "short",
     srcs = ["test_first_test.cc"],
     deps = [
         ":test_first",
@@ -1692,7 +1687,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "test_first_buildozer_test",
     size = "small",
-    timeout = "short",
     srcs = ["test_first_buildozer_test.cc"],
     data = ["//third_party/buildozer:buildozer"],
     deps = [
@@ -2039,7 +2033,6 @@ cc_library(
 qemu_cc_test(
     name = "process_runner_test",
     size = "small",
-    timeout = "short",
     srcs = ["process_runner_test.cc"],
     deps = [
         ":process_runner",
@@ -2059,7 +2052,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "test_first_cli_test",
     size = "small",
-    timeout = "short",
     srcs = ["test_first_cli_test.cc"],
     deps = [
         ":test_first",
@@ -2124,7 +2116,6 @@ cc_binary(
 qemu_cc_test(
     name = "weakens_test",
     size = "small",
-    timeout = "short",
     srcs = ["weakens_test.cc"],
     deps = [
         ":test_first",
@@ -2168,7 +2159,6 @@ cc_binary(
 qemu_cc_test(
     name = "weakens_main_test",
     size = "small",
-    timeout = "short",
     srcs = ["weakens_main_test.cc"],
     cov_objects = [":weakens_tool_static"],
     data = [":weakens_tool_static"],
@@ -2217,7 +2207,6 @@ cc_binary(
 qemu_cc_test(
     name = "test_first_main_test",
     size = "small",
-    timeout = "short",
     srcs = ["test_first_main_test.cc"],
     cov_objects = [":test_first_tool_static"],
     data = [":test_first_tool_static"],
@@ -2292,7 +2281,6 @@ cc_binary(
 qemu_cc_test(
     name = "gated_files_test",
     size = "small",
-    timeout = "short",
     srcs = ["gated_files_test.cc"],
     data = glob(["testdata/gated_files/*.history"]),
     deps = [
@@ -2354,7 +2342,6 @@ cc_binary(
 qemu_cc_test(
     name = "gate_trace_validate_test",
     size = "small",
-    timeout = "short",
     srcs = ["gate_trace_validate_test.cc"],
     deps = [
         ":gate_trace_validate",
@@ -2443,7 +2430,6 @@ cc_binary(
 qemu_cc_test(
     name = "atime_results_main_test",
     size = "small",
-    timeout = "short",
     srcs = ["atime_results_main_test.cc"],
     cov_objects = [":atime_results_static"],
     data = [":atime_results_static"],
@@ -2467,7 +2453,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "atime_survey_test",
     size = "small",
-    timeout = "short",
     srcs = ["atime_survey_test.cc"],
     deps = [
         ":atime_survey",

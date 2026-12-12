@@ -1870,7 +1870,7 @@ def kernel_citation_form(root, tracked=None):
 
 def sets_tier(function):
     """Whether a call in `function` sets `size` and `timeout` to literals
-    (a call of one of GUEST_TEST_MACROS: a literal size)."""
+    (a call of one of GUEST_TEST_MACROS: a literal size and no timeout)."""
     for node in ast.walk(function):
         if isinstance(node, ast.Call):
             literal = {keyword.arg for keyword in node.keywords
@@ -1880,7 +1880,8 @@ def sets_tier(function):
                 return True
             if (isinstance(node.func, ast.Name) and
                     node.func.id in GUEST_TEST_MACROS and
-                    "size" in literal):
+                    "size" in literal and "timeout" not in
+                    {keyword.arg for keyword in node.keywords}):
                 return True
     return False
 
@@ -1920,7 +1921,7 @@ def read_bytes_text(root, path):
 
 # The macros of a test that boots a guest. Such a test has the one limit its
 # macro sets (russ, 2026-12-11: "One generous limit"), so its call declares
-# a size and needs no timeout.
+# a size and no timeout.
 GUEST_TEST_MACROS = frozenset({
     "qemu_test", "qemu_cc_test", "tla_trace_test"})
 
@@ -1932,7 +1933,7 @@ def undeclared_test_tiers(path, tree, sizeless_macros=frozenset()):
     each call of a `*_test` function, or any call that passes a size, that
     has a `name`: a call without one declares no target. A call that
     forwards `**kwargs` is not read. A call of one of GUEST_TEST_MACROS
-    needs a size only."""
+    declares a size and no timeout."""
     in_build = os.path.basename(path) in ("BUILD", "BUILD.bazel")
     count = 0
     for node in ast.walk(tree):
@@ -1951,7 +1952,7 @@ def undeclared_test_tiers(path, tree, sizeless_macros=frozenset()):
                 name.endswith("_test") or "size" in keywords):
             continue
         if name in GUEST_TEST_MACROS:
-            declared = "size" in keywords
+            declared = "size" in keywords and "timeout" not in keywords
         else:
             declared = {"size", "timeout"} <= keywords
         if not declared:

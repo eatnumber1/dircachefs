@@ -129,7 +129,6 @@ cc_library(
 qemu_cc_test(
     name = "sqlite_test",
     size = "small",
-    timeout = "short",
     srcs = ["sqlite_test.cc"],
     deps = [
       ":ret_check",
@@ -159,7 +158,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "sqlite_durable_test",
     size = "small",
-    timeout = "short",
     srcs = ["sqlite_durable_test.cc"],
     linkopts = ["-Wl,--wrap=fsync"],
     deps = [
@@ -195,7 +193,6 @@ qemu_cc_test(
     # Exhaustive over all byte strings up to length 3 (16.7 million), about
     # 17 s even optimized: a presubmit test, not a constant one.
     size = "medium",
-    timeout = "moderate",
     srcs = ["escape_test.cc"],
     copts = ["-O2"],
     deps = [
@@ -219,7 +216,6 @@ cc_library(
 qemu_cc_test(
     name = "kernel_release_test",
     size = "small",
-    timeout = "short",
     srcs = ["kernel_release_test.cc"],
     deps = [
         ":kernel_release",
@@ -261,7 +257,6 @@ cc_library(
 qemu_cc_test(
     name = "status_test",
     size = "small",
-    timeout = "short",
     srcs = ["status_test.cc"],
     deps = [
       ":ret_check",
@@ -290,7 +285,6 @@ cc_library(
 qemu_cc_test(
     name = "log_open_flags_test",
     size = "small",
-    timeout = "short",
     srcs = ["log_open_flags_test.cc"],
     deps = [
       ":log_open_flags",
@@ -435,7 +429,6 @@ cc_library(
 qemu_cc_test(
     name = "subprocess_test",
     size = "small",
-    timeout = "short",
     srcs = ["subprocess_test.cc"],
     linkopts = ["-Wl,--wrap=read"],
     deps = [
@@ -453,7 +446,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "syscalls_signals_test",
     size = "small",
-    timeout = "short",
     srcs = ["syscalls_signals_test.cc"],
     deps = [
         ":backing_syscalls",
@@ -471,7 +463,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "syscalls_process_test",
     size = "small",
-    timeout = "short",
     srcs = ["syscalls_process_test.cc"],
     deps = [
       ":status",
@@ -526,7 +517,6 @@ cc_library(
 qemu_cc_test(
     name = "fd_test",
     size = "small",
-    timeout = "short",
     srcs = ["fd_test.cc"],
     deps = [
       ":fd_raw",
@@ -562,7 +552,6 @@ SYSCALLS_TEST_DEPS = [
 qemu_cc_test(
     name = "syscalls_test",
     size = "small",
-    timeout = "short",
     srcs = ["syscalls_test.cc"],
     disks = [("vdb", "ext4", "32M")],  # name_to_handle_at/FS_IOC_GETVERSION/xattrs need a real filesystem
     deps = SYSCALLS_TEST_DEPS,
@@ -573,7 +562,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "backing_syscalls_test",
     size = "small",
-    timeout = "short",
     srcs = ["backing_syscalls_test.cc"],
     deps = [
       ":backing_door",
@@ -594,7 +582,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "syscalls_tcg_test",
     size = "medium",
-    timeout = "moderate",
     srcs = ["syscalls_test.cc"],
     disks = [("vdb", "ext4", "32M")],
     env = {"DCFS_FORCE_TCG": "1"},
@@ -609,7 +596,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "backing_fault_test",
     size = "small",
-    timeout = "short",
     srcs = ["backing_fault_test.cc"],
     disks = [("vdb", "ext4", "32M")],  # xattrs need a real filesystem
     linkopts = [
@@ -698,7 +684,6 @@ cc_library(
 qemu_cc_test(
     name = "proc_file_test",
     size = "small",
-    timeout = "short",
     srcs = ["proc_file_test.cc"],
     deps = [
       ":backing_door",
@@ -737,7 +722,6 @@ cc_library(
 qemu_cc_test(
     name = "proc_status_test",
     size = "small",
-    timeout = "short",
     srcs = ["proc_status_test.cc"],
     deps = [
       ":proc_status",
@@ -754,7 +738,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "fuse_request_test",
     size = "small",
-    timeout = "short",
     srcs = ["fuse_request_test.cc"],
     linkopts = [
       "-Wl,--wrap=fuse_reply_none",
@@ -781,7 +764,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "fuse_request_channel_test",
     size = "small",
-    timeout = "short",
     srcs = ["fuse_request_channel_test.cc"],
     deps = [
       ":capability_set",
@@ -826,7 +808,6 @@ cc_library(
 qemu_cc_test(
     name = "fuse_ops_test",
     size = "small",
-    timeout = "short",
     srcs = ["fuse_ops_test.cc"],
     deps = [
       ":fuse_ops",
@@ -862,7 +843,6 @@ cc_library(
 qemu_cc_test(
     name = "device_id_test",
     size = "small",
-    timeout = "short",
     srcs = ["device_id_test.cc"],
     # FS_IOC_GETFSUUID needs a filesystem with a UUID; tmpfs has none. vdc
     # (step 5.2) is btrfs, mounted by the test itself (not guest/init's
@@ -895,7 +875,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "device_id_fault_test",
     size = "small",
-    timeout = "short",
     srcs = ["device_id_fault_test.cc"],
     disks = [("vdb", "ext4", "32M")],
     linkopts = [
@@ -933,7 +912,6 @@ cc_library(
 qemu_cc_test(
     name = "mount_fds_test",
     size = "small",
-    timeout = "short",
     srcs = ["mount_fds_test.cc"],
     deps = [
       ":device_id",
@@ -1060,7 +1038,6 @@ cc_library(
 qemu_cc_test(
     name = "instance_lock_test",
     size = "small",
-    timeout = "short",
     srcs = ["instance_lock_test.cc"],
     deps = [
         ":instance_lock",
@@ -1140,7 +1117,6 @@ cc_library(
 qemu_cc_test(
     name = "startup_channel_test",
     size = "small",
-    timeout = "short",
     srcs = ["startup_channel_test.cc"],
     deps = [
       ":mount_dcfs",
@@ -1158,7 +1134,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "syslog_sink_test",
     size = "small",
-    timeout = "short",
     srcs = ["syslog_sink_test.cc"],
     deps = [
       ":syslog_sink",
@@ -1170,7 +1145,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "fsck_test",
     size = "small",
-    timeout = "short",
     srcs = ["fsck_test.cc"],
     # Step 26.22: fork, waitpid, dup2, flock and unlinkat fail on demand.
     linkopts = [
@@ -1207,7 +1181,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "umount_helper_test",
     size = "small",
-    timeout = "short",
     srcs = ["umount_helper_test.cc"],
     linkopts = [
       # Closes the instance lock's descriptor and fails procfs's stat at will.
@@ -1242,7 +1215,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "remount_test",
     size = "small",
-    timeout = "short",
     srcs = ["remount_test.cc"],
     deps = [
       ":remount",
@@ -1257,7 +1229,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "session_loop_test",
     size = "small",
-    timeout = "short",
     srcs = ["session_loop_test.cc"],
     deps = [
       ":backing_door",
@@ -1280,7 +1251,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "startup_channel_fault_test",
     size = "small",
-    timeout = "short",
     srcs = ["startup_channel_fault_test.cc"],
     linkopts = ["-Wl,--wrap=setsid"],
     deps = [
@@ -1318,7 +1288,6 @@ cc_library(
 qemu_cc_test(
     name = "absolute_paths_test",
     size = "small",
-    timeout = "short",
     srcs = ["absolute_paths_test.cc"],
     deps = [
       ":absolute_paths",
@@ -1334,7 +1303,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "mount_dcfs_test",
     size = "small",
-    timeout = "short",
     srcs = ["mount_dcfs_test.cc"],
     deps = [
       ":mount_dcfs",
@@ -1350,7 +1318,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "mount_options_test",
     size = "small",
-    timeout = "short",
     srcs = ["mount_options_test.cc"],
     deps = [
       ":mount_options",
@@ -1398,7 +1365,6 @@ cc_library(
 qemu_cc_test(
     name = "time_convert_test",
     size = "small",
-    timeout = "short",
     srcs = ["time_convert_test.cc"],
     deps = [
       ":time_convert",
@@ -1413,7 +1379,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "file_handle_test",
     size = "small",
-    timeout = "short",
     srcs = ["file_handle_test.cc"],
     disks = [("vdb", "ext4", "32M")],  # FromFd/FromDirEntry need name_to_handle_at export support
     deps = [
@@ -1599,11 +1564,6 @@ DIR_CACHE_FS_TEST_WRAPS = [
 qemu_cc_test(
     name = "dir_cache_fs_test",
     size = "small",
-    # Moderate: the 1000-entry readdir work tests under ASan, and the plain
-    # build too, with step 26.2's invariant checks and death tests (114
-    # tests: 57.7 and 87.4 s at load 15-20, 2026-10-08; run-qemu.sh gives a
-    # unit guest TEST_TIMEOUT less 60 s when that is more than 60).
-    timeout = "moderate",
     # Under ASan it peaks at 687 MiB in use (MEM peak_used=703940 KiB of
     # total=1251628 at -m 1280, 2026-10-08, with step 26.2's invariant
     # checker, whose death tests keep a forked child resident beside the
@@ -1629,7 +1589,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "dir_cache_fs_poisoned_test",
     size = "small",
-    timeout = "short",
     srcs = ["dir_cache_fs_test.cc"],
     args = ["--gtest_filter=PoisonedBackingTest.*"],
     disks = [("vdb", "ext4", "32M")],
@@ -1644,7 +1603,6 @@ qemu_cc_test(
     name = "dir_cache_fs_slope_test",
     # About 70 s at load 19 (the N = 1000 runs): presubmit, not fast.
     size = "medium",
-    timeout = "moderate",
     # Under ASan it peaks at 642 MiB in use (MEM peak_used=656992 KiB at
     # -m 1536, 2026-10-08); with the kernel's 18.5 MiB, 660 + 50% rounds up
     # to 1024 (test/qemu/README.md, "Guest memory").
@@ -1665,7 +1623,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "dir_cache_fs_fault_sites_test",
     size = "small",
-    timeout = "moderate",
     # Under ASan it peaks at 576 MiB in use (MEM peak_used=589700 KiB at
     # -m 1536, 2026-10-08: a fresh fixture per iteration, through ASan's
     # 256 MiB quarantine); with the kernel's 18.5 MiB, 595 + 50% rounds up
@@ -1685,9 +1642,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "dir_cache_fs_interrupt_sweep_test",
     size = "small",
-    # 7.1 s of guest wall time plain, 19.1 s under ASan (2026-10-18, 49% of
-    # it waiting for a CPU): "short" leaves too little at load 40.
-    timeout = "moderate",
     # Under ASan it peaks at 593 MiB in use (at -m 896, 2026-10-18): with
     # the kernel's 18.5 MiB, 612 + 50% rounds up to 960 (test/qemu/README.md,
     # "Guest memory").
@@ -1786,9 +1740,6 @@ TRACE_GROUP_FILTERS = {
     tla_trace_test(
         name = "dir_cache_fs_trace_%s_test" % group,
         size = "medium",
-        # A timeout guards against hangs only: these passed in 413-844 s at
-        # load 50 and exceed "long" (900 s) at higher load.
-        timeout = "eternal",
         # The harness's binary (dir_cache_fs_test's asan_mem); at the
         # default 384 MiB the ASan run ran out of memory.
         asan_mem = 1088,
@@ -1920,7 +1871,6 @@ DIR_CACHE_FS_FAULTS = {
     qemu_cc_test(
         name = "dir_cache_fs_fault_%s_test" % fault,
         size = "small",
-        timeout = "short",
         srcs = ["dir_cache_fs_test.cc"],
         args = ["--gtest_filter=DirCacheFSTest." + spec["test"]],
         disks = [("vdb", "ext4", "32M")],
@@ -1934,7 +1884,6 @@ DIR_CACHE_FS_FAULTS = {
     tla_trace_test(
         name = "trace_fault_%s_test" % fault,
         size = "medium",
-        timeout = "long",
         disks = ["vdb:ext4:32M"],
         expect_reject = "DirCacheFSTest.%s@%s" % (spec["test"], spec.get("dir", "1")),
         expect_reject_event = spec["event"],
@@ -1959,7 +1908,6 @@ BACKING_NLINK = "_ZN4dcfs7backing12BackingNlinkERNS_7ContextEl"
 qemu_cc_test(
     name = "dir_cache_fs_crash_during_recovery_test",
     size = "small",
-    timeout = "short",
     srcs = ["dir_cache_fs_test.cc"],
     args = ["--gtest_filter=DirCacheFSTest.CrashDuringRecoveryRecoversAgain"],
     # The test checks that the faults fired (BackingNlink is wrapped from
@@ -1979,7 +1927,6 @@ qemu_cc_test(
 tla_trace_test(
     name = "trace_crash_during_recovery_test",
     size = "medium",
-    timeout = "long",
     disks = ["vdb:ext4:32M"],
     initramfs = ":dir_cache_fs_crash_during_recovery_test.cpio.gz",
     lock = False,
@@ -2011,7 +1958,6 @@ cc_library(
 qemu_cc_test(
     name = "mounts_below_test",
     size = "small",
-    timeout = "short",
     srcs = ["mounts_below_test.cc"],
     # BackingStackDepthFollowsRealOverlays stacks overlayfs (Alpine's
     # CONFIG_OVERLAY_FS=m).
@@ -2049,7 +1995,6 @@ cc_library(
 qemu_cc_test(
     name = "ret_check_test",
     size = "small",
-    timeout = "short",
     srcs = ["ret_check_test.cc"],
     deps = [
       ":ret_check",
@@ -2063,7 +2008,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "smoke_test",
     size = "small",
-    timeout = "short",
     srcs = ["smoke_test.cc"],
     deps = ["@googletest//:gtest_main"],
 )
@@ -2118,7 +2062,6 @@ cc_library(
 qemu_cc_test(
     name = "fixed_string_test",
     size = "small",
-    timeout = "short",
     srcs = ["fixed_string_test.cc"],
     deps = [
         ":fixed_string",
@@ -2156,7 +2099,6 @@ cc_library(
 qemu_cc_test(
     name = "migrate_test",
     size = "small",
-    timeout = "short",
     srcs = ["migrate_test.cc"],
     deps = [
       ":device_id",
@@ -2211,7 +2153,6 @@ cc_library(
 qemu_cc_test(
     name = "interruption_point_test",
     size = "small",
-    timeout = "short",
     srcs = ["interruption_point_test.cc"],
     deps = [
       ":interruption_point",
@@ -2289,7 +2230,6 @@ cc_library(
 qemu_cc_test(
     name = "metadata_cache_test",
     size = "small",
-    timeout = "short",
     srcs = ["metadata_cache_test.cc"],
     deps = [
       ":context",
@@ -2318,7 +2258,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "query_plan_test",
     size = "small",
-    timeout = "short",
     srcs = ["query_plan_test.cc"],
     data = ["query_plan_allowlist.txt"],
     deps = [
@@ -2391,7 +2330,6 @@ qemu_cc_test(
     # regression would pass.
     tags = ["no-remote-exec"],
     size = "small",
-    timeout = "short",
     srcs = ["backing_test.cc"],
     linkopts = ["-Wl,--wrap=fstatfs64"],  # NameLimitTest's fake f_namelen
     # vdb: ProbeRoot/InitRoot need GetDeviceId (FS_IOC_GETFSUUID), which
@@ -2435,7 +2373,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "backing_version_gate_test",
     size = "small",
-    timeout = "short",
     srcs = ["backing_version_gate_test.cc"],
     linkopts = [
         "-Wl,--wrap=fstatfs64",  # F2fsSourceTest's and XfsSourceTest's fake f_type
@@ -2600,7 +2537,6 @@ filegroup(
 qemu_cc_test(
     name = "asan_runtime_test",
     size = "small",
-    timeout = "short",
     srcs = ["asan_runtime_test.cc"],
     target_compatible_with = select({
         "//test/qemu:asan_build": [],
@@ -2614,7 +2550,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "ubsan_runtime_test",
     size = "small",
-    timeout = "short",
     srcs = ["ubsan_runtime_test.cc"],
     target_compatible_with = select({
         "//test/qemu:ubsan_build": [],
@@ -2629,7 +2564,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "sanitizer_cmdline_test",
     size = "small",
-    timeout = "short",
     srcs = ["sanitizer_cmdline_test.cc"],
     target_compatible_with = select({
         "//test/qemu:asan_build": [],

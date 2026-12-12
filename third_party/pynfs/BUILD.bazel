@@ -105,7 +105,6 @@ cc_test(
 qemu_cc_test(
     name = "pynfs_file_test",
     size = "small",
-    timeout = "short",
     srcs = ["pynfs_file_test.cc"],
     deps = [
         ":pynfs_files",
@@ -125,7 +124,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "pynfs_runner_cleanup_test",
     size = "small",
-    timeout = "short",
     srcs = ["pynfs_runner.cc", "pynfs_runner_cleanup_test.cc"],
     linkopts = [
         "-Wl,--wrap=main",

@@ -16,6 +16,7 @@ kernel, exactly as qemu_test/qemu_cc_test run them
 load("@rules_java//java/common:java_common.bzl", "java_common")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:qemu_cc_test.bzl", "UNIT_ASAN_MEM", "UNIT_MEM")
+load("//test/qemu:refusals.bzl", "ONE_LIMIT")
 load("//test/qemu:qemu_test.bzl", "E2E_ASAN_MEM", "E2E_CPUS", "E2E_MEM", "QEMU_OVERHEAD_MB", "mem_args_for", "resolve_mem")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 
@@ -285,7 +286,11 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
     allowances (test/qemu/qemu_test.bzl; the unit or e2e defaults). `modules`
     are the kernel modules beyond the defaults (qemu_test's); `cpus` the
     guest's vCPUs (step 26.14: qemu_test's, one unless concurrency is the point).
+    The timeout is the one limit of every guest test, ONE_LIMIT, and no call
+    sets its own.
     """
+    if "timeout" in kwargs:
+        fail("tla_trace_test(%s): timeout is not a test's to set" % name)
     unit = kwargs.get("unit", False)
     mem, asan_mem = resolve_mem(
         mem,
@@ -303,6 +308,7 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
             modules,
         )),
         tags = ["e2e", "no-sandbox", "no-remote-exec", "cpu:%d" % cpus, "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB)] + tags,
+        timeout = ONE_LIMIT,
         **kwargs
     )
 
