@@ -319,10 +319,10 @@ strace_budget_compare() {
       exit 1
     }
     for (k in want) {
-      if (!(k in got)) {
-        print op " " k ": no such count in this trace"
-        bad = 1
-        continue
+      if (!(k in got) || got[k] !~ /^[0-9]+$/) {
+        shown = (k in got) ? " " got[k] : ""
+        print op " " k ": no such count (not measured)" shown
+        bad = 1; continue
       }
       slack = 0
       if (k in headroom) {

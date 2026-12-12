@@ -268,6 +268,7 @@ cc_binary(
         ":cost_attribution_lib",
         "//dcfs:backing_syscalls",
         "//dcfs:status",
+        "//dcfs:syscalls",
         "//dcfs/testonly:files",
         "//dcfs/testonly:process",
         "@absl//absl/container:flat_hash_map",
@@ -3425,6 +3426,20 @@ sh_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
+# The comparison of a count with its budget (guest/strace_lib.sh's
+# strace_budget_compare, which run-qemu.sh holds a COST line to): a budgeted
+# count that was not measured, printed `?`, fails it.
+cc_test(
+    name = "strace_budget_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["strace_budget_test.cc"],
+    data = ["guest/strace_lib.sh"],
+    env = {"STRACE_LIB": "$(rootpath guest/strace_lib.sh)"},
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = ["@googletest//:gtest_main", "@absl//absl/strings"],
+)
+
 # ---- Step 7.2: the coverage pipeline's self-check ------------------------
 
 # An instrumented program with a function that runs and one that does not.
@@ -4761,6 +4776,7 @@ qemu_cc_test(
     srcs = ["run_qemu_verdict_cc_test.cc"],
     data = [
         ":pressure_probe",
+        "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
     deps = [

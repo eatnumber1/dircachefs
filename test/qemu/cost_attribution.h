@@ -3,9 +3,12 @@
 #define TEST_QEMU_COST_ATTRIBUTION_H_
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/statusor.h"
@@ -54,13 +57,39 @@ absl::Status ReconcileWrites(const Attribution &result, uint64_t counted);
 // sectors and flushes, never elapsed times or discards.
 using DiskCounts = std::array<uint64_t, 5>;
 
+// Whether /sys/block's `block_name` is a disk whose counters are a test's: a
+// virtio-blk, SCSI, loop or User-Mode Linux (ubd) disk.
+bool IsTestDisk(std::string_view block_name);
+
+// The LUN a SCSI disk's /sys/block/<name>/device link names (its target ends
+// in host:channel:target:lun), as guest/init reads it; nullopt when it does
+// not end in one.
+std::optional<int> ScsiLunOf(std::string_view device_link);
+
+// /sys/block names of SCSI disks and their LUNs.
+using ScsiLuns = absl::flat_hash_map<std::string, int>;
+
+// Whether the disk counters can be known: not when the test names a disk
+// (`named_disk`, the content of /test/disk0, <device>:<fstype>, empty when it
+// has none) and that disk is not among `counted` (the /sys/block names that
+// were counted). The disk is the same letter under another name on another
+// kernel (vdb is ubdb on UML); other devices, loop0 to loop7 that UML builds
+// in, say nothing of it. A SCSI disk's letter is its LUN ('a' is 0), not the
+// kernel's name, which follows the order of its probes (guest/init's
+// /dev/dcfs-scsi): it is the disk of `luns` with that LUN, if any.
+bool DiskCountersKnown(std::string_view named_disk,
+                       const std::vector<std::string> &counted,
+                       const ScsiLuns &luns);
+
 // The "COST ..." line of cost_report's report: `usage` microseconds of CPU,
-// the disks' counters since the baseline, the daemon's cgroup io.stat sums
-// (reads, writes and bytes) less `excluded` write bytes, and the VFS meter's
-// syscall counts and returned bytes. An absent meter (attribution off) prints
-// `?` for its four keys, not 0, so a missing meter does not read as a measured
-// "no I/O".
-std::string FormatCostLine(uint64_t usage, const DiskCounts &counts,
+// the disks' counters since the baseline (absent when they are not known:
+// they and the daemon's io.stat sums, which are per disk, print `?`, not 0),
+// the daemon's cgroup io.stat sums (reads, writes and bytes) less `excluded`
+// write bytes, and the VFS meter's syscall counts and returned bytes. An
+// absent meter (attribution off) prints `?` for its four keys, not 0, so a
+// missing meter does not read as a measured "no I/O".
+std::string FormatCostLine(uint64_t usage,
+                           absl::optional_ref<const DiskCounts> counts,
                            const absl::flat_hash_map<std::string, uint64_t> &io,
                            uint64_t excluded,
                            absl::optional_ref<const VfsCounts> vfs);

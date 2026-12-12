@@ -21,6 +21,7 @@
 #include "absl/types/optional_ref.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/status.h"
+#include "dcfs/syscalls.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/process.h"
 #include "test/qemu/cost_attribution.h"
@@ -87,18 +88,36 @@ absl::Status Run(int argc, char **argv) {
   }
   ASSIGN_OR_RETURN(auto names, dcfs::testonly::ListDirectory("/sys/block"));
   std::vector<std::string> disks;
+  std::vector<std::string> disk_names;
+  dcfs::cost::ScsiLuns scsi_luns;
   std::string devices;
   for (const auto &name : names) {
-    if (!(name.starts_with("vd") || name.starts_with("sd") ||
-          name.starts_with("loop")) ||
+    if (!dcfs::cost::IsTestDisk(name) ||
         absl::StrCat("/dev/", name) == argv[3] ||
         absl::StrCat("/dev/", name) == argv[4])
       continue;
     std::string disk = absl::StrCat("/sys/block/", name);
     ASSIGN_OR_RETURN(auto dev, dcfs::testonly::ReadFileToString(disk + "/dev"));
     absl::StrAppend(&devices, absl::StripAsciiWhitespace(dev), " ");
+    // guest/init names a SCSI disk by the LUN its sysfs device link ends in.
+    if (name.starts_with("sd")) {
+      auto link = dcfs::syscalls::readlink(disk + "/device");
+      if (link.ok()) {
+        if (auto lun = dcfs::cost::ScsiLunOf(*link)) scsi_luns[name] = *lun;
+      }
+    }
     disks.push_back(std::move(disk));
+    disk_names.push_back(name);
   }
+  // A unit test with a disk has /test/disk0 (<device>:<fstype>); the guest
+  // names the disk its own way (vd on QEMU, ubd on UML), and when none was
+  // found the disk counters are unknown, which prints ?, not 0.
+  auto named_disk = dcfs::testonly::ReadFileToString("/test/disk0");
+  if (!named_disk.ok() && !absl::IsNotFound(named_disk.status())) {
+    return named_disk.status();
+  }
+  const bool disks_known = dcfs::cost::DiskCountersKnown(
+      named_disk.ok() ? *named_disk : "", disk_names, scsi_luns);
   // qemu_cc_test's declared cost_attribution attribute alone installs this
   // program. Absence is the ordinary raw io.stat path, with no tracefs access.
   constexpr char kHelper[] = "/bin/cost_attribution";
@@ -165,6 +184,8 @@ absl::Status Run(int argc, char **argv) {
     ASSIGN_OR_RETURN(auto value, Number(before[i]));
     counts[i] -= value;
   }
+  std::optional<DiskCounts> disk_counts;
+  if (disks_known) disk_counts = counts;
   ASSIGN_OR_RETURN(auto cpu, dcfs::testonly::ReadFileToString(
                                  absl::StrCat(argv[2], "/cpu.stat")));
   uint64_t usage = 0;
@@ -177,10 +198,11 @@ absl::Status Run(int argc, char **argv) {
   }
   if (!found)
     return dcfs::InvalidArgumentErrorBuilder() << "missing usage_usec";
-  absl::PrintF("%s\n",
-               dcfs::cost::FormatCostLine(
-                   usage, counts, io, excluded,
-                   absl::optional_ref<const dcfs::cost::VfsCounts>(vfs)));
+  absl::PrintF(
+      "%s\n",
+      dcfs::cost::FormatCostLine(
+          usage, absl::optional_ref<const DiskCounts>(disk_counts), io,
+          excluded, absl::optional_ref<const dcfs::cost::VfsCounts>(vfs)));
   return absl::OkStatus();
 }
 

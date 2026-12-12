@@ -8,10 +8,12 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
@@ -306,7 +308,47 @@ absl::StatusOr<VfsCounts> ReadVfsCounts(std::string_view vfs) {
   return result;
 }
 
-std::string FormatCostLine(uint64_t usage, const DiskCounts &counts,
+bool IsTestDisk(std::string_view block_name) {
+  return absl::StartsWith(block_name, "vd") ||
+         absl::StartsWith(block_name, "sd") ||
+         absl::StartsWith(block_name, "loop") ||
+         absl::StartsWith(block_name, "ubd");
+}
+
+std::optional<int> ScsiLunOf(std::string_view device_link) {
+  const std::size_t colon = device_link.rfind(':');
+  int lun;
+  if (colon == std::string_view::npos ||
+      !absl::SimpleAtoi(device_link.substr(colon + 1), &lun) || lun < 0) {
+    return std::nullopt;
+  }
+  return lun;
+}
+
+bool DiskCountersKnown(std::string_view named_disk,
+                       const std::vector<std::string> &counted,
+                       const ScsiLuns &luns) {
+  if (named_disk.empty()) return true;
+  const std::string_view device = named_disk.substr(0, named_disk.find(':'));
+  auto is_counted = [&counted](std::string_view name) {
+    return absl::c_find(counted, name) != counted.end();
+  };
+  // A virtio-blk disk, vd<letter>, is ubd<letter> on User-Mode Linux.
+  if (absl::StartsWith(device, "vd")) {
+    return is_counted(device) ||
+           is_counted(absl::StrCat("ubd", device.substr(2)));
+  }
+  if (absl::StartsWith(device, "sd") && device.size() == 3) {
+    for (const auto &[name, lun] : luns) {
+      if (lun == device[2] - 'a' && is_counted(name)) return true;
+    }
+    return false;
+  }
+  return is_counted(device);
+}
+
+std::string FormatCostLine(uint64_t usage,
+                           absl::optional_ref<const DiskCounts> counts,
                            const absl::flat_hash_map<std::string, uint64_t> &io,
                            uint64_t excluded,
                            absl::optional_ref<const VfsCounts> vfs) {
@@ -316,13 +358,22 @@ std::string FormatCostLine(uint64_t usage, const DiskCounts &counts,
     auto it = io.find(name);
     return it == io.end() ? 0 : it->second;
   };
-  std::string base = absl::StrFormat(
-      "COST cpu_us=%u reads=%u writes=%u sectors_read=%u sectors_written=%u "
-      "flushes=%u dcfs_reads=%u dcfs_writes=%u dcfs_read_bytes=%u "
-      "dcfs_write_bytes=%u",
-      usage, counts[0], counts[1], counts[2], counts[3], counts[4],
-      counter("rios"), counter("wios"), counter("rbytes"),
-      counter("wbytes") - excluded);
+  std::string base;
+  if (counts.has_value()) {
+    base = absl::StrFormat(
+        "COST cpu_us=%u reads=%u writes=%u sectors_read=%u sectors_written=%u "
+        "flushes=%u dcfs_reads=%u dcfs_writes=%u dcfs_read_bytes=%u "
+        "dcfs_write_bytes=%u",
+        usage, (*counts)[0], (*counts)[1], (*counts)[2], (*counts)[3],
+        (*counts)[4], counter("rios"), counter("wios"), counter("rbytes"),
+        counter("wbytes") - excluded);
+  } else {
+    base = absl::StrFormat(
+        "COST cpu_us=%u reads=? writes=? sectors_read=? sectors_written=? "
+        "flushes=? dcfs_reads=? dcfs_writes=? dcfs_read_bytes=? "
+        "dcfs_write_bytes=?",
+        usage);
+  }
   // An absent meter prints ?, not 0: a 0 would read as a measured "no I/O".
   if (!vfs.has_value())
     return absl::StrCat(base,

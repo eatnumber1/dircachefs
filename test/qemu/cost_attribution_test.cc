@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status_matchers.h"
@@ -240,7 +241,8 @@ TEST(CostCollectionTest, KeepsUnknownReadBioUnattributed) {
 // "no I/O"; a present meter prints its counts.
 TEST(CostReportTest, FormatCostLineReadsWithoutInserting) {
   absl::flat_hash_map<std::string, uint64_t> io;
-  EXPECT_EQ(FormatCostLine(7, {1, 2, 3, 4, 5}, io, 0, std::nullopt),
+  const DiskCounts disks = {1, 2, 3, 4, 5};
+  EXPECT_EQ(FormatCostLine(7, disks, io, 0, std::nullopt),
             "COST cpu_us=7 reads=1 writes=2 sectors_read=3 sectors_written=4 "
             "flushes=5 dcfs_reads=0 dcfs_writes=0 dcfs_read_bytes=0 "
             "dcfs_write_bytes=0 dcfs_vfs_reads=? dcfs_vfs_read_bytes=? "
@@ -248,12 +250,62 @@ TEST(CostReportTest, FormatCostLineReadsWithoutInserting) {
   EXPECT_THAT(io, IsEmpty());
   VfsCounts vfs{
       .reads = 3, .read_bytes = 12288, .writes = 2, .write_bytes = 8192};
-  EXPECT_EQ(FormatCostLine(7, {1, 2, 3, 4, 5}, io, 0, vfs),
+  EXPECT_EQ(FormatCostLine(7, disks, io, 0, vfs),
             "COST cpu_us=7 reads=1 writes=2 sectors_read=3 sectors_written=4 "
             "flushes=5 dcfs_reads=0 dcfs_writes=0 dcfs_read_bytes=0 "
             "dcfs_write_bytes=0 dcfs_vfs_reads=3 dcfs_vfs_read_bytes=12288 "
             "dcfs_vfs_writes=2 dcfs_vfs_write_bytes=8192");
   EXPECT_THAT(io, IsEmpty());
+}
+
+// The disk of a User-Mode Linux guest is ubd<letter>, not vd<letter>: its
+// counters are counted like the others.
+TEST(CostReportTest, CountsTheDisksOfEveryGuestKernel) {
+  for (const char *name : {"vdb", "sda", "loop0", "ubdb"}) {
+    EXPECT_TRUE(IsTestDisk(name)) << name;
+  }
+  for (const char *name : {"ram0", "nbd0", "dm-0", "sr0"}) {
+    EXPECT_FALSE(IsTestDisk(name)) << name;
+  }
+}
+
+// A test that names a disk and has no block device of it reads no counter: the
+// disk fields print ?, never a measured-looking 0. The UML kernel builds the
+// loop driver in, so /sys/block always lists loop0 to loop7, and a guest that
+// found no ubdb must not be taken for one that did. A test with no disk has
+// nothing to count, and 0 is right.
+TEST(CostReportTest, UnknownDiskCountersPrintAQuestionMark) {
+  const std::vector<std::string> only_loops = {
+      "loop0", "loop1", "loop2", "loop3", "loop4", "loop5", "loop6", "loop7"};
+  EXPECT_FALSE(DiskCountersKnown("vdb:ext4", only_loops, {}));
+  EXPECT_FALSE(DiskCountersKnown("vdb:ext4", {}, {}));
+  EXPECT_FALSE(DiskCountersKnown("vdb:ext4", {"loop0", "ubda", "vdc"}, {}));
+  EXPECT_TRUE(DiskCountersKnown("vdb:ext4", {"loop0", "vda", "vdb"}, {}));
+  EXPECT_TRUE(DiskCountersKnown("vdb:ext4", {"loop0", "loop1", "ubdb"}, {}));
+  EXPECT_TRUE(DiskCountersKnown("sda:ext4", {"sda"}, {{"sda", 0}}));
+  EXPECT_FALSE(DiskCountersKnown("sda:ext4", {"loop0", "vda"}, {}));
+  // A declared sda whose disk is counted but has no LUN entry (its link did
+  // not resolve) is unknown, not taken for the kernel's own sda.
+  EXPECT_FALSE(DiskCountersKnown("sda:ext4", {"sda"}, {}));
+  EXPECT_TRUE(DiskCountersKnown("", {}, {}));
+  EXPECT_TRUE(DiskCountersKnown("", only_loops, {}));
+  // The declared letter of a SCSI disk is its LUN, the kernel names the disk
+  // in probe order: the one disk of a test that declares sdb is sda, whose
+  // LUN is 1. A link that did not resolve names no LUN.
+  EXPECT_TRUE(DiskCountersKnown("sdb:ext4", {"sda"}, {{"sda", 1}}));
+  EXPECT_FALSE(DiskCountersKnown("sdb:ext4", {"sda"}, {{"sda", 0}}));
+  EXPECT_FALSE(DiskCountersKnown("sdb:ext4", {"sda"}, {}));
+  EXPECT_TRUE(
+      DiskCountersKnown("sda:ext4", {"sda", "sdb"}, {{"sda", 1}, {"sdb", 0}}));
+  EXPECT_THAT(ScsiLunOf("../../../0:0:0:2"), testing::Optional(2));
+  EXPECT_THAT(ScsiLunOf("../../../0:0:0:x"), testing::Eq(std::nullopt));
+  EXPECT_THAT(ScsiLunOf("device"), testing::Eq(std::nullopt));
+  absl::flat_hash_map<std::string, uint64_t> io;
+  EXPECT_EQ(FormatCostLine(7, std::nullopt, io, 0, std::nullopt),
+            "COST cpu_us=7 reads=? writes=? sectors_read=? sectors_written=? "
+            "flushes=? dcfs_reads=? dcfs_writes=? dcfs_read_bytes=? "
+            "dcfs_write_bytes=? dcfs_vfs_reads=? dcfs_vfs_read_bytes=? "
+            "dcfs_vfs_writes=? dcfs_vfs_write_bytes=?");
 }
 
 }  // namespace
