@@ -136,3 +136,26 @@ the same sha256 (a2122421...e640d, measured 2026-12-11).
 - Time travel (`UML_TIME_TRAVEL_SUPPORT`, `time-travel` on the command
   line) needs `CONFIG_SMP` off, which holds in 6.18, and would be a kernel
   of its own with that option on; no target builds one.
+
+**Running a guest test on it.** `qemu_cc_test(..., uml = True)` also declares
+`<name>_uml`: the same test binary in the same initramfs, run by
+`test/qemu/uml_runner.cc` with the kernel above. The runner makes the disks
+as `ubdN` files with the same mkfs tools as `run-qemu.sh`, appends to the
+initramfs a small archive (`uml_guest.cc` as `/init`, which links
+`/dev/vd<letter>` to each `/dev/ubd<letter>` and runs the guest's own init as
+`/init.qemu`, and as `/bin/reboot`, which powers off where busybox's would
+restart the kernel) and decides the verdict by the console as `run-qemu.sh
+--unit` does. It refuses a test whose rows in `test/qemu/test_needs.txt` name
+a need that `test/qemu/uml_provides.txt` lacks. It has no time limit of its
+own: the target has the one limit of every guest test, and a run that reaches
+it shows as a Bazel timeout, not as `run-qemu.sh`'s HANG-SUSPECTED.
+The runner holds no I/O budget: a test with lines in `guest/io_budgets.txt`
+has a `held_budgets` row, which UML does not provide, so its `_uml` target is
+refused with that need named (CPU budgets are context only and need none).
+
+Two things a `uml = True` test does not tell. A module a test uses without
+declaring it fails under QEMU (guest/init's modprobe trap names it), and
+passes under UML, where everything is built in. And no need word says that a
+test reads `/sys` by a disk's `vd` name (UML's disk is `ubd`) or reads the
+cgroup's I/O counters, so such a test, if it is made `uml = True`, fails there
+until a need is written for it.

@@ -1,0 +1,27 @@
+# The needs (test_needs.txt) that the User-Mode Linux guest provides, one for
+# each line: `need | why`. uml_runner refuses a test whose rows name a need
+# that is not here. A need that UML cannot provide stays off the list, so a
+# test with it runs on KVM: smp (6.18's NR_CPUS is 1), kvm, kprobes, scsi,
+# virtio_devices, held_budgets, systemd_image, stable_timing, and the
+# module_sd_mod and module_virtio_scsi that scsi brings
+# (third_party/linux/uml/needs.config says why for each).
+#
+# A module_X need is met by the option third_party/linux/uml/needs.config
+# builds in under that need's name; the guest has no modules.
+# (killable_machine: the UML process can be killed at a marker, but
+# uml_runner has no --kill-on yet, so it is not listed.)
+kernel_min_6_18 | the kernel is 6.18
+real_time | no time travel: the guest's clock is the host's
+module_btrfs | CONFIG_BTRFS_FS=y
+module_xfs | CONFIG_XFS_FS=y
+module_overlay | CONFIG_OVERLAY_FS=y
+module_loop | CONFIG_BLK_DEV_LOOP=y
+module_dm_delay | CONFIG_DM_DELAY=y
+module_dm_flakey | CONFIG_DM_FLAKEY=y
+module_dm_log_writes | CONFIG_DM_LOG_WRITES=y
+module_dm_snapshot | CONFIG_DM_SNAPSHOT=y
+module_nfsd | CONFIG_NFSD=y
+module_lockd | CONFIG_LOCKD=y
+module_nfsv3 | CONFIG_NFS_V3=y
+module_nfsv4 | CONFIG_NFS_V4=y
+nfs_server | CONFIG_NFSD=y and its loopback network

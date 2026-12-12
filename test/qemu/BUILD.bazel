@@ -60,6 +60,7 @@ exports_files([
     "scripts/check-lcov.sh",
     "need_kernel_config.txt",
     "test_needs.txt",
+    "uml_provides.txt",
 ])
 
 # Set by --define=dcfs_sanitizer=asan/ubsan (see .bazelrc's build:asan /
@@ -4523,6 +4524,7 @@ test_suite(
     srcs = ["guest/xattr_limits_test.cc"],
     dcfs = True,
     disks = [("vdb", fstype, "320M")],
+    uml = fstype == "ext4",
     deps = [
         ":guest",
         "//dcfs:status",
@@ -4662,6 +4664,72 @@ cc_binary(
         "//conditions:default": ["fully_static_link"],
     }),
     visibility = ["//visibility:public"],
+)
+
+# The runner of a guest test on a User-Mode Linux kernel (qemu_cc_test's `uml`
+# attribute): the host side, a library whose main is the test's own, so that
+# each `<name>_uml` is a cc_test with data and arguments.
+cc_library(
+    name = "uml_runner_lib",
+    testonly = 1,
+    srcs = ["uml_runner.cc"],
+    alwayslink = True,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":uml_verdict_lib",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# What the runner decides without UML: the verdict of a console, the needs
+# check, the knobs and the disk-spec (uml_verdict_test).
+cc_library(
+    name = "uml_verdict_lib",
+    testonly = 1,
+    srcs = ["uml_verdict.cc"],
+    hdrs = ["uml_verdict.h"],
+    deps = [
+        ":uml_boot_marker",
+        "@absl//absl/strings",
+    ],
+)
+
+# The line the guest's /init prints, which the guest and the runner share.
+cc_library(
+    name = "uml_boot_marker",
+    testonly = 1,
+    hdrs = ["uml_boot_marker.h"],
+)
+
+cc_test(
+    name = "uml_verdict_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["uml_verdict_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":uml_verdict_lib",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The guest side: /init and /bin/reboot of the UML guest, over the QEMU
+# initramfs (uml_guest.cc). Static, as the guest's other programs, and not part
+# of a sanitizer or coverage build: glibc cannot be fully statically linked with
+# ASan or UBSan (the overlay copies the file with no loader), -fno-sanitize=all
+# does not help because the --linkopt of the configuration is placed after the
+# target's own, and a `_uml` target, its only user, is not built there either.
+cc_binary(
+    name = "uml_guest",
+    testonly = 1,
+    srcs = ["uml_guest.cc"],
+    features = ["fully_static_link"],
+    linkstatic = True,
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    visibility = ["//visibility:public"],
+    deps = [":uml_boot_marker"],
 )
 
 qemu_cc_test(

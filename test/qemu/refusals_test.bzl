@@ -16,6 +16,7 @@ load(
     "qemu_cc_test_refusal",
     "qemu_test_matrix_refusal",
     "qemu_test_refusal",
+    "uml_refusal",
     "virtio_devices",
 )
 
@@ -350,6 +351,29 @@ def _needs_impl(ctx):
     )
     return unittest.end(env)
 
+def _uml_impl(ctx):
+    env = unittest.begin(ctx)
+    asserts.equals(
+        env,
+        None,
+        uml_refusal("c", 1, None, None, None, {}, None, False),
+    )
+    for what, args in [
+        ("cpus > 1", (2, None, None, None, {}, None, False)),
+        ("flight_check", (1, "//x:y", None, None, {}, None, False)),
+        ("kill_on", (1, None, "WORD", None, {}, None, False)),
+        ("rootfs", (1, None, None, "//x:r", {}, None, False)),
+        ("env", (1, None, None, None, {"DCFS_FORCE_TCG": "1"}, None, False)),
+        ("flight_recorder", (1, None, None, None, {}, "off", False)),
+        ("cost_attribution", (1, None, None, None, {}, None, True)),
+    ]:
+        asserts.equals(
+            env,
+            "qemu_cc_test(c): uml = True does not support %s yet" % what,
+            uml_refusal("c", *args),
+        )
+    return unittest.end(env)
+
 # unittest.make calls rule(), which only works at the top of a .bzl.
 _accepts_plain_call_test = unittest.make(_accepts_plain_call_impl)
 _accepts_ram_disk_call_test = unittest.make(_accepts_ram_disk_call_impl)
@@ -371,6 +395,7 @@ _matrix_tiers_test = unittest.make(_matrix_tiers_impl)
 _cc_test_tier_test = unittest.make(_cc_test_tier_impl)
 _cpus_test = unittest.make(_cpus_impl)
 _needs_test = unittest.make(_needs_impl)
+_uml_test = unittest.make(_uml_impl)
 _devices_test = unittest.make(_devices_impl)
 _device_limit_test = unittest.make(_device_limit_impl)
 
@@ -395,6 +420,7 @@ _TESTS = {
     "cc_test_tier": _cc_test_tier_test,
     "cpus": _cpus_test,
     "needs": _needs_test,
+    "uml": _uml_test,
     "devices": _devices_test,
     "device_limit": _device_limit_test,
 }

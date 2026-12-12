@@ -34,10 +34,11 @@ shared libraries and the ELF interpreter from the toolchain's glibc sysroot
 sysroot paths, so the dynamic loader finds them with no rpath surgery.
 """
 
-load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//test/qemu:coverage.bzl", "coverage_args", "coverage_data")
 load("//test/qemu:guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
 load(
@@ -47,6 +48,7 @@ load(
     "device_refusal",
     "needs_refusal",
     "qemu_cc_test_refusal",
+    "uml_refusal",
     "virtio_devices",
 )
 load("//test/qemu:qemu_test.bzl", "BUDGET_ARGS", "BUDGET_DATA", "QEMU_OVERHEAD_MB", "mem_args_for", "resolve_mem", "sanitizer_args")
@@ -94,6 +96,7 @@ def qemu_cc_test(
         cpus = 1,
         needs = [],
         rootfs = None,
+        uml = False,
         **kwargs):
     """Declares a dcfs unit test that boots the QEMU guest to run it.
 
@@ -166,6 +169,19 @@ def qemu_cc_test(
             names it on the kernel command line as dcfs_rootfs=/dev/vd<letter>
             (guest/init does not mount it in --unit mode; the test does, as
             sqlite_guest_test.cc does).
+        uml: also declare `<name>_uml`, the same test binary in the same
+            initramfs on the User-Mode Linux kernel (uml_runner.cc). The
+            runner refuses a test whose rows in test_needs.txt name a need
+            that uml_provides.txt lacks, and one run with a DCFS_NOISY,
+            DCFS_SEED, DCFS_FORCE_CPUS, DCFS_MEM or DCFS_WALFRAMES knob set
+            (it honours none). Refused with cpus above 1, flight_check,
+            kill_on, rootfs, env, flight_recorder or cost_attribution
+            (uml_refusal); not built under a sanitizer or coverage (so
+            `cov_objects` has nothing to carry). `modules` are checked, not
+            refused: each is a module_<name> row of test_needs.txt, which the
+            runner holds to uml_provides.txt; so is a budget line in
+            guest/io_budgets.txt (a held_budgets row), which the runner does
+            not hold.
         **kwargs: forwarded to the underlying cc_binary (e.g. extra
             copts).
     """
@@ -369,4 +385,83 @@ def qemu_cc_test(
         env = dict(env, DCFS_PRESSURE_PROBE = "$(rootpath //test/qemu:pressure_probe)"),
         size = size,
         timeout = ONE_LIMIT,
+    )
+
+    if uml:
+        refusal = uml_refusal(
+            name,
+            cpus,
+            flight_check,
+            kill_on,
+            rootfs,
+            env,
+            flight_recorder,
+            cost_attribution,
+        )
+        if refusal:
+            fail(refusal)
+        _uml_test(name, initramfs_out, size, mem, asan_mem, disks, tags)
+
+def _uml_test(name, initramfs, size, mem, asan_mem, disks, tags):
+    """`<name>_uml`: the guest of `name` on the UML kernel (uml_runner.cc).
+
+    The same initramfs and guest/init run as under QEMU; the runner puts
+    uml_guest over /init and /bin/reboot and makes the disks as ubd files.
+    """
+    mkfs = [
+        "@alpine_fstools//:mke2fs",
+        "//third_party/e2fsprogs:mke2fs.conf",
+        "@alpine_fstools//:mkfs_xfs",
+        "@alpine_fstools//:mkfs_btrfs",
+    ]
+    disk_args = [
+        "'" + ":".join(d) + "'" if len(d) > 3 else ":".join(d)
+        for d in disks
+    ]
+    cc_test(
+        name = name + "_uml",
+        size = size,
+        # The one limit of every guest test (Bazel's: the runner has none; a
+        # run that reaches it shows as a Bazel timeout, not as HANG-SUSPECTED).
+        timeout = ONE_LIMIT,
+        deps = ["//test/qemu:uml_runner_lib"],
+        data = mkfs + [
+            "//third_party/linux:uml_6_18",
+            ":" + initramfs,
+            "//test/qemu:guest/init",
+            "//test/qemu:uml_guest",
+            "//test/qemu:test_needs.txt",
+            "//test/qemu:uml_provides.txt",
+        ],
+        args = [
+            "--mke2fs",
+            "$(rootpath @alpine_fstools//:mke2fs)",
+            "--mke2fs-conf",
+            "$(rootpath //third_party/e2fsprogs:mke2fs.conf)",
+            "--mkfs-xfs",
+            "$(rootpath @alpine_fstools//:mkfs_xfs)",
+            "--mkfs-btrfs",
+            "$(rootpath @alpine_fstools//:mkfs_btrfs)",
+            "--guest-init",
+            "$(rootpath //test/qemu:guest/init)",
+            "--guest-wrapper",
+            "$(rootpath //test/qemu:uml_guest)",
+            "--label",
+            "//%s:%s" % (native.package_name(), name),
+            "--needs",
+            "$(rootpath //test/qemu:test_needs.txt)",
+            "--provides",
+            "$(rootpath //test/qemu:uml_provides.txt)",
+        ] + mem_args_for(mem, asan_mem) + [
+            "$(rootpath //third_party/linux:uml_6_18)",
+            "$(rootpath :" + initramfs + ")",
+        ] + disk_args,
+        # Sanitizer and coverage builds change the test binary and its guest,
+        # not the UML kernel, and the runner carries neither: until a UML
+        # guest runs them, the target is not part of those builds.
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+        tags = [
+            "cpu:1",
+            "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB),
+        ] + tags,
     )

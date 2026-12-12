@@ -135,6 +135,47 @@ def needs_refusal(macro, name, needs, cpus):
         )
     return None
 
+def uml_refusal(
+        name,
+        cpus,
+        flight_check,
+        kill_on,
+        rootfs,
+        env,
+        flight_recorder,
+        cost_attribution):
+    """Why qemu_cc_test(name, uml = True, ...) refuses this call, or None.
+
+    What uml_runner.cc does not carry into the guest or the run: the guest
+    has one CPU and no virtio-serial port, the runner has no --kill-on and
+    no rootfs disk, the test's `env` is that of the QEMU target (and the
+    runner honours none of it), the kernel command-line word of
+    `flight_recorder` never reaches UML, and the cost attribution needs
+    kprobes, which UML has none of.
+
+    `modules` is not refused: the guest has none, and every module of the
+    bundle is a `module_<name>` row of test_needs.txt, which the runner checks
+    against uml_provides.txt (a module the UML kernel does not build in
+    refuses the run). `dmsetup` needs nothing carried: the same initramfs
+    holds it. Budgets: a test with lines in guest/io_budgets.txt has a
+    held_budgets row, which the runner refuses the same way.
+    """
+    for what, given in [
+        ("cpus > 1", cpus > 1),
+        ("flight_check", flight_check),
+        ("kill_on", kill_on),
+        ("rootfs", rootfs),
+        ("env", env),
+        ("flight_recorder", flight_recorder),
+        ("cost_attribution", cost_attribution),
+    ]:
+        if given:
+            return "qemu_cc_test(%s): uml = True does not support %s yet" % (
+                name,
+                what,
+            )
+    return None
+
 def qemu_cc_test_refusal(name, size, timeout):
     """Why qemu_cc_test(name, ...) refuses this call, or None."""
     if size == None:
