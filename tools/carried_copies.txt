@@ -28,6 +28,8 @@ tools/kernel_bugs/btrfs_failed_inode_read/handle_helper.c | ours | - | - | -
 tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c | ours | - | - | -
 tools/testutil.c | ours | - | - | -
 tools/waitexit.c | ours | - | - | -
+third_party/linux/uml_smoke_init.cc | ours | - | - | -
+third_party/linux/uml_smoke_test.cc | ours | - | - | -
 third_party/pynfs/pynfs_runner.cc | ours | - | - | -
 third_party/pynfs/pynfs_runner_cleanup_test.cc | ours | - | - | -
 third_party/pynfs/pynfs_tests.cc | ours | - | - | -

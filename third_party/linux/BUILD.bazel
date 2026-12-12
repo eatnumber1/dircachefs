@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_test")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load(":uml.bzl", "uml_kernel")
 
 exports_files(["required_options.txt"])
 
@@ -52,6 +54,57 @@ py_test(
     ],
     main = "kernel_config_test.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+# The User-Mode Linux kernel of the general tests (README.md, "User-Mode
+# Linux"): 6.18, the current long-term series. Another release or another
+# fragment list is one more call.
+uml_kernel(
+    name = "uml_6_18",
+    config_fragments = [
+        "uml/baseline.config",
+        "uml/base.config",
+        "uml/filesystems.config",
+        "uml/needs.config",
+    ],
+    tarball = "@linux_6_18_tarball//file",
+    visibility = ["//visibility:public"],
+)
+
+# The smoke guest's first process: static, the only file of its root.
+cc_binary(
+    name = "uml_smoke_init",
+    testonly = 1,
+    srcs = ["uml_smoke_init.cc"],
+    # No dynamic loader in the guest's root (as qemu_cc_test's binaries).
+    features = ["fully_static_link"],
+    linkstatic = True,
+)
+
+# Boots the kernel and checks what its guest reports (uml_smoke_test.cc). It
+# runs on an executor: UML needs neither root nor /dev/kvm, only a host that
+# lets it install a seccomp filter, which BuildBuddy's does. The guest powers
+# itself off, so the only time limit is Bazel's.
+cc_test(
+    name = "uml_smoke_test",
+    size = "medium",
+    timeout = "moderate",
+    srcs = ["uml_smoke_test.cc"],
+    # Sanitizer and coverage builds change the host test, not the kernel.
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    data = [
+        ":uml_6_18",
+        ":uml_smoke_init",
+    ],
+    env = {
+        "UML_INIT": "$(rootpath :uml_smoke_init)",
+        "UML_KERNEL": "$(rootpath :uml_6_18)",
+        "UML_RELEASE": "6.18.55",
+    },
+    deps = [
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).

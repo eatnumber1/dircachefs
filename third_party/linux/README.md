@@ -82,3 +82,57 @@ kernel with none of the options newer than 6.9 (`FUSE_IO_URING` is 6.14) and
 a Bazel flag choosing the kernel in the `qemu_test` macros. Alpine's older
 branches carry older series (v3.20: 6.6), so a second `alpine_package` of an
 older branch is one candidate; nothing here does it yet.
+
+## User-Mode Linux
+
+`//third_party/linux:uml_6_18` is a User-Mode Linux (`ARCH=um`) kernel that
+Bazel builds from the pinned kernel.org 6.18.55 tarball (`MODULE.bazel`,
+`@linux_6_18_tarball`, sha256 pinned). It is the guest of tests that need a
+kernel but not KVM, so they run on a BuildBuddy executor. The only 6.x UML
+that works there is 6.16 or later in seccomp mode: 6.12's UML has only ptrace
+mode, which crashed on executors with AMX. Boot with `seccomp=on`, so a host
+that cannot do it fails loudly where `auto` would fall back to ptrace.
+
+`//third_party/linux:uml_smoke_test` boots it with a root of one host
+directory (`rootfstype=hostfs`) and a static init, and checks the release
+`/proc/version` reports, `fuse` in `/proc/filesystems`, and the seccomp line
+of UML's startup. The guest powers itself off; the only limit is Bazel's.
+
+**Adding a kernel.** One more `uml_kernel(name, tarball, config_fragments)`
+call in `BUILD.bazel` (`uml.bzl`) and one `http_file` in `MODULE.bazel` with
+the release's sha256 (and its row in `tools/sbom/pins.json`). Fragments are
+`uml/*.config`, each option with the reason it is there. `uml/baseline.config`
+lists what every guest test needs, so nothing rests on the ARCH=um defconfig
+or on a default (the defconfig has PID_NS off, and the EXPERT option changes
+defaults); `uml/needs.config` holds the options of the needs the tests
+declare (modules today: `test/qemu/modules.bzl`, `CTHON04_MODULES` in
+`test/qemu/BUILD.bazel`; the need names follow the list another change is
+adding), one group under each need's name, and says which needs UML can never
+meet. Each option is in one fragment only. Build `:NAME_config` alone to try a
+fragment: it fails, naming the line, when Kconfig drops or changes an option
+a fragment sets or two fragments set one option, and the kernel action
+checks the same lines again on the `.config` it ends up with. A QEMU kernel
+built from
+source would be the same macro with another architecture and defconfig; none
+exists yet (the QEMU tests use Alpine's, above).
+
+**What the build uses of the host.** The executor's own `bash`, `gcc`,
+`make`, `perl`, `xz`, `tar` and coreutils, binutils and `sed`/`grep`; flex,
+bison, bc and m4 are Alpine's (`@alpine_kbuild`), which the executor image
+lacks. The action asks for 16 CPUs (`EstimatedCPU`). The kernel is linked
+statically (`CONFIG_STATIC_LINK`, which needs the builder's `libc.a`), so a
+cached copy runs on a host with another glibc; the smoke test checks that the
+ELF has no `PT_INTERP`. Two uncached remote builds of the same inputs gave
+the same sha256 (a2122421...e640d, measured 2026-12-11).
+
+**What differs from the QEMU kernel.**
+
+- Not SMP: 6.18's `arch/um/Kconfig` limits `NR_CPUS` to 1 (SMP arrives in
+  6.19). A test needing two CPUs runs under QEMU.
+- No modules (`# CONFIG_MODULES is not set`): everything is built in, so a
+  guest has no `insmod` step and `modules = [...]` means nothing there.
+- No BTF and no kprobes: cost_attribution cannot run on UML.
+- Disks are `ubdN=FILE` (`/dev/ubdX`), not virtio-blk (`/dev/vdX`).
+- Time travel (`UML_TIME_TRAVEL_SUPPORT`, `time-travel` on the command
+  line) needs `CONFIG_SMP` off, which holds in 6.18, and would be a kernel
+  of its own with that option on; no target builds one.

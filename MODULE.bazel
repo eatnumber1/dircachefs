@@ -767,3 +767,35 @@ single_version_override(
     patch_strip = 1,
     patches = ["//third_party/numactl:0001-no-version-script.patch"],
 )
+
+# The kernel.org release the 6.18 User-Mode Linux kernel is built from
+# (third_party/linux/README.md, "User-Mode Linux"). 6.18 is the current
+# long-term series. One file, so a remote build uploads one blob and not the
+# extracted tree.
+http_file(
+    name = "linux_6_18_tarball",
+    downloaded_file_path = "linux-6.18.55.tar.xz",
+    sha256 = "f410638061a165c12f42ab871d2f3fcd525515359b5faeee80969cff84524df9",
+    urls = ["https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.55.tar.xz"],
+)
+
+# What the kernel build needs that BuildBuddy's Ubuntu 24.04 executor image
+# lacks (flex, bison, bc and bison's m4), Alpine's, run through musl's loader
+# like the other host tools above.
+alpine_package(
+    name = "alpine_kbuild",
+    branch = ALPINE_BRANCH,
+    closure = True,
+    packages = [
+        "bc",
+        "bison",
+        "flex",
+        "m4",
+    ],
+    tools = {
+        "bc": "usr/bin/bc",
+        "bison": "usr/bin/bison",
+        "flex": "usr/bin/flex",
+        "m4": "usr/bin/m4",
+    },
+)

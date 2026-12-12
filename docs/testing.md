@@ -230,7 +230,9 @@ disks, a trimmed kernel, KVM and a small amount of memory; it reaches
 userspace in about a second (`test/qemu/README.md`, "Fast boot"). The kernel
 is Alpine's `linux-virt` of the pinned release branch (series 6.18), and QEMU,
 busybox, the mkfs tools and the firmware are Alpine packages of the same
-branch. Bazel fetches them and verifies Alpine's package signatures
+branch (a User-Mode Linux 6.18 kernel, built by Bazel from source, is the
+second guest kernel: `third_party/linux/README.md`, "User-Mode Linux").
+Bazel fetches them and verifies Alpine's package signatures
 (`third_party/alpine/README.md`, `//third_party/alpine:signature_test`); the
 kernel's required options are checked against the package's config
 (`//third_party/linux:kernel_config_test`). Nothing is a host tool.
