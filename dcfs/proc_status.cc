@@ -80,6 +80,14 @@ absl::StatusOr<ProcCredentials> ParseProcStatus(std::string_view status) {
       .cap_effective = *cap_effective};
 }
 
+absl::StatusOr<std::optional<std::vector<uint32_t>>> ParseNsPids(
+    std::string_view status) {
+  for (std::string_view line : absl::StrSplit(status, '\n')) {
+    if (absl::ConsumePrefix(&line, "NSpid:")) return Numbers(line);
+  }
+  return std::nullopt;
+}
+
 absl::StatusOr<bool> IdMapMaps(std::string_view map_text, uint32_t outer_id) {
   // The columns of an id map line: inside, outside, count.
   constexpr size_t kMapColumns = 3;

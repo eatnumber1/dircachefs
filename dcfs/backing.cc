@@ -2587,6 +2587,25 @@ absl::Status RequireCapFsetid(std::string_view program) {
             "they clear of setuid and setgid is the only one";
 }
 
+namespace {
+
+// The whole of the file `name` beneath `dir`, read to its end.
+absl::StatusOr<std::string> ReadFileBeneath(const FileDescriptor &dir,
+                                            std::string_view name) {
+  ASSIGN_OR_RETURN(FileDescriptor file, Openat(dir, name, O_RDONLY));
+  std::string contents;
+  // Any size serves: the file is read to its end.
+  constexpr size_t kChunk = 4096;
+  char buf[kChunk];
+  while (true) {
+    ASSIGN_OR_RETURN(size_t n, Read(file, buf, sizeof(buf)));
+    if (n == 0) return contents;
+    contents.append(buf, n);
+  }
+}
+
+}  // namespace
+
 ProcDir::ProcDir() : fd_(std::make_shared<const FileDescriptor>()) {}
 
 ProcDir::ProcDir(std::shared_ptr<const FileDescriptor> fd,
@@ -2622,38 +2641,41 @@ absl::StatusOr<ProcDir> ProcDir::Open() {
   }
   // FUSE sends a caller's pid in the daemon's pid namespace; a /proc of
   // another names other processes by it (russ, 2026-12-11: "Refuse to start
-  // unless /proc/self is the daemon's own pid."). self links to the reader's
-  // pid in the /proc's namespace (fs/proc/self.c:proc_self_get_link (Linux
-  // v7.3-rc7)); a pid has at most 7 digits (include/linux/threads.h:
-  // PID_MAX_LIMIT, 4M), which this holds with room.
-  constexpr size_t kSelfLinkBytes = 16;
-  char self[kSelfLinkBytes];
-  ASSIGN_OR_RETURN(size_t length, Readlinkat(fd, "self", self, sizeof(self)),
-                   _ << "/proc/self");
-  std::string_view theirs(self, length);
-  std::string own = absl::StrCat(syscalls::getpid());
-  if (theirs != own) {
+  // unless /proc/self is the daemon's own pid."). self's status shows its pid
+  // in each namespace from the /proc's down to its own, so one pid, this
+  // one, is the /proc of its own namespace (ParseNsPids); a mere equal
+  // number is not, since each level's is allocated apart
+  // (kernel/pid.c:alloc_pid (Linux v7.3-rc7)). A kernel without pid
+  // namespaces shows none, and has but one.
+  absl::StatusOr<std::string> status = ReadFileBeneath(fd, "self/status");
+  if (!status.ok()) {
     return FailedPreconditionErrorBuilder()
-           << "/proc/self is pid " << theirs << ", not this process's pid "
-           << own
-           << ": the /proc mounted is not this pid namespace's, and would "
-              "name other processes by the pids of dcfs's callers";
+           << "cannot read /proc/self/status, which tells whether /proc is "
+              "this pid namespace's: "
+           << status.status();
+  }
+  absl::StatusOr<std::optional<std::vector<uint32_t>>> parsed =
+      ParseNsPids(*status);
+  if (!parsed.ok()) {
+    return FailedPreconditionErrorBuilder()
+           << "/proc/self/status has an NSpid line that is not pids: "
+           << parsed.status();
+  }
+  std::optional<std::vector<uint32_t>> pids = *std::move(parsed);
+  uint32_t own = syscalls::getpid();
+  if (pids.has_value() && (pids->size() != 1 || pids->front() != own)) {
+    return FailedPreconditionErrorBuilder()
+           << "/proc/self is pid " << absl::StrJoin(*pids, " ")
+           << " (its NSpid), not this process's pid " << own
+           << " alone: the /proc mounted is not this pid namespace's, and "
+              "would name other processes by the pids of dcfs's callers";
   }
   return ProcDir(std::make_shared<const FileDescriptor>(std::move(fd)),
                  mine->st_dev, mine->st_ino);
 }
 
 absl::StatusOr<std::string> ProcDir::ReadFile(std::string_view name) const {
-  ASSIGN_OR_RETURN(FileDescriptor file, Openat(*fd_, name, O_RDONLY));
-  std::string contents;
-  // Any size serves: the file is read to its end.
-  constexpr size_t kChunk = 4096;
-  char buf[kChunk];
-  while (true) {
-    ASSIGN_OR_RETURN(size_t n, Read(file, buf, sizeof(buf)));
-    if (n == 0) return contents;
-    contents.append(buf, n);
-  }
+  return ReadFileBeneath(*fd_, name);
 }
 
 absl::StatusOr<ProcCredentials> ProcDir::ReadCredentials(pid_t tid) const {

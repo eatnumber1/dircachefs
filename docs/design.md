@@ -3042,7 +3042,10 @@ supplementary groups from `<pid>/task/<pid>/status` for the
 request's pid, read through the descriptor on `/proc` that the daemon
 opens at startup (`backing::ProcDir::ReadCredentials`, `dcfs/backing.h`;
 never a `/proc/...` path after startup, and `mount.dcfs` refuses to start
-unless `/proc` is procfs), which any process may read: dcfs needs no
+unless `/proc` is procfs of its own pid namespace, its `self/status`
+showing one pid, the daemon's: FUSE sends a caller's pid in that
+namespace, and another's `/proc` would name another process by it),
+which any process may read: dcfs needs no
 `CAP_SYS_PTRACE` for them (Docker's default capability set has none;
 `caller_capabilities_test`'s
 `ADaemonWithoutCapSysPtraceReadsGroupsButNotCaps` runs a daemon without

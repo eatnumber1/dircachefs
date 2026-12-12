@@ -5,6 +5,7 @@
 #include <sys/types.h>
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -28,6 +29,14 @@ struct ProcCredentials {
 // The uid, groups and capabilities in `status`, the contents of a status
 // file.
 absl::StatusOr<ProcCredentials> ParseProcStatus(std::string_view status);
+
+// The numbers of the "NSpid:" line of `status`, a status file's contents: the
+// task's pid in each pid namespace from the reading /proc's down to the
+// task's own (task_state, fs/proc/array.c (Linux v7.3-rc7)). nullopt where
+// the line is absent, which is a kernel without pid namespaces (the line is
+// CONFIG_PID_NS's).
+absl::StatusOr<std::optional<std::vector<uint32_t>>> ParseNsPids(
+    std::string_view status);
 
 // Whether `outer_id` is an id of the reader's user namespace that the map
 // `map_text` (a uid_map or gid_map file's contents: lines of "inside outside

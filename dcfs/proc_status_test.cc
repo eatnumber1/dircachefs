@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <future>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -30,6 +31,7 @@ using ::absl_testing::StatusIs;
 using ::testing::ElementsAre;
 using ::testing::IsEmpty;
 using ::testing::Not;
+using ::testing::Optional;
 using ::testing::UnorderedElementsAreArray;
 
 // The lines of a status file that matter, as the kernel prints them, among
@@ -123,6 +125,24 @@ TEST(ProcStatusTest, AThreadThatExitedIsUnreadable) {
   ASSERT_OK_AND_ASSIGN(backing::ProcDir proc, backing::ProcDir::Open());
   EXPECT_THAT(proc.ReadCredentials(gone), Not(IsOk()));
   EXPECT_THAT(proc.SharesMyUserNamespace(gone), Not(IsOk()));
+}
+
+// The NSpid line's pids, one per pid namespace from the reader's down; none
+// at all, the line absent, is a kernel without pid namespaces. Only a line
+// that starts with "NSpid:" is it: the command in Name: may hold the text.
+TEST(ProcStatusTest, ParsesTheNsPidLine) {
+  EXPECT_THAT(ParseNsPids("Name:\tsh\nNSpid:\t312\n"),
+              IsOkAndHolds(Optional(ElementsAre(312u))));
+  EXPECT_THAT(ParseNsPids("NStgid:\t1\t2\nNSpid:\t312\t312\n"),
+              IsOkAndHolds(Optional(ElementsAre(312u, 312u))));
+  EXPECT_THAT(ParseNsPids("Name:\tsh\nPid:\t312\n"),
+              IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(ParseNsPids("NSpid:\n"), IsOkAndHolds(Optional(IsEmpty())));
+  EXPECT_THAT(ParseNsPids("Name:\tNSpid:\t7\nNSpid:\t312\n"),
+              IsOkAndHolds(Optional(ElementsAre(312u))));
+  EXPECT_THAT(ParseNsPids("Name:\tNSpid:\t7\n"), IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(ParseNsPids("NSpid:\tthree\n"),
+              StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
 // The ids of a user namespace's map file that are ids of the reader's
