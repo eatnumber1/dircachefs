@@ -78,6 +78,12 @@ code, not as rules. Each item below links the rule files it replaces.
    trailer), a changed expected value without a `Weakens:` trailer, a
    gated file without a `Russ-approved:` one, and a tip that fails a
    tree-wide check.
+   A `Local-tests-deferred: REASON` trailer (russ, 2026-12-11: "I am
+   granting a gate exemption to work that moves tests off of local. The
+   gate is *WAY* too slow, and we need to fix that ASAP.") judges a commit
+   on its remote-runnable tests and lists the `no-remote-exec` ones it left
+   out, to run on main after landing; it covers only that work, and the gate
+   refuses it on product code.
 6. One session lands at a time. Before starting the gate, a session
    sends the others "landing"; they start no gate until its tip line.
    If two announcements cross, the earlier one goes first.

@@ -64,6 +64,16 @@ set -euo pipefail
 readonly DOCS_RE='(\.md$|^docs/)'
 readonly WAIVER=No-behaviour-change
 readonly FIXES=Fixes-test
+# `Local-tests-deferred: REASON` (russ, 2026-12-11: "I am granting a gate
+# exemption to work that moves tests off of local"): the commit is judged on
+# the tests that run remotely; the tests tagged no-remote-exec are left out of
+# its red and green stages, listed, with the command that runs them after it
+# lands. It covers only that work (deferred_commit below).
+readonly DEFERRED=Local-tests-deferred
+# What a reason names: the tag, or a need of test/qemu/test_needs.txt (its
+# vocabulary, spelled here because the list may not be in the tree yet).
+readonly DEFERRED_NEEDS='no-remote-exec|smp|held_budgets|real_time|'\
+'stable_timing|cpus_faster'
 # The tree-wide checks: test_first_tool runs a test only for a commit whose
 # files it depends on, and a docs or tools commit can break a test that reads
 # the whole tree. All of //tools, with no size filter, and the checks that read
@@ -269,6 +279,7 @@ if [[ -z ${local_run} ]]; then
   judge=("--bazel_flag=${judge_flags}")
   tree_flags=(--config=remote)
 fi
+judge_base=("${judge[@]}")
 
 # The test graph of the code before a slice (test_first_tool's --test_graph
 # and --test_list): the tools' own, built at BASE, for a slice that starts
@@ -374,11 +385,55 @@ judge_own() {
   echo "test first: ${short}: ACCEPTED"
 }
 
+# Known limits of `Local-tests-deferred:`: any commit that touches test/qemu
+# or third_party/linux and nothing under dcfs/ can carry it, so its honesty
+# rests on the reason being read in history; and a commit whose own tests are
+# all tagged gets no verdict (Bazel exits 4 when the filter drops them all).
+
+# `Local-tests-deferred: REASON` covers only work that moves tests off this
+# machine. It is refused unless the reason names no-remote-exec or a need as a
+# whole word, the commit changes nothing under dcfs/, and it changes a path
+# under test/qemu or third_party/linux. Its judged runs leave the tagged tests
+# out, and the gate lists every tagged test among the test roots at the commit
+# (a list it cannot read refuses the commit). $1 commit, $2 reason, $3 files.
+deferred_commit() {
+  local commit=$1 reason=$2 changed=$3 short=${1:0:12} dcfs word_re
+  local tagged="${scratch}/tagged.out" flags
+  dcfs=$(grep -m1 '^dcfs/' <<<"${changed}" || true)
+  [[ -z ${dcfs} ]] \
+    || refuse "${short}: ${DEFERRED}: covers only work that moves tests off" \
+      "this machine, and this commit changes ${dcfs}"
+  word_re="(^|[^A-Za-z0-9_-])(${DEFERRED_NEEDS})([^A-Za-z0-9_-]|$)"
+  [[ ${reason} =~ ${word_re} ]] \
+    || refuse "${short}: the reason of ${DEFERRED}: must name no-remote-exec" \
+      "or a need (${DEFERRED_NEEDS//|/, }): '${reason}'"
+  grep -Eq '^(test/qemu/|third_party/linux/)' <<<"${changed}" \
+    || refuse "${short}: ${DEFERRED}: needs a change under test/qemu or" \
+      "third_party/linux"
+  [[ -f ${scratch}/agents/bazel_gate.py ]] && ((${#roots[@]} > 0)) \
+    || refuse "${short}: ${DEFERRED}: ${base} has no Bazel gate or test roots" \
+      "to read the tag no-remote-exec with"
+  git checkout -q --detach "${commit}" || die "cannot check out ${commit}"
+  python3 -I "${scratch}/agents/bazel_gate.py" bazel query --output=label \
+    "attr(tags, 'no-remote-exec', tests(set(${roots[*]})))" >"${tagged}" \
+    || refuse "${short}: ${DEFERRED}: the tests tagged no-remote-exec cannot" \
+      "be read at the commit, so none is left out"
+  flags=${judge_base[0]:---bazel_flag=}
+  judge=("${flags}${judge_base[0]:+,}--test_tag_filters=-no-remote-exec")
+  echo "test first: ${short}: ${DEFERRED}: ${reason}"
+  echo "  not run for this commit (tagged no-remote-exec); run those this" \
+    "change can affect on main after landing, a red one is fixed first:"
+  sed 's/^/    /' "${tagged}"
+  echo "    python3 -I tools/agents/bazel_gate.py bazel test" \
+    "${tree_flags[*]} $(paste -sd' ' "${tagged}")"
+}
+
 previous_tests_only=""
 for commit in "${commits[@]}"; do
   short=${commit:0:12}
   non_test=$(run_tool test_first_tool --non_test_files --first="${commit}")
-  changed=$(git diff-tree --no-commit-id --name-only -r --no-renames \
+  changed=$(git -c core.quotePath=false diff-tree --no-commit-id \
+    --name-only -r --no-renames \
     "${commit}")
   tests=$(comm -23 <(sort <<<"${changed}") <(sort <<<"${non_test}") \
     | sed '/^$/d')
@@ -387,6 +442,12 @@ for commit in "${commits[@]}"; do
     "${commit}")
   fixes=$(git log -1 --format="%(trailers:key=${FIXES},valueonly,unfold)" \
     "${commit}" | sed '/^$/d' | paste -sd, | tr -d ' ')
+  deferred=$(git log -1 \
+    --format="%(trailers:key=${DEFERRED},valueonly,unfold)" "${commit}" \
+    | sed '/^$/d')
+  judge=("${judge_base[@]}")
+  [[ -z ${deferred} ]] \
+    || deferred_commit "${commit}" "${deferred}" "${changed}"
   pair_first=${previous_tests_only}
   previous_tests_only=""
   if [[ -z ${behaviour} ]]; then

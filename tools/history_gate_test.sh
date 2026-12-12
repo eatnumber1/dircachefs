@@ -75,6 +75,15 @@ def git(*args):
     return subprocess.run(["git"] + list(args), capture_output=True,
                           text=True, check=True).stdout.strip()
 if sys.argv[1:3] == ["bazel", "query"]:
+    expr = sys.argv[-1]
+    # The tagged tests among the test roots, asked for as the gate asks:
+    # FAKE_TAGGED, one label per line, answers; FAKE_TAGGED_STATUS fails it.
+    if expr.startswith("attr(tags, 'no-remote-exec', tests(set(") \
+            and expr.endswith("))"):
+        with open(os.environ["TREE_LOG"] + ".tagged", "a") as q:
+            q.write(expr + "\n")
+        print(os.environ.get("FAKE_TAGGED", ""))
+        sys.exit(int(os.environ.get("FAKE_TAGGED_STATUS", "0")))
     sys.exit(0)
 if sys.argv[1:3] != ["bazel", "test"]:
     sys.exit("fake bazel: %s" % sys.argv[1:])
@@ -193,9 +202,11 @@ for arg; do
     --first=*) first=\${arg#*=} ;;
     --last=*) last=\${arg#*=} ;;
     # Like the real flag: comma-separated, and the last occurrence wins.
-    --bazel_flag=*) echo "\${arg#*=}" | tr , '\\n' >"${root}/flags" ;;
+    --bazel_flag=*) echo "\${arg#*=}" | tr , '\\n' >"${root}/flags"
+      flagsline=\${arg#*=} ;;
   esac
 done
+echo "\${last:-none} \${flagsline:-}" >>"${root}/flags_log"
 if [[ -n \${green} ]]; then
   # A waived commit: its parent is FIRST, and no stage runs there.
   echo "green \${first} \$(git rev-parse "\${last}^")" >>"${root}/log"
@@ -694,6 +705,124 @@ git reset -q --hard
 copy="$(git rev-parse --git-common-dir)/hooks/reference-transaction"
 cmp -s "${copy}" tools/githooks/reference-transaction \
   || fail "the guard's copy changed"
+
+# `Local-tests-deferred: REASON` (russ, 2026-12-11): work that moves tests off
+# this machine is judged on the tests that run remotely: the tagged
+# (no-remote-exec) tests are left out of its judged runs and listed, with the
+# command that runs them after landing. It is refused unless the reason names
+# the tag or a need, nothing under dcfs/ changes, and test/qemu or
+# third_party/linux does.
+git checkout -q -b deferred-base "${base}"
+mkdir -p test/qemu third_party/linux dcfs
+echo "# runner" >test/qemu/run-qemu.sh
+echo "# kernel" >third_party/linux/config
+echo "# daemon" >dcfs/BUILD.bazel
+git add -A && git commit -q -m "a runner" -m "Co-Authored-By: N/A"
+dbase=$(git rev-parse HEAD)
+deferred_count=0
+# A deferred commit on its own branch from DBASE: appends a line to each FILE,
+# adds a test (so that it is judged) and a line of code (so that it has
+# behaviour), and carries the trailer with REASON.
+deferred_commit() { # SUBJECT REASON FILE...
+  local subject=$1 reason=$2 file
+  shift 2
+  git checkout -q -b "deferred-$((++deferred_count))" "${dbase}"
+  for file; do
+    printf '# %s\n' "${subject}" >>"${file}"
+  done
+  printf 'def test_more(self):\n    pass\n' >>more_test.py
+  printf '# %s\n' "${subject}" >>lib.py
+  git add -A
+  git commit -q -m "${subject}" -m "Local-tests-deferred: ${reason}
+Co-Authored-By: N/A"
+}
+gate_out() { # runs the gate on DBASE..HEAD with the stub, output kept
+  HISTORY_GATE_TOOLS="${stub}" "${gate}" "$@" "${dbase}" HEAD 2>&1
+}
+tagged_queries() { cat "${TREE_LOG}.tagged" 2>/dev/null || true; }
+
+rm -f "${root}/flags" "${root}/flags_log" "${TREE_LOG}.tagged"
+deferred_commit "the runner moves to one cpu" "smp: one cpu" \
+  test/qemu/run-qemu.sh
+out=$(FAKE_TAGGED=$'//test/qemu:a_test\n//test/qemu:b_test' gate_out) \
+  || fail "a deferred commit was refused: ${out}"
+for want in "Local-tests-deferred: smp: one cpu" "//test/qemu:a_test" \
+  "//test/qemu:b_test" "not run for this commit" \
+  "bazel test --config=remote //test/qemu:a_test //test/qemu:b_test"; do
+  [[ ${out} == *"${want}"* ]] || fail "no '${want}' in: ${out}"
+done
+[[ $(tagged_queries) == "attr(tags, 'no-remote-exec', tests(set("* ]] \
+  || fail "the tagged tests were not asked for: $(tagged_queries)"
+flags=$(cat "${root}/flags")
+grep -qxF -- '--test_tag_filters=-no-remote-exec' "${root}/flags" \
+  || fail "a deferred commit still runs the tagged tests: ${flags}"
+grep -qxF -- '--config=remote' "${root}/flags" \
+  || fail "a deferred commit lost its other flags: ${flags}"
+# A deferred commit followed by an ordinary one: the filter does not reach the
+# second, which keeps its tagged tests.
+rm -f "${root}/flags_log"
+printf '# ordinary\n' >>lib.py
+printf 'def test_other(self):\n    pass\n' >>more_test.py
+git add -A && git commit -q -m "an ordinary commit" -m "Co-Authored-By: N/A"
+out=$(gate_out) || fail "a deferred then an ordinary commit: ${out}"
+[[ $(wc -l <"${root}/flags_log") == 2 \
+  && $(grep -c test_tag_filters "${root}/flags_log") == 1 ]] \
+  || fail "the filter did not stop at the deferred commit: $(cat \
+    "${root}/flags_log")"
+[[ $(tail -n1 "${root}/flags_log") != *test_tag_filters* ]] \
+  || fail "the ordinary commit left tests out"
+# Run with --local the trailer leaves the tagged tests out all the same.
+rm -f "${root}/flags"
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" --local "${dbase}" HEAD~1 2>&1) \
+  || fail "a deferred commit was refused with --local: ${out}"
+[[ $(cat "${root}/flags") == '--test_tag_filters=-no-remote-exec' ]] \
+  || fail "--local: $(cat "${root}/flags")"
+# Without the trailer nothing changes, and no query reads the tags.
+git checkout -q -b plain "${dbase}"
+printf '# plain\n' >>test/qemu/run-qemu.sh
+printf 'def test_more(self):\n    pass\n' >>more_test.py
+printf '# plain\n' >>lib.py
+git add -A && git commit -q -m "a plain commit" -m "Co-Authored-By: N/A"
+rm -f "${root}/flags" "${TREE_LOG}.tagged"
+out=$(gate_out) || fail "a plain commit was refused: ${out}"
+! grep -qF 'test_tag_filters' "${root}/flags" \
+  || fail "a commit without the trailer left tests out"
+[[ ${out} != *"not run for this commit"* && -z $(tagged_queries) ]] \
+  || fail "a plain commit reads the tags: ${out}"
+# A reason that names neither the tag nor a need is refused, and a word that
+# only contains a need is no need.
+deferred_commit "a vague reason" "it is faster" test/qemu/run-qemu.sh
+HISTORY_GATE_TOOLS="${stub}" expect 1 "must name no-remote-exec or a need" \
+  "${dbase}" HEAD
+deferred_commit "a part of a word" "smpx and xsmp" test/qemu/run-qemu.sh
+HISTORY_GATE_TOOLS="${stub}" expect 1 "must name no-remote-exec or a need" \
+  "${dbase}" HEAD
+# Nothing under dcfs/ may change, a BUILD file included.
+deferred_commit "a product change" "smp: one cpu" test/qemu/run-qemu.sh \
+  dcfs/product.cc
+HISTORY_GATE_TOOLS="${stub}" expect 1 "changes dcfs/product.cc" \
+  "${dbase}" HEAD
+# A path git quotes (a byte beyond ASCII) is still a path under dcfs/.
+quoted=$'dcfs/na\303\257ve.cc'
+deferred_commit "a quoted product path" "smp: one cpu" test/qemu/run-qemu.sh \
+  "${quoted}"
+HISTORY_GATE_TOOLS="${stub}" expect 1 "changes ${quoted}" "${dbase}" HEAD
+deferred_commit "the daemon's build" "no-remote-exec: untag" \
+  test/qemu/run-qemu.sh dcfs/BUILD.bazel
+HISTORY_GATE_TOOLS="${stub}" expect 1 "changes dcfs/BUILD.bazel" \
+  "${dbase}" HEAD
+# It needs a change under test/qemu or third_party/linux, and either will do.
+deferred_commit "an unrelated change" "smp: one cpu" tools/other_tool.py
+HISTORY_GATE_TOOLS="${stub}" expect 1 "needs a change under test/qemu" \
+  "${dbase}" HEAD
+deferred_commit "an own kernel" "real_time: an own kernel" \
+  third_party/linux/config
+HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${dbase}" HEAD
+# A tag set that cannot be read refuses the commit: nothing is left out unseen.
+deferred_commit "the runner once more" "smp: one cpu" test/qemu/run-qemu.sh
+FAKE_TAGGED_STATUS=1 HISTORY_GATE_TOOLS="${stub}" expect 1 \
+  "cannot be read at the commit, so none is left out" "${dbase}" HEAD
+git checkout -q main
 
 # A TIP whose gate drops BASE's re-run and every reason passes when its own
 # gate is started, but the installed copy, main's, still refuses it.

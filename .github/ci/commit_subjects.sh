@@ -11,7 +11,8 @@
 # `git interpret-trailers --parse` reads it (russ, 2026-12-10). Its
 # value is `N/A` (no co-author) or `Name <address>`, one line per
 # co-author. No known trailer key (No-behaviour-change, Weakens,
-# Russ-approved, Fixes-test, Co-Authored-By) starts a line outside that
+# Russ-approved, Fixes-test, Local-tests-deferred, Co-Authored-By) starts a
+# line outside that
 # block: the gate reads them there only (russ, 2026-12-11). Columns are
 # bytes (LC_ALL=C), which is the same as columns while names and messages
 # are ASCII.
@@ -34,7 +35,7 @@ readonly MAX_COLUMNS=72
 # The trailer keys the history gate (tools/history_gate.sh) and this check
 # read.
 readonly TRAILER_KEYS=(No-behaviour-change Weakens Russ-approved Fixes-test
-  Co-Authored-By)
+  Local-tests-deferred Co-Authored-By)
 # A co-author's `Name <address>`: a name (no angle brackets, not
 # blank at either end) and an address without spaces or brackets.
 readonly COAUTHOR_RE='^[^[:space:]<>]([^<>]*[^[:space:]<>])?'\

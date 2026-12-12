@@ -121,7 +121,8 @@ Co-Authored-By: N/A"
 # A known trailer key that starts a line outside the final trailer block is
 # refused, naming the key: the gate reads these keys from the last paragraph
 # only (git interpret-trailers --parse), so one elsewhere would be ignored.
-for key in No-behaviour-change Weakens Russ-approved Fixes-test; do
+for key in No-behaviour-change Weakens Russ-approved Fixes-test \
+  Local-tests-deferred; do
   rejects_message "26.13: short" "Did the work.
 
 ${key}: a value
