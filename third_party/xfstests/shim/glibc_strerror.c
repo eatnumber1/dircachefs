@@ -34,6 +34,7 @@ extern long write(int fd, const void *buf, unsigned long len);
 #define ERANGE 34
 #define ENAMETOOLONG 36
 #define ELOOP 40
+#define EOVERFLOW 75
 #define EILSEQ 84
 #define EOPNOTSUPP 95
 #define EDQUOT 122
@@ -56,6 +57,8 @@ static const char *glibc_text(int e) {
       return "File name too long";
     case ELOOP:
       return "Too many levels of symbolic links";
+    case EOVERFLOW:
+      return "Value too large for defined data type";
     case EILSEQ:
       return "Invalid or incomplete multibyte or wide character";
     case EOPNOTSUPP:
