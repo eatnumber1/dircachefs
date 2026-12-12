@@ -2897,6 +2897,18 @@ class TestTierTest(unittest.TestCase):
         self.assertEqual([], self.tier_problems({
             "tools/BUILD.bazel": 'sh_test(name = "a", **kwargs)\n'}))
 
+    def test_a_guest_test_needs_a_size_only(self):
+        # Every guest test has the one limit its macro sets.
+        for macro in sorted(repo_shape.GUEST_TEST_MACROS):
+            with self.subTest(macro=macro):
+                self.assertEqual([], self.tier_problems({
+                    "dcfs/BUILD.bazel":
+                        '%s(name = "a", size = "small")\n' % macro}))
+                self.assert_one_tier_problem(
+                    self.tier_problems(
+                        {"dcfs/BUILD.bazel": '%s(name = "a")\n' % macro}),
+                    "dcfs/BUILD.bazel")
+
     def test_a_macro_that_sets_a_size_and_no_timeout_is_reported(self):
         self.assert_one_tier_problem(
             self.tier_problems({"test/qemu/m.bzl": (
@@ -2952,6 +2964,16 @@ class TestTierTest(unittest.TestCase):
                 "test/qemu/BUILD.bazel":
                     'memory_test(name = "a", target = "t")\n',
             }), "test/qemu/memory_test.bzl")
+
+    def test_a_macro_around_a_guest_test_is_judged_by_its_size(self):
+        # xfstests_test: it forwards keywords to qemu_test with a literal
+        # size, and the one limit is qemu_test's.
+        self.assertEqual([], self.tier_problems({
+            "test/qemu/x.bzl": (
+                "def x_test(name, **kwargs):\n"
+                "    qemu_test(name = name, size = \"enormous\", **kwargs)\n"),
+            "test/qemu/BUILD.bazel": 'x_test(name = "a")\n',
+        }))
 
     def test_a_macro_that_takes_a_size_or_kwargs_is_read_at_the_call(self):
         for header in ("def memory_test(name, size = None):",

@@ -1869,13 +1869,18 @@ def kernel_citation_form(root, tracked=None):
 
 
 def sets_tier(function):
-    """Whether a call in `function` sets `size` and `timeout` to literals."""
+    """Whether a call in `function` sets `size` and `timeout` to literals
+    (a call of one of GUEST_TEST_MACROS: a literal size)."""
     for node in ast.walk(function):
         if isinstance(node, ast.Call):
             literal = {keyword.arg for keyword in node.keywords
                        if isinstance(keyword.value, ast.Constant) and
                        isinstance(keyword.value.value, str)}
             if {"size", "timeout"} <= literal:
+                return True
+            if (isinstance(node.func, ast.Name) and
+                    node.func.id in GUEST_TEST_MACROS and
+                    "size" in literal):
                 return True
     return False
 
@@ -1913,13 +1918,21 @@ def read_bytes_text(root, path):
         return f.read().decode("utf-8", errors="replace")
 
 
+# The macros of a test that boots a guest. Such a test has the one limit its
+# macro sets (russ, 2026-12-11: "One generous limit"), so its call declares
+# a size and needs no timeout.
+GUEST_TEST_MACROS = frozenset({
+    "qemu_test", "qemu_cc_test", "tla_trace_test"})
+
+
 def undeclared_test_tiers(path, tree, sizeless_macros=frozenset()):
     """How many test declarations of the BUILD or .bzl file `path` (its
     parsed `tree`) lack a size or a timeout: in a BUILD file each call of a
     `*_test` rule or macro, except one of `sizeless_macros`; in a .bzl file
     each call of a `*_test` function, or any call that passes a size, that
     has a `name`: a call without one declares no target. A call that
-    forwards `**kwargs` is not read."""
+    forwards `**kwargs` is not read. A call of one of GUEST_TEST_MACROS
+    needs a size only."""
     in_build = os.path.basename(path) in ("BUILD", "BUILD.bazel")
     count = 0
     for node in ast.walk(tree):
@@ -1937,7 +1950,11 @@ def undeclared_test_tiers(path, tree, sizeless_macros=frozenset()):
         elif "name" not in keywords or not (
                 name.endswith("_test") or "size" in keywords):
             continue
-        if not {"size", "timeout"} <= keywords:
+        if name in GUEST_TEST_MACROS:
+            declared = "size" in keywords
+        else:
+            declared = {"size", "timeout"} <= keywords
+        if not declared:
             count += 1
     return count
 
