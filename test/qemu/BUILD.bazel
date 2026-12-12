@@ -282,8 +282,6 @@ qemu_cc_test(
     name = "cost_collection_test",
     size = "small",
     srcs = ["cost_collection_test.cc"],
-    # no-remote-exec: under TCG it hit its 60 s timeout.
-    tags = ["no-remote-exec"],
     data = [
         ":cost_attribution",
         ":cost_bpf_bio_queue.bin",
@@ -1424,9 +1422,6 @@ qemu_test_matrix(
         "loop",
     ],
     size = "small" if fstype == "xfs" else "medium",
-    # no-remote-exec (btrfs): under TCG it reached its time limit in one of two
-    # runs (2026-12-10).
-    tags = ["no-remote-exec"] if fstype == "btrfs" else [],
 ) for fstype in [
     "ext4",
     "xfs",
@@ -1732,9 +1727,6 @@ qemu_test_matrix(
     guest_script = "guest/readonly.sh",
     size = "small",
     other_size = "medium",
-    # no-remote-exec (ext4): under TCG it reached its time limit in one of two
-    # runs (2026-12-10).
-    tags_by_fstype = {"ext4": ["no-remote-exec"]},
 )
 
 qemu_test_matrix(
@@ -1961,9 +1953,6 @@ _SETID_DIFF_FILESYSTEMS = ["ext4", "xfs", "btrfs"]
     srcs = [],
     dcfs = True,
     disks = [("vdb", fs, "320M")],
-    # no-remote-exec: every cell sits near its 300 s limit under TCG (nine
-    # of the 24 timed out in one run); the whole matrix stays on KVM.
-    tags = ["no-remote-exec"],
     deps = [
         ":setid_diff_lib_" + op,
         "@googletest//:gtest_main",
@@ -2065,8 +2054,6 @@ qemu_test(
         ("sdc", "btrfs", "320M"),
     ],
     guest_script = "guest/mount_dcfs_systemd.sh",
-    # no-remote-exec: under TCG the guest failed after 121 s.
-    tags = ["no-remote-exec"],
     # peak_used 61-81 MiB plain (the default 256 MiB), 368-457 MiB under ASan
     # (five daemons through the sanitizer's loader, step 15.6, 2026-10-09):
     # 457 + 53 reserved, times 1.5, rounded up to 64.
@@ -2176,7 +2163,9 @@ qemu_test(
     name = "readdir_boundary_test",
     disks = [("vdb", "ext4", "128M")],
     guest_script = "guest/readdir_boundary.sh",
-    # no-remote-exec: under TCG the guest failed after 240 s.
+    # no-remote-exec: run-qemu.sh holds its I/O budgets only under KVM
+    # (budget_unheld_reason returns "TCG"), and its verdict is a ratio of the
+    # daemon's CPU ticks, which an emulator does not keep stable.
     tags = ["no-remote-exec"],
     # What ships is what is timed (step 26.2): its warm-listing check (under
     # 2.5 s for 6000 cached entries) measured 214 and 297 cs in the checking
@@ -2392,8 +2381,6 @@ qemu_cc_test(
         "read",
     ]],
     deps = CTHON04_TEST_DEPS,
-    # no-remote-exec: under TCG it hit its 300 s timeout, twice in two runs.
-    tags = ["no-remote-exec"],
 )
 
 # tlock1 (the F_TEST on an unlocked file, including the (maxeof, maxeof)
@@ -2504,8 +2491,6 @@ qemu_test(
     mem = 320,
     asan_mem = 1152,
     size = "medium",  # 117 s four at a time (f304-sizing-2026-10-31.md)
-    # no-remote-exec: under TCG the guest failed after 840 s.
-    tags = ["no-remote-exec"],
 )
 
 # Every generated script, in 16 shards of about 1,300 scripts: manual (run by
@@ -2723,7 +2708,8 @@ qemu_test(
     mem = 384,
     asan_mem = 1344,
     guest_script = "guest/destroy.sh",
-    # no-remote-exec: under TCG the guest failed after 840 s.
+    # no-remote-exec: under TCG it passed in 2562 s of the one limit's 3600
+    # (2026-12-11), and executors differ in speed by about three times.
     tags = ["no-remote-exec"],
     size = "medium",
 )
@@ -2736,9 +2722,6 @@ qemu_test_matrix(
     name = "names_test",
     disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/names.sh",
-    # no-remote-exec (btrfs): under TCG it reached its time limit in one of two
-    # runs (2026-12-10).
-    tags_by_fstype = {"btrfs": ["no-remote-exec"]},
     asan_mem = ASAN_BIG_DCFS_MEM,
     size = "medium",
     other_size = "medium",
@@ -2831,8 +2814,6 @@ qemu_test_matrix(
     name = "names_random_test",
     disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/names_random.sh",
-    # no-remote-exec: under TCG the btrfs variant failed after 241 s.
-    tags_by_fstype = {"btrfs": ["no-remote-exec"]},
     asan_mem = ASAN_BIG_DCFS_MEM,
     size = "medium",
     other_size = "medium",
@@ -2963,8 +2944,6 @@ qemu_test(
         ("vdc", "ext4", "320M"),
     ],
     guest_script = "guest/cancel_inventory.sh",
-    # no-remote-exec: under TCG the guest failed after 241 s.
-    tags = ["no-remote-exec"],
     modules = ["dm_delay"],
     asan_mem = ASAN_CANCEL_MEM,
     size = "small",  # 26 to 29 s four at a time (f304-sizing-2026-10-31.md)
