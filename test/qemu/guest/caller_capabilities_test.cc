@@ -28,6 +28,7 @@
 #include <ctime>
 #include <functional>
 #include <future>
+#include <iostream>
 #include <memory>
 #include <optional>
 #include <span>
@@ -1678,6 +1679,188 @@ TEST(CallerCapabilitiesTest, TrustedXattrNamesAreListedAsNatively) {
       EXPECT_EQ(TrustedListings(c.dirs.mounted, holder_first), c.want)
           << "through dcfs";
     }
+  }
+}
+
+// Known gap (follow-up F1471: which capabilities a uid-0 request carries).
+// A FUSE request from uid 0 runs on the backing with every capability of the
+// daemon's, whatever the calling process holds
+// (dcfs/fuse_request.cc:FuseRequest::Caller: "Root's calls keep every
+// capability", and dcfs/backing.cc:AsCaller), so a root with
+// fewer capabilities, as a container's root, gets through dcfs what the
+// backing refuses it natively. Each test below pins that difference: it
+// asserts the native outcome and the different one through dcfs. When the
+// gap is closed each must fail, and must then be changed to expect the
+// native outcome both ways.
+//
+// The other half of the dilemma: overlayfs copies up with its mounter's
+// credentials inside the calling task (fs/overlayfs/copy_up.c:
+// ovl_copy_up_flags's with_ovl_creds (Linux v7.3-rc7)), so a request it
+// makes of an upper on dcfs carries uid 0 with
+// the pid of a caller that may be root without CAP_SYS_ADMIN, or not root
+// at all.
+// test/qemu/guest/overlay_over_dcfs_test.cc:AnUpperOnDcfsGoesAsOnTheDisk
+// (OverlayOverDcfsTest) asserts that such copy-ups go as on the disk
+// for root, root without CAP_SYS_ADMIN and alice, and is what giving a uid-0
+// request its caller's own capabilities breaks.
+
+// Root, as InChildHolding runs it: uid 0 holding only the capabilities it
+// is given.
+Identity Root() { return {.uid = 0, .gid = 0, .groups = {0}}; }
+
+// Every capability but `dropped`, as overlay_over_dcfs_test.cc's
+// AllCapabilities counts them: 0 to CAP_LAST_CAP.
+std::vector<int> EveryCapabilityBut(int dropped) {
+  std::vector<int> caps;
+  for (int cap = 0; cap <= CAP_LAST_CAP; ++cap) {
+    if (cap != dropped) caps.push_back(cap);
+  }
+  return caps;
+}
+
+// How AsRootWithout says the effective set it found held every capability
+// but `cap`: "holds all but 24: ".
+std::string HoldsAllBut(int cap) {
+  return absl::StrCat("holds all but ", cap, ": ");
+}
+
+// What `fn` returns (or its error's Outcome), run by InChildHolding as
+// Root() holding EveryCapabilityBut(`dropped`), after what capget(2) in
+// that child shows of its effective set: the capabilities up to
+// CAP_LAST_CAP it lacks, and any above that it holds, "holds all but 24:
+// <result>" where it lacks `dropped` alone. So the verdict shows the
+// scenario ran as intended: a root holding none would show every number.
+absl::StatusOr<std::string> AsRootWithout(
+    int dropped, absl::FunctionRef<absl::StatusOr<std::string>()> fn) {
+  return InChildHolding(
+      Root(), EveryCapabilityBut(dropped),
+      [&]() -> absl::StatusOr<std::string> {
+        ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
+        // A CapabilitySet has 64 bits (capability_set.h).
+        constexpr int kCapabilityBits = 64;
+        std::vector<int> lacked;
+        std::vector<int> beyond;
+        for (int cap = 0; cap < kCapabilityBits; ++cap) {
+          bool held = sets.effective.Has(cap);
+          if (cap <= CAP_LAST_CAP && !held) lacked.push_back(cap);
+          if (cap > CAP_LAST_CAP && held) beyond.push_back(cap);
+        }
+        absl::StatusOr<std::string> got = fn();
+        return absl::StrCat(
+            "holds all but ", absl::StrJoin(lacked, " "),
+            beyond.empty() ? ""
+                           : absl::StrCat(" and ", absl::StrJoin(beyond, " ")),
+            ": ", got.ok() ? *got : Outcome(got.status()));
+      });
+}
+
+// `op` on a file `made` as `name` in `dirs`, run AsRootWithout(`dropped`):
+// "native <holds> <outcome> <state>, through dcfs <holds> <outcome>
+// <state>, backing <state>", the last the backing directory's file after
+// the run through dcfs. It prints the result as a MEASURE line.
+std::string AsRootWithoutBothWays(
+    std::string_view name, int dropped, const Made &made,
+    absl::FunctionRef<absl::StatusOr<std::string>(std::string_view)> op,
+    absl::FunctionRef<std::string(std::string_view)> state,
+    const CaseDirs &dirs) {
+  std::string native = Path(dirs.native, name);
+  std::string mounted = Path(dirs.mounted, name);
+  for (const std::string &base : {native, mounted}) {
+    if (absl::Status got = Make(made, base); !got.ok()) return Outcome(got);
+  }
+  auto run = [&](const std::string &base) {
+    absl::StatusOr<std::string> got =
+        AsRootWithout(dropped, [&] { return op(base); });
+    return absl::StrCat(got.ok() ? *got : Outcome(got.status()), " ",
+                        state(base));
+  };
+  std::string result =
+      absl::StrCat("native ", run(native), ", through dcfs ", run(mounted),
+                   ", backing ", state(Path(dirs.src, name)));
+  std::cout << "MEASURE " << name << ": " << result << "\n";
+  return result;
+}
+
+// Known gap (F1471, above): ext4's journal-data flag needs CAP_SYS_RESOURCE
+// (fs/ext4/ioctl.c:ext4_ioctl_setflags (Linux v7.3-rc7)). Root without it is
+// refused natively, but sets the flag through dcfs.
+TEST(CallerCapabilitiesTest,
+     ARootWithoutCapSysResourceSetsJournalDataOnlyThroughDcfs) {
+  EXPECT_EQ(
+      AsRootWithoutBothWays(
+          "gap_journal_data", CAP_SYS_RESOURCE,
+          {.uid = 0, .gid = 0, .mode = kOwnerWrites},
+          [](std::string_view base) {
+            return AddFlag(base, FS_JOURNAL_DATA_FL);
+          },
+          OwnerAndFlags,
+          {.native = Native(), .mounted = std::string(kMnt), .src = Src()}),
+      absl::StrCat("native ", HoldsAllBut(CAP_SYS_RESOURCE),
+                   "EPERM ctime same 0:0 644 flags=-, through dcfs ",
+                   HoldsAllBut(CAP_SYS_RESOURCE),
+                   "ok ctime later 0:0 644 flags=J, backing 0:0 644 flags=J"));
+}
+
+// Known gap (F1471, above): xfs's FS_IOC_FSSETXATTR clears setuid and setgid
+// unless the caller holds CAP_FSETID (fs/xfs/xfs_ioctl.c:xfs_fileattr_set
+// (Linux v7.3-rc7)). Root without it loses both natively, but keeps them
+// through dcfs.
+TEST(CallerCapabilitiesTest, ARootWithoutCapFsetidKeepsSetIdOnXfsThroughDcfs) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DiskUnderDcfs> xfs,
+                       StartXfs("gap_fsetid_xfs"));
+  EXPECT_EQ(AsRootWithoutBothWays("gap_fssetxattr", CAP_FSETID,
+                                  {.uid = 0, .gid = 0, .mode = kSetIdExec},
+                                  SetSameFsxattr, Owner, xfs->dirs()),
+            absl::StrCat("native ", HoldsAllBut(CAP_FSETID),
+                         "ok ctime later 0:0 755, through dcfs ",
+                         HoldsAllBut(CAP_FSETID),
+                         "ok ctime later 0:0 6755, backing 0:0 6755"));
+}
+
+// Known gap (F1471, above): ext4 and xfs list trusted.* names only to a
+// holder of CAP_SYS_ADMIN (TrustedXattrNamesAreListedAsNatively's
+// sources). Root without it is listed user.k alone natively, but trusted.k
+// too through dcfs (dcfs/dir_cache_fs.cc:ListsTrustedXattrs takes uid 0 as
+// enough).
+TEST(CallerCapabilitiesTest,
+     ARootWithoutCapSysAdminListsTrustedOnlyThroughDcfs) {
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DiskUnderDcfs> xfs,
+                       StartXfs("gap_trusted_xfs"));
+  struct FsCase {
+    std::string fs;
+    CaseDirs dirs;
+  };
+  FsCase cases[] = {
+      {.fs = "ext4",
+       .dirs = {.native = Native(),
+                .mounted = std::string(kMnt),
+                .src = Src()}},
+      {.fs = "xfs", .dirs = xfs->dirs()},
+  };
+  for (const FsCase &c : cases) {
+    SCOPED_TRACE(c.fs);
+    auto listed = [&](std::string_view dir) {
+      std::string path = Path(dir, "gap_trusted");
+      if (absl::Status made = MakeFileWithTrustedXattr(path); !made.ok()) {
+        return Outcome(made);
+      }
+      absl::StatusOr<std::string> got =
+          AsRootWithout(CAP_SYS_ADMIN, [&]() -> absl::StatusOr<std::string> {
+            return XattrNames([&](std::span<char> list) {
+              return backing::Listxattr(path, list.data(), list.size());
+            });
+          });
+      return got.ok() ? *got : Outcome(got.status());
+    };
+    std::string result =
+        absl::StrCat("native ", listed(c.dirs.native), ", through dcfs ",
+                     listed(c.dirs.mounted));
+    std::cout << "MEASURE gap_trusted " << c.fs << ": " << result << "\n";
+    // "user.k\0" is 7 bytes, with "trusted.k\0" 17.
+    EXPECT_EQ(result, absl::StrCat("native ", HoldsAllBut(CAP_SYS_ADMIN),
+                                   "user.k size=7 short=ERANGE, through dcfs ",
+                                   HoldsAllBut(CAP_SYS_ADMIN),
+                                   "trusted.k user.k size=17 short=ERANGE"));
   }
 }
 
