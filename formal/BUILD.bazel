@@ -1462,24 +1462,20 @@ tlc_test(
     }.items()
 ]
 
-# The instance model (instance.tla; README.md, "The instance model", step
-# 12.30): a killed daemon's locks released one at a time, in any order, the
-# files in /run/dcfs, and what the umount helper waits for, in step 26.46's
-# design. Each run takes seconds.
-#
-# Its known bugs: the code before 26.46 (the helper waited on the daemon's
-# lock file, which the kernel may release before the instance lock), and two
-# changes the properties must catch (the helper opening the link after the
-# unmount; a start not waiting for the lock file of an exiting daemon of its
-# device number).
+# The instance model (instance.tla; README.md, "The instance model"): a
+# killed daemon's locks released one at a time, the lock files in /run/dcfs,
+# and the umount helper's one wait, for the flock of the lock file at its
+# mount's device name. Each run takes seconds. Its known bugs are changes the
+# properties must catch, and instance_kill_limit is the stated limit of a
+# kill.
 tlc_test(
-    name = "known_bug_instance_helper_waits_on_lock_file_test",
+    name = "known_bug_instance_kill_limit_test",
     resources = "small",
     size = "small",
     timeout = "short",
-    config = "known_bugs/instance_helper_waits_on_lock_file.cfg",
+    config = "known_bugs/instance_kill_limit.cfg",
     expect_violation = "Invariant HelperReturnedMeansFree is violated",
-    spec = "known_bugs/instance_helper_waits_on_lock_file.tla",
+    spec = "known_bugs/instance_kill_limit.tla",
     srcs = ["instance.tla"],
 )
 
@@ -1500,39 +1496,110 @@ tlc_test(
     size = "small",
     timeout = "short",
     config = "known_bugs/instance_no_lock_file_guard.cfg",
-    expect_violation = "Invariant LinkedToOwn is violated",
+    expect_violation = "Invariant NamedToOwn is violated",
     spec = "known_bugs/instance_no_lock_file_guard.tla",
     srcs = ["instance.tla"],
 )
 
-# Step 26.46 before its owner check (BugStaleLink): a killed daemon's link
-# leads the helper to a daemon of the same database at another mount point;
-# the review's candidate (a pidfd of the lock's holder) does not close it.
+# The code before "Option 1": the daemon's files made after the mount.
 tlc_test(
-    name = "known_bug_instance_stale_link_test",
+    name = "known_bug_instance_prepare_after_mount_test",
     resources = "small",
     size = "small",
     timeout = "short",
-    config = "known_bugs/instance_stale_link.cfg",
-    expect_violation = "Invariant WaitsOnlyOnOwn is violated",
-    spec = "known_bugs/instance_stale_link.tla",
+    config = "known_bugs/instance_prepare_after_mount.cfg",
+    expect_violation = "Invariant FailedLeavesNothing is violated",
+    spec = "known_bugs/instance_prepare_after_mount.tla",
     srcs = ["instance.tla"],
 )
 
 tlc_test(
-    name = "known_bug_instance_stale_link_holder_pid_test",
+    name = "known_bug_instance_release_old_early_test",
     resources = "small",
     size = "small",
     timeout = "short",
-    config = "known_bugs/instance_stale_link_holder_pid.cfg",
-    expect_violation = "Invariant WaitsOnlyOnOwn is violated",
-    spec = "known_bugs/instance_stale_link_holder_pid.tla",
+    config = "known_bugs/instance_release_old_early.cfg",
+    expect_violation = "Invariant NamedToOwn is violated",
+    spec = "known_bugs/instance_release_old_early.tla",
     srcs = ["instance.tla"],
 )
 
-# Step 26.46's design: every property, with a daemon of a second database
-# (5,228 distinct states); with a daemon of the same database started by
-# hand too, the properties such a daemon does not break by design (72,544).
+tlc_test(
+    name = "known_bug_instance_rename_replaces_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/instance_rename_replaces.cfg",
+    expect_violation = "Invariant NamedToOwn is violated",
+    spec = "known_bugs/instance_rename_replaces.tla",
+    srcs = ["instance.tla"],
+)
+
+# An earlier version of the code: a daemon whose session ended with its
+# mount there removed its files before it let go of its instance lock.
+tlc_test(
+    name = "known_bug_instance_dead_mount_removes_files_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/instance_dead_mount_removes_files.cfg",
+    expect_violation = "Invariant OwnerReleased is violated",
+    spec = "known_bugs/instance_dead_mount_removes_files.tla",
+    srcs = ["instance.tla"],
+)
+
+# Not the code: a daemon closes its lock file in its own code while it still
+# runs; the helper's flock is granted then (MakerStopped rests on this).
+tlc_test(
+    name = "known_bug_instance_release_lock_file_in_user_code_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/instance_release_lock_file_in_user_code.cfg",
+    expect_violation = "Invariant MakerStopped is violated",
+    spec = "known_bugs/instance_release_lock_file_in_user_code.tla",
+    srcs = ["instance.tla"],
+)
+
+# Not the code: an orderly exit that leaves the instance lock to the kernel
+# (HelperReturnedMeansFree on an orderly exit rests on this).
+tlc_test(
+    name = "known_bug_instance_exit_holding_instance_lock_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/instance_exit_holding_instance_lock.cfg",
+    expect_violation = "Invariant HelperReturnedMeansFree is violated",
+    spec = "known_bugs/instance_exit_holding_instance_lock.tla",
+    srcs = ["instance.tla"],
+)
+
+# Not the code: no check that the locked file is still at the name.
+tlc_test(
+    name = "known_bug_instance_no_recheck_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "known_bugs/instance_no_recheck.cfg",
+    expect_violation = "Invariant NamedToOwn is violated",
+    spec = "known_bugs/instance_no_recheck.tla",
+    srcs = ["instance.tla"],
+)
+
+# A starting, with Z's lock file on d1, kills, and the helper running once
+# A's mount exists: the properties that hold whatever the kernel's order.
+tlc_test(
+    name = "instance_start_test",
+    resources = "small",
+    size = "small",
+    timeout = "moderate",
+    config = "MC_instance_start.cfg",
+    spec = "instance.tla",
+)
+
+# Every exit orderly, a daemon of a second database: every property,
+# RestartHappens included. With kills, the properties a kill leaves; with a
+# daemon of the same database started by hand too, those it leaves.
 tlc_test(
     name = "instance_test",
     resources = "small",
@@ -1543,16 +1610,25 @@ tlc_test(
 )
 
 tlc_test(
-    name = "instance_hand_test",
+    name = "instance_kill_test",
     resources = "small",
     size = "small",
     timeout = "short",
+    config = "MC_instance_kill.cfg",
+    spec = "instance.tla",
+)
+
+tlc_test(
+    name = "instance_hand_test",
+    resources = "small",
+    size = "small",
+    timeout = "moderate",
     config = "MC_instance_hand.cfg",
     spec = "instance.tla",
 )
 
 # OwnerReleased, RestartSucceeds and RestartHappens (under FairSpec), each
-# alone, bite on the lock file's known bug.
+# alone, bite on the stated limit of a kill.
 tlc_test(
     name = "premise_owner_released_test",
     resources = "small",
@@ -1560,7 +1636,7 @@ tlc_test(
     timeout = "short",
     config = "known_bugs/premise_owner_released.cfg",
     expect_violation = "Invariant OwnerReleased is violated",
-    spec = "known_bugs/instance_helper_waits_on_lock_file.tla",
+    spec = "known_bugs/instance_kill_limit.tla",
     srcs = ["instance.tla"],
 )
 
@@ -1571,7 +1647,7 @@ tlc_test(
     timeout = "short",
     config = "known_bugs/premise_restart_succeeds.cfg",
     expect_violation = "Invariant RestartSucceeds is violated",
-    spec = "known_bugs/instance_helper_waits_on_lock_file.tla",
+    spec = "known_bugs/instance_kill_limit.tla",
     srcs = ["instance.tla"],
 )
 
@@ -1582,7 +1658,7 @@ tlc_test(
     timeout = "short",
     config = "known_bugs/premise_restart_happens.cfg",
     expect_violation = "Temporal properties were violated",
-    spec = "known_bugs/instance_helper_waits_on_lock_file.tla",
+    spec = "known_bugs/instance_kill_limit.tla",
     srcs = ["instance.tla"],
 )
 

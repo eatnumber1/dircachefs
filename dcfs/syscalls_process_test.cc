@@ -19,10 +19,12 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -210,6 +212,27 @@ TEST(SyscallsProcessTest, SocketAndBindKeepOwnershipAndErrors) {
   EXPECT_EQ(StatusToErrno(syscalls::bind(*socket, generic, 0)), EINVAL);
   EXPECT_EQ(StatusToErrno(syscalls::socket(-1, SOCK_DGRAM, 0).status()),
             EAFNOSUPPORT);
+}
+
+// connect(2) reaches a bound datagram socket, and keeps its errno for one that
+// is not there.
+TEST(SyscallsProcessTest, ConnectReachesABoundSocketAndKeepsErrors) {
+  // An abstract address (unix(7): sun_path starts with a NUL), of this
+  // process alone.
+  sockaddr_un address = {};
+  address.sun_family = AF_UNIX;
+  std::string name = absl::StrCat("dcfs-connect-test-", syscalls::getpid());
+  name.copy(address.sun_path + 1, name.size());
+  socklen_t length = offsetof(sockaddr_un, sun_path) + 1 + name.size();
+  const sockaddr &generic = reinterpret_cast<const sockaddr &>(address);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor sender,
+                       syscalls::socket(AF_UNIX, SOCK_DGRAM, 0));
+  EXPECT_EQ(StatusToErrno(syscalls::connect(sender, generic, length)),
+            ECONNREFUSED);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor bound,
+                       syscalls::socket(AF_UNIX, SOCK_DGRAM, 0));
+  ASSERT_THAT(syscalls::bind(bound, generic, length), IsOk());
+  EXPECT_THAT(syscalls::connect(sender, generic, length), IsOk());
 }
 
 }  // namespace

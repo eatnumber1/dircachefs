@@ -392,10 +392,8 @@ skip fstat-eio-needs-phase4 \
 kill -TERM "$DAEMON_PID" 2>/dev/null || true
 wait "$DAEMON_PID" 2>/dev/null || true
 DAEMON_PID=""
-if is_mounted "$MNT"; then
-	echo "handles.sh: /mnt still mounted after SIGTERM; forcing umount"
-	umount "$MNT" 2>/dev/null || true
-fi
+# dcfs never unmounts itself: its mount, dead, is unmounted here.
+umount "$MNT" 2>/dev/null || true
 if is_mounted "$MNT"; then
 	fail db-wipe-unmount "mountpoint still mounted after kill+umount"
 	MOUNTED=1

@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "absl/log/log.h"
@@ -65,6 +66,14 @@ absl::Status DetachDaemon() {
 StartupReporter::StartupReporter(FileDescriptor channel)
     : channel_(std::move(channel)) {}
 
+void StartupReporter::Warn(std::string_view warning) {
+  if (!pending()) return;
+  std::string bytes = EncodeStartupWarning(warning);
+  syscalls::send(channel_, bytes.data(), bytes.size(), MSG_NOSIGNAL)
+      .status()
+      .IgnoreError();
+}
+
 void StartupReporter::Ready() {
   if (!pending()) return;
   const std::string bytes = EncodeStartupReport({.ready = true});
@@ -95,8 +104,9 @@ int AwaitReportAndExit(FileDescriptor parent_end, pid_t child) {
   absl::StatusOr<std::string> bytes = ReadReport(parent_end);
   if (!bytes.ok()) bytes = std::string();
   StartupReport report = DecodeStartupReport(*bytes);
+  for (const std::string &warning : report.warnings) LOG(WARNING) << warning;
   if (report.ready) return 0;
-  if (bytes->empty()) {
+  if (report.unreported) {
     // Died without a word: say how.
     int wait_status = 0;
     if (syscalls::waitpid(child, &wait_status, 0).ok()) {

@@ -1,20 +1,19 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The umount helper (umount.fuse.dcfs) with real daemons (docs/design.md,
-// "Unmount"): it returns only once the cache database of the mount it
-// unmounted is free, also when the daemon was killed; it says nothing on
-// success unless run with -v; it waits for that mount's database only; and a
-// database under the mount does not keep the mount busy.
+// "Unmount"): it returns only once the flock of the lock file at the mount's
+// device name is free (russ, 2026-12-12: "Change the main path to the simpler
+// flock version"), also when the daemon was killed; after an orderly stop the
+// cache database is free by then; it says nothing on success unless run with
+// -v; it waits for that mount's daemon only; and a database under the mount
+// does not keep the mount busy.
 //
-// The first test makes the gap between a dying daemon's lock releases last:
-// before the kill it copies the daemon's descriptors of its cache database
-// with pidfd_getfd(2), so after the daemon has exited the database is still
-// locked (kernel_facts_test, "FlockFactsTest"). The helper, run with -v, must
-// not return until the test lets the copies go, on the helper's "waiting"
-// line. Nothing is timed: lines, exits and the mount table are the events.
+// Some tests keep the lock file's flock past the daemon's exit: before the
+// daemon exits they copy its descriptors of its lock file with
+// pidfd_getfd(2) (kernel_facts_test, "FlockFactsTest"). The helper, run with
+// -v, must not return until the test lets the copies go, on the helper's
+// "waiting" line. Nothing is timed: lines, exits and the mount table are the
+// events.
 #include <fcntl.h>
-// include-cleaner looks for SIGKILL in <signal.h>, not <csignal>.
-// NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
-#include <signal.h>
 #include <sys/poll.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
@@ -61,9 +60,9 @@ using ::testing::Not;
 using ::testing::StartsWith;
 
 constexpr std::string_view kFusectl = "/sys/fs/fuse/connections";
-// The helper's -v line before it waits for a cache database a dcfs process
-// still holds.
-constexpr std::string_view kWaiting = "waiting for the cache database";
+// The helper's -v line before it waits for the flock of a daemon's lock file.
+constexpr std::string_view kWaiting =
+    "waiting for the daemon its lock file names to exit";
 
 // fusectl, from which the helper learns that the unmount ended the mount's
 // superblock: without it the helper never waits (docs/design.md, "Unmount").
@@ -98,6 +97,16 @@ absl::StatusOr<bool> CacheIsFree(std::string_view path) {
   ASSIGN_OR_RETURN(std::optional<InstanceLock> lock,
                    InstanceLock::TryAcquire(std::move(fd)));
   return lock.has_value();
+}
+
+// The lock file at the device name of the dcfs mount at `mnt`.
+absl::StatusOr<std::string> LockFileOf(std::string_view mnt) {
+  ASSIGN_OR_RETURN(std::string mountinfo, ReadMountinfo());
+  std::optional<std::string> device = MountDeviceOfFuseDcfs(mountinfo, mnt);
+  if (!device.has_value()) {
+    return absl::NotFoundError(absl::StrCat("no dcfs mount at ", mnt));
+  }
+  return DaemonLockPath(*device);
 }
 
 // A running umount helper, with its standard error.
@@ -163,33 +172,36 @@ class CrashedDaemonTest : public ::testing::Test {
       ::testing::UnitTest::GetInstance()->current_test_info()->name());
 };
 
-TEST_F(CrashedDaemonTest, TheHelperReturnsOnlyOnceTheCacheDatabaseIsFree) {
+// A killed daemon: the helper waits while the flock of its lock file is
+// held, here past the daemon's exit by copies of its descriptors, and
+// returns once it is free. What it promises after a kill is only that the
+// daemon runs no more code: the kernel may let go of the lock file before
+// the instance lock (formal/instance.tla, instance_kill_limit).
+TEST_F(CrashedDaemonTest, TheHelperReturnsOnlyOnceTheLockFileIsFree) {
   std::string mnt = "/mnt";
   std::string cache = "/cache/crashed.db";
   ASSERT_OK_AND_ASSIGN(
       std::unique_ptr<DcfsMount> crashed,
       DcfsMount::Start({.source = src_, .mountpoint = mnt, .cache_db = cache}));
+  ASSERT_OK_AND_ASSIGN(std::string lock_file, LockFileOf(mnt));
   ASSERT_OK_AND_ASSIGN(pid_t daemon, crashed->Running());
   ASSERT_OK_AND_ASSIGN(FileDescriptor pidfd, syscalls::pidfd_open(daemon));
   ASSERT_OK_AND_ASSIGN(std::vector<FileDescriptor> copies,
-                       CopyDescriptorsOn(daemon, pidfd, cache));
+                       CopyDescriptorsOn(daemon, pidfd, lock_file));
+  ASSERT_EQ(copies.size(), 1U);
   ASSERT_THAT(crashed->Kill(), IsOk());
-  // Readable once the daemon has exited, every file of its own closed. It is
-  // not reaped until the helper is done: a zombie keeps its pid and start time,
-  // as a daemon still dying does, and the lock the copies keep is the one it
-  // took (/proc/locks names it).
+  // Readable once the daemon has exited, every file of its own closed: its
+  // database is free, its lock file's flock still held by the copies.
   ASSERT_THAT(syscalls::poll(pidfd, POLLIN, -1), IsOkAndHolds(POLLIN));
-  ASSERT_THAT(CacheIsFree(cache), IsOkAndHolds(false))
-      << "the copies of the dead daemon's descriptors keep its lock";
+  ASSERT_THAT(CacheIsFree(cache), IsOkAndHolds(true));
 
   ASSERT_OK_AND_ASSIGN(Helper helper, StartHelper(mnt, {"-v"}));
   ASSERT_OK_AND_ASSIGN(std::string said,
                        ReadUntil(helper.stderr_read, kWaiting));
   // Its standard error ended without the line: the helper has exited, with the
-  // cache database locked.
+  // lock file's flock held.
   EXPECT_THAT(said, HasSubstr(kWaiting))
-      << "the umount helper returned while the dead daemon's cache database "
-         "was still locked";
+      << "the umount helper returned while the lock file was still locked";
   // And it has not returned after saying it.
   EXPECT_THAT(syscalls::waitid(helper.pid, WEXITED | WNOHANG | WNOWAIT),
               IsOkAndHolds(Field(&syscalls::WaitIdResult::pid, 0)))
@@ -198,7 +210,6 @@ TEST_F(CrashedDaemonTest, TheHelperReturnsOnlyOnceTheCacheDatabaseIsFree) {
   copies.clear();
   EXPECT_THAT(HelperExit(helper.pid), IsOkAndHolds(0)) << said;
   ASSERT_THAT(crashed->Reap(), IsOk());
-  EXPECT_THAT(CacheIsFree(cache), IsOkAndHolds(true));
   ASSERT_OK_AND_ASSIGN(
       std::unique_ptr<DcfsMount> again,
       DcfsMount::Start({.source = src_, .mountpoint = mnt, .cache_db = cache}));
@@ -206,19 +217,20 @@ TEST_F(CrashedDaemonTest, TheHelperReturnsOnlyOnceTheCacheDatabaseIsFree) {
 }
 
 // umount(8) says nothing on success, and neither does its helper without -v,
-// even when it waits. The test holds the database past the daemon's exit, so
-// that the helper most likely finds it held; whether it does or not, nothing
-// may be written.
+// even when it waits. The test holds the lock file's flock past the daemon's
+// exit, so that the helper most likely finds it held; whether it does or not,
+// nothing may be written.
 TEST_F(CrashedDaemonTest, AHealthyUnmountWritesNothingWithoutV) {
   std::string mnt = "/mnt";
   std::string cache = "/cache/quiet.db";
   ASSERT_OK_AND_ASSIGN(
       std::unique_ptr<DcfsMount> daemon,
       DcfsMount::Start({.source = src_, .mountpoint = mnt, .cache_db = cache}));
+  ASSERT_OK_AND_ASSIGN(std::string lock_file, LockFileOf(mnt));
   ASSERT_OK_AND_ASSIGN(pid_t pid, daemon->Running());
   ASSERT_OK_AND_ASSIGN(FileDescriptor pidfd, syscalls::pidfd_open(pid));
   ASSERT_OK_AND_ASSIGN(std::vector<FileDescriptor> copies,
-                       CopyDescriptorsOn(pid, pidfd, cache));
+                       CopyDescriptorsOn(pid, pidfd, lock_file));
   ASSERT_OK_AND_ASSIGN(Helper helper, StartHelper(mnt));
   ASSERT_THAT(syscalls::poll(pidfd, POLLIN, -1), IsOkAndHolds(POLLIN));
   copies.clear();
@@ -231,7 +243,7 @@ TEST_F(CrashedDaemonTest, AHealthyUnmountWritesNothingWithoutV) {
 }
 
 // With -v the helper says what it unmounts, where it found the connection and
-// that the cache database is free, each line as umount(8)'s own read: the
+// that the daemon has exited, each line as umount(8)'s own read: the
 // program's name, no log prefix.
 TEST_F(CrashedDaemonTest, UnderVTheHelperSaysWhatItDoes) {
   std::string mnt = "/mnt";
@@ -250,36 +262,38 @@ TEST_F(CrashedDaemonTest, UnderVTheHelperSaysWhatItDoes) {
   EXPECT_THAT(said, HasSubstr("umount.fuse.dcfs: unmounting /mnt"));
   EXPECT_THAT(said,
               HasSubstr("its FUSE connection is /sys/fs/fuse/connections/"));
-  EXPECT_THAT(said, HasSubstr("is free; returning"));
+  EXPECT_THAT(said, HasSubstr("its daemon has exited; returning"));
 }
 
-// The daemon removes its links and its lock file just before it lets go of its
-// cache database, the lock the helper waits on: when the helper has returned,
-// nothing of the daemon is left in /run/dcfs.
-TEST_F(CrashedDaemonTest, AHealthyUnmountLeavesNoFilesOfTheDaemon) {
+// An orderly stop: the daemon removes its lock file and lets go of its cache
+// database in its own code, then exits; the helper returns once the kernel
+// has let go of the lock file's flock. When the helper has returned nothing
+// of the daemon is left in /run/dcfs and the database is free at once, so
+// `umount X && mount X` succeeds (formal/instance.tla,
+// HelperReturnedMeansFree; russ, 2026-12-12).
+TEST_F(CrashedDaemonTest, AfterAnOrderlyStopTheHelpersReturnFindsTheCacheFree) {
   std::string mnt = "/mnt";
+  std::string cache = "/cache/files.db";
   ASSERT_OK_AND_ASSIGN(
       std::unique_ptr<DcfsMount> daemon,
-      DcfsMount::Start(
-          {.source = src_, .mountpoint = mnt, .cache_db = "/cache/files.db"}));
-  ASSERT_OK_AND_ASSIGN(std::string mountinfo, ReadMountinfo());
-  std::optional<std::string> device = MountDeviceOfFuseDcfs(mountinfo, mnt);
-  if (!device.has_value()) FAIL() << mountinfo;
+      DcfsMount::Start({.source = src_, .mountpoint = mnt, .cache_db = cache}));
+  ASSERT_OK_AND_ASSIGN(std::string lock_file, LockFileOf(mnt));
   ASSERT_OK_AND_ASSIGN(Helper helper, StartHelper(mnt));
   ASSERT_OK_AND_ASSIGN(std::string said, testonly::ReadAll(helper.stderr_read));
   ASSERT_THAT(HelperExit(helper.pid), IsOkAndHolds(0)) << said;
-  EXPECT_THAT(syscalls::stat(DaemonLockPath(*device)),
-              StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(syscalls::readlink(DaemonCacheLinkPath(*device)),
-              StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(syscalls::readlink(DaemonOwnerLinkPath(*device)),
-              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(CacheIsFree(cache), IsOkAndHolds(true));
+  EXPECT_THAT(syscalls::stat(lock_file), StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(daemon->Reap(), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<DcfsMount> again,
+      DcfsMount::Start({.source = src_, .mountpoint = mnt, .cache_db = cache}));
+  EXPECT_THAT(again->Unmount(), IsOk());
 }
 
-// A killed daemon leaves its link to its cache database behind. When another
-// daemon takes that database, the link is stale: unmounting the dead mount
-// waits for nothing, not for the daemon that now has the database.
+// A killed daemon leaves its lock file behind. When another daemon takes its
+// database at another mount point, unmounting the dead mount waits for
+// nothing: the lock file's maker has exited, and the live daemon's lock file
+// is at its own device's name.
 TEST_F(CrashedDaemonTest, TheHelperDoesNotWaitForAnotherMountOfTheDatabase) {
   std::string dead_mnt = "/mnt";
   std::string live_mnt = "/mnt_again";
@@ -296,21 +310,21 @@ TEST_F(CrashedDaemonTest, TheHelperDoesNotWaitForAnotherMountOfTheDatabase) {
       DcfsMount::Start(
           {.source = src_, .mountpoint = live_mnt, .cache_db = cache}));
 
+  // The helper's flock of the killed daemon's lock file is granted at once:
+  // it returns while the live daemon still serves (waiting for that one, it
+  // would not return until the test's end).
   ASSERT_OK_AND_ASSIGN(Helper helper, StartHelper(dead_mnt, {"-v"}));
-  ASSERT_OK_AND_ASSIGN(std::string said,
-                       ReadUntil(helper.stderr_read, kWaiting));
-  EXPECT_THAT(said, Not(HasSubstr(kWaiting)))
-      << "the helper of the dead mount waits for the live one's daemon";
-  if (absl::StrContains(said, kWaiting)) {
-    ASSERT_THAT(syscalls::kill(helper.pid, SIGKILL), IsOk());
-  }
+  ASSERT_OK_AND_ASSIGN(std::string said, testonly::ReadAll(helper.stderr_read));
   EXPECT_THAT(HelperExit(helper.pid), IsOkAndHolds(0)) << said;
+  EXPECT_THAT(said, HasSubstr("its daemon has exited; returning"));
+  EXPECT_THAT(live->Running(), IsOk());
   EXPECT_THAT(live->Unmount(), IsOk());
 }
 
 // A bind mount keeps the mount's superblock, and its daemon, when the other
 // copy is unmounted: that helper does not wait. The helper of the copy that
-// ends the superblock does, until the daemon has let go of its cache database.
+// ends the superblock does, until the flock of the daemon's lock file is free
+// (here held past its exit by copies of its descriptors).
 TEST_F(CrashedDaemonTest, TheHelperWaitsOnlyWhenTheUnmountEndsTheMount) {
   std::string mnt = "/mnt";
   std::string copy = "/mnt_copy";
@@ -321,10 +335,11 @@ TEST_F(CrashedDaemonTest, TheHelperWaitsOnlyWhenTheUnmountEndsTheMount) {
       DcfsMount::Start({.source = src_, .mountpoint = mnt, .cache_db = cache}));
   ASSERT_THAT(testonly::RunCommand({"/bin/mount", "--bind", mnt, copy}),
               IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string lock_file, LockFileOf(mnt));
   ASSERT_OK_AND_ASSIGN(pid_t pid, daemon->Running());
   ASSERT_OK_AND_ASSIGN(FileDescriptor pidfd, syscalls::pidfd_open(pid));
   ASSERT_OK_AND_ASSIGN(std::vector<FileDescriptor> copies,
-                       CopyDescriptorsOn(pid, pidfd, cache));
+                       CopyDescriptorsOn(pid, pidfd, lock_file));
 
   ASSERT_OK_AND_ASSIGN(Helper first, StartHelper(mnt, {"-v"}));
   ASSERT_OK_AND_ASSIGN(std::string first_said,

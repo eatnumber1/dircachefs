@@ -76,6 +76,9 @@ add its row here.
 | File | Text of the line | Reason |
 |---|---|---|
 | `dcfs/syscalls.cc` | `if (::uname(&names) == -1) return ErrnoToStatus(errno, "uname");` | uname(2) fails only with EFAULT for a bad pointer, and the buffer is a local struct |
+| `dcfs/umount_helper.cc` | `while (true) {` | the false branch of an infinite loop does not exist (ReadFileAt reads until it returns); russ, 2026-12-12 |
+| `dcfs/main.cc` | `ASSIGN_OR_RETURN(std::unique_ptr<SqliteFilesAt> sqlite_files,` | SqliteFilesAt::Install fails only when it is already installed or SQLite's unix VFS lacks or refuses the calls, none of which a start can meet; covered directly in sqlite_files_at_test; russ, 2026-12-12 |
+| `dcfs/main.cc` | `RETURN_IF_ERROR(SqliteFilesAt::Reaches(db));` | SqliteFilesAt::Reaches fails only if the database is renamed between the readlink of its directory and SQLite's open; the mismatch is tested in sqlite_files_at_test; russ, 2026-12-12 |
 | `dcfs/metadata_cache.cc` | `RETURN_IF_ERROR(stmt.Bind(first + kNumAttrColumns - 2,` | binding an integer to a parameter of a statement that was just prepared fails only on SQLITE_RANGE or SQLITE_NOMEM, neither of which a test can cause without fault injection |
 | `dcfs/metadata_cache.cc` | `RETURN_IF_ERROR(stmt.Bind(first + kNumAttrColumns - 2, std::nullopt));` | binding NULL to a parameter of a statement that was just prepared fails only on SQLITE_RANGE or SQLITE_NOMEM, which no test can cause without fault injection |
 | `tools/agents/foreman_backends.cc` | `SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0` | a comment, on which no build can record a hit; F1073 changes only this line of the file (its tests are host-only: F1418) |

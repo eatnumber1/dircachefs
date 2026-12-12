@@ -1,0 +1,26 @@
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+------------------------ MODULE instance_kill_limit -------------------------
+(***************************************************************************)
+(* The stated limit (russ, 2026-12-12: "I still think flock is safe ...    *)
+(* it's guaranteed to not do anything with the database, which is the real *)
+(* thing it's protecting"), and the code before step 26.46 that first met  *)
+(* it: the helper waits for the daemon's lock file in /run/dcfs. A killed  *)
+(* daemon has its files released by the kernel one at a time (close_files  *)
+(* queues an fput for each; task_work_run runs them in turn), so the lock  *)
+(* file's flock may go before the instance lock: the helper returns while  *)
+(* the dying daemon still holds the database, and a start in that instant  *)
+(* is refused ("Cache database ... is in use by another dcfs process";     *)
+(* under host CPU pressure, docs/plan/phases/26-bumpers.md, 26.46's "As    *)
+(* found", 2026-10-21). MakerStopped holds all the same: the daemon runs   *)
+(* no more code.                                                           *)
+(*                                                                         *)
+(* Kills, with no other daemon of either database, so that the kill is the *)
+(* only cause. Expected: HelperReturnedMeansFree is violated: A is killed  *)
+(* and the kernel lets go of its lock file first; the helper, which opened *)
+(* it, unmounts and returns while A still holds the instance lock. The     *)
+(* premises premise_owner_released, premise_restart_succeeds and           *)
+(* premise_restart_happens show each of the properties of an orderly exit  *)
+(* bite here.                                                              *)
+(***************************************************************************)
+EXTENDS instance
+=============================================================================

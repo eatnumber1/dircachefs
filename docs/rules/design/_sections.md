@@ -1747,8 +1747,12 @@ and nfsd take:
   with `EIO` from then on, so nothing reaches the backing filesystem as the
   wrong user whatever a caller does with a `Status`; `SessionLoop` serves no
   further request and returns the refusal, and the daemon shuts down in
-  order (unmount, then a final sync that fails at the door, so the dirty
-  set is kept for the next start's recovery) and exits non-zero. What the
+  order (a final sync that fails at the door, so the dirty set is kept
+  for the next start's recovery) and exits non-zero. Its mount stays, dead,
+  until the administrator unmounts it, as after any shutdown: dcfs never
+  unmounts itself (russ, 2026-12-11: "Yes, on a signal just leave a dead
+  mount."), and says so at WARNING (`dcfs/umount_helper.h`,
+  `SayMountLeft`). What the
   request had made unknown stays unknown and dirty: the tri-state rule
   holds. The flag is the process's one global (russ, 2026-10-11).
 
@@ -2477,152 +2481,162 @@ target, more than one, or an option missing its argument), as a child, so the
 unmount, its messages and its exit status are umount(8)'s; then, for a dcfs
 mount whose superblock that unmount ended, it waits for the daemon.
 
-What it waits for: **the cache database's instance lock** (orchestrator,
-2026-10-21, under russ's ruling that CI must catch the old race without timers
-or load; step 26.46). The daemon holds an exclusive `flock` on its cache
-database file from startup until it has shut down, and the next daemon's start
-tries the same lock and refuses if it is held (fsck.dcfs takes it too). One
-type, `InstanceLock` (`dcfs/instance_lock.h`), is that lock for every side:
-the daemon and fsck take it through `TryAcquire`, the helper waits for it
-through `Probe` and `Await`. So "the helper returned" and "the next start finds
-the cache free" are one event, by construction. The flock wrapper is a target
-of its own, `//dcfs:syscalls_flock`, whose direct dependents are a golden list
+What it waits for: **the flock of the daemon's lock file** (russ, 2026-12-12:
+"Change the main path to the simpler flock version"). The daemon holds an
+exclusive `flock` on its lock file in `/run/dcfs`, named by its mount's device
+number, from the moment the file is at that name until the kernel tears the
+process down: no code of its own ever closes that descriptor
+(`PublishDaemonFiles` leaks it). Before the unmount the helper opens the lock
+file at the device's name; after it, if the unmount ended the mount's
+superblock, it takes a blocking shared `flock` of that file, which is granted
+once no process holds the file's lock, and lets go at once. No file at the
+name: no daemon to wait for (it has shut down, or is still starting), and the
+helper says so and returns. The wait is one system call that only a fatal
+signal ends (Ctrl-C, or systemd killing the helper: it installs no handler,
+and the kernel restarts the call after a signal that has none). No timer, no
+poll (docs/style.md, "No timers"). The flock wrapper is a target of its own,
+`//dcfs:syscalls_flock`, whose direct dependents are a golden list
 (`dcfs/flock_users.txt`, `//tools:flock_users_test`): in production code only
-`instance_lock` and the helper's lock files in `/run/dcfs` take a flock. The
-kernel drops the lock however the process dies; the wait is one system call
-that only a fatal signal ends (Ctrl-C, or systemd killing the helper: it
-installs no handler, and the kernel restarts the call after a signal that has
-none). No timer, no poll (docs/style.md, "No timers").
+`instance_lock` (`dcfs/instance_lock.h`, the cache database's instance lock,
+which the daemon and fsck.dcfs take through `TryAcquire`) and the helper's
+lock files in `/run/dcfs` take a flock.
 
-Why not another lock of the daemon's: a killed process's files are released
-one at a time (Linux v7.3-rc7: `close_files`, `fs/file.c:474-500`, queues each
-last `fput` as task work, `__fput_deferred`, `fs/file_table.c:563-574`, and
-`task_work_run`, `kernel/task_work.c:231-236`, runs them newest first with a
-`cond_resched()` after each), so a lock on another file can be free while the
-database is still locked, for as long as the host does not schedule the dying
-daemon (measured 2026-10-21 with the helper's own lock file: 1 cycle in 20 at
-77% host CPU pressure, none in 1400 idle). `crashed_daemon_test` makes that
-moment last instead of waiting for a loaded host: before the kill it copies the
-daemon's descriptors of its database with `pidfd_getfd(2)`, which keep the
-flock after the daemon has exited (`kernel_facts_test`, `FlockFactsTest`); the
-helper, run with `-v`, must say it is waiting, and only then are the copies
-closed. The choice, after surveying how the problem is solved elsewhere:
+What the helper's return means, by how the daemon ended
+(`formal/instance.tla`):
 
-- **One lock: wait on what the next start checks** (chosen). A waiter that waits
-  on the lock the next user takes needs no knowledge of the kernel's order of
-  release. The owner check below narrows the wait to the daemon, with one
-  margin: `/proc/locks` names the lock's taker, so a forked child that inherited
-  the descriptor is waited for if the helper checks before the daemon is reaped
-  (a zombie keeps its start time), and not after, when the next start refuses
-  the database as in use. SQLite locks the database file itself
-  (https://www.sqlite.org/lockingv3.html); LMDB keeps a lock file beside the
-  database that every user opens (`lmdb.h`, `MDB_NOSUBDIR`: "the database lock
-  file is the path with '-lock' appended"). Either way the next user checks the
-  lock a waiter would wait on.
-- **Only a pidfd of the daemon**, readable once the process has exited, which
-  is after all its files are released (`kernel_facts_test`, `PidfdFactsTest`).
-  Not alone: the pid would come from a file the daemon writes, and a killed
-  daemon may have been reaped and its pid reused before the helper looks; a
-  start time compared after the pid is read removes that, which is how the
-  owner check below names the daemon. Waiting on the pidfd after that check
-  would be as sound as waiting on the lock; the lock is what the next start
-  checks.
-- **Order the descriptors** (the database's lock on the highest one).
-  Rejected: it relies on the kernel's order of release, which nothing promises.
+- **Always, a kill included: the daemon runs no more code** (`MakerStopped`).
+  The flock is free only once the kernel has torn the daemon down, so it will
+  never touch its database again (russ, 2026-12-12: "I still think flock is
+  safe. Even if the prior process still has the database open in an fd, if
+  the lock has been released because the kernel is tearing down the process,
+  it's guaranteed to not do anything with the database, which is the real
+  thing it's protecting"). A daemon that closed the descriptor in its own
+  code while it still ran would break this (the known bug
+  `instance_release_lock_file_in_user_code`).
+- **After an orderly exit, the instance lock is free too**
+  (`HelperReturnedMeansFree`, `OwnerReleased`, `RestartSucceeds` and
+  `RestartHappens`, checked with every exit orderly): a shutdown after the
+  mount is gone, a dead mount's exit, a start that failed after its mount.
+  Each lets go of the database and the instance lock in its own code before
+  the process exits (`RunDaemon` closes the database, removes the lock file's
+  name, then calls `InstanceLock::Release`; on an earlier return the
+  database's connection, declared after the instance lock, is destroyed
+  first, then the instance lock), and the lock file's flock goes only as the
+  kernel tears the process down, after that. So `umount X && mount X` and a
+  systemd stop-then-start succeed (`crashed_daemon_test`,
+  `AfterAnOrderlyStopTheHelpersReturnFindsTheCacheFree`). A daemon that left
+  its instance lock to the kernel's teardown would break this (the known bug
+  `instance_exit_holding_instance_lock`).
+- **After a kill (SIGKILL, a crash), only the first** (a stated limit, the
+  configuration `instance_kill_limit` of `formal/instance.tla`): a killed process's
+  files are released one at a time (Linux v7.3-rc7: `close_files`,
+  `fs/file.c:474-500`, queues each last `fput` as task work,
+  `__fput_deferred`, `fs/file_table.c:563-574`, and `task_work_run`,
+  `kernel/task_work.c:231-236`, runs them newest first with a `cond_resched()`
+  after each), so for an instant after the lock file's flock is free the
+  instance lock may still be held, and a mount started in that instant is
+  refused as locked ("Cache database ... is in use by another dcfs process";
+  measured 2026-10-21: 1 cycle in 20 at 77% host CPU pressure, none in 1400
+  idle; step 26.46). The next attempt succeeds. Step 26.46 had the helper wait
+  for the instance lock itself, with two links naming the database and its
+  daemon and a check of `/proc/locks` against the daemon's start time; russ
+  chose the simpler wait at this price (2026-12-12, above).
 
-How the helper finds the database and the daemon: **two links named by the
-device.** After `fuse_session_mount` the daemon takes an exclusive `flock` on
-`/run/dcfs/<major>_<minor>.lock`, named by the device number of its FUSE mount
-(it finds its own line in `/proc/self/mountinfo` by the canonical mount point,
-resolved before the mount exists: afterwards a path lookup would ask the
-daemon, which is not serving yet), never closes the descriptor, and under that
-lock makes two symbolic links: `<major>_<minor>.owner`, to "PID START" (its pid
-and its start time in clock ticks after boot, proc(5) `/proc/<pid>/stat` field
-22), and `<major>_<minor>.cache`, to its cache database (one `symlink(2)` each,
-so a link is whole or absent; ones a killed daemon of the device number left
-are replaced, its cache link removed before the owner link is made, so that a
-helper that reads the new owner never finds the old database beside it). As it
-shuts down it removes the cache link, the owner link and
-the lock file, and then lets go of the instance lock. Before the unmount, while
-the mount, and so the device number, is this daemon's, the helper reads the
-owner link and opens the database through the cache link. An unmount while the
-daemon is still starting, before it has made the links, does not wait, as an
-unmount before it took the lock file did not.
+How the daemon puts its lock file in place. Its files in `/run/dcfs` are named
+by the device number of its FUSE mount, `<major>_<minor>`, which exists only
+once mount(2) has made the mount, and everything that can fail is done before
+the mount (russ, 2026-12-11, "Option 1": a failed start leaves nothing;
+`docs/rules/design/dcfs-never-unmounts.md`). So before `fuse_session_mount`,
+after its instance lock, the daemon makes its lock file under a name of its
+own (`PrepareDaemonFiles`): `pending-TOKEN.lock`, empty, made with `O_EXCL`
+and locked with `flock(LOCK_EX|LOCK_NB)`. TOKEN is 128 random bits, so that a
+start never touches a file it did not make (a pid would name a killed start's
+leftovers to the next process that has the pid). A name that is there already
+is another process's and is never removed. Any failure removes what was made,
+and the start fails with nothing mounted. A start killed before it published
+its file leaves it until `/run` is emptied at boot; nothing reads a pending
+name.
 
-**Only on its own mount's daemon** (the owner check; 12.30's model and the
-review of 26.46 found the gap it closes). A killed daemon's links outlive it.
-If another daemon of the same database, started by hand at another mount point,
-takes the instance lock before the dead mount is unmounted, the helper of that
-unmount opens the database through the stale link and would wait for that
-daemon, which the unmount did not stop. So after the unmount the helper takes
-`Probe`'s shared lock; if the lock is held, it reads the holder's pid from
-`/proc/locks` (flock locks are not visible to `F_GETLK`, which reports POSIX
-locks only: `fcntl_getlk`, `fs/locks.c:2437`, through `posix_test_lock`,
-`fs/locks.c:1011-1027`) and waits only if that pid is the owner's and the
-process with it, read after, started when the owner did (`OwnerHolds`).
-`/proc/locks` names the taker in the pid namespace of the `/proc` mount read
-(`proc_pid_ns`, `fs/locks.c:2926`): in the initial pid namespace it goes on
-naming the taker's pid after the pid is freed (`locks_translate_pid`,
-`fs/locks.c:2391-2392`), hence the start time; in any other a freed pid shows
-as 0 (`fs/locks.c:2394-2397`). A zombie keeps its start time until it is
-reaped. `/proc/locks` names a
-file by its superblock's device, which is its mount's in `mountinfo`, not by
-`stat(2)`'s `st_dev`, which btrfs makes its subvolume's: the helper finds the
-device through the descriptor's `mnt_id` (`LockDevice`; `kernel_facts_test`
-runs on btrfs too). The argument: if the
-owner is seen holding the lock after the helper opened the link, the owner held
-it from before any other daemon could take it until then, so any later holder
-began its `TryAcquire` during the unmount, which the helper may wait for. If the
-holder is not the owner, the owner has let go and the helper returns, after one
-more `Probe`: the owner may have let go between the first and the read of
-`/proc/locks`, and the helper then says the lock is free, not another process's.
-A removal of stale links at startup was rejected: it is safe only if atomic with
-the start's `TryAcquire`, and `flock(2)` and `unlink(2)` are two calls, so a
-helper's open can land between them (`formal/instance.tla`, step 12.30).
+After the mount the daemon only renames (`PublishDaemonFiles`), every call
+through a held descriptor: it finds its device in `/proc/self/mountinfo` by
+the canonical mount point (resolved before the mount exists: afterwards a path
+lookup would ask the daemon, which is not serving yet) and renames its lock
+file to `<major>_<minor>.lock` (below, "Which lock key"), so that it appears
+there already locked. Nothing after that rename can fail. What can fail before
+it, after the mount, is a read of procfs or a rename on tmpfs running out of
+memory, and a signal ending the wait for an earlier daemon of the device
+number; then the daemon removes its pending file and leaves the device's name,
+another daemon's, and the mount is left dead with an ERROR, as when the
+kernel's FUSE_INIT is refused (dcfs never unmounts itself). As it shuts down,
+once its mount is gone, it removes its lock file's name, then closes its
+database and lets go of the instance lock. A daemon whose mount is left dead
+(a signal, a refused FUSE_INIT, a poisoned backing door), or that cannot tell,
+leaves the file, as a killed daemon does: removed first, an unmount of the
+dead mount while the daemon still ran would find no lock file and return at
+once (`formal/instance.tla`, the known bug `instance_dead_mount_removes_files`).
+The next daemon of the device number replaces it.
 
-The price of waiting on the database rather than on the daemon's exit, and its
-limits:
+An unmount while the daemon is still starting, after its mount and before its
+lock file has the device's name, does not wait: the helper finds no lock file,
+or a killed daemon's, whose maker has exited (`startup_window_test`).
+`mount(8)` has not returned then (it returns once the daemon answered
+FUSE_INIT), so systemd has not counted the unit mounted; such an unmount is a
+person's. Creating the superblock before attaching it (the new mount API:
+`fsopen`, `fsconfig`, `fsmount` give the device number before `move_mount`
+makes the mount visible) would close even this window and leave nothing to
+fail after the mount but `move_mount` itself, at the price of mounting without
+libfuse's `fuse_session_mount`; not done.
 
-- A daemon of the same cache database started while the unmount is in progress
-  (not after it; systemd starts a mount only once its stop has finished) can
-  take the lock between the old daemon's release and the helper's turn, and the
-  helper then waits for that one too.
-- The helper's own shared lock (from `Probe` or `Await`) is held until it
-  exits: in that moment a start of a daemon or fsck.dcfs on the same database
-  is refused as "in use".
-- A cache database renamed or replaced while its daemon runs is unsupported:
-  the link names the path, and the helper waits on whatever file is there.
-- A daemon and a helper in different pid namespaces: `/proc/locks` translates
-  pids into the pid namespace of the `/proc` mount the helper reads, the owner
-  link holds the daemon's own, so they do not match and the helper does not
-  wait.
+The helper waits only for its own mount's daemon: a killed daemon's lock file
+outlives it, and a daemon of the same database started by hand at another
+mount point has its lock file at its own mount's device name, so the helper
+of the dead mount finds the killed daemon's file, whose flock is free, and
+returns (`formal/instance.tla`, `WaitsOnlyOnOwn`; `crashed_daemon_test`). The
+mount, its daemon and its unmount helper run in one pid namespace (russ,
+2026-12-12: "You can assume mounting and unmounting all happen within the
+same pid namespace").
+
+The limits of the wait:
+
+- After a kill, the instance lock may outlive the lock file's flock for an
+  instant (above).
+- The helper's own shared lock is held until it lets go, at once after it is
+  granted: a start of the device number that finds the file at the name in
+  that moment waits for it.
 
 **`-v`.** umount(8) passes `-v` to a `umount.<type>` helper under `umount -v`
 (util-linux v2.41, `libmount/src/context_umount.c`, `exec_helper`). With it the
 helper's log threshold is INFO and Abseil's prefix is off, so it says, in lines
 that start with `umount.fuse.dcfs:` beside umount(8)'s own, which mount it
-unmounts and on which device, where its FUSE connection is, which cache
-database it waits on and which pid holds it, and that the database is free.
+unmounts and on which device, where its FUSE connection is, that it waits for
+the daemon its lock file names to exit, and that it has.
 Without `-v` the threshold is WARNING, as the daemon's: a healthy unmount writes
 nothing, as umount(8) does (`crashed_daemon_test`), which xfstests' golden
 output needs too. `-v` also goes on to the inner `umount -i`.
 
 **A cache database under the mount being unmounted** (README advises against
-it, but nothing refuses it): held open across the unmount it would keep the
-mount busy, so if the database the link leads to is on the mount's own device,
-the helper closes it, does not wait, and logs a WARNING. A link that cannot be
-followed for another reason than its absence is a WARNING too, and no wait.
+it, but nothing refuses it) does not keep the mount busy: the helper holds
+only the lock file, in `/run/dcfs`, and fusectl's directories.
 
 **Which lock key** (decision for step 15.6b round 2). The device number can be
 reused: anonymous device numbers are freed during the unmount, so a mount made
-right after may get the same one while the old daemon is still exiting. The
-daemon therefore takes the lock by *blocking* `LOCK_EX` (it first tries without
-blocking and logs one INFO line, "still shutting down", only if it must wait),
-and then compares `fstat` of the descriptor with `fstatat` of the path: the
-holder unlinks the file before it exits, so a waiter that was granted the lock
-of an unlinked file opens the path again (and a path that is not there is
-created). A signal ends the daemon's wait with an error. The alternative, keying
-the file by the mount's *unique* mount id (`STATX_MNT_ID_UNIQUE`, which is never
+right after may get the same one while the old daemon is still exiting. A
+start that finds a file at `<major>_<minor>.lock` therefore takes its lock by
+*blocking* `LOCK_EX` (it first tries without blocking and logs one INFO line,
+"still shutting down", only if it must wait), compares `fstat` of the
+descriptor with `fstatat` of the name, and only while it holds that lock and
+the file is still the one at the name renames its own lock file over it,
+letting go of the old one after. The holder unlinks the file before it
+exits, and another start may have replaced it meanwhile: a start that was
+granted the lock of a file no longer at the name looks again. If no file is
+at the name, the rename does not replace (`RENAME_NOREPLACE`), and one another
+start put there first (`EEXIST`) is looked at again. So the file at the name
+is replaced only by its lock's holder, a daemon's lock file stays at the name
+for as long as it lives, and two starts of one device number never both
+put theirs there (`formal/instance.tla`: `LockHeldWhileNamed`, `NamedToOwn`;
+the known bugs `instance_release_old_early` and `instance_rename_replaces`
+are the two shortcuts). A signal ends the daemon's wait with an error. The
+alternative, keying the file by the mount's *unique* mount id (`STATX_MNT_ID_UNIQUE`, which is never
 reused), was rejected: the daemon cannot `statx` its own mount point before it
 serves it (the call asks the daemon), and the id the mountinfo line of a mount
 that is about to be made carries is the old, reusable one; the unique id comes

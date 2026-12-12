@@ -209,17 +209,13 @@ absl::StatusOr<std::pair<FileDescriptor, FileDescriptor>> socketpair(
 absl::StatusOr<size_t> send(const FileDescriptor &fd, const void *buf,
                             size_t count, int flags);
 
-// openlog(3) and syslog(3): `message` is logged verbatim (a "%s" format).
-// `ident` must outlive the process's logging (a literal).
-void openlog(const char *ident, int option, int facility);
-void syslog(int priority, std::string_view message);
-
 // --- dcfs's own files off the backing filesystem ----------------------------
 //
-// The daemon's lock file and cache link in /run/dcfs (umount_helper.h), by
-// path. They do not pass the backing door (backing_door.h), so a daemon whose
-// door is poisoned still releases its lock. Never for a name on the backing
-// filesystem: those are backing_syscalls.h's *at calls, at the door.
+// The daemon's lock file in /run/dcfs (umount_helper.h) and the helper's
+// files, by path. They do not pass the backing door (backing_door.h), so a
+// daemon whose door is poisoned still releases its lock. Never for a name on
+// the backing filesystem: those are backing_syscalls.h's *at calls, at the
+// door.
 
 // open(2), O_CLOEXEC added; mkdir(2); unlink(2); stat(2); symlink(2), which
 // makes `linkpath` a symbolic link whose target is `target`; readlink(2),

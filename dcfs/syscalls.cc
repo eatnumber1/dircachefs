@@ -30,12 +30,10 @@
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
 #include <sys/syscall.h>
-#include <sys/syslog.h>
 #include <sys/types.h>
 #include <sys/uio.h>
 #include <sys/utsname.h>
 #include <sys/xattr.h>
-#include <syslog.h>
 #include <unistd.h>
 
 #include <array>
@@ -433,15 +431,6 @@ absl::StatusOr<size_t> readv(const FileDescriptor &fd, const struct iovec *iov,
     return ErrnoToStatus(errno, absl::StrCat("readv(", FdAccess::Get(fd), ")"));
   }
   return static_cast<size_t>(n);
-}
-
-void openlog(const char *ident, int option, int facility) {
-  ::openlog(ident, option, facility);
-}
-
-void syslog(int priority, std::string_view message) {
-  const std::string message_str(message);
-  ::syslog(priority, "%s", message_str.c_str());
 }
 
 absl::StatusOr<FileDescriptor> open(std::string_view path, int flags,

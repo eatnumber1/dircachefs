@@ -95,7 +95,6 @@
 #include "absl/types/optional_ref.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
-#include "dcfs/instance_lock.h"
 #include "dcfs/kernel_release.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/proc_file.h"
@@ -1334,45 +1333,6 @@ TEST(FlockFactsTest, ACopyOfTheDescriptorKeepsTheLockAfterItsTakerExits) {
   EXPECT_EQ(Result(TryLock(path)), "EAGAIN");
   ASSERT_THAT(syscalls::close(std::move(copy)), IsOk());
   EXPECT_EQ(Result(TryLock(path)), "ok");
-}
-
-// What the umount helper's owner check relies on (dcfs/umount_helper.h,
-// OwnerHolds): /proc/locks names the process that took a flock
-// (lock_get_status, fs/locks.c:2921-2985) while any copy of its descriptor
-// holds it; in the initial pid namespace it goes on naming that pid after the
-// process is reaped and the pid is free for reuse (locks_translate_pid,
-// fs/locks.c:2374-2391), so the pid alone does not tell the taker from a later
-// process; the start time does, and a zombie keeps it until it is reaped
-// (proc_pid_stat, fs/proc/array.c:585). F_GETLK would not do: it reports POSIX
-// locks only (fcntl_getlk, fs/locks.c:2437, through posix_test_lock, which
-// walks ctx->flc_posix, fs/locks.c:1011-1027).
-TEST(FlockFactsTest, ProcLocksNamesTheTakerAndAZombieKeepsItsStartTime) {
-  std::string path = Path(Native(), "flock_taker");
-  ASSERT_THAT(WriteFile(path), IsOk());
-  ASSERT_OK_AND_ASSIGN(Holder holder, StartHolder({path}));
-  ASSERT_OK_AND_ASSIGN(struct stat file, syscalls::stat(path));
-  // The device /proc/locks names is the mount's (LockDevice), which on btrfs
-  // is not stat(2)'s st_dev: this test runs on ext4, xfs and btrfs.
-  ASSERT_OK_AND_ASSIGN(FileDescriptor opened, syscalls::open(path, O_RDONLY));
-  ASSERT_OK_AND_ASSIGN(dev_t dev, LockDevice(opened));
-  auto taker = [&]() -> absl::StatusOr<std::optional<pid_t>> {
-    ASSIGN_OR_RETURN(std::string locks,
-                     testonly::ReadFileToString("/proc/locks"));
-    return FlockHolder(locks, dev, file.st_ino);
-  };
-  EXPECT_THAT(taker(), IsOkAndHolds(std::optional<pid_t>(holder.pid)));
-  ASSERT_OK_AND_ASSIGN(uint64_t started, ProcessStartTime(holder.pid));
-  ASSERT_OK_AND_ASSIGN(FileDescriptor copy,
-                       syscalls::pidfd_getfd(holder.pidfd, holder.fds[0]));
-  ASSERT_THAT(syscalls::kill(holder.pid, SIGKILL), IsOk());
-  ASSERT_THAT(syscalls::poll(holder.pidfd, POLLIN, -1), IsOkAndHolds(POLLIN));
-  // A zombie: the copy holds the lock, still in the taker's name.
-  EXPECT_THAT(taker(), IsOkAndHolds(std::optional<pid_t>(holder.pid)));
-  EXPECT_THAT(ProcessStartTime(holder.pid), IsOkAndHolds(started));
-  ASSERT_THAT(syscalls::waitpid(holder.pid, nullptr, 0), IsOk());
-  // Reaped: the pid is free, and /proc/locks names it all the same.
-  EXPECT_THAT(taker(), IsOkAndHolds(std::optional<pid_t>(holder.pid)));
-  EXPECT_EQ(StatusToErrno(ProcessStartTime(holder.pid).status()), ENOENT);
 }
 
 TEST(PidfdFactsTest, APidfdIsReadableOnlyOnceTheFilesAreReleased) {

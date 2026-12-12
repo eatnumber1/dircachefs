@@ -6,8 +6,11 @@
 //
 // While `$DCFS_HOLD_DIR/armed` exists, every pwrite to a file under
 // `$DCFS_HOLD_CACHE_PREFIX` and every backing rename writes 'W' or 'R' to the
-// FIFO `event`, then blocks reading one byte of the FIFO `gate`. The test sees
-// where the daemon is without polling and cuts the power or releases it.
+// FIFO `event`, then blocks reading one byte of the FIFO `gate`; while
+// `$DCFS_HOLD_DIR/after_rename` exists too, every backing rename also writes
+// 'r' and blocks once it is done (the daemon with its lock file at its
+// device's name, before it serves: startup_window_test). The test sees where
+// the daemon is without polling and cuts the power or releases it.
 
 #include <fcntl.h>
 #include <sys/types.h>
@@ -110,7 +113,11 @@ absl::Status WrapRenameat2(DirFd olddirfd, std::string_view oldpath,
                            DirFd newdirfd, std::string_view newpath,
                            unsigned int flags) {
   if (Armed()) Hold('R');
-  return RealRenameat2(olddirfd, oldpath, newdirfd, newpath, flags);
+  absl::Status renamed =
+      RealRenameat2(olddirfd, oldpath, newdirfd, newpath, flags);
+  std::string after = HoldPath("after_rename");
+  if (Armed() && syscalls::stat(after).ok()) Hold('r');
+  return renamed;
 }
 
 }  // namespace dcfs

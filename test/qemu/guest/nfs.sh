@@ -164,10 +164,9 @@ restart_daemon() {
 	kill -TERM "$DAEMON_PID" 2>/dev/null || true
 	wait "$DAEMON_PID" 2>/dev/null || true
 	DAEMON_PID=""
-	if is_mounted "$MNT"; then
-		echo "nfs.sh: /mnt still mounted after SIGTERM; forcing umount"
-		umount "$MNT" 2>/dev/null || true
-	fi
+	# dcfs never unmounts itself: its mount, dead, is unmounted here, lazily
+	# (nfsd's export holds it).
+	umount -l "$MNT" 2>/dev/null || true
 	if is_mounted "$MNT"; then
 		fail "$1-unmount" "mountpoint still mounted after kill+umount"
 		MOUNTED=1
@@ -580,9 +579,8 @@ fi
 kill -TERM "$DAEMON_PID" 2>/dev/null || true
 wait "$DAEMON_PID" 2>/dev/null || true
 DAEMON_PID=""
-if is_mounted "$MNT"; then
-	umount "$MNT" 2>/dev/null || true
-fi
+# dcfs never unmounts itself: its mount, dead, is unmounted here, lazily.
+umount -l "$MNT" 2>/dev/null || true
 if start_daemon "$LOG_WRONG"; then
 	pass bind-export-wrong-restart-daemon
 	stat "$MNT" >/dev/null 2>&1 || true
@@ -614,9 +612,8 @@ umount "$EXPORT_BIND" 2>/dev/null || true
 kill -TERM "$DAEMON_PID" 2>/dev/null || true
 wait "$DAEMON_PID" 2>/dev/null || true
 DAEMON_PID=""
-if is_mounted "$MNT"; then
-	umount "$MNT" 2>/dev/null || true
-fi
+# dcfs never unmounts itself: its mount, dead, is unmounted here, lazily.
+umount -l "$MNT" 2>/dev/null || true
 if start_daemon "$LOG_RIGHT"; then
 	pass bind-export-right-restart-daemon
 	stat "$MNT" >/dev/null 2>&1 || true
@@ -652,9 +649,9 @@ confirms=$(nfs_op_count SETCLIENTID_CONFIRM)
 kill -TERM "$DAEMON_PID" 2>/dev/null || true
 wait "$DAEMON_PID" 2>/dev/null || true
 DAEMON_PID=""
-if is_mounted "$MNT"; then
-	umount "$MNT" 2>/dev/null || true
-fi
+# dcfs never unmounts itself: its mount, dead, is unmounted here, lazily
+# (the descriptor held through NFS keeps it busy).
+umount -l "$MNT" 2>/dev/null || true
 if is_mounted "$MNT"; then
 	fail db-wipe-unmount "mountpoint still mounted after kill+umount"
 	MOUNTED=1

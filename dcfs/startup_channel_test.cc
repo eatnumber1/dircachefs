@@ -58,6 +58,22 @@ TEST(StartupReporterTest, FailureCarriesTheMessageAndExitStatus) {
   EXPECT_THAT(report.message, HasSubstr("wrong fs type"));
 }
 
+// A warning goes to the wrapper while the report is pending, ahead of it,
+// and leaves the report pending; once reported, a warning is not sent.
+TEST(StartupReporterTest, AWarningGoesAheadOfTheReport) {
+  ASSERT_OK_AND_ASSIGN(auto pair,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  StartupReporter reporter(std::move(pair.first));
+  reporter.Warn("the daemon's log is lost");
+  EXPECT_TRUE(reporter.pending());
+  reporter.Ready();
+  reporter.Warn("too late");  // no-op
+  StartupReport report = DecodeStartupReport(ReadAll(pair.second));
+  EXPECT_TRUE(report.ready);
+  EXPECT_THAT(report.warnings,
+              testing::ElementsAre("the daemon's log is lost"));
+}
+
 TEST(StartupReporterTest, AnInertReporterReportsNothing) {
   StartupReporter reporter;
   EXPECT_FALSE(reporter.pending());

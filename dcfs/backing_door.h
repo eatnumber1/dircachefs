@@ -6,7 +6,9 @@
 // root's filesystem credentials back (backing.cc's RestoreRoot) poisons the
 // door: from then on every one of them refuses, whatever a caller does with any
 // Status, and SessionLoop serves no further request, so the daemon shuts down
-// in order and exits nonzero.
+// in order and exits nonzero. Its mount stays, dead, for umount, as after any
+// shutdown (dcfs never unmounts itself), and dcfs says so at WARNING
+// (dcfs/umount_helper.h, SayMountLeft).
 //
 // A library of its own, apart from //dcfs:backing_syscalls, so that
 // SessionLoop can ask without being able to reach the backing filesystem

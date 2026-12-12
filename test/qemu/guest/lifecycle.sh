@@ -112,8 +112,11 @@ start_daemon() {
 }
 
 # Sends SIGTERM to the running daemon and waits for it to exit, storing its
-# exit status in DAEMON_RC. Callers check mount_count themselves afterward
-# (the expected post-count differs: 0 for a plain mountpoint, but back to
+# exit status in DAEMON_RC. dcfs never unmounts itself (russ, 2026-12-11:
+# "Yes, on a signal just leave a dead mount."): the dead mount it left (a
+# dcfs mount that cannot be listed) is unmounted here, as an administrator
+# would, and DAEMON_RC is 99 unless there was exactly one. Callers check
+# mount_count themselves afterward (0 for a plain mountpoint, but back to
 # whatever it was before for a mount-over-source target, which stays
 # mounted -- just with one fewer stacked entry).
 stop_daemon() {
@@ -121,7 +124,16 @@ stop_daemon() {
 	wait "$DAEMON_PID"
 	DAEMON_RC=$?
 	DAEMON_PID=""
+	dead=0
+	for m in $(awk '$3 == "fuse.dcfs" { print $2 }' /proc/mounts); do
+		ls "$m" >/dev/null 2>&1 || { umount "$m" && dead=$((dead + 1)); }
+	done
+	[ "$dead" -eq 1 ] || DAEMON_RC=99
 }
+
+# verdict STATUS NAME DETAIL: passes NAME if STATUS, the check's $?, is 0,
+# else fails it with DETAIL (expanded after STATUS, either way).
+verdict() { if [ "$1" -eq 0 ]; then pass "$2"; else fail "$2" "$3"; fi; }
 
 mkdir -p /cache /mnt /tmp/other
 
@@ -150,11 +162,8 @@ stat_snapshot() {
 
 OUT=$("$MOUNT_DCFS" 2>&1)
 RC=$?
-if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q 'usage: mount.dcfs SOURCE MOUNTPOINT'; then
-	pass usage
-else
-	fail usage "rc=$RC out=$OUT"
-fi
+[ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -q 'usage: mount.dcfs SOURCE MOUNTPOINT'
+verdict $? usage "rc=$RC out=$OUT"
 
 # --- missing-source: SOURCE points nowhere ------------------------------
 
@@ -259,15 +268,13 @@ else
 	umount "$MNT" 2>/dev/null || true
 fi
 
-# --- sigterm-clean: SIGTERM unmounts, exits 0, and checkpoints the WAL ---
+# --- sigterm-clean: SIGTERM leaves a dead mount (stop_daemon unmounts it),
+# exits 0, and checkpoints the WAL ---
 
 DB_SIGTERM=/cache/sigterm.db
 if start_daemon /tmp/sigterm.log "$MNT" "$SRC" "$DB_SIGTERM" "$MNT"; then
 	pass sigterm-mount
-	kill -TERM "$DAEMON_PID" 2>/dev/null || true
-	wait "$DAEMON_PID"
-	DAEMON_RC=$?
-	DAEMON_PID=""
+	stop_daemon
 	if [ "$DAEMON_RC" -eq 0 ]; then
 		pass sigterm-exit-zero
 	else

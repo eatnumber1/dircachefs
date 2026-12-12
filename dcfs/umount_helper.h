@@ -4,14 +4,14 @@
 
 // umount.fuse.dcfs and umount.fuse (step 15.6b; docs/design.md, "Unmount"):
 // the unmount of a dcfs mount, which runs `umount -i` and then, if that ended
-// the mount's superblock, waits with no timeout until the daemon that served
-// it has let go of its cache database's instance lock (dcfs/instance_lock.h),
-// the lock the next daemon's start takes: "unmounted" means "the next start
-// finds the cache free", also for a killed daemon. The daemon says which
-// database, and which process it is, with two symbolic links named by the
-// device number of its mount, made under a lock file of the same name; the
-// helper waits only while that process holds the lock. Silent on success, as
-// umount(8) is; -v says, at INFO, what it does and waits for.
+// the mount's superblock, waits with no timeout for a shared flock of the lock
+// file its daemon put at the mount's device number's name before the unmount
+// (russ, 2026-12-12: "Change the main path to the simpler flock version"). A
+// daemon holds that flock from the moment its lock file is at the name until
+// the kernel tears it down, so the helper's return means the daemon runs no
+// more code; after an orderly exit its instance lock is free too, since the
+// daemon lets go of it in its own code first. Silent on success, as umount(8)
+// is; -v says, at INFO, what it does and waits for.
 
 #include <sys/types.h>
 
@@ -20,6 +20,7 @@
 #include <string>
 #include <string_view>
 
+#include "absl/base/log_severity.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "dcfs/fd.h"
@@ -27,23 +28,14 @@
 
 namespace dcfs {
 
-// The daemon's lock file and its links, for RemoveDaemonFiles: their names in
-// the lock directory, which is held by its descriptor (OpenDaemonLockDir), as
-// is everything the daemon reaches after its mount
+// The daemon's lock file under its device's name, for RemoveDaemonFiles: its
+// name in the lock directory, which is held by its descriptor
+// (OpenDaemonLockDir), as is everything the daemon reaches after its mount
 // (docs/rules/design/fds-never-paths.md).
 struct DaemonLock {
+  std::string device;  // the mount's, "major:minor"
   FileDescriptor dir;
   std::string lock_name;
-  std::string owner_name;
-  std::string cache_name;
-};
-
-// The daemon that made a mount's links: its pid and its start time
-// (ProcessStartTime), which tell it from a later process with the pid. A pid
-// and not a pidfd: the owner link is a symbolic link, which holds text.
-struct DaemonOwner {
-  pid_t pid = 0;
-  uint64_t start_time = 0;
 };
 
 // The daemon's side. `mountpoint` as /proc/self/mountinfo will name it
@@ -51,9 +43,20 @@ struct DaemonOwner {
 // afterwards the daemon, which is the one that would answer, cannot look at it.
 absl::StatusOr<std::string> CanonicalMountpoint(std::string_view mountpoint);
 
+// The daemon's side, at shutdown. dcfs never unmounts itself (russ,
+// 2026-12-11: "Yes, on a signal just leave a dead mount."): if its mount, on
+// `device`, is still the topmost at `mountpoint` in `mountinfo`, says that
+// it is left for umount, at `severity` (INFO when a signal stopped it,
+// WARNING when the backing door is poisoned, ERROR when it never served).
+// Says nothing if the mount is gone or detached (an unmount from outside
+// ended the loop). Returns whether it said so: the mount is left.
+bool SayMountLeft(std::string_view mountinfo, std::string_view mountpoint,
+                  std::string_view device, absl::LogSeverity severity);
+
 // The daemon's side, at startup, before its mount: the lock directory `dir`
 // (made, the one level, if it is not there: /run is the system's), opened
-// O_PATH, for HoldDaemonLock and RemoveDaemonFiles to reach by descriptor.
+// O_PATH, for PrepareDaemonFiles, PublishDaemonFiles and RemoveDaemonFiles to
+// reach by descriptor.
 absl::StatusOr<FileDescriptor> OpenDaemonLockDir(
     std::string_view dir = kDaemonLockDir);
 
@@ -62,80 +65,76 @@ absl::StatusOr<FileDescriptor> OpenDaemonLockDir(
 // startup.
 absl::StatusOr<std::string> ReadMountinfoAt(const FileDescriptor &proc);
 
-// After the FUSE mount of `mountpoint` exists (and before the loop serves it),
-// takes the lock for its device, named by mountinfo's line for it, in the
-// lock directory `dir` (OpenDaemonLockDir), and makes the links there: the
-// owner link, to "PID START" of this process (its start time read through
-// `proc`, procfs's root held from startup), and the cache link, to
-// `cache_db`, the database whose instance lock this daemon holds (absolute:
-// the helper resolves it from its own working directory). One symlink(2)
-// makes each; links a killed daemon of the device number left are replaced.
-// If one cannot be made, the links and the lock file are removed and the lock
-// released before the error returns. A held lock is an earlier daemon of the
-// device number still shutting down: the daemon waits for it (a signal ends
-// the wait: Cancelled); docs/design.md, "Which lock key", says why and how the
-// file at the name is compared after. The lock file's descriptor is never
-// closed; `dir` is kept in the DaemonLock. Every call is relative to `dir` or
-// `proc`: the daemon resolves no path once it is mounted.
-absl::StatusOr<DaemonLock> HoldDaemonLock(FileDescriptor dir,
-                                          const FileDescriptor &proc,
-                                          std::string_view mountinfo,
-                                          std::string_view mountpoint,
-                                          std::string_view cache_db);
+// The daemon's lock file before its mount (PrepareDaemonFiles), locked, under
+// a name of its own in the lock directory `dir`: pending-TOKEN.lock, TOKEN 128
+// random bits, so that a start never touches a file it did not make. Removed
+// if it is still there when this goes (a failed start leaves none);
+// PublishDaemonFiles takes it, and `dir`, from it. A start killed before it
+// published it leaves it until /run is emptied at boot: nothing reads a
+// pending name.
+struct PendingDaemonFiles {
+  PendingDaemonFiles() = default;
+  PendingDaemonFiles(PendingDaemonFiles &&) = default;
+  PendingDaemonFiles &operator=(PendingDaemonFiles &&) = delete;
+  PendingDaemonFiles(const PendingDaemonFiles &) = delete;
+  PendingDaemonFiles &operator=(const PendingDaemonFiles &) = delete;
+  // Removes the pending name if it is left (not once published), while
+  // `lock` is still held; a failure is logged at WARNING.
+  ~PendingDaemonFiles();
 
-// What the daemon does when it has shut down, while it still holds both the
-// lock file's lock and the instance lock (dcfs/main.cc lets go of that one
-// last): removes the links and the lock file, so that nothing of it is left in
-// the lock directory when the helper's wait ends, with unlinkat(2) on its
-// descriptor. A failure is logged at WARNING: the daemon goes on shutting
-// down. Once the backing door is poisoned (dcfs/backing_door.h) every unlink
-// is refused and the files stay, as a killed daemon's do: the helper waits
-// only while the owner holds the instance lock, and the next daemon of the
-// device number takes the lock file and replaces the links.
+  FileDescriptor dir;   // the lock directory; invalid once taken
+  FileDescriptor lock;  // the lock file, locked LOCK_EX
+  // Set once this process has made the file.
+  std::string lock_name;
+};
+
+// The daemon's side, after its instance lock and BEFORE its mount (russ,
+// 2026-12-11, "Option 1": what can fail is done before the mount): in the
+// lock directory `dir`, pending-TOKEN.lock, empty, made with O_EXCL and
+// locked LOCK_EX|LOCK_NB. A name that is there is never removed; on a failure
+// what was made is removed. Every call is relative to `dir` (docs/design.md,
+// "Unmount").
+absl::StatusOr<PendingDaemonFiles> PrepareDaemonFiles(FileDescriptor dir);
+
+// The daemon's side, after its mount: gives the lock file of `pending` the
+// name of its device (`mountinfo`'s line for `mountpoint`) by a rename,
+// replacing one there only under its lock, and only while that one is still
+// at the name. On a failure its pending name is removed and the device's name
+// left, another daemon's. Invariant: once its lock file is at <dev>.lock the
+// daemon holds its flock until the kernel tears it down; no code releases it
+// (WaitWhileMakerRuns rests on it). docs/design.md, "Which lock key";
+// formal/instance.tla, LockHeldWhileNamed and MakerStopped.
+absl::StatusOr<DaemonLock> PublishDaemonFiles(PendingDaemonFiles pending,
+                                              std::string_view mountinfo,
+                                              std::string_view mountpoint);
+
+// What the daemon does when its mount is gone and it has shut down, before it
+// closes its cache database and lets go of the instance lock (dcfs/main.cc
+// does both last, in its own code): removes the lock file at its device's
+// name, with unlinkat(2) on the directory's descriptor, so that nothing of it
+// is left in the lock directory. Its descriptor stays open, and its flock
+// held, until the process exits. A failure is logged at WARNING: the daemon
+// goes on shutting down. Once the backing door is poisoned
+// (dcfs/backing_door.h) the unlink is refused and the file stays, as a killed
+// daemon's does: the next daemon of the device number takes its lock once
+// this one has exited, and replaces it.
 void RemoveDaemonFiles(const DaemonLock &lock);
 
-// The helper's side: the daemon that made the links of the mount on `device`
-// ("major:minor") in `dir`. ENOENT if there is none.
-absl::StatusOr<DaemonOwner> ReadDaemonOwner(
+// The helper's side: the lock file of the mount on `device` in `dir`, opened
+// read-only before the unmount, for WaitWhileMakerRuns. nullopt, not waited
+// on: no lock file (INFO: its daemon has shut down, or is still starting);
+// one that cannot be opened (WARNING).
+std::optional<FileDescriptor> LockFileToWaitFor(
     std::string_view device, std::string_view dir = kDaemonLockDir);
 
-// The helper's side: the daemon that made the links of the mount on `device`
-// in `dir`, for the helper to wait on. nullopt, not waited on: no owner link
-// (INFO: the daemon has shut down or is still starting); a link that cannot be
-// read, or that does not say "PID START", which the daemon did not make
-// (WARNING).
-std::optional<DaemonOwner> OwnerToWaitFor(
-    std::string_view device, std::string_view dir = kDaemonLockDir);
-
-// The database open at `cache_file`, as the operator is told it: its path, or
-// "of its daemon" and why procfs could not give the path.
-std::string CacheName(const FileDescriptor &cache_file);
-
-// Whether `owner` holds the instance lock of `cache_file` now: /proc/locks
-// names its pid as the holder, and the process with that pid started when the
-// owner did. A killed daemon's links outlive it, and the database they lead to
-// may be another daemon's by the time its mount is unmounted: the helper waits
-// only while this is true.
-absl::StatusOr<bool> OwnerHolds(const FileDescriptor &cache_file,
-                                const DaemonOwner &owner);
-
-// The helper's side, once the unmount of `target` has ended its superblock:
-// waits, with no timeout, until `owner` has let go of the instance lock of
-// `cache_file` (the database `cache_name`, as the operator is told it). Returns
-// at once if the lock is free or another process holds it. Says at INFO which.
-absl::Status WaitWhileOwnerHolds(std::string_view target,
-                                 const FileDescriptor &cache_file,
-                                 std::string_view cache_name,
-                                 const DaemonOwner &owner);
-
-// The helper's side: the cache database of the daemon of the mount on `device`
-// ("major:minor"), opened read-only through its link in `dir`. nullopt, not
-// waited on: no file through the link (INFO: the daemon has shut down or is
-// still starting); a link that cannot be followed (WARNING); a database on
-// `device` itself, under the mount being unmounted, which held open would keep
-// the mount busy (WARNING).
-std::optional<FileDescriptor> CacheToWaitFor(
-    std::string_view device, std::string_view dir = kDaemonLockDir);
+// The helper's side, after the unmount: waits, with no timeout, for a shared
+// flock of `lock_file` (the lock file of `target`'s daemon), then lets go of
+// it. The return means the maker runs no more code (PublishDaemonFiles);
+// after its orderly exit, that its instance lock is free too; after a kill,
+// not always (docs/design.md, "Unmount", a stated limit). An error if the
+// flock fails (a signal).
+absl::Status WaitWhileMakerRuns(std::string_view target,
+                                const FileDescriptor &lock_file);
 
 // Whether `path` names the file `fd` is open on now: false if there is no such
 // name (ENOENT) or it names another file (a different device or inode number).
@@ -147,7 +146,8 @@ absl::StatusOr<bool> PathStillNames(const FileDescriptor &fd,
 // The helper: runs `umount -i` for `args.target` with the options given and,
 // if the target is a dcfs mount, the unmount was not lazy or in another mount
 // namespace, and it ended the superblock (fusectl says so), waits until the
-// daemon that served it has let go of its instance lock. A lazy unmount
+// daemon whose lock file was at its device's name runs no more code
+// (WaitWhileMakerRuns). A lazy unmount
 // detaches the mount at once, as umount -l promises; the daemon exits when
 // the last user of the mount lets go, which the helper does not wait for.
 //

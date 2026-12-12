@@ -45,6 +45,7 @@
 #include "absl/time/time.h"
 #include "dcfs/absolute_paths.h"
 #include "dcfs/backing.h"
+#include "dcfs/backing_door.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
@@ -69,6 +70,7 @@
 #include "dcfs/startup_channel.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
 #include "dcfs/syslog_sink.h"
 #include "dcfs/umount_helper.h"
 #include "dcfs/version.h"
@@ -279,17 +281,64 @@ void RaiseFileLimit() {
 // (docs/rules/design/fds-never-paths.md): its one /proc, this pid
 // namespace's (backing::ProcDir::Open refuses any other), through which it
 // reads its callers' credentials (DirCacheFS::Options::proc_dir), its own
-// mount table and its start time; and its lock directory, /run/dcfs
-// (dcfs/umount_helper.h).
+// mount table and its start time; its lock directory, /run/dcfs
+// (dcfs/umount_helper.h); and /dev/null, which takes /dev/fuse's place at
+// shutdown (AbortConnection).
 struct DaemonDirs {
   backing::ProcDir proc;
   FileDescriptor lock_dir;
+  FileDescriptor dev_null;
 };
 
 absl::StatusOr<DaemonDirs> OpenDaemonDirs() {
   ASSIGN_OR_RETURN(backing::ProcDir proc, backing::ProcDir::Open());
   ASSIGN_OR_RETURN(FileDescriptor lock_dir, OpenDaemonLockDir());
-  return DaemonDirs{.proc = std::move(proc), .lock_dir = std::move(lock_dir)};
+  ASSIGN_OR_RETURN(FileDescriptor dev_null,
+                   backing::Openat(DirFd::Cwd(), "/dev/null", O_RDWR));
+  return DaemonDirs{.proc = std::move(proc),
+                    .lock_dir = std::move(lock_dir),
+                    .dev_null = std::move(dev_null)};
+}
+
+// Ends the connection: a request to the dead mount fails with ENOTCONN at
+// once instead of waiting. fuse_session_destroy runs DirCacheFS::Destroy
+// before it closes /dev/fuse (libfuse 3.18.2, lib/fuse_lowlevel.c), so
+// /dev/null is dup2'd onto fuse_session_fd first. That closes the device's only
+// descriptor (no clone_fd: SessionLoop is single-threaded; no io_uring: Init
+// unsets FUSE_CAP_OVER_IO_URING; the kernel holds none past the mount), and
+// its release aborts the connection (Linux 7.3-rc7,
+// fs/fuse/dev.c:fuse_dev_release). libfuse later closes the /dev/null.
+void AbortConnection(fuse_session *session, const FileDescriptor &dev_null) {
+  if (absl::Status replaced =
+          syscalls::dup2(dev_null, fuse_session_fd(session));
+      !replaced.ok()) {
+    LOG(WARNING) << "could not close /dev/fuse before the session's end: "
+                 << replaced;
+  }
+}
+
+// Says, at shutdown, that the mount is left for umount (SayMountLeft): at
+// INFO, at ERROR when dcfs never `served` it (its INIT unanswered), and at
+// WARNING, without the mount table, when the backing door is poisoned: the
+// table's read goes through the door too. Returns whether the mount is gone:
+// false also when it cannot tell.
+bool SayHowTheMountIsLeft(const FileDescriptor &proc,
+                          std::string_view mountpoint, std::string_view device,
+                          bool served) {
+  if (!BackingDoor().ok()) {
+    LOG(WARNING) << "the mount at " << mountpoint
+                 << " is left for umount: the backing door is poisoned";
+    return false;
+  }
+  absl::StatusOr<std::string> mountinfo = ReadMountinfoAt(proc);
+  if (!mountinfo.ok()) {
+    LOG(WARNING) << "cannot tell whether the mount at " << mountpoint
+                 << " is left for umount: " << mountinfo.status();
+    return false;
+  }
+  return !SayMountLeft(
+      *mountinfo, mountpoint, device,
+      served ? absl::LogSeverity::kInfo : absl::LogSeverity::kError);
 }
 
 // Everything one mount needs, as the wrapper parsed it.
@@ -298,7 +347,7 @@ struct MountRequest {
   const HelperOptions &options;
   // Told when dcfs answers FUSE_INIT, or fails to start.
   StartupReporter &reporter;
-  // Held from startup (OpenDaemonDirs); HoldDaemonLock takes the lock
+  // Held from startup (OpenDaemonDirs); PrepareDaemonFiles takes the lock
   // directory.
   DaemonDirs &dirs;
 };
@@ -435,9 +484,8 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
       _ << "dcfs.cache_db=" << cache_db);
   ASSIGN_OR_RETURN(std::string cache_dir,
                    syscalls::readlink(ProcFdPath(cache_dir_fd)));
-  ASSIGN_OR_RETURN(
-      std::unique_ptr<SqliteFilesAt> sqlite_files,
-      SqliteFilesAt::Install(std::move(cache_dir_fd), std::move(cache_dir)));
+  ASSIGN_OR_RETURN(std::unique_ptr<SqliteFilesAt> sqlite_files,
+                   SqliteFilesAt::Install(std::move(cache_dir_fd), cache_dir));
 
   return PreparedDaemon{.source_fd = std::move(source_fd),
                         .backing_stack_depth = backing_stack_depth,
@@ -601,26 +649,52 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
     fuse_session_destroy(session);
     return canonical.status();
   }
+  // Everything of the umount helper's lock file that can fail, before the
+  // mount (russ, 2026-12-11, "Option 1": a failed start leaves nothing): the
+  // lock file, locked, under a name of its own. After the mount it only gets
+  // the device's name (PublishDaemonFiles). Removed on any return before
+  // that.
+  absl::StatusOr<PendingDaemonFiles> pending =
+      PrepareDaemonFiles(std::move(request.dirs.lock_dir));
+  if (!pending.ok()) {
+    fuse_remove_signal_handlers(session);
+    fuse_session_destroy(session);
+    return pending.status();
+  }
   if (fuse_session_mount(session, mountpoint) != 0) {
     fuse_remove_signal_handlers(session);
     fuse_session_destroy(session);
     return InternalErrorBuilder()
            << "fuse_session_mount(" << mountpoint << ") failed";
   }
-  // The link through which the umount helper finds the cache database whose
-  // lock it waits on, and the lock file it is made under
-  // (dcfs/umount_helper.h).
+  // dcfs never unmounts itself (russ, 2026-12-11: "Yes, on a signal just
+  // leave a dead mount."): the administrator's umount ends a mount. Never
+  // fuse_session_unmount, which unmounts the mount point by path (libfuse
+  // 3.18.2, lib/mount.c:fuse_kern_unmount); the session's end is the
+  // connection's (AbortConnection) and fuse_session_destroy. Only
+  // fuse_session_unmount (or a FUSE_DESTROY, never sent to a plain fuse
+  // mount) frees the mountpoint string fuse_session_mount strdup'd: it
+  // stays until the daemon exits.
+  auto end_session = [&] {
+    AbortConnection(session, request.dirs.dev_null);
+    fuse_remove_signal_handlers(session);
+    fuse_session_destroy(session);
+  };
+  // The lock file whose flock the umount helper waits for, given the
+  // device's name (dcfs/umount_helper.h). What can fail here, all before the
+  // file is at the name, leaves the mount dead, as a refused FUSE_INIT does:
+  // a procfs read or a rename that runs out of memory, a signal while it
+  // waits for an earlier daemon of the device number. `pending` removes its
+  // file on any failure; the device's name is another daemon's.
   absl::StatusOr<DaemonLock> daemon_lock = [&]() -> absl::StatusOr<DaemonLock> {
     ASSIGN_OR_RETURN(std::string mountinfo,
                      ReadMountinfoAt(request.dirs.proc.fd()));
-    return HoldDaemonLock(std::move(request.dirs.lock_dir),
-                          request.dirs.proc.fd(), mountinfo, *canonical,
-                          cache_db);
+    return PublishDaemonFiles(*std::move(pending), mountinfo, *canonical);
   }();
   if (!daemon_lock.ok()) {
-    fuse_session_unmount(session);
-    fuse_remove_signal_handlers(session);
-    fuse_session_destroy(session);
+    end_session();
+    LOG(ERROR) << "the mount at " << *canonical
+               << " is left, dead, for umount: dcfs could not start serving it";
     return daemon_lock.status();
   }
 
@@ -639,14 +713,18 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   ctx.interrupts = &NoInterrupts();
   ctx.kernel_cache = &NoKernelCache();
 
-  // Shutdown order matters: unmount first, so the kernel stops sending new
-  // requests and fusermount's mount table entry is gone, then tear down the
-  // session, and only after that sync the backing filesystems, checkpoint,
-  // mark the shutdown clean, and close the cache database -- nothing should
-  // still be able to write to it once we start closing it.
-  fuse_session_unmount(session);
-  fuse_remove_signal_handlers(session);
-  fuse_session_destroy(session);
+  // Shutdown order matters: the connection ends first, so that nothing can
+  // send a request any more (a caller of the mount gets ENOTCONN), then the
+  // session (DirCacheFS::Destroy), and only after that the backing
+  // filesystems are synced, the WAL checkpointed, the shutdown marked clean
+  // and the cache database closed -- nothing should still be able to write
+  // to it once we start closing it. The mount stays, dead, until umount: said
+  // at INFO after a signal, at WARNING when the backing door is poisoned, and
+  // at ERROR if dcfs never served it (its INIT unanswered).
+  end_session();
+  bool mount_gone = SayHowTheMountIsLeft(request.dirs.proc.fd(), *canonical,
+                                         daemon_lock->device,
+                                         /*served=*/!last_error.has_value());
 
   absl::Status finish_status = backing::FinishRun(ctx);
   if (!finish_status.ok()) {
@@ -658,10 +736,14 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   if (!close_status.ok()) {
     LOG(ERROR) << "closing cache database: " << close_status;
   }
-  // The files in /run/dcfs first, then the instance lock: the umount helper
-  // returns, and the next daemon can start, once that lock is gone. The lock
-  // file's lock stays held until the process exits.
-  RemoveDaemonFiles(*daemon_lock);
+  // The lock file's name, then the instance lock, in this process's own
+  // code after the database's close, before the exit lets go of the lock
+  // file's flock: the helper's return after an orderly exit finds the
+  // database free (formal/instance.tla, HelperReturnedMeansFree; an earlier
+  // return destroys `db` before `instance_lock`). The name only once the
+  // mount is gone: a dead mount's daemon leaves it, as a killed daemon does,
+  // for an unmount of the dead mount to wait on (StopLeaveFiles).
+  if (mount_gone) RemoveDaemonFiles(*daemon_lock);
   if (absl::Status unlocked = std::move(instance_lock).Release();
       !unlocked.ok()) {
     LOG(ERROR) << "letting go of the instance lock: " << unlocked;
@@ -783,6 +865,12 @@ int MountHelperMain(int argc, char *argv[]) {
   std::optional<SyslogSink> syslog_sink;
   if (!options->foreground) {
     syslog_sink.emplace(absl::StderrThreshold());
+    if (!syslog_sink->unreachable().ok()) {
+      // Through the waiting wrapper, on mount(8)'s stderr: the daemon's own
+      // stderr is /dev/null (DetachDaemon), and its log is what is lost.
+      reporter.Warn(absl::StrCat("the daemon's log is lost: ",
+                                 syslog_sink->unreachable().ToString()));
+    }
     absl::SetStderrThreshold(absl::LogSeverityAtLeast::kInfinity);
     absl::AddLogSink(&*syslog_sink);
   }

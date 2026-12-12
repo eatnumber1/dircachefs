@@ -96,6 +96,15 @@ absl::Status bind(const FileDescriptor &fd, const sockaddr &address,
   return absl::OkStatus();
 }
 
+absl::Status connect(const FileDescriptor &fd, const sockaddr &address,
+                     socklen_t length) {
+  if (::connect(FdAccess::Get(fd), &address, length) == -1) {
+    return ErrnoToStatus(errno,
+                         absl::StrCat("connect(", FdAccess::Get(fd), ")"));
+  }
+  return absl::OkStatus();
+}
+
 absl::Status dup2(const FileDescriptor &oldfd, int newfd) {
   if (::dup2(FdAccess::Get(oldfd), newfd) == -1) {
     return ErrnoToStatus(

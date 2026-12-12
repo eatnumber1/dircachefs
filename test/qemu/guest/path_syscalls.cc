@@ -264,6 +264,19 @@ bool IsSuccessfulMount(std::string_view line) {
          absl::EndsWith(absl::StripTrailingAsciiWhitespace(line), "= 0");
 }
 
+// Whether any AF_UNIX address in `arguments` is a path: a sun_path="..."
+// that is not empty (an unnamed address). Each is looked at: sendmmsg's
+// can hold several. An abstract one prints as sun_path=@"...".
+bool HasUnixPath(std::string_view arguments) {
+  constexpr std::string_view kPath = "sun_path=\"";
+  for (size_t at = arguments.find(kPath); at != std::string_view::npos;
+       at = arguments.find(kPath, at + kPath.size())) {
+    std::string_view rest = arguments.substr(at + kPath.size());
+    if (!rest.empty() && rest.front() != '"') return true;
+  }
+  return false;
+}
+
 }  // namespace
 
 absl::StatusOr<std::vector<std::string>> PathUsesAfterMount(
@@ -280,10 +293,7 @@ absl::StatusOr<std::vector<std::string>> PathUsesAfterMount(
     std::optional<Call> call = ParseCall(*it);
     if (!call.has_value()) continue;
     if (absl::c_linear_search(kAddressCalls, call->name)) {
-      if (absl::StrContains(call->arguments, "sun_path=\"") &&
-          !absl::StrContains(call->arguments, "sun_path=\"\"")) {
-        uses.emplace_back(*it);
-      }
+      if (HasUnixPath(call->arguments)) uses.emplace_back(*it);
       continue;
     }
     const PathSyscall *known = absl::c_find_if(

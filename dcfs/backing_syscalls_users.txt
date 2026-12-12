@@ -17,7 +17,7 @@
 //dcfs:remount
 //dcfs:startup_channel
 //dcfs:fsck
-# the daemon's lock directory /run/dcfs and procfs's root, held from startup: after its mount the daemon reaches its lock file, its links and its own /proc files with *at calls on them, never by path (docs/rules/design/fds-never-paths.md; russ, 2026-12-11: "FDs only."); a poisoned door refuses them and leaves the files, as a killed daemon does
+# the daemon's lock directory /run/dcfs and procfs's root, held from startup: after its mount the daemon reaches its lock file and its own /proc files with *at calls on them, never by path (docs/rules/design/fds-never-paths.md; russ, 2026-12-11: "FDs only."); a poisoned door refuses them and leaves the files, as a killed daemon does
 //dcfs:umount_helper
 # SQLite's unix VFS's open, stat, access, unlink and directory open of the cache database's files, made with *at calls on its directory held from startup (docs/rules/design/fds-never-paths.md); a poisoned door refuses them, and SQLite keeps the -wal for the next start
 //dcfs:sqlite_files_at
@@ -43,6 +43,7 @@
 //test/qemu:cost_collection_test_bin
 //test/qemu:cost_report
 //test/qemu:fds_never_paths_test_bin
+//test/qemu:shutdown_abort_test_bin
 //test/qemu:flight_channel_sender
 //test/qemu:flight_reader
 //test/qemu:flight_recorder
@@ -61,6 +62,7 @@
 //test/qemu:setid_diff_lib_punch
 //test/qemu:setid_diff_lib_truncate
 //test/qemu:setid_diff_lib_write
+//dcfs:syslog_sink_test_bin
 //test/qemu:setid_diff_lib_zero
 //test/qemu:stacked_backing_test_bin
 //test/qemu:sync_point_counts_test_bin
@@ -113,6 +115,7 @@
 //dcfs:dir_cache_fs_fault_phase3_before_syscall_test_bin
 //dcfs:dir_cache_fs_fault_rename_phase3_before_syscall_test_bin
 //dcfs:dir_cache_fs_fault_skip_mark_unknown_test_bin
+//test/qemu:startup_window_test_bin
 //dcfs:startup_channel_fault_test_bin
 //dcfs:dir_cache_fs_fault_snapshot_after_syncfs_test_bin
 //dcfs:dir_cache_fs_fault_swallow_syscall_error_test_bin

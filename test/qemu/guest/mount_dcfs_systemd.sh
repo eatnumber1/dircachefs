@@ -128,6 +128,10 @@ journal_failures_since() {
 		grep -i -e 'in use' -e 'Failed to mount' -e 'Failed with result' -e 'ERROR' || true
 }
 
+# verdict STATUS NAME DETAIL: passes NAME if STATUS, the check's $?, is 0,
+# else fails it with DETAIL (expanded after STATUS, either way).
+verdict() { if [ "$1" -eq 0 ]; then pass "$2"; else fail "$2" "$3"; fi; }
+
 # cleanup_mount MOUNTPOINT: unmounts whatever a failed check left there.
 cleanup_mount() {
 	umount "$1" 2>/dev/null || umount -l "$1" 2>/dev/null || true
@@ -344,6 +348,23 @@ boot1() {
 		cleanup_mount "$MNT"
 	fi
 
+	# --- SIGTERM: the daemon leaves its mount, dead (russ, 2026-12-11: "Yes,
+	# on a signal just leave a dead mount."), and runs no /bin/umount
+	# (dcfs/main.cc). The administrator's umount ends it; what
+	# /run/mount/utab holds then is printed, and the point mounts and
+	# unmounts again as usual. ---
+	mnt -t dcfs -o "dcfs.cache_db=$CACHE/term.db" "$SRC" "$MNT"
+	pid=$(only_daemon)
+	kill -TERM "$pid" && wait_exit "$pid"
+	n_term=$(mount_count "$MNT")
+	ls "$MNT" >/dev/null 2>&1 || umount "$MNT" 2>"$OUT"
+	echo "utab after a SIGTERM and an umount: $(cat /run/mount/utab 2>&1)"
+	mnt -t dcfs -o "dcfs.cache_db=$CACHE/term.db" "$SRC" "$MNT"
+	set -- $(fs_of "$MNT")
+	umount "$MNT" 2>"$OUT"
+	[ -n "$pid" ] && [ "$n_term" -eq 1 ] && [ "$MRC" -eq 0 ] && [ "$1" = fuse.dcfs ] && [ "$(mount_count "$MNT")" -eq 0 ]
+	verdict $? sigterm-leaves-a-dead-mount-that-umount-ends "pid=$pid after SIGTERM $n_term mounts, remount rc=$MRC type=$1, $(fs_of "$MNT") $(cat "$OUT")"
+
 	# --- exit statuses, as mount(8) reports them ---
 	# A usage error: the wrapper exits 1, with its one ERROR line on the
 	# stderr mount(8) passes through.
@@ -428,26 +449,17 @@ EOF
 	rm -f "$CACHE/data.db"
 	fsck /data -- -p >"$OUT" 2>&1
 	rc_f=$?
-	if [ "$rc_f" -eq 0 ] && grep -q 'no cache database' "$OUT"; then
-		pass fsck-fstab-line-checks-backing-and-cache
-	else
-		fail fsck-fstab-line-checks-backing-and-cache "rc=$rc_f $(cat "$OUT")"
-	fi
+	[ "$rc_f" -eq 0 ] && grep -q 'no cache database' "$OUT"
+	verdict $? fsck-fstab-line-checks-backing-and-cache "rc=$rc_f $(cat "$OUT")"
 	head -c 8192 /dev/zero | tr '\0' x >"$CACHE/data.db"
 	fsck /data -- -n >"$OUT" 2>&1
 	rc_n=$?
-	if [ "$rc_n" -eq 4 ] && grep -q 'is corrupt' "$OUT" && [ -e "$CACHE/data.db" ]; then
-		pass fsck-n-reports-a-corrupt-cache-status-4
-	else
-		fail fsck-n-reports-a-corrupt-cache-status-4 "rc=$rc_n $(cat "$OUT")"
-	fi
+	[ "$rc_n" -eq 4 ] && grep -q 'is corrupt' "$OUT" && [ -e "$CACHE/data.db" ]
+	verdict $? fsck-n-reports-a-corrupt-cache-status-4 "rc=$rc_n $(cat "$OUT")"
 	fsck /data -- -y >"$OUT" 2>&1
 	rc_y=$?
-	if [ "$rc_y" -eq 1 ] && grep -q 'starts cold' "$OUT" && [ ! -e "$CACHE/data.db" ]; then
-		pass fsck-y-rebuilds-a-corrupt-cache-status-1
-	else
-		fail fsck-y-rebuilds-a-corrupt-cache-status-1 "rc=$rc_y $(cat "$OUT")"
-	fi
+	[ "$rc_y" -eq 1 ] && grep -q 'starts cold' "$OUT" && [ ! -e "$CACHE/data.db" ]
+	verdict $? fsck-y-rebuilds-a-corrupt-cache-status-1 "rc=$rc_y $(cat "$OUT")"
 	fsck /data -- -n >"$OUT" 2>&1
 	rc_c=$?
 	[ "$rc_c" -eq 0 ] || fail fsck-clean-again-status-0 "rc=$rc_c $(cat "$OUT")"
@@ -455,11 +467,8 @@ EOF
 	# A bind line has no device: a no-op, status 0, and the cache is checked.
 	fsck /mnt/live >"$OUT" 2>&1
 	rc_none=$?
-	if [ "$rc_none" -eq 0 ] && grep -q 'no device to check' "$OUT"; then
-		pass fsck-bind-line-is-a-no-op
-	else
-		fail fsck-bind-line-is-a-no-op "rc=$rc_none $(cat "$OUT")"
-	fi
+	[ "$rc_none" -eq 0 ] && grep -q 'no device to check' "$OUT"
+	verdict $? fsck-bind-line-is-a-no-op "rc=$rc_none $(cat "$OUT")"
 	# fsck -A (what a boot script without systemd runs) with a non-zero passno
 	# on a dcfs bind line runs fsck.dcfs on the directory: it says there is no
 	# device and checks the cache database. -N only lists it.
@@ -467,18 +476,12 @@ EOF
 	echo "/srv/raw/data /data dcfs x-systemd.requires-mounts-for=/srv/raw/data,dcfs.cache_db=$CACHE/data.db 0 2" >/etc/fstab
 	fsck -A -N >"$OUT" 2>&1
 	rc_an=$?
-	if [ "$rc_an" -eq 0 ] && grep -q 'fsck.dcfs /srv/raw/data' "$OUT"; then
-		pass fsck-A-N-lists-fsck-dcfs-for-a-directory-source
-	else
-		fail fsck-A-N-lists-fsck-dcfs-for-a-directory-source "rc=$rc_an $(cat "$OUT")"
-	fi
+	[ "$rc_an" -eq 0 ] && grep -q 'fsck.dcfs /srv/raw/data' "$OUT"
+	verdict $? fsck-A-N-lists-fsck-dcfs-for-a-directory-source "rc=$rc_an $(cat "$OUT")"
 	fsck -A >"$OUT" 2>&1
 	rc_a=$?
-	if [ "$rc_a" -eq 0 ] && grep -q 'no device to check' "$OUT" && grep -q 'cache database' "$OUT"; then
-		pass fsck-A-runs-fsck-dcfs-on-a-directory-source
-	else
-		fail fsck-A-runs-fsck-dcfs-on-a-directory-source "rc=$rc_a $(cat "$OUT")"
-	fi
+	[ "$rc_a" -eq 0 ] && grep -q 'no device to check' "$OUT" && grep -q 'cache database' "$OUT"
+	verdict $? fsck-A-runs-fsck-dcfs-on-a-directory-source "rc=$rc_a $(cat "$OUT")"
 	cp /tmp/fstab.keep /etc/fstab
 	mnt -a -t dcfs
 	if [ "$MRC" -eq 0 ] && [ "$(findmnt -rn -t fuse.dcfs | wc -l)" -eq 6 ]; then

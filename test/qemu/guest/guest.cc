@@ -98,8 +98,9 @@ char TypeLetter(mode_t mode) {
 
 enum class MountWait { kMounted, kDaemonExited };
 
-// Whether `mountpoint` is in the table that `mounts` (an open
-// /proc/self/mounts) reads, or the process `pidfd` is of exits first. The
+// Whether a dcfs mount at `mountpoint` is in the table that `mounts` (an
+// open /proc/self/mounts) reads, or the process `pidfd` is of exits first.
+// The type is matched too: the mount point may be a mount already. The
 // daemon's exit is the event to wait on, not a timer. poll(2) on
 // /proc/self/mounts reports POLLPRI|POLLERR when the mount table changed since
 // the open or the last report (fs/proc_namespace.c:32 (Linux v7.3-rc7); the
@@ -107,7 +108,8 @@ enum class MountWait { kMounted, kDaemonExited };
 absl::StatusOr<MountWait> WaitForMount(const FileDescriptor &mounts,
                                        const FileDescriptor &pidfd,
                                        std::string_view mountpoint) {
-  std::string needle = absl::StrCat(" ", mountpoint, " ");
+  // proc_pid_mounts(5): the spec, the mount point, the type.
+  std::string needle = absl::StrCat(" ", mountpoint, " fuse.dcfs ");
   for (;;) {
     RETURN_IF_ERROR(backing::Lseek(mounts, 0, SEEK_SET).status());
     ASSIGN_OR_RETURN(std::string table, testonly::ReadAll(mounts));
@@ -227,8 +229,8 @@ DcfsMount::~DcfsMount() {
 
 absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Spawn(
     MountSpec spec) {
-  std::string options =
-      absl::StrCat("dcfs.cache_db=", spec.cache_db, ",dcfs.foreground");
+  std::string options = absl::StrCat("dcfs.cache_db=", spec.cache_db,
+                                     spec.foreground ? ",dcfs.foreground" : "");
   for (const std::string &flag : spec.flags) {
     absl::StrAppend(&options, ",dcfs.", flag);
   }

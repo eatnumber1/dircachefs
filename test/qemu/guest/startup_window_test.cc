@@ -1,0 +1,279 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The umount helper run between a daemon's mount and the moment it serves,
+// before and after its lock file in /run/dcfs has the mount's device's name
+// (russ, 2026-12-11, "Option 1": what can fail is done before the mount, and
+// after it the lock file is only renamed). The daemon is
+// //dcfs:main_static_hold (dcfs/testonly/hold_hooks.cc): armed, it stops
+// before each backing rename (the lock file's) and, with `after_rename`, after
+// it too, and says so on a FIFO. Held before its lock file is at the name, the
+// helper finds nothing and does not wait; held after, it waits for the daemon
+// whose lock file it is to exit. Released, the daemon finds its connection
+// gone, removes its lock file and fails, and the mount wrapper says so. A
+// wrapper that ends before a hold fails the test (a pidfd of it is polled
+// with the FIFO): no timed wait.
+
+#include <fcntl.h>
+#include <sys/poll.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <array>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/log/log.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "absl/time/time.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/mount_dcfs.h"
+#include "dcfs/proc_file.h"
+#include "dcfs/subprocess.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "test/qemu/guest/guest.h"
+
+// include-cleaner looks for setenv in <stdlib.h>, not <cstdlib>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the function's header
+#include <stdlib.h>
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::testing::HasSubstr;
+using ::testing::IsEmpty;
+using ::testing::Not;
+
+// guest/init made /mnt.
+constexpr std::string_view kMnt = "/mnt";
+
+// The names in /run/dcfs.
+std::vector<std::string> LockDirNames() {
+  absl::StatusOr<std::vector<std::string>> names =
+      testonly::ListDirectory(kDaemonLockDir);
+  return names.value_or(std::vector<std::string>());
+}
+
+// fusectl, which the helper needs to tell whether its unmount ended the
+// mount (it looks for the daemon's files only then).
+absl::Status MountFusectl() {
+  constexpr std::string_view kFusectl = "/sys/fs/fuse/connections";
+  ASSIGN_OR_RETURN(std::string mountinfo, ReadMountinfo());
+  if (absl::StrContains(mountinfo, absl::StrCat(" ", kFusectl, " "))) {
+    return absl::OkStatus();
+  }
+  return backing::Mount("fusectl", kFusectl, "fusectl", 0, nullptr);
+}
+
+// A daemon started armed in the hold directory `name`, with the mount
+// wrapper, which waits for its report, in a child: its wait status and
+// output come back on a file.
+class HeldStart {
+ public:
+  // `after_rename`: hold after each rename too.
+  absl::Status Start(std::string_view name, bool after_rename = false) {
+    hold_dir_ = absl::StrCat("/tmp/", name);
+    RETURN_IF_ERROR(MountFusectl());
+    RETURN_IF_ERROR(Mkdir(hold_dir_));
+    constexpr mode_t kFifoMode = 0600;
+    for (std::string_view leaf : {"event", "gate"}) {
+      RETURN_IF_ERROR(
+          backing::Mknodat(DirFd::Cwd(), File(leaf), S_IFIFO | kFifoMode, 0));
+    }
+    // O_RDWR: neither open waits for the daemon.
+    ASSIGN_OR_RETURN(event_,
+                     backing::Openat(DirFd::Cwd(), File("event"), O_RDWR));
+    ASSIGN_OR_RETURN(gate_,
+                     backing::Openat(DirFd::Cwd(), File("gate"), O_RDWR));
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has no other thread
+    if (::setenv("DCFS_HOLD_DIR", hold_dir_.c_str(), 1) != 0) {
+      return absl::InternalError("setenv DCFS_HOLD_DIR");
+    }
+    RETURN_IF_ERROR(WriteFile(File("armed")));
+    if (after_rename) RETURN_IF_ERROR(WriteFile(File("after_rename")));
+    std::string src = absl::StrCat(TestTmp(), "/", name, "_src");
+    RETURN_IF_ERROR(Mkdir(src));
+    wrapper_out_ = absl::StrCat(TestTmp(), "/", name, "_wrapper.out");
+    ASSIGN_OR_RETURN(wrapper_, syscalls::fork());
+    if (wrapper_ == 0) {
+      std::vector<std::string> argv = {
+          "mount.dcfs", "-o",
+          absl::StrCat("dcfs.cache_db=/cache/", name, ".db"), src,
+          std::string(kMnt)};
+      absl::StatusOr<ProgramRun> run =
+          RunProgram(kDcfsBinary, argv, Capture::kOutput);
+      std::string said = run.ok()
+                             ? absl::StrCat(run->wait_status, "\n", run->output)
+                             : absl::StrCat("-1\n", run.status().ToString());
+      syscalls::_exit(WriteFile(wrapper_out_, said).ok() ? 0 : 1);
+    }
+    ASSIGN_OR_RETURN(wrapper_done_, syscalls::pidfd_open(wrapper_));
+    return absl::OkStatus();
+  }
+
+  // Waits until the daemon stops at its next rename, before it ('R') or after
+  // it ('r'), as `expected`; an error if the wrapper ends first.
+  absl::Status AtRename(char expected = 'R') {
+    std::array<syscalls::PollEntry, 2> wait = {
+        syscalls::PollEntry{.fd = event_, .events = POLLIN},
+        syscalls::PollEntry{.fd = wrapper_done_, .events = POLLIN}};
+    RETURN_IF_ERROR(syscalls::poll(wait, absl::InfiniteDuration()).status());
+    if ((wait[0].revents & POLLIN) == 0) {
+      return absl::FailedPreconditionError(absl::StrCat(
+          "the mount wrapper ended before the daemon stopped at a rename: ",
+          testonly::ReadFileToString(wrapper_out_).value_or("")));
+    }
+    char reported = 0;
+    RETURN_IF_ERROR(backing::Read(event_, &reported, 1).status());
+    if (reported != expected) {
+      return absl::InternalError(
+          absl::StrCat("held at '", std::string_view(&reported, 1), "'"));
+    }
+    return absl::OkStatus();
+  }
+
+  // Lets the daemon go on from its hold, armed or not.
+  absl::Status Release(bool stay_armed) {
+    if (!stay_armed) {
+      RETURN_IF_ERROR(backing::Unlinkat(DirFd::Cwd(), File("armed"), 0));
+    }
+    char go = 'g';
+    return backing::Write(gate_, &go, 1).status();
+  }
+
+  // The wrapper's wait status and output, once it has exited.
+  absl::StatusOr<std::string> Said() {
+    int wait_status = -1;
+    RETURN_IF_ERROR(syscalls::waitpid(wrapper_, &wait_status, 0).status());
+    if (wait_status != 0) {
+      return absl::InternalError("the wrapper's child failed");
+    }
+    return testonly::ReadFileToString(wrapper_out_);
+  }
+
+ private:
+  std::string File(std::string_view leaf) const {
+    return absl::StrCat(hold_dir_, "/", leaf);
+  }
+
+  std::string hold_dir_;
+  FileDescriptor event_;
+  FileDescriptor gate_;
+  std::string wrapper_out_;
+  pid_t wrapper_ = 0;
+  FileDescriptor wrapper_done_;
+};
+
+// The device of the dcfs mount at /mnt, or "".
+std::string DeviceAtMnt() {
+  absl::StatusOr<std::string> mountinfo = ReadMountinfo();
+  if (!mountinfo.ok()) return "";
+  return MountDeviceOfFuseDcfs(*mountinfo, kMnt).value_or(std::string());
+}
+
+TEST(StartupWindowTest, TheHelperBeforeTheLockFileIsInPlaceDoesNotWait) {
+  HeldStart start;
+  ASSERT_THAT(start.Start("before"), IsOk());
+  // Mounted, and stopped before its lock file has the device's name: its
+  // files are under its own pending names only.
+  ASSERT_THAT(start.AtRename(), IsOk());
+  LOG(INFO) << "the daemon stopped at its first rename; unmounting";
+  std::string device = DeviceAtMnt();
+  ASSERT_FALSE(device.empty());
+  std::vector<std::string> pending = LockDirNames();
+  EXPECT_THAT(pending, testing::Contains(testing::StartsWith("pending-")));
+  EXPECT_THAT(pending, testing::Each(testing::StartsWith("pending-")));
+
+  // The helper: no lock file for the device, so it does not wait.
+  std::vector<std::string> helper = {"umount.fuse.dcfs", "-v",
+                                     std::string(kMnt)};
+  ASSERT_OK_AND_ASSIGN(ProgramRun unmounted,
+                       RunProgram(kDcfsBinary, helper, Capture::kOutput));
+  EXPECT_EQ(unmounted.wait_status, 0) << unmounted.output;
+  EXPECT_THAT(unmounted.output,
+              HasSubstr(absl::StrCat(
+                  "no daemon's lock file is at device ", device,
+                  " (its daemon has shut down, or is still starting): not "
+                  "waiting")));
+  EXPECT_TRUE(DeviceAtMnt().empty());
+
+  // Released, unarmed: the daemon finds its connection gone and fails; the
+  // wrapper says so. Nothing of it is left in /run/dcfs.
+  ASSERT_THAT(start.Release(/*stay_armed=*/false), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::string said, start.Said());
+  EXPECT_THAT(said, Not(testing::StartsWith("0\n"))) << said;
+  EXPECT_THAT(LockDirNames(), IsEmpty());
+}
+
+// Held once its lock file is at the device's name, before it serves: the
+// helper waits for the daemon whose lock file it is to exit, which is when it
+// runs no more code and, on this orderly exit, has let go of its database
+// (formal/instance.tla, MakerStopped and OwnerReleased).
+TEST(StartupWindowTest, TheHelperAfterTheLockFileIsInPlaceWaitsForItsMaker) {
+  HeldStart start;
+  ASSERT_THAT(start.Start("after", /*after_rename=*/true), IsOk());
+  ASSERT_THAT(start.AtRename('R'), IsOk());
+  ASSERT_THAT(start.Release(/*stay_armed=*/true), IsOk());
+  ASSERT_THAT(start.AtRename('r'), IsOk());
+  LOG(INFO) << "the daemon stopped after its lock file's rename; unmounting";
+  std::string device = DeviceAtMnt();
+  ASSERT_FALSE(device.empty());
+  EXPECT_THAT(syscalls::stat(DaemonLockPath(device)), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(auto stderr_pair,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  auto &[ours, helpers] = stderr_pair;
+  // The helper's exit when its setup in the child fails, and when exec does.
+  constexpr int kSetupFailed = 126;
+  constexpr int kExecFailed = 127;
+  std::vector<std::string> argv = {"umount.fuse.dcfs", std::string(kMnt), "-v"};
+  ASSERT_OK_AND_ASSIGN(pid_t helper, syscalls::fork());
+  if (helper == 0) {
+    if (!syscalls::dup2(helpers, STDERR_FILENO).ok()) {
+      syscalls::_exit(kSetupFailed);
+    }
+    syscalls::execv(kDcfsBinary, argv).IgnoreError();
+    syscalls::_exit(kExecFailed);
+  }
+  ASSERT_THAT(helpers.Close(), IsOk());
+  // What it says until it waits, or until it ends (the code before this
+  // change returned at once).
+  std::string said;
+  constexpr std::string_view kWaiting =
+      "waiting for the daemon its lock file names to exit";
+  // chosen: the size of one read; the loop reads until the line or the end.
+  constexpr size_t kReadBytes = 256;
+  std::array<char, kReadBytes> buf{};
+  while (!absl::StrContains(said, kWaiting)) {
+    ASSERT_OK_AND_ASSIGN(size_t n, backing::Read(ours, buf.data(), buf.size()));
+    if (n == 0) break;
+    said.append(buf.data(), n);
+  }
+  ASSERT_THAT(said, HasSubstr(kWaiting));
+
+  // Released: the daemon finds its connection gone, shuts down and exits;
+  // only then does the helper return.
+  ASSERT_THAT(start.Release(/*stay_armed=*/false), IsOk());
+  int helper_status = -1;
+  ASSERT_THAT(syscalls::waitpid(helper, &helper_status, 0), IsOk());
+  EXPECT_EQ(helper_status, 0) << said;
+  ASSERT_OK_AND_ASSIGN(std::string wrapper_said, start.Said());
+  EXPECT_THAT(wrapper_said, Not(testing::StartsWith("0\n"))) << wrapper_said;
+  EXPECT_THAT(LockDirNames(), IsEmpty());
+}
+
+}  // namespace
+}  // namespace dcfs

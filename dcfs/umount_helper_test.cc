@@ -1,26 +1,28 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The lock file and the cache link the daemon makes for umount.fuse.dcfs to
-// find what to wait on, and what the helper makes of the link. Waiting for a
-// real daemon, and what the helper does around a real unmount, are
-// test/qemu/guest/crashed_daemon_test.cc, test/qemu/guest/mount_dcfs.sh and the
-// systemd guest: they take a mount.
+// The lock file the daemon puts at its mount's device name for
+// umount.fuse.dcfs to wait on, and the helper's wait for its flock. Waiting for
+// a real daemon, and what the helper does around a real unmount, are
+// test/qemu/guest/crashed_daemon_test.cc, test/qemu/guest/mount_dcfs.sh, the
+// systemd guest and startup_window_test: they take a mount.
 #include "dcfs/umount_helper.h"
 
 #include <fcntl.h>
-#include <linux/limits.h>
 #include <sys/file.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MNT_DETACH)
+#include <sys/poll.h>
 #include <sys/socket.h>
-#include <sys/sysmacros.h>
+// include-cleaner looks for WIFEXITED in <stdlib.h>, not <cstdlib>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
+#include <stdlib.h>
 #include <sys/types.h>
 
 #include <cerrno>
-#include <cstdint>
 #include <cstdlib>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "absl/base/log_severity.h"
 #include "absl/base/nullability.h"
@@ -34,7 +36,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/strip.h"
+#include "absl/strings/str_split.h"
 #include "dcfs/backing_door.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -45,29 +47,35 @@
 #include "dcfs/syscalls_flock.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 namespace {
 
-// The descriptor the next stat(2) closes first (nullptr: none). The
-// instance lock's holder lets go there between the helper's Probe and its
-// read of the holder: InstanceLock::Holder's first syscall is a stat.
-dcfs::FileDescriptor *absl_nullable g_close_at_stat = nullptr;
+// The errno the `g_renameat2_fail_at`th next backing::Renameat2 fails with
+// (0: none).
+int g_renameat2_error = 0;
+int g_renameat2_fail_at = 0;
 
-// Whether stat(2) of a path under /proc/self/fd fails (procfs gone from the
-// namespace).
-bool g_fail_proc_fd_stat = false;
-
-// Whether a cache link was in place when an owner link was last made
-// (nullopt: none was made).
-std::optional<bool> g_cache_link_at_owner_link;
+// Whether the `*fail_at`th call from now is to fail (counting down).
+bool FailsNow(int &fail_at) {
+  if (fail_at == 0) return false;
+  return --fail_at == 0;
+}
 
 // The errno the next flock(2), the next backing::Fstatat and the next
-// backing::Fstat fail with (0: none); each is cleared as it is used.
+// backing::Fstat fail with (0: none); each is cleared as it is used. The
+// flock fails at the `g_flock_fail_at`th from now if that is set.
 int g_flock_error = 0;
+int g_flock_fail_at = 0;
 int g_fstatat_error = 0;
 int g_fstat_error = 0;
+
+// Run before each flock(2) that waits (LOCK_EX or LOCK_SH without LOCK_NB;
+// nullptr: none): another daemon's start, shutdown or exit at the moment the
+// code under test reaches the wait.
+void (*g_before_blocking_flock)() = nullptr;
 
 }  // namespace
 
@@ -104,42 +112,41 @@ absl::StatusOr<struct stat> WrapFstat(const FileDescriptor &fd) {
   }
   return RealFstat(fd);
 }
+// backing::Renameat2, likewise: fails on demand.
+absl::Status
+RealRenameat2(DirFd olddirfd, std::string_view oldpath, DirFd newdirfd, std::string_view newpath, unsigned int flags) asm(
+    "__real__ZN4dcfs7backing9Renameat2ENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS2_11char_traitsIcEEEES1_S6_j");
+absl::Status
+WrapRenameat2(DirFd olddirfd, std::string_view oldpath, DirFd newdirfd, std::string_view newpath, unsigned int flags) asm(
+    "__wrap__ZN4dcfs7backing9Renameat2ENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS2_11char_traitsIcEEEES1_S6_j");
+absl::Status WrapRenameat2(DirFd olddirfd, std::string_view oldpath,
+                           DirFd newdirfd, std::string_view newpath,
+                           unsigned int flags) {
+  if (FailsNow(g_renameat2_fail_at)) {
+    return ErrnoToStatus(std::exchange(g_renameat2_error, 0),
+                         "renameat2 (failed by the test)");
+  }
+  return RealRenameat2(olddirfd, oldpath, newdirfd, newpath, flags);
+}
 // NOLINTEND(misc-use-internal-linkage)
 
 }  // namespace dcfs
 
 extern "C" {
-int __real_symlinkat(const char *target, int dirfd, const char *linkpath);
-int __wrap_symlinkat(const char *target, int dirfd, const char *linkpath) {
-  std::string_view link = linkpath;
-  if (absl::ConsumeSuffix(&link, ".owner")) {
-    g_cache_link_at_owner_link =
-        dcfs::syscalls::readlink(
-            absl::StrCat("/proc/self/fd/", dirfd, "/", link, ".cache"))
-            .ok();
-  }
-  return __real_symlinkat(target, dirfd, linkpath);
-}
-
 int __real_flock(int fd, int operation);
 int __wrap_flock(int fd, int operation) {
-  if (int error = std::exchange(g_flock_error, 0); error != 0) {
-    errno = error;
+  if (g_flock_error != 0 &&
+      (g_flock_fail_at == 0 || FailsNow(g_flock_fail_at))) {
+    errno = std::exchange(g_flock_error, 0);
     return -1;
+  }
+  if ((operation == LOCK_EX || operation == LOCK_SH) &&
+      g_before_blocking_flock != nullptr) {
+    g_before_blocking_flock();
   }
   return __real_flock(fd, operation);
-}
-
-int __real_stat64(const char *path, struct stat64 *buf);
-int __wrap_stat64(const char *path, struct stat64 *buf) {
-  if (g_fail_proc_fd_stat && absl::StartsWith(path, "/proc/self/fd/")) {
-    errno = EACCES;
-    return -1;
-  }
-  if (g_close_at_stat != nullptr) {
-    std::exchange(g_close_at_stat, nullptr)->Close().IgnoreError();
-  }
-  return __real_stat64(path, buf);
 }
 }
 
@@ -151,6 +158,7 @@ using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::AllOf;
 using ::testing::HasSubstr;
+using ::testing::IsEmpty;
 
 std::string LockDir(const std::string &name) {
   const char *tmp = std::getenv("TEST_TMPDIR");
@@ -177,6 +185,21 @@ class WarningCount : public absl::LogSink {
   int count = 0;
 };
 
+// The text of the lines logged while it lives.
+class LogText : public absl::LogSink {
+ public:
+  LogText() { absl::AddLogSink(this); }
+  LogText(const LogText &) = delete;
+  LogText &operator=(const LogText &) = delete;
+  LogText(LogText &&) = delete;
+  LogText &operator=(LogText &&) = delete;
+  ~LogText() override { absl::RemoveLogSink(this); }
+  void Send(const absl::LogEntry &entry) override {
+    absl::StrAppend(&text, entry.text_message(), "\n");
+  }
+  std::string text;
+};
+
 TEST(CanonicalMountpointTest, ResolvesWhatIsThere) {
   EXPECT_THAT(CanonicalMountpoint("/proc/self/../self"),
               absl_testing::IsOkAndHolds(testing::StartsWith("/proc/")));
@@ -184,8 +207,8 @@ TEST(CanonicalMountpointTest, ResolvesWhatIsThere) {
               StatusIs(absl::StatusCode::kNotFound));
 }
 
-// A cache database for the daemon's link: a file in the test's directory.
-absl::StatusOr<std::string> MakeCache(const std::string &name) {
+// A file in the test's directory.
+absl::StatusOr<std::string> MakeFile(const std::string &name) {
   std::string path = LockDir(name);
   RETURN_IF_ERROR(
       backing::Openat(DirFd::Cwd(), path, O_RDWR | O_CREAT, 0600).status());
@@ -198,29 +221,43 @@ absl::StatusOr<ino_t> InodeAt(const std::string &path) {
   return st.st_ino;
 }
 
-// The inode of the file the helper would wait on for the mount on device
-// 0:`minor`, whose daemon's link is in `dir`; NotFound if none.
-absl::StatusOr<ino_t> InodeTheHelperWaitsOn(int minor, const std::string &dir) {
-  std::optional<FileDescriptor> cache =
-      CacheToWaitFor(absl::StrCat("0:", minor), dir);
-  if (!cache.has_value()) return absl::NotFoundError("nothing to wait on");
-  ASSIGN_OR_RETURN(struct stat st, backing::Fstat(*cache));
-  return st.st_ino;
-}
-
 // procfs's root, as the daemon holds it from startup.
 absl::StatusOr<FileDescriptor> Proc() {
   return backing::Openat(DirFd::Cwd(), "/proc", O_PATH | O_DIRECTORY);
 }
 
-// HoldDaemonLock for the mount `mountinfo` names at /m, in the lock directory
-// `dir`, opened (and made) as the daemon's startup does.
+// The daemon's files for the mount `mountinfo` names at /m, in the lock
+// directory `dir`, opened (and made) as the daemon's startup does:
+// PrepareDaemonFiles, then PublishDaemonFiles.
 absl::StatusOr<DaemonLock> Hold(std::string_view mountinfo,
-                                const std::string &cache,
                                 const std::string &dir) {
   ASSIGN_OR_RETURN(FileDescriptor lock_dir, OpenDaemonLockDir(dir));
-  ASSIGN_OR_RETURN(FileDescriptor proc, Proc());
-  return HoldDaemonLock(std::move(lock_dir), proc, mountinfo, "/m", cache);
+  ASSIGN_OR_RETURN(PendingDaemonFiles pending,
+                   PrepareDaemonFiles(std::move(lock_dir)));
+  return PublishDaemonFiles(std::move(pending), mountinfo, "/m");
+}
+
+// The names in `dir` that start with "pending-": none once a start has
+// published its files or failed.
+std::vector<std::string> PendingIn(const std::string &dir) {
+  absl::StatusOr<std::vector<std::string>> names = testonly::ListDirectory(dir);
+  EXPECT_THAT(names, IsOk());
+  std::vector<std::string> pending;
+  for (const std::string &name : names.value_or(std::vector<std::string>())) {
+    if (absl::StartsWith(name, "pending-")) pending.push_back(name);
+  }
+  return pending;
+}
+
+// Whether a lock is held on the file at `path`: a LOCK_EX|LOCK_NB from a
+// descriptor of its own is refused.
+absl::StatusOr<bool> LockedAt(const std::string &path) {
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   backing::Openat(DirFd::Cwd(), path, O_RDONLY));
+  absl::Status locked = syscalls::flock(fd, LOCK_EX | LOCK_NB);
+  if (locked.ok()) return false;
+  if (StatusToErrno(locked) == EWOULDBLOCK) return true;
+  return locked;
 }
 
 // The path of `lock`'s lock file, in `dir`.
@@ -241,7 +278,7 @@ TEST(OpenDaemonLockDirTest, MakesTheDirectoryOnceAndOpensIt) {
 
 // What is not a directory, or cannot be made, stops the daemon's start.
 TEST(OpenDaemonLockDirTest, ANonDirectoryOrAMissingParentIsAnError) {
-  ASSERT_OK_AND_ASSIGN(std::string file, MakeCache("not_a_dir"));
+  ASSERT_OK_AND_ASSIGN(std::string file, MakeFile("not_a_dir"));
   EXPECT_THAT(
       OpenDaemonLockDir(file),
       StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("openat(")));
@@ -257,10 +294,25 @@ TEST(ReadMountinfoAtTest, ReadsTheMountTableThroughProcfsRoot) {
   EXPECT_THAT(by_path, HasSubstr(" / / "));
 }
 
-TEST(HoldDaemonLockTest, TakesTheLockOfItsDeviceInTheDirectory) {
+// A mount table that opens and cannot be read is an error: here procfs's
+// root is a directory of the test's whose self/mountinfo is a directory
+// (read(2) fails with EISDIR).
+TEST(ReadMountinfoAtTest, AMountTableThatCannotBeReadIsAnError) {
+  constexpr mode_t kDirMode = 0700;
+  std::string fake = LockDir("unreadable_proc");
+  ASSERT_THAT(syscalls::mkdir(fake, kDirMode), IsOk());
+  ASSERT_THAT(syscalls::mkdir(absl::StrCat(fake, "/self"), kDirMode), IsOk());
+  ASSERT_THAT(syscalls::mkdir(absl::StrCat(fake, "/self/mountinfo"), kDirMode),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor proc,
+      backing::Openat(DirFd::Cwd(), fake, O_PATH | O_DIRECTORY));
+  EXPECT_EQ(StatusToErrno(ReadMountinfoAt(proc).status()), EISDIR);
+}
+
+TEST(DaemonFilesTest, TakesTheLockOfItsDeviceInTheDirectory) {
   std::string dir = LockDir("hold1");
-  ASSERT_OK_AND_ASSIGN(std::string cache, MakeCache("hold1.db"));
-  absl::StatusOr<DaemonLock> lock = Hold(Info(91), cache, dir);
+  absl::StatusOr<DaemonLock> lock = Hold(Info(91), dir);
   ASSERT_THAT(lock, IsOk());
   EXPECT_EQ(lock->lock_name, "./0_91.lock");
   EXPECT_THAT(backing::Fstatat(DirFd::Cwd(), LockFileIn(dir, *lock)), IsOk());
@@ -268,168 +320,254 @@ TEST(HoldDaemonLockTest, TakesTheLockOfItsDeviceInTheDirectory) {
 
 // After its mount the daemon reaches its lock directory by the descriptor its
 // startup opened, never by the path: a directory renamed in between still
-// gets its files, and loses them at shutdown.
-TEST(HoldDaemonLockTest, ReachesTheDirectoryByTheDescriptorHeld) {
+// gets its lock file, and loses it at shutdown.
+TEST(DaemonFilesTest, ReachesTheDirectoryByTheDescriptorHeld) {
   std::string dir = LockDir("by_fd");
   std::string moved = LockDir("by_fd_moved");
-  ASSERT_OK_AND_ASSIGN(std::string cache, MakeCache("by_fd.db"));
   ASSERT_OK_AND_ASSIGN(FileDescriptor lock_dir, OpenDaemonLockDir(dir));
   ASSERT_THAT(syscalls::rename(dir, moved), IsOk());
-  ASSERT_OK_AND_ASSIGN(FileDescriptor proc, Proc());
-  ASSERT_OK_AND_ASSIGN(
-      DaemonLock lock,
-      HoldDaemonLock(std::move(lock_dir), proc, Info(79), "/m", cache));
+  ASSERT_OK_AND_ASSIGN(PendingDaemonFiles pending,
+                       PrepareDaemonFiles(std::move(lock_dir)));
+  ASSERT_OK_AND_ASSIGN(DaemonLock lock,
+                       PublishDaemonFiles(std::move(pending), Info(79), "/m"));
   EXPECT_THAT(backing::Fstatat(DirFd::Cwd(), absl::StrCat(moved, "/0_79.lock")),
               IsOk());
-  ASSERT_OK_AND_ASSIGN(DaemonOwner owner, ReadDaemonOwner("0:79", moved));
-  EXPECT_EQ(owner.pid, syscalls::getpid());
-  ASSERT_OK_AND_ASSIGN(ino_t inode, InodeAt(cache));
-  EXPECT_THAT(InodeTheHelperWaitsOn(79, moved), IsOkAndHolds(inode));
   RemoveDaemonFiles(lock);
   EXPECT_THAT(backing::Fstatat(DirFd::Cwd(), absl::StrCat(moved, "/0_79.lock")),
               StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(ReadDaemonOwner("0:79", moved),
-              StatusIs(absl::StatusCode::kNotFound));
 }
 
-// The helper waits on the daemon's cache database, found through the link the
-// daemon made: the file whose lock the next daemon of it takes.
-TEST(HoldDaemonLockTest, LinksTheCacheDatabaseForTheHelper) {
-  std::string dir = LockDir("link1");
-  ASSERT_OK_AND_ASSIGN(std::string cache, MakeCache("link1.db"));
-  ASSERT_THAT(Hold(Info(96), cache, dir), IsOk());
-  ASSERT_OK_AND_ASSIGN(ino_t inode, InodeAt(cache));
-  EXPECT_THAT(InodeTheHelperWaitsOn(96, dir), IsOkAndHolds(inode));
+// A lock directory `name` with a lock file a killed daemon of device 0:`minor`
+// left (not locked).
+absl::StatusOr<std::string> WithStaleLockFile(const std::string &name,
+                                              int minor) {
+  std::string dir = LockDir(name);
+  RETURN_IF_ERROR(syscalls::mkdir(dir, 0700));
+  RETURN_IF_ERROR(
+      backing::Openat(DirFd::Cwd(),
+                      DaemonLockPath(absl::StrCat("0:", minor), dir),
+                      O_RDWR | O_CREAT, 0600)
+          .status());
+  return dir;
 }
 
-// A daemon that was killed left its link: the next daemon of the device number
-// replaces it with its own.
-TEST(HoldDaemonLockTest, ReplacesTheLinkAKilledDaemonLeft) {
-  std::string dir = LockDir("link2");
-  ASSERT_THAT(syscalls::mkdir(dir, 0700), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::string old_cache, MakeCache("link2_old.db"));
-  ASSERT_THAT(syscalls::symlink(old_cache, DaemonCacheLinkPath("0:97", dir)),
-              IsOk());
-  ASSERT_OK_AND_ASSIGN(std::string cache, MakeCache("link2.db"));
-  ASSERT_THAT(Hold(Info(97), cache, dir), IsOk());
-  ASSERT_OK_AND_ASSIGN(ino_t inode, InodeAt(cache));
-  EXPECT_THAT(InodeTheHelperWaitsOn(97, dir), IsOkAndHolds(inode));
-}
-
-// The killed daemon's cache link is gone before the owner link names the new
-// daemon: a helper that reads the new owner never finds the old database
-// beside it, which the new owner does not hold, and returns without waiting.
-TEST(HoldDaemonLockTest, RemovesAKilledDaemonsCacheLinkBeforeTheOwnerLink) {
-  std::string dir = LockDir("link4");
-  ASSERT_THAT(syscalls::mkdir(dir, 0700), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::string old_cache, MakeCache("link4_old.db"));
-  ASSERT_THAT(syscalls::symlink(old_cache, DaemonCacheLinkPath("0:85", dir)),
-              IsOk());
-  ASSERT_OK_AND_ASSIGN(std::string cache, MakeCache("link4.db"));
-  ASSERT_THAT(Hold(Info(85), cache, dir), IsOk());
-  EXPECT_EQ(g_cache_link_at_owner_link, std::optional<bool>(false));
-}
-
-// A link that cannot be made is an error, which stops the daemon's start: a
-// directory where the link goes (it cannot be removed), or a cache path longer
-// than a symbolic link can hold (PATH_MAX, symlink(2)'s ENAMETOOLONG). The
-// daemon that failed holds no lock and leaves no lock file: the next daemon of
-// the device number neither waits for it nor finds its file.
-TEST(HoldDaemonLockTest, ALinkThatCannotBeMadeIsAnError) {
-  std::string dir = LockDir("link3");
-  ASSERT_THAT(syscalls::mkdir(dir, 0700), IsOk());
-  ASSERT_THAT(syscalls::mkdir(DaemonCacheLinkPath("0:98", dir), 0700), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::string cache, MakeCache("link3.db"));
-  EXPECT_THAT(Hold(Info(98), cache, dir),
-              StatusIs(absl::StatusCode::kFailedPrecondition,
-                       HasSubstr("replacing the cache link")));
-  EXPECT_THAT(backing::Fstatat(DirFd::Cwd(), DaemonLockPath("0:98", dir)),
-              StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(ReadDaemonOwner("0:98", dir),
-              StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(
-      Hold(Info(99), absl::StrCat("/", std::string(PATH_MAX, 'c')), dir),
-      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("symlinkat")));
-  EXPECT_THAT(backing::Fstatat(DirFd::Cwd(), DaemonLockPath("0:99", dir)),
-              StatusIs(absl::StatusCode::kNotFound));
-}
-
-// HoldDaemonLock of the mount on 0:`minor` in a fresh lock directory `name`,
-// with `proc` as procfs's root.
-absl::StatusOr<DaemonLock> HoldWithProc(int minor, const std::string &name,
-                                        const FileDescriptor &proc) {
-  ASSIGN_OR_RETURN(std::string cache, MakeCache(absl::StrCat(name, ".db")));
-  ASSIGN_OR_RETURN(FileDescriptor lock_dir, OpenDaemonLockDir(LockDir(name)));
-  return HoldDaemonLock(std::move(lock_dir), proc, Info(minor), "/m", cache);
-}
-
-// A start time that cannot be read through procfs's root stops the start,
-// and leaves no lock file: here the root is a directory of the test's, whose
-// <pid>/stat is missing, a directory (its read fails), or text with no start
-// time.
-TEST(HoldDaemonLockTest, AStartTimeThatCannotBeReadIsAnError) {
-  constexpr int kMinor = 75;
-  constexpr mode_t kMode = 0700;
-  std::string fake = LockDir("fake_proc");
-  ASSERT_THAT(syscalls::mkdir(fake, kMode), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor proc,
-      backing::Openat(DirFd::Cwd(), fake, O_PATH | O_DIRECTORY));
-  EXPECT_THAT(HoldWithProc(kMinor, "no_stat", proc),
-              StatusIs(absl::StatusCode::kNotFound));
-  std::string pid_dir = absl::StrCat(fake, "/", syscalls::getpid());
-  ASSERT_THAT(syscalls::mkdir(pid_dir, kMode), IsOk());
-  ASSERT_THAT(syscalls::mkdir(absl::StrCat(pid_dir, "/stat"), kMode), IsOk());
-  EXPECT_THAT(HoldWithProc(kMinor, "stat_dir", proc), testing::Not(IsOk()));
-  ASSERT_THAT(syscalls::rmdir(absl::StrCat(pid_dir, "/stat")), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor stat,
-      backing::Openat(DirFd::Cwd(), absl::StrCat(pid_dir, "/stat"),
-                      O_WRONLY | O_CREAT, kMode));
-  std::string no_start_time = "1 (x) S";
-  ASSERT_THAT(backing::Write(stat, no_start_time.data(), no_start_time.size()),
-              IsOk());
-  EXPECT_THAT(
-      HoldWithProc(kMinor, "bad_stat", proc),
-      StatusIs(absl::StatusCode::kInternal, HasSubstr("no start time")));
-  for (std::string name : {"no_stat", "stat_dir", "bad_stat"}) {
-    EXPECT_THAT(
-        backing::Fstatat(DirFd::Cwd(), DaemonLockPath("0:75", LockDir(name))),
-        StatusIs(absl::StatusCode::kNotFound));
+// A lock the kernel refuses (flock(2) failing other than EWOULDBLOCK) stops
+// the start before the mount; a look at a killed daemon's lock file, by its
+// descriptor or by its name, that fails other than ENOENT, after it. Neither
+// leaves a pending file, and the killed daemon's lock file stays: it is not
+// this daemon's to remove.
+TEST(DaemonFilesTest, ALockOrALookThatFailsIsAnError) {
+  constexpr int kRefused = 73;
+  constexpr int kUnlooked = 72;
+  g_flock_error = ENOLCK;
+  EXPECT_THAT(Hold(Info(kRefused), LockDir("refused")),
+              StatusIs(testing::_, HasSubstr("locking /run/dcfs/pending-")));
+  EXPECT_THAT(PendingIn(LockDir("refused")), IsEmpty());
+  for (const auto &[name, error] :
+       {std::pair<std::string, int *>{"unlooked", &g_fstatat_error},
+        std::pair<std::string, int *>{"unstatted", &g_fstat_error}}) {
+    ASSERT_OK_AND_ASSIGN(std::string dir, WithStaleLockFile(name, kUnlooked));
+    *error = EIO;
+    EXPECT_THAT(Hold(Info(kUnlooked), dir),
+                StatusIs(testing::_, HasSubstr("(failed by the test)")))
+        << name;
+    EXPECT_THAT(PendingIn(dir), IsEmpty());
+    EXPECT_THAT(backing::Fstatat(DirFd::Cwd(), DaemonLockPath("0:72", dir)),
+                IsOk());
   }
 }
 
-// An owner link a killed daemon left that cannot be removed (here a
-// directory with a file in it) stops the start.
-TEST(HoldDaemonLockTest, AnOwnerLinkThatCannotBeReplacedIsAnError) {
-  constexpr mode_t kMode = 0700;
-  std::string dir = LockDir("owner_dir");
-  ASSERT_THAT(syscalls::mkdir(dir, kMode), IsOk());
-  constexpr int kMinor = 74;
-  std::string owner = DaemonOwnerLinkPath("0:74", dir);
-  ASSERT_THAT(syscalls::mkdir(owner, kMode), IsOk());
-  ASSERT_THAT(syscalls::mkdir(absl::StrCat(owner, "/in"), kMode), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::string cache, MakeCache("owner_dir.db"));
-  EXPECT_THAT(Hold(Info(kMinor), cache, dir),
-              StatusIs(testing::_, HasSubstr("replacing the owner link")));
+// The device minors of the tests below that make a mountinfo line or a
+// stale lock file; each test has its own.
+constexpr int kOldRefused = 120;
+constexpr int kOldDirectory = 121;
+constexpr int kInTurn = 123;
+// A lock file's mode, as the daemon makes it.
+constexpr mode_t kLockFileMode = 0600;
+
+// A refused lock of a killed daemon's lock file at the device's name
+// (flock(2) failing other than EWOULDBLOCK, the start's second flock), and
+// a file there that cannot be opened (a directory), stop the start with
+// what they are; it leaves no pending file.
+TEST(DaemonFilesTest, AnOldLockFileThatCannotBeLockedOrOpenedIsAnError) {
+  ASSERT_OK_AND_ASSIGN(std::string dir,
+                       WithStaleLockFile("old_refused", kOldRefused));
+  g_flock_error = ENOLCK;
+  g_flock_fail_at = 2;
+  EXPECT_THAT(Hold(Info(kOldRefused), dir),
+              StatusIs(testing::_, AllOf(HasSubstr("locking ./0_120.lock"),
+                                         HasSubstr("No locks available"))));
+  g_flock_error = 0;
+  g_flock_fail_at = 0;
+  EXPECT_THAT(PendingIn(dir), IsEmpty());
+  std::string dir2 = LockDir("old_dir");
+  ASSERT_THAT(syscalls::mkdir(dir2, 0700), IsOk());
+  ASSERT_THAT(syscalls::mkdir(DaemonLockPath("0:121", dir2), 0700), IsOk());
+  EXPECT_THAT(Hold(Info(kOldDirectory), dir2),
+              StatusIs(testing::_, HasSubstr("opening ./0_121.lock")));
+  EXPECT_THAT(PendingIn(dir2), IsEmpty());
 }
 
-// A lock the kernel refuses (flock(2) failing other than EWOULDBLOCK), and a
-// look at the lock file, by its descriptor or by its name, that fails other
-// than ENOENT, stop the start.
-TEST(HoldDaemonLockTest, ALockOrALookThatFailsIsAnError) {
-  constexpr int kRefused = 73;
-  constexpr int kUnlooked = 72;
-  ASSERT_OK_AND_ASSIGN(std::string cache, MakeCache("refused.db"));
-  g_flock_error = ENOLCK;
-  EXPECT_THAT(Hold(Info(kRefused), cache, LockDir("refused")),
-              StatusIs(testing::_, HasSubstr("locking")));
-  g_fstatat_error = EIO;
-  EXPECT_THAT(Hold(Info(kUnlooked), cache, LockDir("unlooked")),
-              StatusIs(testing::_, HasSubstr("fstatat (failed by the test)")));
-  g_fstat_error = EIO;
-  EXPECT_THAT(Hold(Info(kUnlooked), cache, LockDir("unstatted")),
-              StatusIs(testing::_, HasSubstr("fstat (failed by the test)")));
+// The lock file at the name, held by another daemon of the device number
+// as its start reaches the wait, and replaced by that daemon's next file
+// before it lets go; then that one removed as its daemon shuts down. The
+// start waits for each in turn, says so once, and puts its own file there.
+// The other daemon is this process's own descriptors, moved by
+// g_before_blocking_flock at each of the start's waits.
+FileDescriptor *absl_nullable g_held_first = nullptr;
+FileDescriptor *absl_nullable g_held_next = nullptr;
+std::string *absl_nullable g_held_dir = nullptr;
+int g_waits = 0;
+
+void AnotherDaemonMovesOn() {
+  ++g_waits;
+  const std::string &dir = *g_held_dir;
+  if (g_waits == 1) {
+    std::string next = absl::StrCat(dir, "/next.lock");
+    absl::StatusOr<FileDescriptor> fd =
+        backing::Openat(DirFd::Cwd(), next, O_RDWR | O_CREAT, kLockFileMode);
+    if (!fd.ok() || !syscalls::flock(*fd, LOCK_EX | LOCK_NB).ok()) return;
+    *g_held_next = *std::move(fd);
+    (void)syscalls::rename(next, DaemonLockPath("0:123", dir));
+    (void)g_held_first->Close();
+  } else if (g_waits == 2) {
+    (void)syscalls::unlink(DaemonLockPath("0:123", dir));
+    (void)g_held_next->Close();
+  }
+}
+
+TEST(DaemonFilesTest, WaitsForEachFileThatIsAtTheNameInTurn) {
+  std::string dir = LockDir("in_turn");
+  ASSERT_THAT(syscalls::mkdir(dir, 0700), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor first,
+      backing::Openat(DirFd::Cwd(), DaemonLockPath("0:123", dir),
+                      O_RDWR | O_CREAT, 0600));
+  ASSERT_THAT(syscalls::flock(first, LOCK_EX | LOCK_NB), IsOk());
+  FileDescriptor next;
+  g_held_first = &first;
+  g_held_next = &next;
+  g_held_dir = &dir;
+  g_before_blocking_flock = &AnotherDaemonMovesOn;
+  LogText log;
+  absl::StatusOr<DaemonLock> lock = Hold(Info(kInTurn), dir);
+  g_before_blocking_flock = nullptr;
+  ASSERT_THAT(lock, IsOk());
+  EXPECT_EQ(g_waits, 2);
+  std::vector<std::string_view> said =
+      absl::StrSplit(log.text, "still shutting down");
+  EXPECT_EQ(said.size(), 2U) << log.text;
+  // Its own, locked, though the other daemon's are closed.
+  EXPECT_THAT(LockedAt(DaemonLockPath("0:123", dir)), IsOkAndHolds(true));
+}
+
+// Before the mount, the daemon's lock file is made under a name of its own and
+// locked, empty, and it is the daemon's only file there: the helper waits for
+// its flock alone (russ, 2026-12-12: "Change the main path to the simpler
+// flock version"). Dropped (a start that failed before publishing it), it is
+// removed.
+TEST(PrepareDaemonFilesTest, MakesItsLockFileAloneUnderANameOfItsOwn) {
+  std::string dir = LockDir("prepare1");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor lock_dir, OpenDaemonLockDir(dir));
+  {
+    ASSERT_OK_AND_ASSIGN(PendingDaemonFiles pending,
+                         PrepareDaemonFiles(std::move(lock_dir)));
+    // 128 random bits: a start never touches a file it did not make.
+    EXPECT_THAT(pending.lock_name,
+                testing::MatchesRegex("pending-[0-9a-f]{32}\\.lock"));
+    std::string pending_lock = absl::StrCat(dir, "/", pending.lock_name);
+    EXPECT_THAT(LockedAt(pending_lock), IsOkAndHolds(true));
+    EXPECT_THAT(testonly::ReadFileToString(pending_lock), IsOkAndHolds(""));
+    EXPECT_THAT(testonly::ListDirectory(dir),
+                IsOkAndHolds(testing::ElementsAre(pending.lock_name)));
+  }
+  EXPECT_THAT(testonly::ListDirectory(dir), IsOkAndHolds(IsEmpty()));
+}
+
+// Pending files of another process (here named as a daemon of an earlier
+// version, by its pid, named them) are never touched: the start's own name
+// is its own.
+TEST(PrepareDaemonFilesTest, LeavesAnotherProcesssPendingFiles) {
+  std::string dir = LockDir("prepare2");
+  ASSERT_THAT(syscalls::mkdir(dir, 0700), IsOk());
+  pid_t pid = syscalls::getpid();
+  ASSERT_THAT(backing::Openat(DirFd::Cwd(),
+                              absl::StrCat(dir, "/pending-", pid, ".lock"),
+                              O_RDWR | O_CREAT, 0600),
+              IsOk());
+  ASSERT_THAT(Hold(Info(71), dir), IsOk());
+  EXPECT_THAT(LockedAt(DaemonLockPath("0:71", dir)), IsOkAndHolds(true));
+  EXPECT_THAT(PendingIn(dir), testing::UnorderedElementsAre(
+                                  absl::StrCat("pending-", pid, ".lock")));
+}
+
+// After the mount the lock file is put at the device's name by a rename: it
+// appears there already locked, the file the start made and locked before
+// the mount, and no pending name is left.
+TEST(PublishDaemonFilesTest, TheLockFileAppearsAtTheNameAlreadyLocked) {
+  std::string dir = LockDir("publish1");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor lock_dir, OpenDaemonLockDir(dir));
+  ASSERT_OK_AND_ASSIGN(PendingDaemonFiles pending,
+                       PrepareDaemonFiles(std::move(lock_dir)));
+  ASSERT_OK_AND_ASSIGN(struct stat made, backing::Fstat(pending.lock));
+  ASSERT_OK_AND_ASSIGN(DaemonLock lock,
+                       PublishDaemonFiles(std::move(pending), Info(70), "/m"));
+  EXPECT_THAT(InodeAt(LockFileIn(dir, lock)), IsOkAndHolds(made.st_ino));
+  EXPECT_THAT(LockedAt(LockFileIn(dir, lock)), IsOkAndHolds(true));
+  EXPECT_THAT(PendingIn(dir), IsEmpty());
+}
+
+// The lock file's rename that fails after the mount (backing::Renameat2
+// failing: ENOMEM) ends the start, and no pending file is left. The file at
+// the device's name stays: it is a killed daemon's, not this one's to
+// remove, and the next start of the device number takes its lock.
+TEST(PublishDaemonFilesTest, ARenameThatFailsLeavesOnlyWhatIsNotItsOwn) {
+  constexpr int kMinor = 69;
+  ASSERT_OK_AND_ASSIGN(std::string dir, WithStaleLockFile("publish2", kMinor));
+  std::string stale = DaemonLockPath("0:69", dir);
+  ASSERT_OK_AND_ASSIGN(ino_t inode, InodeAt(stale));
+  g_renameat2_error = ENOMEM;
+  g_renameat2_fail_at = 1;
+  EXPECT_THAT(Hold(Info(kMinor), dir),
+              StatusIs(testing::_, HasSubstr("renameat2")));
+  EXPECT_THAT(InodeAt(stale), IsOkAndHolds(inode));
+  EXPECT_THAT(LockedAt(stale), IsOkAndHolds(false));
+  EXPECT_THAT(PendingIn(dir), IsEmpty());
+}
+
+// From the moment its lock file is at the device's name until the kernel
+// tears the process down, a daemon holds that file's flock: no code of its
+// own lets go of it, whatever it drops (PublishDaemonFiles leaks the
+// descriptor). The helper's wait (a flock of that file) rests on it: the
+// flock is free only once the daemon runs no more code (formal/instance.tla,
+// MakerStopped and the known bug instance_release_lock_file_in_user_code).
+// Here another open of the file at the name cannot take it, after the
+// DaemonLock is gone and after the file's name is removed.
+TEST(PublishDaemonFilesTest, NoCodeLetsGoOfTheLockFilesFlock) {
+  std::string dir = LockDir("keeps_flock");
+  std::string path = DaemonLockPath("0:130", dir);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor again, [&] {
+    absl::StatusOr<DaemonLock> lock = Hold(Info(130), dir);
+    EXPECT_THAT(lock, IsOk());
+    absl::StatusOr<FileDescriptor> opened =
+        backing::Openat(DirFd::Cwd(), path, O_RDWR);
+    if (lock.ok()) RemoveDaemonFiles(*lock);
+    return opened;
+  }());
+  EXPECT_EQ(StatusToErrno(syscalls::flock(again, LOCK_EX | LOCK_NB)),
+            EWOULDBLOCK);
+}
+
+// A rename that does not replace and finds a file at the device's name
+// (EEXIST: another start of the device number put its own there first) looks
+// at the name again: here nothing is there any more, and it puts its own.
+TEST(PublishDaemonFilesTest, ANameFilledMeanwhileIsLookedAtAgain) {
+  std::string dir = LockDir("publish3");
+  g_renameat2_error = EEXIST;
+  g_renameat2_fail_at = 1;
+  ASSERT_THAT(Hold(Info(68), dir), IsOk());
+  EXPECT_THAT(LockedAt(DaemonLockPath("0:68", dir)), IsOkAndHolds(true));
+  EXPECT_THAT(PendingIn(dir), IsEmpty());
 }
 
 // A name leads to the file a descriptor is open on only while it is that file:
@@ -491,96 +629,28 @@ TEST(PathStillNamesTest, FusectlThatWentAwayIsNotTheOneHeld) {
   EXPECT_THAT(PathStillNames(root, kFusectl), IsOkAndHolds(true));
 }
 
-// No link: the daemon has not made it yet or has removed it; nothing to wait
-// for, and nothing to say.
-TEST(CacheToWaitForTest, NoLinkIsNothingToWaitFor) {
-  WarningCount warnings;
-  EXPECT_FALSE(CacheToWaitFor("0:90", LockDir("no_link")).has_value());
-  EXPECT_EQ(warnings.count, 0);
-}
-
-// A link that cannot be followed (here it leads to itself: ELOOP) is not
-// waited on, with a warning that says so.
-TEST(CacheToWaitForTest, ALinkThatCannotBeFollowedIsAWarning) {
-  std::string dir = LockDir("loop");
-  ASSERT_THAT(syscalls::mkdir(dir, 0700), IsOk());
-  std::string link = DaemonCacheLinkPath("0:88", dir);
-  ASSERT_THAT(syscalls::symlink(link, link), IsOk());
-  WarningCount warnings;
-  EXPECT_FALSE(CacheToWaitFor("0:88", dir).has_value());
-  EXPECT_EQ(warnings.count, 1);
-}
-
-// A cache database on the very device of the mount being unmounted: held open
-// across the unmount it would make the mount busy, so it is not waited on, with
-// a warning.
-TEST(CacheToWaitForTest, ACacheOnTheMountsOwnDeviceIsAWarning) {
-  std::string dir = LockDir("own_device");
-  ASSERT_THAT(syscalls::mkdir(dir, 0700), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::string cache, MakeCache("own_device.db"));
-  ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstatat(DirFd::Cwd(), cache));
-  std::string device = absl::StrCat(major(st.st_dev), ":", minor(st.st_dev));
-  ASSERT_THAT(syscalls::symlink(cache, DaemonCacheLinkPath(device, dir)),
-              IsOk());
-  WarningCount warnings;
-  EXPECT_FALSE(CacheToWaitFor(device, dir).has_value());
-  EXPECT_EQ(warnings.count, 1);
-}
-
-// The procfs path of the helper's own descriptor fails to stat only if procfs
-// has gone from the namespace since the helper read mountinfo: not waited on,
-// with a warning.
-TEST(CacheToWaitForTest, AProcfsThatGoesAwayIsAWarning) {
-  std::string dir = LockDir("no_procfs");
-  ASSERT_THAT(syscalls::mkdir(dir, 0700), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::string cache, MakeCache("no_procfs.db"));
-  ASSERT_THAT(syscalls::symlink(cache, DaemonCacheLinkPath("0:80", dir)),
-              IsOk());
-  WarningCount warnings;
-  g_fail_proc_fd_stat = true;
-  EXPECT_FALSE(CacheToWaitFor("0:80", dir).has_value());
-  g_fail_proc_fd_stat = false;
-  EXPECT_EQ(warnings.count, 1);
-}
-
-// The name the operator is told: the file's path, and when procfs cannot give
-// it, why.
-TEST(CacheNameTest, TheFilesPathOrWhyThereIsNone) {
-  ASSERT_OK_AND_ASSIGN(std::string cache, MakeCache("name.db"));
-  ASSERT_OK_AND_ASSIGN(FileDescriptor fd, syscalls::open(cache, O_RDONLY));
-  EXPECT_THAT(CacheName(fd), testing::EndsWith("name.db"));
-  EXPECT_THAT(CacheName(FileDescriptor()),
-              AllOf(HasSubstr("of its daemon"), HasSubstr("/proc/self/fd/-1")));
-}
-
-TEST(HoldDaemonLockTest, AMountThatIsNotThereIsAnInternalError) {
-  ASSERT_OK_AND_ASSIGN(std::string cache, MakeCache("hold2.db"));
-  EXPECT_THAT(
-      Hold("26 1 8:1 / / rw - ext4 /dev/vda rw\n", cache, LockDir("hold2")),
-      StatusIs(absl::StatusCode::kInternal, HasSubstr("/m")));
+// A mount the mount table does not show ends the start after the mount, and
+// the pending file goes.
+TEST(DaemonFilesTest, AMountThatIsNotThereIsAnInternalError) {
+  EXPECT_THAT(Hold("26 1 8:1 / / rw - ext4 /dev/vda rw\n", LockDir("hold2")),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("/m")));
+  EXPECT_THAT(PendingIn(LockDir("hold2")), IsEmpty());
 }
 
 // A lock directory in which the lock file cannot be made (one that is not
-// writable: here, procfs's root) is an error.
-TEST(HoldDaemonLockTest, ADirectoryThatCannotBeUsedIsAnError) {
-  ASSERT_OK_AND_ASSIGN(std::string cache, MakeCache("hold3.db"));
-  ASSERT_OK_AND_ASSIGN(FileDescriptor proc, Proc());
+// writable: here, procfs's root) is an error, before the mount.
+TEST(DaemonFilesTest, ADirectoryThatCannotBeUsedIsAnError) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor not_writable, Proc());
-  EXPECT_THAT(
-      HoldDaemonLock(std::move(not_writable), proc, Info(93), "/m", cache),
-      testing::Not(IsOk()));
+  EXPECT_THAT(PrepareDaemonFiles(std::move(not_writable)),
+              testing::Not(IsOk()));
 }
 
-TEST(RemoveDaemonFilesTest, RemovesTheLinkAndTheLockFile) {
+TEST(RemoveDaemonFilesTest, RemovesTheLockFile) {
   std::string dir = LockDir("remove1");
-  ASSERT_OK_AND_ASSIGN(std::string cache, MakeCache("remove1.db"));
-  absl::StatusOr<DaemonLock> lock = Hold(Info(89), cache, dir);
+  absl::StatusOr<DaemonLock> lock = Hold(Info(89), dir);
   ASSERT_THAT(lock, IsOk());
   RemoveDaemonFiles(*lock);
-  EXPECT_THAT(InodeTheHelperWaitsOn(89, dir),
-              StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(ReadDaemonOwner("0:89", dir),
-              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(testonly::ListDirectory(dir), IsOkAndHolds(IsEmpty()));
   EXPECT_THAT(backing::Fstatat(DirFd::Cwd(), LockFileIn(dir, *lock)),
               StatusIs(absl::StatusCode::kNotFound));
 }
@@ -591,163 +661,127 @@ TEST(RemoveDaemonFilesTest, ARemovalThatFailsOnlyWarns) {
                        OpenDaemonLockDir(LockDir("never_there")));
   {
     WarningCount warnings;
-    RemoveDaemonFiles({.dir = std::move(empty),
-                       .lock_name = "never_there.lock",
-                       .owner_name = "never_there.owner",
-                       .cache_name = "never_there.cache"});
+    RemoveDaemonFiles(
+        {.dir = std::move(empty), .lock_name = "never_there.lock"});
     EXPECT_EQ(warnings.count, 0);
   }
-  // A directory cannot be unlinked: a warning each, and the daemon goes on
+  // A directory cannot be unlinked: a warning, and the daemon goes on
   // shutting down.
   ASSERT_OK_AND_ASSIGN(FileDescriptor root,
                        backing::Openat(DirFd::Cwd(), "/", O_PATH));
   WarningCount warnings;
-  RemoveDaemonFiles({.dir = std::move(root),
-                     .lock_name = "proc",
-                     .owner_name = "proc",
-                     .cache_name = "proc"});
-  EXPECT_EQ(warnings.count, 3);
-}
-
-// This process, as the owner link says it.
-absl::StatusOr<DaemonOwner> Me() {
-  ASSIGN_OR_RETURN(uint64_t start_time, ProcessStartTime(syscalls::getpid()));
-  return DaemonOwner{.pid = syscalls::getpid(), .start_time = start_time};
-}
-
-MATCHER_P(IsOwner, owner, "") {
-  return arg.pid == owner.pid && arg.start_time == owner.start_time;
-}
-
-// The owner link says which process made the links: the daemon.
-TEST(HoldDaemonLockTest, SaysWhichProcessMadeTheLinks) {
-  std::string dir = LockDir("owner1");
-  ASSERT_OK_AND_ASSIGN(std::string cache, MakeCache("owner1.db"));
-  ASSERT_THAT(Hold(Info(87), cache, dir), IsOk());
-  ASSERT_OK_AND_ASSIGN(DaemonOwner me, Me());
-  EXPECT_THAT(ReadDaemonOwner("0:87", dir), IsOkAndHolds(IsOwner(me)));
-}
-
-TEST(ReadDaemonOwnerTest, NoneIsNotFoundAndAnotherTextAnError) {
-  std::string dir = LockDir("owner2");
-  ASSERT_THAT(syscalls::mkdir(dir, 0700), IsOk());
-  EXPECT_THAT(ReadDaemonOwner("0:86", dir),
-              StatusIs(absl::StatusCode::kNotFound));
-  ASSERT_THAT(
-      syscalls::symlink("/cache/x.db", DaemonOwnerLinkPath("0:86", dir)),
-      IsOk());
-  EXPECT_THAT(ReadDaemonOwner("0:86", dir),
-              StatusIs(absl::StatusCode::kInternal, HasSubstr("PID START")));
-}
-
-// No owner link: the daemon has shut down or has not made it yet; nothing to
-// wait for, and nothing to say. One that says no pid and start time is not
-// one the daemon made: not waited on, with a warning.
-TEST(OwnerToWaitForTest, NoLinkIsNothingToWaitForAndAnotherTextAWarning) {
-  std::string dir = LockDir("owner3");
-  ASSERT_THAT(syscalls::mkdir(dir, 0700), IsOk());
-  WarningCount warnings;
-  EXPECT_FALSE(OwnerToWaitFor("0:84", dir).has_value());
-  EXPECT_EQ(warnings.count, 0);
-  ASSERT_THAT(
-      syscalls::symlink("/cache/x.db", DaemonOwnerLinkPath("0:84", dir)),
-      IsOk());
-  EXPECT_FALSE(OwnerToWaitFor("0:84", dir).has_value());
+  RemoveDaemonFiles({.dir = std::move(root), .lock_name = "proc"});
   EXPECT_EQ(warnings.count, 1);
 }
 
-TEST(OwnerToWaitForTest, TheDaemonTheLinkNames) {
-  std::string dir = LockDir("owner4");
-  ASSERT_OK_AND_ASSIGN(std::string cache, MakeCache("owner4.db"));
-  ASSERT_THAT(Hold(Info(83), cache, dir), IsOk());
-  ASSERT_OK_AND_ASSIGN(DaemonOwner me, Me());
-  EXPECT_THAT(OwnerToWaitFor("0:83", dir), testing::Optional(IsOwner(me)));
+// A lock file at `path` that says `text`.
+absl::Status WriteLockFile(const std::string &path, std::string_view text) {
+  ASSIGN_OR_RETURN(
+      FileDescriptor fd,
+      backing::Openat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, 0600));
+  return backing::Write(fd, text.data(), text.size()).status();
 }
 
-// The helper waits only while the daemon that made the links holds the
-// instance lock: here this process holds it, and is the owner; a process
-// with its pid but another start time (one that reused the pid) is not, nor
-// is another pid; once the lock is free, nobody holds it.
-TEST(OwnerHoldsTest, OnlyTheOwnerHoldingTheLock) {
-  ASSERT_OK_AND_ASSIGN(std::string cache, MakeCache("owns.db"));
-  ASSERT_OK_AND_ASSIGN(FileDescriptor instance,
-                       syscalls::open(cache, O_RDONLY));
-  ASSERT_THAT(syscalls::flock(instance, LOCK_EX), IsOk());
-  ASSERT_OK_AND_ASSIGN(FileDescriptor waiter, syscalls::open(cache, O_RDONLY));
-  ASSERT_OK_AND_ASSIGN(DaemonOwner me, Me());
-  EXPECT_THAT(OwnerHolds(waiter, me), IsOkAndHolds(true));
-  EXPECT_THAT(
-      OwnerHolds(waiter, {.pid = me.pid, .start_time = me.start_time + 1}),
-      IsOkAndHolds(false));
-  EXPECT_THAT(
-      OwnerHolds(waiter, {.pid = me.pid + 1, .start_time = me.start_time}),
-      IsOkAndHolds(false));
-  ASSERT_THAT(instance.Close(), IsOk());
-  EXPECT_THAT(OwnerHolds(waiter, me), IsOkAndHolds(false));
-}
-
-// The text of the lines logged while it lives.
-class LogText : public absl::LogSink {
- public:
-  LogText() { absl::AddLogSink(this); }
-  LogText(const LogText &) = delete;
-  LogText &operator=(const LogText &) = delete;
-  LogText(LogText &&) = delete;
-  LogText &operator=(LogText &&) = delete;
-  ~LogText() override { absl::RemoveLogSink(this); }
-  void Send(const absl::LogEntry &entry) override {
-    absl::StrAppend(&text, entry.text_message(), "\n");
-  }
-  std::string text;
-};
-
-// The helper returns at once, and says why, unless the owner holds the lock:
-// it is free, or another process holds it.
-TEST(WaitWhileOwnerHoldsTest, ReturnsAtOnceUnlessTheOwnerHoldsIt) {
-  ASSERT_OK_AND_ASSIGN(std::string cache, MakeCache("wait_owner.db"));
-  ASSERT_OK_AND_ASSIGN(DaemonOwner me, Me());
+// The helper opens the lock file at the device's name before its unmount:
+// none there is nothing to wait on (INFO); one that cannot be opened (a lock
+// directory that is a file) a WARNING.
+TEST(LockFileToWaitForTest, TheFileAtTheNameOrWhyNone) {
+  std::string dir = LockDir("lock_file1");
+  ASSERT_THAT(syscalls::mkdir(dir, 0700), IsOk());
   {
-    ASSERT_OK_AND_ASSIGN(FileDescriptor waiter,
-                         syscalls::open(cache, O_RDONLY));
-    LogText log;
-    EXPECT_THAT(WaitWhileOwnerHolds("/m", waiter, "c.db", me), IsOk());
-    EXPECT_THAT(log.text, HasSubstr("the cache database c.db is free"));
+    WarningCount warnings;
+    EXPECT_FALSE(LockFileToWaitFor("0:133", dir).has_value());
+    EXPECT_EQ(warnings.count, 0);
   }
-  ASSERT_OK_AND_ASSIGN(FileDescriptor instance,
-                       syscalls::open(cache, O_RDONLY));
-  ASSERT_THAT(syscalls::flock(instance, LOCK_EX), IsOk());
-  ASSERT_OK_AND_ASSIGN(FileDescriptor waiter, syscalls::open(cache, O_RDONLY));
-  LogText log;
-  EXPECT_THAT(WaitWhileOwnerHolds("/m", waiter, "c.db",
-                                  {.pid = me.pid + 1, .start_time = 0}),
-              IsOk());
-  EXPECT_THAT(log.text, HasSubstr("which another process holds; returning"));
+  ASSERT_THAT(WriteLockFile(DaemonLockPath("0:133", dir), ""), IsOk());
+  EXPECT_TRUE(LockFileToWaitFor("0:133", dir).has_value());
+  ASSERT_OK_AND_ASSIGN(std::string file, MakeFile("lock_file1_file"));
+  WarningCount warnings;
+  EXPECT_FALSE(LockFileToWaitFor("0:133", file).has_value());
+  EXPECT_EQ(warnings.count, 1);
 }
 
-// An owner that lets go between the helper's Probe and its read of the
-// holder leaves the lock free, and the helper says that, not that another
-// process holds it.
-TEST(WaitWhileOwnerHoldsTest, AnOwnerThatLetsGoAfterTheProbeLeavesItFree) {
-  ASSERT_OK_AND_ASSIGN(std::string cache, MakeCache("let_go.db"));
-  ASSERT_OK_AND_ASSIGN(DaemonOwner me, Me());
-  ASSERT_OK_AND_ASSIGN(FileDescriptor instance,
-                       syscalls::open(cache, O_RDONLY));
-  ASSERT_THAT(syscalls::flock(instance, LOCK_EX), IsOk());
-  ASSERT_OK_AND_ASSIGN(FileDescriptor waiter, syscalls::open(cache, O_RDONLY));
-  LogText log;
-  g_close_at_stat = &instance;
-  EXPECT_THAT(WaitWhileOwnerHolds("/m", waiter, "c.db", me), IsOk());
-  EXPECT_THAT(log.text, HasSubstr("the cache database c.db is free"));
-  EXPECT_THAT(log.text, testing::Not(HasSubstr("another process")));
+// The holder of the lock file in WaitsUntilTheHolderExits, a child, and the
+// pipe end on which it is told to exit; the hook writes the byte at the
+// helper's wait, so the holder exits only once the helper is blocked.
+FileDescriptor *absl_nullable g_tell_holder = nullptr;
+int g_waits_on_holder = 0;
+
+void TellTheHolderToExit() {
+  ++g_waits_on_holder;
+  char byte = 'x';
+  (void)backing::Write(*g_tell_holder, &byte, 1);
 }
 
-// Takes the lock of device 0:`minor` in `dir` and links `cache`, then, with the
-// backing door poisoned, removes them as a shutdown does; exits 0 if the lock
-// was taken and each of the three removals was refused with a warning.
+// The helper's wait blocks on the lock file's flock while its maker (here a
+// child) holds it, and returns once the kernel has torn the maker down: the
+// child's last code has run by then (it never unlocks in its own code). No
+// timer: the child is told to exit at the moment the wait begins.
+TEST(WaitWhileMakerRunsTest, WaitsUntilTheHolderExits) {
+  std::string dir = LockDir("maker_runs");
+  ASSERT_THAT(syscalls::mkdir(dir, 0700), IsOk());
+  std::string lock = DaemonLockPath("0:134", dir);
+  ASSERT_THAT(WriteLockFile(lock, ""), IsOk());
+  ASSERT_OK_AND_ASSIGN(auto to_holder,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  ASSERT_OK_AND_ASSIGN(auto from_holder,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  ASSERT_OK_AND_ASSIGN(pid_t holder, syscalls::fork());
+  if (holder == 0) {
+    absl::StatusOr<FileDescriptor> fd =
+        backing::Openat(DirFd::Cwd(), lock, O_RDWR);
+    char byte = fd.ok() && syscalls::flock(*fd, LOCK_EX).ok() ? 'h' : 'e';
+    (void)backing::Write(from_holder.second, &byte, 1);
+    (void)backing::Read(to_holder.second, &byte, 1);
+    // Its last code: said before the exit lets go of the flock.
+    byte = 'd';
+    (void)backing::Write(from_holder.second, &byte, 1);
+    syscalls::_exit(0);
+  }
+  char said = 0;
+  ASSERT_THAT(backing::Read(from_holder.first, &said, 1), IsOk());
+  ASSERT_EQ(said, 'h');
+  std::optional<FileDescriptor> lock_file = LockFileToWaitFor("0:134", dir);
+  if (!lock_file.has_value()) {
+    FAIL() << "no lock file to wait on";
+  }
+  g_tell_holder = &to_holder.first;
+  g_before_blocking_flock = &TellTheHolderToExit;
+  absl::Status waited = WaitWhileMakerRuns("/m", *lock_file);
+  g_before_blocking_flock = nullptr;
+  EXPECT_THAT(waited, IsOk());
+  EXPECT_EQ(g_waits_on_holder, 1);
+  // The holder's last code ran before the wait returned: its byte is there
+  // already (a poll that does not wait). Not that it is a zombie yet: the
+  // kernel lets go of its files (exit_files) before it makes it one
+  // (exit_notify), kernel/exit.c:do_exit (Linux v7.3-rc7).
+  EXPECT_THAT(syscalls::poll(from_holder.first, POLLIN, 0),
+              IsOkAndHolds(POLLIN));
+  int status = -1;
+  EXPECT_THAT(syscalls::waitpid(holder, &status, 0), IsOkAndHolds(holder));
+}
+
+// A wait that fails (a signal: EINTR) is an error, after the unmount: the
+// helper does not say the unmount was clean.
+TEST(WaitWhileMakerRunsTest, AFailedWaitIsAnError) {
+  std::string dir = LockDir("maker_fails");
+  ASSERT_THAT(syscalls::mkdir(dir, 0700), IsOk());
+  ASSERT_THAT(WriteLockFile(DaemonLockPath("0:135", dir), ""), IsOk());
+  std::optional<FileDescriptor> lock_file = LockFileToWaitFor("0:135", dir);
+  if (!lock_file.has_value()) {
+    FAIL() << "no lock file to wait on";
+  }
+  g_flock_error = EINTR;
+  EXPECT_THAT(WaitWhileMakerRuns("/m", *lock_file),
+              StatusIs(testing::_, HasSubstr("waiting for the daemon of")));
+}
+
+// Takes the lock of device 0:`minor` in `dir`, then, with the backing door
+// poisoned, removes it as a shutdown does; exits 0 if the lock was taken and
+// the removal was refused with a warning.
 [[noreturn]] void HoldThenRemoveBehindAPoisonedDoor(int minor,
-                                                    const std::string &dir,
-                                                    const std::string &cache) {
-  absl::StatusOr<DaemonLock> lock = Hold(Info(minor), cache, dir);
+                                                    const std::string &dir) {
+  absl::StatusOr<DaemonLock> lock = Hold(Info(minor), dir);
   if (!lock.ok()) {
     LOG(ERROR) << lock.status();
     syscalls::_exit(1);
@@ -755,45 +789,33 @@ TEST(WaitWhileOwnerHoldsTest, AnOwnerThatLetsGoAfterTheProbeLeavesItFree) {
   PoisonBacking();
   WarningCount warnings;
   RemoveDaemonFiles(*lock);
-  // One refusal each: the cache link, the owner link and the lock file.
-  constexpr int kDaemonFiles = 3;
-  syscalls::_exit(warnings.count == kDaemonFiles ? 0 : 1);
+  syscalls::_exit(warnings.count == 1 ? 0 : 1);
 }
 
 // The lock directory is reached through the backing:: wrappers, which a
 // poisoned backing door (dcfs/backing_door.h) refuses: a daemon whose door
-// was poisoned leaves its files, as a killed daemon does. The helper does not
-// wait on it (it holds no instance lock, and has exited), and the next daemon
-// of the device number takes the lock and replaces the links. In a child: the
-// door stays poisoned.
-TEST(RemoveDaemonFilesTest, APoisonedBackingDoorLeavesTheFilesForTheNext) {
-  // The minor of the device whose files the poisoned daemon leaves.
+// was poisoned leaves its lock file, as a killed daemon does. The helper's
+// wait for it returns at once (its maker has exited), and the next daemon of
+// the device number takes its lock and replaces it. In a child: the door
+// stays poisoned.
+TEST(RemoveDaemonFilesTest, APoisonedBackingDoorLeavesTheFileForTheNext) {
+  // The minor of the device whose lock file the poisoned daemon leaves.
   constexpr int kMinor = 78;
   std::string dir = LockDir("poisoned");
-  ASSERT_OK_AND_ASSIGN(std::string cache, MakeCache("poisoned.db"));
   absl::StatusOr<pid_t> child = syscalls::fork();
   ASSERT_THAT(child, IsOk());
-  if (*child == 0) HoldThenRemoveBehindAPoisonedDoor(kMinor, dir, cache);
+  if (*child == 0) HoldThenRemoveBehindAPoisonedDoor(kMinor, dir);
   int wait_status = -1;
   ASSERT_THAT(syscalls::waitpid(*child, &wait_status, 0), IsOk());
   ASSERT_EQ(wait_status, 0);
-  EXPECT_THAT(backing::Fstatat(DirFd::Cwd(), DaemonLockPath("0:78", dir)),
-              IsOk());
-  // The helper: the owner the link names, which does not hold the cache.
-  std::optional<DaemonOwner> owner = OwnerToWaitFor("0:78", dir);
-  std::optional<FileDescriptor> held = CacheToWaitFor("0:78", dir);
-  if (!owner.has_value() || !held.has_value()) {
-    FAIL() << "the helper finds no owner or no cache to wait on";
+  std::optional<FileDescriptor> lock_file = LockFileToWaitFor("0:78", dir);
+  if (!lock_file.has_value()) {
+    FAIL() << "the helper finds no lock file to wait on";
   }
-  EXPECT_EQ(owner->pid, *child);
-  EXPECT_THAT(OwnerHolds(*held, *owner), IsOkAndHolds(false));
+  EXPECT_THAT(WaitWhileMakerRuns("/m", *lock_file), IsOk());
   // The next daemon of the device number.
-  ASSERT_OK_AND_ASSIGN(std::string next_cache, MakeCache("poisoned_next.db"));
-  ASSERT_THAT(Hold(Info(kMinor), next_cache, dir), IsOk());
-  ASSERT_OK_AND_ASSIGN(DaemonOwner me, Me());
-  EXPECT_THAT(ReadDaemonOwner("0:78", dir), IsOkAndHolds(IsOwner(me)));
-  ASSERT_OK_AND_ASSIGN(ino_t inode, InodeAt(next_cache));
-  EXPECT_THAT(InodeTheHelperWaitsOn(kMinor, dir), IsOkAndHolds(inode));
+  ASSERT_THAT(Hold(Info(kMinor), dir), IsOk());
+  EXPECT_THAT(LockedAt(DaemonLockPath("0:78", dir)), IsOkAndHolds(true));
 }
 
 // A child that holds the lock of device 0:`minor` in `dir`, says so on
@@ -841,8 +863,6 @@ class WaitingSink : public absl::LogSink {
 
 void ExpectWaitsForTheHolder(int minor, bool holder_unlinks) {
   std::string dir = LockDir(absl::StrCat("wait", minor));
-  ASSERT_OK_AND_ASSIGN(std::string cache,
-                       MakeCache(absl::StrCat("wait", minor, ".db")));
   ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), dir, 0700), IsOk());
   auto holder_pipe = syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0);
   auto waiter_pipe = syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0);
@@ -862,7 +882,7 @@ void ExpectWaitsForTheHolder(int minor, bool holder_unlinks) {
   if (*waiter == 0) {
     WaitingSink sink(waiter_child);
     absl::AddLogSink(&sink);
-    absl::StatusOr<DaemonLock> lock = Hold(Info(minor), cache, dir);
+    absl::StatusOr<DaemonLock> lock = Hold(Info(minor), dir);
     // The file it holds is the one at the path, whatever the holder did.
     char answer =
         lock.ok() && backing::Fstatat(DirFd::Cwd(), LockFileIn(dir, *lock)).ok()
@@ -886,15 +906,45 @@ void ExpectWaitsForTheHolder(int minor, bool holder_unlinks) {
   ASSERT_THAT(syscalls::waitpid(*waiter, &status, 0), IsOk());
 }
 
-TEST(HoldDaemonLockTest, WaitsForADaemonThatIsStillShuttingDown) {
+TEST(DaemonFilesTest, WaitsForADaemonThatIsStillShuttingDown) {
   ExpectWaitsForTheHolder(94, /*holder_unlinks=*/false);
 }
 
 // The holder removes the file before it exits: the waiter's lock, taken on the
 // removed file's inode, is not at the path, so it takes the lock again on the
 // file there.
-TEST(HoldDaemonLockTest, WaitsAndThenLocksTheFileThatIsAtThePath) {
+TEST(DaemonFilesTest, WaitsAndThenLocksTheFileThatIsAtThePath) {
   ExpectWaitsForTheHolder(95, /*holder_unlinks=*/true);
+}
+
+// The daemon never unmounts itself (russ, 2026-12-11: "Yes, on a signal
+// just leave a dead mount."). It says its mount is left for umount, at the
+// severity it is given, when the mount is still the topmost at its mount
+// point on its device; not when another is there, or none. What it returns
+// says which: the daemon removes its lock file only once its mount is gone.
+TEST(SayMountLeftTest, SaysSoOnlyWhileItsMountIsThere) {
+  // The minor of the daemon's device, and another's.
+  constexpr int kOwn = 77;
+  constexpr int kOther = 76;
+  for (absl::LogSeverity severity :
+       {absl::LogSeverity::kInfo, absl::LogSeverity::kWarning,
+        absl::LogSeverity::kError}) {
+    WarningCount warnings;
+    LogText log;
+    EXPECT_TRUE(SayMountLeft(Info(kOwn), "/m", "0:77", severity));
+    EXPECT_THAT(log.text, HasSubstr("/m is left for umount"));
+    EXPECT_EQ(warnings.count, severity == absl::LogSeverity::kInfo ? 0 : 1);
+  }
+  LogText log;
+  // Another device's mount there now; another mount stacked on it; none.
+  EXPECT_FALSE(
+      SayMountLeft(Info(kOther), "/m", "0:77", absl::LogSeverity::kWarning));
+  EXPECT_FALSE(
+      SayMountLeft(absl::StrCat(Info(kOwn), "41 40 0:5 / /m rw - tmpfs t rw\n"),
+                   "/m", "0:77", absl::LogSeverity::kWarning));
+  EXPECT_FALSE(SayMountLeft("26 1 8:1 / / rw - ext4 /dev/vda rw\n", "/m",
+                            "0:77", absl::LogSeverity::kWarning));
+  EXPECT_EQ(log.text, "");
 }
 
 }  // namespace

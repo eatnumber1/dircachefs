@@ -165,11 +165,15 @@ closing its cache database. The unmount helper makes "unmounted" mean
 depend on: dcfs's binary installed under the helper's name runs
 `umount -i` (same flags, same messages, same exit status) and, for a dcfs
 mount whose last mount that unmount removed, then waits, with no timeout,
-until the daemon has let go of its cache database, the lock the next start
-takes (also for a killed daemon). For a mount that is not dcfs's it does
-nothing more. Like `umount(8)`, it writes nothing on success; `umount -v`
-makes it say, with the prefix `umount.fuse.dcfs:`, which mount it unmounts,
-which cache database it waits on and which pid holds it.
+until the daemon has exited: it waits for the lock the daemon holds on its
+lock file in `/run/dcfs` until the kernel tears it down (russ, 2026-12-12:
+"Change the main path to the simpler flock version"). A daemon that stops in
+order lets go of its cache database before that, so the next start finds it
+free; for a killed daemon the database may still be locked for an instant
+after (see [Limitations](#limitations)). For a mount that is not dcfs's it
+does nothing more. Like `umount(8)`, it writes nothing on success;
+`umount -v` makes it say, with the prefix `umount.fuse.dcfs:`, which mount it
+unmounts and that it waits for its daemon to exit.
 
 `umount(8)` looks for `umount.<type>`, and which type it uses depends on how
 it found the mount. When the mount is looked up in `/proc/self/mountinfo`
@@ -344,8 +348,19 @@ that it stays reachable.
 A daemonized dcfs has no standard input, output or error (all `/dev/null`)
 and logs to syslog under the identity `dcfs`, facility `daemon`, with its
 pid. Abseil's severities map to syslog's `info`, `warning`, `err` and
-`crit`. Without a syslog daemon the messages are dropped. Under systemd the
-journal collects them: `journalctl -t dcfs` shows them.
+`crit`. Under systemd the journal collects them: `journalctl -t dcfs` shows
+them.
+
+The daemon connects to `/dev/log` once, as it starts, and never again. With
+no syslog daemon there at that moment (dcfs mounted before syslogd starts,
+or in a container without `/dev/log`) the whole log of that daemon is lost,
+and `mount.dcfs` says so with a warning on its standard error; the mount
+still succeeds. journald, which systemd starts on a socket it keeps, can
+restart without losing a line; a syslog daemon that binds `/dev/log` itself
+(rsyslog, busybox syslogd) gets nothing more from a running dcfs once it has
+restarted: remount to reconnect. A message is never waited for: when the
+syslog daemon's queue is full, the line is lost rather than holding up the
+requests dcfs serves.
 
 `dcfs.stderrthreshold` is the one knob for both destinations: in a daemon it
 is the level at or above which a message goes to syslog (default `WARNING`,
@@ -542,8 +557,9 @@ database on another filesystem, need `x-systemd.requires-mounts-for=` on the
 line (for example `x-systemd.requires-mounts-for=/var/lib/dcfs`).
 Restart one instance with `systemctl restart data-sub.mount`: systemd calls
 a mount unit stopped when `umount` returns, and `umount.fuse.dcfs` returns when
-the daemon has let go of its cache database, whether it shut down or was
-killed, so the start finds the cache database free.
+the daemon has exited, having let go of its cache database first, so the start
+finds the cache database free. A daemon killed by systemd's stop timeout may
+leave it locked for an instant longer (see [Limitations](#limitations)).
 
 A mount that fails prints its message on the standard error of whatever ran
 `mount` (the journal, under systemd) and exits with a status from the list
@@ -626,13 +642,20 @@ failed). A read that comes before the recovery gets `ESTALE`.
 
 ### Shutdown, crashes and restarts
 
-`SIGTERM`, `SIGINT` or `SIGHUP`, and an unmount of its mount point (so
-`umount` and `systemctl stop` of its mount unit), shut dcfs down
-cleanly: it unmounts, syncs the backing filesystem, empties the dirty set,
-checkpoints the SQLite WAL, records a clean shutdown and exits 0. If a
-file was still open for writing (possible after a lazy unmount), dcfs
-leaves the clean-shutdown flag unset so that the next start re-reads what
-that file's writes may have changed.
+An unmount of its mount point (`umount`, or `systemctl stop` of its mount
+unit) shuts dcfs down cleanly: it syncs the backing filesystem, empties
+the dirty set, checkpoints the SQLite WAL, records a clean shutdown and
+exits 0. `SIGTERM`, `SIGINT` or `SIGHUP` do the same, but dcfs never
+unmounts itself: the mount stays, dead
+(`Transport endpoint is not connected`), until you unmount it
+(`umount -l MOUNTPOINT` if it is busy), and dcfs logs that it left it.
+dcfs ends its FUSE connection before its last work, so requests to the
+dead mount fail at once instead of waiting. If a file was still open for
+writing (possible after a lazy unmount), dcfs leaves the clean-shutdown
+flag unset so that the next start re-reads what that file's writes may
+have changed. On a system where `/etc/mtab` is a regular file rather
+than a link to `/proc/self/mounts`, the line libfuse added there when
+dcfs mounted stays after dcfs exits.
 
 If dcfs stops without a clean shutdown (a crash, `SIGKILL`, a kernel crash
 or a power loss), the next start notices, logs a warning with the number
@@ -792,7 +815,7 @@ dcfs itself failed at; warnings are what it noticed or survived.
 | WARNING `a remount of dcfs changes only the dcfs mount (dcfs.ro); ignoring the underlying mount's options ...` | A remount named native options; they were ignored. See [Remounting](#remounting). |
 | WARNING `pid N: supplementary groups unreadable ...; using none` | A request came from a process whose groups dcfs could not read; it was checked without them and may have got `EACCES`. At most once a minute. |
 | WARNING `pid N: capabilities unverifiable ...; using none` | A request came from a process other than root whose filesystem capabilities (such as `CAP_CHOWN` or `CAP_DAC_OVERRIDE`) dcfs could not vouch for, usually because dcfs lacks `CAP_SYS_PTRACE` to look up the process's user namespace; the backing filesystem saw none of them, so the request may have got `EPERM` or `EACCES` where a native one would succeed. At most once a minute. |
-| ERROR `cannot restore root's filesystem credentials after a request, poisoning the backing filesystem: ...`, then `The backing filesystem is poisoned: ...` | After acting as a caller, dcfs could not switch back to root (the kernel could not allocate the group list: memory is short). It touches the backing filesystem no more, fails the request in progress with `EIO`, serves nothing else, unmounts and exits with a non-zero status; the next start recovers the entries that request left dirty. Look at the kernel log for memory pressure, then mount again. |
+| ERROR `cannot restore root's filesystem credentials after a request, poisoning the backing filesystem: ...`, then `The backing filesystem is poisoned: ...` | After acting as a caller, dcfs could not switch back to root (the kernel could not allocate the group list: memory is short). It touches the backing filesystem no more, fails the request in progress with `EIO`, serves nothing else and exits with a non-zero status, leaving its mount dead (`Transport endpoint is not connected`) for you to unmount, with a warning that says so; the next start recovers the entries that request left dirty. Look at the kernel log for memory pressure, then unmount the dead mount (`umount -l MOUNTPOINT` if it is busy) and mount again. |
 
 A start that fails prints its reason on the standard error of `mount`, with
 exit status 32 (or 1 for a usage mistake). The
@@ -1256,10 +1279,18 @@ recovery protocol, concurrency, and the test strategy.
   where `fusectl` (`/sys/fs/fuse/connections`) is not mounted do not wait
   either. A wait that is expected and does not end (a daemon stuck in the
   kernel on a dead backing disk) ends with Ctrl-C, or when systemd's stop
-  timeout kills the helper; there is no timeout of dcfs's own. A helper in
-  another pid namespace than the daemon (a container's `umount` of a mount
-  the host's daemon serves) cannot tell whether the daemon holds the lock
-  and does not wait.
+  timeout kills the helper; there is no timeout of dcfs's own.
+- **After a killed daemon, the helper's return means it has stopped, not
+  that its cache database is free.** The kernel lets go of a killed
+  process's files one at a time, so for an instant after the daemon's lock
+  file in `/run/dcfs` is free (when the helper returns) its cache database
+  may still be locked, and a `mount` of the same instance in that instant
+  fails with `Cache database ... is in use by another dcfs process`; run it
+  again. The daemon will not touch the database again (russ, 2026-12-12: "I
+  still think flock is safe ... it's guaranteed to not do anything with the
+  database, which is the real thing it's protecting"). A daemon that stops in
+  order lets go of its database before it exits, and a start after the
+  helper's return finds it free.
   Without `fusectl`, then, a mount of the same cache database started right
   after an unmount can find the earlier daemon still finishing and fail with
   "cache database ... is in use by another dcfs process"; run the mount again
@@ -1275,7 +1306,7 @@ recovery protocol, concurrency, and the test strategy.
   finishes starting when the earlier daemon exits; `kill` it, or `umount -l`
   the mount point, to cancel). If the new mount point covers something the
   earlier daemon needs to finish (another instance's cache directory, or
-  `/run/dcfs`, where its lock file and cache link are), the two wait for each
+  `/run/dcfs`, where its lock file is), the two wait for each
   other: the new daemon for the old one's exit, the old one for a path the
   unserved mount hides. Ctrl-C, or systemd's start timeout, breaks it. Keep
   cache databases and `/run/dcfs` out from under dcfs mount points.

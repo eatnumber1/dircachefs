@@ -52,6 +52,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
+
+# verdict STATUS NAME DETAIL: passes NAME if STATUS, the check's $?, is 0,
+# else fails it with DETAIL (expanded after STATUS, either way).
+verdict() { if [ "$1" -eq 0 ]; then pass "$2"; else fail "$2" "$3"; fi; }
 # --- helpers ---------------------------------------------------------------
 
 # The number of mountinfo lines whose mount point is exactly $1.
@@ -175,19 +179,13 @@ fi
 
 # A dcfs. option dcfs does not know: refused, named, nothing mounted.
 wrapper -o "dcfs.bogus,dcfs.cache_db=$CACHE/bogus.db" "$SRC" "$MNT"
-if [ "$WRC" -eq 1 ] && grep -q 'dcfs.bogus' "$OUT" && nothing_left "$MNT"; then
-	pass option-unknown-dcfs-refused
-else
-	fail option-unknown-dcfs-refused "rc=$WRC out=$(cat "$OUT") left=$(daemons)"
-fi
+[ "$WRC" -eq 1 ] && grep -q 'dcfs.bogus' "$OUT" && nothing_left "$MNT"
+verdict $? option-unknown-dcfs-refused "rc=$WRC out=$(cat "$OUT") left=$(daemons)"
 
 # -f mounts nothing.
 wrapper -f -o "dcfs.cache_db=$CACHE/fake.db" "$SRC" "$MNT"
-if [ "$WRC" -eq 0 ] && nothing_left "$MNT"; then
-	pass fake-mounts-nothing
-else
-	fail fake-mounts-nothing "rc=$WRC out=$(cat "$OUT") left=$(daemons)"
-fi
+[ "$WRC" -eq 0 ] && nothing_left "$MNT"
+verdict $? fake-mounts-nothing "rc=$WRC out=$(cat "$OUT") left=$(daemons)"
 
 # A mount point that is a file is refused, naming it.
 echo x >/tmp/regular-file
@@ -319,14 +317,17 @@ if [ "$(mount_count "$MNT")" -eq 1 ] && kill -0 "$FG" 2>/dev/null; then
 	else
 		pass foreground-no-syslog
 	fi
+	# SIGTERM: exit 0, and the mount left dead (dcfs never unmounts itself;
+	# russ, 2026-12-11: "Yes, on a signal just leave a dead mount."), which
+	# an umount then ends.
 	kill -TERM "$FG"
 	wait "$FG"
 	rc=$?
-	if [ "$rc" -eq 0 ] && [ "$(mount_count "$MNT")" -eq 0 ]; then
-		pass foreground-sigterm-clean
-	else
-		fail foreground-sigterm-clean "rc=$rc mounts=$(grep "$MNT" /proc/self/mountinfo)"
-	fi
+	n=$(mount_count "$MNT")
+	[ "$rc" -eq 0 ] && [ "$n" -eq 1 ] && ! ls "$MNT" >/dev/null 2>&1 &&
+		umount "$MNT" && [ "$(mount_count "$MNT")" -eq 0 ]
+	verdict $? foreground-sigterm-leaves-a-dead-mount \
+		"rc=$rc mounts before umount: $n, now: $(grep "$MNT" /proc/self/mountinfo)"
 else
 	fail foreground-stays "no mount or exited: $(cat "$OUT")"
 	kill -KILL "$FG" 2>/dev/null

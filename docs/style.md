@@ -1593,7 +1593,7 @@ each.
   cache database file, mount tables) may call the `syscalls::` wrappers
   directly from any file; `syscalls.h`'s by-path `open`, `mkdir`, `unlink`,
   `stat`, `symlink` and `readlink` are for dcfs's own files off the backing
-  filesystem (the daemon's lock file and links in `/run/dcfs`, the fusectl
+  filesystem (the daemon's lock file in `/run/dcfs`, the fusectl
   directory) and never take a backing name. The split is enforced by the
   golden and a check: the door-guarded backing functions are
   `//dcfs:backing_syscalls`

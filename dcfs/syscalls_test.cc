@@ -19,9 +19,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
-#include <sys/syslog.h>
 #include <sys/types.h>
-#include <syslog.h>
 
 #include <cerrno>
 #include <cstdint>
@@ -846,11 +844,6 @@ TEST(SyscallsCredentialsTest, SetresidsDropRootForGoodAndFailWithEperm) {
   int wait_status = -1;
   ASSERT_THAT(syscalls::waitpid(child, &wait_status, 0), IsOkAndHolds(child));
   EXPECT_EQ(wait_status, 0);
-}
-
-TEST(SyscallsWrapperTest, SyslogNeverFails) {
-  syscalls::openlog("dcfs-test", LOG_PID, LOG_DAEMON);
-  syscalls::syslog(LOG_INFO, "syscalls_test: a message with a %s in it");
 }
 
 // The by-path calls for dcfs's own files (the lock file), and their errors.

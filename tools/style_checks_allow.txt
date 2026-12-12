@@ -418,7 +418,6 @@ dcfs/mounts_below.cc|UnescapeMountinfoPath|readability-math-missing-parentheses|
 dcfs/mounts_below_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/mounts_below_test.cc|TEST_F|const_local_value|1
 dcfs/proc_file.cc|ReadProcFile|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/proc_file.cc|StartTimeOfStat|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/proc_file_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/proc_status.cc|ParseProcStatus|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/proc_status_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
@@ -503,7 +502,6 @@ dcfs/syscalls.cc|setfsgid|modernize-use-integer-sign-comparison|1
 dcfs/syscalls.cc|setfsuid|modernize-use-integer-sign-comparison|1
 dcfs/syscalls.cc|setsid|const_local_value|1
 dcfs/syscalls.cc|setxattr|const_local_value|2
-dcfs/syscalls.cc|syslog|const_local_value|1
 dcfs/syscalls.cc|umount2|const_local_value|1
 dcfs/syscalls.cc|utimensat|const_local_value|1
 dcfs/syscalls.h|<file scope>|google-runtime-int|4
@@ -624,7 +622,6 @@ dcfs/testonly/trace_recorder_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/testonly/trace_recorder_test.cc|TEST_F|const_local_value|22
 dcfs/testonly/trace_recorder_test.cc|TEST_F|misc-include-cleaner|1
 dcfs/umount_helper.cc|RunUmount|cppcoreguidelines-avoid-magic-numbers|2
-dcfs/umount_helper_test.cc|ExpectWaitsForTheHolder|misc-include-cleaner|2
 dcfs/umount_helper_test.cc|ForkHolder|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/umount_helper_test.cc|ForkHolder|status_dropped|1
 dcfs/umount_helper_test.cc|LockDir|concurrency-mt-unsafe|1
@@ -751,7 +748,7 @@ dcfs/ret_check.h|RetCheckStreamable|char_pointer_string|1
 dcfs/session_loop_test.cc|RunLoop|char_pointer_string|1
 dcfs/sqlite_test.cc|TestTmpFile|char_pointer_string|1
 dcfs/status_test.cc|TEST|char_pointer_string|1
-dcfs/syscalls.h|<file scope>|char_pointer_string|6
+dcfs/syscalls.h|<file scope>|char_pointer_string|5
 dcfs/syscalls_test.cc|SetUp|char_pointer_string|1
 dcfs/testonly/backing_fixture.h|SetUp|char_pointer_string|1
 dcfs/testonly/checking_observers.cc|CheckingObservers|char_pointer_string|1
@@ -767,10 +764,7 @@ dcfs/testonly/trace_recorder.cc|TraceRecorder::Enter|char_pointer_string|1
 dcfs/testonly/trace_recorder.cc|WrittenName|char_pointer_string|1
 dcfs/testonly/trace_recorder.h|<file scope>|char_pointer_string|2
 dcfs/testonly/trace_recorder_test.cc|SetUp|char_pointer_string|1
-dcfs/umount_helper_test.cc|<file scope>|char_pointer_string|3
 dcfs/umount_helper_test.cc|LockDir|char_pointer_string|1
-dcfs/umount_helper_test.cc|__wrap_stat64|char_pointer_string|1
-dcfs/umount_helper_test.cc|__wrap_symlinkat|char_pointer_string|2
 test/qemu/guest/kernel_facts_test.cc|Describe|char_pointer_string|1
 tools/banned_symbols_fixture.cc|main|char_pointer_string|1
 tools/gated_files_main.cc|Env|char_pointer_string|1

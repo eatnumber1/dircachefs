@@ -23,7 +23,9 @@ namespace dcfs::syscalls {
 // the pid it reaped, 0 with WNOHANG when nothing changed), kill(2), dup2(2),
 // pause(2), waitid(2), sched_setaffinity(2) and _exit(2). Also socket(2) and
 // bind(2): the receiving end of the notifications a daemon sends through
-// $NOTIFY_SOCKET (sd_notify(3)), which a supervisor makes; the daemon does not.
+// $NOTIFY_SOCKET (sd_notify(3)), which a supervisor makes; and connect(2), by
+// which a daemonized dcfs reaches the syslog socket once, before its mount
+// (dcfs/syslog_sink.h).
 absl::StatusOr<pid_t> fork();
 // clone3(2), which glibc does not wrap, as fork(2) is (exit_signal SIGCHLD,
 // no flags) but at the pids `set_tid` names, the caller's own pid namespace's
@@ -51,6 +53,10 @@ absl::StatusOr<FileDescriptor> socket(int domain, int type, int protocol);
 // bind(2): `length` is the address size, as specified by its address family.
 absl::Status bind(const FileDescriptor &fd, const sockaddr &address,
                   socklen_t length);
+// connect(2): `length` is the address size, as specified by its address
+// family.
+absl::Status connect(const FileDescriptor &fd, const sockaddr &address,
+                     socklen_t length);
 // `newfd` is the number the copy gets (STDOUT_FILENO), not a descriptor held.
 absl::Status dup2(const FileDescriptor &oldfd, int newfd);
 absl::Status pause();  // returns (EINTR) once a signal handler ran

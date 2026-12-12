@@ -433,17 +433,15 @@ start_daemon() {
 	return 1
 }
 
-# restart_daemon NAME LOG: SIGTERMs the current daemon (DAEMON_PID), forces
-# an unmount if it didn't clean up $MNT itself, then start_daemon's it back
+# restart_daemon NAME LOG: SIGTERMs the current daemon (DAEMON_PID), unmounts
+# the dead mount it leaves at $MNT, then start_daemon's it back
 # up with no extra flags; reports "$NAME-unmount"/"$NAME-mount".
 restart_daemon() {
 	kill -TERM "$DAEMON_PID" 2>/dev/null || true
 	wait "$DAEMON_PID" 2>/dev/null || true
 	DAEMON_PID=""
-	if is_mounted "$MNT"; then
-		echo "$(basename "$0"): /mnt still mounted after SIGTERM; forcing umount"
-		umount "$MNT" 2>/dev/null || true
-	fi
+	# dcfs never unmounts itself: its mount, dead, is unmounted here.
+	umount "$MNT" 2>/dev/null || true
 	if is_mounted "$MNT"; then
 		fail "$1-unmount" "mountpoint still mounted after kill+umount"
 		MOUNTED=1

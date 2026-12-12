@@ -11,6 +11,8 @@
 // So the wrapper returns only once dcfs answered FUSE_INIT ("ready") or a
 // failure, with its message, is known.
 
+#include <string_view>
+
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "dcfs/fd.h"
@@ -27,6 +29,10 @@ class StartupReporter {
 
   // Nobody has been told yet.
   bool pending() const { return channel_.valid(); }
+  // Has the waiting wrapper print `warning` on its standard error, mount(8)'s,
+  // and leaves the report pending: for what the daemon's own log cannot say
+  // (its log is lost). No-op unless pending.
+  void Warn(std::string_view warning);
   // "Ready": dcfs answered FUSE_INIT. No-op unless pending.
   void Ready();
   // The start failed with `status`: its message and ExitStatusFor. No-op

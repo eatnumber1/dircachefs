@@ -100,16 +100,6 @@ inline constexpr std::string_view kDaemonLockDir = "/run/dcfs";
 std::string DaemonLockPath(std::string_view device,
                            std::string_view dir = kDaemonLockDir);
 
-// Where that daemon says which cache database it holds, for the umount helper
-// to wait on: a symbolic link to it, <dir>/<major>_<minor>.cache.
-std::string DaemonCacheLinkPath(std::string_view device,
-                                std::string_view dir = kDaemonLockDir);
-
-// Where it says which process it is: a symbolic link to "PID START",
-// <dir>/<major>_<minor>.owner (dcfs/umount_helper.h, DaemonOwner).
-std::string DaemonOwnerLinkPath(std::string_view device,
-                                std::string_view dir = kDaemonLockDir);
-
 // `mount.dcfs SOURCE MOUNTPOINT [-sfnv] [-N ns] [-o OPTIONS]`, as mount(8)
 // runs it (-V alone prints the version).
 struct HelperArgs {
@@ -201,16 +191,24 @@ absl::StatusOr<int> DaemonOutcome(const absl::Status &served,
 // that is no flag.
 absl::Status ApplyFlagOption(const std::string &name, const std::string &value);
 
-// What the daemon tells the wrapper over the startup channel: "ready" once
-// it answers FUSE_INIT, or the failure's exit status and message.
+// What the daemon tells the wrapper over the startup channel: warnings the
+// wrapper prints for it while it starts, then "ready" once it answers
+// FUSE_INIT, or the failure's exit status and message.
 struct StartupReport {
   bool ready = false;
   int exit_status = 0;
   std::string message;
+  // The warnings, in the order sent.
+  std::vector<std::string> warnings;
+  // No report after the warnings: the daemon died before reporting.
+  bool unreported = false;
 };
 std::string EncodeStartupReport(const StartupReport &report);
-// "" (the daemon died before reporting) and unintelligible bytes are
-// failures with a message saying so.
+// One warning, sent ahead of the report: "W", its length in decimal, ":",
+// the text.
+std::string EncodeStartupWarning(std::string_view warning);
+// Nothing after the warnings (the daemon died before reporting) and
+// unintelligible bytes are failures with a message saying so.
 StartupReport DecodeStartupReport(std::string_view bytes);
 
 // The mount(2) flags for remounting the dcfs mount at `mountpoint`: the

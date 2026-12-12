@@ -24,8 +24,8 @@ the mount covers the path, the path leads back into dcfs.
    once too. procfs's root (`backing::ProcDir`, refused unless it is the
    daemon's own pid namespace's) and the lock directory `/run/dcfs` are
    opened then, and the daemon reaches its callers' and its own `/proc`
-   files, its lock file and its links with `*at` calls on them (russ,
-   2026-12-11: "FDs only.").
+   files and its lock file with `*at` calls on them (russ, 2026-12-11:
+   "FDs only.").
 2. Backing filesystems are reached through one **mount fd** per device id
    (`MountFds`). It must be a real directory descriptor (`O_RDONLY |
    O_DIRECTORY`), not `O_PATH`: `open_by_handle_at` resolves its mount fd
@@ -51,8 +51,8 @@ the mount covers the path, the path leads back into dcfs.
    durable reference to a backing object.
 7. The one exemption, permanent (russ, 2026-12-11: "Let's not use
    IGNORE_MTAB, and instead permit that as the one path exemption"):
-   libfuse's mtab handling. After mount(2) and as the mount ends,
-   libfuse's `mtab_needs_update` (lib/mount_util.c) lstats `/etc/mtab`;
+   libfuse's mtab handling. After mount(2), libfuse's
+   `mtab_needs_update` (lib/mount_util.c) lstats `/etc/mtab`;
    where `/etc/mtab` and `/run/mount/utab` exist it also checks both
    with access(2), takes the realpath(3) of the mount point's parent
    (`fuse_mnt_resolve_path`, lib/mount.c) and runs

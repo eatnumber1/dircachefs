@@ -26,6 +26,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "dcfs/mounts_below.h"
 #include "dcfs/status.h"
 
@@ -426,21 +427,43 @@ std::string EncodeStartupReport(const StartupReport &report) {
   return bytes;
 }
 
+std::string EncodeStartupWarning(std::string_view warning) {
+  return absl::StrCat("W", warning.size(), ":", warning);
+}
+
 StartupReport DecodeStartupReport(std::string_view bytes) {
+  StartupReport report;
+  StartupReport unintelligible = {
+      .ready = false,
+      .exit_status = kMountExitFailure,
+      .message = "dcfs sent an unintelligible startup report"};
+  while (absl::ConsumePrefix(&bytes, "W")) {
+    size_t colon = bytes.find(':');
+    size_t length = 0;
+    if (colon == std::string_view::npos ||
+        !absl::SimpleAtoi(bytes.substr(0, colon), &length) ||
+        length > bytes.size() - colon - 1) {
+      return unintelligible;
+    }
+    report.warnings.emplace_back(bytes.substr(colon + 1, length));
+    bytes.remove_prefix(colon + 1 + length);
+  }
   if (bytes.empty()) {
-    return {.ready = false,
-            .exit_status = kMountExitFailure,
-            .message = "dcfs exited before it was ready"};
+    report.exit_status = kMountExitFailure;
+    report.message = "dcfs exited before it was ready";
+    report.unreported = true;
+    return report;
   }
-  if (bytes[0] == 'R') return {.ready = true};
+  if (bytes[0] == 'R') {
+    report.ready = true;
+    return report;
+  }
   if (bytes[0] == 'E' && bytes.size() >= 2) {
-    return {.ready = false,
-            .exit_status = static_cast<unsigned char>(bytes[1]),
-            .message = std::string(bytes.substr(2))};
+    report.exit_status = static_cast<unsigned char>(bytes[1]);
+    report.message = std::string(bytes.substr(2));
+    return report;
   }
-  return {.ready = false,
-          .exit_status = kMountExitFailure,
-          .message = "dcfs sent an unintelligible startup report"};
+  return unintelligible;
 }
 
 std::optional<MountEntry> TopmostMountEntry(std::string_view mountinfo,
@@ -471,14 +494,6 @@ std::string DaemonFilePath(std::string_view device, std::string_view dir,
 
 std::string DaemonLockPath(std::string_view device, std::string_view dir) {
   return DaemonFilePath(device, dir, ".lock");
-}
-
-std::string DaemonCacheLinkPath(std::string_view device, std::string_view dir) {
-  return DaemonFilePath(device, dir, ".cache");
-}
-
-std::string DaemonOwnerLinkPath(std::string_view device, std::string_view dir) {
-  return DaemonFilePath(device, dir, ".owner");
 }
 
 std::optional<unsigned long> RemountFlags(std::string_view mountinfo,

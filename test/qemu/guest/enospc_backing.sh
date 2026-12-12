@@ -80,6 +80,10 @@ start() {
 	fd_start "$LOG" --sync_interval_sec=3600 "$@"
 }
 
+# verdict STATUS NAME DETAIL: passes NAME if STATUS, the check's $?, is 0,
+# else fails it with DETAIL (expanded after STATUS, either way).
+verdict() { if [ "$1" -eq 0 ]; then pass "$2"; else fail "$2" "$3"; fi; }
+
 # nospace NAME OUTPUT: the failure's message is ENOSPC's.
 nospace() {
 	case "$2" in
@@ -190,11 +194,8 @@ if alive; then pass daemon-alive; else fail daemon-alive "the daemon died"; fi
 served_equals_backing full-served-equals-backing
 served_x=$("$TESTUTIL" getxattr "$MNT/d/keep" user.big 2>&1 | head -c 20)
 backing_x=$("$TESTUTIL" getxattr "$SRC/d/keep" user.big 2>&1 | head -c 20)
-if [ "$served_x" = "$backing_x" ]; then
-	pass full-xattr-as-backing
-else
-	fail full-xattr-as-backing "served $served_x, backing $backing_x"
-fi
+[ "$served_x" = "$backing_x" ]
+verdict $? full-xattr-as-backing "served $served_x, backing $backing_x"
 case " $FAILS " in
 *" rename "*)
 	if [ -e "$MNT/from/r1" ] && [ ! -e "$MNT/d/$LONG-renamed" ]; then
@@ -247,6 +248,8 @@ kill -TERM "$DAEMON_PID"
 wait "$DAEMON_PID"
 echo "enospc_backing.sh: the daemon exited with $?"
 DAEMON_PID=""
+# dcfs never unmounts itself: its mount, dead, is unmounted here.
+umount "$MNT" 2>/dev/null || true
 if start; then pass restart; else
 	fail restart "daemon did not mount within 10s"
 	exit "$FAILED"

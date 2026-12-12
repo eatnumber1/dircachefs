@@ -45,6 +45,8 @@ MAIN_DEPS = [
     ":instance_lock",
     ":status",
     ":syscalls",
+    ":syscalls_process",
+    ":backing_door",
     ":backing_syscalls",
     ":syslog_sink",
     "@absl//absl/base:log_severity",
@@ -513,9 +515,11 @@ qemu_cc_test(
       ":syscalls",
       ":backing_syscalls",
       ":syscalls_process",
+      "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:files",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
+      "@absl//absl/strings",
       "@googletest//:gtest_main",
     ],
 )
@@ -713,12 +717,11 @@ cc_library(
 # A procfs file's whole text (mountinfo, a task's status).
 cc_library(
     name = "proc_file",
-    # //test/qemu: kernel_facts_test pins the start time a zombie keeps.
+    # //test/qemu: guest tests read the mount table.
     visibility = ["//test/qemu:__pkg__"],
     hdrs = ["proc_file.h"],
     srcs = ["proc_file.cc"],
     deps = [
-      ":status",
       ":syscalls",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
@@ -1061,7 +1064,7 @@ cc_library(
 
 # Step 26.46: the instance lock of a cache database, the one definition of what
 # a new instance needs from the one before it (the daemon and fsck.dcfs take
-# it, the umount helper waits for it).
+# it).
 cc_library(
     name = "instance_lock",
     # //test/qemu: crashed_daemon_test asks whether a new instance could start,
@@ -1070,15 +1073,11 @@ cc_library(
     srcs = ["instance_lock.cc"],
     hdrs = ["instance_lock.h"],
     deps = [
-        ":proc_file",
         ":status",
         ":syscalls",
         ":syscalls_flock",
         "@absl//absl/status",
-        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -1098,8 +1097,8 @@ qemu_cc_test(
     ],
 )
 
-# Step 15.6b: umount.fuse.dcfs, and the lock file and links the daemon makes for
-# it to find what to wait on.
+# Step 15.6b: umount.fuse.dcfs, and the lock file the daemon puts at its mount's
+# device number's name for it to wait on.
 cc_library(
     name = "umount_helper",
     srcs = ["umount_helper.cc"],
@@ -1107,7 +1106,6 @@ cc_library(
     deps = [
       ":backing_syscalls",
       ":escape",
-      ":instance_lock",
       ":mount_dcfs",
       ":proc_file",
       ":status",
@@ -1116,6 +1114,8 @@ cc_library(
       ":syscalls_process",
       "@absl//absl/cleanup",
       "@absl//absl/log",
+      "@absl//absl/random",
+      "@absl//absl/random:distributions",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
@@ -1156,9 +1156,14 @@ cc_library(
     hdrs = ["syslog_sink.h"],
     deps = [
       ":syscalls",
+      ":syscalls_process",
       "@absl//absl/base:log_severity",
       "@absl//absl/log:log_entry",
       "@absl//absl/log:log_sink",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
     ],
 )
 
@@ -1183,9 +1188,23 @@ qemu_cc_test(
     name = "syslog_sink_test",
     size = "small",
     srcs = ["syslog_sink_test.cc"],
+    # Fails socket(2) on demand.
+    linkopts = ["-Wl,--wrap=socket"],
     deps = [
+      ":backing_syscalls",
+      ":status",
+      ":syscalls",
+      ":syscalls_process",
       ":syslog_sink",
+      "//dcfs/testonly:assert_ok_and_assign",
+      "//dcfs/testonly:files",
       "@absl//absl/base:log_severity",
+      "@absl//absl/log",
+      "@absl//absl/log:log_sink_registry",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/strings",
       "@googletest//:gtest_main",
     ],
 )
@@ -1231,10 +1250,10 @@ qemu_cc_test(
     size = "small",
     srcs = ["umount_helper_test.cc"],
     linkopts = [
-      # Closes the instance lock's descriptor and fails procfs's stat at will.
-      "-Wl,--wrap=stat64",
-      # Records whether a cache link is in place when an owner link is made.
-      "-Wl,--wrap=symlinkat",
+      # Fail on demand: backing::Renameat2 by its mangled name (the lock
+      # file given its device's name).
+      "-Wl,--wrap=_ZN4dcfs7backing9Renameat2ENS_5DirFdENSt3__117basic_" +
+      "string_viewIcNS2_11char_traitsIcEEEES1_S6_j",
       # Fail on demand: the lock's flock, and backing::Fstatat and
       # backing::Fstat by their mangled names (the daemon's looks at its lock
       # file's name and at its descriptor).
@@ -1253,6 +1272,7 @@ qemu_cc_test(
       ":syscalls_process",
       ":umount_helper",
       "//dcfs/testonly:assert_ok_and_assign",
+      "//dcfs/testonly:files",
       "@absl//absl/base:log_severity",
       "@absl//absl/base:nullability",
       "@absl//absl/log",
@@ -1367,6 +1387,7 @@ qemu_cc_test(
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
+      "@absl//absl/strings",
       "@googletest//:gtest_main",
     ],
 )

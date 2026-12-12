@@ -18,6 +18,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "dcfs/status.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -371,6 +372,34 @@ TEST(StartupReportTest, GarbageIsAFailureNotAReady) {
   EXPECT_EQ(report.exit_status, 32);
 }
 
+// Warnings the daemon sent while starting come before its report, each whole
+// (a newline or a NUL in one is kept), in the order sent; a report that ends
+// after them is a daemon that died before reporting.
+TEST(StartupReportTest, WarningsComeBeforeTheReport) {
+  std::string odd = "a\nb";
+  odd.push_back('\0');
+  odd += "c";
+  std::string bytes = absl::StrCat(
+      EncodeStartupWarning("the daemon's log is lost"),
+      EncodeStartupWarning(odd), EncodeStartupReport({.ready = true}));
+  StartupReport report = DecodeStartupReport(bytes);
+  EXPECT_TRUE(report.ready);
+  EXPECT_THAT(report.warnings, ElementsAre("the daemon's log is lost", odd));
+  StartupReport died =
+      DecodeStartupReport(EncodeStartupWarning("the daemon's log is lost"));
+  EXPECT_FALSE(died.ready);
+  EXPECT_TRUE(died.unreported);
+  EXPECT_THAT(died.message, HasSubstr("before it was ready"));
+  EXPECT_THAT(died.warnings, ElementsAre("the daemon's log is lost"));
+  // A warning cut short is unintelligible, not a warning; so is one with no
+  // length, or a length that is no number.
+  for (std::string_view garbled : {"W9:short", "Wshort", "Wx:short"}) {
+    StartupReport cut = DecodeStartupReport(garbled);
+    EXPECT_FALSE(cut.ready) << garbled;
+    EXPECT_THAT(cut.message, HasSubstr("unintelligible")) << garbled;
+  }
+}
+
 // --- remount ---------------------------------------------------------------
 
 constexpr char kMountinfo[] =
@@ -556,16 +585,6 @@ TEST(MountDeviceOfFuseDcfsTest, TheDeviceOfTheTopmostDcfsMountAtThePath) {
 TEST(DaemonLockPathTest, OneFilePerFuseDevice) {
   EXPECT_EQ(DaemonLockPath("0:35"), "/run/dcfs/0_35.lock");
   EXPECT_EQ(DaemonLockPath("0:35", "/tmp/x"), "/tmp/x/0_35.lock");
-}
-
-TEST(DaemonCacheLinkPathTest, OneLinkPerFuseDevice) {
-  EXPECT_EQ(DaemonCacheLinkPath("0:35"), "/run/dcfs/0_35.cache");
-  EXPECT_EQ(DaemonCacheLinkPath("0:35", "/tmp/x"), "/tmp/x/0_35.cache");
-}
-
-TEST(DaemonOwnerLinkPathTest, OneLinkPerFuseDevice) {
-  EXPECT_EQ(DaemonOwnerLinkPath("0:35"), "/run/dcfs/0_35.owner");
-  EXPECT_EQ(DaemonOwnerLinkPath("0:35", "/tmp/x"), "/tmp/x/0_35.owner");
 }
 
 }  // namespace

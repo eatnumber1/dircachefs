@@ -69,6 +69,10 @@ trap cleanup EXIT
 echo "fault_freeze.sh: kernel $(uname -r)"
 require_commands umount sync find stat diff sort md5sum head cat dd tr grep touch mv cut rm mkdir ls sleep kill
 
+# verdict STATUS NAME DETAIL: passes NAME if STATUS, the check's $?, is 0,
+# else fails it with DETAIL (expanded after STATUS, either way).
+verdict() { if [ "$1" -eq 0 ]; then pass "$2"; else fail "$2" "$3"; fi; }
+
 # start [flags]: a new run of dcfs.
 start() {
 	RUN=$((RUN + 1))
@@ -210,11 +214,8 @@ expect_answered stat-cached-name stat "$MNT/d1/a"
 expect_answered readdir-filled-directory ls "$MNT/d1"
 expect_answered lookup-absent-in-filled-directory stat "$MNT/d1/nope"
 expect_answered read-file-through-passthrough sh -c "md5sum <$MNT/d1/big >/tmp/read.sum"
-if [ "$(cat /tmp/read.sum 2>/dev/null)" = "$big_sum" ]; then
-	pass read-file-content
-else
-	fail read-file-content "the contents read while frozen differ"
-fi
+[ "$(cat /tmp/read.sum 2>/dev/null)" = "$big_sum" ]
+verdict $? read-file-content "the contents read while frozen differ"
 expect_answered open-for-read head -c 1 "$MNT/d1/b"
 expect_answered open-for-write sh -c "exec 3>>$MNT/d1/a; sleep 0.2"
 # A write through passthrough goes from the client to the backing file in the
@@ -372,6 +373,8 @@ else
 fi
 wait "$DAEMON_PID" 2>/dev/null
 DAEMON_PID=""
+# dcfs never unmounts itself: its mount, dead, is unmounted here.
+umount "$MNT" 2>/dev/null || true
 MOUNTED=0
 fd_thaw back
 if start; then pass term-restart; else
@@ -415,6 +418,8 @@ else
 fi
 wait "$DAEMON_PID" 2>/dev/null
 DAEMON_PID=""
+# dcfs never unmounts itself: its mount, dead, is unmounted here.
+umount "$MNT" 2>/dev/null || true
 MOUNTED=0
 # The shutdown is clean, or says why it is not: a writable open of the created
 # file still outstanding when the loop ended (its RELEASE and the signal race,

@@ -110,16 +110,18 @@ start() {
 
 # stop NAME: SIGTERM (a clean shutdown: FinishRun's sync point), then the wait
 # for the daemon to exit (`wait`, an event: a daemon that does not exit hangs
-# the test, and its timeout says so) and the mount to go.
+# the test, and its timeout says so), then the unmount of its dead mount.
 stop() {
 	kill -TERM "$DAEMON_PID" 2>/dev/null || true
 	wait "$DAEMON_PID" 2>/dev/null
 	echo "fault_shutdown.sh: $1: the daemon exited with $?"
 	DAEMON_PID=""
-	if is_mounted "$MNT"; then
-		fail "$1-unmounted" "$MNT is still mounted after the daemon exited"
-		umount -l "$MNT" 2>/dev/null || true
+	# dcfs never unmounts itself (russ, 2026-12-11: "Yes, on a signal just
+	# leave a dead mount."): its mount is there, dead, and unmounted here.
+	if ! is_mounted "$MNT" || ls "$MNT" >/dev/null 2>&1; then
+		fail "$1-left-a-dead-mount" "$MNT is not a dead mount after the daemon exited"
 	fi
+	umount -l "$MNT" 2>/dev/null || true
 	MOUNTED=0
 }
 
