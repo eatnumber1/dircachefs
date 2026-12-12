@@ -1279,15 +1279,16 @@ fi
 # the sampler or the init changes it rides on are broken, so it cannot pass:
 # the memory allowances (`mem=` in test/qemu/*.bzl) are only as good as that
 # line. A guest whose RAM is too small for its own initramfs dies in the
-# kernel, before init, with one of these lines.
+# kernel, before init, with one of these lines; one that oopsed first did not
+# die of its RAM, and is shown its oops with no word about memory.
 # (A truncated unpack can still leave an init that runs, so that line fails a
 # run whatever else the log holds.)
 BOOT_DIED="Initramfs unpacking failed|Unable to mount root fs|Kernel panic"
 if grep -q "Initramfs unpacking failed" "$LOG" || ! grep -q "^MEM total=" "$LOG"; then
 	if grep -q -E "$BOOT_DIED" "$LOG"; then
 		echo "run-qemu.sh: ERROR: the guest died while booting; the lines:" >&2
-		grep -E "$BOOT_DIED" "$LOG" | head -n 5 >&2
-		echo "run-qemu.sh: -m $MEM MiB is probably too little for the initramfs (the unpacked" \
+		grep -a -E "$BOOT_DIED|(^|[] ])(BUG:|Oops[: ])" "$LOG" | head -n 5 >&2
+		{ grep -q "Initramfs unpacking failed" "$LOG" || ! grep -q -a -E '(^|[] ])(BUG:|Oops[: ])' "$LOG"; } && echo "run-qemu.sh: -m $MEM MiB is probably too little for the initramfs (the unpacked" \
 			"archive lives in RAM); raise this test's mem= (test/qemu/README.md)" >&2
 	else
 		echo "run-qemu.sh: no MEM line in the serial log (guest/init's memory sampler)" >&2

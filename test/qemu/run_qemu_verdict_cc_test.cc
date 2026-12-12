@@ -663,5 +663,41 @@ TEST_F(RunQemuVerdictTest, TheGuestLimitIsTheOuterLimitLessItsMargin) {
   }
 }
 
+// A guest whose kernel oopsed while booting never prints its MEM line, and
+// its panic is not the too-small-RAM one: the oops is what is reported
+// (xfstests_18_test_btrfs, 2026-12-11: "Oops: int3" at 2.6 s under TCG).
+TEST_F(RunQemuVerdictTest, AnOopsWhileBootingIsNotBlamedOnMemory) {
+  Outcome outcome = UnitRun(
+      "[    2.6] Oops: int3: 0000 [#2] SMP NOPTI\n"
+      "[    2.6] Kernel panic - not syncing: Fatal exception in interrupt\n");
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+  EXPECT_THAT(outcome.output,
+              testing::HasSubstr("died while booting; the lines:\n[    2.6] "
+                                 "Oops: int3"))
+      << outcome.output;
+  EXPECT_THAT(outcome.output, testing::Not(testing::HasSubstr("too little")))
+      << outcome.output;
+}
+
+// A guest that died booting with no oops is still told about its memory.
+TEST_F(RunQemuVerdictTest, APanicWhileBootingWithNoOopsNamesTheMemory) {
+  Outcome outcome = UnitRun(
+      "[    1.0] Kernel panic - not syncing: VFS: Unable to mount root fs\n");
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+  EXPECT_THAT(outcome.output, testing::HasSubstr("too little"))
+      << outcome.output;
+}
+
+// An initramfs that did not unpack is the guest's memory whatever oopsed
+// afterwards: a truncated unpack can leave an init that runs.
+TEST_F(RunQemuVerdictTest, AFailedUnpackNamesTheMemoryDespiteALaterOops) {
+  Outcome outcome = UnitRun(
+      absl::StrCat("[    1.0] Initramfs unpacking failed: write error\n",
+                   kMemLine, "[    9.0] Oops: 0000 [#1] SMP NOPTI\n"));
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+  EXPECT_THAT(outcome.output, testing::HasSubstr("too little"))
+      << outcome.output;
+}
+
 }  // namespace
 }  // namespace dcfs
