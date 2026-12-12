@@ -160,8 +160,9 @@ int End(const std::string &state, double start, double end,
 int Verdict(const std::string &state, std::string text) {
   const std::vector<std::string> notes = Lines(state + ".notes");
   std::string_view body = text;
-  if (absl::StartsWith(body, "FAIL") && !notes[0].empty() &&
-      absl::ConsumeSuffix(&body, ")")) {
+  const bool not_passed = absl::StartsWith(body, "FAIL") ||
+                          absl::StartsWith(body, "HANG-SUSPECTED");
+  if (not_passed && !notes[0].empty() && absl::ConsumeSuffix(&body, ")")) {
     text = absl::StrCat(body, "; ", notes[0], ", ", notes[1], ")");
   }
   std::printf("%s%s\n", text.c_str(), notes[2].c_str());
@@ -246,10 +247,10 @@ int Taskset(const std::string &sysfs, const std::string &log) {
 // the shell assignments LOAD_NOTE and LOAD_TAG for how much of the wall (START
 // to END, seconds) the pressure was since --begin, the notes in STATE.notes
 // and, for a run the host's CPU starved, a message on standard error and in
-// LOG. --verdict STATE TEXT: TEXT with the notes in a FAIL's parentheses and
-// the tag at its end. --taskset SYSFS LOG: the `taskset -c LIST` prefix that
-// pins QEMU to non-SMT cores, if DCFS_PIN_NON_SMT=1 asks for it, and its line
-// in LOG.
+// LOG. --verdict STATE TEXT: TEXT with the notes in a FAIL's or a
+// HANG-SUSPECTED's parentheses and the tag at its end. --taskset SYSFS LOG: the
+// `taskset -c LIST` prefix that pins QEMU to non-SMT cores, if
+// DCFS_PIN_NON_SMT=1 asks for it, and its line in LOG.
 int main(int argc, char **argv) {
   const std::string mode = argc > 1 ? argv[1] : "";
   if (mode == "--begin" && argc == 3) {

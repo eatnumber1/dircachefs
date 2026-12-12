@@ -80,9 +80,10 @@ File: docs/rules/style/test-tiers.md
 
 **Tiers**: Bazel `size`. `small` (about a minute in all,
 `--config=fast`), `medium` (`--config=presubmit`), `large`/`enormous`
-(CI). Every test declares `size` and `timeout` (the QEMU macros refuse a
-missing one); pick the tier from the measured duration. The soak test is
-`manual`.
+(CI). Every test declares `size` and `timeout`; a guest test declares
+`size` only (the QEMU macros refuse a missing size, and a timeout: every
+guest test has the one limit, `eternal`); pick the tier from the measured
+duration. The soak test is `manual`.
 
 ### Tests may crash on what is not under test (`rule-tests-may-crash`)
 

@@ -42,6 +42,7 @@ load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
 load(
     "//test/qemu:refusals.bzl",
+    "ONE_LIMIT",
     "cpus_refusal",
     "device_refusal",
     "needs_refusal",
@@ -112,7 +113,7 @@ def qemu_cc_test(
             convention (sd<letter> names a SCSI disk).
         size: required sh_test size, the test's tier (small, medium,
             large, enormous; see test/qemu/README.md "Test tiers").
-        timeout: required sh_test timeout.
+        timeout: refused: every guest test has the one limit, ONE_LIMIT.
         tags: extra tags, in addition to the ones this macro always sets.
         mem: guest RAM in MiB for the plain build (default UNIT_MEM), also the
             basis of the Bazel resource tag.
@@ -367,5 +368,5 @@ def qemu_cc_test(
         ] + smp_tags + tags,
         env = dict(env, DCFS_PRESSURE_PROBE = "$(rootpath //test/qemu:pressure_probe)"),
         size = size,
-        timeout = timeout,
+        timeout = ONE_LIMIT,
     )

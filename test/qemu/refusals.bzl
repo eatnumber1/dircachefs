@@ -19,7 +19,12 @@ def mem_refusal(mem, asan_mem):
         return "asan_mem (%d) is smaller than mem (%d)" % (asan_mem, mem)
     return None
 
-_TIER = "size and timeout are required (the test tier; see test/qemu/README.md)"
+_TIER = "size is required (the test tier; see test/qemu/README.md)"
+
+# russ, 2026-12-11: "One generous limit". A limit guards against a hang and
+# tests no correctness, so every guest test has this one; a `timeout` a call
+# still passes is not used.
+ONE_LIMIT = "eternal"
 
 def qemu_test_refusal(
         name,
@@ -35,7 +40,7 @@ def qemu_test_refusal(
         disks):
     """Why qemu_test(name, ...) refuses this call, or None."""
     prefix = "qemu_test(%s): " % name
-    if size == None or timeout == None:
+    if size == None:
         return prefix + _TIER
     if kernel_failure not in (None, "expected"):
         return prefix + "kernel_failure must be None or \"expected\""
@@ -77,8 +82,8 @@ def qemu_test_matrix_refusal(name, disks, size, other_size, timeout):
             "disks must have at least one entry " +
             "(the backing source disk, vdb, whose fstype is varied)"
         )
-    if size == None or other_size == None or timeout == None:
-        return prefix + "size, other_size and timeout are required"
+    if size == None or other_size == None:
+        return prefix + "size and other_size are required"
     return None
 
 def cpus_refusal(macro, name, cpus):
@@ -125,7 +130,7 @@ def needs_refusal(macro, name, needs, cpus):
 
 def qemu_cc_test_refusal(name, size, timeout):
     """Why qemu_cc_test(name, ...) refuses this call, or None."""
-    if size == None or timeout == None:
+    if size == None:
         return "qemu_cc_test(%s): %s" % (name, _TIER)
     return None
 

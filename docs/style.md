@@ -2235,9 +2235,10 @@ necessary, but if you think one is necessary, come to me."
   only for a genuine per-filesystem difference.
 - **Tiers**: Bazel `size`. `small` (about a minute in all,
   `--config=fast`), `medium` (`--config=presubmit`), `large`/`enormous`
-  (CI). Every test declares `size` and `timeout` (the QEMU macros refuse a
-  missing one); pick the tier from the measured duration. The soak test is
-  `manual`.
+  (CI). Every test declares `size` and `timeout`; a guest test declares
+  `size` only (the QEMU macros refuse a missing size, and a timeout: every
+  guest test has the one limit, `eternal`); pick the tier from the measured
+  duration. The soak test is `manual`.
 - **Shard with Bazel's `shard_count`** (russ, 2026-10-18, step 5.12). Prefer
   `shard_count` for googletest tests (Bazel sets `TEST_TOTAL_SHARDS` and
   `TEST_SHARD_INDEX`; googletest splits its cases). A guest test's QEMU

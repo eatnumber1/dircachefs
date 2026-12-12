@@ -56,8 +56,7 @@
 #       and what dcfs itself caused (dcfs_reads, ...). CPU time and its budget
 #       are context on every run, never a verdict
 #       (docs/rules/style/load-agnostic-tests.md and
-#       docs/rules/style/deciding-measures.md). The CPU budget still
-#       feeds cost_wall_allowance, the hang guard. I/O budgets are held by
+#       docs/rules/style/deciding-measures.md). I/O budgets are held by
 #       strace_budget_compare only in a plain build on KVM with the quiet
 #       kernel; sanitizer, coverage, TCG and noisy-kernel runs report why they
 #       are not held. The load-starved mark is diagnostic only; it changes
@@ -79,6 +78,8 @@
 #       the time limit killed before its marker says "timed out after N s
 #       (watchdog), boot 1 of 2" in its verdict and, in the driver's line for
 #       the scenario, as the reason.
+#       A guest its time limit killed before it printed a test's failure
+#       has the verdict HANG-SUSPECTED, not FAIL (and still exit status 1).
 #
 #   Affinity (step 26.17): DCFS_PIN_NON_SMT=1 pins QEMU to non-SMT cores (one
 #       logical CPU per physical core from sysfs thread_siblings_list) to
@@ -318,8 +319,10 @@ if [ "$BOOTS" -gt 1 ]; then
 		echo "run-qemu.sh: boot $boots_k of $BOOTS"
 		if ! "$0" --keep-disks "$boots_dir" --log-name "boot$boots_k.log" \
 			--cmdline "dcfs_boot=$boots_k dcfs_boots=$BOOTS" "$@"; then
-			echo "run-qemu.sh: boot $boots_k of $BOOTS: FAIL"
-			echo "== RESULT: FAIL (boot $boots_k of $BOOTS) =="
+			boots_verdict=FAIL
+			[ ! -e "$boots_dir/hang-suspected" ] || boots_verdict=HANG-SUSPECTED
+			echo "run-qemu.sh: boot $boots_k of $BOOTS: $boots_verdict"
+			echo "== RESULT: $boots_verdict (boot $boots_k of $BOOTS) =="
 			exit 1
 		fi
 		boots_k=$((boots_k + 1))
@@ -330,6 +333,7 @@ fi
 if [ -n "$CUT_SCENARIOS" ]; then
 	cut_dir="${TEST_TMPDIR:-$(mktemp -d)}/cut-disks"
 	cut_rc=0
+	cut_verdict=HANG-SUSPECTED
 	# The 2n boots share Bazel's time limit: each gets 1/(2n) of what each
 	# child would take alone (TEST_TIMEOUT less 60 s; the children work that out
 	# from TEST_TIMEOUT again, so the share is turned back into one).
@@ -358,23 +362,30 @@ if [ -n "$CUT_SCENARIOS" ]; then
 			if "$0" --keep-disks "$cut_dir" --log-name "boot2-$cut_s.log" \
 				--cmdline "dcfs_cut=kill dcfs_scenario=$cut_s dcfs_boot=2" "$@"; then
 				echo "run-qemu.sh: power cut '$cut_s': PASS"
+			elif [ -e "$cut_dir/hang-suspected" ]; then
+				echo "run-qemu.sh: power cut '$cut_s': HANG-SUSPECTED (the checks after the cut)"
+				cut_rc=1
 			else
 				echo "run-qemu.sh: power cut '$cut_s': FAIL (the checks after the cut)"
 				cut_rc=1
+				cut_verdict=FAIL
 			fi
 		else
 			if [ -f "$cut_dir/watchdog" ]; then
-				echo "run-qemu.sh: power cut '$cut_s': FAIL ($(cat "$cut_dir/watchdog"))"
+				echo "run-qemu.sh: power cut '$cut_s': HANG-SUSPECTED ($(cat "$cut_dir/watchdog"))"
 			else
 				echo "run-qemu.sh: power cut '$cut_s': FAIL (boot 1 never reached the cut)"
+				cut_verdict=FAIL
 			fi
 			cut_rc=1
 		fi
 	done
+	# FAIL if any scenario failed; HANG-SUSPECTED if limits were all that
+	# stopped the ones that did not pass.
 	if [ "$cut_rc" -eq 0 ]; then
 		echo "== RESULT: PASS =="
 	else
-		echo "== RESULT: FAIL =="
+		echo "== RESULT: $cut_verdict =="
 	fi
 	exit "$cut_rc"
 fi
@@ -849,61 +860,20 @@ else
 	LEGACY_TIMERS=on
 fi
 
-# Default QEMU timeouts, from measurements (step 5.1; Bazel's own test
-# timeout, which these sit under, is the outer limit). Slowest of each kind,
-# KVM / TCG, in seconds:
-#   unit tests: 3.8 / 14 (backing_test)           -> 60 / 300
-#   e2e:        215 / 257 (nfs_test; pjdfstest 611 / 3502 on a host at load
-#               15-25 shared with other Bazel runs, qemu's own CPU time 2660)
-#                                                 -> 1800 / 7200
-# Both are 3-20x the measurement: the machines these run on are shared.
-# Bazel's TEST_TIMEOUT (seconds, from the target's `timeout`) is the real
-# limit, though, and a fixed default under it killed destroy_test on a loaded
-# host (1800 s of a 3600 s eternal): the guest gets TEST_TIMEOUT less 60 s
-# for the teardown and the log collection (half of it, if that is under
-# 60 s), and the default above only when Bazel did not set it (a manual
-# run). An explicit TIMEOUT beats both.
-if [ "$ACCEL" = kvm ]; then
-	UNIT_TIMEOUT=60
-	E2E_TIMEOUT=1800
-else
-	UNIT_TIMEOUT=300
-	E2E_TIMEOUT=7200
-fi
+# The guest's time limit (russ, 2026-12-11: "One generous limit"). It
+# guards against a hang and tests no correctness, so it is the same for every
+# test and every accelerator: Bazel's TEST_TIMEOUT (seconds, from the target's
+# `timeout`, which the macros set to "eternal", 3600) less 60 s for the
+# teardown and the log collection (half of it, if that is under 60 s); the
+# same 3540 s when Bazel did not set it (a manual run). An explicit TIMEOUT
+# beats both (the harness's own tests).
+TIMEOUT_SECS=3540
 case "${TEST_TIMEOUT:-}" in
 '' | *[!0-9]*) ;;
-*)
-	E2E_TIMEOUT=$((TEST_TIMEOUT > 120 ? TEST_TIMEOUT - 60 : TEST_TIMEOUT / 2))
-	# A unit test whose target asks for more than "short" gets it too
-	# (step 26.2: dir_cache_fs_test, with the invariant checker and its
-	# death tests, outgrew 60 s on a loaded host); never less than the
-	# default, so a "short" one keeps its 60 s.
-	if [ "$E2E_TIMEOUT" -gt "$UNIT_TIMEOUT" ]; then
-		UNIT_TIMEOUT=$E2E_TIMEOUT
-	fi
-	;;
+*) TIMEOUT_SECS=$((TEST_TIMEOUT > 120 ? TEST_TIMEOUT - 60 : TEST_TIMEOUT / 2)) ;;
 esac
-if [ "$UNIT" -eq 1 ]; then
-	TIMEOUT_SECS="${TIMEOUT:-$UNIT_TIMEOUT}"
-else
-	TIMEOUT_SECS="${TIMEOUT:-$E2E_TIMEOUT}"
-fi
+TIMEOUT_SECS="${TIMEOUT:-$TIMEOUT_SECS}"
 echo "run-qemu.sh: guest timeout $TIMEOUT_SECS s (TEST_TIMEOUT ${TEST_TIMEOUT:-unset}, TIMEOUT ${TIMEOUT:-unset})"
-
-# Step 26.17: wall time is the hang guard, and must be long enough for the work
-# the budgets of this target allow (guest/strace_lib.sh, cost_wall_allowance),
-# or a test whose budgets were raised would time out for being allowed what it
-# was allowed. Refused before the guest boots; a target with no budgets has no
-# floor.
-if [ -n "$CPU_BUDGETS$IO_BUDGETS" ] && [ -n "${TEST_TARGET:-}" ]; then
-	. "$BUDGET_LIB"
-	WALL_NEEDED=$(cost_wall_allowance "${CPU_BUDGETS:-/dev/null}" "${IO_BUDGETS:-/dev/null}" "$TEST_TARGET")
-	if [ "$WALL_NEEDED" -gt "$TIMEOUT_SECS" ]; then
-		echo "run-qemu.sh: ERROR: the guest's wall allowance, $TIMEOUT_SECS s, is shorter than the $WALL_NEEDED s that $TEST_TARGET's budgets need ($COST_WALL_FACTOR x (the CPU budget and its tolerance + each read and write at $COST_IO_LATENCY_MS ms + each flush at $COST_FLUSH_LATENCY_MS ms)); the guest gets Bazel's timeout less 60 s: raise the target's timeout (short 60 s, moderate 300 s, long 900 s, eternal 3600 s)" >&2
-		echo "== RESULT: FAIL (timeout shorter than the budgets need) =="
-		exit 1
-	fi
-fi
 
 # Defaults, the smallest class's allowance (step 6.2: measured peak
 # MemTotal-MemAvailable of 35 MiB for the unit tests and 102 MiB for the
@@ -999,6 +969,23 @@ OOM_RE='^MEM-OOM:|System is deadlocked on memory|Out of memory and no killable'
 # result TEXT: the verdict line, with the host's pressure (--verdict says how).
 result() {
 	echo "== RESULT: $("$PRESSURE_PROBE" --verdict "$WORKDIR/pressure" "$1") =="
+}
+# failed: the verdict of a run that did not pass, and the exit. A guest its
+# time limit killed before it printed a test's failure (a check's line of
+# guest/lib.sh, gtest's, or the exit line) is HANG-SUSPECTED and not FAIL:
+# the limit guards against a hang and tests no correctness. The driver of
+# several boots reads the file in the kept disks' directory.
+TEST_FAILURE_RE='^(DCFS-TEST-EXIT=|TEST-FAILED|TEST .* FAIL|\[  FAILED  \])'
+failed() {
+	if [ -e "$WORKDIR/timed-out" ] &&
+		! grep -q -a -E "$TEST_FAILURE_RE" "$LOG"; then
+		echo "run-qemu.sh: the guest's time limit, $TIMEOUT_SECS s, killed it" >&2
+		[ -z "$KEEP_DISKS" ] || : >"$KEEP_DISKS/hang-suspected"
+		result "HANG-SUSPECTED (guest limit $TIMEOUT_SECS s; see $LOG)"
+	else
+		result "FAIL (see $LOG)"
+	fi
+	exit 1
 }
 # load_report: sets LOAD_NOTE (for the time line) and LOAD_TAG (for the verdict).
 load_report() {
@@ -1119,7 +1106,9 @@ if [ -n "$KILL_ON" ]; then
 		fi
 		if [ -e "$WORKDIR/timed-out" ]; then
 			echo "run-qemu.sh: the time limit ($TIMEOUT_SECS s) fired before the cut was read" >&2
-			result "FAIL (timeout; see $LOG)"
+			WATCHDOG_NOTE="guest limit $TIMEOUT_SECS s, before the cut was read"
+			[ -z "$KEEP_DISKS" ] || echo "$WATCHDOG_NOTE" >"$KEEP_DISKS/watchdog"
+			result "HANG-SUSPECTED ($WATCHDOG_NOTE; see $LOG)"
 			exit 1
 		fi
 		if [ "$cut_ok" -ne 1 ]; then
@@ -1137,21 +1126,27 @@ if [ -n "$KILL_ON" ]; then
 		result "PASS (killed at the cut)"
 		exit 0
 	fi
-	if [ -e "$WORKDIR/timed-out" ]; then
+	if [ -e "$WORKDIR/timed-out" ] && ! grep -q -a -E "$TEST_FAILURE_RE" "$LOG"; then
 		# F317: the watchdog killed the boot before the marker; the verdict
 		# says so, with the boot (of the power cut's two) it was.
 		WATCHDOG_NOTE="timed out after $TIMEOUT_SECS s (watchdog), boot 1 of 2"
 		echo "run-qemu.sh: the guest was killed by the time limit" \
 			"before printing '$KILL_ON'" >&2
 		[ -z "$KEEP_DISKS" ] || echo "$WATCHDOG_NOTE" >"$KEEP_DISKS/watchdog"
-		result "FAIL ($WATCHDOG_NOTE; see $LOG)"
+		result "HANG-SUSPECTED ($WATCHDOG_NOTE; see $LOG)"
 		exit 1
 	fi
-	echo "run-qemu.sh: the guest ended without printing '$KILL_ON'" >&2
+	echo "run-qemu.sh: the guest never printed '$KILL_ON'" >&2
 	result "FAIL (see $LOG)"
 	exit 1
 fi
-qemu_cmd 2>&1 | tee -a "$LOG" || true
+rm -f "$WORKDIR/timed-out"
+{
+	# 124 is GNU `timeout`'s own status for a command it killed at the
+	# limit; 143 (SIGTERM) is what a `timeout` that execs the command
+	# leaves (busybox's), and what a --config=remote run of this showed.
+	qemu_cmd 2>&1 || case $? in 124 | 143) : >"$WORKDIR/timed-out" ;; esac
+} | tee -a "$LOG" || true
 end=$(date +%s.%N)
 times >"$WORKDIR/times-end"
 echo "run-qemu.sh: qemu end $end" >>"$LOG"
@@ -1297,8 +1292,7 @@ if grep -q "Initramfs unpacking failed" "$LOG" || ! grep -q "^MEM total=" "$LOG"
 	else
 		echo "run-qemu.sh: no MEM line in the serial log (guest/init's memory sampler)" >&2
 	fi
-	result "FAIL (see $LOG)"
-	exit 1
+	failed
 fi
 # The guest's headroom, from that line: a lot of tests would pass or fail the
 # same with 10% more or less memory, but one that gets within 10% of MemTotal
@@ -1398,15 +1392,13 @@ if [ "$UNIT" -eq 1 ]; then
 		result "PASS ($(awk "BEGIN{printf \"%.3f\", $end-$start}")s)"
 		exit 0
 	else
-		result "FAIL (see $LOG)"
-		exit 1
+		failed
 	fi
 else
 	if grep -q "^ALL-TESTS-PASSED" "$LOG" && ! grep -q "^TEST-FAILED" "$LOG"; then
 		result "PASS"
 		exit 0
 	else
-		result "FAIL (see $LOG)"
-		exit 1
+		failed
 	fi
 fi

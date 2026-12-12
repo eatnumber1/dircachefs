@@ -17,6 +17,7 @@ load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
 load(
     "//test/qemu:refusals.bzl",
+    "ONE_LIMIT",
     "cpus_refusal",
     "device_refusal",
     "initramfs_refusal",
@@ -267,11 +268,7 @@ def qemu_test(
         size: required sh_test size, the test's tier: "small" (run
             constantly), "medium" (presubmit), "large"/"enormous" (CI).
             See README.md's "Test tiers".
-        timeout: required sh_test timeout; explicit because the size's
-            default is not tuned to a guest.
-        timeout: sh_test timeout, e.g. "eternal" (3600s) to pair with
-            size = "enormous"; defaults to "long" (900s), unchanged from
-            before this parameter existed.
+        timeout: refused: every guest test has the one limit, ONE_LIMIT.
     """
     refusal = qemu_test_refusal(name, size, timeout, kernel_failure, systemd_image, rootfs, boots, power_cut, ram_disks, mem, disks)
     if refusal:
@@ -395,7 +392,7 @@ def qemu_test(
         ] + resource_tags + tags + concurrency_tags,
         env = {"DCFS_PRESSURE_PROBE": "$(rootpath //test/qemu:pressure_probe)"},
         size = size,
-        timeout = timeout,
+        timeout = ONE_LIMIT,
         target_compatible_with = target_compatible_with,
     )
 
@@ -452,7 +449,7 @@ def qemu_test_matrix(
             "<name>" aliases.
         other_size: required; the tier of the remaining variants (xfs,
             btrfs), normally one tier up from `size`.
-        timeout: required; same as qemu_test.
+        timeout: refused, as qemu_test's.
         rootfs: same as qemu_test.
         mem: same as qemu_test.
         asan_mem: same as qemu_test.
@@ -489,7 +486,6 @@ def qemu_test_matrix(
             guest_script = guest_script,
             disks = varied_disks,
             size = size if fstype == fstypes[0] else other_size,
-            timeout = timeout,
             rootfs = rootfs,
             mem = mem,
             asan_mem = asan_mem,

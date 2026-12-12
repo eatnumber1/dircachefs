@@ -46,6 +46,5 @@ def xfstests_test(name, fstype, guest_script, tags = [], mem = 1024, **kwargs):
         size = "enormous",
         tags = ["xfstests", "xfstests-" + fstype] + tags,
         target_compatible_with = XFSTESTS_COMPATIBLE,
-        timeout = "eternal",
         **kwargs
     )

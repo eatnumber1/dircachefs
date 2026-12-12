@@ -188,6 +188,15 @@ TEST_F(PressureRunTest, AFailedVerdictCarriesBothNotes) {
             "PASS (3s) [load-starved]\n");
 }
 
+TEST_F(PressureRunTest, AHangSuspectedVerdictCarriesBothNotes) {
+  EXPECT_EQ(Probe({"--begin", state_}).exit_code, 0);
+  EXPECT_EQ(End("4000100", "2000050").exit_code, 0);
+  EXPECT_EQ(
+      Probe({"--verdict", state_, "HANG-SUSPECTED (guest limit 2 s)"}).out,
+      "HANG-SUSPECTED (guest limit 2 s; host CPU pressure 4.0 s (40% of "
+      "the wall), IO pressure 2.0 s (20% of the wall)) [load-starved]\n");
+}
+
 TEST_F(PressureRunTest, WithoutAnEndAVerdictIsTheTextAlone) {
   EXPECT_EQ(Probe({"--begin", state_}).exit_code, 0);
   EXPECT_EQ(Probe({"--verdict", state_, "FAIL (x)"}).out, "FAIL (x)\n");

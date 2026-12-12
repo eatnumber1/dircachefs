@@ -38,7 +38,8 @@ constexpr std::string_view kMarker = "DCFS-POWER-CUT-NOW";
 
 // The fake qemu: prints the canned log, moves the pressure counters as a run
 // on a loaded host does, and (with a "stay" file) goes on running as a guest
-// waiting for the host to cut its power does.
+// waiting for the host to cut its power does. With a "canned-boot2" file, the
+// second boot of a power cut prints that instead, and ends.
 constexpr std::string_view kFakeQemu = R"(#!/bin/sh
 if [ "${1:-}" = --version ]; then
   echo "fake qemu 0"
@@ -48,6 +49,14 @@ d=$(dirname "$0")/..
 echo "$*" >>"$d/qemu-calls"
 [ -f "$d/psi.after" ] && cp "$d/psi.after" "$d/psi"
 [ -f "$d/psi-io.after" ] && cp "$d/psi-io.after" "$d/psi-io"
+case "$*" in
+*dcfs_boot=2*)
+  if [ -f "$d/canned-boot2" ]; then
+    cat "$d/canned-boot2"
+    exit 0
+  fi
+  ;;
+esac
 cat "$d/canned"
 [ -f "$d/stay" ] && exec sleep 60
 exit 0
@@ -63,6 +72,11 @@ if [ "$n" = 0 ]; then echo 1000.000000000; else echo 1010.000000000; fi
 
 constexpr std::string_view kNoPressure =
     "some avg10=0.00 avg60=0.00 avg300=0.00 total=";
+
+// The line guest/init's memory sampler ends a guest with.
+constexpr std::string_view kMemLine =
+    "MEM total=268435456 min_avail=200000000 "
+    "peak_used=50000000 peak_shmem=1000000\n";
 
 class RunQemuVerdictTest : public testing::Test {
  protected:
@@ -275,6 +289,33 @@ class RunQemuVerdictTest : public testing::Test {
   }
 
   // The "== RESULT:" line of the output.
+  // The last verdict line: the one a reader of the log's end sees, and the
+  // driver's own in a run of several boots.
+  static std::string LastVerdict(const Outcome &outcome) {
+    std::string last = "(no verdict) " + outcome.output;
+    for (std::string_view line : absl::StrSplit(outcome.output, '\n')) {
+      if (absl::StartsWith(line, "== RESULT:")) {
+        last = std::string(line);
+      }
+    }
+    return last;
+  }
+
+  // Runs run-qemu.sh in e2e mode (with `mode`, e.g. --boots 2) over a fake
+  // guest that printed `lines` and stays up until its limit of 2 s.
+  Outcome E2eRunToTheLimit(std::string_view lines,
+                           const std::vector<std::string> &mode = {}) {
+    Write("canned", absl::StrCat(kMemLine, lines), false);
+    Write("stay", "", false);
+    fs::remove(work_ / "out" / "serial.log");
+    PointPressureAtCannedFiles();
+    setenv("TIMEOUT", "2", 1);
+    Outcome outcome = RunQemu(
+        mode, {work_ / "kernel", work_ / "initrd", "casefold_tune_oops.sh"});
+    fs::remove(work_ / "stay");
+    return outcome;
+  }
+
   static std::string Verdict(const Outcome &outcome) {
     for (std::string_view line : absl::StrSplit(outcome.output, '\n')) {
       if (absl::StartsWith(line, "== RESULT:")) {
@@ -331,7 +372,8 @@ TEST_F(RunQemuVerdictTest, ATimedOutBootNamesTheWatchdog) {
   const std::string verdict = Verdict(outcome);
   EXPECT_TRUE(absl::StartsWith(
       verdict,
-      "== RESULT: FAIL (timed out after 2 s (watchdog), boot 1 of 2; "
+      "== RESULT: HANG-SUSPECTED (timed out after 2 s (watchdog), boot 1 of "
+      "2; "
       "see "))
       << verdict;
 }
@@ -344,11 +386,54 @@ TEST_F(RunQemuVerdictTest, ThePowerCutDriverNamesTheWatchdog) {
   const Outcome outcome = KillRun("TEST scenario PASS", false, true, true);
   EXPECT_NE(outcome.exit_code, 0) << outcome.output;
   EXPECT_THAT(outcome.output,
-              testing::HasSubstr("power cut 'crash': FAIL (timed out after "
-                                 "2 s (watchdog), boot 1 of 2)"))
+              testing::HasSubstr("power cut 'crash': HANG-SUSPECTED (timed "
+                                 "out after 2 s (watchdog), boot 1 of 2)"))
+      << outcome.output;
+  EXPECT_EQ(LastVerdict(outcome), "== RESULT: HANG-SUSPECTED ==")
       << outcome.output;
   EXPECT_THAT(outcome.output, testing::Not(testing::HasSubstr("never reached")))
       << outcome.output;
+}
+
+// A boot 1 that failed a check and then outlived its limit failed, and so
+// did its power cut.
+TEST_F(RunQemuVerdictTest, AFailedCheckBeforeTheWatchdogFailsThePowerCut) {
+  PointPressureAtCannedFiles();
+  setenv("TIMEOUT", "2", 1);
+  const Outcome boot = KillRun("TEST scenario FAIL (x)", false, true);
+  EXPECT_TRUE(absl::StartsWith(Verdict(boot), "== RESULT: FAIL ("))
+      << boot.output;
+  const Outcome cut = KillRun("TEST scenario FAIL (x)", false, true, true);
+  EXPECT_EQ(cut.exit_code, 1) << cut.output;
+  EXPECT_EQ(LastVerdict(cut), "== RESULT: FAIL ==") << cut.output;
+}
+
+// A power cut whose boot 2, the checks, outlived its limit is hang-suspected;
+// one whose checks failed, or whose boot 1 ended without its marker, failed.
+TEST_F(RunQemuVerdictTest, ThePowerCutDriverTellsAHangFromAFailure) {
+  PointPressureAtCannedFiles();
+  setenv("TIMEOUT", "2", 1);
+  const Outcome hung = KillRun(kMemLine, true, true, true);
+  EXPECT_EQ(hung.exit_code, 1) << hung.output;
+  EXPECT_THAT(hung.output,
+              testing::HasSubstr("power cut 'crash': HANG-SUSPECTED (the "
+                                 "checks after the cut)"))
+      << hung.output;
+  EXPECT_EQ(LastVerdict(hung), "== RESULT: HANG-SUSPECTED ==") << hung.output;
+
+  Write("canned-boot2", absl::StrCat(kMemLine, "TEST first FAIL (x)\n"), false);
+  const Outcome failed = KillRun(kMemLine, true, true, true);
+  fs::remove(work_ / "canned-boot2");
+  EXPECT_EQ(failed.exit_code, 1) << failed.output;
+  EXPECT_THAT(failed.output,
+              testing::HasSubstr("power cut 'crash': FAIL (the checks after "
+                                 "the cut)"))
+      << failed.output;
+  EXPECT_EQ(LastVerdict(failed), "== RESULT: FAIL ==") << failed.output;
+
+  const Outcome no_marker = KillRun(kMemLine, false, false, true);
+  EXPECT_EQ(no_marker.exit_code, 1) << no_marker.output;
+  EXPECT_EQ(LastVerdict(no_marker), "== RESULT: FAIL ==") << no_marker.output;
 }
 
 // A coverage run whose every profile was written passes (the fakes above are
@@ -385,9 +470,6 @@ TEST_F(RunQemuVerdictTest, ALostCoverageProfileFailsTheRun) {
 // The verdict of a unit test is the guest's own last exit line: a test that
 // prints a DCFS-TEST-EXIT= line of its own (run_qemu_verdict_cc_test echoes
 // the log of an inner run-qemu.sh) does not decide it.
-constexpr std::string_view kMemLine =
-    "MEM total=268435456 min_avail=200000000 "
-    "peak_used=50000000 peak_shmem=1000000\n";
 
 TEST_F(RunQemuVerdictTest, AnEarlierPassingExitLineDoesNotPassAFailedGuest) {
   Outcome outcome = UnitRun(
@@ -405,35 +487,94 @@ TEST_F(RunQemuVerdictTest, AnEarlierFailingExitLineDoesNotFailAPassedGuest) {
       << outcome.output;
 }
 
-// Under TCG, which DCFS_FORCE_TCG gives on every machine, a run Bazel set no
-// TEST_TIMEOUT for gets 7200 s, and a unit test 300 s; a unit test keeps its
-// 300 s unless its target's TEST_TIMEOUT less 60 s is more.
-TEST_F(RunQemuVerdictTest, UnderTcgTheGuestTimeoutsAreTcgs) {
-  setenv("DCFS_FORCE_TCG", "1", 1);
-  EXPECT_EQ(GuestTimeout(false), 7200);
-  EXPECT_EQ(GuestTimeout(true), 300);
-  EXPECT_EQ(GuestTimeout(true, 60), 300);
-  EXPECT_EQ(GuestTimeout(true, 300), 300);
-  EXPECT_EQ(GuestTimeout(true, 900), 840);
+// A guest its time limit killed before it printed a verdict of its own is
+// not a failed test: the limit guards against a hang and tests no
+// correctness, so the verdict is a class of its own.
+TEST_F(RunQemuVerdictTest, AGuestKilledByItsLimitIsHangSuspected) {
+  setenv("TIMEOUT", "2", 1);
+  Write("stay", "", false);
+  Outcome outcome = UnitRun(kMemLine);
+  fs::remove(work_ / "stay");
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+  EXPECT_THAT(outcome.output,
+              testing::HasSubstr("== RESULT: HANG-SUSPECTED (guest limit 2 s"))
+      << outcome.output;
+  EXPECT_THAT(outcome.output, testing::Not(testing::HasSubstr("RESULT: FAIL")))
+      << outcome.output;
 }
 
-// With a usable KVM device run-qemu.sh picks KVM, and the defaults are
-// 1800 s and, for a unit test, 60 s, which a "short" target keeps and a
-// "moderate" one (300 s, less 60) exceeds. Without one (a remote executor)
-// it gets TCG's, having no other accelerator. DCFS_KVM_DEVICE names the
-// device (default /dev/kvm), so a guest, which has none, runs both halves:
-// a writable file stands for the device, a missing path for its absence.
-TEST_F(RunQemuVerdictTest, TheGuestTimeoutsFollowTheAccelerator) {
-  Write("kvm", "", false);
-  setenv("DCFS_KVM_DEVICE", (work_ / "kvm").c_str(), 1);
-  EXPECT_EQ(GuestTimeout(false), 1800);
-  EXPECT_EQ(GuestTimeout(true), 60);
-  EXPECT_EQ(GuestTimeout(true, 60), 60);
-  EXPECT_EQ(GuestTimeout(true, 300), 240);
+// A guest whose test failed and which then outlived its limit failed.
+TEST_F(RunQemuVerdictTest, AFailedGuestKilledByItsLimitFailed) {
+  setenv("TIMEOUT", "2", 1);
+  Write("stay", "", false);
+  Outcome outcome = UnitRun(absl::StrCat(kMemLine, "DCFS-TEST-EXIT=1\n"));
+  fs::remove(work_ / "stay");
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+  EXPECT_THAT(outcome.output, testing::HasSubstr("== RESULT: FAIL"))
+      << outcome.output;
+  EXPECT_THAT(outcome.output,
+              testing::Not(testing::HasSubstr("HANG-SUSPECTED")))
+      << outcome.output;
+}
 
-  setenv("DCFS_KVM_DEVICE", (work_ / "no-such-device").c_str(), 1);
-  EXPECT_EQ(GuestTimeout(false), 7200);
-  EXPECT_EQ(GuestTimeout(true), 300);
+// A gtest failure line before the limit is a failure too.
+TEST_F(RunQemuVerdictTest, AGtestFailureBeforeTheLimitFailed) {
+  setenv("TIMEOUT", "2", 1);
+  Write("stay", "", false);
+  Outcome outcome =
+      UnitRun(absl::StrCat(kMemLine, "[  FAILED  ] Suite.Case (3 ms)\n"));
+  fs::remove(work_ / "stay");
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+  EXPECT_TRUE(absl::StartsWith(LastVerdict(outcome), "== RESULT: FAIL ("))
+      << outcome.output;
+}
+
+// An end-to-end guest prints each failed check as "TEST <name> FAIL"
+// (guest/lib.sh) and TEST-FAILED only at its end, which a guest its limit
+// killed never reaches: a failed check before the limit is a failure.
+TEST_F(RunQemuVerdictTest, AnE2eGuestKilledByItsLimitIsJudgedByItsChecks) {
+  Outcome hung = E2eRunToTheLimit("TEST first PASS\n");
+  EXPECT_EQ(hung.exit_code, 1) << hung.output;
+  EXPECT_TRUE(absl::StartsWith(LastVerdict(hung),
+                               "== RESULT: HANG-SUSPECTED (guest limit 2 s"))
+      << hung.output;
+
+  Outcome failed = E2eRunToTheLimit("TEST first FAIL (no such file)\n");
+  EXPECT_EQ(failed.exit_code, 1) << failed.output;
+  EXPECT_TRUE(absl::StartsWith(LastVerdict(failed), "== RESULT: FAIL ("))
+      << failed.output;
+}
+
+// The driver of several boots gives its own verdict last: a boot its limit
+// killed makes that one HANG-SUSPECTED too, naming the boot.
+TEST_F(RunQemuVerdictTest, ABootKilledByItsLimitMakesTheRunHangSuspected) {
+  Outcome outcome = E2eRunToTheLimit("TEST first PASS\n", {"--boots", "2"});
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+  EXPECT_EQ(LastVerdict(outcome), "== RESULT: HANG-SUSPECTED (boot 1 of 2) ==")
+      << outcome.output;
+}
+
+// One generous limit (russ, 2026-12-11): the guest gets Bazel's TEST_TIMEOUT
+// less 60 s (half of a limit of two minutes or less), and 3540 s when Bazel
+// set none, the same for a unit test and an end-to-end one and under either
+// accelerator. DCFS_KVM_DEVICE names the KVM device (default /dev/kvm), so a
+// guest, which has none, runs both: a writable file stands for the device.
+TEST_F(RunQemuVerdictTest, TheGuestLimitIsTheOuterLimitLessItsMargin) {
+  for (const bool kvm : {false, true}) {
+    if (kvm) {
+      Write("kvm", "", false);
+      setenv("DCFS_KVM_DEVICE", (work_ / "kvm").c_str(), 1);
+    } else {
+      setenv("DCFS_FORCE_TCG", "1", 1);
+    }
+    for (const bool unit : {false, true}) {
+      EXPECT_EQ(GuestTimeout(unit), 3540) << kvm << unit;
+      EXPECT_EQ(GuestTimeout(unit, 3600), 3540) << kvm << unit;
+      EXPECT_EQ(GuestTimeout(unit, 300), 240) << kvm << unit;
+      EXPECT_EQ(GuestTimeout(unit, 60), 30) << kvm << unit;
+    }
+    unsetenv("DCFS_FORCE_TCG");
+  }
 }
 
 }  // namespace

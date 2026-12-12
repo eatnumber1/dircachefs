@@ -276,9 +276,9 @@ exceptions are listed after the mechanisms. The mechanisms:
 - A guest is stopped after `TEST_TIMEOUT` less 60 s, which is the hang guard
   (`test/qemu/README.md`, "Guest timeout"); xfstests adds a per-test limit
   ("xfstests (Phase 17)").
-- `run-qemu.sh` refuses to boot a guest whose allowance is below three times
-  the work its budgets allow, so a hang guard cannot be shorter than the
-  measured work (`cost_wall_allowance`, `guest/strace_lib.sh`).
+- Every guest test has the same one-hour time limit; one that fires is
+  reported as `HANG-SUSPECTED`, not as a failed test
+  (`test/qemu/README.md`, "Guest timeout").
 - A run that lost 20% or more of its wall time to host CPU pressure is marked
   `load-starved`, a diagnostic: it is never failed for it
   (`test/qemu/README.md`, "Load starvation"). No run is held to a CPU budget
@@ -980,7 +980,7 @@ through `strace_budget_compare` (`guest/strace_lib.sh`), each with a self-check
 | Backing syscalls, procfd syscalls, syncs, SQL statements and transactions per operation | `syscall_budgets.txt`; `syscall_traces_test`, plus ordered goldens | 80 budgets | counts from `strace` and the checking daemon's cost counter | none; below passes |
 | FUSE requests by opcode per user-level operation | `request_budgets.txt`; `request_counts_test` | 24 budgets | e.g. `ls -l` of 100 entries | none |
 | Disk I/O | `io_budgets.txt` | 89 budgets, 11 targets | reads, writes, sectors, flushes of the test's disks; the daemon's own I/O from the cgroup's `io.stat` | budget is the highest count seen plus the spread seen; since 26.17c the disk-request kinds may exceed it by 2% (at least 1), see below |
-| CPU time of dcfs | `cpu_budgets.txt` | 12 budgets | the cgroup's `usage_usec` of the processes running dcfs's code, printed beside its budget as context, never a verdict | none held; the budget plus `COST_CPU_TOLERANCE_PCT` (100%) only sizes the hang guard (`cost_wall_allowance`) |
+| CPU time of dcfs | `cpu_budgets.txt` | 12 budgets | the cgroup's `usage_usec` of the processes running dcfs's code, printed beside its budget as context, never a verdict | none held |
 | Slopes | `//dcfs:dir_cache_fs_slope_test` | 6 operation classes | SQLite statement steps, transactions, durable WAL fsyncs and backing syscalls at N = 100 and 1000 bounded by `a*N + b` (create: 79N+3 statement steps, 7N transactions) | the bound |
 
 Reading the table honestly:

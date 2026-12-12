@@ -83,7 +83,6 @@ test/qemu/guest/rename.sh 1
 test/qemu/guest/setattr.sh 1
 test/qemu/guest/sibylfs.sh 1
 test/qemu/guest/sqlite_durability.sh 3
-test/qemu/guest/strace_lib.sh 1
 test/qemu/guest/stress.sh 1
 test/qemu/guest/stress_lib.sh 1
 test/qemu/guest/syscall_traces.sh 2
@@ -96,7 +95,7 @@ test/qemu/identity_oracle_test.sh 1
 test/qemu/mkinitramfs_test.sh 1
 test/qemu/qemu_test.bzl 2
 test/qemu/scripts/mkinitramfs.sh 2
-test/qemu/scripts/run-qemu.sh 4
+test/qemu/scripts/run-qemu.sh 3
 test/qemu/scripts/xfstests-notrun.sh 1
 test/qemu/sibylfs_lib_test.sh 1
 test/qemu/stress_checks_test.sh 1

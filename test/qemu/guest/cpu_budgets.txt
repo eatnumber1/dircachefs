@@ -5,8 +5,7 @@
 # guest's CPU time beside this budget as context on every run, never a verdict
 # (docs/rules/style/load-agnostic-tests.md and
 # docs/rules/style/deciding-measures.md;
-# test/qemu/run_qemu_cost_test.sh). These values still feed strace_lib.sh's
-# cost_wall_allowance with COST_CPU_TOLERANCE_PCT (100%) for the hang guard;
+# test/qemu/run_qemu_cost_test.sh).
 # test/qemu/README.md, "Budgets in three parts", has the measurements.
 # The CPU is the daemon's of an e2e test started by start_daemon
 # (guest/lib.sh), or the binary of a unit test. There are no budgets for an

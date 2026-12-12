@@ -190,7 +190,6 @@ cc_library(
 qemu_cc_test(
     name = "sync_point_counts_test",
     size = "small",
-    timeout = "short",
     srcs = ["guest/sync_point_counts_test.cc"],
     deps = [
         ":guest",
@@ -209,7 +208,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "sync_point_cost_test",
     size = "large",
-    timeout = "long",
     tags = ["manual"],
     srcs = ["guest/sync_point_cost_test.cc"],
     data = [":fstools_cpio"],
@@ -283,7 +281,6 @@ cc_binary(
 qemu_cc_test(
     name = "cost_collection_test",
     size = "small",
-    timeout = "moderate",  # a hang guard: 44 s guest wall on a loaded host
     srcs = ["cost_collection_test.cc"],
     # no-remote-exec: under TCG it hit its 60 s timeout.
     tags = ["no-remote-exec"],
@@ -360,7 +357,6 @@ genrule(
 qemu_cc_test(
     name = "cost_attribution_test",
     size = "small",
-    timeout = "short",
     srcs = ["cost_attribution_test.cc"],
     deps = [
         ":cost_attribution_lib",
@@ -397,7 +393,6 @@ qemu_test(
     ],
     guest_script = "guest/boot.sh",
     size = "small",
-    timeout = "moderate",
 )
 
 # Step 26.44: a guest boots under forced TCG (guest/tcg_boot_test.cc), the
@@ -424,7 +419,6 @@ cc_library(
 qemu_cc_test(
     name = "tcg_boot_test",
     size = "medium",
-    timeout = "moderate",
     srcs = [],
     env = {"DCFS_FORCE_TCG": "1"},
     deps = [
@@ -456,7 +450,6 @@ cc_library(
 qemu_cc_test(
     name = "flight_probe_test",
     size = "small",
-    timeout = "short",
     srcs = ["guest/flight_probe_test.cc"],
     deps = [
         ":tracefs",
@@ -482,7 +475,6 @@ qemu_cc_test(
     cpus = 2,
     needs = ["smp"],
     size = "small",
-    timeout = "short",
     srcs = ["guest/cpus_test.cc"],
     deps = [
         "@googletest//:gtest_main",
@@ -498,7 +490,6 @@ qemu_cc_test(
     cpus = 2,
     needs = ["smp"],
     size = "small",
-    timeout = "short",
     srcs = ["guest/flight_pages_test.cc"],
     deps = [
         ":flight_decoder",
@@ -565,7 +556,6 @@ cc_library(
 qemu_cc_test(
     name = "flight_channel_check_test",
     size = "small",
-    timeout = "short",
     srcs = ["flight_channel_check_test.cc"],
     data = [":flight_channel_check"],
     deps = [
@@ -582,7 +572,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "flight_channel_test",
     size = "small",
-    timeout = "short",
     srcs = ["guest/flight_channel_test.cc"],
     flight_check = ":flight_channel_check",
     flight_recorder = "off",  # the test sends its own bytes through the port
@@ -616,7 +605,6 @@ cc_library(
 qemu_cc_test(
     name = "flight_channel_kill_test",
     size = "small",
-    timeout = "short",
     srcs = ["guest/flight_channel_kill_test.cc"],
     kill_on = "DCFS-FLIGHT-CUT-NOW",
     flight_check = ":flight_channel_check",
@@ -731,7 +719,6 @@ qemu_cc_test(
     cpus = 2,
     needs = ["smp"],
     size = "small",
-    timeout = "short",
     srcs = ["guest/flight_reader_test.cc"],
     deps = [
         ":flight_reader",
@@ -875,7 +862,6 @@ cc_binary(
 qemu_cc_test(
     name = "flight_check_binaries_test",
     size = "small",
-    timeout = "short",
     srcs = ["flight_check_binaries_test.cc"],
     data = [
         ":flight_recorder_check",
@@ -986,7 +972,6 @@ cc_binary(
 qemu_cc_test(
     name = "kernel_oops_guest_test",
     size = "small",
-    timeout = "short",
     srcs = ["guest/kernel_oops_guest_test.cc"],
     deps = [
         "//dcfs:subprocess",
@@ -1003,7 +988,6 @@ qemu_cc_test(
     cpus = 2,
     needs = ["smp"],
     size = "small",
-    timeout = "short",
     srcs = ["guest/flight_recorder_test.cc"],
     flight_check = ":flight_recorder_markers_check",
     deps = [
@@ -1025,7 +1009,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "flight_recorder_failed_test",
     size = "small",
-    timeout = "short",
     srcs = ["guest/flight_recorder_failed_test.cc"],
     flight_check = ":flight_recorder_failed_check",
     flight_recorder = "fail",
@@ -1044,7 +1027,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "flight_recorder_kill_test",
     size = "small",
-    timeout = "short",
     srcs = ["guest/flight_recorder_kill_test.cc"],
     flight_check = ":flight_recorder_killed_check",
     kill_on = "DCFS-FLIGHT-KILL-NOW",
@@ -1088,7 +1070,6 @@ qemu_cc_test(
     # would pass having checked nothing.
     tags = ["no-remote-exec"],
     size = "small",
-    timeout = "moderate",
     srcs = ["guest/kvm_boot_test.cc"],
     deps = [
         "//dcfs/testonly:assert_ok_and_assign",
@@ -1106,7 +1087,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "scsi_disks_test",
     size = "small",
-    timeout = "moderate",
     srcs = ["guest/scsi_disks_test.cc"],
     disks = [
         ("sdb", "ext4", "96M"),
@@ -1126,7 +1106,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "waitexit_test",
     size = "small",
-    timeout = "short",
     srcs = ["waitexit_test.cc"],
     linkopts = [
         "-Wl,--wrap=pidfd_open",
@@ -1142,7 +1121,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "progress_test",
     size = "small",
-    timeout = "short",
     srcs = ["progress_test.cc"],
     deps = [
         "//tools:progress",
@@ -1169,7 +1147,6 @@ qemu_test(
     modules = ["dm_flakey"],
     ram_disks = True,
     size = "small",
-    timeout = "moderate",
 )
 
 # Step 26.14: the quiet kernel: guest/init's sysctls (no periodic writeback,
@@ -1184,7 +1161,6 @@ qemu_test(
     guest_script = "guest/quiet_kernel.sh",
     size = "small",
     tags = ["quiet-only"],
-    timeout = "moderate",
 )
 
 # Step 26.14e: the inverse, the noisy run's self-check (guest/noisy_kernel.sh):
@@ -1198,7 +1174,6 @@ qemu_test(
     guest_script = "guest/noisy_kernel.sh",
     size = "small",
     tags = ["manual"],
-    timeout = "short",
 )
 
 # Step 26.33: every shell script the guests run (guest/*.sh, guest/init) parses
@@ -1295,7 +1270,6 @@ qemu_test(
     tags = ["no-remote-exec"],
     guest_script = "guest/pmu.sh",
     size = "small",
-    timeout = "short",
 )
 
 # Step 23: `dcfs --help` lists every flag and `dcfs --version` works under
@@ -1305,7 +1279,6 @@ qemu_test(
     disks = [("vdb", "ext4", "64M")],
     guest_script = "guest/help.sh",
     size = "small",
-    timeout = "moderate",
 )
 
 # Step 11.1: the fault-injection helper (guest/fault_lib.sh) over a disk: each
@@ -1323,7 +1296,6 @@ qemu_test(
     modules = ["dm_flakey"],
     ram_disks = True,
     size = "small",
-    timeout = "moderate",
 )
 
 # Step 11.1: I/O errors on the backing disk, through dm-flakey (guest/fault_lib.sh).
@@ -1351,7 +1323,6 @@ qemu_test_matrix(
     ram_disks = True,
     size = "small",
     other_size = "medium",
-    timeout = "moderate",
 )
 
 # Step 11.1: I/O errors on the cache database's disk.
@@ -1372,7 +1343,6 @@ qemu_test_matrix(
     ram_disks = True,
     size = "small",
     other_size = "medium",
-    timeout = "moderate",
 )
 
 # Step 11.1: power cuts on real disks: both disks drop writes at one instant,
@@ -1390,7 +1360,6 @@ qemu_test_matrix(
     ram_disks = True,
     size = "small",
     other_size = "medium",
-    timeout = "moderate",
 )
 
 # Step 11.2: the same five power cuts as fault_power_test with a real one: the
@@ -1422,7 +1391,6 @@ qemu_test_matrix(
     # (docs/plan/notes/f304-sizing-2026-10-31.md).
     size = "medium",
     other_size = "medium",
-    timeout = "long",  # run-qemu.sh gives each of its 2n boots an equal share
 )
 
 # Step 12.14: the model's abstraction of the cache database's durability
@@ -1456,7 +1424,6 @@ qemu_test_matrix(
         "loop",
     ],
     size = "small" if fstype == "xfs" else "medium",
-    timeout = "long",
     # no-remote-exec (btrfs): under TCG it reached its time limit in one of two
     # runs (2026-12-10).
     tags = ["no-remote-exec"] if fstype == "btrfs" else [],
@@ -1489,7 +1456,6 @@ qemu_test(
         "loop",
     ],
     size = "medium",
-    timeout = "moderate",
 )
 
 # Step 11.2: bounded sequences of operations with a power cut after them
@@ -1519,10 +1485,7 @@ qemu_test(
     modules = ["dm_flakey"],
     ram_disks = True,
     size = "medium",
-    # 182 sequences. Not moderate: its budgets need a wall allowance of 768 s
-    # (guest/cpu_budgets.txt, io_budgets.txt; run-qemu.sh refuses less), and
-    # the guest gets the timeout less 60 s.
-    timeout = "long",
+    # 182 sequences.
 )
 
 qemu_test(
@@ -1543,9 +1506,7 @@ qemu_test(
     modules = ["dm_flakey"],
     ram_disks = True,
     size = "small",
-    # 90 sequences. Not moderate: its budgets need a wall allowance of 388 s
-    # (see fault_ace_a_test).
-    timeout = "long",
+    # 90 sequences.
 )
 
 # The same, all kinds, on xfs and btrfs over four of the operations (62
@@ -1572,7 +1533,6 @@ qemu_test_matrix(
     ram_disks = True,
     size = "small",
     other_size = "small",
-    timeout = "moderate",
 )
 
 # Step 26.14e: mixed-fault sequences (guest/fault_ace.sh, kind mixed): one
@@ -1616,7 +1576,6 @@ qemu_test_matrix(
     # `moderate`, hence `long` (the budgets' wall allowance, 172 s, fits).
     size = "medium",
     other_size = "medium",
-    timeout = "long",
 )
 
 qemu_test_matrix(
@@ -1635,7 +1594,6 @@ qemu_test_matrix(
     size = "large",
     other_size = "large",
     tags = ["manual"],
-    timeout = "eternal",  # 120 sequences, 5-8 s each: the noisy job's long tail
 )
 
 # Step 11.6: the backing filesystem frozen (guest/fault_freeze.sh): what blocks
@@ -1654,7 +1612,6 @@ qemu_test_matrix(
     ram_disks = True,
     size = "medium",  # about 40 s: more than the fast tier should carry
     other_size = "medium",  # 34 to 41 s four at a time (f304-sizing-2026-10-31.md)
-    timeout = "moderate",
 )
 
 # Step 11.3: a failed backing operation (each failure mode of guest/fault_lib.sh
@@ -1674,7 +1631,6 @@ qemu_test_matrix(
     ram_disks = True,
     size = "medium",
     other_size = "medium",  # 42 to 46 s on each, so ext4 is not the odd one out
-    timeout = "moderate",
 )
 
 # Step 11.3: guest/fault_recover.sh on btrfs WITHOUT pinning the inodes of its
@@ -1696,7 +1652,6 @@ qemu_test(
     modules = ["dm_flakey"],
     ram_disks = True,
     size = "small",  # 45 s four at a time (f304-sizing-2026-10-31.md)
-    timeout = "moderate",
 )
 
 # Step 11.5: an instant crash of the backing filesystem (FS_IOC_SHUTDOWN, in
@@ -1716,7 +1671,6 @@ qemu_test_matrix(
     ram_disks = True,
     size = "small",
     other_size = "medium",
-    timeout = "moderate",
 )
 
 # Step 11.4 (a): the backing filesystem out of space under dcfs (its disk in
@@ -1733,7 +1687,6 @@ qemu_test_matrix(
     modules = ["dm_flakey"],
     size = "small",
     other_size = "medium",
-    timeout = "moderate",
 )
 
 # Step 11.4 (b): the cache database's filesystem out of space, before a
@@ -1748,7 +1701,6 @@ qemu_test(
     asan_mem = 576,  # step 11.4c: ASan peak 284 MiB
     modules = ["dm_flakey"],
     size = "small",
-    timeout = "moderate",
 )
 
 # Step 2: the cache database (and its -wal/-shm files) is mode 0600, not
@@ -1760,7 +1712,6 @@ qemu_test(
     disks = [("vdb", "ext4", "64M")],
     guest_script = "guest/cache_permissions.sh",
     size = "small",
-    timeout = "moderate",
 )
 
 # Step 5.2: readonly_test runs on ext4, xfs and btrfs (qemu_test_matrix
@@ -1781,7 +1732,6 @@ qemu_test_matrix(
     guest_script = "guest/readonly.sh",
     size = "small",
     other_size = "medium",
-    timeout = "moderate",
     # no-remote-exec (ext4): under TCG it reached its time limit in one of two
     # runs (2026-12-10).
     tags_by_fstype = {"ext4": ["no-remote-exec"]},
@@ -1793,7 +1743,6 @@ qemu_test_matrix(
     guest_script = "guest/passthrough.sh",
     size = "small",
     other_size = "medium",
-    timeout = "moderate",
 )
 
 # What the kernel and dcfs do for O_DIRECT and inotify, pinned
@@ -1848,7 +1797,6 @@ cc_library(
     # does; the weekly noisy job names them (.github/workflows/ci.yml).
     tags = ["manual"],
     size = "small" if fstype == "ext4" else "medium",
-    timeout = "moderate",
     srcs = [],
     dcfs = True,
     # testutil: ShutDownXfsFactsTest shuts the xfs down with it.
@@ -1907,7 +1855,6 @@ cc_library(
 qemu_cc_test(
     name = "kernel_facts_btrfs_commit_test",
     size = "medium",
-    timeout = "moderate",
     srcs = [],
     disks = [("vdb", "btrfs", "320M")],
     # manual: as the kernel_facts tests.
@@ -1948,7 +1895,6 @@ cc_library(
 qemu_cc_test(
     name = "kernel_facts_btrfs_dio_test",
     size = "small",
-    timeout = "short",
     srcs = [],
     disks = [("vdb", "btrfs", "320M")],
     # manual: as the kernel_facts tests.
@@ -2012,7 +1958,6 @@ _SETID_DIFF_FILESYSTEMS = ["ext4", "xfs", "btrfs"]
 [qemu_cc_test(
     name = "setid_diff_test_" + fs + "_" + op,
     size = "small" if fs == "ext4" else "medium",
-    timeout = "moderate",
     srcs = [],
     dcfs = True,
     disks = [("vdb", fs, "320M")],
@@ -2072,7 +2017,6 @@ cc_binary(
 qemu_cc_test(
     name = "golden_test",
     size = "small",
-    timeout = "short",
     srcs = ["guest/golden_test.cc"],
     data = ["guest/sync_point.golden"],
     deps = [
@@ -2091,7 +2035,6 @@ qemu_test(
     disks = [("vdb", "ext4", "128M")],
     guest_script = "guest/lifecycle.sh",
     size = "small",
-    timeout = "moderate",
 )
 
 # Step 15.1: the mount.dcfs wrapper (phase 15): capture, option split,
@@ -2104,7 +2047,6 @@ qemu_test(
     # writes are slow (dm-delay).
     modules = ["dm_delay"],
     size = "small",
-    timeout = "moderate",
 )
 
 # Step 15.6: mount.dcfs through util-linux's mount(8), fstab and systemd. A
@@ -2131,7 +2073,6 @@ qemu_test(
     asan_mem = 768,
     systemd_image = "//third_party/debian_cloud:image",
     size = "medium",
-    timeout = "moderate",
 )
 
 qemu_test_matrix(
@@ -2140,7 +2081,6 @@ qemu_test_matrix(
     guest_script = "guest/setattr.sh",
     size = "small",
     other_size = "medium",
-    timeout = "moderate",
 )
 
 qemu_test_matrix(
@@ -2152,7 +2092,6 @@ qemu_test_matrix(
     guest_script = "guest/handles.sh",
     size = "small",
     other_size = "medium",
-    timeout = "moderate",
 )
 
 qemu_test_matrix(
@@ -2168,7 +2107,6 @@ qemu_test_matrix(
     guest_script = "guest/create.sh",
     size = "small",
     other_size = "medium",
-    timeout = "moderate",
 )
 
 qemu_test_matrix(
@@ -2180,7 +2118,6 @@ qemu_test_matrix(
     guest_script = "guest/rename.sh",
     size = "small",
     other_size = "medium",
-    timeout = "moderate",
 )
 
 qemu_test_matrix(
@@ -2200,7 +2137,6 @@ qemu_test_matrix(
     asan_mem = 768,
     size = "small",
     other_size = "medium",
-    timeout = "moderate",
 )
 
 qemu_test_matrix(
@@ -2209,7 +2145,6 @@ qemu_test_matrix(
     guest_script = "guest/crash.sh",
     size = "small",
     other_size = "medium",
-    timeout = "moderate",
 )
 
 # Step 4.10: the durable dirty set -- recovery after an unclean shutdown in
@@ -2221,7 +2156,6 @@ qemu_test_matrix(
     guest_script = "guest/power.sh",
     size = "small",
     other_size = "medium",
-    timeout = "moderate",
 )
 
 # Step 4.14: regression test for 2a4f672 (Release() leaking the backing fd
@@ -2233,7 +2167,6 @@ qemu_test(
     disks = [("vdb", "ext4", "64M")],
     guest_script = "guest/release_leak.sh",
     size = "medium",
-    timeout = "moderate",
 )
 
 # Step 4.14: regression test for 49a9b9c (Readdir/Readdirplus bounded to
@@ -2252,7 +2185,6 @@ qemu_test(
     plain_dcfs = True,
     asan_mem = ASAN_BIG_DCFS_MEM,
     size = "medium",
-    timeout = "moderate",
 )
 
 # Step 4.7: backing operations run with the FUSE caller's filesystem
@@ -2264,7 +2196,6 @@ qemu_test_matrix(
     guest_script = "guest/credentials.sh",
     size = "small",
     other_size = "medium",
-    timeout = "moderate",
 )
 
 # Step 5.3: dcfs exported over real NFSv4 (rpc.nfsd/rpc.mountd/exportfs from
@@ -2289,7 +2220,6 @@ qemu_test(
     ],
     rootfs = "//third_party/debian:rootfs",
     size = "small",  # 43 s four at a time (f304-sizing-2026-10-31.md)
-    timeout = "moderate",
 )
 
 # What an NFS client mount offers as a dcfs backing (identity,
@@ -2315,7 +2245,6 @@ qemu_test(
     ],
     rootfs = "//third_party/debian:rootfs",
     size = "small",  # 39 s four at a time (f304-sizing-2026-10-31.md)
-    timeout = "moderate",
 )
 
 # Not under the sanitizers, for xfstests.bzl's XFSTESTS_COMPATIBLE's reason:
@@ -2359,7 +2288,6 @@ qemu_test(
     size = "enormous",
     tags = ["pynfs"],
     target_compatible_with = PYNFS_COMPATIBLE,
-    timeout = "eternal",
 )
 
 # The commands the cthon04 cells start their NFS server and client with,
@@ -2386,7 +2314,6 @@ cc_library(
 qemu_cc_test(
     name = "nfs_server_test",
     size = "small",
-    timeout = "short",
     srcs = ["nfs_server_test.cc"],
     deps = [
         ":nfs_server",
@@ -2450,7 +2377,6 @@ CTHON04_TEST_DEPS = [
 qemu_cc_test(
     name = "cthon04_failure_test",
     size = "small",
-    timeout = "moderate",
     srcs = [
         "guest/cthon04_failure_test.cc",
         "guest/cthon04_test.h",
@@ -2480,7 +2406,6 @@ qemu_cc_test(
 [qemu_cc_test(
     name = "cthon04_tlock1_ext4_%s" % mount,
     size = "small",
-    timeout = "moderate",
     srcs = [
         "guest/cthon04_test.cc",
         "guest/cthon04_test.h",
@@ -2535,7 +2460,6 @@ PJDFSTEST_SHARDS = ["rename", "chown", "rest"]
     asan_mem = ASAN_BIG_DCFS_MEM,
     size = "medium",
     other_size = "medium",
-    timeout = "long",
 ) for shard in PJDFSTEST_SHARDS]
 
 [test_suite(
@@ -2569,7 +2493,6 @@ qemu_test_matrix(
     asan_mem = 1152,
     size = "medium",
     other_size = "medium",  # 13 to 22 s four at a time (f304-sizing-2026-10-31.md)
-    timeout = "moderate",
 )
 
 # A 1/40 sample of the generated scripts, every directory of the suite in it.
@@ -2581,7 +2504,6 @@ qemu_test(
     mem = 320,
     asan_mem = 1152,
     size = "medium",  # 117 s four at a time (f304-sizing-2026-10-31.md)
-    timeout = "long",
     # no-remote-exec: under TCG the guest failed after 840 s.
     tags = ["no-remote-exec"],
 )
@@ -2598,7 +2520,6 @@ qemu_test(
     asan_mem = 1152,
     size = "enormous",
     tags = ["manual"],
-    timeout = "eternal",
 ) for shard in range(16)]
 
 test_suite(
@@ -2633,7 +2554,6 @@ qemu_test(
     name = "sibylfs_selftest_test",
     guest_script = "guest/sibylfs_selftest.sh",
     size = "small",
-    timeout = "short",
 )
 
 # Step 11.2b: fsstress and fsx (xfstests' ltp/, built by
@@ -2668,7 +2588,6 @@ qemu_test_matrix(
     asan_mem = 896,
     size = "medium",
     other_size = "medium",
-    timeout = "moderate",
 )
 
 qemu_test_matrix(
@@ -2680,12 +2599,9 @@ qemu_test_matrix(
     asan_mem = ASAN_STRESS_LONG_MEM,
     # 112 to 278 s in two runs, then 170 to 386 s in three more
     # (docs/plan/notes/f304-sizing-2026-10-31.md): over medium's 300 s on xfs
-    # and btrfs, so it stays large. The asan and ubsan jobs of CI run it too,
-    # at about three times the plain time: 3 x 386 s is over `long`, so
-    # `eternal`.
+    # and btrfs, so it stays large.
     size = "large",
     other_size = "large",
-    timeout = "eternal",
 )
 
 [qemu_test(
@@ -2696,7 +2612,6 @@ qemu_test_matrix(
     guest_script = "guest/stress_random.sh",
     asan_mem = ASAN_BIG_DCFS_MEM,
     size = "enormous",
-    timeout = "eternal",
     tags = ["manual"],
 ) for fstype in ["ext4", "xfs", "btrfs"]]
 
@@ -2713,7 +2628,6 @@ qemu_test_matrix(
     guest_script = "guest/boundary.sh",
     size = "small",
     other_size = "medium",
-    timeout = "moderate",
 )
 
 # Step 23.4: copy_file_range (shares extents on btrfs and xfs), FICLONE
@@ -2730,7 +2644,6 @@ qemu_test_matrix(
     guest_script = "guest/copy.sh",
     size = "small",
     other_size = "medium",
-    timeout = "moderate",
 )
 
 # Step 23.7: the reproducer of a kernel bug (EXT4_IOC_SET_TUNE_SB_PARAM turns
@@ -2744,7 +2657,6 @@ qemu_test(
     guest_script = "guest/casefold_tune_oops.sh",
     kernel_failure = "expected",
     size = "small",
-    timeout = "short",
 )
 
 # Step 26.15: the standalone reproducers of two kernel bugs
@@ -2762,7 +2674,6 @@ qemu_test(
     kernel_failure = "expected",
     size = "small",
     tags = ["manual"],
-    timeout = "short",
 )
 
 qemu_test(
@@ -2774,7 +2685,6 @@ qemu_test(
     modules = ["dm_flakey"],
     size = "small",
     tags = ["manual"],
-    timeout = "moderate",
 )
 
 # Step 23.8: access times are the backing filesystem's own (from dcfs's held
@@ -2788,7 +2698,6 @@ qemu_test_matrix(
     guest_script = "guest/atime.sh",
     size = "small",
     other_size = "medium",
-    timeout = "moderate",
 )
 
 # Step 23.7 (review M2): DESTROY's reconciliation of 20000 written files
@@ -2817,11 +2726,6 @@ qemu_test(
     # no-remote-exec: under TCG the guest failed after 840 s.
     tags = ["no-remote-exec"],
     size = "medium",
-    # Writing 20000 files through dcfs took 328-345 s of a 356-363 s run on a
-    # busy machine in 2026-10 (about 17 ms per create, plain and ASan); on
-    # 2026-10-31 it took 80 to 113 s four tests at a time. `long` stays as
-    # headroom for a sanitizer build and a loaded host.
-    timeout = "long",
 )
 
 # Step 9: file names are bytes. names_test runs the whole name corpus
@@ -2838,7 +2742,6 @@ qemu_test_matrix(
     asan_mem = ASAN_BIG_DCFS_MEM,
     size = "medium",
     other_size = "medium",
-    timeout = "moderate",
 )
 
 # Phase 10: the idle test (backing device I/O counters stay at zero while a
@@ -2854,9 +2757,6 @@ qemu_test_matrix(
     asan_mem = ASAN_BIG_DCFS_MEM,
     size = "medium",
     other_size = "medium",  # 74 to 77 s four at a time (f304-sizing-2026-10-31.md)
-    # CI runs it under a sanitizer at up to 3 times the plain time, and 1.5
-    # times that is 348 s: over `moderate` (300 s), so `long`.
-    timeout = "long",
 )
 
 qemu_test(
@@ -2866,11 +2766,9 @@ qemu_test(
     # Under ASan the guest peaks at 833 MiB (measured 2026-12-10 at -m 1024,
     # 138 MiB left); at 832 CI's guest reclaimed and no-reclaim failed.
     asan_mem = ASAN_STRESS_LONG_MEM,
+    # 642 s four at a time on 2026-10-31
+    # (docs/plan/notes/f304-sizing-2026-10-31.md): large.
     size = "large",
-    # 642 s four at a time on 2026-10-31 (docs/plan/notes/f304-sizing-2026-10-31.md):
-    # large, whose `long` (900 s) is 1.4 times that and so under the 1.5 a guard
-    # holds; the next timeout is eternal.
-    timeout = "eternal",
 )
 
 qemu_test_matrix(
@@ -2898,7 +2796,6 @@ qemu_test_matrix(
     asan_mem = 896,
     size = "medium",
     other_size = "medium",  # 39 to 65 s four at a time (f304-sizing-2026-10-31.md)
-    timeout = "moderate",
 )
 
 # Phase 10: the benchmarks (bench/dcfs_bench.cc, run by guest/bench.sh). The
@@ -2928,7 +2825,6 @@ qemu_test_matrix(
     modules = ["dm_delay"],
     size = "small",
     other_size = "medium",
-    timeout = "moderate",
 )
 
 qemu_test_matrix(
@@ -2940,7 +2836,6 @@ qemu_test_matrix(
     asan_mem = ASAN_BIG_DCFS_MEM,
     size = "medium",
     other_size = "medium",
-    timeout = "moderate",
 )
 
 # mkinitramfs.sh builds the archive with the pinned busybox's cpio (no host
@@ -3056,7 +2951,6 @@ qemu_test(
     mem = 384,  # at the default 256 the cold listing makes kswapd scan 18073 pages (peak_used 90 MiB); 0 at 384
     asan_mem = ASAN_CANCEL_MEM,
     size = "small",  # 23 s four at a time (f304-sizing-2026-10-31.md)
-    timeout = "moderate",
 )
 
 # Step 22.1: the cancellation inventory's measurements: each request path
@@ -3074,7 +2968,6 @@ qemu_test(
     modules = ["dm_delay"],
     asan_mem = ASAN_CANCEL_MEM,
     size = "small",  # 26 to 29 s four at a time (f304-sizing-2026-10-31.md)
-    timeout = "moderate",
 )
 
 qemu_test(
@@ -3099,7 +2992,6 @@ qemu_test(
     asan_mem = 4352,
     modules = ["dm_delay"],
     size = "large",  # 509 s four at a time (f304-sizing-2026-10-31.md)
-    timeout = "eternal",
 )
 
 # Phase 6.2: just the Readdir benchmark (guest/bench_readdir.sh), for the
@@ -3123,7 +3015,6 @@ qemu_test(
     modules = ["dm_delay"],
     plain_dcfs = True,
     size = "small",
-    timeout = "moderate",
 )
 
 # Step 17.2c: just the Write and SetidWrite benchmarks, with the request log on
@@ -3143,7 +3034,6 @@ qemu_test(
     modules = ["dm_delay"],
     size = "large",
     tags = ["manual"],
-    timeout = "moderate",
 )
 
 # --- Trace validation (formal/README.md, "Trace validation") ---------------
@@ -3182,7 +3072,7 @@ genrule(
 # trace (e2e@1) must reach the run's final event or one of root_cuts: the
 # first step in that script's root the model cannot follow.
 #
-# The size and timeout of each are from the run of 2026-10-31, four tests at a
+# The size of each is from the run of 2026-10-31, four tests at a
 # time (docs/plan/notes/f304-sizing-2026-10-31.md): crash 47 s, create 43 s,
 # power 88 s, rename 121 s.
 TRACED_GUEST_SCRIPTS = {
@@ -3191,28 +3081,24 @@ TRACED_GUEST_SCRIPTS = {
         cuts = ["cross-directory-rename", "link", "dir-itself", "failed"],
         root_cuts = ["cross-directory-rename"],
         size = "small",
-        timeout = "moderate",
     ),
     "power": dict(
         disks = ["vdb:ext4:320M"],
         cuts = ["failed"],
         root_cuts = [],
         size = "medium",
-        timeout = "long",
     ),
     "rename": dict(
         disks = ["vdb:ext4:320M", "vdc:ext4:64M"],
         cuts = ["cross-directory-rename", "link", "dir-itself", "boundary"],
         root_cuts = ["link"],
         size = "medium",
-        timeout = "long",
     ),
     "create": dict(
         disks = ["vdb:ext4:320M", "vdc:ext4:64M"],
         cuts = ["link", "out-of-band", "boundary", "dir-itself", "failed"],
         root_cuts = ["link"],
         size = "small",
-        timeout = "moderate",
     ),
 }
 
@@ -3220,7 +3106,6 @@ TRACED_GUEST_SCRIPTS = {
     tla_trace_test(
         name = "trace_%s_test" % script,
         size = spec["size"],
-        timeout = spec["timeout"],
         allow_cuts = spec["cuts"],
         disks = spec["disks"],
         guest_script = "%s.sh" % script,
@@ -3437,7 +3322,6 @@ qemu_test(
     # The checking build (step 26.4b): its cost counter, which leaves the
     # checker's own statements out, gives the statement budgets their counts.
     size = "small",
-    timeout = "moderate",
 )
 
 # Step 26.3: self-check of the syscall-trace gate: the real
@@ -3543,7 +3427,6 @@ qemu_test(
     disks = [("vdb", "ext4", "64M")],
     guest_script = "guest/invariant_checks_on.sh",
     size = "small",
-    timeout = "moderate",
 )
 
 # Step 26.4b: FUSE requests per user-level operation (guest/request_counts.sh,
@@ -3558,7 +3441,6 @@ qemu_test(
     disks = [("vdb", "ext4", "64M")],
     guest_script = "guest/request_counts.sh",
     size = "small",
-    timeout = "moderate",
 )
 
 # Step 26.4b: self-check of the request-count gate: the real
@@ -3944,7 +3826,6 @@ cc_library(
 qemu_cc_test(
     name = "guest_test",
     size = "small",
-    timeout = "short",
     srcs = ["guest/guest_test.cc"],
     dcfs = True,
     disks = [("vdb", "ext4", "64M")],
@@ -4030,7 +3911,6 @@ cc_library(
 qemu_cc_test(
     name = "ltp_locks_test_ext4",
     size = "large",
-    timeout = "long",
     srcs = ["guest/ltp_locks_test.cc"],
     data = ["@ltp//:" + case_name for case_name in LTP_LOCK_TESTS],
     dcfs = True,
@@ -4140,7 +4020,6 @@ cc_library(
 qemu_cc_test(
     name = "sqlite_verdict_test",
     size = "small",
-    timeout = "short",
     srcs = ["guest/sqlite_verdict_test.cc"],
     deps = [
         ":sqlite_verdict",
@@ -4156,7 +4035,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "caller_capabilities_test",
     size = "small",
-    timeout = "moderate",
     srcs = ["guest/caller_capabilities_test.cc"],
     # At the default 192 MiB the root tmpfs, which holds /cache, had 1.4 MiB
     # free: the cache databases of TrustedXattrNamesAreListedAsNatively's
@@ -4206,7 +4084,6 @@ qemu_cc_test(
     qemu_cc_test(
         name = "rename_diff_test" + ("" if fstype == "ext4" else "_" + fstype),
         size = "small",
-        timeout = "short",
         srcs = ["guest/rename_diff_test.cc"],
         dcfs = True,
         disks = [("vdb", fstype, "320M")],
@@ -4241,7 +4118,6 @@ qemu_cc_test(
     qemu_cc_test(
         name = "rename_observer_test" + ("" if fstype == "ext4" else "_" + fstype),
         size = "small",
-        timeout = "short",
         srcs = ["guest/rename_observer_test.cc"],
         dcfs = True,
         disks = [("vdb", fstype, "320M")],
@@ -4294,7 +4170,6 @@ cc_library(
 qemu_cc_test(
     name = "rename_crash_test",
     size = "small",
-    timeout = "short",
     srcs = ["guest/rename_crash_test.cc"],
     dcfs = "//dcfs:main_static_hold",
     dmsetup = True,
@@ -4334,7 +4209,6 @@ qemu_cc_test(
         # KVM (budget_unheld_reason returns "TCG").
         tags = ["no-remote-exec"] if fstype == "ext4" else [],
         size = "small",
-        timeout = "short",
         srcs = ["guest/fault_lookup_test.cc"],
         dcfs = True,
         dmsetup = True,
@@ -4386,7 +4260,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "crashed_daemon_test",
     size = "small",
-    timeout = "moderate",
     srcs = ["guest/crashed_daemon_test.cc"],
     dcfs = True,
     disks = [("vdb", "ext4", "64M")],
@@ -4443,7 +4316,6 @@ cc_library(
 [qemu_cc_test(
     name = "removed_test_" + fstype,
     size = "small" if fstype == "ext4" else "medium",
-    timeout = "moderate",
     srcs = [],
     dcfs = True,
     disks = [("vdb", fstype, "320M")],
@@ -4459,7 +4331,6 @@ cc_library(
 qemu_cc_test(
     name = "removed_test_ext4_tcg",
     size = "medium",
-    timeout = "moderate",
     srcs = [],
     dcfs = True,
     disks = [("vdb", "ext4", "320M")],
@@ -4488,7 +4359,6 @@ alias(
 qemu_cc_test(
     name = "stacked_backing_test",
     size = "small",
-    timeout = "moderate",
     srcs = [
         "guest/overlay_over_dcfs_test.cc",
         "guest/stacked_backing_test.cc",
@@ -4523,7 +4393,6 @@ qemu_cc_test(
 [qemu_cc_test(
     name = "per_open_flags_test_" + fstype,
     size = "small" if fstype == "ext4" else "medium",
-    timeout = "moderate",
     srcs = ["guest/per_open_flags_test.cc"],
     dcfs = True,
     disks = [("vdb", fstype, "320M")],
@@ -4560,7 +4429,6 @@ test_suite(
 [qemu_cc_test(
     name = "xattr_limits_test_" + fstype,
     size = "small",
-    timeout = "moderate",
     srcs = ["guest/xattr_limits_test.cc"],
     dcfs = True,
     disks = [("vdb", fstype, "320M")],
@@ -4604,7 +4472,6 @@ qemu_cc_test(
     srcs = [],
     deps = ["@googletest//:gtest_main"],
     size = "small",
-    timeout = "short",
     tags = ["manual"],
 )
 
@@ -4709,7 +4576,6 @@ cc_binary(
 qemu_cc_test(
     name = "pressure_probe_test",
     size = "small",
-    timeout = "short",
     srcs = ["pressure_probe_test.cc"],
     data = [":pressure_probe"],
     deps = [
@@ -4729,7 +4595,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "run_qemu_verdict_cc_test",
     size = "small",
-    timeout = "short",
     # no-remote-exec: it sets run-qemu.sh's accelerator switches
     # (DCFS_FORCE_TCG, DCFS_KVM_DEVICE) for the runner it drives
     # (//tools:no_remote_exec_accel_test).
@@ -4761,7 +4626,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "sqlite_guest_test",
     size = "small",
-    timeout = "moderate",
     srcs = ["guest/sqlite_guest_test.cc"],
     dcfs = True,
     disks = [("vdb", "ext4", "1G")],

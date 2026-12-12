@@ -219,8 +219,9 @@ unpinned (`run-qemu.sh: CPU affinity: pinned to non-SMT cores (...)` or
 ## Test tiers
 
 A test's Bazel `size` is its tier; every `qemu_test`, `qemu_test_matrix`
-and `qemu_cc_test` requires an explicit `size` and `timeout` (the macros
-`fail()` without them, so a new test cannot silently default).
+and `qemu_cc_test` requires an explicit `size` (the macros `fail()` without
+it, so a new test cannot silently default) and refuses a `timeout`: every
+guest test has the one limit ("Guest timeout").
 
 | Tier | Command | Contents | Wall time (KVM) |
 |---|---|---|---|
@@ -241,9 +242,7 @@ window", rule-quiet-output).
 each QEMU test declares its real needs with tags: `cpu:<vCPUs>` (`-smp`: 1,
 or 2 for the tests that keep two, "A quiet kernel") and `resources:memory:<guest allowance + 100>`
 (see "Guest memory"). Bazel then schedules only as many guests as fit in the
-machine. Timeouts are explicit (`short` unit, `moderate` most e2e, `long` where
-the guest's budgets or a sanitizer run need more, `eternal` xfstests,
-`stress_long` and `idle_long`).
+machine. Every guest test has the same timeout, `eternal` ("Guest timeout").
 
 New tests: pick the tier from the measured duration (read it from
 `bazel-testlogs/**/test.xml`).
@@ -451,16 +450,18 @@ gate first.
 
 ## Guest timeout
 
-`run-qemu.sh` stops the guest (`timeout`) after `TEST_TIMEOUT` less 60 s,
-where `TEST_TIMEOUT` is the seconds Bazel sets for the target's `timeout`
-(`eternal` is 3600), so the target's own `timeout` is the one knob and Bazel
-never kills the run before the guest's log is collected. Without it (a manual
-run) an e2e guest gets 1800 s (7200 under TCG) and a unit test 60 s (300).
-A unit test gets at least that 60 s (300): `TEST_TIMEOUT` less 60 only when
-that is more, so a `short` one (60) keeps 60 s and a `moderate` one gets
-240 (step 26.2).
-`TIMEOUT=<seconds>` in the environment overrides all of that
-(`--test_env=TIMEOUT=...` under Bazel).
+One generous limit (russ, 2026-12-11): a time limit guards against a hang
+and tests no correctness, so every guest test has the same one, with no
+per-test tuning and no factor for KVM against TCG. The macros set Bazel's
+`timeout` to `eternal` (3600 s) and refuse a call that sets its own.
+`run-qemu.sh` stops the guest (`timeout`) after `TEST_TIMEOUT` less 60 s
+(3540 s; the same when Bazel set none, a manual run), so Bazel never kills
+the run before the guest's log is collected. `TIMEOUT=<seconds>` in the
+environment overrides that (the harness's own tests).
+
+A guest that the limit killed before it printed a test's failure has the
+verdict `== RESULT: HANG-SUSPECTED (guest limit N s; ...) ==` and not
+`FAIL`. The exit status is still 1.
 
 ## Guest memory
 
@@ -922,7 +923,6 @@ gate is disabled.
 | FUSE requests per user-level operation (26.4b: `guest/request_budgets.txt`) | `//test/qemu:request_lib_test` (the real `guest/request_lib.sh` delta over canned counter snapshots, and a request count above its budget failing) |
 | the guest's cost accounting (26.17: the CPU of the cgroup the daemon is started in, read in microseconds, and `cost_exec.sh`, which joins it before the exec) | `//test/qemu:cost_report_test` (the real functions of `guest/init` over canned cgroup files: a missing cgroup is an error, not 0; the command runs with its arguments intact and its own pid in `cgroup.procs`; not at all if the cgroup cannot be joined; `lib.sh`'s reader is `init`'s) |
 | the load-starvation flag (26.17: the host's CPU pressure over the run's wall time, 20%) | `//test/qemu:run_qemu_cost_test` (a fake `date` and a pressure file moved by the fake qemu: 30% and 20% flag a run in the time line and the verdict, 19% does not, a failing run and one without a MEM line carry it, a host without the file has none and says so) and `//test/qemu:run_qemu_verdict_test` (the first boot of a power cut carries it) |
-| the wall allowance covers the work the budgets allow (26.17: `cost_wall_allowance`; the refusal before the guest boots) | `//test/qemu:run_qemu_cost_test` (an allowance one second short of the floor is refused with the numbers and the guest is not booted, the floor itself is accepted, flushes count 20 ms each, a target without budgets has no floor) and `//test/qemu:strace_lib_test` (the arithmetic and its rounding) |
 | the xfstests cost lines (26.17: the daemon's CPU and the disks' I/O per test; the comparison with the native run; the notrun list read from them) | `//test/qemu:xfstests_costs_test` (canned dcfs and native logs: the numbers of a line, the order, extra time and how much of it is CPU, a test native did not run, a log from before the lines refused; the command line) and `//test/qemu:xfstests_notrun_test` (a log of the new form gives the list, the old form gives nothing); the guest script itself is run by the `xfstests` job, and by `xfstests_dev_test_<fstype>` (`manual`) |
 | the disks' I/O is counted (26.17: `cost_disk_counts` and `cost_cgroup_io`, which no budget could notice failing, since a count below its budget passes) | `//test/qemu:boot_test` and `//test/qemu:ram_disks_test` (`cost_selfcheck`: a direct write of 1 MiB must show in the counters of a virtio disk, a SCSI disk (`boot_test`'s) and a RAM disk and in the cgroup's `io.stat`; with the disks' glob pointing at nothing both fail, saying `disks reads=0 writes=0 ...`), `//test/qemu:cost_report_test` (the sums, the difference of two readings and the cgroup's counts over canned files, other devices left out) and `//test/qemu:run_qemu_cost_test` (a target with a budget for reads whose guest counted none fails) |
 | CPU time is context and I/O budgets stay held (`guest/cpu_budgets.txt`, `guest/io_budgets.txt`); missing measurements still fail | `//test/qemu:run_qemu_cost_test` (fake qemu and canned serial logs through the real `run-qemu.sh`: CPU far over budget with I/O within budget passes without a load-starved mark; zero CPU budgets and the former tolerance boundary are context; CPU context includes the budget on noisy, TCG, ASan, UBSan, coverage and load-starved runs; missing COST lines or budgeted fields fail; I/O failures and exemptions stay) and `//test/qemu:strace_lib_test` (the hang-guard tolerance arithmetic and `budget_unheld_reason`) |
@@ -1488,7 +1488,6 @@ to 1.7 of the quiet value (a CPU-bound unit test is the worst case; the five
 tests of under 150 ms use less CPU under load than quiet, which is unexplained
 and illustrates why CPU time cannot decide). The largest factor
 seen in these measurements was 1.74, which motivated the former 100% tolerance.
-That tolerance remains only in `cost_wall_allowance`, not in CPU enforcement.
 Regression verdicts belong to counts (requests, syscalls, statement steps),
 not CPU time.
 
@@ -1842,43 +1841,9 @@ the other tests of this kind belong.
 ### Wall time: the hang guard
 
 Wall time, like CPU time, is not held to a performance budget. It stays as the
-guard against a hang: Bazel's `timeout` of the target, of which the guest gets
-all but 60 s (`run-qemu.sh`, "Guest timeout"). It must be long enough for the
-work the budgets of the target allow on a slow, shared host, and
-`run-qemu.sh` refuses to boot a guest whose allowance is shorter:
-
-    allowance >= 3 x (CPU budget x (1 + tolerance) + (reads + writes) x 2 ms + flushes x 20 ms)
-
-rounded up to whole seconds (`cost_wall_allowance`, `guest/strace_lib.sh`, where
-the numbers are). 2 ms is a busy disk's average request and 20 ms a flush on one
-that is also writing for someone else, both pessimistic for the RAM disks; the
-factor 3 is the most that wall time stretched against CPU time in the
-measurements above (2.6 times for `fault_ace_b_test` with eight busy loops
-beside it). Since 26.34 the reads and writes in the formula are the requests
-issued, merged ones included, which charges a hang guard for the requests the
-block layer folded into others: `fault_backing_test_ext4`'s allowance went from
-12 s to 53 s, and 9 s after the lookup split cut its I/O. A target
-with no budget lines has no floor. This is a refusal when
-the test starts, not when the target is loaded: a Starlark macro cannot read the
-budget files, and the timeouts are Bazel's four classes anyway. The floors of
-the measured tests, against the guest's allowance with their current timeouts:
-
-| test | floor | timeout (the guest gets) |
-|---|---|---|
-| `//dcfs:backing_test` | 8 s | short (60 s, never less) |
-| `//test/qemu:create_test_ext4` | 4 s | moderate (240 s) |
-| `//test/qemu:request_counts_test` | 5 s | moderate (240 s) |
-| `//test/qemu:write_test_ext4` | 13 s | moderate (240 s) |
-| `//test/qemu:fault_backing_test_ext4` | 9 s | moderate (240 s) |
-| `//test/qemu:fault_cache_test_ext4` | 14 s | moderate (240 s) |
-| `//test/qemu:readdir_boundary_test` | 84 s | moderate (240 s) |
-| `//test/qemu:fault_ace_mixed_test_ext4` | 172 s | long (840 s) |
-| `//test/qemu:fault_ace_b_test` | 388 s | long (840 s) |
-| `//test/qemu:fault_ace_a_test` | 768 s | long (840 s) |
-| `//test/qemu:xfstests_1_test_ext4` | 138 s | eternal (3540 s) |
-
-None is refused. `fault_ace_a_test` takes about 67 s and its budgets need a
-wall allowance of 768 s, so it is `long` (840 s), not `moderate`.
+guard against a hang, and the guard is the same for every guest test: Bazel's
+`eternal`, of which the guest gets all but 60 s ("Guest timeout"). No budget
+sizes it.
 
 No correctness check of a test compares wall time, with these exceptions, each
 of which is the subject of its test or cannot fail from load: `cancel.sh`

@@ -30,10 +30,10 @@ _OK = {
     "rootfs": None,
     "size": "small",
     "systemd_image": None,
-    "timeout": "short",
+    "timeout": None,
 }
 
-_TIER = "size and timeout are required (the test tier; see test/qemu/README.md)"
+_TIER = "size is required (the test tier; see test/qemu/README.md)"
 _RAM = {"ram_disks": True, "mem": 512}
 _VDB = ("vdb", "ext4", "64")
 
@@ -58,9 +58,10 @@ def _size_required_impl(ctx):
     asserts.equals(env, "qemu_test(t): " + _TIER, _qemu_test(size = None))
     return unittest.end(env)
 
-def _timeout_required_impl(ctx):
+def _timeout_not_required_impl(ctx):
     env = unittest.begin(ctx)
-    asserts.equals(env, "qemu_test(t): " + _TIER, _qemu_test(timeout = None))
+    for timeout in [None, "short", "eternal"]:
+        asserts.equals(env, None, _qemu_test(timeout = timeout))
     return unittest.end(env)
 
 def _kernel_failure_impl(ctx):
@@ -176,44 +177,42 @@ def _matrix_no_disks_impl(ctx):
         env,
         "qemu_test_matrix(m): disks must have at least one entry " +
         "(the backing source disk, vdb, whose fstype is varied)",
-        qemu_test_matrix_refusal("m", [], "small", "medium", "short"),
+        qemu_test_matrix_refusal("m", [], "small", "medium", None),
     )
     return unittest.end(env)
 
 def _matrix_tiers_impl(ctx):
     env = unittest.begin(ctx)
-    expected = (
-        "qemu_test_matrix(m): size, other_size and timeout are required"
-    )
+    expected = "qemu_test_matrix(m): size and other_size are required"
     disks = [_VDB]
     asserts.equals(
         env,
         None,
-        qemu_test_matrix_refusal("m", disks, "small", "medium", "short"),
-    )
-    asserts.equals(
-        env,
-        expected,
-        qemu_test_matrix_refusal("m", disks, None, "medium", "short"),
-    )
-    asserts.equals(
-        env,
-        expected,
-        qemu_test_matrix_refusal("m", disks, "small", None, "short"),
-    )
-    asserts.equals(
-        env,
-        expected,
         qemu_test_matrix_refusal("m", disks, "small", "medium", None),
+    )
+    asserts.equals(
+        env,
+        expected,
+        qemu_test_matrix_refusal("m", disks, None, "medium", None),
+    )
+    asserts.equals(
+        env,
+        expected,
+        qemu_test_matrix_refusal("m", disks, "small", None, None),
+    )
+    asserts.equals(
+        env,
+        None,
+        qemu_test_matrix_refusal("m", disks, "small", "medium", "short"),
     )
     return unittest.end(env)
 
 def _cc_test_tier_impl(ctx):
     env = unittest.begin(ctx)
     expected = "qemu_cc_test(c): " + _TIER
+    asserts.equals(env, None, qemu_cc_test_refusal("c", "small", None))
+    asserts.equals(env, expected, qemu_cc_test_refusal("c", None, None))
     asserts.equals(env, None, qemu_cc_test_refusal("c", "small", "short"))
-    asserts.equals(env, expected, qemu_cc_test_refusal("c", None, "short"))
-    asserts.equals(env, expected, qemu_cc_test_refusal("c", "small", None))
     return unittest.end(env)
 
 _VDC = ("vdc", "ext4", "64")
@@ -343,7 +342,7 @@ def _needs_impl(ctx):
 _accepts_plain_call_test = unittest.make(_accepts_plain_call_impl)
 _accepts_ram_disk_call_test = unittest.make(_accepts_ram_disk_call_impl)
 _size_required_test = unittest.make(_size_required_impl)
-_timeout_required_test = unittest.make(_timeout_required_impl)
+_timeout_not_required_test = unittest.make(_timeout_not_required_impl)
 _kernel_failure_test = unittest.make(_kernel_failure_impl)
 _systemd_and_rootfs_test = unittest.make(_systemd_and_rootfs_impl)
 _boots_test = unittest.make(_boots_impl)
@@ -367,7 +366,7 @@ _TESTS = {
     "accepts_plain_call": _accepts_plain_call_test,
     "accepts_ram_disk_call": _accepts_ram_disk_call_test,
     "size_required": _size_required_test,
-    "timeout_required": _timeout_required_test,
+    "timeout_not_required": _timeout_not_required_test,
     "kernel_failure": _kernel_failure_test,
     "systemd_and_rootfs": _systemd_and_rootfs_test,
     "boots": _boots_test,
