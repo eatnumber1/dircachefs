@@ -21,6 +21,7 @@
 #include <sys/stat.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <iostream>
 #include <memory>
 #include <span>
@@ -142,14 +143,26 @@ struct Layers {
   std::string upper_on_disk;
 };
 
+// The trusted.* xattrs a lower file is given when it is to carry some:
+// one of no namespace of overlayfs's, one in it (trusted.overlay.*, its
+// own, which a copy-up leaves behind: fs/overlayfs/copy_up.c:ovl_copy_xattr
+// skips what fs/overlayfs/xattrs.c:ovl_is_private_xattr names), and one in
+// it escaped (trusted.overlay.overlay.*, which is not private, so copied).
+// None is one overlayfs reads on a lower object when it looks it up.
+constexpr std::string_view kLowerXattrs[] = {"trusted.k", "trusted.overlay.k",
+                                             "trusted.overlay.overlay.k"};
+
 // An overlayfs of a fresh lower directory (a file `a` anyone may write, a
 // directory `d` with a file) named `name`, laid out as `layers`, used by
 // `uid` holding `caps`: an append to `a` (a copy-up) and a rename of `d` to
 // `e`, what each returned, and the xattr names the upper's `a` and `e` carry
-// on the test disk. A refused mount is the result `mount <errno>`.
+// on the test disk. If `lower_xattrs`, root gives the lower `a` the
+// kLowerXattrs before the overlayfs is mounted (through dcfs when the lower
+// is on it). A refused mount is the result `mount <errno>`.
 absl::StatusOr<std::string> UseOverlay(std::string_view name,
                                        const Layers &layers, uid_t uid,
-                                       std::span<const int> caps) {
+                                       std::span<const int> caps,
+                                       bool lower_xattrs) {
   std::string lower = Path(layers.lower_base, absl::StrCat(name, "_lower"));
   std::string merged = Path(TestTmp(), absl::StrCat(name, "_merged"));
   std::string upper = Path(layers.upper_base, absl::StrCat(name, "_upper"));
@@ -165,6 +178,12 @@ absl::StatusOr<std::string> UseOverlay(std::string_view name,
   RETURN_IF_ERROR(syscalls::chmod(lower, 0777));
   RETURN_IF_ERROR(WriteFile(Path(lower, "a"), "lower\n"));
   RETURN_IF_ERROR(syscalls::chmod(Path(lower, "a"), 0666));
+  if (lower_xattrs) {
+    constexpr uint8_t kValue[] = {'v'};
+    for (std::string_view xattr : kLowerXattrs) {
+      RETURN_IF_ERROR(backing::Setxattr(Path(lower, "a"), xattr, kValue, 0));
+    }
+  }
   RETURN_IF_ERROR(Mkdir(Path(lower, "d")));
   RETURN_IF_ERROR(syscalls::chmod(Path(lower, "d"), 0777));
   RETURN_IF_ERROR(WriteFile(Path(lower, "d/f"), "f\n"));
@@ -235,8 +254,13 @@ class OverlayOverDcfsTest : public ::testing::Test {
   }
 
   // Runs UseOverlay as root with the layer `on_dcfs` ("upper" or "lower") on
-  // dcfs, and again with it on the disk, and expects the same results.
-  void ExpectSameAsNative(std::string_view on_dcfs) {
+  // dcfs, and again with it on the disk, and expects the same results. With
+  // `lower_xattrs` (UseOverlay's), it also expects that on the disk the
+  // copy-up gave the upper `a` the lower one's kLowerXattrs that overlayfs
+  // copies, and not the one it keeps for itself.
+  void ExpectSameAsNative(std::string_view on_dcfs, bool lower_xattrs) {
+    std::string prefix =
+        absl::StrCat(lower_xattrs ? "xattrs_" : "", on_dcfs, "_");
     bool upper = on_dcfs == "upper";
     Layers natively{
         .lower_base = native_, .upper_base = native_, .upper_on_disk = native_};
@@ -261,12 +285,12 @@ class OverlayOverDcfsTest : public ::testing::Test {
       SCOPED_TRACE(user.name);
       ASSERT_OK_AND_ASSIGN(
           std::string native_result,
-          UseOverlay(absl::StrCat(on_dcfs, "_", user.name, "_native"), natively,
-                     user.uid, user.caps));
+          UseOverlay(absl::StrCat(prefix, user.name, "_native"), natively,
+                     user.uid, user.caps, lower_xattrs));
       ASSERT_OK_AND_ASSIGN(
           std::string dcfs_result,
-          UseOverlay(absl::StrCat(on_dcfs, "_", user.name, "_dcfs"), through,
-                     user.uid, user.caps));
+          UseOverlay(absl::StrCat(prefix, user.name, "_dcfs"), through,
+                     user.uid, user.caps, lower_xattrs));
       std::cout << "MEASURE " << on_dcfs << " " << user.name
                 << " native: " << native_result << "\n"
                 << "MEASURE " << on_dcfs << " " << user.name
@@ -275,8 +299,29 @@ class OverlayOverDcfsTest : public ::testing::Test {
       // comparison below covers both.
       EXPECT_THAT(native_result,
                   ::testing::StartsWith("copy-up ok, rename ok"));
+      if (lower_xattrs) {
+        using ::testing::AllOf;
+        using ::testing::Contains;
+        using ::testing::Not;
+        EXPECT_THAT(
+            UpperANames(native_result),
+            AllOf(Contains("trusted.k"), Contains("trusted.overlay.overlay.k"),
+                  Not(Contains("trusted.overlay.k"))))
+            << native_result;
+      }
       EXPECT_EQ(dcfs_result, native_result);
     }
+  }
+
+  // The names of the upper `a` in a UseOverlay result; none for a result
+  // without them (a refused mount, "mount EPERM"), so the EXPECTs report it.
+  static std::vector<std::string> UpperANames(std::string_view result) {
+    constexpr std::string_view kMarker = "; upper a: ";
+    size_t at = result.find(kMarker);
+    if (at == std::string_view::npos) return {};
+    std::string_view names = result.substr(at + kMarker.size());
+    names = names.substr(0, names.find("; upper e: "));
+    return absl::StrSplit(names, ' ');
   }
 
   std::string source_;
@@ -287,11 +332,24 @@ class OverlayOverDcfsTest : public ::testing::Test {
 };
 
 TEST_F(OverlayOverDcfsTest, AnUpperOnDcfsGoesAsOnTheDisk) {
-  ExpectSameAsNative("upper");
+  ExpectSameAsNative("upper", false);
 }
 
 TEST_F(OverlayOverDcfsTest, ALowerOnDcfsGoesAsOnTheDisk) {
-  ExpectSameAsNative("lower");
+  ExpectSameAsNative("lower", false);
+}
+
+// A copy-up lists and copies the lower's xattrs with the mounter's
+// credentials in the calling task (fs/overlayfs/copy_up.c:ovl_copy_up_flags,
+// with_ovl_creds; ovl_copy_xattr, Linux v7.3-rc7): a lower on dcfs gets a
+// LISTXATTR with uid 0 and the pid of a caller that may lack CAP_SYS_ADMIN.
+// ext4 lists trusted.* names to the mounter, who holds it
+// (fs/ext4/xattr_trusted.c:ext4_xattr_trusted_list), so the disk copies them
+// for all three users. Rule 2 of the F1471 design would filter the listing
+// by the calling thread's capabilities from /proc and leave trusted.k behind;
+// this test decides whether that listing needs handling of its own.
+TEST_F(OverlayOverDcfsTest, ALowerOnDcfsTrustedXattrIsCopiedUpAsOnTheDisk) {
+  ExpectSameAsNative("lower", true);
 }
 
 }  // namespace
