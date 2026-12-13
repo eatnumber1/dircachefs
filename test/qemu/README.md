@@ -2413,7 +2413,9 @@ ext4, xfs and btrfs.
 - `pynfs_test` (`guest/pynfs.sh`): F1131 -- the pinned pynfs
   conformance suite's locking groups run against dcfs exported over
   loopback NFSv4 and against the same backing exported plain, in one
-  guest, every outcome compared between the two exports (the differential
+  guest (four of them, each with a share of the test codes:
+  `PYNFS_SHARDS`), every outcome compared between the two exports (the
+  differential
   `third_party/pynfs/README.md` specifies; the runner is
   `//third_party/pynfs:runner`, the map of what each test asserts is in
   that README). The suite speaks the protocol itself, so there is no

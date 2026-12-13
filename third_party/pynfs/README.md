@@ -61,7 +61,9 @@ commits, and the tag pynfs-0.5 is not in the old repository. (Checked
    the guest file-reader tests (`//third_party/pynfs:pynfs_file_test`) and
    the suite with its differential (`//test/qemu:pynfs_test`). New, renamed or
    removed codes change what runs: update `locking_tests.txt` (the runner's
-   default request), and `baseline.txt` for each failure that is knfsd's,
+   default request), `PYNFS_SHARDS` in test/qemu/BUILD.bazel (which guest
+   runs the code; `//test/qemu:pynfs_shards_test` fails on a code in none
+   or in two), and `baseline.txt` for each failure that is knfsd's,
    the kernel's or the suite's own and the same on both exports (its why
    says so), deleting the entries that no longer fail; run again.
 6. Re-read `serverhelper()` in both `environment.py` files (the runner's
@@ -79,7 +81,7 @@ commits, and the tag pynfs-0.5 is not in the old repository. (Checked
 //third_party/debian:rootfs_pynfs is the Debian rootfs with the whole
 @pynfs tree (BUILD.pynfs's :all), the runner, baseline.txt and the test
 list (locking_tests.txt, the runner's default request) laid under
-/opt/pynfs; //test/qemu:pynfs_test boots it with the thin guest script
+/opt/pynfs; //test/qemu:pynfs_test's guests boot it with the thin guest script
 test/qemu/guest/pynfs.sh. python3 and python3-ply are in MODULE.bazel's
 apt.install: the interpreter and the parser generator the runner runs the
 suite's generation with. The runner takes codes and flags as arguments
@@ -132,9 +134,15 @@ knfsd's locks on the dcfs export are those kernel-local locks -- the
 same mechanism, on the same kernel, that the plain export exercises. A pynfs
 outcome is therefore expected to be identical on both exports.
 
-The runner is one guest: //test/qemu:pynfs_test boots the pynfs image with a
+The runner is four guests, //test/qemu:pynfs_0_test to pynfs_3_test, and
+//test/qemu:pynfs_test is the suite of them: PYNFS_SHARDS in
+test/qemu/BUILD.bazel gives each its test codes (the `dcfs_pynfs_codes=`
+kernel word), and //test/qemu:pynfs_shards_test holds that every code of
+locking_tests.txt is in exactly one of them and every baseline entry is of
+a listed code. Each guest boots the pynfs image with a
 256 MiB ext4 disk at /dev/vdb (the one backing) and the nfsd and nfsv4
-modules, and runs the differential. It mounts the backing at /src and starts
+modules, and runs the differential over its codes. It mounts the backing
+at /src and starts
 knfsd with --grace-time 10 --lease-time 30
 --no-nfs-version 3 --nfs-version 4 (guest/nfs.sh's values, shortened from
 the kernel's 90 s grace) and rpc.nfsd's default eight threads. Phase A
