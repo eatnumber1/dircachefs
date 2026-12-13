@@ -460,15 +460,22 @@ REFill(p) ==
     /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED <<servedWrong, stamp>>
 
 \* Phase 3's one transaction fails (Phase3CanFail; row F1513) for a
-\* create, an unlink or an attribute change of D as R3Failed for a rename:
-\* nothing is committed, the names and the attributes stay unknown,
-\* Mutation::End, and the reply: a create's EEXIST (CreatedButNotCompleted:
-\* the object exists, but the reply cannot name it by a row), else 0.
+\* create, a linkcreate, an unlink or an attribute change of D as R3Failed
+\* for a rename: nothing is committed, the names and the attributes stay
+\* unknown, Mutation::End, and the reply (CRecFailedReply): a create's
+\* EEXIST (CreatedButNotCompleted: the object exists, but the reply cannot
+\* name it by a row); a linkcreate's 0, its entry being the linked file's,
+\* which DirCacheFS::Link names without a row of the name (the model's
+\* reply carries no attributes); else 0.
+CRecFailedReply(r) == IF r.kind = "create" THEN "EEXIST" ELSE "ok"
+\* Not the code: EEXIST for a linkcreate too
+\* (known_bugs/linkcreate_failed_phase3_eexist).
+CRecFailedEexist(r) == "EEXIST"
 CRecFailed(p) ==
     /\ Phase3CanFail /\ RefreshInPhase3 /\ At(p, "C_rec")
     /\ ps[p].rdObj # NoObj
     /\ EndMutation(TRUE)
-    /\ Reply(p, ps[p], Rep("EEXIST", {}))
+    /\ Reply(p, ps[p], Rep(CRecFailedReply(ps[p]), {}))
     /\ UnchangedBacking /\ UnchangedDB /\ UNCHANGED <<servedWrong, stamp>>
 U3Failed(p) ==
     /\ Phase3CanFail /\ RefreshInPhase3 /\ At(p, "U3")
@@ -510,7 +517,8 @@ EA1From(p, r) ==
        /\ Syscall(p, [r EXCEPT !.pc = "EA_sys", !.emseq = ge.seq + 1])
        /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
 
-\* Phase 2: chmod/setxattr/ioctl of E: E's attributes change.
+\* Phase 2: renameat of E within its parent: E's attributes (its ctime)
+\* change.
 EASys(p) ==
     /\ At(p, "EA_sys")
     /\ stamp' = stamp + 1

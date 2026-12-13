@@ -810,6 +810,9 @@ KNOWN_BUGS = {
     "phase3_attrs_seq_only": "Invariant CacheNeverWrong is violated",
     "phase3_e_attrs_seq_only": "Invariant CacheNeverWrong is violated",
     "phase3_f_attrs_seq_only": "Invariant CacheNeverWrong is violated",
+    # ... and a linkcreate whose phase 3 fails replying EEXIST (the code
+    # replies 0): ReplyWitnessed's EEXIST is a create's alone.
+    "linkcreate_failed_phase3_eexist": "Action property ReplyObservable is violated",
     # Step 23.8 (not historical): what each protection of a held file's
     # access time is for.
     "atime_held_fill_no_touch": "Invariant CrashSafe is violated",

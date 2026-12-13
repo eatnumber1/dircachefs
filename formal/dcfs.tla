@@ -403,8 +403,9 @@ ReplyWitnessed(r, v) ==
            /\ \/ v.e = r.eff
               \* A create of D's whose phase 3 failed replies EEXIST, as the
               \* fcreate above (CreatedButNotCompleted; row F1513's
-              \* CRecFailed): the backing answers it, the name existing.
-              \/ r.kind \in {"create", "linkcreate"} /\ r.eff = "ok"
+              \* CRecFailed): the backing answers it, the name existing. A
+              \* linkcreate's replies its success (0).
+              \/ r.kind = "create" /\ r.eff = "ok"
                  /\ v.e = "EEXIST" /\ bCur.names[r.n] # NoObj
       \* A sync point whose backing step failed replies EIO (step 25.28f).
       [] r.kind \in SyncKinds ->
