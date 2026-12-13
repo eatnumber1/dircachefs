@@ -43,7 +43,7 @@ test/qemu/guest/fault_power.sh 573
 test/qemu/guest/fault_recover.sh 494
 test/qemu/guest/fault_selftest.sh 158
 test/qemu/guest/fault_shutdown.sh 516
-test/qemu/guest/handles.sh 270
+test/qemu/guest/handles.sh 266
 test/qemu/guest/help.sh 43
 test/qemu/guest/idle.sh 121
 test/qemu/guest/idle_long.sh 2

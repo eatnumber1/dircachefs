@@ -31,10 +31,6 @@
 # of amendment 12 -- dcfs refusing to start at all with a filesystem already
 # mounted below --source -- is exercised once, in readonly.sh.)
 #
-# Two checks the design implies but this script cannot exercise without
-# Phase 4 (write-through) are reported as SKIP, not FAIL or a faked PASS;
-# see the "recycled-inode" comments below.
-#
 # Uses only busybox applets/options (verified against the exact busybox
 # baked into the initramfs: `busybox --list`, `busybox <applet> --help`) --
 # no GNU find/stat/coreutils extensions.
@@ -281,12 +277,12 @@ fi
 # handle-basic's very first lookup) and dcfs already has a row -- and a
 # handle -- for it. Everything from here on modifies /src directly (the
 # "backing path"): dcfs's exclusive-access model means it has no way to
-# notice, which is exactly the scenario this check exercises. Two
-# consequences of that model that this script therefore cannot demonstrate
-# are reported as SKIP below rather than faked as a PASS: dcfs's root
-# directory is marked "complete" after that first populate, and nothing in
-# this phase (write-through invalidation is Phase 4's job) ever marks it
-# incomplete again -- not even a daemon restart, since children_complete is
+# notice, which is exactly the scenario this check exercises. A
+# consequence of that model is that this script cannot show a recycled name
+# become visible: dcfs's root directory is marked "complete" after that first
+# populate, and nothing a backing-path change does ever marks it incomplete
+# again (write-through, Phase 4, invalidates only for changes made through
+# dcfs) -- not even a daemon restart, since children_complete is
 # a column in the persisted cache database, not in-memory state. So a name
 # created directly on the backing store after that point (c1.txt..c20.txt
 # below) stays permanently invisible to dcfs (a lookup answers from the
@@ -302,17 +298,16 @@ fi
 # actually happening, and is expected to hold either way.
 #
 # Importantly, nothing here keeps an fd open on c.txt (an earlier version
-# of this test did, via `exec 3</mnt/c.txt`, to also probe the still-open-fd
-# case the fstat-eio-needs-phase4 SKIP below talks about). That backfired:
+# of this test did, via `exec 3</mnt/c.txt`, to also probe a still-open
+# descriptor). That backfired:
 # a FUSE open granted kernel passthrough holds its own reference to the
 # backing file for as long as it stays open, and the shell keeping fd 3
 # open across the SIGTERM+restart below (the old mount is only lazily
 # detached, so the open file itself survives) kept the backing inode from
 # ever being freed -- so `rm /src/c.txt` could never actually recycle it,
 # and the "old handle" trivially kept resolving to the same still-live
-# inode (a false PASS, not a real one). The fstat->EIO scenario that fd was
-# meant to help demonstrate is already out of scope here regardless (see
-# that SKIP) so there is nothing lost by not holding an fd open.
+# inode (a false PASS, not a real one). An open descriptor on a file removed
+# through dcfs is guest/removed_test.cc's subject (fstat works, as natively).
 
 orig_ino=$(stat -c %i /src/c.txt)
 
@@ -376,11 +371,6 @@ if restart_daemon recycled-inode-restart "$LOG3"; then
 else
 	fail recycled-inode-estale "daemon did not come back up"
 fi
-
-skip recycled-name-visible-needs-phase4 \
-	"root is already marked complete from the initial populate; without Phase 4 write-through invalidation dcfs has no way to discover a name created on the backing store afterwards (a lookup answers from the cached negative entry), so fhtest gen on whichever c<N>.txt reused the inode cannot be exercised"
-skip fstat-eio-needs-phase4 \
-	"demonstrating fstat->EIO on a still-open fd whose row got invalidated needs the row to be invalidated while the fd stays open on the *same* mount session; a daemon restart only lazily detaches the old mount (the fd's FUSE passthrough reference then keeps the backing inode itself alive, which is exactly what previously made this test wrongly PASS -- see the recycled-inode comment above), so this needs a write-through unlink (Phase 4), not a daemon restart, and is not attempted here"
 
 # --- db-wipe-estale: the one case that does NOT survive --------------------
 #

@@ -121,7 +121,7 @@ test/qemu/guest/fault_power.sh 32
 test/qemu/guest/fault_recover.sh 40
 test/qemu/guest/fault_selftest.sh 6
 test/qemu/guest/fault_shutdown.sh 32
-test/qemu/guest/handles.sh 6
+test/qemu/guest/handles.sh 4
 test/qemu/guest/help.sh 1
 test/qemu/guest/idle.sh 3
 test/qemu/guest/invariant_checks_on.sh 2
