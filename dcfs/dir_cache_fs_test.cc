@@ -7999,6 +7999,9 @@ TEST_F(DirCacheFSDeathTest, AFillInsertsAnUnmarkedRowUnderAMarkedDirectory) {
 
 TEST_F(DirCacheFSDeathTest, DirtySetSaidEmptyButIsNot) {
   Start();
+  // A checked request first: the checker has read the table by now, so the
+  // row below reaches it through the update hook alone.
+  ASSERT_EQ(Getattr(kRootInode).first.error, 0);
   ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
   ASSERT_THAT(Dirty(), Contains(kRootInode));
   EXPECT_DEATH(
@@ -8017,6 +8020,8 @@ TEST_F(DirCacheFSDeathTest, DirtyAtimeSaidEmptyButIsNot) {
   WriteFile(Path("f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  // A checked request first, as in DirtySetSaidEmptyButIsNot.
+  ASSERT_EQ(Getattr(kRootInode).first.error, 0);
   auto [open, fh] = Open(f, O_RDONLY);  // A cold open: an atime-only row.
   ASSERT_EQ(open.error, 0);
   ASSERT_THAT(Dirty(), Contains(f));
@@ -8029,6 +8034,37 @@ TEST_F(DirCacheFSDeathTest, DirtyAtimeSaidEmptyButIsNot) {
       "Context::dirty.atime is false "
       "but the dirty table has atime-only rows.*" +
           InRequest("GETATTR", kRootInode));
+}
+
+// A dirty row written by SQL on the connection, between two requests, is
+// seen by the update hook too: with the flag forged, the next request's end
+// finds it.
+TEST_F(DirCacheFSTest, ADirtyRowInsertedBetweenRequestsIsSeen) {
+  Start();
+  checker_->RecordViolations(true);
+  ASSERT_EQ(Getattr(kRootInode).first.error, 0);
+  ASSERT_THAT(db_.Exec("INSERT INTO dirty (inode, atime_only) VALUES (1, 0)"),
+              IsOk());
+  ctx_.dirty.any = false;
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+  EXPECT_THAT(checker_->violations(),
+              Contains(HasSubstr("dirty-set: Context::dirty.any is false "
+                                 "but the dirty table has rows")));
+  ctx_.dirty.any = true;
+}
+
+TEST_F(DirCacheFSTest, AnAtimeRowInsertedBetweenRequestsIsSeen) {
+  Start();
+  checker_->RecordViolations(true);
+  ASSERT_EQ(Getattr(kRootInode).first.error, 0);
+  ASSERT_THAT(db_.Exec("INSERT INTO dirty (inode, atime_only) VALUES (1, 1)"),
+              IsOk());
+  ctx_.dirty.atime = false;
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+  EXPECT_THAT(checker_->violations(),
+              Contains(HasSubstr("dirty-set: Context::dirty.atime is false "
+                                 "but the dirty table has atime-only rows")));
+  ctx_.dirty.atime = true;
 }
 
 TEST_F(DirCacheFSDeathTest, OpenFileWithoutADirtyRow) {
@@ -8780,10 +8816,62 @@ TEST_F(DirCacheFSTest, InvariantChecksDoNotScanTheDirtyTable) {
   ctx_.dirty.atime = false;
   size_t many_rows = Dirty().size();
   int64_t many = getattr_instructions();
+  std::cout << "INSTRUCTIONS dirty_rows=" << few_rows << " instructions=" << few
+            << " dirty_rows=" << many_rows << " instructions=" << many << '\n';
   ASSERT_GE(many_rows, 10 * few_rows);
   EXPECT_GT(few, 0);
   EXPECT_EQ(many, few) << "with " << few_rows << " and " << many_rows
                        << " dirty rows";
+}
+
+// A check whose update of the checker's view of the dirty table fails (a
+// read the cache's storage refuses) leaves it unknown, and the next request's
+// end reads the table whole: a row the failed update was to see, under a
+// flag forged false, is found then.
+TEST_F(DirCacheFSTest, AFailedReadOfADirtyRowIsRedoneAtTheNextRequest) {
+  Start();
+  checker_->RecordViolations(true);
+  ASSERT_EQ(Getattr(kRootInode).first.error, 0);  // The table is read.
+  ASSERT_THAT(db_.Exec("INSERT INTO dirty (inode, atime_only) VALUES (1, 0)"),
+              IsOk());
+  {
+    // The update, as the pages of the table are refused.
+    PreadFailsFor() = {DbInode(), WalInode()};
+    sqlite3_db_release_memory(db_.Get());
+    EXPECT_THAT(checker_->CheckChanged(ctx_, Book(), {}), Not(IsOk()));
+    PreadFailsFor().clear();
+  }
+  ctx_.dirty.any = false;  // False, over the row the update could not read.
+  EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+  EXPECT_THAT(checker_->violations(),
+              Contains(HasSubstr("dirty-set: Context::dirty.any is false")));
+  ctx_.dirty.any = true;
+}
+
+// A checker that attaches to another connection starts over there: its view
+// of the dirty table is read again, and the TEMP trigger that makes a DELETE
+// with no WHERE name each row it removes is made on that connection too (it
+// is the connection's only), so a table emptied by one is not still full in
+// the checker's view.
+TEST_F(DirCacheFSTest, ACheckerAttachedToAnotherConnectionStartsOver) {
+  Start();
+  checker_->RecordViolations(true);
+  ASSERT_EQ(Getattr(kRootInode).first.error, 0);
+  ASSERT_OK_AND_ASSIGN(sqlite3::Connection other,
+                       sqlite3::ConnectionFactory{.path = DbPath()}.Open());
+  Context other_ctx{.db = other, .mounts = mounts_, .rng = bitgen_};
+  checker_->BackingCall(other_ctx, "attach", absl::SourceLocation::current());
+  ASSERT_THAT(checker_->CheckChanged(other_ctx, nullptr, {}), IsOk());
+  ASSERT_THAT(other.Exec("INSERT OR REPLACE INTO dirty (inode, atime_only) "
+                         "VALUES (1, 0)"),
+              IsOk());
+  ASSERT_THAT(checker_->CheckChanged(other_ctx, nullptr, {}), IsOk());
+  ASSERT_THAT(other.Exec("DELETE FROM dirty"), IsOk());
+  other_ctx.dirty.any = false;
+  other_ctx.dirty.atime = false;
+  EXPECT_THAT(checker_->CheckChanged(other_ctx, nullptr, {}), IsOk());
+  // Back on the fixture's connection, which outlives `other`.
+  checker_->BackingCall(ctx_, "attach", absl::SourceLocation::current());
 }
 
 // --- 8.2: survivors of the first mutation run (tools/mutation) -----------
