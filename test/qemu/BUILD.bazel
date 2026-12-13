@@ -473,10 +473,19 @@ cc_library(
 qemu_cc_test(
     name = "tcg_boot_test",
     size = "medium",
-    srcs = [],
+    srcs = ["guest/virtio_event_idx_test.cc"],
+    # A virtio-blk disk and a SCSI one: the devices whose features
+    # guest/virtio_event_idx_test.cc reads (row F1499).
+    disks = [
+        ("vda", "ext4", "64M"),
+        ("sda", "ext4", "64M"),
+    ],
     env = {"DCFS_FORCE_TCG": "1"},
     deps = [
         ":tcg_boot_lib",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
 )
@@ -3678,7 +3687,7 @@ cc_test(
     ],
 )
 
-# Every virtio-blk disk of a guest runs with event_idx off (row F1499).
+# event_idx is off for every virtio device of a guest, by one -global (F1499).
 cc_test(
     name = "run_qemu_disks_test",
     size = "small",

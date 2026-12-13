@@ -1,20 +1,17 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The QEMU command line scripts/run-qemu.sh gives a guest's disks. Every
-// virtio-blk disk (a test's own, the fillers between them, a root file
-// system's) runs with event_idx off: with it on a disk of an emulated guest
-// sometimes stopped completing I/O, which hung about 7% of the runs of two
-// tests (row F1499).
-// The cure is one word of one line; this is what fails when it goes.
+// The QEMU command line scripts/run-qemu.sh gives a guest: event_idx is off
+// for every virtio device, by one -global, and the disks (a test's own, the
+// fillers between them, a root file system's) are all there. With it on, a
+// queue of a one-CPU emulated guest sometimes stopped being served (row
+// F1499); guest/virtio_event_idx_test.cc reads what a guest negotiated, and
+// this is what fails, without a guest, when the word goes.
 #include <cstdlib>
 #include <fstream>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_split.h"
-#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/run_qemu_fake.h"
 
@@ -23,7 +20,7 @@ namespace {
 
 using RunQemuDisksTest = RunQemuFake;
 
-TEST_F(RunQemuDisksTest, EveryVirtioBlkDiskRunsWithEventIdxOff) {
+TEST_F(RunQemuDisksTest, EventIdxIsOffForEveryVirtioDevice) {
   const std::string args = (work_ / "args").string();
   env_ = absl::StrCat("FAKE_QEMU_ARGS=", args, " ");
   std::ofstream(work_ / "rootfs") << "";
@@ -38,15 +35,16 @@ TEST_F(RunQemuDisksTest, EveryVirtioBlkDiskRunsWithEventIdxOff) {
           &status);
   ASSERT_EQ(status, 0) << out;
   std::vector<std::string> disks;
+  int globals = 0;
   std::ifstream in(args);
   for (std::string arg; std::getline(in, arg);) {
     if (absl::StartsWith(arg, "virtio-blk")) disks.push_back(arg);
+    if (arg == "virtio-device.event_idx=off") ++globals;
   }
+  // One -global for every virtio device, the SCSI controller's and the
+  // serial port's too, not a word on each disk.
+  EXPECT_EQ(globals, 1) << out;
   ASSERT_EQ(disks.size(), 5u) << out;
-  for (const std::string &disk : disks) {
-    const std::vector<std::string_view> properties = absl::StrSplit(disk, ',');
-    EXPECT_THAT(properties, testing::Contains("event_idx=off")) << disk;
-  }
 }
 
 }  // namespace

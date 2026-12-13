@@ -742,12 +742,14 @@ make_image() {
 	esac
 }
 
-# event_idx=off on every virtio-blk disk below: with it on, a disk of an
-# emulated guest sometimes stopped completing I/O (requests in flight, its
-# interrupt count still). Product, 2026-12-12, 60 remote runs each: off, 0 of
-# fault_power_kill_test_ext4 and 0 of cancel_inventory_test hung; on, 2 and 8
-# (QEMU 11.0.5, Linux 6.18.67; F1499 has the cause still to find).
-VBLK=virtio-blk-device,event_idx=off drive_args=""
+# event_idx off on every virtio device (row F1499): with it on, a disk of a
+# one-CPU emulated guest sometimes stopped completing I/O, 36 of 241 runs of
+# cancel_inventory_test and none of 80 with two CPUs. TCG emits a LOCK ADD,
+# the guest's memory fence, as a plain add unless the machine has two CPUs
+# (QEMU 11.0.5), so the device and the driver each read the other's old
+# index and no notification is sent. guest/virtio_event_idx_test.cc reads
+# what the guest negotiated; run_qemu_disks_test, that the word is here.
+VBLK=virtio-blk-device drive_args="-global virtio-device.event_idx=off"
 idx=0
 while [ "$idx" -le "$max_index" ]; do
 	line=$(grep "^$idx:" "$specs_file" || true)

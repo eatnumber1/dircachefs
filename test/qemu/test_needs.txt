@@ -521,6 +521,9 @@
 //test/qemu:sync_point_cost_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:sync_point_cost_test | module_xfs | the modules bundle has xfs
 //test/qemu:sync_point_cost_test | virtio_disk_names | guest/sync_point_cost_test.cc:496 names a disk by its kernel name in sysfs
+//test/qemu:tcg_boot_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:tcg_boot_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:tcg_boot_test | scsi | the modules bundle has virtio_scsi
 //test/qemu:trace_crash_test | io_counters | guest/crash.sh:234 compares the disk's sectors-read counter for a verdict
 //test/qemu:trace_create_test | io_counters | guest/create.sh:396 compares the disk's sectors-read counter for a verdict
 //test/qemu:trace_power_test | io_counters | guest/power.sh:123 compares the disk's sectors-read counter for a verdict
