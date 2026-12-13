@@ -133,9 +133,11 @@ the same sha256 (a2122421...e640d, measured 2026-12-11).
   guest has no `insmod` step and `modules = [...]` means nothing there.
 - No BTF and no kprobes: cost_attribution cannot run on UML.
 - Disks are `ubdN=FILE` (`/dev/ubdX`), not virtio-blk (`/dev/vdX`).
-- Time travel (`UML_TIME_TRAVEL_SUPPORT`, `time-travel` on the command
-  line) needs `CONFIG_SMP` off, which holds in 6.18, and would be a kernel
-  of its own with that option on; no target builds one.
+- Time travel is built in (`UML_TIME_TRAVEL_SUPPORT`, which needs `CONFIG_SMP`
+  off, as 6.18 has it) and off: a guest that boots without `time-travel` on
+  the command line runs as a kernel without the option (the mode stays
+  `TT_MODE_OFF`; `arch/um/kernel/time.c` and `process.c` take the same
+  branches). It is one kernel, not two.
 
 **Running a guest test on it.** `qemu_cc_test(..., uml = True)` also declares
 `<name>_uml`: the same test binary in the same initramfs, run by
