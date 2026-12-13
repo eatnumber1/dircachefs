@@ -15,7 +15,12 @@ load(":qemu_cc_test.bzl", "qemu_cc_test")
 load(":qemu_test.bzl", "IMAGE_SCRIPTS", "qemu_test", "qemu_test_matrix")
 load(":refusals_test.bzl", "refusals_test_suite")
 load(":xfstests.bzl", "xfstests_shard_of", "xfstests_test")
-load("//third_party/xfstests:helpers.bzl", "XFSTESTS_AIO_DIO_REGRESS", "XFSTESTS_HELPERS", "XFSTESTS_VFS_HELPERS")
+load(
+    "//third_party/xfstests:helpers.bzl",
+    "XFSTESTS_AIO_DIO_REGRESS",
+    "XFSTESTS_HELPERS",
+    "XFSTESTS_VFS_HELPERS",
+)
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 
@@ -4627,8 +4632,13 @@ genrule(
         "@xfstests//:scripts",
         "//third_party/xfstests:glibc_strerror",
         "@xfstests//:aio-stress",
-    ] + ["@xfstests//:helper_" + name for name in XFSTESTS_HELPERS + XFSTESTS_VFS_HELPERS] +
-    ["@xfstests//:helper_aio-dio-regress_" + name for name in XFSTESTS_AIO_DIO_REGRESS],
+    ] + [
+        "@xfstests//:helper_" + name
+        for name in XFSTESTS_HELPERS + XFSTESTS_VFS_HELPERS
+    ] + [
+        "@xfstests//:helper_aio-dio-regress_" + name
+        for name in XFSTESTS_AIO_DIO_REGRESS
+    ],
     outs = ["xfstests-rootfs.ext4"],
     cmd = "$(location :mkxfstests_rootfs) --out $@ --size 640M " +
           "--mke2fs $(location @alpine_fstools//:mke2fs) " +
@@ -4639,7 +4649,10 @@ genrule(
           "--xfstests $(locations @xfstests//:scripts) " +
           "--helpers $(locations @xfstests//:fsstress) $(locations @xfstests//:fsx) " +
           "$(locations @xfstests//:aio-stress) " +
-          " ".join(["$(locations @xfstests//:helper_aio-dio-regress_%s)" % name for name in XFSTESTS_AIO_DIO_REGRESS]) + " " +
+          " ".join([
+              "$(locations @xfstests//:helper_aio-dio-regress_%s)" % name
+              for name in XFSTESTS_AIO_DIO_REGRESS
+          ]) + " " +
           "$(locations @xfstests//:helper_fssum) " +
           " ".join(["$(locations @xfstests//:helper_%s)" % name for name in XFSTESTS_HELPERS + XFSTESTS_VFS_HELPERS]) +
           " --list $(locations :xfstests_lists)",
