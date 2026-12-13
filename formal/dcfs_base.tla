@@ -353,7 +353,7 @@ IdleProc == [pc |-> "idle", kind |-> None, n |-> None, m |-> None,
              intr |-> FALSE,
              nsys |-> 0, emseq |-> 0, snapE |-> 0, steps |-> {},
              fail |-> {}, fyoung |-> FALSE, ddirty |-> FALSE,
-             fwritten |-> FALSE, wr |-> FALSE]
+             fwritten |-> FALSE, wr |-> FALSE, rdEVer |-> 0, rdEBad |-> FALSE]
 
 TypeOK ==
     /\ bCur \in BStates /\ bSeq \in Seq(BStates) /\ bSeq # <<>>

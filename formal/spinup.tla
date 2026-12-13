@@ -116,7 +116,8 @@ Leaves(p, x) == ps[p].pc = x /\ ps'[p].pc # x
 ArrivesAt(p, x) == ps[p].pc = "idle" /\ ps'[p].pc = x
 
 \* The statx of D that ends a getattr, a readdirplus or a mutation.
-DStats == {"GA_stat", "RDP_stat", "C_stat", "U_stat", "R_stat", "A_stat"}
+DStats == {"GA_stat", "RDP_stat", "C_stat", "U_stat", "R_stat", "A_stat",
+           "C_dstat", "U_dstat", "R_dstat", "A_dstat"}
 \* A syscall naming a child of D (a probe, a mutation, a write's open).
 DChildSys == {"RN_probe", "C_probe", "C_sys", "U_sys", "R_sys", "W_sys"}
 
@@ -133,7 +134,7 @@ SlotReads(p) ==
            \/ ArrivesAt(p, "FL_commit") -> {"Di", "Dd", "Fi"}
       [] Leaves(p, "A_sys") \/ \E x \in DStats : Leaves(p, x) -> {"Di"}
       [] Leaves(p, "FG_rstat") \/ Leaves(p, "FS_stat")
-           \/ Leaves(p, "FS_sys") -> {"Fi"}
+           \/ Leaves(p, "FS_pstat") \/ Leaves(p, "FS_sys") -> {"Fi"}
       [] OTHER -> {}
 
 \* A cold open of F (DirCacheFS::Open with nothing held): its reopen by

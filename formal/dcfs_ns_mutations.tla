@@ -8,6 +8,39 @@ EXTENDS dcfs_phase1
 (* difference is that the code knows which object, so its phase 3 needs  *)
 (* no probe (backing::RecordNewLink links the name to the file's row).    *)
 
+(* Phase 3 is one transaction (russ, 2026-12-13, row F1513): after a       *)
+(* mutation's syscall the code reads what it will record -- a create's     *)
+(* probe, D's statx (and E's, for a rename across them) -- with the        *)
+(* mutation still in flight, then commits the names and the attributes in  *)
+(* one transaction, then Mutation::End. Each directory's attributes are    *)
+(* recorded only if the mutation still Owns it (DirAttrsOwned; E's,       *)
+(* EAttrsOwned): no other mutation of it began or ended since phase 1, so  *)
+(* none changed them between the statx and the commit. Before, phase 3     *)
+(* committed the names, Ended, and then refreshed each directory's         *)
+(* attributes as an ordinary fill (a snapshot after the End, a statx, a    *)
+(* second commit under CanFill): RefreshAfterEnd, which Trace.cfg keeps    *)
+(* until the code and the recorder change, and which known_bugs/           *)
+(* phase3_refresh_after_end shows breaks Phase3OneCommit.                  *)
+RefreshInPhase3 == TRUE
+RefreshAfterEnd == FALSE
+\* Whether phase 3 may record D's attributes: Owns(D)
+\* (known_bugs/phase3_attrs_unowned overrides it with DirAttrsUnowned).
+DirAttrsOwned(r) == Owns(r)
+\* Not the code: D's attributes recorded whoever else is in flight.
+DirAttrsUnowned(r) == TRUE
+EAttrsOwned(r) == OwnsE(r)
+\* Row d with D's attributes as phase 3 records them: what the statx read
+\* if the mutation may (DirAttrsOwned), unknown if the time is no time;
+\* else as d has them (unknown since phase 1).
+Phase3DAttrs(d, r) ==
+    IF DirAttrsOwned(r) THEN DAttrs(d, r, TimeRecordable(r)) ELSE d
+\* ... and E's, for a rename across D and E, read into rdEVer and rdEBad.
+Phase3EAttrs(d, r) ==
+    IF Cross(r) /\ EAttrsOwned(r)
+    THEN EAttrs(d, [r EXCEPT !.rdVer = r.rdEVer, !.rdBad = r.rdEBad],
+                TimeRecordable([r EXCEPT !.rdBad = r.rdEBad]))
+    ELSE d
+
 \* Phase 1 (cache::BeginCreate): the name unknown, D's attributes unknown
 \* (not with BugCreateKeepsParentAttrs), D dirty. Then OpenNode(D) and the
 \* create syscall.
@@ -26,8 +59,9 @@ CSys(p) ==
        THEN /\ stamp' = stamp + 1
             /\ MutSyscall(p,
                    IF ps[p].kind = "linkcreate"
-                   THEN [ps[p] EXCEPT !.pc = "C_rec", !.rdObj = Obj(stamp),
-                                      !.eff = "ok"]
+                   THEN [ps[p] EXCEPT !.pc = IF RefreshInPhase3 THEN "C_dstat"
+                                             ELSE "C_rec",
+                                      !.rdObj = Obj(stamp), !.eff = "ok"]
                    ELSE [ps[p] EXCEPT !.pc = "C_probe", !.eff = "ok"],
                    [bCur EXCEPT !.names = [@ EXCEPT ![n] = Obj(stamp)],
                                !.ver = stamp])
@@ -36,29 +70,36 @@ CSys(p) ==
                                              !.eff = "EEXIST"])
     /\ UnchangedDB /\ UnchangedGuards /\ UNCHANGED servedWrong
 
-\* Phase 3, backing::RecordNewChild: probe the new name.
+\* Phase 3, backing::RecordNewChild: probe the new name. Then D's statx
+\* (C_dstat, a Stat), with the mutation in flight.
 CProbe(p) ==
     /\ At(p, "C_probe")
-    /\ AfterSyscall(p, [ps[p] EXCEPT !.pc = "C_rec",
+    /\ AfterSyscall(p, [ps[p] EXCEPT !.pc = IF RefreshInPhase3 THEN "C_dstat"
+                                            ELSE "C_rec",
                                      !.rdObj = bCur.names[ps[p].n]])
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
 
-\* Phase 3: record the dentry if the mutation still Owns(D), in one
-\* transaction; then Mutation::End; then RefreshAttrsFromFd(D) as a fill
-\* (BeginFill, statx). A probe that found nothing (the name vanished)
-\* fails RecordNewChild: End, and the error is replied.
+\* Phase 3: in one transaction, the dentry if the mutation still Owns(D)
+\* and D's attributes as its statx read them (Phase3DAttrs); then
+\* Mutation::End and the reply. (RefreshAfterEnd: the dentry alone, End,
+\* then RefreshAttrsFromFd(D) as a fill: BeginFill, statx.) A probe that
+\* found nothing (the name vanished) fails RecordNewChild: End, and the
+\* error is replied.
 CRec(p) ==
     /\ At(p, "C_rec")
     /\ LET r == ps[p]
            n == r.n
            o == r.rdObj
+           d == IF Owns(r) THEN [dbCur EXCEPT !.dent[n] = o] ELSE dbCur
        IN IF o = NoObj
           THEN UnchangedDB /\ EndMutation(TRUE)
                /\ Reply(p, r, Rep("ENOENT", {}))
-          ELSE /\ Commit(Restore(r, IF Owns(r)
-                                    THEN [dbCur EXCEPT !.dent[n] = o]
-                                    ELSE dbCur), FALSE)
+          ELSE IF RefreshInPhase3
+          THEN /\ Commit(Restore(r, Phase3DAttrs(d, r)), FALSE)
+               /\ EndMutation(TRUE)
+               /\ Reply(p, r, Rep("ok", {}))
+          ELSE /\ Commit(Restore(r, d), FALSE)
                /\ EndMutation(TRUE)
                /\ Syscall(p, [r EXCEPT !.pc = "C_stat", !.snap = seq + 1,
                                        !.mseq = 0, !.rdObj = NoObj,
@@ -77,10 +118,11 @@ Fail(p, label, name, cont) ==
 (* A change of D's own attributes (step 12.11): DirCacheFS::Setattr,      *)
 (* Setxattr and Removexattr (an xattr change changes D's ctime), and the   *)
 (* flag-setting Ioctl (FS_IOC_SETFLAGS, FS_IOC_FSSETXATTR) of D. Phase 1   *)
-(* marks D's attributes unknown and D dirty; the syscall changes them;     *)
-(* Mutation::End, with no record of its own ("phase 3 is refreshes        *)
-(* only"); then a refresh, as a fill. The model's attribute change never  *)
-(* fails (a trace with a failed one is cut there).                         *)
+(* marks D's attributes unknown and D dirty; the syscall changes them; D's *)
+(* statx; phase 3 records D's attributes if the mutation still Owns D,     *)
+(* then Mutation::End (RefreshAfterEnd: End with no record of its own,     *)
+(* then a refresh, as a fill). The model's attribute change never fails   *)
+(* (a trace with a failed one is cut there).                               *)
 
 \* Phase 1 (cache::BeginAttrChange, BeginXattrChange): D's attributes
 \* unknown, D dirty. Then the interruption point and the syscall.
@@ -93,7 +135,9 @@ A1From(p, r) ==
 ASys(p) ==
     /\ At(p, "A_sys")
     /\ stamp' = stamp + 1
-    /\ MutSyscall(p, [ps[p] EXCEPT !.pc = "A3", !.eff = "ok"],
+    /\ MutSyscall(p, [ps[p] EXCEPT !.pc = IF RefreshInPhase3 THEN "A_dstat"
+                                          ELSE "A3",
+                                   !.eff = "ok"],
                    [bCur EXCEPT !.ver = stamp])
     /\ UnchangedDB /\ UnchangedGuards /\ UNCHANGED servedWrong
 
@@ -105,13 +149,22 @@ AttrChangeEnd == EndMutation(FALSE)
 \* setattr), its guard left raised.
 AttrChangeEndSkipped == UNCHANGED <<seq, inflight, eseq, durableD, ge, fm>>
 
-\* Mutation::End, then the refresh (RefreshAttrs, RefreshAttrsFromFd): its
-\* fill snapshot, taken right after the End, then OpenNode and statx.
+\* Phase 3 after D's statx (A_dstat): D's attributes if the mutation still
+\* Owns D, Mutation::End, the reply. (RefreshAfterEnd: Mutation::End, then
+\* the refresh, RefreshAttrs or RefreshAttrsFromFd: its fill snapshot,
+\* taken right after the End, then OpenNode and statx.)
 A3(p) ==
     /\ At(p, "A3")
     /\ AttrChangeEnd
-    /\ Syscall(p, [ps[p] EXCEPT !.pc = "A_stat", !.snap = seq', !.mseq = 0])
-    /\ UnchangedBacking /\ UnchangedDB /\ UNCHANGED <<servedWrong, stamp>>
+    /\ IF RefreshInPhase3
+       THEN /\ IF DirAttrsOwned(ps[p])
+               THEN Commit(Phase3DAttrs(dbCur, ps[p]), FALSE)
+               ELSE UnchangedDB
+            /\ Reply(p, ps[p], Rep("ok", {}))
+       ELSE /\ UnchangedDB
+            /\ Syscall(p, [ps[p] EXCEPT !.pc = "A_stat", !.snap = seq',
+                                         !.mseq = 0])
+    /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
 
 (* Unlink and Rmdir (DirCacheFS::RemoveChild). *)
 
@@ -169,7 +222,9 @@ USys(p) ==
     /\ LET n == ps[p].n IN
        IF bCur.names[n] # NoObj
        THEN /\ stamp' = stamp + 1
-            /\ MutSyscall(p, [ps[p] EXCEPT !.pc = "U3", !.eff = "ok"],
+            /\ MutSyscall(p, [ps[p] EXCEPT !.pc = IF RefreshInPhase3
+                                                 THEN "U_dstat" ELSE "U3",
+                                          !.eff = "ok"],
                            [bCur EXCEPT !.names = [@ EXCEPT ![n] = NoObj],
                                        !.ver = stamp])
        ELSE /\ UNCHANGED <<bCur, bSeq, stamp>>
@@ -177,17 +232,22 @@ USys(p) ==
                                              !.eff = "ENOENT"])
     /\ UnchangedDB /\ UnchangedGuards /\ UNCHANGED servedWrong
 
-\* Phase 3: the name absent (SetNegative) if Owns(D); End; RefreshAttrs(D)
-\* as a fill (BeginFill, then OpenNode and statx).
+\* Phase 3 after D's statx (U_dstat): in one transaction the name absent
+\* (SetNegative) if Owns(D) and D's attributes (Phase3DAttrs); End; the
+\* reply. (RefreshAfterEnd: the name, End, then RefreshAttrs(D) as a fill:
+\* BeginFill, then OpenNode and statx.)
 U3(p) ==
     /\ At(p, "U3")
-    /\ LET r == ps[p] IN
-       /\ Commit(Restore(r, IF Owns(r)
-                            THEN [dbCur EXCEPT !.dent[r.n] = Absent]
-                            ELSE dbCur), FALSE)
+    /\ LET r == ps[p]
+           d == IF Owns(r) THEN [dbCur EXCEPT !.dent[r.n] = Absent] ELSE dbCur
+       IN
+       /\ Commit(Restore(r, IF RefreshInPhase3 THEN Phase3DAttrs(d, r) ELSE d),
+                 FALSE)
        /\ EndMutation(TRUE)
-       /\ Syscall(p, [r EXCEPT !.pc = "U_stat", !.snap = seq + 1, !.mseq = 0,
-                               !.was = FALSE])
+       /\ IF RefreshInPhase3
+          THEN Reply(p, r, Rep("ok", {}))
+          ELSE Syscall(p, [r EXCEPT !.pc = "U_stat", !.snap = seq + 1,
+                                    !.mseq = 0, !.was = FALSE])
     /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
 
 (* Rename within D (DirCacheFS::Rename): flags 0, RENAME_NOREPLACE or     *)
@@ -289,7 +349,9 @@ RSys(p) ==
                /\ AfterSyscall(p, [r EXCEPT !.pc = "R_fail", !.eff = e])
        IN \/ /\ fails = None
              /\ stamp' = stamp + 1
-             /\ MutSyscall(p, [r EXCEPT !.pc = "R3", !.eff = "ok"],
+             /\ MutSyscall(p, [r EXCEPT !.pc = IF RefreshInPhase3 THEN "R_dstat"
+                                              ELSE "R3",
+                                       !.eff = "ok"],
                    [bCur EXCEPT !.names = RenamedNames(@, r.n, r.m, r.fl),
                                !.ver = stamp,
                                !.ever = IF Cross(r) THEN stamp ELSE @])
@@ -297,11 +359,15 @@ RSys(p) ==
           \/ RenameCanRefuse /\ Failed("EREFUSED")
     /\ UnchangedDB /\ UnchangedGuards /\ UNCHANGED servedWrong
 
-\* Phase 3, one transaction: m -> the source (resolved before phase 1, and
-\* verified by it) if the mutation Owns m's directory, n absent (for a
+\* Phase 3 after the statx of D (R_dstat) and, across D and E, of E
+\* (R_estat), one transaction: m -> the source (resolved before phase 1,
+\* and verified by it) if the mutation Owns m's directory, n absent (for a
 \* whiteout WhiteoutEntry: unknown), or for an exchange n -> the
 \* destination, if it Owns n's (each directory's test of its own guard,
-\* R3Owns: D's or E's). End; RefreshAfterRename's RefreshAttrs(D) as a fill.
+\* R3Owns: D's or E's); and each directory's attributes if it Owns that
+\* directory (Phase3DAttrs, Phase3EAttrs). End; the reply.
+\* (RefreshAfterEnd: the names, End, then RefreshAfterRename's
+\* RefreshAttrs(D) as a fill.)
 \* What phase 3 records for the name a whiteout was left at: unknown (the
 \* whiteout is a new object the transaction did not see).
 WhiteoutEntry(cur) == cur
@@ -318,26 +384,33 @@ R3(p) ==
                                                ELSE Absent]
                  ELSE d1
        IN
-       /\ Commit(Restore(r, d2), FALSE)
+       /\ Commit(Restore(r, IF RefreshInPhase3
+                            THEN Phase3EAttrs(Phase3DAttrs(d2, r), r)
+                            ELSE d2), FALSE)
        /\ EndMutationOf(r, TRUE)
-       /\ Syscall(p, [r EXCEPT !.pc = "R_stat", !.snap = seq + 1, !.mseq = 0,
-                               !.emseq = 0, !.src = NoObj, !.dst = NoObj,
-                               !.was = FALSE])
+       /\ IF RefreshInPhase3
+          THEN Reply(p, r, Rep("ok", {}))
+          ELSE Syscall(p, [r EXCEPT !.pc = "R_stat", !.snap = seq + 1,
+                                    !.mseq = 0, !.emseq = 0, !.src = NoObj,
+                                    !.dst = NoObj, !.was = FALSE])
     /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
 
 \* Phase 3's transaction fails after the rename's syscall (a full cache
 \* disk; audit-races F7, rename.sh's phase3-failure-still-succeeds):
-\* nothing is committed, the names stay unknown, Mutation::End, and the
-\* refresh and the reply (0) as after R3. Phase3CanFail enables it, and a
-\* create's (FCRecFailed): off but in the configurations of step 23.11 and
-\* the rename configurations.
+\* nothing is committed, the names and the attributes stay unknown,
+\* Mutation::End, and the reply (0). (RefreshAfterEnd: the refresh, then
+\* the reply, as after R3.) Phase3CanFail enables it, and a create's
+\* (FCRecFailed): off but in the configurations of step 23.11 and the
+\* rename configurations.
 Phase3CanFail == FALSE
 R3Failed(p) ==
     /\ Phase3CanFail /\ At(p, "R3")
     /\ EndMutationOf(ps[p], TRUE)
-    /\ Syscall(p, [ps[p] EXCEPT !.pc = "R_stat", !.snap = seq + 1, !.mseq = 0,
-                                !.emseq = 0, !.src = NoObj, !.dst = NoObj,
-                                !.was = FALSE])
+    /\ IF RefreshInPhase3
+       THEN Reply(p, ps[p], Rep("ok", {}))
+       ELSE Syscall(p, [ps[p] EXCEPT !.pc = "R_stat", !.snap = seq + 1,
+                                     !.mseq = 0, !.emseq = 0, !.src = NoObj,
+                                     !.dst = NoObj, !.was = FALSE])
     /\ UnchangedBacking /\ UnchangedDB /\ UNCHANGED <<servedWrong, stamp>>
 
 \* RefreshAfterRename: D's refresh, as FillAttrsAndReply; for a rename
@@ -380,6 +453,16 @@ REFill(p) ==
        ELSE UnchangedDB
     /\ Reply(p, ps[p], Rep("ok", {}))
     /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED <<servedWrong, stamp>>
+
+\* The statx of E in phase 3 (RefreshInPhase3), after D's: E's version,
+\* and whether its time is a time.
+REStatInPhase3(p) ==
+    /\ At(p, "R_estat")
+    /\ \E bad \in BadTimeChoices :
+         AfterSyscall(p, [ps[p] EXCEPT !.pc = "R3", !.rdEVer = bCur.ever,
+                                       !.rdEBad = bad])
+    /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
+    /\ UNCHANGED <<servedWrong, stamp>>
 
 \* After a failed rename re-resolved n: re-resolve m too.
 RFail2(p) ==

@@ -175,12 +175,14 @@ GetattrStat(p)     == Stat(p, "GA_stat", "GA_fill") /\ F
 GetattrFill(p)     == FillAttrsAndReply(p, "GA_fill") /\ F
 CreateSyscall(p)   == CSys(p) /\ F
 CreateProbe(p)     == CProbe(p) /\ F
+CreateDirStat(p)   == Stat(p, "C_dstat", "C_rec") /\ F
 CreatePhase3(p)    == CRec(p) /\ F
 CreateStat(p)      == Stat(p, "C_stat", "C_fill") /\ F
 CreateFill(p)      == FillAttrsAndReply(p, "C_fill") /\ F
 CreateFailed(p)    == Fail(p, "C_fail", ps[p].n, "Reply") /\ F
 UnlinkPhase1(p)    == U1(p) /\ F
 UnlinkSyscall(p)   == USys(p) /\ F
+UnlinkDirStat(p)   == Stat(p, "U_dstat", "U3") /\ F
 UnlinkPhase3(p)    == U3(p) /\ F
 UnlinkStat(p)      == Stat(p, "U_stat", "U_fill") /\ F
 UnlinkFill(p)      == FillAttrsAndReply(p, "U_fill") /\ F
@@ -188,6 +190,9 @@ UnlinkFailed(p)    == Fail(p, "U_fail", ps[p].n, "Reply") /\ F
 RenameResolveDst(p) == R0(p) /\ F
 RenamePhase1(p)    == R1(p) /\ F
 RenameSyscall(p)   == RSys(p) /\ F
+RenameDirStat(p)   ==
+    Stat(p, "R_dstat", IF Cross(ps[p]) THEN "R_estat" ELSE "R3") /\ F
+RenameDirStatE(p)  == REStatInPhase3(p) /\ F
 RenamePhase3(p)    == R3(p) /\ F
 RenameStat(p)      == Stat(p, "R_stat", "R_fill") /\ F
 RenameFill(p)      == RFill(p) /\ F
@@ -199,6 +204,7 @@ RenamePhase3Failed(p) == R3Failed(p) /\ F
 RenameWait(p)      == Retry(p, "R_wait", "R0") /\ F
 UnlinkWait(p)      == Retry(p, "U_wait", "U1") /\ F
 AttrChangeSyscall(p) == ASys(p) /\ F
+AttrChangeDirStat(p) == Stat(p, "A_dstat", "A3") /\ F
 AttrChangePhase3(p) == A3(p) /\ F
 AttrChangeStat(p)  == Stat(p, "A_stat", "A_fill") /\ F
 AttrChangeFill(p)  == FillAttrsAndReply(p, "A_fill") /\ F
@@ -213,6 +219,7 @@ FileGetattrFill(p) == FGFill(p) /\ F
 FileRefreshStat(p) == FStat(p, "FG_rstat", "FG_rfill") /\ F
 FileRefreshFill(p) == FGRFill(p) /\ F
 FileSetSyscall(p)  == FSSys(p) /\ F
+FileSetPhase3Stat(p) == FSPStat(p) /\ F
 FileSetEnd(p)      == FSEnd(p) /\ F
 FileSetStat(p)     == FStat(p, "FS_stat", "FS_fill") /\ F
 FileSetFill(p)     == FSFill(p) /\ F
@@ -513,16 +520,17 @@ RequestStep(p) ==
     \/ PopulateRead(p) \/ PopulateCommit(p)
     \/ ReaddirStep(p) \/ ReaddirplusStat(p) \/ ReaddirplusFill(p)
     \/ GetattrStat(p) \/ GetattrFill(p)
-    \/ CreateSyscall(p) \/ CreateProbe(p) \/ CreatePhase3(p)
-    \/ CreateStat(p) \/ CreateFill(p) \/ CreateFailed(p)
-    \/ UnlinkPhase1(p) \/ UnlinkSyscall(p) \/ UnlinkPhase3(p)
-    \/ UnlinkStat(p) \/ UnlinkFill(p) \/ UnlinkFailed(p)
+    \/ CreateSyscall(p) \/ CreateProbe(p) \/ CreateDirStat(p)
+    \/ CreatePhase3(p) \/ CreateStat(p) \/ CreateFill(p) \/ CreateFailed(p)
+    \/ UnlinkPhase1(p) \/ UnlinkSyscall(p) \/ UnlinkDirStat(p)
+    \/ UnlinkPhase3(p) \/ UnlinkStat(p) \/ UnlinkFill(p) \/ UnlinkFailed(p)
     \/ RenameResolveDst(p) \/ RenamePhase1(p) \/ RenameSyscall(p)
+    \/ RenameDirStat(p) \/ RenameDirStatE(p)
     \/ RenamePhase3(p) \/ RenameStat(p) \/ RenameFill(p)
     \/ RenameStatE(p) \/ RenameFillE(p)
     \/ RenameFailed(p) \/ RenameFailed2(p) \/ RenamePhase3Failed(p)
     \/ RenameWait(p) \/ UnlinkWait(p)
-    \/ AttrChangeSyscall(p) \/ AttrChangePhase3(p)
+    \/ AttrChangeSyscall(p) \/ AttrChangeDirStat(p) \/ AttrChangePhase3(p)
     \/ AttrChangeStat(p) \/ AttrChangeFill(p)
     \/ SyncClearDirty(p)
     \/ WriteSyscall(p) \/ WriteReply(p) \/ FsyncReply(p)
@@ -530,7 +538,8 @@ RequestStep(p) ==
     \/ FileReleaseStat(p) \/ FileReleaseFill(p)
     \/ FileGetattrStat(p) \/ FileGetattrFill(p)
     \/ FileRefreshStat(p) \/ FileRefreshFill(p)
-    \/ FileSetSyscall(p) \/ FileSetEnd(p) \/ FileSetStat(p)
+    \/ FileSetSyscall(p) \/ FileSetPhase3Stat(p) \/ FileSetEnd(p)
+    \/ FileSetStat(p)
     \/ FileSetFill(p)
     \/ FileCreateSyscall(p) \/ FileCreateProbe(p) \/ FileCreatePhase3(p)
     \/ FileCreateMark(p) \/ FileCreateFailed(p) \/ FileLookupCommit(p)

@@ -23,23 +23,32 @@
 #  - RenameFailed, RenameFailed2, UnlinkFailed: dead in every
 #    configuration (README.md, "Changing the model"), but for the first
 #    two the rename ones (coverage/MC_rename_nolock.txt).
-Arrive 138012
+#  - AttrChangeFill, AttrChangeStat, CreateFill, CreateStat,
+#    RenameFill, RenameStat, RenameFillE, RenameStatE, UnlinkFill,
+#    UnlinkStat, FileSetStat, FileSetFill: the refresh after a
+#    mutation's End (dcfs_ns_mutations.tla's RefreshAfterEnd), which
+#    only trace validation takes until row F1513's code change: phase
+#    3 reads D's attributes before its one commit (the *DirStat
+#    actions).
+Arrive 134244
 AtimeExpiry 0
+AttrChangeDirStat 0
 AttrChangeFill 0
 AttrChangePhase3 0
 AttrChangeStat 0
 AttrChangeSyscall 0
-BeginShutdown 1142
-CacheDurable 164934
+BeginShutdown 1208
+CacheDurable 136856
 CrashRecovering 0
 CrashServing 0
 CrashStopping 0
-CreateFailed 5164
-CreateFill 9028
-CreatePhase3 5720
-CreateProbe 5680
-CreateStat 8372
-CreateSyscall 8272
+CreateDirStat 5544
+CreateFailed 4972
+CreateFill 0
+CreatePhase3 5776
+CreateProbe 5508
+CreateStat 0
+CreateSyscall 7988
 FRead 0
 FileCreateFailed 0
 FileCreateMark 0
@@ -56,6 +65,7 @@ FileReleaseFill 0
 FileReleaseStat 0
 FileSetEnd 0
 FileSetFill 0
+FileSetPhase3Stat 0
 FileSetStat 0
 FileSetSyscall 0
 FsyncReply 0
@@ -64,40 +74,46 @@ GetattrStat 0
 Init 4
 Interrupt 0
 InterruptArrives 0
-LookupStep 11552
-PopulateCommit 71510
-PopulateRead 34842
-ProbesDone 246
+KernelWriteback 0
+LookupStep 10624
+PopulateCommit 62358
+PopulateRead 32578
+ProbesDone 294
 Prune 0
-ReaddirStep 20048
+ReaddirStep 18640
 ReaddirplusFill 0
 ReaddirplusStat 0
-Recover 407
+Recover 493
+RenameDirStat 3844
+RenameDirStatE 0
 RenameFailed 0
 RenameFailed2 0
-RenameFill 6376
-RenamePhase1 5252
-RenamePhase3 3972
+RenameFill 0
+RenameFillE 0
+RenamePhase1 4876
+RenamePhase3 3924
 RenamePhase3Failed 0
-RenameResolveDst 8668
-RenameStat 5992
-RenameSyscall 2440
-RenameWait 1712
-ResolveCommit 60892
-ResolveProbe 34860
-Restart 246
-StartRun 407
-StopCkpt 1036
-StopClear 1036
-StopFlag 513
-StopSync 1142
+RenameResolveDst 8012
+RenameStat 0
+RenameStatE 0
+RenameSyscall 2356
+RenameWait 1224
+ResolveCommit 52484
+ResolveProbe 31692
+Restart 294
+StartRun 493
+StopCkpt 1102
+StopClear 1102
+StopFlag 571
+StopSync 1208
 SyncClearDirty 0
+UnlinkDirStat 5016
 UnlinkFailed 0
-UnlinkFill 7808
-UnlinkPhase1 8644
-UnlinkPhase3 5288
-UnlinkStat 7408
-UnlinkSyscall 3540
-UnlinkWait 1344
+UnlinkFill 0
+UnlinkPhase1 7988
+UnlinkPhase3 5160
+UnlinkStat 0
+UnlinkSyscall 3368
+UnlinkWait 984
 WriteReply 0
 WriteSyscall 0

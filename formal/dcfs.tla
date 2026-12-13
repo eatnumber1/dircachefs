@@ -55,12 +55,15 @@ ServedFromCacheIsCurrent == ~servedWrong
 \* The tri-state rule: from a mutation's phase 1 until its phase 3 records
 \* the outcome (or it fails), the records it changes read unknown.
 MutatedNames(p) ==
-    CASE ps[p].pc \in {"C_sys", "C_probe", "C_rec", "C_fail"} -> {ps[p].n}
-      [] ps[p].pc \in {"U_sys", "U3", "U_fail"} -> {ps[p].n}
-      [] ps[p].pc \in {"R_sys", "R3", "R_fail"} -> {ps[p].n, ps[p].m}
+    CASE ps[p].pc \in {"C_sys", "C_probe", "C_dstat", "C_rec", "C_fail"}
+           -> {ps[p].n}
+      [] ps[p].pc \in {"U_sys", "U_dstat", "U3", "U_fail"} -> {ps[p].n}
+      [] ps[p].pc \in {"R_sys", "R_dstat", "R_estat", "R3", "R_fail"}
+           -> {ps[p].n, ps[p].m}
       [] OTHER -> {}
 \* ... and an attribute change's: D's attributes, until its End.
-AttrsMutated(p) == MutatedNames(p) # {} \/ ps[p].pc \in {"A_sys", "A3"}
+AttrsMutated(p) ==
+    MutatedNames(p) # {} \/ ps[p].pc \in {"A_sys", "A_dstat", "A3"}
 \* ... and F's (step 23.11): its setattr's, F's attributes until its End;
 \* its create's, F's name in D and D's attributes until its phase 3.
 TriState ==
@@ -71,7 +74,7 @@ TriState ==
                  /\ ~dbCur.attrValid
                  \* (P6-S7: and E's, for a rename that names E.)
                  /\ MutatedNames(p) \cap ENames # {} => ~dbCur.eattrValid
-            /\ ps[p].pc \in {"FS_sys", "FS_end"} => ~dbCur.fValid
+            /\ ps[p].pc \in {"FS_sys", "FS_pstat", "FS_end"} => ~dbCur.fValid
             /\ ps[p].pc \in {"FC_sys", "FC_probe", "FC_rec", "FC_fail"} =>
                  dbCur.fDent = "unknown" /\ ~dbCur.attrValid
 
@@ -129,7 +132,8 @@ GuardsBalanced ==
     /\ inflight = Cardinality({p \in Procs : ps[p].mseq # 0})
     \* F's guard (step 23.11: the audit's G17), its setattrs'.
     /\ fm.inflight = Cardinality({p \in Procs :
-                                     ps[p].pc \in {"FS_sys", "FS_end"}})
+                                     ps[p].pc \in {"FS_sys", "FS_pstat",
+                                                   "FS_end"}})
     \* E's (P6-S7), the renames that name it.
     /\ ge.inflight = Cardinality({p \in Procs : ps[p].emseq # 0})
 
@@ -282,7 +286,8 @@ CommitStep ==
          \/ ResolveCommit(p) \/ PopulateCommit(p) \/ ReaddirplusFill(p)
          \/ GetattrFill(p) \/ CreatePhase3(p) \/ CreateFill(p)
          \/ UnlinkPhase3(p) \/ UnlinkFill(p) \/ RenamePhase3(p)
-         \/ RenameFill(p) \/ RenameFillE(p) \/ AttrChangeFill(p)
+         \/ RenameFill(p) \/ RenameFillE(p) \/ AttrChangePhase3(p)
+         \/ AttrChangeFill(p)
     \/ OutOfSlotFill
 
 Serving == mode = "up" /\ mode' = "up"
@@ -312,6 +317,27 @@ CacheLearnsAtCommit ==
                     \/ (Known(dbCur').attrs /\ ~Known(dbCur).attrs)
                     \/ (Known(dbCur').eattrs /\ ~Known(dbCur).eattrs)))
          => CommitStep]_vars
+
+\* A mutation's phase 3 is one commit (russ, 2026-12-13, row F1513: "make
+\* sure there's a ratchet that prevents more transactions being added"):
+\* from its syscall to its reply, a step of the mutation's own that commits
+\* ends that stretch. Phase3Pcs are the pcs from a mutation's syscall to
+\* its reply, the refresh after its End included (RefreshAfterEnd, which
+\* breaks this: known_bugs/phase3_refresh_after_end). The code's count of
+\* transactions per request is pinned by dcfs/dir_cache_fs_test.cc's
+\* TransactionCountTest.
+Phase3Pcs ==
+    {"C_probe", "C_dstat", "C_rec", "C_stat", "C_fill",
+     "U_dstat", "U3", "U_stat", "U_fill",
+     "R_dstat", "R_estat", "R3", "R_stat", "R_fill", "RE_stat", "RE_fill",
+     "A_dstat", "A3", "A_stat", "A_fill",
+     "FS_pstat", "FS_end", "FS_stat", "FS_fill",
+     "FC_probe", "FC_rec", "FC_mark"}
+Phase3OneCommit ==
+    [][Serving =>
+         \A p \in Procs :
+             (ps[p].pc \in Phase3Pcs /\ ps'[p] # ps[p] /\ dbCur' # dbCur)
+                 => ps'[p].pc \notin Phase3Pcs]_vars
 
 -----------------------------------------------------------------------------
 (* Replies (step 12.7b, SibylFS's observation: call, effect, return).      *)

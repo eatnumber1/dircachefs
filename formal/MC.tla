@@ -107,7 +107,8 @@ CrashImage(s) ==
 \* its raw value would make the state space infinite.
 \*
 \* Only at the steps that read a snapshot (FSnapPcs: S1 and FStat write it
-\* first) is it current (1) or stale (2); everywhere else the view keeps 0.
+\* first, and an fset's phase 1, whose phase 3 reads it: FAttrsOwned) is it
+\* current (1) or stale (2); everywhere else the view keeps 0.
 \* Step 23.8b: the first version normalized every slot's `fsnap`,
 \* including the 0 of a slot that has taken no snapshot, which read as
 \* current exactly while the clock was 0. With the clock zeroed in the
@@ -119,7 +120,7 @@ CrashImage(s) ==
 \* and the distinct-state count on the number of workers (MC_atime.cfg:
 \* 263,723 with one worker, 263,890, 263,796 and 263,848 with four).
 FSnapPcs == {"S2", "FR_fill", "FG_fill", "FG_rfill", "FS_fill",
-             "FC_rec", "FL_commit"}
+             "FC_rec", "FL_commit", "FS_sys", "FS_pstat", "FS_end"}
 FSnapView(r) ==
     [r EXCEPT !.fsnap = IF r.pc \notin FSnapPcs THEN 0
                         ELSE IF r.fsnap = fm.seq THEN 1 ELSE 2]

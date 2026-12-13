@@ -12,7 +12,8 @@ EXTENDS dcfs_sync
 (***************************************************************************)
 
 \* (InterruptPcs, Sees and Proceeds are defined before At.)
-AfterSyscallPcs == {"C_probe", "C_rec", "U3", "R3", "A3"}
+AfterSyscallPcs == {"C_probe", "C_dstat", "C_rec", "U_dstat", "U3", "R_dstat",
+                    "R_estat", "R3", "A_dstat", "A3"}
 
 \* The kernel's FUSE_INTERRUPT for the request in slot p arrives, at any
 \* moment while it is in flight, once (libfuse marks the request; a second
