@@ -736,8 +736,10 @@ script = next(a.split("=", 1)[1] for a in sys.argv
               if a.startswith("--script_path="))
 name = sys.argv[-1].split(":")[1]
 with open(os.environ["FAKE_TOOLS"] + ".env", "a") as env:
-    env.write("%s %s\n" % (name, os.environ.get("DCFS_BAZEL_GATE_LANDING",
-                                                "unset")))
+    env.write("%s %s %s\n" % (name, os.environ.get("DCFS_BAZEL_GATE_LANDING",
+                                                   "unset"),
+                             "remote" if "--config=remote" in sys.argv
+                             else "local"))
 binary = os.path.join(out, "tools", name)
 os.makedirs(binary + ".runfiles/_main", exist_ok=True)
 with open(os.path.join(os.environ["FAKE_TOOLS"], name)) as source:
@@ -781,15 +783,22 @@ change "fix two" sh -c 'sed -i "s/return 2/return 3/" lib.py
 FAKE_TOOLS="${fake}" HISTORY_GATE_TOOLS="" expect 0 PASSED \
   --record-in "${root}/main" "${fakebase}" HEAD
 base=${fakebase} recorded "${root}/main" || fail "--record-in wrote no record"
-# The three tool builds took no landing lock; BEFORE's run did.
-[[ $(sort "${root}/fake.env") == "gated_files_tool unset
+# The three tool builds took no landing lock, and were remote builds, which
+# the wrapper admits without a unit; BEFORE's run took the lock.
+[[ $(sort "${root}/fake.env") == "gated_files_tool unset remote
 judge 1
-test_first_tool unset
-weakens_tool unset" ]] \
-  || fail "the landing variable was wrong in: $(cat "${root}/fake.env")"
+test_first_tool unset remote
+weakens_tool unset remote" ]] \
+  || fail "a tool build or the judge ran wrongly: $(cat "${root}/fake.env")"
 want="base none"
 [[ $(cat "${root}/marks") == "${want}" ]] \
   || fail "a judged run used a rebuilt tool: $(<"${root}/marks")"
+# With --local the tools are built here.
+rm "${root}/fake.env" "${root}/marks"
+FAKE_TOOLS="${fake}" HISTORY_GATE_TOOLS="" expect 0 PASSED --local \
+  "${fakebase}" HEAD
+[[ $(grep -c ' local$' "${root}/fake.env") == 3 ]] \
+  || fail "--local built a tool remotely: $(cat "${root}/fake.env")"
 # A refusal records nothing: BEFORE passes (the fake tool accepts) and AFTER
 # fails, over a range no gate has passed before, and neither the repository's
 # own record directory nor the one --record-in names holds it.

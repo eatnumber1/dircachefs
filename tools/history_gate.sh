@@ -303,8 +303,13 @@ roots_sed+='s/^[[:space:]]*"\(.*\)",[[:space:]]*$/\/\/\1:every_test/p'
 # (cp -L follows the runfiles' symlinks) and the script is pointed at the copy.
 # A script of another shape is no verdict.
 build_tool() {
-  local tool=$1 script="${scratch}/${1}.bazel" bin
-  python3 -I tools/agents/bazel_gate.py bazel run \
+  local tool=$1 script="${scratch}/${1}.bazel" bin remote=()
+  # Built remotely unless --local: the wrapper admits a remote run that only
+  # builds without a unit, and Bazel still downloads the binary the script
+  # names (seen for //tools:gated_files_tool in a lane that had never built
+  # it).
+  [[ -n ${local_run} ]] || remote=(--config=remote)
+  python3 -I tools/agents/bazel_gate.py bazel run "${remote[@]}" \
     --script_path="${script}" "//tools:${tool}" >&2 \
     || die "cannot build //tools:${tool} at ${base}"
   bin=$(sed -n "s#^cd \(/.*\)/tools/${tool}\.runfiles/_main .*#\1#p" \
