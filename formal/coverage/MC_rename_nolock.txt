@@ -25,11 +25,27 @@
 #    only trace validation takes until row F1513's code change: phase
 #    3 reads D's attributes before its one commit (the *DirStat
 #    actions).
+#  - *Phase3NotOwned: no other guard event of D comes between a
+#    mutation's phase 1 and its phase 3 here (the kernel's lock, one
+#    mutation, or no unlocked kind; MC_nolock_small.txt pins them).
+#  - *Phase3Failed: Phase3CanFail is off here, or the kind is not in the
+#    requests (the rename and born-dirty configurations take it).
+#  - EAttrChange*, RenameDirStatE: no attribute change of E, or no E
+#    (MC_rename2_eattr.cfg and the two-directory configurations take
+#    them).
+#  - KernelWriteback: no written data of F here (the sync
+#    configurations take it).
+#  - Prune: "prune" is not in the requests.
+#  - RenameWait, UnlinkWait: a phase 1 is refused only without the
+#    kernel's lock, and then only against an overlapping change of D's
+#    entries (MC_nolock*, MC_rename2_twice_nolock take them).
 Arrive 151506
 AtimeExpiry 0
 AttrChangeDirStat 0
 AttrChangeFill 0
-AttrChangePhase3 0
+AttrChangePhase3Failed 0
+AttrChangePhase3NotOwned 0
+AttrChangePhase3Owned 0
 AttrChangeStat 0
 AttrChangeSyscall 0
 BeginShutdown 585
@@ -40,11 +56,17 @@ CrashStopping 0
 CreateDirStat 0
 CreateFailed 0
 CreateFill 0
-CreatePhase3 0
+CreatePhase3Failed 0
+CreatePhase3NotOwned 0
+CreatePhase3Owned 0
 CreateProbe 0
 CreateStat 0
 CreateSyscall 0
+EAttrChangePhase3 0
+EAttrChangeStat 0
+EAttrChangeSyscall 0
 FRead 0
+FileCreateDirStat 0
 FileCreateFailed 0
 FileCreateMark 0
 FileCreatePhase3 0
@@ -86,8 +108,9 @@ RenameFailed2 13184
 RenameFill 0
 RenameFillE 0
 RenamePhase1 22480
-RenamePhase3 6440
 RenamePhase3Failed 6440
+RenamePhase3NotOwned 0
+RenamePhase3Owned 6440
 RenameResolveDst 33448
 RenameStat 0
 RenameStatE 0
@@ -106,7 +129,9 @@ UnlinkDirStat 0
 UnlinkFailed 0
 UnlinkFill 0
 UnlinkPhase1 0
-UnlinkPhase3 0
+UnlinkPhase3Failed 0
+UnlinkPhase3NotOwned 0
+UnlinkPhase3Owned 0
 UnlinkStat 0
 UnlinkSyscall 0
 UnlinkWait 0

@@ -75,7 +75,9 @@ TriState ==
                  \* (P6-S7: and E's, for a rename that names E.)
                  /\ MutatedNames(p) \cap ENames # {} => ~dbCur.eattrValid
             /\ ps[p].pc \in {"FS_sys", "FS_pstat", "FS_end"} => ~dbCur.fValid
-            /\ ps[p].pc \in {"FC_sys", "FC_probe", "FC_rec", "FC_fail"} =>
+            /\ ps[p].pc \in {"EA_sys", "EA_stat", "EA3"} => ~dbCur.eattrValid
+            /\ ps[p].pc \in {"FC_sys", "FC_probe", "FC_dstat", "FC_rec",
+                             "FC_fail"} =>
                  dbCur.fDent = "unknown" /\ ~dbCur.attrValid
 
 \* Whatever a crash leaves of the two disks right now, startup recovery
@@ -272,6 +274,7 @@ Known(d) == [names |-> {n \in Names : ReadState(d, n) # Unknown},
 SyscallStep == \E p \in Procs :
                  \/ CreateSyscall(p) \/ UnlinkSyscall(p) \/ RenameSyscall(p)
                  \/ AttrChangeSyscall(p) \/ WriteSyscall(p)
+                 \/ EAttrChangeSyscall(p)
                  \/ FileCreateSyscall(p)
 
 \* The fills the trace validation adds outside any request slot (a child's
@@ -287,7 +290,7 @@ CommitStep ==
          \/ GetattrFill(p) \/ CreatePhase3(p) \/ CreateFill(p)
          \/ UnlinkPhase3(p) \/ UnlinkFill(p) \/ RenamePhase3(p)
          \/ RenameFill(p) \/ RenameFillE(p) \/ AttrChangePhase3(p)
-         \/ AttrChangeFill(p)
+         \/ AttrChangeFill(p) \/ EAttrChangePhase3(p) \/ FileCreatePhase3(p)
     \/ OutOfSlotFill
 
 Serving == mode = "up" /\ mode' = "up"
@@ -318,21 +321,32 @@ CacheLearnsAtCommit ==
                     \/ (Known(dbCur').eattrs /\ ~Known(dbCur).eattrs)))
          => CommitStep]_vars
 
-\* A mutation's phase 3 is one commit (russ, 2026-12-13, row F1513: "make
-\* sure there's a ratchet that prevents more transactions being added"):
-\* from its syscall to its reply, a step of the mutation's own that commits
-\* ends that stretch. Phase3Pcs are the pcs from a mutation's syscall to
-\* its reply, the refresh after its End included (RefreshAfterEnd, which
-\* breaks this: known_bugs/phase3_refresh_after_end). The code's count of
-\* transactions per request is pinned by dcfs/dir_cache_fs_test.cc's
-\* TransactionCountTest.
+\* A successful mutation's phase 3 is one commit (russ, 2026-12-13, row
+\* F1513: "make sure there's a ratchet that prevents more transactions
+\* being added"): from its syscall to its reply, a step of the mutation's
+\* own that commits ends that stretch. Phase3Pcs are the pcs from a
+\* successful syscall to the reply, the refresh after the End included
+\* (RefreshAfterEnd, which breaks this: known_bugs/
+\* phase3_refresh_after_end). Not a failed syscall's pcs (C_fail, U_fail,
+\* R_fail, R_fail2): a failed mutation Ends and re-resolves its names, a
+\* fill of its own, as before row F1513. Two limits: a commit is seen only
+\* when it changes the cache (dbCur' # dbCur), so one that writes nothing
+\* new, say a phase 3 that owns nothing followed by another commit that
+\* also changes nothing, passes; and the property says nothing of the
+\* transactions the code begins around it. Both are what
+\* dcfs/dir_cache_fs_test.cc's TransactionCountTest pins: the exact
+\* transactions and commits of each request, failed mutations' included.
+\* (A ghost count of each slot's commits would make the property exact.
+\* It would add no state where it holds, the count going back to 0 at the
+\* same step as the reply, but a field of every slot and a write in
+\* every commit step: not added.)
 Phase3Pcs ==
     {"C_probe", "C_dstat", "C_rec", "C_stat", "C_fill",
      "U_dstat", "U3", "U_stat", "U_fill",
      "R_dstat", "R_estat", "R3", "R_stat", "R_fill", "RE_stat", "RE_fill",
      "A_dstat", "A3", "A_stat", "A_fill",
-     "FS_pstat", "FS_end", "FS_stat", "FS_fill",
-     "FC_probe", "FC_rec", "FC_mark"}
+     "FS_pstat", "FS_end", "FS_stat", "FS_fill", "EA_stat", "EA3",
+     "FC_probe", "FC_dstat", "FC_rec", "FC_mark"}
 Phase3OneCommit ==
     [][Serving =>
          \A p \in Procs :
@@ -677,7 +691,10 @@ RecoveryTerminates == (mode # "up") ~> (mode = "up")
 Run(kind) ==
     CASE kind = "create" -> 2
       [] kind \in {"linkcreate", "unlink", "rename", "attrchange", "drename",
-                   "fcreate", "fset", "frelease", "readdirplus"} -> 1
+                   "eattrchange", "fset", "frelease", "readdirplus"} -> 1
+      \* The create of F: its probe and D's statx in phase 3 (row F1513),
+      \* as a create of D's (its probe, then D's statx).
+      [] kind = "fcreate" -> 2
       [] OTHER -> 0
 
 \* The bound, counted in work: after its interrupt arrives, a request takes

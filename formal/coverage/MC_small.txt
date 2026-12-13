@@ -22,26 +22,48 @@
 #    only trace validation takes until row F1513's code change: phase
 #    3 reads D's attributes before its one commit (the *DirStat
 #    actions).
+#  - *Phase3NotOwned: no other guard event of D comes between a
+#    mutation's phase 1 and its phase 3 here (the kernel's lock, one
+#    mutation, or no unlocked kind; MC_nolock_small.txt pins them).
+#  - *Phase3Failed: Phase3CanFail is off here, or the kind is not in the
+#    requests (the rename and born-dirty configurations take it).
+#  - EAttrChange*, RenameDirStatE: no attribute change of E, or no E
+#    (MC_rename2_eattr.cfg and the two-directory configurations take
+#    them).
+#  - KernelWriteback: no written data of F here (the sync
+#    configurations take it).
+#  - Prune: "prune" is not in the requests.
+#  - RenameWait, UnlinkWait: a phase 1 is refused only without the
+#    kernel's lock, and then only against an overlapping change of D's
+#    entries (MC_nolock*, MC_rename2_twice_nolock take them).
 Arrive 1724996
 AtimeExpiry 0
 AttrChangeDirStat 18104
 AttrChangeFill 0
-AttrChangePhase3 18104
+AttrChangePhase3Failed 0
+AttrChangePhase3NotOwned 0
+AttrChangePhase3Owned 18104
 AttrChangeStat 0
 AttrChangeSyscall 9810
 BeginShutdown 13385
 CacheDurable 1238298
 CrashRecovering 2280
-CrashServing 2253380
+CrashServing 2253385
 CrashStopping 42884
 CreateDirStat 24520
 CreateFailed 16880
 CreateFill 0
-CreatePhase3 24520
+CreatePhase3Failed 0
+CreatePhase3NotOwned 0
+CreatePhase3Owned 24520
 CreateProbe 12260
 CreateStat 0
 CreateSyscall 30352
+EAttrChangePhase3 0
+EAttrChangeStat 0
+EAttrChangeSyscall 0
 FRead 0
+FileCreateDirStat 0
 FileCreateFailed 0
 FileCreateMark 0
 FileCreatePhase3 0
@@ -83,8 +105,9 @@ RenameFailed2 0
 RenameFill 0
 RenameFillE 0
 RenamePhase1 19504
-RenamePhase3 6480
 RenamePhase3Failed 0
+RenamePhase3NotOwned 0
+RenamePhase3Owned 6480
 RenameResolveDst 35168
 RenameStat 0
 RenameStatE 0
@@ -103,7 +126,9 @@ UnlinkDirStat 11104
 UnlinkFailed 0
 UnlinkFill 0
 UnlinkPhase1 35168
-UnlinkPhase3 11104
+UnlinkPhase3Failed 0
+UnlinkPhase3NotOwned 0
+UnlinkPhase3Owned 11104
 UnlinkStat 0
 UnlinkSyscall 6340
 UnlinkWait 0

@@ -7,7 +7,8 @@
 (* slot is ever at it with its interrupt arrived;                          *)
 (* interrupt_reach_<pc>_test checks it on a configuration whose requests   *)
 (* reach that pc (D's on MC_interrupt_liveness.cfg, F's on                 *)
-(* MC_interrupt_files.cfg and MC_interrupt_borndirty.cfg) and expects its  *)
+(* MC_interrupt_files.cfg and MC_interrupt_borndirty.cfg, E's on          *)
+(* MC_interrupt_eattr.cfg) and expects its                                 *)
 (* violation.                                                              *)
 (***************************************************************************)
 EXTENDS MC
@@ -27,10 +28,11 @@ NeverInterruptedAt_FS_sys == NeverInterruptedAt("FS_sys")
 NeverInterruptedAt_W_sys == NeverInterruptedAt("W_sys")
 NeverInterruptedAt_FG_stat == NeverInterruptedAt("FG_stat")
 NeverInterruptedAt_FG_rstat == NeverInterruptedAt("FG_rstat")
+NeverInterruptedAt_EA_sys == NeverInterruptedAt("EA_sys")
 
 \* Every pc above is one of InterruptPcs, and the other way round: a new
 \* interruption point needs its reachability test too.
 ASSUME InterruptPcs = {"RN_probe", "PD_read", "PD_commit", "C_sys", "U_sys",
                        "R_sys", "A_sys", "GA_stat", "FC_sys", "FS_sys",
-                       "W_sys", "FG_stat", "FG_rstat"}
+                       "W_sys", "FG_stat", "FG_rstat", "EA_sys"}
 =============================================================================

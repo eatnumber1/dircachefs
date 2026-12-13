@@ -99,6 +99,10 @@ SyncKinds == {"sync", "fsync", "fsyncdir"} \cup ClientSyncKinds
 \* raises the floor under every snapshot of D and F. Not in AllKinds: the
 \* configurations without them keep their state spaces.
 UnlockedDKinds == {"drename", "prune"}
+\* An attribute change of E (row F1513): a chmod, setxattr or flag set of
+\* E, which neither D's lock nor E's directory lock excludes from a rename
+\* across D and E. Not in AllKinds: it reaches nothing without ENames.
+EKinds == {"eattrchange"}
 Regimes == {"seq", "metaprefix", "ext4", "xfs", "btrfs"}
 
 ASSUME /\ LongNames \subseteq Names
@@ -106,6 +110,7 @@ ASSUME /\ LongNames \subseteq Names
        /\ Procs # {} /\ IsFiniteSet(Procs)
        /\ Requests \subseteq AllKinds \cup FileKinds \cup DataKinds
                               \cup UnlockedDKinds \cup ClientSyncKinds
+                              \cup EKinds
        /\ Reorder \in Regimes /\ DirFsyncPersistsFiles \in BOOLEAN
        /\ MaxMutations \in Nat /\ MaxCrashes \in Nat
        /\ \A b \in {KernelDirLock, Interrupts, BugPhase1NotDurable,
@@ -353,7 +358,8 @@ IdleProc == [pc |-> "idle", kind |-> None, n |-> None, m |-> None,
              intr |-> FALSE,
              nsys |-> 0, emseq |-> 0, snapE |-> 0, steps |-> {},
              fail |-> {}, fyoung |-> FALSE, ddirty |-> FALSE,
-             fwritten |-> FALSE, wr |-> FALSE, rdEVer |-> 0, rdEBad |-> FALSE]
+             fwritten |-> FALSE, wr |-> FALSE, rdEVer |-> 0, rdEBad |-> FALSE,
+             rdDVer |-> 0, rdDBad |-> FALSE]
 
 TypeOK ==
     /\ bCur \in BStates /\ bSeq \in Seq(BStates) /\ bSeq # <<>>
@@ -733,7 +739,7 @@ Free(p) == running \in {None, p}
 \* builds its first entry whatever comes, as the kernel's getdents does.
 InterruptPcs == {"RN_probe", "PD_read", "PD_commit", "C_sys", "U_sys", "R_sys",
                  "A_sys", "GA_stat", "FC_sys", "FS_sys", "W_sys", "FG_stat",
-                 "FG_rstat"}
+                 "FG_rstat", "EA_sys"}
 \* Whether the interruption points see request r's interrupt: once it has
 \* arrived (Interrupts::Interrupted). known_bugs/interrupt_ignored
 \* overrides it.

@@ -13,7 +13,7 @@ EXTENDS dcfs_sync
 
 \* (InterruptPcs, Sees and Proceeds are defined before At.)
 AfterSyscallPcs == {"C_probe", "C_dstat", "C_rec", "U_dstat", "U3", "R_dstat",
-                    "R_estat", "R3", "A_dstat", "A3"}
+                    "R_estat", "R3", "A_dstat", "A3", "EA_stat", "EA3"}
 
 \* The kernel's FUSE_INTERRUPT for the request in slot p arrives, at any
 \* moment while it is in flight, once (libfuse marks the request; a second
@@ -32,7 +32,7 @@ QuietPcs ==
      "R_fill", "RE_fill", "R_fail", "R_fail2", "R_wait", "A3", "A_fill", "S2",
      "W_reply", "FR_fill",
      "FG_fill", "FG_rfill", "FS_end", "FS_fill", "FC_rec", "FC_mark",
-     "FC_fail", "FL_commit", "Y_reply"}
+     "FC_fail", "FL_commit", "Y_reply", "EA3"}
 ASSUME QuietPcs \cap InterruptPcs = {}
 \* The safety configurations' arrival (MC_interrupt.cfg and the others:
 \* CanArrive <- CanArriveWhereItMatters; step 22.5): only where the
@@ -80,6 +80,7 @@ InterruptFrom(p, r) ==
        IN /\ IF BugInterruptLeaksGuard THEN UnchangedGuards
              ELSE IF mutating THEN EndMutationOf(r, r.kind \in EntriesKinds)
              ELSE IF r.pc = "FS_sys" THEN FEndMutation
+             ELSE IF r.pc = "EA_sys" THEN EEndMutation
              ELSE UnchangedGuards
           /\ IF undo THEN Commit(UndoRename(r, dbCur), FALSE) ELSE UnchangedDB
     /\ Reply(p, r, Rep("EINTR", {}))

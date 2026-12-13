@@ -117,7 +117,7 @@ ArrivesAt(p, x) == ps[p].pc = "idle" /\ ps'[p].pc = x
 
 \* The statx of D that ends a getattr, a readdirplus or a mutation.
 DStats == {"GA_stat", "RDP_stat", "C_stat", "U_stat", "R_stat", "A_stat",
-           "C_dstat", "U_dstat", "R_dstat", "A_dstat"}
+           "C_dstat", "U_dstat", "R_dstat", "A_dstat", "FC_dstat"}
 \* A syscall naming a child of D (a probe, a mutation, a write's open).
 DChildSys == {"RN_probe", "C_probe", "C_sys", "U_sys", "R_sys", "W_sys"}
 

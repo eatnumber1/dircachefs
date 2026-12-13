@@ -69,6 +69,10 @@ RenameSyncOnly == {"rename", "sync"}
 \* after a rename's refresh), deeper than the lookups and listings of
 \* MC_rename2_nolock.cfg let TLC reach in the known bugs' timeout.
 RenameOnlyRequests == {"rename"}
+\* MC_rename2_eattr.cfg (row F1513): renames, an attribute change of E
+\* (EKinds) and sync points, so that a rename across D and E and a chmod
+\* of E overlap and E's guard in phase 3 (EAttrsOwned) is exercised.
+RenameEAttrRequests == {"rename", "eattrchange", "sync"}
 PlainRenameOnly == {"none"}
 
 (***************************************************************************)
@@ -107,8 +111,9 @@ CrashImage(s) ==
 \* its raw value would make the state space infinite.
 \*
 \* Only at the steps that read a snapshot (FSnapPcs: S1 and FStat write it
-\* first, and an fset's phase 1, whose phase 3 reads it: FAttrsOwned) is it
-\* current (1) or stale (2); everywhere else the view keeps 0.
+\* first, and an fset's phase 1, whose phase 3 reads it: FAttrsOwned; a
+\* create of F carries its probe's through D's statx, FC_dstat, to FC_rec)
+\* is it current (1) or stale (2); everywhere else the view keeps 0.
 \* Step 23.8b: the first version normalized every slot's `fsnap`,
 \* including the 0 of a slot that has taken no snapshot, which read as
 \* current exactly while the clock was 0. With the clock zeroed in the
@@ -120,7 +125,8 @@ CrashImage(s) ==
 \* and the distinct-state count on the number of workers (MC_atime.cfg:
 \* 263,723 with one worker, 263,890, 263,796 and 263,848 with four).
 FSnapPcs == {"S2", "FR_fill", "FG_fill", "FG_rfill", "FS_fill",
-             "FC_rec", "FL_commit", "FS_sys", "FS_pstat", "FS_end"}
+             "FC_dstat", "FC_rec", "FL_commit", "FS_sys", "FS_pstat",
+             "FS_end"}
 FSnapView(r) ==
     [r EXCEPT !.fsnap = IF r.pc \notin FSnapPcs THEN 0
                         ELSE IF r.fsnap = fm.seq THEN 1 ELSE 2]

@@ -29,6 +29,11 @@ DirAttrsOwned(r) == Owns(r)
 \* Not the code: D's attributes recorded whoever else is in flight.
 DirAttrsUnowned(r) == TRUE
 EAttrsOwned(r) == OwnsE(r)
+\* A rename's (known_bugs/phase3_e_attrs_unowned overrides it alone, so
+\* that its counterexample is a rename's record).
+RenameEAttrsOwned(r) == EAttrsOwned(r)
+\* Not the code: E's attributes recorded whoever else is in flight on E.
+EAttrsUnowned(r) == TRUE
 \* Row d with D's attributes as phase 3 records them: what the statx read
 \* if the mutation may (DirAttrsOwned), unknown if the time is no time;
 \* else as d has them (unknown since phase 1).
@@ -36,7 +41,7 @@ Phase3DAttrs(d, r) ==
     IF DirAttrsOwned(r) THEN DAttrs(d, r, TimeRecordable(r)) ELSE d
 \* ... and E's, for a rename across D and E, read into rdEVer and rdEBad.
 Phase3EAttrs(d, r) ==
-    IF Cross(r) /\ EAttrsOwned(r)
+    IF Cross(r) /\ RenameEAttrsOwned(r)
     THEN EAttrs(d, [r EXCEPT !.rdVer = r.rdEVer, !.rdBad = r.rdEBad],
                 TimeRecordable([r EXCEPT !.rdBad = r.rdEBad]))
     ELSE d
@@ -454,6 +459,28 @@ REFill(p) ==
     /\ Reply(p, ps[p], Rep("ok", {}))
     /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED <<servedWrong, stamp>>
 
+\* Phase 3's one transaction fails (Phase3CanFail; row F1513) for a
+\* create, an unlink or an attribute change of D as R3Failed for a rename:
+\* nothing is committed, the names and the attributes stay unknown,
+\* Mutation::End, and the reply: a create's EEXIST (CreatedButNotCompleted:
+\* the object exists, but the reply cannot name it by a row), else 0.
+CRecFailed(p) ==
+    /\ Phase3CanFail /\ RefreshInPhase3 /\ At(p, "C_rec")
+    /\ ps[p].rdObj # NoObj
+    /\ EndMutation(TRUE)
+    /\ Reply(p, ps[p], Rep("EEXIST", {}))
+    /\ UnchangedBacking /\ UnchangedDB /\ UNCHANGED <<servedWrong, stamp>>
+U3Failed(p) ==
+    /\ Phase3CanFail /\ RefreshInPhase3 /\ At(p, "U3")
+    /\ EndMutation(TRUE)
+    /\ Reply(p, ps[p], Rep("ok", {}))
+    /\ UnchangedBacking /\ UnchangedDB /\ UNCHANGED <<servedWrong, stamp>>
+A3Failed(p) ==
+    /\ Phase3CanFail /\ RefreshInPhase3 /\ At(p, "A3")
+    /\ AttrChangeEnd
+    /\ Reply(p, ps[p], Rep("ok", {}))
+    /\ UnchangedBacking /\ UnchangedDB /\ UNCHANGED <<servedWrong, stamp>>
+
 \* The statx of E in phase 3 (RefreshInPhase3), after D's: E's version,
 \* and whether its time is a time.
 REStatInPhase3(p) ==
@@ -463,6 +490,55 @@ REStatInPhase3(p) ==
                                        !.rdEBad = bad])
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
+
+(* An attribute change of E (EKinds; row F1513): DirCacheFS::Setattr,      *)
+(* Setxattr, Removexattr or a flag-setting Ioctl of E, under no lock that  *)
+(* excludes a rename across D and E. Phase 1 (cache::BeginAttrChange of    *)
+(* E) marks E's attributes unknown and E dirty, kSync unless E is durably  *)
+(* dirty, and puts the mutation in flight on E alone (`emseq`); the        *)
+(* syscall changes E's attributes; E's statx; phase 3 records them if the  *)
+(* mutation still Owns E (EAttrsOwned), Ends and replies. It is what lets  *)
+(* E's guard in a rename's phase 3 matter: known_bugs/                     *)
+(* phase3_e_attrs_unowned.                                                 *)
+EA1From(p, r) ==
+    LET sync == ~ge.durable /\ ~BugPhase1NotDurable
+    IN /\ Commit([dbCur EXCEPT !.eattrValid = FALSE, !.eattr = 0,
+                               !.edirty = TRUE], sync)
+       /\ ge' = [seq |-> ge.seq + 1, inflight |-> ge.inflight + 1,
+                 durable |-> ge.durable \/ sync]
+       /\ UNCHANGED <<seq, inflight, eseq, durableD, fm>>
+       /\ Syscall(p, [r EXCEPT !.pc = "EA_sys", !.emseq = ge.seq + 1])
+       /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
+
+\* Phase 2: chmod/setxattr/ioctl of E: E's attributes change.
+EASys(p) ==
+    /\ At(p, "EA_sys")
+    /\ stamp' = stamp + 1
+    /\ MutSyscall(p, [ps[p] EXCEPT !.pc = "EA_stat", !.eff = "ok"],
+                   [bCur EXCEPT !.ever = stamp])
+    /\ UnchangedDB /\ UnchangedGuards /\ UNCHANGED servedWrong
+
+\* E's statx, with the mutation in flight.
+EAStat(p) ==
+    /\ At(p, "EA_stat")
+    /\ \E bad \in BadTimeChoices :
+         AfterSyscall(p, [ps[p] EXCEPT !.pc = "EA3", !.rdEVer = bCur.ever,
+                                       !.rdEBad = bad])
+    /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
+    /\ UNCHANGED <<servedWrong, stamp>>
+
+\* Phase 3: E's attributes if the mutation still Owns E, Mutation::End, the
+\* reply.
+EA3(p) ==
+    /\ At(p, "EA3")
+    /\ LET r == ps[p]
+           read == [r EXCEPT !.rdVer = r.rdEVer, !.rdBad = r.rdEBad]
+       IN /\ IF EAttrsOwned(r)
+             THEN Commit(EAttrs(dbCur, read, TimeRecordable(read)), FALSE)
+             ELSE UnchangedDB
+          /\ EEndMutation
+          /\ Reply(p, r, Rep("ok", {}))
+    /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
 
 \* After a failed rename re-resolved n: re-resolve m too.
 RFail2(p) ==

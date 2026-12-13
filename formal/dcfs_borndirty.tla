@@ -67,18 +67,36 @@ FCSys(p) ==
                                              !.eff = "EEXIST"])
     /\ UnchangedDB /\ UnchangedD /\ UNCHANGED servedWrong
 
-\* RecordNewChild's snapshot and probe (one step, as ResolveProbe).
+\* RecordNewChild's snapshot and probe (one step, as ResolveProbe). Then
+\* D's statx (FC_dstat; RefreshInPhase3), with the mutation in flight.
 FCProbe(p) ==
     /\ At(p, "FC_probe")
     /\ \E bad \in BadTimeChoices :
-         AfterSyscall(p, [ps[p] EXCEPT !.pc = "FC_rec", !.fsnap = fm.seq,
+         AfterSyscall(p, [ps[p] EXCEPT !.pc = IF RefreshInPhase3 THEN "FC_dstat"
+                                                ELSE "FC_rec",
+                                       !.fsnap = fm.seq,
                                        !.rdVer = bCur.f, !.rdBad = bad])
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
 
+\* D's statx in phase 3, read into rdDVer and rdDBad (F's are rdVer's).
+FCDStat(p) ==
+    /\ At(p, "FC_dstat")
+    /\ \E bad \in BadTimeChoices :
+         AfterSyscall(p, [ps[p] EXCEPT !.pc = "FC_rec", !.rdDVer = bCur.ver,
+                                       !.rdDBad = bad])
+    /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
+    /\ UNCHANGED <<servedWrong, stamp>>
+\* D's attributes as the create's phase 3 records them (RefreshInPhase3:
+\* Phase3DAttrs of what FC_dstat read), or d's.
+FCDAttrs(d, r) ==
+    IF RefreshInPhase3
+    THEN Phase3DAttrs(d, [r EXCEPT !.rdVer = r.rdDVer, !.rdBad = r.rdDBad])
+    ELSE d
 \* Phase 3 (RecordNewChild's transaction): the row (upserted: a fill may
 \* have inserted it), its attributes if F's guard allows, the dentry if
-\* Owns(D), and the mark; then Mutation::End. F is durably dirty from then
+\* Owns(D), D's attributes as its statx read them if Owns(D) (FCDAttrs),
+\* and the mark; then Mutation::End. F is durably dirty from then
 \* on only if this transaction inserted the row (BornHere: UpsertInode
 \* says so): a row a fill inserted before may have had its mark cleared by
 \* a sync point meanwhile, and a crash may still leave it so, clean.
@@ -88,9 +106,10 @@ FCRec(p) ==
     /\ At(p, "FC_rec")
     /\ LET r == ps[p]
            ok == CanFillF(r.fsnap) /\ TimeRecordable(r)
-           row == [FAttrs(dbCur, r, ok)
-                       EXCEPT !.fRow = TRUE,
-                              !.fDent = IF Owns(r) THEN "present" ELSE @]
+           row == FCDAttrs([FAttrs(dbCur, r, ok)
+                               EXCEPT !.fRow = TRUE,
+                                      !.fDent = IF Owns(r) THEN "present"
+                                                ELSE @], r)
        IN IF Phase3Split
           THEN /\ Commit(row, FALSE)
                /\ Then(p, [r EXCEPT !.pc = "FC_mark",
