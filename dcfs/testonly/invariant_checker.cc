@@ -286,7 +286,9 @@ InvariantChecker::~InvariantChecker() {
 void InvariantChecker::Attach(Context &ctx) {
   ::sqlite3 *db = ctx.db.Get();
   if (db == db_ || db == nullptr) return;
+  // Another connection has its own table, and its own TEMP triggers.
   dirty_rows_known_ = false;
+  no_truncate_ = false;
   if (db_ != nullptr) sqlite3_update_hook(db_, nullptr, nullptr);
   db_ = db;
   sqlite3_update_hook(db_, &InvariantChecker::OnUpdate, this);
@@ -327,6 +329,9 @@ void InvariantChecker::ForgetDirtyRow(int64_t inode) {
 }
 
 absl::Status InvariantChecker::ReadDirtyRows(Context &ctx) {
+  // Known again only once every row is read: a read that fails part way
+  // leaves the view short, and the next request's end reads it again.
+  dirty_rows_known_ = false;
   dirty_rows_.clear();
   dirty_counts_ = {0, 0};
   ASSIGN_OR_RETURN(
@@ -346,6 +351,9 @@ absl::Status InvariantChecker::ReadDirtyRows(Context &ctx) {
 absl::Status InvariantChecker::SeeDirtyChanges(
     Context &ctx, const absl::flat_hash_set<int64_t> &changed) {
   if (!dirty_rows_known_) return ReadDirtyRows(ctx);
+  // Known again only once every changed row is read again (the rowids are
+  // out of dirty_ already): a failure part way forces a full read.
+  dirty_rows_known_ = false;
   for (int64_t inode : changed) {
     ForgetDirtyRow(inode);
     ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
@@ -357,6 +365,7 @@ absl::Status InvariantChecker::SeeDirtyChanges(
     ASSIGN_OR_RETURN(bool has_row, stmt->Step());
     if (has_row) NoteDirtyRow(inode, stmt->Column<int64_t>(0) != 0);
   }
+  dirty_rows_known_ = true;
   return absl::OkStatus();
 }
 
