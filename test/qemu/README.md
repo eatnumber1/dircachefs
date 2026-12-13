@@ -2501,7 +2501,7 @@ How it boots, in `qemu_test(systemd_image = ..., boots = 2)`:
 3. `dcfs-test.service` (after `multi-user.target`) runs
    `guest/systemd_run.sh`: it starts the memory sampler again (the one
    `guest/init` started lives in the old root; the program is the file
-   `/dev/memsampler.awk` they share), runs `guest/mount_dcfs_systemd.sh`,
+   `mem_sampler` they share), runs `guest/mount_dcfs_systemd.sh`,
    prints the `MEM` line, the kernel's failures and `ALL-TESTS-PASSED` or
    `TEST-FAILED` on the serial console like every other guest, and runs
    `systemctl reboot`. The reboot stops the mount units and ends QEMU (no

@@ -11,8 +11,8 @@
 # guest/init's `reboot -f` note), and takes the dcfs instances down the way a
 # real reboot does, so the next boot (run-qemu.sh --boots) sees a clean
 # shutdown. guest/init's memory sampler cannot go on across the switch of root
-# (it lives in the old one): this starts the same program again, from /dev,
-# where guest/init left it, and counts reclaim from where guest/init began.
+# (it lives in the old one): this starts the same program again, which
+# guest/init installed, and counts reclaim from where guest/init began.
 TEST=$1
 
 RECLAIM_BASE=$(cat /dev/dcfs-reclaim-base 2>/dev/null)
@@ -24,7 +24,7 @@ rm -f /dev/memstat
 rm -f /dev/memsampler.first
 mkfifo /dev/memsampler.first
 exec 3<>/dev/memsampler.first
-awk -v out=/dev/memstat -v announce=1 -f /dev/memsampler.awk >&3 &
+/usr/local/bin/mem_sampler --announce /dev/memstat 0 >&3 &
 sampler=$!
 
 sh "/tests/$TEST"
@@ -36,8 +36,10 @@ rc=$?
 . /tests/lib.sh
 # A test that ends within the sampler's first sample (it takes a moment to
 # start) waits for one, as guest/init's mem_report does: for the line the
-# sampler announces.
-read -r first_sample <&3
+# sampler announces. A sampler that is gone (it never ends by itself; one
+# that could not start ended long ago) has none to wait for: then there is
+# no line, which run-qemu.sh reports.
+kill -0 "$sampler" 2>/dev/null && read -r first_sample <&3
 memline=$(cat /dev/memstat 2>/dev/null)
 kill "$sampler" 2>/dev/null
 if [ -n "$memline" ]; then

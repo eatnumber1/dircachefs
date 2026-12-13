@@ -136,6 +136,7 @@ config_setting(
         ":cost_report",
         ":flight_recorder",  # guest/init calls its start and stop
         ":kernel_oops",  # guest/init (mem_report) and lib.sh run it
+        ":mem_sampler",  # guest/init's memory sampler
         ":golden_expand",
         "@alpine_busybox//:root/bin/busybox.static",
         "@alpine_strace//:root",  # step 26.3: /usr/bin/strace and musl
@@ -648,21 +649,6 @@ cc_library(
     ],
 )
 
-# The guest's memory sampler (guest/init) renames each line over its file,
-# which a reader never finds empty (guest/systemd_run.sh reads it once). In
-# the guest: its busybox awk and sh, and /init, are what the sampler runs on.
-qemu_cc_test(
-    name = "memsampler_test",
-    size = "small",
-    srcs = ["memsampler_test.cc"],
-    deps = [
-        "//dcfs:subprocess",
-        "//dcfs/testonly:assert_ok_and_assign",
-        "@absl//absl/strings",
-        "@googletest//:gtest",
-    ],
-)
-
 cc_test(
     name = "flight_decoder_test",
     size = "small",
@@ -934,6 +920,64 @@ cc_test(
         ":kernel_oops_report",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
+    ],
+)
+
+# The guest's memory sampler (guest/init): what one sample keeps and the MEM
+# line, apart from the program so that a host test can give it a made-up
+# /proc.
+cc_library(
+    name = "mem_sampler_lib",
+    testonly = 1,
+    srcs = ["guest/mem_sampler.cc"],
+    hdrs = ["guest/mem_sampler.h"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "@absl//absl/base:nullability",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+qemu_cc_test(
+    name = "mem_sampler_test",
+    size = "small",
+    srcs = ["guest/mem_sampler_test.cc"],
+    deps = [
+        ":mem_sampler_lib",
+        "//dcfs:backing_syscalls",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:files",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The program, statically linked as :kernel_oops is. It depends on the
+# backing twins and the syscalls wrappers (guest/mem_sampler.cc), as
+# :flight_recorder does, so the images that carry it carry them already.
+# Sizes, bytes (default; ASan): mem_sampler 3,194,008; 4,536,072.
+# kernel_oops 2,010,192; 2,641,800. flight_recorder 5,143,208; 18,687,544.
+cc_binary(
+    name = "mem_sampler",
+    testonly = 1,
+    visibility = ["//visibility:public"],
+    srcs = ["guest/mem_sampler_main.cc"],
+    features = select({
+        ":asan_build": [],
+        ":ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkopts = ["-Wl,--strip-all"],
+    deps = [
+        ":mem_sampler_lib",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/time",
     ],
 )
 
@@ -3233,6 +3277,7 @@ genrule(
         ":cost_report",
         ":flight_recorder",
         ":kernel_oops",
+        ":mem_sampler",
         "//dcfs:main_static_traced",
         "//tools:fhtest",
         "//tools:testutil",

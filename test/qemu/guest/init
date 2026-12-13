@@ -174,8 +174,8 @@ export DCFS_ACCEL
 DCFS_SANITIZER=$(sed -n 's/.*\bdcfs_sanitizer=\([^ ]*\).*/\1/p' /proc/cmdline)
 export DCFS_SANITIZER
 
-# Guest memory sampler (step 6.2): one awk process, started below and killed
-# by mem_report, that every 0.1 s reads /proc/meminfo and every process's
+# Guest memory sampler (step 6.2): /bin/mem_sampler (guest/mem_sampler_main.cc),
+# started below and killed by mem_report, that every 0.1 s reads /proc/meminfo and every process's
 # /proc/<pid>/status and keeps the extremes, renaming them over /dev/memstat
 # each time (devtmpfs, so no file system the test uses and nothing the OOM
 # killer can take away). mem_report prints them as one `MEM ...` line just
@@ -204,91 +204,15 @@ export DCFS_SANITIZER
 # inodes and pages, which MemAvailable does not show (it counts them as
 # available): run-qemu.sh warns, and lib.sh's require_no_reclaim fails a test
 # whose meaning depends on nothing being evicted.
-# The processes' status files are read through `cat ... 2>/dev/null` so one
-# that exits between the glob and the read cannot abort the loop.
 MEMSTAT=${MEMSTAT:-/dev/memstat}
 start_mem_sampler() {
   RECLAIM_BASE=$(reclaim_counters)
   export RECLAIM_BASE
-  # The program is a file so that the systemd guest (guest/systemd_run.sh),
-  # which switches root and so cannot go on with this process, can run the
-  # same one: /dev is a devtmpfs, which moves with the switch.
-  cat >/dev/memsampler.awk <<'EOF_SAMPLER'
-BEGIN {
-	minav = -1
-	for (;;) {
-		while ((getline l < "/proc/meminfo") > 0) {
-			split(l, a, " ")
-			m[a[1]] = a[2]
-		}
-		close("/proc/meminfo")
-		getline up < "/proc/uptime"
-		close("/proc/uptime")
-		split(up, u, " ")
-		total = m["MemTotal:"]
-		avail = m["MemAvailable:"]
-		if (minav < 0 || avail < minav) minav = avail
-		if (total - avail > pused) pused = total - avail
-		if (m["Cached:"] > pcached) pcached = m["Cached:"]
-		if (m["AnonPages:"] > panon) panon = m["AnonPages:"]
-		if (m["Shmem:"] > pshmem) pshmem = m["Shmem:"]
-		if (m["Slab:"] > pslab) pslab = m["Slab:"]
-		# The RAM disks' tmpfs (-v ramdisks=1), KiB in use, which Shmem
-		# counts: peak_shmem_other is the rest, what run-qemu.sh holds
-		# against tmpfs's cap of half of MemTotal.
-		ram = 0
-		if (ramdisks) {
-			dfc = "df -k /ramdisks 2>/dev/null"
-			while ((dfc | getline l) > 0) {
-				split(l, f, " ")
-				if (f[6] == "/ramdisks") ram = f[3]
-			}
-			close(dfc)
-		}
-		if (ram > pram) pram = ram
-		if (m["Shmem:"] - ram > pother) pother = m["Shmem:"] - ram
-		cmd = "cat /proc/[0-9]*/status 2>/dev/null"
-		while ((cmd | getline l) > 0) {
-			split(l, f, " ")
-			if (f[1] == "Name:") name = f[2]
-			else if (f[1] == "Pid:") pid = f[2]
-			else if (f[1] == "VmHWM:") {
-				if (name ~ /^(mount\.)?dcfs/ && f[2] > dcfs) dcfs = f[2]
-				if (f[2] > top) { top = f[2]; topname = name ":" pid }
-			}
-		}
-		close(cmd)
-		n++
-		# Written beside the file and renamed over it: a reader (mem_report,
-		# guest/systemd_run.sh) opens the last line or this one, never an
-		# empty file, which a rewrite in place leaves between its truncate
-		# and its write. The rename runs through a pipe, as the nap below
-		# does, so that it has happened when close returns.
-		printf "MEM total=%d min_avail=%d peak_used=%d peak_cached=%d peak_anon=%d peak_shmem=%d peak_ramdisks=%d peak_shmem_other=%d peak_slab=%d dcfs_hwm=%d top=%s:%d samples=%d up=%s\n", total, minav, pused, pcached, panon, pshmem, pram, pother, pslab, dcfs, topname, top, n, u[1] > (out ".new")
-		close(out ".new"); r = "mv -f '" out ".new' '" out "'"; r | getline; close(r)
-		# Once, after the first sample, if asked (-v announce=1): a line on
-		# stdout, for a reader that wants to know the file has a sample
-		# (guest/systemd_run.sh reads it from a fifo).
-		if (announce && n == 1) {
-			print "first"
-			fflush()
-		}
-		# Not system("sleep 0.1"): in busybox awk system() returns
-		# at once without waiting, which made this a busy loop.
-		nap = "sleep 0.1"
-		nap | getline
-		close(nap)
-		# A test's end to the loop (//test/qemu:memsampler_test):
-		# -v cycles=N stops after N samples; unset, it runs until killed.
-		if (cycles && n >= cycles) exit
-	}
-}
-EOF_SAMPLER
   ramdisks=0
   case " $(cat /proc/cmdline) " in
   *" dcfs_ramdisks="*) ramdisks=1 ;;
   esac
-  awk -v out="$MEMSTAT" -v ramdisks="$ramdisks" -f /dev/memsampler.awk &
+  /bin/mem_sampler "$MEMSTAT" "$ramdisks" &
   MEM_SAMPLER_PID=$!
 }
 
@@ -552,6 +476,7 @@ install_dcfs_into() {
   root=$1
   mkdir -p $root/usr/local/bin $root/sbin $root/tests
   cp /bin/dcfs /bin/fhtest /bin/testutil /bin/kernel_oops /bin/cost_report \
+    /bin/mem_sampler \
     $root/usr/local/bin/
   cp -a /tests/. $root/tests/
 
@@ -601,7 +526,7 @@ install_dcfs_into() {
       cp "$f" "$root/opt/dcfs-libs/$(basename "$f")"
     done
     loader="/opt/dcfs-libs/$(basename "$interp")"
-    for bin in dcfs fhtest testutil kernel_oops cost_report; do
+    for bin in dcfs fhtest testutil kernel_oops cost_report mem_sampler; do
       mv "$root/usr/local/bin/$bin" "$root/usr/local/bin/$bin.real"
       cat >"$root/usr/local/bin/$bin" <<EOF
 #!/bin/sh

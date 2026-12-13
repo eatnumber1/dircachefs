@@ -304,7 +304,7 @@ else
       ;;
     */pjdfstest) cp "$f" "$ROOT/pjdfstest/pjdfstest" ;;
     *xfstests*/fsstress | *xfstests*/fsx | *xfstests*/replay-log | \
-    */test/qemu/crash_states | */test/qemu/cost_report | \
+    */test/qemu/crash_states | */test/qemu/cost_report | */qemu/mem_sampler | \
     */qemu/flight_recorder | */qemu/kernel_oops | */golden_expand | */test/qemu/cost_bpf_*.bin | \
     */cost_attribution/cost_attribution)
       # step 11.2b: xfstests' fsstress and fsx (//third_party/xfstests);
