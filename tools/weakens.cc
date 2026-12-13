@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
@@ -28,6 +29,7 @@
 #include "absl/strings/strip.h"
 #include "dcfs/status.h"
 #include "tools/test_first.h"
+#include "tools/weakens_lists.h"
 
 namespace dcfs::weakens {
 namespace {
@@ -756,6 +758,38 @@ absl::StatusOr<bool> HunkLevel(std::string_view line,
   return HunkLineOf(line, files.back().hunks.back(), added, removed);
 }
 
+// What the commit `id` does to the tests and the expectation files: the test
+// sources' findings, then the files' (weakens_lists.h). The test-source checks
+// look at the commit's test files only (test_first::IsTestFile): a reworded
+// string in production code is no changed expectation. The expectation files
+// are read whatever their directory.
+absl::StatusOr<std::vector<Finding>> CommitFindings(
+    test_first::CommandRunner &runner, const std::string &id) {
+  ASSIGN_OR_RETURN(
+      std::string diff,
+      Capture(runner, {"git", "diff-tree", "-p", "-U0", "--no-commit-id",
+                       "--no-renames", "--root", id}));
+  ASSIGN_OR_RETURN(std::vector<FileDiff> files, ParseDiff(diff));
+  std::vector<FileDiff> tests;
+  std::vector<Finding> loosened;
+  for (FileDiff &file : files) {
+    bool is_test = test_first::IsTestFile(file.path);
+    bool is_list = IsListFile(file.path);
+    if (!is_test && !is_list) continue;
+    ASSIGN_OR_RETURN(file.old_contents,
+                     FileAt(runner, absl::StrCat(id, "^"), file.path));
+    ASSIGN_OR_RETURN(file.new_contents, FileAt(runner, id, file.path));
+    if (is_list) {
+      std::vector<Finding> found = ListFindings(file);
+      loosened.insert(loosened.end(), found.begin(), found.end());
+    }
+    if (is_test) tests.push_back(std::move(file));
+  }
+  std::vector<Finding> findings = Findings(tests);
+  findings.insert(findings.end(), loosened.begin(), loosened.end());
+  return findings;
+}
+
 }  // namespace
 
 std::optional<std::string> GtestCase(std::string_view line) {
@@ -961,23 +995,7 @@ absl::StatusOr<Report> Check(test_first::CommandRunner &runner,
     ids.emplace_back(id);
   }
   for (const std::string &id : ids) {
-    ASSIGN_OR_RETURN(
-        std::string diff,
-        Capture(runner, {"git", "diff-tree", "-p", "-U0", "--no-commit-id",
-                         "--no-renames", "--root", id}));
-    ASSIGN_OR_RETURN(std::vector<FileDiff> files, ParseDiff(diff));
-    // The check looks at the commit's test files only
-    // (test_first::IsTestFile): a reworded string in production code is no
-    // changed expectation.
-    std::erase_if(files, [](const FileDiff &file) {
-      return !test_first::IsTestFile(file.path);
-    });
-    for (FileDiff &file : files) {
-      ASSIGN_OR_RETURN(file.old_contents,
-                       FileAt(runner, absl::StrCat(id, "^"), file.path));
-      ASSIGN_OR_RETURN(file.new_contents, FileAt(runner, id, file.path));
-    }
-    std::vector<Finding> findings = Findings(files);
+    ASSIGN_OR_RETURN(std::vector<Finding> findings, CommitFindings(runner, id));
     if (findings.empty()) continue;
     ASSIGN_OR_RETURN(std::string message,
                      Capture(runner, {"git", "log", "-1", "--format=%B", id}));
@@ -990,6 +1008,68 @@ absl::StatusOr<Report> Check(test_first::CommandRunner &runner,
   return report;
 }
 
+namespace {
+
+// A re-wrapped hunk's texts are several lines, indented as one.
+std::string Indented(std::string_view text) {
+  return absl::StrReplaceAll(text, {{"\n", "\n      "}});
+}
+
+// The finding as the report prints it.
+std::string FormatFinding(const Finding &finding) {
+  switch (finding.kind) {
+    case FindingKind::kDeletedTest:
+      return absl::StrCat("  deleted test case: ", finding.name, " at ",
+                          finding.file, ":", finding.line, "\n    - ",
+                          finding.old_text, "\n");
+    case FindingKind::kLoosened: {
+      std::string text = absl::StrCat(
+          "  loosened expectation at ", finding.file, ":", finding.line, ": ",
+          finding.name, "\n    ", finding.rule, "\n");
+      if (!finding.old_text.empty()) {
+        absl::StrAppend(&text, "    - ", finding.old_text, "\n");
+      }
+      if (!finding.new_text.empty()) {
+        absl::StrAppend(&text, "    + ", finding.new_text, "\n");
+      }
+      return text;
+    }
+    case FindingKind::kChangedValue:
+      break;
+  }
+  return absl::StrCat("  changed expected value at ", finding.file, ":",
+                      finding.line, "\n    - ", Indented(finding.old_text),
+                      "\n    + ", Indented(finding.new_text), "\n");
+}
+
+// The most findings of loosened expectations the report prints for one file
+// (a new list of thousands of entries is one decision, and a long report hides
+// the others).
+constexpr int kLoosenedShownPerFile = 20;
+
+// The findings of a commit as the report prints them; of the loosened
+// expectations of one file it prints the first few and counts the rest.
+std::string FormatFindings(const std::vector<Finding> &findings) {
+  std::string text;
+  absl::btree_map<std::string, int> loosened;
+  for (const Finding &finding : findings) {
+    if (finding.kind == FindingKind::kLoosened &&
+        ++loosened[finding.file] > kLoosenedShownPerFile) {
+      continue;
+    }
+    absl::StrAppend(&text, FormatFinding(finding));
+  }
+  for (const auto &[file, count] : loosened) {
+    if (count > kLoosenedShownPerFile) {
+      absl::StrAppend(&text, "  ... and ", count - kLoosenedShownPerFile,
+                      " more in ", file, "\n");
+    }
+  }
+  return text;
+}
+
+}  // namespace
+
 std::string FormatReport(const Report &report) {
   std::string text = absl::StrCat(
       "weakens: ", report.Accepted() ? "ACCEPTED" : "REJECTED",
@@ -1000,21 +1080,7 @@ std::string FormatReport(const Report &report) {
   }
   for (const Commit &commit : report.commits) {
     absl::StrAppend(&text, "commit ", ShortId(commit.id), ":\n");
-    for (const Finding &finding : commit.findings) {
-      if (finding.kind == FindingKind::kDeletedTest) {
-        absl::StrAppend(&text, "  deleted test case: ", finding.name, " at ",
-                        finding.file, ":", finding.line, "\n    - ",
-                        finding.old_text, "\n");
-      } else {
-        // A re-wrapped hunk's texts are several lines, indented as one.
-        absl::StrAppend(
-            &text, "  changed expected value at ", finding.file, ":",
-            finding.line, "\n    - ",
-            absl::StrReplaceAll(finding.old_text, {{"\n", "\n      "}}),
-            "\n    + ",
-            absl::StrReplaceAll(finding.new_text, {{"\n", "\n      "}}), "\n");
-      }
-    }
+    absl::StrAppend(&text, FormatFindings(commit.findings));
     std::optional<std::string> waiver = commit.waiver;
     if (waiver.has_value()) {
       absl::StrAppend(&text, "  Weakens: ", *waiver, "\n");

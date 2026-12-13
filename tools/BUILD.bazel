@@ -2017,6 +2017,14 @@ cc_library(
     ],
 )
 
+# The needs of test_needs.txt and the ones test_needs_test derives both ways.
+cc_library(
+    name = "test_needs_vocabulary",
+    srcs = ["test_needs_vocabulary.cc"],
+    hdrs = ["test_needs_vocabulary.h"],
+    deps = ["@absl//absl/strings"],
+)
+
 # Prints the guest tests that fit as they are (see test_needs_fit.cc).
 cc_binary(
     name = "test_needs_fit",
@@ -2095,6 +2103,7 @@ cc_test(
     deps = [
         ":guest_test_graph",
         ":test_needs_rows",
+        ":test_needs_vocabulary",
         "@absl//absl/algorithm:container",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
@@ -2208,12 +2217,21 @@ qemu_cc_test(
 # refused unless each such commit carries a `Weakens:` trailer with a reason.
 cc_library(
     name = "weakens",
-    srcs = ["weakens.cc"],
-    hdrs = ["weakens.h"],
+    srcs = [
+        "weakens.cc",
+        "weakens_lists.cc",
+    ],
+    hdrs = [
+        "weakens.h",
+        "weakens_lists.h",
+    ],
     deps = [
         ":test_first",
+        ":test_needs_vocabulary",
         "//dcfs:status",
         "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
@@ -2251,6 +2269,7 @@ qemu_cc_test(
     srcs = ["weakens_test.cc"],
     deps = [
         ":test_first",
+        ":test_needs_vocabulary",
         ":weakens",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/container:flat_hash_map",

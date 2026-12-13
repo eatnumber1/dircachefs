@@ -85,10 +85,11 @@ std::string Normalize(std::string_view text);
 // REASON.
 std::optional<std::string> Waiver(std::string_view message);
 
-enum class FindingKind { kDeletedTest, kChangedValue };
+enum class FindingKind { kDeletedTest, kChangedValue, kLoosened };
 
 // What a commit does to a test: a test case it deletes (name set, new_text
-// empty) or an expected value it changes (name empty, the two lines set).
+// empty), an expected value it changes (name empty, the two lines set) or an
+// expectation it loosens (kLoosened).
 struct Finding {
   FindingKind kind;
   std::string name;  // the test case, for kDeletedTest
@@ -96,6 +97,10 @@ struct Finding {
   int line = 0;  // the removed line, in the old file
   std::string old_text;
   std::string new_text;  // the added line, for kChangedValue
+  // For kLoosened (an expectation file, weakens_lists.h): the entry, in
+  // `name`, the old and new line of it in the texts (the new one empty for a
+  // removed budget), and the rule of the file's kind that it breaks.
+  std::string rule;
 };
 
 // One commit of the slice that weakens a test.

@@ -61,6 +61,9 @@ echo 'tools/gated_files.txt | the list' >tools/gated_files.txt
 printf 'def value():\n    return 1\n' >lib.py
 printf 'def test_value(self):\n    self.assertEqual(value(), 1)\n' >lib_test.py
 echo docs >README.md
+mkdir -p test/qemu/guest
+printf '# header\ngeneric/001 a reason\n' \
+  >test/qemu/guest/xfstests.ext4.expected_failures
 # BASE's Bazel gate, through which the gate runs the tree-wide checks at TIP:
 # a fake that logs the commit, tree, Bazel wrapper and arguments it ran with
 # and exits TREE_STATUS (3: Bazel's tests failed), printing Bazel's summary
@@ -423,6 +426,27 @@ export HISTORY_GATE_TOOLS="${tools}"
 git init -q "${root}/main"
 expect 2 "no record" --record-in "${root}/main" "${base}" HEAD
 ! recorded "${root}/main" || fail "a stub-judged pass was recorded"
+
+# An expected-failures list is read by the weakens check (F1520): a commit that
+# adds a test to it is refused without a `Weakens:` trailer and passes with one,
+# and one that removes a test from it needs none. The real tool judges.
+git checkout -q -b listed "${base}"
+change "add an expected failure" sh -c \
+  'echo "generic/002 now fails" >>test/qemu/guest/xfstests.ext4.expected_failures'
+refuses "weakens_tool refused"
+out=$("${gate}" "${base}" HEAD 2>&1) || true
+[[ ${out} == *"loosened expectation at"*"xfstests.ext4.expected_failures:3"* ]] \
+  || fail "the refusal does not name the added entry: ${out}"
+git commit -q --amend -m "add an expected failure" -m \
+  "Weakens: the test fails through dcfs until row F999
+Co-Authored-By: N/A"
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "an added expected failure with a Weakens trailer was refused: ${out}"
+git checkout -q -b unlisted "${base}"
+change "remove an expected failure" sh -c \
+  ': >test/qemu/guest/xfstests.ext4.expected_failures'
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "a removed expected failure was refused: ${out}"
 
 # The gate that judges is BASE's, not the copy started, which may be TIP's:
 # a TIP whose gate never refuses is still refused.

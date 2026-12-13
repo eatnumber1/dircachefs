@@ -35,84 +35,22 @@
 #include "gtest/gtest.h"
 #include "tools/guest_test_graph.h"
 #include "tools/test_needs_rows.h"
+#include "tools/test_needs_vocabulary.h"
 
 namespace {
 
 namespace fs = std::filesystem;
 using guest_graph::Rule;
+using test_needs::Baseline;
+using test_needs::IsDerivedBothWays;
+using test_needs::KnownModules;
 using test_needs::ParseRows;
 using test_needs::Row;
+using test_needs::Vocabulary;
 using ::testing::ElementsAre;
 using ::testing::IsEmpty;
 using ::testing::Not;
 using ::testing::SizeIs;
-
-// The modules every guest test loads for its filesystems and disks; a row
-// names the modules beyond these.
-const std::set<std::string> &Baseline() {
-  static const auto *const kModules =
-      new std::set<std::string>{"ext4", "fuse", "virtio_blk"};
-  return *kModules;
-}
-
-// Module names as the bundle a qemu_test loads spells them
-// (modules_<name>_<name>.cpio.gz); names contain underscores.
-const std::vector<std::string> &KnownModules() {
-  static const auto *const kModules = new std::vector<std::string>{
-      "dm_log_writes", "dm_snapshot", "dm_flakey", "dm_delay", "virtio_scsi",
-      "virtio_blk",    "overlay",     "lockd",     "btrfs",    "nfsv3",
-      "nfsv4",         "nfsd",        "sd_mod",    "ext4",     "fuse",
-      "loop",          "xfs"};
-  return *kModules;
-}
-
-// The needs a row may name. cpus_faster is not a need: it marks a test with
-// two or more CPUs that keeps them because it is faster or behaves differently
-// with one, and needs no real parallelism.
-const std::set<std::string> &Vocabulary() {
-  static const auto *const kNeeds = [] {
-    auto *needs = new std::set<std::string>{"aio",
-                                            "cpus_faster",
-                                            "fscrypt",
-                                            "fuse_io_uring",
-                                            "held_budgets",
-                                            "io_counters",
-                                            "kernel_min_6_18",
-                                            "killable_machine",
-                                            "kprobes",
-                                            "kvm",
-                                            "nfs_server",
-                                            "quota",
-                                            "real_time",
-                                            "rseq",
-                                            "scsi",
-                                            "second_cpu",
-                                            "smp",
-                                            "stable_timing",
-                                            "systemd_image",
-                                            "unicode",
-                                            "virtio_devices",
-                                            "virtio_disk_names"};
-    for (const std::string &module : KnownModules()) {
-      if (!Baseline().contains(module)) needs->insert("module_" + module);
-    }
-    return needs;
-  }();
-  return *kNeeds;
-}
-
-// Needs the check derives both ways: a row exists exactly when the derivation
-// finds the need (one module_<name> for each module of the bundle beyond the
-// baseline). The others are derived one way (a derived need needs its row) or
-// are hand-listed.
-bool IsExact(const std::string &need) {
-  static const auto *const kNeeds = new std::set<std::string>{
-      "held_budgets",     "io_counters",   "killable_machine",
-      "kprobes",          "nfs_server",    "scsi",
-      "second_cpu",       "systemd_image", "virtio_devices",
-      "virtio_disk_names"};
-  return kNeeds->contains(need) || absl::StartsWith(need, "module_");
-}
 
 // Whether a bundle name is made of known modules, and which.
 bool BundleModules(const std::string &bundle, std::set<std::string> *modules) {
@@ -431,7 +369,7 @@ std::vector<std::string> Problems(const std::map<std::string, Rule> &rules,
       }
     }
     for (const auto &[need, row] : mine) {
-      if (IsExact(need) && !derived.contains(need)) {
+      if (IsDerivedBothWays(need) && !derived.contains(need)) {
         problems.push_back(absl::StrCat("line ", row->line, ": ", label,
                                         " declares ", need,
                                         " that nothing in it shows"));
@@ -980,7 +918,7 @@ TEST_F(FixtureTest, AGuestTestWithoutAModulesBundleIsAProblem) {
               ElementsAre("//t:a_test has no modules bundle"));
 }
 
-// Removing a need from IsExact must fail one of these.
+// Removing a need from IsDerivedBothWays must fail one of these.
 TEST_F(FixtureTest, ADerivedNeedWithNothingBehindItFails) {
   for (const std::string need :
        {"held_budgets", "killable_machine", "kprobes", "nfs_server", "scsi",

@@ -20,13 +20,16 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/test_first.h"
+#include "tools/test_needs_vocabulary.h"
 
 namespace dcfs::weakens {
 namespace {
 
 using ::absl_testing::StatusIs;
+using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Not;
 
 // The two commits of the scripted slice: the first (kFirst) is the slice's
 // base commit, the last (kLast) the one under test.
@@ -1149,6 +1152,394 @@ TEST(Weakens, AnEmptyFirstIsAnError) {
   Options options = {.first = "", .last = kLast};
   EXPECT_THAT(Check(runner, options),
               StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+// ---- The expectation files (weakens_lists.h)
+// ----------------------------------
+
+// One file of a scripted commit: its text before and after.
+struct FileEdit {
+  std::string path;
+  std::string before;
+  std::string after;
+};
+
+FileEdit Edit(std::string path, std::string before, std::string after) {
+  return {.path = std::move(path),
+          .before = std::move(before),
+          .after = std::move(after)};
+}
+
+// The slice's last commit changes each of `edits` (the diff of each is one
+// line: the check reads the two whole files) and has the message `message`.
+ScriptedRunner EditCommit(const std::vector<FileEdit> &edits,
+                          std::string message = "1.1: change\n") {
+  std::string diff;
+  for (const FileEdit &edit : edits) {
+    absl::StrAppend(&diff, "diff --git a/", edit.path, " b/", edit.path,
+                    "\n--- a/", edit.path, "\n+++ b/", edit.path,
+                    "\n@@ -1 +1 @@\n-x\n+y\n");
+  }
+  ScriptedRunner runner = TwoCommits(diff, std::move(message));
+  for (const FileEdit &edit : edits) {
+    runner.answers[ShowFile(true, edit.path)] = Exit(0, edit.before);
+    runner.answers[ShowFile(false, edit.path)] = Exit(0, edit.after);
+  }
+  return runner;
+}
+
+// The findings of the commit that changes the file `path` from `before` to
+// `after`.
+std::vector<Finding> FindingsOfEdits(const std::vector<FileEdit> &edits) {
+  ScriptedRunner runner = EditCommit(edits);
+  absl::StatusOr<Report> report = Check(runner, MakeOptions());
+  EXPECT_TRUE(report.ok()) << report.status();
+  if (!report.ok() || report->commits.empty()) return {};
+  return report->commits[0].findings;
+}
+
+// The entries the commit loosens, in the order reported.
+std::vector<std::string> Loosened(const std::string &path,
+                                  const std::string &before,
+                                  const std::string &after) {
+  std::vector<std::string> names;
+  for (const Finding &finding : FindingsOfEdits({Edit(path, before, after)})) {
+    EXPECT_EQ(finding.kind, FindingKind::kLoosened);
+    EXPECT_EQ(finding.file, path);
+    EXPECT_THAT(finding.rule, Not(IsEmpty()));
+    names.push_back(finding.name);
+  }
+  return names;
+}
+
+constexpr char kNeeds[] = "test/qemu/test_needs.txt";
+constexpr char kIoBudgets[] = "test/qemu/guest/io_budgets.txt";
+constexpr char kSyscallBudgets[] = "test/qemu/guest/syscall_budgets.txt";
+constexpr char kExt4Failures[] =
+    "test/qemu/guest/xfstests.ext4.expected_failures";
+constexpr char kExt4Notrun[] = "test/qemu/guest/xfstests.ext4.notrun";
+
+TEST(WeakensLists, ARaisedBudgetIsAFinding) {
+  std::vector<Finding> findings = FindingsOfEdits(
+      {Edit(kIoBudgets,
+            "# header\n//t:a reads 43   # observed 42..43\n//t:a writes 7\n",
+            "# header\n//t:a reads 44   # observed 42..44\n//t:a writes 7\n")});
+
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].kind, FindingKind::kLoosened);
+  EXPECT_EQ(findings[0].name, "//t:a reads");
+  EXPECT_EQ(findings[0].file, kIoBudgets);
+  EXPECT_EQ(findings[0].line, 2);
+  EXPECT_EQ(findings[0].old_text, "//t:a reads 43   # observed 42..43");
+  EXPECT_EQ(findings[0].new_text, "//t:a reads 44   # observed 42..44");
+  EXPECT_THAT(findings[0].rule, HasSubstr("budget"));
+}
+
+TEST(WeakensLists, ALoweredOrAddedBudgetIsNoFinding) {
+  EXPECT_THAT(Loosened(kIoBudgets, "//t:a reads 43\n", "//t:a reads 40\n"),
+              IsEmpty());
+  EXPECT_THAT(Loosened(kIoBudgets, "//t:a reads 43\n",
+                       "//t:a reads 43\n//t:a writes 3\n"),
+              IsEmpty());
+}
+
+TEST(WeakensLists, ARemovedBudgetLineIsAFinding) {
+  EXPECT_THAT(
+      Loosened(kSyscallBudgets, "a backing 3\na sync 0\n", "a backing 3\n"),
+      ElementsAre("a sync"));
+}
+
+TEST(WeakensLists, ACommitThatTightensAndLoosensReportsTheLoosening) {
+  EXPECT_THAT(Loosened(kSyscallBudgets, "a backing 3\nb backing 9\n",
+                       "a backing 2\nb backing 10\n"),
+              ElementsAre("b backing"));
+}
+
+TEST(WeakensLists, AReorderedOrCommentedBudgetFileIsNoFinding) {
+  EXPECT_THAT(Loosened(kSyscallBudgets, "a backing 3\nb backing 9\n",
+                       "# why\nb backing 9\n\na backing 3   # seen 2..3\n"),
+              IsEmpty());
+}
+
+TEST(WeakensLists, AnAddedExpectedFailureIsAFinding) {
+  std::vector<Finding> findings = FindingsOfEdits(
+      {Edit(kExt4Failures, "# header\ngeneric/001 a\n",
+            "# header\ngeneric/001 a\ngeneric/002 now it fails\n")});
+
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].name, "generic/002");
+  EXPECT_EQ(findings[0].line, 3);
+  EXPECT_EQ(findings[0].old_text, "");
+  EXPECT_EQ(findings[0].new_text, "generic/002 now it fails");
+  EXPECT_THAT(findings[0].rule, HasSubstr("list"));
+}
+
+TEST(WeakensLists, ARemovedExpectedFailureIsNoFinding) {
+  EXPECT_THAT(Loosened(kExt4Failures, "generic/001 a\ngeneric/002 b\n",
+                       "generic/001 a\n"),
+              IsEmpty());
+}
+
+TEST(WeakensLists, EveryListKindReadsAnAddedEntry) {
+  for (std::string_view file :
+       {"fault_ace_mixed.expected_failures", "pjdfstest.ext4.backing_failures",
+        "pjdfstest.xfs.expected_failures", "sibylfs.btrfs.backing_divergences",
+        "sibylfs.ext4.expected_divergences", "xfstests.excluded",
+        "xfstests.xfs.excluded", "xfstests.slow", "xfstests.btrfs.slow",
+        "xfstests.xfs.notrun", "xfstests.slow.ext4.notrun",
+        "xfstests.skipped_reasons"}) {
+    std::string path = absl::StrCat("test/qemu/guest/", file);
+    EXPECT_THAT(Loosened(path, "# c\nold\n", "# c\nold\nnew\n"),
+                ElementsAre("new"))
+        << path;
+  }
+}
+
+TEST(WeakensLists, AnEntryIsTheFirstWordExceptWhereTheLineIsTheEntry) {
+  // pjdfstest's and sibylfs's lines are one word; fault_ace_mixed's entry is
+  // the sequence before the TAB; a skipped-reasons line is one regex.
+  EXPECT_THAT(
+      Loosened("test/qemu/guest/fault_ace_mixed.expected_failures",
+               "unlink a b c\twhy\n", "unlink a b c\twhy\nrename a b c\tr\n"),
+      ElementsAre("rename a b c"));
+  EXPECT_THAT(Loosened("test/qemu/guest/xfstests.skipped_reasons",
+                       "needs a block device\n",
+                       "needs a block device\nno such [a-z]+ here\n"),
+              ElementsAre("no such [a-z]+ here"));
+}
+
+TEST(WeakensLists, ARewordedReasonIsNoFindingWhereTheRunnerDoesNotCheckIt) {
+  EXPECT_THAT(Loosened(kExt4Failures, "generic/001 a\n", "generic/001 b\n"),
+              IsEmpty());
+  EXPECT_THAT(Loosened("test/qemu/guest/xfstests.excluded", "generic/001 a\n",
+                       "generic/001 b\n"),
+              IsEmpty());
+  EXPECT_THAT(Loosened("test/qemu/guest/xfstests.slow", "generic/001 17.3: a\n",
+                       "generic/001 17.3: b\n"),
+              IsEmpty());
+}
+
+TEST(WeakensLists, AChangedNotRunReasonIsAFinding) {
+  std::vector<Finding> findings = FindingsOfEdits(
+      {Edit(kExt4Notrun, "generic/009 fiemap failed\ngeneric/010 not built\n",
+            "generic/009 a reason that skips more\ngeneric/010 not built\n")});
+
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].name, "generic/009");
+  EXPECT_EQ(findings[0].old_text, "generic/009 fiemap failed");
+  EXPECT_EQ(findings[0].new_text, "generic/009 a reason that skips more");
+  EXPECT_THAT(findings[0].rule, HasSubstr("reason"));
+}
+
+TEST(WeakensLists, AnEntryMovedBetweenListsIsAnAdditionInTheSecond) {
+  std::vector<Finding> findings = FindingsOfEdits(
+      {Edit(kExt4Failures, "generic/001 a\ngeneric/002 b\n", "generic/001 a\n"),
+       Edit("test/qemu/guest/xfstests.xfs.expected_failures", "generic/001 a\n",
+            "generic/001 a\ngeneric/002 b\n")});
+
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].file, "test/qemu/guest/xfstests.xfs.expected_failures");
+  EXPECT_EQ(findings[0].name, "generic/002");
+}
+
+TEST(WeakensLists, AReorderedOrCommentedListIsNoFinding) {
+  EXPECT_THAT(Loosened(kExt4Failures, "generic/001 a\ngeneric/002 b\n",
+                       "# new header\ngeneric/002 b\n\ngeneric/001 a\n"),
+              IsEmpty());
+}
+
+TEST(WeakensLists, ALoweredOrRemovedCountIsAFinding) {
+  constexpr char kChecks[] = "test/qemu/guest/pjdfstest.checks";
+  EXPECT_THAT(Loosened(kChecks, "# c\nrename 2386\nchown 1497\n",
+                       "# c\nrename 2385\nchown 1497\n"),
+              ElementsAre("rename"));
+  EXPECT_THAT(Loosened(kChecks, "rename 2386\nchown 1497\n", "chown 1497\n"),
+              ElementsAre("rename"));
+}
+
+TEST(WeakensLists, ARaisedOrAddedCountIsNoFinding) {
+  constexpr char kChecks[] = "test/qemu/guest/pjdfstest.checks";
+  EXPECT_THAT(Loosened(kChecks, "rename 2386\n", "rename 2390\n"), IsEmpty());
+  EXPECT_THAT(Loosened(kChecks, "rename 2386\n", "rename 2386\nrest 5\n"),
+              IsEmpty());
+}
+
+TEST(WeakensLists, AnAddedNeedThatNarrowsWhereATestRunsIsAFinding) {
+  EXPECT_THAT(Loosened(kNeeds, "//a:t | smp | two CPUs\n",
+                       "//a:t | smp | two CPUs\n//a:t | real_time | races\n"
+                       "//b:t | kvm | reads the accelerator\n"),
+              ElementsAre("//a:t | real_time", "//b:t | kvm"));
+}
+
+TEST(WeakensLists, ANeedTheCheckDerivesBothWaysIsNoFinding) {
+  EXPECT_THAT(Loosened(kNeeds, "//a:t | smp | two CPUs\n",
+                       "//a:t | smp | two CPUs\n//a:t | module_btrfs | b\n"
+                       "//a:t | held_budgets | x\n//a:t | io_counters | y\n"
+                       "//a:t | cpus_faster | z\n"),
+              IsEmpty());
+}
+
+TEST(WeakensLists, ARemovedRowOfAnUnderivedNeedIsAFinding) {
+  // A person's claim either way: without smp a race test runs without
+  // parallelism; without kvm or real_time, emulated or under time travel.
+  EXPECT_THAT(Loosened(kNeeds, "//a:t | smp | two CPUs\n//a:t | kvm | x\n",
+                       "//a:t | kvm | x\n"),
+              ElementsAre("//a:t | smp"));
+  EXPECT_THAT(Loosened(kNeeds, "//a:t | kvm | x\n//a:t | real_time | y\n", ""),
+              ElementsAre("//a:t | kvm", "//a:t | real_time"));
+}
+
+TEST(WeakensLists, AChangedNeedIsARemovalAndAnAddition) {
+  EXPECT_THAT(Loosened(kNeeds, "//a:t | smp | two CPUs\n",
+                       "//a:t | second_cpu | one CPU that exists\n"),
+              ElementsAre("//a:t | smp"));
+  EXPECT_THAT(Loosened(kNeeds, "//a:t | kvm | x\n", "//a:t | real_time | y\n"),
+              ElementsAre("//a:t | kvm", "//a:t | real_time"));
+}
+
+TEST(WeakensLists, ARemovedOrRewordedRowOfADerivedNeedIsNoFinding) {
+  EXPECT_THAT(
+      Loosened(kNeeds, "//a:t | smp | two CPUs\n//a:t | module_xfs | x\n",
+               "//a:t | smp | two CPUs, measured\n"),
+      IsEmpty());
+}
+
+TEST(WeakensLists, ANeedOutsideTheVocabularyIsFlaggedBothWays) {
+  EXPECT_THAT(Loosened(kNeeds, "", "//a:t | made_up | x\n"),
+              ElementsAre("//a:t | made_up"));
+  EXPECT_THAT(Loosened(kNeeds, "//a:t | made_up | x\n", ""),
+              ElementsAre("//a:t | made_up"));
+}
+
+TEST(WeakensLists, EveryNeedOfTheVocabularyIsDerivedOrFlaggedBothWays) {
+  for (const std::string &need : test_needs::Vocabulary()) {
+    std::string row = absl::StrCat("//a:t | ", need, " | x\n");
+    bool held = test_needs::IsDerivedBothWays(need) || need == "cpus_faster";
+    SCOPED_TRACE(need);
+    EXPECT_EQ(Loosened(kNeeds, "", row).empty(), held);
+    EXPECT_EQ(Loosened(kNeeds, row, "").empty(), held);
+  }
+}
+
+TEST(WeakensLists, AWhitespaceChangeOfASkippedReasonRegexIsAFinding) {
+  // The runner takes the raw line as an awk regex: a trailing space matters.
+  constexpr char kSkipped[] = "test/qemu/guest/xfstests.skipped_reasons";
+  EXPECT_THAT(
+      Loosened(kSkipped, "^fuse does not \n^b$\n", "^fuse does not\n^b$\n"),
+      ElementsAre("^fuse does not"));
+  EXPECT_THAT(Loosened(kSkipped, "^fuse does not\n", ""), IsEmpty());
+}
+
+TEST(WeakensLists, AnAddedUmlProvidedNeedIsAFinding) {
+  constexpr char kUml[] = "test/qemu/uml_provides.txt";
+  EXPECT_THAT(Loosened(kUml, "# c\nio_counters | why\n",
+                       "# c\nio_counters | why\nreal_time | clock\n"),
+              ElementsAre("real_time"));
+  EXPECT_THAT(Loosened(kUml, "io_counters | why\nreal_time | clock\n",
+                       "io_counters | other why\n"),
+              IsEmpty());
+}
+
+TEST(WeakensLists, ALooserKernelConfigRowIsAFinding) {
+  constexpr char kConfig[] = "test/qemu/need_kernel_config.txt";
+  std::string row = "aio | CONFIG_AIO=y CONFIG_X=y | src\n";
+  EXPECT_THAT(Loosened(kConfig, row, "aio | CONFIG_AIO=y | src\n"),
+              ElementsAre("aio"));
+  EXPECT_THAT(Loosened(kConfig, row, "# aio is gone\n"), ElementsAre("aio"));
+  EXPECT_THAT(Loosened(kConfig, row, "aio | not a kernel option: no | src\n"),
+              ElementsAre("aio"));
+  EXPECT_THAT(Loosened(kConfig, "aio | CONFIG_AIO=y | src\n",
+                       "aio | CONFIG_AIO=y CONFIG_X=y | a new source\n"),
+              IsEmpty());
+  EXPECT_THAT(
+      Loosened(kConfig, "aio | CONFIG_AIO=y | src\n",
+               "aio | CONFIG_AIO=y | src\nquota | CONFIG_QUOTA=y | s\n"),
+      IsEmpty());
+}
+
+TEST(WeakensLists, AnyChangeOfAGoldenLineIsAFinding) {
+  constexpr char kGolden[] = "test/qemu/guest/sync_point.golden";
+  std::string golden = "# c\nsyncfs\nunless P: fsync\nfstatfs\n";
+  EXPECT_THAT(Loosened(kGolden, golden, "# c\nsyncfs\nunless P: fsync\n"),
+              ElementsAre("fstatfs"));
+  EXPECT_THAT(Loosened(kGolden, golden, golden + "extra\n"),
+              ElementsAre("extra"));
+  EXPECT_THAT(
+      Loosened(kGolden, golden, "# c\nsyncfs\nunless P: fsync\nfsync\n"),
+      ElementsAre("fstatfs", "fsync"));
+  EXPECT_THAT(
+      Loosened(kGolden, golden, "# other\nfstatfs\nunless P: fsync\nsyncfs\n"),
+      IsEmpty());
+}
+
+TEST(WeakensLists, ABaselineEntryAddedOrWithItsMessageChangedIsAFinding) {
+  constexpr char kBaseline[] = "third_party/pynfs/baseline.txt";
+  std::string line = "LOCK1 40 FAILURE FAILURE msg one";
+  EXPECT_THAT(Loosened(kBaseline, absl::StrCat("# c\n", line, " | why\n"),
+                       absl::StrCat("# c\n", line,
+                                    " | why\nLOCK2 41 PASS "
+                                    "FAILURE other | why two\n")),
+              ElementsAre("LOCK2 41 PASS FAILURE other"));
+  EXPECT_THAT(Loosened(kBaseline, absl::StrCat(line, " | why\n"),
+                       "LOCK1 40 FAILURE FAILURE a broader message | why\n"),
+              ElementsAre("LOCK1 40 FAILURE FAILURE a broader message"));
+}
+
+TEST(WeakensLists, ABaselineWhyIsFreeText) {
+  constexpr char kBaseline[] = "third_party/pynfs/baseline.txt";
+  EXPECT_THAT(Loosened(kBaseline, "LOCK1 40 FAILURE FAILURE m | one\n",
+                       "LOCK1 40 FAILURE FAILURE m | another\n"),
+              IsEmpty());
+}
+
+TEST(WeakensLists, AFileOfTheSameNameElsewhereIsNotRead) {
+  EXPECT_THAT(
+      Loosened("tools/testdata/xfstests.excluded", "a 1\n", "a 1\nb 2\n"),
+      IsEmpty());
+  EXPECT_THAT(Loosened("docs/io_budgets.txt", "a b 1\n", "a b 9\n"), IsEmpty());
+}
+
+TEST(WeakensLists, ATrailerWaivesTheLoosening) {
+  ScriptedRunner runner =
+      EditCommit({Edit(kIoBudgets, "//t:a reads 43\n", "//t:a reads 44\n")},
+                 "1.1: a new test\n\nWeakens: the test now also writes\n");
+
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+
+  EXPECT_TRUE(report.Accepted());
+  ASSERT_EQ(report.commits.size(), 1);
+  EXPECT_EQ(report.commits[0].waiver, "the test now also writes");
+}
+
+TEST(WeakensLists, AFileOfManyLoosenedEntriesIsReportedInPart) {
+  constexpr int kMany = 25;  // five more than the report shows of a file
+  std::string after;
+  for (int i = 0; i < kMany; ++i) absl::StrAppend(&after, "generic/", i, "\n");
+  ScriptedRunner runner = EditCommit({Edit(kExt4Failures, "", after)});
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+
+  std::string text = FormatReport(report);
+
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_EQ(report.commits[0].findings.size(), kMany);
+  EXPECT_THAT(text, HasSubstr("generic/19\n"));
+  EXPECT_THAT(text, Not(HasSubstr("generic/20\n")));
+  EXPECT_THAT(text,
+              HasSubstr("... and 5 more in " + std::string(kExt4Failures)));
+}
+
+TEST(WeakensLists, TheReportNamesTheEntryAndTheRule) {
+  ScriptedRunner runner =
+      EditCommit({Edit(kIoBudgets, "//t:a reads 43\n", "//t:a reads 44\n")});
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+
+  std::string text = FormatReport(report);
+
+  EXPECT_THAT(text, HasSubstr("loosened expectation at " +
+                              std::string(kIoBudgets) + ":1: //t:a reads"));
+  EXPECT_THAT(text, HasSubstr("a raised budget"));
+  EXPECT_THAT(text, HasSubstr("\n    - //t:a reads 43\n"));
+  EXPECT_THAT(text, HasSubstr("\n    + //t:a reads 44\n"));
 }
 
 }  // namespace
