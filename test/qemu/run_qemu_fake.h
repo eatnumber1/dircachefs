@@ -5,15 +5,17 @@
 // A fixture for host tests of scripts/run-qemu.sh's own decisions: it runs
 // the script with a fake qemu (fake_qemu.cc) that prints a canned serial
 // log. Nothing here needs root or a kernel. Environment, from BUILD.bazel:
-// RUN_QEMU, FAKE_QEMU.
+// RUN_QEMU, FAKE_QEMU, DCFS_HOST_TOOLS.
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
 #include "gtest/gtest.h"
 
 namespace dcfs::testonly {
@@ -60,6 +62,36 @@ class RunQemuFake : public testing::Test {
     }
     *status = pclose(pipe);
     return output;
+  }
+
+  // The names of the commands run-qemu.sh takes from DCFS_HOST_TOOLS, the
+  // directory of the declared busybox's applets.
+  static std::vector<std::string> HostToolNames() {
+    std::ifstream in(getenv("DCFS_HOST_TOOLS"));
+    std::vector<std::string> names;
+    for (std::string line; std::getline(in, line);) names.push_back(line);
+    return names;
+  }
+
+  // A directory like DCFS_HOST_TOOLS, but with each name of `replaced` linked
+  // to the program it maps to; returns what DCFS_HOST_TOOLS is to name for it.
+  std::string HostToolsWith(
+      const std::vector<std::pair<std::string, std::string>> &replaced) {
+    const std::filesystem::path real =
+        std::filesystem::absolute(getenv("DCFS_HOST_TOOLS")).parent_path();
+    const std::filesystem::path dir = work_ / "host-tools";
+    std::filesystem::create_directories(dir);
+    for (const std::string &name : HostToolNames()) {
+      std::filesystem::create_symlink(std::filesystem::canonical(real / name),
+                                      dir / name);
+    }
+    for (const auto &[name, program] : replaced) {
+      std::filesystem::remove(dir / name);
+      std::filesystem::create_symlink(std::filesystem::absolute(program),
+                                      dir / name);
+    }
+    std::filesystem::copy_file(real / "APPLETS", dir / "APPLETS");
+    return (dir / "APPLETS").string();
   }
 
   std::filesystem::path work_;

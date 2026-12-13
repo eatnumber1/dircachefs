@@ -12,25 +12,27 @@ set -eu
 profdata=$1 cov=$2 raw=$3 out=$4
 shift 4
 
-if ! ls "$raw"/*.profraw >/dev/null 2>&1; then
-	echo "cov-lcov.sh: no .profraw in $raw (no instrumented binary exited normally)" >&2
-	: >"$out"
-	exit 0
-fi
 merged="$raw/merged.profdata"
 # A profile that cannot be read (a truncated file: the process was killed
 # while writing it) must not silently drop its binary's coverage: name it and
-# fail, so the test fails instead of reporting less.
-bad=0
+# fail, so the test fails instead of reporting less. No profile at all is no
+# instrumented binary exiting normally, and is found by the glob, not by a
+# command's status (a command not found would read as that).
+bad=0 seen=0
 for f in "$raw"/*.profraw; do
+	[ -e "$f" ] || [ -L "$f" ] || continue
+	seen=1
 	if ! "$profdata" show "$f" >/dev/null 2>&1; then
 		echo "cov-lcov.sh: ERROR: unreadable profile $f" >&2
 		bad=1
 	fi
 done
-if [ "$bad" -ne 0 ]; then
-	exit 1
+if [ "$seen" -eq 0 ]; then
+	echo "cov-lcov.sh: no .profraw in $raw (no instrumented binary exited normally)" >&2
+	: >"$out"
+	exit 0
 fi
+[ "$bad" -eq 0 ] || exit 1
 "$profdata" merge -sparse --failure-mode=all -o "$merged" "$raw"/*.profraw
 
 first=$1

@@ -149,16 +149,23 @@ TEST_F(RunQemuLimitTest, APowerCutsSecondBootIsNotStartedWithNoTimeLeft) {
       << out;
 }
 
-// The clock is the pressure probe's: a date(1) on PATH that fails, and says
-// so in a file, is not run, and the boots have the limit as they had it.
-TEST_F(RunQemuLimitTest, NoHostDateIsRun) {
+// The commands are the declared busybox's, and the clock the pressure
+// probe's: a directory first on PATH of commands that fail, and say so in a
+// file each, holds a stand-in for every command run-qemu.sh runs by name and
+// for date(1); none is run, and the boots have the limit as they had it.
+TEST_F(RunQemuLimitTest, NoCommandIsTakenFromPath) {
   const std::filesystem::path bin = work_ / "bin";
+  const std::filesystem::path markers = work_ / "markers";
   std::filesystem::create_directories(bin);
-  std::filesystem::create_symlink(
-      std::filesystem::absolute(getenv("FAKE_DATE")), bin / "date");
-  const std::filesystem::path marker = work_ / "date-was-run";
+  std::filesystem::create_directories(markers);
+  std::vector<std::string> names = HostToolNames();
+  names.push_back("date");
+  for (const std::string &name : names) {
+    std::filesystem::create_symlink(
+        std::filesystem::absolute(getenv("FAKE_TOOL")), bin / name);
+  }
   env_ = absl::StrCat("TEST_TIMEOUT=3600 FAKE_QEMU_STAYS_AT=dcfs_boot=1 ",
-                      "FAKE_DATE_MARKER=", marker.string(),
+                      "FAKE_TOOL_MARKERS=", markers.string(),
                       " PATH=", bin.string(), ":$PATH ");
   flags_ = "--power-cut a,b ";
   int status = -1;
@@ -166,7 +173,11 @@ TEST_F(RunQemuLimitTest, NoHostDateIsRun) {
       Run("boot.sh", absl::StrCat("DCFS-POWER-CUT-NOW\n", kPassed), &status);
   EXPECT_EQ(status, 0) << out;
   EXPECT_EQ(Limits(out).size(), 4u) << out;
-  EXPECT_FALSE(std::filesystem::exists(marker)) << out;
+  std::vector<std::string> run;
+  for (const auto &entry : std::filesystem::directory_iterator(markers)) {
+    run.push_back(entry.path().filename().string());
+  }
+  EXPECT_EQ(run, std::vector<std::string>{}) << out;
 }
 
 // What ends QEMU at the guest's limit is timeout(1), and run-qemu.sh knows
@@ -176,14 +187,12 @@ TEST_F(RunQemuLimitTest, NoHostDateIsRun) {
 class RunQemuTimeoutStatusTest : public RunQemuLimitTest,
                                  public testing::WithParamInterface<int> {
  protected:
-  // run-qemu.sh's output with a timeout on PATH that exits with `status`.
+  // run-qemu.sh's output with a timeout among its host tools that exits
+  // with `status`.
   std::string RunWithTimeoutExiting(int status) {
-    const std::filesystem::path bin = work_ / "bin";
-    std::filesystem::create_directories(bin);
-    std::filesystem::create_symlink(
-        std::filesystem::absolute(getenv("FAKE_TIMEOUT")), bin / "timeout");
-    env_ = absl::StrCat("TEST_TIMEOUT=3600 FAKE_TIMEOUT_STATUS=", status,
-                        " PATH=", bin.string(), ":$PATH ");
+    env_ = absl::StrCat(
+        "TEST_TIMEOUT=3600 FAKE_TIMEOUT_STATUS=", status, " DCFS_HOST_TOOLS=",
+        HostToolsWith({{"timeout", getenv("FAKE_TIMEOUT")}}), " ");
     int exit_status = -1;
     const std::string out = Run("boot.sh", "", &exit_status);
     EXPECT_NE(exit_status, 0) << out;

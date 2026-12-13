@@ -377,6 +377,7 @@ def qemu_cc_test(
         "@alpine_fstools//:mke2fs",
         "//third_party/e2fsprogs:mke2fs.conf",
         "@alpine_fstools//:mkfs_xfs",
+        "//test/qemu:host_tools",
         "//test/qemu:pressure_probe",
     ]
     qemu_args = [
@@ -444,7 +445,11 @@ def qemu_cc_test(
                 cpu_tag,
                 "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB),
             ] + smp_tags + tags,
-            env = dict(env, DCFS_PRESSURE_PROBE = "$(rootpath //test/qemu:pressure_probe)"),
+            env = dict(
+                env,
+                DCFS_HOST_TOOLS = "$(rootpath //test/qemu:host_tools)",
+                DCFS_PRESSURE_PROBE = "$(rootpath //test/qemu:pressure_probe)",
+            ),
             size = size,
             timeout = ONE_LIMIT,
             shard_count = shard_count,

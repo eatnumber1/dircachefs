@@ -275,6 +275,12 @@ int Verdict(const std::string &state, std::string text) {
   return 0;
 }
 
+bool IsExecutableFile(const std::string &candidate) {
+  std::error_code error;
+  return std::filesystem::is_regular_file(candidate, error) &&
+         access(candidate.c_str(), X_OK) == 0;
+}
+
 // Whether `program` is an executable file in a directory of $PATH, as the
 // shell's `command -v` finds it (an empty element is the current directory).
 bool OnPath(std::string_view program) {
@@ -283,15 +289,22 @@ bool OnPath(std::string_view program) {
     return false;
   }
   for (std::string_view dir : absl::StrSplit(path, ':')) {
-    const std::string candidate =
-        absl::StrCat(dir.empty() ? "." : dir, "/", program);
-    std::error_code error;
-    if (std::filesystem::is_regular_file(candidate, error) &&
-        access(candidate.c_str(), X_OK) == 0) {
+    if (IsExecutableFile(absl::StrCat(dir.empty() ? "." : dir, "/", program))) {
       return true;
     }
   }
   return false;
+}
+
+// The taskset to pin with: the file $DCFS_TASKSET names (run-qemu.sh's PATH
+// is a directory of the declared busybox's applets, which has no taskset), or
+// "taskset" when $PATH has one; empty when there is none.
+std::string TasksetProgram() {
+  const char *named = std::getenv("DCFS_TASKSET");
+  if (named != nullptr && named[0] != '\0') {
+    return IsExecutableFile(named) ? named : "";
+  }
+  return OnPath("taskset") ? "taskset" : "";
 }
 
 // The first CPU of each thread_siblings_list under `sysfs` (cpu<N>/topology/),
@@ -346,13 +359,15 @@ std::string HostCpu() {
 }
 
 // --taskset SYSFS LOG: the prefix that pins QEMU to non-SMT cores (nothing
-// unless DCFS_PIN_NON_SMT=1, taskset is on PATH and SYSFS is a directory),
+// unless DCFS_PIN_NON_SMT=1, there is a taskset (TasksetProgram) and SYSFS is
+// a directory),
 // and the lines the run's serial log gets, appended to LOG: the host's CPU
 // and the pinning.
 int Taskset(const std::string &sysfs, const std::string &log) {
   std::vector<int> cpus;
+  const std::string taskset = TasksetProgram();
   const char *pin = std::getenv("DCFS_PIN_NON_SMT");
-  if (pin != nullptr && std::string_view(pin) == "1" && OnPath("taskset") &&
+  if (pin != nullptr && std::string_view(pin) == "1" && !taskset.empty() &&
       std::filesystem::is_directory(sysfs)) {
     cpus = NonSmtCpus(sysfs);
   }
@@ -365,7 +380,7 @@ int Taskset(const std::string &sysfs, const std::string &log) {
   const std::string list = absl::StrJoin(cpus, ",");
   out << "run-qemu.sh: CPU affinity: pinned to non-SMT cores (" << list
       << ")\n";
-  std::printf("taskset -c %s\n", list.c_str());
+  std::printf("%s -c %s\n", taskset.c_str(), list.c_str());
   return 0;
 }
 

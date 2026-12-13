@@ -8,6 +8,7 @@ load("//formal:trace.bzl", "tla_trace_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE", "NOT_COVERAGE_COMPATIBLE")
 load(":guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load(":guest_margin.bzl", "guest_margin_test")
+load(":host_tools.bzl", "HOST_TOOL_APPLETS", "host_tools")
 load(":manual_tests.bzl", "daily_manual_tests_suite", "manual_guest_tests_suite")
 load(":memory_test.bzl", "memory_test")
 load(":modules.bzl", "modules_cpio", "test_modules")
@@ -1578,11 +1579,13 @@ sh_test(
         "$(location guest/io_budgets.txt)",
     ],
     env = {
+        "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "FAKE_CLOCK": "$(rootpath :fake_clock)",
     },
     data = [
         ":fake_clock",
+        ":host_tools",
         ":pressure_probe",
         "guest/cpu_budgets.txt",
         "guest/io_budgets.txt",
@@ -3679,10 +3682,14 @@ sh_test(
     srcs = ["run_qemu_mkfs_test.sh"],
     args = ["$(location scripts/run-qemu.sh)"],
     data = [
+        ":host_tools",
         ":pressure_probe",
         "scripts/run-qemu.sh",
     ],
-    env = {"DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)"},
+    env = {
+        "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
+        "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
+    },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
@@ -3694,8 +3701,12 @@ sh_test(
     size = "small",
     srcs = ["run_qemu_ram_disks_test.sh"],
     args = ["$(location scripts/run-qemu.sh)"],
-    env = {"DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)"},
+    env = {
+        "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
+        "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
+    },
     data = [
+        ":host_tools",
         ":pressure_probe",
         "scripts/run-qemu.sh",
     ],
@@ -3726,11 +3737,13 @@ sh_test(
         "$(location guest/lib.sh)",
     ],
     env = {
+        "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "FAKE_CLOCK": "$(rootpath :fake_clock)",
     },
     data = [
         ":fake_clock",
+        ":host_tools",
         ":pressure_probe",
         "guest/init",
         "guest/lib.sh",
@@ -3747,9 +3760,9 @@ cc_binary(
 )
 
 cc_binary(
-    name = "fake_date",
+    name = "fake_tool",
     testonly = 1,
-    srcs = ["fake_date.cc"],
+    srcs = ["fake_tool.cc"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
@@ -3780,6 +3793,31 @@ cc_library(
     ],
 )
 
+# Every command run-qemu.sh runs by name is an applet host_tools links.
+cc_test(
+    name = "run_qemu_commands_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["run_qemu_commands_test.cc"],
+    data = [
+        ":host_tools",
+        "scripts/cov-lcov.sh",
+        "guest/strace_lib.sh",
+        "scripts/run-qemu.sh",
+    ],
+    env = {
+        "COV_LCOV": "$(location scripts/cov-lcov.sh)",
+        "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
+        "RUN_QEMU": "$(location scripts/run-qemu.sh)",
+        "STRACE_LIB": "$(location guest/strace_lib.sh)",
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_test(
     name = "run_qemu_nul_test",
     size = "small",
@@ -3787,11 +3825,13 @@ cc_test(
     srcs = ["run_qemu_nul_test.cc"],
     data = [
         ":fake_qemu",
+        ":host_tools",
         ":pressure_probe",
         "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
     env = {
+        "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
@@ -3812,11 +3852,13 @@ cc_test(
     srcs = ["run_qemu_skips_test.cc"],
     data = [
         ":fake_qemu",
+        ":host_tools",
         ":pressure_probe",
         "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
     env = {
+        "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
@@ -3837,12 +3879,14 @@ cc_test(
     srcs = ["run_qemu_shards_test.cc"],
     data = [
         ":fake_qemu",
+        ":host_tools",
         ":pressure_probe",
         "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
     env = {
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
+        "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
         "STRACE_LIB": "$(location guest/strace_lib.sh)",
@@ -3883,11 +3927,13 @@ cc_test(
     srcs = ["run_qemu_boot_test.cc"],
     data = [
         ":fake_qemu",
+        ":host_tools",
         ":pressure_probe",
         "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
     env = {
+        "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
@@ -3908,11 +3954,13 @@ cc_test(
     srcs = ["run_qemu_disks_test.cc"],
     data = [
         ":fake_qemu",
+        ":host_tools",
         ":pressure_probe",
         "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
     env = {
+        "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
@@ -3934,11 +3982,13 @@ cc_test(
     srcs = ["run_qemu_archives_test.cc"],
     data = [
         ":fake_qemu",
+        ":host_tools",
         ":pressure_probe",
         "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
     env = {
+        "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
@@ -3974,19 +4024,21 @@ cc_test(
     srcs = ["run_qemu_limit_test.cc"],
     data = [
         ":fake_clock",
-        ":fake_date",
         ":fake_qemu",
+        ":fake_tool",
         ":fake_timeout",
+        ":host_tools",
         ":pressure_probe",
         "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
     env = {
+        "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "FAKE_CLOCK": "$(rootpath :fake_clock)",
-        "FAKE_DATE": "$(rootpath :fake_date)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "FAKE_TIMEOUT": "$(rootpath :fake_timeout)",
+        "FAKE_TOOL": "$(rootpath :fake_tool)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
@@ -4539,10 +4591,12 @@ sh_test(
         "$(rootpath @dcfs_llvm//:bin/llvm-cov)",
         "$(rootpath :cov_fixture)",
         "$(rootpath :cov_fork_fixture)",
+        "$(rootpath :host_tools)",
     ],
     data = [
         ":cov_fixture",
         ":cov_fork_fixture",
+        ":host_tools",
         "scripts/check-lcov.sh",
         "scripts/cov-lcov.sh",
         "@dcfs_llvm//:bin/llvm-cov",
@@ -6098,6 +6152,14 @@ test_suite(
         ":stress_random_test_xfs",
     ],
     visibility = ["//tools:__pkg__"],
+)
+
+# The commands run-qemu.sh runs on the host, links to the declared busybox
+# (row F1523): its PATH is this directory alone (DCFS_HOST_TOOLS).
+host_tools(
+    name = "host_tools",
+    applets = HOST_TOOL_APPLETS,
+    visibility = ["//visibility:public"],
 )
 
 # F317: the host's CPU and IO pressure notes for run-qemu.sh's verdicts.

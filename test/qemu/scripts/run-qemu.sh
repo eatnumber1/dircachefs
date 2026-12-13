@@ -201,15 +201,17 @@ QBOOT=""
 # F317: //test/qemu:pressure_probe, which reads the PSI files (usage above),
 # named in $DCFS_PRESSURE_PROBE.
 PRESSURE_PROBE=${DCFS_PRESSURE_PROBE:?must be set}
+# Row F1523: every command this script runs by name is a link to the declared
+# busybox, in the directory of the file $DCFS_HOST_TOOLS names (//test/qemu:
+# host_tools, its APPLETS file); PATH is that directory alone.
+: "${DCFS_HOST_TOOLS:?is required}"
+PATH=$(cd "${DCFS_HOST_TOOLS%/*}" && pwd)
 
 # R3 (L5): the scratch disks are formatted by the pinned, Bazel-built mkfs
 # tools (//third_party/{e2fsprogs,xfsprogs,btrfs-progs}) passed in explicitly,
 # like QEMU: no host mkfs.*, no host /etc/mke2fs.conf (MKE2FS_CONFIG is the
 # checked-in //third_party/e2fsprogs:mke2fs.conf).
-MKE2FS_BIN=""
-MKE2FS_CONF=""
-MKFS_XFS_BIN=""
-MKFS_BTRFS_BIN=""
+MKE2FS_BIN="" MKE2FS_CONF="" MKFS_XFS_BIN="" MKFS_BTRFS_BIN=""
 
 UNIT=0
 ROOTFS=""
@@ -243,9 +245,7 @@ MODULES=""
 RAM_DISKS=""
 # --budget-lib / --cpu-budgets / --io-budgets (step 26.17): see the usage above,
 # and the cost check below.
-BUDGET_LIB=""
-CPU_BUDGETS=""
-IO_BUDGETS=""
+BUDGET_LIB="" CPU_BUDGETS="" IO_BUDGETS=""
 # --expect-kernel-failure <script>: see the kernel-failure check below.
 EXPECT_KERNEL_FAILURE=""
 # Step 7.2, coverage (only under `bazel coverage`, which sets COVERAGE_DIR;
@@ -256,10 +256,7 @@ EXPECT_KERNEL_FAILURE=""
 # (cov-lcov.sh), which Bazel's lcov merger picks up. A guest that dies
 # (power-cut tests, SIGKILLed daemons) writes no profile: that is not a
 # failure, just no coverage from that process.
-COV_SCRIPT=""
-COV_PROFDATA=""
-COV_LLVM_COV=""
-COV_OBJECTS=""
+COV_SCRIPT="" COV_PROFDATA="" COV_LLVM_COV="" COV_OBJECTS=""
 # --power-cut: this script again, twice per scenario (see the usage above),
 # over a fresh set of disk images each. The option is removed from the
 # arguments the children get; "$@" keeps their order and quoting.
@@ -1190,13 +1187,16 @@ if [ -n "$KILL_ON" ]; then
 	result "FAIL (see $LOG)"
 	exit 1
 fi
+# A NUL byte of the guest's output becomes a ? in the log: busybox's grep ends
+# a line at a NUL, so a ^ would match after it, where GNU grep -a keeps the
+# NUL in its line (row F1523).
 rm -f "$WORKDIR/timed-out"
 {
 	# 124 is GNU `timeout`'s own status for a command it killed at the
 	# limit; 143 (SIGTERM) is what a `timeout` that execs the command
 	# leaves (busybox's), and what a --config=remote run of this showed.
 	qemu_cmd 2>&1 || case $? in 124 | 143) : >"$WORKDIR/timed-out" ;; esac
-} | tee -a "$LOG" || true
+} | tr '\0' '?' | tee -a "$LOG" || true
 end=$("$PRESSURE_PROBE" --now)
 times >"$WORKDIR/times-end"
 echo "run-qemu.sh: qemu end $end" >>"$LOG"

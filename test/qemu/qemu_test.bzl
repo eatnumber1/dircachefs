@@ -618,6 +618,7 @@ def qemu_test(
         "@alpine_fstools//:mke2fs",
         "//third_party/e2fsprogs:mke2fs.conf",
         "@alpine_fstools//:mkfs_xfs",
+        "//test/qemu:host_tools",
         "//test/qemu:pressure_probe",
     ]
     qemu_args = [
@@ -704,7 +705,10 @@ def qemu_test(
         tags = [
             "e2e",
         ] + resource_tags + tags + concurrency_tags,
-        env = {"DCFS_PRESSURE_PROBE": "$(rootpath //test/qemu:pressure_probe)"},
+        env = {
+            "DCFS_HOST_TOOLS": "$(rootpath //test/qemu:host_tools)",
+            "DCFS_PRESSURE_PROBE": "$(rootpath //test/qemu:pressure_probe)",
+        },
         size = size,
         timeout = ONE_LIMIT,
         target_compatible_with = target_compatible_with,

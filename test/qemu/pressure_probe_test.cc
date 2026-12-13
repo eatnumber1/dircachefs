@@ -322,6 +322,7 @@ class TasksetTest : public PressureProbeTest {
   void TearDown() override {
     setenv("PATH", saved_path_.c_str(), 1);
     unsetenv("DCFS_PIN_NON_SMT");
+    unsetenv("DCFS_TASKSET");
     unsetenv("DCFS_CPUINFO");
     PressureProbeTest::TearDown();
   }
@@ -430,6 +431,25 @@ TEST_F(TasksetTest, SkipsWhatIsNotACpuOrNotANumber) {
 TEST_F(TasksetTest, ANonExecutableTasksetIsNoTaskset) {
   Cpu("cpu0", "0-1");
   fs::permissions(work_ / "bin" / "taskset", fs::perms::owner_read);
+  EXPECT_EQ(Taskset().out, "");
+  EXPECT_EQ(Log(), absl::StrCat(kHostCpu, kUnpinned));
+}
+
+// run-qemu.sh's PATH is the directory of the declared busybox's applets, with
+// no taskset: a person who pins names the file in DCFS_TASKSET.
+TEST_F(TasksetTest, ANamedTasksetNeedsNoPath) {
+  Cpu("cpu0", "0-1");
+  fs::remove(work_ / "bin" / "taskset");
+  const fs::path named = work_ / "named-taskset";
+  std::ofstream(named) << "taskset";
+  fs::permissions(named, fs::perms::owner_all);
+  setenv("DCFS_TASKSET", named.c_str(), 1);
+  EXPECT_EQ(Taskset().out, absl::StrCat(named.string(), " -c 0\n"));
+}
+
+TEST_F(TasksetTest, ANamedTasksetThatCannotRunIsNoTaskset) {
+  Cpu("cpu0", "0-1");
+  setenv("DCFS_TASKSET", (work_ / "absent").c_str(), 1);
   EXPECT_EQ(Taskset().out, "");
   EXPECT_EQ(Log(), absl::StrCat(kHostCpu, kUnpinned));
 }

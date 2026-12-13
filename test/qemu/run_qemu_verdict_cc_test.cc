@@ -90,6 +90,9 @@ class RunQemuVerdictTest : public testing::Test {
     run_qemu_ = fs::path(getenv("TEST_SRCDIR")) / "scripts/run-qemu.sh";
     setenv("DCFS_PRESSURE_PROBE",
            (fs::path(getenv("TEST_SRCDIR")) / "pressure_probe").c_str(), 1);
+    // This test runs in a guest, whose busybox links its applets in /bin: the
+    // directory run-qemu.sh takes its commands from here.
+    setenv("DCFS_HOST_TOOLS", "/bin/APPLETS", 1);
     unsetenv("TEST_TIMEOUT");
     unsetenv("TIMEOUT");
     unsetenv("DCFS_FORCE_TCG");
@@ -107,6 +110,7 @@ class RunQemuVerdictTest : public testing::Test {
     unsetenv("TEST_TIMEOUT");
     unsetenv("DCFS_FORCE_TCG");
     unsetenv("DCFS_KVM_DEVICE");
+    unsetenv("DCFS_HOST_TOOLS");
     unsetenv("DCFS_PRESSURE_PROBE");
     unsetenv("FAKE_CLOCK_FILE");
     unsetenv("FAKE_CLOCK_PROBE");

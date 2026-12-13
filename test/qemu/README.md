@@ -209,6 +209,9 @@ To eliminate variance and noise from SMT (hyperthreading) sibling contention,
 `run-qemu.sh` detects physical cores (one logical CPU per physical core from
 `/sys/devices/system/cpu/cpu*/topology/thread_siblings_list`, e.g. `0,2,4,6`) and
 pins QEMU with `taskset -c <cpulist>` when `taskset` and sysfs are present.
+`run-qemu.sh`'s `PATH` is the directory of the declared busybox's applets
+(`//test/qemu:host_tools`) alone, which has no `taskset`: name it by hand with
+`DCFS_TASKSET=$(command -v taskset)`, or the run is unpinned.
 Pinning is off by default. `DCFS_PIN_NON_SMT=1` turns it on, and nothing in the
 repository sets it: no CI job or script does, so a person sets it by hand for a
 budget-measuring run (the default path never pins; `DCFS_PIN_NON_SMT=0` or unset

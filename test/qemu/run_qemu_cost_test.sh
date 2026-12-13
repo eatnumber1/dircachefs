@@ -90,7 +90,7 @@ run() {
   shift
   RC=0
   rm -f "$WORK/out/serial.log"
-  env -u DCFS_NOISY -u DCFS_FORCE_TCG -u DCFS_PIN_NON_SMT DCFS_KVM_DEVICE="$WORK/kvm" DCFS_PRESSURE_FILE="$WORK/quiet-psi" TEST_TARGET="$r_target" "$@" TEST_TMPDIR="$WORK" TEST_UNDECLARED_OUTPUTS_DIR="$WORK/out" \
+  env -u DCFS_NOISY -u DCFS_FORCE_TCG -u DCFS_PIN_NON_SMT DCFS_KVM_DEVICE="$WORK/kvm" DCFS_PRESSURE_FILE="$WORK/quiet-psi" DCFS_TASKSET="$(command -v taskset || :)" TEST_TARGET="$r_target" "$@" TEST_TMPDIR="$WORK" TEST_UNDECLARED_OUTPUTS_DIR="$WORK/out" \
     sh "$RUN_QEMU" --unit --qemu "$WORK/bin/qemu" --qboot "$WORK/qboot.rom" \
     --mke2fs "$WORK/bin/mke2fs" --mke2fs-conf "$WORK/mke2fs.conf" \
     --mkfs-xfs "$WORK/bin/mkfs-xfs" --mkfs-btrfs "$WORK/bin/mkfs-btrfs" \
