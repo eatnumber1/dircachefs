@@ -216,17 +216,19 @@ serves_nothing_new() {
 	fi
 }
 
-# must_fail NAME DESCRIPTION CMD...: the command fails (it reaches the
-# crashed backing filesystem); its error is printed.
+# must_fail NAME DESCRIPTION CMD...: the command fails with an error reply (it
+# reaches the crashed backing filesystem); its error is printed. A status of
+# 0, 126 (not executable), 127 (not found) or 128 and above (a signal) is no
+# reply: a command that did not run would pass for one.
 must_fail() {
-	mf_name=$1
-	mf_what=$2
+	mf_name=$1 mf_what=$2
 	shift 2
-	if mf_out=$("$@" 2>&1); then
-		fail "$mf_name" "$mf_what succeeded over the crashed backing filesystem"
-	else
-		echo "fault_shutdown.sh: $mf_what: $mf_out"
+	mf_out=$("$@" 2>&1); mf_rc=$?
+	echo "fault_shutdown.sh: $mf_what: $mf_out"
+	if [ "$mf_rc" -ge 1 ] && [ "$mf_rc" -lt 126 ]; then
 		pass "$mf_name"
+	else
+		fail "$mf_name" "$mf_what: not an error reply (status $mf_rc)"
 	fi
 }
 
