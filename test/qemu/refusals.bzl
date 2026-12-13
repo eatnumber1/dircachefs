@@ -95,6 +95,54 @@ def qemu_test_matrix_refusal(name, disks, size, other_size, timeout):
         return prefix + _ONE_LIMIT
     return None
 
+def expected_skips_refusal(macro, name, expected_skips, asan = {}):
+    """Why macro(name, expected_skips, expected_skips_asan) refuses it, or None.
+
+    A skip is a reviewed decision, so each has its reason.
+    """
+    for check in asan:
+        if check in expected_skips:
+            return "%s(%s): %s is in expected_skips and in expected_skips_asan" % (
+                macro,
+                name,
+                check,
+            )
+    for check, reason in dict(expected_skips, **asan).items():
+        # The names travel as one comma-joined, space-tokenised argument.
+        if not check or "," in check or check != check.strip() or any([
+            c in check
+            for c in [" ", "\n", "\t"]
+        ]):
+            return (
+                "%s(%s): expected_skips name '%s' is empty or has a " +
+                "comma or white space"
+            ) % (macro, name, check)
+        if not reason:
+            return "%s(%s): expected_skips[%s] has no reason" % (
+                macro,
+                name,
+                check,
+            )
+    return None
+
+def matrix_skips_refusal(name, expected_skips, by_fstype, fstypes):
+    """Why qemu_test_matrix(name, ...) refuses its expected skips, or None."""
+    prefix = "qemu_test_matrix(%s): " % name
+    for fstype, skips in by_fstype.items():
+        if fstype not in fstypes:
+            return prefix + "expected_skips_by_fstype key %s is not in fstypes" % fstype
+        for check in skips:
+            if check in expected_skips:
+                return prefix + (
+                    "%s is in expected_skips and in expected_skips_by_fstype[%s]" %
+                    (check, fstype)
+                )
+    return None
+
+def expected_skips_args(expected_skips):
+    """run-qemu.sh's --expected-skips=, always: the sorted names."""
+    return ["--expected-skips=" + ",".join(sorted(expected_skips))]
+
 def cpus_refusal(macro, name, cpus):
     """Why macro(name, cpus = ...) refuses the vCPU count, or None.
 

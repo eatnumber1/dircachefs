@@ -10,7 +10,10 @@ load(
     "//test/qemu:refusals.bzl",
     "cpus_refusal",
     "device_refusal",
+    "expected_skips_args",
+    "expected_skips_refusal",
     "initramfs_refusal",
+    "matrix_skips_refusal",
     "mem_refusal",
     "needs_refusal",
     "qemu_cc_test_refusal",
@@ -236,6 +239,56 @@ def _cc_test_tier_impl(ctx):
         env,
         "qemu_cc_test(c): " + _ONE_LIMIT,
         qemu_cc_test_refusal("c", "small", "short"),
+    )
+    return unittest.end(env)
+
+def _expected_skips_impl(ctx):
+    env = unittest.begin(ctx)
+    asserts.equals(env, None, expected_skips_refusal("qemu_test", "t", {}))
+    asserts.equals(env, None, expected_skips_refusal("qemu_test", "t", {"a": "why"}))
+    asserts.equals(
+        env,
+        "qemu_test(t): expected_skips[a] has no reason",
+        expected_skips_refusal("qemu_test", "t", {"a": ""}),
+    )
+    asserts.equals(
+        env,
+        "qemu_test(t): a is in expected_skips and in expected_skips_asan",
+        expected_skips_refusal("qemu_test", "t", {"a": "r"}, {"a": "r"}),
+    )
+    asserts.equals(
+        env,
+        "qemu_test(t): expected_skips[b] has no reason",
+        expected_skips_refusal("qemu_test", "t", {}, {"b": ""}),
+    )
+    for bad in ["a,b", "a b", " a", "a\n", ""]:
+        asserts.equals(
+            env,
+            ("qemu_test(t): expected_skips name '%s' is empty or has a " +
+             "comma or white space") % bad,
+            expected_skips_refusal("qemu_test", "t", {bad: "why"}),
+        )
+    asserts.equals(env, ["--expected-skips="], expected_skips_args({}))
+    asserts.equals(
+        env,
+        ["--expected-skips=a,b"],
+        expected_skips_args({"b": "x", "a": "y"}),
+    )
+    return unittest.end(env)
+
+def _matrix_skips_impl(ctx):
+    env = unittest.begin(ctx)
+    fstypes = ["ext4", "xfs"]
+    asserts.equals(env, None, matrix_skips_refusal("m", {"a": "r"}, {"xfs": {"b": "r"}}, fstypes))
+    asserts.equals(
+        env,
+        "qemu_test_matrix(m): expected_skips_by_fstype key btrfs is not in fstypes",
+        matrix_skips_refusal("m", {}, {"btrfs": {}}, fstypes),
+    )
+    asserts.equals(
+        env,
+        "qemu_test_matrix(m): a is in expected_skips and in expected_skips_by_fstype[xfs]",
+        matrix_skips_refusal("m", {"a": "r"}, {"xfs": {"a": "r"}}, fstypes),
     )
     return unittest.end(env)
 
@@ -472,6 +525,8 @@ _mem_test = unittest.make(_mem_impl)
 _matrix_no_disks_test = unittest.make(_matrix_no_disks_impl)
 _matrix_tiers_test = unittest.make(_matrix_tiers_impl)
 _cc_test_tier_test = unittest.make(_cc_test_tier_impl)
+_expected_skips_test = unittest.make(_expected_skips_impl)
+_matrix_skips_test = unittest.make(_matrix_skips_impl)
 _cpus_test = unittest.make(_cpus_impl)
 _needs_test = unittest.make(_needs_impl)
 _uml_test = unittest.make(_uml_impl)
@@ -501,6 +556,8 @@ _TESTS = {
     "matrix_no_disks": _matrix_no_disks_test,
     "matrix_tiers": _matrix_tiers_test,
     "cc_test_tier": _cc_test_tier_test,
+    "expected_skips": _expected_skips_test,
+    "matrix_skips": _matrix_skips_test,
     "cpus": _cpus_test,
     "needs": _needs_test,
     "uml": _uml_test,

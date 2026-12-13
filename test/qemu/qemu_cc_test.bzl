@@ -46,6 +46,7 @@ load(
     "cpus_refusal",
     "device_refusal",
     "needs_refusal",
+    "expected_skips_refusal",
     "qemu_cc_test_refusal",
     "time_travel_refusal",
     "uml_refusal",
@@ -56,6 +57,7 @@ load(
     "BUDGET_ARGS",
     "BUDGET_DATA",
     "QEMU_OVERHEAD_MB",
+    "expected_skips_select",
     "mem_args_for",
     "resolve_mem",
     "sanitizer_args",
@@ -114,10 +116,6 @@ def qemu_cc_test(
     """Declares a dcfs unit test that boots the QEMU guest to run it.
 
     Args:
-        expected_skips: the guest checks that may skip, each with its
-            reason. Accepted and not yet read (row F1518): the comparison
-            lands next.
-        expected_skips_asan: as expected_skips, under the ASan build.
         name: the test target's name.
         srcs: cc_binary srcs for the test.
         deps: cc_binary deps for the test.
@@ -208,10 +206,19 @@ def qemu_cc_test(
             row). The test binary gets the argument `--time-travel` so that
             it fails, and does not skip, when the guest lacks the word.
             Needs `uml = True` (time_travel_refusal).
+        expected_skips: the checks that may skip, each with its reason (a
+            string that must not be empty): a guest check's name, or a gtest
+            test's `Suite.Test` as gtest prints it. run-qemu.sh
+            --expected-skips, always passed; a run whose skipped checks are
+            not exactly these fails.
+        expected_skips_asan: more expected skips under the ASan build only.
         **kwargs: forwarded to the underlying cc_binary (e.g. extra
             copts).
     """
     refusal = qemu_cc_test_refusal(name, size, timeout)
+    if refusal:
+        fail(refusal)
+    refusal = expected_skips_refusal("qemu_cc_test", name, expected_skips, expected_skips_asan)
     if refusal:
         fail(refusal)
     refusal = cpus_refusal("qemu_cc_test", name, cpus)
@@ -414,7 +421,7 @@ def qemu_cc_test(
             ] + coverage_data([":" + bin_name] + dcfs_label + cov_objects),
             args = [
                 "--unit",
-            ] + qemu_args + BUDGET_ARGS + coverage_args([":" + bin_name] + dcfs_label + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + flight_args + kill_args + rootfs_args + cpus_args + kernel_args + [
+            ] + expected_skips_select(expected_skips, expected_skips_asan) + qemu_args + BUDGET_ARGS + coverage_args([":" + bin_name] + dcfs_label + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + flight_args + kill_args + rootfs_args + cpus_args + kernel_args + [
                 "$(location :" + initramfs_out + ")",
             ] + disk_args,
             # run-qemu.sh --unit: -smp 1, or --cpus N, and the allowance above.

@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <future>
+#include <string>
 #include <string_view>
 
 int main(int argc, char **argv) {
@@ -27,7 +28,21 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; ++i) std::fprintf(list, "%s\n", argv[i]);
     std::fclose(list);
   }
-  FILE *serial = std::fopen(path, "rb");
+  // A boot has a log of its own when FAKE_QEMU_SERIAL.<k> exists, k being the
+  // dcfs_boot=<k> of its command line.
+  std::string boot_path = path;
+  for (int i = 1; i < argc; ++i) {
+    const std::string_view arg = argv[i];
+    const size_t at = arg.find("dcfs_boot=");
+    if (at == std::string_view::npos || at + 10 >= arg.size()) continue;
+    const std::string candidate =
+        std::string(path) + "." + std::string(1, arg[at + 10]);
+    if (FILE *probe = std::fopen(candidate.c_str(), "rb")) {
+      std::fclose(probe);
+      boot_path = candidate;
+    }
+  }
+  FILE *serial = std::fopen(boot_path.c_str(), "rb");
   if (serial == nullptr) return 1;
   char buffer[4096];
   while (size_t got = std::fread(buffer, 1, sizeof buffer, serial)) {

@@ -17,6 +17,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -241,6 +242,191 @@ int Taskset(const std::string &sysfs, const std::string &log) {
   return 0;
 }
 
+// `line` without its ANSI colour sequences (ESC [ ... m), CRs and all: gtest
+// colours its lines when the guest's console is a terminal.
+std::string PlainLine(std::string_view line) {
+  std::string plain;
+  for (size_t i = 0; i < line.size(); ++i) {
+    if (line[i] == '\x1b' && i + 1 < line.size() && line[i + 1] == '[') {
+      const size_t end = line.find('m', i);
+      if (end != line.npos) {
+        i = end;
+        continue;
+      }
+    }
+    if (line[i] != '\r') plain.push_back(line[i]);
+  }
+  return plain;
+}
+
+// The check a log line says was skipped, with the rest of the line as the
+// reason, or nothing: "TEST NAME SKIP (reason)" of guest/lib.sh's skip, or
+// gtest's "[  SKIPPED ] Suite.Test (N ms)" (its summary lines, "1 test,
+// listed below:", name no test).
+std::optional<std::pair<std::string, std::string>> SkippedCheck(
+    std::string_view line) {
+  constexpr std::string_view kGtest = "[  SKIPPED ] ";
+  if (absl::ConsumePrefix(&line, kGtest)) {
+    const size_t space = line.find(' ');
+    const std::string_view name = line.substr(0, space);
+    uint32_t count = 0;
+    if (name.empty() || absl::SimpleAtoi(name, &count)) return std::nullopt;
+    return std::make_pair(
+        std::string(name),
+        space == line.npos ? "" : std::string(line.substr(space + 1)));
+  }
+  if (!absl::ConsumePrefix(&line, "TEST ")) return std::nullopt;
+  const size_t space = line.find(' ');
+  std::string_view after = space == line.npos ? "" : line.substr(space);
+  if (!absl::ConsumePrefix(&after, " SKIP")) return std::nullopt;
+  if (!after.empty() && after[0] != ' ') return std::nullopt;
+  return std::make_pair(std::string(line.substr(0, space)),
+                        std::string(absl::StripPrefix(after, " ")));
+}
+
+// --skips ARGS LOG|DIR...: whether the checks the logs say they skipped (see
+// SkippedCheck) are the names run-qemu.sh's own arguments, ARGS, give in
+// `--expected-skips=A,B` (none if absent). A DIR stands for its boot*.log
+// files. Status 0 if so, else 1 and on standard error what differs, with the
+// guest's reason for a skip. A check that skips in one boot and passes in
+// another is skipped. The child of a run of several boots (it has --log-name)
+// is not compared: its parent compares over all the boots. A log can hold NUL
+// bytes, CRs and colours.
+int Skips(const std::string &args, std::vector<std::string> logs) {
+  std::string list;
+  for (std::string_view word : absl::StrSplit(args, ' ', absl::SkipEmpty())) {
+    if (word == "--log-name") return 0;
+    if (absl::ConsumePrefix(&word, "--expected-skips=")) {
+      list = std::string(word);
+    }
+  }
+  std::vector<std::string> files;
+  for (const std::string &log : logs) {
+    if (!std::filesystem::is_directory(log)) {
+      files.push_back(log);
+      continue;
+    }
+    for (const auto &entry : std::filesystem::directory_iterator(log)) {
+      const std::string name = entry.path().filename().string();
+      if (absl::StartsWith(name, "boot") && absl::EndsWith(name, ".log")) {
+        files.push_back(entry.path().string());
+      }
+    }
+    absl::c_sort(files);
+  }
+  std::vector<std::pair<std::string, std::string>> seen;  // name, reason
+  for (const std::string &file : files) {
+    std::ifstream in(file, std::ios::binary);
+    std::string line;
+    while (std::getline(in, line)) {
+      if (auto skipped = SkippedCheck(PlainLine(line))) {
+        seen.push_back(*std::move(skipped));
+      }
+    }
+  }
+  std::vector<std::string> expected =
+      absl::StrSplit(list, ',', absl::SkipEmpty());
+  bool matches = true;
+  std::vector<std::string> reported;
+  for (const auto &[name, reason] : seen) {
+    if (absl::c_linear_search(expected, name) ||
+        absl::c_linear_search(reported, name)) {
+      continue;
+    }
+    reported.push_back(name);
+    matches = false;
+    std::fprintf(stderr,
+                 "run-qemu.sh: skipped but not in expected_skips: %s %s\n",
+                 name.c_str(), reason.c_str());
+  }
+  for (const std::string &name : expected) {
+    if (absl::c_any_of(seen, [&](const auto &s) { return s.first == name; })) {
+      continue;
+    }
+    matches = false;
+    std::fprintf(stderr, "run-qemu.sh: in expected_skips but not skipped: %s\n",
+                 name.c_str());
+  }
+  return matches ? 0 : 1;
+}
+
+// A line holding "BUG:" or "Oops:"/"Oops " at its start or after a space or
+// a "]" (a kernel message after its timestamp).
+bool HasBugOrOops(std::string_view line) {
+  for (std::string_view word : {"BUG:", "Oops:", "Oops "}) {
+    for (size_t at = line.find(word); at != line.npos;
+         at = line.find(word, at + 1)) {
+      if (at == 0 || line[at - 1] == ']' || line[at - 1] == ' ') return true;
+    }
+  }
+  return false;
+}
+
+// --boot-check MEM LOG: run-qemu.sh's checks that the guest got to its
+// verdict. Status 10 for a guest that ran out of memory (the lines are on
+// standard error; the caller says FAIL), 11 for one that died booting or
+// printed no MEM line (the same; the caller's failed()), else 0. A guest
+// whose RAM is too small for its own initramfs dies in the kernel, before
+// init, so the hint about mem= is for it, and not for one that oopsed first.
+// (A truncated unpack can still leave an init that runs, so a failed unpack
+// fails a run whatever else the log holds.)
+int BootCheck(const std::string &mem, const std::string &log) {
+  std::ifstream in(log, std::ios::binary);
+  std::vector<std::string> oom, died;
+  bool unpack_failed = false, mem_line = false, bug_or_oops = false;
+  bool boot_died = false;
+  std::string line;
+  while (std::getline(in, line)) {
+    const bool is_oom =
+        absl::StartsWith(line, "MEM-OOM:") ||
+        absl::StrContains(line, "System is deadlocked on memory") ||
+        absl::StrContains(line, "Out of memory and no killable");
+    if (is_oom) oom.push_back(line);
+    const bool is_died =
+        absl::StrContains(line, "Initramfs unpacking failed") ||
+        absl::StrContains(line, "Unable to mount root fs") ||
+        absl::StrContains(line, "Kernel panic");
+    unpack_failed |= absl::StrContains(line, "Initramfs unpacking failed");
+    mem_line |= absl::StartsWith(line, "MEM total=");
+    const bool is_bug = HasBugOrOops(line);
+    bug_or_oops |= is_bug;
+    boot_died |= is_died;
+    if ((is_died || is_bug) && died.size() < 5) died.push_back(line);
+  }
+  if (!oom.empty()) {
+    std::fprintf(stderr,
+                 "run-qemu.sh: ERROR: the guest ran out of memory (-m %s MiB); "
+                 "the lines:\n",
+                 mem.c_str());
+    for (size_t i = 0; i < oom.size() && i < 10; ++i) {
+      std::fprintf(stderr, "%s\n", oom[i].c_str());
+    }
+    std::fprintf(stderr,
+                 "run-qemu.sh: raise this test's mem= "
+                 "(test/qemu/qemu_test.bzl, README.md)\n");
+    return 10;
+  }
+  if (!unpack_failed && mem_line) return 0;
+  if (!boot_died) {
+    std::fprintf(stderr,
+                 "run-qemu.sh: no MEM line in the serial log (guest/init's "
+                 "memory sampler)\n");
+    return 11;
+  }
+  std::fprintf(
+      stderr, "run-qemu.sh: ERROR: the guest died while booting; the lines:\n");
+  for (const std::string &shown : died)
+    std::fprintf(stderr, "%s\n", shown.c_str());
+  if (unpack_failed || !bug_or_oops) {
+    std::fprintf(stderr,
+                 "run-qemu.sh: -m %s MiB is probably too little for the "
+                 "initramfs (the unpacked archive lives in RAM); raise this "
+                 "test's mem= (test/qemu/README.md)\n",
+                 mem.c_str());
+  }
+  return 11;
+}
+
 }  // namespace
 
 // --begin STATE: the totals of both files in STATE. --end STATE START END LOG:
@@ -250,7 +436,8 @@ int Taskset(const std::string &sysfs, const std::string &log) {
 // LOG. --verdict STATE TEXT: TEXT with the notes in a FAIL's or a
 // HANG-SUSPECTED's parentheses and the tag at its end. --taskset SYSFS LOG: the
 // `taskset -c LIST` prefix that pins QEMU to non-SMT cores, if
-// DCFS_PIN_NON_SMT=1 asks for it, and its line in LOG.
+// DCFS_PIN_NON_SMT=1 asks for it, and its line in LOG. --skips and
+// --boot-check: see Skips and BootCheck above.
 int main(int argc, char **argv) {
   const std::string mode = argc > 1 ? argv[1] : "";
   if (mode == "--begin" && argc == 3) {
@@ -268,8 +455,15 @@ int main(int argc, char **argv) {
   if (mode == "--taskset" && argc == 4) {
     return Taskset(argv[2], argv[3]);
   }
+  if (mode == "--skips" && argc >= 3) {
+    return Skips(argv[2], std::vector<std::string>(argv + 3, argv + argc));
+  }
+  if (mode == "--boot-check" && argc == 4) {
+    return BootCheck(argv[2], argv[3]);
+  }
   return NoAnswer(
       mode,
       "usage: --begin STATE | --end STATE START END LOG | --verdict "
-      "STATE TEXT | --taskset SYSFS LOG");
+      "STATE TEXT | --taskset SYSFS LOG | --skips ARGS LOG... | --boot-check "
+      "MEM LOG");
 }

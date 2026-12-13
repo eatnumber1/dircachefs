@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// scripts/run-qemu.sh's verdict for a guest that ran out of memory, and its
+// message for a serial log with no MEM line (pressure_probe --boot-check).
+// The messages of a guest that died while booting are those of
+// run_qemu_verdict_cc_test. A fake qemu (fake_qemu.cc) prints the canned log.
+#include <string>
+#include <string_view>
+
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "gtest/gtest.h"
+#include "test/qemu/run_qemu_fake.h"
+
+namespace dcfs::testonly {
+namespace {
+
+class RunQemuBootTest : public RunQemuFake {};
+
+constexpr std::string_view kMemLine =
+    "MEM total=268435456 min_avail=200000000 peak_used=50000000 "
+    "peak_shmem=1000000\n";
+
+TEST_F(RunQemuBootTest, AnOomLineFailsTheRunWhateverElseItSaid) {
+  int status = -1;
+  const std::string out = Run(
+      "boot.sh",
+      absl::StrCat(kMemLine, "MEM-OOM: Out of memory: Killed process 4 (x)\n",
+                   "ALL-TESTS-PASSED\n"),
+      &status);
+  EXPECT_NE(status, 0) << out;
+  EXPECT_TRUE(absl::StrContains(out, "the guest ran out of memory (-m "))
+      << out;
+  EXPECT_TRUE(absl::StrContains(out, "MEM-OOM: Out of memory: Killed process"))
+      << out;
+  EXPECT_TRUE(absl::StrContains(out, "== RESULT: FAIL (guest out of memory"))
+      << out;
+}
+
+TEST_F(RunQemuBootTest, OnlyTheFirstTenOomLinesAreShown) {
+  std::string log(kMemLine);
+  for (int i = 0; i < 12; ++i) absl::StrAppend(&log, "MEM-OOM: line ", i, "\n");
+  int status = -1;
+  std::string out = Run("boot.sh", log, &status);
+  // The lines of the message, not the log that follows it.
+  const size_t from = out.find("the guest ran out of memory");
+  out = out.substr(
+      from, out.find("run-qemu.sh: raise this test's mem=", from) - from);
+  EXPECT_TRUE(absl::StrContains(out, "MEM-OOM: line 9\n")) << out;
+  EXPECT_FALSE(absl::StrContains(out, "MEM-OOM: line 10\n")) << out;
+}
+
+TEST_F(RunQemuBootTest, ALogWithNoMemLineSaysSo) {
+  int status = -1;
+  const std::string out = Run("boot.sh", "ALL-TESTS-PASSED\n", &status);
+  EXPECT_NE(status, 0) << out;
+  EXPECT_TRUE(absl::StrContains(
+      out, "no MEM line in the serial log (guest/init's memory sampler)"))
+      << out;
+}
+
+}  // namespace
+}  // namespace dcfs::testonly

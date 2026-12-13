@@ -16,7 +16,7 @@ kernel, exactly as qemu_test/qemu_cc_test run them
 load("@rules_java//java/common:java_common.bzl", "java_common")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:qemu_cc_test.bzl", "UNIT_ASAN_MEM", "UNIT_MEM")
-load("//test/qemu:refusals.bzl", "ONE_LIMIT")
+load("//test/qemu:refusals.bzl", "ONE_LIMIT", "expected_skips_args", "expected_skips_refusal")
 load("//test/qemu:qemu_test.bzl", "E2E_ASAN_MEM", "E2E_CPUS", "E2E_MEM", "QEMU_OVERHEAD_MB", "mem_args_for", "resolve_mem")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 
@@ -46,6 +46,7 @@ def _tla_trace_test_impl(ctx):
         qemu_args.append("--unit")
     qemu_args += ctx.attr.mem_args
     qemu_args += ["--cpus", str(ctx.attr.cpus)]
+    qemu_args += expected_skips_args(ctx.attr.expected_skips)
     qemu_args += [
         "--mke2fs",
         sp(ctx.file._mke2fs),
@@ -150,10 +151,6 @@ _tla_trace_test = rule(
           "against formal/Trace.tla or formal/RevalTrace.tla (see " +
           "formal/trace_validate.sh).",
     attrs = {
-        "expected_skips": attr.string_dict(
-            doc = "The guest checks that may skip, each with its reason. " +
-                  "Accepted and not yet read (row F1518).",
-        ),
         "initramfs": attr.label(
             allow_single_file = True,
             mandatory = True,
@@ -164,6 +161,10 @@ _tla_trace_test = rule(
             allow_single_file = True,
             mandatory = True,
             doc = "The kernel modules' archive (tla_trace_test makes it).",
+        ),
+        "expected_skips": attr.string_dict(
+            doc = "The guest checks that may skip, each with its reason " +
+                  "(run-qemu.sh --expected-skips; qemu_test's attribute).",
         ),
         "unit": attr.bool(
             doc = "A qemu_cc_test's initramfs (run-qemu.sh --unit).",
@@ -295,6 +296,9 @@ def tla_trace_test(name, tags = [], disks = [], modules = [], mem = None, asan_m
     """
     if "timeout" in kwargs:
         fail("tla_trace_test(%s): timeout is not a test's to set" % name)
+    refusal = expected_skips_refusal("tla_trace_test", name, kwargs.get("expected_skips", {}))
+    if refusal:
+        fail(refusal)
     unit = kwargs.get("unit", False)
     mem, asan_mem = resolve_mem(
         mem,

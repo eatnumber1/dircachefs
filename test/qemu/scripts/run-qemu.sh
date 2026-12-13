@@ -115,6 +115,14 @@
 #       the root disk. Internally the child runs use --keep-disks, --log-name
 #       and --cmdline like --power-cut's, and the two options exclude each other.
 #
+#   --expected-skips=A,B (e2e and unit): the checks the guest may skip ("TEST
+#       NAME SKIP (reason)"; qemu_test's expected_skips); none if absent. A run
+#       that would pass fails when the names it skipped, over all boots of
+#       --boots and --power-cut (the parent compares, a child has --log-name),
+#       are not exactly these, or a gtest "[  SKIPPED ]" line is there. Bazel
+#       always passes it. The comparison is pressure_probe's --skips, given
+#       the arguments of this script.
+#
 #   --flight-check BIN (unit tests; the flight recorder's channel, S1.1): the
 #       guest gets a virtio-serial device whose one virtconsole port (hvc0)
 #       writes the file flight.raw in the test's outputs as the bytes arrive,
@@ -256,6 +264,8 @@ COV_OBJECTS=""
 # over a fresh set of disk images each. The option is removed from the
 # arguments the children get; "$@" keeps their order and quoting.
 CUT_SCENARIOS=""
+export TEST_TMPDIR="${TEST_TMPDIR:-$(mktemp -d)}"
+ARGS="$*"
 cut_n=$#
 cut_i=0
 cut_prev=""
@@ -273,6 +283,7 @@ while [ "$cut_i" -lt "$cut_n" ]; do
 		cut_prev=""
 		continue
 	fi
+	case $cut_a in --expected-skips=*) continue ;; esac
 	if [ "$cut_a" = --power-cut ] || [ "$cut_a" = --boots ]; then
 		cut_prev=$cut_a
 		continue
@@ -342,6 +353,10 @@ if [ "$BOOTS" -gt 1 ]; then
 		fi
 		boots_k=$((boots_k + 1))
 	done
+	"$PRESSURE_PROBE" --skips "$ARGS" "${TEST_UNDECLARED_OUTPUTS_DIR:-$TEST_TMPDIR}" || {
+		echo "== RESULT: FAIL (skipped checks differ from expected_skips) =="
+		exit 1
+	}
 	echo "== RESULT: PASS =="
 	exit 0
 fi
@@ -387,6 +402,9 @@ if [ -n "$CUT_SCENARIOS" ]; then
 	done
 	# FAIL if any scenario failed; HANG-SUSPECTED if limits were all that
 	# stopped the ones that did not pass.
+	[ "$cut_rc" -ne 0 ] || "$PRESSURE_PROBE" --skips "$ARGS" \
+		"${TEST_UNDECLARED_OUTPUTS_DIR:-$TEST_TMPDIR}" ||
+		{ cut_rc=1; cut_verdict="FAIL (skipped checks differ from expected_skips)"; }
 	if [ "$cut_rc" -eq 0 ]; then
 		echo "== RESULT: PASS =="
 	else
@@ -993,6 +1011,15 @@ result() {
 # several boots reads the file in the kept disks' directory.
 # gtest's line begins with a colour sequence (ESC [ ... m) on a console.
 TEST_FAILURE_RE="^(DCFS-TEST-EXIT=|TEST-FAILED|TEST .* FAIL|($(printf '\033')\[[0-9;]*m)?\[  FAILED  \])"
+# passed TEXT: the verdict of a run that passed, unless its skips differ.
+passed() {
+	"$PRESSURE_PROBE" --skips "$ARGS" "$LOG" || {
+		result "FAIL (skipped checks differ from expected_skips; see $LOG)"
+		exit 1
+	}
+	result "$1"
+	exit 0
+}
 failed() {
 	if [ -e "$WORKDIR/timed-out" ] &&
 		! grep -q -a -E "$TEST_FAILURE_RE" "$LOG"; then
@@ -1283,35 +1310,11 @@ fi
 # OOM killer's lines (guest/init's mem_report prints them as MEM-OOM:) or a
 # panic from having nothing left to kill. The fix is a bigger `mem=` on the
 # qemu_test (test/qemu/qemu_test.bzl), not a debugging session on whichever
-# check happened to lose its process.
-if grep -a -q -E "^MEM-OOM:|System is deadlocked on memory|Out of memory and no killable" "$LOG"; then
-	echo "run-qemu.sh: ERROR: the guest ran out of memory (-m $MEM MiB); the lines:" >&2
-	grep -a -E "^MEM-OOM:|System is deadlocked on memory|Out of memory and no killable" "$LOG" | head -n 10 >&2
-	echo "run-qemu.sh: raise this test's mem= (test/qemu/qemu_test.bzl, README.md)" >&2
-	result "FAIL (guest out of memory; see $LOG)"
-	exit 1
-fi
-# Step 6.2: guest/init prints one `MEM ...` line (the guest memory sampler's
-# extremes) before the verdict. Without it the guest never got that far, or
-# the sampler or the init changes it rides on are broken, so it cannot pass:
-# the memory allowances (`mem=` in test/qemu/*.bzl) are only as good as that
-# line. A guest whose RAM is too small for its own initramfs dies in the
-# kernel, before init, with one of these lines; one that oopsed first did not
-# die of its RAM, and is shown its oops with no word about memory.
-# (A truncated unpack can still leave an init that runs, so that line fails a
-# run whatever else the log holds.)
-BOOT_DIED="Initramfs unpacking failed|Unable to mount root fs|Kernel panic"
-if grep -a -q "Initramfs unpacking failed" "$LOG" || ! grep -a -q "^MEM total=" "$LOG"; then
-	if grep -a -q -E "$BOOT_DIED" "$LOG"; then
-		echo "run-qemu.sh: ERROR: the guest died while booting; the lines:" >&2
-		grep -a -E "$BOOT_DIED|(^|[] ])(BUG:|Oops[: ])" "$LOG" | head -n 5 >&2
-		{ grep -a -q "Initramfs unpacking failed" "$LOG" || ! grep -q -a -E '(^|[] ])(BUG:|Oops[: ])' "$LOG"; } && echo "run-qemu.sh: -m $MEM MiB is probably too little for the initramfs (the unpacked" \
-			"archive lives in RAM); raise this test's mem= (test/qemu/README.md)" >&2
-	else
-		echo "run-qemu.sh: no MEM line in the serial log (guest/init's memory sampler)" >&2
-	fi
-	failed
-fi
+# check happened to lose its process. BootCheck (pressure_probe.cc) also finds
+# the guest that died before its MEM line, or printed none.
+"$PRESSURE_PROBE" --boot-check "$MEM" "$LOG" && mem_rc=0 || mem_rc=$?
+[ "$mem_rc" -ne 10 ] || { result "FAIL (guest out of memory; see $LOG)"; exit 1; }
+[ "$mem_rc" -eq 0 ] || failed
 # The guest's headroom, from that line: a lot of tests would pass or fail the
 # same with 10% more or less memory, but one that gets within 10% of MemTotal
 # has no room for a slow host's bigger page cache or a few more processes, and
@@ -1407,15 +1410,13 @@ fi
 flight_check || { result "FAIL (flight check; see $LOG)"; exit 1; }
 if [ "$UNIT" -eq 1 ]; then
 	if grep -a "^DCFS-TEST-EXIT=" "$LOG" | tail -n 1 | grep -aq "^DCFS-TEST-EXIT=0"; then
-		result "PASS ($(awk "BEGIN{printf \"%.3f\", $end-$start}")s)"
-		exit 0
+		passed "PASS ($(awk "BEGIN{printf \"%.3f\", $end-$start}")s)"
 	else
 		failed
 	fi
 else
 	if grep -aq ^ALL-TESTS-PASSED "$LOG" && ! grep -aq "^TEST-FAILED" "$LOG"; then
-		result "PASS"
-		exit 0
+		passed PASS
 	else
 		failed
 	fi

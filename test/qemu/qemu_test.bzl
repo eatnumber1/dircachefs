@@ -23,7 +23,10 @@ load(
     "ONE_LIMIT",
     "cpus_refusal",
     "device_refusal",
+    "expected_skips_args",
+    "expected_skips_refusal",
     "initramfs_refusal",
+    "matrix_skips_refusal",
     "mem_refusal",
     "needs_refusal",
     "qemu_test_matrix_refusal",
@@ -203,6 +206,13 @@ def sanitizer_args():
         "//conditions:default": [],
     })
 
+def expected_skips_select(expected_skips, expected_skips_asan):
+    """run-qemu.sh --expected-skips=, with the ASan build's own skips added."""
+    return select({
+        "//test/qemu:asan_build": expected_skips_args(dict(expected_skips, **expected_skips_asan)),
+        "//conditions:default": expected_skips_args(expected_skips),
+    })
+
 def resolve_mem(mem, asan_mem, default, asan_default):
     """The (plain, sanitizer) allowances; neither is ever below the other's floor."""
     if mem == None:
@@ -353,16 +363,12 @@ def qemu_test(
         ram_disks = False,
         target_compatible_with = [],
         read_attribution = False,
-        uml = False,
         expected_skips = {},
-        expected_skips_asan = {}):
+        expected_skips_asan = {},
+        uml = False):
     """Declares a QEMU end-to-end test.
 
     Args:
-        expected_skips: the guest checks that may skip, each with its
-            reason. Accepted and not yet read (row F1518): the comparison
-            lands next.
-        expected_skips_asan: as expected_skips, under the ASan build.
         name: the test target's name.
         guest_script: label of the guest/*.sh script to run inside the
             guest. The guest gets it, and the scripts it needs, as an archive
@@ -432,6 +438,12 @@ def qemu_test(
             (:initramfs_no_dcfs), for a test that runs on the backing file
             system alone: a change to dcfs then leaves its inputs as they
             were, and Bazel serves it from the cache.
+        expected_skips: the guest checks that may print "TEST <name> SKIP",
+            each with the reason it is allowed (a string that must not be
+            empty): run-qemu.sh --expected-skips, always passed. A run whose
+            skipped checks are not exactly these fails.
+        expected_skips_asan: more expected skips under the ASan build only
+            (a select(), as asan_mem is), a name not also in expected_skips.
         cmdline: extra words for the guest's kernel command line (run-qemu.sh
             --cmdline), which the guest script reads from /proc/cmdline.
         systemd_image: optional label of a released Debian cloud image
@@ -510,6 +522,9 @@ def qemu_test(
     # A disk-spec with mke2fs options has spaces: Bazel shell-tokenizes `args`.
     disk_args = ["'" + ":".join(d) + "'" if len(d) > 3 else ":".join(d) for d in disks]
     guest_script_basename = guest_script.split("/")[-1]
+    refusal = expected_skips_refusal("qemu_test", name, expected_skips, expected_skips_asan)
+    if refusal:
+        fail(refusal)
 
     kernel_failure_args = ["--expect-kernel-failure", guest_script.split("/")[-1]] if kernel_failure else []
     power_cut_args = ["--power-cut", ",".join(power_cut)] if power_cut else []
@@ -617,7 +632,7 @@ def qemu_test(
             initramfs,
             guest_script,
         ] + rootfs_data + systemd_data + ram_disks_data + coverage_data(cov_objects),
-        args = qemu_args + BUDGET_ARGS + ["--cpus", str(cpus)] + coverage_args(cov_objects) + kernel_failure_args + power_cut_args + boots_args + rootfs_args + systemd_args + ram_disks_args + mem_args + sanitizer_args() + kernel_args + [
+        args = qemu_args + BUDGET_ARGS + ["--cpus", str(cpus)] + coverage_args(cov_objects) + kernel_failure_args + power_cut_args + expected_skips_select(expected_skips, expected_skips_asan) + boots_args + rootfs_args + systemd_args + ram_disks_args + mem_args + sanitizer_args() + kernel_args + [
             "$(location " + initramfs + ")",
             guest_script_basename,
         ] + disk_args,
@@ -695,11 +710,6 @@ def qemu_test_matrix(
     """Declares one qemu_test per backing filesystem in `fstypes`.
 
     Args:
-        expected_skips: the guest checks that may skip, each with its
-            reason. Accepted and not yet read (row F1518): the comparison
-            lands next.
-        expected_skips_by_fstype: as expected_skips, for one file system.
-        expected_skips_asan: as expected_skips, under the ASan build.
         name: the base name; generates "<name>_<fstype>" per fstypes entry
             plus a plain "<name>" alias to the first (ext4) variant.
         guest_script: same as qemu_test.
@@ -728,10 +738,23 @@ def qemu_test_matrix(
             by its name (e.g. {"btrfs": ["no-remote-exec"]}).
         ram_disks: same as qemu_test.
         read_attribution: enable read diagnostics on the ext4 variant only.
+        expected_skips: same as qemu_test, for every variant.
+        expected_skips_asan: same as qemu_test, for every variant.
+        expected_skips_by_fstype: more expected skips for the variant of one
+            file system, keyed by its name; a check is in this or in
+            expected_skips, not both.
         fstypes: filesystems to generate variants for, in order; the first
             is what plain "<name>" aliases to.
     """
     refusal = qemu_test_matrix_refusal(name, disks, size, other_size, timeout)
+    if refusal:
+        fail(refusal)
+    refusal = matrix_skips_refusal(
+        name,
+        expected_skips,
+        expected_skips_by_fstype,
+        fstypes,
+    )
     if refusal:
         fail(refusal)
     for fstype in tags_by_fstype:
@@ -762,6 +785,11 @@ def qemu_test_matrix(
             needs = needs,
             ram_disks = ram_disks,
             read_attribution = read_attribution and fstype == "ext4",
+            expected_skips_asan = expected_skips_asan,
+            expected_skips = dict(
+                expected_skips,
+                **expected_skips_by_fstype.get(fstype, {})
+            ),
         )
     native.alias(
         name = name,

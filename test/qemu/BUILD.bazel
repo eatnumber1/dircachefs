@@ -1021,7 +1021,6 @@ cc_library(
     srcs = ["guest/sibylfs_report.cc"],
     hdrs = ["guest/sibylfs_report.h"],
     deps = [
-        "//dcfs/testonly:files",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -1050,7 +1049,7 @@ qemu_cc_test(
     deps = [
         ":sibylfs_report_files",
         ":sibylfs_report_lib",
-        "@absl//absl/status:statusor",
+        "@absl//absl/status:status_matchers",
         "@googletest//:gtest_main",
     ],
 )
@@ -1636,6 +1635,12 @@ qemu_test_matrix(
         ("vdc", fstype, "320M"),
     ],
     guest_script = "guest/sqlite_durability.sh",
+    expected_skips = {
+        "some-state-kept-a-later-frame": (
+            "btrfs writes the WAL copy-on-write: no frame reaches the " +
+            "file before its FLUSH"
+        ),
+    } if fstype == "btrfs" else {},
     mem = 384,
     modules = [
         "dm_log_writes",
@@ -1838,6 +1843,56 @@ qemu_test_matrix(
         ("vdc", "ext4", "64M"),
     ],
     guest_script = "guest/fault_recover.sh",
+    expected_skips_by_fstype = {
+        "btrfs": {
+            "error-reads-setattr": (
+                "succeeded without device I/O, so no failure was met"
+            ),
+            "window-recovered-by-itself": (
+                "xfs and btrfs stay failed after a read error and need a " +
+                "remount"
+            ),
+            "window-setattr": (
+                "succeeded without device I/O, so no failure was met"
+            ),
+        },
+        "ext4": {
+            "dead-setattr": (
+                "succeeded without device I/O, so no failure was met"
+            ),
+            "error-io-setattr": (
+                "succeeded without device I/O, so no failure was met"
+            ),
+            "error-reads-data-open": (
+                "succeeded without device I/O, so no failure was met"
+            ),
+            "error-reads-setattr": (
+                "succeeded without device I/O, so no failure was met"
+            ),
+            "error-reads-setxattr": (
+                "succeeded without device I/O, so no failure was met"
+            ),
+            "window-data-fsync-fails": (
+                "the fsync needed no write-back read, so no failure was " +
+                "met"
+            ),
+            "window-data-open": (
+                "succeeded without device I/O, so no failure was met"
+            ),
+            "window-setattr": (
+                "succeeded without device I/O, so no failure was met"
+            ),
+            "window-setxattr": (
+                "succeeded without device I/O, so no failure was met"
+            ),
+        },
+        "xfs": {
+            "window-recovered-by-itself": (
+                "xfs and btrfs stay failed after a read error and need a " +
+                "remount"
+            ),
+        },
+    },
     asan_mem = 832,  # ASan with RAM disks: peak 423 (ext4) to 507 (xfs) MiB; btrfs not run
     mem = 576,  # RAM disks (step 26.17): peak 225-333 MiB (xfs the most)
     modules = ["dm_flakey"],
@@ -1859,6 +1914,12 @@ qemu_test(
         ("vdc", "ext4", "64M"),
     ],
     guest_script = "guest/fault_recover.sh",
+    expected_skips = {
+        "window-recovered-by-itself": (
+            "xfs and btrfs stay failed after a read error and need a " +
+            "remount"
+        ),
+    },
     kernel_failure = "expected",
     asan_mem = 640,  # ASan with RAM disks: peak 381 MiB
     mem = 384,  # RAM disks (step 26.17): peak 225 MiB
@@ -1878,6 +1939,15 @@ qemu_test_matrix(
         ("vdc", "ext4", "64M"),
     ],
     guest_script = "guest/fault_shutdown.sh",
+    expected_skips_by_fstype = {
+        "xfs": {
+            "phase2": (
+                "a shut-down xfs refuses FITHAW (EIO) and stays frozen: " +
+                "the create held by the freeze never returns; ext4 and " +
+                "btrfs run their own phase2-* checks"
+            ),
+        },
+    },
     asan_mem = 704,  # ASan with RAM disks: peak 409 MiB (xfs; ext4 and btrfs not run); step 11.4c: 299-312 on host disks
     mem = 448,  # RAM disks (step 26.17): peak 188-251 MiB (xfs the most)
     modules = ["dm_flakey"],
@@ -2022,6 +2092,15 @@ cc_library(
         ("vdb", fstype, "320M"),
         ("vdc", "xfs", "320M") if fstype == "xfs" else ("vdc", "ext4", "32M"),
     ],
+    expected_skips = {
+        "AbortedJournalFactsTest.AnIdleExt4ReportsSuccessOverALostChange": "needs vdc ext4; the xfs variant has xfs there",
+        "AbortedJournalFactsTest.TheNextRunsSyncfsSucceedsOverTheLostChange": "needs vdc ext4; the xfs variant has xfs there",
+        "AbortedJournalFactsTest.WritesAfterTheAbortAreRefused": "needs vdc ext4; the xfs variant has xfs there",
+        "StoppedExt4FactsTest.FsyncOfItsRootFails": "needs vdc ext4; the xfs variant has xfs there",
+        "StoppedExt4FactsTest.SyncfsFailsFromLinux6Point13On": "needs vdc ext4; the xfs variant has xfs there",
+    } if fstype == "xfs" else {
+        "ShutDownXfsFactsTest.SyncfsFails": "needs vdc xfs; only the xfs variant has it",
+    },
     deps = [
         ":kernel_facts_lib",
         "@googletest//:gtest_main",
@@ -2412,6 +2491,9 @@ qemu_test(
     name = "mount_dcfs_test",
     disks = [("vdb", "ext4", "128M")],
     guest_script = "guest/mount_dcfs.sh",
+    expected_skips = {
+        "mount-t-dcfs": "busybox mount has no mount.<type> helper support",
+    },
     # The unmount's wait for the daemon is checked on a backing device whose
     # writes are slow (dm-delay).
     modules = ["dm_delay"],
@@ -2438,6 +2520,12 @@ qemu_test(
     # (five daemons through the sanitizer's loader, step 15.6, 2026-10-09):
     # 457 + 53 reserved, times 1.5, rounded up to 64.
     asan_mem = 768,
+    # The shared image is unpacked in RAM, and this guest also unpacks the SCSI
+    # modules and boots a Debian image: with bin/sibylfs_report (2.9 MB)
+    # :initramfs_checked unpacks to 76,464,644 bytes, 3,226,556 more than
+    # the 73,238,088 of main (measured 2026-12-13), which left 256 MiB
+    # under 3 MB of what it can unpack.
+    mem = 320,
     systemd_image = "//third_party/debian_cloud:image",
     size = "medium",
 )
@@ -2468,6 +2556,18 @@ qemu_test_matrix(
         ("vdc", "ext4", "64M"),
     ],
     guest_script = "guest/create.sh",
+    expected_skips_by_fstype = {
+        "ext4": {
+            "btrfs-subvol-boundary-refused": "needs btrfs subvolumes",
+            "btrfs-subvol-error-logged-once": "needs btrfs subvolumes",
+            "btrfs-subvol-listed-as-stub": "needs btrfs subvolumes",
+        },
+        "xfs": {
+            "btrfs-subvol-boundary-refused": "needs btrfs subvolumes",
+            "btrfs-subvol-error-logged-once": "needs btrfs subvolumes",
+            "btrfs-subvol-listed-as-stub": "needs btrfs subvolumes",
+        },
+    },
     size = "small",
     other_size = "medium",
 )
@@ -3120,6 +3220,20 @@ qemu_test_matrix(
         ("vdc", "ext4", "64M"),
     ],
     guest_script = "guest/boundary.sh",
+    expected_skips_by_fstype = {
+        "ext4": {
+            "subvol": (
+                "needs btrfs subvolumes; btrfs runs its subvol-* checks " +
+                "instead"
+            ),
+        },
+        "xfs": {
+            "subvol": (
+                "needs btrfs subvolumes; btrfs runs its subvol-* checks " +
+                "instead"
+            ),
+        },
+    },
     size = "small",
     other_size = "medium",
 )
@@ -3136,6 +3250,20 @@ qemu_test_matrix(
     # and the next readdir of a casefolded directory oopses.
     disks = [("vdb", "ext4", "320M", "-O casefold -E encoding=utf8")],
     guest_script = "guest/copy.sh",
+    expected_skips_by_fstype = {
+        "btrfs": {
+            "casefold-refused": (
+                "needs an ext4 casefold file system; the others cannot " +
+                "hold one"
+            ),
+        },
+        "xfs": {
+            "casefold-refused": (
+                "needs an ext4 casefold file system; the others cannot " +
+                "hold one"
+            ),
+        },
+    },
     size = "small",
     other_size = "medium",
 )
@@ -3267,6 +3395,11 @@ qemu_test_matrix(
     name = "memory_test",
     disks = [("vdb", "ext4", "2G")],
     guest_script = "guest/memory.sh",
+    expected_skips_asan = {
+        "bytes-per-inode": (
+            "ASan: bytes per entry depend on the allocator, not asserted"
+        ),
+    },
     # What ships is what is measured (step 26.2): the checking build's full
     # check at startup fills SQLite's page cache before the first find, and
     # its per-request sets add to the heap, which the RSS ratios would count
@@ -3456,6 +3589,76 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["run_qemu_nul_test.cc"],
+    data = [
+        ":fake_qemu",
+        ":pressure_probe",
+        "guest/strace_lib.sh",
+        "scripts/run-qemu.sh",
+    ],
+    env = {
+        "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
+        "FAKE_QEMU": "$(rootpath :fake_qemu)",
+        "RUN_QEMU": "$(location scripts/run-qemu.sh)",
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":run_qemu_fake",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# A guest check that skips is a listed decision (--expected-skips).
+cc_test(
+    name = "run_qemu_skips_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["run_qemu_skips_test.cc"],
+    data = [
+        ":fake_qemu",
+        ":pressure_probe",
+        "guest/strace_lib.sh",
+        "scripts/run-qemu.sh",
+    ],
+    env = {
+        "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
+        "FAKE_QEMU": "$(rootpath :fake_qemu)",
+        "RUN_QEMU": "$(location scripts/run-qemu.sh)",
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":run_qemu_fake",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What the guest targets are given as --expected-skips, from their rules
+# (args is a select, which str shows whole).
+cc_test(
+    name = "expected_skips_args_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["expected_skips_args_test.cc"],
+    env = {
+        "ARGS_EXT4": str(existing_rules()["fault_recover_test_ext4"]["args"]).replace("$", "$$"),
+        "ARGS_MEMORY": str(existing_rules()["memory_test_ext4"]["args"]).replace("$", "$$"),
+        "ARGS_XFS": str(existing_rules()["fault_recover_test_xfs"]["args"]).replace("$", "$$"),
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+
+# The out-of-memory and no-MEM-line verdicts (pressure_probe --boot-check).
+cc_test(
+    name = "run_qemu_boot_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["run_qemu_boot_test.cc"],
     data = [
         ":fake_qemu",
         ":pressure_probe",
@@ -3743,6 +3946,11 @@ TRACED_GUEST_SCRIPTS = {
         cuts = ["link", "out-of-band", "boundary", "dir-itself", "failed"],
         root_cuts = ["link"],
         size = "small",
+        expected_skips = {
+            "btrfs-subvol-boundary-refused": "needs btrfs subvolumes",
+            "btrfs-subvol-error-logged-once": "needs btrfs subvolumes",
+            "btrfs-subvol-listed-as-stub": "needs btrfs subvolumes",
+        },
     ),
 }
 
@@ -3752,6 +3960,7 @@ TRACED_GUEST_SCRIPTS = {
         size = spec["size"],
         allow_cuts = spec["cuts"],
         disks = spec["disks"],
+        expected_skips = spec.get("expected_skips", {}),
         guest_script = "%s.sh" % script,
         initramfs = ":initramfs_traced",
         lock = True,
