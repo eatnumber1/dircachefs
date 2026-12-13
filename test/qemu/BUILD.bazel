@@ -3674,6 +3674,13 @@ XFSTESTS_SLOW_SHARDS = {
     "btrfs": 20,
 }
 
+# Postsubmit (russ, 2026-12-12: "xfstests_3_test_xfs should move into
+# postsubmit"): a landing does not wait for these. `manual` keeps them out
+# of //...; Main runs the targets tagged `postsubmit` on main after landings.
+# Shard 3 on xfs ran 1612 s (docs/plan/notes/test-times-2026-12-12.md, F1475).
+_XFSTESTS_POSTSUBMIT = [(3, "xfs")]
+_POSTSUBMIT_TAGS = ["manual", "postsubmit"]
+
 # xfstests.bzl: every xfstests target is made by xfstests_test, which gives it
 # the tags `xfstests` and `xfstests-<fstype>` (the `xfstests` job of the
 # workflow runs them, `test.sh --tag=xfstests-<fstype>`; test.sh leaves them
@@ -3686,6 +3693,7 @@ XFSTESTS_SLOW_SHARDS = {
     fstype = fstype,
     cmdline = _XFSTESTS_SHARD_FLAGS % shard,
     guest_script = "guest/xfstests.sh",
+    tags = _POSTSUBMIT_TAGS if (shard, fstype) in _XFSTESTS_POSTSUBMIT else [],
     uml = shard == 1 and fstype == "ext4",
 ) for shard in XFSTESTS_SHARDS for fstype in ["ext4", "xfs", "btrfs"]]
 
