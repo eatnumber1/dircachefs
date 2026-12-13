@@ -64,6 +64,13 @@ absl::StatusOr<int> Ioctl(const FileDescriptor &fd, uint64_t request,
 absl::StatusOr<ssize_t> Getdents64(const FileDescriptor &fd, void *dirp,
                                    size_t count);
 
+// lseek(2)'s whence values for the next data and the next hole: what
+// callers of Lseek ask for, named here so that they need not each include the
+// header that defines them (include-cleaner finds that one by the first
+// header of the translation unit that happens to).
+inline constexpr int kSeekData = SEEK_DATA;
+inline constexpr int kSeekHole = SEEK_HOLE;
+
 absl::StatusOr<off_t> Lseek(const FileDescriptor &fd, off_t offset, int whence);
 
 absl::StatusOr<struct statx> Statx(DirFd dirfd, std::string_view path,

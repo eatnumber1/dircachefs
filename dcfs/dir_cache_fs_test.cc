@@ -1419,6 +1419,23 @@ class DirCacheFSTest : public ::testing::Test {
     return written.size;
   }
 
+  // An LSEEK of the open `fh` of `id` to `offset` with `whence`: the offset
+  // the reply holds, or its errno negated.
+  int64_t Lseek(InodeId id, uint64_t fh, off_t offset, int whence) {
+    struct fuse_lseek_in in = {};
+    in.fh = fh;
+    in.offset = static_cast<uint64_t>(offset);
+    in.whence = static_cast<uint32_t>(whence);
+    std::string body;
+    AppendBytes(body, in);
+    Reply reply = Send(FUSE_LSEEK, static_cast<uint64_t>(id), body);
+    if (reply.error != 0) return reply.error;
+    struct fuse_lseek_out out{};
+    if (reply.payload.size() < sizeof(out)) return -EIO;
+    std::memcpy(&out, reply.payload.data(), sizeof(out));
+    return static_cast<int64_t>(out.offset);
+  }
+
   Reply Fallocate(InodeId id, uint64_t fh, int mode, off_t offset, off_t length,
                   uid_t uid = 0, gid_t gid = 0) {
     struct fuse_fallocate_in in = {};
@@ -8847,6 +8864,121 @@ TEST_F(DirCacheFSTest, TraceScenarioCopyFileRange) {
   EXPECT_EQ(CopyFileRange(src, in_fh, dst, out_fh, 100), 10);
   EXPECT_EQ(Release(dst, out_fh).error, 0);
   EXPECT_EQ(Release(src, in_fh).error, 0);
+}
+
+// What lseek(2) answers on the native `fd`: the offset, or the errno negated.
+int64_t NativeLseek(const FileDescriptor &fd, off_t offset, int whence) {
+  absl::StatusOr<off_t> result = backing::Lseek(fd, offset, whence);
+  if (!result.ok()) return -StatusToErrno(result.status());
+  return *result;
+}
+
+// chosen: a file of this size, with a block of data at each end and a hole
+// between, as a copy by data ranges walks it.
+constexpr off_t kLseekSize = 1 << 20;
+constexpr off_t kLseekBlock = 4096;
+
+// Makes the file `path`: kLseekSize long, a block of data at each end.
+void MakeSparseFile(const std::string &path) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                       syscalls::open(path, O_RDWR | O_CREAT | O_EXCL, 0644));
+  ASSERT_THAT(backing::Ftruncate(fd, kLseekSize), IsOk());
+  std::string block(kLseekBlock, 'x');
+  ASSERT_THAT(backing::Pwrite(fd, block.data(), block.size(), 0).status(),
+              IsOk());
+  ASSERT_THAT(
+      backing::Pwrite(fd, block.data(), block.size(), kLseekSize - kLseekBlock)
+          .status(),
+      IsOk());
+}
+
+// lseek's SEEK_DATA and SEEK_HOLE on an open file that dcfs passes through
+// (read-only here: the harness grants no passthrough, so a writable open is
+// the declined case, LseekOfAWritableFileWithoutPassthroughAnswersAsTheKernel)
+// are the backing filesystem's answers, from every kind of offset: in data,
+// in the hole, in the last data, at the end. The kernel answers them itself,
+// as a file with no holes, when the daemon has no lseek operation
+// (fs/fuse/file.c: fuse_lseek). Each answer, ENXIO past the last data
+// included, is compared with the backing's, which depends on the disk's
+// extents.
+TEST_F(DirCacheFSTest, LseekSeeksDataAndHolesAsTheBackingDoes) {
+  MakeSparseFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor native,
+                       syscalls::open(Path("f"), O_RDONLY));
+
+  int64_t hole = NativeLseek(native, 0, SEEK_HOLE);
+  ASSERT_GT(hole, 0) << "the test's disk keeps no holes";
+  ASSERT_LT(hole, kLseekSize) << "the test's disk keeps no holes";
+  for (off_t offset : {off_t{0}, off_t{1}, hole, kLseekSize / 2,
+                       kLseekSize - kLseekBlock, kLseekSize - 1, kLseekSize}) {
+    for (int whence : {SEEK_DATA, SEEK_HOLE}) {
+      EXPECT_EQ(Lseek(f, fh, offset, whence),
+                NativeLseek(native, offset, whence))
+          << (whence == SEEK_DATA ? "SEEK_DATA" : "SEEK_HOLE") << " at "
+          << offset;
+    }
+  }
+  // From inside the hole: the next data, and the same offset.
+  EXPECT_GT(Lseek(f, fh, kLseekSize / 2, SEEK_DATA), kLseekSize / 2);
+  EXPECT_EQ(Lseek(f, fh, kLseekSize / 2, SEEK_HOLE), kLseekSize / 2);
+  // Past the end, and not a whence the kernel sends.
+  EXPECT_EQ(Lseek(f, fh, kLseekSize + 1, SEEK_HOLE), -ENXIO);
+  EXPECT_EQ(Lseek(f, fh, 0, 12345), -EINVAL);
+  EXPECT_EQ(Release(f, fh).error, 0);
+}
+
+// A file removed while it is open is seeked as before: its shared backing fd
+// outlives the name, and answers as a native descriptor opened before the
+// unlink does.
+TEST_F(DirCacheFSTest, LseekOfAnOpenFileRemovedSeeksAsBefore) {
+  MakeSparseFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor native,
+                       syscalls::open(Path("f"), O_RDONLY));
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+  for (off_t offset :
+       {off_t{0}, kLseekSize / 2, kLseekSize - kLseekBlock, kLseekSize}) {
+    for (int whence : {SEEK_DATA, SEEK_HOLE}) {
+      EXPECT_EQ(Lseek(f, fh, offset, whence),
+                NativeLseek(native, offset, whence))
+          << (whence == SEEK_DATA ? "SEEK_DATA" : "SEEK_HOLE") << " at "
+          << offset;
+    }
+  }
+  EXPECT_EQ(Release(f, fh).error, 0);
+}
+
+// Without passthrough a writable open's stores can sit in the kernel's page
+// cache (a MAP_SHARED mapping reaches the backing only at writeback), so the
+// backing's holes are not the file's: lseek is answered as the kernel does
+// without the operation, from the size alone (fs/fuse/file.c: fuse_lseek's
+// fallback, generic_file_llseek): the offset itself for SEEK_DATA, the size
+// for SEEK_HOLE, ENXIO at and past the size. The harness grants no
+// passthrough, so every open of it is this case.
+TEST_F(DirCacheFSTest,
+       LseekOfAWritableFileWithoutPassthroughAnswersAsTheKernel) {
+  MakeSparseFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  for (off_t offset : {off_t{0}, off_t{1}, kLseekSize / 2, kLseekSize - 1}) {
+    EXPECT_EQ(Lseek(f, fh, offset, SEEK_DATA), offset) << "SEEK_DATA";
+    EXPECT_EQ(Lseek(f, fh, offset, SEEK_HOLE), kLseekSize) << "SEEK_HOLE";
+  }
+  for (off_t offset : {kLseekSize, kLseekSize + 1}) {
+    EXPECT_EQ(Lseek(f, fh, offset, SEEK_DATA), -ENXIO) << offset;
+    EXPECT_EQ(Lseek(f, fh, offset, SEEK_HOLE), -ENXIO) << offset;
+  }
+  EXPECT_EQ(Lseek(f, fh, -1, SEEK_DATA), -EINVAL);
+  EXPECT_EQ(Release(f, fh).error, 0);
 }
 
 // A fallocate's mutation, like a copy_file_range's, ends after its backing
