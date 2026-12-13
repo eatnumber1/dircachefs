@@ -8739,6 +8739,53 @@ TEST_F(DirCacheFSTest, InvariantChecksRecountOnlyBelowTheLimit) {
   EXPECT_THAT(checker_->CheckChanged(ctx_, &book, {}), IsOk());
 }
 
+// A request's end checks the dirty set's flags (Context::dirty.any and
+// .atime false: no row of that kind) without reading the table: the work of
+// a request, in SQLite instructions, does not grow with the rows in it. (A
+// scan of every row for each request made the checking build quadratic in
+// the files written, 52% of its daemon CPU at 8,000 files.)
+TEST_F(DirCacheFSTest, InvariantChecksDoNotScanTheDirtyTable) {
+  Start();
+  auto create_files = [&](int first, int count) {
+    for (int i = first; i < first + count; ++i) {
+      Created c = Create(kRootInode, absl::StrCat("f", i), O_WRONLY);
+      ASSERT_EQ(c.reply.error, 0);
+      ASSERT_EQ(Release(c.id, c.fh).error, 0);
+    }
+  };
+  // The instructions SQLite runs for one cached GETATTR, the checks at its
+  // end included.
+  auto getattr_instructions = [&] {
+    EXPECT_EQ(Getattr(kRootInode).first.error, 0);  // Warm.
+    int64_t count = 0;
+    sqlite3_progress_handler(
+        db_.Get(), 1,
+        [](void *arg) {
+          ++*static_cast<int64_t *>(arg);
+          return 0;
+        },
+        &count);
+    EXPECT_EQ(Getattr(kRootInode).first.error, 0);
+    sqlite3_progress_handler(db_.Get(), 0, nullptr, nullptr);
+    return count;
+  };
+  constexpr int kFew = 50;
+  constexpr int kMany = 20 * kFew;
+  ASSERT_NO_FATAL_FAILURE(create_files(0, kFew));
+  // Every row so far is a mutation's, none atime-only: the flag may say so.
+  ctx_.dirty.atime = false;
+  size_t few_rows = Dirty().size();
+  int64_t few = getattr_instructions();
+  ASSERT_NO_FATAL_FAILURE(create_files(kFew, kMany - kFew));
+  ctx_.dirty.atime = false;
+  size_t many_rows = Dirty().size();
+  int64_t many = getattr_instructions();
+  ASSERT_GE(many_rows, 10 * few_rows);
+  EXPECT_GT(few, 0);
+  EXPECT_EQ(many, few) << "with " << few_rows << " and " << many_rows
+                       << " dirty rows";
+}
+
 // --- 8.2: survivors of the first mutation run (tools/mutation) -----------
 
 // A tmpfile whose create fails after its row was recorded takes the row
