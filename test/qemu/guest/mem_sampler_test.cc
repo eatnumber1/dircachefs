@@ -13,7 +13,10 @@
 #include <csignal>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <ios>
 #include <map>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -44,6 +47,9 @@ constexpr int64_t kTwoSamples = 2;
 constexpr int kUsageStatus = 2;
 // The status a child exits with when its program cannot be run (execv fails).
 constexpr int kExecFailed = 127;
+// The exit status when the announce cannot be written out
+// (guest/mem_sampler_main.cc).
+constexpr int kAnnounceFailedStatus = 1;
 // The first line the announce prints: "first\n".
 constexpr size_t kFirstLineBytes = 6;
 
@@ -412,6 +418,85 @@ TEST_F(MemSamplerTest, AProcWithNothingToReadStillCounts) {
             "MEM total=0 min_avail=0 peak_used=0 peak_cached=0 peak_anon=0 "
             "peak_shmem=0 peak_ramdisks=0 peak_shmem_other=0 peak_slab=0 "
             "dcfs_hwm=0 top=:0 samples=1 up=\n");
+}
+
+// The sums are of the work as first written (2026-12-13): a change of the
+// work makes the CALIBRATION lines of before and after incomparable.
+TEST_F(MemSamplerTest, TheCalibrationWorkIsFixed) {
+  constexpr int64_t kFew = 1000;
+  constexpr uint64_t kOneSum = 8748534153485358512ull;
+  constexpr uint64_t kFewSum = 11534028166708412193ull;
+  EXPECT_EQ(CalibrationWork(0), 0u);
+  EXPECT_EQ(CalibrationWork(1), kOneSum);
+  EXPECT_EQ(CalibrationWork(kFew), kFewSum);
+}
+
+TEST_F(MemSamplerTest, TheCalibrationLineSaysRoundsAndCpuTime) {
+  constexpr int64_t kRounds = 40000000;
+  constexpr int64_t kMicros = 123456;
+  EXPECT_EQ(CalibrationLine(kRounds, kMicros),
+            "CALIBRATION iterations=40000000 cpu_us=123456\n");
+}
+
+TEST_F(MemSamplerTest, RunningTheCalibrationGivesItsLine) {
+  constexpr int64_t kFew = 1000;
+  std::string line = RunCalibration(kFew);
+  EXPECT_EQ(line.rfind("CALIBRATION iterations=1000 cpu_us=", 0), 0u) << line;
+  EXPECT_EQ(line.back(), '\n');
+}
+
+TEST_F(MemSamplerTest, TheAnnounceIsWrittenBeforeTheCalibration) {
+  std::ostringstream both;
+  EXPECT_TRUE(ReportFirstLine(/*announce=*/true, /*once=*/false,
+                              /*iterations=*/3, both, both));
+  EXPECT_EQ(both.str().rfind("first\nCALIBRATION iterations=3 cpu_us=", 0), 0u);
+}
+
+TEST_F(MemSamplerTest, OneSampleDoesNoCalibrationWork) {
+  std::ostringstream both;
+  EXPECT_TRUE(ReportFirstLine(/*announce=*/true, /*once=*/true,
+                              /*iterations=*/3, both, both));
+  EXPECT_EQ(both.str(), "first\n");
+}
+
+TEST_F(MemSamplerTest, WithoutAnAnnounceTheCalibrationIsAllThatIsWritten) {
+  std::ostringstream both;
+  EXPECT_TRUE(ReportFirstLine(/*announce=*/false, /*once=*/false,
+                              /*iterations=*/3, both, both));
+  EXPECT_EQ(both.str().rfind("CALIBRATION iterations=3 cpu_us=", 0), 0u);
+}
+
+TEST_F(MemSamplerTest, AnAnnounceThatCannotBeWrittenIsReported) {
+  std::ostringstream closed;
+  closed.setstate(std::ios::badbit);
+  std::ostringstream err;
+  EXPECT_FALSE(ReportFirstLine(/*announce=*/true, /*once=*/false,
+                               /*iterations=*/3, closed, err));
+  EXPECT_EQ(err.str(), "");
+}
+
+// /dev/full takes no byte: the announce goes into stdout's buffer and its
+// flush fails, as on a pipe whose reader has gone. (That the flush happens at
+// all is TheProgramAnnouncesAfterItsFirstLine's.) A program that went on
+// sampling would leave the wait below without an end.
+TEST_F(MemSamplerTest, AnAnnounceThatCannotBeFlushedEndsTheProgram) {
+  std::string out = proc_ + "/memstat";
+  absl::StatusOr<FileDescriptor> full =
+      backing::Openat(DirFd::Cwd(), "/dev/full", O_WRONLY);
+  ASSERT_TRUE(full.ok()) << full.status();
+  absl::StatusOr<pid_t> child = syscalls::fork();
+  ASSERT_TRUE(child.ok()) << child.status();
+  if (*child == 0) {
+    syscalls::dup2(*full, STDOUT_FILENO).IgnoreError();
+    std::vector<std::string> argv = {"mem_sampler", "--announce", out, "0"};
+    syscalls::execv(kProgram, argv).IgnoreError();
+    syscalls::_exit(kExecFailed);
+  }
+  int status = 0;
+  absl::StatusOr<pid_t> reaped = syscalls::waitpid(*child, &status, 0);
+  ASSERT_TRUE(reaped.ok()) << reaped.status();
+  EXPECT_TRUE(WIFEXITED(status));
+  EXPECT_EQ(WEXITSTATUS(status), kAnnounceFailedStatus);
 }
 
 }  // namespace

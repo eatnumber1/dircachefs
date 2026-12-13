@@ -5,10 +5,12 @@
 //
 // Ten times a second it samples /proc and publishes the MEM line of the
 // extremes so far at OUT, until it is killed (with --once, after the first
-// line), and once a minute it prints an ACTIVITY line (guest/mem_sampler.h).
-// RAMDISKS is 1 where the RAM disks are on the tmpfs at /ramdisks. With
-// --announce it prints "first" once OUT has a line (guest/systemd_run.sh).
-#include <cstdio>
+// line); once a minute it prints an ACTIVITY line and, once after the first
+// line, a CALIBRATION line (guest/mem_sampler.h). RAMDISKS is 1 where the RAM
+// disks are on the tmpfs at /ramdisks. With --announce it prints "first" once
+// OUT has a line (guest/systemd_run.sh).
+#include <cstdint>
+#include <iostream>
 #include <string_view>
 #include <vector>
 
@@ -25,6 +27,10 @@ const absl::Duration kSamplePeriod = absl::Milliseconds(100);
 // chosen: an ACTIVITY line a minute (guest/mem_sampler.h): sixty lines in
 // the log of an hour's guest; a report's cadence, no verdict waits on it.
 constexpr double kActivityEverySeconds = 60;
+// chosen: rounds of the CALIBRATION work (guest/mem_sampler.h); measured
+// (2026-12-13) to cost about a quarter of a second under emulation. No verdict
+// reads it.
+constexpr int64_t kCalibrationIterations = 25000000;
 // The exit status of a wrong command line (usage, below).
 constexpr int kUsageStatus = 2;
 // The exit status when the announce cannot be written out (a closed stdout).
@@ -75,9 +81,10 @@ int main(int argc, char *argv[]) {
         "/proc", ramdisks ? dcfs::testonly::RamdisksKib("/", "/ramdisks") : 0,
         &peaks);
     dcfs::testonly::Publish(out, dcfs::testonly::MemLine(peaks));
-    if (announce && peaks.samples == 1) {
-      absl::FPrintF(stdout, "first\n");
-      if (std::fflush(stdout) == EOF) return kAnnounceFailed;
+    if (peaks.samples == 1 &&
+        !dcfs::testonly::ReportFirstLine(announce, once, kCalibrationIterations,
+                                         std::cout, std::cerr)) {
+      return kAnnounceFailed;
     }
     if (once) return 0;
     double up = 0;

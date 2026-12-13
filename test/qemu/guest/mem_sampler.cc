@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test/qemu/guest/mem_sampler.h"
 
+#include <bits/time.h>
 #include <fcntl.h>
 #include <sys/statvfs.h>
 #include <sys/types.h>
@@ -8,8 +9,10 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <initializer_list>
 #include <map>
+#include <ostream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -43,6 +46,18 @@ constexpr size_t kReadChunkBytes = 4096;
 // chosen: 32 KiB of getdents64 records; the loop reads to the end, so any
 // size lists the same pids.
 constexpr size_t kDirentBytes = 32768;
+
+// Marsaglia's xorshift64 (Journal of Statistical Software 8(14), 2003): the
+// seed from his paper and the shifts 13, 7, 17.
+constexpr uint64_t kXorshiftSeed = 88172645463325252ull;
+constexpr int kXorshiftLeft = 13;
+constexpr int kXorshiftRight = 7;
+constexpr int kXorshiftLeftAgain = 17;
+constexpr int64_t kMicrosPerSecond = 1000000;
+constexpr int64_t kNanosPerMicro = 1000;
+
+// A write to a volatile cannot be dropped, and the work with it.
+volatile uint64_t calibration_sink = 0;
 
 // The whole of the file at `path`; empty if it cannot be opened or read.
 std::string ReadFile(std::string_view path) {
@@ -288,6 +303,47 @@ std::string ActivityLine(std::string_view up, const Activity &before,
   return absl::StrFormat(
       "ACTIVITY up=%s switches=+%d forks=+%d disk_requests=+%d\n", up,
       now.switches - before.switches, now.forks - before.forks, requests);
+}
+
+uint64_t CalibrationWork(int64_t iterations) {
+  uint64_t state = kXorshiftSeed;
+  uint64_t sum = 0;
+  for (int64_t round = 0; round < iterations; ++round) {
+    state ^= state << kXorshiftLeft;
+    state ^= state >> kXorshiftRight;
+    state ^= state << kXorshiftLeftAgain;
+    sum += state;
+  }
+  return sum;
+}
+
+std::string CalibrationLine(int64_t iterations, int64_t cpu_us) {
+  return absl::StrFormat("CALIBRATION iterations=%d cpu_us=%d\n", iterations,
+                         cpu_us);
+}
+
+std::string RunCalibration(int64_t iterations) {
+  absl::StatusOr<struct timespec> start =
+      syscalls::clock_gettime(CLOCK_THREAD_CPUTIME_ID);
+  calibration_sink = CalibrationWork(iterations);
+  absl::StatusOr<struct timespec> end =
+      syscalls::clock_gettime(CLOCK_THREAD_CPUTIME_ID);
+  if (!start.ok() || !end.ok()) return "";
+  int64_t seconds = end->tv_sec - start->tv_sec;
+  int64_t nanos = end->tv_nsec - start->tv_nsec;
+  int64_t micros = seconds * kMicrosPerSecond;
+  micros += nanos / kNanosPerMicro;
+  return CalibrationLine(iterations, micros);
+}
+
+bool ReportFirstLine(bool announce, bool once, int64_t iterations,
+                     std::ostream &out, std::ostream &err) {
+  if (announce) {
+    out << "first\n" << std::flush;
+    if (out.fail()) return false;
+  }
+  if (!once) err << RunCalibration(iterations) << std::flush;
+  return true;
 }
 
 void Publish(std::string_view out, std::string_view line) {

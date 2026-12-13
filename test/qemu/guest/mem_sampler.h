@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <map>
+#include <ostream>
 #include <set>
 #include <string>
 #include <string_view>
@@ -79,6 +80,29 @@ Activity ReadActivity(std::string_view proc);
 // a minute. It is a report; no verdict reads it.
 std::string ActivityLine(std::string_view up, const Activity &before,
                          const Activity &now);
+
+// The work of the speed yardstick: `iterations` rounds of a 64-bit xorshift
+// (Marsaglia's 13, 7, 17 from seed 88172645463325252), their values summed.
+// It is fixed so that the CALIBRATION lines of two runs compare: the test
+// pins the sum of a known count.
+uint64_t CalibrationWork(int64_t iterations);
+
+// The CALIBRATION line, with its newline: how many rounds of the work took how
+// many microseconds of the thread's own CPU time.
+std::string CalibrationLine(int64_t iterations, int64_t cpu_us);
+
+// Does `iterations` rounds of the work and returns their line; empty where
+// the thread's CPU clock cannot be read. Guests run under emulation on
+// executors of different speeds, and a log with this line says which it was.
+// It is a report; no verdict reads it.
+std::string RunCalibration(int64_t iterations);
+
+// What follows the sampler's first line: the announce ("first" on `out`,
+// flushed), then, unless `once`, the CALIBRATION line of `iterations` rounds
+// on `err`: in that order, so nothing that waits for the announce is delayed
+// by the work. False if the announce cannot be written out.
+bool ReportFirstLine(bool announce, bool once, int64_t iterations,
+                     std::ostream &out, std::ostream &err);
 
 // Puts `line` at `out` as a new file: written beside it and renamed over it,
 // so a reader opens the line before or this one and never an empty file,
