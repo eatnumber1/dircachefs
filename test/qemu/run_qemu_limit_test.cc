@@ -139,6 +139,43 @@ TEST_F(RunQemuLimitTest, APowerCutsSecondBootIsNotStartedWithNoTimeLeft) {
       << out;
 }
 
+// What ends QEMU at the guest's limit is timeout(1), and run-qemu.sh knows
+// the limit was met by its exit status: 124 from coreutils, 143 from busybox
+// (the declared one the scripts are to move to, row F1523). Either is a
+// suspected hang; any other failure of QEMU is a failure.
+class RunQemuTimeoutStatusTest : public RunQemuLimitTest,
+                                 public testing::WithParamInterface<int> {
+ protected:
+  // run-qemu.sh's output with a timeout on PATH that exits with `status`.
+  std::string RunWithTimeoutExiting(int status) {
+    const std::filesystem::path bin = work_ / "bin";
+    std::filesystem::create_directories(bin);
+    std::filesystem::create_symlink(
+        std::filesystem::absolute(getenv("FAKE_TIMEOUT")), bin / "timeout");
+    env_ = absl::StrCat("TEST_TIMEOUT=3600 FAKE_TIMEOUT_STATUS=", status,
+                        " PATH=", bin.string(), ":$PATH ");
+    int exit_status = -1;
+    const std::string out = Run("boot.sh", "", &exit_status);
+    EXPECT_NE(exit_status, 0) << out;
+    return out;
+  }
+};
+
+TEST_P(RunQemuTimeoutStatusTest, IsTheGuestsLimit) {
+  const std::string out = RunWithTimeoutExiting(GetParam());
+  EXPECT_TRUE(absl::StrContains(out, "== RESULT: HANG-SUSPECTED (guest limit"))
+      << out;
+}
+
+INSTANTIATE_TEST_SUITE_P(CoreutilsAndBusybox, RunQemuTimeoutStatusTest,
+                         testing::Values(124, 143));
+
+TEST_F(RunQemuTimeoutStatusTest, AnotherStatusIsAFailureNotAHang) {
+  const std::string out = RunWithTimeoutExiting(1);
+  EXPECT_TRUE(absl::StrContains(out, "== RESULT: FAIL")) << out;
+  EXPECT_FALSE(absl::StrContains(out, "HANG-SUSPECTED")) << out;
+}
+
 // A boot whose limit has run out still has a limit: timeout(1) reads 0 as
 // none at all.
 TEST_F(RunQemuLimitTest, ALimitIsNeverNone) {

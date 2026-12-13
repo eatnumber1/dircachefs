@@ -3340,6 +3340,13 @@ cc_binary(
 )
 
 cc_binary(
+    name = "fake_timeout",
+    testonly = 1,
+    srcs = ["fake_timeout.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+cc_binary(
     name = "fake_qemu",
     testonly = 1,
     srcs = ["fake_qemu.cc"],
@@ -3458,6 +3465,7 @@ cc_test(
     data = [
         ":fake_date",
         ":fake_qemu",
+        ":fake_timeout",
         ":pressure_probe",
         "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
@@ -3466,6 +3474,7 @@ cc_test(
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "FAKE_DATE": "$(rootpath :fake_date)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
+        "FAKE_TIMEOUT": "$(rootpath :fake_timeout)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
