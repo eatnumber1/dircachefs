@@ -90,7 +90,7 @@ cleanup() {
 trap cleanup EXIT
 
 echo "fault_recover.sh: kernel $(uname -r)"
-require_commands umount sync find stat diff sort md5sum head cat dd tr grep touch mv cut rm mkdir ln ls sleep kill awk timeout
+require_commands umount sync find stat diff sort md5sum head cat dd tr grep touch mv cut rm mkdir ln ls sleep kill awk seq sed xargs timeout
 
 alive() {
 	[ -n "$DAEMON_PID" ] && kill -0 "$DAEMON_PID" 2>/dev/null
@@ -304,9 +304,14 @@ prep_tree() {
 	echo plain >"$SRC/$R/sa/ch$S"
 	chmod 644 "$SRC/$R/sa/ch$S"
 	echo plain >"$SRC/$R/sx/xa$S"
-	echo target >"$SRC/$R/ln/target$S"
 	echo x >"$SRC/$R/sy/x$S"
 	dd if=/dev/zero of="$SRC/$R/wd/data$S" bs=1k count=4 2>/dev/null
+	# The link's target comes last, 33 inodes after the last file made before
+	# it, so its inode is alone in its inode-table block (ext4: 16 to a block)
+	# and cluster (xfs: 32): no other file the run holds keeps it cached, and
+	# a failed link's refresh must read it where reads fail (getattr-fails).
+	(cd "$SRC/$R/ln" && seq 33 | sed 's/^/fill/' | xargs touch)
+	echo target >"$SRC/$R/ln/target$S"
 }
 
 # inject: the failure of MODE, from now on.
