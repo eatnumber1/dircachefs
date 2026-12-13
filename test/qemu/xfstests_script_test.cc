@@ -397,19 +397,23 @@ class XfstestsGateTest : public GuestToolsTest {
   // What the gate prints (its verdict line, and "rc=<status>") for a shard of
   // the tests `shard` (one id a line) with `results` ("id status seconds
   // [reason]" lines), the expected failures `expected` and the not-run
-  // reasons `notrun`. An empty list file name is a file that is not there.
+  // reasons `notrun`, on the machine whose /proc/cpuinfo is `cpuinfo`. An empty
+  // list file name is a file that is not there.
   std::string Gate(const std::string &results, const std::string &expected,
-                   const std::string &shard, const std::string &notrun) {
+                   const std::string &shard, const std::string &notrun,
+                   const std::string &cpuinfo = "vendor_id\t: GenuineIntel\n") {
     const std::string results_file = Fixture("results", results);
     const std::string expected_file = expected.empty()
                                           ? (work_ / "no_such_list").string()
                                           : Fixture("expected", expected);
     const std::string shard_file = Fixture("shard", shard);
     const std::string notrun_file = Fixture("notrun", notrun);
+    const std::string cpuinfo_file = Fixture("cpuinfo", cpuinfo);
     return Run(absl::StrCat(
         "FAILED=0\n. ", getenv("XFSTESTS_LIB"), " >/dev/null 2>&1 || true\n. ",
         getenv("XFSTESTS_GATE_LIB"), "\nFAILED=0\nxfstests_gate ", results_file,
-        " ", expected_file, " ", shard_file, " ", notrun_file, "\necho rc=$?"));
+        " ", expected_file, " ", shard_file, " ", notrun_file, " ",
+        cpuinfo_file, "\necho rc=$?"));
   }
 
   // What xfstests_lists_valid prints (its verdict line and "rc=<status>") for
@@ -482,6 +486,106 @@ TEST_F(XfstestsGateTest, AnAwkThatCannotReadAFileFailsTheListsCheck) {
   EXPECT_THAT(got, testing::HasSubstr("awk"));
   EXPECT_THAT(got, testing::HasSubstr("no_such_list"));
   EXPECT_THAT(got, testing::EndsWith("rc=1\n"));
+}
+
+// What the gate says of a shard of generic/009 alone, not run for `reason`,
+// when the notrun list has `listed` for it, in a QEMU guest or (`uml`) a UML
+// one (the machine's /proc/cpuinfo names it).
+class XfstestsNotRunReasonTest : public XfstestsGateTest {
+ protected:
+  std::string Verdict(const std::string &listed, const std::string &reason,
+                      bool uml = false) {
+    return Gate(
+        absl::StrCat("generic/009 notrun 1 ", reason, "\n"), "#\n",
+        "generic/009\n", absl::StrCat("generic/009 ", listed, "\n"),
+        uml ? "vendor_id\t: User Mode Linux\n" : "vendor_id\t: GenuineIntel\n");
+  }
+
+  // The check of the lists over the notrun line `listed` for generic/001.
+  std::string Lists(const std::string &listed) {
+    return ListsValid(absl::StrCat("generic/001 ", listed, "\n"));
+  }
+};
+
+constexpr char kListedForBoth[] =
+    "qemu: the dax mount failed || uml: no huge page";
+
+// A reason that differs between the QEMU and UML guests is listed once for
+// each, and the run of an environment gives its own.
+TEST_F(XfstestsNotRunReasonTest, EachEnvironmentIsAcceptedWithItsOwnReason) {
+  EXPECT_THAT(Verdict(kListedForBoth, "the dax mount failed"),
+              testing::HasSubstr("expected-failures PASS"));
+  EXPECT_THAT(Verdict(kListedForBoth, "no huge page", /*uml=*/true),
+              testing::HasSubstr("expected-failures PASS"));
+}
+
+// The reason of the other environment is a change, as it was: generic/413
+// under QEMU that stops at the huge page size has lost its dax probe.
+TEST_F(XfstestsNotRunReasonTest, AnEnvironmentIsRefusedTheOthersReason) {
+  EXPECT_THAT(Verdict(kListedForBoth, "no huge page"),
+              testing::HasSubstr("not-run reason changed: generic/009"));
+  EXPECT_THAT(Verdict(kListedForBoth, "the dax mount failed", /*uml=*/true),
+              testing::HasSubstr("not-run reason changed: generic/009"));
+}
+
+TEST_F(XfstestsNotRunReasonTest, AReasonThatMatchesNeitherIsRefused) {
+  EXPECT_THAT(Verdict(kListedForBoth, "some third reason"),
+              testing::HasSubstr(
+                  "not-run reason changed: generic/009 (was \"qemu: the dax "
+                  "mount failed || uml: no huge page\", now \"some third "
+                  "reason\")"));
+}
+
+// The environment's name is not part of a reason, and a part of a listed
+// reason is not a reason.
+TEST_F(XfstestsNotRunReasonTest, ThePrefixIsNotPartOfTheReason) {
+  EXPECT_THAT(Verdict(kListedForBoth, "qemu: the dax mount failed"),
+              testing::HasSubstr("not-run reason changed"));
+  EXPECT_THAT(Verdict(kListedForBoth, "the dax mount", /*uml=*/false),
+              testing::HasSubstr("not-run reason changed"));
+}
+
+// An environment's name inside a reason is the reason's: only a line that
+// starts with one is listed per environment.
+TEST_F(XfstestsNotRunReasonTest, OnlyALinesStartHasAPrefix) {
+  EXPECT_THAT(Verdict("the qemu: probe failed", "the qemu: probe failed"),
+              testing::HasSubstr("expected-failures PASS"));
+  EXPECT_THAT(Verdict("the qemu: probe failed", "the probe failed"),
+              testing::HasSubstr("not-run reason changed"));
+}
+
+// A reason with " || " in it and no prefix is one reason, as it was: the
+// whole line is the reason, and its parts are not.
+TEST_F(XfstestsNotRunReasonTest, AnUnprefixedReasonWithASeparatorIsOne) {
+  EXPECT_THAT(Verdict("probe a failed || probe b failed",
+                      "probe a failed || probe b failed"),
+              testing::HasSubstr("expected-failures PASS"));
+  EXPECT_THAT(Verdict("probe a failed || probe b failed", "probe a failed"),
+              testing::HasSubstr("not-run reason changed"));
+  EXPECT_THAT(Verdict("probe a failed || probe b failed", "probe b failed"),
+              testing::HasSubstr("not-run reason changed"));
+}
+
+// A line with a prefix on some alternatives only is not split: what has none
+// is no environment's reason (and the lists check refuses the line).
+TEST_F(XfstestsNotRunReasonTest, AMixedLineGivesNoEnvironmentAReason) {
+  EXPECT_THAT(
+      Verdict("qemu: probe a failed || probe b failed", "probe b failed"),
+      testing::HasSubstr("not-run reason changed"));
+  EXPECT_THAT(Verdict("qemu: probe a failed || probe b failed",
+                      "probe b failed", /*uml=*/true),
+              testing::HasSubstr("not-run reason changed"));
+}
+
+TEST_F(XfstestsNotRunReasonTest, TheListsCheckRefusesAMixedLine) {
+  EXPECT_THAT(Lists("qemu: probe a failed || probe b failed"),
+              testing::HasSubstr("TEST xfstests-lists FAIL (mixed"));
+  EXPECT_THAT(Lists(kListedForBoth),
+              testing::HasSubstr("TEST xfstests-lists PASS"));
+  EXPECT_THAT(Lists("probe a failed || qemu: probe b failed"),
+              testing::HasSubstr("TEST xfstests-lists FAIL (mixed"));
+  EXPECT_THAT(Lists("probe a failed || probe b failed"),
+              testing::HasSubstr("TEST xfstests-lists PASS"));
 }
 
 }  // namespace
