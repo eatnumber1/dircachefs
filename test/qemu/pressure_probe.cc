@@ -311,7 +311,8 @@ std::optional<std::pair<std::string, std::string>> SkippedCheck(
 
 // --skips ARGS LOG|DIR...: whether the checks the logs say they skipped (see
 // SkippedCheck) are the names run-qemu.sh's own arguments, ARGS, give in
-// `--expected-skips=A,B` (none if absent). A DIR stands for its boot*.log
+// `--expected-skips=A,B` (none if absent; a "?A" may also not skip, which
+// is reported). A DIR stands for its boot*.log
 // files. Status 0 if so, else 1 and on standard error what differs, with the
 // guest's reason for a skip. A check that skips in one boot and passes in
 // another is skipped. The child of a run of several boots (it has --log-name)
@@ -349,12 +350,20 @@ int Skips(const std::string &args, std::vector<std::string> logs) {
       }
     }
   }
-  std::vector<std::string> expected =
-      absl::StrSplit(list, ',', absl::SkipEmpty());
+  std::vector<std::string> expected;
+  std::vector<std::string> may_pass;  // "?NAME": may skip or pass
+  for (std::string_view name : absl::StrSplit(list, ',', absl::SkipEmpty())) {
+    if (absl::ConsumePrefix(&name, "?")) {
+      may_pass.emplace_back(name);
+    } else {
+      expected.emplace_back(name);
+    }
+  }
   bool matches = true;
   std::vector<std::string> reported;
   for (const auto &[name, reason] : seen) {
     if (absl::c_linear_search(expected, name) ||
+        absl::c_linear_search(may_pass, name) ||
         absl::c_linear_search(reported, name)) {
       continue;
     }
@@ -371,6 +380,13 @@ int Skips(const std::string &args, std::vector<std::string> logs) {
     matches = false;
     std::fprintf(stderr, "run-qemu.sh: in expected_skips but not skipped: %s\n",
                  name.c_str());
+  }
+  for (const std::string &name : may_pass) {
+    if (absl::c_none_of(seen, [&](const auto &s) { return s.first == name; })) {
+      std::fprintf(stderr,
+                   "run-qemu.sh: listed as may pass, and did not skip: %s\n",
+                   name.c_str());
+    }
   }
   return matches ? 0 : 1;
 }

@@ -1863,44 +1863,44 @@ qemu_test_matrix(
     expected_skips_by_fstype = {
         "btrfs": {
             "error-reads-setattr": (
-                "succeeded without device I/O, so no failure was met"
+                "may pass: succeeded without device I/O, so no failure was met"
             ),
             "window-recovered-by-itself": (
                 "xfs and btrfs stay failed after a read error and need a " +
                 "remount"
             ),
             "window-setattr": (
-                "succeeded without device I/O, so no failure was met"
+                "may pass: succeeded without device I/O, so no failure was met"
             ),
         },
         "ext4": {
             "dead-setattr": (
-                "succeeded without device I/O, so no failure was met"
+                "may pass: succeeded without device I/O, so no failure was met"
             ),
             "error-io-setattr": (
-                "succeeded without device I/O, so no failure was met"
+                "may pass: succeeded without device I/O, so no failure was met"
             ),
             "error-reads-data-open": (
-                "succeeded without device I/O, so no failure was met"
+                "may pass: succeeded without device I/O, so no failure was met"
             ),
             "error-reads-setattr": (
-                "succeeded without device I/O, so no failure was met"
+                "may pass: succeeded without device I/O, so no failure was met"
             ),
             "error-reads-setxattr": (
-                "succeeded without device I/O, so no failure was met"
+                "may pass: succeeded without device I/O, so no failure was met"
             ),
             "window-data-fsync-fails": (
-                "the fsync needed no write-back read, so no failure was " +
-                "met"
+                "may pass: the fsync needed no write-back read, so no " +
+                "failure was met"
             ),
             "window-data-open": (
-                "succeeded without device I/O, so no failure was met"
+                "may pass: succeeded without device I/O, so no failure was met"
             ),
             "window-setattr": (
-                "succeeded without device I/O, so no failure was met"
+                "may pass: succeeded without device I/O, so no failure was met"
             ),
             "window-setxattr": (
-                "succeeded without device I/O, so no failure was met"
+                "may pass: succeeded without device I/O, so no failure was met"
             ),
         },
         "xfs": {

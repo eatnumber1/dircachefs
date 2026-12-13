@@ -81,6 +81,39 @@ TEST_F(RunQemuSkipsTest, AListedCheckThatDidNotSkipFailsAndNamesIt) {
       << out;
 }
 
+// A check whose branch the kernel's caches choose (fault_recover.sh's
+// may_succeed: it skips when no device I/O was met) is listed with a "?":
+// skipping and passing are both its outcomes, and a pass is reported.
+TEST_F(RunQemuSkipsTest, AMayPassCheckThatPassedPassesAndIsReported) {
+  int status = -1;
+  const std::string out = RunWith("?a-check", kPassed, &status);
+  EXPECT_EQ(status, 0) << out;
+  EXPECT_TRUE(
+      absl::StrContains(out, "listed as may pass, and did not skip: a-check"))
+      << out;
+}
+
+TEST_F(RunQemuSkipsTest, AMayPassCheckThatSkippedPasses) {
+  int status = -1;
+  const std::string out = RunWith(
+      "?a-check", absl::StrCat("TEST a-check SKIP (r)\n", kPassed), &status);
+  EXPECT_EQ(status, 0) << out;
+  EXPECT_FALSE(absl::StrContains(out, "a-check (r)")) << out;
+  EXPECT_FALSE(absl::StrContains(out, "did not skip")) << out;
+}
+
+// The mark covers its own name only: a strict entry beside it still fails.
+TEST_F(RunQemuSkipsTest, BesideAMayPassCheckAStrictOneThatPassedFails) {
+  int status = -1;
+  const std::string out = RunWith("?may,strict", kPassed, &status);
+  EXPECT_NE(status, 0) << out;
+  EXPECT_TRUE(
+      absl::StrContains(out, "in expected_skips but not skipped: strict"))
+      << out;
+  EXPECT_FALSE(absl::StrContains(out, "not skipped: may")) << out;
+  EXPECT_FALSE(absl::StrContains(out, "not skipped: ?may")) << out;
+}
+
 TEST_F(RunQemuSkipsTest, OfTwoSkipsOneListedTheOtherIsNamed) {
   int status = -1;
   const std::string out = RunWith(

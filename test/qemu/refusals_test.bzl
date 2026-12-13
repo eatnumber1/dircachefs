@@ -274,6 +274,17 @@ def _expected_skips_impl(ctx):
         ["--expected-skips=a,b"],
         expected_skips_args({"b": "x", "a": "y"}),
     )
+    asserts.equals(
+        env,
+        ["--expected-skips=a,?b,c"],
+        expected_skips_args({"c": "x", "b": "may pass: y", "a": "z"}),
+    )
+    asserts.equals(
+        env,
+        "qemu_test(t): expected_skips name '?a' starts with '?', the mark " +
+        "of a may-pass name",
+        expected_skips_refusal("qemu_test", "t", {"?a": "why"}),
+    )
     return unittest.end(env)
 
 def _matrix_skips_impl(ctx):

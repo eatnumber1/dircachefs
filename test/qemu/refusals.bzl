@@ -117,6 +117,11 @@ def expected_skips_refusal(macro, name, expected_skips, asan = {}):
                 "%s(%s): expected_skips name '%s' is empty or has a " +
                 "comma or white space"
             ) % (macro, name, check)
+        if check.startswith("?"):
+            return (
+                "%s(%s): expected_skips name '%s' starts with '?', the mark " +
+                "of a may-pass name"
+            ) % (macro, name, check)
         if not reason:
             return "%s(%s): expected_skips[%s] has no reason" % (
                 macro,
@@ -139,9 +144,18 @@ def matrix_skips_refusal(name, expected_skips, by_fstype, fstypes):
                 )
     return None
 
+MAY_PASS = "may pass: "
+
 def expected_skips_args(expected_skips):
-    """run-qemu.sh's --expected-skips=, always: the sorted names."""
-    return ["--expected-skips=" + ",".join(sorted(expected_skips))]
+    """run-qemu.sh's --expected-skips=, always: the sorted names.
+
+    A name whose reason starts with MAY_PASS is written "?NAME": the kernel's
+    caches choose whether its check meets the device, so it may skip or pass.
+    """
+    return ["--expected-skips=" + ",".join([
+        ("?" if expected_skips[n].startswith(MAY_PASS) else "") + n
+        for n in sorted(expected_skips)
+    ])]
 
 def cpus_refusal(macro, name, cpus):
     """Why macro(name, cpus = ...) refuses the vCPU count, or None.

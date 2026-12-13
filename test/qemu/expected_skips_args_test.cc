@@ -22,9 +22,9 @@ TEST(ExpectedSkipsArgsTest, AMatrixTargetCarriesItsOwnFileSystemsNamesSorted) {
   const std::string ext4 = Args("ARGS_EXT4");
   EXPECT_TRUE(absl::StrContains(
       ext4,
-      "--expected-skips=dead-setattr,error-io-setattr,error-reads-data-open,"
-      "error-reads-setattr,error-reads-setxattr,window-data-fsync-fails,"
-      "window-data-open,window-setattr,window-setxattr"))
+      "--expected-skips=?dead-setattr,?error-io-setattr,?error-reads-data-open,"
+      "?error-reads-setattr,?error-reads-setxattr,?window-data-fsync-fails,"
+      "?window-data-open,?window-setattr,?window-setxattr"))
       << ext4;
   EXPECT_FALSE(absl::StrContains(ext4, "window-recovered-by-itself")) << ext4;
 }
