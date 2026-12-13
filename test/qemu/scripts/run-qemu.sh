@@ -991,7 +991,8 @@ result() {
 # guest/lib.sh, gtest's, or the exit line) is HANG-SUSPECTED and not FAIL:
 # the limit guards against a hang and tests no correctness. The driver of
 # several boots reads the file in the kept disks' directory.
-TEST_FAILURE_RE='^(DCFS-TEST-EXIT=|TEST-FAILED|TEST .* FAIL|\[  FAILED  \])'
+# gtest's line begins with a colour sequence (ESC [ ... m) on a console.
+TEST_FAILURE_RE="^(DCFS-TEST-EXIT=|TEST-FAILED|TEST .* FAIL|($(printf '\033')\[[0-9;]*m)?\[  FAILED  \])"
 failed() {
 	if [ -e "$WORKDIR/timed-out" ] &&
 		! grep -q -a -E "$TEST_FAILURE_RE" "$LOG"; then

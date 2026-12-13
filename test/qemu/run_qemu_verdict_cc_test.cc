@@ -617,6 +617,21 @@ TEST_F(RunQemuVerdictTest, AGtestFailureBeforeTheLimitFailed) {
       << outcome.output;
 }
 
+// The guest's gtest writes to a terminal, so its line begins with a colour
+// sequence: "ESC[0;31m[  FAILED  ] ESC[mSuite.Case (3 ms)". It is a failure
+// line all the same (row F1524: the pattern wanted the bracket first, so a
+// guest whose case failed and which then hung was called a suspected hang).
+TEST_F(RunQemuVerdictTest, AColouredGtestFailureBeforeTheLimitFailed) {
+  setenv("TIMEOUT", "2", 1);
+  Write("stay", "", false);
+  Outcome outcome = UnitRun(absl::StrCat(
+      kMemLine, "\x1b[0;31m[  FAILED  ] \x1b[mSuite.Case (3 ms)\r\n"));
+  fs::remove(work_ / "stay");
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+  EXPECT_TRUE(absl::StartsWith(LastVerdict(outcome), "== RESULT: FAIL ("))
+      << outcome.output;
+}
+
 // An end-to-end guest prints each failed check as "TEST <name> FAIL"
 // (guest/lib.sh) and TEST-FAILED only at its end, which a guest its limit
 // killed never reaches: a failed check before the limit is a failure.
