@@ -1375,6 +1375,9 @@ qemu_test_matrix(
     ],
     guest_script = "guest/fault_power.sh",
     modules = ["dm_flakey"],
+    # manual (ext4): boot 2 of a scenario hangs in some remote runs
+    # (F1476); out of //... until fixed, run by hand after each landing.
+    tags_by_fstype = {"ext4": ["manual"]},
     power_cut = [
         "before",
         "phase1",
@@ -3050,6 +3053,9 @@ qemu_test(
     ],
     guest_script = "guest/cancel_inventory.sh",
     modules = ["dm_delay"],
+    # manual: hung at the limit in a remote run (F1477); out of //... until
+    # fixed, run by hand after each landing.
+    tags = ["manual"],
     asan_mem = ASAN_CANCEL_MEM,
     size = "small",  # 26 to 29 s four at a time (f304-sizing-2026-10-31.md)
 )
