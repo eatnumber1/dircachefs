@@ -20,7 +20,11 @@
 
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
+#include "absl/strings/str_replace.h"
+#include "absl/strings/str_split.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -32,6 +36,7 @@ namespace {
 namespace fs = std::filesystem;
 
 using ::testing::Eq;
+using ::testing::HasSubstr;
 using ::testing::StartsWith;
 
 // Two trees made here differ in ctime (the time they were made), which no
@@ -251,10 +256,32 @@ std::string StressLog(Line line) {
   return log;
 }
 
+// The asynchronous lines fsstress -v prints for operation `i`: aread and
+// awrite (libaio) and uring_read (io_uring), each with "(res=<result>)" before
+// a last number that is not the operation's; half of them read 0 bytes.
+std::string AsyncLines(int i) {
+  int res = i % 2 * 4096;
+  return absl::StrCat("0/", i, ": aread f", i, " [0,4096(res=", res, ")] 0\n",
+                      "0/", i, ": awrite f", i, " [0,4096(res=", res, ")] 0\n",
+                      "0/", i, ": uring_read f", i, " [0, 4096(res=", res,
+                      ")] 0\n");
+}
+
+// The lines of `log` that `keep` keeps.
+template <typename Keep>
+std::string Lines(const std::string &log, Keep keep) {
+  std::vector<std::string_view> kept;
+  for (std::string_view line : absl::StrSplit(log, '\n', absl::SkipEmpty())) {
+    if (keep(line)) kept.push_back(line);
+  }
+  return absl::StrCat(absl::StrJoin(kept, "\n"), "\n");
+}
+
 TEST_F(StressChecksTest, FsstressVerdicts) {
   std::string good = StressLog([](int i, const char *op) {
     return absl::StrCat("0/", i, ": ", op, " f", i, " 0");
   });
+  for (int i = 1; i <= 100; ++i) absl::StrAppend(&good, AsyncLines(i));
   Write("ss_good", good);
   Write("ss_bad", "fsstress: out of memory\n");
   ExpectPass("ss", {"fsstress_verdict", "ss", P("ss_good"), "80"});
@@ -262,6 +289,56 @@ TEST_F(StressChecksTest, FsstressVerdicts) {
                {"fsstress_verdict", "ss", P("ss_good"), "101"});
   ExpectReject("ss", "an fsstress log with no operations",
                {"fsstress_verdict", "ss", P("ss_bad"), "1"});
+
+  // Each of aread and awrite, and one io_uring operation, must succeed once:
+  // fsstress quietly drops the io_uring operations when io_uring_queue_init
+  // fails, and the verdict names what is missing.
+  for (const std::string op : {"aread", "awrite", "uring_read"}) {
+    std::string marker = absl::StrCat(": ", op, " ");
+    Write("ss_no_op", Lines(good, [&](std::string_view line) {
+            return !absl::StrContains(line, marker);
+          }));
+    std::vector<std::string> command = {"fsstress_verdict", "ss", P("ss_no_op"),
+                                        "1"};
+    ExpectReject("ss", absl::StrCat("an fsstress log with no successful ", op),
+                 command);
+    std::string named = op == "uring_read" ? "uring" : op;
+    EXPECT_THAT(Verdict(command), HasSubstr(named))
+        << "the verdict does not name " << op;
+  }
+  // uring_write alone counts as the io_uring operation, and one success of it
+  // is enough.
+  Write("ss_var",
+        absl::StrReplaceAll(good, {{" uring_read ", " uring_write "}}));
+  ExpectPass("ss", {"fsstress_verdict", "ss", P("ss_var"), "80"});
+  Write("ss_var", Lines(good, [](std::string_view line) {
+          return !absl::StrContains(line, " uring_read ") ||
+                 absl::StrContains(line, " f1 ");
+        }));
+  ExpectPass("ss", {"fsstress_verdict", "ss", P("ss_var"), "80"});
+  // A negative result is minus the errno: res=-5 is an EIO.
+  for (const std::string op :
+       {"aread", "awrite", "uring_read", "uring_write"}) {
+    std::string log =
+        op == "uring_write"
+            ? absl::StrReplaceAll(good, {{" uring_read ", " uring_write "}})
+            : good;
+    std::string marker = absl::StrCat(": ", op, " ");
+    std::vector<std::string> lines = absl::StrSplit(log, '\n');
+    for (std::string &line : lines) {
+      if (!absl::StrContains(line, marker)) continue;
+      size_t at = line.find("res=");
+      size_t end = line.find(')', at);
+      line.replace(at + 4, end - at - 4, "-5");
+    }
+    Write("ss_var", absl::StrJoin(lines, "\n"));
+    std::vector<std::string> command = {"fsstress_verdict", "ss", P("ss_var"),
+                                        "1"};
+    ExpectReject("ss", absl::StrCat("an fsstress log with a failed ", op),
+                 command);
+    EXPECT_THAT(Verdict(command), HasSubstr("EIO"))
+        << "the verdict does not count the EIO of a failed " << op;
+  }
 
   // A log of operations that all failed (ENOENT), the shape of a run whose
   // operations never worked, and one with an EIO among good ones.

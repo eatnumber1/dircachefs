@@ -81,17 +81,19 @@ fsx_disabled_verdict() {
 # operation and errno (0: it succeeded), sorted. The operation lines are
 # "<pid>/<opno>: <op> <args> <errno>" (creat: "... <errno> <errno of the
 # attribute call>"; some print "error <errno>"; copyrange and splice print
-# no number when they succeed). Left out: lines that did not run an operation
-# ("<op> - no filename", "... add id=", "... del entry:", "... source
+# no number when they succeed; aread, awrite, uring_read and uring_write print
+# "(res=<result>)" before a last number that is not the operation's: a
+# negative result is minus the errno). Left out: lines that did not run an
+# operation ("<op> - no filename", "... add id=", "... del entry:", "... source
 # entry:", "<op> - ... zero size"), since the run does not choose them.
 fsstress_results() {
 	awk '
 		$1 !~ /^[0-9]+\/[0-9]+:$/ { next }
 		/ - / || /id=[0-9-]+,parent=/ || /entry: id=/ { next }
 		{
-			op = $2
-			sub(/\(.*$/, "", op)
-			if ($0 ~ / error [0-9]+$/) e = $NF
+			op = $2; sub(/\(.*$/, "", op)
+			if (match($0, /res=-?[0-9]+/)) e = (e = -substr($0, RSTART+4)) > 0 ? e : 0
+			else if ($0 ~ / error [0-9]+$/) e = $NF
 			else if (op == "creat" && $(NF - 1) ~ /^-?[0-9]+$/) e = $(NF - 1)
 			else if ($NF ~ /^-?[0-9]+$/) e = $NF
 			else e = 0
@@ -104,14 +106,17 @@ fsstress_results() {
 # fsstress_verdict NAME LOG MIN: the check NAME passes if, in LOG, each of
 # creat, mkdir, link, symlink, rename, unlink and write succeeded at least
 # MIN times (a run whose operations all fail proves nothing: fsstress itself
-# exits 0 whatever the operations returned) and nothing failed with EIO (5).
+# exits 0 whatever the operations returned), each of aread and awrite (libaio)
+# and one of uring_read and uring_write (io_uring) succeeded at least once
+# (fsstress quietly drops the io_uring operations when io_uring_queue_init
+# fails), and nothing failed with EIO (5).
 fsstress_verdict() {
 	fsstress_results "$2" | awk -v min="$3" '
-		{ if ($2 == 0) ok[$1] += $3; if ($2 == 5) eio += $3 }
+		{ sub(/^uring_.*/,"uring",$1); if ($2==0) ok[$1]+=$3; if ($2==5) eio+=$3 }
 		END {
-			split("creat mkdir link symlink rename unlink write", need, " ")
-			for (i = 1; i <= 7; i++)
-				if (ok[need[i]] < min) low = low " " need[i] "(" ok[need[i]] + 0 ")"
+			split("creat mkdir link symlink rename unlink write " \
+				"aread awrite uring", n)
+			for (i = 1; i < 11; i++) if (ok[n[i]] < (i > 7 ? 1 : min)) low = low " " n[i]
 			if (low != "") { print "too few successes:" low; bad = 1 }
 			if (eio > 0) { print eio " operations failed with EIO"; bad = 1 }
 			exit bad
