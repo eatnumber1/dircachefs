@@ -126,6 +126,9 @@
 //test/qemu:sparse_copy_test_btrfs_bin
 //test/qemu:sparse_copy_test_ext4_bin
 //test/qemu:sparse_copy_test_xfs_bin
+//test/qemu:sparse_copy_declined_test_btrfs_bin
+//test/qemu:sparse_copy_declined_test_ext4_bin
+//test/qemu:sparse_copy_declined_test_xfs_bin
 //dcfs:dir_cache_fs_fault_syscall_before_phase1_test_bin
 //dcfs:dir_cache_fs_test_bin
 //dcfs:fd_test_bin
