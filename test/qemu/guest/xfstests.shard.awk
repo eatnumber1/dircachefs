@@ -17,9 +17,31 @@
 # by=slow keeps the slow set's file order instead: the lines at positions
 # n, n + k, n + 2k, ... The slow lists are in cost order and pair a heavy test
 # with a light one at k = ceil(count / 2).
+#
+# -v notrun=FILE -v good=FILE (the normal set only): a test that FILE lists as
+# "not run" for a reason one of good's expressions matches
+# (xfstests.<fstype>.notrun, xfstests.skipped_reasons) is left out; with
+# -v only=1 those tests are the only ones kept. Sharding is by name either
+# way, so the two kinds of guest move no test between shards.
 BEGIN {
 	for (i = 32; i < 127; i++) ord[sprintf("%c", i)] = i
+	if (by != "slow" && good != "" && notrun != "") {
+		while ((getline line < good) > 0)
+			if (line !~ /^[ \t]*(#|$)/) pattern[++patterns] = line
+		while ((getline line < notrun) > 0) {
+			if (line ~ /^[ \t]*(#|$)/) continue
+			reason = line
+			sub(/^[^ ]+ /, "", reason)
+			for (i = 1; i <= patterns; i++)
+				if (reason ~ pattern[i]) {
+					sub(/ .*/, "", line)
+					skipped[line] = 1
+					break
+				}
+		}
+	}
 }
+by != "slow" && good != "" && ($1 in skipped) != (only == 1) { next }
 {
 	h = NR - 1
 	if (by != "slow") {

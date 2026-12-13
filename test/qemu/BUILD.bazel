@@ -3577,6 +3577,7 @@ filegroup(
         "guest/xfstests.*.slow",
         "guest/xfstests.excluded",
         "guest/xfstests.shard.awk",
+        "guest/xfstests.skipped_reasons",
         "guest/xfstests.slow",
     ]),
 )
@@ -3669,6 +3670,20 @@ _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
     tags = _POSTSUBMIT_TAGS if (shard, fstype) in _XFSTESTS_POSTSUBMIT else [],
     uml = shard == 1 and fstype == "ext4",
 ) for shard in XFSTESTS_SHARDS for fstype in ["ext4", "xfs", "btrfs"]]
+
+# The listed "not run" tests with a good reason (guest/xfstests.skipped_reasons)
+# which the shards above skip: here each must still be "not run" for its
+# listed reason. Postsubmit, as _XFSTESTS_POSTSUBMIT is.
+[xfstests_test(
+    name = "xfstests_notrun_%d_test_%s" % (shard, fstype),
+    cmdline = "xfstests_notrun=1 xfstests_shard=%d xfstests_shards=4" % shard,
+    # Two for the shard generic/650's name hashes to, as test_needs.txt
+    # derives it, though that test runs in the shards above.
+    cpus = 2 if shard == xfstests_shard_of("generic/650", 4) else 1,
+    fstype = fstype,
+    guest_script = "guest/xfstests.sh",
+    tags = _POSTSUBMIT_TAGS,
+) for shard in range(1, 5) for fstype in ["ext4", "xfs", "btrfs"]]
 
 [xfstests_test(
     name = "xfstests_slow_%d_test_%s" % (shard, fstype),

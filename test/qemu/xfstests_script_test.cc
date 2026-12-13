@@ -306,6 +306,35 @@ TEST_F(XfstestsShardTest, TheScriptFailsTheRunWhenTheAwkRefuses) {
   EXPECT_NE(status, 0);
 }
 
+// A listed "not run" test with a good reason is left out of a shard, and
+// with only=1 it is the only kind kept; a test moves between no two shards.
+TEST_F(XfstestsShardTest, AGoodNotRunTestIsSkippedOrIsTheOnlyKindKept) {
+  std::ofstream(work_ / "notrun")
+      << "# a comment\n"
+      << "generic/001 Reflink not supported by scratch filesystem type: fuse\n"
+      << "generic/002 src/godown executable not found\n"
+      << "generic/003 fuse does not support freezing\n";
+  std::ofstream(work_ / "good") << "# why\n\n^Reflink not supported\n"
+                                << "^fuse does not \n";
+  std::ofstream(work_ / "ids")
+      << "generic/001\ngeneric/002\ngeneric/003\ngeneric/004\n";
+  const auto run = [&](std::string_view flags) {
+    return Run(absl::StrCat(
+        "awk -v n=1 -v k=1 -v notrun=", (work_ / "notrun").string(),
+        " -v good=", (work_ / "good").string(), " ", flags, " -f ",
+        fs::absolute(getenv("XFSTESTS_SHARD_AWK")).string(), " <",
+        (work_ / "ids").string()));
+  };
+  EXPECT_EQ(run(""), "generic/002\ngeneric/004\n");
+  EXPECT_EQ(run("-v only=1"), "generic/001\ngeneric/003\n");
+  // The slow set keeps its positions: nothing is skipped there.
+  EXPECT_EQ(run("-v by=slow"),
+            "generic/001\ngeneric/002\ngeneric/003\ngeneric/004\n");
+  // With no lists named, as before.
+  EXPECT_EQ(Shard({"generic/001", "generic/002"}, 1, 1),
+            "generic/001\ngeneric/002\n");
+}
+
 // The slow set keeps its cost order: positions n, n + k, n + 2k, ...
 TEST_F(XfstestsShardTest, TheSlowSetTakesEveryKthLine) {
   EXPECT_EQ(Shard({"a", "b", "c", "d", "e"}, 2, 2, "slow"), "b\nd\n");

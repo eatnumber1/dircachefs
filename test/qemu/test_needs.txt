@@ -617,6 +617,17 @@
 //test/qemu:xfstests_dev_native_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:xfstests_dev_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:xfstests_dev_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_notrun_1_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_notrun_1_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_notrun_2_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_notrun_2_test_btrfs | second_cpu | generic/650 is in shard 2 of 4: it hot-plugs CPU 1
+//test/qemu:xfstests_notrun_2_test_ext4 | second_cpu | generic/650 is in shard 2 of 4: it hot-plugs CPU 1
+//test/qemu:xfstests_notrun_2_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_notrun_2_test_xfs | second_cpu | generic/650 is in shard 2 of 4: it hot-plugs CPU 1
+//test/qemu:xfstests_notrun_3_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_notrun_3_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_notrun_4_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:xfstests_notrun_4_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:xfstests_slow_10_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..23_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_slow_10_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:xfstests_slow_10_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..23_test_*, which are faster with 2 (manual target)
