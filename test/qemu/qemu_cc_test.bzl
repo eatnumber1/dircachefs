@@ -413,7 +413,6 @@ def qemu_cc_test(
             ] + disk_args,
             # run-qemu.sh --unit: -smp 1, or --cpus N, and the allowance above.
             tags = [
-                "no-sandbox",
                 cpu_tag,
                 "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB),
             ] + smp_tags + tags,

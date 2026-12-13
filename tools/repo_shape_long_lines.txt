@@ -83,7 +83,7 @@ docs/style.md 7
 docs/testing.md 1
 formal/BUILD.bazel 1
 formal/README.md 14
-formal/trace.bzl 10
+formal/trace.bzl 9
 formal/trace_validate.sh 14
 .github/ci/accelerator.sh 2
 .github/ci/collect-logs.sh 1

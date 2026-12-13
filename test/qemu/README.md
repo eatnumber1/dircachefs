@@ -745,7 +745,7 @@ vCPUs are for speed, not for parallelism the verdict depends on.
 `no-remote-cache`, `no-remote` and `exclusive`, to a line in
 `tools/cache_trust_allow.txt`: a reason (a reason that is a time bound or a
 measured duration starts `timing:`) and a follow-up row. The list only
-shrinks. One line, `<guest tests>`, covers the `no-sandbox` of the guest tests.
+shrinks. The guest tests run in the sandbox: none carries `no-sandbox`.
 
 `test_needs.txt` lists what each guest test needs of its machine (smp, kvm,
 held budgets, kprobes, kernel modules, real time, ...); `//tools:test_needs_test`
@@ -1945,9 +1945,9 @@ Every `dcfs/BUILD.bazel` test target is one of these. It builds:
   `data =` files under `/test/data/` (`TEST_SRCDIR`), and a `/test/args`
   file holding `args =` (space-joined; `guest/init` word-splits it running
   `/test/run $(cat /test/args)`).
-- `foo_test`: an `sh_test` running `scripts/run-qemu.sh --unit`, tagged
-  `no-sandbox` (**not** `exclusive`: unit-test VMs are cheap enough to run
-  in parallel with each other). It passes iff the
+- `foo_test`: an `sh_test` running `scripts/run-qemu.sh --unit` (**not**
+  `exclusive`: unit-test VMs are cheap enough to run in parallel with each
+  other). It passes iff the
   serial log's last `DCFS-TEST-EXIT=` line is `=0`; the log is copied to
   `$TEST_UNDECLARED_OUTPUTS_DIR/serial.log`.
 
@@ -2099,7 +2099,7 @@ slower, whole-daemon tests: they boot `//dcfs:main_static` and
 `//tools:fhtest` in a shared initramfs and drive them through a
 `guest/<name>.sh` script picked by the `dcfs_test=` kernel command-line
 parameter. They're tagged `e2e` (not `qemu` -- that distinction is gone now
-that everything is QEMU) plus `no-sandbox` and the
+that everything is QEMU) plus the
 resource tags in "Test tiers" (no longer `exclusive`), and run as part of
 a plain `bazel test //...`; `--config=fast`/`presubmit` select tiers.
 

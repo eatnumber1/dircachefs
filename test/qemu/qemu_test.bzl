@@ -539,7 +539,6 @@ def qemu_test(
         ] + disk_args,
         tags = [
             "e2e",
-            "no-sandbox",
         ] + resource_tags + tags + concurrency_tags,
         env = {"DCFS_PRESSURE_PROBE": "$(rootpath //test/qemu:pressure_probe)"},
         size = size,
