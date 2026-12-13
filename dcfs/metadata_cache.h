@@ -339,6 +339,19 @@ absl::StatusOr<std::optional<std::string>> GetXattr(Context &ctx, InodeId id,
 // NotFound if there is no row for `id` or the row has no handle.
 absl::StatusOr<FileHandle> GetHandle(Context &ctx, InodeId id);
 
+// What GetAttr and GetHandle return for `id`, from one read of its row: the
+// same errors, the attributes' first (NotFound for no row, or a corrupt
+// one), then NotFound for a row with no handle.
+struct AttrAndHandle {
+  CachedAttr attr;
+  FileHandle handle;
+};
+absl::StatusOr<AttrAndHandle> GetAttrAndHandle(Context &ctx, InodeId id);
+
+// The source filesystem's device (cache_state.source_device_id): the
+// Context's copy, which backing::InitRoot made, else the table's.
+absl::StatusOr<DeviceId> SourceDevice(Context &ctx);
+
 // The directory containing directory `dir`: the parent of the one present
 // dentry pointing at it. The root is its own parent. nullopt (unknown) if
 // no present dentry for `dir` is cached (see backing::ParentOf, which then

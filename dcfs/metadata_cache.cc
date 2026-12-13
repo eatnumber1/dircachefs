@@ -697,6 +697,33 @@ absl::StatusOr<std::optional<std::string>> GetXattr(Context &ctx, InodeId id,
   return std::nullopt;
 }
 
+absl::StatusOr<AttrAndHandle> GetAttrAndHandle(Context &ctx, InodeId id) {
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlGetAttrAndHandle, id));
+  AttrAndHandle result;
+  ASSIGN_OR_RETURN(
+      bool found, ReadOne(*stmt, [&](Statement &row) -> absl::Status {
+        RETURN_IF_ERROR(DecodeAttr(row, 0, result.attr));
+        // The handle's columns follow the attributes' (five identity
+        // columns and kAttrColumns); its device is the row's device_id,
+        // decoded above.
+        constexpr int handle_type = kNumAttrColumns + 5;
+        if (row.ColumnIsNull(handle_type + 1)) {
+          return NotFoundErrorBuilder() << "No cached handle for inode " << id;
+        }
+        result.handle.device = result.attr.device;
+        result.handle.handle_type = row.Column<int>(handle_type);
+        result.handle.bytes = row.Column<std::vector<uint8_t>>(handle_type + 1);
+        return absl::OkStatus();
+      }));
+  if (!found) return NoInode(id);
+  return result;
+}
+
+absl::StatusOr<DeviceId> SourceDevice(Context &ctx) {
+  if (ctx.source_device.has_value()) return *ctx.source_device;
+  return GetSourceDeviceId(ctx.db);
+}
+
 absl::StatusOr<FileHandle> GetHandle(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlGetHandle, id));
   std::optional<FileHandle> handle;
@@ -968,7 +995,7 @@ absl::StatusOr<UpsertResult> UpsertInode(Context &ctx, const FileHandle &handle,
 absl::Status UpsertRoot(Context &ctx, const FileHandle &handle,
                         const struct statx &stx, uint64_t backing_gen) {
   return ctx.db.Transaction([&]() -> absl::Status {
-    ASSIGN_OR_RETURN(DeviceId source, GetSourceDeviceId(ctx.db));
+    ASSIGN_OR_RETURN(DeviceId source, SourceDevice(ctx));
     RET_CHECK(handle.device == source)
         << "UpsertRoot with a handle on " << handle.device.ToString()
         << ", not the source device " << source.ToString();
@@ -1401,7 +1428,7 @@ absl::Status AddFilesystem(Context &ctx, const DeviceId &device, int64_t fstype,
 
 absl::Status PurgeFilesystem(Context &ctx, const DeviceId &device) {
   return ctx.db.Transaction([&]() -> absl::Status {
-    ASSIGN_OR_RETURN(DeviceId source, GetSourceDeviceId(ctx.db));
+    ASSIGN_OR_RETURN(DeviceId source, SourceDevice(ctx));
     RET_CHECK(device != source) << "cannot purge the source filesystem";
     ASSIGN_OR_RETURN(FilesystemRow fs, GetFilesystem(ctx, device));
     RETURN_IF_ERROR(

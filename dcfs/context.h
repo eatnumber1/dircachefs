@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 #include "absl/container/flat_hash_map.h"
@@ -13,6 +14,7 @@
 #include "absl/random/bit_gen_ref.h"
 #include "absl/time/clock_interface.h"
 #include "absl/time/time.h"
+#include "dcfs/device_id.h"
 #include "dcfs/interrupts.h"
 #include "dcfs/kernel_cache.h"
 #include "dcfs/mount_fds.h"
@@ -136,6 +138,15 @@ struct Context {
   // stay in step with ctx.db's dirty table.
   DirtyState dirty;
   FillGuards fills;
+  // The device of the source filesystem, as cache_state.source_device_id
+  // holds it: read once by backing::InitRoot, which refuses a cache whose
+  // stored device is another. Nothing changes the stored value while the
+  // daemon runs (Migrate writes it when it creates the cache, before
+  // InitRoot, and no later statement updates it; the instance lock keeps
+  // every other writer out), so reading it again per request would find the
+  // same value. Empty before InitRoot, and in a Context nothing has
+  // initialised: cache::SourceDevice then reads the table.
+  std::optional<DeviceId> source_device;
   // The source filesystem's atime policy, from its mount options
   // (backing::InitRoot).
   AtimePolicy atime = AtimePolicy::kRelative;

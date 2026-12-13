@@ -1973,6 +1973,41 @@ TEST_F(MetadataCacheTest, Handles) {
               IsOkAndHolds(Handle(kSource, bytes, 0x81)));
 }
 
+// One read of a row gives what GetAttr and GetHandle give it, with their
+// errors: no row, then no handle.
+TEST_F(MetadataCacheTest, AttrAndHandleIsWhatGetAttrAndGetHandleGive) {
+  constexpr ino_t kBackingIno = 61;
+  constexpr InodeId kNoSuchInode = 999;
+  EXPECT_THAT(GetAttrAndHandle(ctx_, kRootInode),
+              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(GetAttrAndHandle(ctx_, kNoSuchInode),
+              StatusIs(absl::StatusCode::kNotFound));
+  ASSERT_OK_AND_ASSIGN(
+      UpsertResult r,
+      UpsertInode(ctx_, Handle(kSource, "h61"), Stx(kBackingIno, S_IFREG), 0));
+  ASSERT_OK_AND_ASSIGN(AttrAndHandle both, GetAttrAndHandle(ctx_, r.id));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, r.id));
+  EXPECT_EQ(both.attr.valid, attr.valid);
+  EXPECT_EQ(both.attr.fuse_gen, attr.fuse_gen);
+  EXPECT_EQ(both.attr.device, attr.device);
+  EXPECT_EQ(both.attr.backing_ino, attr.backing_ino);
+  EXPECT_EQ(both.attr.backing_gen, attr.backing_gen);
+  EXPECT_EQ(both.attr.st.st_mode, attr.st.st_mode);
+  EXPECT_EQ(both.attr.times.has_value(), attr.times.has_value());
+  EXPECT_EQ(both.handle, Handle(kSource, "h61"));
+}
+
+// The source device is the Context's copy once InitRoot has made one, and
+// the table's before.
+TEST_F(MetadataCacheTest, SourceDeviceIsTheContextsCopyElseTheTables) {
+  ASSERT_OK_AND_ASSIGN(DeviceId stored, GetSourceDeviceId(ctx_.db));
+  ASSERT_FALSE(ctx_.source_device.has_value());
+  EXPECT_THAT(SourceDevice(ctx_), IsOkAndHolds(stored));
+  ASSERT_NE(kSecond, stored);
+  ctx_.source_device = kSecond;
+  EXPECT_THAT(SourceDevice(ctx_), IsOkAndHolds(kSecond));
+}
+
 TEST_F(MetadataCacheTest, ParentOf) {
   EXPECT_THAT(ParentOf(ctx_, kRootInode), IsOkAndHolds(Optional(kRootInode)));
   ASSERT_OK_AND_ASSIGN(InodeId a, MakeDir(kRootInode, "a", 20));

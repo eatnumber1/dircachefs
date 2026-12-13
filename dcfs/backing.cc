@@ -526,7 +526,7 @@ bool IsBoundary(const struct statx &parent, const struct statx &child) {
 // pins the object it cannot have been replaced, so there is nothing to
 // verify.
 absl::StatusOr<FileDescriptor> OpenRoot(Context &ctx, int flags) {
-  ASSIGN_OR_RETURN(DeviceId source, GetSourceDeviceId(ctx.db));
+  ASSIGN_OR_RETURN(DeviceId source, cache::SourceDevice(ctx));
   ASSIGN_OR_RETURN(const FileDescriptor *mount_fd, ctx.mounts.Get(source));
   BackingCall(ctx, "openat");
   return Openat(*mount_fd, ".", flags);
@@ -910,6 +910,7 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
            << stored.ToString() << ") than the source (" << device.ToString()
            << ")";
   }
+  ctx.source_device = stored;
   BackingCall(ctx, "FileHandle::FromFd");
   ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(source_fd, device));
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
@@ -1238,8 +1239,9 @@ absl::StatusOr<FileDescriptor> OpenNode(Context &ctx, InodeId id, int flags) {
   if (id == cache::kRootInode) return OpenRoot(ctx, flags);
   // ReconcileAttrs compares `attr` with a statx taken after the open's I/O.
   const cache::FillSnapshot snapshot = cache::BeginFill(ctx);
-  ASSIGN_OR_RETURN(cache::CachedAttr attr, cache::GetAttr(ctx, id));
-  ASSIGN_OR_RETURN(FileHandle handle, cache::GetHandle(ctx, id));
+  ASSIGN_OR_RETURN(cache::AttrAndHandle row, cache::GetAttrAndHandle(ctx, id));
+  const cache::CachedAttr &attr = row.attr;
+  const FileHandle &handle = row.handle;
 
   BackingCall(ctx, "open_by_handle_at");
   absl::StatusOr<FileDescriptor> fd = handle.Open(ctx.mounts, flags);
@@ -2278,12 +2280,10 @@ absl::StatusOr<cache::LookupResult> ResolveName(Context &ctx, InodeId parent,
   return result;
 }
 
-absl::StatusOr<NewChild> RecordNewChild(Context &ctx,
-                                        const cache::Mutation &mutation,
-                                        InodeId parent,
-                                        const FileDescriptor &parent_fd,
-                                        std::string_view name,
-                                        bool open_for_write, bool *probed) {
+absl::StatusOr<NewChild> RecordNewChild(
+    Context &ctx, const cache::Mutation &mutation, InodeId parent,
+    const DeviceId &parent_device, const FileDescriptor &parent_fd,
+    std::string_view name, bool open_for_write, bool *probed) {
   const cache::FillSnapshot snapshot = cache::BeginFill(ctx);
   // Phase A: I/O -- probe the object just created, exactly like ProbeChild
   // does for an existing directory entry, minus the mount-boundary check
@@ -2307,10 +2307,9 @@ absl::StatusOr<NewChild> RecordNewChild(Context &ctx,
   if (probed != nullptr) *probed = true;
   // Model: CreateProbe (the read; the identity cannot change after it).
   ctx.events->NewChildProbed(ctx, parent, name, ProbeOf(stx));
-  ASSIGN_OR_RETURN(cache::CachedAttr parent_attr, cache::GetAttr(ctx, parent));
   BackingCall(ctx, "ProbeObject");
   ASSIGN_OR_RETURN(ChildRecord record,
-                   ProbeObject(*child_fd, name, parent_attr.device, stx));
+                   ProbeObject(*child_fd, name, parent_device, stx));
 
   // Phase B: one transaction, no syscalls.
   NewChild result;

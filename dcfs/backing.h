@@ -22,6 +22,7 @@
 #include "absl/types/optional_ref.h"
 #include "dcfs/context.h"
 #include "dcfs/credentials.h"
+#include "dcfs/device_id.h"
 #include "dcfs/fd.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
@@ -521,7 +522,9 @@ absl::StatusOr<cache::LookupResult> ResolveName(Context &ctx, InodeId parent,
 // a symlink), and ReplaceXattrs. `parent_fd` must already be open on
 // `parent` (O_RDONLY|O_DIRECTORY is enough); reusing it here, rather than
 // reopening `parent`, is why every MkdirAt/MknodAt/SymlinkAt/CreateAt below
-// takes a `parent_fd` instead of resolving `parent` itself.
+// takes a `parent_fd` instead of resolving `parent` itself. `parent_device`
+// is the device of `parent`'s row, which the caller read before the create
+// (the column never changes while the row exists): it is not read again.
 //
 // `open_for_write` (Create with a writable access mode): the new row's
 // attributes are marked unknown again in that same transaction, since the
@@ -538,8 +541,8 @@ absl::StatusOr<cache::LookupResult> ResolveName(Context &ctx, InodeId parent,
 // filesystem fails).
 absl::StatusOr<NewChild> RecordNewChild(
     Context &ctx, const cache::Mutation &mutation, InodeId parent,
-    const FileDescriptor &parent_fd, std::string_view name,
-    bool open_for_write = false, bool *probed = nullptr);
+    const DeviceId &parent_device, const FileDescriptor &parent_fd,
+    std::string_view name, bool open_for_write = false, bool *probed = nullptr);
 
 // mkdirat(2)/mknodat(2)/symlinkat(2) of `name` inside the already-open
 // `parent_fd`, as `caller` (AsCaller): the new object is the caller's, with

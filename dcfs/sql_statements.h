@@ -88,6 +88,20 @@ inline constexpr auto kSqlGetAttrText =
 
 inline constexpr std::string_view kSqlGetAttr = internal::kSqlGetAttrText;
 
+// kSqlGetAttr's columns and the handle's type and bytes (its device is the
+// row's device_id, already among them).
+namespace internal {
+inline constexpr auto kSqlGetAttrAndHandleText =
+    FixedString(
+        "SELECT attrs_valid, fuse_gen, device_id, backing_ino, "
+        "backing_gen, ") +
+    kAttrColumns +
+    FixedString(", handle_type, handle FROM inodes WHERE id = ?");
+}  // namespace internal
+
+inline constexpr std::string_view kSqlGetAttrAndHandle =
+    internal::kSqlGetAttrAndHandleText;
+
 namespace internal {
 inline constexpr auto kSqlGetStubText =
     FixedString("SELECT parent, name, fuse_gen, ") + kAttrColumns +
@@ -495,6 +509,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlMarkIncomplete,
     kSqlLookup,
     kSqlGetAttr,
+    kSqlGetAttrAndHandle,
     kSqlGetStub,
     kSqlGetGeneration,
     kSqlListDir,

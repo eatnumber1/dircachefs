@@ -972,9 +972,11 @@ TEST_F(BackingTest, SyncPointKeepsAMutationInFlightDirty) {
   ASSERT_THAT(parent, IsOk());
   const Credentials root{.uid = 0, .gid = 0, .groups = {}};
   ASSERT_THAT(MkdirAt(ctx_, root, *parent, "new", 0755), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      NewChild child,
-      RecordNewChild(ctx_, mutation, kRootInode, *parent, "new"));
+  ASSERT_OK_AND_ASSIGN(cache::CachedAttr root_attr,
+                       cache::GetAttr(ctx_, kRootInode));
+  ASSERT_OK_AND_ASSIGN(NewChild child,
+                       RecordNewChild(ctx_, mutation, kRootInode,
+                                      root_attr.device, *parent, "new"));
   mutation.End();
   EXPECT_THAT(cache::Lookup(ctx_, kRootInode, "new"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));

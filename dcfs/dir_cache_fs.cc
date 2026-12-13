@@ -789,7 +789,7 @@ absl::StatusOr<backing::NewChild> DirCacheFS::CreateChild(
     absl::FunctionRef<absl::Status(const FileDescriptor &parent_fd)> do_create,
     bool open_for_write) {
   // Missing row -> ESTALE; see RequireAttr().
-  RETURN_IF_ERROR(RequireAttr(parent).status());
+  ASSIGN_OR_RETURN(cache::CachedAttr parent_attr, RequireAttr(parent));
 
   // Phase 1: mark (parent, name) unknown before touching the backing
   // filesystem, so a crash between here and phase 3 leaves "unknown"
@@ -836,8 +836,9 @@ absl::StatusOr<backing::NewChild> DirCacheFS::CreateChild(
   // EEXIST (CreatedButNotCompleted; the name stays unknown, and the next
   // lookup finds the object).
   bool probed = false;
-  absl::StatusOr<backing::NewChild> child = backing::RecordNewChild(
-      ctx_, mutation, parent, parent_fd, name, open_for_write, &probed);
+  absl::StatusOr<backing::NewChild> child =
+      backing::RecordNewChild(ctx_, mutation, parent, parent_attr.device,
+                              parent_fd, name, open_for_write, &probed);
   mutation.End();
   if (!child.ok()) {
     // The probe's own failure (ENOENT: the name is gone again; EIO: the
