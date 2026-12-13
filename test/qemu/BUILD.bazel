@@ -1187,6 +1187,7 @@ qemu_cc_test(
         "//dcfs/testonly:files",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/time",
         "@googletest//:gtest_main",
     ],
 )

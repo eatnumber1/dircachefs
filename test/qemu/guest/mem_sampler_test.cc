@@ -23,6 +23,7 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/subprocess.h"
@@ -123,6 +124,8 @@ class MemSamplerTest : public testing::Test {
   void Write(const std::string &name, const std::string &content) {
     WriteText(proc_ + "/" + name, content);
   }
+
+  void ExpectsAnAnnouncedFirstLine(const std::vector<std::string> &flags);
 
   void Meminfo(const MemoryFigures &figures) {
     Write("meminfo",
@@ -242,8 +245,10 @@ TEST_F(MemSamplerTest, RamDisksCountOnlyAsAMountOfTheirOwn) {
   EXPECT_GT(RamdisksKib("/proc", proc_), 0);
 }
 
-// The program itself: it announces its first line once the line is there.
-TEST_F(MemSamplerTest, TheProgramAnnouncesAfterItsFirstLine) {
+// The program itself, run with `flags`: it announces its first line once the
+// line is there.
+void MemSamplerTest::ExpectsAnAnnouncedFirstLine(
+    const std::vector<std::string> &flags) {
   std::string out = proc_ + "/memstat";
   absl::StatusOr<std::pair<FileDescriptor, FileDescriptor>> pair =
       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0);
@@ -252,7 +257,10 @@ TEST_F(MemSamplerTest, TheProgramAnnouncesAfterItsFirstLine) {
   ASSERT_TRUE(child.ok()) << child.status();
   if (*child == 0) {
     syscalls::dup2(pair->second, STDOUT_FILENO).IgnoreError();
-    std::vector<std::string> argv = {"mem_sampler", "--announce", out, "0"};
+    std::vector<std::string> argv = {"mem_sampler"};
+    argv.insert(argv.end(), flags.begin(), flags.end());
+    argv.emplace_back(out);
+    argv.emplace_back("0");
     syscalls::execv(kProgram, argv).IgnoreError();
     syscalls::_exit(kExecFailed);
   }
@@ -270,21 +278,27 @@ TEST_F(MemSamplerTest, TheProgramAnnouncesAfterItsFirstLine) {
   ASSERT_TRUE(reaped.ok()) << reaped.status();
 }
 
+TEST_F(MemSamplerTest, TheProgramAnnouncesAfterItsFirstLine) {
+  ExpectsAnAnnouncedFirstLine({"--announce"});
+}
+
 TEST_F(MemSamplerTest, AWrongCommandLineIsRefused) {
   // The second has --announce and no RAMDISKS: not a plain command line
-  // whose OUT is "--announce". --once comes after --announce and each flag
-  // once: any other order or repeat, or an unknown flag, leaves the count of
-  // words wrong.
+  // whose OUT is "--announce". --slow comes after --announce and each flag
+  // once: any other order or repeat, or an unknown flag (--once is gone),
+  // leaves the count of words wrong.
   std::string out = proc_ + "/o";
   for (const std::vector<std::string> &argv :
        {std::vector<std::string>{"mem_sampler"},
         std::vector<std::string>{"mem_sampler", "--announce", out},
-        std::vector<std::string>{"mem_sampler", "--once", out},
-        std::vector<std::string>{"mem_sampler", "--announce", "--once", out},
-        std::vector<std::string>{"mem_sampler", "--once", "--announce", out,
+        std::vector<std::string>{"mem_sampler", "--slow", out},
+        std::vector<std::string>{"mem_sampler", "--slow", "--announce", out,
                                  "0"},
-        std::vector<std::string>{"mem_sampler", "--once", "--once", out, "0"},
+        std::vector<std::string>{"mem_sampler", "--slow", "--slow", out, "0"},
         std::vector<std::string>{"mem_sampler", "--announce", "--announce", out,
+                                 "0"},
+        std::vector<std::string>{"mem_sampler", "--once", out, "0"},
+        std::vector<std::string>{"mem_sampler", "--announce", "--once", out,
                                  "0"},
         std::vector<std::string>{"mem_sampler", "--twice", out, "0"}}) {
     absl::StatusOr<ProgramRun> run =
@@ -293,36 +307,25 @@ TEST_F(MemSamplerTest, AWrongCommandLineIsRefused) {
     EXPECT_TRUE(WIFEXITED(run->wait_status));
     EXPECT_EQ(WEXITSTATUS(run->wait_status), kUsageStatus);
     EXPECT_EQ(run->output,
-              "usage: mem_sampler [--announce] [--once] OUT RAMDISKS\n");
+              "usage: mem_sampler [--announce] [--slow] OUT RAMDISKS\n");
   }
 }
 
-// --once: one sample, one line, and the program ends by itself with status 0.
-TEST_F(MemSamplerTest, OnceTakesOneSampleAndReturns) {
-  std::string out = proc_ + "/memstat";
-  absl::StatusOr<ProgramRun> run = RunProgram(
-      kProgram, std::vector<std::string>{"mem_sampler", "--once", out, "0"},
-      Capture::kOutput);
-  ASSERT_TRUE(run.ok()) << run.status();
-  EXPECT_TRUE(WIFEXITED(run->wait_status));
-  EXPECT_EQ(WEXITSTATUS(run->wait_status), 0);
-  EXPECT_EQ(run->output, "");
-  std::string text = ReadText(out);
-  EXPECT_EQ(text.rfind("MEM total=", 0), 0u) << text;
-  EXPECT_NE(text.find(" samples=1 "), std::string::npos) << text;
-}
-
-TEST_F(MemSamplerTest, OnceAfterAnnounceAnnouncesAndReturns) {
-  std::string out = proc_ + "/memstat";
-  absl::StatusOr<ProgramRun> run = RunProgram(
-      kProgram,
-      std::vector<std::string>{"mem_sampler", "--announce", "--once", out, "0"},
-      Capture::kOutput);
-  ASSERT_TRUE(run.ok()) << run.status();
-  EXPECT_TRUE(WIFEXITED(run->wait_status));
-  EXPECT_EQ(WEXITSTATUS(run->wait_status), 0);
-  EXPECT_EQ(run->output, "first\n");
-  EXPECT_NE(ReadText(out).find(" samples=1 "), std::string::npos);
+// --slow is for a guest whose clock jumps when it idles (UML with time
+// travel): a sample a guest second, not ten, so that it wakes the guest no
+// more than its own timer does. It follows --announce. The period the
+// program sleeps is the one ParseFlags gives, which main uses.
+TEST_F(MemSamplerTest, SlowIsOneSampleASecond) {
+  EXPECT_EQ(ParseFlags({"mem_sampler", "OUT", "0"}).period,
+            absl::Milliseconds(100));
+  EXPECT_EQ(ParseFlags({"mem_sampler", "--slow", "OUT", "0"}).period,
+            absl::Seconds(1));
+  SamplerFlags both =
+      ParseFlags({"mem_sampler", "--announce", "--slow", "OUT", "0"});
+  EXPECT_TRUE(both.announce);
+  EXPECT_EQ(both.period, absl::Seconds(1));
+  EXPECT_EQ(both.count, 2);
+  ExpectsAnAnnouncedFirstLine({"--announce", "--slow"});
 }
 
 // T1: each of the two names counts by itself.
@@ -447,21 +450,14 @@ TEST_F(MemSamplerTest, RunningTheCalibrationGivesItsLine) {
 
 TEST_F(MemSamplerTest, TheAnnounceIsWrittenBeforeTheCalibration) {
   std::ostringstream both;
-  EXPECT_TRUE(ReportFirstLine(/*announce=*/true, /*once=*/false,
+  EXPECT_TRUE(ReportFirstLine(/*announce=*/true,
                               /*iterations=*/3, both, both));
   EXPECT_EQ(both.str().rfind("first\nCALIBRATION iterations=3 cpu_us=", 0), 0u);
 }
 
-TEST_F(MemSamplerTest, OneSampleDoesNoCalibrationWork) {
-  std::ostringstream both;
-  EXPECT_TRUE(ReportFirstLine(/*announce=*/true, /*once=*/true,
-                              /*iterations=*/3, both, both));
-  EXPECT_EQ(both.str(), "first\n");
-}
-
 TEST_F(MemSamplerTest, WithoutAnAnnounceTheCalibrationIsAllThatIsWritten) {
   std::ostringstream both;
-  EXPECT_TRUE(ReportFirstLine(/*announce=*/false, /*once=*/false,
+  EXPECT_TRUE(ReportFirstLine(/*announce=*/false,
                               /*iterations=*/3, both, both));
   EXPECT_EQ(both.str().rfind("CALIBRATION iterations=3 cpu_us=", 0), 0u);
 }
@@ -470,7 +466,7 @@ TEST_F(MemSamplerTest, AnAnnounceThatCannotBeWrittenIsReported) {
   std::ostringstream closed;
   closed.setstate(std::ios::badbit);
   std::ostringstream err;
-  EXPECT_FALSE(ReportFirstLine(/*announce=*/true, /*once=*/false,
+  EXPECT_FALSE(ReportFirstLine(/*announce=*/true,
                                /*iterations=*/3, closed, err));
   EXPECT_EQ(err.str(), "");
 }
