@@ -128,7 +128,11 @@ check_fragments "$$work/build/.config" __FRAGMENTS__
 
 # What LLVM's binaries load besides the host's glibc (their RUNPATH is
 # $ORIGIN/../lib; third_party/llvm/README.md, "What @dcfs_llvm is"), declared
-# so that an executor loads these and not its own.
+# so that an executor loads these and not its own (uml_toolenv_test checks
+# it with LD_DEBUG=libs). A hand list, the third copy of lib/*.so* (also
+# tools/BUILD.bazel's clang_tidy_inventory_test; libicui18n is listed and
+# nothing needs it): it becomes the filegroup that the dcfs_llvm repository
+# emits once third_party/llvm/llvm.bzl does.
 _LLVM_LIBS = [
     "@dcfs_llvm//:lib/%s" % name
     for name in [
@@ -171,9 +175,13 @@ _LLVM_DATA = [
 # Every `make` of the kernel: clang compiles and GNU ld links (--ld-path
 # beats the lld that clang.cfg asks for; the arguments between the markers
 # are not "unused" in a compile), the build's own host programs (fixdep,
-# kconfig) are linked statically so that they need no libc of the host.
-_MAKE = ('make -s -C "$$src" O="$$work/build" ARCH=um LD=ld HOSTCC=clang ' +
-         'MAKE="$$tools/make" SHELL=/bin/sh CONFIG_SHELL=/bin/sh ' +
+# kconfig) are linked statically so that they need no libc of the host. LD
+# is the wrapper that --ld-path names, so the linker whose version the banner
+# prints is the one that links. SHELL is bash as arch/um/Makefile asks (its
+# vmlinux link and loader script use bash features); CONFIG_SHELL is sh.
+_MAKE = ('make -s -C "$$src" O="$$work/build" ARCH=um LD="$$tools/ld" ' +
+         'HOSTCC=clang MAKE="$$tools/make" SHELL=/bin/bash ' +
+         'CONFIG_SHELL=/bin/sh ' +
          'CC="clang --start-no-unused-arguments --ld-path=$$tools/ld ' +
          '--end-no-unused-arguments" HOSTLDFLAGS=-static ' +
          'KCFLAGS=-momit-leaf-frame-pointer ')
