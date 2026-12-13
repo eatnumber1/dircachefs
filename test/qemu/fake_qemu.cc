@@ -19,6 +19,14 @@ int main(int argc, char **argv) {
   }
   const char *path = std::getenv("FAKE_QEMU_SERIAL");
   if (path == nullptr) return 0;
+  // For a test of the command line (run_qemu_disks_test): the arguments, a
+  // guest's and a mkfs tool's alike, one to a line.
+  if (const char *args = std::getenv("FAKE_QEMU_ARGS")) {
+    FILE *list = std::fopen(args, "a");
+    if (list == nullptr) return 1;
+    for (int i = 1; i < argc; ++i) std::fprintf(list, "%s\n", argv[i]);
+    std::fclose(list);
+  }
   FILE *serial = std::fopen(path, "rb");
   if (serial == nullptr) return 1;
   char buffer[4096];

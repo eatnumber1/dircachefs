@@ -36,8 +36,8 @@ class RunQemuFake : public testing::Test {
     // run-qemu.sh appends to the serial log: each run starts without one.
     std::filesystem::remove(work_ / "out" / "serial.log");
     const std::string w = work_.string();
-    // The mkfs tools are never run here (a guest with no disks): the fake
-    // stands for them, since run-qemu.sh refuses a host's path.
+    // The fake stands for the mkfs tools too, since run-qemu.sh refuses a
+    // host's path: a guest with disks runs it as them, and it makes nothing.
     const std::string fake =
         std::filesystem::absolute(getenv("FAKE_QEMU")).string();
     const std::string command = absl::StrCat(

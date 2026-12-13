@@ -3340,6 +3340,31 @@ cc_test(
     ],
 )
 
+# Every virtio-blk disk of a guest runs with event_idx off (row F1499).
+cc_test(
+    name = "run_qemu_disks_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["run_qemu_disks_test.cc"],
+    data = [
+        ":fake_qemu",
+        ":pressure_probe",
+        "guest/strace_lib.sh",
+        "scripts/run-qemu.sh",
+    ],
+    env = {
+        "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
+        "FAKE_QEMU": "$(rootpath :fake_qemu)",
+        "RUN_QEMU": "$(location scripts/run-qemu.sh)",
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":run_qemu_fake",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The boots of one test have one time limit between them (row F1500).
 cc_test(
     name = "run_qemu_limit_test",
