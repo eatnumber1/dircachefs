@@ -53,6 +53,7 @@ TEST(FuseOpsTest, OpAbslStringifyAllOps) {
   EXPECT_EQ(absl::StrCat(events::Op::kCreate), "Create");
   EXPECT_EQ(absl::StrCat(events::Op::kFallocate), "Fallocate");
   EXPECT_EQ(absl::StrCat(events::Op::kCopyFileRange), "CopyFileRange");
+  EXPECT_EQ(absl::StrCat(events::Op::kLseek), "Lseek");
   EXPECT_EQ(absl::StrCat(events::Op::kIoctl), "Ioctl");
   EXPECT_EQ(absl::StrCat(events::Op::kTmpfile), "Tmpfile");
   EXPECT_EQ(absl::StrCat(events::Op::kLinkTmpfile), "LinkTmpfile");

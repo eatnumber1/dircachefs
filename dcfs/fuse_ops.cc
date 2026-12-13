@@ -394,6 +394,14 @@ void CopyFileRange(fuse_req_t req, fuse_ino_t ino_in, off_t off_in,
         });
 }
 
+void Lseek(fuse_req_t req, fuse_ino_t ino, off_t off, int whence,
+           fuse_file_info *fi) {
+  Serve(req, {.op = events::Op::kLseek, .ino = Ino(ino)},
+        [&](DirCacheFS &fs, FuseRequest &fr) {
+          return fs.Lseek(fr, ino, off, whence, *fi);
+        });
+}
+
 void Ioctl(fuse_req_t req, fuse_ino_t ino, unsigned int cmd, void *arg,
            fuse_file_info *fi, unsigned flags, const void *in_buf,
            size_t in_bufsz, size_t out_bufsz) {
@@ -461,6 +469,7 @@ fuse_lowlevel_ops MakeFuseOps() {
   ops.create = Create;
   ops.fallocate = Fallocate;
   ops.copy_file_range = CopyFileRange;
+  ops.lseek = Lseek;
   ops.ioctl = Ioctl;
   ops.tmpfile = Tmpfile;
   return ops;

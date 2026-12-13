@@ -98,6 +98,7 @@ enum class Op {
   kCreate,
   kFallocate,
   kCopyFileRange,
+  kLseek,
   kIoctl,
   kTmpfile,
   // A LINK of an unnamed O_TMPFILE file (DirCacheFS::IsUnnamedTmpfile):
@@ -208,6 +209,9 @@ void AbslStringify(Sink &sink, Op op) {
       return;
     case Op::kCopyFileRange:
       sink.Append("CopyFileRange");
+      return;
+    case Op::kLseek:
+      sink.Append("Lseek");
       return;
     case Op::kIoctl:
       sink.Append("Ioctl");

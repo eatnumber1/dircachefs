@@ -285,6 +285,8 @@ std::string_view OpName(events::Op op) {
       return "FALLOCATE";
     case Op::kCopyFileRange:
       return "COPY_FILE_RANGE";
+    case Op::kLseek:
+      return "LSEEK";
     case Op::kIoctl:
       return "IOCTL";
     case Op::kTmpfile:

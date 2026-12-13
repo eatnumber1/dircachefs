@@ -177,6 +177,14 @@ absl::Status FuseRequest::ReplyWrite(size_t count) {
   return st;
 }
 
+absl::Status FuseRequest::ReplyLseek(off_t offset) {
+  RET_CHECK(req_.has_value()) << "FuseRequest already replied";
+  absl::Status st = ReplyOutcomeToStatus(-fuse_reply_lseek(*req_, offset),
+                                         "fuse_reply_lseek");
+  req_ = std::nullopt;
+  return st;
+}
+
 absl::Status FuseRequest::ReplyIoctl(int result, std::string_view buf) {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
   // A negative result is the caller's errno, as ReplyErrno's (errno_sent).

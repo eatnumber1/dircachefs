@@ -214,6 +214,15 @@ absl::StatusOr<size_t> WriteFile(const Credentials &caller,
 absl::Status FallocateFd(const Credentials &caller, const FileDescriptor &fd,
                          int mode, off_t offset, off_t length);
 
+// lseek(2) of a real fd (DirCacheFS::Lseek): the offset the backing
+// filesystem answers for SEEK_DATA and SEEK_HOLE (ENXIO when no data follows
+// `offset`, EINVAL for an `offset` past the end where the filesystem says so),
+// or any other whence it knows, as it answers them. The fd's own position
+// moves; dcfs reads and writes at explicit offsets and passthrough I/O
+// carries its own, so nothing depends on it.
+absl::StatusOr<off_t> LseekFd(const FileDescriptor &fd, off_t offset,
+                              int whence);
+
 // copy_file_range(2) between two such fds (DirCacheFS::CopyFileRange, step
 // 23.4): the backing filesystem's own copy, which on btrfs and xfs shares
 // the extents (a reflink) where it can. Returns how many bytes it copied.

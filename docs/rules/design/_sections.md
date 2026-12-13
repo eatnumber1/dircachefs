@@ -1472,6 +1472,26 @@ Step 23.4.
   unknown, durably dirty), the copy, then refreshes as fills. An error is
   replied as the backing filesystem gives it; for `EOPNOTSUPP` and `EXDEV`
   the kernel falls back to copying the data itself.
+- **`lseek`** (`DirCacheFS::Lseek`, `FUSE_LSEEK`): `SEEK_DATA` and
+  `SEEK_HOLE` are the backing filesystem's answer on the open file's shared
+  backing descriptor, and its error (`ENXIO` past the last data) is the
+  reply's. Without the operation the kernel answers them from the file's
+  size alone (`fuse_lseek` falls back to `generic_file_llseek` on `ENOSYS`),
+  as if no file had holes, and `cp(1)` writes every hole out: xfstests'
+  generic/251 copied sparse fsstress trees to full size and filled its 1 GB
+  disk. The kernel sends no `FUSE_LSEEK` for `SEEK_SET`, `SEEK_CUR` or
+  `SEEK_END`, nor for a directory (its `llseek` is `generic_file_llseek`,
+  `fs/fuse/dir.c`), so there is nothing to forward for a directory.
+  A file removed while open is seeked through the same descriptor. It is no
+  mutation: no phase, no refresh. The exception is an inode with no
+  passthrough (the kernel declined it) that is open for writing: a store
+  through a `MAP_SHARED` mapping then dirties the kernel's page cache and
+  reaches the backing only at writeback or at the unmap
+  (`fuse_vma_close`), so the backing may still show a hole where the file
+  has data, and `lseek` is answered as the kernel does without the
+  operation, from the size alone: `SEEK_DATA` gives the offset, `SEEK_HOLE`
+  the size, and both `ENXIO` at and past the size. A read-only open, or a
+  passthrough one, is forwarded.
 - **Reflinks** (`FICLONE`, `FICLONERANGE`, `FIDEDUPERANGE`) never reach
   dcfs: `do_vfs_ioctl` handles them through `remap_file_range`, which FUSE
   does not have, so they fail with `EOPNOTSUPP` whatever the backing

@@ -135,6 +135,8 @@ class FuseRequest {
   absl::Status ReplyCreate(const fuse_entry_param &entry,
                            const fuse_file_info &fi);
   absl::Status ReplyWrite(size_t count);
+  // An lseek's resulting offset.
+  absl::Status ReplyLseek(off_t offset);
   // An ioctl's result and its output buffer: `result` 0, or a negative
   // errno, which the kernel returns to the caller after copying the buffer
   // out (fs/fuse/ioctl.c:fuse_do_ioctl) and which errno_sent reports.

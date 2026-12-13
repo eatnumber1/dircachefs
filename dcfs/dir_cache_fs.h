@@ -212,6 +212,19 @@ class DirCacheFS : private events::Bookkeeping {
                              off_t off_out, fuse_file_info &fi_out, size_t len,
                              int flags);
 
+  // lseek(2) of an open file with SEEK_DATA or SEEK_HOLE (the only whence
+  // the kernel sends: it answers SEEK_SET, SEEK_CUR and SEEK_END itself, and
+  // every directory's lseek, from the attributes it holds): the backing
+  // filesystem's answer on the file's shared backing fd, so that a sparse
+  // file has the holes it has there. Its error, ENXIO past the last data
+  // included, is the reply's. Except for an inode that has no passthrough
+  // and is open for writing: a store through a shared mapping may then sit
+  // in the kernel's page cache, not yet in the backing's holes, so it is
+  // answered as the kernel does without this operation, from the size
+  // alone (fs/fuse/file.c: fuse_lseek): all data, ENXIO at the size.
+  absl::Status Lseek(FuseRequest &req, fuse_ino_t ino, off_t offset, int whence,
+                     fuse_file_info &fi);
+
   // Step 23.4. The ioctls forwarded to the backing file, an allowlist (see
   // dir_cache_fs.cc): the fileattr ones (chattr/lsattr), FS_IOC_GETVERSION,
   // FITRIM and the label's. A flag set is a mutation of the object's

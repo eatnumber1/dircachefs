@@ -1496,6 +1496,11 @@ absl::StatusOr<size_t> WriteFile(const Credentials &caller,
   });
 }
 
+absl::StatusOr<off_t> LseekFd(const FileDescriptor &fd, off_t offset,
+                              int whence) {
+  return Lseek(fd, offset, whence);
+}
+
 absl::Status FallocateFd(const Credentials &caller, const FileDescriptor &fd,
                          int mode, off_t offset, off_t length) {
   return AsCallerKeepingCapFsetid(

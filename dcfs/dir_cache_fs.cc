@@ -3306,6 +3306,41 @@ absl::Status DirCacheFS::Fallocate(FuseRequest &req, fuse_ino_t ino, int mode,
   return req.ReplyErrno(0);
 }
 
+absl::Status DirCacheFS::Lseek(FuseRequest &req, fuse_ino_t ino, off_t offset,
+                               int whence, fuse_file_info &fi) {
+  // An open file's request: its handle's inode has the shared backing fd,
+  // which also serves a file removed while open (Release closes it, not
+  // Unlink). It is not a mutation: no phase, no refresh; lseek changes
+  // nothing the cache holds.
+  auto open = open_files_.find(fi.fh);
+  RET_CHECK(open != open_files_.end()) << "Lseek on unknown handle " << fi.fh;
+  RET_CHECK_EQ(open->second.ino, static_cast<InodeId>(ino))
+      << "Lseek on handle " << fi.fh << " of another inode";
+  auto backing_it = backing_files_.find(open->second.ino);
+  RET_CHECK(backing_it != backing_files_.end())
+      << "Lseek on inode " << open->second.ino << " with no BackingFile";
+  const BackingFile &backing_file = backing_it->second;
+  if ((whence == SEEK_DATA || whence == SEEK_HOLE) &&
+      backing_file.backing_id == 0 && backing_file.writable_refs > 0) {
+    // No passthrough and a writer: its stores through a shared mapping sit
+    // in the kernel's page cache and reach the backing at writeback or at
+    // the unmap (fs/fuse/file.c: fuse_vma_close), so the backing's holes may
+    // hold data the file has, and a copy by data ranges would lose it. Answer
+    // as the kernel does for a daemon with no lseek operation (fuse_lseek's
+    // fallback to generic_file_llseek): the file is all data, to its size.
+    BackingCall("StatFd");
+    ASSIGN_OR_RETURN(struct statx stx, backing::StatFd(backing_file.fd));
+    off_t size = static_cast<off_t>(stx.stx_size);
+    if (offset < 0) return ErrnoToStatus(EINVAL, "lseek");
+    if (offset >= size) return ErrnoToStatus(ENXIO, "lseek");
+    return req.ReplyLseek(whence == SEEK_DATA ? offset : size);
+  }
+  BackingCall("LseekFd");
+  ASSIGN_OR_RETURN(off_t result,
+                   backing::LseekFd(backing_file.fd, offset, whence));
+  return req.ReplyLseek(result);
+}
+
 absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, fuse_ino_t ino_in,
                                        off_t off_in, fuse_file_info &fi_in,
                                        fuse_ino_t ino_out, off_t off_out,
