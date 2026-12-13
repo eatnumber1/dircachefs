@@ -23,7 +23,7 @@ holds one executable per tool, named for it.
 # and the PATH of the Alpine tools. `$(execpath ...)` of a wrapper is
 # external/<repo>/wrappers/<tool>; the wrappers find their tree from their own
 # path, so the directory itself goes on PATH, not copies of its files.
-_PROLOGUE = """
+_ENV = """
 set -eu
 exec_root=$$PWD
 work=$$(mktemp -d)
@@ -33,9 +33,15 @@ export KBUILD_BUILD_USER=dcfs KBUILD_BUILD_HOST=dcfs KBUILD_BUILD_VERSION=1
 tools=$$exec_root/$$(dirname $(execpath @alpine_kbuild//:flex))
 export PATH="$$tools:$$PATH" M4="$$tools/m4"
 export BISON_PKGDATADIR="$$tools/../root/usr/share/bison"
+"""
+
+# The kernel source of an action that builds: unpacked from the tarball.
+_UNPACK = """
 tar -xJf $(location {tarball}) -C "$$work"
 src=$$(echo "$$work"/linux-*)
 """
+
+_PROLOGUE = _ENV + _UNPACK
 
 # check_fragments CONFIG FRAGMENT...: a line is `CONFIG_X=value` or `#
 # CONFIG_X is not set`, and CONFIG must hold exactly that line. Kconfig
@@ -114,6 +120,21 @@ make -s -C "$$src" O="$$work/build" ARCH=um olddefconfig
 check_fragments "$$work/build/.config" __FRAGMENTS__
 """
 
+# Tools of the executor's image that no kernel action may reach. Each is one
+# the 6.18 build adapts to silently, or one that would make the bytes depend
+# on the image: binutils and compilers beside the one declared (cc, c++, g++,
+# ld.bfd, ld.gold, objdump, readelf, strip, ranlib; clang and ld.lld, which
+# LLVM=1 would pick); pahole (init/Kconfig PAHOLE_VERSION gates the BTF
+# options); rustc and bindgen (scripts/Kconfig.include, rustc-availability
+# probes: UML selects HAVE_RUST); git (scripts/setlocalversion appends its
+# state to the release); python3 (drivers/gpu/drm/msm/Kconfig probes
+# `import lxml`: a symbol UML cannot have, kept out so the answer is fixed).
+_ABSENT = [
+    "bindgen", "c++", "cc", "clang", "g++", "git", "ld.bfd", "ld.gold",
+    "ld.lld", "objdump", "pahole", "python3", "ranlib", "readelf", "rustc",
+    "strip",
+]
+
 def uml_kernel(name, tarball, config_fragments, visibility = None):
     """Builds the `linux` executable of one UML configuration.
 
@@ -158,6 +179,26 @@ def uml_kernel(name, tarball, config_fragments, visibility = None):
                'cp "$$work/build/linux" $@\n'),
         # The kernel's make is parallel: ask the executor for the cores.
         exec_properties = {"EstimatedCPU": "16"},
+        tools = tools,
+        visibility = visibility,
+    )
+
+    # What the actions' PATH reaches (the environment of every action above,
+    # no unpacking), for :uml_toolenv_test: for each tool of the executor's
+    # image that a kernel build must not depend on, whether it is found.
+    native.genrule(
+        name = name + "_toolenv",
+        testonly = 1,
+        srcs = [kbuild_root],
+        outs = [name + ".toolenv"],
+        cmd = (_ENV +
+               'for tool in %s; do\n' % " ".join(_ABSENT) +
+               '  if command -v "$$tool" >/dev/null; then\n' +
+               '    echo "$$tool: found"\n' +
+               '  else\n' +
+               '    echo "$$tool: absent"\n' +
+               '  fi\n' +
+               'done >$@\n'),
         tools = tools,
         visibility = visibility,
     )

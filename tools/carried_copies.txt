@@ -30,6 +30,7 @@ tools/testutil.c | ours | - | - | -
 tools/waitexit.c | ours | - | - | -
 third_party/linux/uml_smoke_init.cc | ours | - | - | -
 third_party/linux/uml_smoke_test.cc | ours | - | - | -
+third_party/linux/uml_toolenv_test.cc | ours | - | - | -
 third_party/pynfs/pynfs_runner.cc | ours | - | - | -
 third_party/pynfs/pynfs_runner_cleanup_test.cc | ours | - | - | -
 third_party/pynfs/pynfs_tests.cc | ours | - | - | -

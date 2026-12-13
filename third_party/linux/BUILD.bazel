@@ -74,6 +74,18 @@ uml_kernel(
     visibility = ["//visibility:public"],
 )
 
+# The kernel build's PATH holds no host tool outside uml.bzl's list.
+cc_test(
+    name = "uml_toolenv_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["uml_toolenv_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    data = [":uml_6_18_toolenv"],
+    env = {"UML_TOOLENV": "$(rootpath :uml_6_18_toolenv)"},
+    deps = ["@googletest//:gtest_main"],
+)
+
 # The smoke guest's first process: static, the only file of its root.
 cc_binary(
     name = "uml_smoke_init",
