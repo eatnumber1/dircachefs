@@ -4232,7 +4232,9 @@ sh_test(
 _BUSYBOX = "@alpine_busybox//:root/bin/busybox.static"
 
 # The cells of guest/fault_recover.sh fail by name when a command does not
-# return (guest/lib.sh `cell`), run by the guest's own busybox.
+# return (guest/lib.sh `cell`), and guest/fault_shutdown.sh's must_fail
+# refuses a command that did not run or died by a signal, run by the guest's
+# own busybox.
 cc_test(
     name = "fault_cell_test",
     size = "small",
@@ -4240,6 +4242,7 @@ cc_test(
     srcs = ["fault_cell_test.cc"],
     data = [
         "guest/fault_recover.sh",
+        "guest/fault_shutdown.sh",
         "guest/lib.sh",
         _BUSYBOX,
     ],
@@ -4247,6 +4250,7 @@ cc_test(
         "FAULT_CELL_BUSYBOX": "$(location %s)" % _BUSYBOX,
         "FAULT_CELL_LIB": "$(location guest/lib.sh)",
         "FAULT_CELL_SCRIPT": "$(location guest/fault_recover.sh)",
+        "FAULT_SHUTDOWN_SCRIPT": "$(location guest/fault_shutdown.sh)",
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [

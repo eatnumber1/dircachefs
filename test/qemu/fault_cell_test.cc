@@ -5,7 +5,10 @@
 // (fails, may_succeed, fill_fails) took the killed command's non-zero status
 // for dcfs's error and passed. The guest's own busybox sh and timeout run the
 // function; the environment names the files: FAULT_CELL_BUSYBOX,
-// FAULT_CELL_LIB and FAULT_CELL_SCRIPT.
+// FAULT_CELL_LIB and FAULT_CELL_SCRIPT. The same goes for must_fail of
+// guest/fault_shutdown.sh (FAULT_SHUTDOWN_SCRIPT): a command that reports an
+// error over the crashed backing passes, one that did not run (126, 127) or
+// died by a signal (128 and above) or succeeded does not.
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -94,6 +97,37 @@ TEST(FaultRecoverScriptTest, TheCellsRunUnderCell) {
     EXPECT_THAT(script.substr(begin, end - begin),
                 testing::HasSubstr("cell \"$"))
         << helper;
+  }
+}
+
+// must_fail's text, taken from the script, as the guest runs it.
+std::string MustFail() {
+  std::ostringstream text;
+  text << std::ifstream(getenv("FAULT_SHUTDOWN_SCRIPT")).rdbuf();
+  const std::string script = text.str();
+  const size_t begin = script.find("\nmust_fail() {");
+  EXPECT_NE(begin, std::string::npos);
+  return script.substr(begin, script.find("\n}\n", begin) + 3 - begin) + "\n";
+}
+
+class MustFailTest : public FaultCellTest {
+ protected:
+  // The verdict line must_fail printed for a command that ends as `body`.
+  std::string Verdict(const std::string &body) {
+    return Run(MustFail() + "must_fail n what sh -c '" + body + "'");
+  }
+};
+
+TEST_F(MustFailTest, AnErrorReplyPasses) {
+  EXPECT_THAT(Verdict("echo EIO; exit 1"), testing::HasSubstr("TEST n PASS"));
+  EXPECT_THAT(Verdict("exit 2"), testing::HasSubstr("TEST n PASS"));
+  EXPECT_THAT(Verdict("exit 125"), testing::HasSubstr("TEST n PASS"));
+}
+
+TEST_F(MustFailTest, SuccessDidNotRunAndSignalsFail) {
+  for (const char *body : {"exit 0", "exit 126", "exit 127", "exit 128",
+                           "kill -9 $$", "kill -TERM $$", "exit 255"}) {
+    EXPECT_THAT(Verdict(body), testing::HasSubstr("TEST n FAIL")) << body;
   }
 }
 
