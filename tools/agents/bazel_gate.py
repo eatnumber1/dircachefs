@@ -789,16 +789,37 @@ def reserve(directory, units, flock=fcntl.flock, actor=None, marker=None,
 # (russ: "this is unacceptable. I want this fixed. Now."). The cost is one
 # landing's load on top of the units': its caps are those of its weight.
 LANDING_ENV = "DCFS_BAZEL_GATE_LANDING"
+# Two landings run at once, and a landing's command that runs nothing here
+# (weight 0) takes no lock: on 2026-12-12 one landing's whole-tree run held
+# the single lock for 19 minutes while it waited on the executors, and the
+# fix of a red test waited behind it.
+LANDING_LOCKS = 2
 
 
 @contextlib.contextmanager
-def landing_lane(directory, flock=fcntl.flock, actor=None):
-    """Holds the landing lock for the client's lifetime. flock(2): the lock
-    goes with the last close, so a killed landing leaves nothing held."""
+def landing_lane(directory, units=FULL, flock=fcntl.flock, actor=None):
+    """Holds one of the landing locks for the client's lifetime, or none for
+    a command of weight 0. The first free lock is taken; with none free it
+    waits for the first. flock(2): the lock goes with the last close, so a
+    killed landing leaves nothing held."""
+    if not units:
+        yield
+        return
     directory.mkdir(parents=True, exist_ok=True)
-    with open(directory / "landing", "a", encoding="utf-8") as lock:
-        flock(lock.fileno(), fcntl.LOCK_EX)
-        trace(actor, "take", f="landing")
+    with contextlib.ExitStack() as locks:
+        files = [locks.enter_context(open(directory / ("landing-%d" % n),
+                                          "a", encoding="utf-8"))
+                 for n in range(LANDING_LOCKS)]
+        for n, lock in enumerate(files):
+            try:
+                flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                continue
+        else:
+            n = 0
+            flock(files[0].fileno(), fcntl.LOCK_EX)
+        trace(actor, "take", f="landing-%d" % n)
         try:
             yield
         finally:
@@ -1164,7 +1185,7 @@ def main(argv, directory=LOCK_DIRECTORY):
                     tempfile.TemporaryDirectory(prefix="bazel_gate_"))
                                       ) / "run.sh"
             if os.environ.get(LANDING_ENV):
-                claim = landing_lane(directory, actor=actor)
+                claim = landing_lane(directory, units, actor=actor)
             else:
                 claim = reserve(
                     directory, units, actor=actor, land=recorded,

@@ -2881,13 +2881,49 @@ class LandingLaneTest(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertTrue(popen.called)
 
-    def test_the_lane_holds_the_landing_lock_and_lets_it_go(self):
-        probe = open(self.directory / "landing", "a", encoding="utf-8")
-        self.addCleanup(probe.close)
+    def probe(self, n):
+        lock = open(self.directory / ("landing-%d" % n), "a",
+                    encoding="utf-8")
+        self.addCleanup(lock.close)
+        return lock
+
+    def free(self, lock):
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        return True
+
+    def test_two_landings_run_at_once_each_on_a_lock_of_its_own(self):
+        first, second = self.probe(0), self.probe(1)
         with self.gate.landing_lane(self.directory):
-            with self.assertRaises(BlockingIOError):
-                fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.assertFalse(self.free(first))
+            self.assertTrue(self.free(second))
+            with self.gate.landing_lane(self.directory):
+                self.assertFalse(self.free(first))
+                self.assertFalse(self.free(second))
+            self.assertTrue(self.free(second))
+        self.assertTrue(self.free(first))
+
+    def test_a_landing_command_that_runs_nothing_here_takes_no_lock(self):
+        first, second = self.probe(0), self.probe(1)
+        with self.gate.landing_lane(self.directory, 0):
+            self.assertTrue(self.free(first))
+            self.assertTrue(self.free(second))
+        # Through main: a remote selection with no local test, both locks
+        # held by others, starts at once.
+        fcntl.flock(first, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(second, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with mock.patch.object(self.gate, "selection_runs_locally",
+                               return_value=False), \
+                mock.patch.object(self.gate.subprocess, "Popen") as popen:
+            popen.return_value.__enter__.return_value.wait.return_value = 0
+            status = self.gate.main(
+                ["bazel", "test", "--config=remote", "//dcfs/..."],
+                directory=self.directory)
+        self.assertEqual(status, 0)
+        self.assertTrue(popen.called)
 
 
 load_tests = test_shards.load_tests
