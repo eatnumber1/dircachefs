@@ -54,7 +54,23 @@
 # under a stack any API change of the range makes its users' test files red
 # without a case failing; the BUILD-file retry can turn a refusal into an
 # acceptance when dropping the BUILD file makes the test fail to compile.
-# The first refusal ends the gate: nothing after it is judged or run.
+# Every refusal that needs no test run is found in one pass and printed
+# together (the commit messages, the two tools above, the deferred range's
+# conditions, the code with no test): if there is one, the gate stops there,
+# before BEFORE and AFTER. A refused BEFORE ends the gate before AFTER, which
+# is the expensive part; AFTER keeps going and prints every test that failed.
+# A gate with no verdict (exit 2) ends at once.
+#
+# AFTER's whole-tree run is two Bazel invocations (russ, 2026-12-12, the
+# design note of that date, section 7): the tests that run on BuildBuddy
+# (--test_tag_filters=-no-remote-exec), a remote run that runs nothing here:
+# the wrapper (tools/agents/bazel_gate.py) gives it weight 0 and a landing
+# command of weight 0 takes no lock, with the landing variable left set; and
+# then the no-remote-exec tests alone, which run here and take a landing
+# lock. With --local, or for a deferred range (which leaves those tests out),
+# there is one invocation. Each stage prints `history gate: time: STAGE N s`;
+# the times are a report: no verdict reads them, and nothing here waits on a
+# clock.
 #
 # It runs in the checkout it is started in (a lane, or CI's checkout): no new
 # clone or worktree (AGENTS.md), and that checkout's Bazel output base stays
@@ -104,7 +120,23 @@ readonly AFTER_EXTRA=(//tools:repo_shape_test //tools:format_test
   //tools:google_stubs_current_test //tools:test_scope_test
   //tools:totw_citations_test //tools:raw_syscalls_test)
 
-die() { echo "history gate: $*" >&2; exit 2; }
+# The refusals of the stages that need no test run: collected, and printed
+# together by flush_refusals. A gate with no verdict still says what it had
+# found.
+refusals=()
+collect() { refusals+=("$*"); }
+die() {
+  local refusal
+  echo "history gate: $*" >&2
+  for refusal in "${refusals[@]}"; do
+    echo "history gate: also refused: ${refusal}" >&2
+  done
+  exit 2
+}
+# Wall time, for the report of each stage (the exec below keeps the start).
+HISTORY_GATE_T0=${HISTORY_GATE_T0:-$(date +%s)}
+export HISTORY_GATE_T0
+stage_time() { echo "history gate: time: $1 $2 s"; }
 # The split commits are never on a branch: who made them does not matter, and
 # a CI runner has no identity of its own (git-commit-tree(1), "COMMIT
 # INFORMATION").
@@ -191,8 +223,7 @@ subjects=$(mktemp)
 git show "${base}:.github/ci/commit_subjects.sh" >"${subjects}" \
   || die "${base} has no .github/ci/commit_subjects.sh to judge with"
 if ! bash "${subjects}" "${base}..${tip}"; then
-  rm -f "${subjects}"
-  refuse "${base}..${tip} has a commit that fails" \
+  collect "${base}..${tip} has a commit that fails" \
     ".github/ci/commit_subjects.sh"
 fi
 rm -f "${subjects}"
@@ -268,12 +299,15 @@ build_tool() {
     || die "the script for //tools:${tool} still runs it from ${bin}"
 }
 tools="${HISTORY_GATE_TOOLS:-}"
+stage_start=${SECONDS}
 if [[ -z ${tools} ]]; then
   tools="${scratch}/tools"
   for tool in test_first_tool weakens_tool gated_files_tool; do
     build_tool "${tool}"
   done
 fi
+stage_time "tools built" $((SECONDS - stage_start))
+range_start=${SECONDS}
 
 # A remote run on a machine with no BuildBuddy key fails every action with
 # "PERMISSION_DENIED: Missing API key" in Bazel's output (CI run 48782633172):
@@ -386,7 +420,7 @@ judge_before() {
   untested+=" ${FIXES}: trailer names, must fail there)"
   no_build=$(grep -v '\(^\|/\)BUILD\.bazel$' <<<"${tests}" || true)
   if [[ -z ${no_build} || ${no_build} == "${tests}" ]]; then
-    judge_split "${tests}" || refuse "${untested}"
+    judge_split "${tests}" || { collect "${untested}"; return 0; }
   elif judge_split "${tests}" >"${scratch}/first_try"; then
     cat "${scratch}/first_try"
   else
@@ -394,7 +428,7 @@ judge_before() {
       "judged again without them"
     sed -e 's/^test-first: REJECTED$/test-first: not accepted/' \
       -e 's/^/  note: /' "${scratch}/first_try"
-    judge_split "${no_build}" || refuse "${untested}"
+    judge_split "${no_build}" || { collect "${untested}"; return 0; }
   fi
   # The targets BEFORE ran: AFTER has each pass at TIP.
   before_ran=$(sed -n 's/^ran: //p' "${scratch}/split.out" | tail -n1)
@@ -415,17 +449,23 @@ judge_before() {
 deferred_commit() {
   local commit=$1 reason=$2 changed=$3 short=${1:0:12} dcfs word_re
   dcfs=$(grep -m1 '^dcfs/' <<<"${changed}" || true)
-  [[ -z ${dcfs} ]] \
-    || refuse "${short}: ${DEFERRED}: covers only work that moves tests off" \
+  if [[ -n ${dcfs} ]]; then
+    collect "${short}: ${DEFERRED}: covers only work that moves tests off" \
       "this machine, and this commit changes ${dcfs}"
+    return 0
+  fi
   word_re="(^|[^A-Za-z0-9_-])(${DEFERRED_NEEDS})([^A-Za-z0-9_-]|$)"
-  [[ ${reason} =~ ${word_re} ]] \
-    || refuse "${short}: the reason of ${DEFERRED}: must name no-remote-exec" \
+  if [[ ! ${reason} =~ ${word_re} ]]; then
+    collect "${short}: the reason of ${DEFERRED}: must name no-remote-exec" \
       "or a need (${DEFERRED_NEEDS//|/, }): '${reason}'"
-  [[ -z ${4} ]] || grep -Eq '^(test/qemu/|third_party/linux/)' \
-    <<<"${changed}" \
-    || refuse "${short}: ${DEFERRED}: needs a change under test/qemu or" \
+    return 0
+  fi
+  if [[ -n ${4} ]] && ! grep -Eq '^(test/qemu/|third_party/linux/)' \
+    <<<"${changed}"; then
+    collect "${short}: ${DEFERRED}: needs a change under test/qemu or" \
       "third_party/linux"
+  fi
+  return 0
 }
 
 # The test roots of the tree checked out, as Bazel targets.
@@ -443,10 +483,13 @@ defer_range() {
   local tagged="${scratch}/tagged.out" flags
   git checkout -q --detach "${tip}" || die "cannot check out ${tip}"
   read_roots
-  python3 -I "${scratch}/agents/bazel_gate.py" bazel query --output=label \
-    "attr(tags, 'no-remote-exec', tests(set(${roots[*]})))" >"${tagged}" \
-    || refuse "${DEFERRED}: the tests tagged no-remote-exec cannot" \
+  if ! python3 -I "${scratch}/agents/bazel_gate.py" bazel query \
+    --output=label "attr(tags, 'no-remote-exec', tests(set(${roots[*]})))" \
+    >"${tagged}"; then
+    collect "${DEFERRED}: the tests tagged no-remote-exec cannot" \
       "be read at the commit, so none is left out"
+    return 0
+  fi
   flags=${judge_base[0]:---bazel_flag=}
   judge_base=("${flags}${judge_base[0]:+,}--test_tag_filters=-no-remote-exec")
   filter_flags=(--test_tag_filters=-no-remote-exec)
@@ -461,9 +504,9 @@ defer_range() {
 if ((${#commits[@]} > 0)); then
   first=${commits[0]}
   run_tool gated_files_tool --first="${first}" --last="${tip}" \
-    || refuse "gated_files_tool refused ${base}..${tip}"
+    || collect "gated_files_tool refused ${base}..${tip}"
   run_tool weakens_tool --first="${first}" --last="${tip}" \
-    || refuse "weakens_tool refused ${base}..${tip}"
+    || collect "weakens_tool refused ${base}..${tip}"
 fi
 
 # What each commit says, and what the range's tests are (russ, 2026-12-12: "I
@@ -483,8 +526,10 @@ for commit in "${commits[@]}"; do
   status=0
   non_test=$(run_tool test_first_tool --non_test_files --first="${commit}") \
     || status=$?
-  ((status != 1)) \
-    || refuse "${short}: test_first_tool would not list its files (see above)"
+  if ((status == 1)); then
+    collect "${short}: test_first_tool would not list its files (see above)"
+    continue
+  fi
   ((status == 0)) || exit "${status}"
   changed=$(git -c core.quotePath=false diff-tree --no-commit-id \
     --name-only -r --no-renames "${commit}")
@@ -514,8 +559,9 @@ for commit in "${commits[@]}"; do
   [[ -z ${fixes} ]] || fixes_all+="${fixes_all:+,}${fixes}"
   [[ -n ${behaviour} ]] || continue
   if [[ -n ${waived} && -n ${fixes} ]]; then
-    refuse "${short}: carries both a ${WAIVER}: and a ${FIXES}: trailer; a" \
+    collect "${short}: carries both a ${WAIVER}: and a ${FIXES}: trailer; a" \
       "commit that changes no behaviour fixes no failing test"
+    continue
   fi
   if [[ -z ${waived} && -z ${unwaived} ]]; then
     unwaived="${short}: changes behaviour ($(paste -sd' ' <<<"${behaviour}"))"
@@ -528,22 +574,68 @@ fixes_all=$(tr ',' '\n' <<<"${fixes_all}" | sed '/^$/d' | sort -u | paste -sd,)
 range_tests=$(comm -12 <(sed '/^$/d' <<<"${range_tests}" | sort -u) \
   <(git -c core.quotePath=false diff --name-only --no-renames "${base}" \
     "${tip}" | sort))
-if ((all_commits > 0 && all_commits == deferred_commits)); then
+if [[ -n ${unwaived} && -z ${range_tests} && -z ${fixes_all} ]]; then
+  collect "${unwaived} with no test of its own: add a test, a ${WAIVER}" \
+    "trailer, or name the failing test with ${FIXES}:"
+fi
+# A refused range reads no tags: it is refused whatever they say.
+if ((all_commits > 0 && all_commits == deferred_commits)) \
+  && ((${#refusals[@]} == 0)); then
   defer_range "${deferred_reasons}"
 fi
+stage_time "range checks" $((SECONDS - range_start))
+# Every refusal that needs no test run, together, before the expensive stages.
+flush_refusals() {
+  local last=$((${#refusals[@]} - 1)) n
+  for ((n = 0; n < last; n++)); do
+    echo "history gate: REFUSED: ${refusals[n]}" >&2
+  done
+  stage_time total $(($(date +%s) - HISTORY_GATE_T0))
+  refuse "${refusals[last]}"
+}
+((${#refusals[@]} == 0)) || flush_refusals
 judge=("${judge_base[@]}")
 before_ran=""
+
+# The Bazel summary line of the tests a run executed (`Executed 11 out of 1453
+# tests: ...`) as `RUN TOTAL`, from the files given, summed; the rest of TOTAL
+# was served from Bazel's cache, or skipped. Nothing when no file has one.
+executed_counts() {
+  local file line found="" run=0 total=0
+  for file; do
+    [[ -f ${file} ]] || continue
+    line=$(grep -E '^Executed [0-9]+ out of [0-9]+ tests?' "${file}" \
+      | tail -n1 || true)
+    if [[ ${line} =~ ^Executed\ ([0-9]+)\ out\ of\ ([0-9]+) ]]; then
+      run=$((run + BASH_REMATCH[1]))
+      total=$((total + BASH_REMATCH[2]))
+      found=1
+    fi
+  done
+  [[ -z ${found} ]] || echo "${run} ${total}"
+}
+# `history gate: tests: STAGE: N run, M served from Bazel's cache`, from the
+# files given.
+tests_line() {
+  local stage=$1 counts run total
+  shift
+  counts=$(executed_counts "$@")
+  [[ -n ${counts} ]] || return 0
+  read -r run total <<<"${counts}"
+  echo "history gate: tests: ${stage}: ${run} run, $((total - run)) served" \
+    "from Bazel's cache"
+}
 
 # BEFORE: unless every code commit says it changes no behaviour, the tests the
 # range adds or changes (and those Fixes-test: names), as TIP has them, run on
 # BASE's code, and they must fail there. The order of the commits does not
 # matter, and none need build or pass alone.
 if [[ -n ${unwaived} ]]; then
-  if [[ -z ${range_tests} && -z ${fixes_all} ]]; then
-    refuse "${unwaived} with no test of its own: add a test, a ${WAIVER}" \
-      "trailer, or name the failing test with ${FIXES}:"
-  fi
+  stage_start=${SECONDS}
   judge_before "${range_tests}"
+  stage_time BEFORE $((SECONDS - stage_start))
+  tests_line BEFORE "${scratch}/test_first_tool.err"
+  ((${#refusals[@]} == 0)) || flush_refusals
 else
   echo "history gate: BEFORE: not run (no code commit lacks a ${WAIVER}:" \
     "trailer)"
@@ -563,33 +655,105 @@ git checkout -q --detach "${tip}" || die "cannot check out ${tip}"
 [[ -z $(git status --porcelain) ]] \
   || die "the checkout ${wt} is not clean at ${tip:0:12}"
 read_roots
+# Bazel's output is long (an action line each): all of it goes to a log file
+# the gate names, and only what a reader needs to find a refusal is shown (the
+# errors, the tests that did not pass, the counts).
+gate_log=$(mktemp "${TMPDIR:-/tmp}/history_gate.XXXXXX")
+echo "history gate: Bazel's whole output is in ${gate_log}"
+SHOWN_RE='^(ERROR|FAIL|Executed|INFO: Build)|^//[^ ]+ +(FAILED|TIMEOUT|FLAKY'
+SHOWN_RE+='|NO STATUS|SKIPPED|INCOMPLETE)|(Missing API key|is incompatible)'
 failures=()
 fail_after() { failures+=("$*"); }
+# Where the whole-tree run goes (the header): `remote` and `local` are the two
+# invocations; with --local there is one, and a deferred range leaves the
+# no-remote-exec tests out, so its one is the remote part.
+if [[ -n ${local_run} ]]; then
+  first_mode=whole
+  split=""
+elif ((${#filter_flags[@]} > 0)); then
+  first_mode=remote
+  split=""
+else
+  first_mode=remote
+  split=1
+fi
+# The stage each run belongs to, for the times and counts: the output files of
+# its runs, and its seconds.
+outs_remote=()
+outs_local=()
+secs_remote=0
+secs_local=0
+secs_checks=0
+ran_remote=""
+ran_local=""
 # Runs `bazel test` of the targets after the flags NAME's, output in NAME.out:
 # FLAGS is `filtered` (a deferred range's tag filter), `plain`, or `fresh`
 # (filtered, and never served from the cache). With `named`, a target that is
 # no target at TIP or is incompatible there is a refusal with its reason (Bazel
-# exits 1 on it), not no verdict.
+# exits 1 on it), not no verdict. MODE is `whole` (the flags as given, the
+# landing lane), `remote` (only the tests that run on BuildBuddy: weight 0 to
+# the wrapper, so no lock), `local`
+# (only the no-remote-exec tests, which Bazel exits 4 for when there are none:
+# nothing to run) or `checks` (the named tree checks, not timed as a part).
 after_run() {
-  local name=$1 flags=$2 named=$3 status=0 target
-  shift 3
+  local name=$1 flags=$2 named=$3 mode=$4 status=0 target started=${SECONDS}
+  shift 4
   local use=("${tree_flags[@]}")
-  [[ ${flags} == plain ]] || use+=("${filter_flags[@]}")
+  case ${mode} in
+    remote) use+=(--test_tag_filters=-no-remote-exec) ;;
+    local) use+=(--test_tag_filters=no-remote-exec) ;;
+    *) [[ ${flags} == plain ]] || use+=("${filter_flags[@]}") ;;
+  esac
   [[ ${flags} != fresh ]] || use+=(--nocache_test_results)
-  (python3 -I "${scratch}/agents/bazel_gate.py" bazel test --keep_going \
-    --test_summary=short "${use[@]}" -- "$@" \
-    2>&1 | tee "${scratch}/${name}.out" >&2
-    exit "${PIPESTATUS[0]}") &
+  # --test_summary=short on every run: a lane's user.bazelrc says terse, which
+  # prints no line for a passing test, and the gate reads PASSED lines. Until
+  # the wrapper counts the flag as free (tools/agents/bazel_gate.py,
+  # FREE_VALUE_FLAGS) the remote part is weighed as a local run and takes a
+  # landing lock.
+  (
+    python3 -I "${scratch}/agents/bazel_gate.py" bazel test --keep_going \
+      --test_summary=short "${use[@]}" -- "$@" \
+      2>&1 | tee "${scratch}/${name}.out" | tee -a "${gate_log}" \
+      | { grep --line-buffered -E "${SHOWN_RE}" || :; } >&2
+    exit "${PIPESTATUS[0]}"
+  ) &
   running=$!
   wait "${running}" || status=$?
   running=""
+  case ${mode} in
+    remote)
+      secs_remote=$((secs_remote + SECONDS - started))
+      outs_remote+=("${scratch}/${name}.out")
+      ran_remote=1
+      ;;
+    checks) secs_checks=$((secs_checks + SECONDS - started)) ;;
+    *)
+      secs_local=$((secs_local + SECONDS - started))
+      outs_local+=("${scratch}/${name}.out")
+      ran_local=1
+      ;;
+  esac
   case ${status} in
     0) ;;
     3)
       mapfile -t failed < <(sed -En \
         's#^(//[^ ]+) +(FAILED|TIMEOUT)( .*)?$#\1#p' "${scratch}/${name}.out")
       ((${#failed[@]} > 0)) || failed=("a test of the tree")
-      failures+=("AFTER: ${failed[0]} fails at ${tip:0:12}")
+      for target in "${failed[@]}"; do
+        failures+=("AFTER: ${target} fails at ${tip:0:12}")
+      done
+      ;;
+    4)
+      # No test was left by a filter: nothing to run in this part. That holds
+      # for the local part, and for either part of a named run (the test BEFORE
+      # ran may be tagged no-remote-exec only, or not at all); the check that
+      # each named test is reported PASSED in one of the parts guards it. The
+      # whole-tree roots always hold tests in the remote part.
+      if [[ ${mode} != local && ( ${named} != named \
+        || ${mode} != remote ) ]]; then
+        no_key "${scratch}/${name}.out"
+        die "the tests gave no verdict at ${tip:0:12} (bazel exit 4)"
+      fi
       ;;
     1)
       no_key "${scratch}/${name}.out"
@@ -619,12 +783,63 @@ after_run() {
       ;;
   esac
 }
-# Whether NAME.out reports TARGET passed, run or served from the cache.
-reported_passed() {
-  awk -v t="$2" '$1 == t && $2 == "PASSED" { ok = 1 }
-    $1 == t && $2 == "(cached)" && $3 == "PASSED" { ok = 1 }
-    END { exit !ok }' "${scratch}/$1.out"
+# The same targets as one run, or as the two parts of the split: NAME.out and,
+# for the local part, NAME_local.out.
+after_parts() {
+  local name=$1 flags=$2 named=$3
+  shift 3
+  after_run "${name}" "${flags}" "${named}" "${first_mode}" "$@"
+  [[ -z ${split} ]] \
+    || after_run "${name}_local" "${flags}" "${named}" local "$@"
 }
+# Whether the output of NAME's run (both parts) reports TARGET passed, run or
+# served from the cache.
+reported_passed() {
+  local file
+  for file in "${scratch}/$1.out" "${scratch}/$1_local.out"; do
+    [[ -f ${file} ]] || continue
+    awk -v t="$2" '$1 == t && $2 == "PASSED" { ok = 1 }
+      $1 == t && $2 == "(cached)" && $3 == "PASSED" { ok = 1 }
+      END { exit !ok }' "${file}" && return 0
+  done
+  return 1
+}
+# What the stages took, and the tests of each part that ran for long: a report
+# only, which no verdict reads.
+report_times() {
+  # (The count is of the whole-tree run: the tests BEFORE ran are in it too.)
+  if [[ -n ${ran_remote} ]]; then
+    stage_time "AFTER remote part" "${secs_remote}"
+    tests_line "AFTER remote part" "${scratch}/roots.out"
+  fi
+  if [[ -n ${ran_local} ]]; then
+    stage_time "AFTER local part" "${secs_local}"
+    if [[ -n ${split} ]]; then
+      tests_line "AFTER local part" "${scratch}/roots_local.out"
+    else
+      tests_line "AFTER local part" "${scratch}/roots.out"
+    fi
+  fi
+  stage_time "tree checks" "${secs_checks}"
+  slow_tests() {
+    local file
+    for file; do
+      sed -En 's#^(//[^ ]+) +[A-Z]+ +(.* )?in ([0-9.]+)s *$#\3 \1#p' "${file}"
+    done | sort -gr | awk '!seen[$2]++ && $1 > 300 {
+      print "history gate: slow: " $2 " " $1 " s" }'
+  }
+  slow_tests "${outs_remote[@]}" "${outs_local[@]}"
+}
+# A refusal of AFTER: every failure so far, once, after what the stages took.
+refuse_failures() {
+  report_times
+  mapfile -t refusals < <(printf '%s\n' "${failures[@]}" | awk '!seen[$0]++')
+  flush_refusals
+}
+# The named tree checks come first: they take a minute or so, and one that
+# fails refuses the range before the whole-tree run starts.
+after_run checks plain unnamed checks "${AFTER_EXTRA[@]}"
+((${#failures[@]} == 0)) || refuse_failures
 if [[ -n ${before_ran} ]]; then
   own=()
   fixed=()
@@ -642,8 +857,8 @@ if [[ -n ${before_ran} ]]; then
   done
   # A test a Fixes-test: names runs at TIP whatever the cache holds: an earlier
   # run of the same tree would otherwise refuse every rerun.
-  ((${#fixed[@]} == 0)) || after_run fixed fresh named "${fixed[@]}"
-  ((${#own[@]} == 0)) || after_run own filtered named "${own[@]}"
+  ((${#fixed[@]} == 0)) || after_run fixed fresh named whole "${fixed[@]}"
+  ((${#own[@]} == 0)) || after_parts own filtered named "${own[@]}"
   for target in "${fixed[@]}" "${own[@]}"; do
     name=own
     [[ ,${fixes_all}, != *",${target},"* ]] || name=fixed
@@ -653,23 +868,21 @@ if [[ -n ${before_ran} ]]; then
       "PASSED at ${tip:0:12} (skipped, no status, not run or failed)"
   done
 fi
-after_run roots filtered unnamed "${roots[@]}" \
+after_parts roots filtered unnamed "${roots[@]}" \
   -//tools/embeddings:requirements.test
-after_run checks plain unnamed "${AFTER_EXTRA[@]}"
-if ((${#failures[@]} > 0)); then
-  refuse "${failures[0]}"
-fi
+report_times
+((${#failures[@]} == 0)) || refuse_failures
 # Bazel's last line says how many of the tests it ran (`Executed 11 out of
 # 1453 tests: ...`): the rest were served from its cache, or skipped.
-summary=$(grep -E '^Executed [0-9]+ out of [0-9]+ tests?' \
-  "${scratch}/roots.out" | tail -n1 || true)
-if [[ ${summary} =~ ^Executed\ ([0-9]+)\ out\ of\ ([0-9]+) ]]; then
-  echo "history gate: AFTER: PASSED ${BASH_REMATCH[2]} tests," \
-    "${BASH_REMATCH[1]} run, $((BASH_REMATCH[2] - BASH_REMATCH[1])) served" \
-    "from Bazel's cache"
+counts=$(executed_counts "${scratch}/roots.out" "${scratch}/roots_local.out")
+if [[ -n ${counts} ]]; then
+  read -r run total <<<"${counts}"
+  echo "history gate: AFTER: PASSED ${total} tests," \
+    "${run} run, $((total - run)) served from Bazel's cache"
 else
   echo "history gate: AFTER: PASSED (Bazel gave no count of the tests it ran)"
 fi
+stage_time total $(($(date +%s) - HISTORY_GATE_T0))
 
 if [[ -n ${HISTORY_GATE_TOOLS:-} ]]; then
   echo "history gate: PASSED ${base}..${tip} (HISTORY_GATE_TOOLS: not recorded)"

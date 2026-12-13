@@ -90,6 +90,38 @@ with open(os.environ["TREE_LOG"], "a") as log:
     log.write("%s %s %s %s\n" % (
         git("rev-parse", "HEAD"), git("rev-parse", "HEAD^{tree}"),
         os.environ.get("BAZELISK_SKIP_WRAPPER"), " ".join(sys.argv[3:])))
+# Tag filters, as Bazel applies them (to the targets named too): FAKE_NRE are
+# the labels tagged no-remote-exec. `-no-remote-exec` leaves them out, and
+# `no-remote-exec` leaves nothing else, with exit 4 if nothing is left.
+nre = os.environ.get("FAKE_NRE", "").split()
+filters = [a.split("=", 1)[1] for a in sys.argv
+           if a.startswith("--test_tag_filters=")]
+def selected(label):
+    if not filters:
+        return True
+    return (label not in nre) if filters[-1] == "-no-remote-exec" \
+        else label in nre
+positive = [a for a in sys.argv[sys.argv.index("--") + 1:]
+            if a.startswith("//")]
+# Every lane's user.bazelrc sets --test_summary=terse: a passing test has no
+# line unless the run names --test_summary=short.
+short = "--test_summary=short" in sys.argv
+# NAMED_STATUS is the exit of the run that holds NAMED_TARGET (the named run of
+# a BEFORE test), and nothing else: 4 is a filter that left it nothing.
+named_status = os.environ.get("NAMED_STATUS") \
+    if os.environ.get("NAMED_TARGET") in positive else None
+entries = os.environ.get("TREE_PASSED", "").split()
+known = positive + [e.partition(",")[0] for e in entries]
+fails = os.environ.get("TREE_FAIL", "").split()
+known.extend(fails)
+reported = [l for l in known if selected(l)]
+# What each invocation saw: the landing variable and the labels it reported.
+with open(os.environ["TREE_LOG"] + ".env", "a") as env:
+    env.write("%s %s | %s\n" % (
+        os.environ.get("DCFS_BAZEL_GATE_LANDING", "unset"),
+        " ".join(sys.argv[3:]), " ".join(reported)))
+if (filters and not reported) or named_status == "4":
+    sys.exit(4)
 # Each positive target is reported as FAKE_VERDICTS says (`LABEL=VERDICT`
 # words: cached, none (no line), or Bazel's word), PASSED by default.
 verdicts = dict(e.split("=", 1) for e in
@@ -97,21 +129,29 @@ verdicts = dict(e.split("=", 1) for e in
 for target in sys.argv[sys.argv.index("--") + 1:]:
     if not target.startswith("//"):
         continue
+    if not selected(target):
+        continue
     verdict = verdicts.get(target, "PASSED")
     if verdict == "cached":
-        print("%-60s (cached) PASSED in 0.1s" % target, file=sys.stderr)
-    elif verdict != "none":
+        if short:
+            print("%-60s (cached) PASSED in 0.1s" % target, file=sys.stderr)
+    elif verdict != "none" and (short or verdict != "PASSED"):
         print("%-60s %s in 0.1s" % (target, verdict), file=sys.stderr)
-if os.environ.get("TREE_FAIL"):
-    print("%-60s %s in 0.1s" % (os.environ["TREE_FAIL"],
-          os.environ.get("TREE_VERDICT", "FAILED")), file=sys.stderr)
+for label in fails:
+    if selected(label):
+        print("%-60s %s in 0.1s" % (label,
+              os.environ.get("TREE_VERDICT", "FAILED")), file=sys.stderr)
+# Raw summary lines (FAKE_LINES, one per line), for the times Bazel reports.
+if os.environ.get("FAKE_LINES"):
+    print(os.environ["FAKE_LINES"], file=sys.stderr)
 # Bazel's summary lines of tests that passed: TREE_PASSED is a list of
 # `LABEL` (run) and `LABEL cached` (served from Bazel's cache).
-entries = os.environ.get("TREE_PASSED", "").split()
+entries = [e for e in entries if selected(e.partition(",")[0])]
 for entry in entries:
     label, _, cached = entry.partition(",")
-    print("%-60s %sPASSED in 0.1s" % (label, "(cached) " if cached else ""),
-          file=sys.stderr)
+    if short:
+        print("%-60s %sPASSED in 0.1s" % (label,
+              "(cached) " if cached else ""), file=sys.stderr)
 if entries:
     ran = len([e for e in entries if "," not in e])
     print("Executed %d out of %d tests: all pass." % (ran, len(entries)),
@@ -125,7 +165,19 @@ for key, text in (
     if os.environ.get(key) in targets:
         print(text.replace("%s", os.environ[key]), file=sys.stderr)
         sys.exit(1)
-sys.exit(int(os.environ.get("TREE_STATUS", "0")))
+# TREE_STATUS_REMOTE and TREE_STATUS_LOCAL set the exit of the part a tag
+# filter selects, in place of TREE_STATUS.
+part = {"-no-remote-exec": "TREE_STATUS_REMOTE",
+        "no-remote-exec": "TREE_STATUS_LOCAL"}.get(
+            filters[-1] if filters else "")
+status = int(os.environ.get(part or "", os.environ.get("TREE_STATUS", "0")))
+if named_status is not None:
+    status = int(named_status)
+# A verdict FAILED for a target this run does not hold is no failure of it.
+failing = [t for t, v in verdicts.items() if v == "FAILED"]
+if failing and not any(t in targets for t in failing):
+    status = 0
+sys.exit(status)
 PY
 export TREE_LOG="${root}/tree_log"
 git add -A
@@ -271,6 +323,8 @@ if [[ -e "${root}/stub_nokey" ]]; then
   echo "ERROR: PERMISSION_DENIED: Missing API key" >&2
   exit "\$(cat "${root}/stub_nokey")"
 fi
+# Bazel's summary line, as the real tool passes it on (STUB_EXECUTED).
+[[ -z \${STUB_EXECUTED:-} ]] || echo "Executed \${STUB_EXECUTED}" >&2
 status=\$(cat "${root}/stub_exit" 2>/dev/null || echo 0)
 if [[ \${status} == 3 ]]; then
   echo "test-first: REJECTED"
@@ -305,14 +359,16 @@ rm "${root}/stub_exit"
 # (judged_flags): the test roots, all of them but the PyPI lock check, and the
 # named checks whatever TIP tags them.
 prefix="$(git rev-parse HEAD) $(git rev-parse 'HEAD^{tree}') 1"
-prefix+=" --keep_going --test_summary=short --config=remote --"
-want="${prefix} //x:every_test -//tools/embeddings:requirements.test"$'\n'
-want+="${prefix} //tools:repo_shape_test"
+prefix+=" --keep_going --test_summary=short --config=remote"
+roots="//x:every_test -//tools/embeddings:requirements.test"
+want="${prefix} -- //tools:repo_shape_test"
 for target in format_test style_checks_test \
   repo_shape_self_check_test gpl_link_test google_stubs_current_test \
   test_scope_test totw_citations_test raw_syscalls_test; do
   want+=" //tools:${target}"
 done
+want+=$'\n'"${prefix} --test_tag_filters=-no-remote-exec -- ${roots}"
+want+=$'\n'"${prefix} --test_tag_filters=no-remote-exec -- ${roots}"
 [[ $(cat "${TREE_LOG}") == "${want}" ]] \
   || fail "AFTER did not run the roots and the checks: $(cat "${TREE_LOG}")"
 # A result Bazel serves from its cache is a pass, and the gate says how many.
@@ -419,7 +475,7 @@ want="first-parent ${base}"$'\n'"first-files lib_test.py three_test.py"
 want+=$'\n'"last-tree $(git rev-parse 'HEAD^{tree}')"
 [[ $(cat "${root}/log") == "${want}" ]] \
   || fail "a stack was not one BEFORE run: $(cat "${root}/log")"
-[[ $(grep -c every_test "${TREE_LOG}") == 1 ]] \
+[[ $(grep -c every_test "${TREE_LOG}") == 2 ]] \
   || fail "a stack was not one AFTER run: $(cat "${TREE_LOG}")"
 
 # A commit in the middle need not build or pass: the tests come first, a
@@ -433,7 +489,7 @@ change "breaks the build" sh -c 'echo "def (" >lib.py'
 change "mends it" sh -c 'printf "def value():\n    return 2\n" >lib.py'
 HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
 [[ $(grep -c '^first-parent' "${root}/log") == 1 \
-  && $(grep -c every_test "${TREE_LOG}") == 1 ]] \
+  && $(grep -c every_test "${TREE_LOG}") == 2 ]] \
   || fail "a broken middle commit was judged alone: $(cat "${root}/log")"
 git checkout -q -b tests_last "${base}"
 rm -f "${root}/log"
@@ -520,7 +576,8 @@ rm -f "${root}/flags" "${TREE_LOG}"
 HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
 grep -qx -- '--config=remote' "${root}/flags" \
   || fail "without --local, a judged run lost --config=remote"
-grep -qF -- ' --config=remote -- //x:every_test' "${TREE_LOG}" \
+remote_part=' --config=remote --test_tag_filters=-no-remote-exec --'
+grep -qF -- "${remote_part} //x:every_test" "${TREE_LOG}" \
   || fail "without --local, the tree checks lost --config=remote"
 
 # A remote run whose Bazel has no BuildBuddy key says so, not "no verdict".
@@ -826,8 +883,9 @@ printf '# ordinary\n' >>lib.py
 printf 'def test_other(self):\n    pass\n' >>more_test.py
 git add -A && git commit -q -m "an ordinary commit" -m "Co-Authored-By: N/A"
 out=$(gate_out) || fail "a deferred then an ordinary commit: ${out}"
-! grep -q test_tag_filters "${root}/flags_log" "${TREE_LOG}" \
-  && [[ ${out} != *"not run for this range"* ]] \
+! grep -q test_tag_filters "${root}/flags_log" \
+  && grep -qF -- '--test_tag_filters=no-remote-exec -- //x:every_test' \
+    "${TREE_LOG}" && [[ ${out} != *"not run for this range"* ]] \
   || fail "the filter reached a range with an ordinary commit: ${out}"
 [[ $(wc -l <"${root}/flags_log") == 1 ]] \
   || fail "the range ran BEFORE more than once: $(cat "${root}/flags_log")"
@@ -913,8 +971,9 @@ printf '// x\n' >dcfs/x.cc
 git add -A && git commit -q -m "daemon change" -m "Co-Authored-By: N/A"
 rm -f "${root}/flags_log" "${TREE_LOG}"
 out=$(gate_out) || fail "a deferred commit beside a dcfs one: ${out}"
-! grep -q test_tag_filters "${root}/flags_log" "${TREE_LOG}" \
-  && [[ ${out} != *"not run for this range"* ]] \
+! grep -q test_tag_filters "${root}/flags_log" \
+  && grep -qF -- '--test_tag_filters=no-remote-exec -- //x:every_test' \
+    "${TREE_LOG}" && [[ ${out} != *"not run for this range"* ]] \
   || fail "a dcfs/ commit rode in a deferred range: ${out}"
 
 # A deferred range is one whose EVERY commit carries the trailer (russ,
@@ -931,8 +990,9 @@ echo more >>README.md
 git add -A && git commit -q -m "docs" -m "Co-Authored-By: N/A"
 rm -f "${root}/flags_log" "${TREE_LOG}"
 out=$(gate_out) || fail "a deferred commit beside a docs one: ${out}"
-! grep -q test_tag_filters "${root}/flags_log" "${TREE_LOG}" \
-  && [[ ${out} != *"not run for this range"* ]] \
+! grep -q test_tag_filters "${root}/flags_log" \
+  && grep -qF -- '--test_tag_filters=no-remote-exec -- //x:every_test' \
+    "${TREE_LOG}" && [[ ${out} != *"not run for this range"* ]] \
   || fail "a docs commit without the trailer rode in a deferred range: ${out}"
 # With the trailer on the docs commit too, the range is deferred; a docs-only
 # commit changes nothing under test/qemu, and needs only a reason naming a need.
@@ -1042,6 +1102,241 @@ HISTORY_GATE_TOOLS="${stub}" expect 1 "would not list its files" "${base}" HEAD
 echo 2 >"${root}/stub_nt"
 HISTORY_GATE_TOOLS="${stub}" expect 2 "no verdict" "${base}" HEAD
 rm "${root}/stub_nt"
+
+# AFTER's whole-tree run is two Bazel invocations: the remote part (the tests
+# that run on BuildBuddy: weight 0 to the wrapper, which takes no landing lock
+# for it, with the landing variable left set) and the local part (the
+# no-remote-exec tests alone, which takes one). Each target is in one of
+# them: FAKE_NRE tags b_test.
+git checkout -q -b split_after "${base}"
+change "fix with its test" sh -c 'sed -i "s/return 1/return 2/" lib.py
+  echo "    assert value() == 2" >>lib_test.py'
+echo "//x:a_test //x:b_test" >"${root}/stub_ran"
+split_env() {
+  FAKE_NRE="//x:b_test //x:l_test" HISTORY_GATE_TOOLS="${stub}" "$@"
+}
+rm -f "${TREE_LOG}" "${TREE_LOG}.env"
+out=$(split_env "${gate}" "${base}" HEAD 2>&1) \
+  || fail "a range with a tagged and an untagged test was refused: ${out}"
+# One invocation per part, all with the landing variable, and all naming
+# --test_summary=short (a lane's own rc may say terse, which prints no line for
+# a passing test); the tagged
+# BEFORE target is reported by
+# the local part and not the remote one, the untagged one the reverse.
+remote_runs=$(grep -c -- '--test_tag_filters=-no-remote-exec' "${TREE_LOG}.env")
+local_runs=$(grep -c -- '--test_tag_filters=no-remote-exec' "${TREE_LOG}.env")
+[[ ${remote_runs} == 2 && ${local_runs} == 2 ]] \
+  || fail "AFTER was not a remote and a local part: $(cat "${TREE_LOG}.env")"
+! grep -qv -- '--test_summary=short' "${TREE_LOG}.env" \
+  || fail "a test run did not name --test_summary=short: $(
+    cat "${TREE_LOG}.env")"
+! grep -qv '^1 ' "${TREE_LOG}.env" \
+  || fail "a part or a check ran without the landing variable: $(
+    cat "${TREE_LOG}.env")"
+grep -- '--test_tag_filters=-no-remote-exec' "${TREE_LOG}.env" \
+  | grep -q '| .*//x:a_test' \
+  || fail "the remote part did not run a_test: $(cat "${TREE_LOG}.env")"
+! grep -- '--test_tag_filters=-no-remote-exec' "${TREE_LOG}.env" \
+  | grep -q '| .*//x:b_test' \
+  || fail "the remote part ran the tagged b_test: $(cat "${TREE_LOG}.env")"
+grep -- '--test_tag_filters=no-remote-exec' "${TREE_LOG}.env" \
+  | grep -q '| .*//x:b_test' \
+  || fail "the local part did not run b_test: $(cat "${TREE_LOG}.env")"
+! grep -- '--test_tag_filters=no-remote-exec' "${TREE_LOG}.env" \
+  | grep -q '| .*//x:a_test' \
+  || fail "the local part ran the untagged a_test: $(cat "${TREE_LOG}.env")"
+# The named checks and the Fixes-test run are not split: they hold the landing
+# lane as before. A BEFORE target may be in either part: both were required
+# PASSED above, a_test in one and b_test in the other.
+# A failure in either part refuses; the other part still ran.
+rm -f "${TREE_LOG}.env"
+FAKE_NRE="//x:l_fail" TREE_FAIL=//x:r_fail TREE_STATUS_REMOTE=3 \
+  HISTORY_GATE_TOOLS="${stub}" expect 1 "//x:r_fail fails at" "${base}" HEAD
+[[ $(grep -c -- '--test_tag_filters=no-remote-exec' "${TREE_LOG}.env") == 2 ]] \
+  || fail "a failed remote part stopped the local part:" \
+    "$(cat "${TREE_LOG}.env")"
+FAKE_NRE="//x:l_fail" TREE_FAIL=//x:l_fail TREE_STATUS_LOCAL=3 \
+  HISTORY_GATE_TOOLS="${stub}" expect 1 "//x:l_fail fails at" "${base}" HEAD
+# Both parts' failures are named in one refusal.
+out=$(FAKE_NRE="//x:l_fail" TREE_FAIL=//x:r_fail TREE_STATUS_REMOTE=3 \
+  TREE_STATUS_LOCAL=3 HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD \
+  2>&1) || true
+[[ ${out} == *"//x:r_fail fails at"* ]] \
+  || fail "a failure of the remote part was not named: ${out}"
+# A named BEFORE target that neither part reports is no pass.
+FAKE_NRE="//x:b_test" FAKE_VERDICTS="//x:b_test=none" \
+  HISTORY_GATE_TOOLS="${stub}" expect 1 "//x:b_test, a test BEFORE ran" \
+  "${base}" HEAD
+# The remote part with nothing left is no verdict; the local part's is not.
+TREE_STATUS_REMOTE=4 HISTORY_GATE_TOOLS="${stub}" expect 2 "no verdict" \
+  "${base}" HEAD
+TREE_STATUS_LOCAL=4 HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
+rm "${root}/stub_ran"
+# With --local there is one invocation of the tree, with no filter and the
+# landing lane: nothing is split. A deferred range runs its remote part alone,
+# with no landing lane.
+rm -f "${TREE_LOG}" "${TREE_LOG}.env"
+HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED --local "${base}" HEAD
+[[ $(grep -c every_test "${TREE_LOG}.env") == 1 ]] \
+  && ! grep -q test_tag_filters "${TREE_LOG}.env" \
+  && ! grep -qv '^1 ' "${TREE_LOG}.env" \
+  || fail "--local split the tree: $(cat "${TREE_LOG}.env")"
+git checkout -q -b split_deferred "${dbase}"
+printf '# one\n' >>test/qemu/run-qemu.sh
+printf 'def test_one(self):\n    pass\n' >>more_test.py
+printf '# one\n' >>lib.py
+git add -A
+git commit -q -m "deferred" -m "Local-tests-deferred: smp: x
+Co-Authored-By: N/A"
+rm -f "${TREE_LOG}" "${TREE_LOG}.env"
+out=$(gate_out) || fail "a deferred range was refused: ${out}"
+! grep -q -- '--test_tag_filters=no-remote-exec' "${TREE_LOG}.env" \
+  && [[ $(grep -c '^1 .*every_test' "${TREE_LOG}.env") == 1 ]] \
+  || fail "a deferred range ran a local part: $(cat "${TREE_LOG}.env")"
+[[ ${out} != *"AFTER local part"* ]] \
+  || fail "a deferred range reported a local part: ${out}"
+
+# The named tree checks run first, in an invocation of their own: one that
+# fails refuses the range with every failure of theirs, and neither the
+# whole-tree parts nor the Fixes-test run start.
+git checkout -q fixes_fresh
+rm -f "${TREE_LOG}"
+out=$(TREE_FAIL="//tools:repo_shape_test //tools:format_test" TREE_STATUS=3 \
+  HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  && fail "a failing tree check passed: ${out}"
+[[ ${out} == *"//tools:repo_shape_test fails at"* \
+  && ${out} == *"//tools:format_test fails at"* ]] \
+  || fail "a failing tree check did not refuse with all its failures: ${out}"
+[[ $(wc -l <"${TREE_LOG}") == 1 \
+  && $(cat "${TREE_LOG}") == *repo_shape_test* ]] \
+  || fail "the whole tree ran after a tree check failed: $(cat "${TREE_LOG}")"
+# The gate shows what a reader needs, not a line per test: all of Bazel's output
+# is in the log file it names.
+rm -f "${TREE_LOG}"
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "the Fixes-test range was refused: ${out}"
+log=$(sed -n "s/^history gate: Bazel's whole output is in //p" <<<"${out}")
+[[ -s ${log} ]] && grep -q 'PASSED in' "${log}" \
+  && ! grep -q 'PASSED in' <<<"${out}" \
+  || fail "the output is not short, or the log is missing: ${out}"
+rm -f "${log}"
+git checkout -q split_after
+
+# Every refusal that needs no test run is printed in one run, before BEFORE and
+# AFTER start: a bad subject, a gated file and a code commit with no test.
+git checkout -q -b three_problems "${base}"
+git commit -q --allow-empty -m "no co-author"
+change "edit the gated list" sh -c 'echo "lib.py | x" >>tools/gated_files.txt'
+change "change behaviour" sed -i 's/return 1/return 2/' lib.py
+rm -f "${root}/log" "${TREE_LOG}"
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  && fail "a range with three problems passed: ${out}"
+for want in "missing Co-Authored-By trailer" "gated_files_tool refused" \
+  "with no test of its own"; do
+  [[ ${out} == *"${want}"* ]] || fail "no '${want}' in the refusals: ${out}"
+done
+[[ ! -e ${root}/log && ! -e ${TREE_LOG} ]] \
+  || fail "BEFORE or AFTER ran after the cheap checks refused"
+# A weakened test and the refusals of two deferred commits are listed together.
+git checkout -q -b three_deferred "${dbase}"
+printf '# vague\n' >>test/qemu/run-qemu.sh
+sed -i 's/value(), 1)/value(), 2)/' lib_test.py
+git add -A
+git commit -q -m "vague and weakened" -m "Local-tests-deferred: it is faster
+Co-Authored-By: N/A"
+printf '// x\n' >dcfs/x.cc
+printf '# smp\n' >>test/qemu/run-qemu.sh
+git add -A
+git commit -q -m "daemon change" -m "Local-tests-deferred: smp: x
+Co-Authored-By: N/A"
+rm -f "${root}/log" "${TREE_LOG}" "${TREE_LOG}.tagged"
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${dbase}" HEAD 2>&1) \
+  && fail "a range with three deferred problems passed: ${out}"
+for want in "weakens_tool refused" "must name no-remote-exec or a need" \
+  "changes dcfs/x.cc"; do
+  [[ ${out} == *"${want}"* ]] || fail "no '${want}' in the refusals: ${out}"
+done
+[[ ! -e ${root}/log && ! -e ${TREE_LOG} && ! -e ${TREE_LOG}.tagged ]] \
+  || fail "a stage ran after the cheap checks refused"
+# A refused BEFORE ends the gate before AFTER, and still says what it took.
+git checkout -q split_after
+echo 3 >"${root}/stub_exit"
+rm -f "${TREE_LOG}"
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) || true
+rm "${root}/stub_exit"
+[[ ${out} == *"history gate: time: BEFORE "* \
+  && ${out} == *"history gate: time: total "* && ! -e ${TREE_LOG} ]] \
+  || fail "a refused BEFORE: ${out}"
+
+# One line per stage, `history gate: time: STAGE SECONDS s`, and the count of
+# the tests run against served from Bazel's cache for BEFORE and each part of
+# AFTER; the tests that ran (not cached) for over 300 s, slowest first.
+echo "//x:a_test //x:b_test" >"${root}/stub_ran"
+out=$(STUB_EXECUTED="1 out of 8 tests: 8 tests pass." \
+  TREE_PASSED="//x:r_test //x:r2_test //x:c_test,cached //x:b_test" \
+  FAKE_NRE="//x:b_test" \
+  FAKE_LINES="//x:slow_a   PASSED in 412.3s
+//x:cached_c   (cached) PASSED in 800.0s
+//x:slow_b   PASSED in 900.5s
+//x:fast_d   PASSED in 299.9s" \
+  HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "a range with slow tests was refused: ${out}"
+rm "${root}/stub_ran"
+for stage in "tools built" "range checks" BEFORE "AFTER remote part" \
+  "AFTER local part" "tree checks" total; do
+  [[ ${out} =~ history\ gate:\ time:\ ${stage}\ [0-9]+\ s ]] \
+    || fail "no time line for ${stage}: ${out}"
+done
+for want in "tests: BEFORE: 1 run, 7 served from Bazel's cache" \
+  "tests: AFTER remote part: 2 run, 1 served from Bazel's cache" \
+  "tests: AFTER local part: 1 run, 0 served from Bazel's cache" \
+  "AFTER: PASSED 4 tests, 3 run, 1 served"; do
+  [[ ${out} == *"history gate: ${want}"* ]] || fail "no '${want}': ${out}"
+done
+slow=$(grep '^history gate: slow: ' <<<"${out}")
+[[ ${slow} == "history gate: slow: //x:slow_b 900.5 s
+history gate: slow: //x:slow_a 412.3 s" ]] \
+  || fail "the slow tests were not listed slowest first, executed only: ${slow}"
+# The report is no verdict: a range with no slow test prints no such line.
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "a plain range was refused: ${out}"
+[[ ${out} != *"history gate: slow:"* ]] || fail "a slow line with no slow test"
+
+# The named run of a BEFORE test is split too, and either part may have
+# nothing: a test tagged no-remote-exec only leaves the remote part empty
+# (Bazel's exit 4), and the range is judged. A BEFORE test that neither part
+# reports PASSED is refused, whatever the exits.
+git checkout -q own_after
+echo //x:a_test >"${root}/stub_ran"
+FAKE_NRE=//x:a_test HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED \
+  "${base}" HEAD
+FAKE_NRE=//x:a_test FAKE_VERDICTS="//x:a_test=none" \
+  HISTORY_GATE_TOOLS="${stub}" expect 1 "//x:a_test, a test BEFORE ran" \
+  "${base}" HEAD
+NAMED_TARGET=//x:a_test NAMED_STATUS=4 HISTORY_GATE_TOOLS="${stub}" expect 1 \
+  "//x:a_test, a test BEFORE ran" "${base}" HEAD
+# The whole-tree remote part with nothing to run stays no verdict (above), and
+# so does a bare exit 1 of the named run: a status for that run alone.
+NAMED_TARGET=//x:a_test NAMED_STATUS=1 HISTORY_GATE_TOOLS="${stub}" expect 2 \
+  "no verdict" "${base}" HEAD
+rm "${root}/stub_ran"
+
+# A refusal collected before a step that gives no verdict is not lost: the
+# gate exits 2 and says what it had found.
+mkdir "${root}/stub_crash"
+ln -s "${tools}/gated_files_tool" "${stub}/test_first_tool" \
+  "${root}/stub_crash/"
+echo "exit 5" >"${root}/stub_crash/weakens_tool"
+chmod +x "${root}/stub_crash/weakens_tool"
+git checkout -q -b crash_after_refusal "${base}"
+git commit -q --allow-empty -m "no co-author"
+change "docs" sh -c 'echo more >>README.md'
+HISTORY_GATE_TOOLS="${root}/stub_crash" expect 2 \
+  "weakens_tool gave no verdict" "${base}" HEAD
+out=$(HISTORY_GATE_TOOLS="${root}/stub_crash" "${gate}" "${base}" HEAD 2>&1) \
+  || true
+[[ ${out} == *"also refused: "*"has a commit that fails"* ]] \
+  || fail "a no verdict lost the refusals found before it: ${out}"
 
 # A SIGTERM ends the tool the gate started, by its pid, before the checkout is
 # put back: the lane is on its branch after the gate ends, and nothing it
