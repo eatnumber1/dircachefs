@@ -665,11 +665,9 @@ tools/test_first.cc|HasBuildFile|const_local_value|1
 tools/test_first.cc|LabelOf|const_local_value|4
 tools/test_first.cc|Mentions|const_local_value|3
 tools/test_first.cc|ParentOf|const_local_value|1
-tools/test_first.cc|ParseFailedTargets|const_local_value|2
 tools/test_first.cc|ParseFailures|const_local_value|1
 tools/test_first.cc|ParseHunkHeader|const_local_value|2
 tools/test_first.cc|ParseListedRule|const_local_value|2
-tools/test_first.cc|ParsePassed|const_local_value|2
 tools/test_first.cc|PrintedList|const_local_value|1
 tools/test_first.cc|ReadBuildFile|const_local_value|1
 tools/test_first.cc|ReadFilegroupUsers|const_local_value|1

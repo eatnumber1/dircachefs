@@ -253,19 +253,32 @@ std::vector<std::string> ErrorLines(std::string_view output) {
   return errors;
 }
 
+// The words of one of Bazel's summary lines, "//pkg:t   PASSED in 0.3s",
+// without the note that says results came from the cache: "(cached)", or for a
+// sharded test with only some shards cached "(3/4 cached)". Empty for another
+// line.
+std::vector<std::string_view> SummaryWords(std::string_view line) {
+  line = absl::StripAsciiWhitespace(line);
+  if (!line.starts_with("//") && !line.starts_with("@")) return {};
+  std::vector<std::string_view> words =
+      absl::StrSplit(line, absl::ByAnyChar(" \t"), absl::SkipEmpty());
+  if (words.size() > 1 && words[1].starts_with("(")) {
+    auto last = std::find_if(
+        words.begin() + 1, words.end(),
+        [](std::string_view word) { return word.ends_with("cached)"); });
+    if (last != words.end()) words.erase(words.begin() + 1, last + 1);
+  }
+  return words;
+}
+
 // The targets whose tests ran and failed, by Bazel's summary lines "//pkg:t
 // FAILED in 0.3s" (also "(cached)" and "FAILED in 2 out of 3 in ..."). A
 // target that did not build, timed out or has no status is not among them.
 std::vector<std::string> ParseFailedTargets(std::string_view output) {
   std::vector<std::string> names;
   for (std::string_view line : absl::StrSplit(output, '\n')) {
-    line = absl::StripAsciiWhitespace(line);
-    if (!line.starts_with("//") && !line.starts_with("@")) continue;
-    const std::vector<std::string_view> words =
-        absl::StrSplit(line, absl::ByAnyChar(" \t"), absl::SkipEmpty());
-    const size_t verdict = words.size() > 1 && words[1] == "(cached)" ? 2 : 1;
-    if (words.size() > verdict + 1 && words[verdict] == "FAILED" &&
-        words[verdict + 1] == "in") {
+    std::vector<std::string_view> words = SummaryWords(line);
+    if (words.size() > 2 && words[1] == "FAILED" && words[2] == "in") {
       names.emplace_back(words[0]);
     }
   }
@@ -322,18 +335,13 @@ bool IsIncompatibleConsequence(std::string_view error) {
 // or "NO STATUS": the build broke there, whatever else Bazel printed.
 bool AnotherTargetDidNotBuild(std::string_view output,
                               const std::vector<std::string> &skipped) {
-  for (std::string_view line : absl::StrSplit(output, '\n')) {
-    line = absl::StripAsciiWhitespace(line);
-    if (!line.starts_with("//") && !line.starts_with("@")) continue;
-    std::vector<std::string_view> words =
-        absl::StrSplit(line, absl::ByAnyChar(" \t"), absl::SkipEmpty());
-    if (words.size() > 2 && !absl::c_linear_search(skipped, words[0]) &&
-        ((words[1] == "FAILED" && words[2] == "TO") ||
-         (words[1] == "NO" && words[2] == "STATUS"))) {
-      return true;
-    }
-  }
-  return false;
+  std::vector<std::string_view> lines = absl::StrSplit(output, '\n');
+  return absl::c_any_of(lines, [&](std::string_view line) {
+    std::vector<std::string_view> words = SummaryWords(line);
+    return words.size() > 2 && !absl::c_linear_search(skipped, words[0]) &&
+           ((words[1] == "FAILED" && words[2] == "TO") ||
+            (words[1] == "NO" && words[2] == "STATUS"));
+  });
 }
 
 absl::Status Detach(CommandRunner &runner, const std::string &commit) {
@@ -2468,9 +2476,7 @@ std::string_view UnittestName(std::string_view line) {
 // The target of Bazel's summary line, "//pkg:test   FAILED in 0.3s", "...
 // TIMEOUT in ...", "... NO STATUS" or "... FAILED TO BUILD".
 std::string_view BazelName(std::string_view line) {
-  if (!line.starts_with("//") && !line.starts_with("@")) return {};
-  const std::vector<std::string_view> words =
-      absl::StrSplit(line, absl::ByAnyChar(" \t"), absl::SkipEmpty());
+  const std::vector<std::string_view> words = SummaryWords(line);
   const bool failed =
       words.size() > 1 &&
       (words[1] == "FAILED" || words[1] == "TIMEOUT" || words[1] == "NO");
@@ -2834,15 +2840,8 @@ std::vector<std::string> BuildRuleViolations(std::span<const BuildRule> before,
 std::vector<std::string> ParsePassed(std::string_view output) {
   std::vector<std::string> names;
   for (std::string_view line : absl::StrSplit(output, '\n')) {
-    line = absl::StripAsciiWhitespace(line);
-    if (!line.starts_with("//") && !line.starts_with("@")) continue;
-    const std::vector<std::string_view> words =
-        absl::StrSplit(line, absl::ByAnyChar(" \t"), absl::SkipEmpty());
-    const bool passed =
-        words.size() > 1 &&
-        (words[1] == "PASSED" ||
-         (words[1] == "(cached)" && words.size() > 2 && words[2] == "PASSED"));
-    if (passed) names.emplace_back(words[0]);
+    std::vector<std::string_view> words = SummaryWords(line);
+    if (words.size() > 1 && words[1] == "PASSED") names.emplace_back(words[0]);
   }
   return names;
 }

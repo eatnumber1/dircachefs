@@ -2028,8 +2028,10 @@ TEST(CheckTest, TheReportQuotesTheBuildErrorsForTheReviewerToConfirm) {
 TEST(ParsePassedTest, ReadsPassedAndCachedTargets) {
   EXPECT_THAT(ParsePassed("//a:t   PASSED in 1s\n"
                           "//b:u   FAILED in 2s\n"
-                          "//c:v   (cached) PASSED in 0.1s\n"),
-              ElementsAre("//a:t", "//c:v"));
+                          "//c:v   (cached) PASSED in 0.1s\n"
+                          "//d:w   (3/4 cached) PASSED in 0.1s\n"
+                          "//e:x   (3/4 cached) FAILED in 1 out of 4 in 2s\n"),
+              ElementsAre("//a:t", "//c:v", "//d:w"));
 }
 
 TEST(CheckErrorsTest, GitStatusFailing) {
@@ -4504,7 +4506,10 @@ TEST(CheckTest, ACodeLineReplacedByACommentInsideTheStatementCreditsIt) {
 TEST(CheckTest, ACachedFailureAndARepeatedFailureCreditATest) {
   for (const char *line :
        {"//dcfs:foo_analysis_test       (cached) FAILED in 0.2s\n",
-        "//dcfs:foo_analysis_test       FAILED in 2 out of 3 in 1.0s\n"}) {
+        "//dcfs:foo_analysis_test       FAILED in 2 out of 3 in 1.0s\n",
+        // A sharded test with the other shards served from the cache.
+        "//dcfs:foo_analysis_test  (3/4 cached) FAILED in 1 out of 4 in "
+        "4.8s\n"}) {
     ScriptedRunner runner = BzlRunner();
     runner.test_results[kFirstSha] = Exit(kBazelTestsFailed, line);
     ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));

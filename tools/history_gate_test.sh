@@ -135,6 +135,11 @@ for target in sys.argv[sys.argv.index("--") + 1:]:
     if verdict == "cached":
         if short:
             print("%-60s (cached) PASSED in 0.1s" % target, file=sys.stderr)
+    elif verdict == "partcached":
+        # A sharded test with some shards served from the cache.
+        if short:
+            print("%-60s (3/4 cached) PASSED in 0.1s" % target,
+                  file=sys.stderr)
     elif verdict != "none" and (short or verdict != "PASSED"):
         print("%-60s %s in 0.1s" % (target, verdict), file=sys.stderr)
 for label in fails:
@@ -1048,6 +1053,9 @@ git checkout -q -b own_cached "${base}"
 change "fix with its test" sh -c 'sed -i "s/return 1/return 2/" lib.py
   echo "    assert value() == 2" >>lib_test.py'
 FAKE_VERDICTS="//x:own_test=cached" HISTORY_GATE_TOOLS="${stub}" \
+  expect 0 PASSED "${base}" HEAD
+# So may some of a sharded own test's shards: "(3/4 cached) PASSED".
+FAKE_VERDICTS="//x:own_test=partcached" HISTORY_GATE_TOOLS="${stub}" \
   expect 0 PASSED "${base}" HEAD
 
 # The tests of the range come from commits that are not waived code commits: a

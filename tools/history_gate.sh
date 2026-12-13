@@ -798,9 +798,10 @@ reported_passed() {
   local file
   for file in "${scratch}/$1.out" "${scratch}/$1_local.out"; do
     [[ -f ${file} ]] || continue
-    awk -v t="$2" '$1 == t && $2 == "PASSED" { ok = 1 }
-      $1 == t && $2 == "(cached)" && $3 == "PASSED" { ok = 1 }
-      END { exit !ok }' "${file}" && return 0
+    # "(cached)", or "(3/4 cached)" for a sharded test, comes before PASSED.
+    sed -E 's#^(//[^ ]+) +\(([0-9]+/[0-9]+ )?cached\)#\1#' "${file}" \
+      | awk -v t="$2" '$1 == t && $2 == "PASSED" { ok = 1 }
+        END { exit !ok }' && return 0
   done
   return 1
 }
