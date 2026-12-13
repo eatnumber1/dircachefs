@@ -43,7 +43,7 @@ io_counters | not a kernel option: the I/O counters a verdict reads (the disk's 
 kernel_min_6_18 | not a kernel option: a kernel version fact (Linux 6.18 or later), not a symbol | test/qemu/test_needs.txt header
 killable_machine | not a kernel option: the runner kills the machine process (--power-cut) | test/qemu/test_needs.txt header
 kprobes | CONFIG_BPF_SYSCALL=y CONFIG_DEBUG_INFO_BTF=y CONFIG_DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT=y CONFIG_DEBUG_KERNEL=y CONFIG_FTRACE=y CONFIG_KPROBES=y CONFIG_KPROBE_EVENTS=y CONFIG_PERF_EVENTS=y | kernel/trace/Kconfig:KPROBE_EVENTS (depends on KPROBES, which arch/um does not provide: HAVE_KPROBES), kernel/trace/Kconfig:BPF_EVENTS (no prompt, on when BPF_SYSCALL, KPROBE_EVENTS and PERF_EVENTS are), lib/Kconfig.debug:DEBUG_INFO_BTF (cost_attribution reads BTF), lib/Kconfig.debug:DEBUG_INFO_BTF (inside `if DEBUG_INFO`, which a choice entry such as DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT selects; that choice depends on DEBUG_KERNEL), kernel/trace/Kconfig:FTRACE (KPROBE_EVENTS is inside `if FTRACE`)
-kvm | not a kernel option: the test reads the accelerator or the PMU, a property of the host | test/qemu/test_needs.txt header
+kvm | not a kernel option: the test reads the accelerator, a property of the host | test/qemu/test_needs.txt header
 module_btrfs | CONFIG_BTRFS_FS=y CONFIG_BTRFS_FS_POSIX_ACL=y | fs/btrfs/Kconfig:BTRFS_FS, fs/btrfs/Kconfig:BTRFS_FS_POSIX_ACL
 module_dm_delay | CONFIG_BLK_DEV_DM=y CONFIG_DM_DELAY=y CONFIG_MD=y | drivers/md/Kconfig:DM_DELAY (depends on BLK_DEV_DM, under menuconfig MD)
 module_dm_flakey | CONFIG_BLK_DEV_DM=y CONFIG_DM_FLAKEY=y CONFIG_MD=y | drivers/md/Kconfig:DM_FLAKEY (depends on BLK_DEV_DM, under menuconfig MD)

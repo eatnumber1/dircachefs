@@ -236,15 +236,6 @@
  *       needs). Exits 0 when they have all exited, 2 for an argument that is
  *       not a pid. guest/lib.sh wait_exit: a daemon that failed to start or
  *       was killed, which umount.fuse.dcfs cannot wait for.
- *   testutil pmu
- *       Reports whether this machine shows a hardware instruction counter
- *       (perf_event_open of PERF_COUNT_HW_INSTRUCTIONS, user and kernel mode),
- *       and what a fixed amount of work (a million loop iterations, a thousand
- *       getppid calls) read on it: one "pmu: visible: ..." or "pmu: not
- * visible:
- *       ..." line. Exits 0 either way: guest/pmu.sh and .github/ci/pmu.sh
- *       report what it says (test/qemu/README.md, "Instructions instead of CPU
- *       time").
  *   testutil opath-hold <path>
  *       open(2)s <path> O_PATH, prints "READY", and sleeps forever with it
  *       open, until killed: on a dcfs mount the kernel then keeps the
@@ -352,7 +343,6 @@
 #include <linux/fiemap.h>
 #include <linux/fs.h>
 #include <linux/fscrypt.h>
-#include <linux/perf_event.h>
 #include <poll.h>
 #include <sched.h>
 #include <signal.h>
@@ -2852,68 +2842,12 @@ static int cmd_names_random(const char *root, const char *seed_str,
   return nfail != 0;
 }
 
-/* ---- the PMU probe (step 26.36) ---- */
-
-/* perf_event_open(2) of a hardware event counting the calling thread (target
- * 0, cpu -1), user mode and/or kernel mode, enabled at once. */
-static int perf_open(uint32_t type, uint64_t config, int user, int kernel,
-                     int target, int cpu, unsigned long flags) {
-  struct perf_event_attr a;
-
-  memset(&a, 0, sizeof(a));
-  a.type = type;
-  a.size = sizeof(a);
-  a.config = config;
-  a.exclude_user = !user;
-  a.exclude_kernel = !kernel;
-  a.exclude_hv = 1;
-  return (int)syscall(SYS_perf_event_open, &a, target, cpu, -1, flags);
-}
-
-/* testutil pmu: whether this machine shows a hardware instruction counter, and
- * what a fixed amount of work reads on it. Always exits 0: it reports. */
-static int cmd_pmu(void) {
-  enum { kLoops = 1000000, kCalls = 1000 };
-  volatile uint64_t sink = 0;
-  uint64_t user = 0, kernel = 0;
-  int i, ok;
-  int ufd =
-      perf_open(PERF_TYPE_HARDWARE, PERF_COUNT_HW_INSTRUCTIONS, 1, 0, 0, -1, 0);
-  int kfd = ufd == -1 ? -1
-                      : perf_open(PERF_TYPE_HARDWARE,
-                                  PERF_COUNT_HW_INSTRUCTIONS, 0, 1, 0, -1, 0);
-
-  if (ufd == -1 || kfd == -1) {
-    const char *name = strerrorname_np(errno);
-
-    printf(
-        "pmu: not visible: perf_event_open of the instructions counter: %s\n",
-        name ? name : "UNKNOWN");
-    return 0;
-  }
-  for (i = 0; i < kLoops; i++) sink += (uint64_t)i;
-  for (i = 0; i < kCalls; i++) (void)syscall(SYS_getppid);
-  /* A counter that cannot be read counts as one that reads nothing. */
-  ok = read(ufd, &user, sizeof(user)) == (ssize_t)sizeof(user) &&
-       read(kfd, &kernel, sizeof(kernel)) == (ssize_t)sizeof(kernel) &&
-       user >= kLoops && kernel >= kCalls;
-  printf(
-      "pmu: visible: %llu user and %llu kernel instructions retired by %d loop"
-      " iterations and %d getppid calls (%s)\n",
-      (unsigned long long)user, (unsigned long long)kernel, (int)kLoops,
-      (int)kCalls,
-      ok ? "counting"
-         : "not counting: a counter that reads less than the work");
-  return 0;
-}
-
 int main(int argc, char *argv[]) {
   if (argc == 4 && strcmp(argv[1], "compare-files") == 0)
     return CompareStressFiles(argv[2], strlen(argv[2]), argv[3],
                               strlen(argv[3]));
   if (argc == 3 && strcmp(argv[1], "nfs-trace") == 0)
     return NfsStockTrace(argv[2], strlen(argv[2]));
-  if (argc == 2 && strcmp(argv[1], "pmu") == 0) return cmd_pmu();
   if (argc == 4 && strcmp(argv[1], "truncate") == 0)
     return cmd_truncate(argv[2], argv[3]);
   if (argc == 5 && strcmp(argv[1], "utimens") == 0)
@@ -3069,7 +3003,6 @@ int main(int argc, char *argv[]) {
       "       testutil waitline <file> <text> [pid]\n"
       "       testutil waitpath <path> [pid]\n"
       "       testutil waitexit <pid>...\n"
-      "       testutil pmu\n"
       "       testutil fsync <path>\n"
       "       testutil nfs-trace <arm|freeze|dump|verify|disarm>\n"
       "       testutil syncfs <path>\n"

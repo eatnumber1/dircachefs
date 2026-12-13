@@ -1290,18 +1290,6 @@ sh_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# Does the guest see a hardware instruction counter? Reports it
-# (guest/pmu.sh; .github/ci/pmu.sh collects the lines into the CI job summary)
-# and checks that the same work reads the same count twice.
-qemu_test(
-    name = "pmu_test",
-    # no-remote-exec: pmu.sh skips both checks when the PMU is not visible,
-    # which is TCG, so it would pass having checked nothing.
-    tags = ["no-remote-exec"],
-    guest_script = "guest/pmu.sh",
-    size = "small",
-)
-
 # Step 23: `dcfs --help` lists every flag and `dcfs --version` works under
 # the installed name -- see guest/help.sh.
 qemu_test(

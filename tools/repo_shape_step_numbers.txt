@@ -10,7 +10,6 @@
 .github/ci/coverage.sh 4
 .github/ci/noisy.sh 1
 .github/ci/osv.sh 2
-.github/ci/pmu.sh 1
 .github/ci/prepare.sh 2
 .github/ci/profile.sh 1
 .github/ci/shard.sh 1
@@ -165,7 +164,7 @@ third_party/llvm/extract_test.py 1
 third_party/tlaplus/BUILD.bazel 1
 third_party/tlaplus/tlc.bzl 2
 third_party/xfstests/shim/glibc_strerror.c 1
-tools/BUILD.bazel 26
+tools/BUILD.bazel 25
 tools/badges/BUILD.bazel 1
 tools/banned_symbols_fixture.cc 2
 tools/collect_logs_test.sh 1
@@ -180,7 +179,6 @@ tools/kernel_bugs/ext4_casefold_tune/casefold_helper.c 1
 tools/mutation/BUILD.bazel 2
 tools/mutation/fixture.cc 1
 tools/mutation/fixture_macros.h 1
-tools/pmu_report_test.sh 1
 tools/raw_syscalls_test.py 1
 tools/repo_shape.py 1
 tools/repo_shape_self_check_test.py 1
@@ -190,7 +188,7 @@ tools/shard_test.sh 1
 tools/smoke_readonly.sh 1
 tools/test_first.h 1
 tools/test_sh_test.sh 1
-tools/testutil.c 12
+tools/testutil.c 11
 tools/toolchain_hermetic_self_check_test.sh 1
 tools/toolchain_hermetic_test.sh 1
 tools/toolchain_self_check_test.sh 1

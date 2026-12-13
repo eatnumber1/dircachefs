@@ -721,11 +721,11 @@ tag and a comment naming why:
 - its guest reached its own time limit under TCG (timeouts are the
   targets' own and are never raised for a remote run);
 - its script or source takes another branch under TCG, skipping a check,
-  loosening a bound or shrinking the workload (`kvm_boot_test`, `pmu_test`,
+  loosening a bound or shrinking the workload (`kvm_boot_test`,
   `cancel_test`, `memory_test`; `//tools:no_remote_exec_accel_test` fails
   when an untagged test's own script or source reads the accelerator:
   `DCFS_FORCE_TCG`, `DCFS_ACCEL`, `dcfs_accel`, `/dev/kvm`, the CPUID
-  hypervisor signature; it does not see a probe such as `pmu_test`'s);
+  hypervisor signature);
 - it needs two vCPUs running at the same time: race tests require KVM
   (QEMU's TCG runs vCPUs as threads too, but the interleavings a race test
   looks for are the hardware's). It declares `needs = ["smp"]` (`qemu_test`,
@@ -1505,14 +1505,13 @@ virtual PMU here, and the same work reads the same number under load.
 `perf_event_open(PERF_COUNT_HW_INSTRUCTIONS)` works with the command line
 `run-qemu.sh` already uses (`-cpu host`, QEMU 11.0.3 from Alpine: no `pmu=on`
 needed) and the kernel `linux-virt` has `CONFIG_PERF_EVENTS` and
-`CONFIG_CGROUP_PERF`. `//test/qemu:pmu_test` (`testutil pmu`) runs a loop of a
-million iterations and a thousand `getppid` calls: 10020151 and 10020152 user
-instructions in two runs, 478605 and 501838 in the kernel. Under TCG there is
-no PMU (`perf_event_open` fails: the probe prints `pmu: not visible`). On CI's
-runners, which are virtual machines, I expect there is none, but did not
-measure: the `fast` job's step "Report the PMU" (`.github/ci/pmu.sh`) prints the
-guest's `pmu:` lines and whether the runner's kernel has a CPU PMU, in the log
-and the job summary, so the next CI run says. It reports and never fails.
+`CONFIG_CGROUP_PERF`. A probe (`testutil pmu`, run by a `pmu_test`) ran a loop
+of a million iterations and a thousand `getppid` calls: 10020151 and 10020152
+user instructions in two runs, 478605 and 501838 in the kernel. Under TCG there
+is no PMU (`perf_event_open` fails), and the executors emulate. The probe, its
+test and its CI report step were deleted on 2026-12-12: nothing counts
+instructions, and CPU cost is measured with the kernel's CPU time counters
+(russ).
 
 **Measurement.** A throwaway `testutil pmu-hold` (the patch is
 `docs/plan/notes/pmu-experiment-2026-10-17.patch`) opened user-mode and

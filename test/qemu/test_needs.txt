@@ -33,7 +33,7 @@
 #
 # The needs:
 #   smp               two or more CPUs with real parallelism (hand-listed).
-#   kvm               reads the accelerator or the PMU.
+#   kvm               reads the accelerator.
 #   held_budgets      has I/O budget lines, which run-qemu.sh holds in a
 #                     plain build on QEMU, with KVM or emulated.
 #   kprobes           BPF kprobes (the flight probe, the cost attribution).
@@ -402,7 +402,6 @@
 //test/qemu:pjdfstest_rest_native_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pjdfstest_rest_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:pjdfstest_rest_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:pmu_test | kvm | opens perf_event_open's instructions counter: the PMU the KVM guest has (guest/pmu.sh)
 //test/qemu:power_test_btrfs | io_counters | guest/power.sh:123 compares the disk's sectors-read counter for a verdict
 //test/qemu:power_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:power_test_ext4 | io_counters | guest/power.sh:123 compares the disk's sectors-read counter for a verdict

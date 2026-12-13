@@ -11,7 +11,6 @@
 .github/ci/filter_lcov.sh
 .github/ci/noisy.sh
 .github/ci/osv.sh
-.github/ci/pmu.sh
 .github/ci/prepare.sh
 .github/ci/profile.sh
 .github/ci/shard.sh
@@ -39,7 +38,6 @@ tools/history_gate_test.sh
 tools/install_hooks.sh
 tools/kernel_bugs/btrfs_failed_inode_read/reproduce.sh
 tools/kernel_bugs/ext4_casefold_tune/reproduce.sh
-tools/pmu_report_test.sh
 tools/reproducible_build.sh
 tools/shard_test.sh
 tools/smoke_readonly.sh
