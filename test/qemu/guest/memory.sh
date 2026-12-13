@@ -43,13 +43,7 @@ MNT=/mnt
 DB=/cache/dcfs.db
 LOG=/tmp/dcfs.log
 
-# Under TCG a find over 50000 entries does not fit the test's timeout; 20000
-# still gives two top-level directories (one per half).
-if [ "${DCFS_ACCEL:-kvm}" = tcg ]; then
-	ENTRIES=${ENTRIES:-20000}
-else
-	ENTRIES=${ENTRIES:-50000}
-fi
+ENTRIES=${ENTRIES:-50000}
 
 # Sanitized dcfs: ASan's runtime is in the binary (libasan as a needed shared
 # library for gcc, the runtime's strings when linked statically).

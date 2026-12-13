@@ -2871,10 +2871,6 @@ qemu_test_matrix(
     name = "memory_test",
     disks = [("vdb", "ext4", "2G")],
     guest_script = "guest/memory.sh",
-    # no-remote-exec: memory.sh shrinks ENTRIES from 50000 to 20000 under
-    # TCG, so a run there checks less; under TCG the xfs and btrfs cells also
-    # reached their time limit in one of two runs (2026-12-10).
-    tags = ["no-remote-exec"],
     # What ships is what is measured (step 26.2): the checking build's full
     # check at startup fills SQLite's page cache before the first find, and
     # its per-request sets add to the heap, which the RSS ratios would count
