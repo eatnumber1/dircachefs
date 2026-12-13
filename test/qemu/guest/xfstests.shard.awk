@@ -22,16 +22,32 @@
 # "not run" for a reason one of good's expressions matches
 # (xfstests.<fstype>.notrun, xfstests.skipped_reasons) is left out; with
 # -v only=1 those tests are the only ones kept. Sharding is by name either
-# way, so the two kinds of guest move no test between shards.
+# way, so the two kinds of guest move no test between shards. A reason listed
+# for each environment, `qemu: R1 || uml: R2`, is judged by the guest's own:
+# the machine's /proc/cpuinfo (-v cpuinfo=FILE names another) says User Mode
+# Linux or not, as the gate of xfstests_lib.sh reads it.
 BEGIN {
 	for (i = 32; i < 127; i++) ord[sprintf("%c", i)] = i
 	if (by != "slow" && good != "" && notrun != "") {
+		env = "qemu: "
+		if (cpuinfo == "") cpuinfo = "/proc/cpuinfo"
+		while ((getline line < cpuinfo) > 0)
+			if (line ~ /User Mode Linux/) env = "uml: "
+		close(cpuinfo)
 		while ((getline line < good) > 0)
 			if (line !~ /^[ \t]*(#|$)/) pattern[++patterns] = line
 		while ((getline line < notrun) > 0) {
 			if (line ~ /^[ \t]*(#|$)/) continue
 			reason = line
 			sub(/^[^ ]+ /, "", reason)
+			if (reason ~ /^(qemu|uml): /) {
+				reason = " || " reason " || "
+				j = index(reason, " || " env)
+				if (j) {
+					reason = substr(reason, j + 4 + length(env))
+					sub(/ \|\| .*/, "", reason)
+				} else reason = ""
+			}
 			for (i = 1; i <= patterns; i++)
 				if (reason ~ pattern[i]) {
 					sub(/ .*/, "", line)
