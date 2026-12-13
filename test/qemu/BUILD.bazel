@@ -1272,10 +1272,8 @@ sh_test(
         "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
-    # no-remote-exec: its assertions are about the budget gate, which
-    # run-qemu.sh applies only under KVM (budget_unheld_reason returns
-    # "TCG"), so on an executor without /dev/kvm "a run with a budget and no
-    # COST line passed".
+    # no-remote-exec: its pinning case pins to cores 0 and 2 of a made-up
+    # topology, which an executor may not have (it failed there, 2026-12-12).
     tags = ["no-remote-exec"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
@@ -1333,10 +1331,6 @@ qemu_test(
 # Step 11.1: I/O errors on the backing disk, through dm-flakey (guest/fault_lib.sh).
 qemu_test_matrix(
     name = "fault_backing_test",
-    # no-remote-exec (ext4): run-qemu.sh holds its I/O budgets only under
-    # KVM (budget_unheld_reason returns "TCG"), so on an executor an I/O-count
-    # regression would pass.
-    tags_by_fstype = {"ext4": ["no-remote-exec"]},
     disks = [
         ("vdb", "ext4", "320M"),
         ("vdc", "ext4", "64M"),
@@ -1360,10 +1354,6 @@ qemu_test_matrix(
 # Step 11.1: I/O errors on the cache database's disk.
 qemu_test_matrix(
     name = "fault_cache_test",
-    # no-remote-exec (ext4): run-qemu.sh holds its I/O budgets only under
-    # KVM (budget_unheld_reason returns "TCG"), so on an executor an I/O-count
-    # regression would pass.
-    tags_by_fstype = {"ext4": ["no-remote-exec"]},
     disks = [
         ("vdb", "ext4", "320M"),
         ("vdc", "ext4", "64M"),
@@ -1498,9 +1488,8 @@ qemu_test(
 # (docs/plan/notes/f304-sizing-2026-10-31.md).
 qemu_test(
     name = "fault_ace_a_test",
-    # no-remote-exec: run-qemu.sh holds its I/O budgets only under KVM
-    # (budget_unheld_reason returns "TCG"), so on an executor an I/O-count
-    # regression would pass.
+    # no-remote-exec: its disk counts move with the timing of the periodic
+    # sync, and emulated runs went up to 2.6% past the budgets (2026-12-12).
     tags = ["no-remote-exec"],
     cmdline = "dcfs_ace_kinds=one,pair,persist,split,fixtures",
     checked_dcfs = True,
@@ -1519,9 +1508,8 @@ qemu_test(
 
 qemu_test(
     name = "fault_ace_b_test",
-    # no-remote-exec: run-qemu.sh holds its I/O budgets only under KVM
-    # (budget_unheld_reason returns "TCG"), so on an executor an I/O-count
-    # regression would pass.
+    # no-remote-exec: its disk counts move with the timing of the periodic
+    # sync, and emulated runs went up to 2.6% past the budgets (2026-12-12).
     tags = ["no-remote-exec"],
     cmdline = "dcfs_ace_kinds=direct,dsplit",
     checked_dcfs = True,
@@ -1582,9 +1570,8 @@ qemu_test_matrix(
 # dcfs_ace_sequences (op:event:event:event, comma-separated).
 qemu_test_matrix(
     name = "fault_ace_mixed_test",
-    # no-remote-exec (ext4): run-qemu.sh holds its I/O budgets only under
-    # KVM (budget_unheld_reason returns "TCG"), so on an executor an I/O-count
-    # regression would pass.
+    # no-remote-exec: its disk counts move with the timing of the periodic
+    # sync, and emulated runs went up to 2.6% past the budgets (2026-12-12).
     tags_by_fstype = {"ext4": ["no-remote-exec"]},
     read_attribution = True,
     checked_dcfs = True,
@@ -2225,10 +2212,6 @@ qemu_test_matrix(
 
 qemu_test_matrix(
     name = "create_test",
-    # no-remote-exec (ext4): run-qemu.sh holds its I/O budgets only under
-    # KVM (budget_unheld_reason returns "TCG"), so on an executor an I/O-count
-    # regression would pass.
-    tags_by_fstype = {"ext4": ["no-remote-exec"]},
     disks = [
         ("vdb", "ext4", "320M"),
         ("vdc", "ext4", "64M"),
@@ -2251,10 +2234,6 @@ qemu_test_matrix(
 
 qemu_test_matrix(
     name = "write_test",
-    # no-remote-exec (ext4): run-qemu.sh holds its I/O budgets only under
-    # KVM (budget_unheld_reason returns "TCG"), so on an executor an I/O-count
-    # regression would pass.
-    tags_by_fstype = {"ext4": ["no-remote-exec"]},
     disks = [
         ("vdb", "ext4", "320M"),
         ("vdc", "ext4", "64M"),
@@ -2305,9 +2284,8 @@ qemu_test(
     name = "readdir_boundary_test",
     disks = [("vdb", "ext4", "128M")],
     guest_script = "guest/readdir_boundary.sh",
-    # no-remote-exec: run-qemu.sh holds its I/O budgets only under KVM
-    # (budget_unheld_reason returns "TCG"), and its verdict is a ratio of the
-    # daemon's CPU ticks, which an emulator does not keep stable.
+    # no-remote-exec: its verdict is a ratio of the daemon's CPU ticks, which
+    # an emulator does not keep stable.
     tags = ["no-remote-exec"],
     # What ships is what is timed (step 26.2): its warm-listing check (under
     # 2.5 s for 6000 cached entries) measured 214 and 297 cs in the checking
@@ -3568,10 +3546,6 @@ qemu_test(
 # guest/request_budgets.txt.
 qemu_test(
     name = "request_counts_test",
-    # no-remote-exec: run-qemu.sh holds its I/O budgets only under KVM
-    # (budget_unheld_reason returns "TCG"), so on an executor an I/O-count
-    # regression would pass.
-    tags = ["no-remote-exec"],
     disks = [("vdb", "ext4", "64M")],
     guest_script = "guest/request_counts.sh",
     size = "small",
@@ -4376,9 +4350,6 @@ qemu_cc_test(
 [
     qemu_cc_test(
         name = "fault_lookup_test_" + fstype,
-        # no-remote-exec (ext4): run-qemu.sh holds its I/O budgets only under
-        # KVM (budget_unheld_reason returns "TCG").
-        tags = ["no-remote-exec"] if fstype == "ext4" else [],
         size = "small",
         srcs = ["guest/fault_lookup_test.cc"],
         dcfs = True,

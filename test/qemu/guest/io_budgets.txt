@@ -45,8 +45,12 @@
 # are the counts of the pinned Alpine linux-virt, 6.18 of branch v3.24, on ext4,
 # with the quiet kernel (guest/init). A bump of the kernel may re-baseline them
 # in its own commit, with before and after; nothing else may: a count that rises
-# for any other reason is a finding. Not held for a sanitizer, coverage, TCG or
-# noisy-kernel run (strace_lib.sh, budget_unheld_reason).
+# for any other reason is a finding. Held on KVM and under emulation alike
+# (2026-12-12: emulated runs give the same counts, to within a line's spread,
+# for every test here but the three fault_ace tests, whose disk counts move
+# with the periodic sync's timing and which stay on KVM). Not held for a
+# sanitizer, coverage or noisy-kernel run (strace_lib.sh,
+# budget_unheld_reason).
 #
 # Each budget is the highest count seen plus the spread seen, over the runs
 # measured for it: a count that never varied is exact, one that moves (the

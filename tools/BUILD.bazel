@@ -1803,10 +1803,8 @@ genquery(
     scope = TEST_ROOTS + ["//test/qemu:manual_smp_tests"],
 )
 
-# Run-qemu.sh holds a test to its I/O budgets (test/qemu/guest/io_budgets.txt)
-# only under KVM, so a budgeted test on an executor's TCG would pass with its
-# I/O regression unchecked: every budgeted test carries no-remote-exec. The
-# same goes for a test that declares the smp need.
+# A test that declares the smp need carries no-remote-exec: race tests
+# require KVM.
 cc_test(
     name = "no_remote_exec_budgets_test",
     size = "small",
@@ -1815,10 +1813,8 @@ cc_test(
     data = [
         ":needs_smp_tests",
         ":no_remote_exec_tests",
-        "//test/qemu:guest/io_budgets.txt",
     ],
     env = {
-        "IO_BUDGETS": "$(rootpath //test/qemu:guest/io_budgets.txt)",
         "NEEDS_SMP_TESTS": "$(rootpath :needs_smp_tests)",
         "TAGGED_TESTS": "$(rootpath :no_remote_exec_tests)",
     },

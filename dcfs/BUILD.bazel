@@ -2330,10 +2330,6 @@ cc_library(
 qemu_cc_test(
     name = "backing_test",
     cost_attribution = True,
-    # no-remote-exec: run-qemu.sh holds its I/O budgets only under KVM
-    # (budget_unheld_reason returns "TCG"), so on an executor an I/O-count
-    # regression would pass.
-    tags = ["no-remote-exec"],
     size = "small",
     srcs = ["backing_test.cc"],
     linkopts = ["-Wl,--wrap=fstatfs64"],  # NameLimitTest's fake f_namelen

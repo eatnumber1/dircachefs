@@ -57,9 +57,9 @@
 #       are context on every run, never a verdict
 #       (docs/rules/style/load-agnostic-tests.md and
 #       docs/rules/style/deciding-measures.md). I/O budgets are held by
-#       strace_budget_compare only in a plain build on KVM with the quiet
-#       kernel; sanitizer, coverage, TCG and noisy-kernel runs report why they
-#       are not held. The load-starved mark is diagnostic only; it changes
+#       strace_budget_compare only in a plain build with the quiet kernel,
+#       on KVM or emulated; sanitizer, coverage and noisy-kernel runs say why
+#       they are not held. The load-starved mark is diagnostic only; it changes
 #       neither CPU reporting nor I/O enforcement.
 #       A target with no line in a file is reported, not held; a budgeted one
 #       whose guest printed no COST line fails, and so does one with a budget

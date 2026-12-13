@@ -1,18 +1,15 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Every test with a line in test/qemu/guest/io_budgets.txt carries the tag
-// no-remote-exec. run-qemu.sh holds a run to its I/O budgets only under KVM
-// (guest/strace_lib.sh's budget_unheld_reason returns "TCG" otherwise), and
-// a BuildBuddy executor has no /dev/kvm: such a test run there would pass
-// with an I/O-count regression unchecked. So does every test that declares
-// needs = ["smp"] (the macros tag it needs-smp): race tests require KVM.
+// Every test that declares needs = ["smp"] (the macros tag it needs-smp)
+// carries the tag no-remote-exec: race tests require KVM, and a BuildBuddy
+// executor has no /dev/kvm. (A test with I/O budgets needed the tag too while
+// run-qemu.sh held budgets only under KVM; since 2026-12-12 it holds them
+// under emulation as well.)
 #include <cstdlib>
 #include <fstream>
 #include <set>
 #include <string>
 #include <vector>
 
-#include "absl/strings/match.h"
-#include "absl/strings/str_split.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -29,28 +26,6 @@ std::vector<std::string> ReadLines(const char *variable) {
     lines.push_back(line);
   }
   return lines;
-}
-
-TEST(NoRemoteExecBudgetsTest, EveryBudgetedTestIsTagged) {
-  std::set<std::string> tagged;
-  for (const std::string &line : ReadLines("TAGGED_TESTS")) {
-    tagged.insert(line);
-  }
-  std::set<std::string> budgeted;
-  for (const std::string &line : ReadLines("IO_BUDGETS")) {
-    if (absl::StartsWith(line, "//")) {
-      budgeted.insert(std::string(*absl::StrSplit(line, ' ').begin()));
-    }
-  }
-  ASSERT_FALSE(budgeted.empty());
-  std::vector<std::string> untagged;
-  for (const std::string &label : budgeted) {
-    if (!tagged.contains(label)) {
-      untagged.push_back(label);
-    }
-  }
-  EXPECT_THAT(untagged, ::testing::IsEmpty())
-      << "tests with I/O budgets that lack the tag no-remote-exec";
 }
 
 TEST(NoRemoteExecBudgetsTest, EverySmpTestIsTagged) {

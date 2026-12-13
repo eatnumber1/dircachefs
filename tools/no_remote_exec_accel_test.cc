@@ -170,7 +170,7 @@ TEST_F(FixtureTest, TaggedScriptReadingForceTcgPasses) {
 TEST_F(FixtureTest, HelperThatDefinesTheSwitchIsNotARead) {
   EXPECT_THAT(Check({{"a.sh", ". \"$(dirname \"$0\")/strace_lib.sh\"\n"},
                      {"test/qemu/guest/strace_lib.sh",
-                      "budget_unheld_reason() { echo TCG; }\n"}},
+                      "accel() { echo \"$DCFS_ACCEL\"; }\n"}},
                     ShCase()),
               IsEmpty());
 }
@@ -332,7 +332,6 @@ TEST_F(FixtureTest, EachSwitchIsFound) {
       {"sh", "[ -n \"$DCFS_FORCE_TCG\" ]"},
       {"sh", "echo \"$DCFS_ACCEL\""},
       {"sh", "grep dcfs_accel=tcg /proc/cmdline"},
-      {"sh", "budget_unheld_reason \"$x\""},
       {"sh", "[ -w /dev/kvm ]"},
       {"sh", "echo using tcg"},
       {"cc", "auto s = HypervisorSignature();"},

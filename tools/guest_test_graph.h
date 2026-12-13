@@ -25,8 +25,8 @@ constexpr std::string_view kTracedBaseInitramfs =
 // Every way a guest script or program learns which accelerator it runs under
 // (what run-qemu.sh decides in its "using tcg" branch and hands on): the
 // host's variable that forces TCG, the guest's copy of the choice (guest/init
-// exports DCFS_ACCEL from dcfs_accel= on the kernel command line, which
-// strace_lib.sh's budget_unheld_reason reads too), and what the guest sees of
+// exports DCFS_ACCEL from dcfs_accel= on the kernel command line), and what
+// the guest sees of
 // the hypervisor. A line reads a switch when it holds all the words of one.
 struct Switch {
   std::string_view name;

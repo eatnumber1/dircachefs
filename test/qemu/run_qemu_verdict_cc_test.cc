@@ -477,7 +477,8 @@ TEST_F(RunQemuVerdictTest, AHeldBudgetedCountThatWasNotMeasuredFails) {
       << unmeasured.output;
 }
 
-// The same run when its budgets are not held (forced TCG: budget_unheld_reason)
+// The same run when its budgets are not held (a noisy-kernel run:
+// budget_unheld_reason)
 // is not compared with them, but a budgeted target whose reads were not
 // measured still fails: the counters measured nothing (run-qemu.sh's no-I/O
 // check), with a text that is true for ? as it is for 0.
@@ -487,7 +488,7 @@ TEST_F(RunQemuVerdictTest, AnUnheldBudgetedCountThatWasNotMeasuredFails) {
   setenv("DCFS_KVM_DEVICE", (work_ / "kvm").c_str(), 1);
   setenv("DCFS_FORCE_TCG", "1", 1);
   std::optional<std::string> target = SetEnv("TEST_TARGET", "//t:io");
-  unsetenv("DCFS_NOISY");
+  std::optional<std::string> noisy = SetEnv("DCFS_NOISY", "1");
   const std::string strace_lib =
       (fs::path(getenv("TEST_SRCDIR")) / "guest/strace_lib.sh").string();
   auto run_with_reads = [&](std::string_view reads) {
@@ -507,7 +508,7 @@ TEST_F(RunQemuVerdictTest, AnUnheldBudgetedCountThatWasNotMeasuredFails) {
   const Outcome measured = run_with_reads("3");
   EXPECT_EQ(measured.exit_code, 0) << measured.output;
   EXPECT_THAT(measured.output,
-              testing::HasSubstr("not held to the budgets: TCG"))
+              testing::HasSubstr("not held to the budgets: noisy kernel"))
       << measured.output;
   for (std::string_view reads : {"0", "?"}) {
     const Outcome outcome = run_with_reads(reads);
@@ -520,6 +521,7 @@ TEST_F(RunQemuVerdictTest, AnUnheldBudgetedCountThatWasNotMeasuredFails) {
         << reads << outcome.output;
   }
   RestoreEnv("TEST_TARGET", target);
+  RestoreEnv("DCFS_NOISY", noisy);
 }
 
 // A coverage run whose every profile was written passes (the fakes above are

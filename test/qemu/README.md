@@ -726,10 +726,6 @@ tag and a comment naming why:
   when an untagged test's own script or source reads the accelerator:
   `DCFS_FORCE_TCG`, `DCFS_ACCEL`, `dcfs_accel`, `/dev/kvm`, the CPUID
   hypervisor signature; it does not see a probe such as `pmu_test`'s);
-- `run-qemu.sh` holds its I/O budgets only under KVM
-  (`budget_unheld_reason` returns "TCG"): every test with a line in
-  `guest/io_budgets.txt` (`//tools:no_remote_exec_budgets_test` fails when
-  one lacks the tag);
 - it needs two vCPUs running at the same time: race tests require KVM
   (QEMU's TCG runs vCPUs as threads too, but the interleavings a race test
   looks for are the hardware's). It declares `needs = ["smp"]` (`qemu_test`,

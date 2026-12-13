@@ -29,7 +29,6 @@ const std::vector<Switch> &Switches() {
       {"DCFS_FORCE_TCG", {"DCFS_FORCE_TCG"}},
       {"DCFS_ACCEL", {"DCFS_ACCEL"}},
       {"dcfs_accel= on the kernel command line", {"dcfs_accel"}},
-      {"the budget exemption for TCG", {"budget_unheld_reason"}},
       {"/dev/kvm", {"/dev/kvm"}},
       {"run-qemu.sh's \"using tcg\" line", {"using tcg"}},
       {"the CPUID hypervisor signature", {"HypervisorSignature"}},

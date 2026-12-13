@@ -34,8 +34,8 @@
 # The needs:
 #   smp               two or more CPUs with real parallelism (hand-listed).
 #   kvm               reads the accelerator or the PMU.
-#   held_budgets      has I/O budget lines, which run-qemu.sh holds only on
-#                     plain KVM.
+#   held_budgets      has I/O budget lines, which run-qemu.sh holds in a
+#                     plain build on QEMU, with KVM or emulated.
 #   kprobes           BPF kprobes (the flight probe, the cost attribution).
 #   virtio_devices    a QEMU-specific device beyond the virtio-blk disks every
 #                     guest test has (the virtio-serial flight channel).
@@ -70,7 +70,7 @@
 #   io_counters       the test reads the disk's sectors-read counter or the
 #                     cost cgroup's io.stat for a verdict. held_budgets is
 #                     different: a budget line holds the COST line of the
-#                     run, on plain KVM, whatever the script reads.
+#                     run, in a plain build, whatever the script reads.
 #   second_cpu        a second CPU must exist, though nothing needs it to run in
 #                     parallel (so it is not smp, and no local execution
 #                     follows): the xfstests guest that runs generic/650,

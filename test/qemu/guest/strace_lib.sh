@@ -355,13 +355,14 @@ strace_budget_compare() {
 
 # budget_unheld_reason CMDLINE: why a run with this kernel command line is not
 # held to the I/O budgets nor asked for a COST line (empty if it is). The
-# budgets are for the plain build on KVM and the quiet kernel; the others count
-# differently (the noisy run's spontaneous writeback changes the I/O counts;
-# TCG, a sanitizer or the coverage counters change the timing). run-qemu.sh
-# passes the line it boots with, a guest script its /proc/cmdline.
+# budgets are for the plain build and the quiet kernel, on KVM or emulated;
+# the others count differently (the noisy run's spontaneous writeback changes
+# the I/O counts; a sanitizer or the coverage counters change the timing).
+# Emulation does not: nine budgeted tests, three emulated runs each on
+# 2026-12-12, stayed within every line, most to the count. run-qemu.sh passes
+# the line it boots with, a guest script its /proc/cmdline.
 budget_unheld_reason() {
   case " $1 " in
-  *" dcfs_accel=tcg "*) echo "TCG" ;;
   *" dcfs_noisy=1 "*) echo "noisy kernel" ;;
   *" dcfs_sanitizer=asan "*) echo "asan build" ;;
   *" dcfs_sanitizer=ubsan "*) echo "ubsan build" ;;

@@ -160,16 +160,17 @@ strace_budget_compare "${WORK}/tbudgets" "${WORK}/tcounts" cpu cost.txt 0 >/dev/
 echo "PASS: a tolerance allows that percentage above the budget and no more"
 
 
-# The I/O budgets are for one kind of run (the plain build on KVM, quiet kernel):
-# every other kind of boot line gives its reason, and that run is not held.
-[[ -z "$(budget_unheld_reason "console=ttyS0 dcfs_accel=kvm dcfs_test=write.sh")" ]] ||
-  fail "a plain KVM run has a reason not to be held to the budgets"
-for flagged in "dcfs_accel=tcg:TCG" "dcfs_accel=kvm dcfs_noisy=1:noisy kernel" "dcfs_accel=kvm dcfs_sanitizer=asan:asan build" \
+# The I/O budgets are for one kind of run (the plain build, quiet kernel, on KVM
+# or emulated): every other kind of boot line gives its reason, and that run
+# is not held.
+[[ -z "$(budget_unheld_reason "console=ttyS0 dcfs_accel=kvm dcfs_test=write.sh")$(budget_unheld_reason "console=ttyS0 dcfs_accel=tcg dcfs_test=write.sh")" ]] ||
+  fail "a plain run has a reason not to be held to the budgets"
+for flagged in "dcfs_accel=tcg dcfs_noisy=1:noisy kernel" "dcfs_accel=kvm dcfs_noisy=1:noisy kernel" "dcfs_accel=kvm dcfs_sanitizer=asan:asan build" \
   "dcfs_accel=kvm dcfs_sanitizer=ubsan:ubsan build" "dcfs_accel=kvm dcfs_cov=/dev/vdb:coverage build"; do
   got=$(budget_unheld_reason "console=ttyS0 ${flagged%%:*} dcfs_test=write.sh")
   [[ "${got}" == "${flagged#*:}" ]] || fail "reason for '${flagged%%:*}': '${got}', want '${flagged#*:}'"
 done
-echo "PASS: a run is held to the I/O budgets only if it is a plain KVM run on the quiet kernel"
+echo "PASS: a run is held to the I/O budgets only if it is a plain run on the quiet kernel"
 
 # (guest/lib.sh's fail, sourced above, replaced this file's own.)
 die() {
