@@ -271,22 +271,49 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
-# Row F1513: an attribute change of E, interrupted (as interrupt_liveness).
+# Row F1513: a rename of E within its parent, interrupted (as
+# interrupt_liveness).
 tlc_test(
-    name = "interrupt_eattr_test",
+    name = "interrupt_erename_test",
     resources = "small",
     size = "small",
-    config = "MC_interrupt_eattr.cfg",
+    timeout = "short",
+    config = "MC_interrupt_erename.cfg",
     spec = "MC.tla",
     srcs = DCFS_MODULES,
 )
 
-# Row F1513: a rename across D and E overlapping an attribute change of E.
+# Row F1513: a phase 3 that fails whole for a create, a linkcreate, an
+# unlink and an attribute change of D; and the passing control of the known
+# bugs phase3_attrs_unowned and phase3_attrs_seq_only (their configuration).
 tlc_test(
-    name = "rename2_eattr_test",
+    name = "phase3_fail_test",
     resources = "default",
     size = "medium",
-    config = "MC_rename2_eattr.cfg",
+    timeout = "moderate",
+    config = "MC_phase3_fail.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+tlc_test(
+    name = "phase3_control_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_phase3_control.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+# Row F1513: a rename across D and E overlapping a rename of E within its
+# parent.
+tlc_test(
+    name = "rename2_erename_test",
+    resources = "default",
+    size = "medium",
+    timeout = "moderate",
+    config = "MC_rename2_erename.cfg",
     spec = "MC.tla",
     srcs = DCFS_MODULES,
 )
@@ -420,7 +447,7 @@ INTERRUPT_REACH = {
     "W_sys": "MC_interrupt_files.cfg",
     "FG_stat": "MC_interrupt_files.cfg",
     "FG_rstat": "MC_interrupt_files.cfg",
-    "EA_sys": "MC_interrupt_eattr.cfg",
+    "EA_sys": "MC_interrupt_erename.cfg",
 }
 
 [
@@ -774,7 +801,8 @@ KNOWN_BUGS = {
     # before), a second commit.
     "phase3_attrs_unowned": "Invariant CacheNeverWrong is violated",
     "phase3_refresh_after_end": "Action property Phase3OneCommit is violated",
-    # ... E's attributes without Owns(E) (a rename against a chmod of E),
+    # ... E's attributes without Owns(E) (a rename against a rename of E in
+    # its parent),
     # and F's without Owns(F) (two setattrs of F).
     "phase3_e_attrs_unowned": "Invariant CacheNeverWrong is violated",
     "phase3_f_attrs_unowned": "Invariant CacheNeverWrong is violated",
@@ -2940,6 +2968,10 @@ COVERAGE_TIERS = {
     # Row F1513: F's setattrs, whose phase 3 (FileSetPhase3Stat, FileSetEnd)
     # no other report reaches; 466,188 distinct states, 30 s (2026-12-13).
     "atime_concurrent": ("medium", "long"),
+    # Row F1513: the phase-3 failures of a create, an unlink and an
+    # attribute change (CreatePhase3Failed, UnlinkPhase3Failed,
+    # AttrChangePhase3Failed), which no other report reaches.
+    "phase3_fail": ("medium", "long"),
 }
 
 [
@@ -2964,6 +2996,7 @@ COVERAGE_TIERS = {
         "rename2_small_nolock",
         "rename2_small",
         "atime_concurrent",
+        "phase3_fail",
     ]
 ]
 

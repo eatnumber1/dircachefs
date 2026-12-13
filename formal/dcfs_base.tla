@@ -99,10 +99,17 @@ SyncKinds == {"sync", "fsync", "fsyncdir"} \cup ClientSyncKinds
 \* raises the floor under every snapshot of D and F. Not in AllKinds: the
 \* configurations without them keep their state spaces.
 UnlockedDKinds == {"drename", "prune"}
-\* An attribute change of E (row F1513): a chmod, setxattr or flag set of
-\* E, which neither D's lock nor E's directory lock excludes from a rename
-\* across D and E. Not in AllKinds: it reaches nothing without ENames.
-EKinds == {"eattrchange"}
+\* "erename" (row F1513): a rename of E within its own parent, which
+\* changes E's attributes (its ctime) and nothing of D's or E's names: to
+\* E what "drename" is to D. It is the attribute change of E that no lock
+\* excludes from a rename across D and E: that rename holds both parents'
+\* locks (fs/namei.c:lock_rename), which a chmod, setxattr or flag set of E
+\* takes too (fs/open.c:chmod_common, fs/xattr.c:vfs_setxattr,
+\* fs/file_attr.c:vfs_fileattr_set), while a rename of E within its parent
+\* does not lock E itself (fs/namei.c:vfs_rename's lock_old_subdir, false
+\* when the parent does not change; Linux v7.3-rc7). Not in AllKinds: it
+\* reaches nothing without ENames.
+EKinds == {"erename"}
 Regimes == {"seq", "metaprefix", "ext4", "xfs", "btrfs"}
 
 ASSUME /\ LongNames \subseteq Names

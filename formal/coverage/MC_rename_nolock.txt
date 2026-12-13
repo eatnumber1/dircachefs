@@ -30,8 +30,9 @@
 #    mutation, or no unlocked kind; MC_nolock_small.txt pins them).
 #  - *Phase3Failed: Phase3CanFail is off here, or the kind is not in the
 #    requests (the rename and born-dirty configurations take it).
-#  - EAttrChange*, RenameDirStatE: no attribute change of E, or no E
-#    (MC_rename2_eattr.cfg and the two-directory configurations take
+#  - EAttrChange*, RenameDirStatE: no "erename" (a rename of E in its
+#    parent), or no E
+#    (MC_rename2_erename.cfg and the two-directory configurations take
 #    them).
 #  - KernelWriteback: no written data of F here (the sync
 #    configurations take it).

@@ -8,7 +8,7 @@
 (* interrupt_reach_<pc>_test checks it on a configuration whose requests   *)
 (* reach that pc (D's on MC_interrupt_liveness.cfg, F's on                 *)
 (* MC_interrupt_files.cfg and MC_interrupt_borndirty.cfg, E's on          *)
-(* MC_interrupt_eattr.cfg) and expects its                                 *)
+(* MC_interrupt_erename.cfg) and expects its                                 *)
 (* violation.                                                              *)
 (***************************************************************************)
 EXTENDS MC

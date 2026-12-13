@@ -491,15 +491,15 @@ REStatInPhase3(p) ==
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
 
-(* An attribute change of E (EKinds; row F1513): DirCacheFS::Setattr,      *)
-(* Setxattr, Removexattr or a flag-setting Ioctl of E, under no lock that  *)
-(* excludes a rename across D and E. Phase 1 (cache::BeginAttrChange of    *)
-(* E) marks E's attributes unknown and E dirty, kSync unless E is durably  *)
-(* dirty, and puts the mutation in flight on E alone (`emseq`); the        *)
-(* syscall changes E's attributes; E's statx; phase 3 records them if the  *)
-(* mutation still Owns E (EAttrsOwned), Ends and replies. It is what lets  *)
-(* E's guard in a rename's phase 3 matter: known_bugs/                     *)
-(* phase3_e_attrs_unowned.                                                 *)
+(* "erename" (EKinds; row F1513): a rename of E within its own parent, an  *)
+(* attribute change of E (its ctime) under no lock that excludes a rename  *)
+(* across D and E (dcfs_base.tla's EKinds says why). As drename for D:     *)
+(* phase 1 (cache::BeginRename of E's parent: E's attributes unknown, E    *)
+(* dirty, kSync unless E is durably dirty) puts the mutation in flight on  *)
+(* E alone (`emseq`); the syscall changes E's attributes; E's statx; phase *)
+(* 3 records them if the mutation still Owns E (EAttrsOwned), Ends and     *)
+(* replies. It is what lets E's guard in a rename's phase 3 matter:        *)
+(* known_bugs/phase3_e_attrs_unowned.                                      *)
 EA1From(p, r) ==
     LET sync == ~ge.durable /\ ~BugPhase1NotDurable
     IN /\ Commit([dbCur EXCEPT !.eattrValid = FALSE, !.eattr = 0,

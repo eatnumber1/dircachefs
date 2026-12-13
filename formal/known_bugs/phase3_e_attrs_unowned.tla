@@ -7,10 +7,10 @@
 (* EAttrsOwned) with EAttrsUnowned from the configuration.                 *)
 (*                                                                         *)
 (* Expected: CacheNeverWrong is violated: a rename of a in D to c in E     *)
-(* takes E's statx in its phase 3; an attribute change of E (a chmod of    *)
-(* E, under no lock that excludes the rename) runs its phase 1 and its     *)
-(* syscall; the rename then records the attributes it read, which are no   *)
-(* longer E's.                                                              *)
+(* takes E's statx in its phase 3; a rename of E within its parent (under  *)
+(* no lock that excludes the first) runs its phase 1 and its syscall,      *)
+(* which changes E's ctime; the first rename then records the attributes   *)
+(* it read, which are no longer E's.                                       *)
 (***************************************************************************)
 EXTENDS MC
 =============================================================================

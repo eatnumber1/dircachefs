@@ -398,7 +398,14 @@ ReplyWitnessed(r, v) ==
               \* Interrupted before its syscall (step 22.5).
               \/ v.e = "EINTR" /\ r.eff = None
       [] v.e \in {"EAGAIN", "EINTR"} -> r.eff # "ok" /\ v.a = {}
-      [] r.eff # None -> v.e = r.eff /\ v.a = {}
+      [] r.eff # None ->
+           /\ v.a = {}
+           /\ \/ v.e = r.eff
+              \* A create of D's whose phase 3 failed replies EEXIST, as the
+              \* fcreate above (CreatedButNotCompleted; row F1513's
+              \* CRecFailed): the backing answers it, the name existing.
+              \/ r.kind \in {"create", "linkcreate"} /\ r.eff = "ok"
+                 /\ v.e = "EEXIST" /\ bCur.names[r.n] # NoObj
       \* A sync point whose backing step failed replies EIO (step 25.28f).
       [] r.kind \in SyncKinds ->
            v.e = (IF r.fail = {} THEN "ok" ELSE "EIO") /\ v.a = {}
@@ -691,7 +698,7 @@ RecoveryTerminates == (mode # "up") ~> (mode = "up")
 Run(kind) ==
     CASE kind = "create" -> 2
       [] kind \in {"linkcreate", "unlink", "rename", "attrchange", "drename",
-                   "eattrchange", "fset", "frelease", "readdirplus"} -> 1
+                   "erename", "fset", "frelease", "readdirplus"} -> 1
       \* The create of F: its probe and D's statx in phase 3 (row F1513),
       \* as a create of D's (its probe, then D's statx).
       [] kind = "fcreate" -> 2

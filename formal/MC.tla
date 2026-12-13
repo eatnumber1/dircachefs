@@ -69,10 +69,11 @@ RenameSyncOnly == {"rename", "sync"}
 \* after a rename's refresh), deeper than the lookups and listings of
 \* MC_rename2_nolock.cfg let TLC reach in the known bugs' timeout.
 RenameOnlyRequests == {"rename"}
-\* MC_rename2_eattr.cfg (row F1513): renames, an attribute change of E
-\* (EKinds) and sync points, so that a rename across D and E and a chmod
-\* of E overlap and E's guard in phase 3 (EAttrsOwned) is exercised.
-RenameEAttrRequests == {"rename", "eattrchange", "sync"}
+\* MC_rename2_erename.cfg (row F1513): renames, a rename of E within its
+\* parent (EKinds) and sync points, so that a rename across D and E and an
+\* attribute change of E overlap and E's guard in phase 3 (EAttrsOwned) is
+\* exercised.
+RenameERenameRequests == {"rename", "erename", "sync"}
 PlainRenameOnly == {"none"}
 
 (***************************************************************************)

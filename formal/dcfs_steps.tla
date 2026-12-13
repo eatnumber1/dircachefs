@@ -90,11 +90,12 @@ Arrive(p) ==
           /\ muts < MaxMutations /\ muts' = muts + 1
           /\ ArriveAllowed("drename", None, None)
           /\ A1From(p, NewReq("drename", None, None, "A1", None, None, FALSE))
-       \* An attribute change of E (EKinds): under no lock of D's.
-       \/ /\ "eattrchange" \in Requests /\ ENames # {}
+       \* A rename of E within its parent (EKinds): under no lock of D's or
+       \* E's.
+       \/ /\ "erename" \in Requests /\ ENames # {}
           /\ muts < MaxMutations /\ muts' = muts + 1
-          /\ ArriveAllowed("eattrchange", None, None)
-          /\ EA1From(p, NewReq("eattrchange", None, None, "EA1", None, None,
+          /\ ArriveAllowed("erename", None, None)
+          /\ EA1From(p, NewReq("erename", None, None, "EA1", None, None,
                                FALSE))
        \/ /\ "sync" \in Requests /\ SyncDriven
           /\ ArriveAllowed("sync", None, None)

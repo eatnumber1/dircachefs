@@ -80,7 +80,7 @@ InterruptFrom(p, r) ==
        IN /\ IF BugInterruptLeaksGuard THEN UnchangedGuards
              ELSE IF mutating THEN EndMutationOf(r, r.kind \in EntriesKinds)
              ELSE IF r.pc = "FS_sys" THEN FEndMutation
-             ELSE IF r.pc = "EA_sys" THEN EEndMutation
+             ELSE IF r.kind \in EKinds THEN EEndMutation
              ELSE UnchangedGuards
           /\ IF undo THEN Commit(UndoRename(r, dbCur), FALSE) ELSE UnchangedDB
     /\ Reply(p, r, Rep("EINTR", {}))

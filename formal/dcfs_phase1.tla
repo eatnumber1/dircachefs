@@ -72,7 +72,8 @@ EndMutation(entries) ==
 \* syscall, or at its interruption point).
 FEndMutation == /\ fm' = [fm EXCEPT !.seq = @ + 1, !.inflight = @ - 1]
                 /\ UNCHANGED <<seq, inflight, eseq, durableD, ge>>
-\* Mutation::End of an attribute change of E (EKinds): in flight on E alone.
+\* Mutation::End of a rename of E within its parent (EKinds): in flight on E
+\* alone.
 EEndMutation == /\ ge' = [ge EXCEPT !.seq = @ + 1, !.inflight = @ - 1]
                 /\ UNCHANGED <<seq, inflight, eseq, durableD, fm>>
 \* Mutation::End of request r's mutation, which may be in flight on E too
