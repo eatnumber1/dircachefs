@@ -163,7 +163,7 @@ sibylfs_select() {
 
 # sibylfs_suite_sane FSTYPE VERDICTS: the sibylfs-suite-sane check. A run in
 # which the checker rejects or cannot judge most traces of the backing file
-# system proves nothing, as in pjdfstest_suite_sane: every dcfs rejection is
+# system proves nothing, as pjdfstest once showed: every dcfs rejection is
 # then a backing rejection too. Fails if no script ran, if any trace got no
 # verdict (a fs_test_posix that died before it wrote a trace leaves an empty
 # file, which the checker cannot parse), or if the model allows fewer than half

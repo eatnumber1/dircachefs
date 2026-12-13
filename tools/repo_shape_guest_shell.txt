@@ -97,7 +97,6 @@ test/qemu/guest_syntax_test.sh
 test/qemu/identity_oracle_test.sh
 test/qemu/kernel_mode_test.sh
 test/qemu/mkinitramfs_test.sh
-test/qemu/pjdfstest_suite_sane_test.sh
 test/qemu/ram_disks_lib_test.sh
 test/qemu/request_lib_test.sh
 test/qemu/require_commands_test.sh

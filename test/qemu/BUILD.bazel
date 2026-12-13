@@ -153,6 +153,7 @@ config_setting(
         ":cost_bpf_vfs_write_return.bin",
     ] if name == "initramfs_read_attribution" else []) +
            GUEST_SHELL_SCRIPTS + glob(["guest/pjdfstest.*_failures"]) +
+           ["guest/pjdfstest.checks"] +
            glob(["guest/sibylfs.*_divergences"]) + [
         "guest/fault_ace_mixed.expected_failures",  # step 26.14e
         "guest/request_budgets.txt",
@@ -2586,6 +2587,19 @@ PJDFSTEST_SHARDS = ["rename", "chown", "rest"]
     other_size = "medium",
 ) for shard in PJDFSTEST_SHARDS]
 
+# What the backing answers with no dcfs (guest/pjdfstest.sh, pjd_native=1):
+# the listed failures and check counts are what the kernel gives. The image
+# holds no dcfs, so these run again when the kernel or the suite changes,
+# not when dcfs does.
+[qemu_test(
+    name = "pjdfstest_%s_native_test_%s" % (shard, fstype),
+    cmdline = "pjd_native=1",
+    disks = [("vdb", fstype, "512M")],
+    guest_script = "guest/pjdfstest_%s.sh" % shard,
+    no_dcfs = True,
+    size = "medium",
+) for shard in PJDFSTEST_SHARDS for fstype in ["ext4", "xfs", "btrfs"]]
+
 [test_suite(
     name = "pjdfstest_test_%s" % fstype,
     tests = [":pjdfstest_%s_test_%s" % (shard, fstype) for shard in PJDFSTEST_SHARDS],
@@ -3348,25 +3362,6 @@ sh_test(
     srcs = ["require_commands_test.sh"],
     args = ["$(location guest/lib.sh)"],
     data = ["guest/lib.sh"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
-
-# Step 26.1: self-check of the pjdfstest-suite-sane gate: the real
-# guest/pjdfstest_lib.sh functions (the ones guest/pjdfstest.sh calls) over
-# sabotaged, empty and garbled results.
-sh_test(
-    name = "pjdfstest_suite_sane_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["pjdfstest_suite_sane_test.sh"],
-    args = [
-        "$(location guest/lib.sh)",
-        "$(location guest/pjdfstest_lib.sh)",
-    ],
-    data = [
-        "guest/lib.sh",
-        "guest/pjdfstest_lib.sh",
-    ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 

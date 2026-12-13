@@ -1,11 +1,11 @@
-# pjdfstest failures observed running directly against the backing btrfs
-# filesystem (no dcfs involved at all) -- see guest/pjdfstest.sh. This is
-# purely a record for docs/conformance.md (upstream btrfs/Linux/pjdfstest
-# quirks, not something dcfs can or should "fix"); guest/pjdfstest.sh does
-# NOT read this file back at runtime -- it recomputes the live backing
-# failure set on every run and uses that (not this snapshot) to decide
-# which dcfs failures are dcfs-specific, so a kernel/filesystem version
-# drift here can never go stale enough to hide a real dcfs regression.
+# pjdfstest failures on the backing btrfs file system with no dcfs: upstream
+# btrfs/Linux/pjdfstest quirks, not something dcfs can or should "fix".
+# guest/pjdfstest.sh reads this list to tell which of dcfs's failures are
+# its own, and //test/qemu:pjdfstest_<shard>_native_test_btrfs (a guest with
+# no dcfs, pjd_native=1) fails unless a run on the backing gives exactly
+# this set: a drift of the kernel or the file system fails that test, so a
+# stale list cannot hide a regression of dcfs. An entry added here is a
+# changed expectation.
 #
 # One "<relative .t path>:<TAP test number within that file>" per line,
 # sorted; blank lines and "#"-comment lines are ignored.

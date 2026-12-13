@@ -8,8 +8,10 @@
 # Linux/glibc) and docs/conformance.md for the full writeup.
 #
 # The suite (baked into the initramfs at /pjdfstest/, see
-# scripts/mkinitramfs.sh) is run twice against two directories on the SAME
-# backing filesystem (/dev/vdb -- step 5.2: ext4, xfs or btrfs, picked by
+# scripts/mkinitramfs.sh) is run against two directories on the SAME
+# backing filesystem, each in a guest of its own (pjd_native=1 picks the
+# second; see where the list is read below) (/dev/vdb -- step 5.2: ext4,
+# xfs or btrfs, picked by
 # qemu_test_matrix; this script detects which via guest/lib.sh's
 # backing_fstype and uses it only to name directories/files and pick the
 # right baseline below, never to change what gets run):
@@ -161,6 +163,29 @@ mkdir -p /etc
 	'nobody:x:65534:65534:nobody:/:/bin/false' >/etc/passwd
 [ -s /etc/group ] || printf '%s\n' 'root:x:0:' 'nobody:x:65534:' >/etc/group
 
+# What the backing answers with no dcfs is listed, per file system, with the
+# number of checks a shard runs: pjdfstest.<fstype>.backing_failures and
+# pjdfstest.checks. A guest booted with pjd_native=1 (the
+# pjdfstest_*_native_test targets, whose image holds no dcfs) runs the suite
+# on the backing alone and passes if the list and the number are what it
+# sees; it runs again only when the kernel or the suite changes. Every other
+# guest runs the suite through dcfs alone and reads the list, so a change to
+# dcfs does not pay for the backing's run.
+failing() { awk -F: '$3 == "notok" { print $1 ":" $2 }' "$1" | sort -u; }
+grep '^[a-z]' "$PJD_ROOT/pjdfstest.$FSTYPE.backing_failures" | sort -u >/tmp/k
+filter_shard /tmp/k >/tmp/fail_backing.txt
+N=$(sed -n "s/^$PJD_SHARD //p" "$PJD_ROOT/pjdfstest.checks")
+if grep -q 'pjd_native=1' /proc/cmdline; then
+	run_suite "/src/$FSTYPE-work" /tmp/r
+	failing /tmp/r >/tmp/live
+	if [ "$(wc -l </tmp/r)" = "$N" ] && cmp -s /tmp/live /tmp/fail_backing.txt; then
+		pass pjdfstest-backing-as-listed
+	else
+		fail pjdfstest-backing-as-listed "$(wc -l </tmp/r) checks, $N listed; failing: $(tr '\n' ' ' </tmp/live)"
+	fi
+	exit "$FAILED"
+fi
+
 mkdir -p /cache /mnt
 if start_daemon "$LOG"; then
 	pass mount
@@ -169,26 +194,12 @@ else
 	exit "$FAILED"
 fi
 
-BACKING_WORK="/src/$FSTYPE-work"
-mkdir -p "$MNT/dcfs-work" "$BACKING_WORK"
-
 echo "pjdfstest.sh: running suite against dcfs ($MNT/dcfs-work)..."
-t0=$(date +%s)
 run_suite "$MNT/dcfs-work" /tmp/dcfs_results.txt
-t1=$(date +%s)
-echo "pjdfstest.sh: dcfs suite took $((t1 - t0))s"
-
-echo "pjdfstest.sh: running suite directly against $FSTYPE ($BACKING_WORK, no dcfs)..."
-t0=$(date +%s)
-run_suite "$BACKING_WORK" /tmp/backing_results.txt
-t1=$(date +%s)
-echo "pjdfstest.sh: $FSTYPE suite took $((t1 - t0))s"
 
 total_dcfs=$(wc -l </tmp/dcfs_results.txt)
-total_backing=$(wc -l </tmp/backing_results.txt)
 
-awk -F: '$3 == "notok" { print $1 ":" $2 }' /tmp/dcfs_results.txt | sort -u >/tmp/fail_dcfs.txt
-awk -F: '$3 == "notok" { print $1 ":" $2 }' /tmp/backing_results.txt | sort -u >/tmp/fail_backing.txt
+failing /tmp/dcfs_results.txt >/tmp/fail_dcfs.txt
 
 # set_diff A B OUT: lines present in B but not in A (set difference),
 # written to OUT.
@@ -231,7 +242,7 @@ dcfs_specific=$(wc -l </tmp/dcfs_specific.txt)
 baseline_n=$(wc -l </tmp/expected_clean.txt)
 
 echo "pjdfstest.sh: SUMMARY fstype=$FSTYPE dcfs_checks=$total_dcfs dcfs_failed=$dcfs_failed" \
-	"${FSTYPE}_checks=$total_backing ${FSTYPE}_failed=$backing_failed" \
+	"listed_checks=$N ${FSTYPE}_failed=$backing_failed" \
 	"dcfs_specific=$dcfs_specific baseline=$baseline_n ($EXPECTED_FAILURES)"
 
 # The reverse direction, for docs/conformance.md: checks that fail directly
@@ -249,11 +260,8 @@ while IFS= read -r line; do
 	echo "dcfs-fail: $line"
 done </tmp/fail_dcfs.txt
 
-# See pjdfstest_lib.sh for why a run that fails almost everything on the raw
-# backing filesystem must not pass.
-if ! pjdfstest_suite_sane "$FSTYPE" /tmp/dcfs_results.txt /tmp/backing_results.txt; then
-	head -20 /tmp/pjd-stderr.log
-fi
+# A suite that stopped early ran fewer checks, and would fail fewer.
+[ "$total_dcfs" = "$N" ] || fail pjdfstest-suite-ran "$total_dcfs checks through dcfs, $N listed"
 
 if [ -s /tmp/now_passing.txt ]; then
 	while IFS= read -r line; do
@@ -272,9 +280,8 @@ fi
 # dcfs (see backing.cc's ReconcileAttrs/VerifyBackingIdentity, step 4.6) logs
 # a WARNING for any change on the backing filesystem it didn't make itself
 # (an "out-of-band change"). pjdfstest's dcfs suite only ever goes through
-# $MNT/dcfs-work -- it never touches /src directly, and $BACKING_WORK (the
-# backing-direct suite's own work directory) is a name dcfs has no cached
-# row for at all -- so dcfs should see zero such warnings for the entire
+# $MNT/dcfs-work and never touches /src directly, so dcfs should see zero
+# such warnings for the entire
 # duration of this test. Any that show up are a real dcfs bug (a false
 # positive in its own out-of-band detection, most likely), not something
 # pjdfstest itself provoked on purpose.

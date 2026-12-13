@@ -390,10 +390,16 @@
 //test/qemu:per_open_flags_test_ext4 | module_overlay | the modules bundle has overlay
 //test/qemu:per_open_flags_test_xfs | module_overlay | the modules bundle has overlay
 //test/qemu:per_open_flags_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:pjdfstest_chown_native_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:pjdfstest_chown_native_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pjdfstest_chown_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:pjdfstest_chown_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:pjdfstest_rename_native_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:pjdfstest_rename_native_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pjdfstest_rename_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:pjdfstest_rename_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:pjdfstest_rest_native_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:pjdfstest_rest_native_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pjdfstest_rest_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:pjdfstest_rest_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pmu_test | kvm | opens perf_event_open's instructions counter: the PMU the KVM guest has (guest/pmu.sh)

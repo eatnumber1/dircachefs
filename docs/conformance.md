@@ -32,13 +32,16 @@ is built. Serial log:
 
 ### How it decides pass/fail
 
-The full suite (238 `.t` files, 8827 individual TAP checks) is run twice
-against two directories on the *same* backing ext4 filesystem (`/dev/vdb`
-in the test VM):
+The full suite (238 `.t` files, 8827 individual TAP checks) is run against
+two directories on the *same* backing ext4 filesystem (`/dev/vdb` in the
+test VM), each in guests of its own since 2026-12-12:
 
-- `/mnt/dcfs-work`, through the dcfs mount -- the thing under test.
+- `/mnt/dcfs-work`, through the dcfs mount -- the thing under test
+  (`pjdfstest_<shard>_test_<fstype>`).
 - `/src/ext4-work`, directly on the backing ext4 filesystem, bypassing
-  dcfs entirely.
+  dcfs entirely (`pjdfstest_<shard>_native_test_<fstype>`, whose image
+  holds no dcfs); its failures are the checked-in list the first run
+  reads.
 
 (Until step 4.7 the guest script never actually mounted `/dev/vdb` on
 `/src`, so both runs went to the initramfs's tmpfs root instead of ext4;
@@ -69,12 +72,14 @@ step 4.5-7 name, still accurate for what was true then): any dcfs-specific
 failure not already in that baseline fails the test (a regression); any
 baseline entry that no longer fails is printed as an `info:` line so the
 baseline can be tightened. `test/qemu/guest/pjdfstest.ext4_failures`
-(step 5.2: renamed `pjdfstest.ext4.backing_failures`) is a parallel record
-of the ext4-only failures, kept for this document; the guest script does
-not read it back (it always recomputes the live ext4 failure set for the
-regression diff, so a
-kernel/ext4 version drift can never hide a real dcfs regression behind a
-stale snapshot).
+(step 5.2: renamed `pjdfstest.ext4.backing_failures`) lists the failures
+of ext4 alone. The guest script reads it to tell which
+of dcfs's failures are its own, and the `pjdfstest_<shard>_native_test_ext4`
+targets, guests with no dcfs, fail unless a run on ext4 gives exactly that
+list and the check counts of `pjdfstest.checks`: a kernel or ext4 drift
+fails those tests, so a stale list cannot hide a dcfs regression. They
+run again only when the kernel or the suite changes; before 2026-12-12
+every run repeated the suite on the backing, 37% of these tests' time.
 
 The guest script also greps dcfs's own stderr for "out-of-band change"
 warnings (step 4.6): pjdfstest's dcfs run only ever goes through the
@@ -310,8 +315,9 @@ baseline file it reads (see `backing_fstype` in `guest/lib.sh`, and the
 per-filesystem `pjdfstest.<fstype>.expected_failures` /
 `pjdfstest.<fstype>.backing_failures` files, renamed from the old
 unqualified `pjdfstest.expected_failures`/`pjdfstest.ext4_failures`). The
-mechanics above (two runs on the same backing filesystem, diffed, checked
-against a baseline) are otherwise identical for all three.
+mechanics above (a run through dcfs, the listed failures of the backing
+subtracted, the rest checked against a baseline) are otherwise identical
+for all three.
 
 | | ext4 | xfs | btrfs |
 |---|---:|---:|---:|
