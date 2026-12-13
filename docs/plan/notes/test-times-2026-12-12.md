@@ -180,3 +180,35 @@ it, which shows the saving on the test russ named; then the NFS tests.
   skip them and a postsubmit target per file system runs exactly those.
 - **One test of one shard:** `generic/014` on xfs takes 318 s, 150 s of it
   dcfs's own CPU (row F1475 is the like case for unlink).
+
+## What was cut on 2026-12-13
+
+Measured on the executors (emulated), each number from runs of that night;
+one or two samples each, and the executors differ by about a third.
+
+- **The guest's memory sampler was half an idle guest's CPU.** guest/init
+  ran an awk loop that read every process's status file ten times a
+  second. `idle_short_test_ext4`: 64 to 67 s of host CPU with it, 31 to 33 s
+  when it sampled once a second. Starting processes was not the cost: a
+  C++ sampler that started none used 68 to 74 s. What costs is reading
+  the status files, most of them kernel threads'. `/bin/mem_sampler`
+  rereads a kernel thread every tenth sample and keeps three words of a
+  status file: 28 to 33 s, with about 800 samples where the awk took 480.
+- **`sibylfs_sample_test`, 730 s, is four guests of 115 to 149 s.** The
+  same 526 scripts. Its backing half (161 to 178 s) is a native target.
+  Of what is left, dcfs's own CPU is about half: 0.65 s a script (F1475).
+- **One xfstests case was most of its shard.** `generic/585` alone is
+  626 s on ext4 and 667 s on xfs, 289 s of it dcfs's CPU; in a shard its
+  last 290 s were counted to the test after it (`generic/634` is 15 s
+  alone, 272 s after 585). With `generic/014`, `446` and `585` in guests
+  of their own, shard 3 is 84 s on ext4 (686 s) and 128 s on xfs
+  (1612 s), shard 17 on xfs 259 s (598 s).
+- **`destroy_test`, the longest local test, is the same cost.** 445 s
+  with KVM for 20,000 files written through dcfs: about 22 ms a file.
+- **A gate's cheap checks waited for a landing lock.** Three sessions,
+  two locks: a one-second refusal came after 505 s, and a gate's first
+  tool build waited 11 minutes. The gate now takes the lock from BEFORE
+  onward, and a remote `bazel run --script_path` of a tool reserves
+  nothing.
+
+What bounds the remote part now is in row F1509.
