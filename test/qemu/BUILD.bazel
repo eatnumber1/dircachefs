@@ -2741,12 +2741,12 @@ qemu_cc_test(
 # right per-filesystem baseline (guest/pjdfstest.<fstype>.expected_failures)
 # at runtime from the detected backing filesystem.
 #
-# Step 6.2: one guest per shard, by test directory (guest/pjdfstest_<shard>.sh
-# set PJD_SHARD and source guest/pjdfstest.sh, which fixes the assignment in
-# shard_of()): rename (rename/, chmod/), chown (chown/) and rest (every
-# other directory). In one guest the suite took 14-16 minutes on a loaded
-# host (ext4 989 s, btrfs 755 s, xfs 685 s, all three at once); the shards
-# take 3-4 minutes each (docs/plan/log.md, step 6.2). The tier was
+# Step 6.2: one guest per shard, named on the kernel command line (pjd_shard=;
+# guest/pjdfstest.sh fixes the assignment in shard_of()): rename and rename2
+# (rename/ in two by file number, chmod/ with the second), chown (chown/) and
+# rest (every other directory). In one guest the suite took 14-16 minutes on
+# a loaded host (ext4 989 s, btrfs 755 s, xfs 685 s, all three at once); the
+# shards take 3-4 minutes each (docs/plan/log.md, step 6.2). The tier was
 # enormous: three shards per filesystem would add about ten minutes to
 # presubmit. That cost is taken (russ, 2026-10-30/31: "moving the ~50 short
 # guest tests into presubmit"): measured 2026-10-31, four tests at a time, the
@@ -2754,12 +2754,13 @@ qemu_cc_test(
 # so they are medium, nine of them about 23 minutes of test time.
 # `pjdfstest_test_<fstype>` and `pjdfstest_test` are test_suites over the
 # shards, so the old names still run everything.
-PJDFSTEST_SHARDS = ["rename", "chown", "rest"]
+PJDFSTEST_SHARDS = ["rename", "rename2", "chown", "rest"]
 
 [qemu_test_matrix(
     name = "pjdfstest_%s_test" % shard,
+    cmdline = "pjd_shard=" + shard,
     disks = [("vdb", "ext4", "512M")],
-    guest_script = "guest/pjdfstest_%s.sh" % shard,
+    guest_script = "guest/pjdfstest.sh",
     asan_mem = ASAN_BIG_DCFS_MEM,
     size = "medium",
     other_size = "medium",
@@ -2771,9 +2772,9 @@ PJDFSTEST_SHARDS = ["rename", "chown", "rest"]
 # not when dcfs does.
 [qemu_test(
     name = "pjdfstest_%s_native_test_%s" % (shard, fstype),
-    cmdline = "pjd_native=1",
+    cmdline = "pjd_native=1 pjd_shard=" + shard,
     disks = [("vdb", fstype, "512M")],
-    guest_script = "guest/pjdfstest_%s.sh" % shard,
+    guest_script = "guest/pjdfstest.sh",
     no_dcfs = True,
     size = "medium",
 ) for shard in PJDFSTEST_SHARDS for fstype in ["ext4", "xfs", "btrfs"]]

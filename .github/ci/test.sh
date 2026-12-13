@@ -116,6 +116,9 @@ sanitizer_weekly_tests=(
 	//test/qemu:pjdfstest_rename_test_ext4
 	//test/qemu:pjdfstest_rename_test_xfs
 	//test/qemu:pjdfstest_rename_test_btrfs
+	//test/qemu:pjdfstest_rename2_test_ext4
+	//test/qemu:pjdfstest_rename2_test_xfs
+	//test/qemu:pjdfstest_rename2_test_btrfs
 	//test/qemu:pjdfstest_rest_test_ext4
 	//test/qemu:pjdfstest_rest_test_xfs
 	//test/qemu:pjdfstest_rest_test_btrfs
@@ -130,6 +133,8 @@ if [ "${DCFS_CI_KVM:-0}" != 1 ]; then
 		//test/qemu:pjdfstest_chown_test_btrfs
 		//test/qemu:pjdfstest_rename_test_xfs
 		//test/qemu:pjdfstest_rename_test_btrfs
+		//test/qemu:pjdfstest_rename2_test_xfs
+		//test/qemu:pjdfstest_rename2_test_btrfs
 		//test/qemu:pjdfstest_rest_test_xfs
 		//test/qemu:pjdfstest_rest_test_btrfs
 	)

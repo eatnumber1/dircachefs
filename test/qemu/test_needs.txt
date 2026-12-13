@@ -391,6 +391,10 @@
 //test/qemu:pjdfstest_chown_native_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pjdfstest_chown_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:pjdfstest_chown_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:pjdfstest_rename2_native_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:pjdfstest_rename2_native_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:pjdfstest_rename2_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:pjdfstest_rename2_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pjdfstest_rename_native_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:pjdfstest_rename_native_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pjdfstest_rename_test_btrfs | module_btrfs | the modules bundle has btrfs

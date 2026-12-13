@@ -42,22 +42,19 @@
 # meaningful together, never the number alone.
 #
 # Shards (step 6.2): the whole suite takes about 14 minutes in one guest on
-# a loaded host (both runs, ~7 minutes each; rename and chown are ~120 s each
-# of ~390 s per run, everything else is 1-40 s per directory), so test/qemu
-# runs it as three guests, one per shard, each a one-line wrapper script that
-# sets PJD_SHARD and sources this file (pjdfstest_rename.sh,
-# pjdfstest_chown.sh, pjdfstest_rest.sh; same pattern as idle_short.sh):
+# a loaded host, so test/qemu runs it as four guests, one per shard, named by
+# the kernel command line's pjd_shard= word (BUILD.bazel, PJDFSTEST_SHARDS):
 #
-#   rename: rename/ chmod/
-#   chown:  chown/
-#   rest:   every other directory (open, unlink, link, truncate, ...)
+#   rename:  the .t files of rename/ whose number is even
+#   rename2: the others of rename/, and chmod/
+#   chown:   chown/
+#   rest:    every other directory (open, unlink, link, truncate, ...)
 #
-# Assignment is by test directory, fixed in shard_of() below, so it never
-# depends on the order or number of files; a directory that is not named
-# there lands in "rest", so no check can fall out of every shard. (Step 6.5:
-# chmod/ is with rename/, not chown/: on the CI runner chown alone took 185-211 s
-# and rename 60 s, and chmod/ is about a fifth of chown's shard.) With
-# PJD_SHARD unset the script refuses to run. Each
+# Assignment is by a test file's path, fixed in shard_of() below, so it never
+# depends on the order or number of files; a path that is not named there
+# lands in "rest", so no check can fall out of every shard. rename/ is in two
+# because it alone took 278 s of a guest's 335 s on xfs under emulation
+# (2026-12-13; chmod/ 47 s). With no pjd_shard= the script refuses to run. Each
 # shard runs the same two-run comparison on its own directories and uses the
 # part of the expected_failures baseline that names them.
 #
@@ -86,11 +83,13 @@ echo "pjdfstest.sh: kernel $(uname -r)"
 # --- shards ---------------------------------------------------------------
 
 
-# shard_of DIR: the shard that runs tests/DIR/.
+# shard_of PATH: the shard that runs the .t file tests/PATH ("<dir>/<file>.t",
+# or a baseline entry "<dir>/<file>.t:<n>").
 shard_of() {
 	case "$1" in
-	rename | chmod) echo rename ;;
-	chown) echo chown ;;
+	rename/*[02468].t*) echo rename ;;
+	rename/* | chmod/*) echo rename2 ;;
+	chown/*) echo chown ;;
 	*) echo rest ;;
 	esac
 }
@@ -98,7 +97,7 @@ shard_of() {
 # in_shard PATH: true if the .t file or "<dir>/<file>.t:<n>" baseline entry
 # PATH belongs to this guest's shard.
 in_shard() {
-	[ "$(shard_of "${1%%/*}")" = "$PJD_SHARD" ]
+	[ "$(shard_of "$1")" = "$PJD_SHARD" ]
 }
 
 # filter_shard FILE: FILE's lines that in_shard() accepts, on stdout.
@@ -108,13 +107,11 @@ filter_shard() {
 	done <"$1"
 }
 
-case "${PJD_SHARD:-}" in
-rename | chown | rest) ;;
-*)
-	fail pjdfstest-shard "PJD_SHARD '${PJD_SHARD:-}' is not rename, chown or rest (run a guest/pjdfstest_<shard>.sh wrapper)"
+PJD_SHARD=$(sed -n 's/.*\bpjd_shard=\([^ ]*\).*/\1/p' /proc/cmdline)
+if ! grep -q "^$PJD_SHARD " "$PJD_ROOT/pjdfstest.checks"; then
+	fail pjdfstest-shard "pjd_shard='$PJD_SHARD' is no shard of pjdfstest.checks"
 	exit "$FAILED"
-	;;
-esac
+fi
 echo "pjdfstest.sh: shard: $PJD_SHARD"
 
 # run_suite ROOT OUTFILE: runs every tests/**/*.t under $TESTS_DIR with cwd

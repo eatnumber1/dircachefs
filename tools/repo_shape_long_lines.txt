@@ -137,7 +137,7 @@ test/qemu/guest/nfs_backing.sh 3
 test/qemu/guest/nfs.sh 3
 test/qemu/guest/noisy_kernel.sh 1
 test/qemu/guest/passthrough.sh 1
-test/qemu/guest/pjdfstest.sh 4
+test/qemu/guest/pjdfstest.sh 2
 test/qemu/guest/power.sh 1
 test/qemu/guest/quiet_kernel.sh 4
 test/qemu/guest/ramdisk_lib.sh 3
@@ -164,7 +164,7 @@ test/qemu/mkinitramfs_test.sh 15
 test/qemu/qemu_cc_test.bzl 2
 test/qemu/qemu_test.bzl 8
 test/qemu/ram_disks_lib_test.sh 4
-test/qemu/README.md 30
+test/qemu/README.md 29
 test/qemu/request_lib_test.sh 3
 test/qemu/require_commands_test.sh 1
 test/qemu/run_qemu_cost_test.sh 85
