@@ -550,8 +550,29 @@ TEST(UmlTimeTravelTest, AnotherTestsRealTimeRowIsNotThisTests) {
 TEST(UmlTimeTravelTest, TheKernelGetsPlainTimeTravelOnlyWhenAsked) {
   // Plain `time-travel`, not `=inf-cpu` or `=ext:`: the guest's CPU time is
   // real, and nothing outside the guest schedules it.
-  EXPECT_THAT(KernelWords(true), ::testing::ElementsAre("time-travel"));
-  EXPECT_THAT(KernelWords(false), IsEmpty());
+  EXPECT_THAT(KernelWords(true, false), ::testing::ElementsAre("time-travel"));
+  EXPECT_THAT(KernelWords(false, false), IsEmpty());
+}
+
+// DCFS_NOISY=1 (the weekly noisy job) is honoured as far as UML can: the
+// kernel's writeback sysctls are left at its defaults by the word guest/init
+// reads, as run-qemu.sh passes it. UML 6.18 has one CPU, so the second vCPU
+// the QEMU run adds is not there.
+TEST(UmlNoisyTest, TheNoisyKnobPutsTheWordOnTheKernelCommandLine) {
+  EXPECT_THAT(KernelWords(false, true), ::testing::ElementsAre("dcfs_noisy=1"));
+  EXPECT_THAT(KernelWords(true, true),
+              ::testing::ElementsAre("time-travel", "dcfs_noisy=1"));
+  const auto get = [](std::string_view value) {
+    return [value](std::string_view name) -> std::optional<std::string> {
+      if (name == "DCFS_NOISY") return std::string(value);
+      return std::nullopt;
+    };
+  };
+  EXPECT_TRUE(NoisyRequested(get("1")));
+  EXPECT_FALSE(NoisyRequested(get("0")));
+  EXPECT_FALSE(NoisyRequested(get("")));
+  EXPECT_FALSE(NoisyRequested([](std::string_view) { return std::nullopt; }));
+  EXPECT_THAT(UnsupportedKnob(get("1")), IsEmpty());
 }
 
 std::optional<std::string> Env(
@@ -564,8 +585,8 @@ std::optional<std::string> Env(
 }
 
 TEST(UmlKnobTest, ASetKnobIsRefusedAndNamed) {
-  for (const char *knob : {"DCFS_NOISY", "DCFS_SEED", "DCFS_FORCE_CPUS",
-                           "DCFS_MEM", "DCFS_WALFRAMES"}) {
+  for (const char *knob :
+       {"DCFS_SEED", "DCFS_FORCE_CPUS", "DCFS_MEM", "DCFS_WALFRAMES"}) {
     EXPECT_THAT(UnsupportedKnob([&](std::string_view name) {
                   return Env({{knob, "1"}}, name);
                 }),
