@@ -16,6 +16,7 @@ load(
     "qemu_cc_test_refusal",
     "qemu_test_matrix_refusal",
     "qemu_test_refusal",
+    "time_travel_refusal",
     "uml_qemu_test_refusal",
     "uml_refusal",
     "virtio_devices",
@@ -382,6 +383,19 @@ def _uml_impl(ctx):
         )
     return unittest.end(env)
 
+def _time_travel_impl(ctx):
+    env = unittest.begin(ctx)
+    asserts.equals(env, None, time_travel_refusal("c", True, True))
+    asserts.equals(env, None, time_travel_refusal("c", True, False))
+    asserts.equals(env, None, time_travel_refusal("c", False, False))
+    asserts.equals(
+        env,
+        "qemu_cc_test(c): time_travel = True needs uml = True (the QEMU " +
+        "guest has no time travel)",
+        time_travel_refusal("c", False, True),
+    )
+    return unittest.end(env)
+
 def _uml_qemu_test_impl(ctx):
     env = unittest.begin(ctx)
     disks = [("vda", "ext4", "1G")]
@@ -430,6 +444,7 @@ _cc_test_tier_test = unittest.make(_cc_test_tier_impl)
 _cpus_test = unittest.make(_cpus_impl)
 _needs_test = unittest.make(_needs_impl)
 _uml_test = unittest.make(_uml_impl)
+_time_travel_test = unittest.make(_time_travel_impl)
 _uml_qemu_test_test = unittest.make(_uml_qemu_test_impl)
 _devices_test = unittest.make(_devices_impl)
 _device_limit_test = unittest.make(_device_limit_impl)
@@ -456,6 +471,7 @@ _TESTS = {
     "cpus": _cpus_test,
     "needs": _needs_test,
     "uml": _uml_test,
+    "time_travel": _time_travel_test,
     "uml_qemu_test": _uml_qemu_test_test,
     "devices": _devices_test,
     "device_limit": _device_limit_test,
