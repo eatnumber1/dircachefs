@@ -1,0 +1,347 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "dcfs/written_files.h"
+
+#include <fcntl.h>
+#include <sys/types.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "absl/container/flat_hash_map.h"
+#include "absl/log/check.h"
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/syscalls.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::absl_testing::StatusIs;
+using ::testing::HasSubstr;
+
+constexpr int64_t kFirst = 1;
+constexpr int64_t kSecond = 2;
+constexpr int64_t kThird = 3;
+constexpr int64_t kNone = 99;  // An inode with no entry.
+constexpr size_t kCap = 2;
+constexpr size_t kAll = 3;  // The cap of the tests that hold every entry.
+constexpr mode_t kFileMode = 0600;
+constexpr size_t kDirentBytes = 4096;
+
+// An open file of its own, which WrittenFiles never uses, and its inode.
+struct Placeholder {
+  FileDescriptor fd;
+  ino_t ino = 0;
+};
+
+Placeholder OpenPlaceholder() {
+  absl::StatusOr<FileDescriptor> opened = backing::Openat(
+      DirFd::Cwd(), "/tmp", O_TMPFILE | O_RDWR | O_CLOEXEC, kFileMode);
+  CHECK_OK(opened);
+  absl::StatusOr<struct stat> st = backing::Fstat(*opened);
+  CHECK_OK(st);
+  return Placeholder{.fd = *std::move(opened), .ino = st->st_ino};
+}
+
+ino_t InodeOf(const FileDescriptor &fd) {
+  absl::StatusOr<struct stat> st = backing::Fstat(fd);
+  CHECK_OK(st);
+  return st->st_ino;
+}
+
+// How many descriptors this process has open (/proc/self/fd's entries, the
+// one it reads them through included).
+size_t OpenDescriptors() {
+  absl::StatusOr<FileDescriptor> dir = backing::Openat(
+      DirFd::Cwd(), "/proc/self/fd", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  CHECK_OK(dir);
+  size_t count = 0;
+  alignas(uint64_t) char buffer[kDirentBytes];
+  while (true) {
+    absl::StatusOr<ssize_t> read =
+        backing::Getdents64(*dir, buffer, sizeof buffer);
+    CHECK_OK(read);
+    if (*read == 0) break;
+    for (ssize_t at = 0; at < *read;) {
+      const auto *entry =
+          reinterpret_cast<const syscalls::linux_dirent64 *>(buffer + at);
+      std::string name = entry->d_name;
+      if (name != "." && name != "..") ++count;
+      at += entry->d_reclen;
+    }
+  }
+  return count;
+}
+
+// Hold of a fresh descriptor: the status, the inode of the file, and
+// whether the descriptor stayed open (the process holds one more).
+struct HoldResult {
+  absl::Status status;
+  ino_t ino = 0;
+  bool stayed_open = false;
+};
+
+HoldResult HoldNew(WrittenFiles &files, int64_t id) {
+  Placeholder placeholder = OpenPlaceholder();
+  size_t before = OpenDescriptors();
+  absl::Status held = files.Hold(id, std::move(placeholder.fd));
+  // `before` counted the placeholder, which Hold took over.
+  return HoldResult{.status = held,
+                    .ino = placeholder.ino,
+                    .stayed_open = OpenDescriptors() == before};
+}
+
+TEST(WrittenFilesTest, AnEntryStartsWithoutADescriptor) {
+  WrittenFiles files(kCap);
+  files.Add(kFirst);
+  EXPECT_TRUE(files.Contains(kFirst));
+  EXPECT_FALSE(files.Holds(kFirst));
+  EXPECT_EQ(files.entries(), 1);
+  EXPECT_EQ(files.held(), 0);
+  EXPECT_FALSE(files.Contains(kNone));
+  EXPECT_FALSE(files.Holds(kNone));
+}
+
+TEST(WrittenFilesTest, HoldGivesAnEntryItsDescriptorAndTakeReturnsThatOne) {
+  WrittenFiles files(kCap);
+  files.Add(kFirst);
+  HoldResult held = HoldNew(files, kFirst);
+  ASSERT_THAT(held.status, IsOk());
+  EXPECT_TRUE(held.stayed_open);
+  EXPECT_TRUE(files.Holds(kFirst));
+  EXPECT_EQ(files.held(), 1);
+  std::optional<FileDescriptor> taken = files.Take(kFirst);
+  if (!taken.has_value()) FAIL() << "Take returned no descriptor";
+  EXPECT_EQ(InodeOf(*taken), held.ino);
+  EXPECT_FALSE(files.Contains(kFirst));
+  EXPECT_EQ(files.entries(), 0);
+  EXPECT_EQ(files.held(), 0);
+}
+
+TEST(WrittenFilesTest, TakeOfAnEntryWithoutADescriptorReturnsNone) {
+  WrittenFiles files(kCap);
+  files.Add(kFirst);
+  EXPECT_FALSE(files.Take(kFirst).has_value());
+  EXPECT_FALSE(files.Contains(kFirst));
+  EXPECT_FALSE(files.Take(kFirst).has_value());  // Nor does a missing one.
+}
+
+TEST(WrittenFilesTest, AddKeepsAnEntryThatHoldsADescriptor) {
+  WrittenFiles files(kCap);
+  files.Add(kFirst);
+  ASSERT_THAT(HoldNew(files, kFirst).status, IsOk());
+  files.Add(kFirst);
+  EXPECT_TRUE(files.Holds(kFirst));
+  EXPECT_EQ(files.held(), 1);
+}
+
+TEST(WrittenFilesTest, HoldOfAnInodeWithNoEntryIsRefusedAndClosed) {
+  WrittenFiles files(kCap);
+  HoldResult held = HoldNew(files, kFirst);
+  EXPECT_THAT(held.status, StatusIs(absl::StatusCode::kFailedPrecondition,
+                                    HasSubstr("has no entry")));
+  EXPECT_FALSE(held.stayed_open);
+  EXPECT_EQ(files.held(), 0);
+  EXPECT_EQ(files.entries(), 0);
+}
+
+TEST(WrittenFilesTest, HoldOfAnEntryThatHoldsOneIsRefusedAndClosed) {
+  WrittenFiles files(kCap);
+  files.Add(kFirst);
+  HoldResult first = HoldNew(files, kFirst);
+  ASSERT_THAT(first.status, IsOk());
+  HoldResult again = HoldNew(files, kFirst);
+  EXPECT_THAT(again.status, StatusIs(absl::StatusCode::kFailedPrecondition,
+                                     HasSubstr("holds a descriptor")));
+  EXPECT_FALSE(again.stayed_open);
+  std::optional<FileDescriptor> taken = files.Take(kFirst);
+  if (!taken.has_value()) FAIL() << "Take returned no descriptor";
+  EXPECT_EQ(InodeOf(*taken), first.ino);  // Still the first's.
+}
+
+TEST(WrittenFilesTest, HoldAtTheCapIsRefusedAndClosedUntilOneIsTaken) {
+  WrittenFiles files(1);
+  files.Add(kFirst);
+  files.Add(kSecond);
+  ASSERT_THAT(HoldNew(files, kFirst).status, IsOk());
+  EXPECT_FALSE(files.HasRoom());
+  HoldResult refused = HoldNew(files, kSecond);
+  EXPECT_THAT(refused.status, StatusIs(absl::StatusCode::kFailedPrecondition,
+                                       HasSubstr("the cap")));
+  EXPECT_FALSE(refused.stayed_open);
+  EXPECT_FALSE(files.Holds(kSecond));
+  EXPECT_EQ(files.held(), 1);
+  EXPECT_TRUE(files.Take(kFirst).has_value());
+  EXPECT_TRUE(files.HasRoom());
+  EXPECT_THAT(HoldNew(files, kSecond).status, IsOk());
+  EXPECT_TRUE(files.Holds(kSecond));
+}
+
+TEST(WrittenFilesTest, ACapOfNoneHoldsNone) {
+  WrittenFiles files(0);
+  files.Add(kFirst);
+  EXPECT_FALSE(files.HasRoom());
+  EXPECT_THAT(HoldNew(files, kFirst).status,
+              StatusIs(absl::StatusCode::kFailedPrecondition));
+  EXPECT_FALSE(files.Holds(kFirst));
+  EXPECT_EQ(files.held(), 0);
+}
+
+TEST(WrittenFilesTest, ClearRemovesEveryEntryAndTheCount) {
+  WrittenFiles files(kAll);
+  for (int64_t id : {kFirst, kSecond, kThird}) {
+    files.Add(id);
+    ASSERT_THAT(HoldNew(files, id).status, IsOk());
+  }
+  files.Add(kNone);
+  ASSERT_EQ(files.held(), kAll);
+  size_t open_before = OpenDescriptors();
+  files.Clear();
+  EXPECT_EQ(files.entries(), 0);
+  EXPECT_EQ(files.held(), 0);
+  EXPECT_TRUE(files.HasRoom());
+  EXPECT_EQ(OpenDescriptors(), open_before - kAll);  // They are closed.
+}
+
+TEST(WrittenFilesTest, ForEachVisitsEveryEntryWithWhetherItHolds) {
+  WrittenFiles files(kAll);
+  files.Add(kFirst);
+  files.Add(kSecond);
+  ASSERT_THAT(HoldNew(files, kSecond).status, IsOk());
+  std::vector<std::pair<int64_t, bool>> seen;
+  files.ForEach([&](int64_t id, bool holds) { seen.emplace_back(id, holds); });
+  EXPECT_THAT(seen,
+              ::testing::UnorderedElementsAre(::testing::Pair(kFirst, false),
+                                              ::testing::Pair(kSecond, true)));
+}
+
+// What a plain map of entries says, to count again.
+struct Model {
+  // Entry -> the inode of the file whose descriptor it holds, if it holds one.
+  absl::flat_hash_map<int64_t, std::optional<ino_t>> entries;
+
+  size_t Holding() const {
+    size_t holding = 0;
+    for (const auto &[id, ino] : entries) holding += ino.has_value() ? 1 : 0;
+    return holding;
+  }
+};
+
+// Holds a fresh descriptor in `id`'s entry, and in the model if the cap and
+// the entry allow it: the status and whether the descriptor stays open say
+// the same.
+void ApplyHold(int64_t id, size_t cap, WrittenFiles &files, Model &model) {
+  HoldResult held = HoldNew(files, id);
+  auto entry = model.entries.find(id);
+  bool allowed = entry != model.entries.end() && !entry->second.has_value() &&
+                 model.Holding() < cap;
+  EXPECT_EQ(held.status.ok(), allowed);
+  EXPECT_EQ(held.stayed_open, allowed);
+  if (allowed) entry->second = held.ino;
+}
+
+// Takes `id`'s entry from `files` and the model: the descriptor that comes
+// back is the one that entry was given.
+void ApplyTake(int64_t id, WrittenFiles &files, Model &model) {
+  std::optional<FileDescriptor> taken = files.Take(id);
+  auto entry = model.entries.find(id);
+  ino_t expected = 0;
+  if (entry != model.entries.end()) expected = entry->second.value_or(0);
+  ASSERT_EQ(taken.has_value(), expected != 0);
+  if (taken.has_value()) EXPECT_EQ(InodeOf(taken.value()), expected);
+  if (entry != model.entries.end()) model.entries.erase(entry);
+}
+
+// One operation on `files` and on the model, chosen by `choice`.
+void Apply(int choice, int64_t id, size_t cap, WrittenFiles &files,
+           Model &model) {
+  switch (choice) {
+    case 0:
+      files.Add(id);
+      model.entries.try_emplace(id);
+      return;
+    case 1:
+      ApplyHold(id, cap, files, model);
+      return;
+    case 2:
+      ApplyTake(id, files, model);
+      return;
+    default:
+      files.Clear();
+      model.entries.clear();
+      return;
+  }
+}
+
+// A generator of its own, so that the sequence is the same on every run: a
+// failing step can be replayed. (splitmix64, Steele, Lea and Flood.)
+class Sequence {
+ public:
+  explicit Sequence(uint64_t seed) : state_(seed) {}
+
+  // A number in [0, bound).
+  int Below(int bound) {
+    state_ += kIncrement;
+    uint64_t z = state_;
+    z = (z ^ (z >> kShiftA)) * kMultiplyA;
+    z = (z ^ (z >> kShiftB)) * kMultiplyB;
+    z ^= z >> kShiftC;
+    return static_cast<int>(z % static_cast<uint64_t>(bound));
+  }
+
+ private:
+  static constexpr uint64_t kIncrement = 0x9e3779b97f4a7c15;
+  static constexpr uint64_t kMultiplyA = 0xbf58476d1ce4e5b9;
+  static constexpr uint64_t kMultiplyB = 0x94d049bb133111eb;
+  static constexpr int kShiftA = 30;
+  static constexpr int kShiftB = 27;
+  static constexpr int kShiftC = 31;
+
+  uint64_t state_;
+};
+
+// The count is the number of entries that hold a descriptor, after every
+// step of any sequence of the operations, and each entry holds the
+// descriptor it was given: against a plain map.
+TEST(WrittenFilesTest, TheCountEqualsTheEntriesHoldingAfterEveryOperation) {
+  constexpr size_t kMaxHeld = 5;
+  constexpr int kIds = 12;
+  constexpr int kSteps = 20000;
+  constexpr int kOperations = 4;
+  constexpr int kClearOneIn = 40;
+  constexpr uint64_t kSeed = 20261213;
+  Sequence random(kSeed);
+  WrittenFiles files(kMaxHeld);
+  Model model;
+  for (int step = 0; step < kSteps; ++step) {
+    int64_t id = random.Below(kIds);
+    int choice = random.Below(kOperations);
+    // Clear is rare, so that the entries pile up between.
+    if (choice == kOperations - 1 && random.Below(kClearOneIn) != 0) {
+      choice = 0;
+    }
+    Apply(choice, id, kMaxHeld, files, model);
+    ASSERT_EQ(files.held(), model.Holding()) << "step " << step;
+    ASSERT_EQ(files.entries(), model.entries.size()) << "step " << step;
+    ASSERT_LE(files.held(), kMaxHeld) << "step " << step;
+    for (int64_t entry = 0; entry < kIds; ++entry) {
+      auto expected = model.entries.find(entry);
+      ASSERT_EQ(files.Contains(entry), expected != model.entries.end());
+      ASSERT_EQ(files.Holds(entry), expected != model.entries.end() &&
+                                        expected->second.has_value());
+    }
+  }
+}
+
+}  // namespace
+}  // namespace dcfs

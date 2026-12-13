@@ -27,6 +27,9 @@ struct FakeBookkeeping final : events::Bookkeeping {
   absl::flat_hash_map<events::Ino, bool> written;
   size_t held_fds = 0;
   size_t max_held_fds = 0;
+  // How many entries ForEachWritten has handed out (a test counts the work
+  // a check does over written).
+  mutable size_t written_visits = 0;
   absl::flat_hash_set<events::Ino> open_for_write;
   // What OpenForWriteSet() returns: the real set's identity, so that the
   // check of Context::open_for_write still compares the right pointer.
@@ -68,7 +71,10 @@ struct FakeBookkeeping final : events::Bookkeeping {
   size_t WrittenEntries() const override { return written.size(); }
   void ForEachWritten(
       absl::FunctionRef<void(events::Ino, bool)> each) const override {
-    for (const auto &[id, holds] : written) each(id, holds);
+    for (const auto &[id, holds] : written) {
+      ++written_visits;
+      each(id, holds);
+    }
   }
   size_t HeldFdCount() const override { return held_fds; }
   size_t HeldFdLimit() const override { return max_held_fds; }

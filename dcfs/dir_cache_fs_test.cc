@@ -8240,7 +8240,11 @@ TEST_F(DirCacheFSDeathTest, ZeroLookupCountKept) {
           " has a lookup count of 0"));
 }
 
-// A held descriptor dropped without telling held_fds_.
+// A held descriptor dropped without telling the count. WrittenFiles keeps
+// the count and the entries together, so the daemon cannot make this state
+// and a request's check no longer counts the entries again; the check made
+// as DESTROY begins (fuse_ops.cc's Destroy), before Destroy empties them,
+// still does, and a bookkeeping that disagrees with itself fails it.
 TEST_F(DirCacheFSDeathTest, HeldDescriptorDroppedBehindTheCount) {
   Start();
   Created f = Create(kRootInode, "f", O_RDWR);
@@ -8251,11 +8255,10 @@ TEST_F(DirCacheFSDeathTest, HeldDescriptorDroppedBehindTheCount) {
       {
         checker_->TamperBookkeeping(
             [&](FakeBookkeeping &book) { book.written[f.id] = false; });
-        Getattr(kRootInode);
+        fuse_session_destroy(se_);
       },
       "invariant violated: FAILED_PRECONDITION: held-fds: held_fds_ is 1 but 0 "
-      "entries "
-      "of written_ hold a descriptor");
+      "entries of written_ hold a descriptor \\(in DESTROY\\)");
 }
 
 TEST_F(DirCacheFSDeathTest, RemovedRecordWithoutALookup) {
@@ -8753,26 +8756,46 @@ TEST_F(DirCacheFSDeathTest, OpenOlderThanTheRunIsLeftOutUntilReleased) {
           " is open for writing but has no dirty row"));
 }
 
-// Above kRecountLimit written_ entries a request's check no longer recounts
-// held_fds_ (only the full check does); at or below it, it does.
-TEST_F(DirCacheFSTest, InvariantChecksRecountOnlyBelowTheLimit) {
+// held-fds: the whole check counts the entries that hold a descriptor and
+// compares the number with the count the run keeps. (A request's check does
+// not: InvariantChecksDoNotWalkTheWrittenEntries.)
+TEST_F(DirCacheFSTest, InvariantChecksCountTheHeldEntriesInTheWholeCheck) {
   Start();
   FakeBookkeeping book = FakeBookkeeping::CopyOf(*Book());
-  for (InodeId id = 1'000'000;
-       book.written.size() <= testonly::InvariantChecker::kRecountLimit; ++id) {
-    book.written[id] = false;  // An entry holding no descriptor.
-  }
-  ++book.held_fds;  // Says one does.
-  EXPECT_THAT(checker_->CheckChanged(ctx_, &book, {}), IsOk());
-  absl::Status all = checker_->CheckAll(ctx_, &book);
-  EXPECT_THAT(all, StatusIs(absl::StatusCode::kFailedPrecondition,
-                            ::testing::StartsWith("held-fds: ")));
-  book.written.clear();
-  absl::Status changed = checker_->CheckChanged(ctx_, &book, {});
-  EXPECT_THAT(changed, StatusIs(absl::StatusCode::kFailedPrecondition,
-                                ::testing::StartsWith("held-fds: ")));
+  constexpr InodeId kFake = 1'000'000;
+  book.written[kFake] = false;  // An entry holding no descriptor.
+  ++book.held_fds;              // The count says one does.
+  EXPECT_THAT(checker_->CheckAll(ctx_, &book),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       ::testing::StartsWith("held-fds: ")));
   --book.held_fds;
-  EXPECT_THAT(checker_->CheckChanged(ctx_, &book, {}), IsOk());
+  EXPECT_THAT(checker_->CheckAll(ctx_, &book), IsOk());
+}
+
+// A request's end hands out no entry of written_ to the check, whatever
+// their number. (A walk of every entry for each request, up to
+// kRecountLimit, was 12 to 19% of the checking daemon's CPU in setid_diff,
+// growing with the files written.)
+TEST_F(DirCacheFSTest, InvariantChecksDoNotWalkTheWrittenEntries) {
+  Start();
+  auto visits_of_a_request_with = [&](size_t entries) {
+    FakeBookkeeping book = FakeBookkeeping::CopyOf(*Book());
+    constexpr InodeId kFake = 1'000'000;
+    for (InodeId id = kFake; book.written.size() < entries; ++id) {
+      book.written[id] = false;
+    }
+    book.written_visits = 0;
+    EXPECT_THAT(checker_->CheckChanged(ctx_, &book, {}), IsOk());
+    return book.written_visits;
+  };
+  constexpr size_t kFew = 100;
+  constexpr size_t kMany = 10 * kFew;
+  size_t few = visits_of_a_request_with(kFew);
+  size_t many = visits_of_a_request_with(kMany);
+  std::cout << "WRITTEN-VISITS entries=" << kFew << " visits=" << few
+            << " entries=" << kMany << " visits=" << many << '\n';
+  EXPECT_EQ(few, 0);
+  EXPECT_EQ(many, 0);
 }
 
 // A request's end checks the dirty set's flags (Context::dirty.any and

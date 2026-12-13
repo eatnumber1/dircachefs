@@ -152,6 +152,7 @@
 //dcfs:syscalls_tcg_test_bin
 //dcfs:syscalls_test_bin
 //dcfs:umount_helper_test_bin
+//dcfs:written_files_test_bin
 //dcfs:fsck_test_bin
 
 # benchmark driver

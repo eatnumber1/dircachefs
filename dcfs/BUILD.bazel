@@ -679,6 +679,7 @@ qemu_cc_test(
       "//dcfs/testonly:trace_recorder",
       "@absl//absl/container:fixed_array",
       "@absl//absl/random",
+      "@absl//absl/random:distributions",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
       "@absl//absl/strings",
@@ -971,6 +972,36 @@ qemu_cc_test(
       ":mount_fds",
       ":syscalls",
       ":backing_syscalls",
+      "@absl//absl/log:check",
+      "@absl//absl/status",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
+      "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "written_files",
+    srcs = ["written_files.cc"],
+    hdrs = ["written_files.h"],
+    deps = [
+      ":status",
+      ":syscalls",
+      "@absl//absl/status",
+      "@absl//absl/container:flat_hash_map",
+      "@absl//absl/functional:function_ref",
+    ],
+)
+
+qemu_cc_test(
+    name = "written_files_test",
+    size = "small",
+    srcs = ["written_files_test.cc"],
+    deps = [
+      ":backing_syscalls",
+      ":syscalls",
+      ":written_files",
+      "@absl//absl/container:flat_hash_map",
       "@absl//absl/log:check",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
