@@ -43,6 +43,9 @@
 #                                          (no dcfs), to see what the backing
 #                                          answers; no gate
 #   xfstests_batch=<n>                     tests per check (10)
+#   xfstests_heavy=<id>,<id>               tests that are in no shard, and
+#   xfstests_one=<id>                      the guest of one of them (BUILD's
+#                                          XFSTESTS_HEAVY; xfstests.shard.awk)
 #   xfstests_notrun=1                      the listed "not run" tests with a
 #                                          good reason, which the other guests
 #                                          skip (xfstests.skipped_reasons)
@@ -258,7 +261,7 @@ if [ -n "$RUN_ONLY" ]; then
 	echo $RUN_ONLY | tr ' ' '\n' >$SHARD_LIST
 	GATE=0
 else
-	awk -v n="$(cmdline_word xfstests_shard)" -v k="$(cmdline_word xfstests_shards)" -v by="$SET" -v notrun="$NOTRUN" -v good="$LISTS/xfstests.skipped_reasons" -v only="$(cmdline_word xfstests_notrun)" -f "$LISTS/xfstests.shard.awk" </tmp/selected.txt >$SHARD_LIST || { fail xfstests-shard "the shard awk refused an id"; exit "$FAILED"; }
+	awk -v n="$(cmdline_word xfstests_shard)" -v k="$(cmdline_word xfstests_shards)" -v by="$SET" -v notrun="$NOTRUN" -v good="$LISTS/xfstests.skipped_reasons" -v only="$(cmdline_word xfstests_notrun)" -v heavy="$(cmdline_word xfstests_heavy)" -v one="$(cmdline_word xfstests_one)" -f "$LISTS/xfstests.shard.awk" </tmp/selected.txt >$SHARD_LIST || { fail xfstests-shard "the shard awk refused an id"; exit "$FAILED"; }
 	GATE=1
 fi
 [ "$NATIVE" = 1 ] && GATE=0

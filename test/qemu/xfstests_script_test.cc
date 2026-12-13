@@ -20,10 +20,12 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -333,6 +335,92 @@ TEST_F(XfstestsShardTest, AGoodNotRunTestIsSkippedOrIsTheOnlyKindKept) {
   // With no lists named, as before.
   EXPECT_EQ(Shard({"generic/001", "generic/002"}, 1, 1),
             "generic/001\ngeneric/002\n");
+}
+
+// A heavy test (-v heavy=ID,ID) is in no shard and is the whole of the guest
+// that names it (-v one=ID); the others stay in the shards they had.
+TEST_F(XfstestsShardTest, AHeavyTestRunsAloneAndInNoShard) {
+  const int k = ShardCount();
+  const std::string heavy = "generic/003,generic/007";
+  const auto shards = [&](std::string_view flags) {
+    std::map<std::string, int> found;
+    for (int n = 1; n <= k; ++n) {
+      const std::string out =
+          Run(absl::StrCat("awk -v n=", n, " -v k=", k, " ", flags, " -f ",
+                           fs::absolute(getenv("XFSTESTS_SHARD_AWK")).string(),
+                           " <", (work_ / "ids").string()));
+      for (std::string_view id : absl::StrSplit(out, '\n', absl::SkipEmpty())) {
+        EXPECT_TRUE(found.emplace(std::string(id), n).second) << id;
+      }
+    }
+    return found;
+  };
+  std::ofstream(work_ / "ids") << absl::StrJoin(ids_, "\n") << "\n";
+  std::map<std::string, int> all = shards("");
+  std::map<std::string, int> light = shards("-v heavy=" + heavy);
+  EXPECT_EQ(light.count("generic/003"), 0u);
+  EXPECT_EQ(light.count("generic/007"), 0u);
+  all.erase("generic/003");
+  all.erase("generic/007");
+  EXPECT_EQ(light, all);
+  const auto one = [&](std::string_view id, std::string_view more,
+                       int *status) {
+    return Run(
+        absl::StrCat("awk -v heavy=", heavy, " -v one=", id, " ", more, " -f ",
+                     fs::absolute(getenv("XFSTESTS_SHARD_AWK")).string(), " <",
+                     (work_ / "ids").string()),
+        status);
+  };
+  int status = 0;
+  EXPECT_EQ(one("generic/007", "", &status), "generic/007\n");
+  EXPECT_EQ(status, 0);
+  // An id that is not heavy, or is not among the selected tests, is refused:
+  // a guest that ran nothing must not pass.
+  EXPECT_EQ(one("generic/004", "", &status), "");
+  EXPECT_NE(status, 0);
+  EXPECT_EQ(one("generic/999", "-v heavy=generic/999", &status), "");
+  EXPECT_NE(status, 0);
+  // The "not run" guests (only=1) and the slow set take no notice of it.
+  EXPECT_EQ(shards("-v by=slow -v heavy=" + heavy).size(), ids_.size());
+  EXPECT_EQ(shards("-v only=1 -v heavy=" + heavy).size(), ids_.size());
+}
+
+// The heavy ids of BUILD (XFSTESTS_HEAVY) are what the shards are told.
+TEST_F(XfstestsShardTest, TheShardsAreToldTheHeavyTestsOfTheBuild) {
+  const char *heavy = getenv("XFSTESTS_HEAVY");
+  ASSERT_NE(heavy, nullptr);
+  ASSERT_NE(std::string(heavy), "");
+  const std::string script = ReadFile(getenv("XFSTESTS_SCRIPT"));
+  EXPECT_TRUE(absl::StrContains(script,
+                                "-v heavy=\"$(cmdline_word xfstests_heavy)\" "
+                                "-v one=\"$(cmdline_word xfstests_one)\""));
+  // Each shard's command line names them, and the native shards', which
+  // keep every test, do not.
+  EXPECT_TRUE(absl::StrContains(getenv("XFSTESTS_SHARD_CMDLINE"),
+                                absl::StrCat("xfstests_heavy=", heavy)));
+  EXPECT_TRUE(absl::StrContains(getenv("XFSTESTS_NATIVE_SHARD_CMDLINE"),
+                                "xfstests_native=1"));
+  EXPECT_FALSE(absl::StrContains(getenv("XFSTESTS_NATIVE_SHARD_CMDLINE"),
+                                 "xfstests_heavy"));
+  // Each has a guest of its own on every file system, but where BUILD says
+  // it is absent: a heavy test with no guest would run nowhere.
+  const std::vector<std::string> targets = absl::StrSplit(
+      getenv("XFSTESTS_ONE_CASE_TARGETS"), ' ', absl::SkipEmpty());
+  const std::vector<std::string> absent =
+      absl::StrSplit(getenv("XFSTESTS_HEAVY_ABSENT"), ' ', absl::SkipEmpty());
+  size_t expected = 0;
+  for (std::string_view id : absl::StrSplit(heavy, ',')) {
+    ASSERT_TRUE(absl::StartsWith(id, "generic/")) << id;
+    for (std::string_view fstype : {"ext4", "xfs", "btrfs"}) {
+      const std::string target = absl::StrCat(
+          "xfstests_", absl::StrReplaceAll(id, {{"/", "_"}}), "_test_", fstype);
+      const bool is_absent =
+          absl::c_linear_search(absent, absl::StrCat(id, ":", fstype));
+      EXPECT_NE(absl::c_linear_search(targets, target), is_absent) << target;
+      if (!is_absent) ++expected;
+    }
+  }
+  EXPECT_EQ(targets.size(), expected) << "a guest of a test that is not heavy";
 }
 
 // A reason listed once for each environment (`qemu: R1 || uml: R2`) is judged

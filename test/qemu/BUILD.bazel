@@ -3887,9 +3887,27 @@ genrule(
 # Large: CI only. xfstests_dev_test_<fstype> is for working on the suite: edit
 # its cmdline to name the tests to run (no gate); see guest/xfstests.sh.
 XFSTESTS_SHARDS = range(1, 24)
-_XFSTESTS_SHARD_FLAGS = (
+
+# The tests that are most of a shard's time under emulation, each in a guest
+# of its own (xfstests_<id>_test_<fstype>) and in no shard. Measured on the
+# executors, 2026-12-13: generic/585 alone is 626 s on ext4 (289 s of it
+# dcfs's own CPU, row F1475) and 667 s on xfs; in shard 3 its last 270 s were
+# counted to the test after it. generic/014 is 147 s and generic/446 233 s on
+# xfs. Without them shard 3 is 84 s on ext4 and 128 s on xfs (they were 686 s
+# and 1612 s), and shard 17 on xfs 259 s (598 s).
+XFSTESTS_HEAVY = [
+    "generic/014",
+    "generic/446",
+    "generic/585",
+]
+_XFSTESTS_HEAVY_FLAG = " xfstests_heavy=" + ",".join(XFSTESTS_HEAVY)
+_XFSTESTS_NATIVE_SHARD_FLAGS = (
     "xfstests_shard=%d xfstests_shards=" + str(len(XFSTESTS_SHARDS))
 )
+_XFSTESTS_SHARD_FLAGS = _XFSTESTS_NATIVE_SHARD_FLAGS + _XFSTESTS_HEAVY_FLAG
+
+# generic/585 is excluded on btrfs (guest/xfstests.btrfs.excluded).
+_XFSTESTS_HEAVY_ABSENT = [("generic/585", "btrfs")]
 
 # The shard that runs generic/650, which hot-plugs CPU 1 and is notrun on one
 # vCPU: it keeps two CPUs. (//tools:test_needs_test derives the same shard from
@@ -3912,8 +3930,11 @@ XFSTESTS_SLOW_SHARDS = {
 # Postsubmit (russ, 2026-12-12: "xfstests_3_test_xfs should move into
 # postsubmit"): a landing does not wait for these. `manual` keeps them out
 # of //...; Main runs the targets tagged `postsubmit` on main after landings.
-# Shard 3 on xfs ran 1612 s (docs/plan/notes/test-times-2026-12-12.md, F1475).
-_XFSTESTS_POSTSUBMIT = [(3, "xfs")]
+# Shard 3 on xfs ran 1612 s then (docs/plan/notes/test-times-2026-12-12.md):
+# what made it long was generic/585, now a guest of its own, which is what
+# stays in postsubmit on xfs; the shard is back before a landing.
+_XFSTESTS_POSTSUBMIT = []
+_XFSTESTS_HEAVY_POSTSUBMIT = [("generic/585", "xfs")]
 _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
 
 # xfstests.bzl: every xfstests target is made by xfstests_test, which gives it
@@ -3931,6 +3952,20 @@ _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
     tags = _POSTSUBMIT_TAGS if (shard, fstype) in _XFSTESTS_POSTSUBMIT else [],
     uml = shard == 1 and fstype == "ext4",
 ) for shard in XFSTESTS_SHARDS for fstype in ["ext4", "xfs", "btrfs"]]
+
+[xfstests_test(
+    name = "xfstests_%s_test_%s" % (test_id.replace("/", "_"), fstype),
+    cmdline = "xfstests_one=" + test_id + _XFSTESTS_HEAVY_FLAG,
+    fstype = fstype,
+    guest_script = "guest/xfstests.sh",
+    tags = _POSTSUBMIT_TAGS if (
+        (test_id, fstype) in _XFSTESTS_HEAVY_POSTSUBMIT
+    ) else [],
+) for test_id in XFSTESTS_HEAVY for fstype in [
+    "ext4",
+    "xfs",
+    "btrfs",
+] if (test_id, fstype) not in _XFSTESTS_HEAVY_ABSENT]
 
 # The listed "not run" tests with a good reason (guest/xfstests.skipped_reasons)
 # which the shards above skip: here each must still be "not run" for its
@@ -3965,16 +4000,29 @@ _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
     name = "xfstests_%d_native_test_%s" % (shard, fstype),
     # One CPU, but the shard where generic/650 hot-plugs CPU 1.
     cpus = 2 if shard == _XFSTESTS_HOT_PLUG_SHARD else 1,
-    cmdline = "xfstests_native=1 " + _XFSTESTS_SHARD_FLAGS % shard,
+    # Without the heavy word: natively no test is heavy, and the shards
+    # keep them all.
+    cmdline = "xfstests_native=1 " + _XFSTESTS_NATIVE_SHARD_FLAGS % shard,
     fstype = fstype,
     guest_script = "guest/xfstests.sh",
     no_dcfs = True,
     tags = ["manual"],
 ) for shard in XFSTESTS_SHARDS for fstype in ["ext4", "xfs", "btrfs"]]
 
+# The shards and the heavy tests' guests of a file system, but the postsubmit
+# ones: a suite runs a manual test that it names, and //... would with it.
 [test_suite(
     name = "xfstests_test_" + fstype,
-    tests = [":xfstests_%d_test_%s" % (shard, fstype) for shard in XFSTESTS_SHARDS],
+    tests = [
+        ":xfstests_%d_test_%s" % (shard, fstype)
+        for shard in XFSTESTS_SHARDS
+    ] + [
+        ":xfstests_%s_test_%s" % (test_id.replace("/", "_"), fstype)
+        for test_id in XFSTESTS_HEAVY
+        if (test_id, fstype) not in (
+            _XFSTESTS_HEAVY_ABSENT + _XFSTESTS_HEAVY_POSTSUBMIT
+        )
+    ],
 ) for fstype in ["ext4", "xfs", "btrfs"]]
 
 [test_suite(
@@ -4042,6 +4090,27 @@ cc_test(
         "XFSTESTS_GAWK": "$(location @alpine_gawk//:gawk)",
         "XFSTESTS_LIB": "$(location guest/lib.sh)",
         "XFSTESTS_SHARD_AWK": "$(location guest/xfstests.shard.awk)",
+        "XFSTESTS_HEAVY": ",".join(XFSTESTS_HEAVY),
+        "XFSTESTS_HEAVY_ABSENT": " ".join([
+            "%s:%s" % pair
+            for pair in _XFSTESTS_HEAVY_ABSENT
+        ]),
+        # The targets as this package has them, not as the list says.
+        "XFSTESTS_ONE_CASE_TARGETS": " ".join(sorted([
+            name
+            for name in existing_rules()
+            if name.startswith("xfstests_generic_")
+        ])),
+        # What a shard's guest and its native twin are given, from the
+        # rules themselves.
+        # (args is a select, which str shows whole; its $(location)s are
+        # not for this rule to expand.)
+        "XFSTESTS_SHARD_CMDLINE": str(
+            existing_rules()["xfstests_3_test_ext4"]["args"],
+        ).replace("$", "$$"),
+        "XFSTESTS_NATIVE_SHARD_CMDLINE": str(
+            existing_rules()["xfstests_3_native_test_ext4"]["args"],
+        ).replace("$", "$$"),
         "XFSTESTS_SHARD_COUNT": str(len(XFSTESTS_SHARDS)),
         "XFSTESTS_STARLARK_SHARDS": " ".join([
             "%s=%d" % (
@@ -4057,6 +4126,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        "@absl//absl/algorithm:container",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@googletest//:gtest_main",
