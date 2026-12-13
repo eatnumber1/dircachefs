@@ -335,6 +335,35 @@ TEST_F(XfstestsShardTest, AGoodNotRunTestIsSkippedOrIsTheOnlyKindKept) {
             "generic/001\ngeneric/002\n");
 }
 
+// A reason listed once for each environment (`qemu: R1 || uml: R2`) is judged
+// by the guest's own: generic/001 is skipped where dax is the reason and kept
+// where the huge page size is; a line that does not start with a prefix is one
+// reason, and an alternative with no prefix is no environment's.
+TEST_F(XfstestsShardTest, TheReasonOfTheGuestsOwnEnvironmentDecidesTheSkip) {
+  std::ofstream(work_ / "notrun")
+      << "generic/001 qemu: dax failed || uml: no huge page size\n"
+      << "generic/002 qemu: no huge page size || uml: dax failed\n"
+      << "generic/003 dax failed || no huge page size\n"
+      << "generic/004 qemu: dax failed || no huge page size\n";
+  std::ofstream(work_ / "good") << "^dax failed$\n";
+  std::ofstream(work_ / "ids")
+      << "generic/001\ngeneric/002\ngeneric/003\ngeneric/004\ngeneric/005\n";
+  const auto run = [&](std::string_view cpu, std::string_view flags) {
+    std::ofstream(work_ / "cpuinfo") << "vendor_id\t: " << cpu << "\n";
+    return Run(absl::StrCat(
+        "awk -v n=1 -v k=1 -v notrun=", (work_ / "notrun").string(),
+        " -v good=", (work_ / "good").string(),
+        " -v cpuinfo=", (work_ / "cpuinfo").string(), " ", flags, " -f ",
+        fs::absolute(getenv("XFSTESTS_SHARD_AWK")).string(), " <",
+        (work_ / "ids").string()));
+  };
+  EXPECT_EQ(run("GenuineIntel", ""), "generic/002\ngeneric/003\ngeneric/005\n");
+  EXPECT_EQ(run("GenuineIntel", "-v only=1"), "generic/001\ngeneric/004\n");
+  EXPECT_EQ(run("User Mode Linux", ""),
+            "generic/001\ngeneric/003\ngeneric/004\ngeneric/005\n");
+  EXPECT_EQ(run("User Mode Linux", "-v only=1"), "generic/002\n");
+}
+
 // The slow set keeps its cost order: positions n, n + k, n + 2k, ...
 TEST_F(XfstestsShardTest, TheSlowSetTakesEveryKthLine) {
   EXPECT_EQ(Shard({"a", "b", "c", "d", "e"}, 2, 2, "slow"), "b\nd\n");
