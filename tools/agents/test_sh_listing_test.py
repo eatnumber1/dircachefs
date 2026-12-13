@@ -47,7 +47,7 @@ SIZES = {
     "enormous": ["//e:enormous_a"],
 }
 # Two of the weekly deferred tests of test.sh (`sanitizer_weekly_tests`).
-WEEKLY = ["//test/qemu:idle_long_test",
+WEEKLY = ["//test/qemu:idle_long_test_uml",
           "//test/qemu:pjdfstest_chown_test_ext4"]
 
 # The stand-in. Its table is the JSON in $STUB_TABLE; it appends every call

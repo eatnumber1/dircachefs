@@ -108,7 +108,7 @@ esac
 # In 28 CI runs these sanitizer runs never caught a bug and cost about 150 busy
 # minutes per run. Moved out of per-push CI and into the weekly workflow.
 sanitizer_weekly_tests=(
-	//test/qemu:idle_long_test
+	//test/qemu:idle_long_test_uml
 	//test/qemu:bench_full_test
 	//test/qemu:pjdfstest_chown_test_ext4
 	//test/qemu:pjdfstest_chown_test_xfs

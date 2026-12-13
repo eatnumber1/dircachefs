@@ -328,7 +328,6 @@
 //test/qemu:flight_recorder_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
 //test/qemu:handles_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:handles_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:idle_long_test | io_counters | guest/idle.sh:85 reads /proc/diskstats for the backing-idle and counters-live verdicts
 //test/qemu:idle_short_test_btrfs | io_counters | guest/idle.sh:85 reads /proc/diskstats for the backing-idle and counters-live verdicts
 //test/qemu:idle_short_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:idle_short_test_ext4 | io_counters | guest/idle.sh:85 reads /proc/diskstats for the backing-idle and counters-live verdicts

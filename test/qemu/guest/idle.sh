@@ -43,14 +43,13 @@
 FAILED=0
 . "$(dirname "$0")/lib.sh"
 
-DCFS=/bin/dcfs
 BENCH=/bin/dcfs_bench
 TESTUTIL=/bin/testutil
 SRC=/src
 MNT=/mnt
 DB=/cache/dcfs.db
 LOG=/tmp/dcfs.log
-DEV=vdb
+DEV=$(disk_kernel_name /dev/vdb)
 
 IDLE_SECS=${IDLE_SECS:-60}
 ENTRIES=${ENTRIES:-2000}
@@ -75,14 +74,20 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# io_counts: "<reads completed> <writes completed>" of $DEV.
+# io_counts DISKSTATS: "<reads completed> <writes completed>" of $DEV in the
+# file DISKSTATS (/proc/diskstats), once the disk has no request in flight;
+# fails when it has no line for $DEV (the callers
+# then fail their checks by name). Under time travel the guest's clock may
+# jump while a host-side request is still outstanding, so the counters of the
+# moment are read when the disk is quiet, never after a sleep; the loop does
+# not sleep, because a sleeping guest would jump again.
 io_counts() {
-	while read -r _maj _min name rd _rdm _rds _rdt wr _rest; do
-		if [ "$name" = "$DEV" ]; then
-			echo "$rd $wr"
-			return
-		fi
-	done </proc/diskstats
+	io_in=$1; while :; do
+		io_line=$(grep " $DEV " "$io_in")
+		[ -n "$io_line" ] || return 1
+		set -- $io_line
+		[ "${12}" -eq 0 ] && { echo "$4 $8"; return; }
+	done
 }
 
 # One second's worth of what a quiet server sees.
@@ -95,7 +100,7 @@ quiet_activity() {
 
 echo "idle.sh: kernel $(uname -r), IDLE_SECS=$IDLE_SECS ENTRIES=$ENTRIES"
 
-mount /dev/$DEV $SRC
+mount /dev/$DEV $SRC || { fail mount-backing "cannot mount /dev/$DEV"; exit 1; }
 "$BENCH" mktree "$SRC" "$ENTRIES" "$BIG" || {
 	fail mktree "could not make the tree"
 	exit 1
@@ -130,11 +135,10 @@ HOLD_PID=$!
 sync
 
 drop_caches_quiesced
-sleep 1
-set -- $(io_counts)
+set -- $(io_counts /proc/diskstats)
 r0=$1
 w0=$2
-echo "idle.sh: counters after warm-up: reads=$r0 writes=$w0"
+echo "idle.sh: counters after warm-up: reads=$r0 writes=$w0 up_ms=$(uptime_ms)"
 
 # Inside the window: let go of the written file; the kernel forgets it.
 # dcfs holds one descriptor on it until then (design.md "mmap after
@@ -166,10 +170,11 @@ while [ "$elapsed" -lt "$IDLE_SECS" ]; do
 	elapsed=$((elapsed + 1))
 done
 
-set -- $(io_counts)
+set -- $(io_counts /proc/diskstats)
 r1=$1
 w1=$2
-echo "idle.sh: counters after ${elapsed}s: reads=$r1 writes=$w1"
+up1=$(uptime_ms)
+echo "idle.sh: counters after ${elapsed}s: reads=$r1 writes=$w1 up_ms=$up1"
 if [ "$r1" -eq "$r0" ] && [ "$w1" -eq "$w0" ]; then
 	pass backing-idle
 else
@@ -187,10 +192,10 @@ fi
 # against a test that passes because /proc/diskstats is not watching the
 # right device or everything is pinned in memory.)
 drop_caches
-set -- $(io_counts)
+set -- $(io_counts /proc/diskstats)
 before_direct=$1
 ls -l "$SRC/t/000/00" "$SRC/big" >/dev/null
-set -- $(io_counts)
+set -- $(io_counts /proc/diskstats)
 if [ "$1" -gt "$before_direct" ]; then
 	pass counters-live
 else

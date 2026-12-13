@@ -339,7 +339,8 @@ int main(int argc, char **argv) {
       "rdinit=/init", "con0=fd:0,fd:1",
       "con=null",     "loglevel=3",
       "panic=-1",     "dcfs_accel=uml"};
-  for (std::string &word : dcfs::uml::KernelWords(options.time_travel)) {
+  for (std::string &word : dcfs::uml::KernelWords(
+           options.time_travel, dcfs::uml::NoisyRequested(Getenv))) {
     command.push_back(std::move(word));
   }
   for (std::string &word : dcfs::uml::GuestWords(

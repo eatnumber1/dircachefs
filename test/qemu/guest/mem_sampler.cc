@@ -26,6 +26,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
+#include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
@@ -336,13 +337,13 @@ std::string RunCalibration(int64_t iterations) {
   return CalibrationLine(iterations, micros);
 }
 
-bool ReportFirstLine(bool announce, bool once, int64_t iterations,
-                     std::ostream &out, std::ostream &err) {
+bool ReportFirstLine(bool announce, int64_t iterations, std::ostream &out,
+                     std::ostream &err) {
   if (announce) {
     out << "first\n" << std::flush;
     if (out.fail()) return false;
   }
-  if (!once) err << RunCalibration(iterations) << std::flush;
+  err << RunCalibration(iterations) << std::flush;
   return true;
 }
 
@@ -356,6 +357,23 @@ void Publish(std::string_view out, std::string_view line) {
     if (!fd.ok() || !WriteFully(*fd, line)) return;
   }
   backing::Renameat2(DirFd::Cwd(), beside, DirFd::Cwd(), out, 0).IgnoreError();
+}
+
+SamplerFlags ParseFlags(const std::vector<std::string_view> &args) {
+  // chosen: the sampler's resolution; no verdict waits on it.
+  constexpr absl::Duration kFastPeriod = absl::Milliseconds(100);
+  constexpr absl::Duration kSlowPeriod = absl::Seconds(1);
+  SamplerFlags flags;
+  flags.period = kFastPeriod;
+  if (args.size() > 1 && args[1] == "--announce") {
+    flags.announce = true;
+    ++flags.count;
+  }
+  if (args.size() > 1 + flags.count && args[1 + flags.count] == "--slow") {
+    flags.period = kSlowPeriod;
+    ++flags.count;
+  }
+  return flags;
 }
 
 }  // namespace dcfs::testonly

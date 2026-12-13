@@ -8,8 +8,10 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/base/nullability.h"
+#include "absl/time/time.h"
 
 namespace dcfs::testonly {
 
@@ -47,6 +49,18 @@ struct MemPeaks {
 // is when a pid one of them left to a process is noticed.
 void Sample(std::string_view proc, int64_t ramdisks_kib,
             MemPeaks *absl_nonnull peaks);
+
+// The flags of the sampler program (guest/mem_sampler_main.cc) before OUT, in
+// the order --announce, --slow, each at most once, and what they mean: with
+// --slow the time between two samples is a second, not a tenth of one, for a
+// guest whose clock jumps when it idles (UML with time travel), which a
+// faster sampler would keep ticking. `count` is how many there were.
+struct SamplerFlags {
+  bool announce = false;
+  absl::Duration period;
+  int count = 0;
+};
+SamplerFlags ParseFlags(const std::vector<std::string_view> &args);
 
 // The MEM line of `peaks`, with its newline.
 std::string MemLine(const MemPeaks &peaks);
@@ -98,11 +112,11 @@ std::string CalibrationLine(int64_t iterations, int64_t cpu_us);
 std::string RunCalibration(int64_t iterations);
 
 // What follows the sampler's first line: the announce ("first" on `out`,
-// flushed), then, unless `once`, the CALIBRATION line of `iterations` rounds
-// on `err`: in that order, so nothing that waits for the announce is delayed
-// by the work. False if the announce cannot be written out.
-bool ReportFirstLine(bool announce, bool once, int64_t iterations,
-                     std::ostream &out, std::ostream &err);
+// flushed), then the CALIBRATION line of `iterations` rounds on `err`: in that
+// order, so nothing that waits for the announce is delayed by the work. False
+// if the announce cannot be written out.
+bool ReportFirstLine(bool announce, int64_t iterations, std::ostream &out,
+                     std::ostream &err);
 
 // Puts `line` at `out` as a new file: written beside it and renamed over it,
 // so a reader opens the line before or this one and never an empty file,

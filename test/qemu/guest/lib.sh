@@ -216,11 +216,20 @@ block_sysfs() {
 		[ -d "/sys/dev/block/$bs_mm" ] && echo "/sys/dev/block/$bs_mm"
 }
 
+# disk_kernel_name NODE: the kernel's name for the disk of the device node NODE
+# (/dev/vdb is vdb under virtio-blk and ubdb under UML, where it is a link):
+# the name /proc/diskstats and /sys/block use; fails if there is no such node.
+disk_kernel_name() {
+	dn=$(readlink -f "$1") && [ -e "$dn" ] && echo "${dn##*/}"
+}
+
+# blocked_in_kernel STATUS: the /proc/PID/status file STATUS says the process
+# is in state D (uninterruptible: a read of the disk that has not come back).
+blocked_in_kernel() { grep -q '^State:.D' "$1"; }
+
 # device_sectors DEV: the size of the block device DEV in 512-byte sectors (by
 # the device, for the same reason as block_sysfs).
-device_sectors() {
-	blockdev --getsz "$1"
-}
+device_sectors() { blockdev --getsz "$1"; }
 
 # sectors_read DEV: the "sectors read" counter of DEV (a name under /dev, vdb,
 # or a path, /dev/mapper/NAME), to confirm a re-read was served from dcfs's own cache rather than the disk.
@@ -307,9 +316,7 @@ drop_caches_quiesced() {
 
 # utime (field 14) + stime (field 15) of pid $1, in clock ticks -- see
 # proc(5).
-cpu_ticks() {
-	awk '{print $14 + $15}' "/proc/$1/stat"
-}
+cpu_ticks() { awk '{print $14 + $15}' "/proc/$1/stat"; }
 
 # daemon_wakeups PID: sets WAKEUPS to the voluntary context switches of the
 # (single-threaded) daemon so far -- one per FUSE request it blocks waiting
@@ -320,9 +327,7 @@ daemon_wakeups() {
 
 # daemon_fd_count [PID]: the open-descriptor count of the daemon (PID, by
 # default $DAEMON_PID) right now.
-daemon_fd_count() {
-	ls "/proc/${1:-$DAEMON_PID}/fd" 2>/dev/null | wc -l
-}
+daemon_fd_count() { ls "/proc/${1:-$DAEMON_PID}/fd" 2>/dev/null | wc -l; }
 
 # uptime_ms_of UPTIME: UPTIME ("SECONDS.CC", as /proc/uptime prints it) in
 # milliseconds, in 10 ms steps (busybox date has no %N).
@@ -380,7 +385,12 @@ cell() {
 # for 0.3s. drop_caches makes the kernel send a FORGET for every cached inode
 # and dentry, asynchronously and in batches, and opening a file makes dcfs
 # commit to its SQLite database; each wakeup would otherwise be counted
-# against the write that happens to be running then.
+# against the write that happens to be running then. A daemon blocked in the
+# kernel (state D: a read of the backing disk that has not come back) has had
+# no wakeup because it has not run, so the wait for it to leave that state
+# does not sleep: under time travel a sleeping guest's clock jumps to the next
+# timer without waiting for the host-side I/O, and the wait would end with
+# the read still to come.
 quiesce_daemon() {
 	daemon_wakeups "$1"
 	q_last=$WAKEUPS
@@ -388,6 +398,7 @@ quiesce_daemon() {
 	q_n=0
 	while [ "$q_stable" -lt 3 ] && [ "$q_n" -lt 100 ]; do
 		sleep 0.1
+		while blocked_in_kernel "/proc/$1/status"; do :; done
 		daemon_wakeups "$1"
 		if [ "$WAKEUPS" = "$q_last" ]; then
 			q_stable=$((q_stable + 1))

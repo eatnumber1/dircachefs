@@ -227,7 +227,7 @@ guest test has the one limit ("Guest timeout").
 |---|---|---|---|
 | small | `bazel test --config=fast //...` | unit tests, ext4 variant of each e2e matrix test, boot, cache_permissions, lifecycle | about 1 minute, plus about 2.5 for the 15 tests F304 moved here (`test-tiers.md` says about a minute: an open decision, see the note) |
 | medium | `bazel test --config=presubmit //...` (small + medium) | xfs and btrfs variants, readdir_boundary, release_leak, mount_dcfs_systemd_test, pjdfstest on three filesystems (nine shards of 122 to 213 s), destroy_test, sibylfs_sample_test, the rename and power trace tests | a few minutes, plus about 20 for the tests F304 moved here (small and medium together) |
-| large / enormous | `bazel test //...` (everything except `manual`; CI) | idle_long_test and bench_full_test (large), xfstests' generic tests on three filesystems (enormous: 23 shards each, `xfstests_<n>_test_<fstype>`; tag `xfstests`, run by their own CI job, not by `full`, `asan` or `ubsan`: see "xfstests (Phase 17)") | the minutes of idle_long_test (642 s) and bench_full_test (509 s); xfstests adds about 20 minutes per backing file system |
+| large / enormous | `bazel test //...` (everything except `manual`; CI) | bench_full_test (large; idle_long_test is large too but runs on UML with time travel, about a minute), xfstests' generic tests on three filesystems (enormous: 23 shards each, `xfstests_<n>_test_<fstype>`; tag `xfstests`, run by their own CI job, not by `full`, `asan` or `ubsan`: see "xfstests (Phase 17)") | the minutes of bench_full_test (509 s); xfstests adds about 20 minutes per backing file system |
 
 F304 (2026-10-31) set each test's size from its measured time, four tests at a
 time (`docs/plan/notes/f304-sizing-2026-10-31.md`): small under 60 s, medium
@@ -692,7 +692,7 @@ ext4/xfs/btrfs variants) and the allowances (`mem=` plain, `asan_mem=` for
 |---|---|---|---|---|
 | unit tests (`qemu_cc_test`) | 22-35 | 52-612 (`dir_cache_fs_test` 612 under ASan, 383 without ReaddirWorkTest, `metadata_cache_test` 224, `backing_test` 187, the rest under 125) | 192 | 640 default; 960 with dcfs; `dir_cache_fs_test` explicitly 1088 |
 | boot, cache_permissions, lifecycle, atime, copy, boundary, credentials, create, crash, handles, power, readonly, rename, setattr, release_leak, nfs, passthrough (60-102 plain) | 52-102 | 179-224 (145-190 before the SibylFS files of step 12.18b, 2026-10-17; nfs 221) | 256 | 704 default; explicit allowances override it |
-| names, names_random, readdir_boundary, idle_short, idle_long, pjdfstest (3 shards) | 57-75 | 433-570 | 256 | 832 |
+| names, names_random, readdir_boundary, idle_short, pjdfstest (3 shards; idle_long runs on UML, sampled once a second) | 57-75 | 433-570 | 256 | 832 |
 | xfstests (6 shards per file system; step 17.1, 122-123 tests each; `holetest` and `fsx` in shards 3 and 5 hold 460-520 MiB of anonymous memory) | 716-739 at 1024 (min available 231 MiB, no OOM kill; the guest's MemTotal is 971 MiB; at 512 the OOM killer took `holetest`, at 768 min available fell to 33 MiB); `reclaim_scans` is nonzero in shards 3, 5 and 6 (xfstests drops the caches itself and the tests write more than the guest holds), which does not matter here: no check counts held inodes or FORGETs | not run (incompatible with `--config=asan` and `--config=ubsan`) | 1024 | - |
 | enospc_backing (step 11.4c; ASan measured at 1536, 2026-10-08) | 72-90 | 286-314 ext4/xfs, 486 btrfs (`reclaim_scans=0`; 384 ran out on btrfs in CI) | 256 | 832 |
 | enospc_cache (step 11.4c, the same way) | 69-88 | 284-312 | 256 | 576 |
@@ -3014,7 +3014,7 @@ ioctls; the guest has no dmsetup) are subcommands of the same binary.
 | `bench_readdir_test` | small | only the three `Readdir` cases, on a `READDIR_ENTRIES`-entry directory; prints the numbers |
 | `bench_write_test` | large, manual | only `Write` and `SetidWrite` with the request log on; prints request counts by operation, never fails on them (step 17.2c) |
 | `idle_short_test` (matrix) | medium | pass/fail, 60 s: the backing device's `/proc/diskstats` read and write counts do not move while a warm dcfs serves `statfs`, `stat` and `ls` of cached paths (after the kernel's caches were dropped) |
-| `idle_long_test` | large | the same for 600 s |
+| `idle_long_test` | large | the same for 600 s of virtual time: UML only, with time travel, about a minute of wall time (see "A UML guest with time travel"); its UML target is in the weekly ASan and UBSan runs; no QEMU run |
 | `memory_test` (matrix) | medium | pass/fail: RSS after `find` is under 256 bytes per entry, and after a `drop_caches` of half the tree a find over the other half adds nothing; see the comment in `guest/memory.sh` for why "RSS shrinks back" cannot be asserted |
 | `cancel_inventory_test` | small | Phase 22.1: the wall time of each request path that waits on the backing filesystem, every backing I/O delayed 10 ms (dm-delay); prints the table below |
 | `cancel_test` | small | pass/fail (Phase 22): on the same delayed backing, an interrupted (`timeout -s INT 1`) or killed (`kill -9`) listing of an unlisted 20,000-entry directory (a different one each) ends within 2 s (8 s under TCG; measured 0.7-1.0 s under KVM, 0.8-1.2 s under TCG), dcfs serves other requests afterwards, and the listing then equals the backing directory's |
@@ -3061,12 +3061,35 @@ enumerates the requested disk at exactly `/dev/vd<letter>`. A spec named
 
 `uml_runner --time-travel` boots the guest with the kernel's plain
 `time-travel` (`third_party/linux/README.md`, "User-Mode Linux"), and
-`guest/init` then runs no memory sampler (it takes one sample at the end),
-because a background process that wakes the guest a hundred times a second
-keeps its clock from jumping. Under time travel a wait on time may end while
-host-side I/O is still outstanding: an idle guest jumps to its next timer
-without waiting for the ubd I/O thread, and the clock may jump far (the 1 GiB
-race of `time_travel_iowait_test` ended with the guest at 20 days of uptime).
-So a test waits on the event it needs (the read's completion, the file's
-appearance), never on a time bound, and a test whose verdict needs real time
-carries the `real_time` need and is refused under the flag.
+`guest/init` then runs the memory sampler once a second (`mem_sampler --slow`,
+not ten times: a background process that wakes the guest a hundred times a
+second keeps its clock from jumping; one a second costs no wall time on
+`idle_long_test_uml`, 50.6 s of guest wall time against 46 to 62 s without it)
+and the MEM line carries the true peaks. Under time travel a wait on time may
+end while host-side I/O is still outstanding: an idle guest jumps to its next
+timer without waiting for the ubd I/O thread, and the clock may jump far (the
+1 GiB race of `time_travel_iowait_test` ended with the guest at 20 days of
+uptime). So a test waits on the event it needs (the read's completion, the
+file's appearance), never on a time bound, and a test whose verdict needs real
+time carries the `real_time` need and is refused under the flag.
+
+The weekly noisy job (`DCFS_NOISY=1`) reaches a UML guest as the kernel word
+`dcfs_noisy=1`, which `guest/init` reads: the writeback sysctls stay at the
+kernel's defaults. The second vCPU of a noisy QEMU guest is not there (UML
+6.18 has one CPU), so a noisy UML run shakes out the timers, not the races
+between CPUs.
+
+A shell test asks for it with `time_travel = True` on `qemu_test` (with
+`uml = True`): the macro then declares `<name>_uml` alone, with no QEMU
+target, as `qemu_cc_test` does. `idle_long_test` is the first (600 s of the
+guest's clock in about a minute of wall time; no QEMU run of it at all:
+russ, 2026-12-13, "Drop it"). What `guest/idle.sh` does to wait on events:
+it reads the disk's counters only when `/proc/diskstats` shows no request in
+flight on it, in a loop that does not sleep (a sleeping guest jumps to its
+next timer without waiting for the host), and `quiesce_daemon` does not
+count a daemon blocked in the kernel as quiet. The disk's name is the
+kernel's (`disk_kernel_name` in `guest/lib.sh`: vdb under virtio-blk, ubdb
+under UML). The weekly ASan and UBSan runs are of its UML target
+(`uml_sanitizers = True`: its guest is told the sanitizer, as a QEMU guest
+is). What is lost is that kernel's idle behaviour with virtio disks over ten
+minutes (`idle_short_test` keeps it for 60 s).

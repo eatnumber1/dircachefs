@@ -18,7 +18,7 @@ test/qemu/guest/fault_power.sh 4 | `exec sleep 600` keeps the guest alive until 
 test/qemu/guest/fault_recover.sh 3 | sleep_until for a timed fault window (11.3c replaces it); a `sleep 100000` that holds a directory busy; a settle
 test/qemu/guest/fault_selftest.sh 2 | a settle after a trigger, sleep_until_uptime for the fault window (11.3c)
 test/qemu/guest/fault_shutdown.sh 3 | a settle after the injected error; waits for sync-interval seconds to pass twice (time is the subject)
-test/qemu/guest/idle.sh 3 | waits out the sync interval before an idle window (time is the subject); polls a helper's READY line; the idle window itself
+test/qemu/guest/idle.sh 2 | waits out the sync interval before an idle window (time is the subject); polls a helper's READY line; the idle window itself
 test/qemu/guest/init 1 | waits for the memory sampler's first line (up to two seconds)
 test/qemu/guest/lib.sh 1 | quiesce_daemon polls the daemon's wakeup counter until it is quiet (no event: the kernel's FORGET queue is not observable); a polling wait loop
 test/qemu/guest/lifecycle.sh 1 | polls for the mount to appear

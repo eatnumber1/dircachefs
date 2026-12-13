@@ -236,20 +236,26 @@ std::string TimeTravelRefusal(std::string_view label,
   return "";
 }
 
-std::vector<std::string> KernelWords(bool time_travel) {
-  return time_travel ? std::vector<std::string>{"time-travel"}
-                     : std::vector<std::string>{};
+std::vector<std::string> KernelWords(bool time_travel, bool noisy) {
+  std::vector<std::string> words;
+  if (time_travel) words.push_back("time-travel");
+  if (noisy) words.push_back("dcfs_noisy=1");
+  return words;
+}
+
+bool NoisyRequested(
+    const std::function<std::optional<std::string>(std::string_view)> &get) {
+  return get("DCFS_NOISY") == "1";
 }
 
 std::string UnsupportedKnob(
     const std::function<std::optional<std::string>(std::string_view)> &get) {
-  // DCFS_NOISY and DCFS_WALFRAMES are off at 0 (run-qemu.sh); the others are
-  // off when unset.
-  for (std::string_view knob : {"DCFS_NOISY", "DCFS_SEED", "DCFS_FORCE_CPUS",
-                                "DCFS_MEM", "DCFS_WALFRAMES"}) {
+  // DCFS_WALFRAMES is off at 0 (run-qemu.sh); the others are off when unset.
+  for (std::string_view knob :
+       {"DCFS_SEED", "DCFS_FORCE_CPUS", "DCFS_MEM", "DCFS_WALFRAMES"}) {
     const std::optional<std::string> value = get(knob);
     if (!value.has_value() || value->empty()) continue;
-    if (*value == "0" && (knob == "DCFS_NOISY" || knob == "DCFS_WALFRAMES")) {
+    if (*value == "0" && knob == "DCFS_WALFRAMES") {
       continue;
     }
     return absl::StrCat(knob, "=", *value,

@@ -17,7 +17,7 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//test/qemu:coverage.bzl", "E2E_COVERAGE_OBJECTS", "coverage_args", "coverage_data")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE", "NOT_COVERAGE_COMPATIBLE")
 load(
     "//test/qemu:refusals.bzl",
     "ONE_LIMIT",
@@ -31,9 +31,13 @@ load(
     "needs_refusal",
     "qemu_test_matrix_refusal",
     "qemu_test_refusal",
+    "qemu_test_targets",
     "scripts_cpio_name",
     "scripts_cpio_refusal",
+    "time_travel_refusal",
     "uml_qemu_test_refusal",
+    "uml_sanitizers_refusal",
+    "uml_time_travel_args",
     "virtio_devices",
 )
 
@@ -244,7 +248,8 @@ def uml_test_target(
         rootfs = None,
         cmdline = "",
         target_compatible_with = [],
-        time_travel = False):
+        time_travel = False,
+        sanitizers = False):
     """`<label_name>_uml`: the guest of `label_name` on the UML kernel.
 
     The same initramfs and guest/init run as under QEMU; uml_runner.cc puts
@@ -272,15 +277,27 @@ def uml_test_target(
         target_compatible_with: more constraints of the target.
         time_travel: run the guest with the UML kernel's `time-travel`
             (uml_runner --time-travel).
+        sanitizers: the target also runs in the ASan and UBSan builds: the
+            guest's kernel command line says which sanitizer its daemon has.
     """
-    time_travel_args = ["--time-travel"] if time_travel else []
     disk_args = [
         "'" + ":".join(d) + "'" if len(d) > 3 else ":".join(d)
         for d in disks
     ]
     e2e_args = ["--e2e", e2e_script] if e2e_script else []
     rootfs_args = ["--rootfs", "$(rootpath " + rootfs + ")"] if rootfs else []
-    append_args = ["--append", "'" + cmdline + "'"] if cmdline else []
+    plain_append = ["--append", "'" + cmdline + "'"] if cmdline else []
+    append_args = select({
+        "//test/qemu:asan_build": [
+            "--append",
+            "'" + cmdline + " dcfs_sanitizer=asan'",
+        ],
+        "//test/qemu:ubsan_build": [
+            "--append",
+            "'" + cmdline + " dcfs_sanitizer=ubsan'",
+        ],
+        "//conditions:default": plain_append,
+    }) if sanitizers else plain_append
     scripts_args = [
         "--scripts",
         "$(rootpath " + scripts + ")",
@@ -320,8 +337,8 @@ def uml_test_target(
             "$(rootpath //test/qemu:uml_provides.txt)",
             "--cpu-budgets",
             "$(rootpath //test/qemu:guest/cpu_budgets.txt)",
-        ] + time_travel_args + e2e_args + rootfs_args + append_args +
-        scripts_args +
+        ] + uml_time_travel_args(time_travel) + e2e_args + rootfs_args +
+        append_args + scripts_args +
         mem_args_for(
             mem,
             asan_mem,
@@ -330,9 +347,13 @@ def uml_test_target(
             "$(rootpath " + initramfs + ")",
         ] + disk_args,
         # Sanitizer and coverage builds change the test binary and its guest,
-        # not the UML kernel, and the runner carries neither: until a UML
-        # guest runs them, the target is not part of those builds.
-        target_compatible_with = HOST_ONLY_COMPATIBLE + target_compatible_with,
+        # not the UML kernel. A target runs in the sanitizer builds only when
+        # its test says so (`sanitizers`: the guest is told which sanitizer
+        # its daemon has, as run-qemu.sh's --cmdline does); no UML guest runs
+        # the coverage builds' profiles.
+        target_compatible_with = (
+            NOT_COVERAGE_COMPATIBLE if sanitizers else HOST_ONLY_COMPATIBLE
+        ) + target_compatible_with,
         tags = [
             "cpu:1",
             "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB),
@@ -365,7 +386,9 @@ def qemu_test(
         read_attribution = False,
         expected_skips = {},
         expected_skips_asan = {},
-        uml = False):
+        uml = False,
+        time_travel = False,
+        uml_sanitizers = False):
     """Declares a QEMU end-to-end test.
 
     Args:
@@ -486,11 +509,27 @@ def qemu_test(
             target_compatible_with; `modules` are the guest's `module_<name>`
             rows of test_needs.txt, which the runner checks against
             uml_provides.txt.
+        time_travel: a UML-only test: declares `<name>_uml` and no QEMU
+            target, and runs the guest with the UML kernel's `time-travel`
+            (uml_runner --time-travel, which refuses a test with a
+            real_time row). Needs `uml = True` (time_travel_refusal). A test
+            that waits on events, never on a time bound (test/qemu/README.md,
+            "A UML guest with time travel").
+        uml_sanitizers: the UML target runs in the --config=asan and
+            --config=ubsan builds too (its guest gets dcfs_sanitizer=, as a
+            QEMU guest does), which the other UML targets do not yet. Needs
+            `uml = True` (uml_sanitizers_refusal).
     """
     refusal = qemu_test_refusal(name, size, timeout, kernel_failure, systemd_image, rootfs, boots, power_cut, ram_disks, mem, disks)
     if refusal:
         fail(refusal)
     refusal = cpus_refusal("qemu_test", name, cpus)
+    if refusal:
+        fail(refusal)
+    refusal = time_travel_refusal(name, uml, time_travel, "qemu_test")
+    if refusal:
+        fail(refusal)
+    refusal = uml_sanitizers_refusal(name, uml, uml_sanitizers)
     if refusal:
         fail(refusal)
     refusal = needs_refusal("qemu_test", name, needs, cpus)
@@ -625,26 +664,8 @@ def qemu_test(
         # on it.
         if not (no_dcfs and o == "//dcfs:main_static")
     ]
-    sh_test(
-        name = name,
-        srcs = ["scripts/run-qemu.sh"],
-        data = kernel_data + qemu_data + BUDGET_DATA + [
-            initramfs,
-            guest_script,
-        ] + rootfs_data + systemd_data + ram_disks_data + coverage_data(cov_objects),
-        args = qemu_args + BUDGET_ARGS + ["--cpus", str(cpus)] + coverage_args(cov_objects) + kernel_failure_args + power_cut_args + expected_skips_select(expected_skips, expected_skips_asan) + boots_args + rootfs_args + systemd_args + ram_disks_args + mem_args + sanitizer_args() + kernel_args + [
-            "$(location " + initramfs + ")",
-            guest_script_basename,
-        ] + disk_args,
-        tags = [
-            "e2e",
-        ] + resource_tags + tags + concurrency_tags,
-        env = {"DCFS_PRESSURE_PROBE": "$(rootpath //test/qemu:pressure_probe)"},
-        size = size,
-        timeout = ONE_LIMIT,
-        target_compatible_with = target_compatible_with,
-    )
-    if uml:
+    targets = qemu_test_targets(uml, time_travel)
+    if targets["uml"]:
         # An xfstests shard is run by the CI job of its file system (test.sh
         # --tag=xfstests-<fstype>) as the QEMU target: its UML target is
         # `manual`, run by name, not a second way of the same behaviour.
@@ -664,7 +685,30 @@ def qemu_test(
             rootfs = rootfs,
             cmdline = cmdline,
             target_compatible_with = target_compatible_with,
+            time_travel = time_travel,
+            sanitizers = uml_sanitizers,
         )
+    if not targets["qemu"]:
+        return
+    sh_test(
+        name = name,
+        srcs = ["scripts/run-qemu.sh"],
+        data = kernel_data + qemu_data + BUDGET_DATA + [
+            initramfs,
+            guest_script,
+        ] + rootfs_data + systemd_data + ram_disks_data + coverage_data(cov_objects),
+        args = qemu_args + BUDGET_ARGS + ["--cpus", str(cpus)] + coverage_args(cov_objects) + kernel_failure_args + power_cut_args + expected_skips_select(expected_skips, expected_skips_asan) + boots_args + rootfs_args + systemd_args + ram_disks_args + mem_args + sanitizer_args() + kernel_args + [
+            "$(location " + initramfs + ")",
+            guest_script_basename,
+        ] + disk_args,
+        tags = [
+            "e2e",
+        ] + resource_tags + tags + concurrency_tags,
+        env = {"DCFS_PRESSURE_PROBE": "$(rootpath //test/qemu:pressure_probe)"},
+        size = size,
+        timeout = ONE_LIMIT,
+        target_compatible_with = target_compatible_with,
+    )
 
 # Step 5.2: dcfs's own README/plan promise ext4, xfs and btrfs, but every
 # e2e test used to hard-code "ext4" in its disks= tuple. qemu_test_matrix

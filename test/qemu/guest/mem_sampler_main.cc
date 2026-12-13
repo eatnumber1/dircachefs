@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The guest's memory sampler (guest/init, "Guest memory sampler"):
 //
-//   mem_sampler [--announce] [--once] OUT RAMDISKS
+//   mem_sampler [--announce] [--slow] OUT RAMDISKS
 //
-// Ten times a second it samples /proc and publishes the MEM line of the
-// extremes so far at OUT, until it is killed (with --once, after the first
-// line); once a minute it prints an ACTIVITY line and, once after the first
-// line, a CALIBRATION line (guest/mem_sampler.h). RAMDISKS is 1 where the RAM
-// disks are on the tmpfs at /ramdisks. With --announce it prints "first" once
-// OUT has a line (guest/systemd_run.sh).
+// Ten times a second (--slow: once a second, for a guest whose clock jumps
+// when it idles) it samples /proc and publishes the MEM line of the extremes
+// so far at OUT, until it is killed; once a minute it prints an ACTIVITY line
+// and, once after the first line, a CALIBRATION line (guest/mem_sampler.h).
+// RAMDISKS is 1 where the RAM disks are on the tmpfs at /ramdisks. With
+// --announce it prints "first" once OUT has a line (guest/systemd_run.sh).
 #include <cstdint>
 #include <iostream>
 #include <string_view>
@@ -17,13 +17,9 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_format.h"
 #include "absl/time/clock.h"
-#include "absl/time/time.h"
 #include "test/qemu/guest/mem_sampler.h"
 
 namespace {
-// chosen: the sampler's resolution, ten samples a second; no verdict waits on
-// it (see the sleep in main).
-const absl::Duration kSamplePeriod = absl::Milliseconds(100);
 // chosen: an ACTIVITY line a minute (guest/mem_sampler.h): sixty lines in
 // the log of an hour's guest; a report's cadence, no verdict waits on it.
 constexpr double kActivityEverySeconds = 60;
@@ -36,39 +32,18 @@ constexpr int kUsageStatus = 2;
 // The exit status when the announce cannot be written out (a closed stdout).
 constexpr int kAnnounceFailed = 1;
 // argc without a flag; each flag adds one. The flags come before OUT, in the
-// order --announce, --once, each at most once.
+// order --announce, --slow, each at most once.
 constexpr int kArgcPlain = 3;
-
-// The flags before OUT: --announce, then --once, each if it is there.
-struct Flags {
-  bool announce = false;
-  bool once = false;
-  int count = 0;
-};
-
-Flags ParseFlags(const std::vector<std::string_view> &args) {
-  Flags flags;
-  if (args.size() > 1 && args[1] == "--announce") {
-    flags.announce = true;
-    ++flags.count;
-  }
-  if (args.size() > 1 + flags.count && args[1 + flags.count] == "--once") {
-    flags.once = true;
-    ++flags.count;
-  }
-  return flags;
-}
 
 }  // namespace
 
 int main(int argc, char *argv[]) {
   std::vector<std::string_view> args(argv, argv + argc);
-  Flags flags = ParseFlags(args);
+  dcfs::testonly::SamplerFlags flags = dcfs::testonly::ParseFlags(args);
   bool announce = flags.announce;
-  bool once = flags.once;
   if (argc != kArgcPlain + flags.count) {
     absl::FPrintF(stderr,
-                  "usage: mem_sampler [--announce] [--once] OUT RAMDISKS\n");
+                  "usage: mem_sampler [--announce] [--slow] OUT RAMDISKS\n");
     return kUsageStatus;
   }
   std::string_view out = argv[argc - 2];
@@ -82,11 +57,10 @@ int main(int argc, char *argv[]) {
         &peaks);
     dcfs::testonly::Publish(out, dcfs::testonly::MemLine(peaks));
     if (peaks.samples == 1 &&
-        !dcfs::testonly::ReportFirstLine(announce, once, kCalibrationIterations,
+        !dcfs::testonly::ReportFirstLine(announce, kCalibrationIterations,
                                          std::cout, std::cerr)) {
       return kAnnounceFailed;
     }
-    if (once) return 0;
     double up = 0;
     if (absl::SimpleAtod(peaks.up, &up) &&
         up - reported_at >= kActivityEverySeconds) {
@@ -101,6 +75,6 @@ int main(int argc, char *argv[]) {
     // cannot signal: the kernel raises no event when a memory figure
     // reaches a new extreme. The period is the sampler's resolution; no
     // verdict waits on it.
-    absl::SleepFor(kSamplePeriod);
+    absl::SleepFor(flags.period);
   }
 }

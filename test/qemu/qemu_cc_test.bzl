@@ -192,9 +192,10 @@ def qemu_cc_test(
         uml: also declare `<name>_uml`, the same test binary in the same
             initramfs on the User-Mode Linux kernel (uml_runner.cc). The
             runner refuses a test whose rows in test_needs.txt name a need
-            that uml_provides.txt lacks, and one run with a DCFS_NOISY,
-            DCFS_SEED, DCFS_FORCE_CPUS, DCFS_MEM or DCFS_WALFRAMES knob set
-            (it honours none). Refused with cpus above 1, flight_check,
+            that uml_provides.txt lacks, and one run with a DCFS_SEED,
+            DCFS_FORCE_CPUS, DCFS_MEM or DCFS_WALFRAMES knob set (it honours
+            none; DCFS_NOISY=1 it honours as the kernel word, with the one
+            CPU UML has). Refused with cpus above 1, flight_check,
             kill_on, rootfs, env, flight_recorder or cost_attribution
             (uml_refusal); not built under a sanitizer or coverage (so
             `cov_objects` has nothing to carry). `modules` are checked, not

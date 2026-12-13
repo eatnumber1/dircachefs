@@ -82,13 +82,21 @@ std::string TimeTravelRefusal(std::string_view label,
 
 // The words a test adds to the UML kernel's own command line: `time-travel`
 // (plain mode: the clock jumps over idle time, and CPU time is real) when
-// `time_travel` is set, else none.
-std::vector<std::string> KernelWords(bool time_travel);
+// `time_travel` is set, and `dcfs_noisy=1` (guest/init then leaves the quiet
+// kernel's sysctls at the kernel's defaults, as run-qemu.sh's word does) when
+// `noisy` is.
+std::vector<std::string> KernelWords(bool time_travel, bool noisy);
+
+// Whether DCFS_NOISY=1 is set (`get` is getenv): the weekly noisy run. UML
+// honours the sysctl half of it; its one CPU stays one (run-qemu.sh gives a
+// noisy guest two).
+bool NoisyRequested(
+    const std::function<std::optional<std::string>(std::string_view)> &get);
 
 // "" when none of the environment knobs that run-qemu.sh turns into guest
-// behaviour (DCFS_NOISY, DCFS_SEED, DCFS_FORCE_CPUS, DCFS_MEM,
-// DCFS_WALFRAMES) is set, else the one that is: this runner does not honour
-// them, and a noisy run must not silently run quiet. `get` is getenv.
+// behaviour (DCFS_SEED, DCFS_FORCE_CPUS, DCFS_MEM, DCFS_WALFRAMES) is set,
+// else the one that is: this runner does not honour them. DCFS_NOISY is
+// honoured (NoisyRequested). `get` is getenv.
 std::string UnsupportedKnob(
     const std::function<std::optional<std::string>(std::string_view)> &get);
 

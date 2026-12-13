@@ -263,16 +263,37 @@ def shard_refusal(name, shard_count, uml):
         ) % name
     return None
 
-def time_travel_refusal(name, uml, time_travel):
-    """Why qemu_cc_test(name, time_travel = True) refuses this call, or None.
+def time_travel_refusal(name, uml, time_travel, macro = "qemu_cc_test"):
+    """Why macro(name, time_travel = True) refuses this call, or None.
 
     Time travel is the UML kernel's (`time-travel` on its command line); the
     QEMU guest has none, so a time-travel test has no QEMU target.
     """
     if time_travel and not uml:
         return (
-            "qemu_cc_test(%s): time_travel = True needs uml = True (the QEMU " +
+            "%s(%s): time_travel = True needs uml = True (the QEMU " +
             "guest has no time travel)"
+        ) % (macro, name)
+    return None
+
+def qemu_test_targets(uml, time_travel):
+    """Which targets qemu_test(name, uml, time_travel) declares.
+
+    The QEMU target `<name>` (not for a time-travel test, which is UML's
+    alone) and the UML one `<name>_uml`.
+    """
+    return {"qemu": not time_travel, "uml": uml}
+
+def uml_time_travel_args(time_travel):
+    """The uml_runner arguments a time-travel guest gets."""
+    return ["--time-travel"] if time_travel else []
+
+def uml_sanitizers_refusal(name, uml, uml_sanitizers):
+    """Why qemu_test(name, uml_sanitizers = True) refuses this call, or None."""
+    if uml_sanitizers and not uml:
+        return (
+            "qemu_test(%s): uml_sanitizers = True needs uml = True (it " +
+            "says the UML target runs in the sanitizer builds)"
         ) % name
     return None
 

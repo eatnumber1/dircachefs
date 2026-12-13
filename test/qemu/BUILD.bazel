@@ -5,7 +5,7 @@ load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//formal:trace.bzl", "tla_trace_test")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE", "NOT_COVERAGE_COMPATIBLE")
 load(":guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load(":guest_margin.bzl", "guest_margin_test")
 load(":manual_tests.bzl", "daily_manual_tests_suite", "manual_guest_tests_suite")
@@ -1171,6 +1171,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@absl//absl/time",
     ],
 )
 
@@ -3536,7 +3537,7 @@ qemu_test_matrix(
 # Phase 10: the idle test (backing device I/O counters stay at zero while a
 # warm dcfs does only what a quiet server does) and the memory test (RSS
 # after find, and after drop_caches) -- see guest/idle.sh, guest/memory.sh.
-# idle_short is the medium tier, idle_long (ten minutes) large. The memory
+# idle_short is the medium tier, idle_long large. The memory
 # disk is sparse and big enough for 100000 ext4 inodes (the host mkfs's
 # default one inode per 16 KiB).
 qemu_test_matrix(
@@ -3549,16 +3550,25 @@ qemu_test_matrix(
     other_size = "medium",  # 74 to 77 s four at a time (f304-sizing-2026-10-31.md)
 )
 
+# idle_long (ten minutes of the guest's clock) is UML's alone, with time
+# travel: the guest jumps from timer to timer, so the ten minutes cost about
+# a minute of wall time (guest/idle.sh waits on the disk's requests, not on
+# time, for everything but the window itself). It has no QEMU target (russ,
+# 2026-12-13: "Drop it"); its UML target runs in the ASan and UBSan builds
+# too (uml_sanitizers); idle_short covers the QEMU kernel's idle behaviour
+# with virtio disks for 60 s.
 qemu_test(
     name = "idle_long_test",
     disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/idle_long.sh",
-    # Under ASan the guest peaks at 833 MiB (measured 2026-12-10 at -m 1024,
-    # 138 MiB left); at 832 CI's guest reclaimed and no-reclaim failed.
+    # Under ASan the daemon peaks at 442 MiB of the guest's 681 (measured
+    # 2026-12-13 on UML with a sample a second; the QEMU run's was 833 of
+    # 1024): at the default 704 the guest ran out of memory.
     asan_mem = ASAN_STRESS_LONG_MEM,
-    # 642 s four at a time on 2026-10-31
-    # (docs/plan/notes/f304-sizing-2026-10-31.md): large.
     size = "large",
+    time_travel = True,
+    uml = True,
+    uml_sanitizers = True,
 )
 
 qemu_test_matrix(
@@ -5915,7 +5925,7 @@ cc_library(
     testonly = 1,
     srcs = ["cpio_newc.cc"],
     hdrs = ["cpio_newc.h"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = NOT_COVERAGE_COMPATIBLE,
     deps = [
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
@@ -5941,7 +5951,7 @@ cc_library(
     testonly = 1,
     srcs = ["guest_closure.cc"],
     hdrs = ["guest_closure.h"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = NOT_COVERAGE_COMPATIBLE,
     deps = [
         ":cpio_newc",
         "@absl//absl/status",
@@ -5956,7 +5966,7 @@ cc_binary(
     name = "make_scripts_archive",
     testonly = 1,
     srcs = ["make_scripts_archive.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = NOT_COVERAGE_COMPATIBLE,
     deps = [
         ":guest_closure",
         "@absl//absl/status:statusor",
@@ -6141,18 +6151,22 @@ cc_test(
 )
 
 # The guest side: /init and /bin/reboot of the UML guest, over the QEMU
-# initramfs (uml_guest.cc). Static, as the guest's other programs, and not part
-# of a sanitizer or coverage build: glibc cannot be fully statically linked with
-# ASan or UBSan (the overlay copies the file with no loader), -fno-sanitize=all
-# does not help because the --linkopt of the configuration is placed after the
-# target's own, and a `_uml` target, its only user, is not built there either.
+# initramfs (uml_guest.cc). Static, as the guest's other programs, except in
+# the ASan and UBSan builds (a `_uml` target with uml_sanitizers runs there):
+# glibc cannot be fully statically linked with ASan or UBSan, so it is linked
+# dynamically and the sanitizer initramfs carries its loader and libraries.
+# Not part of a coverage build.
 cc_binary(
     name = "uml_guest",
     testonly = 1,
     srcs = ["uml_guest.cc"],
-    features = ["fully_static_link"],
+    features = select({
+        "//test/qemu:asan_build": [],
+        "//test/qemu:ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
     linkstatic = True,
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = NOT_COVERAGE_COMPATIBLE,
     visibility = ["//visibility:public"],
     deps = [":uml_boot_marker"],
 )

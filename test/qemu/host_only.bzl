@@ -20,3 +20,12 @@ HOST_ONLY_COMPATIBLE = select({
     "//test/qemu:ubsan_build": ["@platforms//:incompatible"],
     "//conditions:default": [],
 })
+
+# The tools of a UML guest's run (uml_guest, the archive tools) are built by
+# every sanitizer configuration, as the guest's own binaries are.
+NOT_COVERAGE_COMPATIBLE = select({
+    "//test/qemu:coverage_build": ["@platforms//:incompatible"],
+    "//test/qemu:coverage_asan_build": ["@platforms//:incompatible"],
+    "//test/qemu:coverage_ubsan_build": ["@platforms//:incompatible"],
+    "//conditions:default": [],
+})

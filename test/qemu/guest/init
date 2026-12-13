@@ -210,10 +210,12 @@ start_mem_sampler() {
   export RECLAIM_BASE
   # A time-travel guest (UML's `time-travel` word) must stay idle for its
   # clock to jump: a sampler waking it ten times a second would keep it
-  # ticking. mem_report takes one sample at the end instead (samples=1).
-  grep -qw time-travel /proc/cmdline && { ONE_SAMPLE=1; return; }
+  # ticking, so it samples once a second (measured on idle_long_test_uml: no
+  # more wall time than none at all, and the true peaks).
+  slow=
+  grep -qw time-travel /proc/cmdline && slow=--slow
   ramdisks=$(grep -c ' dcfs_ramdisks=' /proc/cmdline)
-  /bin/mem_sampler "$MEMSTAT" "$ramdisks" &
+  /bin/mem_sampler $slow "$MEMSTAT" "$ramdisks" &
   MEM_SAMPLER_PID=$!
 }
 
@@ -231,7 +233,6 @@ mem_report() {
   # empty). A test that ends within the first sample's time (a unit test of
   # a few milliseconds on a slow-starting sampler) still gets its line: wait
   # for a sample, for up to two seconds.
-  [ -n "${ONE_SAMPLE:-}" ] && /bin/mem_sampler --once "$MEMSTAT" 0
   waited=0
   while [ "$waited" -lt 20 ]; do
     memline=$(cat "$MEMSTAT" 2>/dev/null)
