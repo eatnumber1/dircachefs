@@ -429,6 +429,29 @@ class RemoteWeightTest(unittest.TestCase):
             ["run", "--config=remote", "//tools:x"],
             guest_check=lambda _: False), 1)
 
+    def test_a_remote_run_that_only_builds_reserves_nothing(self):
+        # A run with its own --script_path runs no program: it is a remote
+        # build of the tool (tools/history_gate.sh builds its three so).
+        asked = []
+
+        def local(targets):
+            asked.append(targets)
+            return False
+        for script in (["--script_path=/tmp/s"], ["--script_path", "/tmp/s"]):
+            args = ["run", "--config=remote", *script, "//tools:weakens_tool"]
+            self.assertEqual(
+                self.gate.weight(args, guest_check=lambda _: True,
+                                 local_check=local), 0, args)
+        self.assertEqual(asked, [["//tools:weakens_tool"]] * 2)
+        # Not remote, or with a flag that can move execution: as before.
+        self.assertEqual(self.gate.weight(
+            ["run", "--script_path=/tmp/s", "//tools:weakens_tool"],
+            guest_check=lambda _: False, local_check=local), 1)
+        self.assertEqual(self.gate.weight(
+            ["run", "--config=remote", "--script_path=/tmp/s",
+             "--spawn_strategy=local", "//tools:weakens_tool"],
+            guest_check=lambda _: False, local_check=local), 2)
+
     def test_a_remote_selection_with_no_local_test_reserves_nothing(self):
         asked = []
 
@@ -614,6 +637,12 @@ class RemoteWeightTest(unittest.TestCase):
             self.assertEqual(self.gate.client_args(argv, 0)[len(argv):],
                              ["--local_resources=cpu=2",
                               "--local_test_jobs=2"])
+        # A run that only builds is a remote build here too: the caps of
+        # one, and no --jobs cap on what the executors run.
+        argv = ["run", "--config=remote", "--script_path=/tmp/s",
+                "--local_test_jobs=9", "--local_resources=cpu=9", "//tools:x"]
+        self.assertEqual(self.gate.client_args(argv, 0)[len(argv):],
+                         ["--local_resources=cpu=2", "--local_test_jobs=2"])
         # A free command is passed on untouched.
         argv = ["query", "--config=remote", "//tools/..."]
         self.assertEqual(self.gate.client_args(argv, 0), argv)

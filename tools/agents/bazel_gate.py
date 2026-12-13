@@ -141,7 +141,8 @@ OPTION_VALUES = frozenset((
     "--config", "--test_arg", "--test_filter", "--test_tag_filters",
     "--test_size_filters", "--test_timeout", "--jobs", "-j",
     "--local_test_jobs", "--local_resources", "--define", "--copt",
-    "--linkopt", "--platforms", "--test_env", "--action_env"))
+    "--linkopt", "--platforms", "--test_env", "--action_env",
+    "--script_path"))
 
 
 def new_actor():
@@ -468,7 +469,7 @@ FREE_VALUE_FLAGS = frozenset((
     "--test_output", "--test_filter", "--test_tag_filters",
     "--test_size_filters", "--test_arg", "--test_env", "--color", "--curses",
     "--remote_download_regex", "--runs_per_test", "--profile",
-    "--target_pattern_file", "--test_summary"))
+    "--target_pattern_file", "--test_summary", "--script_path"))
 # .bazelrc: fast and presubmit are each one --test_size_filters line.
 FREE_CONFIGS = frozenset(("remote", "fast", "presubmit"))
 
@@ -509,7 +510,9 @@ def weight(argv, guest_check=None, local_check=None, filtered_check=None):
     # option's value into a free invocation. Only known cheap commands pass.
     if command not in HEAVY:
         return FULL
-    if command != "run" and uses_remote(args):
+    # A run with its own --script_path runs no program (runs_program): it is
+    # a build, and remote like one.
+    if (command != "run" or not runs_program(argv)) and uses_remote(args):
         targets = selected_targets(args)
         if filtered_check is not None and filters_out_local(argv):
             local_check = filtered_check
@@ -699,7 +702,7 @@ def capped_args(argv, units):
             "--local_test_jobs=" + lowered(given.get("test_jobs"), TEST_JOBS,
                                            INTEGER)]
     command, args = command_parts(argv[:boundary])
-    if command == "run" or not uses_remote(args):
+    if runs_program(argv[:boundary]) or not uses_remote(args):
         caps.insert(0, "--jobs=" + lowered(given.get("jobs"), cpus, INTEGER))
     return argv[:boundary] + caps + argv[boundary:]
 
@@ -715,10 +718,11 @@ def runs_program(argv):
 
 
 def remote_caps(argv):
-    """Whether `argv` is a remote build, test or coverage: its local caps
+    """Whether `argv` is a remote build, test or coverage, or a run that only
+    builds (runs_program): its local caps
     apply whatever it reserves, even nothing."""
     command, args = command_parts(argv)
-    return command in HEAVY and command != "run" and uses_remote(args)
+    return command in HEAVY and not runs_program(argv) and uses_remote(args)
 
 
 def client_args(argv, units, script=None):
