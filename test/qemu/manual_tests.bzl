@@ -35,3 +35,42 @@ def manual_guest_tests_suite(name, visibility):
         tests = sorted(tests),
         visibility = visibility,
     )
+
+def daily_manual_tests_suite(name, not_daily):
+    """A manual test_suite of the manual tests that are to run once a day.
+
+    A manual test runs in no gate; the ones a landing must be followed by
+    are tagged `postsubmit`, and the rest ran nowhere (row F1525: three of
+    them were red for weeks, unseen). This is the rest, less `not_daily`:
+    one label for a daily run. Put it just above the manual_guest_tests_suite
+    call: it reads the targets of the package so far.
+
+    Args:
+        name: the suite's name.
+        not_daily: a dict from the name of a manual test of this package
+            that the daily run leaves out to the reason: a test that fails
+            when run alone by design, a fixture, a benchmark. A name that
+            is not a manual, non-postsubmit test here is a load-time error,
+            so the list cannot go stale.
+    """
+    tests = []
+    left = dict(not_daily)
+    for rule in native.existing_rules().values():
+        tags = rule.get("tags", [])
+        if not rule["kind"].endswith("_test") or "manual" not in tags:
+            continue
+        if "postsubmit" in tags:
+            continue
+        if rule["name"] in left:
+            if not left.pop(rule["name"]):
+                fail("%s: not_daily[%s] has no reason" % (name, rule["name"]))
+            continue
+        tests.append(":" + rule["name"])
+    if left:
+        fail("%s: not_daily names %s, not manual tests of this package " %
+             (name, sorted(left.keys())) + "without `postsubmit`")
+    native.test_suite(
+        name = name,
+        tags = ["manual"],
+        tests = sorted(tests),
+    )

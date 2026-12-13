@@ -3159,7 +3159,11 @@ py_test(
 # event's action must be taken by some test. The others check the same traces
 # with a known bug as the model: each must reject the test that shows it.
 load(":trace.bzl", "tla_gate_trace_test")
-load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load(
+    "//test/qemu:manual_tests.bzl",
+    "daily_manual_tests_suite",
+    "manual_guest_tests_suite",
+)
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
@@ -3387,6 +3391,22 @@ tla_gate_trace_test(
 test_suite(
     name = "every_test",
     visibility = ["//tools:__pkg__"],
+)
+
+_GATE_HELPER = "a helper the gate trace tests wrap; alone it fails"
+
+# The manual tests that run nowhere else, for the daily run (row F1525).
+daily_manual_tests_suite(
+    name = "daily_manual_tests",
+    not_daily = {
+        "gate_recorded_nested_run": _GATE_HELPER,
+        "gate_recorded_real_concurrent": _GATE_HELPER,
+        "gate_recorded_real_deadlock_main": _GATE_HELPER,
+        "gate_recorded_real_flock_wait": _GATE_HELPER,
+        "gate_recorded_real_nested_f237d": _GATE_HELPER,
+        "gate_recorded_run_alone": _GATE_HELPER,
+        "gate_unit_and_real_traces": _GATE_HELPER,
+    },
 )
 
 # The manual guest tests, for //tools:manual_test_graph. Last: it reads only
