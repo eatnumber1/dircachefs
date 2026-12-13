@@ -3290,6 +3290,13 @@ sh_test(
 )
 
 cc_binary(
+    name = "fake_date",
+    testonly = 1,
+    srcs = ["fake_date.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+cc_binary(
     name = "fake_qemu",
     testonly = 1,
     srcs = ["fake_qemu.cc"],
@@ -3340,6 +3347,7 @@ cc_test(
     timeout = "short",
     srcs = ["run_qemu_limit_test.cc"],
     data = [
+        ":fake_date",
         ":fake_qemu",
         ":pressure_probe",
         "guest/strace_lib.sh",
@@ -3347,6 +3355,7 @@ cc_test(
     ],
     env = {
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
+        "FAKE_DATE": "$(rootpath :fake_date)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
     },

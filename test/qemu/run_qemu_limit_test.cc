@@ -6,6 +6,7 @@
 // bound the test never had. The limit is a hang guard, so nothing here waits
 // for it: the test reads the limit each boot says it was given.
 #include <cstdlib>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -103,6 +104,39 @@ TEST_F(RunQemuLimitTest, NoBootIsStartedWithTheLimitUsedUp) {
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out, "== RESULT: HANG-SUSPECTED")) << out;
   EXPECT_TRUE(Limits(out).empty()) << out;
+}
+
+// The time can run out between a power cut's two boots. A clock that moves
+// 1000 s at each reading (fake_date.cc) makes it: the limit's 3540 s are
+// gone by the sixth reading, the one before boot 2, after the cut's boot 1
+// ran with what was left at the third. Boot 2 is not started, and the test
+// is a suspected hang, not a failure of the checks after the cut.
+TEST_F(RunQemuLimitTest, APowerCutsSecondBootIsNotStartedWithNoTimeLeft) {
+  const std::filesystem::path clock = work_ / "clock";
+  std::filesystem::create_directories(clock);
+  std::filesystem::create_symlink(
+      std::filesystem::absolute(getenv("FAKE_DATE")), clock / "date");
+  env_ = absl::StrCat("TEST_TIMEOUT=3600 FAKE_QEMU_STAYS_AT=dcfs_boot=1 ",
+                      "FAKE_DATE_STEP=1000 FAKE_DATE_FILE=", clock.string(),
+                      "/now PATH=", clock.string(), ":$PATH ");
+  flags_ = "--power-cut a,b ";
+  int status = -1;
+  const std::string out =
+      Run("boot.sh", absl::StrCat("DCFS-POWER-CUT-NOW\n", kPassed), &status);
+  EXPECT_NE(status, 0) << out;
+  // Boot 1 of the first scenario alone ran, with the 1540 s left then.
+  EXPECT_EQ(Limits(out), std::vector<int>{1540}) << out;
+  EXPECT_TRUE(absl::StrContains(
+      out,
+      "power cut 'a': boot 2, the checks\n"
+      "run-qemu.sh: power cut 'a': HANG-SUSPECTED (no time left)"))
+      << out;
+  EXPECT_TRUE(absl::StrContains(
+      out, "run-qemu.sh: power cut 'b': HANG-SUSPECTED (no time left)"))
+      << out;
+  EXPECT_TRUE(absl::StrContains(out, "== RESULT: HANG-SUSPECTED")) << out;
+  EXPECT_FALSE(absl::StrContains(out, "FAIL (the checks after the cut)"))
+      << out;
 }
 
 // A boot whose limit has run out still has a limit: timeout(1) reads 0 as
