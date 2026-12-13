@@ -58,12 +58,7 @@ TESTUTIL=/bin/testutil
 SRC=/src
 MNT=/mnt
 DB=$CACHE_DIR/dcfs.db
-DAEMON_PID=""
-MOUNTED=0
-RUN=0
-LOGS=""
-WRITER_PID=""
-PIN_PIDS=""
+DAEMON_PID="" MOUNTED=0 RUN=0 LOGS="" WRITER_PID="" PIN_PIDS=""
 # dcfs_pin=0 on the kernel command line: btrfs unpinned (the reproducer of the
 # kernel warning, //test/qemu:fault_recover_btrfs_unpinned_test).
 PIN=1
@@ -193,6 +188,8 @@ error_cell() {
 	echo "fault_recover: $MODE: $1: error (rc $2): $3"
 	if gone_reply "$3"; then
 		fail "$1" "dcfs replied ENOENT or ESTALE for an existing file: $3"
+	elif case $3 in *"${4:-}"*) false ;; *) true ;; esac; then
+		fail "$1" "dcfs replied '$3', not '${4:-}'"
 	else
 		pass "$1"
 	fi
@@ -223,15 +220,16 @@ may_succeed() {
 	return 1
 }
 
-# fill_fails NAME CMD TRUTH: a fill (lookup, getattr, readdir) returns an error
-# (counted in FILL_ERRORS), or answers TRUTH, what the backing filesystem
-# holds, from a cache it still has: xfs keeps an inode cluster, ext4 a
-# directory block, after the caches were dropped. An answer with no read
-# reaching the device is a SKIP (no failure was met), one after a read that
-# did reach it a pass; an answer that is not the truth is a failure. A fourth
-# argument names what an answer with no read is instead of a skip: `fail`, for
-# a fill that had to meet the failing device, or `pass`, for one with nothing
-# on it to meet. Sets FILL_OK to 1 if it answered.
+# fill_fails NAME CMD TRUTH [VERB [TEXT]]: a fill (lookup, getattr, readdir)
+# returns an error (counted in FILL_ERRORS), or answers TRUTH, what the backing
+# filesystem holds, from a cache it still has (xfs keeps an inode cluster, ext4
+# a directory block, after the caches were dropped). An answer with no read
+# reaching the device is a SKIP (no failure was met), one after a read that did
+# reach it a pass; an answer that is not the truth is a failure. VERB (`fail`
+# for a fill that had to meet the device, `pass` for one with nothing on it to
+# meet) replaces the skip and keeps the fill out of FILL_ERRORS, which
+# `some-fill-fails` reads for the natural fills; TEXT is what an error must
+# hold. Sets FILL_OK to 1 if it answered.
 fill_fails() {
 	ff_name=$1
 	FILL_OK=0
@@ -239,8 +237,8 @@ fill_fails() {
 	cell "$ff_name" "$2" || return 1
 	ff_after=$(sectors_read "$(fault_dev "$FD_BACK")")
 	if [ "$CELL_RC" -ne 0 ]; then
-		FILL_ERRORS=$((FILL_ERRORS + 1))
-		error_cell "$ff_name" "$CELL_RC" "$CELL_OUT"
+		[ -z "${4:-}" ] && FILL_ERRORS=$((FILL_ERRORS + 1))
+		error_cell "$ff_name" "$CELL_RC" "$CELL_OUT" "${5:-}"
 	elif [ "$CELL_OUT" = "$3" ]; then
 		FILL_OK=1
 		echo "fault_recover: $MODE: $ff_name: truth: $CELL_OUT"
@@ -388,13 +386,12 @@ remount_backing() {
 
 # run_mode N MODE: steps 1 to 6 for one mode.
 run_mode() {
-	S=$1
-	MODE=$2
+	S=$1 MODE=$2
 	R=m$S
 	M=$MNT/$R
 	FSTYPE=$(backing_fstype "$SRC")
 	WRITE_BYTES=4096
-	FILL_ERRORS=0 MEETS=fail
+	FILL_ERRORS=0 NR=fail
 	DATA_FSYNC_FAILED=0
 	# testutil readdir-ino, not ls or find: busybox ls ends a listing at a
 	# readdir error without saying so, and busybox find ignores ESTALE.
@@ -466,14 +463,19 @@ b$S"
 	fill_fails "$MODE-getattr-record" "stat -c %a $M/sa/ch$S" "$PRE_MODE" pass
 	may_succeed "$MODE-setxattr" "$TESTUTIL setxattr $M/sx/xa$S user.k v" && SETXATTR_OK=1
 	fails "$MODE-link-fails" "ln $M/ln/target$S $M/ln/hard$S"
-	# The failed link left the target's attributes unknown (phase 1) and its
-	# refresh could not read them if reads fail: with the caches dropped, a
-	# stat of it must reach the device and get the error, not ENOENT or
-	# ESTALE. Where reads work (error-writes) or the inode is pinned (btrfs:
-	# a failed inode read warns) the refresh succeeded: it answers, a pass.
-	echo 3 >/proc/sys/vm/drop_caches
-	case $MODE$FSTYPE$PIN in error-writes* | *btrfs1) MEETS=pass ;; esac
-	fill_fails "$MODE-getattr-fails" "stat -c %s $M/ln/target$S" 7 "$MEETS"
+	# The failed link left the target's attributes unknown (phase 1) unless
+	# its refresh could read them. With a process in `ln` (its dentry stays,
+	# so the stat sends only the target's LOOKUP) and the caches dropped, a
+	# stat of the target must reach the device and get EIO, never ENOENT or
+	# ESTALE, when the row says unknown (attrs_valid 0); with the row valid
+	# the cell meets nothing and fails. Where reads work (error-writes) or
+	# the inode is pinned (btrfs: a failed inode read warns) it answers: a pass.
+	sh -c 'cd "$1" && exec tail -f /dev/null' h "$M/ln" & PIN_PIDS="$PIN_PIDS $!"
+	quiet
+	ga_valid=$(sql "SELECT attrs_valid FROM inodes WHERE backing_ino = $ino_ta")
+	echo "fault_recover: $MODE: getattr-fails: attrs_valid=$ga_valid"
+	case $MODE$FSTYPE$PIN in error-writes* | *btrfs1) NR=pass ;; esac
+	fill_fails "$MODE-getattr-fails" "stat -c %s $M/ln/target$S" 7 $NR "I/O error"
 	fails "$MODE-symlink-fails" "ln -s target$S $M/sy/sym$S"
 	# Write-through data: the writer's page is dirty. fsync of the file through
 	# dcfs must say so where writes fail; where only reads fail it may still
