@@ -1165,7 +1165,7 @@ if [ "$COVERAGE" -eq 1 ]; then
 		echo "run-qemu.sh: no profiles on the coverage disk (no instrumented process exited normally)"
 	rm -f "$COVDISK_IMG"
 	# A profile the guest could not write (its root tmpfs full) fails the run.
-	lost=$(grep -m1 "LLVM Profile Error" "$LOG") && { echo "run-qemu.sh: ERROR:" \
+	lost=$(grep -am1 "LLVM Profile Error" "$LOG") && { echo "run-qemu.sh: ERROR:" \
 		"${TEST_TARGET:-this run} lost a coverage profile: $lost" >&2; exit 1; }
 	# shellcheck disable=SC2086 # COV_OBJECTS is a list of paths
 	"$COV_SCRIPT" "$COV_PROFDATA" "$COV_LLVM_COV" "$rawdir" \
@@ -1272,9 +1272,9 @@ fi
 # panic from having nothing left to kill. The fix is a bigger `mem=` on the
 # qemu_test (test/qemu/qemu_test.bzl), not a debugging session on whichever
 # check happened to lose its process.
-if grep -q -E "^MEM-OOM:|System is deadlocked on memory|Out of memory and no killable" "$LOG"; then
+if grep -a -q -E "^MEM-OOM:|System is deadlocked on memory|Out of memory and no killable" "$LOG"; then
 	echo "run-qemu.sh: ERROR: the guest ran out of memory (-m $MEM MiB); the lines:" >&2
-	grep -E "^MEM-OOM:|System is deadlocked on memory|Out of memory and no killable" "$LOG" | head -n 10 >&2
+	grep -a -E "^MEM-OOM:|System is deadlocked on memory|Out of memory and no killable" "$LOG" | head -n 10 >&2
 	echo "run-qemu.sh: raise this test's mem= (test/qemu/qemu_test.bzl, README.md)" >&2
 	result "FAIL (guest out of memory; see $LOG)"
 	exit 1
@@ -1289,11 +1289,11 @@ fi
 # (A truncated unpack can still leave an init that runs, so that line fails a
 # run whatever else the log holds.)
 BOOT_DIED="Initramfs unpacking failed|Unable to mount root fs|Kernel panic"
-if grep -q "Initramfs unpacking failed" "$LOG" || ! grep -q "^MEM total=" "$LOG"; then
-	if grep -q -E "$BOOT_DIED" "$LOG"; then
+if grep -a -q "Initramfs unpacking failed" "$LOG" || ! grep -a -q "^MEM total=" "$LOG"; then
+	if grep -a -q -E "$BOOT_DIED" "$LOG"; then
 		echo "run-qemu.sh: ERROR: the guest died while booting; the lines:" >&2
 		grep -a -E "$BOOT_DIED|(^|[] ])(BUG:|Oops[: ])" "$LOG" | head -n 5 >&2
-		{ grep -q "Initramfs unpacking failed" "$LOG" || ! grep -q -a -E '(^|[] ])(BUG:|Oops[: ])' "$LOG"; } && echo "run-qemu.sh: -m $MEM MiB is probably too little for the initramfs (the unpacked" \
+		{ grep -a -q "Initramfs unpacking failed" "$LOG" || ! grep -q -a -E '(^|[] ])(BUG:|Oops[: ])' "$LOG"; } && echo "run-qemu.sh: -m $MEM MiB is probably too little for the initramfs (the unpacked" \
 			"archive lives in RAM); raise this test's mem= (test/qemu/README.md)" >&2
 	else
 		echo "run-qemu.sh: no MEM line in the serial log (guest/init's memory sampler)" >&2
@@ -1394,14 +1394,14 @@ if [ -n "$COST_FAIL" ]; then
 fi
 flight_check || { result "FAIL (flight check; see $LOG)"; exit 1; }
 if [ "$UNIT" -eq 1 ]; then
-	if grep "^DCFS-TEST-EXIT=" "$LOG" | tail -n 1 | grep -q "^DCFS-TEST-EXIT=0"; then
+	if grep -a "^DCFS-TEST-EXIT=" "$LOG" | tail -n 1 | grep -aq "^DCFS-TEST-EXIT=0"; then
 		result "PASS ($(awk "BEGIN{printf \"%.3f\", $end-$start}")s)"
 		exit 0
 	else
 		failed
 	fi
 else
-	if grep -q "^ALL-TESTS-PASSED" "$LOG" && ! grep -q "^TEST-FAILED" "$LOG"; then
+	if grep -aq ^ALL-TESTS-PASSED "$LOG" && ! grep -aq "^TEST-FAILED" "$LOG"; then
 		result "PASS"
 		exit 0
 	else

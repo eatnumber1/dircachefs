@@ -45,20 +45,9 @@ bool IsKernelFailure(std::string_view line) {
   return false;
 }
 
-// Whether `line` starts with `prefix`, or a NUL byte in it is followed by
-// `prefix`: the greps of run-qemu.sh without -a (for the ^MEM-OOM:, ^MEM
-// total=, ^ALL-TESTS-PASSED and ^TEST-FAILED lines) end a line at each NUL
-// byte, so that `^` matches right after one.
-bool StartsLineWith(std::string_view line, std::string_view prefix) {
-  for (std::string_view piece : absl::StrSplit(line, '\0')) {
-    if (absl::StartsWith(piece, prefix)) return true;
-  }
-  return false;
-}
-
 // run-qemu.sh's OOM_RE.
 bool IsOutOfMemory(std::string_view line) {
-  return StartsLineWith(line, "MEM-OOM:") ||
+  return absl::StartsWith(line, "MEM-OOM:") ||
          absl::StrContains(line, "System is deadlocked on memory") ||
          absl::StrContains(line, "Out of memory and no killable");
 }
@@ -274,9 +263,9 @@ void Verdict::Feed(std::string_view line) {
   line = absl::StripSuffix(line, "\r");
   if (line == kBootMarker) ++boots_;
   if (absl::StartsWith(line, "DCFS-TEST-EXIT=")) last_exit_ = std::string(line);
-  if (StartsLineWith(line, "ALL-TESTS-PASSED")) saw_passed_ = true;
-  if (StartsLineWith(line, "TEST-FAILED")) saw_failed_ = true;
-  if (StartsLineWith(line, "MEM total=")) saw_mem_ = true;
+  if (absl::StartsWith(line, "ALL-TESTS-PASSED")) saw_passed_ = true;
+  if (absl::StartsWith(line, "TEST-FAILED")) saw_failed_ = true;
+  if (absl::StartsWith(line, "MEM total=")) saw_mem_ = true;
   if (absl::StrContains(line, "Initramfs unpacking failed")) {
     initramfs_failed_ = true;
   }
@@ -318,8 +307,7 @@ std::string Verdict::FailureReason(int wait_status) const {
   }
   // run-qemu.sh: the last DCFS-TEST-EXIT= line, and it passes when that line
   // starts with DCFS-TEST-EXIT=0 (so "DCFS-TEST-EXIT=0x" passes there too).
-  // The one difference: its grep takes a log with a NUL byte for binary and
-  // prints no lines of it, which fails the run; this reads the lines.
+  // A NUL byte in the log is a byte of its line, there (grep -a) and here.
   if (last_exit_.empty()) return "no DCFS-TEST-EXIT line";
   if (!absl::StartsWith(last_exit_, "DCFS-TEST-EXIT=0")) return last_exit_;
   return "";

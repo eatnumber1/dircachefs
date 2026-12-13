@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// A stand-in for qemu-system for tests of scripts/run-qemu.sh's verdict
+// (run_qemu_nul_test): given --version it names itself; otherwise it writes
+// the file FAKE_QEMU_SERIAL names to its standard output, byte for byte, as
+// the guest's serial console would, and ends as a guest that powered off.
+// With no FAKE_QEMU_SERIAL it does nothing and succeeds: the same binary
+// stands for the mkfs tools, which run-qemu.sh wants as built paths.
+#include <cstdio>
+#include <cstdlib>
+#include <string_view>
+
+int main(int argc, char **argv) {
+  if (argc > 1 && std::string_view(argv[1]) == "--version") {
+    std::puts("fake qemu 0");
+    return 0;
+  }
+  const char *path = std::getenv("FAKE_QEMU_SERIAL");
+  if (path == nullptr) return 0;
+  FILE *serial = std::fopen(path, "rb");
+  if (serial == nullptr) return 1;
+  char buffer[4096];
+  while (size_t got = std::fread(buffer, 1, sizeof buffer, serial)) {
+    std::fwrite(buffer, 1, got, stdout);
+  }
+  std::fclose(serial);
+  return 0;
+}

@@ -165,8 +165,8 @@ TEST(UmlVerdictTest, TheExitLineIsMatchedAsRunQemuMatchesIt) {
               HasSubstr("no DCFS-TEST-EXIT"));
 }
 
-// run-qemu.sh's grep reads a log with a NUL byte as binary and fails the run;
-// the lines of such a log are read here.
+// A log with a NUL byte in it is read line by line, as run-qemu.sh's greps
+// read it (-a).
 TEST(UmlVerdictTest, ANulByteInTheConsoleIsNotBinary) {
   Verdict verdict;
   verdict.Feed("UML-GUEST-INIT");
@@ -340,29 +340,28 @@ TEST(UmlShellVerdictTest, TheSameWordsInATestsOwnOutputPass) {
               IsEmpty());
 }
 
-// run-qemu.sh's greps for these lines have no -a, and GNU grep ends a line at
-// each NUL byte of a log, so `^` matches right after one.
-TEST(UmlShellVerdictTest, TestFailedAfterANulFailsAPassingLog) {
+// A NUL byte is a byte of its line, as in run-qemu.sh's greps (-a): what
+// follows one is not at a line start (//test/qemu:run_qemu_nul_test).
+TEST(UmlShellVerdictTest, TestFailedAfterANulIsNotTheFailLine) {
   EXPECT_THAT(ShellReason(ShellPassed(std::string("x\0TEST-FAILED\n"sv))),
-              HasSubstr("TEST-FAILED"));
+              IsEmpty());
 }
 
-TEST(UmlShellVerdictTest, AllTestsPassedAfterANulPasses) {
+TEST(UmlShellVerdictTest, AllTestsPassedAfterANulIsNotThePassLine) {
   EXPECT_THAT(
       ShellReason(absl::StrCat("UML-GUEST-INIT\n", kMem,
                                std::string("\nx\0ALL-TESTS-PASSED\n"sv))),
-      IsEmpty());
+      HasSubstr("no ALL-TESTS-PASSED"));
 }
 
-TEST(UmlVerdictTest, OutOfMemoryAfterANulFails) {
-  EXPECT_THAT(Reason(Passed(std::string("x\0MEM-OOM: k\n"sv))),
-              HasSubstr("out of memory"));
+TEST(UmlVerdictTest, OutOfMemoryAfterANulIsNotTheOomLine) {
+  EXPECT_THAT(Reason(Passed(std::string("x\0MEM-OOM: k\n"sv))), IsEmpty());
 }
 
-TEST(UmlVerdictTest, AMemLineAfterANulIsAMemLine) {
+TEST(UmlVerdictTest, AMemLineAfterANulIsNotAMemLine) {
   EXPECT_THAT(Reason(absl::StrCat("UML-GUEST-INIT\nx", std::string(1, '\0'),
                                   kMem, "\nDCFS-TEST-EXIT=0\n")),
-              IsEmpty());
+              ::testing::Not(IsEmpty()));
 }
 
 std::vector<Disk> Letters(std::string_view letters) {

@@ -47,8 +47,9 @@
 # in its own commit, with before and after; nothing else may: a count that rises
 # for any other reason is a finding. Held on KVM and under emulation alike
 # (2026-12-12: emulated runs give the same counts, to within a line's spread,
-# for every test here but the three fault_ace tests, whose disk counts move
-# with the periodic sync's timing and which stay on KVM). Not held for a
+# for every test here but the three fault_ace tests, which stay on KVM: of
+# those, the mixed test commits one WAL frame more in some runs, on KVM too
+# when the host is loaded; row F1507 has the measurement). Not held for a
 # sanitizer, coverage or noisy-kernel run (strace_lib.sh,
 # budget_unheld_reason).
 #
@@ -195,8 +196,8 @@
 //test/qemu:fault_ace_b_test dcfs_write_bytes 39698432   # observed 39686144..39698432
 
 # //test/qemu:fault_ace_mixed_test_ext4 (15 runs; the sync event is a periodic
-# sync point and an FSYNCDIR, whose durable point fsyncs the cache's WAL; a
-# 16th, on a loaded host on 2026-12-13, had dcfs read one page more)
+# sync point and an FSYNCDIR, whose durable point fsyncs the cache's WAL; on
+# a loaded host one run in five reads a page more or less: row F1507)
 //test/qemu:fault_ace_mixed_test_ext4 reads 5194   # observed 5150..5172
 //test/qemu:fault_ace_mixed_test_ext4 writes 4505   # observed 4448..4504
 //test/qemu:fault_ace_mixed_test_ext4 sectors_read 70344   # observed 69992..70168
