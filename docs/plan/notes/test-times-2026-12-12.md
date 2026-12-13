@@ -84,3 +84,57 @@ In this order, per test (row F1501):
 
 The bound proposed to russ: no test a landing waits for runs over 5
 minutes.
+
+## Audit: tests that UML's time travel would speed up
+
+russ, 2026-12-12: "idle_long_test can use UML's time travel. In fact, do
+an audit for tests that speed up with UML time travel". Time travel
+(`time-travel` on a UML kernel built with `UML_TIME_TRAVEL_SUPPORT`) jumps
+the guest's clock over the time it would sleep, so it removes waiting and
+nothing else.
+
+How much waiting there is. The logs of 367 guest tests in lane 68 carry
+`run-qemu.sh`'s time line, all emulated: 38,447 s of guest wall time and
+36,692 s of host CPU. So about 95% of the time of the guest tests is the
+emulator computing, which time travel does not touch; running on UML at
+all, with no emulator, is what touches that. Wall minus CPU understates
+the waiting, since an emulated guest that sleeps still costs host CPU
+(`idle_long_test` sleeps 600 s by design and shows 261 s), so the table
+gives the larger of the two where the wait is known from the script.
+
+| Test | Wall, s | Waiting, s | What it waits for |
+|---|---|---|---|
+| `idle_long_test` | 991 | 600 | `IDLE_SECS=600`, an idle mounted daemon |
+| `pynfs_test` | 704 | 325 | NFS lease and grace periods |
+| `cthon04_tlock1_ext4_nfs4` | 350 | 238 | NFS lock waits |
+| `cthon04_tlock1_ext4_nfs3` | 357 | 232 | NFS lock waits |
+| `pjdfstest_chown_test` (3 cells) | 220 to 243 | 76 to 90 each | one-second sleeps for timestamps |
+| `cthon04_failure_test` | 170 | 66 | NFS waits |
+| `idle_short_test` (3 cells) | 102 to 106 | 60 each | `IDLE_SECS=60` |
+| `pjdfstest_rest_test` (3 cells) | 313 to 569 | 30 to 45 each | one-second sleeps |
+| `mount_dcfs_test` | 87 | 40 | dm-delay |
+| `nfs_test`, `nfs_backing_test` | 57, 41 | 12, 14 | NFS waits |
+
+About 2,100 s of waiting in all, 5% of the 44,344 s of every test, but it
+holds two of the five longest tests.
+
+Cannot use it: the nine tests whose rows in `test/qemu/test_needs.txt`
+name `real_time` (`fault_freeze_test` and `fault_recover_test` cells,
+`fault_selftest_test`, `cancel_test`). They give something a real
+duration to finish in. That is a verdict on a time bound, which the
+no-timers rule already wants gone; once it is, they can move too.
+
+What is missing before any of them moves:
+
+1. A UML kernel with `UML_TIME_TRAVEL_SUPPORT`: no target builds one
+   (`third_party/linux/README.md`). The mode is plain `time-travel`, not
+   `inf-cpu`, because these tests and their COST lines measure CPU time.
+2. The time-travel environment leaves `real_time` out of what it
+   provides; the need exists for this.
+3. `idle_long_test` and `idle_short_test` need `io_counters`, which
+   `test/qemu/uml_provides.txt` does not list.
+4. The shell-test runner on UML refuses `needs`, power cuts, more than
+   one boot, RAM disks and systemd images (`test/qemu/refusals.bzl`).
+
+First step (row F1503): the time-travel kernel and `idle_long_test` on
+it, which shows the saving on the test russ named; then the NFS tests.
