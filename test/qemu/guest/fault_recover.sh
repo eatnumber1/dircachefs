@@ -228,8 +228,10 @@ may_succeed() {
 # holds, from a cache it still has: xfs keeps an inode cluster, ext4 a
 # directory block, after the caches were dropped. An answer with no read
 # reaching the device is a SKIP (no failure was met), one after a read that
-# did reach it a pass; an answer that is not the truth is a failure. Sets
-# FILL_OK to 1 if it answered.
+# did reach it a pass; an answer that is not the truth is a failure. A fourth
+# argument names what an answer with no read is instead of a skip: `fail`, for
+# a fill that had to meet the failing device, or `pass`, for one with nothing
+# on it to meet. Sets FILL_OK to 1 if it answered.
 fill_fails() {
 	ff_name=$1
 	FILL_OK=0
@@ -243,7 +245,7 @@ fill_fails() {
 		FILL_OK=1
 		echo "fault_recover: $MODE: $ff_name: truth: $CELL_OUT"
 		if [ "$ff_after" = "$ff_before" ]; then
-			skip "$ff_name" "answered from caches, no read reached the device"
+			"${4:-skip}" "$ff_name" "answered from caches, no read reached the device"
 		else
 			pass "$ff_name"
 		fi
@@ -462,7 +464,7 @@ b$S"
 	PRE_MODE=644
 	may_succeed "$MODE-setattr" "chmod 600 $M/sa/ch$S" && SETATTR_OK=1
 	[ "$SETATTR_OK" = 1 ] && PRE_MODE=600
-	fill_fails "$MODE-getattr-fails" "stat -c %a $M/sa/ch$S" "$PRE_MODE"
+	fill_fails "$MODE-getattr-fails" "stat -c %a $M/sa/ch$S" "$PRE_MODE" fail
 	may_succeed "$MODE-setxattr" "$TESTUTIL setxattr $M/sx/xa$S user.k v" && SETXATTR_OK=1
 	fails "$MODE-link-fails" "ln $M/ln/target$S $M/ln/hard$S"
 	fails "$MODE-symlink-fails" "ln -s target$S $M/sy/sym$S"
