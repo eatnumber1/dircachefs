@@ -52,6 +52,7 @@ module:abseil-cpp | abseil-cpp | linked | linked by dcfs and by its tests
 module:gloop | gloop | linked | linked by dcfs
 module:google_benchmark | benchmark | linked | linked by the bench binaries
 module:googletest | googletest | linked | linked by every C++ test
+module:libaio | libaio | linked | linked by the testonly xfstests programs
 module:libfuse | libfuse | linked | linked by dcfs
 module:libpfm | libpfm | linked | linked by google_benchmark
 module:liburing | liburing | linked | linked by dcfs
