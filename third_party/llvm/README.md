@@ -118,11 +118,25 @@ the host's `gcc`, `cc`, `c++`, `g++`, `x86_64-linux-gnu-{gcc,g++,ld}`, `ld`,
 `ld.bfd`, `ld.gold`, every file of the host's `libc6-dev` under
 `/usr/lib/x86_64-linux-gnu` (`libc.a`, `crt1.o`, ...), and the host's
 `libstdc++`, `libgcc_s`, `libxml2`, `libicu*`, `liblzma` and `libz` shared
-objects. What remains:
+objects. On a remote executor the same holds because the shared libraries of
+`lib/` are inputs of the toolchain's actions (the `runtime_libs` filegroup,
+which `llvm.bzl` gives the compile and link actions through `clang_cfg` and
+each tool's own filegroup; the tools linked into `toolchains_llvm`'s `bin/`
+also get a second RUNPATH entry, relative to the execroot, because `$ORIGIN`
+is the symlink's directory there): `//tools:toolchain_hermetic_test` runs 19
+tools (`tools/toolchain_probe.bzl`) on an executor under `LD_DEBUG=libs`,
+requires a record of each, and fails on any library that is not glibc's from
+the image's library directories or from `@dcfs_llvm`'s `lib/`;
+`//tools:toolchain_libs_declared_test` checks that each file set of the
+toolchain reaches `runtime_libs`. What remains:
 
 - **glibc's runtime** (`libc.so.6`, `libm.so.6`, `ld-linux-x86-64.so.2`),
-  which runs the LLVM binaries (their interpreter is the host's) and every
-  other program of an action. The host's glibc must be 2.36 or newer:
+  which runs the LLVM binaries (their interpreter, `PT_INTERP`, is the host's
+  `/lib64/ld-linux-x86-64.so.2`) and every other program of an action. It
+  cannot be carried today: running the binaries through the sysroot's loader
+  breaks clang's `/proc/self/exe` lookup of its own directory (the loader's
+  path is what it finds). A statically linked or source-built toolchain would
+  remove it. The host's glibc must be 2.36 or newer:
   the release needs 2.34, and Debian's libstdc++6 (12.2) needs 2.36. Ubuntu
   24.04 (2.39) qualifies, Ubuntu 22.04 (2.35) does not. It is the one host
   input of the compiler's run; dcfs's own binaries do not link it.

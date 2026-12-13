@@ -40,11 +40,7 @@ _KINDS = ("cc_library", "cc_binary")
 # gets, whatever the compilation mode of this build.
 _IR_FLAGS = ["-S", "-emit-llvm", "-O2", "-g0", "-fdiscard-value-names"]
 
-_RUNTIME = [
-    "@dcfs_llvm//:lib/libgcc_s.so.1",
-    "@dcfs_llvm//:lib/libstdc++.so.6",
-    "@dcfs_llvm//:lib/libz.so.1",
-]
+_RUNTIME = ["@dcfs_llvm//:runtime_libs"]
 
 def _aspect_impl(target, ctx):
     if ctx.rule.kind not in _KINDS:

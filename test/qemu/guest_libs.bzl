@@ -16,5 +16,6 @@ GUEST_LIBS_ENV = (
 # Add to the genrule's `tools`.
 GUEST_LIBS_TOOLS = [
     "@dcfs_llvm//:bin/llvm-readelf",
+    "@dcfs_llvm//:runtime_libs",
     "@dcfs_llvm//sysroot",
 ]

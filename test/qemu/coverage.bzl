@@ -21,6 +21,7 @@ _TOOLS = [
     "//test/qemu:scripts/cov-lcov.sh",
     "@dcfs_llvm//:bin/llvm-cov",
     "@dcfs_llvm//:bin/llvm-profdata",
+    "@dcfs_llvm//:runtime_libs",
 ]
 
 def coverage_data(objects):

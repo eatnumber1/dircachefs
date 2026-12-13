@@ -1,0 +1,16 @@
+        69:	calling fini:  [0]
+        78:	find library=libz.so.1 [0]; searching
+        78:	 search path=/work/external/+llvm_distribution+dcfs_llvm/bin/../lib		(RUNPATH from file external/+llvm_distribution+dcfs_llvm/bin/clang)
+        78:	calling init: /work/external/+llvm_distribution+dcfs_llvm/bin/../lib/libz.so.1
+        78:	calling init: /lib/x86_64-linux-gnu/libc.so.6
+        78:	initialize program: external/+llvm_distribution+dcfs_llvm/bin/clang
+        78:	transferring control: external/+llvm_distribution+dcfs_llvm/bin/clang
+        69:	calling fini:  [0]
+        80:	calling init: /work/external/+llvm_distribution+dcfs_llvm/bin/../lib/libxml2.so.2
+        80:	initialize program: /work/external/+llvm_distribution+dcfs_llvm/bin/ld.lld
+        80:	calling fini: /work/external/+llvm_distribution+dcfs_llvm/bin/../lib/libxml2.so.2 [0]
+        85:	calling init: /work/external/+llvm_distribution+dcfs_llvm/bin/../lib/libz.so.1
+        85:	initialize program: external/toolchains_llvm++llvm+llvm_toolchain/bin/llvm-ar
+        86:	calling fini:  [0]
+        90:	calling init: /usr/lib/llvm-19/lib/libLLVM.so.19.1
+        90:	initialize program: /usr/bin/ld.lld

@@ -9,6 +9,12 @@ load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//tools:first_party_objects.bzl", "linked_objects")
 load("//tools:shipped_sources.bzl", "shipped_sources")
+load(
+    "//tools:toolchain_probe.bzl",
+    "DCFS_LLVM_BIN_TOOLS",
+    "PROBE_TOOLS",
+    "TOOLCHAIN_BIN_TOOLS",
+)
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:test_roots.bzl", "MANUAL_TEST_ROOTS", "TEST_ROOTS")
 load("//tools:tree_files.bzl", "TREE_BUILD_FILES", "TREE_CPP_FILES")
@@ -219,6 +225,7 @@ py_binary(
     data = [
         "//:.clang-format",
         "@dcfs_llvm//:bin/clang-format",
+        "@dcfs_llvm//:runtime_libs",
     ],
     main = "format.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
@@ -244,6 +251,7 @@ py_test(
         "//:.clang-format",
         "//:tree_build",
         "@dcfs_llvm//:bin/clang-format",
+        "@dcfs_llvm//:runtime_libs",
     ],
     env = {"CPP_FILES": "$(rootpaths :all_cpp_files)"},
     main = "format_test.py",
@@ -302,8 +310,8 @@ py_test(
     size = "small",
     srcs = ["banned_symbols_test.py"],
     args = [
-        "nm=$(rootpath @dcfs_llvm//:nm)",
-        "objdump=$(rootpath @dcfs_llvm//:objdump)",
+        "nm=$(rootpath @dcfs_llvm//:bin/llvm-nm)",
+        "objdump=$(rootpath @dcfs_llvm//:bin/llvm-objdump)",
         "deny_list=$(location banned_symbols.txt)",
         "objects=$(location :main_static_objects)",
         "binary=$(location //dcfs:main_static)",
@@ -312,8 +320,9 @@ py_test(
         "banned_symbols.txt",
         ":main_static_objects",
         "//dcfs:main_static",
-        "@dcfs_llvm//:nm",
-        "@dcfs_llvm//:objdump",
+        "@dcfs_llvm//:bin/llvm-nm",
+        "@dcfs_llvm//:bin/llvm-objdump",
+        "@dcfs_llvm//:runtime_libs",
     ],
     target_compatible_with = BANNED_SYMBOLS_COMPATIBLE,
     deps = [":banned_symbols_lib"],
@@ -328,8 +337,8 @@ py_test(
     size = "small",
     srcs = ["banned_symbols_self_check_test.py"],
     args = [
-        "nm=$(rootpath @dcfs_llvm//:nm)",
-        "objdump=$(rootpath @dcfs_llvm//:objdump)",
+        "nm=$(rootpath @dcfs_llvm//:bin/llvm-nm)",
+        "objdump=$(rootpath @dcfs_llvm//:bin/llvm-objdump)",
         "deny_list=$(location banned_symbols.txt)",
         "objects=$(location :banned_symbols_fixture_objects)",
         "binary=$(location :banned_symbols_fixture)",
@@ -338,8 +347,9 @@ py_test(
         "banned_symbols.txt",
         ":banned_symbols_fixture",
         ":banned_symbols_fixture_objects",
-        "@dcfs_llvm//:nm",
-        "@dcfs_llvm//:objdump",
+        "@dcfs_llvm//:bin/llvm-nm",
+        "@dcfs_llvm//:bin/llvm-objdump",
+        "@dcfs_llvm//:runtime_libs",
     ],
     target_compatible_with = BANNED_SYMBOLS_COMPATIBLE,
     deps = [":banned_symbols_lib"],
@@ -1082,23 +1092,22 @@ sh_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# Step 7.1b: what the toolchain finds outside the workspace. The genrule asks
-# the toolchain's $(CC) where the C library files are, what its include search
-# list is, which configuration file it reads, and which shared libraries the
-# compiler and the linker load while linking a program (ld.so's
-# LD_DEBUG=libs); toolchain_hermetic_test fails on anything of the host's but
-# glibc (third_party/llvm/README.md). The probe program lives in a temporary
-# directory: a genrule may write only its declared outputs.
+# Step 7.1b: what the toolchain finds outside the workspace: the C library
+# files, the include search list, the configuration file the compiler reads,
+# and, under LD_DEBUG=libs, the libraries of every process of a link and of a
+# `--version` run of each tool of tools/toolchain_probe.bzl by the path an
+# action uses, with its exit code. The checker's --filter drops the wrapper's
+# shell. toolchain_hermetic_test requires a record of every tool and only
+# glibc's from the image and the repository's own lib/ (third_party/llvm/
+# README.md). The probe program lives in a temporary directory.
 genrule(
     name = "cc_toolchain_probe",
+    srcs = ["@dcfs_llvm//:bin/%s" % tool for tool in DCFS_LLVM_BIN_TOOLS],
     outs = ["cc_toolchain_probe.txt"],
-    # The lib/ files of @dcfs_llvm are no inputs of the toolchain's actions,
-    # so a remote executor's compiler loads the image's libz, libstdc++,
-    # libgcc_s and libxml2 instead of its own.
-    tags = ["no-remote-exec"],
     cmd = """
 set +e
 tmp=$$(mktemp -d)
+bin=$$(dirname $(AR))
 {
   echo '== include'
   $(CC) -E -v -x c++ /dev/null 2>&1 |
@@ -1111,17 +1120,36 @@ tmp=$$(mktemp -d)
   echo '== config'
   $(CC) -v -x c++ -fsyntax-only /dev/null 2>&1 |
     sed -n 's/^Configuration file: //p'
-  echo '== loaded'
+  echo '== roots'
+  echo "exec_root=$$PWD"
+  echo "repo=$$(readlink -f external/+llvm_distribution+dcfs_llvm)"
   printf 'int main(void) { return 0; }\\n' > $$tmp/probe.c
   LD_DEBUG=libs $(CC) -fuse-ld=lld -rtlib=compiler-rt $$tmp/probe.c \\
-    -o $$tmp/probe.out 2>&1 || true
+    -o $$tmp/probe.out > $$tmp/link_debug.txt 2>&1
+  echo "clang rc=$$?" > $$tmp/tools.txt
+  for tool in %s; do
+    LD_DEBUG=libs $$bin/$$tool --version >> $$tmp/ld_debug.txt 2>&1
+    echo "$$tool rc=$$?" >> $$tmp/tools.txt
+  done
+  for tool in %s; do
+    path=$$(echo " $(SRCS) " | tr ' ' '\\n' | grep "/$$tool$$")
+    LD_DEBUG=libs $$path --version >> $$tmp/ld_debug.txt 2>&1
+    echo "$$tool rc=$$?" >> $$tmp/tools.txt
+  done
+  echo '== tools'
+  cat $$tmp/tools.txt
+  echo '== linker'
+  bash $(location :toolchain_hermetic_test.sh) --filter < $$tmp/link_debug.txt
+  echo '== loaded'
+  bash $(location :toolchain_hermetic_test.sh) --filter < $$tmp/ld_debug.txt
   echo '== link'
   if [ -x $$tmp/probe.out ]; then echo LINK-OK; fi
   echo '== end'
 } > $@
 rm -rf $$tmp
-""",
+""" % (" ".join(TOOLCHAIN_BIN_TOOLS), " ".join(DCFS_LLVM_BIN_TOOLS)),
     toolchains = ["@bazel_tools//tools/cpp:current_cc_toolchain"],
+    tools = [":toolchain_hermetic_test.sh"],
 )
 
 sh_test(
@@ -1129,9 +1157,8 @@ sh_test(
     size = "small",
     timeout = "short",
     srcs = ["toolchain_hermetic_test.sh"],
-    args = ["$(location :cc_toolchain_probe)"],
+    args = ["$(location :cc_toolchain_probe)"] + PROBE_TOOLS,
     data = [":cc_toolchain_probe"],
-    tags = ["no-remote-exec"],
 )
 
 # Self-check of toolchain_hermetic_test: the real checker over a good probe
@@ -1144,10 +1171,17 @@ sh_test(
     args = [
         "$(location :toolchain_hermetic_test.sh)",
         "tools/toolchain_fixtures",
+        "clang",
+        "ld.lld",
+        "llvm-ar",
     ],
     data = [
+        "toolchain_fixtures/ld_debug_expected.txt",
+        "toolchain_fixtures/ld_debug_sample.txt",
         "toolchain_hermetic_test.sh",
-    ] + glob(["toolchain_fixtures/probe_*.txt"]),
+    ] + glob([
+        "toolchain_fixtures/probe_*.txt",
+    ]),
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
@@ -1498,9 +1532,7 @@ py_test(
         "//:.clang-tidy",
         "//:docs/plan/notes/clang-tidy-inventory-2026-10-23.md",
         "@dcfs_llvm//:bin/clang-tidy",
-        "@dcfs_llvm//:lib/libgcc_s.so.1",
-        "@dcfs_llvm//:lib/libstdc++.so.6",
-        "@dcfs_llvm//:lib/libz.so.1",
+        "@dcfs_llvm//:runtime_libs",
     ] + glob(["testdata/clang_tidy_inventory/*"]),
     main = "clang_tidy_inventory_test.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
@@ -1599,6 +1631,7 @@ py_binary(
         "//test/qemu:style_findings",
         "@dcfs_llvm//:bin/clang-format",
         "@dcfs_llvm//:bin/clang-tidy",
+        "@dcfs_llvm//:runtime_libs",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )

@@ -44,8 +44,6 @@ no-remote-exec | //test/qemu:stress_random_test_xfs | needs two vCPUs at once (n
 no-remote-exec | //third_party/alpine:tools_test | QEMU with KVM: a BuildBuddy executor has no /dev/kvm | F1494
 no-remote-exec | //tools/diff_coverage:no_input_dir_test | reads the tree by its real path (see its external line) | F318
 no-remote-exec | //tools/embeddings:requirements.test | no reason recorded | F1494
-no-remote-exec | //tools:cc_toolchain_probe | the lib/ files of @dcfs_llvm are no inputs of the toolchain's actions, so a remote executor's compiler loads the image's libz, libstdc++, libgcc_s and libxml2 instead of its own | F1494
 no-remote-exec | //tools:repo_shape_test | reads the tree by its real path (see its external line) | F996
 no-remote-exec | //tools:tree_files_test | reads the tree by its real path (see its external line) | F1494
-no-remote-exec | //tools:toolchain_hermetic_test | reads the output of //tools:cc_toolchain_probe, which is tagged no-remote-exec for the toolchain's undeclared lib/ files | F1494
 requires-network | //tools/embeddings:requirements.test | added by rules_python's compile_pip_requirements | F1494

@@ -399,7 +399,11 @@ genrule(
           "--only-section=vfs_write_return $(@D)/cost_bpf.o " +
           "$(location cost_bpf_vfs_write_return.bin)",
     testonly = 1,
-    tools = ["@dcfs_llvm//:bin/clang", "@dcfs_llvm//:bin/llvm-objcopy"],
+    tools = [
+        "@dcfs_llvm//:bin/clang",
+        "@dcfs_llvm//:bin/llvm-objcopy",
+        "@dcfs_llvm//:runtime_libs",
+    ],
     visibility = ["//visibility:public"],
 )
 
@@ -3952,6 +3956,7 @@ sh_test(
         "scripts/cov-lcov.sh",
         "@dcfs_llvm//:bin/llvm-cov",
         "@dcfs_llvm//:bin/llvm-profdata",
+        "@dcfs_llvm//:runtime_libs",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )

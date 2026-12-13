@@ -195,11 +195,7 @@ style_aspect = aspect(
             cfg = "exec",
         ),
         "_runtime": attr.label_list(
-            default = [
-                "@dcfs_llvm//:lib/libgcc_s.so.1",
-                "@dcfs_llvm//:lib/libstdc++.so.6",
-                "@dcfs_llvm//:lib/libz.so.1",
-            ],
+            default = ["@dcfs_llvm//:runtime_libs"],
             allow_files = True,
             cfg = "exec",
         ),

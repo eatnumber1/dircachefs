@@ -62,8 +62,32 @@ _CONFIG = """\
 %s--end-no-unused-arguments
 """
 
-# The configuration files as inputs of compile and link actions
-# (llvm.extra_compiler_files and extra_linker_files in MODULE.bazel).
+# The shared libraries the release's binaries load from lib/ ($ORIGIN/../lib
+# RUNPATHs), as inputs of the toolchain's actions: without them an executor's
+# tools load the image's copies (ICU 74, not our 72). Not `lib/*.so*`: it
+# holds libclang-cpp (80 MB). One filegroup: splitting the compile's and the
+# link's needs two labels in MODULE.bazel (gated), so a compile action also
+# gets libxml2, ICU and liblzma, about 35.6 MB (libicudata 31.3 MB) of the
+# 38 MB of unique content here.
+_RUNTIME_FILEGROUP = """
+filegroup(
+    name = "runtime_libs",
+    srcs = glob([
+        "lib/libgcc_s.so.1",
+        "lib/libicudata.so.72*",
+        "lib/libicuuc.so.72*",
+        "lib/liblzma.so.5*",
+        "lib/libstdc++.so.6*",
+        "lib/libxml2.so.2*",
+        "lib/libz.so.1*",
+    ]),
+    visibility = ["//visibility:public"],
+)
+"""
+
+# The configuration files and the runtime libraries as inputs of compile and
+# link actions (llvm.extra_compiler_files and extra_linker_files in
+# MODULE.bazel).
 _CFG_FILEGROUP = """
 filegroup(
     name = "clang_cfg",
@@ -71,10 +95,71 @@ filegroup(
         "bin/clang++.cfg",
         "bin/clang-cpp.cfg",
         "bin/clang.cfg",
+        ":runtime_libs",
     ],
     visibility = ["//visibility:public"],
 )
 """
+
+# The template's filegroups of the tools that run on their own (the archiver,
+# the assembler, objcopy and the others): toolchains_llvm has no hook for extra
+# files of these actions, so their srcs get the runtime libraries here.
+_TOOL_FILEGROUPS = {
+    "ar": ["bin/llvm-ar"],
+    "as": ["bin/clang", "bin/llvm-as"],
+    "clang-apply-replacements": ["bin/clang-apply-replacements"],
+    "clang-format": ["bin/clang-format"],
+    "clang-tidy": ["bin/clang-tidy"],
+    "dwp": ["bin/llvm-dwp"],
+    "nm": ["bin/llvm-nm"],
+    "objcopy": ["bin/llvm-objcopy"],
+    "objdump": ["bin/llvm-objdump"],
+    "profdata": ["bin/llvm-profdata"],
+    "ranlib": ["bin/llvm-ranlib"],
+    "readelf": ["bin/llvm-readelf"],
+    "strip": ["bin/llvm-strip"],
+    "symbolizer": ["bin/llvm-symbolizer"],
+}
+
+# The binaries that get the second RUNPATH entry: the tools of
+# _TOOL_FILEGROUPS (but clang, which actions run by its own path) and
+# the others toolchains_llvm links into its repository (its tool_paths ld
+# and cpp are ld.lld and clang-cpp).
+_TOOL_BINARIES = [
+    "clang-apply-replacements",
+    "clang-cpp",
+    "clang-format",
+    "clang-tidy",
+    "clangd",
+    "ld.lld",
+    "llvm-ar",
+    "llvm-as",
+    "llvm-cov",
+    "llvm-dwp",
+    "llvm-nm",
+    "llvm-objcopy",
+    "llvm-objdump",
+    "llvm-profdata",
+    "llvm-ranlib",
+    "llvm-readelf",
+    "llvm-strip",
+    "llvm-symbolizer",
+]
+
+def _with_runtime_libs(template):
+    """The template's BUILD text with the runtime libraries in each tool."""
+    for name, srcs in _TOOL_FILEGROUPS.items():
+        old = 'filegroup(\n    name = "%s",\n    srcs = [%s],\n)' % (
+            name,
+            ", ".join(['"%s"' % src for src in srcs]) if len(srcs) == 1 else
+            "\n" + "".join(['        "%s",\n' % src for src in srcs]) + "    ",
+        )
+        new = old.replace("],\n)", '] + [":runtime_libs"],\n)')
+        if template.count(old) != 1:
+            fail("the toolchains_llvm template has no filegroup %s of " % name +
+                 "the shape llvm.bzl rewrites; update _TOOL_FILEGROUPS")
+        template = template.replace(old, new)
+    return template
 
 def _python(rctx, args, what):
     result = rctx.execute(
@@ -110,9 +195,10 @@ def _llvm_distribution_impl(rctx):
     rctx.watch(_PYTHON)
     rctx.watch(rctx.attr.patchelf)
 
-    rctx.file("BUILD.bazel", rctx.read(_BUILD_TEMPLATE).format(
+    template = _with_runtime_libs(rctx.read(_BUILD_TEMPLATE))
+    rctx.file("BUILD.bazel", template.format(
         LLVM_VERSION = rctx.attr.llvm_major_version,
-    ) + _CFG_FILEGROUP)
+    ) + _RUNTIME_FILEGROUP + _CFG_FILEGROUP)
     rctx.download(rctx.attr.url, "llvm.tar.xz", sha256 = rctx.attr.sha256)
     _python(
         rctx,
@@ -163,6 +249,31 @@ filegroup(
         fail("patchelf: " + result.stderr)
     for lib in rctx.path("runtime").readdir():
         rctx.rename(lib, "lib/" + lib.basename)
+
+    # The tools toolchains_llvm runs through symlinks of its own repository
+    # (external/toolchains_llvm++llvm+llvm_toolchain/bin/llvm-ar -> here).
+    # Locally glibc takes $ORIGIN from /proc/self/exe, which resolves the
+    # symlink, so $ORIGIN/../lib works there. On an executor the inputs are
+    # materialized as plain files beside the symlink tree, $ORIGIN is the
+    # symlink's directory and has no lib/: the second entry, relative to the
+    # working directory of an action (the exec root), finds it.
+    runpath = "$ORIGIN/../lib:external/%s/lib" % rctx.name.lstrip("@")
+    patched = {}
+    for name in _TOOL_BINARIES:
+        real = rctx.path("bin/" + name).realpath
+        if str(real) in patched:
+            continue
+        patched[str(real)] = True
+        old = rctx.execute([patchelf, "--print-rpath", real])
+        if old.return_code != 0 or old.stdout.strip() != "$ORIGIN/../lib":
+            fail("%s: RUNPATH %r is not $ORIGIN/../lib: %s" % (
+                name,
+                old.stdout.strip(),
+                old.stderr,
+            ))
+        result = rctx.execute([patchelf, "--set-rpath", runpath, real])
+        if result.return_code != 0:
+            fail("patchelf %s: %s" % (name, result.stderr))
     rctx.delete("runtime")
     rctx.delete("debs")
 

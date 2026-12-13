@@ -99,6 +99,7 @@ py_test(
         "fixture.cc",
         ":operators_fixture",
         "@dcfs_llvm//:clang",
+        "@dcfs_llvm//:runtime_libs",
     ],
     deps = [":mutate_lib"],
 )
