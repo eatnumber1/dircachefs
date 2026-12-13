@@ -7,6 +7,7 @@
 // for it: the test reads the limit each boot says it was given.
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -43,6 +44,10 @@ std::vector<int> Limits(std::string_view out) {
 
 // Bazel's limit less the minute for teardown, as one boot has it.
 constexpr int kWholeLimit = 3540;
+
+// A clock of kReadings readings, each kSecondsPerReading after the one before.
+constexpr int kReadings = 20;
+constexpr int kSecondsPerReading = 1000;
 
 TEST_F(RunQemuLimitTest, OneBootHasTheWholeLimit) {
   env_ = "TEST_TIMEOUT=3600 ";
@@ -107,18 +112,23 @@ TEST_F(RunQemuLimitTest, NoBootIsStartedWithTheLimitUsedUp) {
 }
 
 // The time can run out between a power cut's two boots. A clock that moves
-// 1000 s at each reading (fake_date.cc) makes it: the limit's 3540 s are
-// gone by the sixth reading, the one before boot 2, after the cut's boot 1
-// ran with what was left at the third. Boot 2 is not started, and the test
-// is a suspected hang, not a failure of the checks after the cut.
+// 1000 s at each reading (the pressure probe of fake_clock.cc) makes it: the
+// limit's 3540 s are gone by the sixth reading, the one before boot 2, after
+// the cut's boot 1 ran with what was left at the third. Boot 2 is not
+// started, and the test is a suspected hang, not a failure of the checks
+// after the cut.
 TEST_F(RunQemuLimitTest, APowerCutsSecondBootIsNotStartedWithNoTimeLeft) {
   const std::filesystem::path clock = work_ / "clock";
-  std::filesystem::create_directories(clock);
-  std::filesystem::create_symlink(
-      std::filesystem::absolute(getenv("FAKE_DATE")), clock / "date");
-  env_ = absl::StrCat("TEST_TIMEOUT=3600 FAKE_QEMU_STAYS_AT=dcfs_boot=1 ",
-                      "FAKE_DATE_STEP=1000 FAKE_DATE_FILE=", clock.string(),
-                      "/now PATH=", clock.string(), ":$PATH ");
+  std::string readings;
+  for (int second = 0; second < kReadings; ++second) {
+    absl::StrAppend(&readings, second * kSecondsPerReading, "\n");
+  }
+  std::ofstream(clock) << readings;
+  env_ = absl::StrCat(
+      "TEST_TIMEOUT=3600 FAKE_QEMU_STAYS_AT=dcfs_boot=1 FAKE_CLOCK_FILE=",
+      clock.string(), " FAKE_CLOCK_PROBE=", getenv("DCFS_PRESSURE_PROBE"),
+      " DCFS_PRESSURE_PROBE=",
+      std::filesystem::absolute(getenv("FAKE_CLOCK")).string(), " ");
   flags_ = "--power-cut a,b ";
   int status = -1;
   const std::string out =
@@ -137,6 +147,26 @@ TEST_F(RunQemuLimitTest, APowerCutsSecondBootIsNotStartedWithNoTimeLeft) {
   EXPECT_TRUE(absl::StrContains(out, "== RESULT: HANG-SUSPECTED")) << out;
   EXPECT_FALSE(absl::StrContains(out, "FAIL (the checks after the cut)"))
       << out;
+}
+
+// The clock is the pressure probe's: a date(1) on PATH that fails, and says
+// so in a file, is not run, and the boots have the limit as they had it.
+TEST_F(RunQemuLimitTest, NoHostDateIsRun) {
+  const std::filesystem::path bin = work_ / "bin";
+  std::filesystem::create_directories(bin);
+  std::filesystem::create_symlink(
+      std::filesystem::absolute(getenv("FAKE_DATE")), bin / "date");
+  const std::filesystem::path marker = work_ / "date-was-run";
+  env_ = absl::StrCat("TEST_TIMEOUT=3600 FAKE_QEMU_STAYS_AT=dcfs_boot=1 ",
+                      "FAKE_DATE_MARKER=", marker.string(),
+                      " PATH=", bin.string(), ":$PATH ");
+  flags_ = "--power-cut a,b ";
+  int status = -1;
+  const std::string out =
+      Run("boot.sh", absl::StrCat("DCFS-POWER-CUT-NOW\n", kPassed), &status);
+  EXPECT_EQ(status, 0) << out;
+  EXPECT_EQ(Limits(out).size(), 4u) << out;
+  EXPECT_FALSE(std::filesystem::exists(marker)) << out;
 }
 
 // What ends QEMU at the guest's limit is timeout(1), and run-qemu.sh knows

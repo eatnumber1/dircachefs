@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -590,6 +591,24 @@ int BootCheck(const std::string &mem, const std::string &log) {
   return 11;
 }
 
+// --now: the wall clock as seconds since the epoch and nine decimals, the form
+// of `date +%s.%N`; --epoch: its whole seconds, that of `date +%s`.
+int Now(bool whole) {
+  const auto since_epoch = std::chrono::system_clock::now().time_since_epoch();
+  const auto nanos =
+      std::chrono::duration_cast<std::chrono::nanoseconds>(since_epoch);
+  constexpr int64_t kNanosPerSecond = 1000000000;
+  if (whole) {
+    std::printf("%lld\n",
+                static_cast<long long>(nanos.count() / kNanosPerSecond));
+    return 0;
+  }
+  std::printf("%lld.%09lld\n",
+              static_cast<long long>(nanos.count() / kNanosPerSecond),
+              static_cast<long long>(nanos.count() % kNanosPerSecond));
+  return 0;
+}
+
 }  // namespace
 
 // --begin STATE: the totals of both files in STATE. --end STATE START END LOG:
@@ -600,9 +619,13 @@ int BootCheck(const std::string &mem, const std::string &log) {
 // HANG-SUSPECTED's parentheses and the tag at its end. --taskset SYSFS LOG: the
 // `taskset -c LIST` prefix that pins QEMU to non-SMT cores, if
 // DCFS_PIN_NON_SMT=1 asks for it, and its line in LOG. --shard,
-// --skips and --boot-check: see ShardWords, Skips and BootCheck above.
+// --skips and --boot-check: see ShardWords, Skips and BootCheck above. --now
+// and --epoch: the wall clock (see Now).
 int main(int argc, char **argv) {
   const std::string mode = argc > 1 ? argv[1] : "";
+  if ((mode == "--now" || mode == "--epoch") && argc == 2) {
+    return Now(mode == "--epoch");
+  }
   if (mode == "--begin" && argc == 3) {
     return Begin(argv[2]);
   }
@@ -631,5 +654,5 @@ int main(int argc, char **argv) {
       mode,
       "usage: --begin STATE | --end STATE START END LOG | --verdict "
       "STATE TEXT | --taskset SYSFS LOG | --shard CPU_BUDGETS IO_BUDGETS | "
-      "--skips ARGS LOG... | --boot-check MEM LOG");
+      "--skips ARGS LOG... | --boot-check MEM LOG | --now | --epoch");
 }

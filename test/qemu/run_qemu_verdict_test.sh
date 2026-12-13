@@ -351,19 +351,14 @@ grep -q "QEMU killed at" "$WORK/stdout" || fail "no kill message: $(cat "$WORK/s
 echo "PASS: --kill-on: a clean boot 1, killed at the marker, passes"
 # Step 26.17: boot 1 of a power cut says when the host starved it too (the flag
 # and its tests are in run_qemu_cost_test; here only that this verdict has it):
-# the run lasts 10 s by a fake date and the host's pressure counter moves 4 s.
-mkdir "$WORK/clock"
-cat >"$WORK/clock/date" <<'E_DATE'
-#!/bin/sh
-d=$(dirname "$0")
-n=$(cat "$d/n" 2>/dev/null || echo 0)
-echo $((n + 1)) >"$d/n"
-if [ "$n" = 0 ]; then echo 1000.000000000; else echo 1010.000000000; fi
-E_DATE
-chmod +x "$WORK/clock/date"
+# the run lasts 10 s by a fake clock (test/qemu/fake_clock.cc, standing for
+# the pressure probe) and the host's pressure counter moves 4 s.
+printf '1000\n1010\n' >"$WORK/clock"
 printf 'some avg10=0.00 avg60=0.00 avg300=0.00 total=100\n' >"$WORK/psi"
 printf 'some avg10=0.00 avg60=0.00 avg300=0.00 total=4000100\n' >"$WORK/psi.after"
-DCFS_PRESSURE_FILE="$WORK/psi" PATH="$WORK/clock:$PATH" kill_run "TEST scenario PASS" marker stay
+DCFS_PRESSURE_FILE="$WORK/psi" FAKE_CLOCK_FILE="$WORK/clock" \
+  FAKE_CLOCK_PROBE="$DCFS_PRESSURE_PROBE" DCFS_PRESSURE_PROBE="$FAKE_CLOCK" \
+  kill_run "TEST scenario PASS" marker stay
 rm -f "$WORK/psi.after"
 [ "$RC" -eq 0 ] || fail "a starved boot 1, killed at the marker, failed: $(cat "$WORK/stdout")"
 grep -q "^== RESULT: PASS (killed at the cut) \[load-starved\] ==" "$WORK/stdout" || fail "the verdict of boot 1 does not say load-starved: $(cat "$WORK/stdout")"

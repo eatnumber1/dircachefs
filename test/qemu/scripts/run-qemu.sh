@@ -315,14 +315,14 @@ run_deadline() {
 	'' | *[!0-9]*) unset DCFS_RUN_DEADLINE && return ;;
 	esac
 	run_left=$((TEST_TIMEOUT > 120 ? TEST_TIMEOUT - 60 : TEST_TIMEOUT / 2))
-	DCFS_RUN_DEADLINE=$(($(date +%s) + run_left))
+	DCFS_RUN_DEADLINE=$(($("$PRESSURE_PROBE" --epoch) + run_left))
 	export DCFS_RUN_DEADLINE
 }
 # Whether none of it is left: no boot is started then. An earlier boot used
 # the time, so the test is a suspected hang and says so while it still can.
 run_out_of_time() {
 	[ -n "${DCFS_RUN_DEADLINE:-}" ] &&
-		[ $((DCFS_RUN_DEADLINE - $(date +%s))) -le 0 ]
+		[ $((DCFS_RUN_DEADLINE - $("$PRESSURE_PROBE" --epoch))) -le 0 ]
 }
 if [ "$BOOTS" -gt 1 ] && [ -n "$CUT_SCENARIOS" ]; then
 	echo "run-qemu.sh: --boots and --power-cut exclude each other" >&2
@@ -906,7 +906,7 @@ case "${TEST_TIMEOUT:-}" in
 *) TIMEOUT_SECS=$((TEST_TIMEOUT > 120 ? TEST_TIMEOUT - 60 : TEST_TIMEOUT / 2)) ;;
 esac
 [ -z "${DCFS_RUN_DEADLINE:-}" ] ||
-	TIMEOUT_SECS=$((DCFS_RUN_DEADLINE - $(date +%s)))
+	TIMEOUT_SECS=$((DCFS_RUN_DEADLINE - $("$PRESSURE_PROBE" --epoch)))
 [ "$TIMEOUT_SECS" -gt 0 ] || TIMEOUT_SECS=1 # timeout(1) takes 0 for no limit
 TIMEOUT_SECS="${TIMEOUT:-$TIMEOUT_SECS}"
 echo "run-qemu.sh: guest timeout $TIMEOUT_SECS s (TEST_TIMEOUT ${TEST_TIMEOUT:-unset}, TIMEOUT ${TIMEOUT:-unset})"
@@ -1049,7 +1049,7 @@ load_report() {
 # DCFS_PIN_NON_SMT=1 by hand for a budget-measuring run (no CI job does).
 QEMU_TASKSET=$("$PRESSURE_PROBE" --taskset "${DCFS_CPU_SYSFS:-/sys/devices/system/cpu}" "$LOG")
 times >"$WORKDIR/times-start"
-start=$(date +%s.%N)
+start=$("$PRESSURE_PROBE" --now)
 echo "run-qemu.sh: qemu start $start" >>"$LOG"
 # QEMU_WRAP, in kill mode, is a script that records its own pid and execs
 # QEMU, so that the pid is QEMU's; QEMU_TIMEOUT is `timeout N` in the normal
@@ -1124,7 +1124,7 @@ if [ -n "$KILL_ON" ]; then
 	kill "$watchdog" 2>/dev/null || true
 	wait "$watchdog" 2>/dev/null || true
 	rm -f "$fifo"
-	end=$(date +%s.%N)
+	end=$("$PRESSURE_PROBE" --now)
 	echo "run-qemu.sh: qemu end $end" >>"$LOG"
 	load_report
 	if [ "$killed" -eq 1 ]; then
@@ -1197,7 +1197,7 @@ rm -f "$WORKDIR/timed-out"
 	# leaves (busybox's), and what a --config=remote run of this showed.
 	qemu_cmd 2>&1 || case $? in 124 | 143) : >"$WORKDIR/timed-out" ;; esac
 } | tee -a "$LOG" || true
-end=$(date +%s.%N)
+end=$("$PRESSURE_PROBE" --now)
 times >"$WORKDIR/times-end"
 echo "run-qemu.sh: qemu end $end" >>"$LOG"
 load_report

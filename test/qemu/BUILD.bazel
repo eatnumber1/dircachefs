@@ -1577,8 +1577,12 @@ sh_test(
         "$(location guest/cpu_budgets.txt)",
         "$(location guest/io_budgets.txt)",
     ],
-    env = {"DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)"},
+    env = {
+        "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
+        "FAKE_CLOCK": "$(rootpath :fake_clock)",
+    },
     data = [
+        ":fake_clock",
         ":pressure_probe",
         "guest/cpu_budgets.txt",
         "guest/io_budgets.txt",
@@ -3721,13 +3725,24 @@ sh_test(
         "$(location guest/init)",
         "$(location guest/lib.sh)",
     ],
-    env = {"DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)"},
+    env = {
+        "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
+        "FAKE_CLOCK": "$(rootpath :fake_clock)",
+    },
     data = [
+        ":fake_clock",
         ":pressure_probe",
         "guest/init",
         "guest/lib.sh",
         "scripts/run-qemu.sh",
     ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+cc_binary(
+    name = "fake_clock",
+    testonly = 1,
+    srcs = ["fake_clock.cc"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
@@ -3958,6 +3973,7 @@ cc_test(
     timeout = "short",
     srcs = ["run_qemu_limit_test.cc"],
     data = [
+        ":fake_clock",
         ":fake_date",
         ":fake_qemu",
         ":fake_timeout",
@@ -3967,6 +3983,7 @@ cc_test(
     ],
     env = {
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
+        "FAKE_CLOCK": "$(rootpath :fake_clock)",
         "FAKE_DATE": "$(rootpath :fake_date)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "FAKE_TIMEOUT": "$(rootpath :fake_timeout)",
@@ -6199,6 +6216,7 @@ qemu_cc_test(
     tags = ["no-remote-exec"],
     srcs = ["run_qemu_verdict_cc_test.cc"],
     data = [
+        ":fake_clock",
         ":pressure_probe",
         "guest/strace_lib.sh",
         "scripts/run-qemu.sh",

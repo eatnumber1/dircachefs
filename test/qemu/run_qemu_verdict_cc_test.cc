@@ -62,14 +62,6 @@ cat "$d/canned"
 exit 0
 )";
 
-// A date that says 1000 s the first time and 1010 s ever after: a 10 s run.
-constexpr std::string_view kFakeDate = R"(#!/bin/sh
-d=$(dirname "$0")
-n=$(cat "$d/n" 2>/dev/null || echo 0)
-echo $((n + 1)) >"$d/n"
-if [ "$n" = 0 ]; then echo 1000.000000000; else echo 1010.000000000; fi
-)";
-
 constexpr std::string_view kNoPressure =
     "some avg10=0.00 avg60=0.00 avg300=0.00 total=";
 
@@ -87,13 +79,11 @@ class RunQemuVerdictTest : public testing::Test {
     work_ = pattern;
     fs::create_directories(work_ / "bin");
     fs::create_directories(work_ / "out");
-    fs::create_directories(work_ / "clock");
     Write("bin/qemu", kFakeQemu, true);
     Write("bin/qemu-img", "#!/bin/sh\n: >\"$4\"\n", true);
     for (const char *tool : {"mke2fs", "mkfs-xfs", "mkfs-btrfs"}) {
       Write(absl::StrCat("bin/", tool), "#!/bin/sh\nexit 0\n", true);
     }
-    Write("clock/date", kFakeDate, true);
     for (const char *file : {"kernel", "initrd", "qboot.rom", "mke2fs.conf"}) {
       Write(file, "", false);
     }
@@ -118,6 +108,8 @@ class RunQemuVerdictTest : public testing::Test {
     unsetenv("DCFS_FORCE_TCG");
     unsetenv("DCFS_KVM_DEVICE");
     unsetenv("DCFS_PRESSURE_PROBE");
+    unsetenv("FAKE_CLOCK_FILE");
+    unsetenv("FAKE_CLOCK_PROBE");
     unsetenv("DCFS_PRESSURE_FILE");
     unsetenv("DCFS_IO_PRESSURE_FILE");
     fs::remove_all(work_);
@@ -332,7 +324,7 @@ class RunQemuVerdictTest : public testing::Test {
 };
 
 // A failed boot 1 says the host's IO pressure beside its CPU pressure (a 10 s
-// run by the fake date: 4 s of CPU pressure, 2 s of IO pressure).
+// run by the fake clock: 4 s of CPU pressure, 2 s of IO pressure).
 TEST_F(RunQemuVerdictTest, AFailedBootHasTheCpuAndIoPressure) {
   Write("psi", absl::StrCat(kNoPressure, "100\n"), false);
   Write("psi.after", absl::StrCat(kNoPressure, "4000100\n"), false);
@@ -348,8 +340,12 @@ TEST_F(RunQemuVerdictTest, AFailedBootHasTheCpuAndIoPressure) {
         false);
   setenv("DCFS_PRESSURE_FILE", (work_ / "psi").c_str(), 1);
   setenv("DCFS_IO_PRESSURE_FILE", (work_ / "psi-io").c_str(), 1);
-  setenv("PATH",
-         absl::StrCat((work_ / "clock").string(), ":", old_path_).c_str(), 1);
+  // A 10 s run: the clock, the pressure probe, says 1000 s and then 1010 s.
+  Write("clock", "1000\n1010\n", false);
+  setenv("FAKE_CLOCK_FILE", (work_ / "clock").c_str(), 1);
+  setenv("FAKE_CLOCK_PROBE", getenv("DCFS_PRESSURE_PROBE"), 1);
+  setenv("DCFS_PRESSURE_PROBE",
+         (fs::path(getenv("TEST_SRCDIR")) / "fake_clock").c_str(), 1);
   const Outcome outcome =
       KillRun("TEST held FAIL (the daemon never blocked)", true, true);
   EXPECT_NE(outcome.exit_code, 0) << outcome.output;

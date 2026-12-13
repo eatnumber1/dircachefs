@@ -168,8 +168,8 @@ from before this machine-type switch.
 
 ### Boot time
 
-`run-qemu.sh` prints its own `date +%s.%N` around the `qemu-system-x86_64`
-invocation to the serial log (`grep 'run-qemu.sh: qemu' <serial.log>`);
+`run-qemu.sh` prints its own clock (`pressure_probe --now`) around the
+`qemu-system-x86_64` invocation to the serial log (`grep 'run-qemu.sh: qemu' <serial.log>`);
 the kernel's own `Run /init as init process` timestamp
 (pr_info, so it only shows at `loglevel=7+`, not the `loglevel=3` these
 tests actually run at) is the boot-to-userspace figure. The serial log for
@@ -972,7 +972,7 @@ gate is disabled.
 | slopes: every operation class's steps, transactions, WAL fsyncs and backing syscalls at N = 100 and 1000 bounded by a * N + b (26.4b) | `//dcfs:dir_cache_fs_slope_test`'s `SlopeTest.AnExtraCostPerOperationIsCaught` (two more statement steps per create exceed the bound) |
 | FUSE requests per user-level operation (26.4b: `guest/request_budgets.txt`) | `//test/qemu:request_lib_test` (the real `guest/request_lib.sh` delta over canned counter snapshots, and a request count above its budget failing) |
 | the guest's cost accounting (26.17: the CPU of the cgroup the daemon is started in, read in microseconds, and `cost_exec.sh`, which joins it before the exec) | `//test/qemu:cost_report_test` (the real functions of `guest/init` over canned cgroup files: a missing cgroup is an error, not 0; the command runs with its arguments intact and its own pid in `cgroup.procs`; not at all if the cgroup cannot be joined; `lib.sh`'s reader is `init`'s) |
-| the load-starvation flag (26.17: the host's CPU pressure over the run's wall time, 20%) | `//test/qemu:run_qemu_cost_test` (a fake `date` and a pressure file moved by the fake qemu: 30% and 20% flag a run in the time line and the verdict, 19% does not, a failing run and one without a MEM line carry it, a host without the file has none and says so) and `//test/qemu:run_qemu_verdict_test` (the first boot of a power cut carries it) |
+| the load-starvation flag (26.17: the host's CPU pressure over the run's wall time, 20%) | `//test/qemu:run_qemu_cost_test` (a fake clock and a pressure file moved by the fake qemu: 30% and 20% flag a run in the time line and the verdict, 19% does not, a failing run and one without a MEM line carry it, a host without the file has none and says so) and `//test/qemu:run_qemu_verdict_test` (the first boot of a power cut carries it) |
 | the xfstests cost lines (26.17: the daemon's CPU and the disks' I/O per test; the comparison with the native run; the notrun list read from them) | `//test/qemu:xfstests_costs_test` (canned dcfs and native logs: the numbers of a line, the order, extra time and how much of it is CPU, a test native did not run, a log from before the lines refused; the command line) and `//test/qemu:xfstests_notrun_test` (a log of the new form gives the list, the old form gives nothing); the guest script itself is run by the `xfstests` job, and by `xfstests_dev_test_<fstype>` (`manual`) |
 | the disks' I/O is counted (26.17: `cost_disk_counts` and `cost_cgroup_io`, which no budget could notice failing, since a count below its budget passes) | `//test/qemu:boot_test` and `//test/qemu:ram_disks_test` (`cost_selfcheck`: a direct write of 1 MiB must show in the counters of a virtio disk, a SCSI disk (`boot_test`'s) and a RAM disk and in the cgroup's `io.stat`; with the disks' glob pointing at nothing both fail, saying `disks reads=0 writes=0 ...`), `//test/qemu:cost_report_test` (the sums, the difference of two readings and the cgroup's counts over canned files, other devices left out) and `//test/qemu:run_qemu_cost_test` (a target with a budget for reads whose guest counted none fails) |
 | CPU time is context and I/O budgets stay held (`guest/cpu_budgets.txt`, `guest/io_budgets.txt`); missing measurements still fail | `//test/qemu:run_qemu_cost_test` (fake qemu and canned serial logs through the real `run-qemu.sh`: CPU far over budget with I/O within budget passes without a load-starved mark; zero CPU budgets and the former tolerance boundary are context; CPU context includes the budget on noisy, TCG, ASan, UBSan, coverage and load-starved runs; missing COST lines or budgeted fields fail; I/O failures and exemptions stay) and `//test/qemu:strace_lib_test` (the hang-guard tolerance arithmetic and `budget_unheld_reason`) |
@@ -1959,7 +1959,7 @@ when the guest is killed) both do, on `fault_ace_b_test`:
 otherwise idle, which is why the same load gives 42 to 52 s. The steal column
 was read in separate runs of the same load.) So 20% sits between a host that is busy (the wall time is 1.5 times longer and
 no timeout is near) and one that is oversubscribed (2.4 times longer and more).
-`run_qemu_cost_test` runs the real script with a fake `date` and a canned
+`run_qemu_cost_test` runs the real script with a fake clock (fake_clock.cc) and a canned
 pressure file: 30% flags a run, 19% does not, 20% does; a failing run and one
 with no `MEM` line carry the flag; no pressure file means no flag;
 `run_qemu_verdict_test` shows the flag on the first boot of a power cut.

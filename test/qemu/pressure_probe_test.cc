@@ -13,6 +13,7 @@
 
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -140,6 +141,40 @@ TEST_F(PressureRunTest, ABareFileIsNotAMode) {
   EXPECT_EQ(outcome.exit_code, 2);
   EXPECT_EQ(outcome.out, "");
   EXPECT_THAT(outcome.err, testing::Not(testing::IsEmpty()));
+}
+
+// 1e9 s after the epoch is September 2001: a wall clock is past it.
+constexpr double kAfter2001 = 1e9;
+
+// --now is the wall clock as seconds since the epoch with nine decimals, the
+// form `date +%s.%N` had; --epoch is the whole seconds of the same clock.
+TEST_F(PressureRunTest, NowIsSecondsWithNineDecimals) {
+  const Outcome now = Probe({"--now"});
+  EXPECT_EQ(now.exit_code, 0) << now.err;
+  EXPECT_THAT(now.out, testing::MatchesRegex("[0-9]+\\.[0-9]{9}\n"));
+  double seconds = 0;
+  ASSERT_TRUE(absl::SimpleAtod(now.out, &seconds)) << now.out;
+  EXPECT_GT(seconds, kAfter2001);
+}
+
+// No reading is compared with another: the wall clock may be set back.
+TEST_F(PressureRunTest, EpochIsWholeSeconds) {
+  const Outcome epoch = Probe({"--epoch"});
+  EXPECT_EQ(epoch.exit_code, 0) << epoch.err;
+  EXPECT_THAT(epoch.out, testing::MatchesRegex("[0-9]+\n"));
+  double whole = 0;
+  ASSERT_TRUE(absl::SimpleAtod(epoch.out, &whole)) << epoch.out;
+  EXPECT_GT(whole, kAfter2001);
+}
+
+// An argument after the clock's mode makes it no mode at all.
+TEST_F(PressureRunTest, AnExtraArgumentToTheClockIsNotAMode) {
+  for (const char *mode : {"--now", "--epoch"}) {
+    const Outcome outcome = Probe({mode, "extra"});
+    EXPECT_EQ(outcome.exit_code, 2) << mode;
+    EXPECT_EQ(outcome.out, "") << mode;
+    EXPECT_THAT(outcome.err, testing::Not(testing::IsEmpty())) << mode;
+  }
 }
 
 // A new run does not inherit the notes of the one before it in the same STATE.

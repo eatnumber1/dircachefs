@@ -13,11 +13,11 @@ test/qemu/guest/sibylfs_lib.sh 1
 test/qemu/guest/xfstests.sh 1
 test/qemu/identity_oracle_test.sh 1
 test/qemu/mkinitramfs_test.sh 4
-test/qemu/run_qemu_cost_test.sh 3
+test/qemu/run_qemu_cost_test.sh 2
 test/qemu/run_qemu_mkfs_test.sh 4
 test/qemu/run_qemu_ram_disks_test.sh 2
-test/qemu/run_qemu_verdict_cc_test.cc 4
-test/qemu/run_qemu_verdict_test.sh 4
+test/qemu/run_qemu_verdict_cc_test.cc 3
+test/qemu/run_qemu_verdict_test.sh 3
 test/qemu/scripts/mkxfstests_rootfs.py 2
 test/qemu/scripts/run-qemu.sh 1
 third_party/alpine/alpine.bzl 1

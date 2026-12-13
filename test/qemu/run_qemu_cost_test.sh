@@ -290,30 +290,23 @@ echo "PASS: a target with a budget for reads whose guest counted none fails"
 
 # --- the load-starvation flag (the host's CPU pressure over the run's wall time) ---
 #
-# A fake date makes the run last 10 s (its first call is the start, its second
-# the end), and the host's pressure file (DCFS_PRESSURE_FILE: /proc/pressure/cpu,
-# or a container's cgroup's cpu.pressure) says the host had a task waiting for a
-# CPU for the given microseconds while it ran (the fake qemu moves the counter).
-mkdir "$WORK/clock"
-cat >"$WORK/clock/date" <<'E_DATE'
-#!/bin/sh
-d=$(dirname "$0")
-n=$(cat "$d/n" 2>/dev/null || echo 0)
-echo $((n + 1)) >"$d/n"
-if [ "$n" = 0 ]; then echo 1000.000000000; else echo "$((1000 + $(cat "$d/wall"))).000000000"; fi
-E_DATE
-chmod +x "$WORK/clock/date"
+# A fake clock makes the run last 10 s (its first reading is the start, its
+# second the end), and the host's pressure file (DCFS_PRESSURE_FILE:
+# /proc/pressure/cpu, or a container's cgroup's cpu.pressure) says the host had
+# a task waiting for a CPU for the given microseconds while it ran (the fake
+# qemu moves the counter). The fake clock is the pressure probe, and the real
+# one answers the rest.
+CLOCK_ENV="DCFS_PRESSURE_PROBE=$FAKE_CLOCK FAKE_CLOCK_PROBE=$DCFS_PRESSURE_PROBE FAKE_CLOCK_FILE=$WORK/clock"
 pressure_file() { # TOTAL_US: a /proc/pressure/cpu with that total
   printf 'some avg10=0.00 avg60=0.00 avg300=0.00 total=%s\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n' "$1"
 }
 # run_loaded BEFORE_US AFTER_US [TARGET]: the run lasted 10 s and the counter
 # moved so; TARGET (default //t:unlisted) is the target under test.
 run_loaded() {
-  rm -f "$WORK/clock/n"
-  echo 10 >"$WORK/clock/wall"
+  printf '1000\n1010\n' >"$WORK/clock"
   pressure_file "$1" >"$WORK/psi"
   pressure_file "$2" >"$WORK/psi.after"
-  run "${3:-//t:unlisted}" DCFS_PRESSURE_FILE="$WORK/psi" PATH="$WORK/clock:$PATH"
+  run "${3:-//t:unlisted}" DCFS_PRESSURE_FILE="$WORK/psi" $CLOCK_ENV
   rm -f "$WORK/psi.after"
 }
 
@@ -361,9 +354,8 @@ echo "PASS: a failing run, and one with no MEM line, carries the flag too"
 
 # A host without pressure information has no flag and says so.
 canned "COST cpu_us=1"
-rm -f "$WORK/clock/n"
-echo 10 >"$WORK/clock/wall"
-run //t:unlisted DCFS_PRESSURE_FILE="$WORK/no-such-file" PATH="$WORK/clock:$PATH"
+printf '1000\n1010\n' >"$WORK/clock"
+run //t:unlisted DCFS_PRESSURE_FILE="$WORK/no-such-file" $CLOCK_ENV
 [ "$RC" -eq 0 ] || fail "a host without pressure information failed the run: $(cat "$WORK/stdout")"
 grep -q "host CPU pressure not available" "$WORK/stdout" || fail "no note that the pressure is not available: $(cat "$WORK/stdout")"
 if grep -q "load-starved" "$WORK/stdout"; then fail "a run was flagged without pressure information"; fi
