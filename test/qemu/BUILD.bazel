@@ -498,6 +498,30 @@ qemu_cc_test(
     ],
 )
 
+# What UML's `time-travel` does with a guest that waits for a disk
+# (guest/time_travel_iowait_test.cc): twenty direct reads raced against a
+# one-second sleep, and a thirty-second sleep. It reports; run it by name on
+# the UML target with `--test_arg=--time-travel` (row F1503), so it is manual.
+qemu_cc_test(
+    name = "time_travel_iowait_test",
+    size = "small",
+    srcs = ["guest/time_travel_iowait_test.cc"],
+    disks = [("vdb", "ext4", "64M")],
+    tags = ["manual"],
+    uml = True,
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Guest test of the trace_pipe_raw decoder on real kernel pages
 # (docs/plan/notes/kernel-tracing-2026-10-31.md, S1.1 test 3): two writers
 # pinned to different vCPUs write markers spanning multiple pages, and the
