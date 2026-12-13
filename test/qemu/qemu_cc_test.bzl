@@ -47,6 +47,7 @@ load(
     "device_refusal",
     "needs_refusal",
     "qemu_cc_test_refusal",
+    "time_travel_refusal",
     "uml_refusal",
     "virtio_devices",
 )
@@ -106,6 +107,7 @@ def qemu_cc_test(
         needs = [],
         rootfs = None,
         uml = False,
+        time_travel = False,
         **kwargs):
     """Declares a dcfs unit test that boots the QEMU guest to run it.
 
@@ -194,6 +196,12 @@ def qemu_cc_test(
             runner holds to uml_provides.txt; so is a budget line in
             guest/io_budgets.txt (a held_budgets row), which the runner does
             not hold.
+        time_travel: a UML-only test: declares `<name>_uml` and no QEMU
+            target, and runs the guest with the UML kernel's `time-travel`
+            (uml_runner --time-travel, which refuses a test with a real_time
+            row). The test binary gets the argument `--time-travel` so that
+            it fails, and does not skip, when the guest lacks the word.
+            Needs `uml = True` (time_travel_refusal).
         **kwargs: forwarded to the underlying cc_binary (e.g. extra
             copts).
     """
@@ -203,6 +211,11 @@ def qemu_cc_test(
     refusal = cpus_refusal("qemu_cc_test", name, cpus)
     if refusal:
         fail(refusal)
+    refusal = time_travel_refusal(name, uml, time_travel)
+    if refusal:
+        fail(refusal)
+    if time_travel:
+        args = args + ["--time-travel"]
     refusal = needs_refusal("qemu_cc_test", name, needs, cpus)
     if refusal:
         fail(refusal)
@@ -385,27 +398,29 @@ def qemu_cc_test(
         rootfs_args = ["--rootfs", "$(location " + rootfs + ")"]
     disk_data = flight_data + rootfs_data
 
-    sh_test(
-        name = name,
-        srcs = ["//test/qemu:scripts/run-qemu.sh"],
-        data = kernel_data + qemu_data + BUDGET_DATA + disk_data + [
-            ":" + initramfs_out,
-        ] + coverage_data([":" + bin_name] + dcfs_label + cov_objects),
-        args = [
-            "--unit",
-        ] + qemu_args + BUDGET_ARGS + coverage_args([":" + bin_name] + dcfs_label + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + flight_args + kill_args + rootfs_args + cpus_args + kernel_args + [
-            "$(location :" + initramfs_out + ")",
-        ] + disk_args,
-        # run-qemu.sh --unit: -smp 1, or --cpus N, and the allowance above.
-        tags = [
-            "no-sandbox",
-            cpu_tag,
-            "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB),
-        ] + smp_tags + tags,
-        env = dict(env, DCFS_PRESSURE_PROBE = "$(rootpath //test/qemu:pressure_probe)"),
-        size = size,
-        timeout = ONE_LIMIT,
-    )
+    # A time-travel test is UML's alone: it has no QEMU target.
+    if not time_travel:
+        sh_test(
+            name = name,
+            srcs = ["//test/qemu:scripts/run-qemu.sh"],
+            data = kernel_data + qemu_data + BUDGET_DATA + disk_data + [
+                ":" + initramfs_out,
+            ] + coverage_data([":" + bin_name] + dcfs_label + cov_objects),
+            args = [
+                "--unit",
+            ] + qemu_args + BUDGET_ARGS + coverage_args([":" + bin_name] + dcfs_label + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + flight_args + kill_args + rootfs_args + cpus_args + kernel_args + [
+                "$(location :" + initramfs_out + ")",
+            ] + disk_args,
+            # run-qemu.sh --unit: -smp 1, or --cpus N, and the allowance above.
+            tags = [
+                "no-sandbox",
+                cpu_tag,
+                "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB),
+            ] + smp_tags + tags,
+            env = dict(env, DCFS_PRESSURE_PROBE = "$(rootpath //test/qemu:pressure_probe)"),
+            size = size,
+            timeout = ONE_LIMIT,
+        )
 
     if uml:
         refusal = uml_refusal(
@@ -428,4 +443,5 @@ def qemu_cc_test(
             asan_mem,
             disks,
             tags,
+            time_travel = time_travel,
         )

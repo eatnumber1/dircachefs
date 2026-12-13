@@ -173,7 +173,8 @@ def uml_test_target(
         e2e_script = None,
         rootfs = None,
         cmdline = "",
-        target_compatible_with = []):
+        target_compatible_with = [],
+        time_travel = False):
     """`<label_name>_uml`: the guest of `label_name` on the UML kernel.
 
     The same initramfs and guest/init run as under QEMU; uml_runner.cc puts
@@ -197,7 +198,10 @@ def uml_test_target(
         rootfs: the label of the rootfs image, for a shell-driven test.
         cmdline: extra kernel command-line words, a shell-driven test's.
         target_compatible_with: more constraints of the target.
+        time_travel: run the guest with the UML kernel's `time-travel`
+            (uml_runner --time-travel).
     """
+    time_travel_args = ["--time-travel"] if time_travel else []
     disk_args = [
         "'" + ":".join(d) + "'" if len(d) > 3 else ":".join(d)
         for d in disks
@@ -240,7 +244,7 @@ def uml_test_target(
             "$(rootpath //test/qemu:uml_provides.txt)",
             "--cpu-budgets",
             "$(rootpath //test/qemu:guest/cpu_budgets.txt)",
-        ] + e2e_args + rootfs_args + append_args + mem_args_for(
+        ] + time_travel_args + e2e_args + rootfs_args + append_args + mem_args_for(
             mem,
             asan_mem,
         ) + [
