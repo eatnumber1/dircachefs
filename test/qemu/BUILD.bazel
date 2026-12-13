@@ -522,6 +522,32 @@ qemu_cc_test(
     ],
 )
 
+# What a disk's counters say about 100 known direct reads
+# (guest/disk_counters_test.cc): /sys/block/<disk>/stat and the io.stat of the
+# test's cgroup, in a QEMU guest and a UML guest (row F1503).
+qemu_cc_test(
+    name = "disk_counters_test",
+    size = "small",
+    srcs = ["guest/disk_counters_test.cc"],
+    disks = [
+        ("vdb", "ext4", "64M"),
+        ("vdc", "ext4", "16M"),
+    ],
+    tags = ["manual"],
+    uml = True,
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:proc_file",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Guest test of the trace_pipe_raw decoder on real kernel pages
 # (docs/plan/notes/kernel-tracing-2026-10-31.md, S1.1 test 3): two writers
 # pinned to different vCPUs write markers spanning multiple pages, and the
