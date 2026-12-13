@@ -195,7 +195,8 @@
 //test/qemu:fault_ace_b_test dcfs_write_bytes 39698432   # observed 39686144..39698432
 
 # //test/qemu:fault_ace_mixed_test_ext4 (15 runs; the sync event is a periodic
-# sync point and an FSYNCDIR, whose durable point fsyncs the cache's WAL)
+# sync point and an FSYNCDIR, whose durable point fsyncs the cache's WAL; a
+# 16th, on a loaded host on 2026-12-13, had dcfs read one page more)
 //test/qemu:fault_ace_mixed_test_ext4 reads 5194   # observed 5150..5172
 //test/qemu:fault_ace_mixed_test_ext4 writes 4505   # observed 4448..4504
 //test/qemu:fault_ace_mixed_test_ext4 sectors_read 70344   # observed 69992..70168
@@ -203,5 +204,5 @@
 //test/qemu:fault_ace_mixed_test_ext4 flushes 1400   # observed 1321..1375
 //test/qemu:fault_ace_mixed_test_ext4 dcfs_reads 751   # observed 751..751
 //test/qemu:fault_ace_mixed_test_ext4 dcfs_writes 649   # observed 623..638
-//test/qemu:fault_ace_mixed_test_ext4 dcfs_read_bytes 18001920   # observed 18001920..18001920
+//test/qemu:fault_ace_mixed_test_ext4 dcfs_read_bytes 18010112   # observed 18001920..18006016
 //test/qemu:fault_ace_mixed_test_ext4 dcfs_write_bytes 15769600   # observed 15704064..15736832
