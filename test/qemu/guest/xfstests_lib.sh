@@ -89,7 +89,7 @@ xfstests_lists_valid() {
 				if (id in excluded) printf "both not run and excluded: %s; ", id
 				if (!(id in selected) && !(id in excluded)) printf "listed as not run but not run by this set: %s; ", id
 			}
-		}' "$3" "$1" "$2" "$4" "$5")
+		}' "$3" "$1" "$2" "$4" "$5" 2>&1) || xl_problems="awk failed: $xl_problems"
 	if [ -z "$xl_problems" ]; then
 		pass xfstests-lists
 	else
@@ -108,6 +108,9 @@ xfstests_lists_valid() {
 #     to pass must not slip into it unseen), and a listed "not run" test that
 #     now ran;
 #   - a test with no result;
+#   - awk itself failing: anything it writes to its standard error, or a
+#     non-zero status, is a problem named as such (an awk that fails says
+#     nothing on the standard output, which would read as a clean run);
 #     (Not a floor on how many tests ran, russ 2026-12-11: these lists
 #     are exact in both directions, so a broken runtime that reports a test as
 #     "not run" is rejected by name, and a shard of tests all "not run" as
@@ -150,7 +153,7 @@ xfstests_gate() {
 				if ((s == "pass" || s == "fail") && (id in notrun))
 					printf "listed as not run but ran: %s (%s); ", id, s
 			}
-		}' "$1" "$2" "$3" "$4")
+		}' "$1" "$2" "$3" "$4" 2>&1) || xg_problems="awk failed: $xg_problems"
 	if [ -z "$xg_problems" ]; then
 		pass xfstests-expected-failures
 	else
