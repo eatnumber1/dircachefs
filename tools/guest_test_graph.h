@@ -54,6 +54,7 @@ struct Rule {
   std::vector<std::string> tags;
   std::vector<std::string> inputs;  // every <rule-input>
   std::set<std::string> env_names;
+  std::vector<std::string> env_values;
 };
 
 // The rules of the XML a genquery of the test graph prints, by label.

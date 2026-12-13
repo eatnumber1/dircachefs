@@ -94,8 +94,17 @@ std::map<std::string, Rule> ReadGraph(const std::string &xml) {
     } else if (in_env && line == "<pair>") {
       key_next = true;
     } else if (in_env && absl::StartsWith(line, "<string ")) {
-      if (key_next) rule->env_names.insert(Attribute(line, "value"));
+      if (key_next) {
+        rule->env_names.insert(Attribute(line, "value"));
+      } else {
+        rule->env_values.push_back(Attribute(line, "value"));
+      }
       key_next = false;
+    } else if (line == "<boolean name=\"local\" value=\"true\"/>") {
+      // `local = True` has the effect of the tag, and counts as it.
+      if (!absl::c_linear_search(rule->tags, "local")) {
+        rule->tags.push_back("local");
+      }
     } else if (absl::StartsWith(line, "<label name=\"modules\"")) {
       rule->modules = Attribute(line, "value");
     } else if (absl::StartsWith(line, "<label name=\"initramfs\"")) {

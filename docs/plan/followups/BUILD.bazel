@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# The follow-up rows, for //tools:cache_trust_test (a row named in
+# tools/cache_trust_allow.txt has a file).
+exports_files(
+    ["F1494.tsv"],
+    visibility = ["//tools:__pkg__"],
+)
+
+filegroup(
+    name = "rows",
+    srcs = glob(["F*.tsv"]),
+    visibility = ["//tools:__pkg__"],
+)

@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The manual guest tests of a package, as a suite of their own.
+"""The manual tests of a package, as a suite of their own.
 
 A test tagged `manual` is in no test_suite that a wildcard expands, so the
 genquery of //tools:test_graph, whose scope is each package's `every_test`,
 never sees it. A suite that lists tests by name does include them, so this
-makes one of the package's guest tests (qemu_test's sh_test, a trace test)
-that carry the tag. Tagged manual itself, no wildcard runs it:
-//tools:manual_test_graph reads it, and the checks of test/qemu/test_needs.txt
-and nothing else.
+makes one of the package's tests of every kind (a qemu_test's sh_test, a
+trace test, a cc_test, a py_test) that carry the tag. Tagged manual itself, no
+wildcard runs it: //tools:manual_test_graph reads it, for the checks of
+test/qemu/test_needs.txt and //tools:cache_trust_test.
 
 A genquery's scope takes labels, not package patterns, so no query finds the
 manual tests of a package by itself: every package in TEST_ROOT_PACKAGES calls
@@ -16,7 +16,7 @@ that does not or that declares a target after the call.
 """
 
 def manual_guest_tests_suite(name, visibility):
-    """A manual test_suite of the manual guest tests declared above this call.
+    """A manual test_suite of the manual tests declared above this call.
 
     Put it last in a BUILD file: it reads the targets of the package so far.
 
@@ -26,8 +26,8 @@ def manual_guest_tests_suite(name, visibility):
     """
     tests = []
     for rule in native.existing_rules().values():
-        guest = rule["kind"] in ("sh_test", "_tla_trace_test")
-        if guest and "manual" in rule.get("tags", []):
+        is_test = rule["kind"].endswith("_test")
+        if is_test and "manual" in rule.get("tags", []):
             tests.append(":" + rule["name"])
     native.test_suite(
         name = name,

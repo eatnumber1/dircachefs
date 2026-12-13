@@ -740,6 +740,13 @@ tag and a comment naming why:
 A test with two vCPUs and no `smp` need runs remotely like any other: two
 vCPUs are for speed, not for parallelism the verdict depends on.
 
+`//tools:cache_trust_test` holds every tag of this kind, and the tags
+`external`, `no-sandbox`, `requires-network`, `local`, `no-cache`,
+`no-remote-cache`, `no-remote` and `exclusive`, to a line in
+`tools/cache_trust_allow.txt`: a reason (a reason that is a time bound or a
+measured duration starts `timing:`) and a follow-up row. The list only
+shrinks. One line, `<guest tests>`, covers the `no-sandbox` of the guest tests.
+
 `test_needs.txt` lists what each guest test needs of its machine (smp, kvm,
 held budgets, kprobes, kernel modules, real time, ...); `//tools:test_needs_test`
 derives what the sources show and fails on a missing, stale or unsorted row.

@@ -1862,6 +1862,55 @@ cc_test(
     ],
 )
 
+# What cache_trust_test judges: the tests, their tags, args and env, from
+# //tools:test_graph, and the allowlist of the tags that need a reason.
+cc_library(
+    name = "cache_trust",
+    testonly = True,
+    srcs = ["cache_trust.cc"],
+    hdrs = ["cache_trust.h"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":guest_test_graph",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/strings",
+    ],
+)
+
+# A test that carries a tag taking it out of Bazel's cache or sandbox, or
+# pinning it to this machine (external, no-sandbox, no-remote-exec,
+# requires-network, local, no-cache, no-remote-cache, no-remote, exclusive),
+# has a line in cache_trust_allow.txt with a reason and a follow-up row, and a
+# test that reads the tree through MODULE.bazel's real path is `external`.
+# The list only shrinks. Its inputs are all declared, so it is cached and runs
+# on the remote executors.
+cc_test(
+    name = "cache_trust_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["cache_trust_test.cc"],
+    data = [
+        "cache_trust_allow.txt",
+        ":manual_test_graph",
+        ":test_graph",
+        "//docs/plan/followups:F1494.tsv",
+        "//docs/plan/followups:rows",
+    ],
+    env = {
+        "CACHE_TRUST_ALLOW": "$(rootpath cache_trust_allow.txt)",
+        "MANUAL_TEST_GRAPH": "$(rootpath :manual_test_graph)",
+        "ROW_EXAMPLE": "$(rootpath //docs/plan/followups:F1494.tsv)",
+        "TEST_GRAPH": "$(rootpath :test_graph)",
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":cache_trust",
+        ":guest_test_graph",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The rows of test/qemu/test_needs.txt and the sets of guest tests they sort.
 cc_library(
     name = "test_needs_rows",
