@@ -16,6 +16,7 @@ tools/repo_shape_test.py does (argv: anchor=<MODULE.bazel>).
 import os
 import pathlib
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -37,26 +38,42 @@ ALLOWED = {"tools/agents/premerge_test.py",
            "tools/diff_coverage/no_input_dir_test.py"}
 
 
+def tree_files(top):
+    """The files of the tree below top, as paths relative to it: what git
+    tracks or would (not what .gitignore names: a lane's coverage reports and
+    logs are megabytes, and reading them made this test run out its 300 s),
+    or every file where top is no repository (the fixture below)."""
+    if (top / ".git").exists():
+        listed = subprocess.run(
+            ["git", "ls-files", "-co", "--exclude-standard"], cwd=top,
+            capture_output=True, text=True, check=True).stdout.splitlines()
+        return sorted(f for f in listed
+                      if not SKIPPED_DIRS.intersection(f.split("/")[:-1]))
+    found = []
+    for directory, names, files in os.walk(top):
+        names[:] = sorted(n for n in names if n not in SKIPPED_DIRS
+                          and not n.startswith("bazel-"))
+        found += [str((pathlib.Path(directory) / name).relative_to(top))
+                  for name in sorted(files)]
+    return found
+
+
 def sites(top):
     """[(path below top, line number, line)] of the lines that name what is
     gone, in the text files of the tree except the skipped directories."""
     top = pathlib.Path(top)
     found = []
-    for directory, names, files in os.walk(top):
-        names[:] = sorted(n for n in names if n not in SKIPPED_DIRS
-                          and not n.startswith("bazel-"))
-        for name in sorted(files):
-            path = pathlib.Path(directory) / name
-            key = str(path.relative_to(top))
-            if key in ALLOWED or path.is_symlink():
-                continue
-            try:
-                text = path.read_text(encoding="utf-8")
-            except (UnicodeDecodeError, OSError):
-                continue
-            for number, line in enumerate(text.splitlines(), 1):
-                if GONE.search(line):
-                    found.append((key, number, line.strip()))
+    for key in tree_files(top):
+        path = top / key
+        if key in ALLOWED or path.is_symlink():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
+            if GONE.search(line):
+                found.append((key, number, line.strip()))
     return found
 
 
