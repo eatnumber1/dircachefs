@@ -171,7 +171,10 @@ qemu_cc_test(
 # rootfs_pynfs lays both).
 exports_files(
     ["baseline.txt", "locking_tests.txt"],
-    visibility = ["//third_party/debian:__pkg__"],
+    visibility = [
+        "//test/qemu:__pkg__",  # pynfs_shards_test reads the list
+        "//third_party/debian:__pkg__",
+    ],
 )
 
 # Every C++ source of this package, for //tools:approved_macros_test (the

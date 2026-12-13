@@ -2511,8 +2511,36 @@ PYNFS_COMPATIBLE = select({
 # through the thin glue guest/pynfs.sh. The runner's arguments are pynfs
 # codes and flags; this target passes none, so the runner runs the checked-in
 # list third_party/pynfs/locking_tests.txt. One backing (ext4).
-qemu_test(
-    name = "pynfs_test",
+# In four guests: each code of locking_tests.txt is in one shard
+# (pynfs_shards_test), and a guest judges the baseline entries of its codes.
+# The REBT codes reboot the server and wait out a grace period each time.
+PYNFS_SHARDS = [
+    [
+        "LOCK1", "LOCKHELD", "LOCK3", "LOCKRNG", "LOCKMRG", "LOCKCHGD",
+        "LOCKCHGU", "LOCK4", "LOCK5", "LOCK6", "LOCK7", "LOCK8a", "LOCK8b",
+        "LOCK8c", "LOCK9a", "LOCK9b", "LOCK9c", "LOCK10", "LOCK11", "LKT2f",
+        "LKT2s", "LKT3", "LKT4", "LKT5", "LKTOVER", "LKT6", "LKT7", "LKT8",
+        "LKT9", "LKU1", "LKUNONE", "LKUSPLIT", "LKUOVER", "LKU2", "LKU3",
+        "LKU4", "LKU5", "LKU6", "LKU6b", "LKU7", "LKU8", "LKU9", "LKU10",
+        "RLOWN1", "RLOWN2", "RLOWN3", "OPEN16", "RECC1", "RECC2", "RECC3",
+        "RECC4",
+    ],
+    [
+        "LOCK12a", "LOCK12b", "LOCK13", "LOCK14", "LOCK15", "LOCK16",
+        "LOCK17", "LOCK18", "LOCK19", "LOCK20", "LOCK21", "LOCK22", "LOCK23",
+        "LOCK24", "LKT1", "LKT2a", "LKT2b", "LKT2c", "LKT2d",
+    ],
+    [
+        "REBT1", "REBT3",
+    ],
+    [
+        "REBT10", "REBT11",
+    ],
+]
+
+[qemu_test(
+    name = "pynfs_%d_test" % shard,
+    cmdline = "dcfs_pynfs_codes=" + ",".join(codes),
     disks = [
         ("vdb", "ext4", "256M"),
     ],
@@ -2533,6 +2561,42 @@ qemu_test(
     size = "enormous",
     tags = ["pynfs"],
     target_compatible_with = PYNFS_COMPATIBLE,
+) for shard, codes in enumerate(PYNFS_SHARDS)]
+
+test_suite(
+    name = "pynfs_test",
+    tests = [":pynfs_%d_test" % shard for shard in range(len(PYNFS_SHARDS))],
+)
+
+cc_test(
+    name = "pynfs_shards_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["pynfs_shards_test.cc"],
+    data = [
+        "//third_party/pynfs:baseline.txt",
+        "//third_party/pynfs:locking_tests.txt",
+    ],
+    env = {
+        "PYNFS_BASELINE": "$(location //third_party/pynfs:baseline.txt)",
+        "PYNFS_LIST": "$(location //third_party/pynfs:locking_tests.txt)",
+        "PYNFS_SHARDS": ";".join([",".join(codes) for codes in PYNFS_SHARDS]),
+        # What each guest is given, from the rules themselves (args is a
+        # select, which str shows whole; its $(location)s are not for this
+        # rule to expand).
+        "PYNFS_SHARD_ARGS": "\n".join([
+            str(existing_rules()["pynfs_%d_test" % shard]["args"]).replace(
+                "$",
+                "$$",
+            )
+            for shard in range(len(PYNFS_SHARDS))
+        ]),
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # The commands the cthon04 cells start their NFS server and client with,
