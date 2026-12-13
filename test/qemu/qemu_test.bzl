@@ -244,7 +244,8 @@ def uml_test_target(
             "$(rootpath //test/qemu:uml_provides.txt)",
             "--cpu-budgets",
             "$(rootpath //test/qemu:guest/cpu_budgets.txt)",
-        ] + time_travel_args + e2e_args + rootfs_args + append_args + mem_args_for(
+        ] + time_travel_args + e2e_args + rootfs_args + append_args +
+        mem_args_for(
             mem,
             asan_mem,
         ) + [

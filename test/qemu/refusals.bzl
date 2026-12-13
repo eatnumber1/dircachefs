@@ -179,7 +179,7 @@ def uml_refusal(
     return None
 
 def time_travel_refusal(name, uml, time_travel):
-    """Why qemu_cc_test(name, time_travel = True, ...) refuses this call, or None.
+    """Why qemu_cc_test(name, time_travel = True) refuses this call, or None.
 
     Time travel is the UML kernel's (`time-travel` on its command line); the
     QEMU guest has none, so a time-travel test has no QEMU target.
