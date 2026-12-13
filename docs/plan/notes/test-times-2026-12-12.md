@@ -211,4 +211,29 @@ one or two samples each, and the executors differ by about a third.
   onward, and a remote `bazel run --script_path` of a tool reserves
   nothing.
 
+- **`pynfs_test`, 717 s, is four guests of 179 to 252 s.** Of the 717 s
+  only 189 s was CPU: the rest was waiting, each server-reboot code
+  (REBT) for a grace period on both exports. The two pairs of REBT codes
+  have a guest each.
+- **`pjdfstest`'s rename shard, 335 to 345 s on xfs and btrfs, is two.**
+  `rename/` alone was 278 s of it (`chmod/` 47 s), two of its files 70 s
+  each; by file number the halves take 97 to 211 s.
+- **`destroy_test` is slow for the test-only invariant checker, not for
+  dcfs** (Product, measured here with KVM): the checking build costs
+  6.3 ms of daemon CPU a file at 5,000 files and 13.4 ms at 20,000, the
+  shipped build 2.3 and 2.4 ms. `InvariantChecker::NoneDirtyUnlessAny`
+  scans every dirty row at the end of each request. Every medium guest
+  boots that build, so its fix (Product, lane 104) is a saving for all
+  of them. The earlier bullet's "22 ms a file" is mostly this.
+- **`sibylfs_sample_test` is many cheap requests** (Product): 80,122
+  FUSE requests for its 526 scripts, 0.82 ms of daemon CPU each with
+  KVM.
+
+Tests over 300 s in the whole-tree gate run at a3c312e28: `idle_long_test`
+742 s, `xfstests_generic_585_test_ext4` 491 s, `destroy_test` 360 s (local),
+`pjdfstest_rename_test_btrfs` 345 s, `pjdfstest_rename_test_xfs` 335 s,
+`sqlite_durability_test_btrfs` 308 s: six, where the table above has 33.
+The remote part of that gate was 858 s for 444 tests run, the local part
+678 s.
+
 What bounds the remote part now is in row F1509.
