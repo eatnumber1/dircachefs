@@ -102,6 +102,24 @@ std::vector<std::string> Lines(const std::string &path) {
   return lines;
 }
 
+std::string PlainLine(std::string_view line);
+
+// The guest sampler's last ACTIVITY line in `log` without its first word, or
+// "" (guest/mem_sampler.h: one a minute of the guest's uptime).
+std::string LastActivity(const std::string &log) {
+  constexpr std::string_view kActivity = "ACTIVITY ";
+  std::string last;
+  std::ifstream in(log);
+  for (std::string line; std::getline(in, line);) {
+    std::string plain = PlainLine(line);
+    if (absl::StartsWith(plain, kActivity)) {
+      last = plain.substr(kActivity.size());
+      last.resize(std::min(last.size(), last.find('\0')));
+    }
+  }
+  return last;
+}
+
 std::string Quoted(const std::string &text) {
   return absl::StrCat("'", absl::StrReplaceAll(text, {{"'", "'\\''"}}), "'");
 }
@@ -144,6 +162,7 @@ int End(const std::string &state, double start, double end,
   const bool starved = cpu_share >= kStarvedPercent;
   const std::string tag = starved ? " [load-starved]" : "";
   std::ofstream(state + ".notes") << cpu << "\n" << io << "\n" << tag << "\n";
+  std::ofstream(state + ".activity") << LastActivity(log) << "\n";
   std::printf("LOAD_NOTE=%s\nLOAD_TAG=%s\n", Quoted(cpu).c_str(),
               Quoted(tag).c_str());
   if (starved) {
@@ -164,7 +183,11 @@ int Verdict(const std::string &state, std::string text) {
   const bool not_passed = absl::StartsWith(body, "FAIL") ||
                           absl::StartsWith(body, "HANG-SUSPECTED");
   if (not_passed && !notes[0].empty() && absl::ConsumeSuffix(&body, ")")) {
-    text = absl::StrCat(body, "; ", notes[0], ", ", notes[1], ")");
+    std::string activity;
+    std::getline(std::ifstream(state + ".activity"), activity);
+    text = absl::StrCat(body, "; ", notes[0], ", ", notes[1],
+                        activity.empty() ? "" : "; last guest activity ",
+                        activity, ")");
   }
   std::printf("%s%s\n", text.c_str(), notes[2].c_str());
   return 0;

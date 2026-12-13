@@ -197,6 +197,47 @@ TEST_F(PressureRunTest, AHangSuspectedVerdictCarriesBothNotes) {
       "the wall), IO pressure 2.0 s (20% of the wall)) [load-starved]\n");
 }
 
+// The guest's sampler prints an ACTIVITY line a minute (guest/mem_sampler.h):
+// the last one says whether a guest its limit killed was working or stopped.
+TEST_F(PressureRunTest, ARunThatDidNotPassCarriesTheLastGuestActivity) {
+  EXPECT_EQ(Probe({"--begin", state_}).exit_code, 0);
+  Write(
+      "boot\nACTIVITY up=60.01 switches=+900 forks=+7 disk_requests=+40\n"
+      "\x1b[0mACTIVITY up=120.02 switches=+5 forks=+0 disk_requests=+0\r\n"
+      "not ACTIVITY up=180\n",
+      "log");
+  EXPECT_EQ(End("100", "50").exit_code, 0);
+  EXPECT_EQ(
+      Probe({"--verdict", state_, "HANG-SUSPECTED (guest limit 2 s)"}).out,
+      "HANG-SUSPECTED (guest limit 2 s; host CPU pressure 0.0 s (0% of the "
+      "wall), IO pressure 0.0 s (0% of the wall); last guest activity "
+      "up=120.02 switches=+5 forks=+0 disk_requests=+0)\n");
+  EXPECT_EQ(Probe({"--verdict", state_, "PASS (3s)"}).out, "PASS (3s)\n");
+}
+
+// A kernel line can cut a guest's line short with a NUL (run_qemu_nul_test).
+TEST_F(PressureRunTest, AnActivityLineIsCutAtANul) {
+  EXPECT_EQ(Probe({"--begin", state_}).exit_code, 0);
+  Write(std::string_view("ACTIVITY up=60.01 swi\0tches=+9\n", 30), "log");
+  EXPECT_EQ(End("100", "50").exit_code, 0);
+  EXPECT_EQ(Probe({"--verdict", state_, "FAIL (x)"}).out,
+            "FAIL (x; host CPU pressure 0.0 s (0% of the wall), IO pressure "
+            "0.0 s (0% of the wall); last guest activity up=60.01 swi)\n");
+}
+
+// A later run in the same state does not report an earlier run's activity.
+TEST_F(PressureRunTest, ARunWithoutAnActivityLineReportsNone) {
+  EXPECT_EQ(Probe({"--begin", state_}).exit_code, 0);
+  Write("ACTIVITY up=60.01 switches=+900 forks=+7 disk_requests=+40\n", "log");
+  EXPECT_EQ(End("100", "50").exit_code, 0);
+  EXPECT_EQ(Probe({"--begin", state_}).exit_code, 0);
+  Write("boot\n", "log");
+  EXPECT_EQ(End("100", "50").exit_code, 0);
+  EXPECT_EQ(Probe({"--verdict", state_, "FAIL (x)"}).out,
+            "FAIL (x; host CPU pressure 0.0 s (0% of the wall), IO pressure "
+            "0.0 s (0% of the wall))\n");
+}
+
 TEST_F(PressureRunTest, WithoutAnEndAVerdictIsTheTextAlone) {
   EXPECT_EQ(Probe({"--begin", state_}).exit_code, 0);
   EXPECT_EQ(Probe({"--verdict", state_, "FAIL (x)"}).out, "FAIL (x)\n");
