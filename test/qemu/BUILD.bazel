@@ -2956,8 +2956,9 @@ qemu_test(
 # held inodes or FORGETs.
 qemu_test_matrix(
     name = "stress_short_test",
+    # fsstress -p 4. Not `needs = ["smp"]` (row F1510): an executor gives a
+    # test three CPUs, and the run uses about 1.2 of them emulated or not.
     cpus = 2,
-    needs = ["smp"],  # fsstress -p 4 workers in parallel in the kernel
     disks = [("vdb", "ext4", "512M")],
     guest_script = "guest/stress_short.sh",
     # Step 26.21: the run's page cache (the same ~108 MiB of file data at any
@@ -2978,8 +2979,8 @@ qemu_test_matrix(
 
 qemu_test_matrix(
     name = "stress_long_test",
+    # fsstress -p 8; no `needs = ["smp"]`, as stress_short_test above.
     cpus = 2,
-    needs = ["smp"],  # fsstress -p 8 workers in parallel in the kernel
     disks = [("vdb", "ext4", "512M")],
     guest_script = "guest/stress_long.sh",
     asan_mem = ASAN_STRESS_LONG_MEM,
@@ -2988,6 +2989,18 @@ qemu_test_matrix(
     # and btrfs, so it stays large.
     size = "large",
     other_size = "large",
+    # Emulated, 412 s on xfs and 783 s on btrfs (ext4: 419 s): after a
+    # landing, not before it (russ, 2026-12-13, row F1510).
+    tags_by_fstype = {
+        "btrfs": [
+            "manual",
+            "postsubmit",
+        ],
+        "xfs": [
+            "manual",
+            "postsubmit",
+        ],
+    },
 )
 
 [qemu_test(

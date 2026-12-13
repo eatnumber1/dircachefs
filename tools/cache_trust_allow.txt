@@ -41,15 +41,9 @@ no-remote-exec | //test/qemu:kvm_boot_test | kvm_boot_test.cc skips under dcfs_a
 no-remote-exec | //test/qemu:readdir_boundary_test | timing: its verdict is a ratio of the daemon's CPU ticks, which an emulator does not keep stable | F1494
 no-remote-exec | //test/qemu:run_qemu_cost_test | its pinning case pins to cores 0 and 2 of a made-up topology, which an executor may not have | F1494
 no-remote-exec | //test/qemu:run_qemu_verdict_cc_test | it sets run-qemu.sh's accelerator switches (DCFS_FORCE_TCG, DCFS_KVM_DEVICE) for the runner it drives | F317
-no-remote-exec | //test/qemu:stress_long_test_btrfs | needs two vCPUs at once (needs = [smp]): race tests require KVM | F1494
-no-remote-exec | //test/qemu:stress_long_test_ext4 | needs two vCPUs at once (needs = [smp]): race tests require KVM | F1494
-no-remote-exec | //test/qemu:stress_long_test_xfs | needs two vCPUs at once (needs = [smp]): race tests require KVM | F1494
 no-remote-exec | //test/qemu:stress_random_test_btrfs | needs two vCPUs at once (needs = [smp]): race tests require KVM | F1494
 no-remote-exec | //test/qemu:stress_random_test_ext4 | needs two vCPUs at once (needs = [smp]): race tests require KVM | F1494
 no-remote-exec | //test/qemu:stress_random_test_xfs | needs two vCPUs at once (needs = [smp]): race tests require KVM | F1494
-no-remote-exec | //test/qemu:stress_short_test_btrfs | needs two vCPUs at once (needs = [smp]): race tests require KVM | F1494
-no-remote-exec | //test/qemu:stress_short_test_ext4 | needs two vCPUs at once (needs = [smp]): race tests require KVM | F1494
-no-remote-exec | //test/qemu:stress_short_test_xfs | needs two vCPUs at once (needs = [smp]): race tests require KVM | F1494
 no-remote-exec | //third_party/alpine:tools_test | QEMU with KVM: a BuildBuddy executor has no /dev/kvm | F1494
 no-remote-exec | //tools/diff_coverage:no_input_dir_test | reads the tree by its real path (see its external line) | F318
 no-remote-exec | //tools/embeddings:requirements.test | no reason recorded | F1494
