@@ -23,9 +23,10 @@ using ::testing::HasSubstr;
 TEST(KvmBootTest, QemuReportsKvmAsTheHypervisor) {
   ASSERT_OK_AND_ASSIGN(std::string cmdline,
                        testonly::ReadFileToString("/proc/cmdline"));
-  if (absl::StrContains(cmdline, "dcfs_accel=tcg")) {
-    GTEST_SKIP() << "run-qemu.sh fell back to TCG: no usable /dev/kvm";
-  }
+  // Not a skip: a host with no usable /dev/kvm has not shown that a guest
+  // boots under KVM, and this test is the one that shows it.
+  ASSERT_FALSE(absl::StrContains(cmdline, "dcfs_accel=tcg"))
+      << "run-qemu.sh fell back to TCG: no usable /dev/kvm";
   EXPECT_THAT(cmdline, HasSubstr("dcfs_accel=kvm"));
   EXPECT_THAT(testonly::HypervisorSignature(), Eq("KVMKVMKVM"));
 }

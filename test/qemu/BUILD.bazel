@@ -1218,12 +1218,12 @@ cc_test(
 )
 
 # Step 26.44: the same signature under the default accelerator is KVM's
-# (guest/kvm_boot_test.cc), so the TCG test's check tells them apart; skipped
+# (guest/kvm_boot_test.cc), so the TCG test's check tells them apart; failing
 # where run-qemu.sh fell back to TCG.
 qemu_cc_test(
     name = "kvm_boot_test",
-    # no-remote-exec: kvm_boot_test.cc skips under dcfs_accel=tcg, so it
-    # would pass having checked nothing.
+    # no-remote-exec: the executors have no KVM, and kvm_boot_test.cc fails
+    # under dcfs_accel=tcg.
     tags = ["no-remote-exec"],
     size = "small",
     srcs = ["guest/kvm_boot_test.cc"],
