@@ -467,7 +467,7 @@ echo "xfstests.sh: SUMMARY fstype=$FSTYPE native=${NATIVE:-0} tests=$TOTAL pass=
 awk '{ print $3, $1 }' $RESULTS | sort -rn | head -n 8 | sed 's/^/xfstests: slowest: /'
 
 if [ "$GATE" = 1 ]; then
-	xfstests_gate $RESULTS "$EXPECTED" $SHARD_LIST "$NOTRUN"
+	xfstests_gate $RESULTS "$EXPECTED" $SHARD_LIST "$NOTRUN" /proc/cpuinfo
 	# Nothing here touches the backing file systems except through dcfs, so
 	# dcfs (backing.cc's out-of-band detection) must have noticed no change
 	# it did not make itself. That check reads what syslogd collected, so a
