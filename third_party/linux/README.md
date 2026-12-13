@@ -116,27 +116,36 @@ built from
 source would be the same macro with another architecture and defconfig; none
 exists yet (the QEMU tests use Alpine's, above).
 
-**What the build uses of the host.** The executor's own `bash`, `gcc`,
-`make`, `perl`, `xz`, `tar` and coreutils, binutils (`ar`, `as`, `ld`, `nm`,
-`objcopy`), `getconf`, `sha1sum` and `sed`/`grep`, and nothing else: the
-action's PATH is Alpine's directory and a directory of links to exactly the
-tools in `_HOST_TOOLS` (`uml.bzl`), which a remote build measured on
-2026-12-13 with a logging stub in front of every executable of the image
-(`uml_host_links` makes the links and fails naming a missing tool). Another
-host tool is "not found": `uml_toolenv_test` fails if one of git, python3,
-a second linker or compiler, pahole, rustc or bindgen is on it. git and
-python3 are run by the build (scripts/setlocalversion, a Kconfig probe) and
-kept out on purpose, so the answer is fixed. flex,
-bison, bc and m4 are Alpine's (`@alpine_kbuild`), which the executor image
-lacks. What is not yet declared: the compiler, binutils and the glibc
-`libc.a` the static link needs are the image's (`.bazelrc` names its
-container as `rbe-ubuntu24-04:latest`), so the kernel's bytes and its banner
-(`/proc/version`) follow the image (gcc 13.3 and binutils 2.42 when measured).
+**What the build uses of the host.** Only what the repository declares: the
+pinned clang (`@dcfs_llvm`, with its glibc sysroot) compiles the kernel,
+GNU ld links it, and make, perl, tar, xz, gzip, binutils, coreutils,
+findutils, sed, grep, gawk, diffutils, musl's getconf and flex, bison, bc
+and m4 are Alpine's (`@alpine_kbuild`, run through musl's loader). The
+action's PATH holds the clang directory and the wrappers directory of
+`@alpine_kbuild`, nothing of the executor's image:
+`uml_toolenv_test` checks that every tool of `_USED` resolves under
+`external/`, and that git, python3, a second compiler or linker, pahole,
+rustc and bindgen are "not found" (git and python3 are run by the build, in
+`scripts/setlocalversion` and a Kconfig probe, and kept out so the answer
+is fixed). What stays the host's: `/bin/bash` (the genrule's shell),
+`/bin/sh` (make's shell and `CONFIG_SHELL`), the kernel and its loader and
+glibc, which run clang and the Alpine wrappers. Alpine's packages follow
+the branch (`third_party/alpine/README.md`: no version is pinned), so the
+binutils, make and perl of a build are those the branch had when
+`@alpine_kbuild` was last fetched; the kernel's bytes depend on clang
+(pinned) and on GNU ld (the branch's). Notes from building it:
+the kernel is compiled with `KCFLAGS=-momit-leaf-frame-pointer`, because
+clang with `CONFIG_FRAME_POINTER` gives `stub_signal_restorer` a `push %rbp`
+before its `rt_sigreturn`, which the stub must not have, and every guest
+process then crashes in seccomp mode; ld.lld could not be used for the final
+link (it places the libc's orphan sections after the data without page
+alignment, so segments share pages, and puts a static link's IRELATIVE
+relocations where glibc does not look).
 The action asks for 16 CPUs (`EstimatedCPU`). The kernel is linked
-statically (`CONFIG_STATIC_LINK`, which needs the builder's `libc.a`), so a
-cached copy runs on a host with another glibc; the smoke test checks that the
-ELF has no `PT_INTERP`. Two uncached remote builds of the same inputs gave
-the same sha256 (a2122421...e640d, measured 2026-12-11).
+statically (`CONFIG_STATIC_LINK`, against the sysroot's glibc 2.41
+`libc.a`), so a cached copy runs on a host with another glibc; the smoke
+test checks that the ELF has no `PT_INTERP`. Two uncached remote builds of the same inputs gave
+the same sha256 (37f9b274...c95c1, measured 2026-12-13).
 
 **What differs from the QEMU kernel.**
 

@@ -12,29 +12,34 @@
 
 A second kernel (another release, another fragment list) is one more call.
 
-The build runs on the executor's own gcc, binutils, make, perl, xz, tar and
-coreutils (README.md, "User-Mode Linux"), but only those in `_HOST_TOOLS`:
-the action's PATH is the wrappers directory of @alpine_kbuild (flex, bison,
-bc and m4, which the executors' image lacks; one executable per tool, named
-for it) and a directory of links to exactly those host tools. Any other host
-tool is "not found", which `:NAME_toolenv` (a testonly target) records.
+The build runs only declared tools: the repository's pinned clang compiles
+it (`CC=clang`, @dcfs_llvm, against its glibc sysroot), and GNU ld, make,
+perl, tar, xz, binutils, coreutils and the rest are Alpine's
+(@alpine_kbuild, run through musl's loader). The action's PATH is the pinned
+clang's directory and the wrappers directory of @alpine_kbuild (one
+executable per tool, named for it), so a tool of the executor image is "not
+found"; `:NAME_toolenv` (a testonly target) records where each tool of
+`_USED` resolves. What stays the host's is /bin/bash and /bin/sh (the
+genrule's shell and make's), the kernel and its dynamic loader and glibc.
 """
 
-# Every action starts here: a scratch directory, the pinned build identity
-# and the PATH of the Alpine tools. `$(execpath ...)` of a wrapper is
+# Every action starts here: the PATH (the pinned clang's directory, then the
+# wrappers of the Alpine tools: `$(execpath ...)` of a wrapper is
 # external/<repo>/wrappers/<tool>; the wrappers find their tree from their own
-# path, so the directory itself goes on PATH, not copies of its files.
+# path, so the directory itself goes on PATH), a scratch directory and the
+# pinned build identity.
 _ENV = """
 set -eu
 exec_root=$$PWD
+flex=$(execpath @alpine_kbuild//:flex)
+clang=$(execpath @dcfs_llvm//:bin/clang)
+tools=$$exec_root/$${flex%/*}
+llvm=$$exec_root/$${clang%/*}
+export PATH="$$llvm:$$tools" M4="$$tools/m4"
 work=$$(mktemp -d)
 trap 'rm -rf "$$work"' EXIT
 export KBUILD_BUILD_TIMESTAMP='Thu Jan  1 00:00:00 UTC 1970'
 export KBUILD_BUILD_USER=dcfs KBUILD_BUILD_HOST=dcfs KBUILD_BUILD_VERSION=1
-tools=$$exec_root/$$(dirname $(execpath @alpine_kbuild//:flex))
-mkdir "$$work/hostbin"
-"$$exec_root/$(execpath :uml_host_links)" "$$work/hostbin" __HOSTS__
-export PATH="$$tools:$$work/hostbin" M4="$$tools/m4"
 export BISON_PKGDATADIR="$$tools/../root/usr/share/bison"
 """
 
@@ -114,54 +119,91 @@ check_fragments() {
 
 # defconfig, the fragments, olddefconfig, then the check.
 _CONFIGURE = """
-make -s -C "$$src" O="$$work/build" ARCH=um defconfig
+__MAKE__defconfig
 "$$src/scripts/kconfig/merge_config.sh" -m -O "$$work/build" \
     "$$work/build/.config" __FRAGMENTS__ >/dev/null
-make -s -C "$$src" O="$$work/build" ARCH=um olddefconfig
+__MAKE__olddefconfig
 check_fragments "$$work/build/.config" __FRAGMENTS__
 """
 
-# The host's tools the build uses, measured on a remote build (2026-12-13)
-# with a logging stub in front of every executable of the image's /usr/bin
-# and /bin, in both actions. Each is linked into the PATH directory of the
-# action, which holds nothing else of the host (uml_host_links.cc fails the
-# action when one is missing). Kept out on purpose, the build runs them and
-# gets "not found": git (scripts/setlocalversion, in a tree with no
-# repository: the answer is fixed) and python3 (a Kconfig probe of
-# drivers/gpu/drm/msm/Kconfig for a symbol UML cannot have). The compiler's
-# own helpers (cc1, collect2) are found by gcc by its path, not by PATH.
-_HOST_TOOLS = [
-    "ar", "as", "awk", "basename", "bash", "cat", "chmod", "cmp", "cp", "cut",
-    "date", "dirname", "env", "expr", "find", "gcc", "getconf", "grep",
-    "gzip", "head", "ld", "ln", "ls", "make", "mkdir", "mktemp", "mv", "nm",
-    "nproc", "objcopy", "perl", "readlink", "rm", "sed", "sh", "sha1sum",
-    "sort", "tail", "tar", "touch", "tr", "uname", "uniq", "wc", "xargs",
-    "xz",
+# What LLVM's binaries load besides the host's glibc (their RUNPATH is
+# $ORIGIN/../lib; third_party/llvm/README.md, "What @dcfs_llvm is"), declared
+# so that an executor loads these and not its own.
+_LLVM_LIBS = [
+    "@dcfs_llvm//:lib/%s" % name
+    for name in [
+        "libgcc_s.so.1",
+        "libicudata.so.72",
+        "libicudata.so.72.1",
+        "libicui18n.so.72",
+        "libicui18n.so.72.1",
+        "libicuuc.so.72",
+        "libicuuc.so.72.1",
+        "liblzma.so.5",
+        "liblzma.so.5.4.1",
+        "libstdc++.so.6",
+        "libstdc++.so.6.0.30",
+        "libxml2.so.2",
+        "libxml2.so.2.9.14",
+        "libz.so.1",
+        "libz.so.1.2.13",
+    ]
 ]
+
+# What the build runs of LLVM: the compiler (a link to clang-22; clang.cfg
+# beside it names the sysroot and the lld linker), which links the kernel's
+# own host programs; the kernel itself is linked by GNU ld.
+_LLVM_TOOLS = [
+    "@dcfs_llvm//:bin/%s" % name
+    for name in ["clang", "clang-22", "ld.lld", "lld"]
+]
+
+# What the compiler reads: its configuration, the glibc sysroot, its own
+# headers and compiler-rt and libunwind (the cfg's `--rtlib` and
+# `--unwindlib`).
+_LLVM_DATA = [
+    "@dcfs_llvm//:clang_cfg",
+    "@dcfs_llvm//:include",
+    "@dcfs_llvm//:lib",
+    "@dcfs_llvm//sysroot",
+]
+
+# Every `make` of the kernel: clang compiles and GNU ld links (--ld-path
+# beats the lld that clang.cfg asks for; the arguments between the markers
+# are not "unused" in a compile), the build's own host programs (fixdep,
+# kconfig) are linked statically so that they need no libc of the host.
+_MAKE = ('make -s -C "$$src" O="$$work/build" ARCH=um LD=ld HOSTCC=clang ' +
+         'MAKE="$$tools/make" SHELL=/bin/sh CONFIG_SHELL=/bin/sh ' +
+         'CC="clang --start-no-unused-arguments --ld-path=$$tools/ld ' +
+         '--end-no-unused-arguments" HOSTLDFLAGS=-static ' +
+         'KCFLAGS=-momit-leaf-frame-pointer ')
 
 # The tools the kernel build runs: each must resolve to a declared input of
 # the action (a path under external/), never to the executor image's.
 _USED = [
     "ar", "as", "awk", "basename", "cat", "chmod", "clang", "cmp", "cp", "cut",
-    "date", "dirname", "env", "expr", "find", "flex", "getconf", "grep",
-    "gzip", "head", "ld", "ln", "ls", "make", "mkdir", "mktemp", "mv", "nm",
-    "nproc", "objcopy", "perl", "readlink", "rm", "sed", "sha1sum", "sort",
-    "tail", "tar", "touch", "tr", "uname", "uniq", "wc", "xargs", "xz",
+    "date", "dirname", "echo", "env", "expr", "false", "find", "flex",
+    "getconf", "grep", "gzip", "head", "ld", "ln", "ls", "make", "mkdir",
+    "mktemp", "mv", "nm", "nproc", "objcopy", "perl", "printf", "readlink",
+    "rm", "rmdir", "sed", "sha1sum", "sort", "tail", "tar", "tee", "test",
+    "touch", "tr", "true", "uname", "uniq", "wc", "xargs", "xz",
 ]
+
+# The Alpine wrappers the actions' tools are (the `tools` of alpine_kbuild in
+# MODULE.bazel; a wrapper is a `:NAME` target). Those of _USED but clang.
+_ALPINE_TOOLS = [t for t in _USED if t != "clang"] + ["bc", "bison", "m4"]
 
 # Tools of the executor's image that no kernel action may reach. Each is one
 # the 6.18 build adapts to silently, or one that would make the bytes depend
-# on the image: binutils and compilers beside the one declared (cc, c++, g++,
-# ld.bfd, ld.gold, objdump, readelf, strip, ranlib; clang and ld.lld, which
-# LLVM=1 would pick); pahole (init/Kconfig PAHOLE_VERSION gates the BTF
-# options); rustc and bindgen (scripts/Kconfig.include, rustc-availability
-# probes: UML selects HAVE_RUST); git (scripts/setlocalversion appends its
+# on the image: binutils and compilers beside the ones declared (cc, c++, g++,
+# ld.bfd, ld.gold, objdump, readelf, strip, ranlib); pahole (init/Kconfig
+# PAHOLE_VERSION gates the BTF options); rustc and bindgen
+# (scripts/Kconfig.include, availability probes: UML selects HAVE_RUST); git (scripts/setlocalversion appends its
 # state to the release); python3 (drivers/gpu/drm/msm/Kconfig probes
 # `import lxml`: a symbol UML cannot have, kept out so the answer is fixed).
 _ABSENT = [
-    "bindgen", "c++", "cc", "clang", "g++", "git", "ld.bfd", "ld.gold",
-    "ld.lld", "objdump", "pahole", "python3", "ranlib", "readelf", "rustc",
-    "strip",
+    "bindgen", "c++", "cc", "g++", "git", "ld.bfd", "ld.gold", "objdump",
+    "pahole", "python3", "ranlib", "readelf", "rustc", "strip",
 ]
 
 def uml_kernel(name, tarball, config_fragments, visibility = None):
@@ -175,25 +217,23 @@ def uml_kernel(name, tarball, config_fragments, visibility = None):
       visibility: of both targets.
     """
     # The environment of every action: what its PATH reaches is exactly the
-    # Alpine directory and the links to _HOST_TOOLS.
-    env = _ENV.replace("__HOSTS__", " ".join(_HOST_TOOLS))
+    # pinned clang's directory and the Alpine wrappers.
+    env = _ENV
     prologue = env + _UNPACK.format(tarball = tarball)
-    tools = [
-        ":uml_host_links",
-        "@alpine_kbuild//:bc",
-        "@alpine_kbuild//:bison",
-        "@alpine_kbuild//:flex",
-        "@alpine_kbuild//:m4",
-    ]
+    tools = _LLVM_TOOLS + ["@alpine_kbuild//:%s" % t for t in _ALPINE_TOOLS]
+    llvm_inputs = _LLVM_LIBS + _LLVM_DATA
     # A genrule's tools bring no runfiles: the wrappers' tree goes in as inputs.
     kbuild_root = "@alpine_kbuild//:root"
     fragments = " ".join(["$(location %s)" % f for f in config_fragments])
     native.genrule(
         name = name + "_config",
-        srcs = [tarball, kbuild_root] + config_fragments,
+        srcs = [tarball, kbuild_root] + llvm_inputs + config_fragments,
         outs = [name + ".config"],
         cmd = (prologue + _CHECK +
-               _CONFIGURE.replace("__FRAGMENTS__", fragments) +
+               _CONFIGURE.replace("__MAKE__", _MAKE).replace(
+                   "__FRAGMENTS__",
+                   fragments,
+               ) +
                'cp "$$work/build/.config" $@\n'),
         tools = tools,
         visibility = visibility,
@@ -201,15 +241,14 @@ def uml_kernel(name, tarball, config_fragments, visibility = None):
     native.genrule(
         name = name,
         srcs = [tarball, kbuild_root, ":" + name + "_config"] +
-               config_fragments,
+               llvm_inputs + config_fragments,
         outs = [name + ".linux"],
         cmd = (prologue + _CHECK +
                'mkdir "$$work/build"\n' +
                'cp $(location :%s_config) "$$work/build/.config"\n' % name +
-               'make -s -C "$$src" O="$$work/build" ARCH=um olddefconfig\n' +
+               _MAKE + 'olddefconfig\n' +
                'check_fragments "$$work/build/.config" %s\n' % fragments +
-               'make -s -C "$$src" O="$$work/build" ARCH=um ' +
-               '-j"$$(nproc)" linux\n' +
+               _MAKE + '-j"$$(nproc)" linux\n' +
                'cp "$$work/build/linux" $@\n'),
         # The kernel's make is parallel: ask the executor for the cores.
         exec_properties = {"EstimatedCPU": "16"},
@@ -223,13 +262,13 @@ def uml_kernel(name, tarball, config_fragments, visibility = None):
     native.genrule(
         name = name + "_toolenv",
         testonly = 1,
-        srcs = [kbuild_root],
+        srcs = [kbuild_root] + llvm_inputs,
         outs = [name + ".toolenv"],
         cmd = (env +
                '{\n' +
                'for tool in %s; do\n' % " ".join(_USED) +
-               '  echo "used $$tool $$(readlink -f "$$(command -v "$$tool")" ||\n' +
-               '      true)"\n' +
+               '  echo "used $$tool $$(readlink -f ' +
+               '"$$(type -P "$$tool")" || true)"\n' +
                'done\n' +
                'for tool in %s; do\n' % " ".join(_ABSENT) +
                '  if command -v "$$tool" >/dev/null; then\n' +
