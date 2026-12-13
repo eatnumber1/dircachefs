@@ -4,6 +4,10 @@ module(name = "dircachefs", version = "0.1")
 bazel_dep(name = "abseil-cpp", version = "20260817.0", repo_name="absl")
 bazel_dep(name = "sqlite3", version = "3.53.4", repo_name="sqlite")
 bazel_dep(name = "libfuse", version = "3.18.2")
+# libaio and liburing: linked only into the testonly xfstests programs of the
+# guest (third_party/xfstests/README.md); liburing is also libfuse's.
+bazel_dep(name = "libaio", version = "0.3.113.bcr.2")
+bazel_dep(name = "liburing", version = "2.14")
 bazel_dep(name = "rules_cc", version = "0.2.25")
 bazel_dep(name = "platforms", version = "1.0.0")
 bazel_dep(name = "googletest", version = "1.18.0.bcr.1")

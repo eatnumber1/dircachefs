@@ -8,6 +8,7 @@
     "@@zlib+": "zlib",
     "@@sqlite3+": "blessing",
     "@@liburing+": "MIT",
+    "@@libaio+": "LGPL-2.1-or-later",
     "@@libfuse+//:lib/": "LGPL-2.1-only",
     "@@libfuse+//:include/": "LGPL-2.1-only",
     "@@libfuse+//:libfuse": "LGPL-2.1-only",

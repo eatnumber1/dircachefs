@@ -123,6 +123,8 @@
     "https://bcr.bazel.build/modules/jsoncpp/1.9.6.bcr.2/MODULE.bazel": "64f508885f907ac2518039b3d0c5c1703a8f6137d9f5d635067ba93d33c2670a",
     "https://bcr.bazel.build/modules/jsoncpp/1.9.6.bcr.2/source.json": "13199fa0a267ca46814e9e6ab313a71890c8f1822e57376fdc23a2d2cd384051",
     "https://bcr.bazel.build/modules/jsoncpp/1.9.6/MODULE.bazel": "2f8d20d3b7d54143213c4dfc3d98225c42de7d666011528dc8fe91591e2e17b0",
+    "https://bcr.bazel.build/modules/libaio/0.3.113.bcr.2/MODULE.bazel": "d36550427c5dbc1daa4625d1e9ef2914031fa0f552e961edbc3e8042e228c22a",
+    "https://bcr.bazel.build/modules/libaio/0.3.113.bcr.2/source.json": "3d445ad34b2e794eb208198482e4f63030a3ac0f74127cf2150405acb03eb000",
     "https://bcr.bazel.build/modules/libfuse/3.18.2/MODULE.bazel": "1175ca1ae90d5326391778e91c362ecc479315964febb82e96b1bdbb70d84646",
     "https://bcr.bazel.build/modules/libfuse/3.18.2/source.json": "c6149cfcb70e123dc4aba79aaccdecd1955fdb6ae91a54815a797b147e658de9",
     "https://bcr.bazel.build/modules/libpfm/4.11.0.bcr.1/MODULE.bazel": "e5362dadc90aab6724c83a2cc1e67cbed9c89a05d97fb1f90053c8deb1e445c8",
