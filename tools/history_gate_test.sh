@@ -81,6 +81,8 @@ if sys.argv[1:3] == ["bazel", "query"]:
             and expr.endswith("))"):
         with open(os.environ["TREE_LOG"] + ".tagged", "a") as q:
             q.write(expr + "\n")
+        with open(os.environ["TREE_LOG"] + ".queryenv", "a") as q:
+            q.write("%s\n" % os.environ.get("DCFS_BAZEL_GATE_LANDING", "unset"))
         print(os.environ.get("FAKE_TAGGED", ""))
         sys.exit(int(os.environ.get("FAKE_TAGGED_STATUS", "0")))
     sys.exit(0)
@@ -279,7 +281,15 @@ judged_flags() {
 }
 stub="${root}/stub"
 mkdir "${stub}"
-ln -s "${tools}/weakens_tool" "${tools}/gated_files_tool" "${stub}/"
+# Each tool logs the landing variable it ran with ("unset" when it has none)
+# (no shebang: bash runs a script without one itself, on ENOEXEC):
+# BEFORE's run takes it, the cheap checks before it do not.
+for tool in weakens_tool gated_files_tool; do
+  printf 'echo "%s ${DCFS_BAZEL_GATE_LANDING:-unset}" >>"%s"\n' \
+    "${tool}" "${root}/cheap_env" >"${stub}/${tool}"
+  printf 'exec %q "$@"\n' "${tools}/${tool}" >>"${stub}/${tool}"
+  chmod +x "${stub}/${tool}"
+done
 cat >"${stub}/test_first_tool" <<EOF
 #!/bin/bash
 for arg; do
@@ -301,6 +311,7 @@ for arg; do
   esac
 done
 echo "\${last:-none} \${flagsline:-}" >>"${root}/flags_log"
+echo "\${DCFS_BAZEL_GATE_LANDING:-unset}" >>"${root}/before_env"
 # With stub_hang the tool never ends: it tells the test its pid and sleeps.
 if [[ -e "${root}/stub_hang" ]]; then
   echo "\$\$" >"${root}/stub_fifo"
@@ -724,6 +735,9 @@ if sys.argv[2] == "build":
 script = next(a.split("=", 1)[1] for a in sys.argv
               if a.startswith("--script_path="))
 name = sys.argv[-1].split(":")[1]
+with open(os.environ["FAKE_TOOLS"] + ".env", "a") as env:
+    env.write("%s %s\n" % (name, os.environ.get("DCFS_BAZEL_GATE_LANDING",
+                                                "unset")))
 binary = os.path.join(out, "tools", name)
 os.makedirs(binary + ".runfiles/_main", exist_ok=True)
 with open(os.path.join(os.environ["FAKE_TOOLS"], name)) as source:
@@ -751,6 +765,7 @@ for arg; do
   esac
 done
 echo "\${mark} \${graph}" >>"${root}/marks"
+echo "judge \${DCFS_BAZEL_GATE_LANDING:-unset}" >>"${root}/fake.env"
 sed -i 's/^mark=base/mark=rebuilt/' @OUT@/tools/test_first_tool
 SH
 for tool in weakens_tool gated_files_tool; do
@@ -766,6 +781,12 @@ change "fix two" sh -c 'sed -i "s/return 2/return 3/" lib.py
 FAKE_TOOLS="${fake}" HISTORY_GATE_TOOLS="" expect 0 PASSED \
   --record-in "${root}/main" "${fakebase}" HEAD
 base=${fakebase} recorded "${root}/main" || fail "--record-in wrote no record"
+# The three tool builds took no landing lock; BEFORE's run did.
+[[ $(sort "${root}/fake.env") == "gated_files_tool unset
+judge 1
+test_first_tool unset
+weakens_tool unset" ]] \
+  || fail "the landing variable was wrong in: $(cat "${root}/fake.env")"
 want="base none"
 [[ $(cat "${root}/marks") == "${want}" ]] \
   || fail "a judged run used a rebuilt tool: $(<"${root}/marks")"
@@ -862,7 +883,8 @@ gate_out() { # runs the gate on DBASE..HEAD with the stub, output kept
 }
 tagged_queries() { cat "${TREE_LOG}.tagged" 2>/dev/null || true; }
 
-rm -f "${root}/flags" "${root}/flags_log" "${TREE_LOG}.tagged" "${TREE_LOG}"
+rm -f "${root}/flags" "${root}/flags_log" "${TREE_LOG}.tagged" "${TREE_LOG}" \
+  "${TREE_LOG}.queryenv"
 deferred_commit "the runner moves to one cpu" "smp: one cpu" \
   test/qemu/run-qemu.sh
 out=$(FAKE_TAGGED=$'//test/qemu:a_test\n//test/qemu:b_test' gate_out) \
@@ -883,6 +905,10 @@ checks=$(grep -v every_test "${TREE_LOG}" | grep -F -- '//tools:format_test')
   || fail "a deferred range filtered out the tree checks: $(cat "${TREE_LOG}")"
 [[ $(tagged_queries) == "attr(tags, 'no-remote-exec', tests(set("* ]] \
   || fail "the tagged tests were not asked for: $(tagged_queries)"
+# That query is cheap: it takes no landing lock, so it ran without the variable.
+[[ -s "${TREE_LOG}.queryenv" ]] && ! grep -qv '^unset$' "${TREE_LOG}.queryenv" \
+  || fail "the tagged query ran with the landing variable: $(
+    cat "${TREE_LOG}.queryenv" 2>&1)"
 flags=$(cat "${root}/flags")
 grep -qxF -- '--test_tag_filters=-no-remote-exec' "${root}/flags" \
   || fail "a deferred commit still runs the tagged tests: ${flags}"
@@ -1178,7 +1204,7 @@ echo "//x:a_test //x:b_test" >"${root}/stub_ran"
 split_env() {
   FAKE_NRE="//x:b_test //x:l_test" HISTORY_GATE_TOOLS="${stub}" "$@"
 }
-rm -f "${TREE_LOG}" "${TREE_LOG}.env"
+rm -f "${TREE_LOG}" "${TREE_LOG}.env" "${root}/cheap_env" "${root}/before_env"
 out=$(split_env "${gate}" "${base}" HEAD 2>&1) \
   || fail "a range with a tagged and an untagged test was refused: ${out}"
 # One invocation per part, all with the landing variable, and all naming
@@ -1196,6 +1222,14 @@ local_runs=$(grep -c -- '--test_tag_filters=no-remote-exec' "${TREE_LOG}.env")
 ! grep -qv '^1 ' "${TREE_LOG}.env" \
   || fail "a part or a check ran without the landing variable: $(
     cat "${TREE_LOG}.env")"
+# Only BEFORE onward holds a landing lock: the cheap checks before it (the
+# gated-files and weakens tools) ran without the variable, BEFORE's run with it.
+[[ -s "${root}/cheap_env" ]] && ! grep -qv ' unset$' "${root}/cheap_env" \
+  || fail "a cheap check ran with the landing variable: $(
+    cat "${root}/cheap_env" 2>&1)"
+[[ -s "${root}/before_env" ]] && ! grep -qv '^1$' "${root}/before_env" \
+  || fail "BEFORE ran without the landing variable: $(
+    cat "${root}/before_env" 2>&1)"
 grep -- '--test_tag_filters=-no-remote-exec' "${TREE_LOG}.env" \
   | grep -q '| .*//x:a_test' \
   || fail "the remote part did not run a_test: $(cat "${TREE_LOG}.env")"
@@ -1345,8 +1379,10 @@ out=$(STUB_EXECUTED="1 out of 8 tests: 8 tests pass." \
   HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
   || fail "a range with slow tests was refused: ${out}"
 rm "${root}/stub_ran"
-for stage in "tools built" "range checks" BEFORE "AFTER remote part" \
-  "AFTER local part" "tree checks" total; do
+# The wrapper's wait for admission is inside the tool builds' time, and the gate
+# cannot see it, so the line says so.
+for stage in "tools built \(with any wait for admission\)" "range checks" \
+  BEFORE "AFTER remote part" "AFTER local part" "tree checks" total; do
   [[ ${out} =~ history\ gate:\ time:\ ${stage}\ [0-9]+\ s ]] \
     || fail "no time line for ${stage}: ${out}"
 done

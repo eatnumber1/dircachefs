@@ -169,10 +169,11 @@ export GIT_COMMITTER_EMAIL=history-gate@localhost
 # add one. Its .bazelrc and .bazelversion, which also shape the query, are
 # gated files (tools/gated_files.txt).
 export BAZELISK_SKIP_WRAPPER=1
-# The gate's Bazel commands take the landing lane of
-# tools/agents/bazel_gate.py: they wait for another landing, never for a
-# test run's units.
-export DCFS_BAZEL_GATE_LANDING=1
+# The gate's judged runs (BEFORE and AFTER, from the line "judge=" below) take
+# the landing lane of tools/agents/bazel_gate.py: they wait for another
+# landing, never for a test run's units. The tool builds and the cheap checks
+# before that line are ordinary wrapper commands with no landing lock, so a
+# cheap refusal never waits for one.
 
 usage="usage: tools/history_gate.sh [--local] [--record-in REPO]"
 usage+=" [--pushed|--pull-request] BASE TIP"
@@ -327,7 +328,8 @@ if [[ -z ${tools} ]]; then
     build_tool "${tool}"
   done
 fi
-stage_time "tools built" $((SECONDS - stage_start))
+stage_time "tools built (with any wait for admission)" \
+  $((SECONDS - stage_start))
 range_start=${SECONDS}
 
 # A remote run on a machine with no BuildBuddy key fails every action with
@@ -654,6 +656,7 @@ flush_refusals() {
 }
 ((${#refusals[@]} == 0)) || flush_refusals
 judge=("${judge_base[@]}")
+export DCFS_BAZEL_GATE_LANDING=1
 before_ran=""
 # Bazel's output is long (an action line each): all of BEFORE's and AFTER's
 # goes to a log file the gate names, and only what a reader needs to find a
