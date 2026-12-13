@@ -1528,6 +1528,105 @@ TEST(WeakensLists, AFileOfManyLoosenedEntriesIsReportedInPart) {
               HasSubstr("... and 5 more in " + std::string(kExt4Failures)));
 }
 
+constexpr char kCounts[] = "dcfs/transaction_counts.txt";
+
+TEST(WeakensLists, ARaisedTransactionOrCommitCountIsAFinding) {
+  std::vector<Finding> findings = FindingsOfEdits(
+      {Edit(kCounts, "# header\nunlink 4 4\ncreate 5 5   # why\n",
+            "# header\nunlink 5 4\ncreate 5 6   # why\n")});
+
+  ASSERT_EQ(findings.size(), 2);
+  EXPECT_EQ(findings[0].kind, FindingKind::kLoosened);
+  EXPECT_EQ(findings[0].name, "unlink");
+  EXPECT_EQ(findings[0].line, 2);
+  EXPECT_EQ(findings[0].old_text, "unlink 4 4");
+  EXPECT_EQ(findings[0].new_text, "unlink 5 4");
+  EXPECT_THAT(findings[0].rule, HasSubstr("raised"));
+  EXPECT_EQ(findings[1].name, "create");
+  EXPECT_EQ(findings[1].new_text, "create 5 6   # why");
+}
+
+TEST(WeakensLists, ALoweredOrAddedTransactionCountIsNoFinding) {
+  EXPECT_THAT(Loosened(kCounts, "unlink 4 4\n", "unlink 3 4\n"), IsEmpty());
+  EXPECT_THAT(Loosened(kCounts, "unlink 4 4\n", "unlink 4 2\n"), IsEmpty());
+  EXPECT_THAT(Loosened(kCounts, "unlink 4 4\n", "unlink 4 4\ncreate 9 9\n"),
+              IsEmpty());
+  EXPECT_THAT(Loosened(kCounts, "unlink 4 4\ncreate 5 5\n",
+                       "# why\ncreate 5 5\n\nunlink 4 4  # seen\n"),
+              IsEmpty());
+}
+
+TEST(WeakensLists, ADroppedTransactionCaseIsAFinding) {
+  EXPECT_THAT(Loosened(kCounts, "unlink 4 4\ncreate 5 5\n", "create 5 5\n"),
+              ElementsAre("unlink"));
+}
+
+TEST(WeakensLists, ARemovalWithAnAdditionIsOneFindingAndARenameIsBoth) {
+  EXPECT_THAT(
+      Loosened(kCounts, "unlink 4 4\ncreate 5 5\n", "create 5 5\nmkdir 3 3\n"),
+      ElementsAre("unlink"));
+  EXPECT_THAT(Loosened(kCounts, "unlink 4 4\n", "remove 4 4\n"),
+              ElementsAre("unlink"));
+}
+
+TEST(WeakensLists, ADeletedTransactionCountsFileReportsEveryCase) {
+  constexpr int kCases = 25;  // five more than the report shows of a file
+  std::string before = "# header\n";
+  for (int i = 0; i < kCases; ++i) {
+    absl::StrAppend(&before, "case", i, " 1 1\n");
+  }
+  ScriptedRunner runner = EditCommit({Edit(kCounts, before, "")});
+  runner.answers[ShowFile(false, kCounts)] = NoSuchPath(false, kCounts);
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+
+  std::string text = FormatReport(report);
+
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_EQ(report.commits[0].findings.size(), kCases);
+  EXPECT_THAT(text, HasSubstr("... and 5 more in " + std::string(kCounts)));
+}
+
+TEST(WeakensLists, AMalformedTransactionLineIsAFindingNamingTheRule) {
+  for (std::string bad : {"unlink 4", "unlink four 4", "unlink 4 4 4", "4 4 4",
+                          "unlink 4 -", "unlink"}) {
+    std::vector<Finding> findings =
+        FindingsOfEdits({Edit(kCounts, "unlink 4 4\n", "create 1 1\n" + bad)});
+    ASSERT_THAT(findings, Not(IsEmpty())) << bad;
+    EXPECT_THAT(findings.back().rule, HasSubstr("cannot be read as a count"))
+        << bad;
+    EXPECT_EQ(findings.back().new_text, bad);
+    EXPECT_EQ(findings.back().line, 2);
+  }
+}
+
+TEST(WeakensLists, ADuplicateTransactionCaseIsAFinding) {
+  std::vector<Finding> findings = FindingsOfEdits(
+      {Edit(kCounts, "unlink 4 4\n", "unlink 4 4\nunlink 1 1\n")});
+
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].new_text, "unlink 1 1");
+  EXPECT_THAT(findings[0].rule, HasSubstr("cannot be read as a count"));
+}
+
+TEST(WeakensLists, ACaseTurnedMalformedIsOneFindingNotTwo) {
+  EXPECT_THAT(Loosened(kCounts, "unlink 4 4\n", "unlink 4\n"),
+              ElementsAre("unlink"));
+}
+
+TEST(WeakensLists, AMalformedTransactionLineThatBecomesWellFormedIsFree) {
+  EXPECT_THAT(Loosened(kCounts, "unlink 4\nbad bad bad\n", "unlink 4 4\n"),
+              IsEmpty());
+}
+
+TEST(WeakensLists, ATransactionCountsFileAddedWholeIsNoFinding) {
+  EXPECT_THAT(Loosened(kCounts, "", "unlink 4 4\ncreate 5 5\n"), IsEmpty());
+}
+
+TEST(WeakensLists, ATransactionCountsFileOfTheSameNameElsewhereIsNotRead) {
+  EXPECT_THAT(Loosened("docs/transaction_counts.txt", "a 1 1\n", "a 9 9\n"),
+              IsEmpty());
+}
+
 TEST(WeakensLists, TheReportNamesTheEntryAndTheRule) {
   ScriptedRunner runner =
       EditCommit({Edit(kIoBudgets, "//t:a reads 43\n", "//t:a reads 44\n")});

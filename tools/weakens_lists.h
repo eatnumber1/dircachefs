@@ -2,7 +2,8 @@
 // The expectation files the test-weakening check reads (followup F1520): the
 // budgets, the lists of tests allowed to fail, not run, be excluded or be
 // slow, the counts of checks a suite must run, the needs of the guest tests,
-// the needs UML provides, their kernel options and the sync-point golden.
+// the needs UML provides, their kernel options, the sync-point golden and
+// the transactions and commits of each FUSE request.
 // A commit that loosens one is a finding, waived by the commit's `Weakens:`
 // trailer like a deleted test; a tightening, a reordering or a comment is
 // nothing. The rule per kind of file is above the code that reads it

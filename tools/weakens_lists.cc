@@ -12,6 +12,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/container/flat_hash_map.h"
+#include "absl/container/flat_hash_set.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
@@ -28,6 +29,7 @@ constexpr std::string_view kNeedsFile = "test/qemu/test_needs.txt";
 constexpr std::string_view kBaselineFile = "third_party/pynfs/baseline.txt";
 constexpr std::string_view kProvidedFile = "test/qemu/uml_provides.txt";
 constexpr std::string_view kOptionsFile = "test/qemu/need_kernel_config.txt";
+constexpr std::string_view kTransactionsFile = "dcfs/transaction_counts.txt";
 
 // How a kind of file reads its lines and what it counts as a loosening.
 enum class Kind {
@@ -42,7 +44,8 @@ enum class Kind {
   kNeeds,     // `LABEL | NEED | EVIDENCE`: an added or removed row
   kProvided,  // `NEED | WHY`: an added need
   kOptions,   // `NEED | OPTIONS | SOURCE`: a removed row or option
-  kGolden     // a line is the entry: an added or a removed line
+  kGolden,    // a line is the entry: an added or a removed line
+  kTransactions  // `CASE TRANSACTIONS COMMITS`: a raised number, a removed case
 };
 
 constexpr std::string_view kWordSuffixes[] = {".expected_failures",
@@ -72,6 +75,7 @@ Kind KindOf(std::string_view path) {
   if (path == kBaselineFile) return Kind::kBaseline;
   if (path == kProvidedFile) return Kind::kProvided;
   if (path == kOptionsFile) return Kind::kOptions;
+  if (path == kTransactionsFile) return Kind::kTransactions;
   size_t slash = path.rfind('/');
   if (slash == std::string_view::npos ||
       path.substr(0, slash) != kGuestDirectory) {
@@ -91,9 +95,11 @@ Kind KindOf(std::string_view path) {
 struct Entry {
   std::string key;
   int64_t number = 0;
+  int64_t second = 0;  // the number before the last, when a line has two
   std::string reason;
   std::string text;  // the line, without the whitespace at its ends
   int line = 0;
+  bool unread = false;  // a line of a counts file that is not a count
   std::vector<std::string> options;  // the CONFIG_ words of a kernel row
 };
 
@@ -108,16 +114,20 @@ std::vector<std::string_view> Words(std::string_view text) {
   return words;
 }
 
-// `OP KIND MAX` (a budget) or `SHARD N` (a count): the name is every word but
-// the last, the number the last.
-std::optional<Entry> NumberedEntry(std::string_view text, size_t words_count) {
+// `OP KIND MAX` (a budget), `SHARD N` (a count) or `CASE TRANSACTIONS COMMITS`
+// (the second of two numbers is `second`): the name is the words before the
+// last `numbers` words, which are numbers.
+std::optional<Entry> NumberedEntry(std::string_view text, size_t words_count,
+                                   size_t numbers = 1) {
   std::vector<std::string_view> words = Words(text);
   Entry entry;
   if (words.size() < words_count ||
-      !absl::SimpleAtoi(words[words_count - 1], &entry.number)) {
+      !absl::SimpleAtoi(words[words_count - numbers], &entry.number) ||
+      (numbers > 1 &&
+       !absl::SimpleAtoi(words[words_count - 1], &entry.second))) {
     return std::nullopt;
   }
-  words.resize(words_count - 1);
+  words.resize(words_count - numbers);
   entry.key = absl::StrJoin(words, " ");
   return entry;
 }
@@ -157,6 +167,20 @@ std::optional<Entry> OptionsEntry(std::string_view text) {
   return entry;
 }
 
+// A line of dcfs/transaction_counts.txt is exactly a case that is not a
+// number and two numbers.
+std::optional<Entry> TransactionEntry(std::string_view text) {
+  constexpr size_t kCaseAndTwoNumbers = 3;
+  constexpr size_t kTwoNumbers = 2;
+  std::vector<std::string_view> words = Words(text);
+  int64_t ignored = 0;
+  if (words.size() != kCaseAndTwoNumbers ||
+      absl::SimpleAtoi(words[0], &ignored)) {
+    return std::nullopt;
+  }
+  return NumberedEntry(text, kCaseAndTwoNumbers, kTwoNumbers);
+}
+
 std::optional<Entry> ParseLine(Kind kind, std::string_view text) {
   constexpr size_t kBudgetWords = 3;
   constexpr size_t kCountWords = 2;
@@ -165,6 +189,8 @@ std::optional<Entry> ParseLine(Kind kind, std::string_view text) {
       return NumberedEntry(text, kBudgetWords);
     case Kind::kCount:
       return NumberedEntry(text, kCountWords);
+    case Kind::kTransactions:
+      return TransactionEntry(text);
     case Kind::kNeeds:
       return NeedsEntry(text);
     case Kind::kOptions:
@@ -191,27 +217,49 @@ std::optional<Entry> ParseLine(Kind kind, std::string_view text) {
   }
 }
 
+// The entry a line of a file is, with its text and line number; none for a
+// blank line, a comment or a line of no entry. `unread` is set on the line of
+// a transaction counts file that cannot be read or repeats a case; `seen`
+// counts the lines of each name so far.
+std::optional<Entry> ReadLine(Kind kind, std::string_view raw, int line,
+                              absl::flat_hash_map<std::string, int> &seen) {
+  std::string_view text = absl::StripAsciiWhitespace(raw);
+  if (text.empty() || text.starts_with('#')) return std::nullopt;
+  if (kind == Kind::kRegex) text = raw;
+  std::optional<Entry> entry = ParseLine(kind, text);
+  bool counts = kind == Kind::kTransactions;
+  bool unreadable = counts && !entry.has_value();
+  if (unreadable) entry = Entry{.key = std::string(Words(text)[0])};
+  if (!entry.has_value() || entry->key.empty()) return std::nullopt;
+  int again = seen[entry->key]++;
+  if (kind == Kind::kGolden && again > 0) {
+    absl::StrAppend(&entry->key, " [", again + 1, "]");
+  }
+  entry->text = std::string(text);
+  entry->line = line;
+  entry->unread = unreadable || (counts && again > 0);
+  return entry;
+}
+
 // The entries of a file, in file order; a later line of the same name
 // replaces an earlier one. A regex file's lines are read raw (the runner uses
 // them as they are, a trailing space included); a golden's repeated line is
-// an entry each time.
-std::vector<Entry> ReadEntries(Kind kind, std::string_view contents) {
+// an entry each time. In a transaction counts file a line that cannot be read
+// and a repeated case (the first is kept) go to `unread`, keyed by the line's
+// first word.
+std::vector<Entry> ReadEntries(Kind kind, std::string_view contents,
+                               std::vector<Entry> *unread = nullptr) {
   std::vector<Entry> entries;
   absl::flat_hash_map<std::string, int> seen;
   int line = 0;
   for (std::string_view raw : absl::StrSplit(contents, '\n')) {
-    ++line;
-    std::string_view text = absl::StripAsciiWhitespace(raw);
-    if (text.empty() || text.starts_with('#')) continue;
-    if (kind == Kind::kRegex) text = raw;
-    std::optional<Entry> entry = ParseLine(kind, text);
-    if (!entry.has_value() || entry->key.empty()) continue;
-    if (int again = seen[entry->key]++; kind == Kind::kGolden && again > 0) {
-      absl::StrAppend(&entry->key, " [", again + 1, "]");
+    std::optional<Entry> entry = ReadLine(kind, raw, ++line, seen);
+    if (!entry.has_value()) continue;
+    if (!entry->unread) {
+      entries.push_back(*std::move(entry));
+    } else if (unread != nullptr) {
+      unread->push_back(*std::move(entry));
     }
-    entry->text = std::string(text);
-    entry->line = line;
-    entries.push_back(*std::move(entry));
   }
   return entries;
 }
@@ -269,6 +317,41 @@ void HeldLessFindings(Kind kind, const FileDiff &file,
           budget ? "a raised budget: the measured cost may now be higher"
                  : "a lowered count: fewer checks are now required"));
     }
+  }
+}
+
+// A case of dcfs/transaction_counts.txt (`CASE TRANSACTIONS COMMITS`: the
+// exact SQLite transactions and write commits the daemon makes serving that
+// request) with a raised number, or removed, going through the old entries.
+// A new line that cannot be read as a count (not a case and two numbers, or
+// a case already given) is a finding too, and stands for the case it names.
+void CountFindings(const FileDiff &file, const std::vector<Entry> &old_entries,
+                   const EntryMap &now, const std::vector<Entry> &unread,
+                   std::vector<Finding> &out) {
+  absl::flat_hash_set<std::string> unreadable;
+  for (const Entry &entry : unread) unreadable.insert(entry.key);
+  for (const Entry &was : old_entries) {
+    auto at = now.find(was.key);
+    const Entry *is = at == now.end() ? nullptr : at->second;
+    if (is == nullptr && !unreadable.contains(was.key)) {
+      out.push_back(Loosening(
+          file, was, &was, nullptr,
+          "a removed case: the transactions and commits of this request "
+          "are no longer pinned"));
+    } else if (is != nullptr &&
+               (is->number > was.number || is->second > was.second)) {
+      out.push_back(Loosening(
+          file, *is, &was, is,
+          "a raised count: the daemon may now make more transactions or "
+          "commits serving this request"));
+    }
+  }
+  for (const Entry &entry : unread) {
+    out.push_back(Loosening(
+        file, entry, nullptr, &entry,
+        "a line that cannot be read as a count (a case, its transactions "
+        "and its commits, each case once): it would drop out of the "
+        "comparison"));
   }
 }
 
@@ -357,8 +440,11 @@ std::vector<Finding> ListFindings(const FileDiff &file) {
   std::vector<Finding> findings;
   if (kind == Kind::kNone) return findings;
   std::vector<Entry> was = ReadEntries(kind, file.old_contents);
-  std::vector<Entry> is = ReadEntries(kind, file.new_contents);
-  if (kind == Kind::kBudget || kind == Kind::kCount) {
+  std::vector<Entry> unread;
+  std::vector<Entry> is = ReadEntries(kind, file.new_contents, &unread);
+  if (kind == Kind::kTransactions) {
+    CountFindings(file, was, Index(is), unread, findings);
+  } else if (kind == Kind::kBudget || kind == Kind::kCount) {
     HeldLessFindings(kind, file, was, Index(is), findings);
   } else if (kind == Kind::kOptions) {
     OptionFindings(file, was, Index(is), findings);

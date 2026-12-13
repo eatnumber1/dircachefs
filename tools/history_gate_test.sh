@@ -456,6 +456,30 @@ change "remove an expected failure" sh -c \
 out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
   || fail "a removed expected failure was refused: ${out}"
 
+# The transaction counts of the FUSE requests (dcfs/transaction_counts.txt) are
+# read too: a commit that raises a count is refused without a `Weakens:`
+# trailer and passes with one. The real tool judges the refusal.
+git checkout -q -b counted "${base}"
+printf "unlink 4 4\ncreate 5 5\n" >dcfs/transaction_counts.txt
+git add -A
+git commit -q -m "pin the counts" -m "No-behaviour-change: a data file
+Co-Authored-By: N/A"
+printf "unlink 5 4\ncreate 5 5\n" >dcfs/transaction_counts.txt
+git add -A
+git commit -q -m "raise a count" -m "No-behaviour-change: a data file
+Co-Authored-By: N/A"
+refuses "weakens_tool refused"
+out=$("${gate}" "${base}" HEAD 2>&1) || true
+[[ ${out} == *"loosened expectation at dcfs/transaction_counts.txt:1: unlink"* \
+  && ${out} == *"unlink 4 4"*"unlink 5 4"* ]] \
+  || fail "the refusal does not show the raised case: ${out}"
+git commit -q --amend -m "raise a count" -m \
+  "No-behaviour-change: a data file
+Weakens: unlink now takes one more transaction
+Co-Authored-By: N/A"
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "a raised count with a Weakens trailer was refused: ${out}"
+
 # The gate that judges is BASE's, not the copy started, which may be TIP's:
 # a TIP whose gate never refuses is still refused.
 git checkout -q -b selfserve "${base}"
