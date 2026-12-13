@@ -62,23 +62,24 @@ EOT
 
 cat >"$WORK/io_budgets.txt" <<'EOT'
 # a comment
-//t:io reads 50
-//t:io writes 7
-//t:io sectors_read 400
-//t:io sectors_written 900
-//t:io flushes 30   # observed 27..28
+//t:io daemon_steps 40
+//t:io daemon_transactions 6
+//t:io daemon_durable_transactions 3
+//t:io daemon_backing_calls 20
+//t:io daemon_requests_LOOKUP 12
+//t:io reads 50   # a block-level kind: reported, never compared
 //t:io dcfs_write_bytes 0
-//t:io dcfs_reads 752
-//t:io dcfs_writes 10
-//t:both reads 50
-//t:y reads 5
+//t:both daemon_steps 50
+//t:y daemon_steps 5
 EOT
 
-# canned COST-LINE: a guest that passed, with the COST line given ("" for none).
+# canned COST-LINE [COST-DAEMON-LINE]: a guest that passed, with the COST line
+# given ("" for none) and the daemon's counts line if one is.
 canned() {
   {
     echo "TEST first PASS"
     [ -z "$1" ] || echo "$1"
+    [ -z "${2:-}" ] || echo "$2"
     echo "MEM total=268435456 min_avail=200000000 peak_used=50000000 peak_shmem=1000000"
     echo "DCFS-TEST-EXIT=0"
   } >"$WORK/canned"
@@ -106,7 +107,7 @@ run() {
 
 # CPU time is context even without the load-starved mark; I/O still fits.
 # docs/rules/style/{load-agnostic-tests,deciding-measures}.md forbid a CPU gate.
-canned "COST cpu_us=99000000 reads=50"
+canned "COST cpu_us=99000000" "COST-DAEMON daemon_steps=50"
 run //t:both
 [ "$RC" -eq 0 ] || fail "CPU context over budget failed with I/O within budget: $(cat "$WORK/stdout")"
 grep -q "dcfs CPU 99.000 s (context: budget 0.400 s)" "$WORK/stdout" ||
@@ -180,111 +181,110 @@ canned ""; CMDLINE="dcfs_sanitizer=asan"; run //t:x; CMDLINE=
 [ "$RC" -eq 0 ] || fail "an unheld run failed on a missing COST line"
 
 # The console ends its lines with a carriage return: the last count of the COST
-# line has one in the serial log, and must not be printed or compared with it.
+# line and of the COST-DAEMON line has one in the serial log, and must not be
+# printed or compared with it.
 {
   echo "TEST first PASS"
   printf 'COST cpu_us=400000 %s\r\n' "reads=50 writes=7 sectors_read=400 sectors_written=900 flushes=30 dcfs_reads=752 dcfs_writes=10 dcfs_read_bytes=4096 dcfs_write_bytes=0"
+  printf 'COST-DAEMON daemon_steps=40 daemon_transactions=6 daemon_durable_transactions=3 daemon_backing_calls=20 daemon_requests_LOOKUP=12\r\n'
   echo "MEM total=268435456 min_avail=200000000 peak_used=50000000 peak_shmem=1000000"
   echo "DCFS-TEST-EXIT=0"
 } >"$WORK/canned"
-run //t:both
+run //t:io
 [ "$RC" -eq 0 ] || fail "a COST line that ends with a carriage return failed: $(cat "$WORK/stdout")"
 if grep '^run-qemu.sh: cost:' "$WORK/stdout" | grep -q "$(printf '\r')"; then fail "the carriage return reached the cost line: $(grep '^run-qemu.sh: cost:' "$WORK/stdout" | cat -A)"; fi
-grep -q "(0 bytes) (within the budgets in io_budgets.txt)" "$WORK/stdout" || fail "the last count of the line is not read: $(cat "$WORK/stdout")"
-echo "PASS: the carriage return the console adds to the COST line is dropped"
+grep -q "20 backing calls (within the budgets in io_budgets.txt)" "$WORK/stdout" || fail "the last count of the line is not read: $(cat "$WORK/stdout")"
+echo "PASS: the carriage return the console adds to the COST and COST-DAEMON lines is dropped"
 
-# --- I/O (guest/io_budgets.txt: counts) -------------------------
+# --- I/O (guest/io_budgets.txt): the daemon's own counts are held ---------------
+#
+# The COST line's block-level counts (reads, writes, sectors, flushes and what
+# the daemon's cgroup caused: they move with what the kernel had cached and had
+# written back) are reported and held to nothing; the COST-DAEMON line's counts
+# (the checked daemon's counters, and the VFS meter's per-file rows) are exact
+# ceilings.
 
-IO_OK="reads=50 writes=7 sectors_read=400 sectors_written=900 flushes=30 dcfs_reads=752 dcfs_writes=10 dcfs_read_bytes=4096 dcfs_write_bytes=0"
-canned "COST cpu_us=400000 $IO_OK"
+BLOCK_OK="reads=50 writes=7 sectors_read=400 sectors_written=900 flushes=30 dcfs_reads=752 dcfs_writes=10 dcfs_read_bytes=4096 dcfs_write_bytes=0"
+DAEMON_OK="COST-DAEMON daemon_steps=40 daemon_transactions=6 daemon_durable_transactions=3 daemon_backing_calls=20 daemon_requests_LOOKUP=12"
+canned "COST cpu_us=400000 $BLOCK_OK" "$DAEMON_OK"
 run //t:io
-[ "$RC" -eq 0 ] || fail "a run at its I/O budgets failed: $(cat "$WORK/stdout")"
-grep -q "run-qemu.sh: cost: disk I/O 50 reads, 7 writes, 400 sectors read, 900 sectors written, 30 flushes; dcfs caused 752 reads (4096 bytes), 10 writes (0 bytes) (within the budgets in io_budgets.txt)" "$WORK/stdout" ||
-  fail "the cost line does not say the I/O and the budget: $(cat "$WORK/stdout")"
-echo "PASS: a run at its I/O budgets passes, and says what it did"
+[ "$RC" -eq 0 ] || fail "a run at its budgets failed: $(cat "$WORK/stdout")"
+grep -q "run-qemu.sh: cost: disk I/O (reported, not held) 50 reads, 7 writes, 400 sectors read, 900 sectors written, 30 flushes; dcfs caused 752 reads (4096 bytes), 10 writes (0 bytes)$" "$WORK/stdout" ||
+  fail "the cost line does not say the block-level I/O, reported: $(cat "$WORK/stdout")"
+grep -q "run-qemu.sh: cost: daemon 40 SQLite steps, 6 transactions (3 durable), 20 backing calls (within the budgets in io_budgets.txt)" "$WORK/stdout" ||
+  fail "the cost line does not say what the daemon did and the budget: $(cat "$WORK/stdout")"
+echo "PASS: a run at its budgets passes, and says what the daemon did and what the disks saw"
 
-# One over, in each exact kind that has a budget (flushes and the bytes): fails,
-# naming both numbers.
-for over in flushes:31 dcfs_write_bytes:1; do
-  canned "COST cpu_us=400000 $(echo "$IO_OK" | sed "s/${over%%:*}=[0-9]*/${over%%:*}=${over#*:}/")"
+# One over, in each daemon count that has a budget: fails, naming both numbers.
+for over in daemon_steps:41 daemon_transactions:7 daemon_durable_transactions:4 daemon_backing_calls:21 daemon_requests_LOOKUP:13; do
+  canned "COST cpu_us=400000 $BLOCK_OK" "$(echo "$DAEMON_OK" | sed "s/\(^\| \)${over%%:*}=[0-9]*/\1${over%%:*}=${over#*:}/")"
   run //t:io
   [ "$RC" -ne 0 ] || fail "${over%%:*} one past its budget passed: $(cat "$WORK/stdout")"
   grep -q "== RESULT: FAIL (over its cost budget" "$WORK/stdout" || fail "no FAIL verdict for ${over%%:*}: $(cat "$WORK/stdout")"
   grep -q "^//t:io ${over%%:*}: count rose from [0-9]* to ${over#*:}; raising a budget is a deliberate edit of io_budgets.txt whose commit says why" "$WORK/stdout" ||
     fail "the failure for ${over%%:*} does not name the counts: $(cat "$WORK/stdout")"
 done
-echo "PASS: an I/O count one past its budget fails, naming both numbers"
+echo "PASS: a daemon count one past its budget fails, naming both numbers"
 
-# Interim headroom (26.17c): the disk-request counts move with the host's load
-# (writeback and readahead timing), so reads, writes, sectors_read,
-# sectors_written, dcfs_reads and dcfs_writes get +2% rounded up (at least +1);
-# every other count stays exact. Allowed: reads 50 -> 51, writes 7 -> 8,
-# sectors_read 400 -> 408, sectors_written 900 -> 918, dcfs_reads 752 -> 768,
-# dcfs_writes 10 -> 11.
-IO_HEAD=$(echo "$IO_OK" | sed 's/^reads=50/reads=51/; s/ writes=7/ writes=8/; s/sectors_read=400/sectors_read=408/; s/sectors_written=900/sectors_written=918/; s/dcfs_reads=752/dcfs_reads=768/; s/dcfs_writes=10 /dcfs_writes=11 /')
-canned "COST cpu_us=400000 $IO_HEAD"
+# A block-level count far past an old budget for it does not fail: //t:io still
+# has `reads 50` and `dcfs_write_bytes 0` lines, and the guest's disks and its
+# cgroup's bios counted a hundred times as much. The kinds are reported.
+canned "COST cpu_us=400000 reads=5000 writes=700 sectors_read=40000 sectors_written=90000 flushes=3000 dcfs_reads=75200 dcfs_writes=1000 dcfs_read_bytes=409600 dcfs_write_bytes=409600 dcfs_vfs_reads=1 dcfs_vfs_write_bytes=1" "$DAEMON_OK"
 run //t:io
-[ "$RC" -eq 0 ] || fail "counts at their headroom failed: $(cat "$WORK/stdout")"
-for over in reads:52 writes:9 sectors_read:409 sectors_written:919 dcfs_reads:769 dcfs_writes:12; do
-  canned "COST cpu_us=400000 $(echo "$IO_HEAD" | sed "s/\(^\| \)${over%%:*}=[0-9]*/\1${over%%:*}=${over#*:}/")"
-  run //t:io
-  [ "$RC" -ne 0 ] || fail "${over%%:*} past its headroom passed: $(cat "$WORK/stdout")"
-  grep -q "^//t:io ${over%%:*}: count rose from [0-9]* to ${over#*:}, past the 2% headroom (at least 1); raising a budget" "$WORK/stdout" ||
-    fail "the failure for ${over%%:*} does not name the counts and the headroom: $(cat "$WORK/stdout")"
-done
-canned "COST cpu_us=400000 $(echo "$IO_HEAD" | sed 's/flushes=30/flushes=31/')"
-run //t:io
-[ "$RC" -ne 0 ] || fail "a deterministic count one over passed beside the headroom: $(cat "$WORK/stdout")"
-echo "PASS: the disk-request counts get 2% headroom (at least 1); flushes and the byte counts stay exact"
+[ "$RC" -eq 0 ] || fail "block-level counts past their old budgets failed: $(cat "$WORK/stdout")"
+grep -q "run-qemu.sh: cost: disk I/O (reported, not held) 5000 reads, 700 writes" "$WORK/stdout" ||
+  fail "the block-level counts are not reported: $(cat "$WORK/stdout")"
+echo "PASS: block-level counts are reported and never fail a budget"
 
-# A count with no line in the file is not held (dcfs_read_bytes has none here).
-canned "COST cpu_us=400000 $(echo "$IO_OK" | sed 's/dcfs_read_bytes=4096/dcfs_read_bytes=40960000/')"
+# A count with no line in the file is not held (daemon_requests_READ has none).
+canned "COST cpu_us=400000 $BLOCK_OK" "$DAEMON_OK daemon_requests_READ=40960000"
 run //t:io
-[ "$RC" -eq 0 ] || fail "an I/O count without a budget line failed: $(cat "$WORK/stdout")"
+[ "$RC" -eq 0 ] || fail "a daemon count without a budget line failed: $(cat "$WORK/stdout")"
 echo "PASS: only the kinds that have a line are held"
 
-# CPU is context even when I/O fails, and both are reported.
-canned "COST cpu_us=800001 $(echo "$IO_OK" | sed 's/reads=50/reads=52/')"
+# CPU is context even when a daemon count fails, and both are reported.
+canned "COST cpu_us=800001 $BLOCK_OK" "COST-DAEMON daemon_steps=51"
 run //t:both
-[ "$RC" -ne 0 ] || fail "I/O over budget passed beside CPU context"
-grep -q "dcfs CPU 0.800 s (context: budget 0.400 s)" "$WORK/stdout" && grep -q "^//t:both reads: count rose" "$WORK/stdout" ||
-  fail "CPU context and I/O failure are not reported: $(cat "$WORK/stdout")"
+[ "$RC" -ne 0 ] || fail "a daemon count over budget passed beside CPU context"
+grep -q "dcfs CPU 0.800 s (context: budget 0.400 s)" "$WORK/stdout" && grep -q "^//t:both daemon_steps: count rose" "$WORK/stdout" ||
+  fail "CPU context and the daemon-count failure are not reported: $(cat "$WORK/stdout")"
 if grep -q "^//t:both cpu_us: count rose" "$WORK/stdout"; then fail "CPU comparison still failed"; fi
-echo "PASS: CPU context and an I/O budget failure are both reported"
+echo "PASS: CPU context and a daemon-count failure are both reported"
 
-# A COST line without the I/O counts fails a target with an I/O budget.
-canned "COST cpu_us=400000"
+# A guest with no COST-DAEMON line fails a target with daemon budgets: nothing
+# was measured.
+canned "COST cpu_us=400000 $BLOCK_OK"
 run //t:io
-[ "$RC" -ne 0 ] || fail "a COST line without I/O counts passed an I/O budget"
-grep -q "//t:io reads: no such count" "$WORK/stdout" || fail "no message for the missing I/O counts: $(cat "$WORK/stdout")"
-echo "PASS: a COST line without the budgeted I/O counts fails"
+[ "$RC" -ne 0 ] || fail "a COST line without daemon counts passed its daemon budgets"
+grep -q "//t:io daemon_steps: no such count" "$WORK/stdout" || fail "no message for the missing daemon counts: $(cat "$WORK/stdout")"
+echo "PASS: a run without the budgeted daemon counts fails"
 
-# A CPU-only target reports context; an I/O-only target holds just I/O.
+# A CPU-only target reports context; a daemon-budget-only target holds just those.
 canned "COST cpu_us=400000 reads=999999"
 run //t:zero
 [ "$RC" -eq 0 ] || fail "//t:zero (a CPU budget of 0, none for I/O) failed 400000 CPU"
 grep -q "dcfs CPU 0.400 s (context: budget 0.000 s)" "$WORK/stdout" || fail "no CPU-only context"
-canned "COST cpu_us=99999999 reads=5"
+canned "COST cpu_us=99999999" "COST-DAEMON daemon_steps=5"
 run //t:y
-[ "$RC" -eq 0 ] || fail "a target with only an I/O budget was held to CPU: $(cat "$WORK/stdout")"
+[ "$RC" -eq 0 ] || fail "a target with only a daemon budget was held to CPU: $(cat "$WORK/stdout")"
 grep -q "no line for //t:y in cpu_budgets.txt" "$WORK/stdout" || fail "no note that //t:y has no CPU budget: $(cat "$WORK/stdout")"
-echo "PASS: CPU-only targets report context and I/O-only targets hold I/O"
+echo "PASS: CPU-only targets report context and daemon-budget-only targets hold the daemon counts"
 
-# I/O exemptions stay (noisy writeback changes the I/Os, TCG and the
-# sanitizers their timing).
-canned "COST cpu_us=1 reads=99999"
+# I/O exemptions stay (a noisy kernel, TCG and the sanitizers are not the build
+# the counts were measured on).
+canned "COST cpu_us=1 reads=99999" "COST-DAEMON daemon_steps=99999"
 run //t:io DCFS_NOISY=1
-[ "$RC" -eq 0 ] || fail "a noisy run was held to the I/O budget: $(cat "$WORK/stdout")"
-grep -q "disk I/O .*not held to the budgets: noisy kernel" "$WORK/stdout" || fail "no reason for the noisy run's I/O: $(cat "$WORK/stdout")"
-echo "PASS: a noisy run is still exempt from I/O budgets"
+[ "$RC" -eq 0 ] || fail "a noisy run was held to the daemon budgets: $(cat "$WORK/stdout")"
+grep -q "daemon 99999 SQLite steps.*not held to the budgets: noisy kernel" "$WORK/stdout" || fail "no reason for the noisy run's daemon counts: $(cat "$WORK/stdout")"
+echo "PASS: a noisy run is still exempt from the budgets"
 
-# A target whose budget says it reads, and whose guest counted no read, did not
-# count (mounting a disk reads it); one with no such budget may have no read (a
-# test that declares a disk and never touches it).
-canned "COST cpu_us=1 reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0"
+# A target whose budget says the daemon did work, and whose guest counted none,
+# did not count; one with no such budget may have none (a test that declares a
+# disk and never mounts it).
+canned "COST cpu_us=1 reads=0 writes=0 sectors_read=0 sectors_written=0 flushes=0" "COST-DAEMON daemon_steps=0 daemon_transactions=0 daemon_durable_transactions=0 daemon_backing_calls=0 daemon_requests_LOOKUP=0"
 run //t:io
-[ "$RC" -ne 0 ] || fail "a COST line of zeros for a target that reads passed"
-grep -q "== RESULT: FAIL (no I/O counted" "$WORK/stdout" || fail "no FAIL verdict for the uncounted I/O: $(cat "$WORK/stdout")"
+[ "$RC" -ne 0 ] || fail "a COST-DAEMON line of zeros for a target that works passed"
+grep -q "== RESULT: FAIL (no daemon work counted" "$WORK/stdout" || fail "no FAIL verdict for the uncounted work: $(cat "$WORK/stdout")"
 run //t:unlisted
 [ "$RC" -eq 0 ] || fail "a COST line of zeros for a target that has no I/O budget failed: $(cat "$WORK/stdout")"
 # The harness's own test on a value that is not a number prints `[: Illegal
@@ -292,7 +292,7 @@ run //t:unlisted
 if grep -q '\[:' "$WORK/stdout"; then
   fail "run-qemu.sh's own test printed a [: error: $(cat "$WORK/stdout")"
 fi
-echo "PASS: a target with a budget for reads whose guest counted none fails"
+echo "PASS: a target with a daemon_steps budget whose guest counted none fails"
 
 # --- the load-starvation flag (the host's CPU pressure over the run's wall time) ---
 #
@@ -342,10 +342,10 @@ grep -q "run-qemu.sh: cost: dcfs CPU 0.800 s (context: budget 0.400 s)" "$WORK/s
 run_loaded 0 1900000 //t:x
 [ "$RC" -eq 0 ] || fail "a run below the starvation threshold failed on CPU time"
 grep -q "dcfs CPU 0.800 s (context: budget 0.400 s)" "$WORK/stdout" || fail "no CPU context below threshold"
-canned "COST cpu_us=400000 $(echo "$IO_OK" | sed 's/reads=50/reads=52/')"
+canned "COST cpu_us=400000 $BLOCK_OK" "$(echo "$DAEMON_OK" | sed 's/daemon_steps=40/daemon_steps=42/')"
 run_loaded 0 3000000 //t:io
-[ "$RC" -ne 0 ] || fail "a load-starved run was not held to its I/O budget: $(cat "$WORK/stdout")"
-grep -q "^//t:io reads: count rose from 50 to 52" "$WORK/stdout" || fail "the I/O failure is not reported: $(cat "$WORK/stdout")"
+[ "$RC" -ne 0 ] || fail "a load-starved run was not held to its daemon budgets: $(cat "$WORK/stdout")"
+grep -q "^//t:io daemon_steps: count rose from 40 to 42" "$WORK/stdout" || fail "the daemon-count failure is not reported: $(cat "$WORK/stdout")"
 echo "PASS: CPU is context above and below the pressure threshold; I/O stays held"
 
 canned "COST cpu_us=1"
@@ -414,7 +414,8 @@ echo "PASS: the checked-in CPU budgets are well formed"
 awk '
 	/^#/ || /^$/ { next }
 	NF < 3 || $3 !~ /^[0-9]+$/ { print FILENAME ":" FNR ": not OP KIND MAX: " $0; bad = 1 }
-	$2 !~ /^(reads|writes|sectors_read|sectors_written|flushes|dcfs_reads|dcfs_writes|dcfs_read_bytes|dcfs_write_bytes)$/ { print FILENAME ":" FNR ": " $2 " is not a COST field"; bad = 1 }
+	$2 !~ /^(daemon_steps|daemon_transactions|daemon_durable_transactions|daemon_backing_calls|daemon_requests_[A-Z_]+|daemon_vfs_(read|write)_(calls|bytes)\.[^ ]+)$/ { print FILENAME ":" FNR ": " $2 " is not a daemon count (the block-level kinds are reported, never budgeted)"; bad = 1 }
+	$2 ~ /^daemon_requests_(BATCH_)?FORGET$/ { print FILENAME ":" FNR ": " $2 " is the kernel'"'"'s grouping, not the daemon'"'"'s work"; bad = 1 }
 	($1 SUBSEP $2) in seen { print FILENAME ":" FNR ": " $1 " " $2 " twice"; bad = 1 }
 	{ seen[$1 SUBSEP $2] = 1 }
 	END { exit bad }' "$REAL_IO_BUDGETS" || fail "io_budgets.txt is malformed"

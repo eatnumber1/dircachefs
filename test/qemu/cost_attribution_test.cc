@@ -331,5 +331,106 @@ TEST(CostReportTest, UnknownDiskCountersPrintAQuestionMark) {
             "dcfs_vfs_writes=? dcfs_vfs_write_bytes=?");
 }
 
+// The daemon's own counts, summed over the counters files of every daemon the
+// guest started (dcfs/testonly/cost_counter.h writes one file per daemon), by
+// the COST key a budget names. FORGET and BATCH_FORGET are left out: the kernel
+// chooses how it groups them (6 or 8 of them in identical runs). The checker's
+// cache_durable_points is the durable transactions again (one event).
+TEST(DaemonCountsTest, SumsTheCountersOfEveryDaemonAndLeavesTheForgetsOut) {
+  ASSERT_OK_AND_ASSIGN(
+      auto counts,
+      SumDaemonCounters(
+          {"steps 10\ntransactions 3\ndurable_transactions 2\n"
+           "backing_calls 7\ncache_durable_points 2\nrequest.LOOKUP 4\n"
+           "request.FORGET 6\nrequest.BATCH_FORGET 1\n",
+           "steps 5\ntransactions 1\ndurable_transactions 1\n"
+           "backing_calls 1\ncache_durable_points 1\nrequest.LOOKUP 2\n"
+           "request.READDIRPLUS 9\nrequest.FORGET 8\n"}));
+  EXPECT_THAT(counts,
+              testing::UnorderedElementsAre(
+                  testing::Pair("daemon_steps", 15),
+                  testing::Pair("daemon_transactions", 4),
+                  testing::Pair("daemon_durable_transactions", 3),
+                  testing::Pair("daemon_backing_calls", 8),
+                  testing::Pair("daemon_requests_LOOKUP", 6),
+                  testing::Pair("daemon_requests_READDIRPLUS", 9)));
+}
+
+TEST(DaemonCountsTest, ARequestCountOfAnyOtherKernelGroupingIsLeftOut) {
+  ASSERT_OK_AND_ASSIGN(auto counts, SumDaemonCounters({"steps 1\nrequest.FORGET 3\n"}));
+  EXPECT_THAT(counts, testing::ElementsAre(testing::Pair("daemon_steps", 1)));
+  ASSERT_OK_AND_ASSIGN(auto none, SumDaemonCounters({}));
+  EXPECT_THAT(none, IsEmpty());
+}
+
+TEST(DaemonCountsTest, ACountersFileThatIsNotACountersFileFails) {
+  for (std::string_view invalid :
+       {"steps\n", "steps x\n", "unknown 3\n", "request. 3\n",
+        "steps 1 2\n"})
+    EXPECT_THAT(SumDaemonCounters({std::string(invalid)}),
+                StatusIs(absl::StatusCode::kInvalidArgument))
+        << invalid;
+}
+
+// The VFS meter's per-file rows (guest/cost_lib.sh and cost_attribution_main's
+// /tmp/cost-file-vfs), by the file's name: the daemon's read and write calls
+// and bytes. Files of a file system with no block device (major 0: /proc, which
+// the daemon reads and whose byte counts vary by a byte or two, /sys, and the
+// guest's RAM: the counters file) are not the daemon's I/O of the test's disks
+// and are left out.
+TEST(DaemonCountsTest, SumsTheVfsRowsOfAFileByNameAndLeavesProcOut) {
+  ASSERT_OK_AND_ASSIGN(
+      auto counts,
+      SumVfsFiles(
+          "vfs_reads=10 vfs_read_bytes=40960 vfs_writes=2 "
+          "vfs_write_bytes=8192\n"
+          "COST-FILE-VFS-READ file=254:16/12/0/dcfs.db bytes=8192 count=2\n"
+          "COST-FILE-VFS-READ file=254:16/13/0/dcfs.db bytes=4096 count=1\n"
+          "COST-FILE-VFS-WRITE file=254:16/12/0/dcfs.db-wal bytes=4120 "
+          "count=1\n"
+          "COST-FILE-VFS-READ file=0:23/4026531/0/status bytes=300 count=3\n"
+          "COST-FILE-VFS-WRITE file=0:2/9/0/counters.0 bytes=70 count=2\n"));
+  EXPECT_THAT(counts,
+              testing::UnorderedElementsAre(
+                  testing::Pair("daemon_vfs_read_calls.dcfs.db", 3),
+                  testing::Pair("daemon_vfs_read_bytes.dcfs.db", 12288),
+                  testing::Pair("daemon_vfs_write_calls.dcfs.db-wal", 1),
+                  testing::Pair("daemon_vfs_write_bytes.dcfs.db-wal", 4120)));
+}
+
+TEST(DaemonCountsTest, ANameThatWouldBreakAKeyIsEscaped) {
+  ASSERT_OK_AND_ASSIGN(
+      auto counts,
+      SumVfsFiles("vfs_reads=1 vfs_read_bytes=1 vfs_writes=0 "
+                  "vfs_write_bytes=0\n"
+                  "COST-FILE-VFS-READ file=254:16/12/0/a=b\\x20c bytes=1 "
+                  "count=1\n"
+                  "COST-FILE-VFS-READ file=254:16/13/0/<unknown> bytes=2 "
+                  "count=1\n"));
+  EXPECT_THAT(counts, testing::UnorderedElementsAre(
+                          testing::Pair("daemon_vfs_read_calls.a_b_x20c", 1),
+                          testing::Pair("daemon_vfs_read_bytes.a_b_x20c", 1),
+                          testing::Pair("daemon_vfs_read_calls._unknown_", 1),
+                          testing::Pair("daemon_vfs_read_bytes._unknown_", 2)));
+}
+
+TEST(DaemonCountsTest, AMalformedVfsRowFails) {
+  for (std::string_view invalid :
+       {"vfs_reads=1 vfs_read_bytes=1 vfs_writes=0 vfs_write_bytes=0\n"
+        "COST-FILE-VFS-READ file=254:16/12/dcfs.db bytes=1 count=1\n",
+        "vfs_reads=1 vfs_read_bytes=1 vfs_writes=0 vfs_write_bytes=0\n"
+        "COST-FILE-VFS-READ file=254:16/12/0/x bytes=z count=1\n",
+        "vfs_reads=1 vfs_read_bytes=1 vfs_writes=0 vfs_write_bytes=0\n"
+        "COST-FILE-VFS-READ file=254:16/12/0/x bytes=1\n"})
+    EXPECT_THAT(SumVfsFiles(std::string(invalid)),
+                StatusIs(absl::StatusCode::kInvalidArgument))
+        << invalid;
+}
+
+TEST(DaemonCountsTest, FormatsTheCountsInKeyOrderOnOneLine) {
+  EXPECT_EQ(FormatDaemonCounts({{"daemon_steps", 15}, {"daemon_backing_calls", 8}}),
+            "COST-DAEMON daemon_backing_calls=8 daemon_steps=15");
+}
+
 }  // namespace
 }  // namespace dcfs::cost
