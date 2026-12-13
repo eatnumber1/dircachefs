@@ -254,3 +254,21 @@ the local part 564 s (it was 815 s the gate before: `destroy_test`).
   time.
 
 What bounds the remote part now is in row F1509.
+
+## How much one emulated test's time varies (2026-12-13)
+
+Sixteen fresh runs of `cancel_inventory_test` on the executors, one batch
+(`--runs_per_test=16 --nocache_test_results`): fourteen took 97 to 136 s
+and two took 282 s, 2.9 times the fastest and 2.3 times the median. In the
+two slow runs host CPU equals the wall (281.5 of 281.7 s) and the harness
+reports 1 to 2% CPU pressure: they were not waiting for a CPU, the
+emulation itself ran at less than half speed. An earlier run of the same
+test, every step 2.0 to 2.6 times slower with 2% pressure, was the same
+thing. So about one run in eight of an emulated guest takes more than
+twice the usual time for a reason the pressure figure does not show; the
+executors are a mix of CPU models (EPYC 9575F, 9754 and 9755 were seen),
+and which one a run got is not in its log. Consequences: a test's time on
+the gate's `slow:` list is one draw from this spread, not the test's
+time; and nothing may be judged by an emulated guest's wall time. To do:
+print the host's CPU model in the harness's log, so a slow run names its
+machine.
