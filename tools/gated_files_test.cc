@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Tests of the russ-gated files check (tools/gated_files.h) and its command
+// Tests of the coverage-baseline check (tools/gated_files.h) and its command
 // (tools/gated_files_cli.h) over a scripted git: the histories in
 // tools/testdata/gated_files/ are the check's self-check (known-bad ones it
 // must refuse, good ones it must accept).
@@ -49,9 +49,6 @@ using ::testing::Optional;
 using ::testing::SizeIs;
 
 constexpr char kFixtures[] = "/test/data/testdata/gated_files";
-constexpr char kList[] =
-    "tools/approved_macros.txt | rule-macros-discouraged\n"
-    "tools/approved_binaries.txt | rule-no-binary-blobs\n";
 constexpr char kBaseline[] = "dcfs/coverage_baseline.txt";
 
 struct Commit {
@@ -59,15 +56,13 @@ struct Commit {
   std::vector<std::string> files;
 };
 
-// A scripted repository: the commits in order, the text of the gated list at
-// the last commit of the range (none: the file is absent there), which
+// A scripted repository: the commits in order, which
 // commits are the range's first and last (default: the first and the last
 // there are), and the text of the coverage baseline before the range (at the
 // first commit's parent) and at its last commit (none: the file is absent
 // there).
 struct History {
   std::vector<Commit> commits;
-  std::optional<std::string> list = kList;
   size_t first = 0;
   std::optional<size_t> last;
   std::optional<std::string> baseline_before;
@@ -91,9 +86,6 @@ class HistoryRunner : public CommandRunner {
     for (size_t i = first + 1; i <= last; ++i) ids.push_back(Id(i));
     answers_[absl::StrCat("git rev-list --reverse ", Id(last), " --not ",
                           Id(first))] = Ok(absl::StrJoin(ids, "\n"));
-    answers_[absl::StrCat("git show ", Id(last), ":", kGatedList)] =
-        history.list ? Ok(*history.list)
-                     : CommandResult{.exit_code = test_first::kGitFatal};
     answers_[absl::StrCat("git show ", Id(first), "^:", kBaseline)] =
         Shown(history.baseline_before);
     answers_[absl::StrCat("git show ", Id(last), ":", kBaseline)] =
@@ -148,99 +140,6 @@ absl::StatusOr<Report> CheckOf(const History &history) {
   return CheckRange(runner, {.first = "FIRST", .last = "LAST"});
 }
 
-constexpr char kMacrosApproved[] =
-    "a commit\n\n"
-    "Russ-approved: tools/approved_macros.txt (russ, 2026-10-19: \"ok\")\n";
-
-// ---- the list of gated files --------------------------------------------
-
-TEST(ParseGatedListTest, ReadsPathsAndTheirRulesSkippingCommentsAndBlanks) {
-  ASSERT_OK_AND_ASSIGN(std::vector<GatedFile> files,
-                       ParseGatedList("# a comment\n"
-                                      "\n"
-                                      "a/b.txt | rule-b\n"
-                                      "c.txt | rule-c, russ's words\n"));
-  EXPECT_THAT(
-      files,
-      ElementsAre(AllOf(Field(&GatedFile::path, "a/b.txt"),
-                        Field(&GatedFile::rule, "rule-b")),
-                  AllOf(Field(&GatedFile::path, "c.txt"),
-                        Field(&GatedFile::rule, "rule-c, russ's words"))));
-}
-
-TEST(ParseGatedListTest, ALineWithoutARuleIsAnErrorNamingTheLine) {
-  EXPECT_THAT(
-      ParseGatedList("a.txt | rule-a\nb.txt\n"),
-      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("line 2: b.txt")));
-  EXPECT_THAT(
-      ParseGatedList("a.txt | \n"),
-      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("line 1")));
-}
-
-TEST(ParseGatedListTest, ADuplicatePathIsAnError) {
-  EXPECT_THAT(
-      ParseGatedList("a.txt | rule-a\na.txt | rule-b\n"),
-      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("a.txt twice")));
-}
-
-// ---- the approval line --------------------------------------------------
-
-TEST(ReadApprovalsTest, ReadsTheFileTheDateAndTheQuotedWords) {
-  const Approvals found = ReadApprovals(
-      "25.58: allow FOO\n\nbody text\n"
-      "Russ-approved: tools/approved_macros.txt (russ, 2026-10-19: \"ok\")\n"
-      "Co-Authored-By: X <x@example.com>\n");
-  EXPECT_THAT(found.malformed, IsEmpty());
-  ASSERT_THAT(found.found, SizeIs(1));
-  EXPECT_EQ(found.found[0].path, "tools/approved_macros.txt");
-  EXPECT_EQ(found.found[0].date, "2026-10-19");
-  EXPECT_EQ(found.found[0].quote, "ok");
-}
-
-TEST(ReadApprovalsTest, AQuoteMayHoldQuotesAndParentheses) {
-  const Approvals found = ReadApprovals(
-      "Russ-approved: a.txt (russ, 2026-10-11: \"Only \"ever\" (ever) "
-      "up.\")\n");
-  EXPECT_THAT(found.malformed, IsEmpty());
-  ASSERT_THAT(found.found, SizeIs(1));
-  EXPECT_EQ(found.found[0].quote, "Only \"ever\" (ever) up.");
-}
-
-TEST(ReadApprovalsTest, EveryLineOfAMessageIsRead) {
-  const Approvals found = ReadApprovals(
-      "Russ-approved: a.txt (russ, 2026-10-11: \"one\")\n"
-      "Russ-approved: b.txt (russ, 2026-10-12: \"two\")");
-  EXPECT_THAT(found.found, SizeIs(2));
-}
-
-TEST(ReadApprovalsTest, AMalformedLineIsReportedWholeAndApprovesNothing) {
-  for (const std::string_view bad : {
-           "Russ-approved: a.txt (russ, 2026-10-19: ok)",
-           "Russ-approved: a.txt (russ, 2026-10-19: \"\")",
-           "Russ-approved: a.txt (russ, 2026-10-19: \"  \")",
-           "Russ-approved: a.txt (russ, 19-10-2026: \"ok\")",
-           "Russ-approved: a.txt (russ, 2026-13-01: \"ok\")",
-           "Russ-approved: a.txt (the agent, 2026-10-19: \"ok\")",
-           "Russ-approved: (russ, 2026-10-19: \"ok\")",
-           "Russ-approved: a.txt (russ, 2026-10-19: \"ok\") and more",
-           "Russ-approved: a.txt",
-       }) {
-    const Approvals found = ReadApprovals(absl::StrCat("subject\n", bad, "\n"));
-    EXPECT_THAT(found.found, IsEmpty()) << bad;
-    EXPECT_THAT(found.malformed, ElementsAre(bad)) << bad;
-  }
-}
-
-TEST(ReadApprovalsTest, OnlyALineThatStartsWithTheKeywordIsAnApproval) {
-  const Approvals found = ReadApprovals(
-      "> Russ-approved: a.txt (russ, 2026-10-19: \"ok\")\n"
-      "  Russ-approved: a.txt (russ, 2026-10-19: \"ok\")\n"
-      "russ-approved: a.txt (russ, 2026-10-19: \"ok\")\n"
-      "see Russ-approved: a.txt\n");
-  EXPECT_THAT(found.found, IsEmpty());
-  EXPECT_THAT(found.malformed, IsEmpty());
-}
-
 // ---- the check ----------------------------------------------------------
 
 TEST(CheckTest, ARangeThatTouchesNoGatedFileIsAccepted) {
@@ -250,94 +149,6 @@ TEST(CheckTest, ARangeThatTouchesNoGatedFileIsAccepted) {
   EXPECT_TRUE(report.Accepted());
   EXPECT_THAT(report.reasons, IsEmpty());
   EXPECT_THAT(FormatReport(report), HasSubstr("gated-files: ACCEPTED"));
-}
-
-TEST(CheckTest, AGatedFileWithoutAnApprovalIsRefusedNamingFileAndCommit) {
-  ASSERT_OK_AND_ASSIGN(
-      Report report,
-      CheckOf({.commits = {Touching("dcfs/a.cc"),
-                           Touching("tools/approved_macros.txt")}}));
-  EXPECT_FALSE(report.Accepted());
-  ASSERT_THAT(report.reasons, SizeIs(1));
-  EXPECT_THAT(report.reasons[0], HasSubstr("tools/approved_macros.txt"));
-  EXPECT_THAT(report.reasons[0], HasSubstr("c1"));
-  EXPECT_THAT(report.reasons[0], HasSubstr("no commit of the range approves"));
-  EXPECT_THAT(FormatReport(report), HasSubstr("gated-files: REFUSED"));
-}
-
-TEST(CheckTest, TheFirstCommitOfTheRangeCountsAndSoDoesTheLast) {
-  ASSERT_OK_AND_ASSIGN(
-      Report report,
-      CheckOf({.commits = {Touching("tools/approved_binaries.txt"),
-                           Touching("dcfs/a.cc"),
-                           Touching("tools/approved_macros.txt")}}));
-  EXPECT_THAT(report.reasons, SizeIs(2));
-}
-
-TEST(CheckTest, TheBaseBelowTheRangeIsNotChecked) {
-  ASSERT_OK_AND_ASSIGN(
-      Report report, CheckOf({.commits = {Touching("tools/approved_macros.txt"),
-                                          Touching("dcfs/a.cc")},
-                              .first = 1}));
-  EXPECT_TRUE(report.Accepted());
-}
-
-TEST(CheckTest, AnApprovalInAnyCommitOfTheRangeCoversTheFile) {
-  ASSERT_OK_AND_ASSIGN(
-      Report report,
-      CheckOf({.commits = {Touching("tools/approved_macros.txt"),
-                           Touching("dcfs/a.cc", kMacrosApproved)}}));
-  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
-  EXPECT_THAT(FormatReport(report),
-              HasSubstr("approved: tools/approved_macros.txt "
-                        "(russ, 2026-10-19: \"ok\") in c1"));
-}
-
-TEST(CheckTest, AnApprovalCoversOnlyTheFileItNames) {
-  ASSERT_OK_AND_ASSIGN(
-      Report report,
-      CheckOf({.commits = {
-                   Touching("tools/approved_binaries.txt", kMacrosApproved)}}));
-  EXPECT_THAT(report.reasons,
-              ElementsAre(HasSubstr("tools/approved_binaries.txt")));
-}
-
-TEST(CheckTest, AMalformedApprovalLineRefusesEvenWhenAnotherLineIsGood) {
-  ASSERT_OK_AND_ASSIGN(
-      Report report,
-      CheckOf({.commits = {Touching(
-                   "tools/approved_macros.txt",
-                   absl::StrCat(
-                       kMacrosApproved,
-                       "Russ-approved: x.txt (russ, 2026-10-19: ok)\n"))}}));
-  EXPECT_FALSE(report.Accepted());
-  EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("malformed")));
-  EXPECT_THAT(report.reasons[0], HasSubstr("x.txt (russ, 2026-10-19: ok)"));
-}
-
-TEST(CheckTest, TheListIsGatedWhateverItSays) {
-  ASSERT_OK_AND_ASSIGN(
-      Report report,
-      CheckOf({.commits = {Touching(kGatedList)}, .list = kList}));
-  EXPECT_THAT(report.reasons, ElementsAre(HasSubstr(kGatedList)));
-}
-
-TEST(CheckTest, TheListIsReadAtTheLastCommit) {
-  HistoryRunner runner({.commits = {Touching("dcfs/a.cc")}});
-  ASSERT_THAT(CheckRange(runner, {.first = "FIRST", .last = "LAST"}), IsOk());
-  EXPECT_THAT(runner.calls, Contains("git show c0:tools/gated_files.txt"));
-}
-
-TEST(CheckTest, AMissingListIsNoVerdict) {
-  EXPECT_THAT(
-      CheckOf({.commits = {Touching("dcfs/a.cc")}, .list = std::nullopt}),
-      StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr(kGatedList)));
-}
-
-TEST(CheckTest, AnUnreadableListIsNoVerdict) {
-  EXPECT_THAT(
-      CheckOf({.commits = {Touching("dcfs/a.cc")}, .list = "no rule\n"}),
-      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("line 1")));
 }
 
 TEST(CheckTest, AFirstCommitThatIsNotAnAncestorIsNoVerdict) {
@@ -473,7 +284,6 @@ TEST(BaselineTest, AChangeThatKeepsTheValuesNeedsNoRun) {
 TEST(BaselineTest, ARangeThatDoesNotTouchTheBaselineDoesNotReadIt) {
   HistoryRunner runner({.commits = {Touching("dcfs/a.cc")}});
   ASSERT_THAT(CheckRange(runner, {.first = "FIRST", .last = "LAST"}), IsOk());
-  EXPECT_THAT(runner.calls, Contains("git show c0:tools/gated_files.txt"));
   EXPECT_THAT(runner.calls,
               Not(Contains(HasSubstr(absl::StrCat(":", kBaseline)))));
 }
@@ -616,7 +426,6 @@ struct Fixture {
   bool expect_refused = false;
   bool has_expectation = false;      // an `expect:` line was read
   std::vector<std::string> reasons;  // substrings the report must hold
-  std::string list;                  // the lines of the gated list
   std::string before;                // the baseline before the range
   std::string after;                 // the baseline at the range's last
   bool has_baseline = false;         // a `before:` or `after:` line was read
@@ -648,8 +457,6 @@ absl::Status ApplyHeader(Fixture &fixture, std::string_view key,
     fixture.has_expectation = true;
   } else if (key == "reason") {
     fixture.reasons.emplace_back(value);
-  } else if (key == "list") {
-    absl::StrAppend(&fixture.list, value, "\n");
   } else if (key == "before" || key == "after") {
     absl::StrAppend(key == "before" ? &fixture.before : &fixture.after, value,
                     "\n");
@@ -684,10 +491,9 @@ absl::Status ApplyLine(Fixture &fixture, std::string_view key,
 }
 
 // The fixture format: `key: value` lines; `commit:` opens a commit, whose
-// `file:` and `message:` lines follow; `list:` adds a line to the gated list;
-// `range: A..B` names the 1-based commits of the range (default: all);
-// `before:` and `after:` add a line to the text of dcfs/coverage_baseline.txt
-// before the range and at its last commit.
+// `file:` and `message:` lines follow; `range: A..B` names the 1-based commits
+// of the range (default: all); `before:` and `after:` add a line to the text of
+// dcfs/coverage_baseline.txt before the range and at its last commit.
 absl::StatusOr<Fixture> ParseFixture(std::string name, std::string_view text) {
   Fixture fixture = {.name = std::move(name)};
   for (std::string_view line : absl::StrSplit(text, '\n')) {
@@ -704,7 +510,6 @@ absl::StatusOr<Fixture> ParseFixture(std::string name, std::string_view text) {
   if (!fixture.has_expectation) {
     return InvalidArgumentErrorBuilder() << fixture.name << ": no expect line";
   }
-  fixture.history.list = fixture.list;
   if (fixture.has_baseline) {
     fixture.history.baseline_before = fixture.before;
     fixture.history.baseline_after = fixture.after;
@@ -742,8 +547,8 @@ TEST(FixturesTest, EveryScriptedHistoryGetsItsVerdict) {
     ++(fixture.expect_refused ? refused : accepted);
   }
   // A gate that finds no fixtures would pass vacuously.
-  EXPECT_GE(refused, 15);
-  EXPECT_GE(accepted, 8);
+  EXPECT_GE(refused, 7);
+  EXPECT_GE(accepted, 3);
 }
 
 // ---- the command --------------------------------------------------------
@@ -760,20 +565,13 @@ TEST(RunToolTest, AnAcceptedRangeExitsZeroAndPrintsTheReport) {
   EXPECT_THAT(result.err, IsEmpty());
 }
 
-TEST(RunToolTest, ARefusedRangeExitsThreeNamingTheFile) {
-  HistoryRunner runner(Slice("tools/approved_binaries.txt"));
-  const ToolResult result = RunTool({.first = "FIRST", .last = "LAST"}, runner);
-  EXPECT_EQ(result.exit_code, 3);
-  EXPECT_THAT(result.out, HasSubstr("gated-files: REFUSED"));
-  EXPECT_THAT(result.out, HasSubstr("tools/approved_binaries.txt"));
-}
-
 TEST(RunToolTest, ACheckThatCannotBeMadeExitsTwoAndSaysWhy) {
-  HistoryRunner runner(
-      {.commits = {Touching("dcfs/a.cc")}, .list = std::nullopt});
+  HistoryRunner runner({.commits = {Touching(kBaseline)},
+                        .baseline_before = std::nullopt,
+                        .baseline_after = kOldBaseline});
   const ToolResult result = RunTool({.first = "FIRST", .last = "LAST"}, runner);
   EXPECT_EQ(result.exit_code, 2);
-  EXPECT_THAT(result.err, HasSubstr(kGatedList));
+  EXPECT_THAT(result.err, HasSubstr(kBaseline));
   EXPECT_THAT(result.out, IsEmpty());
 }
 

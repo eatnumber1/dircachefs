@@ -51,8 +51,7 @@ that's correct"), and installed by a reviewed installer, as
 only a stopgap, with a follow-up row to bring it into the repository. Neither
 the edit nor the installer needs a separate approval from russ. The rules
 that keep a decision his still apply: user-level settings and every trust
-entry, [gated
-files](/docs/rules/process/russ-gated-files.md), [binary
+entry, [binary
 blobs](/docs/rules/style/no-binary-blobs.md) and [new host
 software](/docs/rules/process/no-host-installs.md); a permission denial stops
 the work ([stop on denial](/docs/rules/process/stop-on-denial.md)). An

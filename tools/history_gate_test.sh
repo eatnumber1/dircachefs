@@ -57,7 +57,6 @@ cp "${install}" tools/install_hooks.sh
 mkdir -p .github/ci
 cp "${subjects}" .github/ci/commit_subjects.sh
 printf 'lines 90.00\nbranches 80.00\n' >dcfs/coverage_baseline.txt
-echo 'tools/gated_files.txt | the list' >tools/gated_files.txt
 printf 'def value():\n    return 1\n' >lib.py
 printf 'def test_value(self):\n    self.assertEqual(value(), 1)\n' >lib_test.py
 echo docs >README.md
@@ -255,6 +254,15 @@ refuses "gated_files_tool refused"
 # The first refusal ends the gate: no tree-wide check runs after it.
 [[ ! -e ${TREE_LOG} ]] \
   || fail "the gate ran on after a refusal: $(cat "${TREE_LOG}")"
+
+# russ's approval is asked for no file (russ, 2026-12-13: "get rid of it"): a
+# range that changes MODULE.bazel with no trailer is not refused for it.
+git checkout -q -b module_bazel "${base}"
+echo "# deps" >>MODULE.bazel
+git add -A
+git commit -q -m "change the module" -m "No-behaviour-change: a comment
+Co-Authored-By: N/A"
+passes
 
 git checkout -q -b weakened "${base}"
 change "weaken a test" sed -i 's/value(), 1)/value(), 2)/' lib_test.py
@@ -1444,10 +1452,10 @@ rm -f "${log}"
 git checkout -q split_after
 
 # Every refusal that needs no test run is printed in one run, before BEFORE and
-# AFTER start: a bad subject, a gated file and a code commit with no test.
+# AFTER start: a bad subject, a lowered baseline and a code commit with no test.
 git checkout -q -b three_problems "${base}"
 git commit -q --allow-empty -m "no co-author"
-change "edit the gated list" sh -c 'echo "lib.py | x" >>tools/gated_files.txt'
+change "lower the baseline" sed -i 's/90.00/89.00/' dcfs/coverage_baseline.txt
 change "change behaviour" sed -i 's/return 1/return 2/' lib.py
 rm -f "${root}/log" "${TREE_LOG}"
 out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \

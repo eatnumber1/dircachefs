@@ -156,13 +156,10 @@ Weakens-judged:
 
 The path and the reason, not a commit hash, key the record, so a reword or
 a rebase that keeps the reason leaves it true, and a later weakening of the
-same file with its own `Weakens:` reason needs its own record. (A
-`Russ-approved: PATH` line of
-[russ-gated files](/docs/rules/process/russ-gated-files.md) approves a whole
-file; this record approves one reason.) Only an accepted reason is
-recorded: a rejected one is a finding the author fixes, and the weakening
-does not merge. Main sends the judgment and does
-not commit on lanes. Which judge a finding goes to, and that its record is
+same file with its own `Weakens:` reason needs its own record. Only an
+accepted reason is recorded: a rejected one is a finding the author fixes,
+and the weakening does not merge. Main sends the judgment and does not
+commit on lanes. Which judge a finding goes to, and that its record is
 there, is not yet checked: row F1247.
 
 The check is the `weakens` check of the history check
@@ -218,7 +215,7 @@ behavior it pinned was a bug, the case is covered elsewhere); the judge
 under "Who judges" reads it, save a weakening a later commit undoes, which
 goes to no judge (above), and a reason the judge rejects is a finding the
 author fixes. The check cannot tell a true reason from an invented one,
-as the `Russ-approved:` lines cannot.
+as no trailer can.
 
 Changing a hang guard is not a weakening (russ, 2026-12-11: "A hang guard
 is not a weakened test since a timeout does not test correctness.").

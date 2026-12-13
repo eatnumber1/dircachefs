@@ -51,8 +51,7 @@ identify subjects still awaiting a rule file, not additional ratified rules.
    record?
    [pre-merge tier, F277](/docs/rules/process/broken-main-blocks-merges.md)
 5. Is the merge using the repository merge tool?
-   [repository tools](/docs/rules/process/repository-tools.md),
-   [gated files](/docs/rules/process/russ-gated-files.md)
+   [repository tools](/docs/rules/process/repository-tools.md)
 6. Are the branch and merge hashes retained?
 7. Are the reviews and their findings complete?
    [slices](/docs/rules/process/reviewed-slices.md)

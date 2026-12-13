@@ -41,7 +41,7 @@ docs/plan/notes/foreman-prompts-2026-10-23/26.46-fix-round.md 1
 docs/plan/notes/fuse-features-survey-2026-10-18.md 15
 docs/plan/notes/gemini-sweep-2026-10-17.md 39
 docs/plan/notes/guard-parity-design-2026-11-01.md 4
-docs/plan/notes/guard-parity-research-2026-11-01.md 55
+docs/plan/notes/guard-parity-research-2026-11-01.md 54
 docs/plan/notes/harness-survey-2026-10-22.md 17
 docs/plan/notes/ir-embeddings-survey-2026-11-02.md 5
 docs/plan/notes/kernel-patches.md 1

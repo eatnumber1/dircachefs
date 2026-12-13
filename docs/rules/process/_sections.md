@@ -44,7 +44,6 @@ process (its waves and file ownership table) is in `history.md`.
 
 <!-- rules: test-weakening -->
 
-<!-- rules: russ-gated-files -->
    5. Findings are recorded per slice in `review-findings/`.
 
    Until 25.47's focused review passes land, the orchestrator runs the

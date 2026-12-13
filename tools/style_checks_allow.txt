@@ -634,17 +634,13 @@ tools/banned_symbols_fixture.cc|main|misc-include-cleaner|1
 tools/banned_symbols_fixture.cc|main|readability-implicit-bool-conversion|1
 # the fixture defines the banned libc symbol by its name on purpose.
 tools/banned_symbols_fixture.cc|nftw64|function_names|1
-tools/gated_files.cc|CheckRange|const_local_value|3
-tools/gated_files.cc|IsDate|const_local_value|4
-tools/gated_files.cc|ParseApproval|const_local_value|1
-tools/gated_files.cc|ParseGatedList|const_local_value|1
-tools/gated_files.cc|ReadList|const_local_value|1
+tools/gated_files.cc|CheckRange|const_local_value|1
 tools/gated_files_main.cc|main|const_local_value|2
 tools/gated_files_test.cc|HistoryRunner|const_local_value|2
 tools/gated_files_test.cc|ParseFixture|const_local_value|1
 tools/gated_files_test.cc|ReadRange|const_local_value|1
 tools/gated_files_test.cc|Run|const_local_value|2
-tools/gated_files_test.cc|TEST|const_local_value|12
+tools/gated_files_test.cc|TEST|const_local_value|5
 tools/process_runner_test.cc|RunSh|const_local_value|1
 tools/process_runner_test.cc|TEST|const_local_value|4
 tools/test_first.cc|AddChange|const_local_value|1

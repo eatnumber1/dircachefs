@@ -64,8 +64,7 @@ are the redesign's end state, so until its rows land:
 
 - the single files that live rules or checks have agents edit stay as they
   are, among them the allowlists, registries, ratchets, ledgers and tables
-  (the `tools/repo_shape_*.txt` lists, `tools/gated_files.txt` with the
-  files it gates, `dcfs/coverage_baseline.txt` and
+  (the `tools/repo_shape_*.txt` lists, `dcfs/coverage_baseline.txt` and
   `docs/plan/deciding-grants.tsv`) and the shared documents
   (`tools/agents/README.md`, which `direct_invocation_test.py` checks for
   each script, `docs/plan/log.md` and the Limitations list of `README.md`,

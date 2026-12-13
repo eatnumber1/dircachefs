@@ -444,10 +444,8 @@ use it as design guidance rather than firm rules."
   audience, and a generally useful macro stands on its own (as `CONCAT` does)
   rather than hiding in one user's header (russ, 2026-10-19: "Agreed"). The
   approved macros are `tools/approved_macros.txt`, one name per line with the
-  date and who approved it, and it changes only by such a ruling (the merge
-  gate `//tools:gated_files_tool` refuses a branch that changes it without his
-  words, `rule-russ-gated-files` in `docs/plan/process.md`). The approval is
-  enforced by a scan:
+  date and who approved it, and it changes only by such a ruling. The
+  approval is enforced by a scan:
   `//tools:approved_macros_test` reads every C++ source of `dcfs/`, `bench/`,
   `test/qemu/` and `tools/` (not the matchers' deliberately bad fixtures) and
   fails on a macro that is neither on the list nor a header guard (`#ifndef N`
@@ -2140,7 +2138,7 @@ necessary, but if you think one is necessary, come to me."
   and all pass, a result Bazel serves from its cache counting as a pass.
   The commits may come in any order and none need build or pass alone.
   BEFORE is skipped only if every code commit carries
-  `No-behaviour-change:`; `Fixes-test:`, `Weakens:` and `Russ-approved:`
+  `No-behaviour-change:`; `Fixes-test:` and `Weakens:`
   count wherever in the range they appear; `Local-tests-deferred:` applies
   to the range only if every commit of it carries it (russ, 2026-12-12:
   "Every commit in the stack needs the trailer"). AFTER keeps going past a

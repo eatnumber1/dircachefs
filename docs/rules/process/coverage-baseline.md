@@ -32,7 +32,7 @@ message of the branch, at the start of a line:
 coverage gate printed for the run, rounded to two decimals, the same values
 its note names (the check compares them exactly: cite the printed value, not
 one truncated). `gated_files_tool` (`tools/agents/README.md`) makes the
-check at merge, over the whole branch, with the russ-gated files check: it
+check at merge, over the whole branch: it
 refuses a value that is lower than before (whatever is cited), a raise with
 no `Coverage-run` line of the range that has the new value, a baseline that
 is not `lines X` and `branches Y` with two decimals each, and a malformed

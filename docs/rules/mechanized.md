@@ -22,7 +22,6 @@
 | [No direct test run](/docs/rules/process/no-direct-test-run.md) | `//tools/agents:bash_guard_test` |
 | [No pipe bazel](/docs/rules/process/no-pipe-bazel.md) | `//tools/agents:bash_guard_test` |
 | [No reset hard dirty](/docs/rules/process/no-reset-hard-dirty.md) | `//tools/agents:bash_guard_test` |
-| [Russ gated files](/docs/rules/process/russ-gated-files.md) | `//tools:gated_files_test`, `//tools:history_gate_test` |
 | [Abseil container algorithms](/docs/rules/style/absl-container-algorithms.md) | `style_matcher:iterator_pair_algorithm` |
 | [ASCII only](/docs/rules/style/ascii-only.md) | `repo_shape:ascii_only` |
 | [Banned std names](/docs/rules/style/banned-std-names.md) | `style_matcher:banned_std` |

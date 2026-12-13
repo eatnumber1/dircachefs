@@ -41,7 +41,7 @@ must fail there; AFTER, at TIP, the whole tree's tests run through Bazel
 and all pass, a result Bazel serves from its cache counting as a pass.
 The commits may come in any order and none need build or pass alone.
 BEFORE is skipped only if every code commit carries
-`No-behaviour-change:`; `Fixes-test:`, `Weakens:` and `Russ-approved:`
+`No-behaviour-change:`; `Fixes-test:` and `Weakens:`
 count wherever in the range they appear; `Local-tests-deferred:` applies
 to the range only if every commit of it carries it (russ, 2026-12-12:
 "Every commit in the stack needs the trailer"). AFTER keeps going past a

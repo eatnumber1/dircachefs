@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The gated-files command (tools/gated_files_main.cc) without its flags and
-// its process: what it does with the values the flags gave.
+// The coverage-baseline command (tools/gated_files_main.cc) without its flags
+// and its process: what it does with the values the flags gave.
 #ifndef DCFS_TOOLS_GATED_FILES_CLI_H_
 #define DCFS_TOOLS_GATED_FILES_CLI_H_
 

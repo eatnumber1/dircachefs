@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Checks a range of commits for changes to the files only russ may change
-// (tools/gated_files.h):
+// Checks the coverage baseline over a range of commits (tools/gated_files.h;
+// the gated-file list is gone, russ 2026-12-13):
 //
 //   bazel run //tools:gated_files_tool -- --first=REV --last=REV
 //       [--workspace=DIR]

@@ -50,11 +50,6 @@ reasoning. `AGENTS.md` says which indexes to read for which task.
   Main's text, to which russ answered "I agree"); the files that are already
   shared are split by the conflict-files redesign (Main 834).
   [process](/docs/rules/process/no-conflict-files.md)
-- Files that change only by russ's ruling (`tools/gated_files.txt`: the macro
-  allowlist, the binary-blob list) do not merge without his words in a
-  `Russ-approved:` line of the merge record, which the orchestrator copies from
-  his answer and never writes before he gives it (russ approved 2026-10-19:
-  "ok"). [process](/docs/rules/process/russ-gated-files.md)
 - Rules for every agent: stop after two failures, report only what you observed,
   stay in your lane. [process](/docs/rules/process/two-failures-stop.md),
   [process](/docs/rules/process/report-only-observed.md),

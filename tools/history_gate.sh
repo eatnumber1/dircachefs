@@ -25,8 +25,9 @@
 #   - BASE's .github/ci/commit_subjects.sh: every commit names its
 #     co-author (a `Co-Authored-By:` trailer, N/A if none);
 #   - //tools:gated_files_tool: the coverage baseline never drops (a raise
-#     cites a run in a `Coverage-run:` line), and the files of
-#     tools/gated_files.txt change only with a `Russ-approved:` line;
+#     cites a run in a `Coverage-run:` line); the tool's name outlives the
+#     list of gated files it once checked (russ, 2026-12-13: "get rid of
+#     it");
 #   - //tools:weakens_tool: a commit that deletes a test case or changes an
 #     expected value carries a `Weakens: REASON` trailer;
 #   - BEFORE: the test files the range adds or changes (and one it deletes is
@@ -173,8 +174,7 @@ export GIT_COMMITTER_NAME="history gate"
 export GIT_COMMITTER_EMAIL=history-gate@localhost
 # Bazelisk runs a checkout's tools/bazel in place of Bazel unless told not to
 # (Bazelisk's README, BAZELISK_SKIP_WRAPPER), and a commit in the range could
-# add one. Its .bazelrc and .bazelversion, which also shape the query, are
-# gated files (tools/gated_files.txt).
+# add one.
 export BAZELISK_SKIP_WRAPPER=1
 # The gate's judged runs (BEFORE and AFTER, from the line "judge=" below) take
 # the landing lane of tools/agents/bazel_gate.py: they wait for another

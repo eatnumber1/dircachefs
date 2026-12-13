@@ -693,13 +693,10 @@ Weakens-judged:
 
 The path and the reason, not a commit hash, key the record, so a reword or
 a rebase that keeps the reason leaves it true, and a later weakening of the
-same file with its own `Weakens:` reason needs its own record. (A
-`Russ-approved: PATH` line of
-[russ-gated files](/docs/rules/process/russ-gated-files.md) approves a whole
-file; this record approves one reason.) Only an accepted reason is
-recorded: a rejected one is a finding the author fixes, and the weakening
-does not merge. Main sends the judgment and does
-not commit on lanes. Which judge a finding goes to, and that its record is
+same file with its own `Weakens:` reason needs its own record. Only an
+accepted reason is recorded: a rejected one is a finding the author fixes,
+and the weakening does not merge. Main sends the judgment and does not
+commit on lanes. Which judge a finding goes to, and that its record is
 there, is not yet checked: row F1247.
 
 The check is the `weakens` check of the history check
@@ -755,7 +752,7 @@ behavior it pinned was a bug, the case is covered elsewhere); the judge
 under "Who judges" reads it, save a weakening a later commit undoes, which
 goes to no judge (above), and a reason the judge rejects is a finding the
 author fixes. The check cannot tell a true reason from an invented one,
-as the `Russ-approved:` lines cannot.
+as no trailer can.
 
 Changing a hang guard is not a weakening (russ, 2026-12-11: "A hang guard
 is not a weakened test since a timeout does not test correctness.").
@@ -764,55 +761,6 @@ Why: russ asked for the check on 2026-10-29 ("yes") and agreed to reopen it
 on 2026-11-04 ("Yes, I agree") when the 2026-10-30 process cut of the
 history checks was revisited.
 
-   4c. **Files that change only by russ's ruling** (russ approved 2026-10-19:
-      "ok", to the orchestrator's proposal; step 25.62). A file whose own text
-      or ratified rule says only russ may change it is listed in
-      `tools/gated_files.txt`, with that rule, and a branch that changes one
-      does not merge without his words in the merge record. Today:
-      `tools/approved_macros.txt` (`rule-macros-discouraged`: a new macro
-      needs his approval), `tools/approved_binaries.txt`
-      (`rule-no-binary-blobs`: no binary blobs without his permission, russ,
-      2026-10-21),
-      `tools/repo_shape_absl_macros.txt` (its header: the list only grows if
-      he rules a case in) and the list itself, which is gated whatever it
-      lists, so a branch cannot take a file off it. The tool reads the file,
-      not this paragraph (one line per path and rule, which a program parses
-      without guessing at prose); if the two differ, the file is what is
-      enforced and this paragraph is corrected. A file joins the list
-      only when its own text or a rule already says only russ changes it;
-      anything else is proposed to him first.
-      The record is a line in a commit message of the range,
-      `Russ-approved: PATH (russ, YYYY-MM-DD: "HIS WORDS")`, one per file, at
-      the start of the line, with the date of his answer and what he wrote,
-      quoted. A standing ruling counts when its words cover the change (the
-      internal helpers of an approved macro, `rule-macros-discouraged`). The
-      coverage baseline is not on the list: a raise merges without his words
-      under the check of
-      [the coverage baseline rule](/docs/rules/process/coverage-baseline.md),
-      which the same tool makes. At merge the orchestrator runs, in the lane
-      with the branch,
-      `bazel run //tools:gated_files_tool -- --first=<the branch's first commit> --last=<its tip>`
-      (`tools/agents/README.md`, "gated_files_tool"), over the whole branch
-      (an approval may sit in a later slice than the change). Exit 0: no gated
-      file changed, or each has its line, and the baseline is unchanged or
-      raised to a cited run. Exit 3: the report names each gated file and the
-      commit that changed it; the orchestrator does not merge, asks russ and
-      quotes the file and the change, and when he answers adds the line with
-      his words to the branch (`git commit --allow-empty`, subject
-      `25.N: russ approved PATH`) and runs the tool again. A refusal that names
-      the baseline is not his to answer: the branch lowers a value or raises
-      one with no cited run, and its author fixes that. Any other exit is no
-      verdict. The approval commit itself reaches `main`, since
-      `tools/agents:land` fast-forwards over the branch's commits and never
-      squashes them (`tools/agents/merge_lane.py:merge_lane`); this follows
-      from [reviewed slices](/docs/rules/process/reviewed-slices.md) 4a as
-      Main had it on 2026-11-28 (row F1253), which dropped the per-slice
-      squash.
-      The tool cannot tell his words from invented ones. So the line is the
-      orchestrator's, copied from what russ wrote in this conversation, never
-      paraphrased and never written before he answers; a worker or subagent
-      never writes one, and a reviewer treats a line it cannot trace to his
-      message as a finding.
    5. Findings are recorded per slice in `review-findings/`.
 
    Until 25.47's focused review passes land, the orchestrator runs the
@@ -926,8 +874,7 @@ are the redesign's end state, so until its rows land:
 
 - the single files that live rules or checks have agents edit stay as they
   are, among them the allowlists, registries, ratchets, ledgers and tables
-  (the `tools/repo_shape_*.txt` lists, `tools/gated_files.txt` with the
-  files it gates, `dcfs/coverage_baseline.txt` and
+  (the `tools/repo_shape_*.txt` lists, `dcfs/coverage_baseline.txt` and
   `docs/plan/deciding-grants.tsv`) and the shared documents
   (`tools/agents/README.md`, which `direct_invocation_test.py` checks for
   each script, `docs/plan/log.md` and the Limitations list of `README.md`,
@@ -1020,7 +967,7 @@ checklist asks the question ([reviewer](/docs/rules/checklist-reviewer.md)).
   coverage gate printed for the run, rounded to two decimals, the same values
   its note names (the check compares them exactly: cite the printed value, not
   one truncated). `gated_files_tool` (`tools/agents/README.md`) makes the
-  check at merge, over the whole branch, with the russ-gated files check: it
+  check at merge, over the whole branch: it
   refuses a value that is lower than before (whatever is cited), a raise with
   no `Coverage-run` line of the range that has the new value, a baseline that
   is not `lines X` and `branches Y` with two decimals each, and a malformed
@@ -1774,8 +1721,7 @@ its observability merged.
   only a stopgap, with a follow-up row to bring it into the repository. Neither
   the edit nor the installer needs a separate approval from russ. The rules
   that keep a decision his still apply: user-level settings and every trust
-  entry, [gated
-  files](/docs/rules/process/russ-gated-files.md), [binary
+  entry, [binary
   blobs](/docs/rules/style/no-binary-blobs.md) and [new host
   software](/docs/rules/process/no-host-installs.md); a permission denial stops
   the work ([stop on denial](/docs/rules/process/stop-on-denial.md)). An

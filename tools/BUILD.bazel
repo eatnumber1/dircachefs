@@ -2380,7 +2380,7 @@ qemu_cc_test(
 
 # ---- Step 25.62: the check of the russ-gated files ----------------------
 
-# The check of a range of commits (gated_files.h) against tools/gated_files.txt.
+# The check of a range of commits (gated_files.h): the baseline never drops.
 cc_library(
     name = "gated_files",
     srcs = ["gated_files.cc"],

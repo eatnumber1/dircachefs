@@ -88,8 +88,7 @@ code, not as rules. Each item below links the rule files it replaces.
    It refuses a range with a code commit that lacks `No-behaviour-change:`
    and no test (BEFORE is skipped only if every code commit carries it;
    `Fixes-test:` counts wherever in the range it appears), a changed
-   expected value without a `Weakens:` trailer, a gated file without a
-   `Russ-approved:` one, and a tip that fails a test.
+   expected value without a `Weakens:` trailer, and a tip that fails a test.
 
 6. Sessions gate whenever a branch is ready; nobody waits for a turn
    (russ, 2026-12-12: "Yes dropping the exclusive landing turn is
