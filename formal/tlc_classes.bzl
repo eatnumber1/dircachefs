@@ -260,6 +260,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "premise_nothing_leaks_test": "small",  # 1,089
     "premise_open_exact_test": "small",  # 9,465
     "premise_open_mode_exact_test": "small",  # 3,864
+    "premise_phase3_one_commit_test": "small",  # not yet measured
     "premise_quiet_steps_uncounted_test": "small",  # 135
     "premise_recovery_forgets_dirty_e_attrs_test": "small",  # 1,065
     "premise_recovery_forgets_dirty_e_names_test": "small",  # 850
